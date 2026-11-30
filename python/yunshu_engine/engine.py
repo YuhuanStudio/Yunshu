@@ -94,8 +94,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     (``round_driver/``): each request prefills on its own cache, then joins a
     shared decode batch with APC prefix reuse and — for Qwen3.5-family
     checkpoints — MTP/DFlash speculative decoding. Text-only mlx-lm
-    models are served here too (``text_mode``, what model_manager builds for every text-only checkpoint); a
-    checkpoint the driver cannot load is refused (``textlm.text_driver_blockers``).
+    models are served here too, loaded through mlx-vlm's text model classes like every other checkpoint
+    (``_text_only``: model_manager's text classification, so no vision or audio part and a family both libraries know); a checkpoint mlx-vlm cannot load is refused at load.
     The pre-runner generation loops are recorded in
     docs/archive/legacy_vlm_loop/README.md.
     """
@@ -105,19 +105,14 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     )
     _kv_format = "bf16"  # the resolved KV storage format (load sets it); the default for an engine built without load
 
-    _text_mode: bool = (
-        False  # set per instance by __init__; a bare instance is a vision engine
-    )
+    _text_only: bool = False  # set by load: model_manager classifies the checkpoint as a text model (ModelType.LLM)
 
     def __init__(
         self,
         model_path: str,
         config: EngineConfig | None = None,
-        text_mode: bool = False,
     ) -> None:
         self._model_path = model_path
-        # a text-only mlx-lm checkpoint served on the generic layer (the round driver)
-        self._text_mode = text_mode
         self._kv_format = "bf16"
         self._model: Any = None
         self._tokenizer = None
@@ -1226,7 +1221,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from .mtp_checkpoint import mtp_head_layers
 
         try:
-            template = lm.make_cache()
+            from mlx_vlm.models.cache import make_prompt_cache
+
+            template = make_prompt_cache(lm)
         except Exception:
             template = None
         # the round driver's MTP drafting checkpoints carry the head's KV after the target's
@@ -1636,7 +1633,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 self._roundtrip_tracker.add(prompt_list, ids)
 
     def _count_prefix_cache(self, cached_tokens: int) -> None:
-        """Prefix-cache hit / miss counter for one request (the fast path's accounting, per first token)."""
+        """Prefix-cache hit / miss counter for one request (counted once, at the request's first token)."""
         try:
             from . import gateway_link
 
@@ -1974,7 +1971,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     thinking_tokens += 1
                 state = "reasoning" if in_think else "normal"
                 detok.add_token(token)
-                # the same marker strip the fast path applies to output text (engine_text)
+                # the same marker strip every text path applies to output text (engine_text)
                 segment = _clean_special_tokens(detok.last_segment)
                 if stop_strings and not in_think:
                     fed.append(len(segment))
@@ -2028,10 +2025,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             None,
         )
 
-    # Request knobs no VLM path implements. They are rejected (400 at the
-    # gateway) instead of being accepted and silently ignored.
-    _UNSUPPORTED_KWARGS: tuple[str, ...] = ()
-
     # the engine acquires adapters itself (gateway: validate the id, pass it through)
     _self_manages_lora = True
 
@@ -2079,15 +2072,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     def _check_request_supported(
         self, image_paths, audio_paths, kwargs, videos=None
     ) -> None:
-        unsupported = [k for k in self._UNSUPPORTED_KWARGS if kwargs.get(k)]
         adapter = kwargs.get("lora_adapter")
         if adapter and self.get_lora_manager() is None:
             raise ValueError(
                 f"lora_adapter is not supported for model {self.model_name!r} (no adapters registered)"
-            )
-        if unsupported:
-            raise ValueError(
-                f"{', '.join(unsupported)} is not supported for multimodal (VLM) models"
             )
         if self._batch_runner is None:
             raise RuntimeError("VLM engine has no batch runner (model not loaded)")

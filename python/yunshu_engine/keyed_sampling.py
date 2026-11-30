@@ -215,7 +215,12 @@ def sample_rows(
 ) -> mx.array:
     """Tokens ``[N]`` for rows that share ``params`` but have their own seed and position."""
     row = logprobs.astype(mx.float32)
-    cand = candidate_rows(row, params)
+    # A decode step draws one to a few rows: the dense path (full-vocabulary filter + noise + argmax, 0.19 ms per draw on a 152K row,
+    # lazy) is cheaper than the candidate path (0.65 ms) because the candidate path ends in a host read of its coverage flag, and a
+    # host read inside a draw queued ahead makes the GPU finish the next step before the host can go on (the pipeline is lost inside
+    # the draw: +1.5-1.7 ms per sampled step, fixpath7-sampler-cost / sampled-gap2). The result is the same tokens either way (a
+    # covered row's candidates are the dense result by construction; an uncovered one is dense). Wide windows keep the candidates.
+    cand = candidate_rows(row, params) if int(row.shape[0]) > 8 else None
     if cand is not None:
         ids, scaled = cand
         noisy = noised_at(scaled, ids, bases, positions)
@@ -331,7 +336,8 @@ def filter_logprobs(logprobs: mx.array, params: Any) -> mx.array:
     llama.cpp's: top-k, typical-p, top-p, min-p, XTC, temperature (typical's entropy is taken over the top-k set).
     The one place the filter order is spelled (the keyed draw and the driver's stateful draw both call it). XTC is stateful-sampler only
     (``supports`` refuses it for a keyed draw)."""
-    from mlx_lm.sample_utils import apply_min_p, apply_xtc
+    from mlx_lm.sample_utils import apply_min_p
+    from mlx_vlm.sample_utils import apply_xtc
 
     row = logprobs
     topk_done = typical_active(params)

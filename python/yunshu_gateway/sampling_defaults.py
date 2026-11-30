@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from yunshu_engine.sampling_defaults import (  # noqa: F401
+    API_DEFAULTS,
     CACHE,
     GC_KEYS,
-    API_DEFAULTS,
     default_mode,
     defaults_by_mode,
     effective_defaults,
@@ -53,7 +53,7 @@ def as_dir(p: str) -> str | None:
     if Path(p).is_dir():
         return p
     try:
-        from mlx_lm.utils import hf_repo_to_path
+        from yunshu_engine.checkpoint_kind import hf_repo_to_path
 
         d = Path(str(hf_repo_to_path(p)))
         return str(d) if d.is_dir() else None

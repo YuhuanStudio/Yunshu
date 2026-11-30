@@ -221,15 +221,7 @@ name = "YUNSHU_QWEN4_LANE"
 reason = "Flash-Next experimental kernel option (decide= pending): judged by FN ab stages when changed"
 
 [[allow]]
-name = "YUNSHU_QWEN4_PREFILL_STEP"
-reason = "Flash-Next experimental kernel option (decide= pending): judged by FN ab stages when changed"
-
-[[allow]]
 name = "YUNSHU_SPEC_COPY_ROWS"
-reason = "speculative option with a built-in default: spec on == spec off cells run the default; the variant is an ab candidate, no standing cell"
-
-[[allow]]
-name = "YUNSHU_SPEC_PROPOSER"
 reason = "speculative option with a built-in default: spec on == spec off cells run the default; the variant is an ab candidate, no standing cell"
 
 [[allow]]

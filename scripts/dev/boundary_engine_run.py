@@ -51,11 +51,9 @@ def allowlist() -> dict[str, list[str]]:
 
 async def run(model: str, tokens: int) -> dict:
     from yunshu_engine.engine import Engine
-    from yunshu_engine.model_manager import ModelType, _detect_model_type
     from yunshu_engine.types import EngineConfig
 
-    text = _detect_model_type(model) == ModelType.LLM
-    engine = Engine(model, EngineConfig(), text_mode=True) if text else Engine(model, EngineConfig())
+    engine = Engine(model, EngineConfig())
     await engine.start()
     n, out = 0, ""
     async for ev in engine.generate_stream(

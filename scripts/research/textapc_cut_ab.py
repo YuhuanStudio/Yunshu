@@ -1,6 +1,6 @@
 """Does the assistant-turn-start checkpoint cut change outputs? One engine, greedy, cut on or off.
 
-Run through gpuq: textapc_cut_ab.py MODEL_DIR --out OUT.json --cut on|off [--text-mode]
+Run through gpuq: textapc_cut_ab.py MODEL_DIR --out OUT.json --cut on|off
 The cut is switched off by making ``assistant_turn_starts`` find nothing (the only source of the new cut points).
 Cells: long single-turn prompts (cold), and a 3-turn follow-up chain (each turn re-renders the history).
 """
@@ -33,7 +33,7 @@ async def main(a) -> int:
     if a.cut == "off":
         prompt_ids.assistant_turn_starts = lambda arr, header: []
         am.assistant_turn_starts = prompt_ids.assistant_turn_starts
-    eng = VLMEngine(a.model, text_mode=a.text_mode)
+    eng = VLMEngine(a.model)
     await eng.start()
     be = eng._apc_backend
     res = {
@@ -85,5 +85,4 @@ if __name__ == "__main__":
     p.add_argument("model")
     p.add_argument("--out", required=True)
     p.add_argument("--cut", choices=["on", "off"], required=True)
-    p.add_argument("--text-mode", action="store_true")
     raise SystemExit(asyncio.run(main(p.parse_args())))

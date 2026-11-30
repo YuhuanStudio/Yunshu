@@ -62,7 +62,7 @@ def test_arch_features_agree_with_the_manifests():
 ENGINE = ROOT / "python" / "yunshu_engine"
 # a shared optimization has ONE implementation; a family adopts it through a layer capability, never with its own copy
 SHARED = {
-    "copy_drafter": {"blocks/copy_draft.py"},  # the proposer behind every prompt-copy window
+    "copy_drafter": {"blocks/copy_draft.py", "round_driver/ngram.py"},  # the proposer behind every prompt-copy window
 }
 
 

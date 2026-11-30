@@ -1,6 +1,6 @@
 """KV quantization options (auto, 2/3/4 bit) and the wired limit on the round driver (parity rows 50-52, 74).
 
-Lossy KV is a user option (``YUNSHU_KV_QUANT_BITS`` / model_settings ``kv_cache_quant_bits``): a row is quantized
+Lossy KV is a user option (``YUNSHU_KV_PRECISION`` / model_settings ``kv_precision``): a row is quantized
 once when it joins the decode batch, the model's own attention reads the dequantized K/V, and the row's reply cache
 never enters the lossless prefix-cache namespace. Large models hold the raised wired limit while generating.
 """
@@ -124,15 +124,15 @@ def test_text_kv_format_carries_every_documented_option(tmp_path):
 
     expect = {
         "auto": "auto",
-        "2": "q2",
-        "3": "q3",
-        "4": "q4",
-        "8": "int8",
-        "off": "bf16",
+        "q2": "q2",
+        "q3": "q3",
+        "q4": "q4",
+        "int8": "int8",
+        "bf16": "bf16",
     }
     try:
         for value, fmt in expect.items():
-            settings.set_override("YUNSHU_KV_QUANT_BITS", value)
+            settings.set_override("YUNSHU_KV_PRECISION", value)
             assert Engine._text_kv_format(tmp_path) == fmt
     finally:
         settings.clear_overrides()

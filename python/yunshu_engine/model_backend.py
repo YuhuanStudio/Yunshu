@@ -1,8 +1,7 @@
 """Backbone-agnostic serving-capability layer (Part 2/3).
 
-Yunshu serves two model families through one engine, ``Engine`` (the round driver):
-- text-only mlx-lm language models (``text_mode``);
-- mlx-vlm multimodal models (vision/audio + text).
+Yunshu serves every checkpoint through one engine, ``Engine`` (the round driver), loaded through mlx-vlm:
+text-only language models and multimodal models (vision/audio + text) alike.
 
 The engines are NOT being merged — their decode drivers legitimately differ
 (vision feature caches, mRoPE, mlx_vlm's ``model.language_model`` wrapper). But
@@ -33,8 +32,7 @@ from typing import Any, Protocol, runtime_checkable
 class BackendKind(enum.StrEnum):
     """Which model family a backend serves."""
 
-    LM = "lm"  # mlx-lm language model (Engine, text_mode)
-    VLM = "vlm"  # mlx-vlm multimodal model (Engine)
+    VLM = "vlm"  # an mlx-vlm model: text-only or multimodal (Engine)
 
 
 @dataclass(frozen=True)

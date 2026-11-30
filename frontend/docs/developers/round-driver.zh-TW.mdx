@@ -38,7 +38,7 @@ flowchart LR
 `runner_build.build_batch_runner` 在模型載入時選擇模型層：
 
 - **Apple Paravirtual Metal**：generic 層，不使用 APC，也不做推測。
-- **Qwen3.5 系列或 Qwen4 模型**（`_SPEC_MODEL_TYPES`），且 packed 層支援其語言模型（`_round_driver_wanted`）：使用 packed Qwen3.5 層，Qwen4 則使用 Flash-Next 層。量化的 Qwen3.5 checkpoint 若 lane 運算自我測試失敗，則改用 generic 層。
+- **Qwen3.5 系列或 Qwen4 模型**（其 manifest 宣告了 drafter 的架構，`registry.is_spec_model_type`），且 packed 層支援其語言模型（`LoadHooks.wants_round_driver`）：使用 packed Qwen3.5 層，Qwen4 則使用 Flash-Next 層。量化的 Qwen3.5 checkpoint 若 lane 運算自我測試失敗，則改用 generic 層。
 - **其他所有模型**：generic 層，每個 row 一次 upstream 呼叫，一般解碼。只有請求帶 `spec_decode: true`，或設定 `YUNSHU_NGRAM_DEFAULT=1` 開啟 n-gram，generic row 才會做草稿。設定了草稿 LM（`YUNSHU_DRAFT_MODEL`）或 Gemma-4 assistant（`YUNSHU_GEMMA4_ASSISTANT`）時使用它們，否則使用 n-gram。
 
 草稿另外選擇（`spec_select.choose`）。`YUNSHU_DRAFT=off` 不做草稿；指定 DFlash 草稿模型目錄或 `mtp` 則選用該路徑；未設定時，若找到相符的 DFlash2 草稿模型就使用它，否則使用 checkpoint 的 MTP head。`YUNSHU_MTP=0` 會關閉 MTP head。

@@ -43,8 +43,8 @@ the Qwen3-Omni Thinker for omni speech, the OCR engine for OCR):
 | image / audio / video input (`media_input`) | engaged | engaged | na | engaged | partial |
 | prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | na | partial | engaged |
 | KV precision option (int8 / quantized) (`kv_precision`) | engaged | engaged | na | engaged | engaged |
-| MoE expert streaming (`expert_stream`) | partial | partial | na | engaged | partial |
-| per-request LoRA (`lora_adapters`) | missing | missing | na | na | missing |
+| MoE expert streaming (`expert_stream`) | partial | partial | na | engaged | na |
+| per-request LoRA (`lora_adapters`) | missing | missing | na | na | na |
 <!-- END model-table:modality -->
 
 ## Video input

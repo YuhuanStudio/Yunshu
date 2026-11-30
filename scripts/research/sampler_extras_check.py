@@ -29,7 +29,7 @@ CASES = {
 async def main(model: str, out: str | None) -> int:
     from yunshu_engine.engine import Engine
 
-    engine = Engine(model, text_mode=True)
+    engine = Engine(model)
     await engine.start()
     bad = 0
     lines = []

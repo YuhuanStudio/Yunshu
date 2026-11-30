@@ -221,7 +221,7 @@ def install() -> bool:
         return stock_rotating(self, keys, values)
 
     def qlinear_call(self: Any, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x)
+        shared = row_lockstep.intercept(self, self.weight, x, lambda: routed(self, x, False))
         if shared is not None:
             return shared
         if routed(self, x, False):
@@ -229,7 +229,7 @@ def install() -> bool:
         return stock_qlinear(self, x)  # type: ignore[no-any-return]
 
     def linear_call(self: Any, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x)
+        shared = row_lockstep.intercept(self, self.weight, x, lambda: routed(self, x, False))
         if shared is not None:
             return shared
         if routed(self, x, False):
@@ -243,7 +243,7 @@ def install() -> bool:
         return stock_qhead(self, x)  # type: ignore[no-any-return]
 
     def head_as_linear(self: Any, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x)
+        shared = row_lockstep.intercept(self, self.weight, x, lambda: routed(self, x, True))
         if shared is not None:
             return shared
         if routed(self, x, True):

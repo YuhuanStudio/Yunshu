@@ -12,8 +12,8 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
 | Model | Path | Speculation | Prefix cache |
 |---|---|---|---|
 | Qwen3.5 / 3.6 / 3.8 family (mlx-vlm) | Round driver, packed Qwen3.5 layer | DFlash2, MTP, prompt-copy (Flash-Next: MTP and DFlash rows) | exact hybrid checkpoints (APC) |
-| Other mlx-vlm models | round driver, generic layer | opt-in only (`spec_decode`: n-gram / suffix, draft LM, Gemma 4 assistant, DeepSeek-V4 DSpark head) | APC where the cache layout allows it (including checkpoint-specific exact-window support; see model support) |
-| Text-only mlx-lm models | round driver, dense or generic layer | n-gram / suffix, Gemma 4 assistant, external draft (`YUNSHU_DRAFT_MODEL`) | APC (exact hybrid checkpoints) |
+| Other mlx-vlm models | round driver, generic layer | opt-in only (`spec_decode`: n-gram, draft LM, Gemma 4 assistant, DeepSeek-V4 DSpark head) | APC where the cache layout allows it (including checkpoint-specific exact-window support; see model support) |
+| Text-only mlx-lm models | round driver, dense or generic layer | n-gram, Gemma 4 assistant, external draft (`YUNSHU_DRAFT_MODEL`) | APC (exact hybrid checkpoints) |
 
 `/v1/models` reports what the loaded model supports.
 
@@ -33,7 +33,7 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
   output with speculation on is token-identical to speculation off.
 - Override with `YUNSHU_DRAFT=mtp|off|<drafter path>`.
 - Text models: `YUNSHU_NGRAM_DEFAULT=1` enables n-gram speculation on greedy requests
-  (`YUNSHU_SPEC_PROPOSER` = `ngram` or `suffix`); a request can also ask for it with `spec_decode`.
+  (the proposer is the same longest-match lookup the prompt-copy rounds use); a request can also ask for it with `spec_decode`.
   Gemma 4 text models can use an assistant drafter directory via `YUNSHU_GEMMA4_ASSISTANT`.
 - Generic-layer models (every other mlx-vlm family, and text models on the generic layer) draft for requests
   with `spec_decode` (or under `YUNSHU_NGRAM_DEFAULT=1` for n-gram), with the same drafters. A verify window is one
@@ -110,9 +110,9 @@ default. Qwen3.8-27B: thinking 1.0 / 0.95 / 20 / presence 0, non-thinking 0.7 / 
 
 | Setting | Effect |
 |---|---|
-| `YUNSHU_KV_PRECISION=int8` | int8 KV for the packed Qwen3.5 layer's decode rows (dense and MoE); Flash-Next and generic VLM layers stay bf16; smaller memory and bandwidth, small attention error |
+| `YUNSHU_KV_PRECISION=int8` | int8 KV for decode rows (packed Qwen3.5 layer, dense text layer; generic layer: memory only); Flash-Next refuses at load; smaller memory and bandwidth, small attention error |
 | `YUNSHU_YARN_FACTOR=4` | Qwen3.5-family context extension by YaRN (262144 -> 1048576 window on Qwen3.8-27B): declares `rope_parameters` type `yarn` at load, so every rotary module scales and the fused MRoPE prologue is off (counted as `attn_prologue_scaled_rope`); every request runs the YaRN arithmetic, so short-text quality can drop slightly; a checkpoint that already declares scaling is refused; the APC namespace changes with the factor |
-| `YUNSHU_KV_QUANT_BITS` | KV quantization (`auto`, 2, 3, 4, 8) for text-only models on the round driver; VLM rows stay bf16 |
+| `YUNSHU_KV_PRECISION=auto\|q2\|q3\|q4` | KV quantization (auto: 8-bit past ~2 GiB; q2-q4: that many bits) for text-only models on the round driver; VLM rows carry bf16 or int8 |
 | `YUNSHU_APC_WARM=int8\|int4` | compressed WARM prefix tier (`lossless` is exact) |
 | `YUNSHU_QUANT_MODE` | quantize weights at load (mxfp4, nvfp4, mxfp8, affine) |
 

@@ -1,11 +1,17 @@
 """Non-bf16 attention fallback (fp16 MTP head): the gather slices the stored row before ``take``.
 
 Output must equal the reference that gathers the whole slot row and slices after it, and every
-fallback call is counted in ``FALLBACK_HITS``."""
+fallback call is counted in the process-wide ``fallbacks`` counter (kind ``ragged_attention_dtype``)."""
 
 import pytest
 
 mx = pytest.importorskip("mlx.core")
+
+from yunshu_engine import fallbacks
+
+
+def _hits():
+    return fallbacks.counts().get("ragged_attention_dtype", {}).get("count", 0)
 
 
 class _Attn:
@@ -40,7 +46,7 @@ def test_fp16_fallback_slices_before_gather_and_counts_hits():
     slots = bt.Slots(1)
     slot = slots.alloc()
     slots.reserve(16)  # CAP 512: the stored row is far longer than the attended prefix
-    hits0 = bt.FALLBACK_HITS[0]
+    hits0 = _hits()
 
     mx.random.seed(0)
     xn0 = mx.random.normal((1, 4, 64)).astype(mx.float16)
@@ -51,7 +57,7 @@ def test_fp16_fallback_slices_before_gather_and_counts_hits():
     out = bt.attend(at, xn1, slots, 0, plan)
     mx.eval(out)
 
-    assert bt.FALLBACK_HITS[0] - hits0 == 2
+    assert _hits() - hits0 == 2
     assert slots.k[0].shape[2] == 512
 
     # reference: gather the whole row, then slice (the order before this change)

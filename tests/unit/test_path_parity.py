@@ -367,3 +367,16 @@ def test_engaged_cells_carry_a_real_run_or_are_listed_as_unproven():
     gone = sorted(UNPROVEN_ENGAGED - bare)
     assert not new, f"engaged without real-run evidence (run the covering cell and rerun scripts/dev/path_matrix_evidence.py --write, or declare the cell partial): {new}"
     assert not gone, f"UNPROVEN_ENGAGED entries that now have evidence or are no longer engaged (delete them): {gone}"
+
+
+def test_ocr_column_has_no_missing_cell_and_no_reason_the_code_contradicts():
+    """OCREngine generates through Engine.generate (a round-driver row): no OCR cell may be missing (a partial one
+    names its pending run), and none
+    may say it loads through mlx_vlm.load, bypasses prepare_media, or has no prefix cache / adapt_messages."""
+    # source-scan: the OCR route cannot run without the real checkpoint; the column is checked against the engine source text
+    src = (ROOT / "python/yunshu_engine/ocr_engine.py").read_text()
+    assert "self._vlm.generate(" in src and "Engine(self._model_path)" in src
+    stale = ("mlx_vlm.load", "not prepare_media", "no prefix cache", "no adapt_messages", "not a driver row")
+    for cell_id, cell in MATRIX["modality_columns"]["ocr"].items():
+        assert cell["s"] in ("engaged", "na", "partial"), f"ocr/{cell_id} is missing: engage it or declare the exclusion"
+        assert not any(s in cell.get("why", "") for s in stale), f"ocr/{cell_id}: reason contradicts ocr_engine.py"

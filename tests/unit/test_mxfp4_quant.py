@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import mlx.nn as nn
 
-from yunshu_engine.round_driver.textlm import quantize_on_load
+from yunshu_engine.weight_quant import quantize_on_load
 
 
 class _Tiny(nn.Module):

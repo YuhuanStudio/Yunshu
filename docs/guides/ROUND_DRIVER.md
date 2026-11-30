@@ -2,9 +2,9 @@
 
 
 > Console docs: the maintained, translated version of this page is `/docs/developers/round-driver` (source `frontend/docs/developers/round-driver.mdx`). This file stays as the repository-side reference read by tooling.
-Status: the round driver serves every request of every mlx-vlm model, through three model layers: the packed
+Status: the round driver serves every request of every mlx-vlm model, through four model layers: the packed
 Qwen3.5 layer (dense and MoE Qwen3.5-family, `arch/qwen35/`: `forward.py`, `decode_batch.py`), the packed Flash-Next layer (Qwen4, `arch/qwen4/flashnext.py`),
-and the generic layer (`generic.py`, the model's own upstream forward, one call per decoding row; no drafter unless opted in, see below) for every other family
+the dense text layer (`dense.py`, text checkpoints), and the generic layer (`generic.py`, the model's own upstream forward, one call per decoding row; no drafter unless opted in, see below) for every other family
 and for Apple Paravirtual Metal. Speculation (checkpoint MTP head or DFlash2 drafter) runs on the packed layers;
 with `YUNSHU_DRAFT=off` the driver still serves every request, without drafting, and that is the identity
 reference (spec on == spec off, token for token). DFlash rows share a fair 32-node verify budget
@@ -58,7 +58,7 @@ it never returns); the GDN layers run row by row on each row's own state through
 
 ## APC prefix cache
 
-The driver uses the same `APCManager` as the default runner, through mlx-vlm's `APCCoordinator`
+The driver uses `APCManager` (the only prefix cache), through mlx-vlm's `APCCoordinator`
 (checkpoint strategy: hybrid GDN + KV state cannot be sliced, so the reuse unit is a snapshot at a
 prefix boundary). A row looks up the longest stored checkpoint of its prompt when it is added and
 starts from the restored caches (`row.done` = the restored length); while it prefills it stores
@@ -290,15 +290,16 @@ long-literal schema requires forced-window engagement; the ordinary schema may
 have no singleton runs. It reports client decode tok/s; it is separate from the unconstrained
 `identity` suite and the GPU bit-equality tests.
 
-## Text-only mlx-lm models (the default text path)
+## Text-only models (the default text path)
 
-An LLM checkpoint that has no vision tower and loads in mlx-lm is served by `Engine(text_mode=True)`:
-`round_driver/textlm.py` wraps the unmodified mlx-lm model (`TextModelAdapter`: the call shim, `make_cache`,
-token embeddings as prompt features). Dense attention + SwiGLU families with quantized or bf16 projections (Qwen2.5, Llama; a bf16 projection the multi-row GEMV does not repeat runs one stock call per row:
+A checkpoint model_manager classifies as a text model (no vision or audio part; DeepSeek-V4 and other families only mlx-vlm implements keep their vision-engine loading) loads through mlx-vlm's text model classes, the same loader as every
+checkpoint (`LoadMixin._load_vision_model`); the engine then marks it text-only (`Engine._text_only`) and adds its
+per-request LoRA bank, the family's model patches, the per-model settings and the embedder (`_setup_text_only`). There is no
+processor. Dense attention + SwiGLU families with quantized or bf16 projections (Qwen2.5, Llama; a bf16 projection the multi-row GEMV does not repeat runs one stock call per row:
 `dense.supports`, `dense.rows_exact`) run on `DenseLayer`, where all decoding rows share ONE forward on ragged slot KV with
 row-exact projections; every other text family runs on the generic layer, one upstream call per row per round. Either way
-concurrent text requests interleave instead of serializing and solo == concurrent holds. A plain-KV model builds mlx-vlm
-`KVCache` layers (the class the prefix cache restores); a model with its own `make_cache` keeps mlx-lm's. The tokenizer,
+concurrent text requests interleave instead of serializing and solo == concurrent holds. The caches are mlx-vlm's classes
+(the ones the prefix cache restores). The tokenizer,
 chat template, stop / reasoning / logprobs / constrained / tool paths are the runner's; on load the model patches and
 `YUNSHU_QUANT_MODE` apply, and a request's `max_tokens` is clamped to the context window.
 
@@ -306,17 +307,17 @@ Measured against the former single-request path, which is removed (Qwen2.5-3B/7B
 -1..-3 %, cold TTFT and cached TTFT -35..-61 % (APC), and concurrent rows scale. The single-row residual is tracked for shared
 optimizations.
 
-Every text-only checkpoint mlx-lm can load runs on the driver. `textlm.text_driver_blockers` returns a reason only for a
-directory that is not a local text-only checkpoint (no `config.json`, or a vision tower); `model_manager` refuses such a
-model with that reason instead of routing it to a second engine. Custom `logits_processors` (a Python-API-only argument) are
-rejected on the driver path.
+Every text-only checkpoint mlx-vlm has a model class for runs on the driver; a model type only mlx-lm implements
+(bailing_moe_v3, gear, gptj, nanbeige, olmo_hybrid, plamo3, talkie) is refused at load with a message saying so (one loading
+path, no second loader). Families whose mlx-vlm text class differs from mlx-lm's in the 11-28 sweep (gpt2, gpt_bigcode,
+granite, granitemoe, internlm3, minicpm) load through mlx-vlm and are not verified. Custom `logits_processors` (a Python-API-only argument; HTTP carries none and answers 400) are accepted on the generic and text layers; the packed Qwen3.5 and Flash-Next layers reject them by declaration.
 
-## n-gram / suffix speculation on the generic layer
+## n-gram speculation on the generic layer
 
 A request with `spec_decode: true` (or `YUNSHU_NGRAM_DEFAULT=1`) on a generic-layer model drafts from
 its own context: after each emit the row's prompt plus emitted tokens propose the continuation of the
-longest earlier match (`YUNSHU_SPEC_PROPOSER` = `ngram` or `suffix`; the proposers are the text engine's,
-unchanged), the driver feeds `[pending, *drafts]` as one upstream window and keeps the prefix whose
+longest earlier match (`CopyProposer`: the `CopyDrafter` lookup, two tokens to match, the same one the prompt-copy
+rounds of head and DFlash rows use), the driver feeds `[pending, *drafts]` as one upstream window and keeps the prefix whose
 top-1 equals the draft (`round_driver/ngram.py`). Rejected positions are cut by `cache.trim` or a cache
 transaction (below); a row that keeps missing backs off for up to 8 steps.
 

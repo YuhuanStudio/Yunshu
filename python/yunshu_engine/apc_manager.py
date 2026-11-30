@@ -415,36 +415,6 @@ class SpillDiskStore(DiskBlockStore):
         finally:
             local.size = 0
 
-    def _snapshot_exact_cache_entry(self, c, prefix, arrays, metadata):
-        """Upstream writes mlx-vlm's ``ArraysCache`` only; a text-mode hybrid's recurrent layer is mlx-lm's (same
-        fields), written as the same ``arrays`` kind and marked so the reader gives mlx-lm's class back."""
-        from mlx_lm.models.cache import ArraysCache as LmArraysCache
-        from mlx_vlm.models.cache import ArraysCache
-
-        if type(c) is not LmArraysCache:
-            return super()._snapshot_exact_cache_entry(c, prefix, arrays, metadata)
-        proxy = ArraysCache(size=len(c.cache))
-        proxy.cache = list(c.cache)
-        proxy.left_padding = c.left_padding
-        proxy.lengths = c.lengths
-        if not super()._snapshot_exact_cache_entry(proxy, prefix, arrays, metadata):
-            return False
-        metadata[f"{prefix}_lm"] = "1"
-        return True
-
-    def _load_exact_cache_entry(self, path, tensor_entries, metadata, *args, **kwargs):
-        entry = super()._load_exact_cache_entry(
-            path, tensor_entries, metadata, *args, **kwargs
-        )
-        prefix = args[1] if len(args) > 1 else kwargs.get("prefix")
-        if entry is None or metadata.get(f"{prefix}_lm") != "1":
-            return entry
-        from mlx_lm.models.cache import ArraysCache as LmArraysCache
-
-        restored = LmArraysCache(len(entry.cache))
-        restored.state = (entry.cache, entry.left_padding, entry.lengths)
-        return restored
-
     def attach_budget(self, budget) -> None:
         """Put this namespace under the root-wide budget."""
         self.budget = budget
@@ -1301,7 +1271,10 @@ class _Coordinator(APCCoordinator):
             return True
         if policy is not None:
             return length not in {n for n, _ in policy.get("writes", policy["points"])}
-        return bool(getattr(self, "_split_lengths", False)) and length not in self._store_lengths
+        return (
+            bool(getattr(self, "_split_lengths", False))
+            and length not in self._store_lengths
+        )
 
     def set_request(self, token_ids, policy):
         if policy is None:
@@ -1751,7 +1724,9 @@ class _Coordinator(APCCoordinator):
             ).get(getattr(self, "_request_generation", None))
         tokens = None
         if getattr(self, "_current_ids", None) is None:
-            tokens = tuple(token_ids)  # no plan was begun: the stored ids are the request key
+            tokens = tuple(
+                token_ids
+            )  # no plan was begun: the stored ids are the request key
         if self.store_declines(len(token_ids), tokens):
             return False
         if tokens is None:
@@ -1977,7 +1952,9 @@ class _Coordinator(APCCoordinator):
             lengths = []
             for n, _ in policy["points"]:
                 if mgr.aligned_points and not mgr.on_alignment(n):
-                    raise ValueError("checkpoint must sit on the prefill alignment (64 split-invariant, the atom grid otherwise)")
+                    raise ValueError(
+                        "checkpoint must sit on the prefill alignment (64 split-invariant, the atom grid otherwise)"
+                    )
                 safe = adjust_prefix_to_text_suffix_boundary(
                     token_ids, n, media_token_ids, max_prefix_tokens=final
                 )
@@ -2097,7 +2074,9 @@ class YunshuAPCManager(APCManager):
     reserve_policy: Any = None
     reserve_context: int = 0
     _storing: bool = False
-    prefill_grid: Any = None  # the atom grid of a layer that is not split-invariant (set at init)
+    prefill_grid: Any = (
+        None  # the atom grid of a layer that is not split-invariant (set at init)
+    )
 
     @property
     def memory_reserve_bytes(self) -> int:
@@ -2149,7 +2128,9 @@ class YunshuAPCManager(APCManager):
         self.prefill_assistant_header = prefill_assistant_header
         # A turn-start cut splits a cold prefill there: only a family whose prefill is split-invariant (64-aligned
         # checkpoints, i.e. SPLIT_INVARIANT_PREFILL engaged) may take it without changing its outputs.
-        self.turn_start_cuts = self.aligned_points  # on the atom grid a turn-start point costs no extra cut
+        self.turn_start_cuts = (
+            self.aligned_points
+        )  # on the atom grid a turn-start point costs no extra cut
         self.prefill_message_end = prefill_message_end
         # next-turn rehearsal: the end of every earlier assistant turn (the position of the
         # next turn's header) is a forward boundary and a restore point
@@ -2796,7 +2777,9 @@ class YunshuAPCManager(APCManager):
         n = len(token_ids)
         if self.aligned_points and not self.on_alignment(n) and not _any_length:
             return False
-        _engagement.count("finite_state_publish")  # the publish gate ran for this checkpoint
+        _engagement.count(
+            "finite_state_publish"
+        )  # the publish gate ran for this checkpoint
         try:
             require_finite_recurrent_state(prompt_cache, tokens=n)
         except NonFiniteStateError:
@@ -3425,8 +3408,7 @@ class YunshuAPCManager(APCManager):
             held = sorted(
                 len(e.token_ids)
                 for e in self._exact_cache.values()
-                if len(e.token_ids) <= len(tokens)
-                and starts_with(tokens, e.token_ids)
+                if len(e.token_ids) <= len(tokens) and starts_with(tokens, e.token_ids)
             )
             total = len(self._exact_cache)
         dead = [
@@ -3519,7 +3501,9 @@ class YunshuAPCManager(APCManager):
             in self._expired_boundaries
         ):
             maximum = n - 1
-            with self.lock:  # the vetoed restore served no request: its hit must not count
+            with (
+                self.lock
+            ):  # the vetoed restore served no request: its hit must not count
                 for f, b in zip(stat_fields, stats_before, strict=True):
                     if hasattr(self.stats, f):
                         setattr(self.stats, f, b)
@@ -3583,9 +3567,7 @@ class YunshuAPCManager(APCManager):
     def retract_lookup(self, cached: int) -> None:
         """Take back the stats of the newest hit of ``cached`` tokens: the coordinator's
         acceptance checks refused the restore, so it served no request."""
-        newest = next(
-            (u for u in reversed(self._hit_undo) if u["n"] == cached), None
-        )
+        newest = next((u for u in reversed(self._hit_undo) if u["n"] == cached), None)
         # a standing-reply hit made no Lookup record: another hit of the same length is not its record
         if newest is None or not newest.get("standing"):
             for rec in reversed(self.lookups):

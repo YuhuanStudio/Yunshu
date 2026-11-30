@@ -10,17 +10,17 @@ nn = pytest.importorskip("mlx.nn")
 pytest.importorskip("mlx_lm")
 
 from yunshu_engine.blocks import linear as shared_linear  # noqa: E402
-from yunshu_engine.round_driver import dense, textlm  # noqa: E402
+from yunshu_engine.round_driver import dense  # noqa: E402
 
 
 def _llama(
     hidden=256, inter=512, heads=4, kv=2, head_dim=64, dtype=mx.bfloat16, bias=False
 ):
-    from mlx_lm.models import llama
+    from mlx_vlm.models import llama
 
     mx.random.seed(1)
     model = llama.Model(
-        llama.ModelArgs(
+        llama.ModelConfig(
             model_type="llama",
             hidden_size=hidden,
             num_hidden_layers=2,
@@ -67,17 +67,17 @@ class _Body:
 
 
 def test_a_bf16_dense_model_is_row_exact_per_projection_and_a_float32_or_float16_one_is_not():
-    assert dense.rows_exact(textlm.TextLM(_llama()))
+    assert dense.rows_exact(_llama().language_model)
     # down_proj K = 4096 on N = 256 is K >= 16 * N: stock takes the split-K GEMV, which the multi-row kernel does not repeat;
     # that projection runs one stock call per row (still row-exact), the model stays on the dense layer
     split = _llama(inter=4096)
-    assert not shared_linear.float_projection_ok(split.model.layers[0].mlp.down_proj)
-    assert dense.rows_exact(textlm.TextLM(split)), dense.why_not(textlm.TextLM(split))
+    assert not shared_linear.float_projection_ok(split.language_model.model.layers[0].mlp.down_proj)
+    assert dense.rows_exact(split.language_model), dense.why_not(split.language_model)
     for dtype in (mx.float32, mx.float16):
-        lm = textlm.TextLM(_llama(dtype=dtype))
+        lm = _llama(dtype=dtype).language_model
         assert not dense.rows_exact(lm)
         assert "not bf16" in dense.why_not(lm)
-    assert dense.rows_exact(textlm.TextLM(_llama(bias=True)))  # a bf16 bias joins the accumulator before the one rounding
+    assert dense.rows_exact(_llama(bias=True).language_model)  # a bf16 bias joins the accumulator before the one rounding
 
 
 def test_a_projection_that_does_not_qualify_runs_one_stock_call_per_row():
@@ -116,11 +116,11 @@ def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(
     from tests.unit.test_round_driver_dense import _Handle, _ngram_request, _run
 
     mx.set_default_device(mx.gpu)
-    from mlx_lm.models import llama
+    from mlx_vlm.models import llama
 
     mx.random.seed(2)
     model = llama.Model(
-        llama.ModelArgs(
+        llama.ModelConfig(
             model_type="llama",
             hidden_size=hidden,
             num_hidden_layers=2,
@@ -138,13 +138,13 @@ def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(
     )
     model.set_dtype(mx.bfloat16)
     if f32_bias:
-        for layer in model.model.layers:
+        for layer in model.language_model.model.layers:
             for proj in (layer.self_attn.q_proj, layer.self_attn.k_proj, layer.self_attn.v_proj, layer.self_attn.o_proj):
                 proj.bias = proj.bias.astype(mx.float32)
     mx.eval(model.parameters())
-    lm = textlm.TextLM(model)
+    lm = model.language_model
     assert dense.rows_exact(lm), dense.why_not(lm)
-    adapter = textlm.TextModelAdapter(model)
+    adapter = model
 
     def run(prompts, ngram):
         d = make(adapter, True)

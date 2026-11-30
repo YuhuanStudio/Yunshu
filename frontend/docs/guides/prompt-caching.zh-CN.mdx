@@ -152,7 +152,6 @@ yunshu cache gc --apply    # 删除它们并修剪到容量上限
 
 | 配置 | 效果 |
 |---|---|
-| `YUNSHU_KV_QUANT_BITS` | 文本引擎：把 KV 缓存量化为 2、3、4 或 8 位（`auto` 会在缓存超过约 2 GiB 时改用 8 位）。缺省 `off` |
 | `YUNSHU_KV_PRECISION` | Qwen3.5 家族 packed 层的 row：`int8` 以 int8 编码加每组缩放值保存 KV，内存与读取带宽约减半。缺省 `bf16`。Flash-Next 与 generic 层模型在加载时拒绝它 |
 | `YUNSHU_APC_WARM` = `int8` 或 `int4` | 被淘汰的检查点以量化形式留在 RAM；命中时还原的是反量化的 K/V，输出可能与冷启动预填不同。SSD 层仍保存精确状态 |
 

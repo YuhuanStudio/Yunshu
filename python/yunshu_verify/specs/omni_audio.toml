@@ -79,3 +79,16 @@ est_s = 240
 step = [
   {method = "POST", path = "/v1/omni/speech/stream", stream = true, timeout = 600, json = {text = "What colour is this image? One word.", image_path = "${png_uri:200,30,30,224}", thinker_max_new_tokens = 24}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.type", not_contains = "error"}, {json = "events.?type=text.delta", joined_matches = "(?i)red"}, {json = "events.?type=audio.delta", joined_len_gte = 12800}, {json = "events.?type=audio.sr", contains = 24000}]},
 ]
+
+[cell.omni_speech_stream_history_sampled]
+covers = ["route:POST /v1/omni/speech/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["omni_speech"]
+tiers = ["release", "bringup"]
+est_s = 240
+# a second turn (history) answered by a sampled Thinker row (temperature + seed): the answer uses the first turn, speech still decodes
+step = [
+  {method = "POST", path = "/v1/omni/speech/stream", stream = true, timeout = 600, json = {text = "Which number did I say? Answer with the digit only.", history = [{role = "user", content = "My lucky number is 7. Say ok."}, {role = "assistant", content = "Ok."}], temperature = 0.6, seed = 11, thinker_max_new_tokens = 24}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.type", not_contains = "error"}, {json = "events.?type=text.delta", joined_matches = "7"}, {json = "events.?type=audio.delta", joined_len_gte = 12800}]},
+]

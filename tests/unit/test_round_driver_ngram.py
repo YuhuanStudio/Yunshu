@@ -71,7 +71,7 @@ def test_trim_leaves_the_cache_where_plain_decode_would():
     assert last or windows()
 
 
-def test_suffix_proposer_kind():
+def test_the_row_drafter_is_the_copy_lookup():
     lm = TinyLM()
     ids = prompt(12)
     d = make(lm)
@@ -79,8 +79,8 @@ def test_suffix_proposer_kind():
     r = req(lm, ids, 40, h)
     d.add(r)
     row = d.rows[0]
-    assert row.ngram is not None and row.ngram.kind in ("ngram", "suffix")
-    drafter = NgramDrafter("suffix")
+    assert row.ngram is not None and type(row.ngram.proposer).__name__ == "CopyProposer"
+    drafter = NgramDrafter()
     drafter.steps = 3
     assert drafter.propose([1, 2, 3, 4, 1, 2, 3], 5)[:1] == [4]
 
@@ -233,12 +233,11 @@ def test_a_rotating_cache_that_would_wrap_cannot_trim():
 
 
 def test_long_prompts_still_draft():
-    # the proposers' own 32K max_model_len must not silence drafts on a longer context
+    # no context-length cap silences drafts on a longer prompt
     from yunshu_engine.round_driver.ngram import make_proposer
 
-    for kind in ("ngram", "suffix"):
-        ctx = list(range(100, 40000)) + [7, 8, 9, 10, 5, 7, 8, 9]
-        assert make_proposer(kind).propose(ctx)[:1] == [10]
+    ctx = list(range(100, 40000)) + [7, 8, 9, 10, 5, 7, 8, 9]
+    assert make_proposer().propose(ctx)[:1] == [10]
 
 
 CTX = [1, 2, 3, 1, 2, 3, 1, 2]

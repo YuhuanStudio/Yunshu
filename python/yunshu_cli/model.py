@@ -410,99 +410,99 @@ def unload_model_cmd(
     emit(_body(resp), human=lambda: console.print(f"[green]✓ Unloaded[/] {model}"))
 
 
+def measure_turn(url: str, model: str, prompt: str, max_tokens: int) -> dict:
+    """One streamed chat request through the running server (the product path: gateway, scheduler, round driver, APC):
+    client TTFT, decode tokens per second from the first token to the end, and the server's token counts."""
+    from .chat_stream import ChatError, Turn, stream_turn
+
+    turn = Turn()
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": max_tokens,
+        "temperature": 0,
+    }
+    try:
+        for _ in stream_turn(url, payload, turn):
+            pass
+    except ChatError as exc:
+        if exc.connect:
+            fail(f"cannot connect to {url}; start `yunshu serve` first", code=1)
+        fail(f"request failed: {exc}", code=1)
+    completion = int(turn.usage.get("completion_tokens") or 0)
+    decode_s = (turn.t_end - turn.t_first) if turn.t_first and turn.t_end else 0.0
+    return {
+        "ttft_s": turn.client_ttft(),
+        "prompt_tokens": int(turn.usage.get("prompt_tokens") or 0),
+        "cached_tokens": int(
+            (turn.usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        ),
+        "completion_tokens": completion,
+        "decode_tok_s": (completion - 1) / decode_s
+        if completion > 1 and decode_s > 0
+        else 0.0,
+    }
+
+
 @model_app.command("benchmark")
 def benchmark_model(
-    model: str = typer.Argument(help="Model name or path."),
+    model: str = typer.Argument(help="Model id served by the running server."),
     prompt_tokens: int = typer.Option(
-        128, "--prompt-tokens", help="Prompt length in tokens."
+        128, "--prompt-tokens", help="Approximate prompt length in tokens."
     ),
     max_tokens: int = typer.Option(256, "--max-tokens", help="Max tokens to generate."),
     num_runs: int = typer.Option(3, "--runs", "-n", help="Number of runs."),
     warmup: int = typer.Option(1, "--warmup", help="Warmup runs."),
+    url: str = _SRV_URL,
 ):
-    """Benchmark a model's inference performance."""
+    """Measure a model through the running server: TTFT and decode speed of the real serving path.
+
+    Every run has its own prompt (a nonce first), so the prefix cache cannot answer it; the per-run
+    ``cached`` count shows that."""
     import time
 
-    import mlx.core as mx
+    def prompt_of(nonce: int) -> str:
+        return f"[run {nonce}] " + "The quick brown fox jumps over the lazy dog. " * (
+            prompt_tokens // 10 + 1
+        )
 
-    base = _get_models_dir()
-    model_path = Path(model)
-    if not model_path.exists():
-        model_path = base / model
-    if not model_path.exists():
-        fail(f"Model not found: {model}", code=1)
-
-    console.print(f"[bold]Benchmarking[/] {model_path.name}")
-
-    # Load model
-    from mlx_lm.utils import load as load_model
-
-    try:
-        with console.status("[bold]Loading model..."):
-            ml_model, tokenizer = load_model(str(model_path))
-    except Exception as e:  # noqa: BLE001
-        fail(f"Failed to load model {model_path}: {e}", code=1)
-
-    console.print("[green]✓ Model loaded[/]")
-
-    # Prepare prompt
-    prompt = "The quick brown fox jumps over the lazy dog. " * (prompt_tokens // 10 + 1)
-    tokens = tokenizer.encode(prompt)[:prompt_tokens]
-
-    console.print(f"Prompt tokens: {len(tokens)}, Max output: {max_tokens}")
-
-    # generate_step signature is (prompt, model, *, max_tokens, sampler); the prompt is an
-    # mx.array. (Was imported from the wrong module, only inside the warmup loop so it was
-    # unbound when warmup=0, and called with model/tokens reversed + a removed `temp` kwarg.)
-    from mlx_lm.generate import generate_step
-
-    _prompt = mx.array(tokens)
-
-    # Warmup
-    for _ in range(warmup):
-        for _ in generate_step(_prompt, ml_model, max_tokens=16):
-            pass
-        mx.synchronize()
-
-    # Benchmark runs
-    results = []
-    for run in range(num_runs):
-        t0 = time.perf_counter()
-        generated = 0
-        for _ in generate_step(_prompt, ml_model, max_tokens=max_tokens):
-            generated += 1
-        mx.synchronize()
-        elapsed = time.perf_counter() - t0
-        tok_per_s = generated / elapsed if elapsed > 0 else 0
-        results.append(tok_per_s)
+    console.print(f"[bold]Benchmarking[/] {model} at {url}")
+    stamp = int(time.time())
+    for i in range(warmup):
+        measure_turn(url, model, prompt_of(stamp * 1000 + i), 16)
+    runs = []
+    for i in range(num_runs):
+        got = measure_turn(url, model, prompt_of(stamp * 1000 + 500 + i), max_tokens)
+        runs.append(got)
         console.print(
-            f"  Run {run + 1}: {tok_per_s:.1f} tok/s ({generated} tokens in {elapsed:.2f}s)"
+            f"  Run {i + 1}: ttft {got['ttft_s'] or 0:.3f}s, {got['decode_tok_s']:.1f} tok/s "
+            f"({got['completion_tokens']} tokens, {got['prompt_tokens']} prompt, {got['cached_tokens']} cached)"
         )
-
-    avg = sum(results) / len(results)
-
+    speeds = [r["decode_tok_s"] for r in runs]
+    ttfts = [r["ttft_s"] or 0.0 for r in runs]
+    summary = {
+        "model": model,
+        "runs": num_runs,
+        "avg_tok_s": sum(speeds) / len(speeds) if speeds else 0.0,
+        "min_tok_s": min(speeds, default=0.0),
+        "max_tok_s": max(speeds, default=0.0),
+        "avg_ttft_s": sum(ttfts) / len(ttfts) if ttfts else 0.0,
+        "prompt_tokens": runs[0]["prompt_tokens"] if runs else 0,
+        "output_tokens": max_tokens,
+    }
     if is_json():
-        emit(
-            {
-                "model": model_path.name,
-                "avg_tok_s": avg,
-                "min_tok_s": min(results),
-                "max_tok_s": max(results),
-                "runs": num_runs,
-                "prompt_tokens": prompt_tokens,
-                "output_tokens": max_tokens,
-            }
-        )
+        emit(summary)
         return
-
-    table = Table(title=f"Benchmark Results: {model_path.name}")
+    table = Table(title=f"Benchmark Results: {model}")
     table.add_column("Metric", style="bold")
     table.add_column("Value", justify="right")
-    table.add_row("Avg throughput", f"{avg:.1f} tok/s")
-    table.add_row("Min", f"{min(results):.1f} tok/s")
-    table.add_row("Max", f"{max(results):.1f} tok/s")
+    table.add_row("Avg decode", f"{summary['avg_tok_s']:.1f} tok/s")
+    table.add_row(
+        "Min / Max", f"{summary['min_tok_s']:.1f} / {summary['max_tok_s']:.1f} tok/s"
+    )
+    table.add_row("Avg TTFT", f"{summary['avg_ttft_s']:.3f} s")
     table.add_row("Runs", str(num_runs))
-    table.add_row("Prompt tokens", str(prompt_tokens))
+    table.add_row("Prompt tokens", str(summary["prompt_tokens"]))
     table.add_row("Output tokens", str(max_tokens))
     console.print(table)
 

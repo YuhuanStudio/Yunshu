@@ -344,7 +344,6 @@ class ModelEntry:
     is_pinned: bool = False
     is_loaded: bool = False
     load_error: str | None = None
-    settings: Any = None  # ModelSettings — loaded lazily
     load_time: float = (
         0.0  # monotonic timestamp when model was loaded (for /models endpoint)
     )
@@ -522,18 +521,9 @@ async def instantiate_engine(
         engine = OCREngine(model_path, shared_vlm=shared_vlm)
         await engine.start()
         return engine
-    from .round_driver.textlm import text_driver_blockers
-
-    blockers = text_driver_blockers(model_path)
-    if blockers:
-        raise RuntimeError(
-            f"'{model_path}' cannot be served: {'; '.join(blockers)}. Text-only mlx-lm "
-            "checkpoints run on the round driver; this one needs a config.json and a text "
-            "architecture mlx-lm can load."
-        )
     from .engine import Engine
 
-    engine = Engine(model_path, config, text_mode=True)
+    engine = Engine(model_path, config)
     await engine.start()
     return engine
 
@@ -632,11 +622,6 @@ class ModelManager:
             if model_type is None:
                 model_type = _detect_model_type(model_path)
 
-            # Load per-model settings from model_settings.json + env vars
-            from .model_settings import load_model_settings
-
-            settings = load_model_settings(model_path, model_id)
-
             # Memory budget warning: if this single model exceeds the budget,
             # log early so operators know it will never fit
             if self.max_memory_bytes and estimated_bytes > self.max_memory_bytes:
@@ -669,7 +654,6 @@ class ModelManager:
                 estimated_bytes=estimated_bytes,
                 is_pinned=pinned or preserve_pinned,
                 model_type=model_type,
-                settings=settings,
             )
             logger.info(f"Registered model: {model_id} (type={model_type.name})")
 

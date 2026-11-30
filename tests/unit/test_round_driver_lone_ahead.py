@@ -16,7 +16,10 @@ def _row(max_tokens=100, **over):
         force=[],
         penalty=None,
         ahead=None,
+        miro=None,
+        ahead_extra=None,
         ahead_logged=False,
+        pipelined_counted=False,
         finished=False,
         generated=0,
         pending=1,
@@ -67,6 +70,7 @@ def _driver(rows, **over):
         batch=Batch(list(rows)),
         _open=False,
         ahead_steps=0,
+        pipeline_blocked={},
         steps=0,
         released=[],
     )
@@ -94,11 +98,10 @@ def test_plain_rows_pipeline_for_any_row_count():
 @pytest.mark.parametrize(
     "over,name",
     [
-        ({"sampling": object()}, "sampling"),
+        ({"miro": object(), "sampling": object()}, "sampling"),
         ({"processors": [1]}, "processors"),
         ({"guide": object()}, "guide"),
         ({"budget": object()}, "budget"),
-        ({"logprobs": 1}, "logprobs"),
         ({"force": [5]}, "force"),
         ({"penalty": object()}, "penalty"),
         ({"ngram": object()}, "ngram"),
@@ -118,7 +121,7 @@ def test_drafters_and_unjoined_rows_block():
 
 
 def test_blocker_logged_once_for_a_lone_row(caplog):
-    d = _driver([_row(sampling=object())])
+    d = _driver([_row(sampling=object(), miro=object())])
     with caplog.at_level("INFO"):
         assert not d._pipeline_ok()
         assert not d._pipeline_ok()
@@ -152,7 +155,7 @@ def test_queue_ahead_commits_whole_and_leaves_the_next_forward_open(monkeypatch)
     _stub_mx(monkeypatch, seen)
     toks = [Tok(7), Tok(8)]
     nxt = [Tok(17), Tok(18)]
-    d._draw = lambda items, hidden: [
+    d._draw = lambda items, hidden, **_: [
         (it, t, None) for it, t in zip(items, nxt, strict=True)
     ]
     d._queue_ahead(rows, [(None, t, None) for t in toks])
@@ -215,3 +218,104 @@ def test_every_blocker_declares_its_reason():
     assert (
         _driver([_row()])._pipeline_blockers() == []
     )  # also asserts the key sets match
+
+
+def test_a_pure_mask_or_bias_row_keeps_its_queued_next_step():
+    """min_tokens / top-n-sigma token masks and logit bias are pure functions of the draw's index and the logits: the row pipelines
+    (it logged "row not pipelined: processors" and ran 0 pipelined steps); a processor that reads the emitted context still blocks."""
+    from yunshu_engine import engagement
+    from yunshu_engine.sampling_processors import (
+        CustomLogitsProcessor,
+        LogitBiasProcessor,
+        TokenMaskProcessor,
+    )
+
+    pure = [
+        TokenMaskProcessor(eos_ids=[2], min_tokens=8),
+        TokenMaskProcessor(top_n_sigma=1.0),
+        LogitBiasProcessor({5: 1.0}),
+    ]
+    for p in pure:
+        assert _driver([_row(processors=[p])])._pipeline_blockers() == []
+    assert _driver([_row(processors=pure)])._pipeline_blockers() == []
+    assert _driver(
+        [_row(processors=[pure[0], CustomLogitsProcessor(lambda ids, lg: lg)])]
+    )._pipeline_blockers() == ["processors"]
+    engagement.reset()
+    d = _driver([_row(processors=pure[:1])])
+    assert d._pipeline_ok() and d._pipeline_ok()
+    assert engagement.snapshot()["pipelined_masked_rows"]["count"] == 1  # once per row
+
+
+def test_a_sampled_row_keeps_its_queued_next_step():
+    """A keyed draw is a pure function of (seed, generation index) and a random-key draw advances in draw order: a sampled row
+    pipelines (every non-greedy row decoded serially). Mirostat reads each token on the host and still blocks."""
+    from yunshu_engine import engagement
+
+    assert _driver([_row(sampling=object())])._pipeline_blockers() == []
+    assert _driver([_row(sampling=object(), miro=object())])._pipeline_blockers() == [
+        "sampling"
+    ]
+    engagement.reset()
+    d = _driver([_row(sampling=object())])
+    assert d._pipeline_ok() and d._pipeline_ok()
+    assert engagement.snapshot()["pipelined_sampled_rows"]["count"] == 1  # once per row
+
+
+def test_a_queued_draw_is_the_next_generation_index(monkeypatch):
+    """The token in flight is not yet counted in row.generated: the draw queued ahead is index generated + 1 (the keyed draw the
+    serial step makes)."""
+    import mlx.core as mx
+
+    seen = []
+    d = _driver([_row(generated=4)])
+    d._forward = lambda rows, lens, tokens: "hidden"
+    d._draw = lambda items, hidden, ahead=0, **_: (
+        seen.append(ahead) or [(items[0], mx.array([7]), None)]
+    )
+    monkeypatch.setattr(dm.mx, "async_eval", lambda *a: None)
+    d._queue_ahead(d.rows, [(None, mx.array([3]), None)])
+    assert seen == [1]
+
+
+def test_a_penalty_row_keeps_its_queued_next_step_and_counts_the_token_in_flight():
+    """GeneratedTokenPenalty counts on the device: a draw queued ahead feeds it the token of the step in flight (a device array), so the
+    row pipelines and the counts equal the host-int feed bit for bit."""
+    import mlx.core as mx
+
+    from yunshu_engine.text_logit_processors import GeneratedTokenPenalty
+
+    assert (
+        _driver(
+            [_row(processors=[GeneratedTokenPenalty(0.5, 1.0)])]
+        )._pipeline_blockers()
+        == []
+    )
+    logits = mx.array([[0.0, 1.0, 2.0, 3.0, 4.0]])
+    host, dev = GeneratedTokenPenalty(0.5, 1.0), GeneratedTokenPenalty(0.5, 1.0)
+    for tok in (3, 1, 3):
+        a = host.process_last_token(tok, logits)
+        b = dev.process_last_token(mx.array([tok], dtype=mx.uint32), logits)
+        assert mx.array_equal(a, b).item()
+    assert mx.array_equal(host._cnt, dev._cnt).item()
+
+
+def test_a_logprobs_row_keeps_its_queued_next_step_and_its_report_travels_with_the_token():
+    """The report (the token's logprob, the top-n ids and values) is computed on the device from the same logits as the token and read
+    back with it a step later: a logprobs row pipelines (it decoded serially), the queued draw keeps its report, and the report arrays
+    are evaluated with the tokens."""
+    import mlx.core as mx
+
+    from yunshu_engine.round_driver.driver import _report_arrays
+    from yunshu_engine.sampling_processors import Fp32LogitsProcessor
+
+    assert (
+        _driver(
+            [_row(logprobs=1, processors=[Fp32LogitsProcessor()])]
+        )._pipeline_blockers()
+        == []
+    )
+    lp, top = mx.array(-1.5), mx.array([3, 4])
+    draws = [(None, mx.array([3]), [lp, top]), (None, mx.array([5]), None)]
+    out = _report_arrays(draws)
+    assert len(out) == 2 and out[0] is lp and out[1] is top

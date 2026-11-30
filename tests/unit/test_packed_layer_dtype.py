@@ -28,3 +28,21 @@ def test_packed_layer_wants_bf16_attention_only(model):  # noqa: F811
     else:
         assert not wanted and non_bf16_attention(lm) == dtype
         assert fallbacks.counts()["packed_layer_dtype"]["count"] == 1
+
+
+def test_failed_lane_selftest_is_a_counted_layer_switch(monkeypatch):
+    import mlx.nn as nn
+
+    from yunshu_engine.arch.qwen35 import forward
+    from yunshu_engine.kernels.tensorfold import lane_qmm
+
+    class _Lm:
+        def named_modules(self):
+            return [("q", nn.QuantizedLinear(64, 64, bits=4, group_size=64))]
+
+    monkeypatch.setattr(forward, "supports", lambda lm: True)
+    monkeypatch.setattr("yunshu_engine.blocks.kv.non_bf16_attention", lambda lm: None)
+    monkeypatch.setattr(lane_qmm, "ready", lambda: False)
+    fallbacks.reset()
+    assert not Qwen35Hooks().wants_round_driver(_Lm())
+    assert fallbacks.counts()["lane_selftest_failed"]["count"] == 1

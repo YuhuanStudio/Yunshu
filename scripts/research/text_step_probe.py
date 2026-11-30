@@ -1,8 +1,8 @@
 """Decode step time of a text checkpoint, three ways, to find where the round driver's generic layer loses time.
 
-  stock      mlx-lm ``generate_step`` on mlx-lm's own caches (the text fast path's loop)
-  stockvlm   the same loop on the caches the driver builds (``TextLM.make_cache``: mlx-vlm KVCache)
-  driver     one row on ``RoundDriver`` on the generic layer over ``TextModelAdapter``
+  stock      a plain greedy loop over the mlx-vlm text model's own caches (``make_cache``)
+  stockvlm   the same loop (kept as a variant name; the model's caches are the driver's caches)
+  driver     one row on ``RoundDriver`` on the generic layer over the mlx-vlm model
 
 Each variant prefills ``ids`` (all but the last token in chunks, as the stock loop does), then decodes
 ``n`` greedy tokens; the reported time starts after the first generated token, so prefill is excluded.
@@ -28,28 +28,30 @@ def prompt_ids(ctx: int, vocab: int) -> list[int]:
 
 def ban_ids(model) -> list[int]:
     """A static ban like a checkpoint's default suppress list (the padding ids above the tokenizer)."""
-    vocab = int(model.args.vocab_size)
+    vocab = int(model.language_model.args.vocab_size)
     return list(range(vocab - 16, vocab))
 
 
 def run_stock(model, ids, n, vlm_cache=False, ban=False):
+    """A plain greedy loop over the model's own language model and caches (no driver): the prompt but its last token in
+    chunks, then ``n`` one-token steps. ``vlm_cache`` is kept as a variant name; both stock variants use the same caches."""
     import mlx.core as mx
-    from mlx_lm.generate import generate_step
 
-    kwargs = {"stream": mx.cpu} if mx.default_device() == mx.cpu else {}
-    if ban:
-        from yunshu_engine.text_logit_processors import TokenBan
-
-        kwargs["logits_processors"] = [TokenBan(ban_ids(model))]
-    if vlm_cache:
-        from yunshu_engine.round_driver.textlm import TextLM
-
-        kwargs["prompt_cache"] = TextLM(model).make_cache()
+    lm = model.language_model
+    cache = lm.make_cache()
+    banned = mx.array(ban_ids(model), dtype=mx.int32) if ban else None
+    for start in range(0, len(ids) - 1, 2048):
+        chunk = ids[start : min(start + 2048, len(ids) - 1)]
+        lm(mx.array(chunk, dtype=mx.int32)[None], cache=cache)
+        mx.eval([c.state for c in cache])
+    tok = ids[-1]
     toks, stamp = [], None
-    for tok, _ in generate_step(
-        mx.array(ids, dtype=mx.int32), model, max_tokens=n, **kwargs
-    ):
-        toks.append(int(tok))
+    for _ in range(n):
+        logits = lm(mx.array([[tok]], dtype=mx.int32), cache=cache).logits[0, -1]
+        if banned is not None:
+            logits = logits.at[banned].add(-1e30)
+        tok = int(mx.argmax(logits).item())
+        toks.append(tok)
         if len(toks) == 1:
             stamp = time.perf_counter()
     return toks, time.perf_counter() - stamp
@@ -62,9 +64,8 @@ def run_driver(model, ids, n, chunk=2048, ban=False, dense=False):
     from yunshu_engine.round_driver import driver as drv
     from yunshu_engine.round_driver.composed import ComposedLayer
     from yunshu_engine.round_driver.layer import language_model
-    from yunshu_engine.round_driver.textlm import TextModelAdapter
 
-    adapter = TextModelAdapter(model)
+    adapter = model
     feats = adapter.get_input_embeddings(
         mx.array(ids, dtype=mx.int32)[None], None, mask=None
     )
@@ -120,9 +121,8 @@ def step_split(model, ids, n, dense):
     import mlx.core as mx
 
     from yunshu_engine.round_driver import dense as dense_mod
-    from yunshu_engine.round_driver.textlm import TextLM
 
-    lm = TextLM(model)
+    lm = model.language_model
     cache = lm.make_cache()
     lm(mx.array(ids, dtype=mx.int32)[None], cache=cache)
     mx.eval([c.keys for c in cache])
@@ -137,7 +137,7 @@ def step_split(model, ids, n, dense):
         if dense:
             out = batch.forward([1], mx.array([tok], dtype=mx.int32))
         else:
-            out = lm(mx.array([[tok]], dtype=mx.int32), cache=cache)[0]
+            out = lm(mx.array([[tok]], dtype=mx.int32), cache=cache).logits[0]
         t1 = time.perf_counter()
         mx.eval(out)
         t2 = time.perf_counter()
@@ -166,9 +166,10 @@ def main(argv=None):
     p.add_argument("--reps", type=int, default=3)
     p.add_argument("--out", required=True)
     a = p.parse_args(argv)
-    from mlx_lm.utils import load_model
+    from mlx_vlm.utils import load_model
 
-    model, config = load_model(Path(a.model), lazy=False)
+    model = load_model(Path(a.model), lazy=False)
+    config = json.loads((Path(a.model) / "config.json").read_text())
     vocab = int(config.get("vocab_size", 32000))
     rows = []
     with open(a.out, "x") as fh:

@@ -120,7 +120,7 @@ async def measure(args):
                     ).strip()
                 )
                 * 1024,
-                "engaged_mode": "Yunshu BatchRunner; speculative off (qwen4_exp not in _SPEC_MODEL_TYPES)",
+                "engaged_mode": "Yunshu BatchRunner; speculative off (qwen4_exp was not a speculative family then)",
                 "processes": model_processes(),
                 "apc_memory_gib": apc_gib,
                 "versions": {

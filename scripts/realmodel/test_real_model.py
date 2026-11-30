@@ -29,7 +29,7 @@ async def main(model: str) -> int:
     print(f"Model: {model}\n")
 
     print("[1/3] Loading model...")
-    engine = Engine(model, text_mode=True)
+    engine = Engine(model)
     t0 = time.time()
     await engine.start()
     print(f"      Loaded in {time.time() - t0:.1f}s")

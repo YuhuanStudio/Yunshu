@@ -252,3 +252,12 @@ def test_cjk_ids_covers_simplified_and_traditional():
             return table[ids[0]]
 
     assert cjk_ids(Tok(), 100).tolist() == [1, 2, 3, 4, 6, 7]
+
+
+def test_the_greedy_readout_and_the_lattice_share_one_readout():
+    """argmax reads ``logits_subset`` (the readout the DFlash lattice takes its top-k from) instead of its own chunk loop."""
+    import inspect
+
+    src = inspect.getsource(DraftVocab.argmax)
+    assert "logits_subset(" in src and "_matmul(" not in src
+    assert inspect.getsource(DraftVocab).count("self._matmul(x,") == 3  # base, script, extra: all in logits_subset

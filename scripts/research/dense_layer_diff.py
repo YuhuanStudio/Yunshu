@@ -61,9 +61,9 @@ def compare(model, ids, feeds):
 
     import mlx.core as mx
 
-    from yunshu_engine.round_driver import dense, textlm
+    from yunshu_engine.round_driver import dense
 
-    lm = textlm.TextLM(model)
+    lm = model.language_model
     stock_cache = lm.make_cache()
     lm(mx.array(ids, dtype=mx.int32)[None], cache=stock_cache)
     row_cache = lm.make_cache()
@@ -99,9 +99,10 @@ def main(argv=None):
     a = p.parse_args(argv)
     from pathlib import Path
 
-    from mlx_lm.utils import load_model
+    from mlx_vlm.utils import load_model
 
-    model, config = load_model(Path(a.model), lazy=False)
+    model = load_model(Path(a.model), lazy=False)
+    config = json.loads((Path(a.model) / "config.json").read_text())
     vocab = int(config.get("vocab_size", 32000))
     ids = [4 + (7 * i + 13 * (i // 5)) % (vocab - 4) for i in range(a.n)]
     feeds = [ids[(31 * k + 7) % a.n] for k in range(a.steps)]

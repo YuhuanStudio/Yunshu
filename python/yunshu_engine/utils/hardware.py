@@ -306,13 +306,13 @@ def get_ane_available() -> bool | None:
     return True
 
 
-def get_mlx_lm_version() -> str:
+def get_mlx_vlm_version() -> str:
     try:
-        import mlx_lm
+        import importlib.metadata
 
-        return getattr(mlx_lm, "__version__", "unknown")
+        return importlib.metadata.version("mlx-vlm")
     except Exception:
-        logger.debug("mlx-lm version detection failed", exc_info=True)
+        logger.debug("mlx-vlm version detection failed", exc_info=True)
         return "unavailable"
 
 
@@ -389,101 +389,10 @@ def get_hardware_info() -> HardwareInfo:
         return _cached_hw
 
 
-def compute_adaptive_defaults(hw: HardwareInfo | None = None) -> dict:
-    """Compute optimal ModelSettings overrides based on detected hardware.
-
-    auto-tune batch size, KV cache limits, prefill chunks,
-    and prefix cache size based on chip generation and memory.
-
-    Returns a dict of ModelSettings field overrides (only non-default values).
-    """
-    if hw is None:
-        hw = detect_hardware()
-
-    overrides: dict = {}
-
-    chip_gen, chip_tier = parse_chip_info(hw.chip_name)
-    mem_gb = hw.total_memory_gb
-    ws_bytes = hw.max_working_set_bytes
-    ws_bytes / (1024**3)
-
-    # ── Max KV cache memory ──
-    # Reserve 40% of working set for model weights + activations, rest for KV
-    max_kv = int(ws_bytes * 0.60)
-    overrides["max_kv_cache_memory"] = max_kv
-
-    # ── Memory pressure threshold ──
-    # Lower threshold on memory-constrained devices (8GB)
-    if mem_gb <= 8:
-        overrides["memory_pressure_threshold"] = 70.0
-    elif mem_gb <= 16:
-        overrides["memory_pressure_threshold"] = 80.0
-    else:
-        overrides["memory_pressure_threshold"] = 85.0
-
-    # ── Batch size ──
-    # M1/M2 base: 1, Pro: 2, Max: 4, Ultra: 8
-    tier_batch = {"": 1, "Pro": 2, "Max": 4, "Ultra": 8}
-    base_batch = tier_batch.get(chip_tier, 1)
-    # Scale with memory: 8GB → base, 16GB → base*2, 32+ → base*3
-    if mem_gb <= 8:
-        overrides["batch_size"] = base_batch
-    elif mem_gb <= 16:
-        overrides["batch_size"] = base_batch * 2
-    elif mem_gb <= 32:
-        overrides["batch_size"] = base_batch * 3
-    else:
-        overrides["batch_size"] = base_batch * 4
-
-    # ── Prefill chunk size ──
-    # Larger chunks on higher-bandwidth chips
-    if chip_tier in ("Max", "Ultra"):
-        overrides["prefill_chunk_size"] = 4096
-    elif chip_tier == "Pro":
-        overrides["prefill_chunk_size"] = 2048
-    else:
-        overrides["prefill_chunk_size"] = 1024
-
-    # ── Prefix cache ──
-    # More entries on larger memory systems
-    if mem_gb <= 8:
-        overrides["prefix_cache_max_entries"] = 16
-        overrides["prefix_cache_min_prefix"] = 64
-    elif mem_gb <= 16:
-        overrides["prefix_cache_max_entries"] = 32
-        overrides["prefix_cache_min_prefix"] = 48
-    else:
-        overrides["prefix_cache_max_entries"] = 64
-        overrides["prefix_cache_min_prefix"] = 32
-
-    # ── KV quantization ──
-    # No tier turns KV quantization on: a lossy KV is an explicit user option
-    # (YUNSHU_KV_QUANT_BITS / model_settings.json), never a hardware default, so a prompt-cache
-    # hit stays identical to a miss on every tier (8 GB included).
-
-    # ── Spec decode ──
-    # N-gram spec decode is cheap — enable on 16GB+
-    if mem_gb >= 16:
-        overrides["ngram_spec_enabled"] = True
-
-    # ── SSD cache ──
-    if mem_gb <= 16:
-        overrides["ssd_cache_enabled"] = True
-        overrides["ssd_cache_max_gb"] = min(int(mem_gb), 10)
-
-    # ── Streaming ──
-    # Shorter keepalive on memory-constrained devices
-    if mem_gb <= 8:
-        overrides["stream_keepalive_interval"] = 10.0
-
-    return overrides
-
-
 def get_hardware_profile() -> dict:
     """Return a full hardware profile summary for diagnostics."""
     hw = detect_hardware()
     chip_gen, chip_tier = parse_chip_info(hw.chip_name)
-    adaptive = compute_adaptive_defaults(hw)
     return {
         "chip_name": hw.chip_name,
         "chip_generation": chip_gen,
@@ -499,8 +408,7 @@ def get_hardware_profile() -> dict:
         "mlx_device": hw.mlx_device_name,
         "os_version": hw.os_version,
         "mlx_version": get_mlx_version(),
-        "mlx_lm_version": get_mlx_lm_version(),
-        "adaptive_defaults": adaptive,
+        "mlx_vlm_version": get_mlx_vlm_version(),
     }
 
 

@@ -74,7 +74,7 @@ plan is not restorable runs without. Details and tiers: [KV cache](KV_CACHE_MATR
 
 The default is lossless bf16. Lossy options are user settings, never a default: `YUNSHU_KV_PRECISION=int8` (packed
 Qwen3.5 layer; the generic layer stores int8 codes and hands the model bf16, which saves memory only; Flash-Next refuses
-at load with an error naming the setting) and, for text-only models, `YUNSHU_KV_QUANT_BITS` (`auto`, 2, 3, 4, 8).
+at load with an error naming the setting) and, for text-only models, `YUNSHU_KV_PRECISION=auto|q2|q3|q4`.
 See [KV cache](KV_CACHE_MATRIX.md#kv-precision-options).
 
 ### Big mixture-of-experts models
@@ -99,7 +99,7 @@ gaps; the reason of every cell is in the matrix.
 | KV precision option (int8 / quantized) (`kv_precision`) | engaged | na | engaged |
 | drafter families beyond MTP / DFlash (`draft_family_coverage`) | na | engaged | partial |
 | speculative decode with concurrent rows (`spec_under_concurrency`) | engaged | engaged | engaged |
-| n-gram / suffix speculation (`ngram_spec`) | na | na | engaged |
+| n-gram speculation (`ngram_spec`) | na | na | engaged |
 | jump-forward (constrained decoding) (`jump_forward`) | engaged | engaged | engaged |
 | per-request LoRA (`lora_adapters`) | na | missing | engaged |
 | image / audio / video input (`media_input`) | engaged | engaged | engaged |
@@ -119,7 +119,6 @@ Options that choose between them (defaults read from the settings registry):
 | `YUNSHU_GENERIC_HEAD` | `off` | `off`, `request`, `default` | stable |
 | `YUNSHU_NGRAM_DEFAULT` | `False` |  | stable |
 | `YUNSHU_PLE_STORAGE` | `auto` | `auto`, `ssd`, `ssd-rows`, `memory` | stable |
-| `YUNSHU_QWEN4_PREFILL_STEP` | `2048` |  | experimental |
 | `YUNSHU_YARN_FACTOR` | `1.0` |  | stable |
 <!-- END model-table:settings-models -->
 

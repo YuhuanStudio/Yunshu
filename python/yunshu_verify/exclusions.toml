@@ -53,20 +53,12 @@ owner = "gspec"
 expires = 2026-12-31
 
 [[exclude]]
-id = "setting:YUNSHU_KV_QUANT_BITS=*"
-kind = "unit-tested"
-reason = "every documented KV quantization width selects its decode format; the test runs each of the six values"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_driver_kv_quant.py::test_text_kv_format_carries_every_documented_option", "tests/unit/test_text_on_driver.py::test_per_model_kv_quant_bits_select_int8_unless_explicitly_off"]
-
-[[exclude]]
 id = "setting:YUNSHU_KV_PRECISION=*"
 kind = "unit-tested"
-reason = "the text KV format is bf16 by default and int8 when the precision is set to int8"
+reason = "the one KV setting: bf16 by default, every documented value (int8, auto, q2, q3, q4) selects its decode format; the test runs each"
 owner = "line-verify2"
 expires = 2027-01-31
-tests = ["tests/unit/test_text_on_driver.py::test_kv_quantization_of_a_text_model_selects_its_decode_format", "tests/unit/test_text_on_driver.py::test_explicit_bf16_precision_is_the_lossless_format"]
+tests = ["tests/unit/test_driver_kv_quant.py::test_text_kv_format_carries_every_documented_option", "tests/unit/test_text_on_driver.py::test_per_model_kv_precision_selects_int8_unless_explicitly_bf16", "tests/unit/test_text_on_driver.py::test_kv_quantization_of_a_text_model_selects_its_decode_format", "tests/unit/test_text_on_driver.py::test_explicit_bf16_precision_is_the_lossless_format"]
 
 [[exclude]]
 id = "setting:YUNSHU_QUANT_MODE="
@@ -187,14 +179,6 @@ reason = "the server start passes the disk-tier cap through the environment"
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_agentic_server_start.py::test_server_env_caps_apc_disk_tier"]
-
-[[exclude]]
-id = "setting:YUNSHU_SPEC_PROPOSER=suffix"
-kind = "unit-tested"
-reason = "the suffix proposer finds the longest recurring suffix and proposes its continuation"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_suffix_proposer.py::test_propose_longest_recurring_suffix", "tests/unit/test_suffix_proposer.py::test_setting_selects_the_suffix_proposer_for_each_row"]
 
 [[exclude]]
 id = "setting:YUNSHU_MTP=true"
@@ -360,13 +344,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_SPEC_PROPOSER=ngram"
-kind = "unimplemented-gap"
-reason = "no test asserts the n-gram proposer is selected by the setting; only the suffix proposer class is tested"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "setting:YUNSHU_SPEC_TREE=*"
 kind = "unimplemented-gap"
 reason = "the tests cover the console and admin contract only; no test asserts the tree warm-up the setting selects"
@@ -442,13 +419,6 @@ expires = 2027-01-31
 id = "setting:YUNSHU_QSA_SPARSE_PREFILL=*"
 kind = "unimplemented-gap"
 reason = "no test sets the sparse QSA prefill; needs a long-context identity cell on a Qwen4 or Flash-Next checkpoint"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_QWEN4_PREFILL_STEP=*"
-kind = "unimplemented-gap"
-reason = "the test sets the value and reads it back; no test asserts the prefill step changes the arithmetic"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -1265,7 +1235,7 @@ tests = ["tests/unit/test_round_driver_media_wiring.py::test_media_prompt_maps_t
 [[exclude]]
 id = "feature:media_input@ocr"
 kind = "unimplemented-gap"
-reason = "OCR passes one image path to mlx-vlm generate and never reaches prepare_media or the driver; no OCR-capable checkpoint is in the catalog"
+reason = "OCREngine hands the image to Engine.generate as an image_url part (prepare_media, a round-driver row); no verify cell serves it yet (scripts/research/ocr_probe.py, gpuq fixpath-ocr-engaged)"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -1411,7 +1381,7 @@ expires = 2027-01-31
 [[exclude]]
 id = "feature:prefill_stride_rule@arch:flashnext"
 kind = "unimplemented-gap"
-reason = "audit 2026-11-16: test_flash_spans_are_the_grid_plus_checkpoints_only runs with chunk=CHUNK (grid 8, test_round_driver_flashnext.py:116-125); the Flash-Next production grid (YUNSHU_QWEN4_PREFILL_STEP, 2048) is not tested"
+reason = "audit 2026-11-16: test_flash_spans_are_the_grid_plus_checkpoints_only runs with chunk=CHUNK (grid 8, test_round_driver_flashnext.py:116-125); the Flash-Next production grid (Traits.prefill_step, 2048) is not tested"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4796,22 +4766,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_composed_layer.py::test_every_stage_is_called_with_the_layer_first"]
 
 [[exclude]]
-id = "exclusion:generic-rows-serial-by-state"
-kind = "unit-tested"
-tests = ["tests/unit/test_row_lockstep.py::test_a_multi_row_round_that_runs_serially_is_counted_with_its_reason"]
-reason = "rows with per-forward global state (row adapters, rope state, taps, hidden drafter, row timing) run their own call by design; the refusal reason is counted"
-owner = "line-modv2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "exclusion:generic-rows-serial-windows"
-kind = "unit-tested"
-tests = ["tests/unit/test_window_lockstep_gain.py::test_lockstep_windows_save_at_most_a_quarter_of_a_projection"]
-reason = "lockstep for S>1 windows saves at most ~24% of a projection (row-exact cost is linear in rows); measured from the frozen contract table, one upstream call per row stays"
-owner = "line-modv2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:apc_prefix_cache@ocr"
 kind = "unimplemented-gap"
 reason = "proven by a real-checkpoint research probe (scripts/research/ocr_probe.py, modv2-gap-ocr5; Flash-Next: the modm-g2c / modm-g1 apc_hit_equals_cold runs); no verify cell runs it yet"
@@ -5148,3 +5102,122 @@ reason = "shared MSL source builders of the GDN prework / decode / verify kernel
 owner = "line-modm"
 expires = 2027-01-31
 tests = ["tests/unit/test_gdn_msl.py::test_rendered_sources_are_the_recorded_byte_identical_kernels"]
+
+[[exclude]]
+id = "feature:budget_marker_strip@ocr"
+kind = "unimplemented-gap"
+reason = "engaged by code through Engine.generate (OCREngine is a served Engine row); no OCR serve has shown its counter yet (scripts/research/ocr_probe.py, gpuq fixpath-ocr-engaged)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:copy_rounds@ocr"
+kind = "unimplemented-gap"
+reason = "engaged by code through Engine.generate (OCREngine is a served Engine row); no OCR serve has shown its counter yet (scripts/research/ocr_probe.py, gpuq fixpath-ocr-engaged)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:idle_memory_return@ocr"
+kind = "unimplemented-gap"
+reason = "engaged by code through Engine.generate (OCREngine is a served Engine row); no OCR serve has shown its counter yet (scripts/research/ocr_probe.py, gpuq fixpath-ocr-engaged)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:ngram_spec@ocr"
+kind = "unimplemented-gap"
+reason = "engaged by code through Engine.generate (OCREngine is a served Engine row); no OCR serve has shown its counter yet (scripts/research/ocr_probe.py, gpuq fixpath-ocr-engaged)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:special_token_text@ocr"
+kind = "unimplemented-gap"
+reason = "engaged by code through Engine.generate (OCREngine is a served Engine row); no OCR serve has shown its counter yet (scripts/research/ocr_probe.py, gpuq fixpath-ocr-engaged)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_masked_rows@arch:flashnext"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_masked_rows@audio_in"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_masked_rows@image"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_masked_rows@ocr"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_masked_rows@omni_speech"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_masked_rows@video"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_sampled_rows@arch:flashnext"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_sampled_rows@audio_in"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_sampled_rows@image"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_sampled_rows@ocr"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_sampled_rows@omni_speech"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:pipelined_sampled_rows@video"
+kind = "unimplemented-gap"
+reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
+owner = "line-fix-path"
+expires = 2027-01-31

@@ -273,3 +273,27 @@ def test_draft_with_a_cache_that_would_wrap_proposes_nothing():
     drafter = DraftLMDrafter(Rot(TinyLM()))
     drafter.steps = 3
     assert drafter.propose(prompt(20), 4) == []
+
+
+def test_draft_lm_loads_a_checkpoint_through_the_vision_library_loader(tmp_path):
+    """DraftLM.load reads a draft checkpoint directory with mlx-vlm's loader (the text library's loader is not on the generation path):
+    the loaded language model gives the saved model's logits, a vocab other than the target's is refused, and the cache trims."""
+    import json
+
+    from mlx.utils import tree_flatten
+
+    from tests.support.round_driver_textlm_support import ARGS, VOCAB, tiny_model
+
+    model = tiny_model(seed=3)
+    (tmp_path / "config.json").write_text(json.dumps(ARGS))
+    mx.save_safetensors(str(tmp_path / "model.safetensors"), dict(tree_flatten(model.parameters())))
+    draft = DraftLM.load(str(tmp_path), target_vocab=VOCAB)
+    ids = mx.array([[1, 5, 9, 2, 7]])
+    want = model.language_model(ids)
+    want = getattr(want, "logits", want)
+    got = draft.model(ids)
+    got = getattr(got, "logits", got)
+    assert mx.array_equal(want, got)
+    assert all(c.is_trimmable() for c in draft.new_cache())
+    with pytest.raises(ValueError, match="draft model vocab"):
+        DraftLM.load(str(tmp_path), target_vocab=VOCAB + 1)

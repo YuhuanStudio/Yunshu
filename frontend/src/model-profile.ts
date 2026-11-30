@@ -119,7 +119,6 @@ export function parseProfile(card: unknown): Profile | null {
 /** Engine-wide options behind the lossless / quality-changing split. */
 export const OPTION_NAMES = [
   "YUNSHU_KV_PRECISION",
-  "YUNSHU_KV_QUANT_BITS",
   "YUNSHU_ESTREAM_RESIDENT",
   "YUNSHU_ESTREAM_PRUNE_COVERAGE",
 ] as const;
@@ -132,7 +131,6 @@ export type OptionName = (typeof OPTION_NAMES)[number];
  */
 const QUALITY_CHANGING: ReadonlySet<string> = new Set([
   "YUNSHU_KV_PRECISION",
-  "YUNSHU_KV_QUANT_BITS",
   "YUNSHU_ESTREAM_PRUNE_COVERAGE",
 ]);
 

@@ -40,7 +40,7 @@ class Proposal:
 
 @runtime_checkable
 class Drafter(Protocol):
-    """One row's draft source (n-gram / suffix, draft LM, Gemma assistant, DSpark, DFlash row, MTP head).
+    """One row's draft source (n-gram, draft LM, Gemma assistant, DSpark, DFlash row, MTP head).
 
     Declarations the driver reads: ``mode`` (the engaged-mode label the verify harness matches), ``taps`` (target
     layers whose hiddens it reads, ``LAST_HIDDEN`` for the final one), ``window`` (prompt positions of context it

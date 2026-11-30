@@ -1,4 +1,4 @@
-"""refequiv on a text-mode (mlx-lm) model: the worker took the tokenizer from ``engine._processor`` (11-23: AttributeError, no text model could be proven)."""
+"""refequiv on a text-only model: the worker took the tokenizer from ``engine._processor`` (11-23: AttributeError, no text model could be proven)."""
 
 from types import SimpleNamespace
 
@@ -7,7 +7,7 @@ import pytest
 from yunshu_verify.refequiv import worker
 
 
-def test_a_text_mode_engine_has_no_processor_and_gives_its_tokenizer():
+def test_a_text_only_engine_has_no_processor_and_gives_its_tokenizer():
     tok = object()
     assert worker.tokenizer_of(SimpleNamespace(_tokenizer=tok)) is tok
 

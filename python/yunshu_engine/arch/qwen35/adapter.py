@@ -78,10 +78,26 @@ def _prefill(
     capture_ids: Any = (),
     captured: list | None = None,
 ) -> mx.array | None:
-    return cast(
-        mx.array | None,
-        forward.lane_forward(layer.lm, seg, capture_ids=capture_ids, captured=captured),
-    )
+    kept = len(captured) if captured is not None else 0
+
+    def step() -> mx.array | None:
+        if captured is not None:
+            del captured[kept:]  # a rerun after an ANE failure starts this step's capture again
+        return cast(
+            mx.array | None,
+            forward.lane_forward(
+                layer.lm, seg, capture_ids=capture_ids, captured=captured
+            ),
+        )
+
+    # YUNSHU_ANE_FFN_SPLIT=splash: the dense FFN of this single-row prompt step is split with the Neural Engine
+    # (None runtime: the GPU runs the FFN alone); an ANE failure restores the caches and reruns the step
+    from yunshu_engine import ane_ffn_runtime
+
+    runtime = ane_ffn_runtime.runtime_of(layer.lm)
+    if runtime is None:
+        return step()
+    return cast(mx.array | None, ane_ffn_runtime.guarded(runtime, seg.cache, step))
 
 
 def _clear_verify_state(layer: Any) -> None:

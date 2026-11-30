@@ -135,6 +135,17 @@ def static_mask_only(processors) -> bool:
     )
 
 
+def pipelinable_only(processors) -> bool:
+    """Every processor is a pure function of the draw's index and the logits (``pipelinable``: logit bias, token masks with min_tokens /
+    top-n-sigma): its next draw needs nothing the host reads from the previous token, so the row keeps its queued next step (a step
+    drawn ahead counts as the next draw, in order)."""
+    return bool(processors) and all(
+        getattr(p, "pipelinable", False) is True
+        or getattr(p, "feeds_device_token", False) is True
+        for p in processors
+    )
+
+
 def draft_penalty(processors):
     """The frequency / presence penalty of a row that keeps drafting with one: the processors are static
     bans plus one ``GeneratedTokenPenalty`` (the non-thinking default ``presence_penalty`` 1.5 of the Qwen
@@ -211,6 +222,17 @@ def _report(req, lp: mx.array, tok: mx.array):
     return one(0) if n == 1 else PerRow(one(j) for j in range(n))
 
 
+def _report_arrays(draws) -> list:
+    """The device arrays of the logprob reports of ``draws`` (``(item, token, report)``): evaluated with the tokens, read back with them."""
+    out: list = []
+    for _, _, rep in draws:
+        if rep is None:
+            continue
+        if isinstance(rep, list):  # a plain row's report: [logprob, (ids, values)] arrays
+            out.extend(rep)
+    return out
+
+
 def window_penalty(penalty, logits: mx.array, window: mx.array) -> mx.array:
     """``penalty`` on a chain window's rows ``logits`` [n, V]: row j counts the committed tokens plus
     ``window[: j + 1]`` (the tokens fed up to it), the counts ``window_row`` builds, then the same
@@ -266,7 +288,7 @@ class Request:
     media: bool = (
         False  # the prompt carries media (APC checkpoints take the media rules)
     )
-    # n-gram / suffix speculation (generic layer, greedy rows; opt-in: per-request spec_decode or
+    # n-gram speculation (generic layer, greedy rows; opt-in: per-request spec_decode or
     # YUNSHU_NGRAM_DEFAULT). Ignored where the row cannot take it (``RoundDriver.ngram_ok``).
     ngram: bool = False
     # Speech row (generic layer): a ``speech_tap.SpeechTap`` collecting the Thinker accept-layer hidden rows the Talker
@@ -330,6 +352,8 @@ class _Row:
         None  # the request's SpeechTap (generic.prefill reads it from the row)
     )
     ahead_logged: bool = False
+    ahead_extra: Any = None  # the logprob report of the queued next draw (read back with its token, a step later)
+    pipelined_counted: bool = False  # the engagement counter of a pipelined row with processors counts once per row
     ahead: Any = None  # plain row: the next step's token, already queued on the device
     # (prefix, per-cache recurrent snapshots) of a row that resumed a standing reply cache no
     # checkpoint holds: republished from its own buffers when it joins (_republish_restore)
@@ -380,10 +404,9 @@ PIPELINE_BLOCKERS = {
     "ngram": "the n-gram proposer reads the emitted text",
     "force": "a forced token (thinking budget) is chosen on the host",
     "guide": "the grammar mask comes from the host-side guide state after each token",
-    "processors": "logits processors read the emitted context on the host",
+    "processors": "logits processors that read the emitted context on the host (a pure mask or bias does not: pipelinable_only)",
     "budget": "the thinking budget counts tokens on the host",
-    "sampling": "the sampler's per-token key/state is advanced on the host",
-    "logprobs": "logprob reports are read back per token",
+    "sampling": "mirostat: its state (mu) is updated from each token on the host (keyed and random-key draws are pure in the draw index: pipelined)",
     "penalty": "the penalty's counts are updated on the host after each token",
 }
 
@@ -548,6 +571,7 @@ class RoundDriver:
         self._chain_deep = 0  # its depth while it may still be running
         self._calls = 0
         self.decode_steps = 0  # telemetry since the batch last went idle
+        self.pipeline_blocked = {}  # steps since idle that did not pipeline, by blocker
         self.step_s = 0.0
         self.gap_s = 0.0
         self._t_end = 0.0
@@ -636,12 +660,11 @@ class RoundDriver:
                 "sampled_spec"
             )  # a sampled row drafts with the position-keyed sampler
         if ngram:
-            from .. import settings
             from .ngram import NgramDrafter
 
             row.ngram = (
                 self.row_drafters.make() if self.row_drafters is not None else None
-            ) or NgramDrafter(settings.get("YUNSHU_SPEC_PROPOSER"))
+            ) or NgramDrafter()
             st = getattr(req.handle, "stats", None)
             if st is not None:
                 st.spec_mode = row.ngram.mode
@@ -712,7 +735,7 @@ class RoundDriver:
         )
 
     def ngram_ok(self, req: Request) -> bool:
-        """Whether ``req`` takes the model-free n-gram / suffix drafter: the generic layer only (packed
+        """Whether ``req`` takes the model-free n-gram drafter: the generic layer only (packed
         layers keep their batch-invariant tree verify), a greedy row without guide or thinking budget,
         with windowable processors. Logprobs do not exclude a row: the draw never depends on them and a
         window reports each row through its own one-row reduction (``row_logprobs``), the plain step's bits."""
@@ -1288,10 +1311,16 @@ class RoundDriver:
         return held, idle
 
     # ── sampling ─────────────────────────────────────────────────────────
-    def _processed(self, row: _Row, lg: mx.array, first: bool) -> mx.array:
+    def _processed(
+        self, row: _Row, lg: mx.array, first: bool, feed: mx.array | None = None
+    ) -> mx.array:
+        """The request's processors over one row. ``feed``: the row's token still in flight on the device (a draw queued ahead,
+        ``_queue_ahead``); the committed context does not hold it yet, so a processor that counts the fed token takes it from here."""
         for p in row.req.processors:
             if not first and hasattr(p, "process_last_token"):
-                lg = p.process_last_token(row.context[-1], lg)
+                lg = p.process_last_token(
+                    row.context[-1] if feed is None else feed, lg
+                )
             elif not first and hasattr(p, "follow_context"):
                 lg = p.follow_context(row.context, lg)
             elif _mlx_closure(p):
@@ -1301,7 +1330,7 @@ class RoundDriver:
                 lg = p(mx.array(row.context), lg)
         return lg
 
-    def _sample(self, row: _Row, logprobs: mx.array) -> mx.array:
+    def _sample(self, row: _Row, logprobs: mx.array, ahead: int = 0) -> mx.array:
         p = row.req.sampling
         if p is None:
             return mx.argmax(logprobs, axis=-1)
@@ -1311,7 +1340,7 @@ class RoundDriver:
                 logprobs,
                 p,
                 mx.array(np.array([row.base], dtype=np.uint64)),
-                mx.array([row.generated]),
+                mx.array([row.generated + ahead]),
             )
         if row.miro is not None:
             # mirostat replaces the truncating filters (llama.cpp): only the temperature scaling reaches it
@@ -1324,10 +1353,20 @@ class RoundDriver:
             return mx.random.categorical(x, key=sub)
         return mx.random.categorical(x)
 
-    def _draw(self, items: list[Item], hidden: mx.array | None, target_logits=None):
+    def _draw(
+        self,
+        items: list[Item],
+        hidden: mx.array | None,
+        target_logits=None,
+        ahead: int = 0,
+        feeds: dict[int, mx.array] | None = None,
+    ):
         """Logits at every decode window position and the last position of a
         prompt finished this step; the row's token(s) at each. Returns
-        ``[(item, token ids array, logprob arrays or None)]``."""
+        ``[(item, token ids array, logprob arrays or None)]``. ``ahead`` is how many tokens
+        of the row are still in flight (not yet committed to ``row.generated``): a draw queued
+        ahead (``_queue_ahead``) is the row's generation index ``generated + ahead``, so a keyed
+        draw is the one the serial step would make."""
         pick: list[int] = []
         outs = []
         for it in items:
@@ -1446,7 +1485,7 @@ class RoundDriver:
                     x = x.astype(mx.float32)
                 lp = row_logprobs(x)
                 tok = row.keyed.sample_positions(
-                    lp, list(range(row.generated, row.generated + n))
+                    lp, list(range(row.generated + ahead, row.generated + ahead + n))
                 )
                 draws.append((it, tok, _report(req, _report_lp(req, lp, x), tok)))
                 continue
@@ -1454,12 +1493,17 @@ class RoundDriver:
                 # already processed above (or nothing to apply): every row of the window
                 x = lg[off : off + n]
             else:
-                x = self._processed(row, lg[off : off + 1], first=it.kind == "p")
+                x = self._processed(
+                    row,
+                    lg[off : off + 1],
+                    first=it.kind == "p",
+                    feed=feeds.get(id(row)) if feeds else None,
+                )
             if row.base is not None and self.dflash is None:
                 # DFlash matches the shared batch: retain bf16 normalization (the token never depends on logprobs)
                 x = x.astype(mx.float32)
             lp = row_logprobs(x)
-            tok = self._sample(row, lp)
+            tok = self._sample(row, lp, ahead)
             draws.append((it, tok, _report(req, _report_lp(req, lp, x), tok)))
         return draws
 
@@ -1552,13 +1596,15 @@ class RoundDriver:
             if not self.rows:
                 logger.info(
                     "round driver idle: %d decode steps (%d pipelined), %.1f ms in a step, "
-                    "%.1f ms between steps",
+                    "%.1f ms between steps; not pipelined by blocker: %s",
                     self.decode_steps,
                     self.ahead_steps,
                     self.step_s * 1e3 / self.decode_steps,
                     self.gap_s * 1e3 / self.decode_steps,
+                    dict(self.pipeline_blocked) or "none",
                 )
                 self.ahead_steps = 0
+                self.pipeline_blocked = {}
                 self.decode_steps, self.step_s, self.gap_s, self._t_end = (
                     0,
                     0.0,
@@ -2253,6 +2299,7 @@ class RoundDriver:
         0  # steps whose MTP head prompt prefill stayed queued past the first token
     )
     ahead_steps = 0  # decode steps taken from a queued next step (pipelined plain rows)
+    pipeline_blocked: dict[str, int]  # steps since idle that did not pipeline, by blocker (set in __init__)
     _open = (
         False  # the decode set holds the queued next step's forward, not yet committed
     )
@@ -2269,12 +2316,13 @@ class RoundDriver:
             "force": any(r.force for r in rows),
             "guide": any(r.req.guide is not None for r in rows),
             "processors": any(
-                r.req.processors and not static_mask_only(r.req.processors)
+                r.req.processors
+                and not static_mask_only(r.req.processors)
+                and not pipelinable_only(r.req.processors)
                 for r in rows
             ),
             "budget": any(r.req.budget is not None for r in rows),
-            "sampling": any(r.req.sampling is not None for r in rows),
-            "logprobs": any(r.req.logprobs for r in rows),
+            "sampling": any(r.req.sampling is not None and r.miro is not None for r in rows),
             "penalty": any(r.penalty is not None for r in rows),
         }
         assert checks.keys() == PIPELINE_BLOCKERS.keys()
@@ -2284,9 +2332,22 @@ class RoundDriver:
         """Plain decode rows (greedy, one token per row and step) queue step N+1 before reading step N,
         as the stock loop's ``async_eval`` of the next step: nothing host-side can change the next token."""
         blockers = self._pipeline_blockers()
+        for name in blockers:
+            self.pipeline_blocked[name] = self.pipeline_blocked.get(name, 0) + 1
         if blockers and len(self.rows) == 1 and not self.rows[0].ahead_logged:
             self.rows[0].ahead_logged = True
             logger.info("round driver: row not pipelined: %s", ",".join(blockers))
+        if not blockers:
+            for r in self.rows:
+                if (
+                    r.req.processors or r.req.sampling is not None
+                ) and not r.pipelined_counted:
+                    r.pipelined_counted = True
+                    engagement.count(
+                        "pipelined_sampled_rows"
+                        if r.req.sampling is not None
+                        else "pipelined_masked_rows"
+                    )
         return not blockers
 
     def _close_open(self, survivors: bool) -> None:
@@ -2320,9 +2381,9 @@ class RoundDriver:
             list[int], mx.concatenate([r.ahead.reshape(-1) for r in rows]).tolist()
         )
         for row, tok in zip(rows, toks, strict=True):
-            row.ahead = None
+            extra, row.ahead, row.ahead_extra = row.ahead_extra, None, None
             self.ahead_steps += 1
-            self._emit(row, [tok], None, events)
+            self._emit(row, [tok], extra, events)
         self._close_open(any(not r.finished for r in rows))
         gone = [r for r in rows if r.finished]
         self.rows = [r for r in self.rows if not r.finished]
@@ -2350,23 +2411,28 @@ class RoundDriver:
         (-12% decode at 8K on Qwen2.5-3B, growing with context)."""
         self._close_open(True)
         if not any(r.generated + 2 <= r.req.max_tokens for r in rows):
-            mx.async_eval(*[d[1] for d in draws])
+            mx.async_eval(*[d[1] for d in draws], *_report_arrays(draws))
             return
         mx.async_eval(
-            *[d[1] for d in draws]
+            *[d[1] for d in draws], *_report_arrays(draws)
         )  # step N runs while step N+1's graph is built
         tokens = mx.concatenate([d[1].reshape(-1) for d in draws]).astype(mx.int32)
         hidden = self._forward(rows, [1] * len(rows), tokens)
         self._open = True
         items = [Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
-        for row, (_, tok, _) in zip(rows, self._draw(items, hidden), strict=True):
+        feeds = {id(r): d[1].reshape(-1) for r, d in zip(rows, draws, strict=True)}
+        nxt = self._draw(items, hidden, ahead=1, feeds=feeds)
+        for row, (_, tok, rep) in zip(rows, nxt, strict=True):
             row.ahead = tok
-        mx.async_eval(*[r.ahead for r in rows])
+            row.ahead_extra = rep
+        mx.async_eval(*[r.ahead for r in rows], *_report_arrays(nxt))
 
     def _decode_step(self) -> list[Event]:
+        # Pipelining is decided HERE, once, for every layer kind and batch type, before any layer-specific step (a DFlash
+        # batch included): a step that does not pipeline logs and counts its blocker (``_pipeline_ok``), never silently.
+        plain = self._pipeline_ok()
         if self.dflash is not None:
             return cast(list[Event], self.dflash.step(self))
-        plain = self._pipeline_ok()
         queued = [r.ahead is not None for r in self.rows]
         if any(queued) and not (plain and all(queued)):
             return self._settle_ahead()
@@ -2399,9 +2465,12 @@ class RoundDriver:
             items = [Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
             if all(r.ahead is not None for r in rows):
                 # the previous step queued this step's forward: its tokens are the rows' next tokens
-                draws = [(it, r.ahead, None) for it, r in zip(items, rows, strict=True)]
+                draws = [
+                    (it, r.ahead, r.ahead_extra) for it, r in zip(items, rows, strict=True)
+                ]
                 for r in rows:
                     r.ahead = None
+                    r.ahead_extra = None
                 self.ahead_steps += 1
             else:
                 tokens = mx.array([r.pending for r in rows], dtype=mx.int32)

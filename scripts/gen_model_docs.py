@@ -87,7 +87,6 @@ BLOCKS["settings-models"] = (
         "YUNSHU_GENERIC_HEAD",
         "YUNSHU_NGRAM_DEFAULT",
         "YUNSHU_PLE_STORAGE",
-        "YUNSHU_QWEN4_PREFILL_STEP",
         "YUNSHU_YARN_FACTOR",
     ),
 )
@@ -96,7 +95,6 @@ BLOCKS["settings-kv"] = (
     "settings",
     (
         "YUNSHU_KV_PRECISION",
-        "YUNSHU_KV_QUANT_BITS",
         "YUNSHU_APC_DISK",
         "YUNSHU_APC_WARM",
         "YUNSHU_APC_MEMORY_GB",
@@ -121,7 +119,7 @@ LABELS = {
     "kv_precision": "KV precision option (int8 / quantized)",
     "draft_family_coverage": "drafter families beyond MTP / DFlash",
     "spec_under_concurrency": "speculative decode with concurrent rows",
-    "ngram_spec": "n-gram / suffix speculation",
+    "ngram_spec": "n-gram speculation",
     "jump_forward": "jump-forward (constrained decoding)",
     "lora_adapters": "per-request LoRA",
     "media_input": "image / audio / video input",

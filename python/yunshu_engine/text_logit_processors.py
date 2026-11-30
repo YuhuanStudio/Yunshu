@@ -114,6 +114,10 @@ class GeneratedTokenPenalty:
     on the same ``[1, V]`` row, so speculation on equals speculation off bit for bit.
     """
 
+    # the counts live on the device and take the fed token as a device array: a draw queued ahead feeds the token of the step in
+    # flight without reading it back (round_driver.pipelinable_only)
+    feeds_device_token = True
+
     def __init__(self, frequency_penalty: float, presence_penalty: float):
         self.fp = float(frequency_penalty or 0.0)
         self.pp = float(presence_penalty or 0.0)
@@ -128,6 +132,8 @@ class GeneratedTokenPenalty:
 
     @staticmethod
     def _add(cnt: mx.array, ids) -> mx.array:
+        if isinstance(ids, mx.array):  # a sampled token still on the device: always inside the vocabulary
+            return cnt.at[ids.reshape(-1).astype(mx.int32)].add(1.0)
         ids = _in_range(ids, cnt.shape[0])
         if not ids:
             return cnt
@@ -145,7 +151,8 @@ class GeneratedTokenPenalty:
         return logits  # the prompt pass: nothing generated yet
 
     def process_last_token(self, token: int, logits: mx.array) -> mx.array:
-        self._cnt = self._add(self._counts(logits.shape[-1]), [int(token)])
+        fed = token if isinstance(token, mx.array) else [int(token)]
+        self._cnt = self._add(self._counts(logits.shape[-1]), fed)
         return self._apply(self._cnt, logits)
 
     def window_row(self, fed, logits: mx.array) -> mx.array:

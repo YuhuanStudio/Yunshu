@@ -74,7 +74,7 @@ class RowInvariantHyperConnection:
 def install(language_model: Any) -> int:
     """Own every ``HyperConnection`` module of ``language_model`` with the row-invariant window ``apply_branch``
     (idempotent); the number of modules this call took. 0 when the model has none or mlx-vlm has no DeepSeek-V4.
-    ``language_model`` must expose ``named_modules()`` (an ``nn.Module``, or the ``TextLM`` wrapper that delegates to one): an object
+    ``language_model`` must expose ``named_modules()`` (an ``nn.Module``): an object
     without it raises AttributeError instead of counting as "no hyper-connection modules"."""
     try:
         hc = _upstream()

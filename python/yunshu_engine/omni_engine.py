@@ -388,10 +388,15 @@ class OmniEngine:
         cancel: threading.Event | None = None,
         video_path: str | None = None,
         cache_store: bool = True,
+        history: list[dict] | None = None,
+        sampling: dict | None = None,
     ) -> AsyncIterator[OmniChunk]:
         """Stream Thinker text + Talker audio for one turn (concurrent turns are concurrent driver rows).
         Setting ``cancel`` stops the generation before its next step. ``cache_store=False`` (the
         ``X-Yunshu-Cache-Store: off`` header): the Thinker row looks its prefix up and stores nothing.
+        ``history`` holds the earlier turns (``{"role": "user" | "assistant", "content": str}``), so a conversation keeps its
+        context and its prefix reuses the APC; ``sampling`` (temperature, top_p, top_k, min_p, seed) is the Thinker row's
+        own sampler, greedy when absent.
 
         Yields OmniChunks: text fragments, then audio chunks, then a final
         ``done`` chunk with latency stats.
@@ -408,17 +413,18 @@ class OmniEngine:
         )
         conv = self._neutralized(
             [
+                *[{"role": m["role"], "content": m["content"]} for m in history or ()],
                 {
                     "role": "user",
                     "content": _build_content(text, image_path, audio_path, video_path),
-                }
+                },
             ]
         )
         start = loop.time()
         first_audio: float | None = None
         audio_samples = 0
         async for kind, data in self._iter_materialized(
-            conv, spk, tmax, cancel, cache_store
+            conv, spk, tmax, cancel, cache_store, sampling
         ):
             now = loop.time() - start
             if kind == "text":
@@ -455,10 +461,13 @@ class OmniEngine:
         tmax: int,
         cancel: threading.Event | None = None,
         cache_store: bool = True,
+        sampling: dict | None = None,
     ):
         """Yield (kind, cpu_data): str text, float32 numpy audio. The Thinker is a round-driver row; the Talker and
         code2wav run on the MLX thread between decode rounds."""
-        async for item in self._iter_driver(conv, spk, tmax, cancel, cache_store):
+        async for item in self._iter_driver(
+            conv, spk, tmax, cancel, cache_store, sampling
+        ):
             yield item
 
     def _prepare_driver(self, conv: list[dict], with_tap: bool = True):
@@ -510,7 +519,7 @@ class OmniEngine:
     ) -> str:
         """The words spoken in ``audio_path``, from the Thinker that already hears audio (a driver row, no speech tap, no Talker)."""
         import mlx.core as mx
-        from mlx_lm.generate import generation_stream
+        from .mlx_executor import generation_stream
 
         await self.aload()
         loop = asyncio.get_running_loop()
@@ -526,7 +535,7 @@ class OmniEngine:
         ]
 
         def _prep():
-            with mx.stream(generation_stream):
+            with mx.stream(generation_stream()):
                 return self._prepare_driver(conv, with_tap=False)
 
         _, ids, pkw, _ = await loop.run_in_executor(ex, _prep)
@@ -556,10 +565,11 @@ class OmniEngine:
         tmax: int,
         cancel: threading.Event | None = None,
         cache_store: bool = True,
+        sampling: dict | None = None,
     ):
         """The Thinker as a round-driver row, then the Talker + code2wav on the MLX thread (``omni_talker``)."""
         import mlx.core as mx
-        from mlx_lm.generate import generation_stream
+        from .mlx_executor import generation_stream
 
         from . import engagement
         from .omni_talker import scatter_hidden, talker_audio_stream, thinker_ids
@@ -568,7 +578,7 @@ class OmniEngine:
         ex = getattr(self._runner, "_executor", None) or self._get_executor()
 
         def _prep():
-            with mx.stream(generation_stream):
+            with mx.stream(generation_stream()):
                 return self._prepare_driver(conv)
 
         input_ids, ids, pkw, tap = await loop.run_in_executor(ex, _prep)
@@ -585,12 +595,12 @@ class OmniEngine:
                 async for t in self._runner.aiter_tokens(
                     ids,
                     max_tokens=tmax,
-                    temperature=0.0,
                     prompt_kwargs=pkw,
                     cancel_event=event,
                     speech_tap=tap,
                     allow_draft=False,
                     logits_processors=self._thinker_processors(),
+                    **{"temperature": 0.0, **(sampling or {})},
                 ):
                     out.append(int(t))
                     queue.put_nowait(int(t))
@@ -634,7 +644,7 @@ class OmniEngine:
                 yield ("text", tail)
 
             def _start():
-                with mx.stream(generation_stream):
+                with mx.stream(generation_stream()):
                     seq = mx.concatenate(
                         [input_ids, mx.array(generated, dtype=input_ids.dtype)[None]],
                         axis=1,
@@ -664,7 +674,7 @@ class OmniEngine:
             idle = object()
 
             def _step():
-                with mx.stream(generation_stream):
+                with mx.stream(generation_stream()):
                     try:
                         wav = next(gen)
                     except StopIteration:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import ctypes
+import inspect
 import json
 import os
 import sys
@@ -222,7 +223,7 @@ def prompt_of(tokenizer, ctx: int) -> str:
 
 
 def tokenizer_of(engine) -> Any:
-    """The served tokenizer: a VLM engine keeps it on its processor, a text-mode (mlx-lm) engine has no processor and exposes ``_tokenizer``."""
+    """The served tokenizer: a VLM engine keeps it on its processor, a text-only engine has no processor and exposes ``_tokenizer``."""
     proc = getattr(engine, "_processor", None)
     tok = getattr(proc, "tokenizer", None) or getattr(engine, "_tokenizer", None)
     if tok is None:
@@ -233,7 +234,7 @@ def tokenizer_of(engine) -> Any:
 
 
 def is_text_checkpoint(model: str) -> bool:
-    """True for a text-only checkpoint, which model_manager serves with ``text_mode=True`` (the same call the server makes)."""
+    """True for a text-only checkpoint (what trees from before the text-mode removal serve with ``text_mode=True``)."""
     from yunshu_engine.model_manager import ModelType, _detect_model_type
 
     return _detect_model_type(model) == ModelType.LLM
@@ -267,11 +268,12 @@ async def run(args) -> int:
     set_setting("APC_MEMORY_GB", 1.0)
     # the probe prompt is the same text in every process: a persistent SSD tier (the user config) would serve a later process from the earlier one's checkpoints
     set_setting("APC_DISK", False)
-    text = is_text_checkpoint(args.model)
-    engine = (
-        VLMEngine(args.model, EngineConfig(prefill_step_size=2048), text_mode=True)
-        if text
-        else VLMEngine(args.model, EngineConfig(prefill_step_size=2048))
+    # tool code, not product compatibility: a tree from before the text-mode removal serves a text checkpoint only with text_mode=True
+    takes_text_mode = "text_mode" in inspect.signature(VLMEngine.__init__).parameters
+    engine = VLMEngine(
+        args.model,
+        EngineConfig(prefill_step_size=2048),
+        **({"text_mode": True} if takes_text_mode and is_text_checkpoint(args.model) else {}),
     )
     await engine.start()
     tok = tokenizer_of(engine)

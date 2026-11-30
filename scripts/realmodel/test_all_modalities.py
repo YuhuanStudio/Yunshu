@@ -351,7 +351,7 @@ def test_llm_engine():
     from yunshu_engine.engine import Engine
 
     async def _test():
-        engine = Engine(MODELS["llm"], text_mode=True)
+        engine = Engine(MODELS["llm"])
         t0 = time.time()
         await engine.start()
         print(f"Engine loaded in {time.time() - t0:.1f}s")

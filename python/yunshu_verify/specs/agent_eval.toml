@@ -1,7 +1,7 @@
 # Generated multi-turn agent evaluation (F18) and tool-dependency chains (F19) against the served model. Not nightly: a few dozen
 # short turns per cell, but the pass-rate floors (min_pass) need a real model and a first full run to tune.
 # TTFT is reported, never judged, so the cells are not timing cells (they may run on the helper Mac for correctness).
-# The KV-quant chain cell is lossy by design (YUNSHU_KV_QUANT_BITS=8): its own cell, its own metric names (…@kv8), never merged
+# The KV-quant chain cell is lossy by design (YUNSHU_KV_PRECISION=int8): its own cell, its own metric names (…@kv8), never merged
 # with the lossless numbers; it restarts the server with the setting (cells with the same env share one server).
 # min_pass 0.9 (11-25, first real runs b47): Qwen3.8-27B and Flash-Next both scored 12/12 on all six cells (valid tool calls 20/20 and
 # 45/45, no leaked markup, no out-of-order calls, chain depths 2/3/4/6 all 3/3, kv8 identical to lossless; TTFT median 0.42-0.76 s).
@@ -34,7 +34,7 @@ pad_tokens = 300
 min_pass = 0.9
 
 [cell.agent_eval_chains_kv8]
-covers = ["setting:YUNSHU_KV_QUANT_BITS=*"]
+covers = ["setting:YUNSHU_KV_PRECISION=*"]
 level = "L1"
 kind = "agent_eval"
 target = ["server"]
@@ -46,4 +46,4 @@ depths = [2, 3, 4, 6]
 chains_per_depth = 3
 pad_tokens = 300
 min_pass = 0.9
-env = { YUNSHU_KV_QUANT_BITS = "8" }
+env = { YUNSHU_KV_PRECISION = "int8" }

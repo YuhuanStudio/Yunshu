@@ -86,7 +86,6 @@
  "yunshu_engine/arch/formats/engine_kind.py:ASSISTANT_VLM_PREFIX": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/arch/generic/deepseek_v4_chat.py:END": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/arch/generic/deepseek_v4_chat.py:START": "unreviewed: PM-SWEEP-411 baseline",
- "yunshu_engine/arch/qwen35/dflash_tree.py:BEAM": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/arch/qwen35/dflash_tree.py:CHILDREN": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/arch/qwen35/dflash_tree.py:EDGE": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/arch/qwen35/dflash_tree.py:NODES": "unreviewed: PM-SWEEP-411 baseline",

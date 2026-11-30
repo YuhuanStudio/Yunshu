@@ -303,29 +303,14 @@ class DraftVocab:
 
     def argmax(self, hidden: mx.array) -> mx.array:
         """Greedy token ids for ``hidden`` [..., D], shaped like an argmax over
-        full-vocabulary logits [..., V]."""
-        if self.full:
+        full-vocabulary logits [..., V]. The same readout the DFlash lattice takes its top-k
+        from (``logits_subset``): one implementation, the first maximum wins a tie."""
+        subset = self.logits_subset(hidden)
+        if subset is None:
             return self.fallback(hidden)
-        engagement.count("draft_vocab")
-        lead = hidden.shape[:-1]
-        x = hidden.reshape(-1, hidden.shape[-1])
-        logits = self._matmul(x, self.rows)
-        pick = mx.argmax(logits, axis=-1)
-        best = mx.take(self.ids, pick).astype(mx.int32)
-        chunks = []
-        if self.script and self._script is not None:
-            chunks.append(self._script)
-        if self.extra_ids is not None and self.extra_rows is not None:
-            chunks.append((self.extra_ids, self.extra_rows))
-        if chunks:
-            top = mx.max(logits, axis=-1)
-            for c_ids, c_rows in chunks:
-                c_logits = self._matmul(x, c_rows)
-                c_top = mx.max(c_logits, axis=-1)
-                c_best = mx.take(c_ids, mx.argmax(c_logits, axis=-1)).astype(mx.int32)
-                best = mx.where(c_top > top, c_best, best)
-                top = mx.maximum(top, c_top)
-        return best.reshape(lead)
+        logits, ids = subset
+        best = mx.take(ids, mx.argmax(logits, axis=-1)).astype(mx.int32)
+        return best.reshape(hidden.shape[:-1])
 
 
 def install(

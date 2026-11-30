@@ -336,10 +336,9 @@ export function ModelProfile({
 
 const OPTION_KEYS: Record<
   OptionName,
-  "kvPrecision" | "kvQuant" | "resident" | "prune"
+  "kvPrecision" | "resident" | "prune"
 > = {
   YUNSHU_KV_PRECISION: "kvPrecision",
-  YUNSHU_KV_QUANT_BITS: "kvQuant",
   YUNSHU_ESTREAM_RESIDENT: "resident",
   YUNSHU_ESTREAM_PRUNE_COVERAGE: "prune",
 };

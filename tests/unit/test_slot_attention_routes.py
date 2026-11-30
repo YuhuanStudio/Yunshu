@@ -44,7 +44,7 @@ def test_batch_attend_picks_the_tile_family_and_keeps_a_masked_sdpa_for_non_bf16
         "if not slots.int8 and (queries.dtype != mx.bfloat16 or keys.dtype != mx.bfloat16):"
         in f
     )
-    assert "FALLBACK_HITS[0] += 1" in f and "mask=mask[:, None, :, :]" in f
+    assert 'fallbacks.record(' in f and '"ragged_attention_dtype"' in f and "mask=mask[:, None, :, :]" in f
 
 
 def test_dense_lane_attention_tile_condition():

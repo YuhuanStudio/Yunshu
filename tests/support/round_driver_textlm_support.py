@@ -1,4 +1,7 @@
-"""Shared helpers of test_round_driver_textlm.py (moved to tests/support so other test modules do not import a test module)."""
+"""Shared helpers of test_round_driver_textlm.py (moved to tests/support so other test modules do not import a test module).
+
+A tiny text model is an mlx-vlm text model (``mlx_vlm.models.llama.Model``: ``language_model``, ``get_input_embeddings``): the
+class every text-only checkpoint loads as."""
 
 from __future__ import annotations
 
@@ -27,10 +30,10 @@ ARGS = dict(
 
 
 def tiny_model(seed: int = 0):
-    from mlx_lm.models import llama
+    from mlx_vlm.models import llama
 
     mx.random.seed(seed)
-    model = llama.Model(llama.ModelArgs(**ARGS))
+    model = llama.Model(llama.ModelConfig(**ARGS))
     mx.eval(model.parameters())
     return model
 

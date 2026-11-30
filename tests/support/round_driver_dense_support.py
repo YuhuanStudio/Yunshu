@@ -9,9 +9,6 @@ mx = pytest.importorskip("mlx.core")
 from tests.support.driver_layers import layer  # noqa: E402
 from tests.support.round_driver_textlm_support import prompt  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
-from yunshu_engine.round_driver import (  # noqa: E402
-    textlm,  # noqa: E402
-)
 from yunshu_engine.round_driver.layer import (  # noqa: E402
     language_model,
 )
@@ -41,10 +38,10 @@ def cpu_device():
 
 
 def tiny_dense(seed: int = 0):
-    from mlx_lm.models import llama
+    from mlx_vlm.models import llama
 
     mx.random.seed(seed)
-    model = llama.Model(llama.ModelArgs(**ARGS))
+    model = llama.Model(llama.ModelConfig(**ARGS))
     mx.eval(model.parameters())
     return model
 
@@ -65,7 +62,7 @@ def _prefilled(model, prompt_ids):
     """A decoding row as the driver hands it to the batch: its own prompt cache holding the whole prompt."""
     from types import SimpleNamespace
 
-    lm = textlm.TextLM(model)
+    lm = model.language_model
     cache = lm.make_cache()
     lm(mx.array(prompt_ids, dtype=mx.int32)[None], cache=cache)
     mx.eval([c.keys for c in cache])

@@ -1,7 +1,7 @@
 """tree_verify.reserve_decode: attention caches grow in large steps while decoding."""
 
 import mlx.core as mx
-from mlx_lm.models.cache import ArraysCache, KVCache, RotatingKVCache
+from mlx_vlm.models.cache import ArraysCache, KVCache, RotatingKVCache
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
 

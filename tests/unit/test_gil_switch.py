@@ -46,7 +46,8 @@ def test_engine_load_applies_the_setting(monkeypatch, tmp_path):
 
     old = sys.getswitchinterval()
     monkeypatch.setattr(gil_switch, "_original", None)
-    eng = Engine("gil-test", text_mode=True)
+    eng = Engine("gil-test")
+    eng._text_only = True
     eng._model = object()
     eng._config = {}
     eng._model_path = str(tmp_path)

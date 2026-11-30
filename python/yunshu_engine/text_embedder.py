@@ -71,7 +71,7 @@ class TextEmbedder:
             # engine's own load-path resolution (line 1203-1206).
             if cand and not _os.path.isdir(cand):
                 try:
-                    from mlx_lm.utils import hf_repo_to_path
+                    from yunshu_engine.checkpoint_kind import hf_repo_to_path
 
                     cand = str(hf_repo_to_path(self.model_name))
                 except Exception:

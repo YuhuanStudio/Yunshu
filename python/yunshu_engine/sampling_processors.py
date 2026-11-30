@@ -79,6 +79,8 @@ class Fp32LogitsProcessor:
     that ask for logprobs (those already leave the fused greedy step).
     """
 
+    pipelinable = True  # an elementwise cast: nothing from the host (round_driver.pipelinable_only)
+
     def __call__(self, tokens: mx.array, logits: mx.array) -> mx.array:
         return logits.astype(mx.float32)
 
@@ -98,6 +100,7 @@ class LogitBiasProcessor:
     """
 
     context_free = True
+    pipelinable = True  # a constant add: the row keeps its queued next step (round_driver.pipelinable_only)
     # the bias is a constant per id: a speculative window applies it to every row
     # (``pure_at``), as a plain row does, so a row that carries it still drafts
     is_static = True
@@ -158,6 +161,10 @@ class TokenMaskProcessor:
     """suppress_tokens / min_tokens / ignore_eos / top-nσ as one per-row
     logits processor (first token via ``__call__``, later tokens via
     ``process_last_token``, counting only generated tokens)."""
+
+    # a pure function of the draw's index and the logits (min_tokens counts draws, which the driver makes in order, one per step,
+    # whether the step is queued ahead or not): the row keeps its queued next step (round_driver.pipelinable_only)
+    pipelinable = True
 
     def __init__(
         self,

@@ -28,7 +28,7 @@ async def cycle(path: str) -> tuple[int, int, int]:
     from yunshu_engine.engine import Engine
 
     before = active()
-    eng = Engine(path, text_mode=True)
+    eng = Engine(path)
     await eng.start()
     ids = eng._tokenizer.encode("hello there, how are you today?")
     list(eng._batch_runner.iter_tokens(ids, max_tokens=8, stats=RunStats(), allow_draft=False))

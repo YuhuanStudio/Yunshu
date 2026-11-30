@@ -751,21 +751,32 @@ async def kernel_fallbacks(request: Request) -> dict[str, Any]:
 
 @router.get("/ssd-cache")
 async def ssd_cache_stats(request: Request) -> dict[str, Any]:
-    """SSD KV cache statistics across all loaded engines."""
+    """SSD tier of the prefix cache (APC) of every loaded engine: bytes, cap, queued writes, hits, writes, extra tiers."""
     registry = request.app.state.registry
     _check_permission(request)
 
-    engines = _collect_engines(registry)
     results = []
-    for model_id, engine in engines:
-        ssd = None
-        # Fast-path prefix-cache SSD store.
-        cache = getattr(engine, "_kv_prefix_cache", None)
-        if cache is not None:
-            ssd = getattr(cache, "_ssd_store", None)
-        if ssd is not None:
-            stats: dict = getattr(ssd, "get_stats", lambda: {})()
-            results.append({"model_id": model_id, **stats})
+    for model_id, engine in _collect_engines(registry):
+        snap_fn = getattr(engine, "apc_snapshot", None)
+        snap = snap_fn() if callable(snap_fn) else None
+        if not snap or snap.get("disk_max_bytes") is None:
+            continue
+        results.append(
+            {
+                "model_id": model_id,
+                **{
+                    key: snap.get(key)
+                    for key in (
+                        "disk_bytes",
+                        "disk_max_bytes",
+                        "disk_pending_bytes",
+                        "disk_hits",
+                        "disk_writes",
+                        "storage_tiers",
+                    )
+                },
+            }
+        )
     if not results:
         return {"active": False}
     return {"active": True, "models": results}

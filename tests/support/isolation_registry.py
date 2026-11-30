@@ -27,6 +27,8 @@ GATED: dict[str, str] = {
     "the target verifies every draft so no family's output depends on them (spec on == spec off, identity gates)",
     "kernels/sdpa_chunk.py::install": "output-preserving by construction: row chunks of the stock fallback, bitwise equal to stock for every family "
     "(test_sdpa_chunk: causal / array masks / sinks); default off (YUNSHU_SDPA_CHUNK), pre-NAX GPUs only, so no family sees different arithmetic",
+    "upstream_fixes.py::install": "five mlx-vlm text classes (gemma3 LanguageModel.sanitize, qwen3_next / kimi_linear / lfm2_moe / minicpm3 forwards) patched to the text-library arithmetic: each class is used only by its own family, "
+    "so no other family's arithmetic changes; sweep judges them bitwise against the reference (test_upstream_fixes, test_text_family_sweep)",
     "kernels/gdn_qk_eps.py::install_lossless_default": "one call, at round-driver start; replaces mlx_vlm Qwen3_5GatedDeltaNet._normalize_qk "
     "(shared by Qwen3.5 / 27B and Flash-Next) with the pre-upgrade eps form = Yunshu's pinned arithmetic for every family on that class; "
     "render / qk_norm_kind never install (test_gdn_qk_eps_no_side_effect); isolation matrix qwen35 / flashnext pairwise bit-identical",
@@ -109,6 +111,7 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     "kernels/omlx/packed_linear.py::apply": (GLOBAL, _VERIFIER),
     "kernels/omlx/verify_qmm.py::_patch_verify_layer_flush": (GLOBAL, _VERIFIER),
     "kernels/attn_prefill.py::_install": (GLOBAL, "mlx_vlm.models.qwen3_5.language.scaled_dot_product_attention is a module-level function; shape-gated and bit-identical to stock outside split mode"),
+    "upstream_fixes.py::install": (STATELESS, "class-level patches of five upstream mlx-vlm classes, each used only by its own family and carrying no state two loads could disagree on (vendor.json tracks them)"),
     "kernels/gdn_qk_eps.py::install_lossless_default": (GLOBAL, "deliberate: Yunshu's pinned q/k epsilon for every family on the class; the fused kernels measure the installed function (a per-instance form would silently change their constants)"),
     "kernels/sdpa_chunk.py::install": (STATELESS, "output-preserving row chunks of the stock fallback; default off"),
     "kernels/window_rows.py::install": (GLOBAL, "patches nn.Linear / QuantizedLinear / Embedding.as_linear / mx.fast.scaled_dot_product_attention, shared by every model in the process; a pass-through outside a window scope and for unmarked modules (per-instance mark), so it cannot be instance-composed"),

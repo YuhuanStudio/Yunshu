@@ -487,7 +487,7 @@ def run_dflash(a, mx, tracer):
     )
     from probe_wide_verify import setup
 
-    from yunshu_engine.arch.qwen35 import dflash_context, dflash_tree
+    from yunshu_engine.arch.qwen35 import dflash_context, dflash_plan, dflash_tree
 
     model, lm, _ids = setup(str(a.model))
     drafter, kind = load_drafter(str(a.drafter))
@@ -503,7 +503,7 @@ def run_dflash(a, mx, tracer):
 
     def step(prev):
         lat = dflash_tree.compute_lattice_gpu(drafter, 1000, hid, cache, 7)
-        t, p = dflash_tree.search_tree(lat, 15)
+        t, p = dflash_plan.search_tree(lat, 15)
         return mx.concatenate(
             [t.reshape(-1).astype(mx.float32), p.reshape(-1).astype(mx.float32)]
         )

@@ -24,7 +24,7 @@ import os
 import tempfile
 import threading
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlparse
 
 import numpy as np
@@ -257,14 +257,35 @@ async def preload_and_warmup(registry: EngineRegistry) -> None:
         )
 
 
+class OmniHistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., max_length=8000)
+
+
 class OmniSpeechRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
     speaker: str | None = None  # Ethan | Chelsie | Aiden | ...
     thinker_max_new_tokens: int | None = Field(default=None, ge=0, le=512)
+    # Earlier turns of the conversation (text), oldest first; the Thinker prefills them (prefix cache) before this turn.
+    history: list[OmniHistoryTurn] | None = Field(default=None, max_length=64)
+    # The Thinker row's own sampler (greedy when temperature is absent or 0); Talker audio follows the sampled text.
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, gt=0.0, le=1.0)
+    top_k: int | None = Field(default=None, ge=0)
+    min_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    seed: int | None = None
     # Multimodal INPUT: a local file path, a data: URI (base64), or an http(s) URL.
     image_path: str | None = None
     audio_path: str | None = None
     video_path: str | None = None
+
+    def sampling(self) -> dict[str, float | int]:
+        """The Thinker sampler the request asked for (only the fields it set)."""
+        got = {
+            k: getattr(self, k)
+            for k in ("temperature", "top_p", "top_k", "min_p", "seed")
+        }
+        return {k: v for k, v in got.items() if v is not None}
 
 
 def _pcm16_b64(wav_f32: np.ndarray) -> str:
@@ -326,6 +347,8 @@ async def omni_speech_stream(
                 video_path=video_path,
                 speaker=req.speaker,
                 thinker_max_new_tokens=req.thinker_max_new_tokens,
+                history=[t.model_dump() for t in req.history or ()],
+                sampling=req.sampling(),
                 cancel=cancel,
                 cache_store=not cache_store_off(
                     request.headers.get(CACHE_STORE_HEADER)

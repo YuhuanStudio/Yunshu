@@ -20,7 +20,6 @@ from tests.support.round_driver_textlm_support import (  # noqa: E402
     run,
     tiny_model,
 )
-from yunshu_engine.round_driver import textlm  # noqa: E402
 from yunshu_engine.round_driver.lora import RowLoRABank  # noqa: E402
 
 
@@ -45,7 +44,7 @@ def write_adapter(root, name: str, seed: int, peft: bool = False, model=None):
     d.mkdir(parents=True)
     mx.random.seed(seed)
     tensors = {}
-    for path, module in model.named_modules():
+    for path, module in model.language_model.named_modules():
         if not path.startswith("model.layers.0.") or not path.endswith(TARGETS):
             continue
         out_dim, in_dim = module.weight.shape
@@ -69,8 +68,8 @@ def write_adapter(root, name: str, seed: int, peft: bool = False, model=None):
 
 def adapter_engine(tmp_path, names=("one", "two"), peft=False, load=True):
     model = tiny_model()
-    adapter = textlm.TextModelAdapter(model)
-    bank = RowLoRABank(model)
+    adapter = model
+    bank = RowLoRABank(model.language_model)
     for i, n in enumerate(names):
         write_adapter(tmp_path / "adapters", n, seed=i + 1, peft=peft)
     assert bank.discover_adapters(str(tmp_path)) == sorted(names)
@@ -89,30 +88,31 @@ def with_adapter(adapter, ids, handle, name, n=10):
 
 def reference_tokens(tmp_path, name, ids, n):
     """mlx-lm's own LoRALinear (merged by ``linear_to_lora_layers`` + ``load_weights``) greedy tokens."""
-    from mlx_lm.generate import generate_step
     from mlx_lm.tuner.lora import LoRALinear
 
-    model = tiny_model()
-    for path, module in list(model.named_modules()):
+    lm = tiny_model().language_model
+    for path, module in list(lm.named_modules()):
         if path.startswith("model.layers.0.") and path.endswith(TARGETS):
             wrapped = LoRALinear.from_base(module, r=RANK, scale=SCALE)
             *parents, leaf = path.split(".")
-            holder = model
+            holder = lm
             for p in parents:
                 holder = (
                     holder[int(p)] if isinstance(holder, list) else getattr(holder, p)
                 )
             setattr(holder, leaf, wrapped)
-    model.load_weights(
+    lm.load_weights(
         str(tmp_path / "adapters" / name / "adapters.safetensors"), strict=False
     )
-    mx.eval(model.parameters())
-    return [
-        int(t)
-        for t, _ in generate_step(
-            mx.array(ids, dtype=mx.int32), model, stream=mx.cpu, max_tokens=n
-        )
-    ]
+    mx.eval(lm.parameters())
+    cache = lm.make_cache()
+    logits = lm(mx.array(ids, dtype=mx.int32)[None], cache=cache).logits
+    got = []
+    for _ in range(n):
+        tok = int(mx.argmax(logits[0, -1]).item())
+        got.append(tok)
+        logits = lm(mx.array([[tok]], dtype=mx.int32), cache=cache).logits
+    return got
 
 
 def test_an_adapter_row_equals_mlx_lm_lora_linear(tmp_path):
@@ -134,7 +134,7 @@ def test_an_adapter_loaded_after_the_layer_is_built_reaches_the_bound_blocks(tmp
     model, adapter, bank = adapter_engine(tmp_path, names=("one",), load=False)
     ids = prompt(14)
     driver = make(adapter)
-    layer0 = model.model.layers[0]
+    layer0 = model.language_model.model.layers[0]
     assert isinstance(
         layer0.self_attn, native.BlockedAttention
     )  # the blocks are bound: the order below is the served one
@@ -151,8 +151,8 @@ def test_the_dense_layer_sees_an_adapter_loaded_after_it_is_built(tmp_path):
     from tests.support.round_driver_dense_support import tiny_dense
 
     model = tiny_dense()
-    adapter = textlm.TextModelAdapter(model)
-    bank = RowLoRABank(model)
+    adapter = model
+    bank = RowLoRABank(model.language_model)
     write_adapter(tmp_path / "adapters", "one", seed=1, model=model)
     bank.discover_adapters(str(tmp_path))
     adapter.language_model.row_adapters = bank
@@ -213,8 +213,8 @@ def test_the_dense_layer_applies_each_rows_adapter(tmp_path):
     from tests.support.round_driver_dense_support import tiny_dense
 
     model = tiny_dense()
-    adapter = textlm.TextModelAdapter(model)
-    bank = RowLoRABank(model)
+    adapter = model
+    bank = RowLoRABank(model.language_model)
     for i, n in enumerate(("one", "two")):
         write_adapter(tmp_path / "adapters", n, seed=i + 1, model=model)
     bank.discover_adapters(str(tmp_path))
@@ -246,7 +246,7 @@ def test_the_dense_layer_refuses_an_adapter_that_targets_the_head():
     from yunshu_engine.round_driver import dense
 
     model = tiny_dense()
-    lm = textlm.TextLM(model)
+    lm = model.language_model
     lm.row_adapters = SimpleNamespace(weights={"bad": {"lm_head": (None, None, 1.0)}})
     batch = dense.DenseBatch(lm)
     row = SimpleNamespace(req=SimpleNamespace(adapter="bad"))
@@ -257,7 +257,7 @@ def test_the_dense_layer_refuses_an_adapter_that_targets_the_head():
 def test_a_layer_without_adapter_support_refuses_an_adapter_row():
     from dataclasses import replace
 
-    adapter = textlm.TextModelAdapter(tiny_model())
+    adapter = tiny_model()
     d = make(adapter)
     d.layer.caps = replace(
         d.layer.caps, row_adapters=False
@@ -268,7 +268,7 @@ def test_a_layer_without_adapter_support_refuses_an_adapter_row():
 
 def test_an_adapter_for_a_missing_projection_fails_to_load(tmp_path):
     model = tiny_model()
-    bank = RowLoRABank(model)
+    bank = RowLoRABank(model.language_model)
     d = tmp_path / "adapters" / "bad"
     d.mkdir(parents=True)
     (d / "adapter_config.json").write_text(json.dumps({"r": RANK, "lora_alpha": RANK}))

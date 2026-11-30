@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-"""Reasoning model thinking budget processor.
+"""Reasoning model thinking budget helpers.
 
-Controls thinking token consumption for models that use <think/> tags
-(DeepSeek-R1, Qwen3, etc.). Limits the number of tokens spent on
-reasoning to prevent runaway thinking that wastes compute and latency.
-
-Thinking budget is enforced by injecting a stop sequence
-when the thinking token count exceeds the budget, forcing the model to
-exit the reasoning state.
+The budget itself is enforced by one state machine, mlx-vlm's ``ThinkingBudgetCriteria``, with the template's own close form
+(``make_forced_close_criteria``); the text-only processor that duplicated it had no caller and is deleted.
 
 Also provides:
 - Think-tag auto-detection: determines if a prompt enables reasoning mode
@@ -17,7 +12,6 @@ Also provides:
 
 import logging
 import re
-from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
@@ -28,154 +22,6 @@ logger = logging.getLogger(__name__)
 # chain-of-thought leaked into delta.content.
 THINK_START = "<think>"
 THINK_END = "</think>"
-
-
-@dataclass
-class ThinkingBudgetConfig:
-    """Configuration for thinking budget enforcement."""
-
-    max_thinking_tokens: int = 8192
-    min_thinking_tokens: int = 0
-    enabled: bool = True
-
-
-class ThinkingBudgetProcessor:
-    """Enforces thinking token budgets during generation.
-
-    Tracks tokens generated inside <think/>...</think/> blocks and
-    forces exit when the budget is exceeded.
-
-    Integration with mlx-lm's SequenceStateMachine:
-    - The state machine already tracks 'normal' vs 'reasoning' states
-    - We observe the current_state from each response
-    - When in 'reasoning' state, we count tokens toward the budget
-    - When budget exceeded, we inject the think-end tokens to force
-      transition back to 'normal' state
-    """
-
-    def __init__(self, config: ThinkingBudgetConfig | None = None) -> None:
-        self.config = config or ThinkingBudgetConfig()
-        self._thinking_token_count: int = 0
-        self._segment_start_count: int = 0
-        self._in_thinking: bool = False
-        self._budget_exceeded: bool = False
-
-    @property
-    def thinking_tokens_used(self) -> int:
-        return self._thinking_token_count
-
-    @property
-    def budget_remaining(self) -> int:
-        return max(0, self.config.max_thinking_tokens - self._thinking_token_count)
-
-    @property
-    def is_budget_exceeded(self) -> bool:
-        return self._budget_exceeded
-
-    def process_token(self, current_state: str) -> dict:
-        """Process one token and check budget.
-
-        Args:
-            current_state: From SequenceStateMachine ('normal' or 'reasoning').
-
-        Returns:
-            Dict with:
-            - 'force_stop': bool — should we stop thinking?
-            - 'budget_exceeded': bool
-            - 'thinking_tokens_used': int
-            - 'budget_remaining': int
-        """
-        if not self.config.enabled:
-            return {
-                "force_stop": False,
-                "budget_exceeded": False,
-                "thinking_tokens_used": 0,
-                "budget_remaining": self.config.max_thinking_tokens,
-            }
-
-        was_thinking = self._in_thinking
-        self._in_thinking = current_state == "reasoning"
-
-        if self._in_thinking:
-            if not was_thinking:
-                self._segment_start_count = self._thinking_token_count
-                self._budget_exceeded = False
-            self._thinking_token_count += 1
-
-            if self._thinking_token_count >= self.config.max_thinking_tokens:
-                self._budget_exceeded = True
-                logger.debug(
-                    f"Thinking budget exceeded: {self._thinking_token_count} > "
-                    f"{self.config.max_thinking_tokens}"
-                )
-                return {
-                    "force_stop": True,
-                    "budget_exceeded": True,
-                    "thinking_tokens_used": self._thinking_token_count,
-                    "budget_remaining": 0,
-                }
-
-        return {
-            "force_stop": False,
-            "budget_exceeded": self._budget_exceeded,
-            "thinking_tokens_used": self._thinking_token_count,
-            "budget_remaining": self.budget_remaining,
-        }
-
-    def get_think_end_tokens(self, tokenizer) -> list[int] | None:
-        """Get token IDs for the think-end tag to force exit reasoning.
-
-        When budget is exceeded, inject these tokens so the model's
-        SequenceStateMachine transitions from 'reasoning' to 'normal'.
-        """
-        if not self._budget_exceeded or tokenizer is None:
-            return None
-
-        try:
-            return tokenizer.encode(THINK_END, add_special_tokens=False)
-        except Exception:
-            logger.debug("tokenizer encode for think-end tag failed", exc_info=True)
-            return None
-
-    def reset(self) -> None:
-        """Reset for a new request."""
-        self._thinking_token_count = 0
-        self._segment_start_count = 0
-        self._in_thinking = False
-        self._budget_exceeded = False
-
-    def get_stats(self) -> dict:
-        return {
-            "enabled": self.config.enabled,
-            "max_thinking_tokens": self.config.max_thinking_tokens,
-            "thinking_tokens_used": self._thinking_token_count,
-            "budget_remaining": self.budget_remaining,
-            "budget_exceeded": self._budget_exceeded,
-            "in_thinking": self._in_thinking,
-        }
-
-
-def parse_thinking_budget(params: dict) -> ThinkingBudgetConfig | None:
-    """Parse thinking budget from OpenAI/Anthropic request params.
-
-    Only an explicit ``thinking_budget`` is a budget. ``reasoning_effort`` is passed to
-    the model's chat template as its own variable and is never turned into a token cap
-    (user 2026-11-09: no invented defaults).
-    """
-    budget_tokens = params.get("thinking_budget")
-    reasoning_effort = params.get("reasoning_effort")
-
-    if budget_tokens is not None:
-        return ThinkingBudgetConfig(
-            max_thinking_tokens=int(budget_tokens),
-            enabled=True,
-        )
-
-    del reasoning_effort
-    return None
-
-
-# ── Think-Tag Auto-Detection ──
 
 
 def detect_needs_think_prefix(

@@ -1238,7 +1238,7 @@ class BatchRunner(SliceHost):
         job.stats.prefill_total = len(job.ids) - hit
         job.stats.prefill_known = True
         job.stats.used_apc = use_apc
-        # set by the driver's ``add``: n-gram / suffix, draft LM or Gemma-4 assistant row
+        # set by the driver's ``add``: n-gram, draft LM or Gemma-4 assistant row
         ngram_row = job.stats.spec_mode not in (None, "mtp", "dflash")
         job.stats.used_draft = bool((job.allow_draft and driver.can_draft) or ngram_row)
         if job.stats.used_draft and not ngram_row:
@@ -2235,13 +2235,6 @@ def release_idle_holders() -> int:
     return held
 
 
-# Uids of the rows the upstream batch is sampling right now (set by the
-# wrappers below). Upstream calls the sampler for the whole batch and passes
-# row_ids=[0]*n, so a per-row sampler has no other way to know which request
-# each row is.
-_STEP_UIDS: list | None = None
-
-
 @dataclass
 class RowParams:
     temperature: float
@@ -2414,7 +2407,7 @@ class _Job:
     budget: Any = None
     allow_draft: bool = False
     ngram: bool = (
-        False  # n-gram / suffix speculation requested (generic layer, greedy rows)
+        False  # n-gram speculation requested (generic layer, greedy rows)
     )
     guide: Any = None
     terminal: bool = False

@@ -72,17 +72,17 @@ test("a card without a yunshu block is not a profile", () => {
 
 test("quality-changing options are flagged active only off their lossless default", () => {
   const rows = [
-    row("YUNSHU_KV_PRECISION", "bf16", "bf16", { choices: ["bf16", "int8"] }),
-    row("YUNSHU_KV_QUANT_BITS", "8", "off"),
+    row("YUNSHU_KV_PRECISION", "q4", "bf16", {
+      choices: ["bf16", "int8", "auto", "q2", "q3", "q4"],
+    }),
     row("YUNSHU_ESTREAM_RESIDENT", 0.5, -1),
     row("YUNSHU_ESTREAM_PRUNE_COVERAGE", 0, 0),
     row("YUNSHU_UNRELATED", 1, 1),
   ];
   const o = Object.fromEntries(engineOptions(rows).map((x) => [x.name, x]));
-  assert.equal(Object.keys(o).length, 4);
-  assert.equal(o.YUNSHU_KV_PRECISION.active, false);
+  assert.equal(Object.keys(o).length, 3);
+  assert.equal(o.YUNSHU_KV_PRECISION.active, true);
   assert.equal(o.YUNSHU_KV_PRECISION.qualityChanging, true);
-  assert.equal(o.YUNSHU_KV_QUANT_BITS.active, true);
   // streaming share is lossless: moving it never makes the page claim a quality change
   assert.equal(o.YUNSHU_ESTREAM_RESIDENT.qualityChanging, false);
   assert.equal(o.YUNSHU_ESTREAM_RESIDENT.active, false);

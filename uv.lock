@@ -4882,6 +4882,7 @@ dependencies = [
     { name = "llguidance" },
     { name = "mlx" },
     { name = "mlx-lm" },
+    { name = "mlx-vlm" },
     { name = "numpy" },
     { name = "openai" },
     { name = "packaging" },
@@ -4950,7 +4951,6 @@ omni = [
     { name = "torchvision" },
 ]
 vision = [
-    { name = "mlx-vlm" },
     { name = "pillow" },
 ]
 web-render = [
@@ -4993,8 +4993,8 @@ requires-dist = [
     { name = "mlx-audio", marker = "extra == 'audio'", specifier = ">=0.6.8" },
     { name = "mlx-embeddings", marker = "extra == 'embeddings'", specifier = ">=0.1.0" },
     { name = "mlx-lm", specifier = ">=0.32.2" },
+    { name = "mlx-vlm", specifier = ">=0.8.1" },
     { name = "mlx-vlm", marker = "extra == 'omni'", specifier = ">=0.8.1" },
-    { name = "mlx-vlm", marker = "extra == 'vision'", specifier = ">=0.8.1" },
     { name = "numpy", specifier = ">=1.24.0" },
     { name = "openai", specifier = ">=2.33.0" },
     { name = "packaging", specifier = ">=24.0" },

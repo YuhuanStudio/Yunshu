@@ -141,18 +141,10 @@ class RequestOutput:
     # Non-None during prefill phase, None once generation starts.
     prefill_progress: tuple[int, int] | None = None
 
-    # Backward compat aliases for legacy Engine path
     @property
     def token_text(self) -> str:
+        """The step's text (the name the gateway pipeline and the realtime / OCR consumers read)."""
         return self.new_text
-
-    @property
-    def token_id(self) -> int:
-        return self.new_token_ids[-1] if self.new_token_ids else -1
-
-    @property
-    def logprob(self) -> Any:
-        return self.logprobs
 
     @property
     def usage(self) -> dict[str, int]:
@@ -168,7 +160,6 @@ class Request:
     """Per-request state.
 
     Tracks the full lifecycle: prompt tokenization → generation → output.
-    ``batch_uid`` is a legacy batch-row id; the round driver keys its rows itself.
     """
 
     if TYPE_CHECKING:
@@ -194,8 +185,6 @@ class Request:
     output_text: str = ""
     finish_reason: str | None = None
 
-    # Batch-row id (legacy; not set by the round driver)
-    batch_uid: int | None = None
     num_preemptions: int = 0
 
     # Per-request detokenizer (never pool — reset() leaks byte buffers)

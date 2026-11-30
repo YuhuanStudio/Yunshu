@@ -186,7 +186,7 @@ class Mock:
                 content = " ".join(toks)
                 lp = {
                     "content": [
-                        {"token": t, "logprob": -0.1 * i, "top_logprobs": []}
+                        {"token": t, "logprob": 0.0 if self.bugs.get("flat_logprob") else -0.1 * i, "top_logprobs": []}
                         for i, t in enumerate(toks)
                     ]
                 }
@@ -593,6 +593,20 @@ def test_sampled_rows_share_no_seed():
 
     out = run(cell("identity", mode="concurrent", n=2, max_tokens=6, temperature=0.8, span=0), SameSeed())
     assert out.status == "FAIL" and "different seed" in " ".join(out.reasons), out.reasons
+
+
+def test_sampled_rows_of_a_degenerate_distribution_are_inconclusive_not_failed():
+    """A sharpened tiny checkpoint (top-1 probability 0.9997) draws the same token for every seed: the cell cannot tell a blind seed from a sharp
+    distribution, so equality is still judged and the seed check is INCONCLUSIVE; with ordinary logprobs the same repeat stays a FAIL."""
+
+    class Sharp(Mock):
+        def gen_tokens(self, prompt, n=6, body=None):
+            return super().gen_tokens(prompt, n, {**(body or {}), "seed": 0})
+
+    c = cell("identity", mode="concurrent", n=2, max_tokens=6, temperature=0.8, span=0)
+    out = run(c, Sharp(flat_logprob=True))
+    assert out.status == "INCONCLUSIVE" and "cannot draw another token" in " ".join(out.reasons), out.reasons
+    assert run(c, Sharp()).status == "FAIL"
 
 
 def test_sampled_temperature_lint():

@@ -5,13 +5,12 @@ model's context window."""
 
 
 def _parse_quant_config_env(s: str) -> dict | None:
-    """Parse YUNSHU_QUANT_CONFIG into an mlx-lm quantization dict.
+    """Parse YUNSHU_QUANT_CONFIG into a quantization dict.
 
     Accepts JSON ({"group_size":64,"bits":4}), a bare int (bits, group_size=64), or a
     compact "bits" / "bits,group_size" / "bits:group_size" string. Returns None if it
     can't be parsed (caller ignores it with a warning rather than crashing the load).
-    This is passed to mlx_lm.utils.load via `model_config={"quantization": <dict>}` — NOT
-    as a bogus `quantization=` kwarg (which load() doesn't accept → TypeError → dead load).
+    The loader sets it as the checkpoint config's ``quantization`` before the model is built.
     """
     if not s:
         return None

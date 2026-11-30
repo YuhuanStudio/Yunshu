@@ -39,3 +39,16 @@ def test_a_missing_mtp_head_is_counted_not_only_logged():
     assert fallbacks.counts().get("mtp_head_missing", {}).get("count", 0) == before
     note_missing_mtp_head("no mtp.* tensors in the checkpoint")
     assert fallbacks.counts()["mtp_head_missing"]["count"] == before + 1
+
+
+def test_a_user_switch_off_is_not_counted_as_a_missing_mtp_head():
+    from types import SimpleNamespace
+
+    from yunshu_engine import fallbacks
+    from yunshu_engine.runner_build import note_drafting_off
+
+    before = fallbacks.counts().get("mtp_head_missing", {}).get("count", 0)
+    note_drafting_off(SimpleNamespace(reason="YUNSHU_DRAFT=off"), "no mtp.* tensors")
+    assert fallbacks.counts().get("mtp_head_missing", {}).get("count", 0) == before
+    note_drafting_off(SimpleNamespace(reason="no drafter declared"), "no mtp.* tensors")
+    assert fallbacks.counts()["mtp_head_missing"]["count"] == before + 1

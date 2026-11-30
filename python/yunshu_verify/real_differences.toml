@@ -446,3 +446,21 @@ pin = "tests/unit/test_int8_codec_edges.py"
 pin_kind = "behaviour"
 names_entry = true
 verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/gdn_prefill.py::fused_conv_silu"
+mechanism = "2 gdn"
+owner = "PERF"
+pin = "tests/unit/test_gdn_conv_fused.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/blocks/linear.py::head_linear"
+mechanism = "4 linear"
+owner = "PERF"
+pin = "tests/unit/test_head_embedding_as_linear.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"

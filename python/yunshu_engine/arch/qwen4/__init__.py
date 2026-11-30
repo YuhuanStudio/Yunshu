@@ -9,7 +9,7 @@ from .ple_residency import ple_lookup_stats as RESIDENCY_STATS  # noqa: F401, N8
 
 # Flash-Next prefill is not split-invariant: its spans are the grid the APC checkpoints sit on; drafts block - 1 per round
 TRAITS: dict[str, Traits] = {
-    t: Traits(prefill_step_setting="YUNSHU_QWEN4_PREFILL_STEP", draft_block_offset=1)
+    t: Traits(prefill_step=2048, draft_block_offset=1)
     for t in QWEN4_MODEL_TYPES
 }
 

@@ -28,6 +28,7 @@ recorded as a metric.
 from __future__ import annotations
 
 import concurrent.futures as cf
+import math
 import time
 
 from ..spec import Cell
@@ -640,6 +641,8 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
         both = list(pool.map(one, range(n)))
     wall = time.monotonic() - t0
     bad, delta = [], 0.0
+    degenerate = ""
+    degenerate_logprob = -0.05  # a sampled token above probability 0.95 at every step: the distribution is too sharp for a seed to matter
     if temp:
         clear_all_tiers(ctx)
         again = gen(ctx, prompts[0], lens[0], per_row[0])
@@ -647,15 +650,27 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
         bad += p
         other = gen(ctx, prompts[0], lens[0], {**per_row[0], "seed": seed_base + 7919})
         if other.tokens == solo[0].tokens:
-            bad.append(
-                "a different seed sampled the same tokens (the seed does not steer the stream)"
-            )
+            if solo[0].logprobs and min(solo[0].logprobs) > degenerate_logprob:
+                # a tiny checkpoint is sharpened (logit gain 40: top-1 probability 0.9997), so no seed can draw another token at a legal
+                # temperature (<= 2); the distribution, not the seed, fixed the stream. A real model never gets here.
+                degenerate = f"every sampled token had probability above {math.exp(degenerate_logprob):.2f}: another seed cannot draw another token"
+            else:
+                bad.append(
+                    "a different seed sampled the same tokens (the seed does not steer the stream)"
+                )
     for i, (a, b) in enumerate(zip(solo, both, strict=True)):
         p, d = same(b, a, f"request {i} concurrent vs solo")
         bad += p
         delta = max(delta, d)
     if bad:
         raise Fail("; ".join(bad))
+    if degenerate:
+        return Outcome(
+            "INCONCLUSIVE",
+            [f"solo == concurrent held, but sampling was not exercised ({degenerate})"],
+            [],
+            {"requests": n, "tokens": [len(g.tokens) for g in solo]},
+        )
     return Outcome(
         evidence={"requests": n, "tokens": [len(g.tokens) for g in solo]},
         metrics=[

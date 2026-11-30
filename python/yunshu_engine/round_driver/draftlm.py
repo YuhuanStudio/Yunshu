@@ -42,10 +42,10 @@ class DraftLM:
 
     @classmethod
     def load(cls, path: str, target_vocab: int | None = None) -> DraftLM:
-        from mlx_lm.utils import load
+        from mlx_vlm.utils import get_model_path, load_model
 
-        loaded = load(path)
-        model = loaded[0]
+        # a local directory or a Hugging Face repo id (downloaded like the text library's loader did)
+        model = load_model(get_model_path(path)).language_model
         args = getattr(model, "args", None)
         vocab = getattr(args, "vocab_size", None)
         if target_vocab and vocab and int(vocab) != int(target_vocab):
@@ -57,7 +57,7 @@ class DraftLM:
         return draft
 
     def new_cache(self) -> list:
-        from mlx_lm.models.cache import make_prompt_cache
+        from mlx_vlm.models.cache import make_prompt_cache
 
         cache = make_prompt_cache(self.model)
         if not all(c.is_trimmable() for c in cache):
@@ -78,7 +78,8 @@ class DraftLMDrafter(NgramDrafter):
 
     def _forward(self, tokens: list[int]) -> int:
         out = self.draft.model(mx.array(tokens, dtype=mx.int32)[None], cache=self.cache)
-        return int(mx.argmax(out[0, -1]).item())  # type: ignore[arg-type]
+        logits = getattr(out, "logits", out)  # mlx-vlm's language model returns an output object
+        return int(mx.argmax(logits[0, -1]).item())  # type: ignore[arg-type]
 
     def _trim(self, n: int) -> None:
         if n > 0 and self.cache is not None:

@@ -1,7 +1,6 @@
-"""Model-free drafter of the round driver: n-gram / suffix prompt lookup on the generic layer.
+"""Model-free drafter of the round driver: n-gram prompt lookup on the generic layer.
 
-The proposers (``ngram_proposer.NgramProposer``, ``suffix_proposer.SuffixProposer``) are the ones the
-text engine uses, unchanged. Here they run on the host after each emit: the row's context (prompt +
+The proposer (``CopyProposer``, the ``CopyDrafter`` lookup) runs on the host after each emit: the row's context (prompt +
 emitted tokens, ending with the pending token) proposes the tokens that followed its longest earlier
 match, the driver feeds ``[pending, *drafts]`` as one window and keeps the prefix whose top-1 equals
 the draft (``RoundDriver._decode_step``, the same verification as every other window).
@@ -29,26 +28,43 @@ SLOW_COOL = (
 )
 RATE_PRIOR = 0.6  # per-depth hit rate before any window was observed
 EMA = 0.3
-MAX_MODEL_LEN = (
-    1 << 24
-)  # the proposers' own 32K default would silence drafts on a longer prompt  # steps a row sits out after repeated misses
 
 
-def make_proposer(kind: str):
-    """A fresh per-row proposer of the configured family (``YUNSHU_SPEC_PROPOSER``)."""
-    if kind == "suffix":
-        from ..suffix_proposer import SuffixConfig, SuffixProposer
+class CopyProposer:
+    """The model-free proposer: ``CopyDrafter``'s longest-backward-match lookup over the row's whole context (prompt plus
+    emitted tokens), behind ``propose(context)``. One implementation for every row that drafts from its own text: the
+    prompt-copy rounds of head and DFlash rows use the same drafter. A match shorter than ``MIN_MATCH`` proposes nothing."""
 
-        return SuffixProposer(
-            SuffixConfig(
-                max_draft=MAX_DRAFT, max_trie_depth=80, max_model_len=MAX_MODEL_LEN
-            )
+    NGRAM = 2  # tokens hashed into the index key
+    MIN_MATCH = 2  # backward-matching tokens needed to propose
+
+    def __init__(self) -> None:
+        self._build()
+
+    def _build(self) -> None:
+        from ..copy_drafter import CopyConfig, CopyDrafter
+
+        self.drafter = CopyDrafter(
+            CopyConfig(ngram=self.NGRAM, min_match=self.MIN_MATCH), max_draft=MAX_DRAFT
         )
-    from ..ngram_proposer import NgramConfig, NgramProposer
 
-    return NgramProposer(
-        NgramConfig(max_n=5, k=MAX_DRAFT, mode="lps", max_model_len=MAX_MODEL_LEN)
-    )
+    def propose(self, context: list[int]) -> list[int]:
+        seen = self.drafter.ctx
+        n = len(seen)
+        # The index is append-only: a context shorter than what it indexed, or whose last indexed tokens changed (a
+        # rolled-back pending tail), rebuilds the index from the context instead of proposing from stale text.
+        if n and (
+            n > len(context) or context[max(0, n - 8) : n] != seen[max(0, n - 8) : n]
+        ):
+            self._build()
+        self.drafter.extend(context[len(self.drafter.ctx) :])
+        draft = self.drafter.lookup(MAX_DRAFT)
+        return draft if self.drafter.last_match >= self.MIN_MATCH else []
+
+
+def make_proposer(kind: str = "ngram") -> CopyProposer:
+    """A fresh per-row proposer (the row's own index over its context)."""
+    return CopyProposer()
 
 
 class NgramDrafter:

@@ -1595,42 +1595,6 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/ngram_proposer.py",
-      "repo": "https://github.com/vllm-project/vllm",
-      "clone": "reference/vllm",
-      "upstream_paths": [
-        "vllm/v1/spec_decode/ngram_proposer.py"
-      ],
-      "commit": "924707f1",
-      "license": "Apache-2.0",
-      "why": "n-gram proposer"
-    },
-    {
-      "kind": "inspired",
-      "path": "python/yunshu_engine/ngram_proposer.py",
-      "repo": "https://github.com/ggml-org/llama.cpp",
-      "clone": "reference/llama.cpp",
-      "upstream_paths": [
-        "common/ngram-mod.h"
-      ],
-      "commit": "dc9879cf",
-      "license": "MIT",
-      "why": "LCG hash pool (ngram-mod)"
-    },
-    {
-      "kind": "inspired",
-      "path": "python/yunshu_engine/suffix_proposer.py",
-      "repo": "https://github.com/vllm-project/vllm",
-      "clone": "reference/vllm",
-      "upstream_paths": [
-        "vllm/v1/spec_decode/suffix_decoding.py"
-      ],
-      "commit": "924707f1",
-      "license": "Apache-2.0",
-      "why": "suffix decoding proposer"
-    },
-    {
-      "kind": "inspired",
       "path": "python/yunshu_engine/tool_call_grammar.py",
       "repo": "https://github.com/guidance-ai/llguidance",
       "clone": "reference/llguidance",
@@ -3444,6 +3408,81 @@
       "commit": "v0.7.3",
       "why": "moe_rows reads the sort threshold (`do_sort = indices.size >= N`) from this call's source with inspect.getsource; a changed threshold or call shape changes which gather kernel the stacked decode rows must match",
       "source_sha256": "7b11853d87c7e43995426e3365f75563f2c3cf06dc11632ba8eb8e2cdd890177",
+      "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/upstream_fixes.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "module": "mlx_vlm.models.gemma3.language",
+      "symbol": "LanguageModel.sanitize",
+      "signature": "(self, weights)",
+      "why": "a shipped untied lm_head survives (upstream always overwrites it with the embedding: the guard tests the unprefixed key)",
+      "source_sha256": "0381408f5c5d4e1a49a15bf11dcd52ad7ce7014ca814b02bd743295db54dd6ee",
+      "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/upstream_fixes.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "module": "mlx_vlm.models.qwen3_next.language",
+      "symbol": "Qwen3NextGatedDeltaNet.__call__",
+      "signature": "(self, inputs: mx.array, mask: Optional[mx.array]=None, cache: Optional[Any]=None) -> mx.array",
+      "why": "q / k L2-norm eps = 1e-6 * head_dim**-1 (the reference l2norm), as the text library",
+      "source_sha256": "7e0c79ee00fe51158d4683eb56293e986dfcf2c5b20f760aa0f7478e3e76eb7c",
+      "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/upstream_fixes.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "module": "mlx_vlm.models.kimi_linear.language",
+      "symbol": "KimiDeltaAttention.__call__",
+      "signature": "(self, x: mx.array, mask: Optional[mx.array]=None, cache: Optional[Any]=None) -> mx.array",
+      "why": "q / k L2-norm eps = 1e-6 * head_dim**-1 (the reference l2norm), as the text library",
+      "source_sha256": "b63a92f9a29c693ce29927132431d14c282ab3d64298a9c9423080713ec4e5e4",
+      "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/upstream_fixes.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "module": "mlx_vlm.models.lfm2.language",
+      "symbol": "Lfm2MoeSparseMoeBlock.__call__",
+      "signature": "(self, x: mx.array)",
+      "why": "Lfm2Moe reference routing: sigmoid gates, expert bias selects only, routed_scaling_factor (upstream: softmax, bias added to the weights)",
+      "source_sha256": "d806c50190348b9dccb047b3d9218c05febe44cb943b70e0cd30e9267d92fffb",
+      "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/upstream_fixes.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "module": "mlx_vlm.models.minicpm3.language",
+      "symbol": "MiniCPM3Model.__call__",
+      "signature": "(self, inputs: mx.array, mask: mx.array=None, cache=None, inputs_embeds=None)",
+      "why": "scale_emb also on token-id embeddings (upstream scales only passed embeddings: every decode step was unscaled)",
+      "source_sha256": "12da5d23ad64c78aea4f1337efd65c8d6d0193b4f6f5a228fd387e3ffc9416d6",
       "installed_version": "0.8.1"
     },
     {

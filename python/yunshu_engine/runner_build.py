@@ -27,6 +27,13 @@ def note_missing_mtp_head(problem: str | None) -> None:
     fallbacks.record("mtp_head_missing", problem)
 
 
+def note_drafting_off(choice, problem: str | None) -> None:
+    """Drafting is off for a speculative family: a missing MTP head is a counted fallback, unless the user switched drafting off
+    (``YUNSHU_DRAFT=off`` is a choice, not a fallback: the head is not looked for)."""
+    if choice.reason != "YUNSHU_DRAFT=off":
+        note_missing_mtp_head(problem)
+
+
 def apc_prefill_stride(
     spec_family: bool,
     invariant: bool,
@@ -63,9 +70,8 @@ def generic_draft_mode(drafters, ngram_default: bool) -> str | None:
 
 
 def _prefill_step(traits: Any, default: int) -> int:
-    """The prefill step a family's Traits set through a setting; ``default`` when it declares none."""
-    name = traits.prefill_step_setting
-    return int(settings.get(name)) if name else default
+    """The prefill step a family's Traits declare; ``default`` when it declares none."""
+    return traits.prefill_step or default
 
 
 def _max_draft(traits: Any, block: int | None) -> int | None:
@@ -164,8 +170,7 @@ def build_batch_runner(eng: Any, model_path: str):
     driver_lanes = 0
     if use_driver and not own_forward:
         # Row-invariant lane projections everywhere (before any verify
-        # kernel install repacks them): the round driver's rows, and the
-        # upstream paths that still serve image prompts, both use them.
+        # kernel install repacks them): every round-driver row uses them.
         from .blocks import linear as lane_linear
 
         lanes = lane_linear.convert(lm)
@@ -200,7 +205,7 @@ def build_batch_runner(eng: Any, model_path: str):
         logger.info("Speculative decoding: %s (%s)", choice.kind, choice.reason)
     elif own_forward or spec_family:
         problem = mtp_head_problem(model_path)
-        note_missing_mtp_head(problem)
+        note_drafting_off(choice, problem)
         logger.info(
             "Speculative decoding: off (drafting off: %s)",
             problem or choice.reason,
@@ -373,7 +378,7 @@ def build_batch_runner(eng: Any, model_path: str):
                     in ("boundary", "exact")
                 ),
             )
-            if eng._text_mode:
+            if eng._text_only:
                 # the text fast path reuses no prefix shorter than 32 tokens (min_prefix_length): a tiny shared
                 # head (a warm-up's 21 tokens) would otherwise split a cold prompt's prefill and change its bits
                 manager.exact_cache_min_tokens = max(
@@ -462,12 +467,13 @@ def build_batch_runner(eng: Any, model_path: str):
     # Ragged decode attention for the speculative lane (the dense-lane route
     # of every model with qwen3_5 attention; lossless; measured 2026-09-29).
     # KV precision is the user's memory/quality choice.
-    precision = eng._kv_format if not eng._text_mode else settings.get("YUNSHU_KV_PRECISION")
+    precision = eng._kv_format
     from .blocks import kv as ragged_kv
 
     if (
         use_driver
         and not own_forward
+        and precision in ("bf16", "int8")
         and ragged_kv.install(eng._model.language_model)
         and ragged_kv.supports(eng._model.language_model)
     ):
@@ -506,21 +512,21 @@ def build_batch_runner(eng: Any, model_path: str):
 
         # a vision-language checkpoint's text stack decodes on the dense layer when its rope is the plain offset rotary (no multimodal
         # positions): the prefill (images included) is the generic layer's either way
-        vlm_refusal = None if eng._text_mode else dense_layer.vlm_text_stack_refusal(lm_generic)
+        vlm_refusal = None if eng._text_only else dense_layer.vlm_text_stack_refusal(lm_generic)
         dense_ok = (
-            (eng._text_mode or vlm_refusal is None)
+            (eng._text_only or vlm_refusal is None)
             and not quant_kv
             and arch_registry.adapter("dense").probe(lm_generic)
         )
         adapter = arch_registry.adapter("dense" if dense_ok else "generic")
         kv_format = (
             eng._kv_format
-            if eng._text_mode
+            if eng._text_only
             else precision
         )
         if kv_format == "int8" and not adapter.caps.kv_int8:
             raise RuntimeError(
-                "int8 KV cache (YUNSHU_KV_PRECISION / YUNSHU_KV_QUANT_BITS / kv_cache_quant_bits) is "
+                "int8 KV cache (YUNSHU_KV_PRECISION / kv_precision) is "
                 f"not available for this model on the round driver ({adapter.name} layer); unset it"
             )
         if adapter.name == "dense":

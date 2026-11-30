@@ -35,7 +35,7 @@ def _model_dir(model_path: str | Path | None) -> Path | None:
     path: Path | None = local
     if not local.is_dir():
         try:
-            from mlx_lm.utils import hf_repo_to_path
+            from yunshu_engine.checkpoint_kind import hf_repo_to_path
 
             path = hf_repo_to_path(key)
         except Exception:  # not a cached hub id (or no mlx-lm): nothing to read

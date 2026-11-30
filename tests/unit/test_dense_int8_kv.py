@@ -16,7 +16,7 @@ if not mx.metal.is_available():
 
 from tests.support.round_driver_dense_support import FEEDS, PROMPTS, tiny_dense  # noqa: E402
 from tests.support.round_driver_textlm_support import prompt  # noqa: E402,F401
-from yunshu_engine.round_driver import dense, textlm  # noqa: E402
+from yunshu_engine.round_driver import dense  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -37,7 +37,7 @@ def _bf16_model():
 def _prefilled(model, ids):
     from types import SimpleNamespace
 
-    lm = textlm.TextLM(model)
+    lm = model.language_model
     cache = lm.make_cache()
     lm(mx.array(ids, dtype=mx.int32)[None], cache=cache)
     mx.eval([c.keys for c in cache])
@@ -45,7 +45,7 @@ def _prefilled(model, ids):
 
 
 def _logits(model, wanted, kv_format, steps=6):
-    batch = dense.DenseBatch(textlm.TextLM(model), kv_format)
+    batch = dense.DenseBatch(model.language_model, kv_format)
     rows = {r: _prefilled(model, PROMPTS[r]) for r in wanted}
     batch.join(list(rows.values()))
     out = {r: [] for r in wanted}
@@ -85,7 +85,7 @@ def test_int8_rows_do_not_depend_on_who_shares_the_batch():
 
 def test_a_cut_out_int8_row_keeps_codes_and_scales():
     model = _bf16_model()
-    batch = dense.DenseBatch(textlm.TextLM(model), "int8")
+    batch = dense.DenseBatch(model.language_model, "int8")
     row = _prefilled(model, PROMPTS[0])
     batch.join([row])
     batch.cut_out(row)
@@ -106,7 +106,7 @@ def test_the_generic_layer_holds_int8_kv_and_rows_stay_independent():
     from yunshu_engine.round_driver.layer import language_model
 
     model = _bf16_model()
-    adapter = textlm.TextModelAdapter(model)
+    adapter = model
 
     def make_int8():
         return drv.RoundDriver(

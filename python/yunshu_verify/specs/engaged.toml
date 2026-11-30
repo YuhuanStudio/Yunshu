@@ -410,7 +410,7 @@ requires = ["generic_host"]
 tiers = ["release", "bringup"]
 est_s = 60
 counters = ["ngram_spec"]
-# a greedy row that asks for speculation (spec_decode) on the generic layer takes the model-free n-gram / suffix drafter
+# a greedy row that asks for speculation (spec_decode) on the generic layer takes the model-free n-gram drafter
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Repeat this sentence exactly three times: The quick brown fox jumps over the lazy dog."}], max_tokens = 64, temperature = 0, spec_decode = true, enable_thinking = false}}]
 
 [cell.engaged_draftlm_spec_generic]
@@ -607,3 +607,28 @@ request = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "List ten fruits."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name four colours and four animals."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
 ]
+
+[cell.engaged_pipelined_sampled_rows]
+covers = ["feature:pipelined_sampled_rows@batch", "feature:pipelined_sampled_rows@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 30
+counters = ["pipelined_sampled_rows"]
+# a sampled request decodes beside its queued next step (temperature / top_p, seeded: the keyed draw is a pure function of the seed and the index)
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write two sentences about the sea."}], max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7, enable_thinking = false}}]
+
+[cell.engaged_pipelined_masked_rows]
+covers = ["feature:pipelined_masked_rows@batch", "feature:pipelined_masked_rows@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 30
+counters = ["pipelined_masked_rows"]
+max_tokens_exact = true  # min_tokens forces the generated length: the reply is exactly max_tokens long
+# a greedy request with min_tokens (a pure mask of the draw index) decodes beside its queued next step
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write two sentences about the sea."}], max_tokens = 24, temperature = 0, min_tokens = 8, enable_thinking = false}}]

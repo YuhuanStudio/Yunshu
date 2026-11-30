@@ -99,7 +99,7 @@ A request is estimated at the next measured size up (never interpolated). OCR ri
 
 - Idle return, buffer-pool sizing and the keep-warm heartbeat do not change output. The heartbeat's matmul touches no model array, and the pool setting is described in the registry as "allocator only; output unchanged".
 - The ledger reads counters only. It runs no GPU work, does not walk the garbage collector and starts no subprocess. All `*_gb` fields are binary GiB with exact `*_bytes` beside them.
-- Lossy memory savers are user options with a lossless default, and a benchmark never turns one on: `YUNSHU_KV_PRECISION=int8`, `YUNSHU_APC_WARM=int8|int4`, `YUNSHU_KV_QUANT_BITS` and `YUNSHU_QUANT_MODE`.
+- Lossy memory savers are user options with a lossless default, and a benchmark never turns one on: `YUNSHU_KV_PRECISION` (`int8`, `auto`, `q2`-`q4`), `YUNSHU_APC_WARM=int8|int4` and `YUNSHU_QUANT_MODE`.
 
 ## Knobs
 

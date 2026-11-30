@@ -140,7 +140,7 @@ def run_yunshu_engine(model_path: str, prompts: list[dict]) -> list[str]:
     from yunshu_engine.engine import Engine
 
     async def _run():
-        engine = Engine(model_path, text_mode=True)
+        engine = Engine(model_path)
         await engine.start()
 
         results = []

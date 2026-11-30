@@ -18,7 +18,7 @@ One prefix cache (the APC) serves every model, text-only models included.
 | Serving path | Serves | RAM, full precision (HOT) | RAM, compact (WARM) | SSD | Nothing cached (COLD) |
 |---|---|---|---|---|---|
 | **Every mlx-vlm model** (`Engine` + `batch_runner.py`, mlx-vlm APC) | every mlx-vlm model whose cache plan restores exact checkpoints (`apc_manager.prefix_cache_refusal`: sliding-window, pooled and composite caches snapshot their native state, so Gemma 4 and DeepSeek-V4 are served with it; a family whose plan cannot restore, or whose cache class does not clone, runs without it), Qwen3.8-27B and Flash-Next included; all `/v1/chat/completions`, `/v1/messages`, `/v1/responses` traffic for them | yes: exact checkpoints (KV + recurrent state), byte budget `YUNSHU_APC_MEMORY_GB` | **opt-in, off by default** (`YUNSHU_APC_WARM`): `lossless` (zstd, bit-exact) or lossy `int8` / `int4` K/V; takes `YUNSHU_APC_WARM_SHARE` of the APC RAM budget | **yes, on by default**, lossless (bit-exact states), `~/.yunshu/cache/apc`, up to 64 GiB default cap for the whole directory (all models together): `YUNSHU_APC_DISK=0` opts out, `YUNSHU_APC_DISK_DIR` / `YUNSHU_APC_DISK_GB`; further storage tiers below it (external SSD, HDD, NAS): `YUNSHU_APC_DISK_TIERS` | full prefill |
-| **Text-only mlx-lm models on the round driver** (`Engine(text_mode=True)`, the former single-request fast path is removed) | text-only mlx-lm models (e.g. Qwen2.5-3B) | yes: APC (exact checkpoints) | yes: APC SSD tier (`YUNSHU_APC_DISK`) | see the batch runner row |
+| **Text-only models on the round driver** (loaded through mlx-vlm's text classes; the former single-request fast path is removed) | text-only models (e.g. Qwen2.5-3B) | yes: APC (exact checkpoints) | yes: APC SSD tier (`YUNSHU_APC_DISK`) | see the batch runner row |
 
 ### Family x cache feature matrix
 
@@ -47,8 +47,7 @@ The default is lossless bf16 on every family. Lossy precision is a user setting 
 <!-- BEGIN model-table:settings-kv -->
 | setting | default | choices | stability |
 |---|---|---|---|
-| `YUNSHU_KV_PRECISION` | `bf16` | `bf16`, `int8` | stable |
-| `YUNSHU_KV_QUANT_BITS` | `off` | `auto`, `off`, `2`, `3`, `4`, `8` | stable |
+| `YUNSHU_KV_PRECISION` | `bf16` | `bf16`, `int8`, `auto`, `q2`, `q3`, `q4` | stable |
 | `YUNSHU_APC_DISK` | `True` |  | stable |
 | `YUNSHU_APC_WARM` | `off` | `off`, `lossless`, `int8`, `int4` | stable |
 | `YUNSHU_APC_MEMORY_GB` | unset |  | stable |
@@ -60,8 +59,8 @@ The default is lossless bf16 on every family. Lossy precision is a user setting 
   generic layer stores int8 codes and scales per row but hands the model's own attention bf16 (`DequantKVCache`: memory
   only, no bandwidth saving); the dense text layer reads int8 slots with its own kernel. **Flash-Next refuses at load**
   (an error naming the setting: its QSA attention has no quantized layout), never a quiet bf16.
-- `YUNSHU_KV_QUANT_BITS` (`auto`, 2, 3, 4, 8): text-only mlx-lm checkpoints, also from `kv_cache_quant_bits` in
-  model_settings.json (an explicit `off` wins). `auto` is 8-bit once a row's KV reaches 2 GiB; 2-4 bit is mlx-lm's affine
+- `YUNSHU_KV_PRECISION=auto|q2|q3|q4`: text-only mlx-lm checkpoints, also from `kv_precision` in
+  model_settings.json (an explicit `bf16` wins). `auto` is 8-bit once a row's KV reaches 2 GiB; q2-q4 is mlx-lm's affine
   group-64 quantizer on the generic layer, applied once at join; a quantized row's reply cache is never stored.
 
 `x_yunshu.cache` on every response says which tier served the request (additive; the SDK fields are

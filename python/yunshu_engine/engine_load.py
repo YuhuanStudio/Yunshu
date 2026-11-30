@@ -40,7 +40,9 @@ def low_bit_kv_refusal(model_path) -> str | None:
     import json
 
     try:
-        mtype = json.loads((Path(model_path) / "config.json").read_text()).get("model_type")
+        mtype = json.loads((Path(model_path) / "config.json").read_text()).get(
+            "model_type"
+        )
     except (OSError, ValueError):
         return None
     return _LowBitKV.UNUSABLE.get(mtype)
@@ -258,6 +260,76 @@ def _config_has_audio(config: dict) -> bool:
     return has(config) or has(config.get("thinker_config"))
 
 
+def drop_absent_towers(model: Any, weights: Any) -> list[str]:
+    """Remove the non-language top-level modules (vision / audio towers, projectors) of a vision-language class when a text-only
+    checkpoint holds no tensor for them (OpenJev: a text-only Qwen3.5 stored in the language_model layout). The class builds them from
+    default configs, the strict weight load then reports hundreds of missing parameters, and random towers would be evaluated and held
+    for nothing. A module with at least one checkpoint tensor is kept (a partial tower still fails the strict load, as it should).
+    Returns the dropped module names."""
+    import mlx.nn as nn
+    from mlx.utils import tree_flatten as flatten_tree
+
+    dropped: list[str] = []
+    for name, child in list(model.children().items()):
+        if name == "language_model" or not isinstance(child, nn.Module):
+            continue
+        if not flatten_tree(child.parameters()):
+            continue
+        prefix = name + "."
+        if any(k.startswith(prefix) for k in weights):
+            continue
+        setattr(model, name, None)
+        dropped.append(name)
+    return dropped
+
+
+def refuse_unused_head(extra: Any, weights: Any, model_params: Any) -> None:
+    """Refuse a checkpoint whose own ``lm_head`` tensor goes unused. ``extra`` are the checkpoint keys the model does not take (they are
+    filtered out of the load); a head among them while the class has no head parameter of its own means the class ties the head to the
+    embedding, and a separate head that differs from the embedding is silently discarded (flat text-library key layouts through a class
+    whose sanitize looks for the prefixed key: the output head of such a checkpoint would be the wrong one). A tied export that also
+    ships a head equal to the embedding is fine. Raises RuntimeError naming the tensor."""
+    import mlx.core as mx
+
+    heads = [k for k in extra if k.endswith("lm_head.weight")]
+    if not heads or any(k.endswith("lm_head.weight") for k in model_params):
+        return
+    embeds = [k for k in model_params if k.endswith("embed_tokens.weight")]
+    for head in heads:
+        tied = False
+        for emb in embeds:
+            a, b = weights.get(emb), weights[head]
+            tied = (
+                a is not None
+                and tuple(a.shape) == tuple(b.shape)
+                and bool(mx.array_equal(a, b).item())
+            )
+        if not tied:
+            raise RuntimeError(
+                f"the checkpoint ships its own output head ({head}) but the model class ties the head to the embedding: loading it would "
+                "serve the wrong head (the weight is not used). The key layout is not the one the class expects."
+            )
+
+def refuse_mlx_lm_only(path: str | Path) -> None:
+    """Yunshu loads and generates through mlx-vlm only (the text library is a helper library): an architecture only the text library
+    implements is refused at load, with the reason, instead of failing deeper in the loader."""
+    import importlib.util
+    import json
+
+    from yunshu_engine.arch.formats import engine_kind
+
+    try:
+        config = json.loads((Path(path) / "config.json").read_text())
+    except (OSError, ValueError):
+        return
+    model_type = engine_kind.remap(str(config.get("model_type", "")).lower().replace("-", "_"))
+    if model_type and importlib.util.find_spec(f"mlx_vlm.models.{model_type}") is None:
+        raise RuntimeError(
+            f"model_type {model_type!r} is implemented only in mlx-lm. Yunshu loads and generates through mlx-vlm only, so this "
+            f"architecture is not served; it needs an mlx-vlm model implementation (mlx_vlm.models.{model_type})."
+        )
+
+
 def refuse_without_language_model(model: Any, config: dict) -> None:
     """An mlx-vlm architecture with no ``language_model`` (a detector, segmenter or encoder) is refused at load with the reason."""
     if not hasattr(model, "language_model"):
@@ -272,7 +344,7 @@ class LoadMixin:
 
     # Provided by Engine (declared for the type checker only; no attribute is created here).
     _model_path: str
-    _text_mode: bool
+    _text_only: bool
     _memory_total_bytes: Callable[[], int]
     _memory_plan: Callable[..., Any]
     is_spec_model_type: Callable[[object], bool]
@@ -296,8 +368,8 @@ class LoadMixin:
         """Load the model, tokenizer and processor with mlx_vlm.
 
         Runs on the MLX executor thread so weights and compute share the same
-        GPU stream. A model mlx_vlm cannot load is an error (text-only models
-        take ``_load_text_checkpoint``).
+        GPU stream. A model mlx_vlm cannot load is an error; text-only checkpoints load here too
+        (``_setup_text_only`` adds what only they carry).
         """
         from mlx_lm.utils import load_config, load_tokenizer
 
@@ -318,11 +390,11 @@ class LoadMixin:
             self._config.get("vision_config") or thinker_cfg.get("vision_config")
         )
         self._has_audio = _config_has_audio(self._config)
-        self._has_speech_out = "talker_config" in self._config  # a Talker: the model answers in speech (Qwen3-Omni)
-        self._kv_format = self._text_kv_format(model_path, text=self._text_mode)
-        if self._text_mode:
-            self._load_text_checkpoint(model_path)
-            return
+        self._text_only = self._classified_text_only(model_path)
+        self._has_speech_out = (
+            "talker_config" in self._config
+        )  # a Talker: the model answers in speech (Qwen3-Omni)
+        self._kv_format = self._text_kv_format(model_path, text=self._text_only)
         try:
             with _quantize_shape_safety_patch():
                 self._model = self._load_vision_model(model_path)
@@ -339,6 +411,8 @@ class LoadMixin:
                 ) from e
             raise RuntimeError(f"mlx_vlm could not load {model_path.name}: {e}") from e
         self._tokenizer = load_tokenizer(model_path)
+        if self._text_only:
+            self._setup_text_only(model_path)
         from .text_utils import cache_tokenizer_vocab
 
         cache_tokenizer_vocab(self._tokenizer)  # avoid ~98ms/req get_vocab rebuild
@@ -346,8 +420,12 @@ class LoadMixin:
 
         prewarm_for_engine(self)  # background llguidance token tables
         self._resolve_reasoning_channel_ids()
-        self._is_vlm = True
-        logger.info("Loaded model via mlx_vlm (vision=%s)", self._has_vision)
+        self._is_vlm = not self._text_only
+        logger.info(
+            "Loaded %s via mlx_vlm (vision=%s)",
+            "text model" if self._text_only else "model",
+            self._has_vision,
+        )
         self._finish_engine_load(model_path)
 
     def _note_generic_family(self, config: dict, hooks: Any) -> None:
@@ -381,101 +459,69 @@ class LoadMixin:
 
     @staticmethod
     def _text_kv_format(model_path: Path, text: bool = True) -> str:
-        """KV precision of a checkpoint's decode rows (``text=False``: a vision-language checkpoint, which carries
-        only ``bf16`` / ``int8`` and refuses ``auto`` / 2-4 bit at load): lossless ``bf16`` by default; the lossy user options are
-        ``int8`` (``YUNSHU_KV_PRECISION=int8`` or 8 bit), ``q2`` / ``q3`` / ``q4`` (that many bits) and ``auto`` (8-bit
-        once a row's KV reaches 2 GiB), from ``YUNSHU_KV_QUANT_BITS`` or model_settings.json ``kv_cache_quant_bits``.
-        An explicit ``off`` wins over model_settings.json."""
+        """KV precision of a checkpoint's decode rows, from ``YUNSHU_KV_PRECISION`` or model_settings.json ``kv_precision``
+        (an explicit ``bf16`` beats the file). Lossless ``bf16`` by default; the lossy user options are ``int8``, and on a
+        text-only checkpoint (``text=True``; a vision-language checkpoint carries bf16 or int8 and refuses the rest at load)
+        ``auto`` (8-bit once a row's KV reaches 2 GiB) and ``q2`` / ``q3`` / ``q4`` (that many bits)."""
         from .model_settings import load_model_settings
 
-        bits: str | None = settings.get("YUNSHU_KV_QUANT_BITS")
-        explicit_off = settings.is_set("YUNSHU_KV_QUANT_BITS") and bits == "off"
-        if bits in ("off", None, ""):
+        value: str | None = settings.get("YUNSHU_KV_PRECISION")
+        if value == "bf16" and not settings.is_set("YUNSHU_KV_PRECISION"):
             per_model = load_model_settings(
                 str(model_path), Path(model_path).name
-            ).kv_cache_quant_bits
-            bits = None if explicit_off or per_model is None else str(per_model)
-        if bits == "8" or settings.get("YUNSHU_KV_PRECISION") == "int8":
-            return "int8"
-        if not text and bits in ("auto", "2", "3", "4"):
+            ).kv_precision
+            value = per_model if per_model is not None else "bf16"
+        if value in ("bf16", "int8"):
+            return str(value)
+        if value not in ("auto", "q2", "q3", "q4"):
             raise RuntimeError(
-                f"KV quantization {bits!r} (YUNSHU_KV_QUANT_BITS / kv_cache_quant_bits) is available on text-only "
-                "checkpoints; a vision-language checkpoint carries bf16 or int8 (8 / YUNSHU_KV_PRECISION=int8): "
-                "set one of those or leave it off"
+                f"unsupported KV quantization {value!r}: use bf16, int8, auto, q2, q3 or q4"
             )
-        if bits == "auto":
-            return "auto"
-        if bits in ("2", "3", "4"):
+        if not text:
+            raise RuntimeError(
+                f"KV precision {value!r} (YUNSHU_KV_PRECISION / kv_precision) is available on text-only "
+                "checkpoints; a vision-language checkpoint carries bf16 or int8: set one of those or leave it unset"
+            )
+        if value != "auto":
             why = low_bit_kv_refusal(model_path)
             if why:
-                raise RuntimeError(f"KV quantization to {bits} bits refused: {why}; use 8 (int8) or leave it off")
-            return f"q{bits}"
-        if bits is not None:
-            raise RuntimeError(
-                f"unsupported KV quantization {bits!r}: use auto, 2, 3, 4 or 8"
-            )
-        return "bf16"
-
-    def _load_text_checkpoint(self, model_path: Path) -> None:
-        """Load a text-only mlx-lm checkpoint as a round driver target (generic layer, no processor)."""
-        self._lora_manager = None
-        from mlx_lm.utils import load_tokenizer
-
-        from .round_driver.textlm import load_text_model
-
-        qconfig = settings.get("YUNSHU_QUANT_CONFIG")
-        quantization = None
-        if qconfig:
-            from .engine_policy import _parse_quant_config_env
-
-            quantization = _parse_quant_config_env(qconfig)
-            if quantization is None:
-                raise ValueError(
-                    f"YUNSHU_QUANT_CONFIG={qconfig!r} is not JSON or bits[,group_size]: refusing to serve "
-                    "the checkpoint at a precision the operator did not ask for"
+                raise RuntimeError(
+                    f"KV precision {value} refused: {why}; use int8 or leave it unset"
                 )
-        if float(settings.get("YUNSHU_YARN_FACTOR")) != 1:
-            raise RuntimeError(
-                "YUNSHU_YARN_FACTOR applies to Qwen3.5-family vision-language checkpoints; this checkpoint loads as a text model"
-            )
-        registry.load_hooks(None).register_shared_providers()
-        self._model = load_text_model(model_path, quantization)
+        return str(value)
+
+    @staticmethod
+    def _classified_text_only(model_path: Path) -> bool:
+        """Whether the checkpoint serves as a text model: the classification ``model_manager`` makes of every checkpoint
+        (``ModelType.LLM``: no vision or audio part, and a family both libraries know), so a text-only family only mlx-vlm
+        implements (DeepSeek-V4) keeps the loading and processor it had."""
+        from .model_manager import ModelType, _detect_model_type
+
+        return bool(_detect_model_type(str(model_path)) == ModelType.LLM)
+
+    def _setup_text_only(self, model_path: Path) -> None:
+        """What only a text-only checkpoint carries: its per-request LoRA bank, the family's model patches, the
+        per-model settings (default thinking, MoE top-k) and the embedder the embeddings routes use. The model itself
+        loaded through ``_load_vision_model`` like every checkpoint."""
+        self._lora_manager = None
         from .round_driver.lora import RowLoRABank
 
-        bank = RowLoRABank(self._model.model)
+        language_model = self._model.language_model
+        bank = RowLoRABank(language_model)
         found = bank.discover_adapters(str(model_path))
         if found:
             logger.info(
                 "LoRA adapters registered (per-request, loaded on first use): %s", found
             )
-            self._model.language_model.row_adapters = bank
+            language_model.row_adapters = bank
             self._lora_manager = bank
-        self._tokenizer = load_tokenizer(model_path)
         from .model_patches import apply_model_patches
 
         patches = apply_model_patches(
-            self._model.model, self._tokenizer, str(self._model_path)
+            language_model, self._tokenizer, str(self._model_path)
         )
         if patches:
             logger.info("Model patches applied: %s", patches)
-        quant_mode = settings.get("YUNSHU_QUANT_MODE")
-        if quant_mode:
-            from .round_driver.textlm import quantize_on_load
-
-            n = quantize_on_load(self._model.model, quant_mode)
-            logger.info(
-                "On-the-fly quantization: mode=%s, %d layers quantized", quant_mode, n
-            )
-        from .text_utils import cache_tokenizer_vocab
-
-        cache_tokenizer_vocab(self._tokenizer)
-        from .tool_call_grammar import prewarm_for_engine
-
-        prewarm_for_engine(self)
-        self._resolve_reasoning_channel_ids()
-        self._has_vision = False
-        self._has_audio = False
-        self._has_speech_out = False
         # per-model settings.json: the checkpoint's default for enable_thinking and the MoE top-k cap
         from .model_settings import load_model_settings
 
@@ -484,21 +530,18 @@ class LoadMixin:
         if per_model.moe_top_k > 0:
             from .moe_optimization import apply_moe_top_k
 
-            applied = apply_moe_top_k(self._model.model, per_model.moe_top_k)
+            applied = apply_moe_top_k(language_model, per_model.moe_top_k)
             if applied["patched_layers"] > 0:
                 logger.info("MoE top-k applied: %s", applied)
         from .text_embedder import TextEmbedder
 
-        embedder = TextEmbedder(
-            self._model.model, self._tokenizer, str(self._model_path)
-        )
+        embedder = TextEmbedder(language_model, self._tokenizer, str(self._model_path))
         self.embed = embedder.embed  # type: ignore[method-assign]
         self.pool = embedder.pool  # type: ignore[method-assign]
-        logger.info("Loaded text model via mlx_lm on the round driver")
-        self._finish_engine_load(model_path)
 
     def _load_vision_model(self, model_path):
         """Load a vision model using mlx_vlm with proper nested config handling."""
+        refuse_mlx_lm_only(model_path)
         # Apply mlx-vlm patches BEFORE load: the nemotron model_type remap must be
         # in MODEL_REMAPPING before get_model_and_args() reads the config, else
         # newer Nemotron omni variants fail "model type … not supported".
@@ -555,8 +598,35 @@ class LoadMixin:
         if reason:
             raise ValueError(f"unsupported checkpoint pack: {reason}")
 
-        model_class, _ = get_model_and_args(config=config)
+        if self._text_only:
+            qconfig = settings.get("YUNSHU_QUANT_CONFIG")
+            if qconfig:
+                from .engine_policy import _parse_quant_config_env
 
+                override = _parse_quant_config_env(qconfig)
+                if override is None:
+                    raise ValueError(
+                        f"YUNSHU_QUANT_CONFIG={qconfig!r} is not JSON or bits[,group_size]: refusing to serve "
+                        "the checkpoint at a precision the operator did not ask for"
+                    )
+                config["quantization"] = override
+        try:
+            model_class, _ = get_model_and_args(config=config)
+        except ValueError as exc:
+            from .checkpoint_kind import mlx_lm_only_refusal
+
+            why = mlx_lm_only_refusal(config)
+            if why:
+                raise RuntimeError(why) from exc
+            raise
+
+        from .upstream_fixes import install as install_upstream_fixes
+
+        install_upstream_fixes()  # gemma3 head, qwen3_next q/k norm eps, minicpm3 token embedding scale (the text library's behaviour)
+        if not (hasattr(model_class, "Model") and hasattr(model_class, "ModelConfig")):
+            from .checkpoint_kind import incomplete_vlm_class_refusal
+
+            raise RuntimeError(incomplete_vlm_class_refusal(config, model_class))
         config.setdefault("text_config", config.pop("llm_config", {}))
         config.setdefault("vision_config", {})
         config.setdefault("audio_config", {})
@@ -578,6 +648,14 @@ class LoadMixin:
             weights,
             lambda w: _prepare_vlm_weights(model, model_class, model_config, w),
         )
+
+        if self._text_only:
+            dropped = drop_absent_towers(model, weights)
+            if dropped:
+                logger.info(
+                    "text-only checkpoint of a vision-language class: no tensors for %s, those modules are not built",
+                    dropped,
+                )
 
         resident = self._estream_resident
         # Apply quantization BEFORE filtering — the predicate needs to see
@@ -667,6 +745,7 @@ class LoadMixin:
         model_params = set(dict(flatten_tree(model.parameters())).keys())
         weight_params = set(dict(weights).keys())
         extra = weight_params - model_params
+        refuse_unused_head(extra, weights, model_params)
         self._dropped_weights = sorted(extra)  # the census asserts this is empty (a silently dropped tensor is a wrong model)
         if extra:
             dropped = scale_tensors_dropped(extra)
@@ -706,7 +785,11 @@ class LoadMixin:
                     settings.get("YUNSHU_ESTREAM_PRUNE_MODE"),
                     settings.get("YUNSHU_ESTREAM_PRUNE_CRITERION"),
                     sum(a.eligible for a in self._estream_arenas if a.keep is not None),
-                    sum(a.num_experts for a in self._estream_arenas if a.keep is not None),
+                    sum(
+                        a.num_experts
+                        for a in self._estream_arenas
+                        if a.keep is not None
+                    ),
                     sum(1 for a in self._estream_arenas if a.keep is not None),
                     len(self._estream_arenas),
                 )
@@ -738,9 +821,9 @@ class LoadMixin:
         """``YUNSHU_QUANT_MODE`` on a vision-language checkpoint quantizes the language model's projections in
         memory (a lossy user option; the vision / audio towers and already-quantized layers are left alone)."""
         quant_mode = settings.get("YUNSHU_QUANT_MODE")
-        if not quant_mode or self._text_mode:
+        if not quant_mode:
             return False
-        from .round_driver.textlm import quantize_on_load
+        from .weight_quant import quantize_on_load
 
         n = quantize_on_load(self._model.language_model, quant_mode)
         logger.info(
@@ -760,7 +843,7 @@ class LoadMixin:
 
         # The processor prepares image/audio/video inputs and renders media
         # chat templates; every mlx_vlm model needs it for media requests.
-        if not self._text_mode:
+        if not self._text_only:
             try:
                 from mlx_vlm.utils import load_processor
 

@@ -8,7 +8,7 @@ MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: no("the generic layer takes no drafter"),
     F.SPEC_DFLASH: no("the generic layer takes no drafter"),
     F.SPEC_NGRAM: yes(
-        "n-gram / suffix, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters"
+        "n-gram, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters"
     ),
     F.COPY_DRAFT: yes("model-free n-gram rows (opt-in speculation), one upstream window"),
     F.KV_INT8: yes(

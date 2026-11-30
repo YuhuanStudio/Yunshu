@@ -1,7 +1,6 @@
-"""A text-mode hybrid (mlx-lm Qwen3.5: recurrent + full-attention layers) stores its reply cache and the next turn reuses it.
+"""A text-only hybrid (Qwen3.5: recurrent + full-attention layers) stores its reply cache and the next turn reuses it.
 
-Upstream's clone of mlx-lm's ``ArraysCache`` read a ``meta_state`` it does not have; the store failed (logged, swallowed)
-and every text-only hybrid lost next-turn prefix reuse."""
+A store that failed (logged, swallowed) lost next-turn prefix reuse for every text-only hybrid."""
 
 from __future__ import annotations
 
@@ -34,26 +33,6 @@ def cpu_device():
     mx.set_default_device(mx.cpu)
     yield
     mx.set_default_device(previous)
-
-
-def test_cloning_an_mlx_lm_arrays_cache_keeps_its_state(cpu_device):
-    from mlx_lm.models.cache import ArraysCache
-
-    from yunshu_engine.kernels import cache_restore
-
-    cache_restore.install()
-    from mlx_vlm import apc_adapters
-
-    c = ArraysCache(2)
-    c[0] = mx.arange(6, dtype=mx.float32).reshape(1, 2, 3)
-    c[1] = mx.ones((1, 4), dtype=mx.float32)
-    targets: list = []
-    out = apc_adapters.clone_cache_entry(
-        c, min_capacity_tokens=None, eval_targets=targets
-    )
-    assert type(out) is ArraysCache
-    assert out is not c and out[0] is not c[0]
-    assert mx.array_equal(out[0], c[0]).item() and mx.array_equal(out[1], c[1]).item()
 
 
 def _text_copy(name: str, strip_history_think: bool = False) -> Path:
@@ -93,7 +72,7 @@ def test_text_hybrid_turn_two_reuses_the_reply_cache_and_equals_a_cold_run():
     path = _text_copy("qwen35-text-hybrid")
 
     def engine():
-        eng = VLMEngine(str(path), text_mode=True)
+        eng = VLMEngine(str(path))
         eng.load()
         return eng
 
@@ -139,7 +118,7 @@ def test_text_hybrid_follow_up_that_drops_the_history_think_block_equals_cold():
     path = _text_copy("qwen35-text-strip", strip_history_think=True)
 
     def engine():
-        eng = VLMEngine(str(path), text_mode=True)
+        eng = VLMEngine(str(path))
         eng.load()
         return eng
 
@@ -171,7 +150,7 @@ def test_text_hybrid_follow_up_that_drops_the_history_think_block_equals_cold():
 
 @pytest.mark.skipif(not TINY.is_dir(), reason="tiny qwen35 checkpoint absent (GPU job)")
 def test_text_hybrid_checkpoint_survives_a_restart_through_the_ssd_tier(monkeypatch):
-    """The recurrent layer is mlx-lm's ArraysCache; the SSD tier writes it and reads it back, so a fresh engine on the
+    """The recurrent layer's cache; the SSD tier writes it and reads it back, so a fresh engine on the
     same directory restores the prompt from disk and answers as a cold run does."""
     import asyncio
 
@@ -196,7 +175,7 @@ def test_text_hybrid_checkpoint_survives_a_restart_through_the_ssd_tier(monkeypa
         )
 
     def engine():
-        eng = VLMEngine(str(path), text_mode=True)
+        eng = VLMEngine(str(path))
         eng.load()
         return eng
 

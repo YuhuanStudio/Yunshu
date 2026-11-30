@@ -33,7 +33,6 @@ These trade quality for memory or disk. All are off by default (a lossless value
 | Setting | Lossless default | Lossy value | Effect |
 |---|---|---|---|
 | `YUNSHU_KV_PRECISION` | `bf16` | `int8` | int8 KV for Qwen3.5-family rows on the packed layer; less memory and bandwidth, small attention error. Flash-Next and generic-layer models refuse it at load |
-| `YUNSHU_KV_QUANT_BITS` | `off` | `auto`, `2`, `3`, `4`, `8` | Quantized KV cache on the text engine |
 | `YUNSHU_APC_WARM` | `off` | `int8`, `int4` | Compressed WARM prefix tier; a hit restores dequantized K/V, so output can differ from a cold prefill. `lossless` is exact |
 | `YUNSHU_QUANT_MODE` | `''` (keep checkpoint) | `mxfp4`, `nvfp4`, `mxfp8`, `affine` | Quantizes weights in memory at load |
 

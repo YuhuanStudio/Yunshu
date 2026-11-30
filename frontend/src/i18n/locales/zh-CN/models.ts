@@ -277,9 +277,6 @@ const models: Shape<typeof zh> = {
   "options.kvPrecision.name": "KV 缓存精度（解码）",
   "options.kvPrecision.help":
     "int8 约占 0.53 倍 KV 内存，注意力有小幅误差。仅封装 Qwen3.5 层支持；设置后其他层会拒绝载入。",
-  "options.kvQuant.name": "KV 缓存量化（文本引擎）",
-  "options.kvQuant.help":
-    "off 为无损。auto 在 KV 缓存超过约 2 GiB 时改用 8 位；2 至 8 位则一律量化。",
   "options.resident.name": "专家常驻比例设置",
   "options.resident.help":
     "适用于混合专家模型。流式加载以首字与解码速度换内存，输出不变。",

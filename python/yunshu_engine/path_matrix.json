@@ -81,7 +81,7 @@
         },
         "generic": {
           "s": "engaged",
-          "why": "generic rows draft n-gram / suffix proposals verified as one upstream window, concurrent rows side by side (NgramDrafter.lone_only is False; each row has its own cache, rollback is trim or a cache transaction: sliding window, pooled KV, recurrent state). Engagement: spec_drafted and spec_accepted > 0 on every concurrent row, equal to solo and to spec off (tests/unit/test_round_driver_ngram.py::test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off). The window is one upstream T>1 forward on the one-token arithmetic (window_rows / hc_rows / window_ssm), so it is bitwise equal to plain decode (gspec_identity PASS on DS-V4, Gemma-4, Nemotron, Qwen3-Omni, Qwen2.5; T1 scripts/research/generic_spec_window_probe.py on tiny GLM-5.3 with its MTP head); spec stays an opt-in (spec_decode / YUNSHU_NGRAM_DEFAULT), greedy rows only, with its own APC namespace The same shared block (blocks/copy_draft.py) offers a copied run of up to WINDOW_DEPTH tokens in place of the n-gram proposal for a round (generic and dense layers; one upstream window, the verify is the plain arithmetic; tests/unit/test_copy_draft_generic.py).",
+          "why": "generic rows draft n-gram proposals verified as one upstream window, concurrent rows side by side (NgramDrafter.lone_only is False; each row has its own cache, rollback is trim or a cache transaction: sliding window, pooled KV, recurrent state). Engagement: spec_drafted and spec_accepted > 0 on every concurrent row, equal to solo and to spec off (tests/unit/test_round_driver_ngram.py::test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off). The window is one upstream T>1 forward on the one-token arithmetic (window_rows / hc_rows / window_ssm), so it is bitwise equal to plain decode (gspec_identity PASS on DS-V4, Gemma-4, Nemotron, Qwen3-Omni, Qwen2.5; T1 scripts/research/generic_spec_window_probe.py on tiny GLM-5.3 with its MTP head); spec stays an opt-in (spec_decode / YUNSHU_NGRAM_DEFAULT), greedy rows only, with its own APC namespace The same shared block (blocks/copy_draft.py) offers a copied run of up to WINDOW_DEPTH tokens in place of the n-gram proposal for a round (generic and dense layers; one upstream window, the verify is the plain arithmetic; tests/unit/test_copy_draft_generic.py).",
           "ev": [
             [
               "python/yunshu_engine/round_driver/generic.py",
@@ -563,7 +563,7 @@
     },
     "kv_precision": {
       "module": "python/yunshu_engine/blocks/kv.py",
-      "what": "KV cache precision option (lossy, user setting): VLM YUNSHU_KV_PRECISION vs text YUNSHU_KV_QUANT_BITS",
+      "what": "KV cache precision option (lossy, user setting): YUNSHU_KV_PRECISION (bf16 / int8 on every layer; auto / q2 / q3 / q4 on text checkpoints)",
       "cells": {
         "batch": {
           "s": "engaged",
@@ -615,7 +615,7 @@
               "\"quantized KV\""
             ]
           ],
-          "why": "int8 KV on the generic layer: the dense layer reads int8 slots with its own kernel (blocks/kv.py slot_attention); every other family stores int8 codes + scales per row and hands its own attention bf16 (DequantKVCache: memory only). Text YUNSHU_KV_QUANT_BITS auto / 2 / 3 / 4 run on the generic layer (the dense layer's slots are bf16 / int8): QuantRowCache is mlx-lm's affine group-64 quantizer, applied once at join (auto: 8-bit once the row's KV reaches 2 GiB), and a quantized row's reply cache is never stored (tests/unit/test_driver_kv_quant.py). Flash-Next stays bf16 on the batch path (no int8 layout for its GDN/MoE cache).",
+          "why": "int8 KV on the generic layer: the dense layer reads int8 slots with its own kernel (blocks/kv.py slot_attention); every other family stores int8 codes + scales per row and hands its own attention bf16 (DequantKVCache: memory only). Text YUNSHU_KV_PRECISION auto / q2 / q3 / q4 run on the generic layer (the dense layer's slots are bf16 / int8): QuantRowCache is mlx-lm's affine group-64 quantizer, applied once at join (auto: 8-bit once the row's KV reaches 2 GiB), and a quantized row's reply cache is never stored (tests/unit/test_driver_kv_quant.py). Flash-Next stays bf16 on the batch path (no int8 layout for its GDN/MoE cache).",
           "run": [
             {
               "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
@@ -628,7 +628,7 @@
       }
     },
     "weight_quant_on_load": {
-      "module": "python/yunshu_engine/round_driver/textlm.py",
+      "module": "python/yunshu_engine/weight_quant.py",
       "what": "In-memory weight quantization at load (YUNSHU_QUANT_MODE / YUNSHU_QUANT_CONFIG, lossy user option)",
       "cells": {
         "batch": {
@@ -657,7 +657,7 @@
               "def _quantize_language_model"
             ],
             [
-              "python/yunshu_engine/round_driver/textlm.py",
+              "python/yunshu_engine/weight_quant.py",
               "def quantize_on_load"
             ]
           ],
@@ -1768,7 +1768,7 @@
     },
     "ngram_spec": {
       "module": "python/yunshu_engine/round_driver/ngram.py",
-      "what": "Model-free n-gram / suffix prompt-lookup speculation (opt-in: per-request spec_decode or YUNSHU_NGRAM_DEFAULT; greedy rows)",
+      "what": "Model-free n-gram prompt-lookup speculation (opt-in: per-request spec_decode or YUNSHU_NGRAM_DEFAULT; greedy rows)",
       "cells": {
         "batch": {
           "s": "na",
@@ -1870,23 +1870,23 @@
       }
     },
     "text_on_driver": {
-      "module": "python/yunshu_engine/round_driver/textlm.py",
-      "what": "Text-only mlx-lm checkpoints served by the round driver's generic layer by default; the single-request fast path keeps only what the driver does not carry yet (textlm.text_driver_blockers)",
+      "module": "python/yunshu_engine/engine_load.py",
+      "what": "Text-only checkpoints (model_manager classification LLM) load through mlx-vlm's text model classes like every checkpoint and run on the round driver's generic layer (LoRA bank, embedder and per-model settings from LoadMixin._setup_text_only)",
       "cells": {
         "batch": {
           "s": "na",
-          "why": "packed Qwen3.5 / Flash-Next layers serve mlx-vlm checkpoints; a text-only mlx-lm checkpoint runs the generic layer"
+          "why": "packed Qwen3.5 / Flash-Next layers serve mlx-vlm checkpoints; a text-only checkpoint (mlx-vlm text class) runs the generic layer"
         },
         "generic": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/model_manager.py",
-              "text_mode=True"
+              "python/yunshu_engine/engine_load.py",
+              "self._text_only = "
             ],
             [
               "python/yunshu_engine/engine_load.py",
-              "_load_text_checkpoint"
+              "_setup_text_only"
             ]
           ],
           "run": [
@@ -2043,35 +2043,113 @@
           "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the generic layer's stock matmuls are MLX's NAX kernels at prefill rows: bf16 GEMM steel_gemm_fused_nax (62-64 TFLOP/s, gemma-4 shapes), 4-bit dense qmm_nax with float16 or bfloat16 scales (57-59 TFLOP/s), D=256 sliding attention the NAX dsplit body, D=512 global attention NAX GEMMs; stock arithmetic is the generic contract, so there is nothing to convert"
         }
       }
+    },
+    "pipelined_masked_rows": {
+      "module": "python/yunshu_engine/round_driver/driver.py",
+      "what": "A decode row whose logits processors are pure functions of the draw index and the logits (min_tokens / top-n-sigma token masks, logit bias) keeps the queued next step (async pipeline) instead of decoding serially",
+      "cells": {
+        "batch": {
+          "s": "engaged",
+          "why": "A decode row whose processors are pure functions of the draw index / logits (min_tokens, top-n-sigma, logit bias, fp32 readout) or count the in-flight token on the device (generated-token penalty) keeps the queued next step. Real run: gpuq 1130-154237-00-fixpath7-pipeline-cand (greedy and keyed identity vs the parent tree, pipelined steps counted).",
+          "ev": [
+            [
+              "python/yunshu_engine/round_driver/driver.py",
+              "pipelinable_only"
+            ],
+            [
+              "tests/unit/test_round_driver_lone_ahead.py",
+              "test_a_pure_mask_or_bias_row_keeps_its_queued_next_step"
+            ],
+            [
+              "tests/unit/test_pipeline_every_layer.py",
+              "test_a_plain_row_pipelines_on_the_packed_qwen35_layer"
+            ]
+          ],
+          "run": [
+            {
+              "job": "1130-154237-00-fixpath7-pipeline-cand"
+            }
+          ]
+        },
+        "generic": {
+          "s": "engaged",
+          "why": "A decode row whose processors are pure functions of the draw index / logits (min_tokens, top-n-sigma, logit bias, fp32 readout) or count the in-flight token on the device (generated-token penalty) keeps the queued next step. Real run: gpuq 1130-154237-00-fixpath7-pipeline-cand (greedy and keyed identity vs the parent tree, pipelined steps counted).",
+          "ev": [
+            [
+              "python/yunshu_engine/round_driver/driver.py",
+              "pipelinable_only"
+            ],
+            [
+              "python/yunshu_engine/sampling_processors.py",
+              "pipelinable = True"
+            ],
+            [
+              "tests/unit/test_pipeline_every_layer.py",
+              "test_a_plain_row_pipelines_on_the_packed_qwen35_layer"
+            ]
+          ],
+          "run": [
+            {
+              "job": "1130-154237-00-fixpath7-pipeline-cand"
+            }
+          ]
+        }
+      },
+      "layers": {
+        "qwen35": "engaged",
+        "qwen4": "engaged",
+        "dense": "engaged",
+        "generic": "engaged"
+      }
+    },
+    "pipelined_sampled_rows": {
+      "module": "python/yunshu_engine/round_driver/driver.py",
+      "what": "A sampled decode row (temperature / top-p / top-k / min-p, seeded or not) keeps the queued next step: its draw is a pure function of (seed, generation index) (keyed_sampling) or advances a random key in draw order, so the draw queued ahead is the index generated + 1",
+      "cells": {
+        "batch": {
+          "s": "engaged",
+          "why": "A sampled row (keyed draw: pure in (seed, generation index); unseeded requests draw a per-request seed at admission) keeps the queued next step; the draw queued ahead is the index generated + 1. Real run: gpuq 1130-154237-00-fixpath7-pipeline-cand (seeded sampled cases token-identical to the parent tree, pipelined steps counted).",
+          "ev": [
+            [
+              "python/yunshu_engine/round_driver/driver.py",
+              "ahead"
+            ],
+            [
+              "tests/unit/test_round_driver_lone_ahead.py",
+              "test_a_sampled_row_keeps_its_queued_next_step"
+            ]
+          ],
+          "run": [
+            {
+              "job": "1130-154237-00-fixpath7-pipeline-cand"
+            }
+          ]
+        },
+        "generic": {
+          "s": "engaged",
+          "why": "A sampled row (keyed draw: pure in (seed, generation index); unseeded requests draw a per-request seed at admission) keeps the queued next step; the draw queued ahead is the index generated + 1. Real run: gpuq 1130-154237-00-fixpath7-pipeline-cand (seeded sampled cases token-identical to the parent tree, pipelined steps counted).",
+          "ev": [
+            [
+              "python/yunshu_engine/round_driver/driver.py",
+              "pipelined_sampled_rows"
+            ]
+          ],
+          "run": [
+            {
+              "job": "1130-154237-00-fixpath7-pipeline-cand"
+            }
+          ]
+        }
+      },
+      "layers": {
+        "qwen35": "engaged",
+        "qwen4": "engaged",
+        "dense": "engaged",
+        "generic": "engaged"
+      }
     }
   },
   "exclusions": [
-    {
-      "id": "generic-rows-serial-by-state",
-      "a": "generic-layer decode rows in lockstep (shared projections)",
-      "b": "rows with per-forward global state: row adapters, hyper-connection taps, a hidden-state drafter, row timing",
-      "kind": "fundamental",
-      "ev": [
-        [
-          "python/yunshu_engine/round_driver/generic.py",
-          "def _lockstep_rows"
-        ]
-      ],
-      "why": "lockstep interleaves the rows as coroutines inside one upstream forward each; a row whose forward reads or writes global state shared across rows (hc tap buffers, a drafter that needs this row's hidden states, a timer around its own eval) would see another row's state at a park point, so that row runs its own call to the end while the plain rows still share (the model's mRoPE offsets are per row and swapped in and out around every switch); a LoRA bank selects one adapter per call on the shared model, so every row of such a model runs its own call; each refused row is counted as generic_rows_serial_<reason>"
-    },
-    {
-      "id": "generic-rows-serial-windows",
-      "a": "generic-layer decode rows in lockstep (shared projections)",
-      "b": "windows longer than one token (drafter / grammar rows)",
-      "kind": "fundamental",
-      "ev": [
-        [
-          "python/yunshu_engine/round_driver/generic.py",
-          "\"window_rows\""
-        ]
-      ],
-      "why": "measured 2026-11-24 from the frozen row-exact table (test_window_lockstep_gain): the window projections run the row-exact kernel, whose cost is ~linear in rows (gate-up 0.072 ms at 1 row, 0.265 ms at 8) and exact only to 8 rows per call, so sharing R rows' S-row windows saves at most ~24% of a projection (typically 6-15%) and would also have to lift row timing and interleave the global window scope; windows stay one upstream call per row, counted as generic_rows_serial_window_rows. A larger lever is a lane-contract window projection (flat ~0.08 ms to 16 rows), which changes the generic stock-bits contract: tracked, not part of this row"
-    },
     {
       "id": "xtc-off-spec",
       "a": "XTC sampling",
@@ -2119,10 +2197,10 @@
       "ev": [
         [
           "python/yunshu_engine/engine.py",
-          "_UNSUPPORTED_KWARGS"
+          "(no adapters registered)"
         ]
       ],
-      "why": "By design: the runner shares one model across rows."
+      "why": "Per-request LoRA needs the RowLoRABank the text-model loader builds (engine_load); a VLM load has no adapter manager, so lora_adapter is refused with a 400 naming the model. Custom logits_processors are accepted on every layer."
     },
     {
       "id": "tree-opt-in-mtp",
@@ -2174,35 +2252,6 @@
   ],
   "duplicates": [
     {
-      "id": "draft-readout",
-      "impls": [
-        "python/yunshu_engine/draft_vocab.py",
-        "python/yunshu_engine/arch/qwen35/dflash_tree.py"
-      ],
-      "note": "Two draft top-k/argmax readouts over the 248k head: DraftVocab (MTP greedy), compute_lattice_gpu argpartition (DFlash).",
-      "unify": "One DraftReadout(hidden) -> (argmax | topk(k)) owned by the target head; every drafter calls it; DraftVocab becomes its restricted implementation."
-    },
-    {
-      "id": "proposers",
-      "impls": [
-        "python/yunshu_engine/copy_drafter.py",
-        "python/yunshu_engine/ngram_proposer.py",
-        "python/yunshu_engine/suffix_proposer.py",
-        "python/yunshu_engine/blocks/copy_draft.py"
-      ],
-      "note": "Context lookup proposers: copy_drafter (one CopyDrafter behind blocks/copy_draft.py CopyRows, used by head rows, DFlash rows and the generic / dense n-gram rows), ngram/suffix (generic / dense rows). Different matching rules, cost model and acceptance statistics.",
-      "unify": "A Proposer protocol (propose(tokens, k) -> list[int], observe(accepted)) with copy_drafter as the implementation; text path gains it and drops ngram_proposer."
-    },
-    {
-      "id": "mtp-rounds",
-      "impls": [
-        "python/yunshu_engine/arch/qwen35/mtp_lane.py",
-        "python/yunshu_engine/arch/qwen35/mlxvlm_mtp.py"
-      ],
-      "note": "Two MTP head round implementations (lane, standalone EXPERIMENTAL backend); upstream mlx_vlm _mtp_rounds_batch is a fourth reference.",
-      "unify": "Delete the standalone backend when the lane covers its cases."
-    },
-    {
       "id": "verify-forwards",
       "impls": [
         "python/yunshu_engine/arch/qwen35/tree_verify.py",
@@ -2210,15 +2259,6 @@
       ],
       "note": "Four verify/decode forwards for the same Qwen3.5 layers with their own GDN and attention handling.",
       "unify": "One packed row forward parameterized by window shape (chain, tree, ragged rows)."
-    },
-    {
-      "id": "thinking-budget",
-      "impls": [
-        "python/yunshu_engine/thinking_budget.py",
-        "python/yunshu_engine/batch_runner.py"
-      ],
-      "note": "Two budget implementations: thinking_budget.py (text), mlx_vlm ThinkingBudgetCriteria (runner).",
-      "unify": "One state machine in thinking_budget.py with a 'forced next token' query."
     }
   ],
   "orphans": {
@@ -2262,7 +2302,7 @@
     "python/yunshu_engine/apc_manager.py": "apc_prefix_cache",
     "python/yunshu_engine/apc_storage.py": "apc_prefix_cache storage",
     "python/yunshu_engine/apc_warm.py": "apc_prefix_cache WARM tier",
-    "python/yunshu_engine/arch/qwen35/mlxvlm_mtp.py": "standalone EXPERIMENTAL MTP backend (mtp-rounds duplicate group)",
+    "python/yunshu_engine/arch/qwen35/mlxvlm_mtp.py": "MTP head checkpoint loaders shared with the batch runner (the standalone round backend is deleted)",
     "python/yunshu_engine/ngram_proposer.py": "text n-gram (proposers duplicate group)",
     "python/yunshu_engine/suffix_proposer.py": "text suffix proposer (proposers duplicate group)",
     "python/yunshu_engine/kernels/batch_invariant.py": "batch_invariant_kernels",
@@ -2311,7 +2351,7 @@
     "python/yunshu_engine/ane/native/__init__.py": "Phase 1 research-only optional native ANE runtime; no serving importer or setting. GPU default unchanged; private API failures return unavailable.",
     "python/yunshu_engine/ane/native/mil.py": "CPU-only native ANE benchmark MIL builder; fp16/int8 numerics unqualified for serving.",
     "python/yunshu_engine/kernels/int8_kv.py": "int8 KV row cache (codes + per-32-dim fp16 scales) for the round driver's DFlash / plain-verify rows (kv_precision row); prefill and APC stay bf16, quantized once at join.",
-    "python/yunshu_engine/kernels/quant_kv.py": "affine group-64 2/3/4/8-bit KV row cache (YUNSHU_KV_QUANT_BITS auto / 2 / 3 / 4 on the generic layer; kv_precision row); a row is quantized once at join and its reply cache is never stored.",
+    "python/yunshu_engine/kernels/quant_kv.py": "affine group-64 2/3/4/8-bit KV row cache (YUNSHU_KV_PRECISION auto / q2 / q3 / q4 on the generic layer; kv_precision row); a row is quantized once at join and its reply cache is never stored.",
     "python/yunshu_engine/kernels/int8_tile.py": "int8 KV tree-attention tile and fused kernels for the round driver (kv_precision row); installed by RoundDriver when YUNSHU_KV_PRECISION=int8 and the tile kernel runs.",
     "python/yunshu_engine/arch/qwen4/dflash.py": "Flash-Next mixed layer capture adapter on its existing invariant forward; qwen4 native MTP retains full hyper-state.",
     "python/yunshu_engine/arch/qwen4/norms.py": "Read legacy direct-gamma and residual Qwen4 norm formats; ordinary GDN/vision RMSNorm tensors are unchanged; MTP inherits base convention.",
@@ -2331,7 +2371,6 @@
     "python/yunshu_engine/blocks/copy_draft.py": "shared prompt-copy block: CopyRows (copy_rounds on every layer kind that declares COPY_DRAFT)"
   },
   "settings": {
-    "YUNSHU_QWEN4_PREFILL_STEP": "prefill_stride_rule",
     "YUNSHU_MTP": "draft_family_coverage",
     "YUNSHU_DRAFT": "draft_family_coverage",
     "YUNSHU_MTP_BLOCK_SIZE": "cost_aware_depth",
@@ -2339,7 +2378,6 @@
     "YUNSHU_DRAFT_BITS": "draft_vocab",
     "YUNSHU_SPEC_TREE": "tree_drafts",
     "YUNSHU_NGRAM_DEFAULT": "copy_rounds",
-    "YUNSHU_SPEC_PROPOSER": "copy_rounds",
     "YUNSHU_GEMMA4_ASSISTANT": "draft_family_coverage",
     "YUNSHU_DRAFT_MODEL": "draft_family_coverage",
     "YUNSHU_APC_MEMORY_GB": "apc_prefix_cache",
@@ -2353,7 +2391,6 @@
     "YUNSHU_APC_WARM": "apc_prefix_cache",
     "YUNSHU_APC_WARM_SHARE": "apc_prefix_cache",
     "YUNSHU_KV_PRECISION": "kv_precision",
-    "YUNSHU_KV_QUANT_BITS": "kv_precision",
     "YUNSHU_PREFILL_MATMUL": "prefill_kernels",
     "YUNSHU_PREFILL_GDN": "prefill_kernels",
     "YUNSHU_PREFILL_ATTENTION": "prefill_kernels",
@@ -2406,8 +2443,8 @@
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 74,
-  "gap_budget_all_reason": "75 -> 74 (W-MODM2): copy_rounds x Flash-Next is engaged (one shared block for every layer kind). counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na. 89 -> 78 (MODV2 2026-11-24 audit slice): real VLM video input engaged (media_input@video, 1); 9 omni_speech cells moved to na because the speech routes have no such request field (logprobs, top_logprobs, thinking budget, grammar / jump-forward x4, one-token greedy, budget markers) and generation_suppress_default na (the checkpoint declares none); special_token_text implemented (partial until a real Omni run); cache_store_opt_out and next_turn_rehearsal stay missing as named POST rows. 78 -> 76 (MODV2 F7): the lane_layers feature (a dead fused add+norm route, never engaged in serving) deleted with its two gap cells.",
+  "gap_budget_all": 41,
+  "gap_budget_all_reason": "44 -> 41 (W-FIX-PATH6): the OCR cells copy_rounds, ngram_spec and weight_quant_on_load are engaged: gpuq fixpath-ocr-engaged at b6ed6792b served the real GLM-OCR-bf16 with YUNSHU_NGRAM_DEFAULT=1 / YUNSHU_QUANT_MODE=mxfp8 and printed the counters (copy_rounds 3, ngram_spec 3, weight_quant_on_load 1; cancel stops at 507 tokens and the call after a cancel reproduces the full text). 74 -> 36 (W-FIX-PATH3): the OCR column re-judged against ocr_engine.py (a served Engine, Engine.generate): the old reasons ('mlx_vlm.load', 'not prepare_media', 'no prefix cache', 'no adapt_messages', 'not a driver row') contradicted the code. the Engine-level cells (quant on load, special-token text, idle return, wired limit, budget marker strip, media input, n-gram / copy rows with the default on) stay partial until the OCR probe (gpuq fixpath-ocr-engaged) shows their counters; the rest are na with the code reason (no request field / no drafter / dense model / head_dim 128 / no suppress_tokens / no recurrent state). 75 -> 74 (W-MODM2): copy_rounds x Flash-Next is engaged (one shared block for every layer kind). counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na. 89 -> 78 (MODV2 2026-11-24 audit slice): real VLM video input engaged (media_input@video, 1); 9 omni_speech cells moved to na because the speech routes have no such request field (logprobs, top_logprobs, thinking budget, grammar / jump-forward x4, one-token greedy, budget markers) and generation_suppress_default na (the checkpoint declares none); special_token_text implemented (partial until a real Omni run); cache_store_opt_out and next_turn_rehearsal stay missing as named POST rows. 78 -> 76 (MODV2 F7): the lane_layers feature (a dead fused add+norm route, never engaged in serving) deleted with its two gap cells.",
   "settings_categories": [
     "speculative",
     "engine",
@@ -2554,7 +2591,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/textlm.py",
+            "python/yunshu_engine/weight_quant.py",
             "engagement.count(\"weight_quant_on_load\")"
           ]
         ],
@@ -2913,6 +2950,26 @@
         "owner": "modv2",
         "impact": "low",
         "why": "Flash-Next dense projections are stock and NAX at prefill rows by trace (attention 8-bit qmm_nax 36 TFLOP/s at 64 rows, 54 at 2048; routed experts gather_qmm_rhs_nax 26-29 TFLOP/s for 2 and 3-bit). The one measured non-NAX case at >= 64 rows: narrow-N quantized matmuls at small row counts (hyper-connection N=320, shared expert N=640 at 64 rows run split-K at about 10 TFLOP/s; both are NAX at 2048 rows), i.e. prompt tails; MODV2 slice K owns it with the rest of the Flash-Next conversion"
+      },
+      "pipelined_masked_rows": {
+        "s": "engaged",
+        "why": "A Flash-Next row without a drafter pipelines through the same driver step (the MTP head rows keep the head blocker: their next window depends on the accepted count); the processor and sampling rules are the driver's, not the family's",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelinable_only"
+          ]
+        ]
+      },
+      "pipelined_sampled_rows": {
+        "s": "engaged",
+        "why": "A Flash-Next row without a drafter pipelines through the same driver step (the MTP head rows keep the head blocker: their next window depends on the accepted count); the processor and sampling rules are the driver's, not the family's",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelined_sampled_rows"
+          ]
+        ]
       }
     }
   },
@@ -3125,7 +3182,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/textlm.py",
+            "python/yunshu_engine/weight_quant.py",
             "engagement.count(\"weight_quant_on_load\")"
           ]
         ],
@@ -3208,7 +3265,7 @@
       },
       "lora_adapters": {
         "s": "missing",
-        "why": "rejected for VLM models (engine _UNSUPPORTED_KWARGS)",
+        "why": "refused for VLM loads: no adapter manager (engine._check_request_supported); LoRA rows exist on text-model loads only",
         "owner": "modal",
         "impact": "low"
       },
@@ -3535,6 +3592,26 @@
       "nax_linear": {
         "s": "na",
         "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the vision tower's bf16 GEMMs run steel_gemm_fused_nax (60 TFLOP/s, qkv 3456x1152 and fc1 4304x1152 at 4096 patches) and its D=72 attention the steel attention kernel at 39 TFLOP/s (matrix-unit rate)"
+      },
+      "pipelined_masked_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelinable_only"
+          ]
+        ],
+        "real_check": "TODO"
+      },
+      "pipelined_sampled_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelined_sampled_rows"
+          ]
+        ],
+        "real_check": "TODO"
       }
     },
     "video": {
@@ -3744,7 +3821,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/textlm.py",
+            "python/yunshu_engine/weight_quant.py",
             "engagement.count(\"weight_quant_on_load\")"
           ]
         ],
@@ -3827,7 +3904,7 @@
       },
       "lora_adapters": {
         "s": "missing",
-        "why": "rejected for VLM models (engine _UNSUPPORTED_KWARGS)",
+        "why": "refused for VLM loads: no adapter manager (engine._check_request_supported); LoRA rows exist on text-model loads only",
         "owner": "modal",
         "impact": "low"
       },
@@ -4154,6 +4231,26 @@
       "nax_linear": {
         "s": "na",
         "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the vision tower's bf16 GEMMs run steel_gemm_fused_nax (60 TFLOP/s, qkv 3456x1152 and fc1 4304x1152 at 4096 patches) and its D=72 attention the steel attention kernel at 39 TFLOP/s (matrix-unit rate)"
+      },
+      "pipelined_masked_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelinable_only"
+          ]
+        ],
+        "real_check": "TODO"
+      },
+      "pipelined_sampled_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelined_sampled_rows"
+          ]
+        ],
+        "real_check": "TODO"
       }
     },
     "audio_in": {
@@ -4388,6 +4485,26 @@
       "nax_linear": {
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder; the other families' audio towers are float on stock GEMM (no row of ours)"
+      },
+      "pipelined_masked_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelinable_only"
+          ]
+        ],
+        "real_check": "TODO"
+      },
+      "pipelined_sampled_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelined_sampled_rows"
+          ]
+        ],
+        "real_check": "TODO"
       }
     },
     "omni_speech": {
@@ -4470,7 +4587,7 @@
             "Engine(self.model_path)"
           ],
           [
-            "python/yunshu_engine/round_driver/textlm.py",
+            "python/yunshu_engine/weight_quant.py",
             "engagement.count(\"weight_quant_on_load\")"
           ]
         ],
@@ -4732,90 +4849,98 @@
       "nax_linear": {
         "s": "na",
         "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the Omni Thinker's quantized MoE and attention matmuls are the same op classes the trace measured NAX (qmm_nax, gather_qmm_nax, NAX attention); not traced on the Thinker checkpoint itself"
+      },
+      "pipelined_masked_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelinable_only"
+          ]
+        ],
+        "real_check": "TODO"
+      },
+      "pipelined_sampled_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelined_sampled_rows"
+          ]
+        ],
+        "real_check": "TODO"
       }
     },
     "ocr": {
       "draft_vocab": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "draft_topk_tree": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "copy_rounds": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/generic.py",
+            "def rolls_back"
+          ],
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "_ngram_window"
+          ],
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "real_check": "gpuq fixpath-ocr-engaged (b6ed6792b, real GLM-OCR-bf16, YUNSHU_NGRAM_DEFAULT=1, scripts/research/ocr_probe.py): counter copy_rounds 3"
       },
       "tree_drafts": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "cost_aware_depth": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "sampled_spec": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "guided_spec": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "logprobs": {
-        "s": "missing",
-        "why": "OCREngine returns text and token counts only; no logprobs",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "penalties_in_spec": {
-        "s": "missing",
-        "why": "no penalty or logit_bias processors on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "thinking_budget": {
-        "s": "missing",
-        "why": "no thinking budget on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "spec_under_concurrency": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the generic cell is about DSpark / DFlash2 / MTP-head rows; GLM-OCR has no such drafter"
       },
       "batch_invariant_kernels": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "lane_linear": {
         "s": "na",
         "why": "Qwen3.5 layout lane matmul; GLM-OCR is a different architecture"
       },
       "ragged_kv": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "generic rows each own their cache and take one upstream call: no shared batched KV to lay out ragged (same as the generic path cell)"
       },
       "kv_precision": {
         "s": "engaged",
@@ -4829,16 +4954,26 @@
         "why": "OCREngine's Engine reads the KV setting like any generic-layer row"
       },
       "weight_quant_on_load": {
-        "s": "missing",
-        "why": "OCREngine loads through mlx_vlm.load with no YUNSHU_QUANT_* applied",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/engine_load.py",
+            "def _quantize_language_model"
+          ],
+          [
+            "python/yunshu_engine/weight_quant.py",
+            "def quantize_on_load"
+          ],
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "real_check": "gpuq fixpath-ocr-engaged (b6ed6792b, real GLM-OCR-bf16, YUNSHU_QUANT_MODE=mxfp8, scripts/research/ocr_probe.py): counter weight_quant_on_load 1"
       },
       "prefill_kernels": {
-        "s": "missing",
-        "why": "Qwen3.5 GDN prompt kernels are not on GLM-OCR; no OCR prefill kernels installed",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the packed prompt kernels are Qwen3.5 GDN scopes; GLM-OCR is dense softmax attention on the generic layer, whose prefill is the model's own (split-invariant prefill is declared per family and excluded on generic)"
       },
       "apc_prefix_cache": {
         "s": "engaged",
@@ -4864,33 +4999,47 @@
       },
       "media_input": {
         "s": "partial",
-        "why": "one image per call, passed to mlx-vlm generate as [image_path]; not prepare_media, not a driver row; video and audio are not OCR inputs",
-        "owner": "refactor",
-        "impact": "medium"
+        "ev": [
+          [
+            "python/yunshu_engine/batch_runner.py",
+            "def prepare_media"
+          ],
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "owner": "fixpath",
+        "impact": "low",
+        "why": "the OCR image goes in as an image_url message part and Engine.generate prepares it through the same prepare_media path as a chat image (one image per call: the route takes one); no OCR serve has shown the counter yet (gpuq fixpath-ocr-engaged)"
       },
       "draft_family_coverage": {
-        "s": "missing",
-        "why": "no drafter family is reachable from OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "jump_forward": {
-        "s": "missing",
-        "why": "no constrained decoding on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "lora_adapters": {
-        "s": "missing",
-        "why": "no LoRA on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "idle_memory_return": {
-        "s": "missing",
-        "why": "the idle return is the memory ledger's one timer, armed by the runner of the Engine OCR generates on; no served OCR idle cell proves it yet",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "partial",
+        "ev": [
+          [
+            "python/yunshu_engine/slice_host.py",
+            "ledger.drained()"
+          ],
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "owner": "fixpath",
+        "impact": "low",
+        "why": "OCREngine generates through Engine.generate (the served Engine's generic layer), so this Engine-level behavior applies to its rows by code; no OCR serve has shown its counter yet (gpuq fixpath-ocr-engaged, scripts/research/ocr_probe.py with YUNSHU_QUANT_MODE and YUNSHU_NGRAM_DEFAULT on)"
       },
       "cancel": {
         "s": "engaged",
@@ -4920,10 +5069,8 @@
         "why": "Flash-Next (qwen4_exp) only"
       },
       "next_turn_rehearsal": {
-        "s": "missing",
-        "why": "rehearsal is an Engine feature; not on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "gc_policy": {
         "s": "engaged",
@@ -4937,80 +5084,80 @@
         "why": "the served Engine's collector policy"
       },
       "grammar_prewarm": {
-        "s": "missing",
-        "why": "grammar prewarm is run by Engine only",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "fast_top_logprobs": {
-        "s": "missing",
-        "why": "no top_logprobs on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "special_token_text": {
-        "s": "missing",
-        "why": "the task / language text is inserted into the prompt without neutralize_special_text",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "partial",
+        "ev": [
+          [
+            "python/yunshu_engine/engine_prompt.py",
+            "neutralize_special_text"
+          ],
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "owner": "fixpath",
+        "impact": "low",
+        "why": "OCREngine generates through Engine.generate (the served Engine's generic layer), so this Engine-level behavior applies to its rows by code; no OCR serve has shown its counter yet (gpuq fixpath-ocr-engaged, scripts/research/ocr_probe.py with YUNSHU_QUANT_MODE and YUNSHU_NGRAM_DEFAULT on)"
       },
       "empty_prompt_refusal": {
-        "s": "missing",
-        "why": "no empty-prompt refusal on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "an OCR prompt always holds an image part plus a non-empty task prompt (_resolve_task_prompt), so it cannot render to zero tokens"
       },
       "finite_state_publish": {
-        "s": "missing",
-        "why": "no prefix cache on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "GLM-OCR has no recurrent state, so there is no non-finite state to refuse at publish (its attention KV is stored through apc_prefix_cache, engaged above)"
       },
       "grammar_mask_fast": {
-        "s": "missing",
-        "why": "no grammar on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "generation_suppress_default": {
-        "s": "missing",
-        "why": "generation_config suppress_tokens is not applied on the OCR path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "GLM-OCR's generation_config declares no suppress_tokens, so there is no default mask to apply (same as the Omni cell)"
       },
       "grammar_dead_end_isolation": {
-        "s": "missing",
-        "why": "no grammar on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "cache_store_opt_out": {
-        "s": "missing",
-        "why": "no cache store on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "sdpa_chunk_pre_nax": {
-        "s": "missing",
-        "why": "sdpa_chunk is not installed on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "sdpa_chunk serves head_dim 256 prefill attention; GLM-OCR's text tower has head_dim 128 (config text_config)"
       },
       "pil_channels_last": {
         "s": "na",
         "why": "fix is for the Gemma 4 / EmbeddingGemma 2 image processors; the GLM-OCR processor is not on that path"
       },
       "one_token_greedy": {
-        "s": "missing",
-        "why": "no greedy routing on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the OCR route (routers/ocr.py -> OCREngine.extract_text) takes an image, a task and a language and no such request field; OCR decodes greedy, 4096 tokens, one token a step"
       },
       "budget_marker_strip": {
-        "s": "missing",
-        "why": "no adapt_messages on the OCR path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "partial",
+        "ev": [
+          [
+            "python/yunshu_engine/engine_prompt.py",
+            "adapt_messages"
+          ],
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "owner": "fixpath",
+        "impact": "low",
+        "why": "OCREngine generates through Engine.generate (the served Engine's generic layer), so this Engine-level behavior applies to its rows by code; no OCR serve has shown its counter yet (gpuq fixpath-ocr-engaged, scripts/research/ocr_probe.py with YUNSHU_QUANT_MODE and YUNSHU_NGRAM_DEFAULT on)"
       },
       "docs_ask": {
         "s": "na",
@@ -5025,38 +5172,54 @@
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
       "ngram_spec": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "NgramDrafter("
+          ],
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "_ngram_window"
+          ],
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "real_check": "gpuq fixpath-ocr-engaged (b6ed6792b, real GLM-OCR-bf16, YUNSHU_NGRAM_DEFAULT=1, scripts/research/ocr_probe.py): counter ngram_spec 3"
       },
       "draftlm_spec": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "gemma4_assistant_spec": {
-        "s": "missing",
-        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "no drafter is reachable: GLM-OCR has no MTP head or drafter family on the generic layer, and the n-gram / copy rows are per-request opt-in (spec_decode or YUNSHU_NGRAM_DEFAULT, whose default is the W-FIX-MODM n-gram A/B) while the OCR route sets none"
       },
       "wired_limit_generation": {
-        "s": "missing",
-        "why": "the raised wired limit is held by the batch runner's slice only; this engine does not hold it while generating",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "partial",
+        "ev": [
+          [
+            "python/yunshu_engine/slice_host.py",
+            "hold_wired_for_generation"
+          ],
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "owner": "fixpath",
+        "impact": "low",
+        "why": "OCREngine generates through Engine.generate (the served Engine's generic layer), so this Engine-level behavior applies to its rows by code; no OCR serve has shown its counter yet (gpuq fixpath-ocr-engaged, scripts/research/ocr_probe.py with YUNSHU_QUANT_MODE and YUNSHU_NGRAM_DEFAULT on)"
       },
       "dense_layer": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       },
       "expert_stream": {
-        "s": "partial",
-        "owner": "line-estream-1114",
-        "impact": "low",
-        "why": "the language model's routed experts stream whatever the input modality (same attach in Engine), but no real ocr request has been served with streaming on yet"
+        "s": "na",
+        "why": "GLM-OCR is a dense model (config glm_ocr_text: no routed experts), nothing to stream"
       },
       "text_on_driver": {
         "s": "na",
@@ -5069,6 +5232,26 @@
       "nax_linear": {
         "s": "na",
         "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): GLM-OCR's matmuls are the same stock op classes (bf16 GEMM steel_gemm_fused_nax); not traced on the OCR checkpoint itself"
+      },
+      "pipelined_masked_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelinable_only"
+          ]
+        ],
+        "real_check": "TODO"
+      },
+      "pipelined_sampled_rows": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/round_driver/driver.py",
+            "pipelined_sampled_rows"
+          ]
+        ],
+        "real_check": "TODO"
       }
     }
   },

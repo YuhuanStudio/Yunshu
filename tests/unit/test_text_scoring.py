@@ -534,3 +534,54 @@ def test_published_bge_quantized_namespace_keeps_head(tmp_path, labels):
     assert loaded(input_ids=ids)[0].tolist() == pytest.approx(
         original(input_ids=ids).logits[0].tolist(), abs=1e-5
     )
+
+
+def test_qwen3_reranker_loads_through_the_vision_library_and_scores_the_yes_no_gap(tmp_path, monkeypatch):
+    """The Qwen3 reranker checkpoint loads with mlx-vlm's loader (its language model returns an output object, not an array) and the
+    score is the yes - no logit gap of the last position."""
+    import asyncio
+
+    mx = pytest.importorskip("mlx.core")
+    from mlx.utils import tree_flatten
+    from mlx_vlm.models import qwen3
+
+    import transformers
+
+    cfg = dict(
+        model_type="qwen3",
+        hidden_size=32,
+        num_hidden_layers=2,
+        intermediate_size=64,
+        num_attention_heads=2,
+        num_key_value_heads=2,
+        head_dim=16,
+        rms_norm_eps=1e-6,
+        vocab_size=64,
+        max_position_embeddings=128,
+        rope_theta=10000.0,
+        tie_word_embeddings=True,
+    )
+    mx.random.seed(5)
+    ref = qwen3.Model(qwen3.ModelConfig(**cfg))
+    mx.eval(ref.parameters())
+    path = tmp_path / "Qwen3-Reranker-tiny"
+    path.mkdir()
+    (path / "config.json").write_text(json.dumps(cfg))
+    mx.save_safetensors(str(path / "model.safetensors"), dict(tree_flatten(ref.parameters())))
+
+    from yunshu_engine.scoring_engine import scoring_family
+
+    fam = scoring_family("qwen3")
+
+    class Tok:
+        def convert_tokens_to_ids(self, token):
+            return {fam["positive_token"]: 7, fam["negative_token"]: 9}[token]
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: Tok())
+    monkeypatch.setattr("yunshu_engine.scoring_engine.qwen_input_ids", lambda *a, **k: [1, 5, 9, 2, 7])
+    engine = TextScoringEngine(str(path))
+    assert engine.kind == "qwen3"
+    engine._load_sync()
+    got = asyncio.run(engine.score_pairs([("q", "d")], use_activation=False))[0]
+    logits = ref.language_model(mx.array([[1, 5, 9, 2, 7]])).logits[0, -1].astype(mx.float32)
+    assert got == pytest.approx(float(logits[7] - logits[9]), abs=1e-5)

@@ -59,45 +59,28 @@ PU_IDS = {
 # python-relative "file::qualname" -> (mechanism, class, PU id, one-line reason)
 # class "b" = duplicate of the same math or contract; "c" = legacy or dead (no runtime caller).
 DUPLICATES: dict[str, tuple[str, str, str, str]] = {
-    # 1 attention
-    # 2 gdn
-    "yunshu_engine/kernels/gdn_prefill.py::fused_conv_silu": (
-        "2 gdn",
-        "b",
-        "PU-7",
-        "fused conv + SiLU prefill kernel, stock conv1d is the same math",
-    ),
-    # 3 moe
     # 4 linear
-    "yunshu_engine/blocks/linear.py::head_linear": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "row-exact head linear (stock-bits head of a tied quantized embedding): the lane head is row-invariant but needs its own tiled embedding copy (+175 MB on qwen2.5-3b, 0 decode gain, measured 2026-11-24 b30i-3b), so the tied head keeps row_exact over embedding_as_linear",
-    ),
     "yunshu_engine/kernels/window_rows.py::install": (
         "4 linear",
         "b",
         "PU-6",
-        "window row-exact call sites for generic windows (closures nested); stays after MODM A3: the patched entries are the projection calls (QuantizedLinear / Linear __call__, the tied head, QuantizedSwitchLinear) that row_lockstep parks at for every decode row and that window rows route through row_exact, plus sdpa and RotatingKVCache for S>1 windows on layers no block owns; blocks call module(x) for their projections, so the patch is still the only seam until a block projection seam exists (MODV2 2026-11-24)",
+        "window row-exact call sites for generic windows: patches upstream's projection calls (QuantizedLinear / Linear __call__, the tied head, QuantizedSwitchLinear), sdpa and RotatingKVCache; the projection patches could become per-instance subclasses installed by window_rows.mark (design in modv2/HANDOFF W-FIX-PATH3), sdpa and RotatingKVCache stay patches (module function / upstream class)",
     ),
-    # 5 kv
-    # 6 prefill
-    "yunshu_engine/blocks/linear.py::LaneLinear.__call__": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "split-invariant guard in the lane linear call",
-    ),
-    # 7 speculative
-    # 8 sampling
-    # 9 hooks
-    # 10 thresholds
 }
 
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/kernels/gdn_prefill.py::fused_conv_silu": (
+        "2 gdn",
+        "the fused conv + SiLU prefill kernel is the stock conv1d + silu composition as ONE launch reading the carried rows directly (no concatenate), bit-equal to MLX on every row count and cut-invariant (test_gdn_conv_fused); stock conv1d stays as upstream's own call, which the split-invariant segment cannot use without the extra concatenate",
+        "tests/unit/test_gdn_conv_fused.py",
+    ),
+    "yunshu_engine/blocks/linear.py::head_linear": (
+        "4 linear",
+        "the tied head read as a stock-layout linear that SHARES the embedding table (row_exact bits); the lane head would need its own tiled copy (+175 MB on qwen2.5-3b, 0 decode gain, measured 2026-11-24 b30i-3b), so the two heads differ in bits and memory by design (test_head_embedding_as_linear)",
+        "tests/unit/test_head_embedding_as_linear.py",
+    ),
     "yunshu_engine/kernels/omlx/gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
         "the launcher of the Qwen3.5 snapshot's own Metal kernel: its source is rendered with the project's gdn_qk_eps (the omlx_q4 launcher, textually identical, dispatches a kernel with the unrendered stock eps), so the two launchers run different arithmetic (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
@@ -370,11 +353,9 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 4
+BUDGET = 1
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "2 gdn": 1,
-    "4 linear": 2,
-    "6 prefill": 1,
+    "4 linear": 1,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
@@ -554,6 +535,7 @@ def test_no_duplicate_keys_in_the_literal() -> None:
     """A repeated key in a dict literal silently overwrites the earlier one; count them in the source."""
     tree = ast.parse(Path(__file__).read_text())
     keys: list[str] = []
+    found = False
     for node in tree.body:
         if isinstance(node, ast.AnnAssign | ast.Assign):
             target = node.target if isinstance(node, ast.AnnAssign) else node.targets[0]
@@ -562,8 +544,9 @@ def test_no_duplicate_keys_in_the_literal() -> None:
                 and target.id == "DUPLICATES"
                 and isinstance(node.value, ast.Dict)
             ):
+                found = True
                 keys = [k.value for k in node.value.keys if isinstance(k, ast.Constant)]
-    assert keys, "DUPLICATES literal not found"
+    assert found, "DUPLICATES literal not found"
     repeated = sorted(k for k, n in Counter(keys).items() if n > 1)
     assert not repeated, (
         f"DUPLICATES has repeated keys (later ones overwrite earlier ones): {repeated}"
@@ -751,3 +734,13 @@ def test_copy_detection_catches_a_copied_file_and_a_half_copy() -> None:
         )
         == {}
     )
+
+
+def test_the_lane_linear_route_tables_share_one_body_per_kernel() -> None:
+    """LaneLinear.__call__ and LaneLinear.prefill are two route tables (different inputs) over ONE body per kernel:
+    the NAX atom, the NAX tail and the stock quantized matmul are each called from a single method."""
+    src = (ENGINE / "blocks" / "linear.py").read_text()
+    cls = src[src.index("class LaneLinear") : src.index("\ndef embedding_as_linear")]
+    assert cls.count("nax_prefill.matmul(") == 1
+    assert cls.count("nax_prefill.tail_matmul(") == 1
+    assert cls.count("mx.quantized_matmul(") == 1

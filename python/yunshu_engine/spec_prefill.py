@@ -196,7 +196,7 @@ def score_tokens(
     Returns:
         mx.array of shape (M,) with per-token importance scores.
     """
-    from mlx_lm.models.cache import make_prompt_cache
+    from mlx_vlm.models.cache import make_prompt_cache
 
     tokens_list = tokens.tolist() if isinstance(tokens, mx.array) else list(tokens)
 

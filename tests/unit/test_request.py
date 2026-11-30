@@ -73,7 +73,6 @@ class TestRequestOutput:
             new_token_ids=[1, 2, 3],
         )
         assert out.token_text == "hello"
-        assert out.token_id == 3
 
 
 class TestRequest:

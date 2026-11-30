@@ -82,8 +82,7 @@ def adapter_linear(bank: Any, adapters: list, T: int) -> Any:
 def _parts(lm: Any) -> tuple[Any, Any]:
     """(decoder body with ``embed_tokens`` / ``layers`` / ``norm``, the module that owns ``lm_head`` or None).
 
-    ``lm`` is the driver's language model: an mlx-lm ``Model`` (body in ``.model``), possibly wrapped by
-    ``TextLM`` (whose ``.model`` is that ``Model``)."""
+    ``lm`` is the driver's language model (body in ``.model``)."""
     return decoder_parts(lm)
 
 

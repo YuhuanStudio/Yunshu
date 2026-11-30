@@ -246,10 +246,12 @@ def test_pin_transitive_adds_mlx_audio_beside_mlx_vlm_in_extras():
     out = pw.pin_transitive(
         pw.release_pyproject(text, pins, set()), "mlx-vlm", pins, ["mlx-audio"]
     )
-    extras = tomllib.loads(out)["project"]["optional-dependencies"]
-    for extra in ("vision", "omni"):
+    project = tomllib.loads(out)["project"]
+    extras = project["optional-dependencies"]
+    # mlx-vlm is a core dependency (every checkpoint loads through it) and the omni extra repeats it
+    for requirements in (project["dependencies"], extras["omni"]):
         assert (
-            "mlx-audio==0.6.5" in extras[extra] and "mlx-vlm==0.7.12" in extras[extra]
+            "mlx-audio==0.6.5" in requirements and "mlx-vlm==0.7.12" in requirements
         )
     assert extras["audio"].count("mlx-audio==0.6.5") == 1
     # idempotent

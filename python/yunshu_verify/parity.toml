@@ -737,7 +737,7 @@ reason = "video, last phase; what is covered today: a generated solid-red mp4 as
 
 [[map]]
 legacy = "route_checks.omni_speech_stream"
-cells = ["omni_speech_stream_text", "omni_speech_stream_audio_in", "omni_speech_stream_image_in"]
+cells = ["omni_speech_stream_text", "omni_speech_stream_audio_in", "omni_speech_stream_image_in", "omni_speech_stream_history_sampled"]
 note = "text, spoken-audio and image inputs: text events carry the word or colour, audio events decode to >9600 bytes of 24 kHz PCM, done event, no error"
 
 [[map]]

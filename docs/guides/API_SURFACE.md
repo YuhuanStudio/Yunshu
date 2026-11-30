@@ -553,7 +553,7 @@ Request fields beyond the specs, implemented on the route named:
 | `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.8), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), inline `<lora:name:weight>` in the prompt |
 | `POST /v1/score` | `scoring_type` (`cosine` default, `dot`, `euclidean`), `use_activation`, `instruction` |
 | `POST /detokenize` | `skip_special_tokens` (default true) |
-| `POST /v1/omni/speech/stream` | `thinker_max_new_tokens` (0 - 512) |
+| `POST /v1/omni/speech/stream` | `thinker_max_new_tokens` (0 - 512), `history` (earlier text turns), `temperature` / `top_p` / `top_k` / `min_p` / `seed` (the Thinker row's sampler; greedy when absent) |
 | `POST /v1/cancel` | `cancel_all: true` (admin only; a non-admin gets 403) next to `request_id` |
 | `POST /v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages` | Engine options named as vLLM names them: `min_tokens` (EOS masked until N tokens), `ignore_eos`, `stop_token_ids`, `suppress_tokens` (token ids that can never be sampled), `lora_adapter` (per-request LoRA by adapter id; the packed Qwen3.5 and Flash-Next layers reject it), `logits_processors` (in-process only: a non-empty list over HTTP is a 400) |
 | `POST /v1/chat/completions`, `/v1/completions` | `guided_regex`, `guided_choice`, `guided_grammar` (EBNF / Lark, 32768 characters at most), `guided_json`: vLLM aliases of the constrained-decoding fields (`grammar`, `response_format`) |

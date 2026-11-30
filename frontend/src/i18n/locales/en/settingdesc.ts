@@ -140,8 +140,6 @@ const settingdesc = {
     "Context length that automatic expert streaming plans memory for: when the weights plus the KV cache of this many tokens do not fit, experts are streamed. Raise it to serve longer prompts on a model that barely fits (more experts are then streamed). 0: the minimum context.",
   YUNSHU_ESTREAM_PRUNE_COVERAGE:
     "LOSSY, off by default. MoE expert streaming: drop each layer's cold routed experts. The value is the share of a layer's profiled routing traffic the kept experts must cover (0.97 = the most used experts that carry 97% of the picks); 0 = off. Dropped experts are masked out of the router (its top-k renormalizes over the kept ones) and never loaded, so the weights shrink. Not the checkpoint's output: measure the KL divergence first. Needs a routing profile; hash-routed layers stay whole.",
-  YUNSHU_KV_QUANT_BITS:
-    "Text engine KV cache quantization (lossy; memory vs quality): `off` (lossless), `auto` (8-bit once the KV cache would exceed about 2 GiB), or 2/3/4/8 bits always.",
   YUNSHU_APC_DRAFT_WINDOW_GB:
     "RAM budget (GiB) for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each). On a prefix hit the drafter starts with the stored window, restoring its acceptance. Lossless: the target verifies every draft. 0 disables.",
   YUNSHU_APC_MEMORY_GB:
@@ -151,7 +149,7 @@ const settingdesc = {
   YUNSHU_APC_DISK_DIR:
     "Directory of the APC SSD tier. Unset: `~/.yunshu/cache/apc` (internal disk). Put it on a fast volume to keep the internal disk clean.",
   YUNSHU_KV_PRECISION:
-    "KV cache precision of the Qwen3.5-family runner’s decode rows: `bf16` (lossless) or `int8` (about 0.53x the KV memory and read bandwidth for a small attention error; memory vs quality). With int8 every decode row’s KV is int8, a lone request and concurrent rows alike, and speculative drafting and verification read it, so a reply never depends on whether other requests overlapped it. Prefill and the prefix cache stay bf16.",
+    "KV cache precision of the Qwen3.5-family runner’s decode rows: `bf16` (lossless) or `int8` (about 0.53x the KV memory and read bandwidth for a small attention error; memory vs quality). With int8 every decode row’s KV is int8, a lone request and concurrent rows alike, and speculative drafting and verification read it, so a reply never depends on whether other requests overlapped it. Prefill and the prefix cache stay bf16. On text-only checkpoints it also takes `auto` (8-bit once the KV passes about 2 GiB) and `q2` / `q3` / `q4` (that many bits); every value but `bf16` is lossy.",
   YUNSHU_APC_RESERVE_GB:
     "Memory in GiB the prefix cache (APC) keeps free under the Metal working set when it decides whether to store a checkpoint in RAM (a checkpoint that would leave less is skipped, `memory_skips`). Unset: where the model's prefill workspace was measured at load (the generic layer), what the gate estimates the next request at the checkpoint's own context needs (its KV, expansion and measured prefill workspace), so a checkpoint is stored whenever the conversation's next turn still fits; elsewhere the upstream default of a tenth of the working set. Lossless; scheduling only.",
   YUNSHU_APC_PERSIST:

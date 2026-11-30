@@ -14,7 +14,7 @@ types, no unknown keys), tool markup in the text is a leak, and the task passes 
 A task that raises (HTTP failure, step budget exhausted) is a failed attempt and stays in the denominator. Reported: pass rate, valid
 call rate, leaked markup, TTFT (streamed, median / p95), prompt / cached tokens and, with a claimed prefix cache, the cached share of
 the previous prompt on turns that follow a prompt of at least one checkpoint grid. KV quantisation is lossy, so a cell that sets
-``YUNSHU_KV_QUANT_BITS`` in its ``env`` is a SEPARATE cell: its numbers carry ``kv_quant`` in the evidence and metric names and are
+``YUNSHU_KV_PRECISION`` in its ``env`` is a SEPARATE cell: its numbers carry ``kv_quant`` in the evidence and metric names and are
 never averaged with the lossless cell's.
 
     [cell.agent_eval_tasks]
@@ -410,7 +410,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     extra = w.thinking_off(card)
     recs = [run_task(ctx, t, k, system, extra) for t in tasks]
     s = summarize(recs, claims)
-    kv = dict(cell.env).get("YUNSHU_KV_QUANT_BITS", "off")
+    raw_kv = dict(cell.env).get("YUNSHU_KV_PRECISION", "bf16")
+    kv = {"bf16": "off", "int8": "8"}.get(raw_kv, raw_kv.removeprefix("q"))  # the metric names keep the bit width
     s |= {
         "mode": mode,
         "seed": int(k["seed"]),

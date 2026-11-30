@@ -298,9 +298,6 @@ const models: Shape<typeof zh> = {
   "options.kvPrecision.name": "KV cache precision (decode)",
   "options.kvPrecision.help":
     "int8 holds about 0.53x the KV memory for a small attention error. Only the packed Qwen3.5 layer supports it; other layers refuse to load while it is set.",
-  "options.kvQuant.name": "KV cache quantization (text engine)",
-  "options.kvQuant.help":
-    "off is lossless. auto switches to 8-bit once the KV cache would pass about 2 GiB; 2 to 8 bits always.",
   "options.resident.name": "Expert resident share",
   "options.resident.help":
     "For mixture-of-experts checkpoints. Streaming trades first-token and decode speed for memory, with identical output.",

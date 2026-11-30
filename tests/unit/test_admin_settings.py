@@ -74,7 +74,7 @@ def test_known_classes_by_read_site():
     assert r["YUNSHU_QUEUE_LIMIT"].applies == "live"  # admit() per request
     assert r["YUNSHU_CORS_ORIGINS"].applies == "live"
     assert r["YUNSHU_MTP"].applies == "reload"  # spec_select at runner build
-    assert r["YUNSHU_KV_QUANT_BITS"].applies == "reload"
+    assert r["YUNSHU_KV_PRECISION"].applies == "reload"
     assert r["YUNSHU_RATE_LIMIT_RPM"].applies == "restart"  # middleware __init__
     assert r["YUNSHU_MAX_REQUEST_SIZE"].applies == "restart"  # create_app
 

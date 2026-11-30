@@ -71,6 +71,12 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
             isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules()
         )
         if quantized and not ready():
+            from yunshu_engine import fallbacks
+
+            fallbacks.record(
+                "lane_selftest_failed",
+                "packed layer off: the lane arithmetic self-test failed (serving on the generic layer: other arithmetic, no speculation)",
+            )
             logger.warning(
                 "Round driver: lane arithmetic self-test failed; serving on the generic layer"
             )

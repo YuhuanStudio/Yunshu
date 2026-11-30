@@ -61,6 +61,24 @@ def take(ids: list[int]) -> mx.array | None:
     return mx.concatenate(parts, axis=-1)
 
 
+def stash() -> dict[int, mx.array]:
+    """The recorded streams, taken out of the module (a row of a lockstep step parks with its own recording)."""
+    out = dict(_SINK)
+    _SINK.clear()
+    return out
+
+
+def restore(streams: dict[int, mx.array]) -> None:
+    """Put a row's own recorded streams back before it runs on."""
+    _SINK.clear()
+    _SINK.update(streams)
+
+
+def installed() -> bool:
+    """Some decoder layer is tapped (a lockstep step then swaps the recorded streams per row)."""
+    return bool(_SWAPS.active())
+
+
 def active() -> bool:
     return bool(_SINK)
 

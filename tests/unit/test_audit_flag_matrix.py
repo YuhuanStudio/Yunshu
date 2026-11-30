@@ -220,7 +220,7 @@ def test_launcher_trace_wraps_the_async_runner_events(monkeypatch, capsys):
     import sys
     import types
 
-    from yunshu_engine.arch.qwen35 import dflash_tree
+    from yunshu_engine.arch.qwen35 import dflash_plan
     from yunshu_engine.engine import Engine
 
     async def events(self, ids, **kw):
@@ -232,7 +232,7 @@ def test_launcher_trace_wraps_the_async_runner_events(monkeypatch, capsys):
     )
     monkeypatch.setattr(Engine, "_runner_events", events)
     monkeypatch.setattr(Engine, "_tool_guide", lambda self, *a, **k: None)
-    monkeypatch.setattr(dflash_tree, "search_tree", dflash_tree.search_tree)
+    monkeypatch.setattr(dflash_plan, "search_tree", dflash_plan.search_tree)
     audit.launcher(1)
 
     async def run():

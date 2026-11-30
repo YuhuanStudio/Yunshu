@@ -2,7 +2,7 @@
 """Yunshu Global MLX Executor — single-thread GPU serialization.
 
 Studied from oMLX's engine_core.py:
-- ALL MLX GPU work must run on one thread (mlx-lm's generation_stream is module-level)
+- ALL MLX GPU work must run on one thread
 - mx.new_thread_local_stream(mx.default_device()) creates a thread-safe Metal stream
 - Without this, mx.eval() from other threads fails with "There is no Stream(gpu, N) in current thread"
 
@@ -32,26 +32,22 @@ _executor: ThreadPoolExecutor | None = None
 _executor_lock = threading.Lock()
 
 
+_stream: "mx.Stream | None" = None
+
+
+def generation_stream() -> "mx.Stream":
+    """The one Metal stream Yunshu's own GPU sections (the Omni Thinker / Talker) run in: a thread-local stream, so the
+    executor thread's ``.item()`` / ``mx.synchronize`` find it (a stream created on the importing thread fails there with
+    "There is no Stream(gpu, 0) in current thread"). The library generation streams are thread-local too and are not shared."""
+    global _stream
+    if _stream is None:
+        _stream = mx.new_thread_local_stream(mx.default_device())
+    return _stream
+
+
 def _init_mlx_thread() -> None:
-    """Initialize thread-local Metal stream on the executor thread.
-
-    mlx-lm's generation_stream is created at import time in whichever thread
-    imported it first (main thread). Arrays produced inside
-    ``with mx.stream(generation_stream):`` carry that stream reference.
-    If the stream was created on the main thread, subsequent .item() /
-    mx.synchronize() calls from the executor thread fail with
-    "There is no Stream(gpu, 0) in current thread".
-
-    Fix: create a thread-local stream here and replace the module-level
-    generation_stream in mlx_lm.generate.
-    """
-    stream = mx.new_thread_local_stream(mx.default_device())
-
-    gen_mod = sys.modules.get("mlx_lm.generate")
-    if gen_mod is not None:
-        gen_mod.generation_stream = stream
-
-    logger.info(f"MLX executor thread initialized: generation_stream = {stream}")
+    """Create the stream on the executor thread, before any closure runs."""
+    logger.info(f"MLX executor thread initialized: generation_stream = {generation_stream()}")
 
 
 async def run_on_mlx(fn, *args):
@@ -84,8 +80,7 @@ def get_mlx_executor() -> ThreadPoolExecutor:
 
     Thread-safe: concurrent callers will not create duplicate executors.
 
-    mlx-lm uses a module-level Metal stream (generation_stream),
-    so ALL MLX GPU operations across all models MUST be serialized onto one thread
+    ALL MLX GPU operations across all models MUST be serialized onto one thread
     to prevent Metal command buffer races that cause segfaults.
     """
     global _executor
@@ -186,16 +181,14 @@ def sync_and_clear_cache() -> None:
 
 def synchronize_streams() -> None:
     """Wait for the generation stream, then the default stream (no cache clear)."""
-    for name in (
-        "mlx_lm.generate",
-        "mlx_vlm.generate.common",
-        "mlx_vlm.speculative.common",
-    ):
+    streams = [generation_stream()]
+    for name in ("mlx_vlm.generate.common", "mlx_vlm.speculative.common"):
+        stream = getattr(sys.modules.get(name), "generation_stream", None)
+        if stream is not None:
+            streams.append(stream)
+    for stream in streams:
         try:
-            gen_mod = sys.modules.get(name)
-            stream = getattr(gen_mod, "generation_stream", None)
-            if stream is not None:
-                mx.synchronize(stream)
+            mx.synchronize(stream)
         except RuntimeError:
             logger.debug(
                 "generation_stream synchronize failed, falling back to global sync",

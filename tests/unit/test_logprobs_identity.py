@@ -136,14 +136,14 @@ def test_generic_layer_tokens_do_not_depend_on_logprobs(sampled):
 def _decode_dense(dense_layer: bool, logprobs: bool, sampled: bool) -> list[list[int]]:
     from tests.support import round_driver_dense_support as dn
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver import textlm
 
     model = dn.tiny_dense()
-    model.model.norm.weight = (
-        model.model.norm.weight * 0.1
+    body = model.language_model.model
+    body.norm.weight = (
+        body.norm.weight * 0.1
     )  # small logit gaps: near-ties after the bf16 normalisation
     model.set_dtype(mx.bfloat16)
-    adapter = textlm.TextModelAdapter(model)
+    adapter = model
     d = dn.make(adapter, dense_layer)
     out: dict = {}
     for i, salt in enumerate((1, 2)):

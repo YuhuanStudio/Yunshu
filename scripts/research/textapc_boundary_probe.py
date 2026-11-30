@@ -1,4 +1,4 @@
-"""Which APC checkpoint boundaries a text-mode chat gets: stride, assistant header ids and the cut list of turn 1 and 2.
+"""Which APC checkpoint boundaries a text-only chat gets: stride, assistant header ids and the cut list of turn 1 and 2.
 
 Run through gpuq: textapc_boundary_probe.py MODEL_DIR [--strip]
 """
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 async def main(model: str) -> int:
     from yunshu_engine.engine import Engine as VLMEngine
 
-    eng = VLMEngine(model, text_mode=True)
+    eng = VLMEngine(model)
     await eng.start()
     be = eng._apc_backend
     print("stride", eng._apc_prefill_stride, "alignment", be.prefill_alignment)

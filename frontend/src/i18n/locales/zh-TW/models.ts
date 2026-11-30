@@ -275,9 +275,6 @@ const models = {
   "options.kvPrecision.name": "KV 快取精度（解碼）",
   "options.kvPrecision.help":
     "int8 約佔 0.53 倍 KV 記憶體，注意力有小幅誤差。僅封裝 Qwen3.5 層支援；設定後其他層會拒絕載入。",
-  "options.kvQuant.name": "KV 快取量化（文字引擎）",
-  "options.kvQuant.help":
-    "off 為無損。auto 在 KV 快取超過約 2 GiB 時改用 8 位元；2 至 8 位元則一律量化。",
   "options.resident.name": "專家常駐比例設定",
   "options.resident.help":
     "適用於混合專家模型。串流以首字與解碼速度換記憶體，輸出不變。",

@@ -198,6 +198,7 @@ MODEL_ONLY |= {
     "omni_image_audio_in",
     "omni_speech_stream_audio_in",
     "omni_speech_stream_image_in",
+    "omni_speech_stream_history_sampled",
     "translation_chinese_speech",
     "sdk_openai_translations_chinese",
     "console_logs_stream_opens",

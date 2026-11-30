@@ -164,7 +164,9 @@ class _LayerBase:
         return end
 
     def new_cache(self) -> list:
-        return cast(list, self.lm.make_cache())  # driver.py:585 (_new_cache)
+        from mlx_vlm.models.cache import make_prompt_cache
+
+        return cast(list, make_prompt_cache(self.lm))  # driver.py:585 (_new_cache): the model's own, else one KVCache per layer
 
     def admit(self, row: Any, req: Any) -> None:
         return None  # no per-row layer state

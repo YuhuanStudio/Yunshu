@@ -10,7 +10,7 @@ async def main(model: str) -> int:
     from yunshu_engine.engine import Engine
 
     fallbacks.reset()
-    engine = Engine(model, text_mode=True)
+    engine = Engine(model)
     await engine.start()
     try:
         backend = engine._apc_backend

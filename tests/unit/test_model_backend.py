@@ -48,7 +48,7 @@ def test_full_attention_is_resumable_and_reusable():
     assert not cc.has_sliding_window
     assert not cc.is_hybrid
     assert cc.resumable
-    caps = derive_capabilities(BackendKind.LM, [FakeKVCache()], is_mrope=False)
+    caps = derive_capabilities(BackendKind.VLM, [FakeKVCache()], is_mrope=False)
     assert caps.supports_kv_prefix_reuse
     assert caps.bypass_reason() is None
 
@@ -104,12 +104,12 @@ def test_layer_types_recorded():
 
 def test_empty_cache_is_trivially_reusable():
     # No layers → nothing disqualifies (caller still gates on cache existence).
-    caps = derive_capabilities(BackendKind.LM, [])
+    caps = derive_capabilities(BackendKind.VLM, [])
     assert caps.supports_kv_prefix_reuse
 
 
 def test_capabilities_frozen():
-    caps = derive_capabilities(BackendKind.LM, [FakeKVCache()])
+    caps = derive_capabilities(BackendKind.VLM, [FakeKVCache()])
     assert isinstance(caps, BackendCapabilities)
     assert isinstance(caps.cache, CacheClass)
     # frozen dataclass — cannot mutate (the AssertionError the old try/except raised was swallowed by its own `except Exception`)

@@ -66,7 +66,7 @@ drift from the code. An unsupported entry always carries its reason.
 
 - `spec_mtp`: no, the generic layer takes no drafter
 - `spec_dflash`: no, the generic layer takes no drafter
-- `spec_ngram`: yes, n-gram / suffix, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters
+- `spec_ngram`: yes, n-gram, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters
 - `copy_draft`: yes, model-free n-gram rows (opt-in speculation), one upstream window
 - `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
 - `split_invariant_prefill`: no, the generic layer runs the model's own stock prefill: the split (padding to the stock floor) was measured and deleted, its warm TTFT cost was too high

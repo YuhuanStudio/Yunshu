@@ -57,6 +57,7 @@ STATS = {
     "switch_shared_calls": 0,
     "switch_rows_shared": 0,
     "switch_stock_calls": 0,
+    "window_positions": 0,
 }
 NOT_PARKED: Any = object()  # intercept_module: the call is not parked, run it stock
 LOG_EVERY = 20000  # shared calls between counter lines
@@ -154,12 +155,12 @@ def is_quantized(module: Any) -> bool:
 
 
 def quantized_eligible(module: Any, x: mx.array) -> bool:
-    """A quantized linear of one bf16 position that the row-exact qmv kernel takes (affine bits 2/3/4/5/6/8, group 32/64/128;
+    """A quantized linear of bf16 positions (one, or a decode window's) that the row-exact qmv kernel takes (affine bits 2/3/4/5/6/8, group 32/64/128;
     mxfp4/mxfp8 group 32; 2/3-bit and the fp modes on the qmv_fast layout only; K 64/128 on the quad tile, 4/8-bit).
 
     Anything else (nvfp4, non-fast 2/3-bit or fp layouts, K 64/128 off 4/8-bit) is declined and counted as ``row_lockstep_quantized_layout`` (a fallback
     the ``/monitoring/kernel-fallbacks`` route shows): it runs the stock one-row call inside its own row, so it never shares."""
-    if not (is_quantized(module) and x.dtype == mx.bfloat16 and x.size == x.shape[-1]):
+    if not (is_quantized(module) and x.dtype == mx.bfloat16):
         return False
     from ..blocks import linear as shared_linear
 
@@ -226,13 +227,12 @@ def bias_ok(module: Any, n: int) -> bool:
 
 
 def eligible(module: Any, weight: Any, x: mx.array) -> bool:
-    """A bf16 dense projection (bias-free or with a bf16 bias) of exactly one position that the row GEMV reads."""
+    """A bf16 dense projection (bias-free or with a bf16 bias) of one or a window's few positions that the row GEMV reads."""
     if x.dtype != mx.bfloat16 or weight.dtype != mx.bfloat16 or weight.ndim != 2:
         return False
     k = int(weight.shape[1])
     return (
-        x.size == k
-        and x.shape[-1] == k
+        x.shape[-1] == k
         and supported(int(weight.shape[0]), k)
         and bias_ok(module, int(weight.shape[0]))
     )
@@ -284,11 +284,11 @@ class _Lockstep:
     def owns(self) -> bool:
         return id(greenlet.getcurrent()) in self.owners
 
-    def park(self, module: Any, weight: Any, x: Any) -> mx.array:
-        return self.main.switch((id(weight), module, x))  # type: ignore[no-any-return]
+    def park(self, module: Any, weight: Any, x: Any, n: int) -> mx.array:
+        return self.main.switch((id(weight), module, x, n))  # n: the positions of x, counted once here  # type: ignore[no-any-return]
 
     def park_key(self, key: Any, module: Any, payload: Any) -> Any:
-        return self.main.switch((key, module, payload))
+        return self.main.switch((key, module, payload, 0))
 
     def _advance(self, k: int, payload: Any = None) -> None:
         if self.swap is not None:
@@ -319,6 +319,20 @@ class _Lockstep:
             logger.info("row lockstep counters: %s", STATS)
         return _switch_gather(w, xs, idx)
 
+    def _position_parts(self, group: list[int]) -> list[list[int]]:
+        """Split the rows parked at one projection into calls of at most MAX_ROWS positions in all (a window row brings its own
+        positions; every position keeps the bits of its one-row call whatever shares the call)."""
+        parts: list[list[int]] = []
+        total = 0
+        for k in group:
+            n = self.parked[k][3]
+            if not parts or total + n > MAX_ROWS:
+                parts.append([])
+                total = 0
+            parts[-1].append(k)
+            total += n
+        return parts
+
     def run(self) -> list[Any]:
         try:
             for k in range(len(self.glets)):
@@ -326,7 +340,7 @@ class _Lockstep:
             while self.parked:
                 first = min(self.parked)
                 key = self.parked[first][0]
-                group = sorted(k for k, (kk, _, _) in self.parked.items() if kk == key)
+                group = sorted(k for k, (kk, *_) in self.parked.items() if kk == key)
                 w = self.parked[first][1]
                 if isinstance(self.parked[first][2], _ModuleCall):
                     from . import moe_rows
@@ -343,44 +357,54 @@ class _Lockstep:
                             self.parked.pop(k)
                             self._advance(k, ys[j])
                     continue
-                for lo in range(0, len(group), MAX_ROWS):
-                    part = group[lo : lo + MAX_ROWS]
-                    if isinstance(self.parked[part[0]][2], tuple):
+                if isinstance(self.parked[group[0]][2], tuple):
+                    for lo in range(0, len(group), MAX_ROWS):
+                        part = group[lo : lo + MAX_ROWS]
                         ys = self._switch_part(w, part)
                         for j, k in enumerate(part):
                             self.parked.pop(k)
                             self._advance(k, ys[j : j + 1])
-                        continue
-                    if len(part) == 1:
+                    continue
+                for part in self._position_parts(group):
+                    sizes = [self.parked[k][3] for k in part]
+                    total = sum(sizes)
+                    quant = is_quantized(w)
+                    if total == 1:
                         x = self.parked[part[0]][2]
-                        y = w(x) if is_quantized(w) else _one_row(w, x)
+                        y = w(x) if quant else _one_row(w, x)
                         STATS["stock_calls"] += 1
                     else:
                         xs = mx.concatenate(
-                            [self.parked[k][2].reshape(1, -1) for k in part], axis=0
+                            [self.parked[k][2].reshape(-1, self.parked[k][2].shape[-1]) for k in part],
+                            axis=0,
                         )
                         y = (
                             _quantized_rows(w, xs)
-                            if is_quantized(w)
+                            if quant
                             else rows_matmul(w.weight, xs, w.get("bias"))
                         )
-                        quant = is_quantized(w)
-                        _engaged()[0] += 1
+                        if len(part) > 1:
+                            _engaged()[0] += 1
                         if not STATS["shared_calls"]:
                             logger.info(
                                 "row lockstep engaged: %d rows share a projection",
                                 len(part),
                             )
-                        STATS["shared_calls"] += 1
-                        STATS["rows_shared"] += len(part)
-                        if quant:
+                        if len(part) > 1:
+                            STATS["shared_calls"] += 1
+                            STATS["rows_shared"] += len(part)
+                        if total > len(part):
+                            STATS["window_positions"] += total - len(part)
+                        if quant and len(part) > 1:
                             STATS["q_shared_calls"] += 1
                             STATS["q_rows_shared"] += len(part)
                         if STATS["shared_calls"] % LOG_EVERY == 1:
                             logger.info("row lockstep counters: %s", STATS)
-                    for j, k in enumerate(part):
+                    at = 0
+                    for k, m in zip(part, sizes, strict=True):
                         x = self.parked.pop(k)[2]
-                        self._advance(k, y[j : j + 1].reshape(*x.shape[:-1], -1))
+                        self._advance(k, y[at : at + m].reshape(*x.shape[:-1], -1))
+                        at += m
         finally:
             for g in self.glets:
                 if not g.dead:
@@ -397,7 +421,16 @@ def run_rows(
     that keeps per-row state on itself (mRoPE offsets) has the row's own state in place whenever that row runs."""
     global _RUN
     if len(fns) < 2 or _RUN is not None or greenlet is None:
-        return [fn() for fn in fns]
+        out = []
+        for k, fn in enumerate(fns):  # one after another, each with its own state in place
+            if swap is not None:
+                swap(k, True)
+            try:
+                out.append(fn())
+            finally:
+                if swap is not None:
+                    swap(k, False)
+        return out
     run = _RUN = _Lockstep(fns, swap)
     try:
         return run.run()
@@ -405,16 +438,48 @@ def run_rows(
         _RUN = None
 
 
-def intercept(module: Any, weight: Any, x: mx.array) -> mx.array | None:
-    """Called by the patched projection calls: park at the shared GEMV when inside a lockstep row, else None (stock)."""
+def positions_of(x: mx.array) -> int:
+    """Positions of a projection input ``[..., K]`` (the product of the leading dims), 0 when the leading dims are batched
+    (more than one non-trivial dim is not a decode row's input)."""
+    shape = x.shape
+    nd = len(shape)
+    # the shapes a decode row's input has ([K], [n, K], [1, n, K], [n, 1, K]) without building a list per projection call
+    if nd == 2:
+        return int(shape[0])
+    if nd == 1:
+        return 1
+    if nd == 3:
+        a, b = int(shape[0]), int(shape[1])
+        if a == 1:
+            return b
+        return a if b == 1 else 0
+    lead = [int(d) for d in shape[:-1]]
+    if sum(1 for d in lead if d != 1) > 1:
+        return 0
+    n = 1
+    for d in lead:
+        n *= d
+    return n
+
+
+def intercept(
+    module: Any, weight: Any, x: mx.array, window: bool | Callable[[], bool] = False
+) -> mx.array | None:
+    """Called by the patched projection calls: park at the shared GEMV when inside a lockstep row, else None (stock).
+
+    One position always shares; a window of 2..MAX_ROWS positions only when ``window`` says the window route would take the call
+    (the call the serial row runs with one-row arithmetic per position: ``window_rows`` ``routed``)."""
     run = _RUN
-    if (
-        run is None
-        or not run.owns()
-        or not (quantized_eligible(module, x) or eligible(module, weight, x))
-    ):
+    if run is None or not run.owns():
         return None
-    return run.park(module, weight, x)
+    n = positions_of(x)
+    if n < 1:
+        return None
+    if n > 1 and not (n <= MAX_ROWS and (window() if callable(window) else window)):
+        return None  # the window route is asked only for a window: a decode row's one position never needs it
+    if not (quantized_eligible(module, x) or eligible(module, weight, x)):
+        return None
+    return run.park(module, weight, x, n)
 
 
 def intercept_switch(
@@ -429,7 +494,7 @@ def intercept_switch(
         or not switch_eligible(module, x, indices)
     ):
         return None
-    return run.park(module, module["weight"], (x, indices))
+    return run.park(module, module["weight"], (x, indices), 0)
 
 
 def intercept_module(module: Any, args: tuple, kwargs: dict) -> Any:

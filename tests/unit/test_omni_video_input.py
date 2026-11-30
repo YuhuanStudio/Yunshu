@@ -41,3 +41,16 @@ def test_a_video_path_is_read_into_frames_before_the_processor(monkeypatch):
     assert video["video"] is frames
     assert conv[0]["content"][0]["video"] == "v.mp4"  # the caller's conversation is untouched
     assert omni_engine._load_videos([{"role": "user", "content": "plain"}])[0]["content"] == "plain"
+
+
+def test_the_speech_route_carries_history_and_the_thinker_sampler():
+    req = omni.OmniSpeechRequest(
+        text="and then?",
+        history=[{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}],
+        temperature=0.7,
+        top_p=0.9,
+        seed=3,
+    )
+    assert [t.role for t in req.history] == ["user", "assistant"]
+    assert req.sampling() == {"temperature": 0.7, "top_p": 0.9, "seed": 3}
+    assert omni.OmniSpeechRequest(text="x").sampling() == {}  # absent: the greedy Thinker, as before

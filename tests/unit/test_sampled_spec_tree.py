@@ -135,12 +135,9 @@ def test_only_keyed_supported_sampled_requests_are_admitted():
     assert tree_supported(lambda x: x, True)
 
 
-@pytest.mark.parametrize("fast", [False, True])
-def test_coupled_lattice_ranks_full_vocabulary_before_shortlisting(fast):
-    from yunshu_engine.arch.qwen35.dflash_tree import lattice_from_hidden, search_tree
-
-    if fast:
-        from yunshu_engine.arch.qwen35.dflash_plan import search_tree
+def test_coupled_lattice_ranks_full_vocabulary_before_shortlisting():
+    from yunshu_engine.arch.qwen35.dflash_plan import search_tree
+    from yunshu_engine.arch.qwen35.dflash_tree import lattice_from_hidden
 
     logits = mx.array(
         np.random.default_rng(71).normal(size=(1, 8, 64)).astype(np.float32)

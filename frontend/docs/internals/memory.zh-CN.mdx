@@ -99,7 +99,7 @@ RAM 与 SSD 预算都是单一预算：选用的 WARM 层占用 APC RAM 预算�
 
 - 闲置归还、缓冲池大小与预热心跳都不会改变输出。心跳的矩阵乘法不触碰任何模型数组，而缓冲池设置在注册表中的描述是“allocator only; output unchanged”。
 - 账本只读取计数器。它不执行 GPU 工作，不遍历垃圾回收器，也不启动子进程。所有 `*_gb` 字段都是二进制 GiB，旁边附有精确的 `*_bytes`。
-- 有损的省内存选项是默认为无损的用户选项，基准测试绝不会把它们打开：`YUNSHU_KV_PRECISION=int8`、`YUNSHU_APC_WARM=int8|int4`、`YUNSHU_KV_QUANT_BITS` 与 `YUNSHU_QUANT_MODE`。
+- 有损的省内存选项是默认为无损的用户选项，基准测试绝不会把它们打开：`YUNSHU_KV_PRECISION`（`int8`、`auto`、`q2`-`q4`）、`YUNSHU_APC_WARM=int8|int4` 与 `YUNSHU_QUANT_MODE`。
 
 ## 设置
 

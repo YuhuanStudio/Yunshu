@@ -18,27 +18,6 @@ from .arch import registry
 from .arch.manifest import CheckpointAliases
 
 
-def key_rename(ckpt_keys: Iterable[str], model_keys: Iterable[str]) -> dict[str, str]:
-    """Map checkpoint names -> model names so every model parameter is covered.
-
-    Returns {} when the names already line up (extras alone are fine). Tries the identity, then a
-    ``model.`` prefix on the names the model does not know. Raises ValueError when some model
-    parameter has no tensor even after that: the load must fail rather than serve random weights.
-    """
-    ck, mk = set(ckpt_keys), set(model_keys)
-    if mk <= ck:
-        return {}
-    ren = {k: "model." + k for k in ck if k not in mk and ("model." + k) in mk}
-    covered = (ck & mk) | set(ren.values())
-    missing = sorted(mk - covered)
-    if missing:
-        raise ValueError(
-            f"checkpoint does not cover {len(missing)} model parameters "
-            f"(e.g. {missing[:3]}); refusing a lenient load that would leave them random"
-        )
-    return ren
-
-
 def extras_only(ckpt_keys: Iterable[str], model_keys: Iterable[str]) -> None:
     """Raise ValueError when some model parameter has no checkpoint tensor; extra tensors are fine."""
     missing = sorted(set(model_keys) - set(ckpt_keys))

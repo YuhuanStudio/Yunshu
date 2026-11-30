@@ -29,7 +29,7 @@ async def run(model: str, counter: str) -> int:
     from yunshu_engine import engagement
     from yunshu_engine.engine import Engine
 
-    engine = Engine(model, text_mode=True)
+    engine = Engine(model)
     await engine.start()
     engagement.reset()
     prompt = "Describe the water cycle in detail. " * 12

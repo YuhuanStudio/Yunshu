@@ -38,7 +38,7 @@ flowchart LR
 `runner_build.build_batch_runner` picks the layer when a model loads:
 
 - **Apple Paravirtual Metal**: the generic layer, with no APC and no speculation.
-- **Qwen3.5-family or Qwen4 models** (`_SPEC_MODEL_TYPES`) whose language model the packed layer supports (`_round_driver_wanted`): the packed Qwen3.5 layer, or the Flash-Next layer for Qwen4. A quantized Qwen3.5 checkpoint whose lane arithmetic self-test fails serves on the generic layer.
+- **Qwen3.5-family or Qwen4 models** (an architecture whose manifest declares a drafter, `registry.is_spec_model_type`) whose language model the packed layer supports (`LoadHooks.wants_round_driver`): the packed Qwen3.5 layer, or the Flash-Next layer for Qwen4. A quantized Qwen3.5 checkpoint whose lane arithmetic self-test fails serves on the generic layer.
 - **Every other model**: the generic layer, one upstream call per row, plain decode. A generic row drafts only when it asks for it (`spec_decode: true`) or `YUNSHU_NGRAM_DEFAULT=1` turns n-gram on. A draft LM (`YUNSHU_DRAFT_MODEL`) or the Gemma-4 assistant (`YUNSHU_GEMMA4_ASSISTANT`) is used when set; otherwise n-gram.
 
 The draft is chosen separately (`spec_select.choose`). `YUNSHU_DRAFT=off` gives no draft; a DFlash drafter directory or `mtp` selects that path; unset uses a matching DFlash2 drafter when one is found, else the checkpoint MTP head. `YUNSHU_MTP=0` disables the MTP head.

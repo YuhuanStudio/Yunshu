@@ -57,13 +57,13 @@ def test_typed_values(monkeypatch):
     monkeypatch.setenv("YUNSHU_TRUSTED_PROXIES", "10.0.0.1, 10.0.0.2")
     monkeypatch.setenv("YUNSHU_MCP_SERVERS", '[{"id": "a"}]')
     monkeypatch.setenv("YUNSHU_LOG_LEVEL", "debug")
-    monkeypatch.setenv("YUNSHU_KV_QUANT_BITS", "OFF")
+    monkeypatch.setenv("YUNSHU_KV_PRECISION", "BF16")
     assert settings.get("YUNSHU_DEFAULT_MAX_TOKENS") == 1024
     assert settings.get("YUNSHU_APC_DISK_GB") == 2.5
     assert settings.get("YUNSHU_TRUSTED_PROXIES") == ("10.0.0.1", "10.0.0.2")
     assert settings.get("YUNSHU_MCP_SERVERS") == [{"id": "a"}]
     assert settings.get("YUNSHU_LOG_LEVEL") == "DEBUG"
-    assert settings.get("YUNSHU_KV_QUANT_BITS") == "off"
+    assert settings.get("YUNSHU_KV_PRECISION") == "bf16"
 
 
 @pytest.mark.parametrize(
@@ -75,9 +75,9 @@ def test_memory_gb(monkeypatch, text, gib):
 
 
 def test_enum_rejects_unknown(monkeypatch):
-    monkeypatch.setenv("YUNSHU_KV_QUANT_BITS", "three_batch")
+    monkeypatch.setenv("YUNSHU_KV_PRECISION", "three_batch")
     with pytest.raises(settings.SettingError):
-        settings.get("YUNSHU_KV_QUANT_BITS")
+        settings.get("YUNSHU_KV_PRECISION")
 
 
 def test_empty_env_is_unset_except_persona(monkeypatch):
@@ -222,7 +222,6 @@ NO_DEFAULT_SOURCE = frozenset(
         "YUNSHU_SERVER_TOOL_DEADLINE",
         "YUNSHU_SERVER_TOOL_MAX_ITERATIONS",
         "YUNSHU_SLOW_REQUEST_THRESHOLD",
-        "YUNSHU_SPEC_PROPOSER",
         "YUNSHU_STARTUP_TIMEOUT",
         "YUNSHU_WEB_FETCH_MAX_BYTES",
         "YUNSHU_WEB_FETCH_MAX_TEXT_CHARS",

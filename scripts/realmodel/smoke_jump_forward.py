@@ -24,7 +24,7 @@ async def _gen(jf: bool):
     os.environ["YUNSHU_JUMP_FORWARD"] = "1" if jf else "0"
     from yunshu_engine.engine import Engine
 
-    eng = Engine(MODEL, text_mode=True)
+    eng = Engine(MODEL)
     await eng.start()
     r = await eng.generate(
         "Make a JSON person.", max_tokens=80, temperature=0.0, json_schema=SCHEMA

@@ -162,11 +162,11 @@ def launcher(port):
     # Instrument only this research server, never production engine files.
     import uvicorn
 
-    from yunshu_engine.arch.qwen35 import dflash_tree
+    from yunshu_engine.arch.qwen35 import dflash_plan
     from yunshu_engine.engine import Engine
 
     count = [0]
-    for module in (dflash_tree,):
+    for module in (dflash_plan,):
         original = module.search_tree
 
         def search(*a, _original=original, **kw):

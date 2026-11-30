@@ -36,7 +36,7 @@ async def main() -> int:
     from yunshu_engine.engine import Engine
     from yunshu_gateway.main import create_app
 
-    eng = Engine(MODEL, text_mode=True)
+    eng = Engine(MODEL)
     await eng.start()
     app = create_app()
     app.state.registry.set_engine(eng)

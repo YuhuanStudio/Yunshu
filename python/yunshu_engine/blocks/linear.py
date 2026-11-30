@@ -332,26 +332,38 @@ class LaneLinear(nn.Module):
             if route is PrefillRoute.ATOM_RUN:
                 # a run of full 512-row atoms: the NAX tile kernel computes each row from its own row and the
                 # weight (one 128-row tile config up to 4096 rows), so an atom's bits equal its run's
-                y = nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
+                y = self._atom(x2)
             elif route is PrefillRoute.TAIL:
-                y = nax_prefill.tail_matmul(x2, self.weight, self.sbt, bits=self.bits)
+                y = self._tail(x2)
             else:
                 if stock is None:
                     stock = self.stock()
-                weight, scales, biases = stock
-                y = mx.quantized_matmul(
-                    x2,
-                    weight,
-                    scales,
-                    biases,
-                    transpose=True,
-                    group_size=self.group_size,
-                    bits=self.bits,
-                )
+                y = self._stock_qmm(x2, stock)
             if "bias" in self:
                 y = y + self["bias"]
             out.append(y.reshape(*lead, self.output_dims).astype(dtype))
         return out
+
+    def _atom(self, x2: mx.array) -> mx.array:
+        """Full NAX atoms (the one body of the prompt route tables: ``__call__`` and ``prefill``)."""
+        return nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
+
+    def _tail(self, x2: mx.array) -> mx.array:
+        """A qualified short tail on the padded native loader (the one body of both route tables)."""
+        return nax_prefill.tail_matmul(x2, self.weight, self.sbt, bits=self.bits)
+
+    def _stock_qmm(self, x2: mx.array, stock: Any = None) -> mx.array:
+        """MLX's own quantized matmul on the untiled weight (``stock`` carries a layer's one untiling)."""
+        weight, scales, biases = stock if stock is not None else self.stock()
+        return mx.quantized_matmul(
+            x2,
+            weight,
+            scales,
+            biases,
+            transpose=True,
+            group_size=self.group_size,
+            bits=self.bits,
+        )
 
     def lane_only(self, x: mx.array) -> mx.array:
         """The lane kernel for any row count, in PIECE-row pieces, never the
@@ -401,7 +413,7 @@ class LaneLinear(nn.Module):
             raise ValueError("unqualified split-invariant prefill projection")
         elif route is R.SPLIT_ATOM:
             # Full atoms keep their measured M128/M64 schedule.
-            y = nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
+            y = self._atom(x2)
         elif route is R.SPLIT_TAIL:
             # Short or unaligned pieces use the equivalent M64 row loader.
             y = nax_prefill.split_matmul(x2, self.weight, self.sbt, bits=self.bits)
@@ -409,23 +421,14 @@ class LaneLinear(nn.Module):
             nax_prefill.record_dispatch(m, self.input_dims, self.output_dims, self.bits)
             y = self._rows(x2, prefill_narrow=True)
         elif route is R.STOCK_ATOM:
-            y = nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
+            y = self._atom(x2)
         elif route is R.STOCK_TAIL:
-            y = nax_prefill.tail_matmul(x2, self.weight, self.sbt, bits=self.bits)
+            y = self._tail(x2)
         elif route is R.STOCK_QMM:
             # NAX device, but no atom or tail takes these rows
             if nax_prefill.enabled():
                 _note_stock_prefill(m, self.input_dims, self.output_dims, self.bits)
-            weight, scales, biases = self.stock()
-            y = mx.quantized_matmul(
-                x2,
-                weight,
-                scales,
-                biases,
-                transpose=True,
-                group_size=self.group_size,
-                bits=self.bits,
-            )
+            y = self._stock_qmm(x2)
         elif route is R.LANE_PIECE:
             y = self._rows(x2, cache_input=reuse)
         else:

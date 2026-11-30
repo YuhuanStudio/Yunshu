@@ -32,7 +32,7 @@ from typing import Any, cast
 import mlx.core as mx
 import numpy as np
 
-from .. import engagement
+from .. import engagement, fallbacks
 from ..blocks import attn_chain
 from ..blocks.kv import _scatter_rows, write_int8_rows
 from ..kernels import ragged_attention as ra
@@ -41,10 +41,6 @@ CAP_STEP = 512  # key capacity granularity (a multiple of the tile's 64)
 MAX_WINDOW = 8  # the tile kernel's token window
 IDLE_GROWTH_BYTES = 1 << 30  # most idle KV a pool growth may add once slots are large
 DECODE_GROWTH = 2048  # most keys a slot buffer grows by at once (tree_verify.DECODE_STEP_CAP's headroom)
-
-
-# Non-bf16 attention calls (MTP heads kept in fp16 / fp32): counted so the path's reach is measurable.
-FALLBACK_HITS = [0]
 
 
 def _round_cap(n: int) -> int:
@@ -329,7 +325,10 @@ def attend(
         # fp16/fp32 weights; keep their arithmetic instead of rounding to bf16.
         stored_k, stored_v = slots.k[i], slots.v[i]
         assert stored_k is not None and stored_v is not None
-        FALLBACK_HITS[0] += 1
+        fallbacks.record(
+            "ragged_attention_dtype",
+            lambda: f"ragged Metal kernels take bf16; q {queries.dtype} / k {keys.dtype} ran masked SDPA (MTP head kept in fp16 / fp32)",
+        )
         # slice before the gather: take on the whole CAP row copied the unused keys too
         ks = mx.take(stored_k[..., : plan.max_length, :], plan.slot_ids, axis=0)
         vs = mx.take(stored_v[..., : plan.max_length, :], plan.slot_ids, axis=0)

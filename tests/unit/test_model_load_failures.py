@@ -122,7 +122,7 @@ def test_a_cancelled_or_failed_engine_start_releases_the_half_built_engine():
     from yunshu_engine.engine import Engine
 
     async def run(cancel: bool):
-        eng = Engine("/missing", text_mode=True)
+        eng = Engine("/missing")
         stopped = asyncio.Event()
         in_load = threading.Event()
         release = threading.Event()

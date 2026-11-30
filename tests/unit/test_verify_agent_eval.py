@@ -237,7 +237,7 @@ def test_a_missing_cache_hit_fails_when_the_card_claims_a_cache():
 
 def test_kv_quant_is_a_separate_labelled_cell():
     out = run(
-        env={"YUNSHU_KV_QUANT_BITS": "8"}, mode="chains", depths=[2], chains_per_depth=1
+        env={"YUNSHU_KV_PRECISION": "int8"}, mode="chains", depths=[2], chains_per_depth=1
     )
     assert out.evidence["kv_quant"] == "8" and all(
         "@kv8" in m["name"] for m in out.metrics
@@ -287,7 +287,7 @@ def test_the_shipped_cells_are_registered_and_valid():
     for c in ids.values():
         ae.validate(c)
     assert (
-        dict(ids["agent_eval_chains_kv8"].env) == {"YUNSHU_KV_QUANT_BITS": "8"}
+        dict(ids["agent_eval_chains_kv8"].env) == {"YUNSHU_KV_PRECISION": "int8"}
         and not ids["agent_eval_chains"].env
     )
 

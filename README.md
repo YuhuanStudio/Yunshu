@@ -69,7 +69,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [Generic-layer speculation](docs/guides/ROUND_DRIVER.md) | row-invariant decode windows on the generic layer (`hc_rows`, `window_rows`, `window_ssm`): a window's logits equal one-token decode bit for bit where measured (DeepSeek-V4-Flash code, Gemma 4 E2B, Qwen2.5-7B, a tiny random-weight Nemotron-H-style model); the GLM-5.3 MTP head and DeepSeek-V4 DSpark head are opt-in (`YUNSHU_GENERIC_HEAD`, experimental) |
 | [Prefix cache (APC)](docs/guides/KV_CACHE_MATRIX.md) | exact hybrid checkpoints in RAM, SSD and optional storage tiers; image and audio keys |
 | [Structured output](docs/guides/INFERENCE.md) | JSON schema, regex, choice and grammar enforced during decoding, including tool arguments |
-| [Lossy memory options](docs/guides/INFERENCE.md) | int8 KV (`YUNSHU_KV_PRECISION`: packed Qwen3.5 layer only; `YUNSHU_KV_QUANT_BITS`: text engine only), compressed WARM tier and load-time quantization; off by default |
+| [Lossy memory options](docs/guides/INFERENCE.md) | KV precision (`YUNSHU_KV_PRECISION`: int8 on every layer, auto / q2 / q3 / q4 on text checkpoints), compressed WARM tier and load-time quantization; off by default |
 | [Large MoE loading (partial)](docs/guides/INFERENCE.md) | bits and group size derived from tensor shapes for community DeepSeek-V4-Flash packs; fit check before loading |
 | [MoE expert streaming (experimental)](docs/guides/EXPERT_STREAMING.md) | keep part of each MoE layer's routed experts resident and read the rest from the checkpoint on demand; optional lossy cold-expert pruning, off by default |
 | [Long context with YaRN](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` extends a Qwen3.5-family checkpoint's rope range at load; a quality option, off by default |
@@ -424,7 +424,7 @@ First-tier (tuned, full comparisons): **Qwen3.8-27B** and **Qwen3.8-Flash-Next**
 |---|---|
 | Qwen3.5 / 3.6 / 3.8 family (Qwen3.8-27B tuned first) | Round driver (packed Qwen3.5 layer; packed Flash-Next layer for Qwen3.8-Flash-Next) with prefix cache and MTP / DFlash2 speculation |
 | Other mlx-vlm models (Gemma, GLM, Qwen-VL, Qwen-Omni, Inkling-2-Mini, …) | Same round driver (generic layer: one upstream call per decoding row, so a request's output does not depend on other requests); no drafter by default: n-gram / suffix drafting for requests with `spec_decode` or with `YUNSHU_NGRAM_DEFAULT=1`, a Gemma 4 assistant or draft LM for requests with `spec_decode`, and the checkpoint MTP or DSpark head (`YUNSHU_GENERIC_HEAD`, experimental); images, audio and video input where the model supports them; prefix cache where the cache layout allows |
-| Text-only mlx-lm models | Same round driver (`text_mode`), with constraints, tools and logprobs |
+| Text-only models | Same round driver (loaded through mlx-vlm's text classes), with constraints, tools and logprobs |
 
 `/v1/models` returns each model's card: context length, output limit, and which inputs and features
 it actually supports.

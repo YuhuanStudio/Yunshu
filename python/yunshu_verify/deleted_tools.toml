@@ -46,7 +46,7 @@ why = "same as bench.bench_ane"
 name = "bench.bench_kv_quant_longctx"
 script = "scripts/bench/bench_kv_quant_longctx.py"
 kind = "dropped"
-where = "yunshu-verify ab --suite long-speed --cand-env YUNSHU_KV_QUANT_BITS=8"
+where = "yunshu-verify ab --suite long-speed --cand-env YUNSHU_KV_PRECISION=int8"
 why = "a KV-quant speed number is a paired A/B, not a standalone script"
 
 [[deleted]]

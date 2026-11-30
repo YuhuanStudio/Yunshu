@@ -34,7 +34,7 @@ async def run(a) -> int:
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     settings.set_override("YUNSHU_APC_DISK", False)
     try:
-        engine = Engine(a.model, EngineConfig(prefill_step_size=2048), text_mode=True)
+        engine = Engine(a.model, EngineConfig(prefill_step_size=2048))
         await engine.start()
     except Exception as exc:
         print(f"LOAD FAILED {type(exc).__name__}: {exc}", flush=True)

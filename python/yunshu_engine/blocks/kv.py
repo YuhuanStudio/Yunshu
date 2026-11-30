@@ -98,18 +98,12 @@ _CLASSES: dict = {}
 
 
 def _dense_kv_classes() -> tuple:
-    """Plain one-sequence caches (mlx-lm's and mlx-vlm's ``KVCache``)."""
+    """Plain one-sequence caches (mlx-vlm's ``KVCache`` and the int8 row cache)."""
     hit = _CLASSES.get("dense")
     if hit is None:
-        from mlx_lm.models.cache import KVCache as LmKVCache
+        from mlx_vlm.models.cache import KVCache as VlmKVCache
 
-        classes = [LmKVCache]
-        try:
-            from mlx_vlm.models.cache import KVCache as VlmKVCache
-
-            classes.append(VlmKVCache)
-        except ImportError:
-            pass
+        classes = [VlmKVCache]
         from ..kernels.int8_kv import Int8KVCache
 
         classes.append(
@@ -120,20 +114,12 @@ def _dense_kv_classes() -> tuple:
 
 
 def _stock_batch_kv_classes() -> tuple:
-    """Both left-padded batch caches: mlx-vlm's BatchGenerator builds its own
-    ``mlx_vlm.models.cache.BatchKVCache`` (same fields as mlx-lm's)."""
+    """The left-padded batch cache: ``mlx_vlm.models.cache.BatchKVCache``."""
     hit = _CLASSES.get("batch")
     if hit is None:
-        from mlx_lm.models.cache import BatchKVCache as LmBatchKVCache
+        from mlx_vlm.models.cache import BatchKVCache as VlmBatchKVCache
 
-        classes = [LmBatchKVCache]
-        try:
-            from mlx_vlm.models.cache import BatchKVCache as VlmBatchKVCache
-
-            classes.append(VlmBatchKVCache)
-        except ImportError:
-            pass
-        hit = _CLASSES["batch"] = tuple(classes)
+        hit = _CLASSES["batch"] = (VlmBatchKVCache,)
     return hit
 
 

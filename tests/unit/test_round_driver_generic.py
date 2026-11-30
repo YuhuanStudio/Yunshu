@@ -699,8 +699,7 @@ def test_a_window_row_beside_plain_rows_gives_every_row_its_solo_logits():
         expected.extend(lm(mx.array([[t]]), cache=cache).logits[0, 0] for t in window)
     assert got.shape[0] == 5
     assert mx.allclose(got, mx.stack(expected), atol=1e-5).item()
-    assert fallbacks.counts()["generic_rows_serial_window_rows"]["count"] == 1
-    assert batch._lockstep_rows([1, 3, 1], False)[0] == [0, 2]  # the two plain rows share lockstep
+    assert not [k for k in fallbacks.counts() if k.startswith("generic_rows_serial")]  # the window row shares too
 
 
 @pytest.mark.parametrize("boundary", ["stop", "arm", "fault"])
@@ -1086,3 +1085,17 @@ def test_a_speech_row_prefills_the_whole_prompt_and_skips_the_prefix_cache(caplo
     assert "APC lookup failed" in caplog.text
     # ... and the failure is counted, not only logged
     assert fallbacks.counts()["apc_lookup_failed"]["count"] == failed + 1
+
+
+class BareLM(TinyLM):
+    """mlx-vlm's llama4_text with tied embeddings returns the logits array itself, not an output object."""
+
+    def __call__(self, *args, **kwargs):
+        return super().__call__(*args, **kwargs).logits
+
+
+def test_a_language_model_that_returns_a_bare_logits_array_is_served():
+    lm, ref = BareLM(), TinyLM()  # same seed: the same weights
+    ids = prompt(13)
+    out = run(make(lm), [request(lm, ids, n=6, handle="bare")])
+    assert tokens(out, "bare") == reference(ref, ids, 6)

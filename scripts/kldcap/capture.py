@@ -542,33 +542,6 @@ class DecodeTap:
         self.reset()
 
 
-def install_text_sampler_tap(tap) -> None:
-    """The text fast path draws through ``mlx_lm.generate.generate_step``'s sampler: forced tokens replace the
-    sampled ones and each step's log-probabilities are recorded, like the round driver's ``_draw``."""
-    import importlib
-
-    import mlx.core as mx
-
-    lm_generate = importlib.import_module(
-        "mlx_lm.generate"
-    )  # the package attribute is the function
-
-    original = lm_generate.generate_step
-
-    def generate_step(prompt, model, *args, **kwargs):
-        count = [0]
-
-        def sampler(logprobs):
-            i, count[0] = count[0], count[0] + 1
-            token = mx.argmax(logprobs, axis=-1)
-            return tap.on_draw(["p" if i == 0 else "d"], logprobs, token)
-
-        kwargs["sampler"] = sampler
-        return original(prompt, model, *args, **kwargs)
-
-    lm_generate.generate_step = generate_step
-
-
 def install_decode(arm: str, expect_file: Path, outdir: Path, ref_calls) -> None:
     """Hook the round driver's ``_logits`` / ``_draw`` (the one place every decode path draws) and, for
     the reference arm, the ragged decode kernel (dense fp32 attention over the same cache)."""
@@ -576,7 +549,6 @@ def install_decode(arm: str, expect_file: Path, outdir: Path, ref_calls) -> None
     from yunshu_engine.round_driver import driver as rd
 
     tap = DecodeTap(expect_file, outdir, ref_calls)
-    install_text_sampler_tap(tap)
     if arm == "ref":
         decode = ra.ragged_decode_attention
 
@@ -596,9 +568,9 @@ def install_decode(arm: str, expect_file: Path, outdir: Path, ref_calls) -> None
         seen["logits"] = out
         return out
 
-    def draw_hook(self, items, hidden, target_logits=None):
+    def draw_hook(self, items, hidden, target_logits=None, **kwargs):
         seen["logits"] = target_logits
-        draws = draw_fn(self, items, hidden, target_logits)
+        draws = draw_fn(self, items, hidden, target_logits, **kwargs)
         if len(draws) == 1:
             it, tok, extra = draws[0]
             return [(it, tap.on_draw([it.kind], seen.get("logits"), tok), extra)]

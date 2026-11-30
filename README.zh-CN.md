@@ -62,7 +62,7 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [通用层推测](docs/guides/ROUND_DRIVER.md) | 通用层解码窗口的行不变 kernel（`hc_rows`、`window_rows`、`window_ssm`）：窗口的 logits 在已测模型上与单 token 解码逐位相同（DeepSeek-V4-Flash 代码、Gemma 4 E2B、Qwen2.5-7B，以及小型随机权重 Nemotron-H 类模型）；GLM-5.3 MTP 头与 DeepSeek-V4 DSpark 头需 `YUNSHU_GENERIC_HEAD` 明确开启（实验性） |
 | [前缀缓存（APC）](docs/guides/KV_CACHE_MATRIX.md) | 混合模型的精确 checkpoint，位于 RAM、SSD 与可选存储层；图片与音频键 |
 | [结构化输出](docs/guides/INFERENCE.md) | JSON schema、regex、选项与文法在解码时强制，含工具参数 |
-| [有损内存选项](docs/guides/INFERENCE.md) | int8 KV（`YUNSHU_KV_PRECISION`：仅 packed Qwen3.5 层；`YUNSHU_KV_QUANT_BITS`：仅文字引擎）、压缩 WARM 层与载入时量化；默认关闭 |
+| [有损内存选项](docs/guides/INFERENCE.md) | KV 精度（`YUNSHU_KV_PRECISION`：int8 适用各层，auto / q2 / q3 / q4 适用文字 checkpoint）、压缩 WARM 层与载入时量化；默认关闭 |
 | [大型 MoE 加载（部分）](docs/guides/INFERENCE.md) | 社区 DeepSeek-V4-Flash 权重包的位数与 group size 由张量形状推得；加载前有容纳检查 |
 | [MoE 专家流式加载（实验性）](docs/guides/EXPERT_STREAMING.md) | 每个 MoE 层只常驻部分路由专家，其余按需从 checkpoint 读取；可选的有损冷专家裁剪，默认关闭 |
 | [YaRN 长上下文](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` 在加载时扩展 Qwen3.5 系列 checkpoint 的 rope 范围；质量选项，默认关闭 |

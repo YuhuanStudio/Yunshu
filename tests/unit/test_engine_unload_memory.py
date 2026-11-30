@@ -44,7 +44,7 @@ def test_stop_returns_the_weights():
 
     async def cycle() -> tuple[int, int, int]:
         before = _active()
-        eng = Engine(str(path), text_mode=True)
+        eng = Engine(str(path))
         await eng.start()
         ids = eng._tokenizer.encode("hello there, how are you today?")
         list(eng._batch_runner.iter_tokens(ids, max_tokens=4, stats=RunStats(), allow_draft=False))

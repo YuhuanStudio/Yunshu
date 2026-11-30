@@ -59,7 +59,7 @@ def main():
     )
     from probe_wide_verify import setup
 
-    from yunshu_engine.arch.qwen35 import dflash_context, dflash_tree
+    from yunshu_engine.arch.qwen35 import dflash_context, dflash_plan, dflash_tree
 
     if a.compile_conv:
         import mlx_vlm.speculative.drafters.dflash2.dflash2 as d2
@@ -130,12 +130,12 @@ def main():
         mx.eval(l2.cands, l2.unary, l2.hproj, l2.succ, l2.pred, l2.anchor)
 
     def part_search():
-        t, p = dflash_tree.search_tree(lat, 15)
+        t, p = dflash_plan.search_tree(lat, 15)
         mx.eval(t, p)
 
     def part_total():
         l2 = dflash_tree.compute_lattice_gpu(drafter, anchor, hid, cache, positions)
-        t, p = dflash_tree.search_tree(l2, 15)
+        t, p = dflash_plan.search_tree(l2, 15)
         mx.eval(t, p)
 
     def part_chain():

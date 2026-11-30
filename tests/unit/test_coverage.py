@@ -152,26 +152,9 @@ class TestRequestOutputUsageEdgeCases:
         out = RequestOutput(request_id="req-1")
         assert out.token_text == ""
 
-    def test_token_id_from_new_token_ids(self):
-        """token_id property returns last element of new_token_ids."""
-        out = RequestOutput(
-            request_id="req-1",
-            new_token_ids=[100, 200, 300],
-        )
-        assert out.token_id == 300
-
-    def test_token_id_default_when_empty(self):
-        """token_id returns -1 when new_token_ids is empty (no valid token)."""
-        out = RequestOutput(request_id="req-1")
-        assert out.token_id == -1
-
-    def test_logprob_alias(self):
-        """logprob property should alias logprobs."""
-        out = RequestOutput(
-            request_id="req-1",
-            logprobs=[{"token": "a", "logprob": -1.0}],
-        )
-        assert out.logprob == out.logprobs
+    def test_no_legacy_aliases(self):
+        out = RequestOutput(request_id="req-1", new_token_ids=[1], logprobs=[{"logprob": -1.0}])
+        assert not any(hasattr(out, n) for n in ("token_id", "logprob"))
 
     def test_cached_tokens_default_zero(self):
         """cached_tokens defaults to 0."""

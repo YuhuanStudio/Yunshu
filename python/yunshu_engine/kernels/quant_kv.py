@@ -1,6 +1,6 @@
 """Affine group-quantized K/V row cache (2 / 3 / 4 / 8 bit) for the generic round-driver layer.
 
-The user options ``YUNSHU_KV_QUANT_BITS=auto|2|3|4`` (and per-model ``kv_cache_quant_bits``) on a text model.
+The user options ``YUNSHU_KV_PRECISION=auto|q2|q3|q4`` (and per-model ``kv_precision``) on a text model.
 Same quantizer as mlx-lm's ``QuantizedKVCache`` (``mx.quantize``, affine, group size 64), one shared mechanism for
 every width. A row's bf16 prefill cache is quantized once when it joins the decode batch (:meth:`QuantRowCache.from_kv`),
 new K/V are quantized on write, and ``update_and_fetch`` hands the model the dequantized K/V of everything stored, so

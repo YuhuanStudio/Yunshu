@@ -19,22 +19,16 @@ from tests.support.round_driver_dense_support import (  # noqa: F401,F811
     mx,
     tiny_dense,
 )
-
-pytest.importorskip("mlx_lm")
-
 from tests.support.round_driver_textlm_support import prompt, request  # noqa: E402
 from yunshu_engine.arch import registry  # noqa: E402
-from yunshu_engine.round_driver import (
-    dense,  # noqa: E402
-    textlm,  # noqa: E402
-)
+from yunshu_engine.round_driver import dense  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 
 
 def test_supports_is_structural():
-    assert dense.supports(textlm.TextLM(tiny_dense()))
+    assert dense.supports(tiny_dense().language_model)
     # a q/k-normed block (Qwen3) is served by the registered QKNormGQA block; a block with attention sinks is not
-    from mlx_lm.models import qwen3
+    from mlx_vlm.models import qwen3
 
     cfg = dict(
         model_type="qwen3",
@@ -50,22 +44,22 @@ def test_supports_is_structural():
         rope_theta=1e6,
         tie_word_embeddings=True,
     )
-    qk_normed = qwen3.Model(qwen3.ModelArgs.from_dict(cfg))
+    qk_normed = qwen3.Model(qwen3.ModelConfig.from_dict(cfg))
     assert dense.supports(
-        textlm.TextLM(qk_normed)
+        qk_normed.language_model
     )  # QKNormGQA is registered and adopted
-    qk_normed.model.layers[0].self_attn.sinks = mx.zeros((2,))
-    assert not dense.supports(textlm.TextLM(qk_normed))
+    qk_normed.language_model.model.layers[0].self_attn.sinks = mx.zeros((2,))
+    assert not dense.supports(qk_normed.language_model)
     assert not dense.supports(object())
 
 
 def test_a_float_model_is_not_row_exact():
     # unquantized projections run a batched GEMM whose rows are not invariant: the engine keeps such models generic
-    assert not dense.rows_exact(textlm.TextLM(tiny_dense()))
+    assert not dense.rows_exact(tiny_dense().language_model)
 
 
 def test_the_driver_picks_the_dense_batch_only_on_request():
-    adapter = textlm.TextModelAdapter(tiny_dense())
+    adapter = tiny_dense()
     assert type(make(adapter, True).batch) is dense.DenseBatch
     assert type(make(adapter, False).batch).__name__ == "GenericBatch"
 
@@ -73,7 +67,7 @@ def test_the_driver_picks_the_dense_batch_only_on_request():
 def _dense_logits(model, rows_wanted, join_at=None, steps=6):
     """logits[row][step] of ``DenseBatch`` with the given rows joining at their step in ``join_at``."""
     join_at = join_at or {}
-    lm = textlm.TextLM(model)
+    lm = model.language_model
     batch = dense.DenseBatch(lm)
     out = {r: [] for r in rows_wanted}
     joined, tick = {}, 0
@@ -112,13 +106,13 @@ def test_dense_logits_stay_within_tolerance_of_the_generic_layer():
     """Across paths a different attention reduction may drift: bounded by max abs difference and KLD, not by
     token equality."""
     model = tiny_dense()
-    lm = textlm.TextLM(model)
+    lm = model.language_model
     dense_out = _dense_logits(model, list(PROMPTS))
     for r, ids in PROMPTS.items():
         cache = lm.make_cache()
         lm(mx.array(ids, dtype=mx.int32)[None], cache=cache)
         for step, tok in enumerate(FEEDS[r]):
-            ref = lm(mx.array([[tok]], dtype=mx.int32), cache=cache)[0, -1]
+            ref = lm(mx.array([[tok]], dtype=mx.int32), cache=cache).logits[0, -1]
             got = dense_out[r][step]
             assert float(mx.max(mx.abs(ref - got)).item()) < 1e-4, (r, step)
             p = mx.softmax(ref, axis=-1)
@@ -129,7 +123,7 @@ def test_dense_logits_stay_within_tolerance_of_the_generic_layer():
 
 
 def test_a_row_in_the_batch_hands_its_cache_back_with_every_position():
-    adapter = textlm.TextModelAdapter(tiny_dense())
+    adapter = tiny_dense()
     d = make(adapter, True)
     d.add(request(adapter, prompt(18), n=8))
     for _ in range(60):
@@ -146,17 +140,17 @@ def test_the_dense_layer_needs_quantized_projections():
     """A float model (batched GEMM, not row-invariant) stays on the generic layer."""
     from yunshu_engine.round_driver.layer import build_layer
 
-    lm = textlm.TextLM(tiny_dense())
-    assert build_layer(textlm.TextModelAdapter(tiny_dense())).name == "generic"
+    lm = tiny_dense().language_model
+    assert build_layer(tiny_dense()).name == "generic"
     assert registry.adapter("dense").probe(lm) is False  # float projections
 
 
 def test_unsupported_names_the_first_mismatch():
     """The packed blocks are adopted by structure; a model that cannot take them says why (engagement log and the
     ``dense_layer_unsupported`` fallback counter read this string)."""
-    from mlx_lm.models import qwen3
+    from mlx_vlm.models import qwen3
 
-    lm = textlm.TextLM(tiny_dense())
+    lm = tiny_dense().language_model
     assert dense.unsupported(lm) is None
     assert "not quantized" in dense.why_not(lm)  # structure fits, projections are float
     cfg = dict(
@@ -173,10 +167,10 @@ def test_unsupported_names_the_first_mismatch():
         rope_theta=1e6,
         tie_word_embeddings=True,
     )
-    model = qwen3.Model(qwen3.ModelArgs.from_dict(cfg))
-    assert dense.unsupported(textlm.TextLM(model)) is None  # QKNormGQA is registered
-    model.model.layers[0].self_attn.sinks = mx.zeros((2,))
-    other = textlm.TextLM(model)
+    model = qwen3.Model(qwen3.ModelConfig.from_dict(cfg))
+    assert dense.unsupported(model.language_model) is None  # QKNormGQA is registered
+    model.language_model.model.layers[0].self_attn.sinks = mx.zeros((2,))
+    other = model.language_model
     assert "sinks" in dense.unsupported(other)
     assert dense.why_not(other) == dense.unsupported(other)
     assert "no decoder body" in dense.unsupported(object())
@@ -222,7 +216,7 @@ def _run(d, reqs):
 
 
 def _dense_run(model, ids, n, ngram, kv_format="bf16", **kw):
-    adapter = textlm.TextModelAdapter(model)
+    adapter = model
     d = make(adapter, True, kv_format=kv_format)
     h = _Handle()
     out = _run(d, [_ngram_request(adapter, ids, n, ngram, h, **kw)])
@@ -267,7 +261,7 @@ def test_a_dense_logprobs_row_drafts_and_reports_the_plain_values():
 
 def test_concurrent_dense_rows_draft_side_by_side_and_equal_their_solo_runs():
     model = tiny_dense()
-    adapter = textlm.TextModelAdapter(model)
+    adapter = model
     d = make(adapter, True)
     prompts = [prompt(12, 1), prompt(15, 2), prompt(9, 3)]
     hs = [_Handle() for _ in prompts]
@@ -288,7 +282,7 @@ def test_concurrent_dense_rows_draft_side_by_side_and_equal_their_solo_runs():
 
 def test_a_dense_window_leaves_the_slot_length_of_the_kept_tokens():
     model = tiny_dense()
-    adapter = textlm.TextModelAdapter(model)
+    adapter = model
     d = make(adapter, True)
     h = _Handle()
     d.add(_ngram_request(adapter, prompt(12), 30, True, h))
@@ -315,8 +309,8 @@ def test_quantized_dense_windows_equal_one_token_decode_bit_for_bit():
     model.set_dtype(mx.bfloat16)  # the ragged attention kernel reads bf16 queries
     nn.quantize(model, group_size=64, bits=4)
     mx.eval(model.parameters())
-    assert registry.adapter("dense").probe(textlm.TextLM(model)), dense.why_not(
-        textlm.TextLM(model)
+    assert registry.adapter("dense").probe(model.language_model), dense.why_not(
+        model.language_model
     )
     for seed_ids in (prompt(12), prompt(20, 3)):
         on, h = _dense_run(
@@ -335,7 +329,7 @@ def test_quantized_dense_windows_equal_one_token_decode_bit_for_bit():
 def _stage_rows(model, ids, feed, windowed):
     """Per stage (attn / mlp / out of each layer, then the logits), the rows of the fed tokens: one window of
     ``len(feed)`` positions or ``len(feed)`` one-token steps over the same prefilled row."""
-    lm = textlm.TextLM(model)
+    lm = model.language_model
     batch = dense.DenseBatch(lm)
     row = _prefilled(model, ids)
     batch.join([row])

@@ -62,7 +62,7 @@ Yunshu 提供的所有能力，分組列出。每一列連到有範例與限制�
 | [通用層推測](docs/guides/ROUND_DRIVER.md) | 通用層解碼視窗的列不變 kernel（`hc_rows`、`window_rows`、`window_ssm`）：視窗的 logits 在已測模型上與單 token 解碼逐位元相同（DeepSeek-V4-Flash 程式碼、Gemma 4 E2B、Qwen2.5-7B，以及小型隨機權重 Nemotron-H 類模型）；GLM-5.3 MTP 頭與 DeepSeek-V4 DSpark 頭需 `YUNSHU_GENERIC_HEAD` 明確開啟（實驗性） |
 | [前綴快取（APC）](docs/guides/KV_CACHE_MATRIX.md) | 混合模型的精確 checkpoint，位於 RAM、SSD 與可選儲存層；圖片與音訊鍵 |
 | [結構化輸出](docs/guides/INFERENCE.md) | JSON schema、regex、選項與文法在解碼時強制，含工具參數 |
-| [有損記憶體選項](docs/guides/INFERENCE.md) | int8 KV（`YUNSHU_KV_PRECISION`：僅 packed Qwen3.5 層；`YUNSHU_KV_QUANT_BITS`：僅文字引擎）、壓縮 WARM 層與載入時量化；預設關閉 |
+| [有損記憶體選項](docs/guides/INFERENCE.md) | KV 精度（`YUNSHU_KV_PRECISION`：int8 適用各層，auto / q2 / q3 / q4 適用文字 checkpoint）、壓縮 WARM 層與載入時量化；預設關閉 |
 | [大型 MoE 載入（部分）](docs/guides/INFERENCE.md) | 社群 DeepSeek-V4-Flash 權重包的位元與 group size 由張量形狀推得；載入前有容納檢查 |
 | [MoE 專家串流（實驗性）](docs/guides/EXPERT_STREAMING.md) | 每個 MoE 層只常駐部分路由專家，其餘依需要從 checkpoint 讀取；可選的有損冷專家裁剪，預設關閉 |
 | [YaRN 長上下文](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` 在載入時擴展 Qwen3.5 系列 checkpoint 的 rope 範圍；品質選項，預設關閉 |

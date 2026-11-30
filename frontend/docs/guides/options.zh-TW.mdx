@@ -33,7 +33,6 @@ Yunshu 的規則很單純：**無損**最佳化（與一般路徑產生相同的
 | 設定 | 無損預設值 | 有損值 | 作用 |
 |---|---|---|---|
 | `YUNSHU_KV_PRECISION` | `bf16` | `int8` | Qwen3.5 系列 packed 層的 row 使用 int8 KV；記憶體與頻寬較少，注意力有小誤差。Flash-Next 與 generic 層模型在載入時拒絕它 |
-| `YUNSHU_KV_QUANT_BITS` | `off` | `auto`、`2`、`3`、`4`、`8` | 文字引擎的量化 KV 快取 |
 | `YUNSHU_APC_WARM` | `off` | `int8`、`int4` | 壓縮的 WARM 前綴層；命中時還原的是反量化的 K/V，輸出可能與冷 prefill 不同。`lossless` 則是精確的 |
 | `YUNSHU_QUANT_MODE` | `''`（沿用檢查點） | `mxfp4`、`nvfp4`、`mxfp8`、`affine` | 載入時在記憶體中量化權重 |
 

@@ -48,7 +48,7 @@ STOCK_CALLSITES: dict[str, tuple[int, str]] = {
         "rows > lane MAX_ROWS (prefill) or one row outside the invariant lane",
     ),
     "blocks/linear.py": (
-        2,
+        1,
         "fallback outside the lane envelope; see lane_linear eligibility",
     ),
     "kernels/omlx_q4/gdn_prework.py": (

@@ -21,11 +21,11 @@ from yunshu_engine.arch.plan_build import build_plan  # noqa: E402
 from yunshu_engine.blocks import registry  # noqa: E402
 from yunshu_engine.blocks.kv import slot_attention  # noqa: E402
 from yunshu_engine.blocks.protocol import Invariance  # noqa: E402
-from yunshu_engine.round_driver import dense, textlm  # noqa: E402
+from yunshu_engine.round_driver import dense  # noqa: E402
 
 
 def qwen3_lm():
-    from mlx_lm.models import qwen3
+    from mlx_vlm.models import qwen3
 
     cfg = dict(
         model_type="qwen3",
@@ -41,7 +41,7 @@ def qwen3_lm():
         rope_theta=1e6,
         tie_word_embeddings=True,
     )
-    return textlm.TextLM(qwen3.Model(qwen3.ModelArgs.from_dict(cfg)))
+    return qwen3.Model(qwen3.ModelConfig.from_dict(cfg)).language_model
 
 
 def fake_attention(kind, calls):
@@ -66,10 +66,10 @@ def fake_attention(kind, calls):
 
 
 def test_unsupported_equals_the_plan_reason_when_the_plan_is_unsupported():
-    lm = textlm.TextLM(tiny_dense())
+    lm = tiny_dense().language_model
     assert dense.unsupported(lm) is None
     assert build_plan(lm).unsupported == ""
-    layer = lm.model.model.layers[0]
+    layer = lm.model.layers[0]
     del layer.mlp.gate_proj  # not SwiGLU any more (and without up_proj, not a plain up / down MLP either)
     del layer.mlp.up_proj
     reason = build_plan(lm).unsupported
@@ -97,13 +97,13 @@ def test_a_qk_norm_layer_is_unsupported_without_its_block(monkeypatch):
 def test_the_head_dim_rule_holds_for_every_class_that_runs_slot_attention(monkeypatch):
     monkeypatch.setattr(dense, "_UNPROVEN", set())
     lm = qwen3_lm()
-    attn = lm.model.model.layers[0].self_attn
+    attn = lm.model.layers[0].self_attn
     attn.head_dim = 24  # declared head_dim no longer equals q_proj rows / heads
     assert "head_dim" in dense.unsupported(lm)
 
 
 def _step_logits(model):
-    batch = dense.DenseBatch(textlm.TextLM(model), kernel=False)
+    batch = dense.DenseBatch(model.language_model, kernel=False)
     row = _prefilled(model, PROMPTS[0])
     batch.join([row])
     batch.rows = [row]

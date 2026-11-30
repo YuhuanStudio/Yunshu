@@ -17,7 +17,6 @@ pytest.importorskip("transformers")
 
 sys.path.insert(0, str(Path(__file__).parent))
 from tests.support.control_token_injection_support import MSGS, _tok, _vlm  # noqa: E402
-from yunshu_engine.arch.qwen35.mlxvlm_mtp import MLXVLMMtp  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2] / "python"
 
@@ -60,13 +59,6 @@ def test_tokenize_route_counts_match_generation(monkeypatch):
 
         body = json.loads(body)
     assert body["count"] == len(_engine_ids(tok))
-
-
-def test_mlx_mtp_fallback_renderer_neutralizes():
-    tok = _tok()
-    enc = MLXVLMMtp.__new__(MLXVLMMtp)
-    enc.tokenizer = tok
-    assert enc._encode(MSGS) == _engine_ids(tok)
 
 
 @pytest.mark.parametrize(

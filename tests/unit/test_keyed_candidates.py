@@ -110,3 +110,37 @@ def test_keyed_draw_is_position_keyed():
     a = sampler.sample_positions(lp, [3, 4, 5, 6]).tolist()
     b = sampler.sample_positions(lp[1:3], [4, 5]).tolist()
     assert a[1:3] == b
+
+
+@pytest.mark.parametrize("kw", CASES)
+@pytest.mark.parametrize("seed", range(3))
+def test_the_candidate_path_equals_dense(kw, seed):
+    """The candidate shortcut is still a correct draw (wide windows use it): its token is the dense token."""
+    params = _params(**kw)
+    lp = _lp(seed)
+    pos = mx.arange(lp.shape[0]) + 17 * seed
+    ids, scaled = ks.candidate_rows(lp, params)
+    noisy = ks.noised_at(scaled, ids, _bases(lp.shape[0]), pos)
+    pick = mx.take_along_axis(ids, mx.argmax(noisy, axis=-1, keepdims=True), axis=-1)[
+        :, 0
+    ]
+    assert pick.tolist() == _dense(lp, params, _bases(lp.shape[0]), pos).tolist()
+
+
+def test_a_decode_step_draw_makes_no_host_read(monkeypatch):
+    """A draw of one to a few rows stays lazy: candidate_rows (a host read of its coverage flag) is not called, so a draw queued ahead
+    does not stall the pipeline; a wide window still uses it."""
+    calls = []
+    real = ks.candidate_rows
+    monkeypatch.setattr(
+        ks, "candidate_rows", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
+    params = _params(top_p=0.95)
+    lp = _lp(1)
+    n = lp.shape[0]
+    assert n <= 8
+    ks.sample_rows(lp, params, _bases(n), mx.arange(n))
+    assert calls == []
+    wide = mx.concatenate([lp] * 3, axis=0)
+    ks.sample_rows(wide, params, _bases(wide.shape[0]), mx.arange(wide.shape[0]))
+    assert calls == [1] if wide.shape[0] > 8 else calls == []

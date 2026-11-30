@@ -33,7 +33,6 @@ from yunshu_engine.kernels import install_registry
 logger = logging.getLogger(__name__)
 
 CHILDREN = 4  # candidates expanded under each node
-BEAM = 15  # paths kept per level (the tree has at most NODES nodes)
 EDGE = 0.6  # weight of the pairwise score
 TAU = 1.5  # softmax temperature of the node scores
 
@@ -207,105 +206,6 @@ def lattice_from_hidden(
     if prof:
         tv._tick("drafter_selector_ms", (unary, hproj, succ, pred, anchor_row), t0)
     return GpuLattice(cands, unary, hproj, succ, pred, anchor_row)
-
-
-_SEARCH_COMPILED: dict = {}
-
-
-def search_tree(
-    lat: GpuLattice,
-    nodes: int,
-    children: int = CHILDREN,
-    beam: int = BEAM,
-    edge: float = EDGE,
-    tau: float = TAU,
-):
-    """``_search_tree`` compiled once (about 150 small kernels per round fused where MLX can:
-    1.67 -> 1.14 ms for 15 depths on M5 Max, same tokens and parents).
-
-    It always searches ``NODES`` and keeps the first ``nodes``: a node's ancestors rank above
-    it, so the best ``nodes`` and their parent rows are the same as a ``nodes`` search's. One
-    compiled shape: a per-``nodes`` compile cost the requests that first met each width."""
-    full = max(int(nodes), NODES)
-    key = (full, int(children), int(beam), float(edge), float(tau))
-    fn = _SEARCH_COMPILED.get(key)
-    if fn is None:
-
-        def run(cands, unary, hproj, succ, pred, anchor):
-            return _search_tree(
-                GpuLattice(cands, unary, hproj, succ, pred, anchor), *key
-            )
-
-        fn = _SEARCH_COMPILED[key] = mx.compile(run)
-    tokens, parents = fn(
-        lat.cands, lat.unary, lat.hproj, lat.succ, lat.pred, lat.anchor
-    )
-    if full == nodes:
-        return tokens, parents
-    return tokens[:nodes], parents[: nodes + 1]
-
-
-def _search_tree(
-    lat: GpuLattice,
-    nodes: int,
-    children: int = CHILDREN,
-    beam: int = BEAM,
-    edge: float = EDGE,
-    tau: float = TAU,
-):
-    """Best-first draft tree on the GPU: the ``nodes`` most probable prefixes of
-    the lattice by summed log-probability, ``(unary + edge * pairwise) / tau``
-    normalized per position (each node expands to its ``children`` best
-    candidates). A level keeps its ``beam`` best paths (enough to contain every
-    member of the global top ``nodes``, whose ancestors all rank above them).
-
-    Returns ``(tokens [n], parents [n + 1])``: tokens in decreasing path
-    probability, parents in window rows (row 0 = the pending token, parent -1),
-    every parent before its children so any prefix is a tree. Nothing is read
-    back, and the shape depends on the data: use it with ``DynamicShape``."""
-    depth_count = int(lat.cands.shape[0])
-    neg = -1e9
-    floor = -1e-4  # strictly decreasing along a path: parents sort before children
-
-    def log_probs(scores):
-        lp = scores - mx.logsumexp(scores, axis=-1, keepdims=True)
-        return mx.minimum(lp, floor)
-
-    root = (lat.unary[0] + edge * ((lat.anchor * lat.hproj[0]) @ lat.succ[0].T)) / tau
-    lp = log_probs(root)
-    order = mx.argsort(-lp)[:children]
-    cum = mx.concatenate([mx.take(lp, order), mx.full((beam - children,), neg)])
-    cidx = mx.concatenate(
-        [order.astype(mx.int32), mx.zeros((beam - children,), mx.int32)]
-    )
-    tok = [mx.take(lat.cands[0], cidx)]
-    par = [mx.full((beam,), -1, dtype=mx.int32)]
-    tot = [cum]
-    for d in range(1, depth_count):
-        pr = mx.take(lat.pred[d - 1], cidx, axis=0)  # [B, R]
-        scores = (
-            lat.unary[d][None] + edge * ((pr * lat.hproj[d][None]) @ lat.succ[d].T)
-        ) / tau
-        lp = log_probs(scores)
-        order = mx.argsort(-lp, axis=-1)[:, :children]  # [B, C]
-        flat = (cum[:, None] + mx.take_along_axis(lp, order, axis=1)).reshape(-1)
-        top = mx.argsort(-flat)[:beam]
-        cum = mx.take(flat, top)
-        cidx = mx.take(order.reshape(-1), top).astype(mx.int32)
-        tok.append(mx.take(lat.cands[d], cidx))
-        par.append((d - 1) * beam + (top // children).astype(mx.int32))
-        tot.append(cum)
-    pool_tok = mx.concatenate(tok).astype(mx.int32)
-    pool_par = mx.concatenate(par)
-    pool_cum = mx.concatenate(tot)
-    sel = mx.argsort(-pool_cum)[:nodes].astype(mx.int32)
-    where = mx.full((int(pool_cum.shape[0]),), -1, dtype=mx.int32)
-    where[sel] = mx.arange(nodes, dtype=mx.int32)
-    parent = mx.take(pool_par, sel)
-    rows = mx.where(parent < 0, 0, mx.take(where, mx.maximum(parent, 0)) + 1)
-    return mx.take(pool_tok, sel), mx.concatenate(
-        [mx.array([-1], dtype=mx.int32), rows.astype(mx.int32)]
-    )
 
 
 def quantize_drafter(drafter: Any, bits: int = 8, group_size: int = 64) -> int:

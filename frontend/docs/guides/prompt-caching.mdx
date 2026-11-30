@@ -152,7 +152,6 @@ Reuse of an exact checkpoint, from RAM or from SSD, gives the same state a cold 
 
 | Setting | Effect |
 |---|---|
-| `YUNSHU_KV_QUANT_BITS` | text engine: quantize the KV cache to 2, 3, 4 or 8 bits (`auto` switches to 8-bit once the cache would exceed about 2 GiB). Default `off` |
 | `YUNSHU_KV_PRECISION` | Qwen3.5-family rows on the packed layer: `int8` stores the KV as int8 codes with a per-group scale, about half the memory and read bandwidth. Default `bf16`. Flash-Next and generic-layer models refuse it at load |
 | `YUNSHU_APC_WARM` = `int8` or `int4` | keep evicted checkpoints quantized in RAM; a hit restores dequantized K/V, so output can differ from a cold prefill. The SSD tier keeps exact states |
 

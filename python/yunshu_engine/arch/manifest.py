@@ -130,7 +130,7 @@ class Traits:
     (``YUNSHU_GENERIC_HEAD``); ``joint_head`` marks a backbone the Clef joint schema head is defined on;
     ``embedding_instruction`` is the instruction prefix an embedding family's queries take ("" = none);
     ``tool_format`` names the tool-call format a family's template emits when the template alone does not say;
-    ``prefill_step_setting`` names a setting whose int value replaces the prefill step ("" = the caller's default);
+    ``prefill_step`` is the family's prompt tokens per prefill forward, also its APC checkpoint grid (0 = the caller's default);
     ``draft_block_offset`` makes drafts per round max(0, (block or 2) - offset) (None = the family sets none).
     """
 
@@ -145,7 +145,7 @@ class Traits:
     joint_head: bool = False
     embedding_instruction: str = ""
     tool_format: str = ""
-    prefill_step_setting: str = ""
+    prefill_step: int = 0
     draft_block_offset: int | None = None
 
 

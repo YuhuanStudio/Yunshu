@@ -11,8 +11,9 @@ is generic-tier until it has its own packed layer and measured drafter choice.
 **One path.** Every mlx-vlm model is a row of the round driver. The engine builds one `RoundDriver` per model with a
 layer chosen by `LayerRegistry.select` (`python/yunshu_engine/round_driver/layer.py`, class `LayerRegistry`, order
 `FlashNextLayer`, `PackedLayer`, `DenseLayer`, `GenericLayer`; the first whose `supports` holds wins). The generic
-layer always supports the model, so every family has a layer. Text-only mlx-lm models are rows of the same driver
-(`Engine(text_mode=True)`, loaded through `round_driver/textlm.py`); there is no separate single-request path. See
+layer always supports the model, so every family has a layer. Text-only checkpoints are rows of the same driver, loaded
+through mlx-vlm's text model classes like every other checkpoint (`LoadMixin._setup_text_only` adds their LoRA bank,
+embedder and per-model settings); there is no separate loading or single-request path. See
 [ROUND_DRIVER](ROUND_DRIVER.md).
 
 **Families are declared data, not branches.** A family is an arch package, `python/yunshu_engine/arch/<name>/`,
@@ -194,7 +195,7 @@ Tests: `tests/unit/test_prefill_only_caches.py`, `tests/unit/test_round_driver_g
 Generic drafters are per row and optional, built by `engine._generic_row_drafters` (`engine.py`) through
 `round_driver/draftlm.build_row_drafters` (`draftlm.py:166`):
 
-- the model-free n-gram / suffix drafter (`round_driver/ngram.py`), enabled by `YUNSHU_NGRAM_DEFAULT` or a per-request
+- the model-free n-gram drafter (`round_driver/ngram.py`), enabled by `YUNSHU_NGRAM_DEFAULT` or a per-request
   `spec_decode` ;
 - `DraftLMDrafter` from `YUNSHU_DRAFT_MODEL`, an ordinary mlx-lm checkpoint with the target's
   vocabulary (it raises on a mismatch);

@@ -91,7 +91,7 @@ def _engage_impl(family: str):
         except Exception as eng_exc:
             from mlx_lm.utils import load as lm_load
 
-            try:  # text-only checkpoints load through mlx_lm (the engine's text_mode)
+            try:  # a checkpoint the engine's loader refused
                 model, processor = lm_load(str(path))
             except Exception as lm_exc:
                 raise RuntimeError(

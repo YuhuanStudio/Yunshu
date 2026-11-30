@@ -9,7 +9,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine.arch.qwen35 import dflash_tree  # noqa: E402
+from yunshu_engine.arch.qwen35 import dflash_plan, dflash_tree  # noqa: E402
 
 
 def _reference_tree(lat, nodes, children, edge, tau):
@@ -58,7 +58,7 @@ def _random_lattice(seed, d=7, k=16, r=12):
 @pytest.mark.parametrize("nodes", [1, 3, 7])
 def test_search_tree_matches_heap_best_first(seed, nodes):
     lat = _random_lattice(seed)
-    tokens, parents = dflash_tree.search_tree(lat, nodes)
+    tokens, parents = dflash_plan.search_tree(lat, nodes)
     ref_tokens, ref_parents = _reference_tree(
         lat, nodes, dflash_tree.CHILDREN, dflash_tree.EDGE, dflash_tree.TAU
     )
@@ -68,10 +68,10 @@ def test_search_tree_matches_heap_best_first(seed, nodes):
 
 def test_search_tree_prefixes_are_trees():
     lat = _random_lattice(3)
-    tokens, parents = dflash_tree.search_tree(lat, 7)
+    tokens, parents = dflash_plan.search_tree(lat, 7)
     rows = parents.tolist()
     assert rows[0] == -1 and all(0 <= rows[i] < i for i in range(1, len(rows)))
-    small_tokens, small_parents = dflash_tree.search_tree(lat, 4)
+    small_tokens, small_parents = dflash_plan.search_tree(lat, 4)
     assert small_tokens.tolist() == tokens.tolist()[:4]
     assert small_parents.tolist() == rows[:5]
 

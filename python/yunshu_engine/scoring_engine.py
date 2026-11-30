@@ -167,9 +167,9 @@ class TextScoringEngine(ModalityEngine):
         from transformers import AutoTokenizer
 
         if self.kind == "qwen3":
-            from mlx_lm import load as load_lm
+            from mlx_vlm.utils import get_model_path, load_model
 
-            model, _ = load_lm(self._model_path)
+            model = load_model(get_model_path(self._model_path)).language_model
         elif self.kind == "head":
             model = load_sequence_classifier(self._model_path, self._config)
         else:
@@ -268,7 +268,8 @@ class TextScoringEngine(ModalityEngine):
                         instruction,
                         scoring_max_length(self._config),
                     )
-                    logits = self._model(mx.array([ids]))[0, -1].astype(mx.float32)
+                    out = self._model(mx.array([ids]))
+                    logits = getattr(out, "logits", out)[0, -1].astype(mx.float32)  # mlx-vlm's language model returns an output object
                     fam = scoring_family(self.kind)
                     yes = self._tokenizer.convert_tokens_to_ids(fam["positive_token"])
                     no = self._tokenizer.convert_tokens_to_ids(fam["negative_token"])

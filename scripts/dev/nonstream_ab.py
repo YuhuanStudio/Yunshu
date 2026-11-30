@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Non-streaming A/B: engine.generate (direct consumer) vs a fold of engine.generate_stream.
 
-    nonstream_ab.py --model DIR [--reps 7] [--max-tokens 64] [--text-mode]
+    nonstream_ab.py --model DIR [--reps 7] [--max-tokens 64]
 
 Same prompt and greedy params on one loaded engine, interleaved (A B A B ...). Reports median wall time per call and
 decode-equivalent tokens/s for each, and whether the folded text equals the direct text. Run through gpuq.
@@ -21,11 +21,10 @@ async def main() -> int:
     ap.add_argument("--model", required=True)
     ap.add_argument("--reps", type=int, default=7)
     ap.add_argument("--max-tokens", type=int, default=64)
-    ap.add_argument("--text-mode", action="store_true")
     a = ap.parse_args()
     from yunshu_engine.engine import Engine
 
-    eng = Engine(a.model, text_mode=a.text_mode)
+    eng = Engine(a.model)
     await eng.start()
     msgs = [
         {"role": "user", "content": "Write a short story about a lighthouse keeper."}
