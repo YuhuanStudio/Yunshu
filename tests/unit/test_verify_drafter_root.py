@@ -28,7 +28,7 @@ def test_server_sees_the_library_drafter(tmp_path, monkeypatch):
     env = _server_env(tmp_path, model, {}, monkeypatch)
     assert env["YUNSHU_MODELS_DIR"] == str(model.parent)
     monkeypatch.setenv("YUNSHU_MODELS_DIR", env["YUNSHU_MODELS_DIR"])
-    assert drafter in spec_select._candidate_dirs(None)
+    assert drafter in spec_select._candidate_dirs(spec_select.search_roots(None))
 
 
 def test_explicit_settings_win(tmp_path, monkeypatch):

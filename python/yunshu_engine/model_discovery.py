@@ -237,13 +237,31 @@ def hf_cache_snapshots() -> list[tuple[str, Path, int]]:
     for repo in sorted(cache.repos, key=lambda r: r.repo_id):
         if repo.repo_type != "model":
             continue
+        picked = False
         for rev in sorted(repo.revisions, key=lambda r: r.last_modified, reverse=True):
             names = {f.file_name for f in rev.files}
             if "config.json" in names and any(
                 n.endswith(".safetensors") for n in names
             ):
-                out.append((repo.repo_id, Path(rev.snapshot_path), rev.size_on_disk))
+                snap = Path(rev.snapshot_path)
+                if not snap.is_dir():
+                    logger.log(
+                        logging.INFO if "DFlash" in repo.repo_id else logging.DEBUG,
+                        "Hugging Face cache: %s revision %s skipped, its snapshot directory %s does not exist",
+                        repo.repo_id,
+                        rev.commit_hash[:8],
+                        snap,
+                    )
+                    continue
+                out.append((repo.repo_id, snap, rev.size_on_disk))
+                picked = True
                 break
+        if not picked:
+            logger.log(
+                logging.INFO if "DFlash" in repo.repo_id else logging.DEBUG,
+                "Hugging Face cache: %s skipped, no complete revision (config.json and *.safetensors in a snapshot directory)",
+                repo.repo_id,
+            )
     return out
 
 

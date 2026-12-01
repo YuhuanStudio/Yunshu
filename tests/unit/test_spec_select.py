@@ -174,3 +174,71 @@ def test_every_measured_loss_shape_takes_plain_decode(tmp_path, monkeypatch):
             cfg, spec_family=True, mtp_capable=True, models_dir=tmp_path
         )
         assert got.kind == "none" and run.split()[0] in got.reason
+
+
+def test_a_drafter_beside_the_target_is_found_without_the_models_dir_setting(tmp_path, monkeypatch):
+    """W-SPEEDSTOCK: the drafter at <root>/incoai/Qwen3.8-27B-DFlash2 was missed because only ~/.yunshu/models and the HF cache were
+    searched; the target's own models root (<root>/<org>/<name>) is searched too."""
+    monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
+    d = _drafter(tmp_path / "root" / "incoai" / "Qwen3.8-27B-DFlash2")
+    target_dir = tmp_path / "root" / "Jundot" / "Qwen3.8-27B-oQ4e-mtp"
+    target_dir.mkdir(parents=True)
+    elsewhere = tmp_path / "nothing-here"
+    c = spec_select.choose(TARGET, spec_family=True, mtp_capable=True, models_dir=elsewhere, model_path=target_dir)
+    assert (c.kind, c.drafter, c.automatic) == ("dflash", str(d), True)
+    # without the target path the unset models dir does not see it (the old behaviour)
+    assert spec_select.choose(TARGET, spec_family=True, mtp_capable=True, models_dir=elsewhere).kind == "mtp"
+
+
+def test_the_configured_models_dir_is_searched(tmp_path, monkeypatch):
+    monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
+    monkeypatch.setenv("YUNSHU_MODELS_DIR", str(tmp_path / "mine"))
+    d = _drafter(tmp_path / "mine" / "org" / "X-DFlash2")
+    c = spec_select.choose(TARGET, spec_family=True, mtp_capable=True)
+    assert c.kind == "dflash" and c.drafter == str(d)
+
+
+def test_the_choice_and_the_rejected_candidates_are_logged(tmp_path, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
+    _drafter(tmp_path / "Other-DFlash", hidden=4096)
+    with caplog.at_level(logging.INFO, logger="yunshu_engine.spec_select"):
+        c = _choose(tmp_path, monkeypatch)
+    assert c.kind == "mtp"
+    assert any("Other-DFlash" in r.message and "not used" in r.message and "hidden_size" in r.message for r in caplog.records)
+
+
+def test_an_hf_cache_repo_without_a_snapshot_directory_is_skipped_with_a_log_line(tmp_path, monkeypatch, caplog):
+    import logging
+    import types
+
+    from yunshu_engine import model_discovery
+
+    rev = types.SimpleNamespace(
+        last_modified=1,
+        files=[types.SimpleNamespace(file_name="config.json"), types.SimpleNamespace(file_name="m.safetensors")],
+        snapshot_path=str(tmp_path / "missing-snapshot"),
+        size_on_disk=1,
+        commit_hash="abcdef123456",
+    )
+    repo = types.SimpleNamespace(repo_type="model", repo_id="x/Qwen3.8-27B-DFlash2", revisions=[rev])
+    fake = types.SimpleNamespace(repos=[repo])
+    monkeypatch.setattr("huggingface_hub.scan_cache_dir", lambda: fake)
+    with caplog.at_level(logging.INFO, logger="yunshu_engine.model_discovery"):
+        assert model_discovery.hf_cache_snapshots() == []
+    assert any("DFlash2" in r.message and "skipped" in r.message for r in caplog.records)
+
+
+def test_a_found_drafter_and_an_explicit_draft_setting_win_over_calibration(tmp_path, monkeypatch):
+    monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
+    monkeypatch.setenv("YUNSHU_SPEC_CALIBRATE", "1")
+    d = _drafter(tmp_path / "root" / "incoai" / "Qwen3.8-27B-DFlash2")
+    target_dir = tmp_path / "root" / "Jundot" / "Qwen3.8-27B-oQ4e-mtp"
+    target_dir.mkdir(parents=True)
+    c = spec_select.choose(
+        TARGET, spec_family=True, mtp_capable=True, models_dir=tmp_path / "none", model_path=target_dir, measure_path=str(target_dir)
+    )
+    assert (c.kind, c.drafter) == ("dflash", str(d))  # the drafter beside the target beats the MTP calibration
+    monkeypatch.setenv("YUNSHU_DRAFT", "off")
+    assert spec_select.choose(TARGET, spec_family=True, mtp_capable=True, models_dir=tmp_path, model_path=target_dir).kind == "none"

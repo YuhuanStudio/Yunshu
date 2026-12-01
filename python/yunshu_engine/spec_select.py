@@ -79,26 +79,68 @@ def is_27b_class(target_config: dict) -> bool:
     return text.get("num_hidden_layers") == 64 and text.get("hidden_size") == 5120
 
 
-def _candidate_dirs(models_dir: Path | None) -> list[Path]:
-    from .model_discovery import hf_cache_snapshots
+def search_roots(models_dir: Path | None, model_path: str | Path | None = None) -> list[Path]:
+    """Directories a DFlash2 drafter is looked for in: the configured models dir (``YUNSHU_MODELS_DIR``, else ``~/.yunshu/models``)
+    and the models root of the target itself, so a target loaded from ``<root>/<org>/<name>`` or ``<root>/<name>`` finds a drafter
+    that sits beside it (``<root>/<org2>/<drafter>``) without the user repeating the root in a setting. Duplicates are dropped."""
     from .paths import models_dir as _models_dir
 
-    base = models_dir or _models_dir()
+    roots = [models_dir or _models_dir()]
+    if model_path:
+        target = Path(str(model_path)).expanduser()
+        for parent in (target.parent, target.parent.parent):
+            if parent != parent.parent:  # never the filesystem root
+                roots.append(parent)
+    seen: set[Path] = set()
+    out: list[Path] = []
+    for root in roots:
+        key = root.resolve() if root.exists() else root
+        if key not in seen:
+            seen.add(key)
+            out.append(root)
+    return out
+
+
+def _candidate_dirs(roots: list[Path]) -> list[Path]:
+    from .model_discovery import hf_cache_snapshots
+
     found: list[Path] = []
-    if base.is_dir():
+    for base in roots:
+        if not base.is_dir():
+            continue
         # ``org/name`` layout (yunshu pull) and flat layout.
         for pattern in ("*DFlash*", "*/*DFlash*"):
-            found += sorted(p for p in base.glob(pattern) if p.is_dir())
+            for p in sorted(base.glob(pattern)):
+                if p.is_dir() and p not in found:
+                    found.append(p)
     found += [snap for repo, snap, _ in hf_cache_snapshots() if "DFlash" in repo]
     return found
 
 
 def find_dflash_drafter(
-    target_config: dict, models_dir: Path | None = None
+    target_config: dict,
+    models_dir: Path | None = None,
+    model_path: str | Path | None = None,
 ) -> str | None:
-    for cand in _candidate_dirs(models_dir):
+    roots = search_roots(models_dir, model_path)
+    cands = _candidate_dirs(roots)
+    if not cands:
+        logger.info(
+            "DFlash2 drafter search: no *DFlash* directory under %s or in the Hugging Face cache",
+            ", ".join(str(r) for r in roots),
+        )
+    for cand in cands:
         if drafter_matches(cand, target_config):
+            logger.info("DFlash2 drafter candidate %s matches this target", cand)
             return str(cand)
+        cfg = _read_json(cand / "config.json")
+        if not cfg or "dflash_config" not in cfg:
+            why = "no config.json with a dflash_config"
+        elif not any(cand.glob("*.safetensors")):
+            why = "no *.safetensors weights"
+        else:
+            why = forced_mismatch(cand, target_config) or "shape differs from this target"
+        logger.info("DFlash2 drafter candidate %s not used: %s", cand, why)
     return None
 
 
@@ -124,6 +166,7 @@ def choose(
     spec_family: bool,
     mtp_capable: bool,
     models_dir: Path | None = None,
+    model_path: str | Path | None = None,
     measure_path: str | None = None,
 ) -> SpecChoice:
     if not spec_family:
@@ -159,7 +202,7 @@ def choose(
             None,
             f"checkpoint MTP head (no measured drafter choice for model type {model_type!r})",
         )
-    found = find_dflash_drafter(target_config, models_dir)
+    found = find_dflash_drafter(target_config, models_dir, model_path)
     if found:
         if measured is not None and measured[0] == "dflash":
             return SpecChoice(
@@ -175,6 +218,15 @@ def choose(
             True,
         )
     if mtp_ok:
+        if measured is not None and measured[0] == "dflash":
+            roots = ", ".join(str(r) for r in search_roots(models_dir, model_path))
+            logger.warning(
+                "the measured drafter for %s is DFlash2 (%s) but none matching was found under %s or in the Hugging Face cache: "
+                "using the checkpoint MTP head (set YUNSHU_DRAFT=<drafter dir> or put the drafter in the models dir)",
+                model_type,
+                measured[1],
+                roots,
+            )
         if settings.is_set("YUNSHU_MTP"):
             # the user asked for the head: calibration and the per-shape table only decide the automatic default
             return SpecChoice(
