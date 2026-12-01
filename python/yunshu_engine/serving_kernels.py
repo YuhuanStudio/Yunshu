@@ -341,7 +341,7 @@ def install(
     # Spec off on a spec family still runs the lane's plain-decode arithmetic
     # (invariant kernels), so spec on == spec off token-for-token.
     ROUTES[plan](setup)
-    if settings.get("YUNSHU_FUSED_EXPERTS"):
+    if plan is ServingPlan.NONE:  # the generic layer; the packed Qwen3.5 stack and Flash-Next's own forward keep their expert paths
         from .blocks import mlp_experts
 
         found = mlp_experts.install(lm)

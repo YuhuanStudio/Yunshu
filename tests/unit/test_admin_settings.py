@@ -158,8 +158,11 @@ async def test_patch_validation_is_all_or_nothing(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_patch_experimental_needs_confirmation():
-    exp = next(n for n, s in settings.REGISTRY.items() if s.stability == "experimental")
+async def test_patch_experimental_needs_confirmation(monkeypatch):
+    from dataclasses import replace
+
+    exp = "YUNSHU_TEST_EXPERIMENTAL"  # a temporary experimental bool: the registry holds one only while an experiment is open
+    monkeypatch.setitem(settings.REGISTRY, exp, replace(settings.REGISTRY["YUNSHU_MTP"], name=exp, stability="experimental", decide="test", added="2026-12-02"))
     s = settings.REGISTRY[exp]
     value = True if s.type == "bool" else (s.choices[0] if s.choices else s.default)
     async with _client() as c:

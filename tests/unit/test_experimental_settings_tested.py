@@ -17,7 +17,7 @@ def test_every_experimental_setting_is_referenced_by_a_test():
         for s in settings.REGISTRY.values()
         if getattr(s, "stability", "") == "experimental"
     ]
-    assert names, "no experimental settings found: the registry accessor changed"
+    # an empty list is valid: the flags rule deletes a flag once its experiment is decided
     text = "\n".join(
         p.read_text(errors="ignore")
         for p in _TESTS.rglob("*.py")

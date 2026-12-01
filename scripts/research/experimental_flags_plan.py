@@ -22,12 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
 EVIDENCE = {
-    "YUNSHU_FUSED_EXPERTS": (
-        "decode",
-        "pending",
-        ["tests/unit/test_mlp_experts.py (bit-equal to SwitchGLU per format)", "verify runs fixmodm-fusedexp-* (paired speed + identity per family)"],
-        "Bit-equal kernels behind SwitchGLU below 64 routes; the paired decode speed per family decides the default.",
-    ),
 }
 
 

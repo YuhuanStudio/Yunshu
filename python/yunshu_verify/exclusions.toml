@@ -694,6 +694,30 @@ expires = 2027-01-31
 tests = ["tests/unit/test_draft_vocab_flashnext.py::test_an_8_bit_affine_head_installs_a_reduced_readout", "tests/unit/test_draft_vocab_flashnext.py::test_a_6_bit_head_keeps_the_full_readout"]
 
 [[exclude]]
+id = "feature:fused_experts@batch"
+kind = "unit-tested"
+reason = "The named unit tests run the shared expert block against SwitchGLU (bit-equal per format, row-independent, own / release); the real-model evidence is the paired A/B fixmodm7-fusedexp4-omni (Qwen3-Omni 4-bit: smoke, identity, kld_ref_decode, speed PASS), not a coverage cell yet."
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_mlp_experts.py::test_a_row_does_not_depend_on_its_neighbours", "tests/unit/test_mlp_experts.py::test_mlx_vlm_switchglu_is_the_same_reference"]
+
+[[exclude]]
+id = "feature:fused_experts@generic"
+kind = "unit-tested"
+reason = "The named unit tests run the shared expert block against SwitchGLU (bit-equal per format, row-independent, own / release); the real-model evidence is the paired A/B fixmodm7-fusedexp4-omni (Qwen3-Omni 4-bit: smoke, identity, kld_ref_decode, speed PASS), not a coverage cell yet."
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_mlp_experts.py::test_a_row_does_not_depend_on_its_neighbours", "tests/unit/test_mlp_experts.py::test_mlx_vlm_switchglu_is_the_same_reference"]
+
+[[exclude]]
+id = "feature:fused_experts@omni_speech"
+kind = "unit-tested"
+reason = "The named unit tests run the shared expert block against SwitchGLU (bit-equal per format, row-independent, own / release); the real-model evidence is the paired A/B fixmodm7-fusedexp4-omni (Qwen3-Omni 4-bit: smoke, identity, kld_ref_decode, speed PASS), not a coverage cell yet."
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_mlp_experts.py::test_a_row_does_not_depend_on_its_neighbours", "tests/unit/test_mlp_experts.py::test_mlx_vlm_switchglu_is_the_same_reference"]
+
+[[exclude]]
 id = "feature:draft_vocab@batch"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
@@ -5116,14 +5140,6 @@ reason = "shared MSL source builders of the GDN prework / decode / verify kernel
 owner = "line-modm"
 expires = 2027-01-31
 tests = ["tests/unit/test_gdn_msl.py::test_rendered_sources_are_the_recorded_byte_identical_kernels"]
-
-[[exclude]]
-id = "setting:YUNSHU_FUSED_EXPERTS=*"
-kind = "unit-tested"
-reason = "experimental: the kernels are tested bit-equal to SwitchGLU and own/release by the unit tests; the real-model value is measured by the fixmodm-fusedexp-* paired A/B runs"
-owner = "line-modm"
-expires = 2027-01-31
-tests = ["tests/unit/test_mlp_experts.py::test_owned_switch_takes_the_kernels_and_releases"]
 
 [[exclude]]
 id = "feature:budget_marker_strip@ocr"

@@ -256,6 +256,3 @@ reason = "multi-model / loading option: asserted by the multi-model unit tests a
 name = "YUNSHU_YARN_FACTOR"
 reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
 
-[[allow]]
-name = "YUNSHU_FUSED_EXPERTS"
-reason = "experimental option measured by the paired fixmodm-fusedexp-* A/B runs (candidate env), not a standing cell; it gets a cell or is deleted when those verdicts land"

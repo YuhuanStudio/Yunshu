@@ -2150,19 +2150,49 @@
     },
     "fused_experts": {
       "module": "python/yunshu_engine/blocks/mlp_experts.py",
-      "what": "gate+up+activation and down kernels (MLX's qmv traversal, bit-equal to gather_qmm) behind every affine-quantized SwitchGLU for decode / verify calls of fewer than 64 routes: the family's own router, shared expert and combine run unchanged; experimental, off until the per-family paired runs (YUNSHU_FUSED_EXPERTS)",
+      "what": "gate+up+activation and down kernels (MLX's qmv traversal, bit-equal to gather_qmm) behind every affine-quantized SwitchGLU for decode / verify calls of fewer than 64 routes on the generic serving plan: the family's own router, shared expert and combine run unchanged. Default on (Qwen3-Omni 4-bit A/B fixmodm7-fusedexp4-omni: decode code +5.4 % [3.5, 7.3], prose +1.8 %, warm TTFT flat, identity + kld_ref_decode PASS); a format or module the rule refuses keeps the module's own call (counted in the install log)",
       "cells": {
         "batch": {
-          "s": "na",
-          "why": "experimental option (YUNSHU_FUSED_EXPERTS, off): bit-equal to SwitchGLU per format in tests/unit/test_mlp_experts.py (max_abs_diff recorded per stage), installed from serving_kernels for every layer; no real-model run and no paired speed yet (Qwen3-Omni 4-bit, GLM-5.3, DeepSeek-V4 queued). The cell becomes engaged with its run evidence, or a declared per-family exclusion, when those land"
+          "s": "engaged",
+          "why": "default on for the generic serving plan (serving_kernels.install, plan NONE); real run: Qwen3-Omni-30B-A3B 4-bit paired A/B fixmodm7-fusedexp4-omni (smoke, identity, kld_ref_decode, speed PASS, 48 switch modules engaged). GLM-5.3 / DeepSeek-V4 2-bit stream their experts (StreamedSwitch, refused as not-switchglu): a declared exclusion there Declared exclusion: Inkling-2-Mini (SwitchGLU with SoftcappedSwiGLU, not SwiGLU) is refused by the rule as 'activation' (24 modules; server log of fixmodm7-fused-inkling: 'Fused experts: 0 switch modules, refused {activation: 24}'), so the default does not reach it; Nemotron-3-Nano-Omni uses SwitchMLP (not-switchglu). A softcapped-SwiGLU kernel variant is a separate row.",
+          "ev": [
+            [
+              "python/yunshu_engine/serving_kernels.py",
+              "mlp_experts.install"
+            ],
+            [
+              "python/yunshu_engine/blocks/mlp_experts.py",
+              "def install"
+            ]
+          ],
+          "run": [
+            {
+              "job": "1201-234912-00-ab-fixmodm7-fusedexp4-omni-speed.pairs"
+            }
+          ]
         },
         "generic": {
-          "s": "na",
-          "why": "experimental option (YUNSHU_FUSED_EXPERTS, off): bit-equal to SwitchGLU per format in tests/unit/test_mlp_experts.py (max_abs_diff recorded per stage), installed from serving_kernels for every layer; no real-model run and no paired speed yet (Qwen3-Omni 4-bit, GLM-5.3, DeepSeek-V4 queued). The cell becomes engaged with its run evidence, or a declared per-family exclusion, when those land"
+          "s": "engaged",
+          "why": "default on for the generic serving plan (serving_kernels.install, plan NONE); real run: Qwen3-Omni-30B-A3B 4-bit paired A/B fixmodm7-fusedexp4-omni (smoke, identity, kld_ref_decode, speed PASS, 48 switch modules engaged). GLM-5.3 / DeepSeek-V4 2-bit stream their experts (StreamedSwitch, refused as not-switchglu): a declared exclusion there Declared exclusion: Inkling-2-Mini (SwitchGLU with SoftcappedSwiGLU, not SwiGLU) is refused by the rule as 'activation' (24 modules; server log of fixmodm7-fused-inkling: 'Fused experts: 0 switch modules, refused {activation: 24}'), so the default does not reach it; Nemotron-3-Nano-Omni uses SwitchMLP (not-switchglu). A softcapped-SwiGLU kernel variant is a separate row.",
+          "ev": [
+            [
+              "python/yunshu_engine/serving_kernels.py",
+              "mlp_experts.install"
+            ],
+            [
+              "python/yunshu_engine/blocks/mlp_experts.py",
+              "def install"
+            ]
+          ],
+          "run": [
+            {
+              "job": "1201-234912-00-ab-fixmodm7-fusedexp4-omni-speed.pairs"
+            }
+          ]
         }
       },
       "layers": {
-        "qwen35": "excluded: the packed Qwen3.5-MoE layer is unmeasured with the option (no real-model run yet)",
+        "qwen35": "excluded: the packed Qwen3.5 stack keeps its own expert path (unmeasured with the kernels)",
         "qwen4": "excluded: Flash-Next serves its experts with its own fused expert kernels (router in the kernel)",
         "dense": "engaged",
         "generic": "engaged"
@@ -2462,7 +2492,6 @@
     "YUNSHU_VIDEO_MAX_FRAMES": "media_input",
     "YUNSHU_VIDEO_DECODE_MB": "media_input",
     "YUNSHU_MLX_MAX_OPS_PER_BUFFER": "text-only: Metal command-buffer cap, read by MLX once before the first GPU op",
-    "YUNSHU_FUSED_EXPERTS": "fused_experts",
     "YUNSHU_DECODE_ATTN_QUANT": "family-only: inkling2: decode-only 8 / 6-bit side copies of the Inkling-2 attention projections (lossy opt-in, off by default); no other family has dense bf16 attention under this option, and Inkling-2 is served by the generic layer"
   },
   "gap_budget": 1,
@@ -2997,7 +3026,7 @@
       },
       "fused_experts": {
         "s": "na",
-        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
+        "why": "Flash-Next serves its experts with its own fused expert kernels (router in the kernel); the generic install does not apply"
       }
     }
   },
@@ -3643,7 +3672,7 @@
       },
       "fused_experts": {
         "s": "na",
-        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
+        "why": "installed by the shared serving_kernels.install on the language model's SwitchGLU modules; the A/B measured the Qwen3-Omni text path, this column is not separately measured"
       }
     },
     "video": {
@@ -4286,7 +4315,7 @@
       },
       "fused_experts": {
         "s": "na",
-        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
+        "why": "installed by the shared serving_kernels.install on the language model's SwitchGLU modules; the A/B measured the Qwen3-Omni text path, this column is not separately measured"
       }
     },
     "audio_in": {
@@ -4544,7 +4573,7 @@
       },
       "fused_experts": {
         "s": "na",
-        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
+        "why": "installed by the shared serving_kernels.install on the language model's SwitchGLU modules; the A/B measured the Qwen3-Omni text path, this column is not separately measured"
       }
     },
     "omni_speech": {
@@ -4911,8 +4940,24 @@
         "real_check": "TODO"
       },
       "fused_experts": {
-        "s": "na",
-        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
+        "s": "engaged",
+        "why": "default on for the generic serving plan (serving_kernels.install, plan NONE); real run: Qwen3-Omni-30B-A3B 4-bit paired A/B fixmodm7-fusedexp4-omni (smoke, identity, kld_ref_decode, speed PASS, 48 switch modules engaged). GLM-5.3 / DeepSeek-V4 2-bit stream their experts (StreamedSwitch, refused as not-switchglu): a declared exclusion there",
+        "ev": [
+          [
+            "python/yunshu_engine/serving_kernels.py",
+            "mlp_experts.install"
+          ],
+          [
+            "python/yunshu_engine/blocks/mlp_experts.py",
+            "def install"
+          ]
+        ],
+        "run": [
+          {
+            "job": "1201-234912-00-ab-fixmodm7-fusedexp4-omni-speed.pairs"
+          }
+        ],
+        "real_check": "gpuq 1201-234912-00-ab-fixmodm7-fusedexp4-omni-speed.pairs (paired A/B fixmodm7-fusedexp4-omni, Qwen3-Omni-30B-A3B-Instruct-4bit: Fused experts 48 switch modules engaged, decode code +5.4 %)"
       }
     },
     "ocr": {
@@ -5299,7 +5344,7 @@
       },
       "fused_experts": {
         "s": "na",
-        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
+        "why": "installed by the shared serving_kernels.install on the language model's SwitchGLU modules; the A/B measured the Qwen3-Omni text path, this column is not separately measured"
       }
     }
   },

@@ -446,7 +446,7 @@ async def test_config_endpoint_sources_and_masking():
         assert all(s["stability"] == "stable" for s in j["settings"])
         allr = (await c.get("/v1/yunshu/config?include=all")).json()
         assert len(allr["settings"]) > len(j["settings"])
-        assert {s["stability"] for s in allr["settings"]} >= {"stable", "experimental"}
+        assert {s["stability"] for s in allr["settings"]} >= {"stable"}  # experimental ones exist only while an experiment is open
         assert (
             allr["experimental_count"]
             <= allr["experimental_max"]

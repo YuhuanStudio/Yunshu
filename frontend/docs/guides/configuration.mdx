@@ -376,9 +376,7 @@ The descriptions below come straight from the settings registry and are in Engli
 
 ## Experimental settings
 
-| Setting | Type | Default | Default source | Applies | Description | Decided by | Added |
-|---|---|---|---|---|---|---|---|
-| `YUNSHU_FUSED_EXPERTS` | bool | off | off: unmeasured; tests/unit/test_mlp_experts.py decides correctness (bit-equal to SwitchGLU per format), the paired runs speed | reload | Decode / verify calls of fewer than 64 routes through gate+up+activation and down kernels behind every affine-quantized resident SwitchGLU (Qwen3-MoE / Omni, GLM-5, Qwen3.5-MoE; DeepSeek-V4 uses a clamped SwiGLU and its experts are refused as 'activation'; experts streamed through an arena (YUNSHU_ESTREAM_RESIDENT, automatic on GLM-5.3 / DeepSeek-V4 2-bit at 128 GB) are a StreamedSwitch and refused as 'not-switchglu'; the family's own router, shared expert and combine run unchanged and the kernels are MLX's qmv traversal and its compiled swiglu rounding, bit-equal to the unsorted gather_qmm the module calls below 64 routes). Sorting-sized calls (64 routes or more), fused-residual calls and any other format keep the module's own call. | per-family paired decode speed (1/4/8 rows) and identity (solo == concurrent, spec on == off) on Qwen3-Omni-30B-A3B 4-bit against gather_qmm (GLM-5.3 and DeepSeek-V4 2-bit stream their experts on a 128 GB Mac: logs of fixmodm-fusedexp2-glm-5.3 / -deepseek-v4-flash show 'Fused experts: 0 switch modules, refused not-switchglu', a declared exclusion); the family where it is not slower takes it as the default and the flag is deleted, a slower family is a declared exclusion | 2026-11-28 |
+None.
 
 ## Internal settings
 
