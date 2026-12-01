@@ -114,8 +114,9 @@ class SlidingWindowAttention:
 
             try:
                 self.__dict__["_staged_block"] = StagedGQA(self.m, self.index)
-            except (AttributeError, ValueError):
+            except (AttributeError, ValueError) as exc:
                 self.__dict__["_staged_block"] = None
+                self.__dict__["staged_refusal"] = f"{type(exc).__name__}: {exc}"[:120]
         return self.__dict__["_staged_block"]
 
     @property
@@ -124,13 +125,28 @@ class SlidingWindowAttention:
         return hasattr(self.m, "use_k_eq_v") or self._staged() is not None
 
     def native_rows(
-        self, x: mx.array, masks: list, caches: list, shared_kvs: list, offsets: list
+        self,
+        x: mx.array,
+        masks: list,
+        caches: list,
+        shared_kvs: list,
+        offsets: list,
+        position_ids: list | None = None,
+        position_embeddings: list | None = None,
     ) -> Any:
         """``native`` for R decode rows stacked on the batch axis (``x`` [R, 1, D]): projections, norms, rope (one offset per row) and the
         output projection once over the rows, the row's own cache update and sdpa call once per row. Returns ``(output, Rows of
         (keys, values), Rows of offsets)``."""
         if not hasattr(self.m, "use_k_eq_v"):
-            return self._staged().native_rows(x, masks, caches, shared_kvs, offsets)
+            return self._staged().native_rows(
+                x,
+                masks,
+                caches,
+                shared_kvs,
+                offsets,
+                position_ids=position_ids,
+                position_embeddings=position_embeddings,
+            )
         import sys
 
         from .attn_stages import _stack_offsets

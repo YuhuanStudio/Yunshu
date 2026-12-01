@@ -21,7 +21,9 @@ from .registry import register
 class QKNormGQA:
     kind: ClassVar[str] = "qk_norm_gqa"
     invariance: ClassVar[Invariance] = Invariance(False)
-    computes: ClassVar[frozenset[str]] = frozenset(("q_norm", "k_norm"))  # the self-check refuses a module with any other sub-module (v_norm ...)
+    computes: ClassVar[frozenset[str]] = frozenset(
+        ("q_norm", "k_norm")
+    )  # the self-check refuses a module with any other sub-module (v_norm ...)
 
     def __init__(self, module: Any, index: int = 0):
         # nn.Module is a dict: a parameterless RoPE is falsy, so test for None, never truthiness
@@ -70,23 +72,62 @@ class QKNormGQA:
 
         return slot_attention(self._attn, x, self.index, spans, cache, linear, False)
 
+    def takes_position_embeddings(self) -> bool:
+        """Whether the module rotates with a multimodal rotary the staged block computes (so the layer's ``position_embeddings`` can reach ``native``)."""
+        from .attn_stages import staged_for
+
+        try:
+            return bool(staged_for(self).mrope)
+        except (AttributeError, ValueError):
+            return False
+
     def native(
-        self, x: Any, mask: Any = None, cache: Any = None, shared_kv: Any = None, offset: Any = None, position_ids: Any = None
+        self,
+        x: Any,
+        mask: Any = None,
+        cache: Any = None,
+        shared_kv: Any = None,
+        offset: Any = None,
+        position_ids: Any = None,
+        position_embeddings: Any = None,
     ) -> Any:
         """The model's own per-row call: the staged block's arithmetic (q / k norms before rope) over the module's own parts. The keywords are
         exactly the staged block's (not ``**kw``): BlockedAttention reads this signature to decide whether a layer's keywords fit, and a catch-all
         here let Qwen3-Omni's ``position_embeddings`` through to a call that rejects it (every request failed)."""
-        from .attn_stages import StagedGQA
+        from .attn_stages import staged_for
 
-        return StagedGQA(self.module, self.index).native(
-            x, mask, cache, shared_kv=shared_kv, offset=offset, position_ids=position_ids
+        return staged_for(self).native(
+            x,
+            mask,
+            cache,
+            shared_kv=shared_kv,
+            offset=offset,
+            position_ids=position_ids,
+            position_embeddings=position_embeddings,
         )
 
-    def native_rows(self, x: Any, masks: list, caches: list, shared_kvs: list, offsets: list) -> Any:
+    def native_rows(
+        self,
+        x: Any,
+        masks: list,
+        caches: list,
+        shared_kvs: list,
+        offsets: list,
+        position_ids: list | None = None,
+        position_embeddings: list | None = None,
+    ) -> Any:
         """``native`` for R decode rows stacked on the batch axis (the staged block's arithmetic)."""
         from .attn_stages import staged_for
 
-        return staged_for(self).native_rows(x, masks, caches, shared_kvs, offsets)
+        return staged_for(self).native_rows(
+            x,
+            masks,
+            caches,
+            shared_kvs,
+            offsets,
+            position_ids=position_ids,
+            position_embeddings=position_embeddings,
+        )
 
     def kv_spec(self) -> KVSpec:
         return KVSpec("slot_ragged", self._hkv, self.head_dim)

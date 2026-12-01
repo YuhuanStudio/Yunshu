@@ -602,8 +602,7 @@ class GenericBatch(DecodeSet):
         window_rows.mark(language_model)
         window_ssm.mark(language_model)
         moe_rows.install(language_model)
-        if not any(hasattr(language_model, a) for a in STATE_ATTRS):  # per-row model state (mRoPE) keeps the per-projection lockstep
-            layer_rows.install(language_model)
+        layer_rows.install(language_model)  # the positions of a multimodal-rotary row travel as layer arguments (position_ids / position_embeddings)
         self.lm = language_model
         self.kv_format = kv_format
         self.rows: list = []

@@ -122,9 +122,11 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     no_rope = not any(getattr(module, name, None) is not None for name in _ROPE_NAMES)  # absent, or None (global layers without rope)
     if missing:
         return BlockChoice("other", unsupported=f"attention lacks {', '.join([*missing, *(['rope'] if no_rope else [])])}")
-    # (e) attention sinks are not served by the plain or QK-norm GQA blocks.
-    if hasattr(module, "sinks"):
+    # (e) attention sinks: the plain and QK-norm blocks do not pass them, the staged block does (its ``sinks`` stage, the scale named scale or sm_scale)
+    if hasattr(module, "sinks") and not any(getattr(module, n, None) is not None for n in ("scale", "sm_scale")):
         return BlockChoice("other", unsupported="attention has sinks")
+    if hasattr(module, "sinks"):
+        return BlockChoice("staged_gqa", unsupported="")
     # (e2) the plain and QK-norm blocks compute projections, rope (norms before it) and attention; any other sub-module or own parameter
     # is a stage they would skip (a temperature, a router, ...): the model's own forward. The stages ``staged_gqa`` computes (output gate,
     # norms after rope, a norm over the merged heads) and a module without rope are its own kind.

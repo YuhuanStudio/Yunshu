@@ -50,8 +50,28 @@ STATS = {
 _cell = None  # engagement cell, created on first use
 
 
+def switch_of(module: Any) -> Any:
+    """The routed-expert module of a sparse-MoE block: ``switch_mlp`` (mlx-lm), or ``experts`` when that is a SwitchGLU / SwitchMLP (gpt-oss)."""
+    sw = getattr(module, "switch_mlp", None)
+    if sw is not None:
+        return sw
+    experts = getattr(module, "experts", None)
+    if experts is not None and type(experts).__name__ in ("SwitchGLU", "SwitchMLP"):
+        return experts
+    return None
+
+
+def router_of(module: Any) -> Any:
+    """The router of a sparse-MoE block: ``gate`` (Qwen, Mixtral) or ``router`` (gpt-oss)."""
+    for name in ("gate", "router"):
+        router = getattr(module, name, None)
+        if router is not None:
+            return router
+    return None
+
+
 def top_k_of(module: Any) -> int | None:
-    for obj in (module, getattr(module, "gate", None)):
+    for obj in (module, router_of(module)):
         for name in ("top_k", "num_experts_per_tok"):
             value = getattr(obj, name, None)
             if isinstance(value, int) and value > 0:
@@ -98,7 +118,7 @@ def _class_threshold(cls: type) -> tuple[int | None, bool]:
 def sort_threshold(module: Any) -> int | None:
     """Routes at which the module's routed-expert call sorts (its own constant: the experts' ``switch_mlp`` first, then the
     block's own ``__call__``); None when it cannot be known."""
-    sw = getattr(module, "switch_mlp", None)
+    sw = switch_of(module)
     # a wrapper that serves the experts from elsewhere (expert streaming's StreamedSwitch) runs the wrapped resident call
     # on slot ids with the same sort mode: the constant lives in the wrapped switch
     sw = getattr(sw, "inner", sw)
@@ -289,6 +309,11 @@ class _ParkMixin:
             _ACTIVE["rows"] = (
                 rows  # inside a stacked decoder-layer call (layer_rows): the rows are already on the batch axis
             )
+            from .. import engagement
+
+            engagement.cheap("layer_rows_moe")[0] += (
+                1  # one sparse-MoE block run batched inside a stacked layer
+            )
             try:
                 return type(self).stock_call(self, *args, **kwargs)
             finally:
@@ -327,8 +352,8 @@ class _RowLoopGate:
 
 def is_sparse_moe(module: Any) -> bool:
     return (
-        hasattr(module, "switch_mlp")
-        and hasattr(module, "gate")
+        switch_of(module) is not None
+        and router_of(module) is not None
         and top_k_of(module) is not None
     )
 
@@ -363,7 +388,7 @@ def install(language_model: Any) -> int:
         if not is_sparse_moe(module):
             continue
         n += 1
-        gate = module.gate
+        gate = router_of(module)
         if not _plain_linear(gate):
             _swap(gate, _RowLoopGate)
         _swap(module, _ParkMixin)

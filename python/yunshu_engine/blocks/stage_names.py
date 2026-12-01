@@ -10,7 +10,18 @@ VALUE_NORM = "v_norm"
 PRE_NORM_PAIRS = (("q_norm", "k_norm"), ("q_layernorm", "k_layernorm"))
 FUSED_QKV = ("qkv_proj", "q_k_v_proj", "c_attn")
 OUT_PROJ = ("o_proj", "dense", "out_proj", "c_proj")
-STAGE_NAMES = frozenset((*PRE_NORMS, *POST_NORMS, *GATES, SUB_NORM, VALUE_NORM, "q_layernorm", "k_layernorm"))
+STAGE_NAMES = frozenset(
+    (
+        "sinks",  # attention sinks: a per-head parameter the staged block passes to sdpa
+        *PRE_NORMS,
+        *POST_NORMS,
+        *GATES,
+        SUB_NORM,
+        VALUE_NORM,
+        "q_layernorm",
+        "k_layernorm",
+    )
+)
 
 
 def first_of(module, names):
@@ -30,6 +41,13 @@ def attention_attr(layer):
         if getattr(layer, name, None) is not None:
             return name
     module = getattr(layer, "attn", None)
-    if module is not None and first_of(module, OUT_PROJ) is not None and (getattr(module, "q_proj", None) is not None or first_of(module, FUSED_QKV) is not None):
+    if (
+        module is not None
+        and first_of(module, OUT_PROJ) is not None
+        and (
+            getattr(module, "q_proj", None) is not None
+            or first_of(module, FUSED_QKV) is not None
+        )
+    ):
         return "attn"
     return None

@@ -70,3 +70,20 @@ def test_a_type_with_no_decoder_layers_found_is_a_gap_not_a_pass():
     assert census.stack_gaps(rows) == {
         "molmo": {"layers": 0, "stacked": 0, "refused": {}}
     }
+
+
+# Sliding-window architectures whose attention the staged block cannot read, from the binding census (M3, ISSUES_1130 C12): each needs its own
+# native_rows because the attention is not GQA-with-stages. spark2_5 stacks (2 of 2 layers) and is not listed.
+UNSTACKED_SLIDING_ARCHS = {
+    "baichuan_m1": "fused projection plus a short convolution on K / V: no q_proj / k_proj / v_proj for the staged block to read",
+    "gpt_oss": "attention sinks (a per-head parameter passed to sdpa) and the scale named sm_scale; its MoE block (router + experts) is not a switch_mlp block either, so the layer keeps the lockstep",
+    "inkling": "the attention takes a conv_mask argument and runs a convolutional mix the staged block does not compute",
+    "inkling2": "the attention takes key_input, value_input and conv_mask arguments (loop architecture)",
+    "muse_spark": "fused projection like baichuan_m1 on its sliding layers, and one layer whose attention is not bound at all",
+}
+
+
+def test_every_unstacked_sliding_arch_states_a_reason():
+    assert UNSTACKED_SLIDING_ARCHS and all(
+        len(r) > 20 for r in UNSTACKED_SLIDING_ARCHS.values()
+    )

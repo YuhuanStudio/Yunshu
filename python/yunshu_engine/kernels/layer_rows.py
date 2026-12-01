@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 MAX_ROWS = 8
 ROW_ARGS = frozenset(
-    {"mask", "cache", "shared_kv", "offset"}
+    {"mask", "cache", "shared_kv", "offset", "position_ids", "position_embeddings"}
 )  # the arguments the bound attention splits per row
 _SWAPS = ClassSwaps()
 _CLASSES: dict[type, type] = {}

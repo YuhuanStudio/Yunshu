@@ -56,7 +56,6 @@ class _Wrapper(nn.Module):
         if wrapped is not None:
             wrapped[key] = value
 
-
     def __delitem__(self, key: Any) -> None:
         super().__delitem__(key)
         wrapped = self.__dict__.get("_wrapped")
@@ -71,6 +70,13 @@ def _takes_keywords(block: Any, kw: dict) -> bool:
     """Whether ``block.native`` accepts every keyword the layer passed (a ``**kwargs`` catch-all or each name). The signature is read once per
     block class: this runs on every layer of every decode step."""
     import inspect
+
+    if "position_embeddings" in kw:
+        # the keyword is in the native signature, but only a block over a multimodal-rotary module can use it (a module that merely takes
+        # position_embeddings keeps its own forward: the Qwen3-Omni load failure)
+        takes = getattr(block, "takes_position_embeddings", None)
+        if takes is not None and not takes():
+            return False
 
     cls = type(block)
     if cls not in _SIGNATURES:
@@ -120,7 +126,12 @@ class BlockedAttention(_Wrapper):
         block = self._bound.attention(self._index)
         if block is not None and (args or kw) and has_rows(args, kw):
             return self._rows_call(block, x, args, kw)
-        if len(args) == 3 and block is not None and "position_ids" not in kw and _positions_follow_cache(self._wrapped):
+        if (
+            len(args) == 3
+            and block is not None
+            and "position_ids" not in kw
+            and _positions_follow_cache(self._wrapped)
+        ):
             args, kw = args[:2], {**kw, "position_ids": args[2]}
         if block is not None and kw and not _takes_keywords(block, kw):
             args_fit = False  # the layer passes keywords (position_ids ...) the block's native call does not take
@@ -142,7 +153,6 @@ class BlockedAttention(_Wrapper):
         engagement.count(f"{block.kind}_native")
         return block.native(x, mask, cache, **kw)
 
-
     def _rows_call(self, block: Any, x: Any, args: tuple, kw: dict) -> Any:
         """The stacked decoder-layer call (``kernels.layer_rows``): ``mask`` / ``cache`` / ``shared_kv`` / ``offset`` arrive as ``Rows``."""
         kw = dict(kw)
@@ -151,6 +161,13 @@ class BlockedAttention(_Wrapper):
         shared = kw.pop("shared_kv", None)
         offset = kw.pop("offset", None)
         n = len(cache.items)
+        extra = {}
+        for name in ("position_ids", "position_embeddings"):
+            carried = kw.pop(name, None)
+            if isinstance(carried, Rows) and any(
+                item is not None for item in carried.items
+            ):
+                extra[name] = carried.items
         engagement.count(f"{block.kind}_native_rows")
         return block.native_rows(
             x,
@@ -158,6 +175,7 @@ class BlockedAttention(_Wrapper):
             cache.items,
             shared.items if isinstance(shared, Rows) else [shared] * n,
             offset.items if isinstance(offset, Rows) else [offset] * n,
+            **extra,
         )
 
 
@@ -165,7 +183,9 @@ class Installed:
     """What ``install`` swapped; ``restore`` puts the model's own ``self_attn`` back on every swapped layer (idempotent, any handle order)."""
 
     def __init__(self) -> None:
-        self.swaps: list[tuple[Any, Any, str]] = []  # (layer, the model's own module, the attribute it sits under)
+        self.swaps: list[
+            tuple[Any, Any, str]
+        ] = []  # (layer, the model's own module, the attribute it sits under)
 
     @property
     def count(self) -> int:
@@ -173,7 +193,9 @@ class Installed:
 
     def restore(self) -> None:
         for layer, original, attr in reversed(self.swaps):
-            setattr(layer, attr, bind.unwrapped(original))  # the model's own module whatever order handles restore in
+            setattr(
+                layer, attr, bind.unwrapped(original)
+            )  # the model's own module whatever order handles restore in
         self.swaps = []
 
 
@@ -184,7 +206,9 @@ def install(layers: list, bound: Any) -> Installed:
         if bound.attention(i) is None:
             continue
         attr = attention_attr(layer) or "self_attn"
-        original = getattr(layer, attr)  # restore puts back what was there; a layer bound again wraps the model's module, not a wrapper
+        original = getattr(
+            layer, attr
+        )  # restore puts back what was there; a layer bound again wraps the model's module, not a wrapper
         setattr(layer, attr, BlockedAttention(bind.unwrapped(original), bound, i))
         handle.swaps.append((layer, original, attr))
     return handle

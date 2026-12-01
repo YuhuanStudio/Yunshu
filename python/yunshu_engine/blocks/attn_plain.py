@@ -41,7 +41,9 @@ def head_counts(module: Any) -> tuple[int, int]:
                     else:
                         hkv = width // hd
     if h is None or hkv is None:
-        raise AttributeError(f"{type(module).__name__}: head counts not found (neither attributes nor projection widths)")
+        raise AttributeError(
+            f"{type(module).__name__}: head counts not found (neither attributes nor projection widths)"
+        )
     return int(h), int(hkv)
 
 
@@ -55,9 +57,13 @@ class PlainGQA:
 
     @classmethod
     def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
-        if getattr(module, "scale", None) is None:  # native reads it: a module that scales inside its forward keeps that forward
+        if (
+            getattr(module, "scale", None) is None
+        ):  # native reads it: a module that scales inside its forward keeps that forward
             raise AttributeError(f"{type(module).__name__}: no `scale` attribute")
-        head_counts(module)  # a module the block cannot read fails the bind (the plan keeps the upstream forward), not a request
+        head_counts(
+            module
+        )  # a module the block cannot read fails the bind (the plan keeps the upstream forward), not a request
         return cls(module, index)
 
     def __call__(self, x: Any, spans: Any, lane: Any, cache: Any) -> Any:
@@ -87,11 +93,28 @@ class PlainGQA:
         )
         return m.o_proj(merge_heads(out))
 
-    def native_rows(self, x: Any, masks: list, caches: list, shared_kvs: list, offsets: list) -> Any:
+    def native_rows(
+        self,
+        x: Any,
+        masks: list,
+        caches: list,
+        shared_kvs: list,
+        offsets: list,
+        position_ids: list | None = None,
+        position_embeddings: list | None = None,
+    ) -> Any:
         """``native`` for R decode rows stacked on the batch axis: the staged block's arithmetic over the module's own parts (plain GQA is its no-stage case)."""
         from .attn_stages import staged_for
 
-        return staged_for(self).native_rows(x, masks, caches, shared_kvs, offsets)
+        return staged_for(self).native_rows(
+            x,
+            masks,
+            caches,
+            shared_kvs,
+            offsets,
+            position_ids=position_ids,
+            position_embeddings=position_embeddings,
+        )
 
     def kv_spec(self) -> KVSpec:
         _, hkv = head_counts(self.module)

@@ -16,6 +16,7 @@ import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 _NUM = re.compile(r"\d+")
 
@@ -63,6 +64,32 @@ def language_model_only(model_type: str):
     return lm, None
 
 
+# what a served VLM type's own loader reads from its checkpoint config that the shrunk dataclass defaults do not carry: (section, key) -> value or a function of the
+# text config. Types not listed build from the shrunk defaults alone.
+FULL_MODEL_OVERRIDES: dict[str, dict[tuple[str, str], Any]] = {
+    "deepseek_vl_v2": {("vision", "model_type"): "vision"},
+    "deepseekocr": {("vision", "model_type"): "vision"},
+    "unlimited_ocr": {("vision", "model_type"): "vision"},
+    "glm4v_moe": {
+        ("text", "rope_parameters"): {
+            "rope_theta": 10000.0,
+            "partial_rotary_factor": 0.5,
+        }
+    },
+    "gemma3n": {
+        ("vision", "model_type"): "gemma3n_vision",
+        ("text", "intermediate_size"): lambda t: (
+            [int(t.get("intermediate_size", 128))] * int(t.get("num_hidden_layers", 2))
+        ),
+    },
+    "lfm2_vl": {
+        ("text", "layer_types"): lambda t: (
+            ["conv", "full_attention"] * int(t.get("num_hidden_layers", 2))
+        )[: int(t.get("num_hidden_layers", 2))]
+    },
+}
+
+
 def full_model_language(model_type: str):
     """(language model, None) of a served VLM built the way the model loader builds it: the whole model from the tiny config (text config from the
     type's own TextConfig dataclass when the tiny config names none, vision and audio configs default), then ``model.language_model``; else (None, why)."""
@@ -84,8 +111,36 @@ def full_model_language(model_type: str):
             and dataclasses.is_dataclass(text_cls)
         ):
             cfg["text_config"] = census._dataclass_cfg(text_cls, model_type)
+        vision_cls = getattr(cfg_mod, "VisionConfig", None)
+        if (
+            not cfg.get("vision_config")
+            and vision_cls is not None
+            and dataclasses.is_dataclass(vision_cls)
+        ):
+            # a vision tower the loader would build from the checkpoint config: the type's own VisionConfig dataclass, shrunk like the text one
+            vision = census._dataclass_cfg(vision_cls, model_type)
+            default = getattr(vision_cls, "model_type", None)
+            if isinstance(default, str):
+                vision.setdefault("model_type", default)
+            hidden = cfg.get("text_config", {}).get("hidden_size")
+            for key in ("out_hidden_size", "text_hidden_size", "projection_dim"):
+                if key in vision and hidden:
+                    vision[key] = hidden  # the tower projects into the text width
+            cfg["vision_config"] = vision
         cfg.setdefault("vision_config", {})
+        for (section, key), value in FULL_MODEL_OVERRIDES.get(model_type, {}).items():
+            target = cfg.setdefault(f"{section}_config", {})
+            target[key] = (
+                value(cfg.get("text_config", {})) if callable(value) else value
+            )
         cfg.setdefault("audio_config", {})
+        cfg.setdefault(
+            "eos_token_id", 1
+        )  # a checkpoint config names it (glm4v reads it)
+        for key, value in cfg.get("text_config", {}).items():
+            cfg.setdefault(
+                key, value
+            )  # a flat-config type (qwen2_vl) reads its text sizes from the top level
         model_config = cls.from_dict(cfg)
         model_config = update_module_configs(
             model_config,
@@ -98,7 +153,10 @@ def full_model_language(model_type: str):
         if lm is None:
             return None, "the built model has no language_model"
     except Exception as exc:  # noqa: BLE001 - a type that cannot be built here is reported, not fatal
-        return None, f"{exc!r}"[:200]
+        import traceback
+
+        frame = traceback.extract_tb(exc.__traceback__)[-1]
+        return None, f"{exc!r} at {Path(frame.filename).name}:{frame.lineno}"[:240]
     return lm, None
 
 
@@ -209,7 +267,10 @@ def stackability(bound, layers) -> dict:
         elif not hasattr(block, "native_rows"):
             refused[f"{block.kind} has no native_rows"] += 1
         elif not getattr(block, "stackable", True):
-            refused[f"{block.kind} not stackable"] += 1
+            why = getattr(block, "staged_refusal", "")
+            refused[
+                f"{block.kind} not stackable" + (f": {normalize(why)}" if why else "")
+            ] += 1
         elif any(
             moe_rows.is_sparse_moe(m) or hasattr(m, "router")
             for _, m in layer.named_modules()

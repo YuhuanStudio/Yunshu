@@ -378,9 +378,15 @@ def test_a_sparse_moe_layer_stacks_and_every_row_equals_its_own_call():
             (lambda x=x, c=c: layer(x, None, c))
             for x, c in zip(xs, caches, strict=True)
         ]
+        from yunshu_engine import engagement
+
+        moe_before = engagement.cheap("layer_rows_moe")[0]
         before = layer_rows.STATS["calls"]
         got = row_lockstep.run_rows(fns)
         assert layer_rows.STATS["calls"] > before
+        assert (
+            engagement.cheap("layer_rows_moe")[0] > moe_before
+        )  # the MoE block ran batched inside the stacked layer
     finally:
         layer_rows.uninstall()
         moe_rows.uninstall()
@@ -394,3 +400,153 @@ def test_a_layer_with_a_router_the_batched_moe_call_does_not_cover_is_not_stacka
     layer.mlp = nn.Module()
     layer.mlp.router = nn.Linear(D, 4, bias=False)
     assert not layer_rows._stackable_layer(layer)
+
+
+def _mrope_attention():
+    from mlx_vlm.models.qwen2_vl.language import Attention
+
+    args = SimpleNamespace(
+        hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, rope_theta=1e4, max_position_embeddings=512,
+        rope_scaling={"type": "mrope", "mrope_section": [3, 3, 2]},
+    )  # fmt: skip
+    return Attention(args)
+
+
+def test_a_multimodal_rotary_attention_binds_and_its_rows_equal_the_one_row_call():
+    from yunshu_engine.blocks.attn_stages import StagedGQA, has_mrope
+
+    mx.random.seed(8)
+    module = _mrope_attention()
+    mx.eval(module.parameters())
+    assert has_mrope(module)
+    block = StagedGQA(
+        module, 0
+    )  # the call takes position_ids / position_embeddings: no refusal
+    histories = [4, 9, 6]
+    mine, ref = [], []
+    for r, n in enumerate(histories):
+        p = mx.random.normal((1, n, D), key=mx.random.key(80 + r))
+        a, b = KVCache(), KVCache()
+        module(p, "causal", a)
+        module(p, "causal", b)
+        mine.append(a)
+        ref.append(b)
+    xs = [mx.random.normal((1, 1, D), key=mx.random.key(90 + r)) for r in range(3)]
+    spare = [_copy(c) for c in ref]  # caches before any call mutates them
+    spare2 = [_copy(c) for c in ref]
+    spare3 = [_copy(c) for c in ref]
+    # each row's own mRoPE positions (the model computes them per row outside the layer): the text position plus a row-specific shift
+    ids = [
+        mx.broadcast_to(mx.array([[[n + 2 * r]]], dtype=mx.int32), (3, 1, 1))
+        for r, n in enumerate(histories)
+    ]
+    want = [
+        module(x, None, c, position_ids=i) for x, c, i in zip(xs, ref, ids, strict=True)
+    ]
+    native = [
+        block.native(x, None, c, position_ids=i)
+        for x, c, i in zip(xs, spare, ids, strict=True)
+    ]
+    for w, g in zip(want, native, strict=True):
+        assert _close(w, g)
+    # rows stacked: the same positions as ids, one rotary call over the rows
+    got = block.native_rows(
+        mx.concatenate(xs, axis=0),
+        [None] * 3,
+        mine,
+        [None] * 3,
+        [None] * 3,
+        position_ids=ids,
+    )
+    for r in range(3):
+        assert _close(want[r], got[r : r + 1]), r
+    # the precomputed (cos, sin) path
+    cos_sin = [module.rotary_emb(x, i) for x, i in zip(xs, ids, strict=True)]
+    again = [
+        module(x, None, c, position_embeddings=e)
+        for x, c, e in zip(xs, spare2, cos_sin, strict=True)
+    ]
+    rows = block.native_rows(
+        mx.concatenate(xs, axis=0),
+        [None] * 3,
+        spare3,
+        [None] * 3,
+        [None] * 3,
+        position_embeddings=cos_sin,
+    )
+    for r in range(3):
+        assert _close(again[r], rows[r : r + 1]), r
+
+
+def _gpt_oss_attention():
+    from mlx_vlm.models.gpt_oss.language import AttentionBlock
+
+    cfg = SimpleNamespace(
+        head_dim=HD, num_attention_heads=H, num_key_value_heads=HKV, hidden_size=D, rope_theta=1e4, rope_scaling=None, max_position_embeddings=512,
+    )  # fmt: skip
+    module = AttentionBlock(cfg)
+    module.sinks = mx.random.normal(
+        (H,), key=mx.random.key(3)
+    )  # nonzero: a skipped sink is visible
+    return module
+
+
+def test_attention_sinks_and_the_sm_scale_spelling_are_a_staged_block_stage():
+    from yunshu_engine.arch.plan_probes import attention as probe
+    from yunshu_engine.blocks.attn_stages import StagedGQA
+
+    mx.random.seed(9)
+    module = _gpt_oss_attention()
+    mx.eval(module.parameters())
+    assert probe.attention_kind(module, {}, 0).kind == "staged_gqa"
+    block = StagedGQA(module, 0)
+    assert block.scale == module.sm_scale and "sinks" in block.sdpa_extra
+    caches, refs, xs = [], [], []
+    for r, n in enumerate([4, 8, 6]):
+        p = mx.random.normal((1, n, D), key=mx.random.key(100 + r))
+        a, b = KVCache(), KVCache()
+        module(p, "causal", a)
+        module(p, "causal", b)
+        caches.append(a)
+        refs.append(b)
+        xs.append(mx.random.normal((1, 1, D), key=mx.random.key(110 + r)))
+    spare = [_copy(c) for c in refs]
+    want = [module(x, None, c) for x, c in zip(xs, refs, strict=True)]
+    one = [block.native(x, None, c) for x, c in zip(xs, spare, strict=True)]
+    for w, g in zip(want, one, strict=True):
+        assert _close(w, g)
+    rows = block.native_rows(
+        mx.concatenate(xs, axis=0), [None] * 3, caches, [None] * 3, [None] * 3
+    )
+    for r in range(3):
+        assert _close(want[r], rows[r : r + 1]), r
+
+
+class _RouterExpertsBlock(nn.Module):
+    """gpt-oss's MoE shape: a linear ``router`` and a SwitchGLU named ``experts``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        from mlx_lm.models.switch_layers import SwitchGLU
+
+        self.num_experts_per_tok = 2
+        self.router = nn.Linear(D, 8, bias=True)
+        self.experts = SwitchGLU(D, 16, 8)
+
+    def __call__(self, x):
+        g = self.router(x)
+        inds = mx.argpartition(-g, kth=1, axis=-1)[..., :2]
+        w = mx.softmax(mx.take_along_axis(g, inds, axis=-1), axis=-1, precise=True)
+        y = self.experts(x, inds) * mx.expand_dims(w, axis=-1)
+        return y.sum(axis=-2)
+
+
+def test_a_router_plus_experts_moe_block_is_a_sparse_moe_layer_that_stacks():
+    from yunshu_engine.kernels import moe_rows
+
+    block = _RouterExpertsBlock()
+    assert moe_rows.is_sparse_moe(block) and moe_rows.top_k_of(block) == 2
+    layer = MoELayer(0)
+    layer.mlp = block
+    mx.eval(layer.parameters())
+    assert layer_rows._stackable_layer(layer)
