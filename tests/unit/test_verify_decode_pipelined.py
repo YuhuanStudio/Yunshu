@@ -100,23 +100,32 @@ def test_zero_pipelined_steps_on_a_pipelinable_model_is_not_pipelined_infra(tmp_
     log = tmp_path / "srv.log"
     log.write_text("")
 
+    plain = "2026-12-01 09:27:19 INFO yunshu_engine.batch_runner: Round driver engaged without drafting (plain row #1)\n"
+    drafting = "2026-12-01 09:27:19 INFO yunshu_engine.batch_runner: Round driver engaged with MTP drafting (row #1)\n"
+
     class Slow(Client):
+        engaged = plain
+
         def post(self, path, json=None, timeout=None):
             with log.open("a") as f:
-                f.write(idle(127, 0))
+                f.write(self.engaged + idle(127, 0))
             return super().post(path, json, timeout)
 
+    class Drafting(Slow):
+        engaged = drafting
+
     with pytest.raises(ps.NotPipelined, match="0 pipelined"):
-        sampler(Slow(), log, pipelinable=True).sample(ps.Workload("decode", 0, 4, tag="prose"), "n")
-    r = sampler(Slow(), log, pipelinable=False).sample(ps.Workload("decode", 0, 4, tag="prose"), "n")  # a drafting model rounds, it does not pipeline
+        sampler(Slow(), log).sample(ps.Workload("decode", 0, 4, tag="prose"), "n")
+    # the engine's own engagement decides, not the catalog: a drafting row (Flash-Next MTP, the 27B DFlash2) runs rounds, not plain pipelined steps
+    r = sampler(Drafting(), log, pipelinable=True).sample(ps.Workload("decode", 0, 4, tag="prose"), "n")
     assert r["pipelined_steps"] == 0
-    short = sampler(Slow(), log, pipelinable=True)
+    short = sampler(Slow(), log)
     log.write_text("")
 
     class Short(Client):
         def post(self, path, json=None, timeout=None):
             with log.open("a") as f:
-                f.write(idle(3, 0))
+                f.write(plain + idle(3, 0))
             return super().post(path, json, timeout)
 
     short.client = Short()
@@ -180,5 +189,7 @@ def test_the_long_decode_cells_are_not_applicable_for_a_model_that_stops_after_a
 
     omni = next(e for e in catalog.load() if e["id"] == "qwen3-omni-30b-a3b-instruct-4bit") if hasattr(catalog, "load") else None
     assert omni is None or "stops_after_long_prompt" in omni["traits"]
-    cell = next(c for c in spec.load_cells() if c.id == "ab_speed_decode_long")
-    assert "!stops_after_long_prompt" in cell.requires
+    # fv2-omni-ctx-1202: the long follow-up stopped after 16-29 tokens (< 100) behind the same long context: it is N/A for the model too
+    for cell_id in ("ab_speed_decode_long", "ab_speed_followup_long"):
+        cell = next(c for c in spec.load_cells() if c.id == cell_id)
+        assert "!stops_after_long_prompt" in cell.requires, cell_id

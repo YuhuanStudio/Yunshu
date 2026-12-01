@@ -46,6 +46,9 @@ def _memory_evidence(monkeypatch):
 
     monkeypatch.setattr(h.ContentionMonitor, "__init__", init)
     monkeypatch.setattr(h, "host_available_bytes", lambda: 100_000_000_000)
+    # The host's own swap counter (vm_stat) is not a fixture: on a swapping helper the fixture-driven CPU tests latched ('.r1', ['swap'], 8.0) (D10). A test of swap sets its own reader.
+    monkeypatch.setattr(h, "real_swapout_bytes", h.swapout_bytes, raising=False)  # the vm_stat parser itself is tested below
+    monkeypatch.setattr(h, "swapout_bytes", lambda: 0)
     monkeypatch.setattr(
         h,
         "process_memory",
@@ -1018,7 +1021,7 @@ def test_swapout_bytes_reads_vm_stat(monkeypatch):
         "run",
         lambda *a, **k: h.subprocess.CompletedProcess(a, 0, out, ""),
     )
-    assert h.swapout_bytes() == 3 * 16384
+    assert h.real_swapout_bytes() == 3 * 16384
 
 
 def test_a_cpu_heavy_holder_never_holds_a_timing_job_and_its_niced_cpu_is_not_foreign_load(q, monkeypatch):

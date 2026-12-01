@@ -17,16 +17,32 @@ from yunshu_engine.round_driver.batch import Slots  # noqa: E402
 
 L, HKV, D, N = 4, 4, 256, 8192
 LAYER_BF16 = 2 * HKV * N * D * 2  # K + V bf16 of one layer, bytes
+# The int8 write's measured peak is one of two values: within the bound, or 241172512 B = bound + 2 MiB + 32 B (2 of 25 runs on the M3, the same number each time): a small
+# transient (the quantize call's scale / index buffers, allocator page granularity) that is alive at the peak or not, by timing. The claim is "no full extra copy" (one layer = 32 MiB
+# per write), so 4 MiB of slack keeps the test sensitive to a layer-sized copy.
+ALLOC_SLACK = 4 * 2**20
 
 
 def _settle():
     """Drop what MLX still holds after the last evaluation. The command buffer of the previous eval keeps its inputs and
     outputs referenced until a later dispatch flushes it (one quantize call's K, V, codes and scales = 51 MiB here, seen
     as a constant "residual" that was no leak of the pool): flush with a trivial eval, then free the allocator cache."""
+    last = None
+    for _ in range(8):  # until two readings agree: how many dispatches the command buffer needs to let go is not fixed (D11: held 128 vs 192 MiB run to run)
+        _drain()
+        mx.clear_cache()
+        now = mx.get_active_memory()
+        if now == last:
+            break
+        last = now
+
+
+def _drain():
+    """Complete the queued work and flush the command buffer with a trivial dispatch: MLX releases a freed buffer when the command buffer that used it completes, so without
+    this the peak of a loop that drops a source and allocates the next one depends on that timing (the 168-200 MiB spread of the per-layer join against a ~192 MiB bound)."""
     mx.synchronize()
     mx.eval(mx.zeros(1) + 1)
     mx.synchronize()
-    mx.clear_cache()
 
 
 @pytest.fixture(autouse=True)
@@ -53,7 +69,7 @@ def _fill(kv_format: str):
     # the last layer's float32 normal samples (64 MiB here) stay referenced by the unflushed command buffer until a later
     # dispatch: whether they were still counted decided ``held`` run to run (bf16 128 MiB, int8 192 MiB on a failing run)
     _settle()
-    held = mx.get_active_memory() - base  # the row's own bf16 cache
+    held = sum(k.nbytes + v.nbytes for k, v in sources)  # the row's own bf16 cache, from its arrays (an active-memory difference carried whatever the command buffer still held)
     peak0 = mx.get_peak_memory()
     mx.reset_peak_memory()
     for i, (k, v) in enumerate(sources):
@@ -74,7 +90,7 @@ def test_int8_pool_costs_about_half_of_bf16_and_the_write_adds_no_full_copy():
     assert pool8 <= 0.55 * pool16, (pool8, pool16)
     assert steady8 <= 0.55 * steady16 + 1024, (steady8, steady16)
     # writing: the row's bf16 cache + the int8 pool + at most one layer of scratch
-    assert peak8 <= held8 + pool8 + LAYER_BF16, (peak8, held8, pool8)
+    assert peak8 <= held8 + pool8 + LAYER_BF16 + ALLOC_SLACK, (peak8, held8, pool8)
 
 
 def test_growing_the_int8_pool_for_decode_copies_one_layer_at_a_time():
@@ -201,6 +217,7 @@ def _join_peak(kv_format: str, per_layer: bool):
         if per_layer:
             slots.settle_layer(i)
             sources[i] = None
+            _drain()  # the layer's source is released before the next layer allocates, as the claim says; its release is not left to a race with the next dispatch
     if not per_layer:
         mx.eval(*slots.arrays())
         sources.clear()

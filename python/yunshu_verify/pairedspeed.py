@@ -636,6 +636,7 @@ def pipe_summary() -> dict[str, dict]:
     return out
 
 
+PLAIN_ROW = re.compile(r"Round driver engaged without drafting")
 IDLE_LINE = re.compile(r"round driver idle: (\d+) decode steps \((\d+) pipelined\)")
 PIPE_MIN_STEPS = 8  # a burst shorter than this has no steady state to pipeline (the first step of every burst is never ahead)
 PIPE_LOG_WAIT_S = 3.0  # the driver logs when it goes idle, which can be just after the response returned
@@ -997,8 +998,8 @@ def summarize(
         med = statistics.median(d)
         lo, hi = bootstrap_ci(d)
         if (
-            group > 1 and 3 <= n < 6
-        ):  # a few arm swaps: each is one process pair, so a t interval over them, not the unbounded order statistics
+            3 <= n < 6
+        ):  # a few arm swaps (each one process pair) or a few long pairs (a 32K cold prefill, capped at 5 pairs): a t interval over them, not the unbounded order statistics (fv2-aa-gm-1201: ttft_cold@32k stopped at its 5-pair cap with CI [None, None])
             med = sum(d) / n
             lo, hi = t_interval(d)
     sign = -1.0 if w.higher_is_better else 1.0
@@ -1291,7 +1292,8 @@ class Sampler:
         while True:
             with Path(path).open("rb") as f:
                 f.seek(mark)
-                new = idle_steps(f.read().decode("utf-8", "replace"))
+                text_new = f.read().decode("utf-8", "replace")
+            new = idle_steps(text_new)
             burst = max(new, default=None)  # the request's own burst is the longest one since it started
             if burst is not None or time.monotonic() >= t_end:
                 break
@@ -1307,7 +1309,9 @@ class Sampler:
             st["decode_steps"] += steps
             st["pipelined_steps"] += ahead
             st["zero_pipelined"] += int(ahead == 0)
-        if getattr(self, "pipelinable", False) and single and steps >= PIPE_MIN_STEPS and ahead == 0:
+        # the engine's own engagement decides, not the catalog: the request ran as a PLAIN row ("Round driver engaged without drafting") and still pipelined nothing. A drafting row (Flash-Next
+        # MTP, the 27B DFlash2) runs rounds, not plain pipelined steps: fv2-aa-fn-1201 called every decode sample of Flash-Next INFRA on the catalog guess.
+        if PLAIN_ROW.search(text_new) and single and steps >= PIPE_MIN_STEPS and ahead == 0:
             raise NotPipelined(f"a decode sample ran {steps} steps with 0 pipelined on a model that pipelines plain rows: the engaged path is not the one users get")
         return r
 
@@ -1590,22 +1594,36 @@ def run_chunk(
     first, second = (("base", "cand"), ("cand", "base"))[(block // chunk) % 2]
     nonces = {(b, w.name): uuid.uuid4().hex[:10] for b in range(chunk) for w in live}
     got: dict[tuple[int, str], dict] = {}
+    missed: dict[str, dict[str, Exception]] = {}  # a warm cell whose cache a restarted arm did not hold: both arms is the machine (N/A), the candidate alone a lost cache
     for arm in (first, second):
         arms[arm].enter()
         for b in range(chunk):
             for w in list(live):
-                if w.name in run.failed:
+                if w.name in run.failed or arm in missed.get(w.name, {}):
                     continue
                 try:
                     got.setdefault((b, w.name), {})[arm] = arms[arm].sample(
                         w, nonces[(b, w.name)]
                     )
+                except CacheMiss as exc:
+                    missed.setdefault(w.name, {})[arm] = exc
                 except RuntimeError as exc:
                     run.failed[w.name] = str(exc)[:300]
                     if isinstance(exc, NotApplicable):
                         run.na.add(w.name)
                     elif isinstance(exc, InfraSample):
                         run.infra.add(w.name)
+    for name, by_arm in missed.items():
+        exc = next(iter(by_arm.values()))
+        if len(by_arm) == 2:
+            run.na.add(name)
+            run.failed[name] = f"both arms: {exc}"[:300]
+        elif "cand" in by_arm:
+            run.cache_lost.add(name)
+            run.failed[name] = f"the candidate lost the warm cache, the base kept it: {exc}"[:300]
+        else:
+            run.na.add(name)
+            run.failed[name] = f"only the base missed the warm cache (the candidate gained it): {exc}"[:300]
     for w in list(live):
         if w.name in run.failed:
             live.remove(w)

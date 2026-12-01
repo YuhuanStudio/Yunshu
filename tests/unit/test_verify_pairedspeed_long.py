@@ -260,3 +260,37 @@ def test_a_candidate_only_drift_still_fails():
     row = ps.summarize(w, base, cand)
     assert set(row["drift"]) == {"cand"}
     assert ps.overall([row])[0] == "FAIL"
+
+
+def test_five_long_pairs_decide_with_a_finite_interval():
+    """fv2-aa-gm-1201: ttft_cold@32k stopped at its 5-pair cap with CI [None, None] and MDE None: the order-statistic interval of 5 values is unbounded, so a long cell could never decide
+    (A/A INCONCLUSIVE by construction). 3 to 5 pairs now take a t interval, as a few arm swaps already did."""
+    w = ps.Workload("ttft_cold", 32768, 5)
+    base = [10000.0, 10010.0, 9995.0, 10005.0, 10002.0]
+    cand = [x * (1 + d) for x, d in zip(base, (0.0004, -0.0003, 0.0002, 0.0001, -0.0002), strict=True)]
+    row = ps.summarize(w, base, cand)
+    assert row["ci_pct"][0] is not None and row["ci_pct"][1] is not None and abs(row["ci_pct"][1]) < 1.0
+    assert row["verdict"] == "ok", row
+
+
+def test_a_warm_cache_both_alternating_arms_missed_is_not_applicable_and_the_candidate_alone_a_lost_cache():
+    """An alternating-arm run (a model too large to hold twice) restarts each arm per chunk: a warm prompt both arms fail to find is the machine (listed N/A), not an INCONCLUSIVE cell."""
+    class Arm:
+        def __init__(self, miss):
+            self.miss = miss
+
+        def enter(self):
+            pass
+
+        def sample(self, w, nonce):
+            if self.miss:
+                raise ps.CacheMiss(f"{w.name}: a warm prompt reported cached_tokens=0")
+            return {"ttft_ms": 10.0, "decode_tps": 50.0, "wall_ms": 11.0, "completion_tokens": 1, "prompt_tokens": 100, "cached": 5}
+
+    for base_miss, cand_miss, key in ((True, True, "na"), (False, True, "cache_lost"), (True, False, "na")):
+        run = ps.Run()
+        w = ps.Workload("ttft_warm", 32768, 5)
+        run.pairs[w.name] = {"base": [], "cand": []}
+        live = [w]
+        ps.run_chunk({"base": Arm(base_miss), "cand": Arm(cand_miss)}, live, run, 0, 1, lambda e: None)
+        assert not live and w.name in run.failed and w.name in getattr(run, key), (base_miss, cand_miss, run.failed)

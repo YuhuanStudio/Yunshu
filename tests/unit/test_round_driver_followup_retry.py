@@ -32,7 +32,7 @@ def _manager():
     from yunshu_engine.apc_manager import YunshuAPCManager
 
     # the served 27B's layout: split-invariant prefill, checkpoints only on the 64 grid
-    return YunshuAPCManager(
+    mgr = YunshuAPCManager(
         num_blocks=64,
         block_size=16,
         overrides={
@@ -43,6 +43,10 @@ def _manager():
         prefill_stride=2048,
         prefill_alignment=64,
     )
+    # D12: admission asks the HOST how much memory is free (_make_room: headroom must cover the prefill reserve plus the entry): on a helper running twelve xdist workers the store
+    # was refused (memory_skips), the exact cache stayed empty and `len(salts) == 1` failed, in the full suite only. The test is about buffer ownership, not about the host's memory.
+    mgr._memory_headroom = lambda: 64 << 30
+    return mgr
 
 
 DOC = [(7 * i + 11) % 500 for i in range(300)]
