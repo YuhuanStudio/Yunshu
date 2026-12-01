@@ -247,8 +247,9 @@ _install_owned_snapshot_clone()
 # Request-generation bookkeeping (_born) is trimmed past this many entries, keeping the newest.
 _BORN_MAX = 20000
 _BORN_KEEP_GENERATIONS = 5000
-# Entry-count cap: the byte budget decides, this only bounds bookkeeping.
-MAX_ENTRIES = 16
+# Entry-count cap: the byte budget decides, this only bounds bookkeeping. 16 evicted a warm 8K checkpoint after a dozen small requests
+# (every decode sample and cold prompt stores one or two), with the 32 GiB budget nearly empty (fv2-aa 27B, Flash-Next: cached_tokens=0).
+MAX_ENTRIES = 256
 ENTRY_HITS_MAX = 4096  # bound of the per-entry hit side table (accounting only)
 # Shutdown spill budget: a service stop must not hang on a 32 GiB cache.
 CLOSE_FLUSH_SECONDS = 20.0
