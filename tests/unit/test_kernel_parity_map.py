@@ -14,6 +14,7 @@ TESTS = ROOT / "tests" / "unit"
 PARITY = {
     "keyed_sampling.py": ["test_keyed_noise_kernel.py", "test_keyed_sampling.py"],
     "blocks/attn_chain.py": ["test_attn_chain.py"],
+    "blocks/mlp_experts.py": ["test_mlp_experts.py"],
     "kernels/gdn_prefill.py": ["test_block_gdn_window.py", "test_gdn_conv_fused.py"],
     "kernels/nax_raw.py": ["test_nax_raw_check.py", "test_nax_raw_linear.py"],
     "kernels/gdn_replay.py": ["test_gdn_window.py", "test_commit_fused_tail.py"],

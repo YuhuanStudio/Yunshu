@@ -8,7 +8,6 @@ import argparse
 import json
 import os
 import signal
-import sys
 import time
 import traceback
 from pathlib import Path
@@ -69,63 +68,15 @@ def main():
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--contexts", type=int, nargs="+", default=[8192, 32768])
     ap.add_argument("--agent", action="store_true")
-    ap.add_argument("--cost-curve", type=Path)
-    ap.add_argument("--compare-policy", action="store_true")
-    ap.add_argument(
-        "--builtin-costs",
-        "--cost-setting",
-        dest="builtin_costs",
-        action="store_true",
-        help="research wrapper for the rejected built-in cost table (no engine setting)",
-    )
     a = ap.parse_args()
-    if a.builtin_costs and a.cost_curve is not None:
-        ap.error("--builtin-costs and --cost-curve are separate experiments")
-    if a.compare_policy and a.cost_curve is None:
-        ap.error("--compare-policy needs --cost-curve")
     if refuse_contended(a.output):
         return 0  # gpuq's latched contention makes wait return 3
     a.output.parent.mkdir(parents=True, exist_ok=True)
     source, fingerprint = freeze(a.output)
     bench.YUNSHU_SRC = str(source)
     bench.OUT = a.output.parent / "servers"
-    policy = {"enabled": False}
-    if a.cost_curve is not None or a.builtin_costs:
-        popen = bench.subprocess.Popen
-
-        def policy_server(cmd, **kwargs):
-            if policy["enabled"] and (
-                cmd[0] == bench.YUNSHU_BIN or bench.is_yunshu_command(cmd)
-            ):
-                cmd = [
-                    sys.executable,
-                    str(Path(__file__).with_name("copy_cost_server.py")),
-                    *(
-                        ["--builtin-costs"]
-                        if a.builtin_costs
-                        else ["--cost-curve", str(a.cost_curve)]
-                    ),
-                    "--source-dir",
-                    str(source),
-                    *(
-                        bench.yunshu_args(cmd)
-                        if bench.is_yunshu_command(cmd)
-                        else cmd[1:]
-                    ),
-                ]
-            return popen(cmd, **kwargs)
-
-        bench.subprocess.Popen = policy_server
     failed = False
-    arms = [
-        (rows, enabled)
-        for rows in a.rows
-        for enabled in (
-            [False, True]
-            if a.compare_policy or a.builtin_costs
-            else [a.cost_curve is not None]
-        )
-    ]
+    arms = list(a.rows)
     with a.output.open("x") as summary:
         bench.emit(summary, part="snapshot", **fingerprint)
         for rep in range(a.reps):
@@ -133,27 +84,11 @@ def main():
             order = arms[rep % len(arms) :] + arms[: rep % len(arms)]
             if rep % 2:
                 order.reverse()
-            for rows, policy_on in order:
-                policy["enabled"] = policy_on
-                suffix = "-cost" if policy_on else ""
-                result = a.output.with_name(
-                    f"{a.output.stem}-w{rows}-r{rep}{suffix}.jsonl"
-                )
+            for rows in order:
+                result = a.output.with_name(f"{a.output.stem}-w{rows}-r{rep}.jsonl")
                 srv = None
                 rc = 1
-                record = dict(
-                    rows=rows,
-                    rep=rep,
-                    output=str(result),
-                    cost_curve=str(a.cost_curve)
-                    if policy_on and a.cost_curve
-                    else None,
-                    cost_policy="builtin"
-                    if policy_on and a.builtin_costs
-                    else "curve"
-                    if policy_on
-                    else "fixed",
-                )
+                record = dict(rows=rows, rep=rep, output=str(result))
                 try:
                     with result.open("x") as out:
                         if bench.was_contended():
@@ -190,10 +125,6 @@ def main():
                         ]
                         if not mode or not any("mtp" in line.lower() for line in mode):
                             raise RuntimeError(f"MTP mode not proved: {mode}")
-                        if policy_on and "Copy cost policy:" not in srv.log.read_text():
-                            raise RuntimeError(
-                                "research copy cost policy did not engage"
-                            )
                         bench.emit(out, complete=True, mode=mode, load=os.getloadavg())
                     rc = 0
                 except Exception:

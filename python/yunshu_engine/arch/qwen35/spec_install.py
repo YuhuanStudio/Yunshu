@@ -17,13 +17,16 @@ logger = logging.getLogger(__name__)
 def configure_copy(
     language_model: Any, rows: int, *, invariant: bool, lane_projections: bool
 ) -> tuple[int, bool]:
-    """Apply the copy-rows setting to this target; True when the measured lane is certified."""
+    """Apply the copy-rows setting to this target. Returns (rows in effect, ``wide_lane``). Copy rounds run at whatever width
+    the verify certifies, 8 rows included (an 8-row MoE geometry keeps copy; lead decision 2026-11-28): ``wide_lane`` is NOT a
+    copy on/off gate, it says the 16+ row lane is certified (batch-invariant kernels, lane projections, verify limit >= 16),
+    which is what the fast-tree warm-up and the long-context lane-sum policy need."""
     from yunshu_engine.arch.qwen35 import mtp_lane
 
     limit = mtp_lane.verify_max_rows(lane_projections, language_model)
     effective = mtp_lane.set_copy_rows(rows, limit)
-    enabled = bool(effective >= 3 and invariant and lane_projections and limit >= 16)
-    return effective, enabled
+    wide_lane = bool(effective >= 3 and invariant and lane_projections and limit >= 16)
+    return effective, wide_lane
 
 
 class SpecInstall:
@@ -67,17 +70,17 @@ class SpecInstall:
         from yunshu_engine.arch.qwen35 import dflash_fast
         from yunshu_engine.kernels import arming as lane_sum_policy
 
-        kernels["copy_rows"], kernels["dflash_copy"] = configure_copy(
+        kernels["copy_rows"], kernels["copy_wide_lane"] = configure_copy(
             lm,
             settings.get("YUNSHU_SPEC_COPY_ROWS"),
             invariant=bool(kernels.get("invariant")),
             lane_projections=bool(kernels.get("lane_linear")),
         )
-        if kernels["dflash_copy"] and kernels["copy_rows"] in (16, 32):
+        if kernels["copy_wide_lane"] and kernels["copy_rows"] in (16, 32):
             if dflash_fast.supported(lm, drafter):
                 lane_sum_policy.configure_sum_policy(True)
                 kernels["lane_sum_identity"] = "long-context"
-        if settings.get("YUNSHU_SPEC_TREE") == "auto" and kernels["dflash_copy"]:
+        if settings.get("YUNSHU_SPEC_TREE") == "auto" and kernels["copy_wide_lane"]:
             if dflash_fast.supported(lm, drafter):
                 dflash_fast.prepare(drafter)
                 kernels["dflash_fast"] = "short-context"

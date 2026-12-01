@@ -2008,6 +2008,26 @@ def test_smoke_fails_when_only_the_candidate_fell_back_to_the_upstream_path():
     assert same["fail"] == []
 
 
+def test_layer_native_kinds_are_compared_when_both_arms_declare_layers_and_skipped_otherwise():
+    """MODM P0: layer_native:<block>:<kind> (colons) is a fallback kind the gate compares; a base from before the
+    declaration (no 'Layer blocks' line) emits none, so it is noted and skipped, not failed."""
+    kind = "layer_native:attention:mla_attention"
+    declared = {"layer_declared": True}
+    bad = _SmokeStub(
+        [{**_arm_event("base", []), **declared}, {**_arm_event("cand", [kind]), **declared}]
+    ).stage_smoke()
+    assert kind in bad["fail"][0]
+    skipped = _SmokeStub([_arm_event("base", []), {**_arm_event("cand", [kind]), **declared}]).stage_smoke()
+    assert skipped["fail"] == [] and kind in skipped["nums"]["layer_native_skipped"]
+
+
+def test_fallback_regex_accepts_colon_kinds():
+    import re
+
+    line = "Kernel fallback (layer_native:attention:mla_attention): x; using the upstream path"
+    assert re.findall(r"Kernel fallback \(([\w:]+)\)", line) == ["layer_native:attention:mla_attention"]
+
+
 def test_smoke_does_not_blame_the_candidate_when_the_base_recorded_no_fallbacks():
     """A base arm from the reference cache carries no kernel_fallbacks key: unknown, not empty (FN gate 11-19 false positive)."""
     base = {"t": "arm", "arm": "base"}

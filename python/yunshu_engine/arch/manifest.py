@@ -48,7 +48,7 @@ class Block(StrEnum):
     SLOT_KV = "slot_kv"  # slot-buffer ragged KV (blocks/kv.py)
     FUSED_HEADS = "fused_heads"  # lazy window-row head
     ROUTED_MOE = "routed_moe"  # routed experts block (blocks/mlp.py)
-    GDN_ROWS = "gdn_rows"  # per-row-window gated-delta recurrence (blocks/recurrent.py)
+    GDN_ROWS = "gdn_rows"  # per-row-window gated-delta recurrence (blocks/gdn_window.py)
 
 
 @dataclass(frozen=True)
@@ -232,7 +232,12 @@ class LoadHooks:
         shared_mlp.register_swiglu(swiglu)
 
     def configure_mtp_lane(self, lm, drafter, kernels: dict, tokenizer) -> None:
-        """The MTP drafter's lane setup (copy-row budget, fused residual+norm layers, reduced draft vocabulary); default: none."""
+        """The MTP drafter's lane setup (copy-row budget, fused residual+norm layers); default: none."""
+        return None
+
+    def draft_full_readout(self, lm):
+        """The full-vocabulary argmax of a head input, for a drafter whose own readout is not the target head's
+        (the reduced draft vocabulary falls back to it); default: the drafter's own."""
         return None
 
     def configure_serving(

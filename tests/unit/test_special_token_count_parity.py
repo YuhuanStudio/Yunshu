@@ -1,6 +1,6 @@
 """Token-counting / preview renders defuse special-token strings exactly like generation does,
 so /v1/messages/count_tokens, /tokenize, /apply-template and the completions max_tokens=0 probe report the
-prompt the engine actually runs (969b1e9 parity for the VLM paths, incl. the MLX-MTP renderer)."""
+prompt the engine actually runs (969b1e9 parity for the VLM paths)."""
 
 from __future__ import annotations
 

@@ -116,9 +116,9 @@ drift from the code. An unsupported entry always carries its reason.
 
 ### qwen4
 
-- `lane_matmul`: no, same structure, not yet adopted: wire the shared block (arch_blocks outlier)
-- `fused_swiglu_xsum`: no, same structure, not yet adopted: wire the shared block (arch_blocks outlier)
-- `attn_prep`: no, same structure, not yet adopted: wire the shared block (arch_blocks outlier)
+- `lane_matmul`: no, measured exclusion: lane projections for the dense mixers lost the paired run slicek-fn-lane-decode3 (2026-11-19, DFlash-drafted: decode prose -8.2 %, zh -11.8 %, ttft_warm@70 +34.8 %); the lane matmul is not faster than the singleton qmv at the Flash-Next dense shapes. Re-measure against the MTP default only with a new kernel
+- `fused_swiglu_xsum`: no, structural exclusion (not a paired measurement): SiLU * up is fused inside expert_gateup for the routed and the shared expert, and the xsum variant only feeds the Qwen3.5 verify_qmm lane, which no Flash-Next layer calls
+- `attn_prep`: no, structural exclusion (not a paired measurement): QSA attention prepares its q / k / v, indexer keys and block summaries inside its own chain kernels; the packed Qwen3.5 prep kernel has no QSA layout
 - `int8_kv`: no, Flash-Next serves bf16 KV only
 - `slot_kv`: no, rows keep their own caches
 - `routed_moe`: yes, fused router + experts

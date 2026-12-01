@@ -187,3 +187,13 @@ def test_default_copy_cap_is_wide_but_unknown_backend_stays_narrow(monkeypatch):
     monkeypatch.setitem(mtp_lane._STATE, "copy_rows", 32)
     assert mtp_lane.copy_rows_for_model(object()) == 8
     assert mtp_lane.copy_rows_for_model(object(), rows=0) == 0
+
+
+def test_copy_cost_model_is_deleted():
+    """MODM C5: the cost-aware width prototype (CopyCosts, a request-local price table) never shipped as a setting and is
+    deleted; the drafter's width is its own gain estimate only."""
+    import importlib.util
+    import inspect
+
+    assert importlib.util.find_spec("yunshu_engine.copy_cost") is None
+    assert "costs" not in inspect.signature(CopyDrafter.__init__).parameters

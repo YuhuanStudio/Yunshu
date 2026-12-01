@@ -56,6 +56,45 @@ def apc_prefill_stride(
     return step if grid else 0
 
 
+def _declare_layer_blocks(eng: Any, layer: Any) -> dict[str, dict[str, Any]]:
+    """MODM P0: declare, per layer of the plan, the shared block / serving mechanism / native fallback (with its
+    reason) that runs it; native layers are counted fallbacks and the summary lands in the engine stats."""
+    from .arch.plan import EMPTY_PLAN
+    from .blocks import declare
+    from .blocks.registry import MODULES
+
+    plan = eng._key_plan()
+    adapter = getattr(layer, "adapter", None)
+    name = getattr(adapter, "name", "layer")
+    if plan is EMPTY_PLAN:  # the plan could not be built (plan_build_failed is counted too): never a silent no-declaration
+        fallbacks.record("layer_declaration_missing", f"{name}: no layer plan to declare")
+        return {}
+    binds = getattr(adapter, "binds", frozenset())
+    bound = getattr(layer, "bound", None)
+    if name == "dense":  # the dense decode set runs every registered kind (and its plain GQA / SwiGLU path) itself
+        from .round_driver import dense
+
+        binds = {
+            (block, choice.kind)
+            for spec in plan.layers
+            for block, choice in spec.blocks()
+            if block != "kv" and dense._executable(block, choice.kind)
+        }
+        bound = None
+    return declare.report(
+        declare.declare_layers(
+            plan,
+            binds=binds,
+            registered=MODULES.keys(),
+            serves=getattr(adapter, "serves", {}),
+            bound=bound,
+            bind_keys=getattr(adapter, "binds", frozenset()),
+        ),
+        logger,
+        name,
+    )
+
+
 def generic_draft_mode(drafters, ngram_default: bool) -> str | None:
     """The row drafter a generic-layer runner draws from, named as its engaged log line reports it (None: no drafting)."""
     head = getattr(drafters, "head", None)
@@ -560,6 +599,7 @@ def build_batch_runner(eng: Any, model_path: str):
             apc=eng._apc_backend,
             row_drafters=row_drafters,
         )
+        runner.layer_blocks = _declare_layer_blocks(eng, runner.driver.layer)
     if use_driver:
         from .round_driver.driver import RoundDriver
         from .round_driver.layer import build_layer
@@ -582,6 +622,7 @@ def build_batch_runner(eng: Any, model_path: str):
             kv_format=hooks.kv_format or precision,
             max_draft=_max_draft(traits, block) if own_forward else None,
         )
+        runner.layer_blocks = _declare_layer_blocks(eng, runner.driver.layer)
     logger.info(
         "Batch runner: apc=%s draft=%s block=%s verify_kernels=%s kv=%s",
         f"{eng._apc_backend.memory_max_bytes / 2**30:.1f}GiB"

@@ -2147,6 +2147,26 @@
         "dense": "engaged",
         "generic": "engaged"
       }
+    },
+    "fused_experts": {
+      "module": "python/yunshu_engine/blocks/mlp_experts.py",
+      "what": "gate+up+activation and down kernels (MLX's qmv traversal, bit-equal to gather_qmm) behind every affine-quantized SwitchGLU for decode / verify calls of fewer than 64 routes: the family's own router, shared expert and combine run unchanged; experimental, off until the per-family paired runs (YUNSHU_FUSED_EXPERTS)",
+      "cells": {
+        "batch": {
+          "s": "na",
+          "why": "experimental option (YUNSHU_FUSED_EXPERTS, off): bit-equal to SwitchGLU per format in tests/unit/test_mlp_experts.py (max_abs_diff recorded per stage), installed from serving_kernels for every layer; no real-model run and no paired speed yet (Qwen3-Omni 4-bit, GLM-5.3, DeepSeek-V4 queued). The cell becomes engaged with its run evidence, or a declared per-family exclusion, when those land"
+        },
+        "generic": {
+          "s": "na",
+          "why": "experimental option (YUNSHU_FUSED_EXPERTS, off): bit-equal to SwitchGLU per format in tests/unit/test_mlp_experts.py (max_abs_diff recorded per stage), installed from serving_kernels for every layer; no real-model run and no paired speed yet (Qwen3-Omni 4-bit, GLM-5.3, DeepSeek-V4 queued). The cell becomes engaged with its run evidence, or a declared per-family exclusion, when those land"
+        }
+      },
+      "layers": {
+        "qwen35": "excluded: the packed Qwen3.5-MoE layer is unmeasured with the option (no real-model run yet)",
+        "qwen4": "excluded: Flash-Next serves its experts with its own fused expert kernels (router in the kernel)",
+        "dense": "engaged",
+        "generic": "engaged"
+      }
     }
   },
   "exclusions": [
@@ -2297,7 +2317,6 @@
     "python/yunshu_engine/arch/qwen35/mtp_lane.py": "MTP lane state: verify window width, copy-round row budget, request context (the rounds are on the round driver)",
     "python/yunshu_engine/arch/qwen35/tree_verify.py": "tree verify forward (verify-forwards duplicate group)",
     "python/yunshu_engine/arch/qwen35/tree_glue.py": "tree verify data movement",
-    "python/yunshu_engine/copy_cost.py": "copy_rounds cost model",
     "python/yunshu_engine/spec_select.py": "drafter selection (draft_family_coverage)",
     "python/yunshu_engine/spec_metrics.py": "spec counters",
     "python/yunshu_engine/spec_schedule.py": "cost_aware_depth",
@@ -2398,7 +2417,6 @@
     "YUNSHU_PREFILL_ATTENTION": "prefill_kernels",
     "YUNSHU_QSA_SPARSE_PREFILL": "prefill_kernels",
     "YUNSHU_PREFILL_BUFFER_CACHE_GB": "prefill_kernels",
-    "YUNSHU_QWEN4_LANE": "batch_invariant_kernels",
     "YUNSHU_JUMP_FORWARD": "jump_forward",
     "YUNSHU_JSON_SCHEMA_ENGINE": "grammar_mask_fast",
     "YUNSHU_QUANT_MODE": "weight_quant_on_load",
@@ -2441,12 +2459,13 @@
     "YUNSHU_VIDEO_FPS": "media_input",
     "YUNSHU_VIDEO_MAX_FRAMES": "media_input",
     "YUNSHU_VIDEO_DECODE_MB": "media_input",
-    "YUNSHU_MLX_MAX_OPS_PER_BUFFER": "text-only: Metal command-buffer cap, read by MLX once before the first GPU op"
+    "YUNSHU_MLX_MAX_OPS_PER_BUFFER": "text-only: Metal command-buffer cap, read by MLX once before the first GPU op",
+    "YUNSHU_FUSED_EXPERTS": "fused_experts"
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 41,
-  "gap_budget_all_reason": "44 -> 41 (W-FIX-PATH6): the OCR cells copy_rounds, ngram_spec and weight_quant_on_load are engaged: gpuq fixpath-ocr-engaged at b6ed6792b served the real GLM-OCR-bf16 with YUNSHU_NGRAM_DEFAULT=1 / YUNSHU_QUANT_MODE=mxfp8 and printed the counters (copy_rounds 3, ngram_spec 3, weight_quant_on_load 1; cancel stops at 507 tokens and the call after a cancel reproduces the full text). 74 -> 36 (W-FIX-PATH3): the OCR column re-judged against ocr_engine.py (a served Engine, Engine.generate): the old reasons ('mlx_vlm.load', 'not prepare_media', 'no prefix cache', 'no adapt_messages', 'not a driver row') contradicted the code. the Engine-level cells (quant on load, special-token text, idle return, wired limit, budget marker strip, media input, n-gram / copy rows with the default on) stay partial until the OCR probe (gpuq fixpath-ocr-engaged) shows their counters; the rest are na with the code reason (no request field / no drafter / dense model / head_dim 128 / no suppress_tokens / no recurrent state). 75 -> 74 (W-MODM2): copy_rounds x Flash-Next is engaged (one shared block for every layer kind). counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na. 89 -> 78 (MODV2 2026-11-24 audit slice): real VLM video input engaged (media_input@video, 1); 9 omni_speech cells moved to na because the speech routes have no such request field (logprobs, top_logprobs, thinking budget, grammar / jump-forward x4, one-token greedy, budget markers) and generation_suppress_default na (the checkpoint declares none); special_token_text implemented (partial until a real Omni run); cache_store_opt_out and next_turn_rehearsal stay missing as named POST rows. 78 -> 76 (MODV2 F7): the lane_layers feature (a dead fused add+norm route, never engaged in serving) deleted with its two gap cells.",
+  "gap_budget_all": 38,
+  "gap_budget_all_reason": "41 -> 38 (W-FIX-MODM7 merge of main 2026-12-01): Flash-Next draft_vocab is engaged (fixmodm7-fn-draftvocab PASS) and the merged tree counts 38 gap cells. 44 -> 41 (W-FIX-PATH6): the OCR cells copy_rounds, ngram_spec and weight_quant_on_load are engaged: gpuq fixpath-ocr-engaged at b6ed6792b served the real GLM-OCR-bf16 with YUNSHU_NGRAM_DEFAULT=1 / YUNSHU_QUANT_MODE=mxfp8 and printed the counters (copy_rounds 3, ngram_spec 3, weight_quant_on_load 1; cancel stops at 507 tokens and the call after a cancel reproduces the full text). 74 -> 36 (W-FIX-PATH3): the OCR column re-judged against ocr_engine.py (a served Engine, Engine.generate): the old reasons ('mlx_vlm.load', 'not prepare_media', 'no prefix cache', 'no adapt_messages', 'not a driver row') contradicted the code. the Engine-level cells (quant on load, special-token text, idle return, wired limit, budget marker strip, media input, n-gram / copy rows with the default on) stay partial until the OCR probe (gpuq fixpath-ocr-engaged) shows their counters; the rest are na with the code reason (no request field / no drafter / dense model / head_dim 128 / no suppress_tokens / no recurrent state). 75 -> 74 (W-MODM2): copy_rounds x Flash-Next is engaged (one shared block for every layer kind). counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na. 89 -> 78 (MODV2 2026-11-24 audit slice): real VLM video input engaged (media_input@video, 1); 9 omni_speech cells moved to na because the speech routes have no such request field (logprobs, top_logprobs, thinking budget, grammar / jump-forward x4, one-token greedy, budget markers) and generation_suppress_default na (the checkpoint declares none); special_token_text implemented (partial until a real Omni run); cache_store_opt_out and next_turn_rehearsal stay missing as named POST rows. 78 -> 76 (MODV2 F7): the lane_layers feature (a dead fused add+norm route, never engaged in serving) deleted with its two gap cells.",
   "settings_categories": [
     "speculative",
     "engine",
@@ -2469,16 +2488,18 @@
         ]
       },
       "draft_vocab": {
-        "s": "missing",
-        "owner": "flashnext80",
-        "impact": "medium",
-        "why": "The Qwen3.5-only optimized hook is not installed on qwen4; family-specific serving evidence and adaptation remain open."
+        "s": "engaged",
+        "why": "Flash-Next reduced draft vocab through the shared serving_kernels._install_draft_vocab (HEAD_BITS 4/8, LoadHooks.draft_full_readout). A/B fixmodm7-fn-draftvocab (2e96ae613 vs 51462583f, Flash-Next oQ2.5e-mtp, smoke,identity,speed): PASS, 0 findings. decode:prose and the long-tail cells were dropped as underpowered (--drop-underpowered), so 'decode not slower' rests on the other decode cells.",
+        "ev": [
+          [
+            "python/yunshu_engine/serving_kernels.py",
+            "_install_draft_vocab"
+          ]
+        ]
       },
       "draft_topk_tree": {
-        "s": "missing",
-        "owner": "flashnext80",
-        "impact": "medium",
-        "why": "The Qwen3.5-only optimized hook is not installed on qwen4; family-specific serving evidence and adaptation remain open."
+        "s": "na",
+        "why": "MEASURED EXCLUSION (lead decision 2026-11-28, tied to the verify-cost number): the Flash-Next chain verify is the QSA exact chain capped at 2 draft positions (block 2 decoded fastest at 1K/8K: first draft accepted 70-81 %, later ones 22-48 %, per-row verify ~4.8 ms, and every extra verify row reads more experts). Top-k draft trees depend on the same tree-verify kernel as tree_drafts. Revisit after the QSA tensor kernel lands (PERF-FN). Registered in exclusions: flashnext-tree-drafts-verify-cost."
       },
       "copy_rounds": {
         "s": "engaged",
@@ -2491,10 +2512,8 @@
         ]
       },
       "tree_drafts": {
-        "s": "missing",
-        "owner": "flashnext80",
-        "impact": "medium",
-        "why": "Flash-Next's QSA verifier is an exact chain (a draft tree would need per-node sparse selection); DFlash rows draft chains of the drafter's best candidates",
+        "s": "na",
+        "why": "MEASURED EXCLUSION (lead decision 2026-11-28, tied to the verify-cost number): the Flash-Next chain verify is the QSA exact chain capped at 2 draft positions (block 2 decoded fastest at 1K/8K: first draft accepted 70-81 %, later ones 22-48 %, per-row verify ~4.8 ms, and every extra verify row reads more experts). A draft tree needs a tree-verify kernel for QSA attention plus the GDN state per branch (Qwen3.5 has tree_verify.py / dflash_tree.py, Flash-Next has none); the gain is bounded by the 22-48 % second-draft acceptance and the branches multiply expert traffic. Revisit after the QSA tensor kernel lands (PERF-FN). Registered in exclusions: flashnext-tree-drafts-verify-cost.",
         "ev": [
           [
             "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
@@ -2506,7 +2525,7 @@
         "s": "partial",
         "owner": "flashnext80",
         "impact": "low",
-        "why": "the driver's cost-aware allocation runs per round (0 or 1 draft per row) but chains are capped at one draft by the two-position packed verify; block 2 decoded fastest on Flash-Next (verifykern 2026-10), deeper chains need a longer QSA-exact window",
+        "why": "MEASURED EXCLUSION (lead decision 2026-11-28, tied to the verify-cost number): the Flash-Next chain verify is the QSA exact chain capped at 2 draft positions (block 2 decoded fastest at 1K/8K: first draft accepted 70-81 %, later ones 22-48 %, per-row verify ~4.8 ms, and every extra verify row reads more experts). The driver's cost-aware allocation runs per round (0 or 1 draft per row); an adaptive depth beyond the fixed 2 positions only matters once verify rows get cheaper. Revisit after the QSA tensor kernel lands.",
         "ev": [
           [
             "python/yunshu_engine/arch/qwen4/flashnext.py",
@@ -2577,7 +2596,7 @@
       },
       "lane_linear": {
         "s": "partial",
-        "why": "Only the unsupported affine LM head is adapted; Qwen4 GDN, QSA and experts keep family-native invariant projections.",
+        "why": "Only the unsupported affine LM head is adapted; Qwen4 GDN, QSA and experts keep family-native invariant projections. MEASURED EXCLUSION: lane projections for the dense mixers on Flash-Next (the deleted YUNSHU_QWEN4_LANE) lost the paired run slicek-fn-lane-decode3 (2026-11-19, FN oQ2.5e, DFlash-drafted): decode prose -8.2 % [-10.6, -3.7], zh -11.8 %, ttft_warm@70 +34.8 %, code +6.0 %; the lane matmul is not faster than the singleton qmv at the Flash-Next dense shapes there. Re-measure against the MTP default only with a new kernel.",
         "owner": "flashnext80",
         "impact": "medium"
       },
@@ -2972,6 +2991,10 @@
             "pipelined_sampled_rows"
           ]
         ]
+      },
+      "fused_experts": {
+        "s": "na",
+        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
       }
     }
   },
@@ -3614,6 +3637,10 @@
           ]
         ],
         "real_check": "TODO"
+      },
+      "fused_experts": {
+        "s": "na",
+        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
       }
     },
     "video": {
@@ -4253,6 +4280,10 @@
           ]
         ],
         "real_check": "TODO"
+      },
+      "fused_experts": {
+        "s": "na",
+        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
       }
     },
     "audio_in": {
@@ -4507,6 +4538,10 @@
           ]
         ],
         "real_check": "TODO"
+      },
+      "fused_experts": {
+        "s": "na",
+        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
       }
     },
     "omni_speech": {
@@ -4871,6 +4906,10 @@
           ]
         ],
         "real_check": "TODO"
+      },
+      "fused_experts": {
+        "s": "na",
+        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
       }
     },
     "ocr": {
@@ -5254,6 +5293,10 @@
           ]
         ],
         "real_check": "TODO"
+      },
+      "fused_experts": {
+        "s": "na",
+        "why": "experimental option (YUNSHU_FUSED_EXPERTS, off) installed on the language model's SwitchGLU modules by the shared serving_kernels.install; no real-model run yet, so no column is claimed"
       }
     }
   },

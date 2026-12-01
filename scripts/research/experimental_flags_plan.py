@@ -22,15 +22,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
 EVIDENCE = {
-    "YUNSHU_QWEN4_LANE": (
-        "lane",
-        "partial",
-        [
-            "settings.py decide: dense projection microbench, Flash-Next oQ3e (probe_singleton.py)",
-            "scripts/research/metalrt_step_profile.py flashverify --lane",
-            "scripts/research/check_virtual_group.py",
-        ],
-        "Per-projection microbench shows the lane matmul flat in rows where upstream's per-row singleton qmv scales with them; the verify-forward timing and the engine identity (spec on == off) receipts are the open items.",
+    "YUNSHU_FUSED_EXPERTS": (
+        "decode",
+        "pending",
+        ["tests/unit/test_mlp_experts.py (bit-equal to SwitchGLU per format)", "verify runs fixmodm-fusedexp-* (paired speed + identity per family)"],
+        "Bit-equal kernels behind SwitchGLU below 64 routes; the paired decode speed per family decides the default.",
     ),
 }
 

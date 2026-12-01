@@ -192,23 +192,6 @@ def test_qwen4_gdn_verify_fallback_is_counted():
     assert _count("qwen4_gdn_verify") == 1
 
 
-@pytest.mark.parametrize("variant", ["omlx", "omlx_q4"])
-def test_moe_verify_gather_unsupported_is_counted(variant):
-    import importlib
-
-    mod = importlib.import_module(f"yunshu_engine.kernels.{variant}.moe_verify_gather")
-    switch = SimpleNamespace(
-        gate_up_proj=SimpleNamespace(bits=3, group_size=64),
-        down_proj=SimpleNamespace(bits=3, group_size=64),
-    )
-    x = mx.zeros((1, 2, 64), dtype=mx.bfloat16)
-    indices = mx.zeros((1, 2, 1), dtype=mx.int32)
-    assert (
-        mod.fused_switch(switch, x, indices) is None
-    )  # 3-bit experts: composed gather
-    assert _count("moe_verify_gather_unsupported") == 1
-
-
 def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
     from mlx_vlm.models.qwen3_5 import language as q35_lang
 

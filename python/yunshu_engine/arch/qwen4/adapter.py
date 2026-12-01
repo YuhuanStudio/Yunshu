@@ -96,4 +96,11 @@ ADAPTER = FamilyAdapter(
     aligned_spans=False,
     scoring_span=None,
     exclusive=True,
+    serves={
+        ("attention", "gated_delta"): "the family's own chunked GDN (arch/qwen4/kernels/qwen4_gdn.py)",
+        ("attention", "other"): "the QSA attention chain kernels (arch/qwen4 flashnext forward), the family's own block",
+        ("kv", "other"): "the QSAKVCache row caches (K/V, indexer keys, block summaries), the family's own",
+        ("mlp", "routed_moe"): "fused router + experts (arch/qwen4/kernels/tf_flash_next)",
+        ("mlp", "other"): "the family's own MoE layer with its shared expert (flashnext forward)",
+    },
 )

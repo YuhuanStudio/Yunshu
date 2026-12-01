@@ -110,8 +110,22 @@ class _Setup:
     )
 
 
+def _install_draft_vocab(c: _Setup, kernels: dict) -> None:
+    """Reduced candidate vocabulary for the MTP chain and the DFlash lattice (draft_vocab.py), on every family whose
+    head is an affine 4/8-bit quantized one: a draft only proposes, so no output changes. One install for all routes."""
+    from .draft_vocab import DRAFT_VOCAB, install
+
+    found = install(
+        c.drafter, c.lm, DRAFT_VOCAB, c.tokenizer, c.hooks.draft_full_readout(c.lm)
+    )
+    kernels["draft_vocab"] = DRAFT_VOCAB if found else None
+
+
 def _route_own_forward(c: _Setup) -> None:
     c.kernels, c.block = c.hooks.configure_serving(c.lm, c.drafter, c.block)
+    if c.drafter is not None and c.draft_kind in ("mtp", "dflash"):
+        c.kernels = c.kernels if c.kernels is not None else {}
+        _install_draft_vocab(c, c.kernels)
     # the family declares its split-invariant prefill; a family without one keeps its own prefill
     label = c.hooks.install_split_prefill(c.lm)
     c.split_label = label
@@ -129,7 +143,7 @@ def _route_verify_stack(c: _Setup) -> None:
     from .blocks import linear as lane_linear
     from .kernels import arming, attn_prefill, nax_prefill
 
-    model, lm, hooks, drafter = c.model, c.lm, c.hooks, c.drafter
+    lm, hooks, drafter = c.lm, c.hooks, c.drafter
     draft_kind, driver_lanes, tokenizer, model_path = (
         c.draft_kind,
         c.driver_lanes,
@@ -251,14 +265,8 @@ def _route_verify_stack(c: _Setup) -> None:
         kernels["ane_ffn_split"] = ane_ffn_runtime.kernel_suffix(lm) if runtime else None
     # Serving decode and verify run the row-invariant lane / window kernels of the round driver; batch_invariant
     # keeps ``installed`` + the providers (guided rows' serial scope, the tree-verify gate).
-    if draft_kind == "dflash" and drafter is not None:
-        # Reduced candidate vocabulary for the DFlash lattice (draft_vocab.logits_subset).
-        from .draft_vocab import DRAFT_VOCAB as DFLASH_KEEP
-        from .draft_vocab import install as _install_dflash_vocab
-
-        assert model is not None
-        found = _install_dflash_vocab(drafter, lm, DFLASH_KEEP, tokenizer)
-        kernels["draft_vocab"] = DFLASH_KEEP if found else None
+    if draft_kind in ("mtp", "dflash") and drafter is not None:
+        _install_draft_vocab(c, kernels)
     if draft_kind == "mtp" and drafter is not None:
         hooks.configure_mtp_lane(lm, drafter, kernels, tokenizer)
     # Invariant kernels cost little per extra verify row and peak at 6
@@ -326,6 +334,12 @@ def install(
     # Spec off on a spec family still runs the lane's plain-decode arithmetic
     # (invariant kernels), so spec on == spec off token-for-token.
     ROUTES[plan](setup)
+    if settings.get("YUNSHU_FUSED_EXPERTS"):
+        from .blocks import mlp_experts
+
+        found = mlp_experts.install(lm)
+        if found["fused_experts"] or found["refused"]:
+            logger.info("Fused experts: %d switch modules on the tuned kernels, refused %s", found["fused_experts"], found["refused"])
     kernels, block = setup.kernels, setup.block
     hooks.split_label = setup.split_label
 

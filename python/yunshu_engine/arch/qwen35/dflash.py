@@ -192,6 +192,7 @@ class DFlashBatch(DecodeSet):
                 # a lone row's copy round runs to the fast tree's width (the lane's
                 # rule); a pack clamps each step to DRIVER_MAX_ROWS (_step_rows_inner)
                 copy_rows = tree_verify.FAST_MAX_ROWS
+            # no gate on the 16-row lane flag (spec_install copy_wide_lane): copy stays on at 8-row geometries (lead 2026-11-28)
             if copy_rows >= 3 and self.copy_rows is None:
                 # sampled and guided rows copy too: the tree verify compares through the keyed sampler / guide mask
                 self.copy_rows = CopyRows(

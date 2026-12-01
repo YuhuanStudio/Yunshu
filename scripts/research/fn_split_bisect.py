@@ -206,7 +206,7 @@ def main():
     ap.add_argument(
         "--lane",
         action="store_true",
-        help="with --serving: also convert the dense projections to lane linears (YUNSHU_QWEN4_LANE; off by default)",
+        help="with --serving: also convert the dense projections to lane linears (the served Flash-Next target keeps stock projections; this is a probe only)",
     )
     ap.add_argument(
         "--aligned",

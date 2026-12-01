@@ -126,11 +126,10 @@ def adapt_head(lm: Any) -> bool:
 def configure_lane(lm: Any, drafter: Any, block: int | None) -> tuple[dict, int | None]:
     """Keep plain decode and verify on one family-specific arithmetic.
 
-    Default: upstream's singleton qmv arithmetic; a head format upstream's fused head kernel cannot take (the 6-bit
-    head of the oQ3e pack) gets a lane LM head only (``adapt_head``), since lane dense projections measured slower
-    for MTP decode at one row (verifykern 2026-10-26). ``YUNSHU_QWEN4_LANE`` moves every dense projection to the
-    lane matmul for decode, verify and drafting alike."""
-    from yunshu_engine import settings
+    Upstream's singleton qmv arithmetic; a head format upstream's fused head kernel cannot take (the 6-bit head of the oQ3e
+    pack) gets a lane LM head only (adapt_head). Lane dense projections for decode / verify / drafting were measured
+    on Flash-Next (slicek-fn-lane-decode3, 2026-11-19, DFlash-drafted) and lost: decode prose -8.2 %, zh -11.8 %,
+    ttft_warm@70 +34.8 %; code +6.0 % did not make up for it, so the flag that selected them was deleted."""
 
     if getattr(getattr(drafter, "config", None), "target_layer_ids", None):
         from yunshu_engine.arch.qwen4.dflash import install
@@ -146,11 +145,11 @@ def configure_lane(lm: Any, drafter: Any, block: int | None) -> tuple[dict, int 
 
     head_ok = head_supported()
     kernels: dict = {"qwen4_native": True}
-    if not head_ok and not settings.get_bool("YUNSHU_QWEN4_LANE") and adapt_head(lm):
+    if not head_ok and adapt_head(lm):
         head_ok = head_supported()
         kernels["lane_head"] = True
-    if settings.get_bool("YUNSHU_QWEN4_LANE") or not head_ok:
-        kernels.update(lane_projections(lm, head=not head_ok))
+    if not head_ok:
+        kernels.update(lane_projections(lm, head=True))
         if not kernels.get("lane_linear"):
             raise RuntimeError("Qwen4 target cannot use batch-invariant plain decode")
         head_ok = head_supported()

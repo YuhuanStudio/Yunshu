@@ -118,8 +118,5 @@ def test_flash_next_skip_patterns_each_have_a_reason():
 
 def test_flash_next_dense_conversion_is_still_off_by_default_the_recorded_gap():
     """Slice K turns it on: then flip nax_linear in the architecture column and the census in the same commit."""
-    from yunshu_engine import settings
-
-    assert settings.get_bool("YUNSHU_QWEN4_LANE") is False
     matrix = json.loads((ROOT / "python/yunshu_engine/path_matrix.json").read_text())
     assert matrix["architecture_columns"]["flashnext"]["nax_linear"]["s"] == "missing"

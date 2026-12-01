@@ -3,7 +3,8 @@
 Sibling of ``blocks.kv.slot_attention`` (plain GQA over ragged slot KV). Per row and window position ``j`` the keys read
 are ``[max(0, n0 + j + 1 - window), n0 + j + 1)``: the stock causal sliding-window mask (a query sees itself and at
 most ``window - 1`` keys before it), as one stock ``sdpa_vector`` call over that slice, so a position's bits do not
-depend on the other rows. Slot KV stays full length (ring eviction is a later step). q/k/v norms are the module's own
+depend on the other rows. Slot KV stays full length (ring eviction is a later step). A shared-KV layer (Gemma-4's
+last layers) owns no keys: ``kv_source`` names the earlier layer whose slot buffers it reads. q/k/v norms are the module's own
 (Gemma-3: q/k RMSNorm; Gemma-4: q/k RMSNorm plus a scale-free v norm); absent norms are skipped. The block is chosen by
 structure (the plan probe), never by family name.
 """
@@ -45,6 +46,9 @@ class SlidingWindowAttention:
         from .attn_plain import head_counts
 
         self.n_heads, self.n_kv_heads = head_counts(module)
+        self.kv_source: int | None = (
+            None  # a shared-KV layer: the layer index whose slot buffers it reads (``kv_sources``)
+        )
 
     @classmethod
     def bind(cls, module: Any, cfg: Any, index: int = 0) -> SlidingWindowAttention:
@@ -191,43 +195,52 @@ class SlidingWindowAttention:
 
     def __call__(self, x: mx.array, spans: Any, lane: Any, cache: Any) -> mx.array:
         m = self.m
-        if getattr(m, "is_kv_shared_layer", False):
+        shared = bool(getattr(m, "is_kv_shared_layer", False))
+        if shared and self.kv_source is None:
             raise NotImplementedError(
-                "sliding_window_attention: shared-KV layers on slot KV"
+                "sliding_window_attention: a shared-KV layer needs the source layer it reads (bind it with kv_sources)"
             )
         if cache.int8:
             raise NotImplementedError("sliding_window_attention: int8 slot KV")
         B, T = len(spans.slots), spans.T
         H, HKV = self.n_heads, self.n_kv_heads
         q = lane(m.q_proj, x)
-        k = lane(m.k_proj, x)
-        v_proj = getattr(m, "v_proj", None)
-        v = (
-            lane(v_proj, x) if v_proj is not None else k
-        )  # K == V layers share the raw projection
         D = int(q.shape[-1]) // H
         q = q.reshape(B, T, H, D)
-        k = k.reshape(B, T, HKV, D)
-        v = v.reshape(B, T, HKV, D)
         if hasattr(m, "q_norm"):
             q = m.q_norm(q)
-        if hasattr(m, "k_norm"):
-            k = m.k_norm(k)
-        if hasattr(m, "v_norm"):
-            v = m.v_norm(v)
         q = q.transpose(0, 2, 1, 3)
-        k = k.transpose(0, 2, 1, 3)
-        v = v.transpose(0, 2, 1, 3)
         offsets = spans.offsets
         q = m.rope(q, offset=offsets)
-        k = m.rope(k, offset=offsets)
-        i = self.index
-        cache._buf(i, k)
-        k_buf, v_buf = cache.k[i], cache.v[i]
+        if shared:
+            # the source layer wrote this step's keys before this layer ran (it precedes every layer that shares it):
+            # read its slot buffers, own no keys
+            src = self.kv_source
+            assert src is not None
+            k_buf, v_buf = cache.k[src], cache.v[src]
+        else:
+            k = lane(m.k_proj, x)
+            v_proj = getattr(m, "v_proj", None)
+            v = (
+                lane(v_proj, x) if v_proj is not None else k
+            )  # K == V layers share the raw projection
+            k = k.reshape(B, T, HKV, D)
+            v = v.reshape(B, T, HKV, D)
+            if hasattr(m, "k_norm"):
+                k = m.k_norm(k)
+            if hasattr(m, "v_norm"):
+                v = m.v_norm(v)
+            k = k.transpose(0, 2, 1, 3)
+            v = v.transpose(0, 2, 1, 3)
+            k = m.rope(k, offset=offsets)
+            i = self.index
+            cache._buf(i, k)
+            k_buf, v_buf = cache.k[i], cache.v[i]
+            assert k_buf is not None and v_buf is not None
+            idx = spans.scatter_index(HKV, cache.cap)
+            cache.k[i] = k_buf = _scatter_rows(k_buf, idx, k)
+            cache.v[i] = v_buf = _scatter_rows(v_buf, idx, v)
         assert k_buf is not None and v_buf is not None
-        idx = spans.scatter_index(HKV, cache.cap)
-        cache.k[i] = k_buf = _scatter_rows(k_buf, idx, k)
-        cache.v[i] = v_buf = _scatter_rows(v_buf, idx, v)
         rows = []
         for b in range(B):
             s0, n0 = int(spans.slots[b]), int(spans.n0[b])
@@ -249,6 +262,19 @@ class SlidingWindowAttention:
         out = out.transpose(0, 2, 1, 3).reshape(B * T, H * D)
         result: mx.array = lane(m.o_proj, out)
         return result
+
+
+def kv_sources(layer_types: list[str], shared_layers: int) -> dict[int, int]:
+    """Layer -> the layer whose keys it reads, for a model whose last ``shared_layers`` layers share the KV of the last
+    earlier layer of their own type (Gemma-4: ``previous_kvs``); layers that own their keys are absent."""
+    n = len(layer_types)
+    first = n - shared_layers
+    if shared_layers <= 0 or first <= 0:
+        return {}
+    last_of: dict[str, int] = {}
+    for i in range(first):
+        last_of[layer_types[i]] = i
+    return {j: last_of[layer_types[j]] for j in range(first, n)}
 
 
 register("attention", SlidingWindowAttention)

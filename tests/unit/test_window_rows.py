@@ -135,15 +135,42 @@ def test_quad_k_layout_takes_the_quad_tile_not_a_per_row_fallback():
     assert row_exact_qmv.QUAD_STATS["calls"] > before
 
 
-def test_dense_linear_runs_per_row_and_is_counted():
+def test_dense_linear_the_gemv_cannot_take_runs_per_row_and_is_counted():
     mx.random.seed(5)
-    lin = nn.Linear(K, N, bias=False)
+    lin = nn.Linear(4096, 64, bias=False)  # K >= 16 N: MLX's split-K GEMV, the multi-row kernel refuses it
     lin.set_dtype(mx.bfloat16)
-    x = _x(4)
+    x = _x(4, 4096)
     want = _rows(lin, x)
     window_rows.mark(lin)
     assert mx.array_equal(_window(lin, x), want)
     assert fallbacks.counts()["window_rows_dense"]["count"] >= 1
+
+
+@pytest.mark.parametrize("t", [2, 4, 8])
+@pytest.mark.parametrize("head", [False, True])
+def test_bf16_projection_window_takes_the_multi_row_gemv_not_a_per_row_fallback(monkeypatch, t, head):
+    from yunshu_engine.kernels import row_lockstep
+
+    mx.random.seed(5)
+    calls = []
+    real = row_lockstep.rows_matmul
+    monkeypatch.setattr(row_lockstep, "rows_matmul", lambda *a, **k: calls.append(a[1].shape) or real(*a, **k))
+    if head:
+        mod = nn.Embedding(N, K)
+        mod.set_dtype(mx.bfloat16)
+        one = lambda x: mod.as_linear(x)  # noqa: E731
+    else:
+        mod = nn.Linear(K, N, bias=False)
+        mod.set_dtype(mx.bfloat16)
+        one = mod
+    x = _x(t)
+    want = mx.concatenate([one(x[:, i : i + 1]) for i in range(t)], axis=1)
+    window_rows.mark(mod)
+    with window_rows.window():
+        got = one(x)
+    assert mx.array_equal(got, want).item()
+    assert calls, "the multi-row GEMV did not run"
+    assert "window_rows_dense" not in fallbacks.counts()
 
 
 def _attn_inputs(t, s=300, heads=8, kv_heads=2, d=128):

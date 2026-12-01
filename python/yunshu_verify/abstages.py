@@ -117,6 +117,15 @@ class ExtraStages(StageHost):
         got = evs[-1].get("kernel_fallbacks") if evs else None
         return None if got is None else list(got)
 
+    def arm_declares_layers(self, arm: str) -> bool:
+        """True when the arm's server logged the per-layer block declaration (``Layer blocks (...)``, MODM P0)."""
+        evs = [
+            e
+            for e in (self.rounds_state.get(0, {}).get("capture") or [])
+            if e["t"] == "arm" and e.get("arm") == arm
+        ]
+        return bool(evs and evs[-1].get("layer_declared"))
+
     def engagement_failures(self, need_arm: bool = False) -> list[str] | None:
         """Why the candidate did not run the path ``--engaged`` names (``log:REGEX`` lines in its server log, ``spec:MODE`` of its
         runner), read from the round-0 arm session. None when ``need_arm`` and that session has not recorded yet (nothing to judge)."""
@@ -160,6 +169,13 @@ class ExtraStages(StageHost):
                     set(cast("list[str]", kinds["cand"]))
                     - set(cast("list[str]", kinds["base"]))
                 )
+                if not self.arm_declares_layers("base"):
+                    skipped = [k for k in new if k.startswith("layer_native:")]
+                    if skipped:  # a base from before the declaration emits none: nothing to compare, noted not failed
+                        nums["layer_native_skipped"] = (
+                            "base declares no layers (pre-P0 tree): not compared: " + ", ".join(skipped)
+                        )
+                        new = [k for k in new if k not in skipped]
                 if new:
                     fail.append(
                         f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)"

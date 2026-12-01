@@ -39,10 +39,6 @@ MANIFEST: dict[F, Support] = {
 
 from ..manifest import Block as B
 
-_PENDING = (
-    "same structure, not yet adopted: wire the shared block (arch_blocks outlier)"
-)
-
 # model_type -> (automatic speculative choice, the same-commit A/B run that measured it); read by spec_select.
 MEASURED_DRAFT: dict[str, tuple[str, str]] = dict.fromkeys(
     QWEN4_MODEL_TYPES,
@@ -53,9 +49,19 @@ MEASURED_DRAFT: dict[str, tuple[str, str]] = dict.fromkeys(
 )
 
 BLOCKS: dict[B, Support] = {
-    B.LANE_MATMUL: no(_PENDING),
-    B.FUSED_SWIGLU_XSUM: no(_PENDING),
-    B.ATTN_PREP: no(_PENDING),
+    B.LANE_MATMUL: no(
+        "measured exclusion: lane projections for the dense mixers lost the paired run slicek-fn-lane-decode3 (2026-11-19, "
+        "DFlash-drafted: decode prose -8.2 %, zh -11.8 %, ttft_warm@70 +34.8 %); the lane matmul is not faster than the "
+        "singleton qmv at the Flash-Next dense shapes. Re-measure against the MTP default only with a new kernel"
+    ),
+    B.FUSED_SWIGLU_XSUM: no(
+        "structural exclusion (not a paired measurement): SiLU * up is fused inside expert_gateup for the routed and the shared "
+        "expert, and the xsum variant only feeds the Qwen3.5 verify_qmm lane, which no Flash-Next layer calls"
+    ),
+    B.ATTN_PREP: no(
+        "structural exclusion (not a paired measurement): QSA attention prepares its q / k / v, indexer keys and block "
+        "summaries inside its own chain kernels; the packed Qwen3.5 prep kernel has no QSA layout"
+    ),
     B.INT8_KV: no("Flash-Next serves bf16 KV only"),
     B.SLOT_KV: no("rows keep their own caches"),
     B.FUSED_HEADS: yes(),

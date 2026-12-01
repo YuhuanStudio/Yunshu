@@ -33,21 +33,13 @@ def test_default_keeps_upstream_arithmetic(monkeypatch):
         "lane_projections",
         lambda lm, head: calls.append(head) or {"lane_linear": 3},
     )
-    settings.set_override("YUNSHU_QWEN4_LANE", False)
     kernels, block = qwen4_mtp.configure_lane(FakeLM(True), object(), None)
     assert kernels == {"qwen4_native": True} and block == 2 and calls == []
 
 
-def test_flag_converts_dense_and_keeps_the_upstream_head(monkeypatch):
-    calls = []
-    monkeypatch.setattr(
-        qwen4_mtp,
-        "lane_projections",
-        lambda lm, head: calls.append(head) or {"lane_linear": 3},
-    )
-    settings.set_override("YUNSHU_QWEN4_LANE", True)
-    kernels, _ = qwen4_mtp.configure_lane(FakeLM(True), None, 4)
-    assert kernels["lane_linear"] == 3 and calls == [False]
+def test_the_dense_lane_flag_is_gone():
+    """slicek-fn-lane-decode3 (2026-11-19) measured it slower on Flash-Next: the experimental flag was deleted."""
+    assert "YUNSHU_QWEN4_LANE" not in settings.REGISTRY
 
 
 def test_unreadable_head_turns_the_lane_on_with_the_head(monkeypatch):
@@ -66,14 +58,12 @@ def test_unreadable_head_turns_the_lane_on_with_the_head(monkeypatch):
         return {"lane_linear": 5, "head": head}
 
     monkeypatch.setattr(qwen4_mtp, "lane_projections", convert)
-    settings.set_override("YUNSHU_QWEN4_LANE", False)
     kernels, _ = qwen4_mtp.configure_lane(lm, None, None)
     assert kernels["lane_linear"] == 5 and kernels["head"] is True
 
 
 def test_refuses_when_the_lane_cannot_take_an_unsupported_head(monkeypatch):
     monkeypatch.setattr(qwen4_mtp, "lane_projections", lambda lm, head: {})
-    settings.set_override("YUNSHU_QWEN4_LANE", False)
     with pytest.raises(RuntimeError, match="batch-invariant plain decode"):
         qwen4_mtp.configure_lane(FakeLM(False), None, None)
 

@@ -2800,7 +2800,7 @@ class YunshuAPCManager(APCManager):
             # even when another group began prefill before publication.
             gen = self._generation if _generation is None else _generation
             is_head = _prefix_id(token_ids) in self._head_prefixes
-        self._supersede(token_ids, extra_hash, gen)
+        self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
         # Retained anchors give up their own rows before the copy below is made, the way
         # the superseded checkpoints they replace were freed before it: re-point them at the
         # incoming cache (a view, no copy) and again at the stored copy once it exists.
@@ -2883,7 +2883,9 @@ class YunshuAPCManager(APCManager):
             gen = self._generation if _generation is None else _generation
         self._supersede(token_ids, extra_hash, gen)
 
-    def _supersede(self, token_ids, extra_hash: int, gen: int) -> None:
+    def _supersede(
+        self, token_ids, extra_hash: int, gen: int, decode_tail: bool = False
+    ) -> None:
         """Thin the checkpoints of earlier requests that are prefixes of this one.
 
         A longer checkpoint makes the earlier ones redundant for a linear follow-up, but an
@@ -2946,6 +2948,14 @@ class YunshuAPCManager(APCManager):
                 if _sequence_hash(tokens[:n], extra_hash, self.block_size) == key:
                     chain[key] = n
         keep = set(thin_chain(chain, len(tokens)))
+        if decode_tail and chain:
+            # a reply cache (prompt + reply, off the grid) restores only a prompt that continues its reply, so it does not cover
+            # the prompt-end checkpoint of the request it answers: an identical re-ask restores that checkpoint (12288 of a
+            # 12507-token prompt), not the older anchor the thinning would leave (10240)
+            newest = max(chain, key=chain.__getitem__)
+            if newest not in keep:
+                keep.add(newest)
+                _engagement.count("apc_decode_tail_kept_prompt_checkpoint")
         hit = self._last_hit
         if (
             hit is not None
@@ -2987,6 +2997,7 @@ class YunshuAPCManager(APCManager):
         if self.warm is not None:
             dropped += self.warm.supersede(tokens, extra_hash, gen, held)
         if dropped:
+            _engagement.count("apc_evicted_superseded", dropped)
             logger.debug("APC: superseded %d earlier checkpoint(s)", dropped)
 
     def _resident_bytes_locked(self) -> int:

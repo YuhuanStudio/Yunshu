@@ -56,3 +56,33 @@ def test_gathered_kernel_still_requires_n_multiple_of_8():
 
     assert ok(16) is True
     assert ok(12) is False
+
+
+def test_two_and_three_bit_gather_equals_gather_qmm_and_the_served_gate_refuses_them():
+    # the header had load_vector for 2 / 3 bits but no qdot branch (the dot stayed 0): the gather rule never routed those
+    # widths here (_BITS is 4/5/6/8), so no served path hit it; the transcription now matches stock for blocks/mlp_experts
+    import mlx.core as mx
+    import mlx.nn as nn
+    import pytest
+    from mlx_lm.models.switch_layers import SwitchLinear
+
+    assert 2 not in gather._BITS and 3 not in gather._BITS
+    if not mx.metal.is_available():
+        pytest.skip("Metal kernels")
+    for bits, group in ((2, 64), (3, 32)):
+        mx.random.seed(1)
+        sl = SwitchLinear(512, 512, 8, bias=False)
+        sl.set_dtype(mx.bfloat16)
+        holder = nn.Module()
+        holder.sl = sl
+        nn.quantize(holder, group_size=group, bits=bits)
+        lin = holder.sl
+        mx.eval(lin.parameters())
+        x = mx.random.normal((3, 512)).astype(mx.bfloat16)
+        rhs = mx.array([1, 5, 2, 7, 0, 3], dtype=mx.uint32)
+        want = mx.gather_qmm(
+            x[:, None, None, :], lin.weight, lin.scales, lin.biases,
+            rhs_indices=rhs.reshape(3, 2), transpose=True, group_size=group, bits=bits,
+        ).reshape(6, 512)
+        got = gather.gather_qmv(lin, x, rhs, 2)
+        assert mx.array_equal(got, want), f"bits={bits}"

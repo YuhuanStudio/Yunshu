@@ -43,9 +43,6 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
   [Round driver](ROUND_DRIVER.md#row-invariant-decode-windows-on-the-generic-layer)). DeepSeek-V4 and GLM-5.3 caches
   roll back by transaction (a pooled cache always runs in one), so they draft too. The checkpoint's own heads are
   loaded only on request (`YUNSHU_GENERIC_HEAD`, `off` by default): DeepSeek-V4-Flash's DSpark head and GLM-5.3's MTP head.
-- Experimental: `YUNSHU_QWEN4_LANE`
-  (Flash-Next dense projections as the row-invariant lane matmul: extra verify rows stop multiplying dense traffic).
-  Experimental flags may be removed after measurement.
 - Counters: `GET /v1/yunshu/spec-decode`, Prometheus `yunshu_spec_decode_*`, and per-request
   `x_yunshu.speculative`.
 

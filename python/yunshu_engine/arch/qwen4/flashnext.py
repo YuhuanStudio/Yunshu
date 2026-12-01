@@ -738,7 +738,6 @@ class FlashNextHead:
         self.lm = language_model
         self.embed = language_model.model.embed_tokens
         self.logits = logits_fn
-        self.vocab = None  # no reduced draft vocabulary on this head
         self.caches: dict[
             int, list
         ] = {}  # id(row) -> its head cache (rows in the decode batch)
@@ -746,8 +745,21 @@ class FlashNextHead:
         self.slots = _HeadArrays(self)
         self.pack_rows = PACK_ROWS  # rows x window one fused-kernel pack holds (the driver caps copy runs by it)
 
+    @property
+    def vocab(self):
+        """The lane's reduced-vocabulary greedy readout (draft_vocab.py), when the engine installed one."""
+        return getattr(self.drafter, "_draft_vocab", None)
+
     def make_cache(self) -> list:
         return cast(list, self.drafter.make_cache())
+
+    def _greedy(self, mixed: mx.array, single: bool) -> mx.array:
+        """Greedy token ids [R] (int32) of mixed head states ``[R, D]``: the reduced vocabulary when one row drafts
+        (it is kept for one request), else the full head."""
+        vocab = self.vocab
+        if vocab is not None and single:
+            return cast(mx.array, vocab.argmax(mixed).astype(mx.int32))
+        return mx.argmax(self._mix_logits(mixed), axis=-1).astype(mx.int32)
 
     def _mix_logits(self, mixed: mx.array) -> mx.array:
         """Logits of the head's mixed output ``[R, D]``."""
@@ -755,9 +767,8 @@ class FlashNextHead:
 
     def readout(self, hidden: mx.array, single: bool = False) -> mx.array:
         """Greedy token ids [R] (int32) of head HC states ``hidden`` [R, hc * D]."""
-        del single
         mixed = self.drafter.hyper_connection_mixer(hidden[None])[0]
-        return mx.argmax(self._mix_logits(mixed), axis=-1).astype(mx.int32)
+        return self._greedy(mixed, single)
 
     def _step(
         self,
@@ -974,6 +985,7 @@ class FlashNextHead:
         arrays; chain entries are written past ``hn`` and cut by the next absorb."""
 
         def step(j, lrows, hid, tok):
+            single = len(lrows) == 1 and len(self.rows) == 1
             if self._fused_ok():
                 caches = [self.caches[id(r)] for r in lrows]
                 for cache, r in zip(caches, lrows, strict=True):
@@ -984,9 +996,7 @@ class FlashNextHead:
                     hid[:, None],
                     [r.req.rope_delta for r in lrows],
                 )
-                return state[:, 0], mx.argmax(
-                    self._mix_logits(mixed[:, 0]), axis=-1
-                ).astype(mx.int32)
+                return state[:, 0], self._greedy(mixed[:, 0], single)
             states, toks = [], []
             for i, r in enumerate(lrows):
                 cache = self.caches[id(r)]
@@ -998,9 +1008,7 @@ class FlashNextHead:
                     r.req.rope_delta,
                 )
                 states.append(state[0, 0])
-                toks.append(
-                    mx.argmax(self._mix_logits(mixed[0]), axis=-1).astype(mx.int32)
-                )
+                toks.append(self._greedy(mixed[0], single))
             return mx.stack(states), mx.concatenate(toks)
 
         return draft_chain(
@@ -1008,7 +1016,9 @@ class FlashNextHead:
             heads,
             depths,
             first,
-            lambda hid, _rows: self.readout(hid),
+            lambda hid, lrows: self.readout(
+                hid, len(lrows) == 1 and len(self.rows) == 1
+            ),
             step,
         )
 

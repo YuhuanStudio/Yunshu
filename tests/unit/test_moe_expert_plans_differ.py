@@ -15,10 +15,8 @@ def test_qwen35_gather_reads_given_indices_and_never_picks():
     for path in GATHERS:
         text = path.read_text()
         assert "simd_topk" not in text, path
-        assert (
-            '"rhs"' in text
-            and "def fused_switch(switch_mlp, x: mx.array, indices" in text
-        ), path
+        assert "def fused_switch" not in text, path  # deleted: no caller; the verify experts are gather_qmv's callers only
+        assert '"rhs"' in text and "def gather_qmv(linear, x: mx.array, rhs" in text, path
 
 
 def _fn_source(name: str) -> str:
@@ -38,5 +36,5 @@ def test_router_expert_gateup_and_expert_down_y_exist_and_stay_off_the_gather_pa
     for name in ("router", "expert_gateup", "expert_down_y"):
         body = _fn_source(name)
         assert body.startswith("def "), name
-        assert "fused_switch" not in body and "moe_verify_gather" not in body, name
+        assert "gather_qmv" not in body and "moe_verify_gather" not in body, name
     assert "moe_verify_gather" not in FN.read_text()

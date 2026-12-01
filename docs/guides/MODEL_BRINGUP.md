@@ -34,7 +34,7 @@ whose module-level declarations are read through `python/yunshu_engine/arch/regi
 names come from the registry's `model_type` values, the installed `mlx_vlm` / `mlx_lm` model directories (the test
 needs `mlx_vlm`, so it is skipped where that is absent), and a few stems (`STEMS`, line 42). Modules whose job is one
 family are exempt by path (`FAMILY_OWNED`, line 27: `arch/`, `_vendor/`, `kernels/`, `blocks/`, `round_driver/`,
-`qwen4_*`, ...). Everything else is listed in `ALLOW` (line 49, 33 files, each with a reason).
+`qwen4_*`, ...). Nothing else is allowed: `ALLOW` is empty and stays empty.
 The allowlist is shrink-only: a new reference fails, and so does a stale entry (`test_family_references_outside_the_registry_only_shrink`,
 line 233). Adding a family therefore means declaring it in its arch package and asking the registry, not adding a
 branch in engine code. A new entry in `ALLOW` needs a reason and a reviewer's reason to exist.
@@ -337,8 +337,8 @@ before quoting it.
 
 ## 5. Open items in the code
 
-- The family guard's `FAMILY_OWNED` list and `ALLOW` (33 files) are still large; the `ALLOW` totals only go down. Each
-  entry names the file's remaining reason (for example `message_adapter.py`, `model_manager.py`).
+- The family guard's `FAMILY_OWNED` list is still large and `KERNEL_ALLOW` still names 19 kernel files with Qwen3.5 /
+  Flash-Next classes; both only go down.
 - A new `Feature` needs a `LayerCaps` field in `caps_view` (`arch/manifest.py`) and a check in `test_arch_manifest.py`;
   otherwise the manifest and the layer can drift apart without a failing test.
 - `YUNSHU_GENERIC_HEAD` is a stable opt-in option (default `off` by the measurement above); whether it becomes the

@@ -290,9 +290,82 @@ def test_a_shared_kv_layer_binds_and_runs_its_own_forward_natively():
     attn.is_kv_shared_layer = True
     block = registry.bind("attention", "sliding_window_attention", attn, cfg)
     x = mx.random.normal((1, 3, 64))
-    assert block.native(x, "causal", KVCache())  # binds (no raise); the slot decode alone refuses a shared layer
+    assert block.native(
+        x, "causal", KVCache()
+    )  # binds (no raise); the slot decode alone refuses a shared layer
     with pytest.raises(NotImplementedError, match="shared-KV"):
         block(x[0], None, None, None)
+
+
+@pytest.mark.parametrize("T", [1, 3])
+def test_a_shared_kv_layer_reads_its_sources_slot_keys(T):
+    """Gemma-4's last layers own no keys: bound with ``kv_source`` the block reads the source layer's slot buffers and its
+    rows equal the module's own shared-KV call over the same window keys (bit for bit at T == 1, row independent)."""
+    from mlx_lm.models.cache import KVCache
+    from mlx_vlm.models.gemma4 import language as lang
+
+    from yunshu_engine.blocks.attn_window import kv_sources
+
+    assert kv_sources(
+        ["sliding_attention", "full_attention", "sliding_attention", "full_attention"],
+        2,
+    ) == {
+        2: 0,
+        3: 1,
+    }
+    assert kv_sources(["full_attention"] * 2, 0) == {}
+    src, cfg = _gemma4()
+    shared = lang.Attention(cfg, 0, kv_shared_only=True)
+    mx.eval(shared.parameters())
+    shared.is_kv_shared_layer = True
+    source = registry.bind(
+        "attention", "sliding_window_attention", RowExact(src), cfg, 0
+    )
+    sharer = registry.bind(
+        "attention", "sliding_window_attention", RowExact(shared), cfg, 1
+    )
+    sharer.kv_source = 0
+    lens = [7, 3]
+    pres = [_x(n, 10 + n)[None] for n in lens]
+    xs = [_x(T, 40 + i) for i in range(2)]
+    slots = _slots_with_prefix(src, pres)
+    slots.k, slots.v = (
+        slots.k + [None],
+        slots.v + [None],
+    )  # a second layer that never owns keys
+    plan = KVPlan.make([0, 1], lens, T)
+    plan.offsets = mx.array(lens, dtype=mx.int32)
+    x = mx.concatenate(xs)
+    source(x, plan, row_lane(T), slots)  # the source layer writes this step's keys
+    got = sharer(x, plan, row_lane(T), slots).reshape(2, T, -1)
+    mx.eval(got)
+    assert slots.k[1] is None
+    for b in range(2):
+        full = KVCache()
+        src(pres[b], mask="causal", cache=full)
+        src(xs[b][None], mask=_window_mask(lens[b], T, WINDOW), cache=full)
+        rows = []
+        for j in range(T):
+            n = lens[b] + j
+            keep = max(0, n + 1 - WINDOW)
+            kv = (full.keys[:, :, keep : n + 1], full.values[:, :, keep : n + 1])
+            rows.append(
+                _first(
+                    shared(xs[b][None, j : j + 1], None, None, shared_kv=kv, offset=n)
+                )
+            )
+        ref = mx.concatenate(rows, axis=1)[0]
+        mx.eval(ref)
+        if T == 1:
+            assert mx.array_equal(got[b], ref).item(), f"row {b} differs"
+        assert mx.allclose(got[b], ref, atol=1e-6).item()
+    alone = _slots_with_prefix(src, [pres[1]])
+    alone.k, alone.v = alone.k + [None], alone.v + [None]
+    p1 = KVPlan.make([0], [lens[1]], T)
+    p1.offsets = mx.array([lens[1]], dtype=mx.int32)
+    source(xs[1], p1, row_lane(T), alone)
+    one = sharer(xs[1], p1, row_lane(T), alone).reshape(1, T, -1)
+    assert mx.array_equal(one[0], got[1]).item()
 
 
 def test_the_window_is_found_under_every_config_name_families_use():

@@ -219,14 +219,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_sdpa_chunk.py::test_install_wraps_and_rebinds", "tests/unit/test_sdpa_chunk.py::test_install_is_off_by_default_even_on_pre_nax"]
 
 [[exclude]]
-id = "setting:YUNSHU_QWEN4_LANE=*"
-kind = "unit-tested"
-reason = "the lane flag converts dense layers only when on and keeps upstream arithmetic by default"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_qwen4_lane.py::test_flag_converts_dense_and_keeps_the_upstream_head", "tests/unit/test_qwen4_lane.py::test_default_keeps_upstream_arithmetic"]
-
-[[exclude]]
 id = "setting:YUNSHU_GRAMMAR_PREWARM=*"
 kind = "unit-tested"
 reason = "the grammar tokenizer prewarm runs in the background when on and is skipped when off"
@@ -678,6 +670,14 @@ kind = "unimplemented-gap"
 reason = "audit 2026-11-16: test_dflash_flash_next_driver_wiring checks isinstance and attributes only; no Flash-Next DFlash row drafts or verifies in any named test"
 owner = "line-verify2"
 expires = 2027-01-31
+
+[[exclude]]
+id = "feature:draft_vocab@arch:flashnext"
+kind = "unit-tested"
+reason = "The named unit tests run the shared Flash-Next draft-vocab install on a tiny Flash-Next model; the real-checkpoint A/B fixmodm7-fn-draftvocab (identity + speed, PASS, decode:prose dropped as underpowered) is the serving evidence, not a coverage cell yet."
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_draft_vocab_flashnext.py::test_an_8_bit_affine_head_installs_a_reduced_readout", "tests/unit/test_draft_vocab_flashnext.py::test_a_6_bit_head_keeps_the_full_readout"]
 
 [[exclude]]
 id = "feature:draft_vocab@batch"
@@ -5102,6 +5102,14 @@ reason = "shared MSL source builders of the GDN prework / decode / verify kernel
 owner = "line-modm"
 expires = 2027-01-31
 tests = ["tests/unit/test_gdn_msl.py::test_rendered_sources_are_the_recorded_byte_identical_kernels"]
+
+[[exclude]]
+id = "setting:YUNSHU_FUSED_EXPERTS=*"
+kind = "unit-tested"
+reason = "experimental: the kernels are tested bit-equal to SwitchGLU and own/release by the unit tests; the real-model value is measured by the fixmodm-fusedexp-* paired A/B runs"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_mlp_experts.py::test_owned_switch_takes_the_kernels_and_releases"]
 
 [[exclude]]
 id = "feature:budget_marker_strip@ocr"

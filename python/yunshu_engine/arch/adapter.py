@@ -5,8 +5,8 @@ Frozen data only; no mlx import at module level. ``round_driver/composed.py::Com
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -49,6 +49,9 @@ class FamilyAdapter:
     exclusive: bool = (
         False  # refuses a model another adapter claims (today: Flash-Next)
     )
+    serves: Mapping[tuple[str, str], str] = field(
+        default_factory=dict
+    )  # (block, kind) -> what runs it when no plan-bound block does: the family's own forward through shared kernel installs
 
     @property
     def caps(self) -> Any:

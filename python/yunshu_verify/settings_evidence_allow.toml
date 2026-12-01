@@ -217,10 +217,6 @@ name = "YUNSHU_QUANT_CONFIG"
 reason = "in-memory affine quantization config: quant-mode cells cover the mode, not the config value"
 
 [[allow]]
-name = "YUNSHU_QWEN4_LANE"
-reason = "Flash-Next experimental kernel option (decide= pending): judged by FN ab stages when changed"
-
-[[allow]]
 name = "YUNSHU_SPEC_COPY_ROWS"
 reason = "speculative option with a built-in default: spec on == spec off cells run the default; the variant is an ab candidate, no standing cell"
 
@@ -251,3 +247,7 @@ reason = "multi-model / loading option: asserted by the multi-model unit tests a
 [[allow]]
 name = "YUNSHU_YARN_FACTOR"
 reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_FUSED_EXPERTS"
+reason = "experimental option measured by the paired fixmodm-fusedexp-* A/B runs (candidate env), not a standing cell; it gets a cell or is deleted when those verdicts land"

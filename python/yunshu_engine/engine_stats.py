@@ -108,6 +108,9 @@ class StatsMixin:
                 logger.debug("phase counts unavailable", exc_info=True)
         from . import fallbacks
 
+        layer_blocks = getattr(runner, "layer_blocks", None)
+        if layer_blocks:
+            stats["layer_blocks"] = layer_blocks  # per plan kind: block / served / native (reason) and the layer count
         stats["fallbacks"] = fallbacks.counts()  # silent-fallback rule: counted, next to the logged first one
         snap = self.apc_snapshot()
         if snap is not None:

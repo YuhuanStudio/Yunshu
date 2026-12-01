@@ -7,7 +7,14 @@ from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import LANE_CODES, MAX_ROWS, QDOT_HEADER, by_rows, count, kernel
+from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import (
+    LANE_CODES,
+    MAX_ROWS,
+    QDOT_HEADER,
+    by_rows,
+    count,
+    kernel,
+)
 
 _ROUTER = r"""
   // one simdgroup per expert: lane l reads 8 consecutive inputs at a time, 256 apart; rows in order
@@ -162,7 +169,7 @@ _EXPERT_DOWN_Y = r"""
 
 
 # Any MLX affine width: a lane reads VPT codes a step (MLX's qmv_fast widths) from its rows' bit streams.
-_AFFINE_EXPERTS = LANE_CODES + r"""
+AFFINE_EXPERTS = LANE_CODES + r"""
 // RPS gate and up rows from ``first`` over K inputs: per lane step, a dot of VPT codes, then scale and bias
 template <int BITS, int GSZ, int K, int RPS>
 inline void gateup_rows(const device uint32_t* GWp, const device uint32_t* UWp, const device bfloat* GSp,
@@ -356,7 +363,7 @@ def expert_gateup(x: mx.array, logits: mx.array, top_k: int, experts: int, gate:
         run, formats = kernel(*by_rows(name, src, rows), names, ["ACT", "PICK", "WTS"]), []
     else:
         name, src = ("qa_expert_gateup_slots", _slot_source(_EXPERT_GATEUP_Q)) if sm else ("qa_expert_gateup", _EXPERT_GATEUP_Q)
-        run = kernel(name, src, names, ["ACT", "PICK", "WTS"], header=QDOT_HEADER + _AFFINE_EXPERTS)
+        run = kernel(name, src, names, ["ACT", "PICK", "WTS"], header=QDOT_HEADER + AFFINE_EXPERTS)
         formats = [("WB", wb), ("WG", wg), ("SWB", swb), ("SWG", swg)]
     return tuple(run(inputs=[x, logits, gate.weight, gate.scales, gate.biases, up.weight, up.scales, up.biases,
                                 sg.weight, sg.scales, sg.biases, su.weight, su.scales, su.biases,
@@ -388,7 +395,7 @@ def expert_down_y(
             raise ValueError("expert_down_y: the 4-bit group-32 kernel takes 8 dims a simdgroup")
         run, formats = kernel(*by_rows("q4_expert_down_y", _EXPERT_DOWN_Y, rows), names, ["Y"]), []
     else:
-        run = kernel("qa_expert_down_y", _EXPERT_DOWN_Y_Q, names, ["Y"], header=QDOT_HEADER + _AFFINE_EXPERTS)
+        run = kernel("qa_expert_down_y", _EXPERT_DOWN_Y_Q, names, ["Y"], header=QDOT_HEADER + AFFINE_EXPERTS)
         formats = [("WB", wb), ("WG", wg), ("SWB", swb), ("SWG", swg), ("DPS", dps)]
     return run(inputs=[act, picks, down.weight, down.scales, down.biases, shared.weight, shared.scales,
                           shared.biases, count(rows)],

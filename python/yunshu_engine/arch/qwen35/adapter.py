@@ -121,4 +121,9 @@ ADAPTER = FamilyAdapter(
     aligned_spans=True,
     scoring_span=None,
     exclusive=False,
+    serves={
+        ("attention", "gated_delta"): "the GDN window / split kernels installed on the linear-attention module (blocks.gdn_window, gdn_split)",
+        ("mlp", "swiglu_dense"): "the lane projections and fused SwiGLU installed on the model's own MLP (blocks.linear, fused_swiglu_xsum)",
+        ("mlp", "routed_moe"): "blocks.mlp_routed RoutedMoE rows through the packed forward",
+    },
 )

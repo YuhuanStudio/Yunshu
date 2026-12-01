@@ -52,6 +52,17 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
             weights = {k: v for k, v in weights.items() if not is_ple_scale(k)}
         return weights
 
+    def draft_full_readout(self, lm):
+        """Full-vocabulary argmax of a head's mixed state ``[R, D]`` (the reduced draft vocabulary's fallback)."""
+        import mlx.core as mx
+
+        from yunshu_engine.arch.qwen4.flashnext import head_logits
+
+        def readout(mixed):
+            return mx.argmax(head_logits(lm, mixed), axis=-1)
+
+        return readout
+
     def register_gdn_flavor(self) -> None:
         """The shared GDN kernels patch Flash-Next classes only after this ran (logged: engagement evidence)."""
         from yunshu_engine.arch.qwen4 import family

@@ -44,7 +44,7 @@ def main() -> None:
     ap.add_argument(
         "--serving",
         action="store_true",
-        help="configure the model as serving does (needs YUNSHU_QWEN4_LANE=1 in the environment): lane projections, "
+        help="configure the model as serving does: "
         "NAX prefill, split-invariant prefill; the model_call path then runs each span in its prefill scope",
     )
     a = ap.parse_args()

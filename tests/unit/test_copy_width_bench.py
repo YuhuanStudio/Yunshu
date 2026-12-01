@@ -1,5 +1,6 @@
 import importlib
 import json
+import sys
 
 import pytest
 
@@ -30,7 +31,7 @@ def fake_bench(tmp_path, monkeypatch):
     monkeypatch.setattr(module.signal, "signal", lambda *a: None)
     output = tmp_path / "sweep.jsonl"
     monkeypatch.setattr(
-        module.sys,
+        sys,
         "argv",
         ["bench", "--output", str(output), "--rows", "8", "16", "--reps", "1"],
     )
@@ -64,51 +65,6 @@ def test_interrupt_closes_only_the_server_started_by_this_arm(tmp_path, monkeypa
     with pytest.raises(SystemExit):
         module.main()
     assert killed == [8]
-
-
-def test_policy_comparison_records_separate_fixed_and_cost_arms(tmp_path, monkeypatch):
-    module, killed, output = fake_bench(tmp_path, monkeypatch)
-    curve = tmp_path / "curve.jsonl"
-    curve.write_text("{}\n")
-    log = tmp_path / "server.log"
-    log.write_text("Speculative decoding: mtp\nCopy cost policy: test curve\n")
-    monkeypatch.setattr(module.bench, "part_decode", lambda *args: None)
-    monkeypatch.setattr(module.bench.subprocess, "Popen", module.bench.subprocess.Popen)
-    module.sys.argv += ["--cost-curve", str(curve), "--compare-policy"]
-    assert module.main() == 0
-    assert killed == [8, 8, 16, 16]
-    records = [json.loads(line) for line in output.read_text().splitlines()]
-    arms = [row for row in records if "rc" in row]
-    assert [bool(row["cost_curve"]) for row in arms] == [False, True, False, True]
-    assert all(row["rc"] == 0 for row in arms)
-
-
-def test_builtin_policy_is_research_only_and_its_marker_is_required(
-    tmp_path, monkeypatch
-):
-    module, _, output = fake_bench(tmp_path, monkeypatch)
-    server = module.bench.Srv
-
-    def research_server(engine, env, tag):
-        assert "YUNSHU_SPEC_COPY_COST" not in env
-        obj = server(engine, env, tag)
-        obj.log.write_text(
-            "Speculative decoding: mtp\nCopy cost policy: builtin research table\n"
-        )
-        return obj
-
-    monkeypatch.setattr(module.bench, "Srv", research_server)
-    monkeypatch.setattr(module.bench, "part_decode", lambda *args: None)
-    monkeypatch.setattr(module.bench.subprocess, "Popen", module.bench.subprocess.Popen)
-    module.sys.argv += ["--builtin-costs"]
-    assert module.main() == 0
-    records = [json.loads(line) for line in output.read_text().splitlines()]
-    assert [r["cost_policy"] for r in records if "rc" in r] == [
-        "fixed",
-        "builtin",
-        "fixed",
-        "builtin",
-    ]
 
 
 def test_bind_race_retry_owns_cleanup_and_requires_own_post_bind_log(

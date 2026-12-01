@@ -514,7 +514,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                 rx: bool(re.search(rx, text)) for rx in arm.get("engaged_logs") or []
             }
             fallbacks = sorted(
-                set(re.findall(r"Kernel fallback \((\w+)\)", text))
+                set(re.findall(r"Kernel fallback \(([\w:]+)\)", text))
             )  # yunshu_engine.fallbacks.record, logged once per kind
             out(
                 {
@@ -524,6 +524,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                     "load_s": round(load_s, 2),
                     "log_matches": matches,
                     "kernel_fallbacks": fallbacks,
+                    "layer_declared": "Layer blocks (" in text,  # a tree before MODM P0 declares none
                     "hostmem": ctx.notes.get("hostmem", []),
                 }
             )

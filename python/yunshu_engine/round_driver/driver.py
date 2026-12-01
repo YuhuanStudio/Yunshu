@@ -1086,6 +1086,14 @@ class RoundDriver:
             row.hit,
         )
 
+    @staticmethod
+    def _store_dropped(reason: str, it: Item) -> None:
+        """A planned APC checkpoint that was not stored for a reason that is not a plan decision (X-Yunshu-Cache-Store off, no
+        cache for the row and the APC's own declines are not drops): ``apc_store_dropped_<reason>`` in
+        /v1/yunshu/status ``optimizations`` and one debug line."""
+        engagement.count(f"apc_store_dropped_{reason}")
+        logger.debug("APC checkpoint at %d dropped: %s", it.end, reason)
+
     def _store_checkpoint(
         self, row: _Row, end: int, snap: tuple[list, list] | None = None
     ) -> None:
@@ -1116,6 +1124,7 @@ class RoundDriver:
                     expert_stream.LAYER_MAJOR["declined"] += 1
             except Exception as exc:
                 expert_stream.LAYER_MAJOR["skipped"] += 1
+                engagement.count("apc_store_dropped_store_failed")
                 logger.warning("APC checkpoint store failed", exc_info=True)
                 fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
             return
@@ -1130,6 +1139,7 @@ class RoundDriver:
             if defer and apc not in self._deferred_apcs:
                 self._deferred_apcs.append(apc)
         except Exception as exc:
+            engagement.count("apc_store_dropped_store_failed")
             fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
             logger.warning("APC checkpoint store failed", exc_info=True)
         finally:
@@ -2230,8 +2240,13 @@ class RoundDriver:
             heads = {id(e[0]): o for e, o in zip(live, outs, strict=True)}
         tm.mark("head")
         for it in items:
-            if it.end in it.row.ckpts and not it.row.finished:
-                snap = snaps.get(id(it)) if entry is None else None
+            snap = snaps.get(id(it)) if entry is None else None
+            # a snapshot taken inside this layer-major step is stored even if the row ended at its first token (max_tokens 1:
+            # _emit has finished it); only a checkpoint read from the live cache needs a row still running
+            if it.end in it.row.ckpts and snap is None and it.row.finished:
+                # nothing to read the checkpoint from (the live cache has moved on or the row left): counted, never silent
+                self._store_dropped("row_finished", it)
+            if it.end in it.row.ckpts and (snap is not None or not it.row.finished):
                 if snap is None:
                     self._store_checkpoint(it.row, it.end)
                 elif all(c is not None for c in snap["clones"]):
@@ -2241,6 +2256,7 @@ class RoundDriver:
                     )
                 else:
                     expert_stream.LAYER_MAJOR["skipped"] += 1
+                    self._store_dropped("snapshot_missing", it)
                     logger.error(
                         "APC checkpoint at %d skipped: a layer snapshot is missing",
                         it.end,

@@ -5,7 +5,6 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
-from yunshu_engine.arch.qwen35.mlxvlm_mtp import _tolerant_target_load
 from yunshu_engine.checkpoint_keys import extras_only, lenient_extras_load
 
 
@@ -18,7 +17,7 @@ def _weights(lin, drop=None, extra=False):
     return list(w.items())
 
 
-@pytest.mark.parametrize("ctx", [lenient_extras_load, _tolerant_target_load])
+@pytest.mark.parametrize("ctx", [lenient_extras_load])
 def test_extra_tensors_are_ignored(ctx):
     lin = nn.Linear(3, 2)
     with ctx():
@@ -26,7 +25,7 @@ def test_extra_tensors_are_ignored(ctx):
     assert mx.all(lin.weight == 1).item()
 
 
-@pytest.mark.parametrize("ctx", [lenient_extras_load, _tolerant_target_load])
+@pytest.mark.parametrize("ctx", [lenient_extras_load])
 def test_missing_parameter_still_fails(ctx):
     lin = nn.Linear(3, 2)
     with ctx(), pytest.raises(ValueError, match="does not cover 1 model parameters"):

@@ -138,6 +138,19 @@ class _HeadView:
         return False
 
 
+def _float_window(module: Any, x: mx.array, stock_one: Any) -> mx.array:
+    """A bf16 float projection over a window of rows: the multi-row GEMV (weights read once, each row the bits of the
+    one-row call) when the shape qualifies (``blocks.linear.float_rows_exact``), else one stock one-row call per row (counted)."""
+    from ..blocks.linear import float_rows, float_rows_exact
+
+    rows = _rows(x)
+    flat = x.reshape(rows, x.shape[-1])
+    if float_rows_exact(module, flat):
+        return float_rows(module, flat).reshape(*x.shape[:-1], -1)
+    _note("dense", module, x)
+    return _per_row(stock_one, x)
+
+
 def _head_view(embedding: Any, stock: Any) -> _HeadView:
     view = embedding.__dict__.get("_yunshu_head_view")
     if view is None or view.weight is not embedding.weight:
@@ -233,8 +246,7 @@ def install() -> bool:
         if shared is not None:
             return shared
         if routed(self, x, False):
-            _note("dense", self, x)
-            return _per_row(lambda r: stock_linear(self, r), x)
+            return _float_window(self, x, lambda r: stock_linear(self, r))
         return stock_linear(self, x)  # type: ignore[no-any-return]
 
     def qhead_as_linear(self: Any, x: mx.array) -> mx.array:
@@ -247,8 +259,7 @@ def install() -> bool:
         if shared is not None:
             return shared
         if routed(self, x, True):
-            _note("dense", self, x)
-            return _per_row(lambda r: stock_head(self, r), x)
+            return _float_window(self, x, lambda r: stock_head(self, r))
         return stock_head(self, x)  # type: ignore[no-any-return]
 
     def sdpa(

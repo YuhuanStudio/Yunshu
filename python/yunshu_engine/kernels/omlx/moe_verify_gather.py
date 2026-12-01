@@ -17,9 +17,8 @@ so each output equals the ``gather_qmm`` output bit for bit.
 
 from __future__ import annotations
 
-from typing import cast
-
 from functools import cache
+from typing import cast
 
 import mlx.core as mx
 
@@ -189,7 +188,33 @@ inline float qdot_n(
     float sum,
     int N) {
   float accum = 0;
-  if (BITS == 4) {
+  if (BITS == 2) {
+    for (int i = 0; i < (N / 4); i++) {
+      accum +=
+          (x_thread[4 * i] * (w[i] & 0x03) +
+           x_thread[4 * i + 1] * (w[i] & 0x0c) +
+           x_thread[4 * i + 2] * (w[i] & 0x30) +
+           x_thread[4 * i + 3] * (w[i] & 0xc0));
+    }
+  } else if (BITS == 3) {
+    for (int i = 0; i < (N / 8); i++) {
+      x_thread += 8 * i;
+      w += 3 * i;
+
+      accum += (w[0] & 0x07) * x_thread[0];
+      accum += (w[0] & 0x38) * x_thread[1];
+      accum += (w[0] & 0xc0) * x_thread[2];
+      accum += (w[1] & 0x01) * (x_thread[2] * 256.0f);
+
+      accum += (w[1] & 0x0e) * x_thread[3];
+      accum += (w[1] & 0x70) * x_thread[4];
+      accum += (w[1] & 0x80) * x_thread[5];
+      accum += (w[2] & 0x03) * (x_thread[5] * 256.0f);
+
+      accum += (w[2] & 0x1c) * x_thread[6];
+      accum += (w[2] & 0xe0) * x_thread[7];
+    }
+  } else if (BITS == 4) {
     const device uint16_t* ws = (const device uint16_t*)w;
     for (int i = 0; i < (N / 4); i++) {
       accum +=
@@ -394,46 +419,6 @@ def _supported_rule(shape, dtype, quant, device, *, linear, **extra):
 
 
 select.register("moe.verify_gather", "switch", _supported_rule)
-
-
-def _note_unsupported(rows: int, gate_up, down, dtype) -> None:
-    """Counted: a verify-shaped routed call whose expert weights this kernel does not take (composed gather)."""
-    from yunshu_engine import fallbacks
-
-    fallbacks.record(
-        "moe_verify_gather_unsupported",
-        lambda: f"rows={rows} dtype={dtype} gate_up_bits={getattr(gate_up, 'bits', None)} "
-        f"down_bits={getattr(down, 'bits', None)} group={getattr(gate_up, 'group_size', None)}: composed gather",
-    )
-
-
-def fused_switch(switch_mlp, x: mx.array, indices: mx.array):
-    """Fused gate/up then down routed projections for 2..MAX_ROWS rows.
-
-    Returns ``[B, L, top_k, D]`` like the verifier's gather path, or None when
-    the block size or weight format is outside this kernel.
-    """
-    batch, length, width = x.shape
-    rows = batch * length
-    gate_up = getattr(switch_mlp, "gate_up_proj", None)
-    down = getattr(switch_mlp, "down_proj", None)
-    if not (
-        1 < rows <= MAX_ROWS
-        and gate_up is not None
-        and down is not None
-        and select.accepts("moe.verify_gather", "switch", (), x.dtype, None, linear=gate_up)
-        and select.accepts("moe.verify_gather", "switch", (), x.dtype, None, linear=down)
-    ):
-        # one-row and wider-than-MAX_ROWS calls are the composed path by design
-        if 1 < rows <= MAX_ROWS:
-            _note_unsupported(rows, gate_up, down, x.dtype)
-        return None
-    top_k = int(indices.shape[-1])
-    pairs = indices.reshape(rows * top_k)
-    gate_up_out = gather_qmv(gate_up, x.reshape(rows, width), pairs, top_k)
-    gate, up = mx.split(gate_up_out, 2, axis=-1)
-    out = gather_qmv(down, switch_mlp.activation(up, gate), pairs, 1)
-    return out.reshape(batch, length, top_k, -1)
 
 
 def gather_qmv(linear, x: mx.array, rhs: mx.array, pairs_per_row: int) -> mx.array:

@@ -472,6 +472,7 @@ class BatchRunner(SliceHost):
         self.stop_tokens: set[int] | None = None
         # KV precision of the Qwen3.5 layer's rows (YUNSHU_KV_PRECISION), None for other models.
         self.ragged_kv: str | None = None
+        self.layer_blocks: dict = {}  # MODM P0: per plan kind block / served / native (reason), set by runner_build
         # Yunshu's round driver (round_driver/): every request of every model is a row in it
         # (packed Qwen3.5 / Flash-Next layer or the generic layer). Built by the engine.
         self.driver: Any = None

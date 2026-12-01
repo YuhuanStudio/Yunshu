@@ -361,6 +361,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
+    "yunshu_engine/blocks/mlp_experts.py": "3 moe",
     "yunshu_engine/kernels/group_sums.py": "other",  # clear_group_sums: verify-kernel scratch reset (no arithmetic)
     "yunshu_engine/kernels/select.py": "other",  # kernel selector: eligibility predicates behind one door with counted decline reasons (MODM B1, no arithmetic)
     "yunshu_engine/kernels/gdn_flavor.py": "other",  # registry the arch fills with its GDN class names (infrastructure; kernels name no family class)
@@ -411,6 +412,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/attn_qk_norm.py": "1 attention",  # QKNormGQA (MODM M-6, not yet wired)
     "yunshu_engine/blocks/dense_math.py": "other",  # shared head / rotary / gated-FFN expressions of the AR plain block and the non-AR engines (MS-072)
     "yunshu_engine/blocks/attn_window.py": "1 attention",  # SlidingWindowAttention (MODM M-8, not yet wired)
+    "yunshu_engine/blocks/declare.py": "other",  # per-layer block / served / native declaration: data and reporting, no arithmetic
     "yunshu_engine/blocks/decoder.py": "other",  # the shared decoder walk: infrastructure, no arithmetic
     "yunshu_engine/blocks/native.py": "1 attention",  # BlockedAttention: the model call convention reaching a bound block (MODM A1)
     "yunshu_engine/blocks/bind.py": "other",  # the per-layer bind point: infrastructure, no arithmetic (MODM A0)

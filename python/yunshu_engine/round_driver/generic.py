@@ -4,9 +4,10 @@
 The Qwen3.5 layer (``forward.py`` / ``batch.py``) and the Flash-Next layer (``flashnext.py``) pack rows
 into their own kernels. This layer has none: prefill runs the model's upstream call per row on the row's
 own cache, exactly as the stock mlx-vlm generator prefills a single request (``PromptProcessingBatch``
-chunks, then the last prompt token on its own with ``logits_to_keep=1``); decode rows are batched through
-the upstream batched forward (``BatchKVCache`` / left padding), the same call and arithmetic as the stock
-``GenerationBatch``. A family's outputs are what the stock runner produced for it (no identity change).
+chunks, then the last prompt token on its own with ``logits_to_keep=1``); decode runs the model's upstream call per
+row on the row's own cache (``_forward_rows``), or, where the model's blocks are row-exact, one lockstep call that
+shares only the projections and routed gathers (``_forward_lockstep``); there is no ``BatchKVCache`` / left padding
+batch. A family's outputs are the model's own forward per row.
 
 What the layer returns to the driver are logits, not hidden states: the driver's ``_draw`` reads them
 through ``RoundDriver._logits``, which is the identity here. A prompt span yields ``[1, V]`` only when

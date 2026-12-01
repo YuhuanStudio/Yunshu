@@ -313,12 +313,21 @@ class DraftVocab:
         return best.reshape(hidden.shape[:-1])
 
 
+HEAD_BITS = (4, 8)  # affine head widths the reduced readout reads (a draft only proposes: no invariance needed)
+
+
 def install(
-    drafter: Any, target_language_model: Any, keep: int, tokenizer: Any = None
+    drafter: Any,
+    target_language_model: Any,
+    keep: int,
+    tokenizer: Any = None,
+    full_readout: Any = None,
 ) -> DraftVocab | None:
     """Route ``drafter``'s greedy readout through a ``DraftVocab`` of the target's
     quantized head (its ``lm_head``, or the embedding table when tied); None when
-    the head is not affine 4-bit quantized."""
+    the head is not affine 4- or 8-bit quantized. ``full_readout``: the family's own
+    full-vocabulary argmax of a head input (a drafter without ``_greedy_token`` whose head
+    is not ``drafter._logits``, e.g. Flash-Next's hyper-connection head)."""
     lm = target_language_model
     head: Any = getattr(lm, "lm_head", None)
     tied = head is None
@@ -328,7 +337,7 @@ def install(
         vocab = DraftVocab(head, keep)
     except TypeError:
         return None
-    if vocab.bits != 4 or getattr(head, "mode", "affine") != "affine":
+    if vocab.bits not in HEAD_BITS or getattr(head, "mode", "affine") != "affine":
         return None
 
     greedy = getattr(drafter, "_greedy_token", None)
@@ -346,7 +355,7 @@ def install(
 
         vocab.fallback = _full_greedy
     else:
-        vocab.fallback = drafter._logits
+        vocab.fallback = full_readout or drafter._logits
 
     if greedy is not None:
 
