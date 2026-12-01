@@ -1280,7 +1280,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         grid = f"+apc-grid{stride}-v2" if stride else ""
         atoms = getattr(self, "_apc_atom_grid", None)
         if atoms is not None:
-            grid = f"+apc-grid{stride}-{atoms.key}-v3"
+            grid = f"+apc-grid{stride}-{atoms.key}-v4"
         if split:
             from .kernels import attn_prefill
 

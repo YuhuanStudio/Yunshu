@@ -78,6 +78,9 @@ class _StubMgr:
     def divergence_point(self, ids):
         return self.div_value
 
+    def tail_cut(self, ids, after=0):
+        return 0
+
     def last_turn_start(self, ids):
         return self.turn_value
 

@@ -88,7 +88,7 @@ def _sequence_hash(token_ids, extra_hash: int, block_size: int) -> int:
 
 
 _CANONICAL_LOOKUP: contextvars.ContextVar[
-    tuple[int, int, int, int, frozenset[int]] | None
+    tuple[int, int, int, int, frozenset[int], int] | None
 ] = contextvars.ContextVar("yunshu_canonical_apc_lookup", default=None)
 
 GIB = 1 << 30
@@ -246,6 +246,12 @@ _install_owned_snapshot_clone()
 
 # Request-generation bookkeeping (_born) is trimmed past this many entries, keeping the newest.
 _BORN_MAX = 20000
+# An atom-grid layer's cold prefill also ends a forward one guard token before the prompt's end (a "tail cut") when the
+# prompt runs at least this many tokens past its last grid point: a resent prompt then restores everything but its
+# last token instead of re-prefilling the partial atom (0.62 s at 30K, 0.25 s at 1K on Qwen2.5-7B). Shorter partial
+# atoms re-prefill in a few decode steps, so a cold prompt does not pay the extra single-token forward for them.
+TAIL_CUT_MIN_TOKENS = 256
+_TAIL_CUTS_MAX = 256
 _BORN_KEEP_GENERATIONS = 5000
 # Entry-count cap: the byte budget decides, this only bounds bookkeeping. 16 evicted a warm 8K checkpoint after a dozen small requests
 # (every decode sample and cold prompt stores one or two), with the 32 GiB budget nearly empty (fv2-aa 27B, Flash-Next: cached_tokens=0).
@@ -1260,7 +1266,11 @@ class _Coordinator(APCCoordinator):
         anything: not aligned, the request opted out, or not one of the plan's store points. Costs no
         token copy or hash, so the driver can ask at every stride boundary (``ids``: the request key
         when no plan was begun for this prompt)."""
-        if self.manager.aligned_points and not self.manager.on_alignment(length):
+        if (
+            self.manager.aligned_points
+            and not self.manager.on_alignment(length)
+            and not self.manager.has_tail_cut_length(length)
+        ):
             return True
         full_ids = getattr(self, "_current_ids", None)
         if full_ids is None:
@@ -1653,6 +1663,7 @@ class _Coordinator(APCCoordinator):
             ),
             self.manager.head_boundary(token_ids),
             frozenset(self.manager.semantic_boundaries(token_ids)),
+            self.manager.tail_cut(token_ids),
         )
         context = _CANONICAL_LOOKUP.set(policy)
         try:
@@ -1918,6 +1929,13 @@ class _Coordinator(APCCoordinator):
         self.__dict__.pop("_deferred_checkpoints", None)
         self._deferred_bytes = 0
 
+    def _hit_len(self, token_ids) -> int:
+        """Tokens the lookup of this request just restored (0: a miss, or no lookup ran)."""
+        last = self.manager.__dict__.get("_last_hit")
+        if not last or not last[0] or len(last[0]) >= len(token_ids):
+            return 0
+        return len(last[0]) if tuple(token_ids[: len(last[0])]) == tuple(last[0]) else 0
+
     def checkpoint_lengths(
         self,
         token_ids,
@@ -1940,13 +1958,19 @@ class _Coordinator(APCCoordinator):
                     self.manager._console_requests.pop(tuple(token_ids), None)
             self._current_ids = tuple(token_ids)
         final = self.checkpoint_len(token_ids, media_token_ids)
-        if final <= 0:
-            return []
         mgr = self.manager
-        stride = getattr(mgr, "prefill_stride", 0)
-        if media_token_ids.intersection(token_ids):
-            stride = 0
         policy = self.request(token_ids)
+        has_media = bool(media_token_ids.intersection(token_ids))
+        tail = (
+            0
+            if policy or has_media
+            else mgr.tail_cut(token_ids, self._hit_len(token_ids) if begin else 0)
+        )
+        if final <= 0 and not tail:
+            return []
+        stride = getattr(mgr, "prefill_stride", 0)
+        if has_media:
+            stride = 0
         if policy:
             from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
 
@@ -1970,7 +1994,10 @@ class _Coordinator(APCCoordinator):
                 self._request_generation = mgr._generation
                 self._split_lengths = False
             return sorted(set(lengths))
-        lengths = {final}
+        lengths = {final} if final > 0 else set()
+        if tail:
+            lengths.add(tail)
+            mgr.register_tail_cut(token_ids, tail)
         interval = mgr.checkpoint_interval_tokens
         if interval > 0 and mgr.keep_interval_checkpoint:
             from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
@@ -2596,6 +2623,46 @@ class YunshuAPCManager(APCManager):
             return n // alignment * alignment
         return self.prefill_grid.floor(n) if self.prefill_grid else n
 
+    def tail_cut(self, token_ids, after: int = 0) -> int:
+        """The off-grid length at which a cold prefill of this prompt also ends a forward (0: none).
+
+        Only a grid layer (not split-invariant) has one: its restore points are the grid, so a resent prompt
+        re-ran the partial atom after the last grid point. Cutting the prompt one guard token short makes that
+        length a point every cold run of the same prompt shares, so a hit at it runs the spans a miss ran.
+        ``after``: where this request's prefill starts (an off-grid hit, e.g. the previous reply's decode cache): the span
+        left to cut must be long from there, or a follow-up turn would pay a single-token forward for nothing."""
+        grid = self.prefill_grid
+        if grid is None or self.prefill_alignment:
+            return 0
+        n = len(token_ids) - self.exact_cache_guard_tokens
+        start = max(grid.floor(n), int(after))
+        if n < self.exact_cache_min_tokens or n - start < TAIL_CUT_MIN_TOKENS:
+            return 0
+        return int(n)
+
+    def _tail_key(self, token_ids, n: int) -> int:
+        return _sequence_hash(tuple(map(int, token_ids[:n])), 0, self.block_size)
+
+    def register_tail_cut(self, token_ids, n: int) -> None:
+        """Remember ``token_ids[:n]`` as a tail cut of a prompt being prefilled (its store is allowed off the grid)."""
+        cuts = self.__dict__.setdefault("_tail_cuts", collections.OrderedDict())
+        key = self._tail_key(token_ids, n)
+        cuts.pop(key, None)
+        cuts[key] = n
+        while len(cuts) > _TAIL_CUTS_MAX:
+            cuts.popitem(last=False)
+
+    def is_tail_cut(self, token_ids, n: int | None = None) -> bool:
+        """``token_ids[:n]`` (the whole of it by default) is a registered tail cut."""
+        cuts = self.__dict__.get("_tail_cuts")
+        if not cuts:
+            return False
+        n = len(token_ids) if n is None else n
+        return cuts.get(self._tail_key(token_ids, n)) == n
+
+    def has_tail_cut_length(self, n: int) -> bool:
+        return n in self.__dict__.get("_tail_cuts", {}).values()
+
     def head_boundary(self, token_ids) -> int:
         """Token index where the first user turn starts (the end of the system turn)."""
         if self.head_marker is None:
@@ -2753,9 +2820,13 @@ class YunshuAPCManager(APCManager):
         and shares nothing, so no sharing call enforced the budget): the one place that
         enforces it is the end of every store.
         """
-        learn = getattr(getattr(getattr(self, "disk", None), "validator", None), "learn", None)
+        learn = getattr(
+            getattr(getattr(self, "disk", None), "validator", None), "learn", None
+        )
         if learn is not None:
-            learn(prompt_cache)  # the SSD validator learns each layer's geometry from the live caches it will see read back
+            learn(
+                prompt_cache
+            )  # the SSD validator learns each layer's geometry from the live caches it will see read back
         try:
             return self._store_exact_cache(token_ids, prompt_cache, **kwargs)
         finally:
@@ -2776,7 +2847,12 @@ class YunshuAPCManager(APCManager):
         _any_length=False,
     ) -> bool:
         n = len(token_ids)
-        if self.aligned_points and not self.on_alignment(n) and not _any_length:
+        if (
+            self.aligned_points
+            and not self.on_alignment(n)
+            and not _any_length
+            and not self.is_tail_cut(token_ids)
+        ):
             return False
         _engagement.count(
             "finite_state_publish"
@@ -2898,6 +2974,8 @@ class YunshuAPCManager(APCManager):
         so the byte and entry budgets evict them before anything newer.
         """
         tokens = tuple(map(int, token_ids))
+        if self.is_tail_cut(tokens):
+            return  # a resend point one token short of a prompt: the grid checkpoints before it still serve a sibling prompt
         keep_for = self.keep_prior_for
         if keep_for is not None and tokens == keep_for[: len(tokens)]:
             # A next-turn rehearsal prefills a conversation nobody has asked for yet: it must
@@ -3351,11 +3429,11 @@ class YunshuAPCManager(APCManager):
         }
 
     def _canonical_bounds(self, tokens, extra_hash, maximum, minimum, policy):
-        _, stride, final, head, semantic = policy
+        _, stride, final, head, semantic, tail = policy
 
         def allowed(n):
             if self.aligned_points:
-                return self.on_alignment(n)
+                return self.on_alignment(n) or (n == tail and n > 0)
             return n > 0 and (n in (final, head) or n in semantic or n % stride == 0)
 
         def previous(n):

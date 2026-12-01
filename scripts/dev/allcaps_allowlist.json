@@ -75,6 +75,7 @@
  "yunshu_engine/apc_manager.py:ENTRY_HITS_MAX": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/apc_manager.py:MAX_ENTRIES": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/apc_manager.py:SHARE_MAX_TAIL": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_engine/apc_manager.py:TAIL_CUT_MIN_TOKENS": "measured: a partial atom shorter than 256 tokens re-prefills in under 70 ms on Qwen2.5-7B, less than the single-token forward a cut costs a cold prompt (gengap C15, 12-01); changing it moves where cold prefills split, so it is not a user setting",
  "yunshu_engine/apc_storage.py:DEFAULT_PREFILL_TPS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/apc_storage.py:ENCODED_SUFFIX": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/apc_storage.py:OVERSHOOT_DELETE": "unreviewed: PM-SWEEP-411 baseline",

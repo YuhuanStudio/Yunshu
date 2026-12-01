@@ -102,7 +102,7 @@ def test_disk_metadata_skips_noncanonical_frontiers():
         return (n, n) if n else None
 
     manager.disk = SimpleNamespace(find_exact_prefix=find)
-    policy = (id(manager), 64, 512, 0, frozenset())
+    policy = (id(manager), 64, 512, 0, frozenset(), 0)
     assert manager._canonical_bounds(tuple(range(513)), 7, 512, 0, policy) == 320
     assert bounds == [(512, 0), (320, 0)]
 

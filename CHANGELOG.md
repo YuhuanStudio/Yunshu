@@ -94,6 +94,8 @@ patch release collects them.
 
 ### Performance
 
+- A resent prompt on a generic-layer model (Gemma, Qwen2.5 and the other non-split-invariant families) restores everything but its last token: the cold prefill also ends a forward one token short of the prompt when the part after the last 2048-token grid point is at least 256 tokens, and that point is a prefix-cache checkpoint. Qwen2.5-7B cached TTFT 0.25 → 0.02 s at 1K, 0.55 → 0.03 s at 8K, 0.61 → 0.06 s at 30K; gemma-4 e2b 0.13 → 0.06 s at 30K. Cold TTFT, follow-up turns and cache growth over 100 requests are unchanged (+72 MiB per 30K request, bounded by the cache budget). The cold prefill splits one token earlier than before, so cold output on these families can differ from the previous release in the last digits; a resend equals the cold run token for token.
+
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
 | M5 Max | Gemma 4 E2B, generic layer | 2 concurrent rows, decode | 206 → 173 tok/s | `genericinv` line, 6ed237233 |

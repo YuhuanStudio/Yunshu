@@ -15,6 +15,7 @@ at once (the server is killed with SIGKILL on every exit path).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import concurrent.futures as cf
 import json
 import os
@@ -186,15 +187,20 @@ def parse_stream(lines, t0: float, clock=time.perf_counter) -> dict:
         "finish": finish,
         "reasoning_chars": reasoning_chars,
         "sample": "".join(text)[:120],
+        "text": "".join(text),
+        "text_sha": hashlib.sha1("".join(text).encode()).hexdigest(),
     }
 
 
 def request(
-    port: int, model: str, prompt: str, max_new: int, timeout: float = 900.0
+    port: int, model: str, prompt, max_new: int, timeout: float = 900.0
 ) -> dict:
+    """``prompt``: a user text, or a full messages list (multi-turn cells)."""
     body = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": prompt
+        if isinstance(prompt, list)
+        else [{"role": "user", "content": prompt}],
         "max_tokens": max_new,
         "temperature": 0,
         "stream": True,
@@ -241,7 +247,12 @@ def launch(
     p = str(port)
     name = Path(model).name
     if engine in ("yunshu", "yunshu-prev"):
-        env = {**base, "PYTHONPATH": os.environ.get("GENCMP_YUNSHU_SRC", str(ROOT / "python"))}
+        env = {
+            **base,
+            "PYTHONPATH": os.environ.get("GENCMP_YUNSHU_SRC", str(ROOT / "python")),
+        }
+        if os.environ.get("GENCMP_DYLD"):  # the Metal interposer (gpu_window logs busy / idle / dispatches per round)
+            env["DYLD_INSERT_LIBRARIES"] = os.environ["GENCMP_DYLD"]
         return (
             [
                 host.PYTHON,
@@ -364,7 +375,9 @@ def served_name(engine: str, model: str, port: int) -> str:
         return model
     names: list[str] = []
     for _ in range(10):  # a lazily loaded model lists nothing until its first request
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=30) as r:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/v1/models", timeout=30
+        ) as r:
             names = [d["id"] for d in json.load(r)["data"]]
         if names:
             break
@@ -394,17 +407,26 @@ def wait_ready(proc: subprocess.Popen, port: int, limit: float = 900.0) -> None:
     raise RuntimeError("server not ready")
 
 
-def wait_serving(engine: str, model: str, port: int, name: str, limit: float = 900.0) -> None:
+def wait_serving(
+    engine: str, model: str, port: int, name: str, limit: float = 900.0
+) -> None:
     """Block until a tiny completion succeeds: /v1/models answers before some servers finish loading."""
     t0 = time.time()
     last = None
     while time.time() - t0 < limit:
         try:
             body = json.dumps(
-                {"model": name, "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 2, "temperature": 0}
+                {
+                    "model": name,
+                    "messages": [{"role": "user", "content": "Hi"}],
+                    "max_tokens": 2,
+                    "temperature": 0,
+                }
             ).encode()
             req = urllib.request.Request(
-                f"http://127.0.0.1:{port}/v1/chat/completions", body, {"Content-Type": "application/json"}
+                f"http://127.0.0.1:{port}/v1/chat/completions",
+                body,
+                {"Content-Type": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=120) as r:
                 if r.status == 200:
@@ -420,6 +442,8 @@ def cell_d1k(port, name, prompts, rep):
     p = prompts["short"][f"{rep}:0"]
     a = request(port, name, p, MAX_NEW["d1k"])
     b = request(port, name, p, MAX_NEW["d1k"])
+    if a["text_sha"] != b["text_sha"]:
+        raise RuntimeError("resend text differs from the cold text (1K)")
     return [
         {"cell": "d1k", "kind": "cold", **a},
         {"cell": "d1k", "kind": "cached", **b},
@@ -456,9 +480,75 @@ def cell_long(port, name, prompts, rep):
     p = prompts["long"][str(rep)]
     a = request(port, name, p, MAX_NEW["long"], timeout=1500)
     b = request(port, name, p, MAX_NEW["long"], timeout=1500)
+    if a["text_sha"] != b["text_sha"]:
+        raise RuntimeError("resend text differs from the cold text (30K)")
     return [
         {"cell": "long", "kind": "cold", **a},
         {"cell": "long", "kind": "cached", **b},
+    ]
+
+
+CUT_ASK = "\n\nSummarise the log above in detail, team by team."
+
+
+def _cut(text: str, tokens: int, chars_per_token: float) -> str:
+    """A prefix of ``text`` of about ``tokens`` tokens, closed with an instruction (a cut log alone gets a one-line reply)."""
+    return text[: int(tokens * chars_per_token)] + CUT_ASK
+
+
+def cell_gpuwin(port, name, prompts, rep):
+    """One 1K prompt, 320 new tokens: rounds 40..80 of the decode are the interposer's measured window."""
+    r = request(port, name, prompts["short"][f"{rep}:0"], 320)
+    return [{"cell": "gpuwin", "kind": "decode", **r}]
+
+
+def cell_cold8k(port, name, prompts, rep):
+    """8K prompt cold, then the same prompt again: the resend must reproduce the cold text exactly."""
+    p = _cut(prompts["long"][str(rep)], 8000, prompts["chars_per_token"])
+    a = request(port, name, p, MAX_NEW["d1k"], timeout=900)
+    b = request(port, name, p, MAX_NEW["d1k"], timeout=900)
+    if a["text_sha"] != b["text_sha"]:
+        raise RuntimeError("resend text differs from the cold text (8K)")
+    return [
+        {"cell": "cold8k", "kind": "cold", **a},
+        {"cell": "cold8k", "kind": "cached", **b},
+    ]
+
+
+QUESTIONS = (
+    None,
+    "Now list the three most frequent teams in that log.",
+    "Summarise your last answer in two sentences.",
+)
+
+
+def cell_chat(port, name, prompts, rep, tokens):
+    """Three turns of one chat: turn N+1 = turn N's messages + its reply + a new question."""
+    first = _cut(prompts["long"][str(rep)], tokens, prompts["chars_per_token"])
+    msgs = [{"role": "user", "content": first}]
+    out = []
+    for turn, q in enumerate(QUESTIONS, start=1):
+        if q:
+            msgs = [*msgs, {"role": "user", "content": q}]
+        r = request(port, name, msgs, MAX_NEW["d1k"], timeout=1500)
+        out.append({"cell": f"chat{tokens // 1000}k", "kind": f"t{turn}", **r})
+        msgs = [*msgs, {"role": "assistant", "content": r["text"]}]
+    return out
+
+
+def cell_mem(port, name, prompts, rep, n=100):
+    """n distinct ~1K prompts one after another; the cache overview (bytes, entries) every 10 requests."""
+    base = prompts["short"][f"{rep}:0"]
+    snaps = []
+    for i in range(n):
+        request(port, name, f"[{rep}-{i}] " + base, 32)
+        if i % 10 == 9:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/v1/yunshu/cache/tiers?entries=0", timeout=60
+            ) as resp:
+                snaps.append({"after": i + 1, "overview": json.loads(resp.read())})
+    return [
+        {"cell": "mem", "kind": "snaps", "snaps": snaps, "ttft_s": 0.0, "tokens": n}
     ]
 
 
@@ -502,9 +592,18 @@ def run(args) -> int:
                         recs = cell_conc(port, name, prompts, rep, int(c[1:]))
                     elif c == "long":
                         recs = cell_long(port, name, prompts, rep)
+                    elif c == "cold8k":
+                        recs = cell_cold8k(port, name, prompts, rep)
+                    elif c in ("chat8k", "chat30k"):
+                        recs = cell_chat(port, name, prompts, rep, int(c[4:-1]) * 1000)
+                    elif c == "gpuwin":
+                        recs = cell_gpuwin(port, name, prompts, rep)
+                    elif c == "mem":
+                        recs = cell_mem(port, name, prompts, rep)
                     else:
                         raise SystemExit(f"bad cell {c}")
                     for r in recs:
+                        r.pop("text", None)
                         r.update(
                             record="cell", engine=args.engine, rep=rep, warmup=rep == 0
                         )
@@ -518,6 +617,8 @@ def run(args) -> int:
                         ),
                         flush=True,
                     )
+            if "gpuwin" in args.cells.split(",") and "GPU window (" not in out.with_suffix(".server.log").read_text():
+                raise RuntimeError("no 'GPU window' line in the server log (the interposer did not load)")
             fh.write(json.dumps({"record": "done"}) + "\n")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL: {exc!r}", flush=True)

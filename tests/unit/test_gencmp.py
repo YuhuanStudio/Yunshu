@@ -98,3 +98,15 @@ def test_concurrent_cell():
         assert rec["tokens"] == 160 and rec["lat_p95"] >= rec["lat_p50"]
     finally:
         s.shutdown()
+
+
+def test_cut_takes_a_token_share_of_the_characters_and_chat_asks_two_follow_ups():
+    import importlib.util
+    from pathlib import Path
+
+    p = Path(__file__).resolve().parents[2] / "scripts/research/gencmp.py"
+    s = importlib.util.spec_from_file_location("gencmp_cut", p)
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    assert m._cut("x" * 1000, 100, 4.0) == "x" * 400 + m.CUT_ASK
+    assert m.QUESTIONS[0] is None and all(m.QUESTIONS[1:])
