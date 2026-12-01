@@ -235,8 +235,12 @@ def _gdn_layer(
         # fast tree: the conv window is gathered inside the prework kernel
         q, k, v = prework(mixed, conv_prev, layer)
     else:
-        seq = mx.concatenate([conv_prev, mixed], axis=1)[0]  # [3 + W, C]
-        windows = mx.take(seq, shape.conv_index(), axis=0).reshape(w, 3, c_dim)
+        if w == 1:
+            # a one-row window's conv window is the cached three inputs (conv_index of a lone root is [0, 1, 2]): no concat + gather
+            windows = conv_prev.reshape(1, 3, c_dim)
+        else:
+            seq = mx.concatenate([conv_prev, mixed], axis=1)[0]  # [3 + W, C]
+            windows = mx.take(seq, shape.conv_index(), axis=0).reshape(w, 3, c_dim)
         inv = dk**-0.5
         q, k, v, _ = gp.gdn_prework_fused(
             mixed.reshape(w, 1, c_dim),

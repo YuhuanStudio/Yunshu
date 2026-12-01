@@ -93,14 +93,16 @@ def gdn_rows(
         (g.in_proj_qkv, g.in_proj_z, g.in_proj_b, g.in_proj_a), normed
     )
     mixed = []
+    whole = len(rows) == 1 and rows[0][2] == 0 and rows[0][3] == int(normed.shape[1])
     for b, (cache, shape, s, e) in enumerate(rows):
+        # one row spanning every position: the slices are the arrays themselves (a slice view costs a copy dispatch)
         out, rec = tv._gdn_layer(
             verifier,
             g,
-            normed[:, s:e],
+            normed if whole else normed[:, s:e],
             cache,
             shape,
-            projected=tuple(p[:, s:e] for p in projected),
+            projected=projected if whole else tuple(p[:, s:e] for p in projected),
             project_output=False,
         )
         on_record(b, rec)
