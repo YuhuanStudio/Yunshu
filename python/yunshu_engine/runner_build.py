@@ -616,7 +616,8 @@ def build_batch_runner(eng: Any, model_path: str):
             # (apc_prefill_stride), so a hit runs the spans a cold prompt did
             chunk=_prefill_step(traits, 0)
             if own_forward
-            else _round_prefill_chunk(),
+            else (traits.prefill_chunk or _round_prefill_chunk()),
+            fixed_atoms=bool(traits.prefill_chunk) and not own_forward,
             apc=eng._apc_backend,
             apc_plan=getattr(eng, "_apc_plan_manager", None),
             kv_format=hooks.kv_format or precision,

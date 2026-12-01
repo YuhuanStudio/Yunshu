@@ -89,6 +89,10 @@ name = "YUNSHU_CACHE_STALE_DAYS"
 reason = "cache expiry in days: asserted by unit tests with a fake clock"
 
 [[allow]]
+name = "YUNSHU_DECODE_ATTN_QUANT"
+reason = "Inkling-2-only lossy user option (off by default): asserted by the tiny checkpoint unit test (dense decode restored bit for bit, side copy decode within tolerance) and by scripts/research/inkling2_attn_quant_eval.py (KL, top-1, tok/s on the real checkpoint); no standing verify cell yet"
+
+[[allow]]
 name = "YUNSHU_DIFFUSION_SCHEDULER"
 reason = "image sigma schedule: modality, no cell for the non-default value"
 

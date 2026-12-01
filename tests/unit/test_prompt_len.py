@@ -100,6 +100,7 @@ LENGTH_ARG = re.compile(
     r"""["']--[a-z0-9-]*(?:ctx|size|words|chars|pp|prompt-?len|prompt-?tokens|context|lengths?)[a-z0-9-]*["']"""
 )
 ALLOW = {
+    "inkling2_engine_compare.py": "--ctx-size is a competitor server flag (context window), not a prompt length; the three prompts are fixed texts and the decode rate uses the served usage completion tokens",
     # --ctx-size / --paged-ssd-cache-max-size / --hot-cache-max-size are competitor server flags (context window, cache sizes)
     "gencmp.py": "competitor server flags (--ctx-size, cache max sizes), not prompt lengths; served prompt_tokens are recorded per row",
     # --sizes is the word count of a filler prompt; the two arms are compared token by token on identical rendered prompts

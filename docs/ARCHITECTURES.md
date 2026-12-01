@@ -13,26 +13,27 @@ drift from the code. An unsupported entry always carries its reason.
 | qwen35 | `qwen3_5`, `qwen3_6`, `qwen3_5_moe` |
 | qwen4 | `qwen4_exp` |
 | generic (fallback) | `glm5_next` |
+| inkling2 | `inkling2_loop` |
 | dense | chosen by structure |
 
 ## Features
 
-| feature | qwen35 | qwen4 | generic | dense |
-|---|---|---|---|---|
-| `spec_mtp` | yes | yes | no | no |
-| `spec_dflash` | yes | yes | no | no |
-| `spec_ngram` | no | no | yes | yes |
-| `copy_draft` | yes | yes | yes | yes |
-| `kv_int8` | yes | no | yes | yes |
-| `split_invariant_prefill` | yes | yes | no | no |
-| `replay_slots` | yes | yes | no | no |
-| `slot_decode` | yes | no | no | no |
-| `lazy_head` | yes | yes | no | no |
-| `identity_logits` | no | no | yes | yes |
-| `per_token_rows` | yes | yes | no | no |
-| `fn_trace` | no | yes | no | no |
-| `row_adapters` | no | no | yes | yes |
-| `upstream_rows` | no | no | yes | no |
+| feature | qwen35 | qwen4 | generic | inkling2 | dense |
+|---|---|---|---|---|---|
+| `spec_mtp` | yes | yes | no | no | no |
+| `spec_dflash` | yes | yes | no | no | no |
+| `spec_ngram` | no | no | yes | yes | yes |
+| `copy_draft` | yes | yes | yes | yes | yes |
+| `kv_int8` | yes | no | yes | yes | yes |
+| `split_invariant_prefill` | yes | yes | no | no | no |
+| `replay_slots` | yes | yes | no | no | no |
+| `slot_decode` | yes | no | no | no | no |
+| `lazy_head` | yes | yes | no | no | no |
+| `identity_logits` | no | no | yes | yes | yes |
+| `per_token_rows` | yes | yes | no | no | no |
+| `fn_trace` | no | yes | no | no | no |
+| `row_adapters` | no | no | yes | yes | yes |
+| `upstream_rows` | no | no | yes | yes | no |
 
 ### qwen35
 
@@ -78,6 +79,22 @@ drift from the code. An unsupported entry always carries its reason.
 - `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py)
 - `upstream_rows`: yes, the model's own upstream forward per row
 
+### inkling2
+
+- `spec_mtp`: no, the generic layer takes no drafter
+- `spec_dflash`: no, the generic layer takes no drafter
+- `spec_ngram`: yes, n-gram, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters
+- `copy_draft`: yes, model-free n-gram rows (opt-in speculation), one upstream window
+- `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
+- `split_invariant_prefill`: no, the generic layer runs the model's own stock prefill: the split (padding to the stock floor) was measured and deleted, its warm TTFT cost was too high
+- `replay_slots`: no, no replay capture for upstream caches
+- `slot_decode`: no, rows keep their caches until a second row merges into a batch cache
+- `lazy_head`: no, the model's forward returns logits
+- `per_token_rows`: no, prefill returns the logits of the prompt-ending span only
+- `fn_trace`: no, Flash-Next telemetry only
+- `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py)
+- `upstream_rows`: yes, the model's own upstream forward per row
+
 ### dense
 
 - `spec_mtp`: no, the generic layer takes no drafter
@@ -96,16 +113,16 @@ drift from the code. An unsupported entry always carries its reason.
 
 ## Shared blocks
 
-| block | qwen35 | qwen4 | generic | dense |
-|---|---|---|---|---|
-| `lane_matmul` | yes | no | no | yes |
-| `fused_swiglu_xsum` | yes | no | no | no |
-| `attn_prep` | yes | no | no | no |
-| `int8_kv` | yes | no | no | yes |
-| `slot_kv` | yes | no | no | yes |
-| `fused_heads` | yes | yes | no | no |
-| `routed_moe` | yes | yes | no | no |
-| `gdn_rows` | yes | no | no | no |
+| block | qwen35 | qwen4 | generic | inkling2 | dense |
+|---|---|---|---|---|---|
+| `lane_matmul` | yes | no | no | no | yes |
+| `fused_swiglu_xsum` | yes | no | no | no | no |
+| `attn_prep` | yes | no | no | no | no |
+| `int8_kv` | yes | no | no | no | yes |
+| `slot_kv` | yes | no | no | no | yes |
+| `fused_heads` | yes | yes | no | no | no |
+| `routed_moe` | yes | yes | no | no | no |
+| `gdn_rows` | yes | no | no | no | no |
 
 ### qwen35
 
@@ -135,6 +152,17 @@ drift from the code. An unsupported entry always carries its reason.
 - `routed_moe`: no, the generic layer runs the model's own upstream forward per row
 - `gdn_rows`: no, the generic layer runs the model's own upstream forward per row
 
+### inkling2
+
+- `lane_matmul`: no, the generic layer runs the model's own upstream forward per row
+- `fused_swiglu_xsum`: no, the generic layer runs the model's own upstream forward per row
+- `attn_prep`: no, the generic layer runs the model's own upstream forward per row
+- `int8_kv`: no, the generic layer runs the model's own upstream forward per row
+- `slot_kv`: no, the generic layer runs the model's own upstream forward per row
+- `fused_heads`: no, the generic layer runs the model's own upstream forward per row
+- `routed_moe`: no, the generic layer runs the model's own upstream forward per row
+- `gdn_rows`: no, the generic layer runs the model's own upstream forward per row
+
 ### dense
 
 - `lane_matmul`: yes, row_exact quantized projections
@@ -148,11 +176,11 @@ drift from the code. An unsupported entry always carries its reason.
 
 ## Manifest and hooks contracts
 
-| rule | why | qwen35 | qwen4 | generic | dense |
-|---|---|---|---|---|---|
-| `split-prefill-hook` | split_invariant_prefill is supported exactly when the hooks install it (install_split_prefill) | ok | ok | ok | ok |
-| `own-forward-serving` | own_forward families configure their served kernels through the hooks (configure_serving), and only they do | ok | ok | ok | ok |
-| `own-forward-driver` | an own_forward family tells the engine it serves on the round driver (wants_round_driver) | ok | ok | ok | ok |
-| `verifier-needs-spec` | an exact speculative verifier is only meaningful when MTP or DFlash drafting is supported | ok | ok | ok | ok |
-| `draft-head-needs-mtp` | a retained native draft head (load_draft_head) implies spec_mtp is supported | ok | ok | ok | ok |
-| `copy-needs-a-drafting-mode` | prompt-copy windows replace a drafted window, so copy_draft is supported only with MTP, DFlash or row drafters | ok | ok | ok | ok |
+| rule | why | qwen35 | qwen4 | generic | inkling2 | dense |
+|---|---|---|---|---|---|---|
+| `split-prefill-hook` | split_invariant_prefill is supported exactly when the hooks install it (install_split_prefill) | ok | ok | ok | ok | ok |
+| `own-forward-serving` | own_forward families configure their served kernels through the hooks (configure_serving), and only they do | ok | ok | ok | ok | ok |
+| `own-forward-driver` | an own_forward family tells the engine it serves on the round driver (wants_round_driver) | ok | ok | ok | ok | ok |
+| `verifier-needs-spec` | an exact speculative verifier is only meaningful when MTP or DFlash drafting is supported | ok | ok | ok | ok | ok |
+| `draft-head-needs-mtp` | a retained native draft head (load_draft_head) implies spec_mtp is supported | ok | ok | ok | ok | ok |
+| `copy-needs-a-drafting-mode` | prompt-copy windows replace a drafted window, so copy_draft is supported only with MTP, DFlash or row drafters | ok | ok | ok | ok | ok |

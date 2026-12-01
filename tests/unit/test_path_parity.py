@@ -227,7 +227,15 @@ def test_performance_settings_have_a_decision():
     assert set(mapped) - set(settings.REGISTRY) == set(), (
         "settings map lists unknown names"
     )
+    from yunshu_engine.arch import registry
+
+    families = {e.name for e in registry.ENTRIES}
     for name, target in mapped.items():
+        if target.startswith("family-only:"):
+            # a setting that belongs to one family's own path: "family-only: <family>: <reason>", the family a registered arch entry
+            _, family, reason = (part.strip() for part in target.split(":", 2))
+            assert family in families and reason, f"{name}: {target}"
+            continue
         assert target in features or target.startswith("text-only"), f"{name}: {target}"
 
 

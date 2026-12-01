@@ -45,6 +45,7 @@ ENTRIES: tuple[ArchEntry, ...] = (
     ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
     ArchEntry("qwen4", _qwen4_types),
     ArchEntry("generic", ("glm5_next",)),
+    ArchEntry("inkling2", ("inkling2_loop",)),  # the generic layer; owned attention (arch/inkling2)
     ArchEntry("dense"),  # chosen structurally (dense.supports), claims no model_type
 )
 FALLBACK = "generic"

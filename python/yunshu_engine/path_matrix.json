@@ -2460,7 +2460,8 @@
     "YUNSHU_VIDEO_MAX_FRAMES": "media_input",
     "YUNSHU_VIDEO_DECODE_MB": "media_input",
     "YUNSHU_MLX_MAX_OPS_PER_BUFFER": "text-only: Metal command-buffer cap, read by MLX once before the first GPU op",
-    "YUNSHU_FUSED_EXPERTS": "fused_experts"
+    "YUNSHU_FUSED_EXPERTS": "fused_experts",
+    "YUNSHU_DECODE_ATTN_QUANT": "family-only: inkling2: decode-only 8 / 6-bit side copies of the Inkling-2 attention projections (lossy opt-in, off by default); no other family has dense bf16 attention under this option, and Inkling-2 is served by the generic layer"
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",

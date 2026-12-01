@@ -12,6 +12,9 @@ SRC = ROOT / "python" / "yunshu_engine"
 TESTS = ROOT / "tests" / "unit"
 
 PARITY = {
+    "arch/inkling2/attn_relbias.py": ["test_inkling2_attention.py"],
+    "arch/inkling2/attn_residual.py": ["test_inkling2_attention.py"],
+    "arch/inkling2/moe_decode.py": ["test_inkling2_attention.py"],
     "keyed_sampling.py": ["test_keyed_noise_kernel.py", "test_keyed_sampling.py"],
     "blocks/attn_chain.py": ["test_attn_chain.py"],
     "blocks/mlp_experts.py": ["test_mlp_experts.py"],

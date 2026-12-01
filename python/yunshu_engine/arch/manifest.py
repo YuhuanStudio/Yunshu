@@ -147,6 +147,7 @@ class Traits:
     tool_format: str = ""
     prefill_step: int = 0
     draft_block_offset: int | None = None
+    prefill_chunk: int = 0  # prompt tokens per prefill atom of the generic layer's driver (0 = the driver's own); a model that builds a dense per-chunk x context bias (Inkling) bounds its prefill peak with it
 
 
 class LoadHooks:

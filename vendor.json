@@ -1397,6 +1397,123 @@
         "tests/unit/test_round_driver_mtp_head.py",
         "tests/unit/test_mtp_head_unloaded_is_counted.py"
       ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/inkling2/attn_relbias.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/models/inkling/language.py"
+      ],
+      "commit": "v0.8.1",
+      "license": "MIT",
+      "local_changes": [
+        "the banded mask kernel writes the query's sink logit as column S of its own output, so the mask is not concatenated with the sink afterwards (one allocation of [B, H, LQ, S + 1], values bit-identical)"
+      ],
+      "why": "the dense relative-position mask of a long Inkling prefill existed twice (mask + concatenated copy)",
+      "tests": [
+        "tests/unit/test_inkling2_attention.py"
+      ],
+      "status": "active"
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/inkling2/attention.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/models/inkling2/language.py"
+      ],
+      "commit": "v0.8.1",
+      "license": "MIT",
+      "local_changes": [
+        "the banded mask kernel writes the query's sink logit as column S of its own output, so the mask is not concatenated with the sink afterwards (one allocation of [B, H, LQ, S + 1], values bit-identical)"
+      ],
+      "why": "the dense relative-position mask of a long Inkling prefill existed twice (mask + concatenated copy)",
+      "tests": [
+        "tests/unit/test_inkling2_attention.py"
+      ],
+      "status": "active"
+    },
+    {
+      "kind": "derived",
+      "repo": "https://github.com/Quorafind/inkling2-mlx",
+      "clone": "reference/inkling2-mlx",
+      "commit": "495e4a92576fd9740e77d6b3eefb5e60092e086d",
+      "license": "MIT",
+      "path": "python/yunshu_engine/arch/inkling2/attn_residual.py",
+      "upstream_paths": [
+        "inkling2_mini/kernels.py"
+      ],
+      "local_changes": [
+        "block attention residual (stack, rms norm, scores, softmax, weighted sum) as one threadgroup per row kernel for the mlx-vlm AttentionResidual shapes; no RMSNorm of the next layer fused"
+      ],
+      "why": "96 small dependent kernels per token (20-26 us each)",
+      "tests": [
+        "tests/unit/test_inkling2_attention.py"
+      ],
+      "status": "active"
+    },
+    {
+      "kind": "derived",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "commit": "v0.8.1",
+      "license": "MIT",
+      "path": "python/yunshu_engine/arch/inkling2/residual.py",
+      "upstream_paths": [
+        "mlx_vlm/models/inkling2/language.py"
+      ],
+      "local_changes": [
+        "owned AttentionResidual module calls the one-kernel form when the shape is supported, else the upstream body"
+      ],
+      "why": "install point for the fused attention residual",
+      "tests": [
+        "tests/unit/test_inkling2_attention.py"
+      ],
+      "status": "active"
+    },
+    {
+      "kind": "derived",
+      "repo": "https://github.com/Quorafind/inkling2-mlx",
+      "clone": "reference/inkling2-mlx",
+      "commit": "495e4a92576fd9740e77d6b3eefb5e60092e086d",
+      "license": "MIT",
+      "path": "python/yunshu_engine/arch/inkling2/moe_decode.py",
+      "upstream_paths": [
+        "inkling2_mini/decode_kernels.py"
+      ],
+      "local_changes": [
+        "gate and up read from the separate gate_proj / up_proj weights of the mlx-vlm SwitchGLU (the original reads one stacked gate_up matrix)",
+        "SwiGLU caps baked into the kernel source per (gate_cap, up_cap)",
+        "per-expert global scales computed once at install, not per call",
+        "NVFP4 helpers taken from mlx_vlm.models.masked_quantized"
+      ],
+      "why": "the stock block is about fourteen kernels per token at decode",
+      "tests": [
+        "tests/unit/test_inkling2_attention.py"
+      ],
+      "status": "active"
+    },
+    {
+      "kind": "derived",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "commit": "v0.8.1",
+      "license": "MIT",
+      "path": "python/yunshu_engine/arch/inkling2/moe.py",
+      "upstream_paths": [
+        "mlx_vlm/models/inkling2/language.py"
+      ],
+      "local_changes": [
+        "owned SparseMoE module calls the four-kernel form for a supported NVFP4 token row, else the upstream body; the router weight is held fp32"
+      ],
+      "why": "install point for the four-kernel MoE",
+      "tests": [
+        "tests/unit/test_inkling2_attention.py"
+      ],
+      "status": "active"
     }
   ],
   "inspired": [
@@ -4034,6 +4151,19 @@
       "reviewed_date": "2026-11-09",
       "reviewed_commit": "78c9b002749f86a2dc601af3d02c5eaf6cc91507",
       "review_reason": "added by the 11-09 refsync catch-up; delta studies in lead/study/delta_*_1109.md and zh_optimizations_1109.md"
+    },
+    {
+      "repo": "https://github.com/Quorafind/inkling2-mlx",
+      "clone": "reference/inkling2-mlx",
+      "globs": [
+        "inkling2_mini/decode_kernels.py",
+        "inkling2_mini/kernels.py",
+        "inkling2_mini/decode_attention.py"
+      ],
+      "why": "Inkling-2 decode kernels (attention residual, three-kernel MoE, sink-slot decode attention) we derive from",
+      "commit": "495e4a92576fd9740e77d6b3eefb5e60092e086d",
+      "reviewed_date": "2026-12-01",
+      "reviewed_commit": "495e4a92576fd9740e77d6b3eefb5e60092e086d"
     }
   ],
   "packages": [

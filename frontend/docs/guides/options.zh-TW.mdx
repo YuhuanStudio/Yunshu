@@ -33,6 +33,7 @@ Yunshu 的規則很單純：**無損**最佳化（與一般路徑產生相同的
 | 設定 | 無損預設值 | 有損值 | 作用 |
 |---|---|---|---|
 | `YUNSHU_KV_PRECISION` | `bf16` | `int8` | Qwen3.5 系列 packed 層的 row 使用 int8 KV；記憶體與頻寬較少，注意力有小誤差。Flash-Next 與 generic 層模型在載入時拒絕它 |
+| `YUNSHU_DECODE_ATTN_QUANT` | `off` | `8`、`6` | 僅 Inkling-2：單 token 解碼步驟讀取稠密注意力投影的 affine group-64 8 或 6 位元副本（每 token 約少讀一半注意力位元組；解碼 8 位元快 7 至 10%、6 位元快 10 至 13%；三個測試提示中有兩個對稠密解碼的平均 KL 約 1e-3，8 位元 teacher-forced 192 步中 top-1 一致 188 步；在一個重複程式碼提示上有少數步驟輸出分布明顯改變；該步數值上極敏感，無損解碼與原生模組在那裡本來就相差 KL 5.0，group 32 副本也不能降低）；prefill、verify 區塊與前綴快取仍用稠密權重。副本額外佔用注意力權重的 8/16 或 6/16 記憶體 |
 | `YUNSHU_APC_WARM` | `off` | `int8`、`int4` | 壓縮的 WARM 前綴層；命中時還原的是反量化的 K/V，輸出可能與冷 prefill 不同。`lossless` 則是精確的 |
 | `YUNSHU_QUANT_MODE` | `''`（沿用檢查點） | `mxfp4`、`nvfp4`、`mxfp8`、`affine` | 載入時在記憶體中量化權重 |
 

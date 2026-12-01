@@ -427,6 +427,7 @@ class RoundDriver:
         plain_verify: bool = False,
         stop_tokens=None,
         chunk: int | None = None,
+        fixed_atoms: bool = False,
         apc: Any = None,
         apc_plan: Any = None,
         kv_format: str = "bf16",
@@ -459,7 +460,10 @@ class RoundDriver:
         # session extended from a stored checkpoint continues on the same grid):
         # the attention re-reads the whole KV per query block, so 512-token blocks
         # cost +7 s of a 38 s 32K prefill; beyond LONG_FROM blocks are LONG_CHUNK.
-        self.long_from = LONG_FROM if self.chunk == CHUNK else 1 << 60
+        # ``fixed_atoms``: a family whose prefill peak grows with chunk x context (Traits.prefill_chunk) keeps its atom size at every position
+        self.long_from = (
+            LONG_FROM if self.chunk == CHUNK and not fixed_atoms else 1 << 60
+        )
         self.long_chunk = LONG_CHUNK
 
         # called with the last finished row before its K/V goes to the restore pool (the runner

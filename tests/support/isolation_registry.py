@@ -8,6 +8,9 @@ A new patch must be added here with a rule, or test_isolation_registry fails.
 OPEN: dict[str, str] = {}
 
 GATED: dict[str, str] = {
+    "arch/inkling2/attention.py::fuse_projections": "owned-module install on the Inkling-2 attention modules only (arch/inkling2 hooks, family-scoped load hook); the swap is per instance and the fused path is gated by the call shape (one token row, bf16), every other call runs the upstream body",
+    "arch/inkling2/residual.py::install": "owned-module install on the Inkling-2 AttentionResidual instances only (family load hook); gated by the call shape (rows <= 8, fp32), every other call runs the upstream body",
+    "arch/inkling2/moe.py::install": "owned-module install on the Inkling-2 SparseMoE instances only; built and tested but not installed by the family hook today (kld_ref_decode top-1); when installed it is gated by the call shape (one token row, NVFP4 experts)",
     "blocks/kv.py::patch_qwen35_attention": "A13: dense_lane is set and restored around the qwen35 forward itself (arch/qwen35/forward.py _dense_lane_tail), never left on across families",
     "kernels/gdn_prefill.py::install_split_hooks": "A3: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::_patch_kernel": "A4: split / chunked are per-family state read through the family scope (a family's install no longer rewrites another's); ScopedExecutor puts every engine job in its scope; test_family_scope",
@@ -98,6 +101,9 @@ _VERIFIER = "the speculative verifier mlx-vlm keeps as ONE module-level singleto
 _QWEN4 = "Flash-Next (qwen4_exp) class patch: acts only on that family's classes, whose state is family-scoped (kernels/scope.py); per-model ownership waits for B5"
 
 COMPOSITION: dict[str, tuple[str, str]] = {
+    "arch/inkling2/attention.py::fuse_projections": (INSTANCE, "swaps the class of each Inkling-2 attention module instance (blocks.owned) and rewrites that instance's projection weights as slices of one buffer; no module-level state"),
+    "arch/inkling2/residual.py::install": (INSTANCE, "swaps the class of each Inkling-2 AttentionResidual instance (blocks.owned); the fp32 query copy lives on the instance"),
+    "arch/inkling2/moe.py::install": (INSTANCE, "swaps the class of each Inkling-2 SparseMoE instance (blocks.owned); the fp32 router weight and the expert scales live on the instance"),
     "blocks/kv.py::patch_qwen35_attention": (GLOBAL, _B5),
     "kernels/gdn_prefill.py::install_split_hooks": (GLOBAL, _B5 + "; the per-model half (lm hook, owned GDN) already is per instance"),
     "kernels/gdn_prefill.py::_patch_kernel": (GLOBAL, "mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel is a module-level function every Qwen3.5-family GDN module calls; per-model needs the owned GDN body (B5)"),

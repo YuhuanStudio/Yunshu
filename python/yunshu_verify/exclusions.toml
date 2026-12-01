@@ -5229,3 +5229,19 @@ kind = "unimplemented-gap"
 reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
 owner = "line-fix-path"
 expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_DECODE_ATTN_QUANT=*"
+kind = "unit-tested"
+reason = "Inkling-2-only lossy option (off by default): the tiny checkpoint test asserts the side-copy decode stays close to the dense decode and that dropping the copies restores it bit for bit; the real-model KL / top-1 / speed run is scripts/research/inkling2_attn_quant_eval.py"
+owner = "line-inkling2"
+expires = 2027-01-31
+tests = ["tests/unit/test_inkling2_attention.py::test_the_decode_side_copies_are_lossy_but_close_and_dropping_them_restores_the_dense_decode"]
+
+[[exclude]]
+id = "arch:inkling2"
+kind = "unit-tested"
+reason = "Inkling-2 family adapter (owned attention / residual modules, community layout loader): tiny-checkpoint tests assert the owned modules against the stock forward and the community build against the official tensors; the real-model gates are the verify ab runs inkling2-final-b and the family check"
+owner = "line-inkling2"
+expires = 2027-01-31
+tests = ["tests/unit/test_inkling2_attention.py::test_the_owned_attention_forward_is_bit_identical_to_the_stock_forward", "tests/unit/test_inkling2_community.py::test_a_community_build_loads_to_the_official_tensors"]

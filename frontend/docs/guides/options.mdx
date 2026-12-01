@@ -33,6 +33,7 @@ These trade quality for memory or disk. All are off by default (a lossless value
 | Setting | Lossless default | Lossy value | Effect |
 |---|---|---|---|
 | `YUNSHU_KV_PRECISION` | `bf16` | `int8` | int8 KV for Qwen3.5-family rows on the packed layer; less memory and bandwidth, small attention error. Flash-Next and generic-layer models refuse it at load |
+| `YUNSHU_DECODE_ATTN_QUANT` | `off` | `8`, `6` | Inkling-2 only: the single-token decode step reads affine group-64 8- or 6-bit copies of the dense attention projections (about half the attention bytes per token; decode +7 to +10% at 8-bit, +10 to +13% at 6-bit; mean KL 1e-3 against the dense decode on two of three test prompts, top-1 agreement 188 of 192 teacher-forced steps at 8-bit, and a few steps on a repetitive code prompt where the output distribution changes sharply; that step is numerically hypersensitive, since the lossless decode and the stock module already differ there by KL 5.0, and group-32 copies do not reduce it); prefill, verify blocks and the prefix cache keep the dense weights. The copies cost 8/16 or 6/16 of the attention weights again in memory |
 | `YUNSHU_APC_WARM` | `off` | `int8`, `int4` | Compressed WARM prefix tier; a hit restores dequantized K/V, so output can differ from a cold prefill. `lossless` is exact |
 | `YUNSHU_QUANT_MODE` | `''` (keep checkpoint) | `mxfp4`, `nvfp4`, `mxfp8`, `affine` | Quantizes weights in memory at load |
 

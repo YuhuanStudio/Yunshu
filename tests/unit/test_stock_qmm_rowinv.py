@@ -34,6 +34,10 @@ MS = tuple(range(1, 17))
 
 # file (relative to python/yunshu_engine) -> (calls, why it is safe for identity)
 STOCK_CALLSITES: dict[str, tuple[int, str]] = {
+    "arch/inkling2/attention.py": (
+        1,
+        "decode-only 8 / 6-bit side copies of the Inkling-2 attention projections (YUNSHU_DECODE_ATTN_QUANT, a lossy opt-in): one token row (M=1), never a verify block",
+    ),
     "ane/ffn_split.py": (
         1,
         "ANE split FFN: lossy opt-in option, not the identity path",

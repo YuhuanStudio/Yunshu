@@ -68,6 +68,10 @@ TRAITS: dict[str, Traits] = {
         name_hints=("qwen3-embedding",),
         embedding_instruction="Instruct: Retrieve web excerpts relevant to this question.\nQuery: ",
     ),
+    # Inkling 2: every attention layer builds a dense additive relative-position mask [heads, chunk, context] (mlx-vlm's
+    # banded_additive_mask) and a second copy when it appends the sink column: a 2048-token chunk against 131K keys is
+    # 24 heads x 2048 x 131K x 2 B = 12.9 GB twice. The atom size bounds that transient (measured 11-30, see HANDOFF).
+    "inkling": Traits(prefill_chunk=512),
     # GLM chat templates share the generic <tool_call> marker; the model name picks the GLM format
     "glm": Traits(name_hints=("glm",), tool_format="glm47"),
     # Qwen3.5: the backbone the Clef joint schema head is defined on
