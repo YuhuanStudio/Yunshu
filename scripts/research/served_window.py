@@ -83,6 +83,12 @@ def main() -> int:
     ap.add_argument("--draft", choices=("off", "default"), default="off")
     ap.add_argument("--port", type=int, default=18995)
     ap.add_argument("--tree")
+    ap.add_argument(
+        "--serial-steps",
+        action="store_true",
+        help="send min_tokens = max_tokens so the row takes the serial (non-pipelined) step: the per-kernel capture needs a step that "
+        "ticks the window; the forward's kernels are the pipelined step's",
+    )
     a = ap.parse_args()
     if not 18990 <= a.port <= 18998:
         print("port must be 18990-18998", file=sys.stderr)
@@ -114,8 +120,7 @@ def main() -> int:
     proc = subprocess.Popen(
         [
             sys.executable,
-            "-m",
-            "yunshu_cli",
+            *([str(here), "--serve-capture"] if a.capture else ["-m", "yunshu_cli"]),
             "serve",
             "--model",
             a.model,
@@ -150,6 +155,8 @@ def main() -> int:
                 "max_tokens": N_TOKENS,
                 "temperature": 0,
             }
+            if a.serial_steps:
+                body["min_tokens"] = N_TOKENS
             req = urllib.request.Request(
                 url + "/v1/chat/completions",
                 data=json.dumps(body).encode(),

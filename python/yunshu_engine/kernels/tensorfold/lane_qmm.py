@@ -148,6 +148,43 @@ _COOP = r"""
     }
 """
 AB_FLAG = [False]                                    # The engine can switch kernel variants between rounds.
+SELF_SUM = [True]       # one live row (plain decode): the main kernel sums the row's groups itself instead of a separate xsum dispatch
+
+# The xsum kernel's sequential per-group sum, done by the main kernel for the one live row: lane l sums group g_begin + l (+ 32 ...)
+# of its own K slice in the same order (acc += float(X[i]), i = 0..GS-1), so every XS value is bit-identical to the xsum kernel's.
+_SS_SUMS = r"""
+  threadgroup float xs_all[KG];
+  for (int gl = g_begin + int(lane); gl < g_end; gl += 32) {
+    float acc = 0.0f;
+    for (int i = 0; i < GS; i++) acc += float(X[gl * GS + i]);
+    xs_all[gl] = acc;
+  }
+  simdgroup_barrier(mem_flags::mem_threadgroup);
+"""
+_SS_NEEDLE = "  const int g_end = ((sg + 1) * KG) / SK;\n"
+_SS_XS0 = "      const float xs0 = live ? XS[g * MP + rb + t * 16 + fm] : 0.0f;\n"
+_SS_XS1 = "      const float xs1 = live ? XS[g * MP + rb + t * 16 + fm + 8] : 0.0f;\n"
+
+
+_SS_OK: dict[bool, bool] = {}
+
+
+def _self_sum_ok(tiled: bool) -> bool:
+    """Whether the active variant's body takes the in-kernel group sums (memoized: this runs per projection)."""
+    if tiled not in _SS_OK:
+        _SS_OK[tiled] = self_sum_source(_MAIN_TILED if tiled else _MAIN) is not None
+    return _SS_OK[tiled]
+
+
+def self_sum_source(main: str) -> str | None:
+    """``main`` (the M5 fragment kernel body) with its XS reads replaced by in-kernel group sums of the one live row (row 0, M == 1);
+    None when the body is not the M5 one (the portable variant keeps the xsum dispatch)."""
+    if any(main.count(x) != 1 for x in (_SS_NEEDLE, _SS_XS0, _SS_XS1)):
+        return None
+    out = main.replace(_SS_NEEDLE, _SS_NEEDLE + _SS_SUMS)
+    out = out.replace(_SS_XS0, "      const float xs0 = (rb + t * 16 + fm == 0) ? xs_all[g] : 0.0f;\n")
+    return out.replace(_SS_XS1, "      const float xs1 = 0.0f;\n")
+
 
 _kernels: dict[str, Any] = {}
 
@@ -219,8 +256,12 @@ def _kernel(name: str) -> Any:
                 source = lane_m5.direct_bytes(lane_widen.BYTES)
             else:
                 source = {"coop": _COOP, "main_tiled": _MAIN_TILED, "main": _MAIN, "lowbit": lane_widen.NIBBLES,
-                          "bytes": lane_widen.BYTES}[name]
-            _kernels[name] = _Baked("lane_qmm_" + name, source, ["X", "XS", "Wq", "SBt", "mdims"], ["Y"])
+                          "bytes": lane_widen.BYTES, "main_tiled_ss": self_sum_source(_MAIN_TILED),
+                          "main_ss": self_sum_source(_MAIN)}[name]
+            if name.endswith("_ss"):
+                _kernels[name] = _Baked("lane_qmm_" + name, source, ["X", "Wq", "SBt", "mdims"], ["Y"])
+            else:
+                _kernels[name] = _Baked("lane_qmm_" + name, source, ["X", "XS", "Wq", "SBt", "mdims"], ["Y"])
     return _kernels[name]
 
 
@@ -391,7 +432,11 @@ def lane_matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, tiled: bool = F
     # inputs shared by several projections: their group sums once (the entry holds x alive)
     key = id(x) if group == 64 else (id(x), group)
     hit = _xs_cache.get(key)
-    if hit is not None and hit[0] is x:
+    selfsum = (bits == 4 and M == 1 and group == 64 and SELF_SUM[0] and _VARIANT == "m5" and not (hit is not None and hit[0] is x)
+               and _self_sum_ok(bool(tiled)) and (not tiled or int(nt) == NT))
+    if selfsum:
+        xs = None
+    elif hit is not None and hit[0] is x:
         xs = hit[1]
     else:
         xs = _kernel("xsum")(inputs=[x2, mdims], template=[("K", K), ("GS", group)], grid=(KG, MP, 1),
@@ -425,6 +470,13 @@ def lane_matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, tiled: bool = F
         return y.reshape(*lead, N)
     if tiled and N % nt:
         raise ValueError(f"tiled weights need N to be a multiple of {nt}, got {N}")
+    if selfsum and nt == NT:
+        y = _kernel("main_tiled_ss" if tiled else "main_ss")(
+            inputs=[x2, weight, sbt, mdims],
+            template=[("TMR", block // 16), ("N", N), ("K", K), ("NT", nt), ("SK", sk), ("GS", group), ("EDGE", edge)],
+            grid=(-(-N // nt) * 32 * sk, -(-MP // block), 1), threadgroup=(32 * sk, 1, 1),
+            output_shapes=[(M, N)], output_dtypes=[mx.bfloat16])[0]
+        return y.reshape(*lead, N)
     y = _kernel("main_tiled" if tiled else "main")(inputs=[x2, xs, weight, sbt, mdims],
                         template=[("TMR", block // 16), ("N", N), ("K", K), ("NT", nt), ("SK", sk), ("GS", group),
                                   ("EDGE", edge)],
