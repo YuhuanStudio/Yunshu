@@ -601,22 +601,34 @@ def _one(model_type: str) -> None:
         print(f"VERDICT {model_type} " + json.dumps(judge(model_type, Path(d) / model_type)), flush=True)
 
 
-def isolated(model_type: str, timeout: int = 420) -> dict[str, Any]:
-    """One type's verdict from its own process (a native crash or a hang of one model must not take the census down)."""
+def isolated(model_type: str, timeout: int = 420, retries: int = 3) -> dict[str, Any]:
+    """One type's verdict from its own process (a native crash or a hang of one model must not take the census down).
+
+    The CPU device of mlx 0.32.x dies with SIGBUS (-10) in a prefill ``mx.eval`` about one run in three, also with mlx-lm or mlx-vlm alone and on the
+    0.32.5 release (docs/research/modm/upstream_cpu_prefill_sigbus.md; the GPU with real weights is clean: 0 of 10). A process killed by that signal
+    is run again, up to ``retries`` times; the verdict records how many runs it took (``crash_retries``), a type that crashes every time stays a crash."""
     import subprocess
 
     repo = Path(__file__).resolve().parents[2]
-    try:
-        run = subprocess.run(
-            [sys.executable, "-m", "tests.support.zeroadapt_census", "--one", model_type],
-            capture_output=True, text=True, timeout=timeout, cwd=repo,
-        )  # fmt: skip
-    except subprocess.TimeoutExpired:
-        return {"status": "timeout"}
-    for line in run.stdout.splitlines():
-        if line.startswith(f"VERDICT {model_type} "):
-            return json.loads(line.split(" ", 2)[2])
-    return {"status": "crash", "msg": f"rc={run.returncode} {run.stderr[-240:]}"}
+    last = {"status": "crash", "msg": "not run"}
+    for attempt in range(retries):
+        try:
+            run = subprocess.run(
+                [sys.executable, "-m", "tests.support.zeroadapt_census", "--one", model_type],
+                capture_output=True, text=True, timeout=timeout, cwd=repo,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout"}
+        for line in run.stdout.splitlines():
+            if line.startswith(f"VERDICT {model_type} "):
+                verdict = json.loads(line.split(" ", 2)[2])
+                if attempt:
+                    verdict["crash_retries"] = attempt
+                return verdict
+        last = {"status": "crash", "msg": f"rc={run.returncode} {run.stderr[-240:]}"}
+        if run.returncode not in (-10, -11):  # not the known fatal signals: no retry
+            break
+    return last
 
 
 if __name__ == "__main__":  # --one TYPE (a VERDICT line) | TYPE... / nothing (every mlx-vlm language-model type, one process each)
