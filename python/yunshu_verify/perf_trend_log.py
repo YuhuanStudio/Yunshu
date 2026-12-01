@@ -30,7 +30,7 @@ MEASURED = (
     "regression",
 )  # a cell verdict with numbers behind it (not inconclusive / drift)
 HARNESS_FAILURE = re.compile(
-    r"stopped after|no decode rate|missing |no speculation counters|no comparable|DRIFT|claims a prefix cache|infra|not run|could not|error",
+    r"stopped after|too few tokens|no decode rate|missing |no speculation counters|no comparable|DRIFT|claims a prefix cache|infra|not run|could not|error",
     re.I,
 )
 

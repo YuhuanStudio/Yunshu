@@ -16,6 +16,7 @@ import threading
 import time
 from pathlib import Path
 
+
 class Load:
     """The probe's fixed load shape (a namespace, not tuning knobs)."""
 

@@ -211,7 +211,7 @@ def test_decode_and_concurrent_pass_and_stopping_early_fails():
     )
     for c in (DEC, CONC):
         bad = run(c, Fake(stops_early=True))
-        assert bad.status == "FAIL" and "stopped after" in " ".join(bad.reasons)
+        assert bad.status == "INFRA" and "too few tokens" in " ".join(bad.reasons)  # the MODEL ended the reply: no rate to compare, never a FAIL of the engine
 
 
 def test_speed_spec_lint():

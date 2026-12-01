@@ -71,9 +71,20 @@ def test_speed_fails_a_decode_that_stops_before_the_floor():
     client = httpx.Client(transport=httpx.MockTransport(handle), base_url="http://mock")
     cell = _cell(kind="speed", mode="decode", timing=True)
     out, _ = runner.run_cell(cell, Ctx(client=client, vars={"model": "mock"}))
-    assert out.status == "FAIL" and "stopped after 3 tokens" in " ".join(out.reasons), (
+    assert out.status == "INFRA" and "too few tokens" in " ".join(out.reasons) and "stopped after 3 tokens" in " ".join(out.reasons), (
         out.reasons
     )
+
+
+def test_speed_fails_a_token_count_endpoint_that_errors():
+    # known-bad input: the server answers the sizing request (count_tokens) with a 500: a FAIL of the server under test (a model that stops early is INFRA instead)
+    def handle(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="boom")
+
+    client = httpx.Client(transport=httpx.MockTransport(handle), base_url="http://mock")
+    cell = _cell(kind="speed", mode="ttft", timing=True, tokens=[256])
+    out, _ = runner.run_cell(cell, Ctx(client=client, vars={"model": "mock"}))
+    assert out.status == "FAIL" and "-> 500" in " ".join(out.reasons), out.reasons
 
 
 def test_tool_parse_fails_a_call_missing_a_required_argument():

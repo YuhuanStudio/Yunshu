@@ -72,7 +72,7 @@ def test_the_long_context_stream_asks_for_a_long_natural_reply_not_the_notes_que
 
 def test_a_short_answer_still_voids_the_sample_the_completion_check_stays():
     s = sampler(Client(tokens=3))
-    with pytest.raises(RuntimeError, match="stopped after 3 tokens"):
+    with pytest.raises(ps.TooFewTokens, match="too few tokens: the model stopped after 3 tokens"):
         s.sample(ps.Workload("decode", 0, 4, tag="prose"), "nonce")
 
 
@@ -153,3 +153,32 @@ def test_a_log_without_idle_lines_costs_one_wait_not_one_per_sample(tmp_path, mo
     for _ in range(3):
         r = s.sample(ps.Workload("decode", 0, 4, tag="prose"), "n")
     assert "pipelined_steps" not in r and s.pipe_blind is True
+
+
+def test_a_model_that_ends_the_reply_early_is_infra_not_a_missing_metric():
+    """W-GENCMP: Qwen3-Omni answers a ~30K prompt in 4-5 tokens on every engine. The cell says so ("too few tokens: model stopped", INFRA) instead of "no comparable speed metrics" FAIL."""
+    class Arm:
+        def enter(self):
+            pass
+
+        def sample(self, w, nonce):
+            raise ps.TooFewTokens("decode sample: too few tokens: the model stopped after 4 tokens")
+
+    run = ps.Run()
+    run.pairs["decode_ctx@32k"] = {"base": [], "cand": []}
+    live = [ps.Workload(ps.DECODE_CTX_KIND, 32768, 4)]
+    ps.run_chunk({"base": Arm(), "cand": Arm()}, live, run, 0, 1, lambda e: None)
+    assert run.infra == {"decode_ctx@32k"} and "too few tokens" in run.failed["decode_ctx@32k"]
+
+
+def test_the_long_decode_cells_are_not_applicable_for_a_model_that_stops_after_a_long_prompt():
+    ws = [ps.Workload("decode", 0, 4, tag="prose").__dict__, ps.Workload(ps.DECODE_CTX_KIND, 32768, 4).__dict__]
+    kept, na = ps.split_long_decode(ws, ["chat", "stops_after_long_prompt"])
+    assert [w["kind"] for w in kept] == ["decode"] and list(na) == ["decode_ctx@32k"] and "stops_after_long_prompt" in next(iter(na.values()))
+    assert ps.split_long_decode(ws, ["chat"]) == (ws, {})
+    from yunshu_verify import catalog, spec
+
+    omni = next(e for e in catalog.load() if e["id"] == "qwen3-omni-30b-a3b-instruct-4bit") if hasattr(catalog, "load") else None
+    assert omni is None or "stops_after_long_prompt" in omni["traits"]
+    cell = next(c for c in spec.load_cells() if c.id == "ab_speed_decode_long")
+    assert "!stops_after_long_prompt" in cell.requires

@@ -1576,6 +1576,15 @@ def test_engaged_stage_judges_the_stage_own_candidate_log_and_fails_closed(tmp_p
     assert st["status"] == "FAIL" and "recorded no candidate server log" in st["reasons"][0]
 
 
+def test_a_speed_stage_whose_cells_never_ran_is_infra_with_the_reason_not_no_comparable_metrics(tmp_path, repo, monkeypatch):
+    """fv2-omni-ctx-1201: the model did not load on that tree, every speed_long cell was NOT_RUN, and the verdict read FAIL "no comparable speed metrics"."""
+    cells = ab.STAGES["speed_long"]["cells"]
+    status = {(arm, c): ("NOT_RUN", [f"arm session did not run: model load failed ({arm})"]) for arm in ("base", "cand") for c in cells}
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "status": status}, suite="speed_long")
+    st = stage(v, "speed_long")
+    assert st["status"] == "INFRA" and "model load failed" in " ".join(st["reasons"]) and "no comparable" not in " ".join(st["reasons"]), st
+
+
 def test_conc_regression_fails_and_speed_tol_overrides(tmp_path, repo, monkeypatch):
     script = {
         "capture": digest_capture(),

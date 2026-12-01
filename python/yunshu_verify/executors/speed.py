@@ -9,7 +9,7 @@ number honest:
   report ``cached_tokens > 0`` when the card claims a prefix cache (so a cache that never hits cannot hide in a fast number);
 * the spread of the repeats (half the range over the median) is the noise; above ``max_noise`` the cell adds repeats up to
   ``max_reps`` and, still noisy, is INCONCLUSIVE, never PASS;
-* a generation that stops before ``min_tokens`` cannot measure a decode rate and fails the cell;
+* a generation that stops before ``min_tokens`` cannot measure a decode rate: the cell is INFRA (``TooFewTokens``, the model stopped), not a FAIL;
 * the cell is ``timing = true``: a job the queue latched as contended turns its PASS into INCONCLUSIVE.
 
 ``mode = "ttft"``: for each size in ``tokens`` (a token target: the notes are fitted to it with the served model's own count,
@@ -38,7 +38,7 @@ from typing import cast
 
 from ..spec import Cell
 from ..tokensize import fit, fmt_tokens
-from . import Ctx, Fail, Outcome, register
+from . import Ctx, Fail, Outcome, TooFewTokens, register
 from . import _wire as w
 from .identity import facts, notes_text
 
@@ -274,8 +274,8 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
     def one(pname: str, text: str):
         r = w.timed_stream(client, m, f"[session {uuid.uuid4().hex[:12]}] {text}", mx)
         if len(r["tokens"]) < floor:
-            raise Fail(
-                f"the generation stopped after {len(r['tokens'])} tokens (< {floor}): no decode rate can be measured"
+            raise TooFewTokens(
+                f"too few tokens: the model stopped after {len(r['tokens'])} tokens (< {floor}): no decode rate can be measured"
             )
         if r["decode_tps"] <= 0:
             raise Fail(
@@ -341,8 +341,8 @@ def _followup(cell: Cell, ctx: Ctx) -> Outcome:
             ]
             t2 = w.timed_stream(client, m, "", mx2, messages=msgs)
             if len(t2["tokens"]) < floor:
-                raise Fail(
-                    f"the follow-up stopped after {len(t2['tokens'])} tokens (< {floor}): no decode rate can be measured"
+                raise TooFewTokens(
+                    f"too few tokens: the model stopped the follow-up after {len(t2['tokens'])} tokens (< {floor}): no decode rate can be measured"
                 )
             return {
                 "ttft_s": t2["ttft_s"],
@@ -418,8 +418,8 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
     wall = time.monotonic() - t0
     short = [len(r["tokens"]) for r in [solo, *both] if len(r["tokens"]) < floor]
     if short:
-        raise Fail(
-            f"a stream stopped after {short[0]} tokens (< {floor}): throughput is not comparable"
+        raise TooFewTokens(
+            f"too few tokens: the model stopped a stream after {short[0]} tokens (< {floor}): throughput is not comparable"
         )
     total = sum(len(r["tokens"]) for r in both)
     metrics = [

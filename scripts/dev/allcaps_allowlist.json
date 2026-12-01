@@ -567,6 +567,7 @@
  "yunshu_verify/pairedspeed.py:RESIDENCY_MIN": "fewest residencies the many-residencies profile plans (verify-tool protocol size)",
  "yunshu_verify/pairedspeed.py:RESIDENCY_PRIOR_SIGMA": "percent sd of residency-pair deltas assumed without history (measured Qwen3-Omni) (verify-tool protocol size)",
  "yunshu_verify/pairedspeed.py:RES_MIN": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_verify/pairedspeed.py:STOPS_AFTER_LONG_PROMPT_WHY": "the N/A reason text of decode-at-context cells for a model with the stops_after_long_prompt trait (a message, not a tuning value)",
  "yunshu_verify/pairedspeed.py:STREAM_BLOCK": "samples per cell per arm in one residency block of the streamed profile (verify-tool protocol size)",
  "yunshu_verify/pairedspeed.py:STREAM_BUDGET_CAP_S": "longest streamed speed job the profile plans (verify-tool budget)",
  "yunshu_verify/pairedspeed.py:STREAM_GROUPS_RUN": "groups of a streamed run that accepts its MDE (verify-tool protocol size)",

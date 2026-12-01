@@ -196,6 +196,17 @@ WARM_KINDS = frozenset(
 )  # cells that need the prefix cache to hold a warm prompt
 
 
+STOPS_AFTER_LONG_PROMPT_WHY = "the model ends its reply after 4-5 tokens behind a ~30K prompt on every engine (catalog trait stops_after_long_prompt): no decode rate at long context can be measured"
+
+
+def split_long_decode(workloads: list[dict], traits: Iterable[str]) -> tuple[list[dict], dict[str, str]]:
+    """``(kept, {cell: reason})``: the decode-at-context cells of a model with the ``stops_after_long_prompt`` trait are not applicable (the cell would end INFRA "too few tokens" every time)."""
+    if "stops_after_long_prompt" not in set(traits):
+        return workloads, {}
+    kept = [w for w in workloads if w.get("kind") != DECODE_CTX_KIND]
+    return kept, {Workload(**w).name: STOPS_AFTER_LONG_PROMPT_WHY for w in workloads if w.get("kind") == DECODE_CTX_KIND}
+
+
 def split_warm(
     workloads: list[dict], reason: str | None
 ) -> tuple[list[dict], dict[str, str]]:
@@ -601,8 +612,16 @@ class NotApplicable(RuntimeError):
     and does not make the run INCONCLUSIVE."""
 
 
-class NotPipelined(RuntimeError):  # noqa: N818
-    """A decode sample whose row ran un-pipelined on a model that pipelines plain rows: the engaged path is not the one users get, so the number is void (INFRA, never a verdict)."""
+class InfraSample(RuntimeError):  # noqa: N818
+    """A sample the tool cannot judge for reasons outside the change under test: its cell is INFRA, never a verdict."""
+
+
+class NotPipelined(InfraSample):
+    """A decode sample whose row ran un-pipelined on a model that pipelines plain rows: the engaged path is not the one users get, so the number is void."""
+
+
+class TooFewTokens(InfraSample):
+    """A decode sample the MODEL ended early (Qwen3-Omni answers a ~30K prompt in 4-5 tokens on every engine): "too few tokens: model stopped", not a measurement."""
 
 
 PIPE_STATS: list[tuple[str, dict]] = []  # every Sampler's (arm, counts) of this worker: the result event sums them per arm
@@ -1313,8 +1332,8 @@ class Sampler:
             rs = list(pool.map(one, texts))
         for r in rs:
             if r["completion_tokens"] < self.decode_tokens * 0.8:
-                raise RuntimeError(
-                    f"{w.name}: a stream stopped after {r['completion_tokens']} tokens"
+                raise TooFewTokens(
+                    f"{w.name}: too few tokens: the model stopped a stream after {r['completion_tokens']} tokens"
                 )
             if r["decode_tps"] is None:
                 raise RuntimeError(f"{w.name}: the response carried no decode header")
@@ -1354,8 +1373,8 @@ class Sampler:
         if w.kind == "decode":
             r = self._timed(ask, f"[{shared_nonce}] {PROMPTS.get(w.tag, COUNT_PROMPT)}", self.decode_tokens, single=True)
             if r["completion_tokens"] < self.decode_tokens * 0.8:
-                raise RuntimeError(
-                    f"decode sample stopped after {r['completion_tokens']} tokens"
+                raise TooFewTokens(
+                    f"decode sample: too few tokens: the model stopped after {r['completion_tokens']} tokens"
                 )
             return r
         if w.kind in (CONC_KIND, DECODE_CTX_KIND):
@@ -1585,7 +1604,7 @@ def run_chunk(
                     run.failed[w.name] = str(exc)[:300]
                     if isinstance(exc, NotApplicable):
                         run.na.add(w.name)
-                    elif isinstance(exc, NotPipelined):
+                    elif isinstance(exc, InfraSample):
                         run.infra.add(w.name)
     for w in list(live):
         if w.name in run.failed:
@@ -1677,7 +1696,7 @@ def run_pairs(
                     run.failed[w.name] = str(exc)[:300]
                     if isinstance(exc, NotApplicable):
                         run.na.add(w.name)
-                    elif isinstance(exc, NotPipelined):
+                    elif isinstance(exc, InfraSample):
                         run.infra.add(w.name)
                     elif isinstance(exc, CacheMiss):
                         _decide_cache_miss(arms, w, nonce, arm, exc, run)

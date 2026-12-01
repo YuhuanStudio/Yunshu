@@ -12,8 +12,9 @@ import json
 import threading
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 LABEL = "SoC CPU+GPU energy (excludes DRAM/SSD/fans)"
 INTERVAL_S = 1.0

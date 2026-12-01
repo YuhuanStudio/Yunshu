@@ -137,6 +137,8 @@ class SpeedStages(StageHost):
                         )[:400]
                     ],
                 )
+        if not sp["cells"] and infra:  # no cell measured because the arms' sessions or cells did not run (a model that does not load, a decode that stopped): say that, not "no comparable metrics"
+            return self.stage_result(name, [], infra, nums)
         fail = [
             f"{r['metric']}: {r['base_median']} -> {r['cand_median']} ({r['delta_pct']:+.1f}%, limit {r['limit_pct']:.1f}%)"
             for r in sp["regressions"]
@@ -344,6 +346,8 @@ class SpeedStages(StageHost):
             job_timeout_min * 60
         )  # the worker ends itself before the queue's timeout (pairedspeed.set_deadline)
         spec["workloads"], na_cells = ps.split_warm(spec["workloads"], self.entry.get("apc_warm_na"))
+        spec["workloads"], na_long = ps.split_long_decode(spec["workloads"], self.entry.get("traits", ()))
+        na_cells = {**na_cells, **na_long}
         if na_cells and not spec["workloads"]:
             why = next(iter(na_cells.values()))
             self.log(f"{stage}: not applicable on {self.entry['id']}: {why}")

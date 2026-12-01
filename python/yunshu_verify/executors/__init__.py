@@ -20,6 +20,11 @@ class Fail(AssertionError):  # noqa: N818
     """A check of the cell did not hold."""
 
 
+class TooFewTokens(RuntimeError):  # noqa: N818
+    """A decode-rate cell's generation stopped short of its token floor: the MODEL ended the reply (Qwen3-Omni answers a ~30K prompt in 4-5 tokens on every engine), so no rate can be
+    measured. Not a failure of the engine under test: recorded as INFRA ("too few tokens: model stopped"), never FAIL or a missing metric."""
+
+
 @dataclass
 class Outcome:
     status: str = "PASS"
