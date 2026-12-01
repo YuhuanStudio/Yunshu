@@ -85,9 +85,6 @@ def test_a_plain_row_pipelines_on_the_flash_next_layer():
     assert _drive(driver, list(range(3, 20))) > 0
 
 
-@pytest.mark.xfail(
-    strict=True, reason="ISSUES_1130 A1: packed plain rows on DFlashBatch"
-)
 def test_a_plain_row_pipelines_on_the_packed_qwen35_layer():
     from scripts.research.phaseb_verify import tiny
 
@@ -97,7 +94,7 @@ def test_a_plain_row_pipelines_on_the_packed_qwen35_layer():
     if not mx.metal.is_available() or not tile_ready():
         pytest.skip("the packed layer needs lane-capable Metal")
     lm = tiny()[0]
-    # plain_verify: what the engine passes for a row without a drafter (runner_build): the packed layer then builds a DFlashBatch
+    # plain_verify: what the engine passes for a row without a drafter (runner_build): the packed layer serves it on the shared decode step
     driver = RoundDriver(lm, layer=layer_for(lm), plain_verify=True, chunk=16)
     assert _drive(driver, list(range(3, 24))) > 0
 

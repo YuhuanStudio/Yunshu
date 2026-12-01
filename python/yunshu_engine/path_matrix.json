@@ -2287,6 +2287,7 @@
     "python/yunshu_engine/spec_prefill.py": "unwired, decision 2026-11-24 (F21): kept, not deleted (CLAUDE.md KEPT clause); attention-sparse prefill is LOSSY, so it would be a stable user option with a lossless default and its own APC arithmetic namespace; needs a line owner, tracked as POST row F21-specprefill in modv2/HANDOFF."
   },
   "modules_other": {
+    "python/yunshu_engine/spec_calibrate.py": "one-time measurement of the MTP head against plain decode per device and checkpoint (decides whether the head is loaded; no arithmetic, both paths are token-identical).",
     "python/yunshu_engine/apc_cache_check.py": "structural check of a checkpoint read back from the SSD tier from the cache objects (geometry learned from live caches); a validity guard, no arithmetic and no kernel.",
     "python/yunshu_engine/kernels/select.py": "one kernel selector select(op, shape, dtype, quant, device) -> (impl, reason): the eligibility predicates of the NAX gather / raw / lane kernels registered behind one door with a counted decline reason (MODM B1; same answers as the former predicates, no arithmetic).",
     "python/yunshu_engine/kernels/group_sums.py": "clear_group_sums: resets the per-step group-sum scratch of the omlx verify kernels (moved from the deleted layer classes by the adapter cutover; no arithmetic).",
@@ -2394,6 +2395,7 @@
   "settings": {
     "YUNSHU_MTP": "draft_family_coverage",
     "YUNSHU_DRAFT": "draft_family_coverage",
+    "YUNSHU_SPEC_CALIBRATE": "draft_family_coverage",
     "YUNSHU_MTP_BLOCK_SIZE": "cost_aware_depth",
     "YUNSHU_SPEC_COPY_ROWS": "copy_rounds",
     "YUNSHU_DRAFT_BITS": "draft_vocab",

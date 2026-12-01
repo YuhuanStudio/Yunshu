@@ -28,7 +28,6 @@ test_segment_split_stamp.py::test_the_driver_stamps_the_plan_bit_on_prompt_segme
 # test_spec_off_driver_kernels.py -> engine build wiring (needs a full engine build)
 test_spec_off_driver_kernels.py::test_kernels_install_for_spec_family_even_without_a_drafter
 # test_spec_off_driver_kernels.py -> engine build wiring (needs a full engine build)
-test_spec_off_driver_kernels.py::test_spec_off_driver_decodes_through_the_verify_forward_without_a_drafter
 # test_verify_speed_residency_plan.py -> formula inside the speed stage method; needs the stage run
 test_verify_speed_residency_plan.py::test_speed_timeout_counts_every_residency_restart
 # test_vlm_quant_config.py -> Engine._load_vision_model needs a real VLM checkpoint

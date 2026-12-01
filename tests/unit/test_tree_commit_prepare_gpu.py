@@ -4,14 +4,14 @@ import mlx.core as mx
 import pytest
 
 from tests.support.round_driver_dflash_support import restore_probe_lane_mode, target  # noqa: F401
-from tests.support.round_driver_one_forward_support import _joined
+from tests.support.round_driver_one_forward_support import _joined_tree
 from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 
 @pytest.mark.parametrize("path", [[0], [0, 1], [0, 2, 5], [0, 1, 3, 6, 7]])
 @pytest.mark.usefixtures("restore_probe_lane_mode")
 def test_prepared_gdn_commit_matches_host_commit_bits(target, path):  # noqa: F811
-    drivers = [_joined(target, plain_verify=True) for _ in range(2)]
+    drivers = [_joined_tree(target) for _ in range(2)]
     shape = tv.TreeShape([-1, 0, 0, 1, 1, 2, 3, 6])
     tokens = mx.array(
         [[d.rows[0].pending for d in drivers[:1]] + [11, 12, 13, 14, 15, 16, 17]],

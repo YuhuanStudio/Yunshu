@@ -40,6 +40,19 @@ from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 from tests.support.gateway_registry import gateway_registry  # noqa: E402,F401
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _no_dflash_context_leak_across_modules():
+    """Preparing a DFlash drafter installs the drafter-context patches (``arch.qwen35.dflash_context``: the greedy verify hook on the
+    target's LanguageModel class, the drafter's windowed attention). A module that did so leaves them on the real classes for every
+    later module (the install-registry / omlx teardown ``delattr`` failures): undo them when the module ends."""
+    yield
+    import sys
+
+    mod = sys.modules.get("yunshu_engine.arch.qwen35.dflash_context")
+    if mod is not None and (mod._STATE["installed"] or len(mod._PATCHES)):
+        mod.uninstall()
+
+
 @pytest.fixture(autouse=True)
 def _tiny_fixture_models_are_silu(request, monkeypatch):
     """The MLP probe never defaults the gate activation (a config that names none is 'other'); the tiny test models are built

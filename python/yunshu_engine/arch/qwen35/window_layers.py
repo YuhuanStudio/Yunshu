@@ -13,11 +13,12 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
-from yunshu_engine.blocks.mlp import DenseMLP, layer_mlps
+from yunshu_engine.blocks.mlp import DenseMLP, RoutedMoE, layer_mlps
+from yunshu_engine.kernels import select
 from yunshu_engine.kernels.group_sums import clear_group_sums
 
 
-def _compiled_tail(layer: Any, block: DenseMLP, verifier: Any) -> Callable[[mx.array, mx.array], mx.array]:
+def _compiled_tail(layer: Any, block: DenseMLP | RoutedMoE, verifier: Any) -> Callable[[mx.array, mx.array], mx.array]:
     """The layer's residual add + feed-forward as one ``mx.compile`` d function, kept on the block itself (it dies with the
     model; mx.compile keeps one trace per window width) and keyed by the verifier whose kernels it traced."""
     tails: dict[int, Callable[[mx.array, mx.array], mx.array]] = block.__dict__.setdefault("_compiled_tails", {})
@@ -49,12 +50,29 @@ def decoder_loop(
     glue of a verify round is host-bound; the kernels and their bits are unchanged). The attention / GDN mixer stays eager:
     it writes slot buffers in place and takes python ints a trace would bake in."""
     layers = lm.model.layers
-    for i, (layer, block) in enumerate(zip(layers, layer_mlps(lm).current(layers), strict=True)):
-        if after is None and isinstance(block, DenseMLP):
-            h = _compiled_tail(layer, block, verifier)(h, mix(i, layer, layer.input_layernorm(h)))
+    blocks = layer_mlps(lm).current(layers)
+    normed = None  # the next layer's input norm, when the previous layer's fused add already made it
+    for i, (layer, block) in enumerate(zip(layers, blocks, strict=True)):
+        if normed is None:
+            normed = layer.input_layernorm(h)
+        r = mix(i, layer, normed)
+        normed = None
+        if after is None and (isinstance(block, DenseMLP) or (isinstance(block, RoutedMoE) and not block.streamed)):
+            h = _compiled_tail(layer, block, verifier)(h, r)
             continue
-        h = h + mix(i, layer, layer.input_layernorm(h))
-        h = h + block.verified(verifier, layer.post_attention_layernorm(h))
+        # the fused residual add + RMSNorm of the tree verify (bit-exact to the separate ops): one dispatch for two
+        post = layer.post_attention_layernorm
+        if select.accepts("verify.add_rms", "fused", h.shape, h.dtype, None, b=r, norm=post):
+            h, post_normed, _ = tv._add_rms(None, h, r, post)
+        else:
+            h = h + r
+            post_normed = post(h)
+        ff = block.verified(verifier, post_normed)
+        nxt = layers[i + 1].input_layernorm if i + 1 < len(layers) else None
+        if nxt is not None and select.accepts("verify.add_rms", "fused", h.shape, h.dtype, None, b=ff, norm=nxt):
+            h, normed, _ = tv._add_rms(None, h, ff, nxt)
+        else:
+            h = h + ff
         if after is not None:
             after(i, h)
     return h

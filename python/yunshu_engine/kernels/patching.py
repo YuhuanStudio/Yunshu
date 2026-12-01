@@ -103,7 +103,7 @@ class PatchSet:
                 return
             old = obj.__dict__.get(_STASH, {}).pop(old, _MISSING)
         if old is _MISSING:
-            if hasattr(obj, name):
+            if name in vars(obj):  # an attribute only inherited (another set's patch on a base) is not this record's to delete
                 delattr(obj, name)
         else:
             setattr(obj, name, old)  # noqa: B010

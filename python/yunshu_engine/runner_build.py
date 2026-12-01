@@ -238,7 +238,9 @@ def build_batch_runner(eng: Any, model_path: str):
         eng._config,
         spec_family=spec_family,
         mtp_capable=spec_family and is_mtp_capable(model_path),
+        measure_path=model_path,
     )
+    eng._spec_choice = choice
     external = choice.drafter
     if choice.kind != "none":
         logger.info("Speculative decoding: %s (%s)", choice.kind, choice.reason)

@@ -4,7 +4,7 @@
 import pytest
 
 from tests.support.round_driver_dflash_support import target  # noqa: F401  (fixture)
-from tests.support.round_driver_one_forward_support import _joined  # noqa: F401,F811
+from tests.support.round_driver_one_forward_support import _joined, _joined_tree  # noqa: F401,F811
 
 mx = pytest.importorskip("mlx.core")
 
@@ -16,7 +16,7 @@ def test_decode_batch_one_token_step_equals_tree_forward_bit_for_bit(target, fmt
 
     a = _joined(target, plain_verify=False)
     assert isinstance(a.batch, DecodeBatch)
-    b = _joined(target, plain_verify=True)
+    b = _joined_tree(target)
     assert b.dflash is not None
     row_a, row_b = a.batch.rows[0], b.batch.rows[0]
     assert row_a.pending == row_b.pending and row_a.n == row_b.n
@@ -81,9 +81,9 @@ def test_decode_batch_rounds_equal_tree_forward_rounds_bit_for_bit(wide):
     from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     a = _joined(wide, plain_verify=False)
-    b = _joined(wide, plain_verify=True)
+    b = _joined_tree(wide)
     row_b = b.batch.rows[0]
-    for step in range(10):
+    for step in range(40):
         token = (7 * step + 3) % 500
         hidden_a = a.batch.forward([1], mx.array([token], dtype=mx.int32))
         res = tv.tree_forward(

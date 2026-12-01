@@ -63,7 +63,7 @@ from .. import (
     keyed_sampling,
     settings,
 )
-from ..blocks.head import row_logprobs, top_logprobs_device
+from ..blocks.head import draw_logits, row_logprobs, top_logprobs_device
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import PENALTY_CONTEXT, forced_tokens
@@ -731,6 +731,21 @@ class RoundDriver:
         from mlx_vlm.apc_coordinator import APCCoordinator
 
         return APCCoordinator(manager, self.lm)
+
+    @contextlib.contextmanager
+    def head_suspended(self):
+        """The MTP head out of the step while the body runs (no row of the driver may be live): the rows served inside decode plain
+        through the shared step, as a checkpoint without a head does. The engine's warm-up measures head vs plain with it
+        (``spec_calibrate``). Not the pipeline gate: a row that cannot draft simply has no head to wait for."""
+        saved, self.head = self.head, None
+        try:
+            yield
+        finally:
+            self.head = saved
+
+    def drop_head(self) -> None:
+        """Serve plain decode from now on (the measured verdict of ``spec_calibrate``)."""
+        self.head = None
 
     @property
     def can_draft(self) -> bool:
@@ -1494,9 +1509,7 @@ class RoundDriver:
                 continue
             if row.keyed is not None:
                 # window position j is generation index generated + j
-                x = lg[off : off + n]
-                if self.dflash is None:
-                    x = x.astype(mx.float32)
+                x = draw_logits(lg[off : off + n])
                 lp = row_logprobs(x)
                 tok = row.keyed.sample_positions(
                     lp, list(range(row.generated + ahead, row.generated + ahead + n))
@@ -1513,9 +1526,8 @@ class RoundDriver:
                     first=it.kind == "p",
                     feed=feeds.get(id(row)) if feeds else None,
                 )
-            if row.base is not None and self.dflash is None:
-                # DFlash matches the shared batch: retain bf16 normalization (the token never depends on logprobs)
-                x = x.astype(mx.float32)
+            if row.base is not None:
+                x = draw_logits(x)
             lp = row_logprobs(x)
             tok = self._sample(row, lp, ahead)
             draws.append((it, tok, _report(req, _report_lp(req, lp, x), tok)))

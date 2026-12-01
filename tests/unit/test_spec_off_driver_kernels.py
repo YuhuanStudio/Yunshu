@@ -31,17 +31,19 @@ def test_kernels_install_for_spec_family_even_without_a_drafter():
     assert "serving_kernels.install(" in build and "spec_family=spec_family" in build
 
 
-def test_spec_off_driver_decodes_through_the_verify_forward_without_a_drafter():
-    """Regression: the spec-off driver used DecodeBatch (a different forward from the DFlash
-    verify window), so spec off != spec on (first divergence at token 0..49 on 27B)."""
-    from yunshu_engine.arch.qwen35.dflash import DFlashBatch
-
-    batch = object.__new__(DFlashBatch)
-    batch.can_draft = False
-    batch.rows, batch.hidden = [], {}
-    assert batch.absorb([], []) is None
-    # M1 C2 moved the drafter choice from RoundDriver.__init__ onto the layer's drafters()
+def test_spec_off_driver_decodes_on_the_shared_decode_step_without_a_drafter():
+    """Speculation off builds no drafting batch: plain rows run the shared decode step (pipelined), whose forward is
+    the verify forward's bits (tests/unit/test_round_driver_one_forward.py, test_round_driver_dflash.py)."""
     from yunshu_engine.arch.qwen35 import adapter
 
-    src = inspect.getsource(adapter)
-    assert "plain_verify and drafter is None" in src
+    from types import SimpleNamespace
+
+    drafters = adapter._drafters(
+        SimpleNamespace(lm=SimpleNamespace(model=SimpleNamespace(layers=[]))),
+        object(),
+        drafter=None,
+        dflash_drafter=None,
+        plain_verify=True,
+        kv_format="bf16",
+    )
+    assert drafters.dflash is None and drafters.head is None

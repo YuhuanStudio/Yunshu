@@ -30,6 +30,14 @@ def top_logprobs_rows(
     return cast(list[list[int]], ids.tolist()), cast(list[list[float]], vals.tolist())
 
 
+def draw_logits(x: mx.array) -> mx.array:
+    """The logits a SAMPLED draw normalizes: float32, whatever the model's dtype and whichever path (plain step, verify window,
+    DFlash tree, constrained lane) draws. A log-softmax over a 150K+ vocabulary in bf16 is a lossy sampling distribution; one
+    rule for every layer and draft mode keeps spec on == spec off for sampled rows. A greedy draw keeps the logits' own
+    rounding (serial greedy decoding's tie rule), so it never goes through here."""
+    return x.astype(mx.float32)
+
+
 def row_logprobs(x: mx.array) -> mx.array:
     """Log-probabilities of the rows of ``x`` [n, V], each through its own ``[1, V]`` reduction.
 

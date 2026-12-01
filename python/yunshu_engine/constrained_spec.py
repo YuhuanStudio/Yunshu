@@ -565,18 +565,21 @@ class ProcessorWindow:
 def target_rows(logits, masks, emitted, keyed, request=None):
     if masks is not None:
         logits = apply_bitmask(logits, masks)
-    probs = normalize_rows(
-        logits
-    )  # the token is drawn from the logits as they are, with or without logprobs
-    target = (
-        keyed.sample_positions(probs, list(range(emitted, emitted + logits.shape[1])))
-        if keyed is not None
-        else mx.argmax(probs, axis=-1)
-    )
-    if request is not None and request.logprobs and logits.dtype != mx.float32:
-        probs = normalize_rows(
-            logits.astype(mx.float32)
-        )  # float32 only for the reported logprobs
+    from .blocks.head import draw_logits
+
+    if keyed is not None:
+        # a sampled draw normalizes in float32 (blocks.head.draw_logits), the report is the same distribution
+        probs = normalize_rows(draw_logits(logits))
+        target = keyed.sample_positions(
+            probs, list(range(emitted, emitted + logits.shape[1]))
+        )
+    else:
+        probs = normalize_rows(logits)  # greedy: the logits' own rounding
+        target = mx.argmax(probs, axis=-1)
+        if request is not None and request.logprobs and logits.dtype != mx.float32:
+            probs = normalize_rows(
+                draw_logits(logits)
+            )  # float32 only for the reported logprobs
     return target.reshape(1, -1), probs
 
 

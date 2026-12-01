@@ -33,6 +33,15 @@ patch release collects them.
   Gemma 4 assistant checkpoint (`YUNSHU_GEMMA4_ASSISTANT`).
 ### Upgrade notes / breaking changes
 
+- Seeded sampled outputs change from the previous release: every sampled draw (plain step, verify window, DFlash tree,
+  constrained lane) now normalizes its log-probabilities in float32 (`blocks.head.draw_logits`), where the DFlash and
+  spec-off paths used bf16 and the MTP paths float32. One rule for every layer and draft mode keeps spec on == spec off
+  for sampled rows (seeded, with or without a presence penalty). Greedy outputs are unchanged.
+- Qwen3.5-family rows with no drafter decode on the shared decode step (pipelined) instead of a draft-less DFlash tree
+  verify: Qwen3.5-9B spec off 72.5 -> 80.7 tok/s, 27B +5%, 35B-A3B +2%, token-identical (greedy).
+- A Qwen3.5-family checkpoint whose MTP head is slower than plain decode on the device (0.8B, 2B, 9B measured) runs plain
+  by default: `YUNSHU_SPEC_CALIBRATE` measures the head against plain once per device and checkpoint at the first warm-up;
+  `YUNSHU_DRAFT=mtp` still forces the head.
 - `YUNSHU_QWEN4_PREFILL_STEP` is removed: Flash-Next prefills in 2048-token forwards (the APC checkpoint grid) as before. Measured on Qwen3.8-Flash-Next oQ2.5e, 8192 against 2048: cold TTFT at 32K -7.3 %, at 8K +5.7 %, idle memory after a 128K request +4.1 GiB (1.97 GiB of it unattributed) and peak at 128K +4.9 GiB (limit 2.4), so no step size beat the default within the memory budget; `Traits.prefill_step` declares the value.
 - `YUNSHU_SPEC_PROPOSER` is removed: the model-free n-gram rows of the dense and generic layers use the one longest-match lookup the prompt-copy rounds use (`CopyDrafter`, two tokens to match). The n-gram and suffix proposer modules are deleted. The paired serve-level A/B (identity and speed) is pending; the lookup now rebuilds its index when the row context stops extending what it indexed.
 - One KV setting: `YUNSHU_KV_PRECISION` takes `bf16` (default), `int8`, and on text checkpoints `auto`, `q2`, `q3`, `q4`. `YUNSHU_KV_QUANT_BITS` is removed (`8` is `int8`, `2`/`3`/`4` are `q2`/`q3`/`q4`, `off` is `bf16`), and model_settings.json `kv_cache_quant_bits` is `kv_precision` with the same values. model_settings.json now carries only `kv_precision`, `enable_thinking` and `moe_top_k`; the other fields were never read, and an unknown key is logged.

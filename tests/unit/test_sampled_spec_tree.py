@@ -9,6 +9,7 @@ import pytest
 
 from yunshu_engine.arch.qwen35.dflash_tree import walk
 from yunshu_engine.arch.qwen35.tree_verify import TreeShape
+from yunshu_engine.blocks.head import draw_logits
 from yunshu_engine.constrained_spec import normalize_rows
 from yunshu_engine.keyed_sampling import (
     KeyedSampler,
@@ -52,7 +53,7 @@ def test_tree_and_copy_verify_match_serial(
     logits = mx.array(
         np.random.default_rng(117).normal(size=(1, len(parents), 32)).astype(np.float32)
     ).astype(dtype)
-    probs = normalize_rows(logits)
+    probs = normalize_rows(draw_logits(logits))  # a sampled draw normalizes in float32
     for seed in range(12):
         sampler = KeyedSampler(p, seed)
         actual, returned_probs = tree_target_rows(logits, shape, 19, sampler)

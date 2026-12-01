@@ -649,5 +649,8 @@
  "yunshu_verify/tokensize.py:KIB": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/trend.py:K_MAD": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/trend.py:MIN_HISTORY": "unreviewed: PM-SWEEP-411 baseline",
- "yunshu_verify/trend.py:TOL_PCT": "unreviewed: PM-SWEEP-411 baseline"
+ "yunshu_verify/trend.py:TOL_PCT": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_engine/spec_calibrate.py:MARGIN": "the head must beat plain by 3% to be chosen: a tolerance of the one-time calibration, not a serving tunable",
+ "yunshu_engine/spec_calibrate.py:TOKENS": "decode tokens of each calibration pass (a fixed measurement length, not a serving tunable)",
+ "yunshu_engine/spec_calibrate.py:PROMPT": "the calibration request's prompt text (a fixed measurement input, not a serving tunable)"
 }

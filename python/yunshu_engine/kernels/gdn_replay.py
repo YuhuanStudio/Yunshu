@@ -159,6 +159,7 @@ class GdnRows(tuple):
     def __new__(cls, k, v, a, b, g=None, beta=None):
         result = super().__new__(cls, (k, v, a, b))
         result.gates = None if g is None else (g, beta)
+        result.committed = None  # (state, conv tail) of a one-row window's own commit (``window(commit=...)``)
         return result
 
     def replay_tail(self, layer, state, path, count, conv_prev, mixed, conv_idx):
@@ -264,6 +265,24 @@ _WINDOW = """
 """
 
 
+# A one-row window (a plain decode step) commits its only row, so the replay pass recomputes what this kernel already
+# holds in registers: the recurrence's state after row 0, bit for bit the replay's (same statements, same order), and the
+# conv tail [conv_prev[1], conv_prev[2], mixed[0]] copied by the same threads. One dispatch instead of two per GDN layer.
+_COMMIT1 = """
+    {
+        auto o = state_out + (n * Dv + dv) * Dk + lane * NK;
+        for (int i = 0; i < NK; ++i)
+            o[i] = states[0][i];
+        uint tid = (n * Dv + dv) * 32 + lane;
+        if (tid < 3 * C) {
+            uint j = tid / C;
+            uint c = tid - j * C;
+            tail_out[tid] = j < 2 ? conv_prev[(j + 1) * C + c] : mixed[c];
+        }
+    }
+"""
+
+
 def gate_values(a, b, alog, dt):
     """Decay and beta of every window row, as the replay and the window kernels compute them (the same floats)."""
     source = """
@@ -297,12 +316,33 @@ def gate_values(a, b, alog, dt):
 _WINDOW_KERNELS: dict[Any, Any] = {}
 
 
-def _window_kernel(pre: bool) -> Any:
-    kernel = _WINDOW_KERNELS.get(pre)
+def _window_kernel(pre: bool, commit1: bool = False) -> Any:
+    key = (pre, commit1)
+    kernel = _WINDOW_KERNELS.get(key)
     if kernel is not None:
         return kernel
     source = _WINDOW
-    if not pre:
+    if commit1:
+        kernel = mx.fast.metal_kernel(
+            name=name_of("yunshu_gdn_tree_commit1", source + _COMMIT1),
+            input_names=[
+                "state_in",
+                "A_log",
+                "dt_bias",
+                "q",
+                "k",
+                "v",
+                "a",
+                "b",
+                "parents",
+                "conv_prev",
+                "mixed",
+            ],
+            output_names=["y", "state_out", "tail_out"],
+            source=source + _COMMIT1,
+            header=gv._HELPERS,
+        )
+    elif not pre:
         kernel = mx.fast.metal_kernel(
             name="yunshu_gdn_tree",
             input_names=[
@@ -357,14 +397,28 @@ def _window_kernel(pre: bool) -> Any:
             source=source,
             header=gv._HELPERS,
         )
-    _WINDOW_KERNELS[pre] = kernel
+    _WINDOW_KERNELS[key] = kernel
     logger.info(
         "GDN window kernel built (%s gates)", "precomputed" if pre else "in-kernel"
     )
     return kernel
 
 
-def window(layer, state, q, k, v, a, b, parents, *, gates=None, slots=None, live=None):
+def window(
+    layer,
+    state,
+    q,
+    k,
+    v,
+    a,
+    b,
+    parents,
+    *,
+    gates=None,
+    slots=None,
+    live=None,
+    commit=None,
+):
     """The window's GDN recurrence from ``state`` along the ``parents`` tree: ``(y [1, W, Hv, Dv], GdnRows)``.
 
     Without ``gates`` the kernel computes each row's decay and beta itself (the tree verify). With ``gates``
@@ -382,6 +436,20 @@ def window(layer, state, q, k, v, a, b, parents, *, gates=None, slots=None, live
         ("T", w),
     ]
     inputs = [state, layer.A_log, layer.dt_bias, q, k, v, a, b, parents]
+    if commit is not None:
+        # a one-row window: also its committed state and conv tail (see _COMMIT1)
+        conv_prev, mixed = commit
+        y, state_out, tail = _window_kernel(False, True)(
+            inputs=[*inputs, conv_prev, mixed],
+            template=[*template, ("C", int(conv_prev.shape[-1]))],
+            grid=(32, dv, hv),
+            threadgroup=(32, 4, 1),
+            output_shapes=[(1, w, hv, dv), tuple(state.shape), tuple(conv_prev.shape)],
+            output_dtypes=[q.dtype, mx.float32, conv_prev.dtype],
+        )
+        rows = GdnRows(k, v, a, b)
+        rows.committed = (state_out, tail)
+        return y, rows
     if gates is not None:
         inputs += [*gates, *slots]
         template.append(("LIVE", live))

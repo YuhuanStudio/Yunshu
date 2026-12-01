@@ -50,6 +50,17 @@ MEASURED_DRAFT: dict[str, tuple[str, str]] = {
     ),
 }
 
+# model_type -> {(num_hidden_layers, hidden_size): the same-commit run where the checkpoint MTP head decoded slower than no drafting};
+# read by spec_select: such a checkpoint takes plain decode by default (YUNSHU_DRAFT=mtp still forces the head). Delete the entry when
+# the head's round beats the plain step (docs/research/perf/INVCOST_1130.md: head rounds are not pipelined, ~16 ms host graph build).
+MEASURED_MTP_LOSS: dict[str, dict[tuple[int, int], str]] = {
+    "qwen3_5": {
+        (32, 4096): "invcost-svs3-9b-main / -mine (Qwen3.5-9B-MLX-4bit, same session): free-row decode MTP 62.4 / 60.4 tok/s vs no drafting 72.5 (main) / 80.7 (shared decode step)",
+        (24, 1024): "invcost-svs4-0.8B (Qwen3.5-0.8B-MLX-bf16): free-row decode MTP 81.9 vs no drafting 243.5 tok/s",
+        (24, 2048): "invcost-svs4-2B (Qwen3.5-2B-MLX-bf16): free-row decode MTP 30.6 vs no drafting 107.2 tok/s",
+    },
+}
+
 BLOCKS: dict[B, Support] = {
     B.LANE_MATMUL: yes("blocks/linear.py LaneLinear, tensorfold lane_qmm"),
     B.FUSED_SWIGLU_XSUM: yes("omlx verify kernels"),

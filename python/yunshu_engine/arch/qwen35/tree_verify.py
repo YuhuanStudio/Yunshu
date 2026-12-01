@@ -257,6 +257,11 @@ def _gdn_layer(
     fast_forward = getattr(shape, "gdn_forward", None)
     if fast_forward is not None:
         y, rows = fast_forward(layer, state, q, k, v, a, b)
+    elif w == 1 and gdn_replay.tail_fits(layer, conv_prev, mixed):
+        # a plain decode step commits its one row: the window kernel also writes that state and conv tail
+        y, rows = gdn_replay.window(
+            layer, state, q, k, v, a, b, shape.parents_array(), commit=(conv_prev, mixed)
+        )
     else:
         y, rows = gdn_replay.window(layer, state, q, k, v, a, b, shape.parents_array())
     z = z.reshape(1, w, hv, dv)
@@ -1169,6 +1174,12 @@ def tree_commit(
         else:
             _, layer, state, conv_prev, mixed, rows = rec
             c._omlx_gdn_pending = None
+            if getattr(rows, "committed", None) is not None and m == 1:
+                c[1], c[0] = rows.committed
+                if hasattr(c, "advance"):
+                    c.advance(m)
+                    q35._qwen3_5_advance_lengths_info(c, m)
+                continue
             if prepared is not None and i in prepared:
                 c[1], c[0] = prepared[i]
                 if hasattr(c, "advance"):

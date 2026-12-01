@@ -18,7 +18,7 @@ def _draft(lm):
     from yunshu_engine.arch.qwen35.dflash_tree import quantize_drafter
 
     cfg = DFlash2Config(
-        hidden_size=256,
+        hidden_size=int(lm.args.hidden_size),
         intermediate_size=512,
         num_hidden_layers=2,
         num_attention_heads=2,
@@ -28,8 +28,8 @@ def _draft(lm):
         mask_token_id=7,
         max_position_embeddings=4096,
         block_size=8,
-        num_target_layers=4,
-        target_layer_ids=[0, 3],
+        num_target_layers=len(lm.model.layers),
+        target_layer_ids=[0, len(lm.model.layers) - 1],
         conv_kernel_size=2,
         conv_group_size=16,
         selector_rank=8,

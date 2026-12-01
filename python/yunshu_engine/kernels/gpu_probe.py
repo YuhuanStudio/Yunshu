@@ -244,6 +244,39 @@ def certified(name: str, run: Callable[[], bool], *, version: str = "1") -> bool
     return ok
 
 
+def recall(name: str, *, version: str = "1") -> Any:
+    """The value ``remember`` stored under ``fingerprint|name|version`` in ``device_certs.json`` (KeyError when absent)."""
+    import json
+
+    value = json.loads(_cert_file().read_text())[
+        f"{caps().fingerprint()}|{name}|{version}"
+    ]
+    if value is True:
+        raise KeyError(name)
+    return value
+
+
+def remember(name: str, value: Any, *, version: str = "1") -> None:
+    """Keep a measured value (any JSON) beside the self-test passes, per device + OS + MLX (``DeviceCaps.fingerprint``): the
+    pattern of ``certified`` for answers that are not a pass / fail (a spec choice per checkpoint)."""
+    import json
+    import os
+
+    path = _cert_file()
+    try:
+        try:
+            stored = json.loads(path.read_text())
+        except (OSError, ValueError):
+            stored = {}
+        stored[f"{caps().fingerprint()}|{name}|{version}"] = value
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(stored, indent=1))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def nax_note(c: DeviceCaps) -> str | None:
     """The one-line startup note when the chip is M5-class but its NAX kernels are unusable, else None."""
     if not c.m5_fragments or c.paravirtual or c.nax:

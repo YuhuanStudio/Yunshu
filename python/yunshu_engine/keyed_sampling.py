@@ -401,22 +401,24 @@ def tree_target_rows(
     ``GeneratedTokenPenalty``) is applied per row over ``window``'s tokens, with the
     arithmetic of the serial ``window_row`` (same elementwise ops on the same rows).
     """
+    from .blocks.head import draw_logits
     from .constrained_spec import normalize_rows
 
     if penalty is not None:
         counts = tree_penalty_counts(penalty, shape, window, int(logits.shape[-1]))
         logits = penalty._apply(counts[None], logits)
-    # the token is drawn from the logits as they are, whether or not logprobs are reported
-    probs = normalize_rows(logits)
-    target = (
-        sampler.sample_positions(probs, shape.depth_array() + committed)
-        if sampler is not None
-        else mx.argmax(probs, axis=-1)
-    )
-    if request is not None and request.logprobs and logits.dtype != mx.float32:
-        probs = normalize_rows(
-            logits.astype(mx.float32)
-        )  # float32 only for the reported logprobs
+    if sampler is not None:
+        # a sampled draw normalizes in float32 (blocks.head.draw_logits), the report is the same distribution
+        probs = normalize_rows(draw_logits(logits))
+        target = sampler.sample_positions(probs, shape.depth_array() + committed)
+    else:
+        # greedy: the argmax of the logits' own rounded log-probabilities (serial greedy's tie rule)
+        probs = normalize_rows(logits)
+        target = mx.argmax(probs, axis=-1)
+        if request is not None and request.logprobs and logits.dtype != mx.float32:
+            probs = normalize_rows(
+                draw_logits(logits)
+            )  # float32 only for the reported logprobs
     return target, probs
 
 

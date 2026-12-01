@@ -302,15 +302,14 @@ def test_prefill_service_credit_reuses_shared_policy_and_bounds_dispatch(
 
 @pytest.mark.parametrize("sampled", [False, True])
 def test_plain_verify_driver_without_a_drafter_equals_drafting_rows(target, sampled):
-    """Speculation off: a draft-less DFlash batch decodes through the same verify forward and
-    emits exactly the tokens of the drafting rows (it used to crash on res.captured and, with
-    DecodeBatch, to use a different forward)."""
+    """Speculation off: a draft-less driver decodes plain rows on the shared decode step and emits exactly the
+    tokens of the DFlash drafting rows (greedy and sampled)."""
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     prompts = [list(range(4 + b, 25 + 7 * b)) for b in range(2)]
     want, _ = _run(target, prompts, draft=True, sampled=sampled, logprobs=False)
     driver = RoundDriver(target, layer=layer_for(target), plain_verify=True, chunk=16)
-    assert driver.dflash is not None and not driver.can_draft
+    assert not driver.can_draft  # no drafter: the rows decode on the shared decode step
     got = [[] for _ in prompts]
     for i, prompt in enumerate(prompts):
         params = (
@@ -658,9 +657,13 @@ def test_forced_packed_window_hidden_and_next_state_equal_t1_bits(target, width)
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     driver = RoundDriver(
-        target, layer=layer_for(target), plain_verify=True, stop_tokens=set(), chunk=16
+        target,
+        layer=layer_for(target),
+        dflash_drafter=_draft(target),
+        stop_tokens=set(),
+        chunk=16,
     )
-    driver.add(Request(list(range(4, 25)), 30))
+    driver.add(Request(list(range(4, 25)), 30, draft=False))
     while not driver.batch.rows:
         driver.step()
     cache = driver.batch.rows[0].cache

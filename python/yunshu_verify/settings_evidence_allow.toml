@@ -173,6 +173,10 @@ name = "YUNSHU_MODEL_TTL_SECONDS"
 reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
 
 [[allow]]
+name = "YUNSHU_SPEC_CALIBRATE"
+reason = "head-vs-plain calibration at first warm-up: asserted by tests/unit/test_spec_calibrate.py (stub) and scripts/research/invcost_calibrate_check.py (real first load and reuse); no standing ab cell"
+
+[[allow]]
 name = "YUNSHU_MTP_BLOCK_SIZE"
 reason = "draft block size: spec cells run the family default; ab candidate"
 

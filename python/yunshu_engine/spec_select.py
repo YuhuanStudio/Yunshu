@@ -102,12 +102,29 @@ def find_dflash_drafter(
     return None
 
 
+def table_loss(target_config: dict) -> str | None:
+    """The run that measured this shape's MTP head slower than plain decode (arch ``MEASURED_MTP_LOSS``), else None."""
+    from .arch import registry
+
+    model_type = target_config.get("model_type") or _text_config(target_config).get(
+        "model_type"
+    )
+    text = _text_config(target_config)
+    shape = (text.get("num_hidden_layers"), text.get("hidden_size"))
+    loss = cast(
+        "dict[tuple[int, int], str] | None",
+        registry.declaration("MEASURED_MTP_LOSS", str(model_type)),
+    )
+    return loss.get(shape) if loss else None
+
+
 def choose(
     target_config: dict,
     *,
     spec_family: bool,
     mtp_capable: bool,
     models_dir: Path | None = None,
+    measure_path: str | None = None,
 ) -> SpecChoice:
     if not spec_family:
         return SpecChoice("none", None, "model family has no speculative path")
@@ -158,5 +175,43 @@ def choose(
             True,
         )
     if mtp_ok:
+        if settings.is_set("YUNSHU_MTP"):
+            # the user asked for the head: calibration and the per-shape table only decide the automatic default
+            return SpecChoice(
+                "mtp", None, "forced: YUNSHU_MTP is set (calibration skipped)"
+            )
+        if settings.get_bool("YUNSHU_SPEC_CALIBRATE"):
+            from . import spec_calibrate
+
+            picked = (
+                spec_calibrate.cached_choice(measure_path) if measure_path else None
+            )
+            if picked == "none":
+                return SpecChoice(
+                    "none",
+                    None,
+                    "measured earlier on this device: the checkpoint MTP head does not beat plain decode (spec_calibrate)",
+                    True,
+                )
+            # no verdict yet: serve with the head and measure it against plain at the first warm-up (engine._calibrate_spec)
+            return SpecChoice(
+                "mtp",
+                None,
+                "checkpoint MTP head"
+                + (
+                    " (measured earlier on this device: faster than plain decode)"
+                    if picked == "mtp"
+                    else " (to be measured against plain decode at warm-up)"
+                ),
+                True,
+            )
+        run = table_loss(target_config)
+        if run:
+            return SpecChoice(
+                "none",
+                None,
+                f"checkpoint MTP head decodes slower than no drafting here (measured: {run})",
+                True,
+            )
         return SpecChoice("mtp", None, "checkpoint MTP head")
     return SpecChoice("none", None, "no drafter and no MTP head")

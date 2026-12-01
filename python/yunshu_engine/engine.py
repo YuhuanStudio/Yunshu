@@ -272,6 +272,101 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self._start_time = time.monotonic()
         await self._load_probe()
         await self._warm_prompt_prefill()
+        await self._calibrate_spec()
+
+    async def _calibrate_spec(self) -> None:
+        """Head vs plain, measured in this process (see ``spec_calibrate``): only when the automatic choice loaded the head and no
+        verdict is remembered for this device + checkpoint. Failure keeps the per-shape table. Never blocks the start."""
+        from . import spec_calibrate, spec_select
+
+        choice = getattr(self, "_spec_choice", None)
+        runner = getattr(self, "_batch_runner", None)
+        if (
+            choice is None
+            or not choice.automatic
+            or choice.kind != "mtp"
+            or runner is None
+            or getattr(runner, "drafter", None) is None
+            or not settings.get_bool("YUNSHU_SPEC_CALIBRATE")
+            or spec_calibrate.cached_choice(self._model_path) is not None
+            or self._tokenizer is None
+        ):
+            return
+        try:
+            verdict = await self._measure_spec(runner, spec_calibrate)
+        except Exception:
+            logger.warning(
+                "spec calibration failed; the static table decides", exc_info=True
+            )
+            verdict = None
+        if verdict is None and spec_select.table_loss(self._config):
+            verdict = "none"
+        if verdict == "none":
+            driver = runner.driver
+            if driver is not None:
+                driver.drop_head()
+            runner.drafter = None
+            logger.info(
+                "Speculative decoding: off (the checkpoint MTP head does not beat plain decode here)"
+            )
+            # the engaged mode the verify tool reads is the last "Batch runner" line: the build line said mtp
+            logger.info("Batch runner: draft=off (spec calibration dropped the head)")
+
+    async def _measure_spec(self, runner, spec_calibrate) -> str | None:
+        import mlx.core as mx
+
+        ids = [
+            int(i)
+            for i in self._tokenizer.encode(
+                spec_calibrate.PROMPT, add_special_tokens=False
+            )
+        ]
+        if not ids:
+            return None
+        active0 = mx.get_active_memory()
+        from .batch_runner import TokenMaskProcessor
+
+        def no_eos() -> list:
+            # the end-of-turn ids are masked (a static mask, which keeps the row pipelinable): a short reply cannot void a pass
+            return [
+                TokenMaskProcessor(
+                    eos_ids=list(self._get_eos_ids()),
+                    suppress=None,
+                    min_tokens=0,
+                    ignore_eos=True,
+                    top_n_sigma=0.0,
+                )
+            ]
+
+        async def rate() -> float | None:
+            stream = runner.aiter_tokens(
+                ids,
+                max_tokens=spec_calibrate.TOKENS,
+                temperature=0.0,
+                logits_processors=no_eos(),
+                cancel_event=threading.Event(),
+            )
+            return await spec_calibrate.stream_rate(stream)
+
+        await rate()  # warm-up: compiles the shapes the timed passes use
+        with_head = await rate()
+        driver = runner.driver
+        if driver is None or with_head is None:
+            return None
+        with driver.head_suspended():
+            await rate()
+            plain = await rate()
+        if plain is None:
+            return None
+        choice = spec_calibrate.store_choice(self._model_path, with_head, plain)
+        logger.info(
+            "spec calibration: MTP head %.1f tok/s, plain %.1f tok/s -> %s (active memory %+.0f MiB)",
+            with_head,
+            plain,
+            "MTP head" if choice == "mtp" else "plain decode",
+            (mx.get_active_memory() - active0) / (1 << 20),
+        )
+        return choice
 
     def _probe_prompt_ids(self) -> list[int]:
         """The probe's prompt: what a chat request renders (the template's tokens for one short user turn), so the first step takes the

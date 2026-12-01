@@ -35,17 +35,17 @@ def _drafters(
 
     head = MTPHead(drafter, layer.lm, layer.logits) if drafter is not None else None
     dflash = None
-    if dflash_drafter is not None or (plain_verify and drafter is None):
+    if kv_format == "int8":
         from yunshu_engine.arch.qwen35 import tree_verify
+        from yunshu_engine.kernels import int8_tile
+
+        int8_tile.install()
+        # fail loudly at load: no int8 tree-attention kernel installed means no int8 serve
+        # (the in-graph reference is test-only and never a fallback)
+        tree_verify.require_int8_kernels()
+    if dflash_drafter is not None:
         from yunshu_engine.arch.qwen35.dflash import DFlashBatch
 
-        if kv_format == "int8":
-            from yunshu_engine.kernels import int8_tile
-
-            int8_tile.install()
-            # fail loudly at load: no int8 tree-attention kernel installed means no int8 serve
-            # (the in-graph reference is test-only and never a fallback)
-            tree_verify.require_int8_kernels()
         dflash = DFlashBatch(model, dflash_drafter, kv_format)
     # MAX_DECODE_TOKENS - 1 (driver.py:71)
     from yunshu_engine.arch.qwen35.mtp_lane import copy_rows_for_model
