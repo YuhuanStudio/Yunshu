@@ -2184,6 +2184,7 @@ class YunshuAPCManager(APCManager):
         self._born: dict[int, int] = {}
         self._head_keys: set[int] = set()
         self._last_hit: tuple[tuple, int] | None = None
+        self._retry_anchor: int | None = None  # key of the prompt-end checkpoint a reply cache superseded (spared by the anchor byte budget)
         self._last_shared_keys: list[int] = []
         self._nbytes_memo: dict[int, tuple[weakref.ReferenceType[Any], int]] = {}
         self._anchors: dict[int, int] = {}  # retained superseded checkpoint -> length
@@ -2898,6 +2899,11 @@ class YunshuAPCManager(APCManager):
         with self._plock:
             had = key in self._born
             self._born[key] = gen
+            # The checkpoint being stored is the newest of its chain, not an anchor: a registration left by an earlier request that stored the
+            # same tokens (its reply cache superseded them) would count the new entry against the anchor byte budget, and the budget drops the
+            # largest anchor, this one, before any request can restore it (Flash-Next: 28672 of 29975 restored, then 0)
+            self._anchors.pop(key, None)
+            self._anchor_sig.pop(key, None)
             if is_head:
                 self._head_keys.add(key)
         before_rejects = self.stats.rejects
@@ -3035,6 +3041,10 @@ class YunshuAPCManager(APCManager):
             if newest not in keep:
                 keep.add(newest)
                 _engagement.count("apc_decode_tail_kept_prompt_checkpoint")
+            # the retry anchor: the byte budget of retained anchors must not drop it, or a hybrid model's 1 GB checkpoint (the largest anchor) is gone
+            # after every reply and the re-ask restores an older grid point (Flash-Next 30K: 28672 instead of 29952). One entry, so the overshoot is
+            # bounded by one checkpoint; memory pressure (_make_room) can still evict it.
+            self._retry_anchor = newest
         hit = self._last_hit
         if (
             hit is not None
@@ -3156,6 +3166,8 @@ class YunshuAPCManager(APCManager):
                 entry = self._exact_cache.get(k)
                 if entry is None or k in self._head_keys:
                     continue
+                if not forget and k == getattr(self, "_retry_anchor", None):
+                    continue  # the byte budget (forget=False) spares the retry anchor
                 own = (
                     _cache_nbytes(entry.prompt_cache) - self._kv_share.get(k, (0, 0))[1]
                 )

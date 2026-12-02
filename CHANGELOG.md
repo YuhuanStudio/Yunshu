@@ -310,6 +310,8 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
+- The prefix cache no longer evicts the checkpoint a request has just stored when the same tokens were registered as an anchor by an earlier request: on Flash-Next a resent 30K prompt restored its grid point 28672 instead of its prompt-end checkpoint 29952 (the paired-speed A/A reported `cached_tokens=0` for the warm 32K cells), because the 1 GiB anchor budget dropped the largest anchor, the new entry, on every store.
+
 - The prefix cache keeps a warm prompt's checkpoint across a burst of small requests: the entry-count cap was 16, so a dozen decode samples and cold prompts evicted a 8K warm checkpoint (and the 32K ones) while the 32 GiB byte budget was nearly empty; the paired-speed A/A of Qwen3.8-27B and Flash-Next then reported `cached_tokens=0` for the warm cells. The cap is 256 (bookkeeping only, the byte budget decides).
 
 - Five mlx-vlm text classes that every text-only checkpoint now loads through behave like the text library again (`upstream_fixes.py`, tracked in vendor.json, each with a test that failed without it; found by the text-family sweep): Gemma 3 keeps a shipped untied `lm_head` (upstream overwrote it with the embedding); Qwen3-Next and Kimi-Linear normalize q / k with the reference eps (`1e-6 / head_dim`; mlx-vlm's Qwen3.5 already did); LFM2-MoE routes with sigmoid gates, the expert bias selects only and `routed_scaling_factor` applies (upstream used a softmax and added the bias to the weights); MiniCPM3 scales token-id embeddings by `scale_emb` like passed embeddings (every decode step was unscaled).
