@@ -3,14 +3,16 @@
 # modality; the counters are read before and after the requests (engagement_case).
 
 [cell.engaged_media_image_spec]
-covers = ["feature:tree_drafts@image", "feature:cost_aware_depth@image", "feature:ragged_kv@image", "feature:prefill_kernels@image", "feature:fast_top_logprobs@image", "feature:thinking_budget@image", "feature:cancel@image", "feature:special_token_text@image", "feature:grammar_mask_fast@image", "feature:one_token_greedy@image", "feature:cache_store_opt_out@image"]
+covers = ["feature:tree_drafts@image", "feature:ragged_kv@image", "feature:prefill_kernels@image", "feature:fast_top_logprobs@image", "feature:thinking_budget@image", "feature:cancel@image", "feature:special_token_text@image", "feature:grammar_mask_fast@image", "feature:one_token_greedy@image", "feature:cache_store_opt_out@image"]
 level = "L2"
 kind = "engagement_case"
 target = ["server"]
 requires = ["chat", "vision"]
 tiers = ["merge", "release", "bringup"]
 est_s = 240
-counters = ["tree_drafts", "cost_aware_depth", "ragged_kv", "prefill_kernels", "fast_top_logprobs", "thinking_budget", "cancel", "special_token_text", "grammar_mask_fast", "one_token_greedy", "cache_store_opt_out"]
+settle_s = 5
+env = {YUNSHU_ORPHAN_GRACE_SECONDS = "0"}  # a dropped stream stops its row at once (the orphan grace keeps it otherwise)
+counters = ["tree_drafts", "ragged_kv", "prefill_kernels", "fast_top_logprobs", "thinking_budget", "cancel", "special_token_text", "grammar_mask_fast", "one_token_greedy", "cache_store_opt_out"]
 request = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in one short sentence."}]}], enable_thinking = false, max_tokens = 48, temperature = 0}},
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "List three words about it."}]}], enable_thinking = false, max_tokens = 32, temperature = 0, logprobs = true, top_logprobs = 3}},
@@ -35,18 +37,20 @@ env = {YUNSHU_DRAFT = "off"}  # plain rows: a drafting row is never pipelined (t
 counters = ["pipelined_masked_rows", "pipelined_sampled_rows"]
 request = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0, min_tokens = 8}},
-  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7, presence_penalty = 0.0}},
 ]
 
 [cell.engaged_media_video_spec]
-covers = ["feature:tree_drafts@video", "feature:cost_aware_depth@video", "feature:ragged_kv@video", "feature:prefill_kernels@video", "feature:fast_top_logprobs@video", "feature:thinking_budget@video", "feature:cancel@video", "feature:special_token_text@video", "feature:grammar_mask_fast@video", "feature:one_token_greedy@video", "feature:cache_store_opt_out@video"]
+covers = ["feature:tree_drafts@video", "feature:ragged_kv@video", "feature:prefill_kernels@video", "feature:fast_top_logprobs@video", "feature:thinking_budget@video", "feature:cancel@video", "feature:special_token_text@video", "feature:grammar_mask_fast@video", "feature:one_token_greedy@video", "feature:cache_store_opt_out@video"]
 level = "L2"
 kind = "engagement_case"
 target = ["server"]
 requires = ["chat", "video"]
 tiers = ["merge", "release", "bringup"]
 est_s = 240
-counters = ["tree_drafts", "cost_aware_depth", "ragged_kv", "prefill_kernels", "fast_top_logprobs", "thinking_budget", "cancel", "special_token_text", "grammar_mask_fast", "one_token_greedy", "cache_store_opt_out"]
+settle_s = 5
+env = {YUNSHU_ORPHAN_GRACE_SECONDS = "0"}  # a dropped stream stops its row at once (the orphan grace keeps it otherwise)
+counters = ["tree_drafts", "ragged_kv", "prefill_kernels", "fast_top_logprobs", "thinking_budget", "cancel", "special_token_text", "grammar_mask_fast", "one_token_greedy", "cache_store_opt_out"]
 request = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in one short sentence."}]}], enable_thinking = false, max_tokens = 48, temperature = 0}},
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "List three words about it."}]}], enable_thinking = false, max_tokens = 32, temperature = 0, logprobs = true, top_logprobs = 3}},
@@ -71,5 +75,33 @@ env = {YUNSHU_DRAFT = "off"}  # plain rows: a drafting row is never pipelined (t
 counters = ["pipelined_masked_rows", "pipelined_sampled_rows"]
 request = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0, min_tokens = 8}},
-  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7, presence_penalty = 0.0}},
+]
+
+[cell.engaged_media_image_mtp]
+covers = ["feature:cost_aware_depth@image"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "vision", "mtp_weights"]
+tiers = ["merge", "release", "bringup"]
+est_s = 90
+env = {YUNSHU_DRAFT = "mtp"}  # cost-aware depth is the MTP head's allocation (the DFlash2 default has its own)
+counters = ["cost_aware_depth"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in one short sentence."}]}], enable_thinking = false, max_tokens = 48, temperature = 0}},
+]
+
+[cell.engaged_media_video_mtp]
+covers = ["feature:cost_aware_depth@video"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "video", "mtp_weights"]
+tiers = ["merge", "release", "bringup"]
+est_s = 90
+env = {YUNSHU_DRAFT = "mtp"}  # cost-aware depth is the MTP head's allocation (the DFlash2 default has its own)
+counters = ["cost_aware_depth"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in one short sentence."}]}], enable_thinking = false, max_tokens = 48, temperature = 0}},
 ]

@@ -113,13 +113,13 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:cost_aware_depth@image"
-cells = ["engaged_media_image_spec"]
+cells = ["engaged_media_image_mtp"]
 evidence = "none"
 models = []
 
 [[row]]
 item = "feature:cost_aware_depth@video"
-cells = ["engaged_media_video_spec"]
+cells = ["engaged_media_video_mtp"]
 evidence = "none"
 models = []
 
