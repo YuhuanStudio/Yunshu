@@ -2531,7 +2531,7 @@
       },
       "draft_topk_tree": {
         "s": "na",
-        "why": "MEASURED EXCLUSION (lead decision 2026-11-28, tied to the verify-cost number): the Flash-Next chain verify is the QSA exact chain capped at 2 draft positions (block 2 decoded fastest at 1K/8K: first draft accepted 70-81 %, later ones 22-48 %, per-row verify ~4.8 ms, and every extra verify row reads more experts). Top-k draft trees depend on the same tree-verify kernel as tree_drafts. Revisit after the QSA tensor kernel lands (PERF-FN). Registered in exclusions: flashnext-tree-drafts-verify-cost."
+        "why": "MEASURED EXCLUSION (lead decision 2026-11-28, tied to the verify-cost number): the Flash-Next chain verify is the QSA exact chain capped at 2 draft positions (block 2 decoded fastest at 1K/8K: first draft accepted 70-81 %, later ones 22-48 %, per-row verify ~4.8 ms, and every extra verify row reads more experts). Top-k draft trees depend on the same tree-verify kernel as tree_drafts. Revisit after the QSA tensor kernel lands (PERF-FN). The measured exclusion is this cell (na with the verify-cost numbers above)."
       },
       "copy_rounds": {
         "s": "engaged",
@@ -2545,7 +2545,7 @@
       },
       "tree_drafts": {
         "s": "na",
-        "why": "MEASURED EXCLUSION (lead decision 2026-11-28, tied to the verify-cost number): the Flash-Next chain verify is the QSA exact chain capped at 2 draft positions (block 2 decoded fastest at 1K/8K: first draft accepted 70-81 %, later ones 22-48 %, per-row verify ~4.8 ms, and every extra verify row reads more experts). A draft tree needs a tree-verify kernel for QSA attention plus the GDN state per branch (Qwen3.5 has tree_verify.py / dflash_tree.py, Flash-Next has none); the gain is bounded by the 22-48 % second-draft acceptance and the branches multiply expert traffic. Revisit after the QSA tensor kernel lands (PERF-FN). Registered in exclusions: flashnext-tree-drafts-verify-cost.",
+        "why": "MEASURED EXCLUSION (lead decision 2026-11-28, tied to the verify-cost number): the Flash-Next chain verify is the QSA exact chain capped at 2 draft positions (block 2 decoded fastest at 1K/8K: first draft accepted 70-81 %, later ones 22-48 %, per-row verify ~4.8 ms, and every extra verify row reads more experts). A draft tree needs a tree-verify kernel for QSA attention plus the GDN state per branch (Qwen3.5 has tree_verify.py / dflash_tree.py, Flash-Next has none); the gain is bounded by the 22-48 % second-draft acceptance and the branches multiply expert traffic. Revisit after the QSA tensor kernel lands (PERF-FN). The measured exclusion is this cell (na with the verify-cost numbers above).",
         "ev": [
           [
             "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",

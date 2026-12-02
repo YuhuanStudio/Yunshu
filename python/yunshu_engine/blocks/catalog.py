@@ -71,8 +71,8 @@ _ROWS: tuple[BlockSpec, ...] = (
         "cfg layer_types[i] == sliding_attention, or sliding_window > 0 with no layer_types, or attn has window_size",
         validated_on=("gemma4", "dsv4"),
         needs=("fused_sdpa",),
-        reason="bound for the per-row ``native`` call only; the slot-KV batched ``__call__`` (not wired to a decode set) raises "
-        "NotImplementedError for shared-KV layers and int8 slot KV",
+        reason="served through ``native_rows`` in the stacked generic layer (every windowed family on that layer); the slot-KV batched ``__call__`` "
+        "(a decode set with rotating-window slot KV) is on line-fix-modm2-1128 and raises NotImplementedError for int8 slot KV",
     ),
     _row(
         "attention",
