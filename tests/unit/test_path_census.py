@@ -81,6 +81,16 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
         "the tied head read as a stock-layout linear that SHARES the embedding table (row_exact bits); the lane head would need its own tiled copy (+175 MB on qwen2.5-3b, 0 decode gain, measured 2026-11-24 b30i-3b), so the two heads differ in bits and memory by design (test_head_embedding_as_linear)",
         "tests/unit/test_head_embedding_as_linear.py",
     ),
+    "yunshu_engine/kernels/hc_rows.py::RowInvariantHyperConnection": (
+        "other",
+        "the hyper-connection of a 2..8-position decode window as the decode path's own per-position calls (DeepSeek-V4 / GLM-5.3): a Python composition with no Metal source, because upstream's fused window kernel rounds differently from the one-token path",
+        "tests/unit/test_hc_kernels_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/hc.py::hc_norm": (
+        "other",
+        "Flash-Next's fused hyper-connection kernel: writes the block's branch back into the streams and sums the squares for the next norm in one launch, with its own bf16 rounding; not interchangeable with the row-invariant composition above",
+        "tests/unit/test_hc_kernels_differ.py",
+    ),
     "yunshu_engine/kernels/omlx/gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
         "the launcher of the Qwen3.5 snapshot's own Metal kernel: its source is rendered with the project's gdn_qk_eps (the omlx_q4 launcher, textually identical, dispatches a kernel with the unrendered stock eps), so the two launchers run different arithmetic (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
