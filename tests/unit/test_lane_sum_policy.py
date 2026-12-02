@@ -37,6 +37,7 @@ class Projection(SimpleNamespace):
 
     nt = ll.LaneLinear.nt  # the class defaults a real module inherits
     sk = ll.LaneLinear.sk
+    _one = ll.LaneLinear._one
     _rows = ll.LaneLinear._rows
 
 

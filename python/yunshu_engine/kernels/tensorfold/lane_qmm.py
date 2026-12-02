@@ -485,6 +485,34 @@ def lane_matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, tiled: bool = F
     return y.reshape(*lead, N)
 
 
+def one_row_plan(n: int, k: int, *, tiled: bool, nt: int, sk: int | None, group: int, bits: int) -> tuple | None:
+    """What ``lane_matmul`` would launch for one live row of a (n, k) projection, as constants (kernel name, template, grid,
+    threadgroup, output shape), or None when that call would not be the in-kernel group-sum main kernel. ``lane_matmul_one`` runs it."""
+    if bits != 4 or group != 64 or (tiled and int(nt) != NT):
+        return None
+    _resolve_variant()
+    if not (SELF_SUM[0] and _VARIANT == "m5" and _self_sum_ok(bool(tiled))):
+        return None
+    nt = int(nt) if tiled else NT
+    if nt != NT or (tiled and n % nt) or not slice_offset_ok(n, k, bits, tiled=tiled, nt=nt):
+        return None
+    sk = int(sk) if sk else split_k(n, k)
+    template = (("TMR", 1), ("N", n), ("K", k), ("NT", nt), ("SK", sk), ("GS", group), ("EDGE", 0))
+    return ("main_tiled_ss" if tiled else "main_ss", template, (-(-n // nt) * 32 * sk, 1, 1), (32 * sk, 1, 1), (1, n))
+
+
+def lane_matmul_one(x: mx.array, x2: mx.array, weight: mx.array, sbt: mx.array, plan: tuple) -> mx.array | None:
+    """``lane_matmul`` for one row with ``plan`` (``one_row_plan``) already validated by a first full call: the same kernel, template
+    and grid, none of the per-call checks. ``x`` is the caller's array (the group-sum cache key), ``x2`` its (1, K) view. None when the
+    cache holds this input's group sums or in-kernel sums are off: the caller takes the full path."""
+    hit = _xs_cache.get(id(x))
+    if (hit is not None and hit[0] is x) or not SELF_SUM[0]:
+        return None
+    name, template, grid, group, shape = plan
+    return _kernel(name)(inputs=[x2, weight, sbt, _mdims(1, 16)], template=template, grid=grid, threadgroup=group,
+                         output_shapes=[shape], output_dtypes=[mx.bfloat16])[0]
+
+
 _READY: list[bool] = []
 
 

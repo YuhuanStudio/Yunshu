@@ -41,6 +41,8 @@ async def main(args) -> int:
 
     if args.mode == "mtp":
         settings.set_override("YUNSHU_DRAFT", "mtp")
+    elif args.mode == "plain":
+        settings.set_override("YUNSHU_DRAFT", "off")
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     settings.set_override("YUNSHU_APC_DISK", False)
     engine = Engine(args.model, EngineConfig(prefill_step_size=2048))
@@ -90,7 +92,9 @@ async def main(args) -> int:
 
     await go(24)
     state["i"], state["on"] = 0, True
-    await go(args.tokens)
+    wall0 = time.perf_counter()
+    produced = await go(args.tokens)
+    wall_ms_per_token = (time.perf_counter() - wall0) * 1e3 / max(1, produced)
     stats = pstats.Stats(prof)
     rounds = max(1, state["profiled"])
     rows = []
@@ -109,6 +113,7 @@ async def main(args) -> int:
     out = {
         "mode": args.mode,
         "ctx": args.ctx,
+        "wall_ms_per_token": round(wall_ms_per_token, 3),
         "rounds_profiled": rounds,
         "host_us_unprofiled_median": host[len(host) // 2] if host else None,
         "host_us_unprofiled_n": len(host),
@@ -130,7 +135,7 @@ async def main(args) -> int:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
-    ap.add_argument("--mode", choices=("mtp", "dflash"), default="mtp")
+    ap.add_argument("--mode", choices=("mtp", "dflash", "plain"), default="mtp")
     ap.add_argument("--ctx", type=int, default=1024)
     ap.add_argument("--tokens", type=int, default=400)
     ap.add_argument("--out", required=True)

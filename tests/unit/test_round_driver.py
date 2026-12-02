@@ -986,8 +986,10 @@ def test_presence_penalty_keeps_the_mtp_row_drafting_and_equal_plain_decode(samp
     assert drafted == plain
     assert d.drafted > 0
     # a spec-off server (no head) still keys a sampled row: the penalty must apply there too
-    off, _ = run(True, head=False)
+    off, d_off = run(True, head=False)
     assert off == plain
+    # C31: the plain keyed penalty row pipelines (its counts follow the token in flight on the device) and the tokens stay equal
+    assert "penalty" not in d_off.pipeline_blocked
 
 
 def test_packed_prompt_logprobs(tiny):

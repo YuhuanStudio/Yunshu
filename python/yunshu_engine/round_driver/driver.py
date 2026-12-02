@@ -64,6 +64,7 @@ from .. import (
     settings,
 )
 from ..blocks.head import draw_logits, row_logprobs, top_logprobs_device
+from ..blocks.linear import ONE_ROW_HITS
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import PENALTY_CONTEXT, forced_tokens
@@ -250,6 +251,18 @@ def window_penalty(penalty, logits: mx.array, window: mx.array) -> mx.array:
     return cast(mx.array, penalty._apply(counts, logits))
 
 
+def ahead_penalty(penalty, logits: mx.array, pending: int, feed: mx.array) -> mx.array:
+    """``penalty`` on the one row ``logits`` [1, V] of a plain step drawn ahead (``_queue_ahead``): the tokens fed up to it are the row's
+    pending token and ``feed``, the token of the step still in flight on the device. The counts are the committed ones plus those two
+    (what ``window_penalty`` builds for a two-token window's last row), as device arithmetic with nothing read back and no state
+    changed: the host commits the pending token when it emits the step in flight."""
+    vocab = int(logits.shape[-1])
+    tokens = mx.concatenate([mx.array([pending], dtype=mx.int32), feed.reshape(-1).astype(mx.int32)])
+    valid = ((tokens >= 0) & (tokens < vocab)).astype(mx.float32)
+    counts = penalty._counts(vocab).at[mx.clip(tokens, 0, vocab - 1)].add(valid)
+    return cast(mx.array, penalty._apply(counts, logits))
+
+
 # eq=False: a request and a row are entities, compared by identity. The generated field-wise
 # __eq__ made `row in self.rows` compare prompt kwargs holding mx arrays (pixel_values, audio
 # features), which raised as soon as two media rows were live (2026-11-10, OCR A/B: 500s).
@@ -407,7 +420,7 @@ PIPELINE_BLOCKERS = {
     "processors": "logits processors that read the emitted context on the host (a pure mask or bias does not: pipelinable_only)",
     "budget": "the thinking budget counts tokens on the host",
     "sampling": "mirostat: its state (mu) is updated from each token on the host (keyed and random-key draws are pure in the draw index: pipelined)",
-    "penalty": "the penalty's counts are updated on the host after each token",
+    "penalty": "a drafting, n-gram or generic-layer penalty row: its counts are updated on the host after each token (a plain keyed row counts on the device: ahead_penalty)",
 }
 
 
@@ -416,6 +429,7 @@ class RoundDriver:
 
     copy_rows: Any = None  # blocks.copy_draft.CopyRows when the layer certifies a copy chain
     copied_rows: frozenset[int] = frozenset()
+    _one_row_seen = 0  # ONE_ROW_HITS at the last idle line (the line reports the burst's hits)
 
     def __init__(
         self,
@@ -1478,12 +1492,17 @@ class RoundDriver:
             if row.penalty is not None and not row.generic and it.kind == "d":
                 # a drafting row's penalty: every window row over the tokens fed up to it (a prompt's
                 # last position has nothing generated yet, as the serial first call)
-                window = (
-                    it.tokens
-                    if it.tokens is not None
-                    else mx.array([row.pending], dtype=mx.int32)
-                )
-                masked = window_penalty(row.penalty, lg[off : off + n], window)
+                feed = feeds.get(id(row)) if feeds else None
+                if feed is not None and n == 1:
+                    # a plain step drawn ahead: its fed token is still on the device
+                    masked = ahead_penalty(row.penalty, lg[off : off + n], row.pending, feed)
+                else:
+                    window = (
+                        it.tokens
+                        if it.tokens is not None
+                        else mx.array([row.pending], dtype=mx.int32)
+                    )
+                    masked = window_penalty(row.penalty, lg[off : off + n], window)
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
             if row.force:
@@ -1622,13 +1641,15 @@ class RoundDriver:
             if not self.rows:
                 logger.info(
                     "round driver idle: %d decode steps (%d pipelined), %.1f ms in a step, "
-                    "%.1f ms between steps; not pipelined by blocker: %s",
+                    "%.1f ms between steps; not pipelined by blocker: %s; lane one-row plan hits: %d",
                     self.decode_steps,
                     self.ahead_steps,
                     self.step_s * 1e3 / self.decode_steps,
                     self.gap_s * 1e3 / self.decode_steps,
                     dict(self.pipeline_blocked) or "none",
+                    ONE_ROW_HITS[0] - self._one_row_seen,
                 )
+                self._one_row_seen = ONE_ROW_HITS[0]
                 self.ahead_steps = 0
                 self.pipeline_blocked = {}
                 self.decode_steps, self.step_s, self.gap_s, self._t_end = (
@@ -2355,7 +2376,7 @@ class RoundDriver:
             ),
             "budget": any(r.req.budget is not None for r in rows),
             "sampling": any(r.req.sampling is not None and r.miro is not None for r in rows),
-            "penalty": any(r.penalty is not None for r in rows),
+            "penalty": any(r.penalty is not None and (r.generic or r.drafting or r.ngram is not None) for r in rows),
         }
         assert checks.keys() == PIPELINE_BLOCKERS.keys()
         return [k for k, v in checks.items() if v]

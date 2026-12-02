@@ -34,6 +34,7 @@ from ..kernels.tensorfold import lane_qmm
 logger = logging.getLogger(__name__)
 
 _CALLS = engagement.cheap("lane_linear")
+ONE_ROW_HITS = engagement.cheap("lane_one_row_plan")  # one-row calls that took the precomputed plan (the "round driver idle" line reports it)
 PIECE = 512  # prefill dispatch only; other lane callers retain the 128-row guard
 NARROW = 256  # outputs below this run the lane matmul in prefill too
 WIDE_GROUP = 128  # checkpoint groups of 128 are read as two 64-groups with the scale and bias repeated
@@ -187,6 +188,16 @@ def prefill_route(
     return PrefillRoute.STOCK
 
 
+class _OnePlan:
+    """A one-row launch plan (``lane_qmm.one_row_plan``) behind a plain object: an nn.Module stores a tuple attribute as a parameter
+    container, which costs a ``__getattr__`` per read."""
+
+    __slots__ = ("plan",)
+
+    def __init__(self, plan: tuple | None) -> None:
+        self.plan = plan
+
+
 class LaneLinear(nn.Module):
     """A quantized projection whose every call runs the row-invariant lane
     matmul (in 128-row pieces above 128 rows)."""
@@ -196,6 +207,7 @@ class LaneLinear(nn.Module):
     # raises inside it, twice per projection per decode step (994 calls a round on 27B, host profile 1126).
     nt = lane_qmm.NT
     sk: int | None = None
+    _one: Any = None  # the one-row plan holder (``_OnePlan``), set by the first one-row call
 
     def __init__(self, weight, scales, biases, bits: int, group_size: int, bias=None):
         super().__init__()
@@ -383,6 +395,22 @@ class LaneLinear(nn.Module):
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
     def __call__(self, x: mx.array) -> mx.array:
+        one = self._one
+        if (
+            one is not None
+            and one.plan is not None
+            and x.size == self.input_dims
+            and x.dtype == mx.bfloat16
+            and not gdn_prefill.split_projection()
+        ):
+            # one live row, the plan validated by this module's first full call: the same kernel without the per-call checks
+            y = lane_qmm.lane_matmul_one(x, x.reshape(1, self.input_dims), self["weight"], self["sbt"], one.plan)
+            if y is not None:
+                _CALLS[0] += 1
+                ONE_ROW_HITS[0] += 1
+                if "bias" in self:
+                    y = y + self["bias"]
+                return y.reshape(*x.shape[:-1], self.output_dims)
         lead = x.shape[:-1]
         x2 = x.reshape(-1, self.input_dims)
         dtype = x2.dtype
@@ -437,6 +465,12 @@ class LaneLinear(nn.Module):
             )
         if "bias" in self:
             y = y + self["bias"]
+        if m == 1 and self._one is None:
+            self._one = _OnePlan(
+                lane_qmm.one_row_plan(
+                    self.output_dims, self.input_dims, tiled=self.tiled, nt=self.nt, sk=self.sk, group=self.group_size, bits=self.bits
+                )
+            )
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
 

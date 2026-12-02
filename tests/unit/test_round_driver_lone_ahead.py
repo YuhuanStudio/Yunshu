@@ -12,6 +12,7 @@ from yunshu_engine.round_driver.driver import RoundDriver
 def _row(max_tokens=100, **over):
     row = NS(
         generic=False,
+        drafting=False,
         ngram=None,
         force=[],
         penalty=None,
@@ -103,13 +104,19 @@ def test_plain_rows_pipeline_for_any_row_count():
         ({"guide": object()}, "guide"),
         ({"budget": object()}, "budget"),
         ({"force": [5]}, "force"),
-        ({"penalty": object()}, "penalty"),
+        ({"penalty": object(), "drafting": True}, "penalty"),
+        ({"penalty": object(), "generic": True}, "penalty"),
         ({"ngram": object()}, "ngram"),
     ],
 )
 def test_one_host_dependent_row_blocks_the_step(over, name):
     d = _driver([_row(), _row(**over)])
     assert d._pipeline_blockers() == [name]
+
+
+def test_a_plain_keyed_penalty_row_does_not_block():
+    """C31: a plain row's window-branch penalty counts on the device (``ahead_penalty``), so it keeps its queued next step."""
+    assert _driver([_row(penalty=object())])._pipeline_blockers() == []
 
 
 def test_drafters_and_unjoined_rows_block():
