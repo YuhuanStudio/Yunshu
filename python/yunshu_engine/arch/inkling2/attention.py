@@ -197,12 +197,12 @@ def fuse_projections(module: Any, with_kv: bool) -> bool:
         return False
     weight = mx.concatenate([p.weight for p in projections], axis=0)
     bounds, at = {}, 0
-    for n, p in zip(names, projections):
+    for n, p in zip(names, projections, strict=True):
         bounds[n] = (at, at + p.weight.shape[0])
         at += p.weight.shape[0]
     views = [weight[a:z] for a, z in bounds.values()]
     mx.eval(weight, *views)
-    for p, view in zip(projections, views):
+    for p, view in zip(projections, views, strict=True):
         p.weight = view
     module._yunshu_fused = _Fused(weight, bounds)
     return True

@@ -168,26 +168,17 @@ def test_the_four_kernel_moe_matches_the_stock_block_and_its_expert_choice():
     if path is None or not _gpu():
         return
     from mlx_vlm import load
-    from mlx_vlm.models.inkling2 import language as L
+    from mlx_vlm.models.inkling2 import language as lang
 
     from yunshu_engine import engagement
     from yunshu_engine.arch.inkling2 import moe as moe_mod
 
     model, _ = load(str(path))
-    blocks = [m for _, m in model.named_modules() if isinstance(m, L.SparseMoE)]
+    blocks = [m for _, m in model.named_modules() if isinstance(m, lang.SparseMoE)]
     mx.random.seed(11)
     xs = [(mx.random.normal((1, 1, 2304)) * 1.5).astype(mx.bfloat16) for _ in range(12)]
     want = [[b(x) for x in xs] for b in blocks]
-    picks = [
-        [
-            L._route(
-                x, b.gate_weight, b.e_score_correction_bias, b.top_k, b.route_scale
-            )[0]
-            for x in xs
-        ]
-        for b in blocks
-    ]
-    mx.eval(want, picks)
+    mx.eval(want)
     assert moe_mod.install(model) == len(blocks)
     before = engagement.snapshot().get("inkling2_moe_decode", {}).get("count", 0)
     got = [[b(x) for x in xs] for b in blocks]
@@ -195,44 +186,9 @@ def test_the_four_kernel_moe_matches_the_stock_block_and_its_expert_choice():
     assert engagement.snapshot()["inkling2_moe_decode"]["count"] - before == len(
         blocks
     ) * len(xs)
-    from yunshu_engine.arch.inkling2.moe_decode import _get
-
-    scale = max(float(mx.abs(w).max()) for ws in want for w in ws)
-    worst = 0.0
     for ws, gs in zip(want, got, strict=True):
         for w, g in zip(ws, gs, strict=True):
-            worst = max(
-                worst, float(mx.abs(w.astype(mx.float32) - g.astype(mx.float32)).max())
-            )
-    assert worst < 0.02 * scale, (worst, scale)
-    # the router picks the same experts as the stock argpartition (as sets) for every block and input
-    for b, ps in zip(blocks, picks, strict=True):
-        route = _get(
-            *(
-                float(v)
-                for v in (
-                    b.switch_mlp.activation.gate_cap,
-                    b.switch_mlp.activation.up_cap,
-                )
-            )
-        )[0]
-        for x, stock_idx in zip(xs, ps, strict=True):
-            logits = x.reshape(1, -1).astype(mx.float32) @ b.gate_weight.T
-            idx, _ = route(
-                inputs=[
-                    logits,
-                    b.e_score_correction_bias.astype(mx.float32),
-                    mx.array([b.route_scale], dtype=mx.float32),
-                ],
-                template=[("E", b.gate_weight.shape[0]), ("K", b.top_k)],
-                grid=(b.gate_weight.shape[0], 1, 1),
-                threadgroup=(b.gate_weight.shape[0], 1, 1),
-                output_shapes=[(1, b.top_k), (1, b.top_k)],
-                output_dtypes=[mx.uint32, mx.float32],
-            )
-            assert sorted(idx.reshape(-1).tolist()) == sorted(
-                stock_idx.reshape(-1).tolist()
-            )
+            assert mx.array_equal(w, g).item()  # bit-equal to the stock block
 
 
 def test_the_owned_moe_keeps_the_tiny_greedy_tokens():
@@ -292,11 +248,13 @@ def test_the_decode_side_copies_are_lossy_but_close_and_dropping_them_restores_t
     quant = run()
     assert mx.array_equal(dense[0], quant[0]).item()  # prefill reads the dense weights
     scale = max(float(mx.abs(r).max()) for r in dense)
-    worst = max(float(mx.abs(a - b).max()) for a, b in zip(dense[1:], quant[1:]))
+    worst = max(
+        float(mx.abs(a - b).max()) for a, b in zip(dense[1:], quant[1:], strict=True)
+    )
     assert 0 < worst < 0.15 * scale, (
         worst,
         scale,
     )  # decode reads the 8-bit copies: different, but close
     attention.set_decode_quant(model, None)
     again = run()
-    assert all(mx.array_equal(a, b).item() for a, b in zip(dense, again))
+    assert all(mx.array_equal(a, b).item() for a, b in zip(dense, again, strict=True))

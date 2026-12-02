@@ -23,6 +23,49 @@ def _tiny_dir() -> Path | None:
     return path if (path / "config.json").exists() else None
 
 
+def _twins():
+    """Diagnostic twins of the module's kernels: the gate / up projections and the per-route down projections as bf16 (what gather_qmm returns)."""
+    import re
+
+    from mlx_vlm.models.masked_quantized import _HEADER
+
+    from yunshu_engine.arch.inkling2 import moe_decode as md
+
+    up_src = (
+        re.sub(
+            r"            float gate = float\(T\(gsum \* gs_gate\)\).*?act\[route \* INTER \+ row0 \+ r\] = T\(a\);\n",
+            "            gate_o[route * INTER + row0 + r] = T(gsum * gs_gate);\n            up_o[route * INTER + row0 + r] = T(usum * gs_up);\n",
+            md._UP,
+            flags=re.S,
+        )
+        .replace("GCAP", "1.0f")
+        .replace("UCAP", "1.0f")
+    )
+    down_src = re.sub(
+        r"    if \(sg == 0 && lane < 4\) \{.*?\n    \}\n",
+        "    if (lane < 4) parts[sg * N + row0 + lane] = T(part[sg][lane]);\n",
+        md._DOWN,
+        flags=re.S,
+    )
+    up = mx.fast.metal_kernel(
+        name="yunshu_moe_up_proj",
+        input_names=["x", "wg", "sg_s", "gg", "wu", "su_s", "gu", "ids"],
+        output_names=["gate_o", "up_o"],
+        header=_HEADER,
+        source=up_src,
+        compile_options={"math_mode": "safe"},
+    )
+    down = mx.fast.metal_kernel(
+        name="yunshu_moe_down_proj",
+        input_names=["act", "wd", "sd", "gd", "ids", "wts"],
+        output_names=["parts"],
+        header=_HEADER,
+        source=down_src,
+        compile_options={"math_mode": "safe"},
+    )
+    return up, down
+
+
 def test_the_fused_moe_block_is_bit_equal_to_the_stock_block(record_property):
     path = _tiny_dir()
     if path is None or not _gpu():
@@ -129,8 +172,8 @@ def test_stage_report(record_property):
     )
 
 
-def test_projection_stage_and_math_mode_report():
-    """gather_qmm's gate / up bf16 outputs against the kernel's dots, for the safe and the default math mode."""
+def test_projection_stage_report():
+    """gather_qmm's gate / up bf16 outputs against the kernel's dots, (the kernels' safe math mode)."""
     path = _tiny_dir()
     if path is None or not _gpu():
         return
@@ -143,10 +186,8 @@ def test_projection_stage_and_math_mode_report():
     blocks = [m for _, m in model.named_modules() if isinstance(m, lang.SparseMoE)]
     mx.random.seed(5)
     xs = [(mx.random.normal((1, 1, 2304)) * 1.5).astype(mx.bfloat16) for _ in range(8)]
-    for safe in (True, False):
-        md.SAFE_MATH = safe
-        md._kernels.clear()
-        kern = md.proj_kernel()
+    for safe in (True,):  # the kernels are built in safe math mode
+        kern = _twins()[0]
         n = bad = 0
         for b in blocks:
             sw = b.switch_mlp
@@ -206,7 +247,7 @@ def test_down_projection_stage_report():
     blocks = [m for _, m in model.named_modules() if isinstance(m, lang.SparseMoE)]
     mx.random.seed(5)
     xs = [(mx.random.normal((1, 1, 2304)) * 1.5).astype(mx.bfloat16) for _ in range(8)]
-    kern = md.proj_down_kernel()
+    kern = _twins()[1]
     n = bad = 0
     for b in blocks:
         sw = b.switch_mlp
