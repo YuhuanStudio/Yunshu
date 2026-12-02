@@ -6,6 +6,6 @@ engine = "LLM"
 family = "qwen3"
 devices = ["m3", "m5"]
 dir = "tiny/qwen3dense"
-traits = ["chat", "text_engine", "tiny", "layer_generic"]
+traits = ["chat", "text_engine", "tiny", "layer_generic", "kv_int8"]
 mem_gb = 2
 note = "T1: the mlx-lm Qwen3 dense classes (q_norm / k_norm) on the Qwen2.5-3B shapes, 4 layers, tied head, no MTP head; proves the text dense layer's QK-norm block (refequiv), never quality or speed"

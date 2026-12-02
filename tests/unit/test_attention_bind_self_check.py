@@ -154,3 +154,30 @@ def test_a_module_that_cannot_be_called_bare_is_counted_as_a_skipped_check():
     fallbacks.reset()
     registry.bind("attention", "plain_gqa", NeedsState(), {}, 0)
     assert fallbacks.counts()["plan_bind_check_skipped"]["count"] == 1
+
+
+class _NeedsCacheOffset(_Attn):
+    """mlx-vlm's Qwen3-Omni Thinker attention reads ``cache.offset`` unconditionally (a bare call with cache=None raised AttributeError and the
+    check was skipped as plan_bind_check_skipped)."""
+
+    def __call__(self, x, mask=None, cache=None):
+        self.seen_offset = cache.offset
+        return super().__call__(x, mask, cache)
+
+
+def test_an_attention_that_reads_cache_offset_is_checked_with_an_empty_cache_not_skipped():
+    from yunshu_engine import fallbacks
+
+    fallbacks.reset()
+    registry.bind("attention", "plain_gqa", _NeedsCacheOffset(), {}, 0)
+    assert registry._CHECKED, "the self-check did not run"
+    assert "plan_bind_check_skipped" not in fallbacks.counts()
+
+
+def test_an_attention_that_reads_cache_offset_with_a_skipped_stage_is_refused():
+    class Gated(_NeedsCacheOffset):
+        def __init__(self):
+            super().__init__(gate=True)
+
+    with pytest.raises(registry.BindRefusedError):
+        registry.bind("attention", "plain_gqa", Gated(), {}, 0)

@@ -6,6 +6,6 @@ engine = "VLM"
 family = "inkling2_loop"
 devices = ["m3", "m5"]
 dir = "tiny/inkling2"
-traits = ["chat", "tiny", "apc_prefix", "layer_generic"]
+traits = ["chat", "tiny", "apc_prefix", "layer_generic", "generic_layer", "kv_int8"]
 mem_gb = 8
 note = "T1: the real Inkling-2 classes, tensor layout and loop (core layers 6..11 x 3 passes, 2 global + 10 windowed layers, window 64 so prompts of a few hundred tokens roll every windowed cache); no routed_moe trait: the batched routed-MoE verify (moe_rows) serves the windows of a spec or n-gram row and this upstream model has its own grouped expert kernel (engaged_moe_rows rose by 0 on this tiny, M3 11-29); NVFP4 experts only (the real MXFP8 layers 20-23 are not in it); structural identity checks, never quality or speed"

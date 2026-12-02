@@ -143,11 +143,26 @@ def _attention_self_check(made: Any, module: Any) -> None:
         return
     t0 = time.perf_counter()
     x = mx.random.normal((1, 5, width), key=mx.random.key(1)).astype(dtype)
+    kw = made.probe_kwargs(x) if hasattr(made, "probe_kwargs") else {}
+
+    def _probe(fresh_cache: bool):
+        def cache():  # an attention that reads ``cache.offset`` takes a fresh empty cache: the same fixed input, nothing stored before it
+            from mlx_lm.models.cache import KVCache
+
+            return KVCache() if fresh_cache else None
+
+        g, w = made.native(x, None, cache(), **kw), module(x, None, cache(), **kw)
+        g, w = (g[0] if isinstance(g, tuple) else g), (w[0] if isinstance(w, tuple) else w)
+        mx.eval(g, w)
+        return g, w
+
     try:
-        kw = made.probe_kwargs(x) if hasattr(made, "probe_kwargs") else {}
-        got, want = made.native(x, None, None, **kw), module(x, None, None, **kw)
-        got, want = (got[0] if isinstance(got, tuple) else got), (want[0] if isinstance(want, tuple) else want)
-        mx.eval(got, want)
+        try:
+            got, want = _probe(False)
+        except AttributeError as exc:
+            if "offset" not in str(exc):
+                raise
+            got, want = _probe(True)  # Qwen3-Omni's Thinker attention (mlx-vlm) reads cache.offset: a bare call needs an empty cache, not None
     except Exception as exc:  # noqa: BLE001 - the module cannot take this bare call (it needs model state: shared KV, positions)
         _CHECKED[key] = None
         _skipped(made, f"{type(module).__name__} cannot be called bare ({type(exc).__name__}: {str(exc)[:80]})")

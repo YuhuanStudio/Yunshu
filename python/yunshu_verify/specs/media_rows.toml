@@ -7,7 +7,7 @@ covers = ["feature:tree_drafts@image", "feature:ragged_kv@image", "feature:prefi
 level = "L2"
 kind = "engagement_case"
 target = ["server"]
-requires = ["chat", "vision"]
+requires = ["chat", "vision", "dflash"]
 tiers = ["merge", "release", "bringup"]
 est_s = 240
 settle_s = 5
@@ -45,7 +45,7 @@ covers = ["feature:tree_drafts@video", "feature:ragged_kv@video", "feature:prefi
 level = "L2"
 kind = "engagement_case"
 target = ["server"]
-requires = ["chat", "video"]
+requires = ["chat", "video", "dflash"]
 tiers = ["merge", "release", "bringup"]
 est_s = 240
 settle_s = 5
@@ -104,4 +104,181 @@ env = {YUNSHU_DRAFT = "mtp"}  # cost-aware depth is the MTP head's allocation (t
 counters = ["cost_aware_depth"]
 request = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in one short sentence."}]}], enable_thinking = false, max_tokens = 48, temperature = 0}},
+]
+
+[cell.engaged_media_image_features]
+covers = ["feature:lane_linear@image", "feature:gc_policy@image", "feature:grammar_prewarm@image", "feature:finite_state_publish@image"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "vision", "dflash"]
+tiers = ["merge", "release", "bringup"]
+est_s = 120
+settle_s = 20
+absolute = true  # gc_policy and grammar_prewarm are counted at load: the same engine serves the media rows
+counters = ["lane_linear", "gc_policy", "grammar_prewarm", "finite_state_publish"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "[${nonce}] Describe it in one short sentence, with a sentence about its colour so the prompt is long enough to store a checkpoint."}]}], enable_thinking = false, max_tokens = 16, temperature = 0}},
+]
+
+[cell.engaged_media_image_mtp_sampled]
+covers = ["feature:sampled_spec@image"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "vision", "mtp_weights"]
+tiers = ["merge", "release", "bringup"]
+est_s = 90
+env = {YUNSHU_DRAFT = "mtp"}  # a sampled row drafts with the position-keyed sampler
+counters = ["sampled_spec"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7, presence_penalty = 0.0}},
+]
+
+[cell.engaged_media_image_concurrent]
+covers = ["feature:spec_under_concurrency@image"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "vision", "mtp_weights"]
+tiers = ["release", "bringup"]
+est_s = 150
+concurrent = true  # two media rows at once: some decode step carries two drafting rows
+env = {YUNSHU_DRAFT = "mtp"}
+counters = ["spec_under_concurrency"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Write a long story about it, one paragraph per line."}]}], enable_thinking = false, max_tokens = 300, temperature = 0}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "List fifty facts about it, one per line."}]}], enable_thinking = false, max_tokens = 300, temperature = 0}},
+]
+
+[cell.engaged_media_image_kv_int8]
+covers = ["feature:kv_precision@image"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "vision", "kv_int8"]  # the serving adapter holds int8 KV (adapter.caps.kv_int8; Flash-Next keeps bf16 and refuses it at load)
+tiers = ["release", "bringup"]
+est_s = 60
+env = {YUNSHU_KV_PRECISION = "int8"}  # the lossy int8 KV user option on a media row
+counters = ["kv_precision"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "One word."}]}], enable_thinking = false, max_tokens = 8, temperature = 0}},
+]
+
+[cell.engaged_media_image_idle]
+covers = ["feature:idle_memory_return@image"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "vision"]
+tiers = ["release", "bringup"]
+est_s = 150
+settle_s = 90  # the memory ledger's one idle timer returns the MLX buffer pools after the request
+counters = ["idle_memory_return"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "One word."}]}], enable_thinking = false, max_tokens = 8, temperature = 0}},
+]
+
+[cell.engaged_media_video_features]
+covers = ["feature:lane_linear@video", "feature:gc_policy@video", "feature:grammar_prewarm@video", "feature:finite_state_publish@video"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "video", "dflash"]
+tiers = ["merge", "release", "bringup"]
+est_s = 120
+settle_s = 20
+absolute = true  # gc_policy and grammar_prewarm are counted at load: the same engine serves the media rows
+counters = ["lane_linear", "gc_policy", "grammar_prewarm", "finite_state_publish"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "[${nonce}] Describe it in one short sentence, with a sentence about its colour so the prompt is long enough to store a checkpoint."}]}], enable_thinking = false, max_tokens = 16, temperature = 0}},
+]
+
+[cell.engaged_media_video_mtp_sampled]
+covers = ["feature:sampled_spec@video"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "video", "mtp_weights"]
+tiers = ["merge", "release", "bringup"]
+est_s = 90
+env = {YUNSHU_DRAFT = "mtp"}  # a sampled row drafts with the position-keyed sampler
+counters = ["sampled_spec"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7, presence_penalty = 0.0}},
+]
+
+[cell.engaged_media_video_concurrent]
+covers = ["feature:spec_under_concurrency@video"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "video", "mtp_weights"]
+tiers = ["release", "bringup"]
+est_s = 150
+concurrent = true  # two media rows at once: some decode step carries two drafting rows
+env = {YUNSHU_DRAFT = "mtp"}
+counters = ["spec_under_concurrency"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Write a long story about it, one paragraph per line."}]}], enable_thinking = false, max_tokens = 300, temperature = 0}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "List fifty facts about it, one per line."}]}], enable_thinking = false, max_tokens = 300, temperature = 0}},
+]
+
+[cell.engaged_media_video_kv_int8]
+covers = ["feature:kv_precision@video"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "video", "kv_int8"]  # the serving adapter holds int8 KV (adapter.caps.kv_int8; Flash-Next keeps bf16 and refuses it at load)
+tiers = ["release", "bringup"]
+est_s = 60
+env = {YUNSHU_KV_PRECISION = "int8"}  # the lossy int8 KV user option on a media row
+counters = ["kv_precision"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "One word."}]}], enable_thinking = false, max_tokens = 8, temperature = 0}},
+]
+
+[cell.engaged_media_video_idle]
+covers = ["feature:idle_memory_return@video"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "video"]
+tiers = ["release", "bringup"]
+est_s = 150
+settle_s = 90  # the memory ledger's one idle timer returns the MLX buffer pools after the request
+counters = ["idle_memory_return"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "One word."}]}], enable_thinking = false, max_tokens = 8, temperature = 0}},
+]
+
+# Spoken audio into a chat turn (Qwen3-Omni Thinker row): a min_tokens row (pure mask) and a seeded sampled row decode on the pipelined step.
+[cell.engaged_audio_in_rows]
+covers = ["feature:pipelined_masked_rows@audio_in", "feature:pipelined_sampled_rows@audio_in"]
+level = "L2"
+kind = "engagement_case"
+max_tokens_exact = true
+target = ["server"]
+requires = ["audio_in"]
+tiers = ["release", "bringup"]
+est_s = 180
+counters = ["pipelined_masked_rows", "pipelined_sampled_rows"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word is red.}", format = "wav"}}, {type = "text", text = "Say the spoken sentence back in full."}]}], max_tokens = 24, temperature = 0, min_tokens = 8}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word is red.}", format = "wav"}}, {type = "text", text = "Say the spoken sentence back in full."}]}], max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7, presence_penalty = 0.0}},
+]
+
+# Speech-to-speech: the Thinker is a round-driver row on the speech route (a seeded temperature is a keyed draw).
+[cell.engaged_omni_speech_rows]
+covers = ["feature:pipelined_sampled_rows@omni_speech"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["omni_speech"]
+tiers = ["release", "bringup"]
+est_s = 240
+counters = ["pipelined_sampled_rows"]  # the Thinker row carries no logits processor (its suppress mask is inactive), so a greedy row is a plain pipelined row, not a masked one
+request = [
+  {method = "POST", path = "/v1/omni/speech/stream", timeout = 600, json = {text = "Name one primary colour.", thinker_max_new_tokens = 24}},
+  {method = "POST", path = "/v1/omni/speech/stream", timeout = 600, json = {text = "Name one primary colour again.", temperature = 0.7, seed = 7, thinker_max_new_tokens = 24}},
 ]

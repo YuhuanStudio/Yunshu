@@ -68,3 +68,33 @@ def test_tiny_layer_cells_parse_with_their_requires():
     assert set(CELLS["tiny_layer_packed"].requires) == {"tiny", "layer_packed"}
     assert CELLS["tiny_layer_generic"].cost == 1
     assert CELLS["tiny_layer_packed"].cost == 1
+
+
+# The layer a checkpoint serves on is the engine's choice from its model type (arch registry: the Qwen3.5 and Flash-Next families have their own
+# packed layers, everything else is the generic or dense path), so the catalog's layer traits are checked against it, not trusted by hand.
+PACKED_ARCHS = {"qwen35", "qwen4"}
+# a plain Qwen3 text decoder is claimed by the dense layer (round_driver/dense.py ``unsupported``: structure, not model type), which does not stack
+# decoder layers (kernels/layer_rows is installed by the generic layer only)
+DENSE_PLAN = {"tiny-qwen3dense"}
+
+
+def _planned_layer(row: dict) -> str:
+    from yunshu_engine.arch import registry
+
+    if registry.resolve(row["family"]) in PACKED_ARCHS:
+        return "packed"
+    return "dense" if row["id"] in DENSE_PLAN else "generic"
+
+
+@pytest.mark.parametrize(
+    "row",
+    [r for r in load_catalog() if "tiny" in r.get("traits", []) and r.get("family")],
+    ids=lambda r: r["id"],
+)
+def test_the_layer_traits_of_a_tiny_row_equal_the_layer_the_engine_plans(row):
+    traits = set(row["traits"])
+    plan = _planned_layer(row)
+    if "layer_packed" in traits or plan == "packed":
+        assert ("layer_packed" in traits) == (plan == "packed"), row["id"]
+    # generic_layer (cells of generic-layer-only kernels) is exactly the rows whose plan is the generic layer
+    assert ("generic_layer" in traits) == (plan == "generic"), row["id"]

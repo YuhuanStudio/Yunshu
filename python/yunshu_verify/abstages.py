@@ -97,6 +97,13 @@ def engaged_specs(items: list[str]) -> tuple[list[str], list[str]]:
     return logs, modes
 
 
+# Kernel fallbacks the engine declares on purpose (yunshu_engine.fallbacks kinds): the output is identical, so a candidate that records one the base
+# (a tree from before the counting) did not is not a regression. Lead decision 2026-12-02: no lossy cast, an fp16 / fp32 ragged kernel is post-release perf.
+DECLARED_FALLBACKS = {
+    "ragged_attention_dtype": "the MTP head's fp16 / fp32 attention runs masked SDPA (the ragged Metal kernels take bf16 only); draft-only, identity 0 mismatches, no cast (it would be lossy)",
+}
+
+
 class ExtraStages(StageHost):
     def capture_cell_evidence(self, cell: str, arm: str) -> dict | None:
         evs = [
@@ -176,6 +183,10 @@ class ExtraStages(StageHost):
                             "base declares no layers (pre-P0 tree): not compared: " + ", ".join(skipped)
                         )
                         new = [k for k in new if k not in skipped]
+                declared = {k: DECLARED_FALLBACKS[k] for k in new if k in DECLARED_FALLBACKS}
+                if declared:  # a declared, identical-output fallback a base from before the counting never recorded: noted, not failed
+                    nums["declared_fallbacks"] = declared
+                    new = [k for k in new if k not in declared]
                 if new:
                     fail.append(
                         f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)"

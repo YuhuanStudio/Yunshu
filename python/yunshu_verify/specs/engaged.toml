@@ -550,17 +550,18 @@ tiers = ["release", "bringup"]
 est_s = 90
 cost = 1
 counters = ["ple_ssd_rows"]
+absolute = true  # the table rows are counted as they are read (load warm-up and every request): one request's own delta can be 0 when its tokens' rows are cached
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
 
 
 # Generic-layer decode rows that reach one decoder layer together run its upstream call once stacked on the batch axis
 # (kernels/layer_rows.py); the counter rises once per stacked layer call, so four concurrent requests must raise it.
 [cell.engaged_layer_rows]
-covers = ["kernel:layer_rows"]
+covers = ["kernel:layer_rows", "exclusion:layer-rows-mixer-layers"]
 level = "L1"
 kind = "engagement_case"
 target = ["server"]
-requires = ["chat"]
+requires = ["chat", "generic_layer"]  # the serving plan binds the generic layer (a packed Qwen3.5 / Flash-Next model has no stacked generic decoder layers: N/A, not FAIL)
 tiers = ["merge", "release", "bringup"]
 cost = 1
 est_s = 90
@@ -637,9 +638,10 @@ target = ["server"]
 requires = ["chat"]
 tiers = ["merge", "release", "bringup"]
 est_s = 30
+env = {YUNSHU_DRAFT = "off"}  # a drafting row is never pipelined (the head blocker): plain rows prove the counter on every model
 counters = ["pipelined_sampled_rows"]
 # a sampled request decodes beside its queued next step (temperature / top_p, seeded: the keyed draw is a pure function of the seed and the index)
-request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write two sentences about the sea."}], max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7, enable_thinking = false}}]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write two sentences about the sea."}], max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7, presence_penalty = 0.0, enable_thinking = false}}]
 
 [cell.engaged_pipelined_masked_rows]
 covers = ["feature:pipelined_masked_rows@batch", "feature:pipelined_masked_rows@generic"]
@@ -649,6 +651,7 @@ target = ["server"]
 requires = ["chat"]
 tiers = ["merge", "release", "bringup"]
 est_s = 30
+env = {YUNSHU_DRAFT = "off"}  # a drafting row is never pipelined (the head blocker): plain rows prove the counter on every model
 counters = ["pipelined_masked_rows"]
 max_tokens_exact = true  # min_tokens forces the generated length: the reply is exactly max_tokens long
 # a greedy request with min_tokens (a pure mask of the draw index) decodes beside its queued next step

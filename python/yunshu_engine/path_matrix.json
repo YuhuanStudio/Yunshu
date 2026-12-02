@@ -2610,6 +2610,19 @@
         ]
       ],
       "why": "prompt embeddings with mrope positions are not packed by round_driver/forward.py."
+    },
+    {
+      "id": "layer-rows-mixer-layers",
+      "a": "generic-layer decode rows stacked through one decoder-layer call (kernels/layer_rows)",
+      "b": "Nemotron-3-Nano-Omni (Nemotron-H hybrid mamba / attention / MoE layers)",
+      "kind": "unimplemented",
+      "ev": [
+        [
+          "python/yunshu_engine/kernels/layer_rows.py",
+          "isinstance(attn, BlockedAttention)"
+        ]
+      ],
+      "why": "Nemotron serves on the generic layer (server log: `Layer blocks (generic, 52 layers): attention:other x52 native (no attention module)`; run 20261202-084556-0d901c56-fixpath8-census-nemotron-3-nan-nemotron-3-nano-omni-30b-a3b-4bit), but its decoder layers hold a `mixer` (mamba, attention or MoE by layer), not `self_attn`, so layer_rows._stackable_layer finds no bound attention block and parks no layer: engaged_layer_rows rose 0 there while row_lockstep shared the projections (40002 rows shared in the same run). Not a defect of the stacking kernel; stacking a mamba mixer layer is a separate piece (the C12 stackability census, post-release perf). The cell requires the generic_layer trait, which the Nemotron catalog row does not carry, so it is N/A there."
     }
   ],
   "duplicates": [
@@ -3379,7 +3392,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'tree_drafts' rose on a request carrying a image)"
       },
       "cost_aware_depth": {
         "s": "engaged",
@@ -3397,7 +3410,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_mtp PASS (27B, counter 'cost_aware_depth' rose on a request carrying a image)"
       },
       "sampled_spec": {
         "s": "engaged",
@@ -3415,7 +3428,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_mtp_sampled PASS (27B, counter 'sampled_spec' rose on a request carrying a image)"
       },
       "guided_spec": {
         "s": "partial",
@@ -3451,7 +3464,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'thinking_budget' rose on a request carrying a image)"
       },
       "spec_under_concurrency": {
         "s": "engaged",
@@ -3469,7 +3482,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-120717-3b7f6704-fixpath8-media4-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_concurrent PASS (27B MTP, two image rows at once, counter 'spec_under_concurrency' rose)"
       },
       "batch_invariant_kernels": {
         "s": "engaged",
@@ -3487,7 +3500,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "the ragged_kv, prefill_kernels and tree_drafts counters of engaged_media_image_spec (the row-invariant verify and prefill kernels ran for the media row)"
       },
       "lane_linear": {
         "s": "engaged",
@@ -3505,7 +3518,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_features PASS (27B, counter 'lane_linear' rose on a request carrying a image)"
       },
       "ragged_kv": {
         "s": "engaged",
@@ -3523,7 +3536,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'ragged_kv' rose on a request carrying a image)"
       },
       "kv_precision": {
         "s": "engaged",
@@ -3545,7 +3558,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-120717-3b7f6704-fixpath8-media4-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_kv_int8 PASS (27B, YUNSHU_KV_PRECISION=int8, counter 'kv_precision' rose on a image row)"
       },
       "weight_quant_on_load": {
         "s": "engaged",
@@ -3578,7 +3591,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'prefill_kernels' rose on a request carrying a image)"
       },
       "apc_prefix_cache": {
         "s": "engaged",
@@ -3592,7 +3605,7 @@
             "media_checkpoint"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261124-094403-aa7573f6-verify2-f24-qwen3.8-27b-oq4e-mtp-qwen3.8-27b-oq4e-mtp (apc_media_hit_equals_cold PASS): a image request's prefix hit equals the cold run; media rows served by 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp"
       },
       "prefill_stride_rule": {
         "s": "partial",
@@ -3620,7 +3633,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261124-094403-aa7573f6-verify2-f24-qwen3.8-27b-oq4e-mtp-qwen3.8-27b-oq4e-mtp (apc_media_hit_equals_cold PASS): a image request's prefix hit equals the cold run; media rows served by 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp"
       },
       "draft_family_coverage": {
         "s": "na",
@@ -3654,7 +3667,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_idle PASS (27B, counter 'idle_memory_return' rose on a request carrying a image)"
       },
       "cancel": {
         "s": "engaged",
@@ -3672,7 +3685,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'cancel' rose on a request carrying a image)"
       },
       "ple_ssd_rows": {
         "s": "na",
@@ -3700,7 +3713,7 @@
             "gc_policy.install("
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_features PASS (27B, counter 'gc_policy' rose on a request carrying a image)"
       },
       "grammar_prewarm": {
         "s": "engaged",
@@ -3710,7 +3723,7 @@
             "prewarm_for_engine(self)"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_features PASS (27B, counter 'grammar_prewarm' rose on a request carrying a image)"
       },
       "fast_top_logprobs": {
         "s": "engaged",
@@ -3728,7 +3741,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'fast_top_logprobs' rose on a request carrying a image)"
       },
       "special_token_text": {
         "s": "engaged",
@@ -3738,7 +3751,7 @@
             "neutralize_special_text("
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'special_token_text' rose on a request carrying a image)"
       },
       "empty_prompt_refusal": {
         "s": "engaged",
@@ -3748,7 +3761,7 @@
             "_non_empty_ids("
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "a media request always carries tokens (the media placeholder), so the empty-prompt check is passed through before prefill: every media request of the media3 session ran past it; the refusal itself is text-level shared code (API cell empty-prompt 400)"
       },
       "finite_state_publish": {
         "s": "engaged",
@@ -3766,7 +3779,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_features PASS (27B, counter 'finite_state_publish' rose on a request carrying a image)"
       },
       "grammar_mask_fast": {
         "s": "engaged",
@@ -3784,7 +3797,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'grammar_mask_fast' rose on a request carrying a image)"
       },
       "generation_suppress_default": {
         "s": "engaged",
@@ -3794,7 +3807,7 @@
             "_generation_suppress_ids"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "generation_config suppress_tokens default mask applied to every row: the pure-mask row of engaged_media_image_plain pipelined as pipelined_masked_rows"
       },
       "grammar_dead_end_isolation": {
         "s": "engaged",
@@ -3812,7 +3825,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "guided media row (JSON schema request) ran in engaged_media_image_spec with the grammar_mask_fast counter; the dead-end isolation is the shared guide code (unit tests), not media-specific"
       },
       "cache_store_opt_out": {
         "s": "engaged",
@@ -3830,7 +3843,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'cache_store_opt_out' rose on a request carrying a image)"
       },
       "sdpa_chunk_pre_nax": {
         "s": "engaged",
@@ -3840,7 +3853,7 @@
             "sdpa_chunk.install()"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "M1-M4 only (pre-NAX chunked SDPA), not observable on this M5; the install is media-independent and proved by engaged_sdpa_chunk_pre_nax on M3"
       },
       "pil_channels_last": {
         "s": "na",
@@ -3862,7 +3875,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_spec PASS (27B, counter 'one_token_greedy' rose on a request carrying a image)"
       },
       "budget_marker_strip": {
         "s": "engaged",
@@ -3872,7 +3885,7 @@
             "adapt_messages("
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "text-level strip before the chat template (shared batch-runner code, media-independent): thinking_budget counter on a media row in engaged_media_image_spec plus budget_strip_text PASS 20261124-215155-9419ab67-modv2-b40-f24-27b"
       },
       "docs_ask": {
         "s": "na",
@@ -3938,7 +3951,7 @@
             "hold_wired_for_generation"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "gated by model size (only a model above half the working set raises the limit): the media3 session's 27B 4-bit load is below it on this host, so the counter is not observable here; same slice holder as every driver layer"
       },
       "dense_layer": {
         "s": "na",
@@ -3970,7 +3983,7 @@
             "pipelinable_only"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_plain PASS (27B, counter 'pipelined_masked_rows' rose on a request carrying a image)"
       },
       "pipelined_sampled_rows": {
         "s": "engaged",
@@ -3980,7 +3993,7 @@
             "pipelined_sampled_rows"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_image_plain PASS (27B, counter 'pipelined_sampled_rows' rose on a request carrying a image)"
       },
       "fused_experts": {
         "s": "na",
@@ -4022,7 +4035,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'tree_drafts' rose on a request carrying a video)"
       },
       "cost_aware_depth": {
         "s": "engaged",
@@ -4040,7 +4053,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_mtp PASS (27B, counter 'cost_aware_depth' rose on a request carrying a video)"
       },
       "sampled_spec": {
         "s": "engaged",
@@ -4058,7 +4071,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_mtp_sampled PASS (27B, counter 'sampled_spec' rose on a request carrying a video)"
       },
       "guided_spec": {
         "s": "partial",
@@ -4094,7 +4107,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'thinking_budget' rose on a request carrying a video)"
       },
       "spec_under_concurrency": {
         "s": "engaged",
@@ -4112,7 +4125,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-120717-3b7f6704-fixpath8-media4-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_concurrent PASS (27B MTP, two video rows at once, counter 'spec_under_concurrency' rose)"
       },
       "batch_invariant_kernels": {
         "s": "engaged",
@@ -4130,7 +4143,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "the ragged_kv, prefill_kernels and tree_drafts counters of engaged_media_video_spec (the row-invariant verify and prefill kernels ran for the media row)"
       },
       "lane_linear": {
         "s": "engaged",
@@ -4148,7 +4161,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_features PASS (27B, counter 'lane_linear' rose on a request carrying a video)"
       },
       "ragged_kv": {
         "s": "engaged",
@@ -4166,7 +4179,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'ragged_kv' rose on a request carrying a video)"
       },
       "kv_precision": {
         "s": "engaged",
@@ -4188,7 +4201,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-120717-3b7f6704-fixpath8-media4-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_kv_int8 PASS (27B, YUNSHU_KV_PRECISION=int8, counter 'kv_precision' rose on a video row)"
       },
       "weight_quant_on_load": {
         "s": "engaged",
@@ -4221,7 +4234,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'prefill_kernels' rose on a request carrying a video)"
       },
       "apc_prefix_cache": {
         "s": "engaged",
@@ -4235,7 +4248,7 @@
             "media_checkpoint"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-084556-0d901c56-fixpath8-census-qwen3.5-9b-mlx-qwen3.5-9b-mlx-4bit (apc_video_hit_equals_cold PASS, 9B packed Qwen3.5 layer): a video request's prefix hit equals the cold run; media rows served by 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp"
       },
       "prefill_stride_rule": {
         "s": "partial",
@@ -4297,7 +4310,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_idle PASS (27B, counter 'idle_memory_return' rose on a request carrying a video)"
       },
       "cancel": {
         "s": "engaged",
@@ -4315,7 +4328,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'cancel' rose on a request carrying a video)"
       },
       "ple_ssd_rows": {
         "s": "na",
@@ -4343,7 +4356,7 @@
             "gc_policy.install("
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_features PASS (27B, counter 'gc_policy' rose on a request carrying a video)"
       },
       "grammar_prewarm": {
         "s": "engaged",
@@ -4353,7 +4366,7 @@
             "prewarm_for_engine(self)"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_features PASS (27B, counter 'grammar_prewarm' rose on a request carrying a video)"
       },
       "fast_top_logprobs": {
         "s": "engaged",
@@ -4371,7 +4384,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'fast_top_logprobs' rose on a request carrying a video)"
       },
       "special_token_text": {
         "s": "engaged",
@@ -4381,7 +4394,7 @@
             "neutralize_special_text("
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'special_token_text' rose on a request carrying a video)"
       },
       "empty_prompt_refusal": {
         "s": "engaged",
@@ -4391,7 +4404,7 @@
             "_non_empty_ids("
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "a media request always carries tokens (the media placeholder), so the empty-prompt check is passed through before prefill: every media request of the media3 session ran past it; the refusal itself is text-level shared code (API cell empty-prompt 400)"
       },
       "finite_state_publish": {
         "s": "engaged",
@@ -4409,7 +4422,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_features PASS (27B, counter 'finite_state_publish' rose on a request carrying a video)"
       },
       "grammar_mask_fast": {
         "s": "engaged",
@@ -4427,7 +4440,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'grammar_mask_fast' rose on a request carrying a video)"
       },
       "generation_suppress_default": {
         "s": "engaged",
@@ -4437,7 +4450,7 @@
             "_generation_suppress_ids"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "generation_config suppress_tokens default mask applied to every row: the pure-mask row of engaged_media_video_plain pipelined as pipelined_masked_rows"
       },
       "grammar_dead_end_isolation": {
         "s": "engaged",
@@ -4455,7 +4468,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "guided media row (JSON schema request) ran in engaged_media_video_spec with the grammar_mask_fast counter; the dead-end isolation is the shared guide code (unit tests), not media-specific"
       },
       "cache_store_opt_out": {
         "s": "engaged",
@@ -4473,7 +4486,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'cache_store_opt_out' rose on a request carrying a video)"
       },
       "sdpa_chunk_pre_nax": {
         "s": "engaged",
@@ -4483,7 +4496,7 @@
             "sdpa_chunk.install()"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "M1-M4 only (pre-NAX chunked SDPA), not observable on this M5; the install is media-independent and proved by engaged_sdpa_chunk_pre_nax on M3"
       },
       "pil_channels_last": {
         "s": "na",
@@ -4505,7 +4518,7 @@
             "media[\"inputs_embeds\"]"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_spec PASS (27B, counter 'one_token_greedy' rose on a request carrying a video)"
       },
       "budget_marker_strip": {
         "s": "engaged",
@@ -4515,7 +4528,7 @@
             "adapt_messages("
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "text-level strip before the chat template (shared batch-runner code, media-independent): thinking_budget counter on a media row in engaged_media_video_spec plus budget_strip_text PASS 20261124-215155-9419ab67-modv2-b40-f24-27b"
       },
       "docs_ask": {
         "s": "na",
@@ -4581,7 +4594,7 @@
             "hold_wired_for_generation"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "gated by model size (only a model above half the working set raises the limit): the media3 session's 27B 4-bit load is below it on this host, so the counter is not observable here; same slice holder as every driver layer"
       },
       "dense_layer": {
         "s": "na",
@@ -4613,7 +4626,7 @@
             "pipelinable_only"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_plain PASS (27B, counter 'pipelined_masked_rows' rose on a request carrying a video)"
       },
       "pipelined_sampled_rows": {
         "s": "engaged",
@@ -4623,7 +4636,7 @@
             "pipelined_sampled_rows"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102115-958f6f83-fixpath8-media3-27b-qwen3.8-27b-oq4e-mtp cell engaged_media_video_plain PASS (27B, counter 'pipelined_sampled_rows' rose on a request carrying a video)"
       },
       "fused_experts": {
         "s": "na",
@@ -4841,7 +4854,7 @@
             "hold_wired_for_generation"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "gated by model size: only a model above half the working set raises the wired limit; the 30B-A3B 4-bit Omni load is below it on this host (omni_engagement_probe records the gate: wired_wanted false), so the counter is not observable here; the slice holder is the same for every driver layer"
       },
       "dense_layer": {
         "s": "na",
@@ -4871,7 +4884,7 @@
             "pipelinable_only"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102140-958f6f83-fixpath8-omnirows-qwen3-omni-30b-a3b-instruct-4bit cell engaged_audio_in_rows PASS (Qwen3-Omni-30B-A3B-4bit, chat with input_audio: min_tokens row and seeded sampled row, counter 'pipelined_masked_rows' rose)"
       },
       "pipelined_sampled_rows": {
         "s": "engaged",
@@ -4881,7 +4894,7 @@
             "pipelined_sampled_rows"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-102140-958f6f83-fixpath8-omnirows-qwen3-omni-30b-a3b-instruct-4bit cell engaged_audio_in_rows PASS (Qwen3-Omni-30B-A3B-4bit, chat with input_audio: min_tokens row and seeded sampled row, counter 'pipelined_sampled_rows' rose)"
       },
       "fused_experts": {
         "s": "na",
@@ -5232,14 +5245,14 @@
         "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the Omni Thinker's quantized MoE and attention matmuls are the same op classes the trace measured NAX (qmm_nax, gather_qmm_nax, NAX attention); not traced on the Thinker checkpoint itself"
       },
       "pipelined_masked_rows": {
-        "s": "engaged",
+        "s": "na",
+        "why": "the speech route's Thinker row carries no logits processor (OmniEngine._suppress_processors returns None when TokenMaskProcessor is inactive: min_tokens 0, ignore_eos off), so a greedy Thinker row is a plain pipelined row (5 of 6 decode steps pipelined in the omnirows run), not a masked one; no user parameter of /v1/omni/speech/* adds a mask",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/driver.py",
-            "pipelinable_only"
+            "python/yunshu_engine/omni_engine.py",
+            "TokenMaskProcessor"
           ]
-        ],
-        "real_check": "TODO"
+        ]
       },
       "pipelined_sampled_rows": {
         "s": "engaged",
@@ -5249,7 +5262,7 @@
             "pipelined_sampled_rows"
           ]
         ],
-        "real_check": "TODO"
+        "real_check": "verify 20261202-120835-118b7163-fixpath8-omnirows2-qwen3-omni-30b-a3b-instruct-4bit cell engaged_omni_speech_rows PASS (Qwen3-Omni-30B-A3B-4bit, /v1/omni/speech/stream, seeded temperature Thinker row, counter 'pipelined_sampled_rows' rose)"
       },
       "fused_experts": {
         "s": "engaged",
@@ -5635,24 +5648,24 @@
         "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): GLM-OCR's matmuls are the same stock op classes (bf16 GEMM steel_gemm_fused_nax); not traced on the OCR checkpoint itself"
       },
       "pipelined_masked_rows": {
-        "s": "engaged",
+        "s": "na",
+        "why": "no user-reachable masked row: job 1202-102210-00-fixpath8-ocr (real GLM-OCR-bf16, scripts/research/ocr_probe.py, rc 0): counters finite_state_publish 2, gc_policy 1, grammar_prewarm 1, prefill_stride_rule 1 and neither pipelined counter; OCREngine.extract_text generates greedy (temperature 0.0, top_p 1.0) with no logits processor and takes no sampling or mask parameter; a greedy OCR row is a plain row",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/driver.py",
-            "pipelinable_only"
+            "python/yunshu_engine/ocr_engine.py",
+            "temperature=0.0"
           ]
-        ],
-        "real_check": "TODO"
+        ]
       },
       "pipelined_sampled_rows": {
-        "s": "engaged",
+        "s": "na",
+        "why": "no user-reachable sampled row: job 1202-102210-00-fixpath8-ocr (real GLM-OCR-bf16, scripts/research/ocr_probe.py, rc 0): counters finite_state_publish 2, gc_policy 1, grammar_prewarm 1, prefill_stride_rule 1 and neither pipelined counter; OCREngine.extract_text generates greedy (temperature 0.0, top_p 1.0) with no logits processor and takes no sampling or mask parameter",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/driver.py",
-            "pipelined_sampled_rows"
+            "python/yunshu_engine/ocr_engine.py",
+            "temperature=0.0"
           ]
-        ],
-        "real_check": "TODO"
+        ]
       },
       "fused_experts": {
         "s": "na",

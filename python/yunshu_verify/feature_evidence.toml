@@ -7,55 +7,55 @@
 item = "feature:apc_prefix_cache@batch"
 cells = ["agent_eval_chains", "agent_eval_tasks", "agent_session_read", "apc_fork_below_tip", "apc_hit_equals_cold", "apc_isolation", "apc_media_hit_equals_cold", "apc_restart_after_crash", "apc_restart_after_crash_54k", "apc_restart_restore", "apc_restart_restore_54k", "apc_restore_identity_restart", "apc_restore_p6", "apc_restore_variant_refusal", "apc_split_sweep", "followup_hit_equals_cold", "long_ladder_64k_1m", "prefix_hit_engaged", "prefix_hit_equals_cold", "seeded_cold_equals_warm", "split_cuts_equal_cold"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:apc_prefix_cache@generic"
 cells = ["apc_hit_equals_cold", "apc_isolation", "apc_media_hit_equals_cold", "apc_split_sweep", "seeded_cold_equals_warm"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:apc_prefix_cache@image"
 cells = ["apc_media_hit"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:batch_invariant_kernels@batch"
 cells = ["moe_layer_packed", "mtp_spec_identity", "solo_equals_concurrent", "solo_equals_concurrent_long8", "solo_equals_concurrent_long8_mtp", "tiny_layer_generic", "tiny_layer_packed", "tiny_mixed_staggered_8", "tiny_sampled_solo_equals_concurrent_2", "tiny_sampled_solo_equals_concurrent_8", "tiny_solo_equals_concurrent_16", "tiny_solo_equals_concurrent_2", "tiny_solo_equals_concurrent_32", "tiny_solo_equals_concurrent_8", "tiny_spec_on_equals_off"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:budget_marker_strip@batch"
 cells = ["budget_strip_text"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:budget_marker_strip@generic"
 cells = ["budget_strip_text"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:cache_store_opt_out@batch"
 cells = ["cache_optout_text"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:cache_store_opt_out@generic"
 cells = ["engaged_cache_store_opt_out"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:cache_store_opt_out@image"
 cells = ["cache_optout_media", "engaged_media_image_spec"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:cache_store_opt_out@omni_speech"
@@ -66,8 +66,8 @@ models = ["qwen3-omni-30b-a3b-instruct-4bit"]
 [[row]]
 item = "feature:cache_store_opt_out@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:cancel@batch"
@@ -84,14 +84,14 @@ models = ["gemma-4-e4b-it-bf16"]
 [[row]]
 item = "feature:cancel@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:cancel@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:copy_rounds@batch"
@@ -114,20 +114,20 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 [[row]]
 item = "feature:cost_aware_depth@image"
 cells = ["engaged_media_image_mtp"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:cost_aware_depth@video"
 cells = ["engaged_media_video_mtp"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:dense_layer@generic"
 cells = ["solo_equals_concurrent"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:draft_family_coverage@generic"
@@ -163,25 +163,25 @@ models = ["glm-5.3", "qwen3.8-flash-next-oq2.5e-mtp"]
 item = "feature:fast_top_logprobs@batch"
 cells = ["engaged_fast_top_logprobs"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:fast_top_logprobs@generic"
 cells = ["engaged_fast_top_logprobs"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:fast_top_logprobs@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:fast_top_logprobs@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:finite_state_publish@batch"
@@ -196,16 +196,40 @@ evidence = "real"
 models = ["gemma-4-e4b-it-bf16"]
 
 [[row]]
+item = "feature:finite_state_publish@image"
+cells = ["engaged_media_image_features"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:finite_state_publish@video"
+cells = ["engaged_media_video_features"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
 item = "feature:gc_policy@batch"
 cells = ["engaged_gc_policy"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-0.8b-mlx-bf16"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:gc_policy@generic"
 cells = ["engaged_gc_policy"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-0.8b-mlx-bf16"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-flash-next-oq2.5e-mtp"]
+
+[[row]]
+item = "feature:gc_policy@image"
+cells = ["engaged_media_image_features"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:gc_policy@video"
+cells = ["engaged_media_video_features"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:gemma4_assistant_spec@generic"
@@ -217,25 +241,25 @@ models = ["gemma-4-e4b-it-bf16"]
 item = "feature:grammar_mask_fast@batch"
 cells = ["engaged_grammar_mask_fast"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:grammar_mask_fast@generic"
 cells = ["engaged_grammar_mask_fast"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:grammar_mask_fast@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:grammar_mask_fast@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:grammar_prewarm@batch"
@@ -248,6 +272,18 @@ item = "feature:grammar_prewarm@generic"
 cells = ["engaged_grammar_prewarm_generic"]
 evidence = "real"
 models = ["gemma-4-e4b-it-bf16"]
+
+[[row]]
+item = "feature:grammar_prewarm@image"
+cells = ["engaged_media_image_features"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:grammar_prewarm@video"
+cells = ["engaged_media_video_features"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:guided_spec@batch"
@@ -265,13 +301,25 @@ models = ["gemma-4-e4b-it-bf16", "qwen3.5-9b-mlx-4bit"]
 item = "feature:idle_memory_return@batch"
 cells = ["engaged_idle_memory_return", "long_ladder_64k_1m", "long_repeat_262k", "memory_ladder", "memory_ladder_128k", "memory_ladder_229k", "memory_ladder_drain", "soak_mixed"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:idle_memory_return@generic"
 cells = ["engaged_idle_memory_return"]
 evidence = "real"
 models = ["gemma-4-e4b-it-bf16"]
+
+[[row]]
+item = "feature:idle_memory_return@image"
+cells = ["engaged_media_image_idle"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+
+[[row]]
+item = "feature:idle_memory_return@video"
+cells = ["engaged_media_video_idle"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:jump_forward@batch"
@@ -298,8 +346,32 @@ evidence = "real"
 models = ["gemma-4-e4b-it-bf16", "qwen3.5-0.8b-mlx-bf16"]
 
 [[row]]
+item = "feature:kv_precision@image"
+cells = ["engaged_media_image_kv_int8"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:kv_precision@video"
+cells = ["engaged_media_video_kv_int8"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
 item = "feature:lane_linear@batch"
 cells = ["engaged_lane_linear"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:lane_linear@image"
+cells = ["engaged_media_image_features"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:lane_linear@video"
+cells = ["engaged_media_video_features"]
 evidence = "real"
 models = ["qwen3.8-27b-oq4e-mtp"]
 
@@ -307,13 +379,13 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 item = "feature:logprobs@batch"
 cells = ["card_vs_measured", "mtp_rows_with_logprobs_draft"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "qwen2.5-3b-instruct-4bit", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "qwen2.5-3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:logprobs@generic"
 cells = ["card_vs_measured"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "qwen2.5-3b-instruct-4bit", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "qwen2.5-3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:lora_adapters@generic"
@@ -325,13 +397,13 @@ models = []
 item = "feature:media_input@batch"
 cells = ["apc_media_hit_equals_cold", "apc_video_frames_hit_equals_cold", "apc_video_hit_equals_cold", "engaged_video_native", "video_colours"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:media_input@generic"
 cells = ["apc_media_hit_equals_cold"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:ngram_spec@generic"
@@ -343,25 +415,25 @@ models = ["gemma-4-e4b-it-bf16"]
 item = "feature:one_token_greedy@batch"
 cells = ["engaged_one_token_greedy"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:one_token_greedy@generic"
 cells = ["engaged_one_token_greedy"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:one_token_greedy@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:one_token_greedy@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:penalties_in_spec@batch"
@@ -376,52 +448,70 @@ evidence = "real"
 models = ["gemma-4-e4b-it-bf16", "qwen3.5-9b-mlx-4bit"]
 
 [[row]]
+item = "feature:pipelined_masked_rows@audio_in"
+cells = ["engaged_audio_in_rows"]
+evidence = "real"
+models = ["qwen3-omni-30b-a3b-instruct-4bit"]
+
+[[row]]
 item = "feature:pipelined_masked_rows@batch"
 cells = ["engaged_pipelined_masked_rows"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16"]
 
 [[row]]
 item = "feature:pipelined_masked_rows@generic"
 cells = ["engaged_pipelined_masked_rows"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16"]
 
 [[row]]
 item = "feature:pipelined_masked_rows@image"
 cells = ["engaged_media_image_plain"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["gemma-4-e2b-it-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:pipelined_masked_rows@video"
 cells = ["engaged_media_video_plain"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:pipelined_sampled_rows@audio_in"
+cells = ["engaged_audio_in_rows"]
+evidence = "real"
+models = ["qwen3-omni-30b-a3b-instruct-4bit"]
 
 [[row]]
 item = "feature:pipelined_sampled_rows@batch"
 cells = ["engaged_pipelined_sampled_rows"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit"]
 
 [[row]]
 item = "feature:pipelined_sampled_rows@generic"
 cells = ["engaged_pipelined_sampled_rows"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit"]
 
 [[row]]
 item = "feature:pipelined_sampled_rows@image"
 cells = ["engaged_media_image_plain"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["gemma-4-e2b-it-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+
+[[row]]
+item = "feature:pipelined_sampled_rows@omni_speech"
+cells = ["engaged_omni_speech_rows"]
+evidence = "real"
+models = ["qwen3-omni-30b-a3b-instruct-4bit"]
 
 [[row]]
 item = "feature:pipelined_sampled_rows@video"
 cells = ["engaged_media_video_plain"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:ple_ssd_rows@batch"
@@ -444,26 +534,26 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 [[row]]
 item = "feature:prefill_kernels@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:prefill_kernels@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:prefill_stride_rule@batch"
 cells = ["apc_media_hit_equals_cold"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:prefill_stride_rule@generic"
 cells = ["apc_media_hit_equals_cold"]
 evidence = "real"
-models = ["gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "inkling-2-mini", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:qwen4_fused_hc@batch"
@@ -492,14 +582,14 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 [[row]]
 item = "feature:ragged_kv@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:ragged_kv@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:sampled_spec@batch"
@@ -512,6 +602,18 @@ item = "feature:sampled_spec@generic"
 cells = ["engaged_generic_spec_features", "engaged_sampled_spec"]
 evidence = "real"
 models = ["gemma-4-e4b-it-bf16", "qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:sampled_spec@image"
+cells = ["engaged_media_image_mtp_sampled"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:sampled_spec@video"
+cells = ["engaged_media_video_mtp_sampled"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:sdpa_chunk_pre_nax@batch"
@@ -532,6 +634,18 @@ evidence = "real"
 models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
+item = "feature:spec_under_concurrency@image"
+cells = ["engaged_media_image_concurrent"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
+item = "feature:spec_under_concurrency@video"
+cells = ["engaged_media_video_concurrent"]
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
+
+[[row]]
 item = "feature:special_token_text@batch"
 cells = ["engaged_special_token_text_batch"]
 evidence = "real"
@@ -546,14 +660,14 @@ models = ["gemma-4-e4b-it-bf16"]
 [[row]]
 item = "feature:special_token_text@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:special_token_text@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:split_invariant_prefill@batch"
@@ -565,31 +679,31 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 item = "feature:text_on_driver@generic"
 cells = ["apc_hit_equals_cold"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:thinking_budget@batch"
 cells = ["reasoning_split_oracle"]
 evidence = "real"
-models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen2.5-3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:thinking_budget@generic"
 cells = ["engaged_thinking_budget"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
+models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "inkling-2-mini", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:thinking_budget@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:thinking_budget@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:tree_drafts@batch"
@@ -600,14 +714,14 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 [[row]]
 item = "feature:tree_drafts@image"
 cells = ["engaged_media_image_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:tree_drafts@video"
 cells = ["engaged_media_video_spec"]
-evidence = "none"
-models = []
+evidence = "real"
+models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:weight_quant_on_load@batch"
