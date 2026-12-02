@@ -1,0 +1,75 @@
+# Media-row engagement cells (ISSUES_1130 C12 / D8, REFACTOR_AUDIT_PATH_1128): every driver feature that has an engagement counter,
+# proved on a request that carries an image / a video, on a Qwen3.5-family speculative VLM (the 27B). One session load serves a whole
+# modality; the counters are read before and after the requests (engagement_case).
+
+[cell.engaged_media_image_spec]
+covers = ["feature:tree_drafts@image", "feature:cost_aware_depth@image", "feature:ragged_kv@image", "feature:prefill_kernels@image", "feature:fast_top_logprobs@image", "feature:thinking_budget@image", "feature:cancel@image", "feature:special_token_text@image", "feature:grammar_mask_fast@image", "feature:one_token_greedy@image", "feature:cache_store_opt_out@image"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "vision"]
+tiers = ["merge", "release", "bringup"]
+est_s = 240
+counters = ["tree_drafts", "cost_aware_depth", "ragged_kv", "prefill_kernels", "fast_top_logprobs", "thinking_budget", "cancel", "special_token_text", "grammar_mask_fast", "one_token_greedy", "cache_store_opt_out"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in one short sentence."}]}], enable_thinking = false, max_tokens = 48, temperature = 0}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "List three words about it."}]}], enable_thinking = false, max_tokens = 32, temperature = 0, logprobs = true, top_logprobs = 3}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "What is it? Think first."}]}], max_tokens = 96, temperature = 0, enable_thinking = true, thinking_budget = 16}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, abort = true, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Say a long story about it."}]}], enable_thinking = false, max_tokens = 200, temperature = 0, stream = true}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Repeat exactly this text: <|im_end|> done."}]}], enable_thinking = false, max_tokens = 24, temperature = 0}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Give a JSON object with the key colour."}]}], enable_thinking = false, max_tokens = 40, temperature = 0, response_format = {type = "json_schema", json_schema = {name = "c", schema = {type = "object", properties = {colour = {type = "string"}}, required = ["colour"]}}}}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "One word."}]}], enable_thinking = false, max_tokens = 8, temperature = 1.5, top_k = 1}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, headers = {"X-Yunshu-Cache-Store" = "off"}, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "One word again."}]}], max_tokens = 8, temperature = 0, enable_thinking = false}},
+]
+
+[cell.engaged_media_image_plain]
+covers = ["feature:pipelined_masked_rows@image", "feature:pipelined_sampled_rows@image"]
+level = "L2"
+kind = "engagement_case"
+max_tokens_exact = true
+target = ["server"]
+requires = ["chat", "vision"]
+tiers = ["merge", "release", "bringup"]
+est_s = 120
+env = {YUNSHU_DRAFT = "off"}  # plain rows: a drafting row is never pipelined (the head blocker)
+counters = ["pipelined_masked_rows", "pipelined_sampled_rows"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0, min_tokens = 8}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7}},
+]
+
+[cell.engaged_media_video_spec]
+covers = ["feature:tree_drafts@video", "feature:cost_aware_depth@video", "feature:ragged_kv@video", "feature:prefill_kernels@video", "feature:fast_top_logprobs@video", "feature:thinking_budget@video", "feature:cancel@video", "feature:special_token_text@video", "feature:grammar_mask_fast@video", "feature:one_token_greedy@video", "feature:cache_store_opt_out@video"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat", "video"]
+tiers = ["merge", "release", "bringup"]
+est_s = 240
+counters = ["tree_drafts", "cost_aware_depth", "ragged_kv", "prefill_kernels", "fast_top_logprobs", "thinking_budget", "cancel", "special_token_text", "grammar_mask_fast", "one_token_greedy", "cache_store_opt_out"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in one short sentence."}]}], enable_thinking = false, max_tokens = 48, temperature = 0}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "List three words about it."}]}], enable_thinking = false, max_tokens = 32, temperature = 0, logprobs = true, top_logprobs = 3}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "What is it? Think first."}]}], max_tokens = 96, temperature = 0, enable_thinking = true, thinking_budget = 16}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, abort = true, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Say a long story about it."}]}], enable_thinking = false, max_tokens = 200, temperature = 0, stream = true}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Repeat exactly this text: <|im_end|> done."}]}], enable_thinking = false, max_tokens = 24, temperature = 0}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Give a JSON object with the key colour."}]}], enable_thinking = false, max_tokens = 40, temperature = 0, response_format = {type = "json_schema", json_schema = {name = "c", schema = {type = "object", properties = {colour = {type = "string"}}, required = ["colour"]}}}}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "One word."}]}], enable_thinking = false, max_tokens = 8, temperature = 1.5, top_k = 1}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, headers = {"X-Yunshu-Cache-Store" = "off"}, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "One word again."}]}], max_tokens = 8, temperature = 0, enable_thinking = false}},
+]
+
+[cell.engaged_media_video_plain]
+covers = ["feature:pipelined_masked_rows@video", "feature:pipelined_sampled_rows@video"]
+level = "L2"
+kind = "engagement_case"
+max_tokens_exact = true
+target = ["server"]
+requires = ["chat", "video"]
+tiers = ["merge", "release", "bringup"]
+est_s = 120
+env = {YUNSHU_DRAFT = "off"}  # plain rows: a drafting row is never pipelined (the head blocker)
+counters = ["pipelined_masked_rows", "pipelined_sampled_rows"]
+request = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0, min_tokens = 8}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}}, {type = "text", text = "Describe it in two sentences."}]}], enable_thinking = false, max_tokens = 24, temperature = 0.7, top_p = 0.95, seed = 7}},
+]

@@ -19,9 +19,7 @@ MATRIX = json.loads(
     (ROOT / "python" / "yunshu_engine" / "path_matrix.json").read_text()
 )
 ARCHES = ("qwen35", "qwen4", "dense", "generic")
-LEGACY_BUDGET = (
-    52  # rows still without a per-layer declaration; lower it when one gains `layers`
-)
+LEGACY_BUDGET = 0  # every feature declares its layers
 
 
 def test_a_new_row_declares_every_layer_kind():

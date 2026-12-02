@@ -1594,3 +1594,19 @@ yv `nextturn-cost-1102c` (PASS): base 3aa49cdaf vs cand 1e1c982e4, Qwen3.8-27B o
 | decode, 8K code / prose | 95.9 / 70.3 tok/s | 95.3 / 69.4 tok/s (noise ±14% / ±23%) |
 
 An earlier run (`nextturn-cost-1102b`) failed its speed gate (warm TTFT); its numbers are not used.
+
+## 2026-12-02 - path unification: pipelined sampled / penalty / logprob rows, dense lazy draw, host-overhead measurements
+
+Evidence for the line-fix-path-1128 changes (gpuq receipts, M5 Max 128 GB; nothing here is an A/B against main commits: the numbers are
+same-tree comparisons of the named arms).
+
+| Cell | Before | After |
+|---|---|---|
+| Qwen2.5-7B-4bit decode, sampled (T 0.7, top-p 0.95), in-process | 99.99 tok/s (greedy 115.5) | 112.9 tok/s (greedy 116.5) after 0373df3ef (the dense lazy draw: no host read inside a queued-ahead draw) |
+| Gemma-4 e4b decode, sampled | 42.5 tok/s (greedy 46.5) | 44.6 tok/s (greedy 46.1) |
+| 16 identity cases (greedy, min_tokens, ignore_eos, suppress, logit_bias, top-n-sigma, seeded / unseeded sampling, penalties, logprobs), Qwen2.5-7B | - | token- and logprob-identical to the parent tree (fixpath7-pipeline-{base,cand,cand2}); pipelined counters rise on every masked / penalty / sampled row |
+| Flash-Next MTP round, GPU idle share | 16-18 % reported by the interposer | measured again with launch cadences: every layer 22.50 ms, every 2 22.32, every 4 22.65, every 8 23.03, one launch 26.77 ms per round: GPU busy ~20.3 of ~22.4 ms, idle ~9 %; compiling the MLP half did not move decode (prose +0.34 %, code -0.70 %, zh -0.34 %) |
+| SmolVLM-256M vs stock mlx-vlm (served vs in-process, 3 reps) | 0.57x / 0.68x (older trees) | 0.91x (defaults) / 0.99x (spec off), TTFT 11.9 ms vs 7.8 ms (HTTP + SSE path included) |
+| Qwen3.5-0.8B vs stock | - | 0.32x (MTP head on) / 0.77x (spec off): the packed plain-row path, W-INVCOST row A1 |
+| 4-row Gemma-4 e4b decode, lockstep commits | 36.31 tok/s (before the C6 lockstep commits) | 33.83 (lockstep) / 33.47 (after the Python hoist): the remainder is the per-projection park, handed to W-GENBATCH |
+| YUNSHU_QWEN4_PREFILL_STEP 8192 vs 2048 (Flash-Next) | - | cold TTFT 32K -7.3 %, 8K +5.7 %, peak memory @131072 +4.93 GiB (limit 2.4): the flag is deleted, 2048 stays |
