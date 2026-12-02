@@ -54,7 +54,12 @@ class Inkling2Hooks(GenericHooks):
                 n,
                 bits,
             )
-        # The four-kernel MoE block (arch/inkling2/moe.py) is built and tested but not installed: with it, kld_ref_decode on this model
-        # fails its top-1 allowance (0.9854 against 0.9880 - 0.001) together with the residual kernel, while each of the two alone passes
-        # (verify runs inkling2-fullstack / inkling2-varB / inkling2-varC). Install it again once its fp32 route sum or the expert dot order
-        # matches gather_qmm closely enough to pass with the residual kernel on.
+        # The fused sparse MoE block (arch/inkling2/moe.py): the stock router, then the gate + up + softcapped SwiGLU kernel and the
+        # down + weighted-sum kernel. Bit-equal to the stock SparseMoE at one decode row (tests/unit/test_inkling2_moe_bit_equal.py:
+        # the dots are gather_qmm's, the sigmoid / tanh / divide are MLX's own expressions, the route sum is the stock order with each
+        # product rounded first), so it needs no accuracy allowance.
+        from . import moe
+
+        n = moe.install(model)
+        if n:
+            logger.info("inkling2: %d sparse MoE blocks run the fused decode kernels", n)

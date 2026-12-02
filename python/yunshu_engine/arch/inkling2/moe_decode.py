@@ -88,15 +88,28 @@ _UP = r"""
         float gsum = simd_sum(rg[r]), usum = simd_sum(ru[r]);
         if (lane == 0) {
             float gate = float(T(gsum * gs_gate)), up = float(T(usum * gs_up));
-            float sig = 1.0f / (1.0f + metal::exp(-metal::abs(gate)));
-            sig = gate < 0 ? 1.0f - sig : sig;
+            // MLX's Sigmoid for a float32 array (mlx/backend/metal/kernels/unary_ops.h): y = 1 / (1 + precise::exp(|x|)); x < 0 ? y : 1 - y
+            float sig = 1.0f / (1.0f + metal::precise::exp(metal::abs(gate)));
+            sig = gate < 0 ? sig : 1.0f - sig;
             float a = metal::precise::tanh(gate / GCAP) * GCAP * sig * metal::precise::tanh(up / UCAP) * UCAP;
             act[route * INTER + row0 + r] = T(a);
         }
     }
 """
 
+import re as _re
+
+# diagnostic twin of _UP: the gate and up projections as bf16 (what gather_qmm returns), no activation
+_UP_PROJ = _re.sub(
+    r"            float gate = float\(T\(gsum \* gs_gate\)\).*?act\[route \* INTER \+ row0 \+ r\] = T\(a\);\n",
+    "            gate_o[route * INTER + row0 + r] = T(gsum * gs_gate);\n            up_o[route * INTER + row0 + r] = T(usum * gs_up);\n",
+    _UP,
+    flags=_re.S,
+)
+assert _UP_PROJ != _UP
+
 _DOWN = r"""
+    #pragma METAL fp contract(off)
     // One token: simdgroup r computes 4 output rows of route r's expert; the threadgroup then sums the R routes in route order with their weights.
     uint lane = thread_index_in_simdgroup, sg = simdgroup_index_in_threadgroup;
     int row0 = threadgroup_position_in_grid.y * 4;
@@ -130,15 +143,59 @@ _DOWN = r"""
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (sg == 0 && lane < 4) {
         float acc = 0.0f;
-        for (int k = 0; k < R; ++k) acc += float(wts[k]) * part[k][lane];
+        for (int k = 0; k < R; ++k) acc = acc + float(wts[k]) * part[k][lane];  // no fma: the stock combine rounds each product
         out[row0 + lane] = T(acc);
     }
 """
 
+# diagnostic twin of _DOWN: the per-route down projections as bf16 (what gather_qmm returns), no weighted sum
+_DOWN_PROJ = _re.sub(
+    r"    if \(sg == 0 && lane < 4\) \{.*?\n    \}\n",
+    "    if (lane < 4) parts[sg * N + row0 + lane] = T(part[sg][lane]);\n",
+    _DOWN,
+    flags=_re.S,
+)
+assert _DOWN_PROJ != _DOWN
+
+
+def proj_down_kernel():
+    """The diagnostic per-route down projection kernel (output parts [R, N]) for the bit-equality stage report."""
+    from mlx_vlm.models.masked_quantized import _HEADER
+
+    return mx.fast.metal_kernel(
+        name="yunshu_moe_down_proj",
+        input_names=["act", "wd", "sd", "gd", "ids", "wts"],
+        output_names=["parts"],
+        header=_HEADER,
+        source=_DOWN_PROJ,
+        compile_options={"math_mode": "safe"} if SAFE_MATH else {},
+    )
+
+
 _kernels: dict = {}
+EXACT_ROUTE = (
+    True  # the router is the stock one (research toggle of the bit-equality harness)
+)
 CAPTURE: list | None = (
     None  # a research hook: when a list, every call appends its routed expert indices (the decode bench's expert-choice check)
 )
+
+
+SAFE_MATH = True  # research toggle: the kernels' math mode (MLX's own kernels are not built "safe")
+
+
+def proj_kernel():
+    """The diagnostic gate / up projection kernel (outputs gate_o, up_o) for the bit-equality stage report."""
+    from mlx_vlm.models.masked_quantized import _HEADER
+
+    return mx.fast.metal_kernel(
+        name="yunshu_moe_up_proj",
+        input_names=["x", "wg", "sg_s", "gg", "wu", "su_s", "gu", "ids"],
+        output_names=["gate_o", "up_o"],
+        header=_HEADER,
+        source=_UP_PROJ.replace("GCAP", "1.0f").replace("UCAP", "1.0f"),
+        compile_options={"math_mode": "safe"} if SAFE_MATH else {},
+    )
 
 
 def _get(gate_cap: float, up_cap: float):
@@ -161,7 +218,7 @@ def _get(gate_cap: float, up_cap: float):
                 output_names=["act"],
                 header=_HEADER,
                 source=up_src,
-                compile_options={"math_mode": "safe"},
+                compile_options={"math_mode": "safe"} if SAFE_MATH else {},
             ),
             mx.fast.metal_kernel(
                 name="yunshu_moe_down",
@@ -169,7 +226,7 @@ def _get(gate_cap: float, up_cap: float):
                 output_names=["out"],
                 header=_HEADER,
                 source=_DOWN,
-                compile_options={"math_mode": "safe"},
+                compile_options={"math_mode": "safe"} if SAFE_MATH else {},
             ),
         )
     return _kernels[key]
@@ -219,26 +276,47 @@ def moe_decode(moe, x, gate_cap: float, up_cap: float, scales):
     sw = moe.switch_mlp
     h = x.shape[-1]
     r = moe.top_k
-    inter = sw.gate_proj.output_dims
     e = moe.gate_weight.shape[0]
-    logits = x.reshape(1, h).astype(mx.float32) @ moe.gate_weight.T
-    idx, wts = route(
-        inputs=[
-            logits,
-            moe.e_score_correction_bias.astype(mx.float32),
-            mx.array([moe.route_scale], dtype=mx.float32),
-        ],
-        template=[("E", e), ("K", r)],
-        grid=(e, 1, 1),
-        threadgroup=(e, 1, 1),
-        output_shapes=[(1, r), (1, r)],
-        output_dtypes=[mx.uint32, mx.float32],
-    )
-    ids = idx.reshape(r)
+    if EXACT_ROUTE:
+        # the stock router (compiled MLX ops): its expert order and its fp32 normalisation are the stock bits by construction
+        from mlx_vlm.models.inkling2.language import _route as stock_route
+
+        idx, wts = stock_route(
+            x, moe.gate_weight, moe.e_score_correction_bias, moe.top_k, moe.route_scale
+        )
+        ids = idx.reshape(r).astype(mx.uint32)
+    else:
+        logits = x.reshape(1, h).astype(mx.float32) @ moe.gate_weight.T
+        idx, wts = route(
+            inputs=[
+                logits,
+                moe.e_score_correction_bias.astype(mx.float32),
+                mx.array([moe.route_scale], dtype=mx.float32),
+            ],
+            template=[("E", e), ("K", r)],
+            grid=(e, 1, 1),
+            threadgroup=(e, 1, 1),
+            output_shapes=[(1, r), (1, r)],
+            output_dtypes=[mx.uint32, mx.float32],
+        )
+        ids = idx.reshape(r)
     if CAPTURE is not None:
         CAPTURE.append(ids)
-    gp, up, dp = sw.gate_proj, sw.up_proj, sw.down_proj
-    act = up_k(
+    act = expert_act(moe, x, ids, gate_cap, up_cap, scales)
+    out = expert_down(moe, act, ids, wts, gate_cap, up_cap, scales)
+    return out.reshape(x.shape)
+
+
+def expert_act(moe, x, ids, gate_cap, up_cap, scales):
+    """Gate + up of the routed experts and the softcapped SwiGLU: ``[R, INTER]`` in x.dtype (one kernel)."""
+    gs_gate, gs_up, _ = scales
+    _, up_k, _ = _get(gate_cap, up_cap)
+    sw = moe.switch_mlp
+    h = x.shape[-1]
+    r = moe.top_k
+    inter = sw.gate_proj.output_dims
+    gp, up = sw.gate_proj, sw.up_proj
+    return up_k(
         inputs=[
             x.reshape(h),
             gp.weight,
@@ -255,12 +333,22 @@ def moe_decode(moe, x, gate_cap: float, up_cap: float, scales):
         output_shapes=[(r, inter)],
         output_dtypes=[x.dtype],
     )[0]
-    out = down_k(
+
+
+def expert_down(moe, act, ids, wts, gate_cap, up_cap, scales):
+    """Down projection of each route and the weighted sum over the routes: ``[H]`` in act.dtype (one kernel)."""
+    _, _, gs_down = scales
+    _, _, down_k = _get(gate_cap, up_cap)
+    sw = moe.switch_mlp
+    r = moe.top_k
+    inter = sw.gate_proj.output_dims
+    h = sw.down_proj.output_dims
+    dp = sw.down_proj
+    return down_k(
         inputs=[act, dp.weight, dp.scales, gs_down, ids, wts.reshape(r)],
-        template=[("T", x.dtype), ("K", inter), ("N", h), ("R", r)],
+        template=[("T", act.dtype), ("K", inter), ("N", h), ("R", r)],
         grid=(32, h // 4 * r, 1),
         threadgroup=(32, r, 1),
         output_shapes=[(h,)],
-        output_dtypes=[x.dtype],
+        output_dtypes=[act.dtype],
     )[0]
-    return out.reshape(x.shape)
