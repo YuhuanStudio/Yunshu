@@ -1,0 +1,31 @@
+"""The APC key of a row separates every cache layout that is not interchangeable (MS-005): rows that keep the MTP head's KV, the n-gram window
+arithmetic, the model / processor identity, and the layer's own suffix never share a namespace; a DFlash row keeps the plain one (its ring is
+request-local, not target KV)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from yunshu_engine.round_driver.driver import RoundDriver
+
+
+def _salt(*, dflash=None, suffix="", extra=0, drafting=False, ngram=False):
+    me = SimpleNamespace(
+        dflash=dflash,
+        plan=SimpleNamespace(gdn_kernel_id=lambda **_: "gdn"),
+        layer=SimpleNamespace(apc_suffix=lambda: suffix),
+    )
+    return RoundDriver.apc_salt(me, extra, drafting, ngram)
+
+
+def test_a_drafting_mtp_row_has_its_own_namespace():
+    assert _salt(drafting=True) != _salt(drafting=False)
+
+
+def test_a_dflash_row_keeps_the_plain_namespace():
+    assert _salt(dflash=object(), drafting=True) == _salt(dflash=object(), drafting=False)
+
+
+def test_ngram_model_identity_and_layer_suffix_each_separate_the_key():
+    base = _salt()
+    assert len({base, _salt(ngram=True), _salt(extra=7), _salt(suffix=":x")}) == 4
