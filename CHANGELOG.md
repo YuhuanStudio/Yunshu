@@ -310,6 +310,8 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
+- The anchor byte budget no longer drops a retained checkpoint that has no written SSD copy: with the disk below the cache reserve (the SSD tier skips every write) a Flash-Next 8K repeat prompt restored 0 tokens ("APC anchors: dropped 2 over the 1024 MiB budget"), because the budget evicts an anchor on the premise that its SSD copy restores it. Without a copy an anchor stays in RAM up to a quarter of the cache byte budget, then memory wins.
+
 - The prefix cache no longer evicts the checkpoint a request has just stored when the same tokens were registered as an anchor by an earlier request: on Flash-Next a resent 30K prompt restored its grid point 28672 instead of its prompt-end checkpoint 29952 (the paired-speed A/A reported `cached_tokens=0` for the warm 32K cells), because the 1 GiB anchor budget dropped the largest anchor, the new entry, on every store.
 
 - The prefix cache keeps a warm prompt's checkpoint across a burst of small requests: the entry-count cap was 16, so a dozen decode samples and cold prompts evicted a 8K warm checkpoint (and the 32K ones) while the 32 GiB byte budget was nearly empty; the paired-speed A/A of Qwen3.8-27B and Flash-Next then reported `cached_tokens=0` for the warm cells. The cap is 256 (bookkeeping only, the byte budget decides).

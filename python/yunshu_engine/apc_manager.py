@@ -3147,7 +3147,20 @@ class YunshuAPCManager(APCManager):
                 self._anchors.pop(key, None)
                 self._anchor_sig.pop(key, None)
 
-    def _drop_anchor(self, forget: bool = True) -> bool:
+    def _disk_holds(self, key: int) -> bool:
+        """The SSD tier holds a written copy of the checkpoint ``key`` (a queued or refused write does not count)."""
+        disk = self.disk
+        if disk is None:
+            return False
+        try:
+            with disk._index_lock:
+                if key in disk._exact_index:
+                    return True
+            return any(key in tier.index for tier in getattr(disk, "lower", ()))
+        except Exception:
+            return False
+
+    def _drop_anchor(self, forget: bool = True, require_disk: bool = False) -> bool:
         """Evict the retained anchor that owns the most bytes (ties: the shortest).
 
         ``forget=False`` drops only its RAM entry and keeps it registered: that registration is what
@@ -3168,6 +3181,8 @@ class YunshuAPCManager(APCManager):
                     continue
                 if not forget and k == getattr(self, "_retry_anchor", None):
                     continue  # the byte budget (forget=False) spares the retry anchor
+                if not forget and require_disk and not self._disk_holds(k):
+                    continue  # no SSD copy to restore it from (the write was skipped or failed): dropping it loses it everywhere
                 own = (
                     _cache_nbytes(entry.prompt_cache) - self._kv_share.get(k, (0, 0))[1]
                 )
@@ -3186,7 +3201,13 @@ class YunshuAPCManager(APCManager):
         dropped = 0
         budget = self.anchor_budget_bytes()
         before = self.anchor_bytes()
-        while before > budget and self._drop_anchor(forget=False):
+        # an anchor is shed from RAM on the premise that its SSD copy restores it: without a written copy it is kept, up to a hard cap
+        # (a quarter of the APC byte budget) past which memory wins and it is dropped as before
+        while before > budget and self._drop_anchor(forget=False, require_disk=True):
+            dropped += 1
+            before = self.anchor_bytes()
+        hard = max(budget, self.memory_max_bytes // 4)
+        while before > hard and self._drop_anchor(forget=False):
             dropped += 1
             before = self.anchor_bytes()
         if dropped:
