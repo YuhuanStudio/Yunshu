@@ -130,3 +130,23 @@ def test_uncalibrated_backend_build_counts_once_per_engine():
     ]
     for loop in loops:
         assert records[0] not in ast.walk(loop)
+
+
+def test_a_family_without_a_table_gets_its_capacity_from_the_measured_cache_cost():
+    """Qwen4-35B-A3B declares no table: the admission probe's per-token cache cost (20 KiB) and fixed state size the APC."""
+    engine = _engine({"model_type": "qwen4_moe_text"}, 1 << 30)
+    engine._batch_runner = SimpleNamespace(
+        memory_gate=SimpleNamespace(kv_per_token=20480, cache_fixed=64 << 20)
+    )
+    got = engine._derived_apc_capacity()
+    assert (got.fixed_bytes, got.per_token_bytes, got.margin) == (64 << 20, 20480, 1.2)
+    assert engine._apc_capacity_allows(_Ids(range(30000)))  # 64 MiB + 30000 x 20 KiB, x1.2: fits 1 GiB
+    assert not engine._apc_capacity_allows(_Ids(range(60000)))  # does not
+
+
+def test_without_a_probe_every_prompt_is_admitted():
+    engine = _engine({"model_type": "qwen4_moe_text"}, 1 << 20)
+    assert engine._derived_apc_capacity() is None
+    assert engine._apc_capacity_allows(_Ids(range(10**6)))
+    engine._batch_runner = SimpleNamespace(memory_gate=SimpleNamespace(kv_per_token=0))
+    assert engine._derived_apc_capacity() is None

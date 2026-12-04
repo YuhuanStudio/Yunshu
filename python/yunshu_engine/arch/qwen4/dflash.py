@@ -19,6 +19,31 @@ def stream_mean(hidden, hc_count, hidden_size):
     return hidden.reshape(*hidden.shape[:-1], hc_count, hidden_size).mean(axis=-2)
 
 
+def next_layer_mix(next_layer, hidden):
+    """The mix the NEXT layer's mixer reads from ``hidden`` (the HC streams a layer completed): its attention hyper-connection's first
+    output. The feature of drafters whose family reads ``next_layer_mix`` (family.DRAFT_HIDDEN_REDUCTION); a next layer with PLE adds
+    a term this path does not have, so it is refused."""
+    if "ple" in next_layer:
+        raise ValueError("next-layer-mix capture before a PLE layer is not supported")
+    return next_layer.attn_hyper_connection(hidden)[0]
+
+
+def reduction_of(model) -> str:
+    """The target-hidden reduction set for this model when its drafter was prepared (stream_mean when none was)."""
+    return getattr(model, "_yunshu_draft_reduction", "stream_mean")
+
+
+def capture_selection(model, ids) -> dict:
+    """``{id(layer): None | next layer}`` for the layers whose outputs the drafter reads: None takes the layer's own stream mean, a layer
+    takes the mix that layer's mixer reads from the output (the family's reduction, set when the drafter was prepared)."""
+    mix = reduction_of(model) == "next_layer_mix"
+    return {
+        id(layer): (model.layers[index + 1] if mix else None)
+        for index, layer in enumerate(model.layers)
+        if index in set(ids)
+    }
+
+
 def capture_forward(
     lm,
     inputs,
@@ -90,7 +115,12 @@ def install(lm: Any) -> None:
         if active is not None:
             selected, captured, streams, width = active
             if id(self) in selected:
-                captured.append(stream_mean(hidden, streams, width))
+                following = selected[id(self)]  # None: this layer's stream mean; a layer: the mix it reads from this output
+                captured.append(
+                    stream_mean(hidden, streams, width)
+                    if following is None
+                    else next_layer_mix(following, hidden)
+                )
         return hidden
 
     _PATCHES.setattr(Qwen4ExpDecoderLayer, "__call__", completed_layer)
@@ -122,11 +152,7 @@ def install(lm: Any) -> None:
             # Public layer captures already contain all DFlash features.
             kwargs["return_hidden"] = False
             captured = []
-            selected = {
-                id(layer)
-                for index, layer in enumerate(self.model.layers)
-                if index in layers
-            }
+            selected = capture_selection(self.model, layers)
             token = _PREFILL_CAPTURE.set(
                 (selected, captured, self.args.hc_count, self.args.hidden_size)
             )

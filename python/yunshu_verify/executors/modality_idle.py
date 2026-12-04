@@ -37,7 +37,9 @@ def one_request(ctx: Ctx, kind: str, seed: int) -> None:
     model = ctx.vars["model"]
     if kind == "embeddings":
         post_ok(
-            ctx, "/v1/embeddings", json={"model": model, "input": [PHRASE, "another sentence"]}
+            ctx,
+            "/v1/embeddings",
+            json={"model": model, "input": [PHRASE, "another sentence"]},
         )
     elif kind == "tts":
         body = {"model": model, "input": PHRASE, "response_format": "wav"}
@@ -119,7 +121,17 @@ def run(cell: Cell, ctx: Ctx) -> Outcome:
         "releaser_bytes": {n: counts1[n]["bytes"] for n in mine},
     }
     metrics = [
-        {"name": "mem_idle_active_gib", "value": _gib(after["active"]), "unit": "GiB", "kind": "memory"},
-        {"name": "mem_idle_cache_gib", "value": _gib(after["cache"]), "unit": "GiB", "kind": "memory"},
+        {
+            "name": "mem_idle_active_gib",
+            "value": _gib(after["active"]),
+            "unit": "GiB",
+            "kind": "memory",
+        },
+        {
+            "name": "mem_idle_cache_gib",
+            "value": _gib(after["cache"]),
+            "unit": "GiB",
+            "kind": "memory",
+        },
     ]
     return Outcome("FAIL" if bad else "PASS", bad, metrics, evidence)

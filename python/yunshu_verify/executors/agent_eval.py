@@ -411,7 +411,9 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     recs = [run_task(ctx, t, k, system, extra) for t in tasks]
     s = summarize(recs, claims)
     raw_kv = dict(cell.env).get("YUNSHU_KV_PRECISION", "bf16")
-    kv = {"bf16": "off", "int8": "8"}.get(raw_kv, raw_kv.removeprefix("q"))  # the metric names keep the bit width
+    kv = {"bf16": "off", "int8": "8"}.get(
+        raw_kv, raw_kv.removeprefix("q")
+    )  # the metric names keep the bit width
     s |= {
         "mode": mode,
         "seed": int(k["seed"]),

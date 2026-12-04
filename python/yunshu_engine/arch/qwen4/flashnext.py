@@ -145,11 +145,10 @@ def _prefill(language_model: Any, seg: Any, capture_ids, captured) -> mx.array:
             )
             captured.extend(x[0] for x in out.hidden_states)
             return cast(mx.array, hidden[0])
-        layers = language_model.model.layers
         sink: list = []
         token = qwen4_dflash._PREFILL_CAPTURE.set(
             (
-                {id(layers[i]) for i in ids},
+                qwen4_dflash.capture_selection(language_model.model, ids),
                 sink,
                 language_model.args.hc_count,
                 language_model.args.hidden_size,
@@ -196,9 +195,13 @@ def _prefill_media(
         from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
 
         feats: list = []
-        layers = lm.model.layers
         token = qwen4_dflash._PREFILL_CAPTURE.set(
-            ({id(layers[i]) for i in ids}, feats, lm.args.hc_count, lm.args.hidden_size)
+            (
+                qwen4_dflash.capture_selection(lm.model, ids),
+                feats,
+                lm.args.hc_count,
+                lm.args.hidden_size,
+            )
         )
     try:
         lm.model(inputs, cache=cache, capture_layer_ids=[], hidden_sink=sink, **media)
@@ -432,6 +435,9 @@ def fused_chain_forward(
         h = hidden.reshape(total, width)
         pending = None
         capture = set(capture_ids)
+        from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
+
+        next_mix = qwen4_dflash.reduction_of(model) == "next_layer_mix"
         packed_gdn = getattr(fwd, "_gated_delta_rows", None) if len(spans) > 1 else None
         features: list = []
         blocks = layer_mlps(lm).current(model.layers)
@@ -457,6 +463,8 @@ def fused_chain_forward(
                 _, ssp = norm(hn)
             mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
             mixed = mixed.reshape(1, total, dims)
+            if next_mix and (index - 1) in capture:
+                features.append(mixed)  # the mix this layer's mixer reads from the previous layer's output
             if layer.is_linear and packed_gdn is not None:
                 # one projection pass over every row's window (row-exact tiles)
                 branch = packed_gdn(
@@ -496,7 +504,7 @@ def fused_chain_forward(
                 fused = ("plain", (branch2.reshape(total, dims),))
             h = hn2
             pending = (fused[0], fused[1], inject2)
-            if index in capture:
+            if not next_mix and index in capture:
                 committed, _ = norm(h, pending)
                 features.append(
                     committed.reshape(1, total, streams, dims).mean(axis=-2)

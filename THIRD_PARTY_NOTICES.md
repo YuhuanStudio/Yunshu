@@ -15,6 +15,7 @@ comment. Summary of upstreams and licenses:
 | ml-explore/mlx | MIT | patched `nn.QuantizedLinear.__call__` for batch-invariant decode; derived native NAX prefill loader (`nax_prefill.py`) and raw-layout fixed-tile NAX matmul (`nax_raw.py`) fixed-tile NAX expert gather (`nax_gather.py`) and fixed-tile NAX dense bf16 matmul (`nax_dense.py`); inspired multi-row bf16 GEMV with the one-row accumulation order (`row_lockstep.py`) |
 | vllm-project/vllm, vllm-omni | Apache-2.0 | derived `gemma4_assistant.py`; inspired Qwen3 reasoning ends at a tool-call marker (`engine.py`), `structured_outputs` request field and entrypoint request-validation / route checks (`schemas/structured_outputs.py`, `scripts/research/route_checks_vllm.py`), n-gram / suffix proposers, block pool, mRoPE state |
 | Cloudflare/clef (model + reference `joint_schema_model.py`) | Apache-2.0 | derived `decision_engine.py` (joint schema head and record encoding re-implemented in MLX) |
+| Qwen/Qwen4-35B-A3B (official release files) | Apache-2.0 | vendored `_vendor/qwen4/encoding.py` (the chat protocol encoder); derived `arch/qwen4/qwen4_chat.py`; inspired `arch/qwen4/tokenizer_compat.py` (tokenizer.json from tiktoken.model) |
 | huggingface/transformers | Apache-2.0 | inspired EmbeddingGemma 2 text tower (`embedding_gemma2.py`; the vision / audio towers are imported from mlx-vlm gemma4) |
 | ggml-org/llama.cpp | MIT | inspired n-gram hash pool |
 | waybarrios/vllm-mlx | Apache-2.0 | inspired warm-prompt preloading (`warm_prompts.py`) |
@@ -161,6 +162,8 @@ or Strata implementation was copied into this integration.
 the same bytes (monkeypatch recorded in `vendor.json`).
 `python/yunshu_engine/arch/qwen4/ple_scale.py` applies the per-table `ngram_embedding.weight_scale` that mlx-vlm
 drops (rows scaled in float32, rounded once to bf16; recorded in `vendor.json`).
+`python/yunshu_engine/arch/qwen4/ple_device.py` replaces mlx-vlm's (MIT) `ShardedEmbedding.__call__` host-synced lookup with
+a gather from one stacked quantized table (same rows, same dequantize; monkeypatch recorded in `vendor.json`).
 
 ## aiortc — optional WebRTC dependency
 

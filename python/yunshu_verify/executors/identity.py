@@ -281,7 +281,9 @@ def _apc_isolation(cell: Cell, ctx: Ctx) -> Outcome:
     extra = w.thinking_off(c)
     system = f"[session {ctx.vars.get('nonce', 'x')}] {LONG_PREFIX}\nAnswer in one short sentence."
     tools = [_tool("owner"), _tool("title"), _tool("year")]
-    users = [f"Without any tool: which ledger volume is on shelf {n}?" for n in (12, 40, 77)]
+    users = [
+        f"Without any tool: which ledger volume is on shelf {n}?" for n in (12, 40, 77)
+    ]
 
     def ask(user: str, tl: list[dict]) -> w.Gen:
         return w.chat(
@@ -298,7 +300,9 @@ def _apc_isolation(cell: Cell, ctx: Ctx) -> Outcome:
         )
 
     reordered = list(reversed(tools))
-    cases = [(f"user{i}", u, tools) for i, u in enumerate(users)] + [("tool_order", users[0], reordered)]
+    cases = [(f"user{i}", u, tools) for i, u in enumerate(users)] + [
+        ("tool_order", users[0], reordered)
+    ]
     clearable = clear_all_tiers(ctx)
     cold: dict[str, w.Gen] = {}
     for name, user, tl in cases:  # each reference starts with every tier empty
@@ -308,7 +312,13 @@ def _apc_isolation(cell: Cell, ctx: Ctx) -> Outcome:
     bad: list[str] = []
     delta = 0.0
     cached: dict[str, int] = {}
-    warm_order = [("user0", users[0], tools), ("user1", users[1], tools), ("user2", users[2], tools), ("tool_order", users[0], reordered), ("user0", users[0], tools)]
+    warm_order = [
+        ("user0", users[0], tools),
+        ("user1", users[1], tools),
+        ("user2", users[2], tools),
+        ("tool_order", users[0], reordered),
+        ("user0", users[0], tools),
+    ]
     for i, (name, user, tl) in enumerate(warm_order):
         g = ask(user, tl)
         key = name if i < len(warm_order) - 1 else "user0_again"
@@ -317,15 +327,32 @@ def _apc_isolation(cell: Cell, ctx: Ctx) -> Outcome:
         bad += p
         delta = max(delta, d)
         if claims and key in ("user1", "user2", "user0_again") and g.cached < 1:
-            bad.append(f"{key}: the card claims a prefix cache but cached_tokens is {g.cached}")
+            bad.append(
+                f"{key}: the card claims a prefix cache but cached_tokens is {g.cached}"
+            )
         if not claims and g.cached:
-            bad.append(f"{key}: the card claims no prefix cache but cached_tokens is {g.cached}")
+            bad.append(
+                f"{key}: the card claims no prefix cache but cached_tokens is {g.cached}"
+            )
     if bad:
         raise Fail("; ".join(bad))
-    ev = {"claims_prefix_cache": claims, "cached_tokens": cached, "tokens": len(cold["user0"].tokens)}
-    m = [{"name": "max_logprob_delta", "value": delta, "unit": "nat", "kind": "identity"}]
+    ev = {
+        "claims_prefix_cache": claims,
+        "cached_tokens": cached,
+        "tokens": len(cold["user0"].tokens),
+    }
+    m = [
+        {"name": "max_logprob_delta", "value": delta, "unit": "nat", "kind": "identity"}
+    ]
     if not clearable:
-        return Outcome("INCONCLUSIVE", ["answers equal, but no cache could be cleared, so the cold references may have been warm"], m, ev)
+        return Outcome(
+            "INCONCLUSIVE",
+            [
+                "answers equal, but no cache could be cleared, so the cold references may have been warm"
+            ],
+            m,
+            ev,
+        )
     return Outcome(evidence=ev, metrics=m)
 
 
@@ -627,9 +654,7 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
                for i in range(n)]  # fmt: skip
     lens = [mx + ramp * i for i in range(n)]
     clear_all_tiers(ctx)
-    solo = [
-        gen(ctx, q, m, x) for q, m, x in zip(prompts, lens, per_row, strict=True)
-    ]
+    solo = [gen(ctx, q, m, x) for q, m, x in zip(prompts, lens, per_row, strict=True)]
     clear_all_tiers(ctx)
     t0 = time.monotonic()
     with cf.ThreadPoolExecutor(max_workers=n) as pool:

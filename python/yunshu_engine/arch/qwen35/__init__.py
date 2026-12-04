@@ -1,6 +1,6 @@
 """Packed Qwen3.5 family (dense and MoE): ``forward.py`` packed rows, slot-buffer decode, MTP / DFlash."""
 
-from ..manifest import ApcCapacity, Support, no, yes
+from ..manifest import ApcCapacity, Family, Support, no, yes
 from ..manifest import Feature as F
 from .hooks import Qwen35Hooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
 
@@ -22,6 +22,12 @@ MANIFEST: dict[F, Support] = {
     ),
     F.UPSTREAM_ROWS: no("the packed forward, not the model's upstream one"),
 }
+
+# The console's family name; the dense 27B (64 layers, width 5120) is the first-tier checkpoint of the family (tuned and measured)
+FAMILY = Family(
+    name="Qwen3.5",
+    first_tier=((("num_hidden_layers", 64), ("full_attention_interval", 4), ("hidden_size", 5120)),),
+)
 
 # Empirical resident size: ~160 MiB + 130 KiB per token (within 0.6% of three measured points).
 APC_CAPACITY: tuple[ApcCapacity, ...] = (

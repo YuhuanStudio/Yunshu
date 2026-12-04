@@ -97,12 +97,95 @@ def prepared_manifest(model_path: Path) -> Path | None:
     return target
 
 
-def effective_storage(model_path: Path) -> tuple[str, str]:
-    """``(storage, why)`` for a Flash-Next pack: ``YUNSHU_PLE_STORAGE`` when set, else
-    ``ssd-rows`` when a matching repack exists (``yunshu prepare``) and ``ssd`` otherwise."""
+def resident_fit(model_path: Path, config: dict | None) -> tuple[bool, str]:
+    """Whether the n-gram table can load resident with room to spare: the checkpoint's weights (the table included), the
+    stacked-table load peak, one prompt of the planned context, the working set and the OS reserve fit the memory gate's limit
+    with every routed expert resident (``plan_resident`` share 0), and the host has that much free right now."""
+    if not settings.get("YUNSHU_MEMORY_ADMISSION"):
+        return False, "memory admission is off"
+    try:
+        import mlx.core as mx
+
+        from yunshu_engine.apc_manager import auto_memory_gb
+        from yunshu_engine.arch.qwen4.ple_device import GROUPS
+        from yunshu_engine.expert_stream import experts_total, layer_expert_bytes
+        from yunshu_engine.memory_admission import (
+            GIB,
+            MIN_CONTEXT_TOKENS,
+            available_bytes,
+            default_reserve_bytes,
+            outside_metal_bytes,
+            plan_resident,
+            total_memory_bytes,
+            weights_bytes_on_disk,
+        )
+
+        model_path = Path(model_path)
+        total = total_memory_bytes()
+        table = ple_payload_bytes(model_path)
+        if not table:
+            return False, "no PLE table in the checkpoint's headers"
+        peak = (
+            table // GROUPS
+        )  # the stacked table's load peak: one group above its own size
+        weights = weights_bytes_on_disk(model_path)
+        reserve_gb = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+        reserve = (
+            int(float(reserve_gb) * GIB)
+            if reserve_gb is not None
+            else default_reserve_bytes(total)
+        )
+        apc = settings.get("YUNSHU_APC_MEMORY_GB")
+        apc_gb = float(apc) if apc is not None else auto_memory_gb(total, weights)
+        experts = experts_total(model_path)
+        plan = plan_resident(
+            config or {},
+            weights_bytes=weights + peak,
+            apc_bytes=int(apc_gb * GIB),
+            experts_bytes=experts,
+            total_bytes=total,
+            working_set=int(
+                mx.device_info().get("max_recommended_working_set_size") or 0
+            )
+            or None,
+            ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
+            reserve_bytes=reserve,
+            context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS"))
+            or MIN_CONTEXT_TOKENS,
+            outside_bytes=outside_metal_bytes(
+                weights, experts, layer_expert_bytes(model_path)
+            ),
+        )
+        if plan.share > 0:
+            return (
+                False,
+                f"the budget does not hold the resident table: {plan.describe()}",
+            )
+        free = available_bytes()
+        if free is not None and free < table + peak + reserve:
+            return False, (
+                f"the host has {free / GIB:.1f} GiB free, the table needs {(table + peak) / GIB:.1f} GiB "
+                f"and the reserve {reserve / GIB:.1f} GiB"
+            )
+        return True, f"{(table + peak) / GIB:.1f} GiB fit the memory budget"
+    except Exception as exc:  # noqa: BLE001 - an unknown budget keeps the SSD table
+        return False, f"memory budget unreadable ({type(exc).__name__})"
+
+
+def effective_storage(model_path: Path, config: dict | None = None) -> tuple[str, str]:
+    """``(storage, why)`` for a Flash-Next pack: ``YUNSHU_PLE_STORAGE`` when set, else ``memory`` when the resident table
+    fits the memory budget with room to spare (lossless, trades RAM for speed: the lookup needs no host read, see
+    ``ple_device``), else ``ssd-rows`` when a matching repack exists (``yunshu prepare``) and ``ssd`` otherwise."""
     setting = settings.get("YUNSHU_PLE_STORAGE")
     if setting != "auto":
         return setting, "YUNSHU_PLE_STORAGE"
+    if (
+        config is not None
+    ):  # the load decision: `yunshu prepare` and the tests ask without a config and get the SSD choice
+        fits, reason = resident_fit(Path(model_path), config)
+        if fits:
+            return "memory", f"auto: resident, {reason}"
+        logger.info("Qwen4 PLE: the table stays off the resident set (%s)", reason)
     if prepared_manifest(Path(model_path)) is not None:
         return "ssd-rows", "auto: prepared"
     return "ssd", "auto: not prepared"
@@ -220,7 +303,13 @@ def external_ple(config: dict, model_path) -> bool:
     weight_map = json.loads(index_path.read_text()).get("weight_map") or {}
     if not any(PLE_MARKER in key for key in weight_map):
         return False
-    storage, why = effective_storage(model_path)
+    storage, why = effective_storage(model_path, config)
+    if storage == "memory":
+        logger.info(
+            "Qwen4 PLE: n-gram table storage memory (%s); YUNSHU_PLE_STORAGE=ssd reads it from the checkpoint's files instead",
+            why,
+        )
+        return False
     manifest = (
         rows_manifest_for(model_path)
         if storage == "ssd-rows"

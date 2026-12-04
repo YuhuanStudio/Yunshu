@@ -42,6 +42,7 @@ import {
   when,
 } from "./model-live";
 import type { Profile } from "./model-profile";
+import type { Chip } from "./model-chips.ts";
 import { outcomeLabel } from "./recentRequests";
 import { UnitRateText, UnitsText } from "./RequestParts";
 import { unitLabel } from "./unit-label";
@@ -707,56 +708,6 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
       )}
     </Section>
   );
-}
-
-export interface Chip {
-  key: string;
-  label: string;
-  why: string;
-}
-
-/** What the engine runs (loaded) or would run (not loaded) for this checkpoint, from the model card's own blocks. */
-export function engineChips(p: Profile | null, loaded: boolean): Chip[] {
-  if (!p) return [];
-  const chips: Chip[] = [];
-  const s = loaded ? p.serving : null;
-  if (s?.layer)
-    chips.push({
-      key: "layer",
-      label: s.layer,
-      why: t("models.detail.caps.why.layer"),
-    });
-  if (s?.drafter?.inUse)
-    chips.push({
-      key: "drafter",
-      label: t("models.detail.facts.drafter", { kind: s.drafter.kind ?? "" }),
-      why: p.drafter?.reason ?? t("models.detail.caps.why.drafter"),
-    });
-  else if (!loaded && p.drafter && p.drafter.kind !== "none")
-    chips.push({
-      key: "drafter",
-      label: t("models.detail.facts.drafter", { kind: p.drafter.kind }),
-      why: p.drafter.reason ?? t("models.detail.caps.why.drafterPlan"),
-    });
-  if (p.prefixCache?.supported)
-    chips.push({
-      key: "prefix",
-      label: t("models.detail.facts.prefix"),
-      why: p.prefixCache.reason ?? t("models.detail.caps.why.prefix"),
-    });
-  if (s?.expertStreaming?.active)
-    chips.push({
-      key: "streaming",
-      label: t("models.detail.facts.streaming"),
-      why: t("models.detail.caps.why.streaming"),
-    });
-  if (p.support?.label)
-    chips.push({
-      key: "tier",
-      label: p.support.label,
-      why: t("models.detail.caps.why.tier"),
-    });
-  return chips;
 }
 
 /** Yunxin's chip rows in a card; each chip's reason is its title. */

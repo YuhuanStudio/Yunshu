@@ -48,7 +48,9 @@ class Block(StrEnum):
     SLOT_KV = "slot_kv"  # slot-buffer ragged KV (blocks/kv.py)
     FUSED_HEADS = "fused_heads"  # lazy window-row head
     ROUTED_MOE = "routed_moe"  # routed experts block (blocks/mlp.py)
-    GDN_ROWS = "gdn_rows"  # per-row-window gated-delta recurrence (blocks/gdn_window.py)
+    GDN_ROWS = (
+        "gdn_rows"  # per-row-window gated-delta recurrence (blocks/gdn_window.py)
+    )
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,22 @@ class MtpHead:
 
     drafter: str
     rules: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class Family:
+    """A tuned family as the console names it (data, not code): the display ``name`` and the checkpoint shapes that are
+    its first tier. ``first_tier`` holds ``(text_config key, value)`` pair tuples, a checkpoint matching all pairs of any
+    one tuple is first tier; the empty tuple matches every checkpoint of the family."""
+
+    name: str
+    first_tier: tuple[tuple[tuple[str, object], ...], ...] = ()
+
+    def is_first_tier(self, text_config: dict) -> bool:
+        return any(
+            all(text_config.get(key) == value for key, value in shape)
+            for shape in self.first_tier
+        )
 
 
 @dataclass(frozen=True)
@@ -192,6 +210,15 @@ class LoadHooks:
         raise ValueError(
             f"YUNSHU_YARN_FACTOR={factor:g}: the {self.family} family has no context extension"
         )
+
+    def loader_config(self, config: dict) -> dict:
+        """The config ``mlx_vlm.utils.get_model_and_args`` reads to pick the model package (default: as is)."""
+        return config
+
+    def tokenizer_dir(self, model_path):
+        """The directory the stock tokenizer loader reads for this checkpoint (default: the checkpoint itself). A family whose
+        checkpoint ships a tokenizer only as remote code returns a directory with a plain fast tokenizer."""
+        return model_path
 
     def check_weights(self, config: dict, weights: dict) -> None:
         """After the files are read, before any tensor is dropped: refuse a checkpoint that disagrees with its config."""
@@ -286,6 +313,16 @@ class LoadHooks:
 
     def configure_dflash_serving(self, lm, drafter, kernels: dict) -> None:
         """After the kernels are installed: choose the DFlash copy / fast-tree plan and record it in ``kernels``."""
+
+    def workspace_per_context_cap(self) -> int | None:
+        """Bytes per context token a prefill chunk's workspace is known not to exceed at long context (the admission probe
+        measures at short contexts, below where a family's long-context bounds start), or None: the probe's own fit."""
+        return None
+
+    def prepare_tables(self, model) -> int:
+        """Rearrange resident lookup tables for the family's serving path at load, drafter or not (a lookup that
+        would otherwise sync the host mid-graph); returns how many tables were prepared."""
+        return 0
 
     def warm(self, model) -> int:
         """Build, at load, state the family's kernels would otherwise build on the first request (so the

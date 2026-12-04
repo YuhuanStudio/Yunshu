@@ -55,9 +55,31 @@ def check_served_length(label, usage, turn=1, tol=None):
 
 
 def load_tokenizer(path=DEFAULT_MODEL):
+    """The checkpoint's tokenizer, read from the directory the engine itself uses: a release that ships a remote-code tokenizer
+    (Qwen4) has its family hand out a plain fast tokenizer built from the checkpoint's files."""
+    import json
+    from pathlib import Path
+
     from transformers import AutoTokenizer
 
-    return AutoTokenizer.from_pretrained(str(path), local_files_only=True)
+    where = str(path)
+    cfg = Path(where) / "config.json"
+    if cfg.is_file():
+        try:
+            from yunshu_engine.arch import registry
+
+            config = json.loads(cfg.read_text())
+            hooks = registry.load_hooks(config)
+            hooks.before_load(config)
+            where = str(hooks.tokenizer_dir(path))
+        except Exception:  # noqa: BLE001 - a family without hooks reads the checkpoint directory itself
+            where = str(path)
+    tok = AutoTokenizer.from_pretrained(where, local_files_only=True)
+    if where != str(path):
+        tok.name_or_path = str(
+            path
+        )  # the family encoder is found by the checkpoint's config.json
+    return tok
 
 
 def _ids(tok, text):

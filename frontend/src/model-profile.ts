@@ -48,7 +48,7 @@ export interface Profile {
     reason: string | null;
   } | null;
   /** Support table row from the model card; null on a server that does not report it. */
-  support: { tier: string; label: string } | null;
+  support: { tier: string; label: string; family: string | null } | null;
   /** What a loaded engine runs; null while the model is not loaded (or on an older server). */
   serving: {
     layer: string | null;
@@ -69,7 +69,7 @@ export function parseProfile(card: unknown): Profile | null {
   const srvDraft = srv?.drafter ? rec(srv.drafter) : null;
   const srvEs = srv?.expert_streaming ? rec(srv.expert_streaming) : null;
   return {
-    support: sup && str(sup.tier) ? { tier: str(sup.tier) as string, label: str(sup.label) ?? "" } : null,
+    support: sup && str(sup.tier) ? { tier: str(sup.tier) as string, label: str(sup.label) ?? "", family: str(sup.family) ?? null } : null,
     serving: srv
       ? {
           layer: str(srv.layer),

@@ -1,9 +1,11 @@
 """Flash-Next (Qwen4): HC / QSA / GDN / MoE forward, row caches, HyperState head, FlashNextDFlash."""
 
+import dataclasses
+
+from ..manifest import Family, Support, Traits, no, yes
 from ..manifest import Feature as F
-from ..manifest import Support, Traits, no, yes
 from . import ple_prepare as PREPARE  # noqa: F401, N812  (registry.prepare_module reads it)
-from .family import QWEN4_MODEL_TYPES
+from .family import PREVIEW_MODEL_TYPE, QWEN4_MODEL_TYPES
 from .hooks import Qwen4Hooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
 from .ple_residency import ple_lookup_stats as RESIDENCY_STATS  # noqa: F401, N812  (weight_residency.ple_lookup_stats reads it)
 
@@ -12,6 +14,11 @@ TRAITS: dict[str, Traits] = {
     t: Traits(prefill_step=2048, draft_block_offset=1)
     for t in QWEN4_MODEL_TYPES
 }
+# every Qwen4 checkpoint (the preview and the official release) is first tier: the Flash-Next layer, kernels and drafters are tuned for the architecture
+FAMILY = Family(name="Qwen4", first_tier=((),))
+
+# the official release renders its chat protocol in Python (qwen4_chat); the preview checkpoints ship a Jinja template
+TRAITS["qwen4_moe"] = dataclasses.replace(TRAITS["qwen4_moe"], chat_encoder="qwen4_chat")
 
 MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("hyper-state head"),
@@ -39,9 +46,10 @@ MANIFEST: dict[F, Support] = {
 
 from ..manifest import Block as B
 
-# model_type -> (automatic speculative choice, the same-commit A/B run that measured it); read by spec_select.
+# model_type -> (automatic speculative choice, the same-commit A/B run that measured it); read by spec_select. Only the
+# preview checkpoint is measured; the official release takes the head through spec_select's unmeasured rule until its own run.
 MEASURED_DRAFT: dict[str, tuple[str, str]] = dict.fromkeys(
-    QWEN4_MODEL_TYPES,
+    (PREVIEW_MODEL_TYPE,),
     (
         "mtp",
         "triage-fn-mtp-vs-dflash3-258c14457298: Flash-Next decode prose 58.1 (DFlash2) vs 76.6 (MTP) tok/s, code 65.1 vs 82.75, zh 55.9 vs 76.55; an engine workaround, not a model fact: the drafter card (SGLang) has DFlash2 above MTP (1.63-1.82x vs 1.35-1.59x over AR), our per-row verify cost (~4.8 ms/row) inverts it, so re-measure this entry once PERF lands the multi-row verify fix",

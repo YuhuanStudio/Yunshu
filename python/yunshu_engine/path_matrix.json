@@ -1277,6 +1277,37 @@
         "generic": "excluded: no PLE table on the upstream-forward path"
       }
     },
+    "ple_device_lookup": {
+      "module": "python/yunshu_engine/arch/qwen4/ple_device.py",
+      "what": "The resident n-gram (PLE) table's lookup is one device gather from a stacked quantized table, with no host sync inside the layer loop (bit-equal to upstream's per-shard lookup); a speculative window's lazy draft ids no longer stop the host's graph build",
+      "cells": {
+        "batch": {
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/arch/qwen4/hooks.py",
+              "ple_device.stack_model("
+            ]
+          ],
+          "why": "the stacked table is built at load (LoadHooks.warm) and every packed Flash-Next step looks up through it (engaged run: gpuq 1205-035252-00-ple-engaged-qwen4-35b-a3b-oq4e-mtp, cell engaged_ple_device_lookup PASS with the ple_device_lookup counter above 0; verify run 20261205-035251-4ebd38cd-ple-engaged-qwen4-35b-a3b-oq4e-mtp)",
+          "run": [
+            {
+              "job": "1205-035252-00-ple-engaged-qwen4-35b-a3b-oq4e-mtp"
+            }
+          ]
+        },
+        "generic": {
+          "s": "na",
+          "why": "the generic layer runs the model's upstream forward per row and has no resident PLE table to stack"
+        }
+      },
+      "layers": {
+        "qwen35": "excluded: the PLE n-gram embedding table is Flash-Next's (arch/qwen4/ple_device.py)",
+        "qwen4": "engaged",
+        "dense": "excluded: no PLE table",
+        "generic": "excluded: no PLE table on the upstream-forward path"
+      }
+    },
     "lane_promotion": {
       "module": "python/yunshu_engine/batch_runner.py",
       "what": "A lone decoding row of the shared batch moves onto the speculative lane at a step boundary (batch to lane transition). Eligible greedy or position-keyed sampled DFlash rows preserve absolute generation positions and pending token probabilities on promotion, including invariant tool guides and reporting-only rows. Unsupported processors, combined serial guides, budgets and media retain the shared batch; M5 promotion certification pending",
@@ -2719,7 +2750,8 @@
     "python/yunshu_engine/kernels/variants.py": "the per-op hardware variant table {nax, simd | declared fallback}, the plan selected once at load and the APC arithmetic key composition (docs/research/modv2/HW_VARIANTS.md)",
     "python/yunshu_engine/kernels/swiglu_xsum.py": "SwiGLU + down-projection group sums in one launch on the batch verify MLP (dflash_fast.Verifier._feed_forward -> _swiglu_down; the lane_linear down projection's sums); see lane_linear",
     "python/yunshu_engine/kernels/_variant.py": "loads one vendored kernel source as a second module with its own state (PU-2 merge of the oMLX and oMLX-q4 trees)",
-    "python/yunshu_engine/blocks/copy_draft.py": "shared prompt-copy block: CopyRows (copy_rounds on every layer kind that declares COPY_DRAFT)"
+    "python/yunshu_engine/blocks/copy_draft.py": "shared prompt-copy block: CopyRows (copy_rounds on every layer kind that declares COPY_DRAFT)",
+    "python/yunshu_engine/apc_reference.py": "declaration registry of which prefix-cache entry types can be stored as a reference snapshot (a move of the row's own buffers instead of a copy), with the reason for each type that cannot; the arithmetic is unchanged (the entry holds the same bytes), the decision is YUNSHU_APC_REFERENCE_MIN_GB of the prefix cache feature."
   },
   "settings": {
     "YUNSHU_MTP": "draft_family_coverage",
@@ -2791,7 +2823,8 @@
     "YUNSHU_VIDEO_MAX_FRAMES": "media_input",
     "YUNSHU_VIDEO_DECODE_MB": "media_input",
     "YUNSHU_MLX_MAX_OPS_PER_BUFFER": "text-only: Metal command-buffer cap, read by MLX once before the first GPU op",
-    "YUNSHU_DECODE_ATTN_QUANT": "family-only: inkling2: decode-only 8 / 6-bit side copies of the Inkling-2 attention projections (lossy opt-in, off by default); no other family has dense bf16 attention under this option, and Inkling-2 is served by the generic layer"
+    "YUNSHU_DECODE_ATTN_QUANT": "family-only: inkling2: decode-only 8 / 6-bit side copies of the Inkling-2 attention projections (lossy opt-in, off by default); no other family has dense bf16 attention under this option, and Inkling-2 is served by the generic layer",
+    "YUNSHU_APC_REFERENCE_MIN_GB": "apc_prefix_cache"
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
@@ -3350,6 +3383,15 @@
       "fused_experts": {
         "s": "na",
         "why": "Flash-Next serves its experts with its own fused expert kernels (router in the kernel); the generic install does not apply"
+      },
+      "ple_device_lookup": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/arch/qwen4/hooks.py",
+            "ple_device.stack_model("
+          ]
+        ]
       }
     }
   },
@@ -3996,6 +4038,10 @@
       "fused_experts": {
         "s": "na",
         "why": "installed by the shared serving_kernels.install on the language model's SwitchGLU modules; the A/B measured the Qwen3-Omni text path, this column is not separately measured"
+      },
+      "ple_device_lookup": {
+        "s": "na",
+        "why": "PLE tables exist only in qwen4_exp / qwen4_moe (Flash-Next architecture); the Qwen3.5 family has none"
       }
     },
     "video": {
@@ -4639,6 +4685,10 @@
       "fused_experts": {
         "s": "na",
         "why": "installed by the shared serving_kernels.install on the language model's SwitchGLU modules; the A/B measured the Qwen3-Omni text path, this column is not separately measured"
+      },
+      "ple_device_lookup": {
+        "s": "na",
+        "why": "PLE tables exist only in qwen4_exp / qwen4_moe (Flash-Next architecture); the Qwen3.5 family has none"
       }
     },
     "audio_in": {
@@ -4897,6 +4947,10 @@
       "fused_experts": {
         "s": "na",
         "why": "installed by the shared serving_kernels.install on the language model's SwitchGLU modules; the A/B measured the Qwen3-Omni text path, this column is not separately measured"
+      },
+      "ple_device_lookup": {
+        "s": "na",
+        "why": "PLE tables exist only in qwen4_exp / qwen4_moe (Flash-Next architecture); the Qwen3.5 family has none"
       }
     },
     "omni_speech": {
@@ -5281,6 +5335,10 @@
           }
         ],
         "real_check": "gpuq 1201-234912-00-ab-fixmodm7-fusedexp4-omni-speed.pairs (paired A/B fixmodm7-fusedexp4-omni, Qwen3-Omni-30B-A3B-Instruct-4bit: Fused experts 48 switch modules engaged, decode code +5.4 %)"
+      },
+      "ple_device_lookup": {
+        "s": "na",
+        "why": "PLE tables exist only in qwen4_exp / qwen4_moe (Flash-Next architecture); the Qwen3.5 family has none"
       }
     },
     "ocr": {
@@ -5668,6 +5726,10 @@
       "fused_experts": {
         "s": "na",
         "why": "installed by the shared serving_kernels.install on the language model's SwitchGLU modules; the A/B measured the Qwen3-Omni text path, this column is not separately measured"
+      },
+      "ple_device_lookup": {
+        "s": "na",
+        "why": "PLE tables exist only in qwen4_exp / qwen4_moe (Flash-Next architecture); the Qwen3.5 family has none"
       }
     }
   },

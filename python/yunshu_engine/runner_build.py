@@ -13,7 +13,9 @@ from typing import Any
 from . import fallbacks, settings
 from .arch import registry
 
-logger = logging.getLogger("yunshu_engine.engine")  # the engine's log channel (the load lines scripts read)
+logger = logging.getLogger(
+    "yunshu_engine.engine"
+)  # the engine's log channel (the load lines scripts read)
 
 
 def note_missing_mtp_head(problem: str | None) -> None:
@@ -66,12 +68,18 @@ def _declare_layer_blocks(eng: Any, layer: Any) -> dict[str, dict[str, Any]]:
     plan = eng._key_plan()
     adapter = getattr(layer, "adapter", None)
     name = getattr(adapter, "name", "layer")
-    if plan is EMPTY_PLAN:  # the plan could not be built (plan_build_failed is counted too): never a silent no-declaration
-        fallbacks.record("layer_declaration_missing", f"{name}: no layer plan to declare")
+    if (
+        plan is EMPTY_PLAN
+    ):  # the plan could not be built (plan_build_failed is counted too): never a silent no-declaration
+        fallbacks.record(
+            "layer_declaration_missing", f"{name}: no layer plan to declare"
+        )
         return {}
     binds: Any = getattr(adapter, "binds", frozenset())
     bound = getattr(layer, "bound", None)
-    if name == "dense":  # the dense decode set runs every registered kind (and its plain GQA / SwiGLU path) itself
+    if (
+        name == "dense"
+    ):  # the dense decode set runs every registered kind (and its plain GQA / SwiGLU path) itself
         from .round_driver import dense
 
         binds = {
@@ -127,7 +135,6 @@ def _round_prefill_chunk() -> int:
     from .round_driver.driver import CHUNK
 
     return CHUNK
-
 
 
 def build_batch_runner(eng: Any, model_path: str):
@@ -260,7 +267,12 @@ def build_batch_runner(eng: Any, model_path: str):
         )
 
         try:
-            drafter, draft_kind = load_drafter(external)
+            loaded_dir = spec_select.loader_drafter_dir(external, eng._config)
+            drafter, draft_kind = load_drafter(loaded_dir)
+            if spec_select.apply_declared_attention(drafter, loaded_dir):
+                logger.info(
+                    "DFlash drafter %s: causal draft blocks (as declared)", external
+                )
             validate_drafter_compatibility(eng._model, drafter, draft_kind)
         except Exception:
             if not choice.automatic:
@@ -343,10 +355,7 @@ def build_batch_runner(eng: Any, model_path: str):
     budget = eng._apc_memory_gb()
     # cache off (budget 0) still builds a plan-only manager: a prompt's span plan must not depend on the cache
     plan_only = budget <= 0
-    if (
-        eng._apc_backend is None
-        and getattr(eng, "_apc_plan_manager", None) is None
-    ):
+    if eng._apc_backend is None and getattr(eng, "_apc_plan_manager", None) is None:
         # A rotating cache cannot be assembled from dense KV blocks, but
         # its native snapshot includes the window, absolute offset and
         # ring index. Upstream's grouped plan checks that every component
@@ -382,12 +391,8 @@ def build_batch_runner(eng: Any, model_path: str):
                 start_ids = eng._tokenizer.encode(
                     "<|im_start|>", add_special_tokens=False
                 )
-                role_ids = eng._tokenizer.encode(
-                    "assistant", add_special_tokens=False
-                )
-                end_ids = eng._tokenizer.encode(
-                    "<|im_end|>", add_special_tokens=False
-                )
+                role_ids = eng._tokenizer.encode("assistant", add_special_tokens=False)
+                end_ids = eng._tokenizer.encode("<|im_end|>", add_special_tokens=False)
                 if len(start_ids) == len(role_ids) == len(end_ids) == 1:
                     assistant_header = (int(start_ids[0]), int(role_ids[0]))
                     message_end = int(end_ids[0])
@@ -416,29 +421,17 @@ def build_batch_runner(eng: Any, model_path: str):
                     not plan_only and settings.get("YUNSHU_APC_PERSIST") == "store"
                 ),
                 prefill_turn_boundary=(
-                    settings.get("YUNSHU_NEXT_TURN_PREFILL")
-                    in ("boundary", "exact")
+                    settings.get("YUNSHU_NEXT_TURN_PREFILL") in ("boundary", "exact")
                 ),
             )
             if eng._text_only:
                 # text-only models reuse no prefix shorter than 32 tokens (exact_cache_min_tokens): a tiny shared
                 # head (a warm-up's 21 tokens) would otherwise split a cold prompt's prefill and change its bits
-                manager.exact_cache_min_tokens = max(
-                    manager.exact_cache_min_tokens, 32
-                )
+                manager.exact_cache_min_tokens = max(manager.exact_cache_min_tokens, 32)
             if plan_only:
                 eng._apc_plan_manager = manager
             else:
                 eng._apc_backend = manager
-                if registry.apc_capacity(eng._config) is None:
-                    from . import fallbacks
-
-                    text = eng._config.get("text_config") or {}
-                    fallbacks.record(
-                        "apc_capacity_unmeasured",
-                        f"{text.get('model_type') or eng._config.get('model_type')}: APC admits every prompt, "
-                        "no resident-size calibration for this family/shape",
-                    )
                 eng._install_apc_identity(lm)
                 eng._apc_semantic_hash = semantic_extra_hash(
                     image_hash=0,
@@ -464,6 +457,9 @@ def build_batch_runner(eng: Any, model_path: str):
     runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
     runner.stop_tokens = set(eng._get_eos_ids())
     runner.inflight = lambda: eng._active_count
+    tables = hooks.prepare_tables(eng._model)
+    if tables:
+        logger.info("Family lookup tables prepared at load: %d", tables)
     if drafter is not None:
         built = hooks.warm(eng._model)
         if built:
@@ -478,6 +474,19 @@ def build_batch_runner(eng: Any, model_path: str):
     )
     if runner.memory_gate is not None:
         runner.memory_gate.held_release = runner.held_decode_bytes
+    if (
+        eng._apc_backend is not None
+        and registry.apc_capacity(eng._config) is None
+        and eng._derived_apc_capacity() is None
+    ):
+        from . import fallbacks
+
+        text = eng._config.get("text_config") or {}
+        fallbacks.record(
+            "apc_capacity_unmeasured",
+            f"{text.get('model_type') or eng._config.get('model_type')}: APC admits every prompt, "
+            "no declared resident size and no measured cache cost (memory admission off or the probe measured nothing)",
+        )
     apc = eng._apc_backend
     # Caches the ledger lists by owner and counts as room for every host's admission (an image or speech request
     # can ask for them back): the finished reply's held cache, then the prefix cache's RAM entries.
@@ -520,9 +529,7 @@ def build_batch_runner(eng: Any, model_path: str):
         and ragged_kv.supports(eng._model.language_model)
     ):
         runner.ragged_kv = precision
-        logger.info(
-            "KV precision: %s (decode rows of the packed attention)", precision
-        )
+        logger.info("KV precision: %s (decode rows of the packed attention)", precision)
     elif precision != "bf16" and not generic_layer:
         # a setting the packed layer cannot honour fails the load, naming it (never a quiet bf16 KV)
         raise RuntimeError(
@@ -554,18 +561,16 @@ def build_batch_runner(eng: Any, model_path: str):
 
         # a vision-language checkpoint's text stack decodes on the dense layer when its rope is the plain offset rotary (no multimodal
         # positions): the prefill (images included) is the generic layer's either way
-        vlm_refusal = None if eng._text_only else dense_layer.vlm_text_stack_refusal(lm_generic)
+        vlm_refusal = (
+            None if eng._text_only else dense_layer.vlm_text_stack_refusal(lm_generic)
+        )
         dense_ok = (
             (eng._text_only or vlm_refusal is None)
             and not quant_kv
             and arch_registry.adapter("dense").probe(lm_generic)
         )
         adapter = arch_registry.adapter("dense" if dense_ok else "generic")
-        kv_format = (
-            eng._kv_format
-            if eng._text_only
-            else precision
-        )
+        kv_format = eng._kv_format if eng._text_only else precision
         if kv_format == "int8" and not adapter.caps.kv_int8:
             raise RuntimeError(
                 "int8 KV cache (YUNSHU_KV_PRECISION / kv_precision) is "

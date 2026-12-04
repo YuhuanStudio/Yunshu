@@ -105,10 +105,16 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 if row.get("body", {}).get("max_tokens")
                 else row
             )
-        if row.get("think") is True and (on := w.thinking_on(card)):  # a toggle model that defaults thinking off: ask for it
+        if row.get("think") is True and (
+            on := w.thinking_on(card)
+        ):  # a toggle model that defaults thinking off: ask for it
             row = {**row, "body": {**on, **row.get("body", {})}}
-        if row.get("think") is True and (hard := (cell.params.get("think_prompt") or {}).get(model_key(ctx))):
-            msgs = [dict(m) for m in row["body"]["messages"]]  # a model that answers a trivial prompt without opening its thinking block (b46 probe: gemma-4-e4b answered "42" in 3 tokens and thought 568-616 tokens on a hard one)
+        if row.get("think") is True and (
+            hard := (cell.params.get("think_prompt") or {}).get(model_key(ctx))
+        ):
+            msgs = [
+                dict(m) for m in row["body"]["messages"]
+            ]  # a model that answers a trivial prompt without opening its thinking block (b46 probe: gemma-4-e4b answered "42" in 3 tokens and thought 568-616 tokens on a hard one)
             msgs[-1]["content"] = hard
             row = {**row, "body": {**row["body"], "messages": msgs}}
         res = mod.run_row(cl, row)

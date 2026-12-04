@@ -645,30 +645,23 @@ def _speculative(kind: str, model_path: Path, config: dict) -> dict:
     }
 
 
-# MODEL_SUPPORT.md's table: the first tuned checkpoints, the tuned family, then the generic paths.
-_FIRST_TIER_NAMES = ("qwen3.8-27b", "flash-next")
-
-
 def _support(kind: str, model_path: Path, config: dict) -> dict:
+    """The support tier of a checkpoint: from the family its architecture declares (arch ``FAMILY``), never from its file name."""
     if kind == "decision":
         return {"tier": "decisions", "label": "Decisions (joint schema head)"}
     if kind not in ("chat", "vlm", "omni"):
         return {"tier": "other_modality", "label": "Other modality"}
-    name = model_path.name.lower()
-    if any(n in name for n in _FIRST_TIER_NAMES):
-        return {"tier": "first_tier", "label": "First tier: tuned and measured"}
     try:
         from .arch import registry
 
-        text = config.get("text_config")
-        family = registry.is_spec_model_type(config.get("model_type")) or (
-            isinstance(text, dict)
-            and registry.is_spec_model_type(text.get("model_type"))
-        )
+        family = registry.family(config)
+        text = registry.family_text_config(config)
     except Exception:
-        family = False
-    if family:
-        return {"tier": "tuned_family", "label": "Tuned family (Qwen3.5 family)"}
+        family, text = None, {}
+    if family is not None and family.is_first_tier(text):
+        return {"tier": "first_tier", "family": family.name, "label": "First tier: tuned and measured"}
+    if family is not None:
+        return {"tier": "tuned_family", "family": family.name, "label": f"Tuned {family.name} family"}
     if kind == "chat":
         return {"tier": "generic_text", "label": "Generic text (mlx-lm)"}
     return {"tier": "generic_vision", "label": "Generic vision-language (mlx-vlm)"}

@@ -217,6 +217,10 @@ name = "YUNSHU_PREFILL_MATMUL"
 reason = "Qwen3.5 prefill kernel selector: judged by ab/refequiv stages (default arm vs candidate), not by a standing cell"
 
 [[allow]]
+name = "YUNSHU_APC_REFERENCE_MIN_GB"
+reason = "reference checkpoints: judged by the long-conversation probes on the real checkpoints (scripts/research/conversation_turns.py, ref_hit_equals_cold.py: Qwen4 4-turn 1M, Flash-Next, 27B unchanged) and by tests/unit/test_round_driver_reference_checkpoint*.py, no standing cell"
+
+[[allow]]
 name = "YUNSHU_QSA_SPARSE_PREFILL"
 reason = "Flash-Next kernel option: judged by FN ab stages when changed, no standing cell"
 

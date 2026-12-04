@@ -22,9 +22,11 @@
    "_VERIFY_REJECT_DIAG": 0
   },
   "functions": [
+   "_Dims",
    "_build_qwen4_decode_plan",
    "_build_qwen4_verify_plan",
    "_canonical_projection",
+   "_gdn_dims",
    "_is_qwen4_gdn",
    "_kernel",
    "_note_qwen4_fallback",

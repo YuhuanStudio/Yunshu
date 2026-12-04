@@ -410,7 +410,7 @@ class LoadMixin:
                     "produced with group_size matching the weight shapes."
                 ) from e
             raise RuntimeError(f"mlx_vlm could not load {model_path.name}: {e}") from e
-        self._tokenizer = load_tokenizer(model_path)
+        self._tokenizer = load_tokenizer(self._hooks.tokenizer_dir(model_path))
         if self._text_only:
             self._setup_text_only(model_path)
         from .text_utils import cache_tokenizer_vocab
@@ -611,7 +611,7 @@ class LoadMixin:
                     )
                 config["quantization"] = override
         try:
-            model_class, _ = get_model_and_args(config=config)
+            model_class, _ = get_model_and_args(config=hooks.loader_config(config))
         except ValueError as exc:
             from .checkpoint_kind import mlx_lm_only_refusal
 
@@ -634,9 +634,12 @@ class LoadMixin:
         hooks.install_parallel_reads(int(settings.get("YUNSHU_PLE_READ_THREADS")))
         hooks.install_kernels()
 
-        model_config = model_class.ModelConfig.from_dict(config)
+        build_config = hooks.loader_config(config)
+        model_config = model_class.ModelConfig.from_dict(build_config)
         modules = ["text", "vision", "perceiver", "projector", "audio"]
-        model_config = update_module_configs(model_config, model_class, config, modules)
+        model_config = update_module_configs(
+            model_config, model_class, build_config, modules
+        )
         if hasattr(model_config, "model_path"):
             model_config.model_path = str(model_path)
 
@@ -850,7 +853,10 @@ class LoadMixin:
                 from .image_processor_fixes import install as install_image_fixes
 
                 install_image_fixes()  # PIL images read channels-last (mlx-vlm 8dd7746)
-                self._processor = load_processor(Path(model_path))
+                hooks = getattr(self, "_hooks", None)
+                self._processor = load_processor(
+                    Path(hooks.tokenizer_dir(model_path) if hooks else model_path)
+                )
             except Exception as e:
                 logger.warning(f"Could not load VLM processor: {e}")
 

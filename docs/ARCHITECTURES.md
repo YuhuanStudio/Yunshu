@@ -11,7 +11,7 @@ drift from the code. An unsupported entry always carries its reason.
 | architecture | model types |
 |---|---|
 | qwen35 | `qwen3_5`, `qwen3_6`, `qwen3_5_moe` |
-| qwen4 | `qwen4_exp` |
+| qwen4 | `qwen4_exp`, `qwen4_moe` |
 | generic (fallback) | `glm5_next` |
 | inkling2 | `inkling2_loop` |
 | dense | chosen by structure |

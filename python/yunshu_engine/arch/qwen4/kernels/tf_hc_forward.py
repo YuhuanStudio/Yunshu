@@ -307,6 +307,7 @@ def _tf_model(
     capture_layer_ids=(),
     hidden_sink=None,
 ):
+    from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
     engagement.count("qwen4_fused_hc")  # once per forward step
@@ -328,6 +329,7 @@ def _tf_model(
         cache = cache if cache is not None else [None] * len(model.layers)
         fa_mask = ql._create_qwen3_5_attention_mask(hidden, cache[model.fa_idx])
         ssm_mask = ql._create_qwen3_5_ssm_mask(hidden, cache[model.ssm_idx])
+        mix = qwen4_dflash.reduction_of(model) == "next_layer_mix"
         for index, (layer, entry) in enumerate(zip(model.layers, cache, strict=True)):
             hidden = self._layer(
                 layer,
@@ -339,7 +341,9 @@ def _tf_model(
             )
             if index in capture_layer_ids:
                 hidden_sink.append(
-                    hidden.reshape(
+                    qwen4_dflash.next_layer_mix(model.layers[index + 1], hidden)
+                    if mix
+                    else hidden.reshape(
                         *hidden.shape[:-1], model.args.hc_count, model.args.hidden_size
                     ).mean(axis=-2)
                 )
@@ -380,6 +384,7 @@ def _tf_model(
     pending = (
         None  # (branch [rows, dims], inject gates) of the previous layer's MoE block
     )
+    mix = hidden_sink is not None and qwen4_dflash.reduction_of(model) == "next_layer_mix"
     for index, (layer, layer_cache) in enumerate(zip(model.layers, cache, strict=True)):
         layer_mask = ssm_mask if layer.is_linear else fa_mask
         hn, ssp = norm(h, pending)
@@ -392,6 +397,8 @@ def _tf_model(
             _, ssp = norm(hn)
         mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
         mixed = mixed.reshape(batch, length, dims)
+        if mix and (index - 1) in capture_layer_ids:
+            hidden_sink.append(mixed)  # the mix this layer's mixer reads from the previous layer's output
         if layer.is_linear:
             branch = self._gated_delta(
                 layer.linear_attn, mixed, layer_mask, layer_cache
@@ -408,7 +415,7 @@ def _tf_model(
             fused = ("plain", (branch2.reshape(rows, dims),))
         h = hn2
         pending = (fused[0], fused[1], inject2)
-        if hidden_sink is not None and index in capture_layer_ids:
+        if hidden_sink is not None and not mix and index in capture_layer_ids:
             committed, _ = norm(h, pending)
             hidden_sink.append(
                 committed.reshape(batch, length, streams, dims).mean(axis=-2)

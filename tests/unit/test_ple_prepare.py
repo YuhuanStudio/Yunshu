@@ -15,6 +15,15 @@ from typer.testing import CliRunner
 from tests.support.gateway_registry import registry
 from yunshu_engine.arch.qwen4 import ple_prepare, ple_ssd
 
+_REAL_RESIDENT_FIT = ple_ssd.resident_fit
+
+
+@pytest.fixture(autouse=True)
+def _ssd_by_default(monkeypatch):
+    """These tests are about the SSD choices: the resident-table budget check (own tests below) says no."""
+    monkeypatch.setattr(ple_ssd, "resident_fit", lambda path, config: (False, "test"))
+
+
 PLE = "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight"
 TABLE = 5000
 
@@ -194,3 +203,50 @@ def test_admin_endpoint_status_start_and_remove(pack, monkeypatch):
     assert again.status_code == 202 and again.json()["prepared"] is True
     gone = client.delete("/v1/yunshu/models/m/prepare").json()
     assert gone["prepared"] is False and gone["storage"] == "ssd"
+
+
+def test_auto_chooses_the_resident_table_when_the_budget_holds_it(
+    tmp_path, monkeypatch
+):
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    monkeypatch.setattr(
+        ple_ssd,
+        "resident_fit",
+        lambda path, config: (True, "12.8 GiB fit the memory budget"),
+    )
+    assert ple_ssd.effective_storage(pack, {"model_type": "qwen4_moe"}) == (
+        "memory",
+        "auto: resident, 12.8 GiB fit the memory budget",
+    )
+    assert ple_ssd.effective_storage(pack) == (
+        "ssd",
+        "auto: not prepared",
+    )  # no config: prepare's question
+
+
+def test_auto_keeps_the_ssd_table_when_the_resident_one_does_not_fit(
+    tmp_path, monkeypatch
+):
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    monkeypatch.setattr(
+        ple_ssd,
+        "resident_fit",
+        lambda path, config: (False, "the host has 3.0 GiB free"),
+    )
+    assert ple_ssd.effective_storage(pack, {}) == ("ssd", "auto: not prepared")
+
+
+def test_resident_fit_reasons_without_a_table_or_admission(tmp_path, monkeypatch):
+    from yunshu_engine import settings
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    fits, why = _REAL_RESIDENT_FIT(pack, {})
+    assert not fits and why
+    settings.set_override("YUNSHU_MEMORY_ADMISSION", False)
+    try:
+        assert _REAL_RESIDENT_FIT(pack, {}) == (False, "memory admission is off")
+    finally:
+        settings.clear_overrides()

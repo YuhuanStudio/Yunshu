@@ -87,10 +87,10 @@ def slots_with(block, caches):
 
 def test_geometry_rule_is_one_function():
     ok = GDNWindowRecurrence.geometry_ok
-    assert ok(16, 48, 128)
-    for bad in ((16, 48, 64), (8, 48, 128), (16, 32, 128), (2, 4, 16)):
+    assert ok(16, 48, 128) and ok(16, 32, 128)
+    for bad in ((16, 48, 64), (8, 48, 128), (16, 24, 128), (2, 4, 16)):
         assert not ok(*bad)
-    assert GDNWindowRecurrence.GEOMETRIES == ((16, 48, 128),)
+    assert GDNWindowRecurrence.GEOMETRIES == ((16, 48, 128), (16, 32, 128))
 
 
 def test_installer_geometry_gate_agrees_with_the_block(monkeypatch):
@@ -101,9 +101,10 @@ def test_installer_geometry_gate_agrees_with_the_block(monkeypatch):
     monkeypatch.setattr(gdn_flavor, "is_flavor_class", lambda flavor, cls: True)
 
     def fake(nk, nv, dk, dv):
-        conv_dim = 2 * 16 * 128 + 48 * 128
+        conv_dim = 2 * nk * dk + nv * dv
         return SimpleNamespace(
             training=False,
+            hidden_size=2048,
             num_k_heads=nk,
             num_v_heads=nv,
             head_k_dim=dk,
@@ -113,13 +114,13 @@ def test_installer_geometry_gate_agrees_with_the_block(monkeypatch):
                 bias=None, weight=mx.zeros((conv_dim, 4, 1), dtype=mx.bfloat16)
             ),
             norm=SimpleNamespace(
-                activation="sigmoid", weight=mx.zeros((128,), dtype=mx.bfloat16)
+                activation="sigmoid", weight=mx.zeros((dv,), dtype=mx.bfloat16)
             ),
-            A_log=mx.zeros((48,), dtype=mx.bfloat16),
-            dt_bias=mx.zeros((48,), dtype=mx.bfloat16),
+            A_log=mx.zeros((nv,), dtype=mx.bfloat16),
+            dt_bias=mx.zeros((nv,), dtype=mx.bfloat16),
         )
 
-    for nk, nv, dk in [(16, 48, 128), (16, 48, 64), (8, 48, 128), (16, 32, 128)]:
+    for nk, nv, dk in [(16, 48, 128), (16, 48, 64), (8, 48, 128), (16, 32, 128), (16, 24, 128)]:
         installer = prework._qwen4_gdn_geometry_ok(fake(nk, nv, dk, dk))
         assert installer == GDNWindowRecurrence.geometry_ok(nk, nv, dk), (nk, nv, dk)
 

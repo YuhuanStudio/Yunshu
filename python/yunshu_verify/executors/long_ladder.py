@@ -60,6 +60,15 @@ KNOBS = {
 NUMBER = re.compile(r"\s*(\d+)")
 
 
+def recall_number(text: str, want: int) -> int | None:
+    """The integer a reply names as the answer: ``want`` when the reply says it anywhere (a model may preface the number with a
+    sentence), else the reply's first integer, None when it has none."""
+    found = [int(m) for m in re.findall(r"\d+", text)]
+    if want in found:
+        return want
+    return found[0] if found else None
+
+
 def validate(cell: Cell) -> None:
     p = cell.params
     r = p.get("rungs", DEFAULT_RUNGS)
@@ -308,10 +317,12 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 f"rung {rung}: the cold request reported cached_tokens {cold['cached']} (not cold)"
             )
         want = shelf * 7 + 3
-        got = NUMBER.match(cold["text"])
-        row.update(recall_expected=want, recall_got=int(got.group(1)) if got else None)
-        if not got or int(got.group(1)) != want:
-            msg = f"rung {rung}: recall wrong: shelf {shelf} volume {want}, reply {cold['text'][:40]!r}"
+        got = recall_number(cold["text"], want)
+        row.update(
+            recall_expected=want, recall_got=got, reply=cold["text"][:600]
+        )  # the whole reply (up to 600 characters), not a slice of it
+        if got != want:
+            msg = f"rung {rung}: recall wrong: shelf {shelf} volume {want}, reply {cold['text'][:600]!r}"
             if recall_unjudged(
                 cell.params.get("recall_ceiling"),
                 (ctx.model or {}).get("id") or ctx.vars["model"],
@@ -410,8 +421,14 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     idle = ml.snapshot(ctx)
     unowned, top = ml.census_unowned_gib(ctx)
     other_growth = (idle["other"] - base["other"]) / GIB
-    owned_growth = max(0, idle["retained"] - base["retained"])
-    excess = (idle["active"] - base["active"] - owned_growth) / GIB
+    # Active memory no owner claims at idle (the ledger's own remainder), not growth over a baseline snapshot: a baseline taken
+    # while named owners (the prefix cache) claimed bytes that were not Metal-active yet reads low, and the later move of those
+    # same bytes into Metal looked like a 10 GiB leak (229K rung, owners 63.8 GiB at both ends, active 54.05 then 64.67).
+    named_idle = sum(v for k, v in idle["owners"].items() if k != "other")
+    named_base = sum(v for k, v in base["owners"].items() if k != "other")
+    owners_over_active_gib = max(0, named_idle - idle["active"]) / GIB
+    base_owners_over_active_gib = max(0, named_base - base["active"]) / GIB
+    excess = other_growth  # active bytes no owner claims, grown since the baseline
     cache_growth = (idle["cache"] - base["cache"]) / GIB
     if unowned > float(k["unowned_gib"]):
         bad.append(
@@ -445,6 +462,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     evidence.update(
         baseline_active_gib=round(base["active"] / GIB, 2),
         idle_excess_gib=round(excess, 2),
+        owners_over_active_gib=round(owners_over_active_gib, 2),
+        baseline_owners_over_active_gib=round(base_owners_over_active_gib, 2),
         unowned_census_gib=round(unowned, 2),
         unowned_ledger_growth_gib=round(other_growth, 2),
         restart_half="not run: a server restart needs a session of its own (see soak_agent.toml for the idle gap)",

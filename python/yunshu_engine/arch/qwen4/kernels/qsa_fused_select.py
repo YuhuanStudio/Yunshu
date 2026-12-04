@@ -215,6 +215,54 @@ def select_blocks(
     return picked
 
 
+TILE_BYTES = (
+    256 << 20
+)  # fp32 block scores one tile may hold: rows are tiled so the scores stay near this at any context
+MIN_TILE_ROWS = 128
+
+
+def row_tile(heads: int, blocks: int) -> int:
+    """Query rows per tile: the power of two whose scores (heads x rows x blocks x 4 bytes) fit ``TILE_BYTES``, at least MIN_TILE_ROWS."""
+    rows = TILE_BYTES // max(1, heads * blocks * 4)
+    tile = MIN_TILE_ROWS
+    while tile * 2 <= rows:
+        tile *= 2
+    return tile
+
+
+def select_tiled(
+    query: mx.array,
+    pooled_keys: mx.array,
+    complete: mx.array,
+    top_k: int,
+    divisor: float,
+) -> mx.array:
+    """``select_blocks`` of ``query @ pooled_keys^T`` (fp32, ``[B, heads, T, blocks]``) for T rows, scoring ``row_tile`` rows at a time (all rows while their scores fit ``TILE_BYTES``: short contexts pay nothing).
+
+    A prefill chunk of 2048 rows scores every pooled block of the context: heads x rows x blocks x 4 bytes plus the kernel's
+    per-row scratch, about 10 KB per context token (the workspace that grew with the context: 3.0 / 4.0 / 7.0 GiB beyond the KV
+    at 33K / 131K / 262K tokens with the checkpoint stores off). Rows are independent (a row's scores are dot products over the
+    head dimension and its selection reads only its own row), so tiles give the same picks; the tile loop bounds the scores and the
+    scratch to ``TILE_BYTES``."""
+    rows = int(query.shape[2])
+    keys = pooled_keys.astype(mx.float32).transpose(0, 1, 3, 2)
+    tile = row_tile(int(query.shape[1]), int(keys.shape[-1]))
+    if rows <= tile:
+        return select_blocks(query.astype(mx.float32) @ keys, complete, top_k, divisor)
+    parts = []
+    for lo in range(0, rows, tile):
+        hi = min(lo + tile, rows)
+        scores = query[:, :, lo:hi].astype(mx.float32) @ keys
+        parts.append(select_blocks(scores, complete[:, lo:hi], top_k, divisor))
+        # evaluate the tile before the next one is built: a lazy graph keeps every tile's scores allocated until its command
+        # buffer completes (measured: tiling without this left the peak at 10.9 KB per context token), and a prefill chunk takes
+        # seconds, so the host wait per tile is noise
+        mx.eval(parts[-1])
+    picked = mx.concatenate(parts, axis=1)
+    _SORTED[0] = picked  # ascending per row, -1 first, as each tile's picks are
+    return picked
+
+
 def is_sorted(block_indices: Any) -> bool:
     """True for the array ``select_blocks`` returned last (already ascending, ``-1`` first)."""
     return block_indices is _SORTED[0]
@@ -352,14 +400,15 @@ def select_from_projected(self, qk, cache, position_ids):
 
     # Score in float32, as the reference does: which blocks win is a discrete
     # choice, and rounding the products flips the ones near the cut-off.
-    scores = query.astype(mx.float32) @ pooled_keys.astype(mx.float32).transpose(
-        0, 1, 3, 2
-    )
     query_ends = past_index_len + mx.arange(seq_len, dtype=mx.int32) + 1
     visible_counts = mx.maximum(query_ends[None] - left_padding[:, None], 0)
     complete_counts = visible_counts // self.compress_ratio
-    selected_blocks = select_blocks(
-        scores, complete_counts, self.block_topk, math.sqrt(self.head_dim)
+    selected_blocks = select_tiled(
+        query,
+        pooled_keys,
+        complete_counts,
+        self.block_topk,
+        math.sqrt(self.head_dim),
     )
 
     return SimpleNamespace(

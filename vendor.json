@@ -586,6 +586,22 @@
         "tests/unit/test_row_exact_admission.py",
         "tests/unit/test_quantized_row_kernels_contracts.py"
       ]
+    },
+    {
+      "path": "python/yunshu_engine/_vendor/qwen4/encoding.py",
+      "repo": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+      "clone": "reference/qwen4-35b-a3b",
+      "upstream_path": "encoding_qwen4.py",
+      "commit": "c06f0c19d9411aba77f8d5948f69ae825c7161cb",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "Added provenance, lint/format/type-check pragmas; encoder unchanged"
+      ],
+      "kind": "vendored",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_qwen4_chat.py"
+      ]
     }
   ],
   "derived": [
@@ -1514,6 +1530,25 @@
         "tests/unit/test_inkling2_attention.py"
       ],
       "status": "active"
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/qwen4/qwen4_chat.py",
+      "repo": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+      "clone": "reference/qwen4-35b-a3b",
+      "upstream_paths": [
+        "encoding_qwen4.py",
+        "qwen4_detector.py"
+      ],
+      "commit": "c06f0c19d9411aba77f8d5948f69ae825c7161cb",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "string renderer over the vendored encoder (tokenizer-free), OpenAI reasoning_effort rungs mapped onto off/low/high/xhigh, continue_final_message, install() as the tokenizer's chat template"
+      ],
+      "tests": [
+        "tests/unit/test_qwen4_chat.py"
+      ],
+      "status": "active"
     }
   ],
   "inspired": [
@@ -2298,6 +2333,24 @@
       "tests": [
         "tests/unit/test_load_model_mirror.py"
       ]
+    },
+    {
+      "kind": "inspired",
+      "path": "python/yunshu_engine/arch/qwen4/tokenizer_compat.py",
+      "repo": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+      "clone": "reference/qwen4-35b-a3b",
+      "upstream_paths": [
+        "tokenization_qwen4.py",
+        "tokenizer-compat/tokenizer.json"
+      ],
+      "commit": "c06f0c19d9411aba77f8d5948f69ae825c7161cb",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "byte-level BPE tokenizer.json built from tiktoken.model (merge recovery as transformers' TikTokenConverter); verified id-equal to the official tokenizer-compat/tokenizer.json and to tiktoken"
+      ],
+      "tests": [
+        "tests/unit/test_qwen4_tokenizer_compat.py"
+      ]
     }
   ],
   "patches": [
@@ -2920,6 +2973,21 @@
       "commit": "v0.7.6",
       "why": "Packs such as Jundot oQ4e ship the PLE table's magnitude as ngram_embedding.weight_scale (0.0002); upstream drops that tensor so PLE rows are ~5000x too large. Rows are scaled in float32 and rounded once to bf16 after the table lookup.",
       "source_sha256": "9513b85fb3733e0624cbf05fc1fa45ee6f68d5077c3a4f65fc1c010f4bf0a15e",
+      "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/arch/qwen4/ple_device.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.language",
+      "symbol": "ShardedEmbedding.__call__",
+      "signature": "(self, indices: mx.array) -> mx.array",
+      "license": "MIT",
+      "commit": "v0.7.6",
+      "why": "Upstream reads the ids on the host (mx.eval(flat) then tolist) inside the layer loop to touch only the shards the ids fall in; a speculative window whose draft tokens are a lazy device chain then stops the host's graph build at the PLE layer until the chain ends (1.5-2.8 ms of GPU idle per MTP round on Qwen4-35B-A3B). The shards are stacked once at load into one quantized table and a lookup is one device gather plus dequantize, bit-equal to upstream's per-shard lookup (tests/unit/test_ple_device.py).",
+      "source_sha256": "bb72bb9216a8d315b3a8851c073c5f98ec259b96bf7e8dd287fb77433f11b89a",
       "installed_version": "0.8.1"
     },
     {
@@ -4164,6 +4232,19 @@
       "commit": "495e4a92576fd9740e77d6b3eefb5e60092e086d",
       "reviewed_date": "2026-12-01",
       "reviewed_commit": "495e4a92576fd9740e77d6b3eefb5e60092e086d"
+    },
+    {
+      "repo": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+      "clone": "reference/qwen4-35b-a3b",
+      "commit": "c06f0c19d9411aba77f8d5948f69ae825c7161cb",
+      "globs": [
+        "encoding_qwen4.py",
+        "tokenization_qwen4.py",
+        "qwen4_detector.py",
+        "tokenizer-compat/*",
+        "LICENSE"
+      ],
+      "why": "Official Qwen4 chat protocol encoder (vendored) and tokenizer files; source fetched at the pinned HF revision, weights are not cloned"
     }
   ],
   "packages": [
@@ -4634,6 +4715,33 @@
         "https://github.com/tmc/autoresearch-mlx-go-ane"
       ],
       "reason": "Existing Splash client has full selector type checks and bounded shared-event handoff; retain that defensive implementation for phase 1."
+    },
+    {
+      "url": "https://github.com/ml-explore/mlx-lm/pull/2140",
+      "kind": "discovery-only",
+      "license": "MIT",
+      "revision": "7b35ab57159442082a64f0a8282ea61b4940cd17",
+      "reviewed_date": "2026-12-04",
+      "owner": "qwen4-1204",
+      "action": "Draft 'Add Qwen4 MoE' (qwen4_moe -> qwen4_exp alias, indexed_attention, FP8 dequant, expert stacking, ngram weight_scale). Reference for arch/qwen4/loader_remap.py and config_gate; no code copied. Re-check when merged and pin the release instead."
+    },
+    {
+      "url": "https://github.com/ml-explore/mlx-lm/pull/2141",
+      "kind": "discovery-only",
+      "license": "MIT",
+      "revision": "9e1accb772d078c8702a5173b0ba4dfc3d50d030",
+      "reviewed_date": "2026-12-04",
+      "owner": "qwen4-1204",
+      "action": "Draft 'Add image input to Qwen4 MoE' (vision tower, 3D RoPE positions), stacked on 2140. Reference for the Qwen4 vision row; no code copied. Re-check when merged."
+    },
+    {
+      "url": "https://github.com/huggingface/transformers/pull/51678",
+      "kind": "discovery-only",
+      "license": "Apache-2.0",
+      "revision": "4906c77ca06737ecc56649c731cf105848224877",
+      "reviewed_date": "2026-12-04",
+      "owner": "qwen4-1204",
+      "action": "Merged 'Add qwen4': reference modeling for qwen4 (dense) and qwen4_moe. Source of truth for config keys and the dense variant; no code copied."
     }
   ],
   "websearch_prior_art": [

@@ -21,10 +21,10 @@ INDEXER_KEYS = (
     "indexer_budget",
     "indexer_compress_ratio",
 )
-# the fused QSA kernels' shapes (kernels/qsa_sparse_prefill.py: D, H, KV, BLOCK, TOPK)
+# the fused QSA kernels' shapes (kernels/qsa_sparse_prefill.py: D, KV, BLOCK, TOPK; query heads in SUPPORTED_HEADS)
+KERNEL_HEADS = (16, 24)
 KERNEL_SHAPE = {
     "head_dim": 256,
-    "num_attention_heads": 24,
     "num_key_value_heads": 2,
     "indexer_compress_ratio": 4,
 }
@@ -113,6 +113,8 @@ def normalize_config(config: dict) -> list[str]:
             "indexer_budget": budget,
         }
         off = [f"{k}={have[k]} (kernel {want[k]})" for k in want if have[k] != want[k]]
+        if heads not in KERNEL_HEADS:
+            off.insert(0, f"num_attention_heads={heads} (kernel {'/'.join(map(str, KERNEL_HEADS))})")
         if off:
             notes.append(
                 "fused QSA prefill/decode kernels are shaped for other values: "

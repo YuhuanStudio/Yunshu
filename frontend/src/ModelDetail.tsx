@@ -8,8 +8,8 @@ import {
   ModelPerformance,
   ModelRecent,
   Section,
-  engineChips,
 } from "./ModelSections";
+import { engineChips } from "./model-chips.ts";
 import { parseProfile } from "./model-profile";
 import { modelRows } from "./model-live";
 import { useSignals } from "./signals";

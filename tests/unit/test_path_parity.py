@@ -303,6 +303,7 @@ FEATURES_2026_10_24 = {
     "next_turn_rehearsal",
     "nax_linear",  # NAX coverage census (2026-11-19): a recorded-gaps feature, not a new optimization (docs/research/modv2/NAX_COVERAGE.md)
     "penalties_in_spec",
+    "ple_device_lookup",
     "ple_ssd_rows",
     "prefill_kernels",
     "prefill_stride_rule",

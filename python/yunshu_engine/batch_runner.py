@@ -55,7 +55,9 @@ logger = logging.getLogger(__name__)
 _itl_edges = tuple(0.0005 * 1.25**i for i in range(48))
 
 
-PROBING = [False]  # set by Engine._load_probe: the probe's tokens are not served traffic (no inter-token sample)
+PROBING = [
+    False
+]  # set by Engine._load_probe: the probe's tokens are not served traffic (no inter-token sample)
 
 
 def _record_itl(gap: float) -> None:
@@ -160,7 +162,11 @@ class RunStats:
         for i, count in enumerate(self.itl_hist):
             seen += count
             if seen >= need:
-                return min(self.itl_max, _itl_edges[i]) if i < len(_itl_edges) else self.itl_max
+                return (
+                    min(self.itl_max, _itl_edges[i])
+                    if i < len(_itl_edges)
+                    else self.itl_max
+                )
         return self.itl_max
 
     @property
@@ -836,7 +842,9 @@ class BatchRunner(SliceHost):
         ready = asyncio.Event()
 
         def _wake() -> None:
-            with contextlib.suppress(RuntimeError):  # the loop closed: nobody is waiting
+            with contextlib.suppress(
+                RuntimeError
+            ):  # the loop closed: nobody is waiting
                 loop.call_soon_threadsafe(ready.set)
 
         job.wake = _wake
@@ -847,7 +855,9 @@ class BatchRunner(SliceHost):
                     item = job.out.get_nowait()
                 except queue.Empty:
                     if self._executor is None:
-                        self._drive_slice(resubmit=False)  # tests / direct use: drive inline
+                        self._drive_slice(
+                            resubmit=False
+                        )  # tests / direct use: drive inline
                         continue
                     ready.clear()
                     if job.out.empty():
@@ -1006,9 +1016,7 @@ class BatchRunner(SliceHost):
             if not driver_guide:
                 job.processors.insert(pos, ToolCallProcessor(job.guide))
 
-        use_apc = self.apc_manager is not None and not POLICY.is_auxiliary(
-            job.priority
-        )
+        use_apc = self.apc_manager is not None and not POLICY.is_auxiliary(job.priority)
         if job.cache_plan is not None and job.cache_plan.get("writes") == []:
             use_apc = False
         if use_apc and self._apc_admit is not None:
@@ -1218,6 +1226,7 @@ class BatchRunner(SliceHost):
                     extra_hash=self._driver_extra_hash(job),
                     use_apc=use_apc,
                     cache_store=job.cache_store,
+                    reference_only=getattr(job, "reference_only", False),
                     cache_plan=job.cache_plan,
                 )
             )
@@ -1701,7 +1710,9 @@ class BatchRunner(SliceHost):
         reply cache, owed from the reply's end (held, or its store waiting for the SSD writer) until the store returns.
         The writer's own pending arrays are already allocated, so the live host reading counts them; this is the part
         that is not."""
-        return self.held_decode_bytes() + int(self.__dict__.get("_decode_store_bytes", 0))
+        return self.held_decode_bytes() + int(
+            self.__dict__.get("_decode_store_bytes", 0)
+        )
 
     def _flush_decode_cache(self) -> None:
         held = self.held_decode_bytes()
@@ -1943,9 +1954,49 @@ class BatchRunner(SliceHost):
                     state,
                     _mem_state(),
                 )
+            committed = self._committed_bytes(running)
+            ref_min = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
+            if (
+                ref_min > 0
+                and getattr(job, "cache_store", False)
+                and not getattr(job, "reference_only", False)
+                and gate.flush_per_token
+                and len(job.ids) * gate.kv_per_token >= ref_min
+                and getattr(
+                    getattr(self, "driver", None), "reference_supported", lambda: False
+                )()
+            ):
+                # the final checkpoint of a prompt this long is a reference checkpoint (the row's own buffers move into the prefix cache:
+                # nothing is copied), so the flush copy is not part of what this request will need
+                job.mem_est -= gate.flush_bytes(len(job.ids))
+                job.reference_only = True
+            if (
+                getattr(job, "cache_store", False)
+                and gate.flush_per_token
+                and self.ledger.would_refuse(
+                    job.mem_est, committed, bool(running), host=gate
+                )
+            ):
+                # The prefix cache is a cache: its end-of-prefill checkpoint flush is the part of the estimate a request can do
+                # without. When the prompt fits only without it, serve the request and skip its checkpoint stores (the prefix
+                # lookup still runs) instead of refusing it (1M tokens on Qwen4-35B-A3B: 98.8 GiB with the flush, 61 without,
+                # 81.8 free).
+                lean = job.mem_est - gate.flush_bytes(len(job.ids))
+                if lean < job.mem_est and not self.ledger.would_refuse(
+                    lean, committed, bool(running), host=gate
+                ):
+                    logger.warning(
+                        "Memory admission: %d-token prompt admitted without its APC checkpoint flush (estimate %.2f -> %.2f GiB)",
+                        len(job.ids),
+                        job.mem_est / (1 << 30),
+                        lean / (1 << 30),
+                    )
+                    job.cache_store = False
+                    job.mem_est = lean
+                    engagement.count("apc_store_skipped_memory")
             decision = self.ledger.judge(
                 job.mem_est,
-                self._committed_bytes(running),
+                committed,
                 bool(running),
                 host=gate,
                 repeat=bool(job.mem_held_at),
@@ -2221,6 +2272,7 @@ class BatchRunner(SliceHost):
             self._driver_jobs.clear()
         self._after_slice(resubmit)
 
+
 def release_idle_holders() -> int:
     """The LLM runner's idle service (run by the idle trim before the buffer pool is cleared): holders that only pay off while a
     client is active. Returns the bytes of prompt-end replay blocks it dropped."""
@@ -2395,20 +2447,23 @@ class _Job:
     cache_store: bool = (
         True  # False: look the prefix up, store nothing (X-Yunshu-Cache-Store)
     )
+    # admitted on an estimate without the checkpoint flush because its final checkpoint is a reference checkpoint (no copy): if that
+    # checkpoint cannot be taken the request stores none instead of copying beyond its estimate
+    reference_only: bool = False
     # the client sent the chat history back with its reasoning (True), without any (False); None: no history
     client_echoes_reasoning: bool | None = None
     apc_salt: int | None = None
     adapter: str | None = None  # LoRA adapter id of the request
     speech_tap: Any = None  # round_driver.speech_tap.SpeechTap of a speech (Talker) row
     out: queue.Queue = field(default_factory=queue.Queue)
-    wake: Any = None  # called after each queued item (an event-loop consumer, aiter_tokens)
+    wake: Any = (
+        None  # called after each queued item (an event-loop consumer, aiter_tokens)
+    )
     start: float = 0.0
     abandoned: bool = False
     budget: Any = None
     allow_draft: bool = False
-    ngram: bool = (
-        False  # n-gram speculation requested (generic layer, greedy rows)
-    )
+    ngram: bool = False  # n-gram speculation requested (generic layer, greedy rows)
     guide: Any = None
     terminal: bool = False
     overflowed: bool = False

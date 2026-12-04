@@ -375,14 +375,18 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         tok = self._tokenizer
         try:
             text = tok.apply_chat_template(
-                [{"role": "user", "content": "Hello"}], tokenize=False, add_generation_prompt=True
+                [{"role": "user", "content": "Hello"}],
+                tokenize=False,
+                add_generation_prompt=True,
             )
             ids = [int(i) for i in tok.encode(text, add_special_tokens=False)]
             if len(ids) > 1:
                 return ids[-64:]
         except Exception:  # noqa: BLE001 - a tokenizer with no chat template: the bare prompt
             pass
-        return [int(i) for i in tok.encode("Hello", add_special_tokens=False)][:8] or [0]
+        return [int(i) for i in tok.encode("Hello", add_special_tokens=False)][:8] or [
+            0
+        ]
 
     async def _load_probe(self) -> None:
         """One real generation step through the serving path at load. A block or geometry assumption that does not hold for
@@ -432,7 +436,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             logger.error("load probe failed for %s", self._model_path, exc_info=True)
             with contextlib.suppress(Exception):
                 await self.stop()
-            raise RuntimeError(f"{self.model_name}: load probe: {type(exc).__name__}: {exc}") from exc
+            raise RuntimeError(
+                f"{self.model_name}: load probe: {type(exc).__name__}: {exc}"
+            ) from exc
         finally:
             batch_runner.PROBING[0] = False
         with contextlib.suppress(Exception):
@@ -440,7 +446,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 self._executor,  # type: ignore[arg-type]  # ScopedExecutor
                 sync_and_clear_cache,
             )
-        logger.info("Load probe ok: one generation step through the serving path in %.0f ms", (time.monotonic() - t0) * 1000)
+        logger.info(
+            "Load probe ok: one generation step through the serving path in %.0f ms",
+            (time.monotonic() - t0) * 1000,
+        )
 
     async def _dispose_failed_start(self, after_load: bool = False) -> None:
         """Stop the engine a failed or cancelled ``start`` left half built. ``after_load``: the load thread may
@@ -626,6 +635,24 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             )
         return ok
 
+    def _derived_apc_capacity(self):
+        """The APC resident size of a family that declares no ``APC_CAPACITY``: the cache cost the admission probe measured on the
+        layer's own caches (bytes per token, and the fixed recurrent / conv state), which is what a stored checkpoint holds. None when
+        no probe ran (admission off) or it measured nothing."""
+        gate = getattr(getattr(self, "_batch_runner", None), "memory_gate", None)
+        per_token = int(getattr(gate, "kv_per_token", 0) or 0)
+        if per_token <= 0:
+            return None
+        from .arch.manifest import ApcCapacity
+
+        return ApcCapacity(
+            match=(),
+            fixed_bytes=int(getattr(gate, "cache_fixed", 0) or 0),
+            per_token_bytes=per_token,
+            margin=1.2,  # the family tables' margin: short history growth and the chunk overhead of a nominal fit
+            calibrated_from="the layer's measured cache cost (memory admission probe)",
+        )
+
     def _apc_capacity_fits(self, input_ids) -> bool:
         """Avoid costly chunked prefill when this Qwen cache cannot be retained.
 
@@ -636,7 +663,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         manager = self._apc_backend
         if input_ids is None or manager is None:
             return True
-        calibration = registry.apc_capacity(self._config)
+        calibration = (
+            registry.apc_capacity(self._config) or self._derived_apc_capacity()
+        )
         if calibration is None:
             return True
         budget = getattr(manager, "memory_max_bytes", None)
@@ -1134,6 +1163,14 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     measured,
                     workspace,
                 )
+        cap = self._family_hooks().workspace_per_context_cap()
+        if cap is not None and workspace is not None and workspace[1] > cap:
+            logger.info(
+                "Memory admission: prefill workspace per context token %d B (probe fit) capped at %d B by the family's long-context bound",
+                workspace[1],
+                cap,
+            )
+            workspace = (workspace[0], cap)
         gate = build_gate(
             self._config,
             measured=measured,
@@ -1153,6 +1190,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             gate.prefill_span = (
                 expert_stream.STEP_TOKENS
             )  # a layer-major step expands the slots of 16384 tokens at once
+        if gate is not None:
+            gate.cache_fixed = int(
+                getattr(measured, "fixed", 0) or 0
+            )  # recurrent / conv state a cache holds at any length
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
             # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
             gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)
@@ -1227,7 +1268,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         # lossy expert pruning changes every hidden state: its cached states are not the unpruned model's (only when on,
         # so the namespaces of unpruned sessions stay valid)
         pruned = (
-            {"estream_prune": round(prune, 4), "estream_prune_mode": str(settings.get("YUNSHU_ESTREAM_PRUNE_MODE"))}
+            {
+                "estream_prune": round(prune, 4),
+                "estream_prune_mode": str(settings.get("YUNSHU_ESTREAM_PRUNE_MODE")),
+            }
             if prune > 0.0
             else {}
         )
@@ -2385,7 +2429,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         plan.update(points)
         if plan.get("tail"):
             plan["tail"] = (
-                manager.align_prefill_boundary(plan["tail"]) if aligned else plan["tail"]
+                manager.align_prefill_boundary(plan["tail"])
+                if aligned
+                else plan["tail"]
             )
         plan["resolved"] = True
         logger.info("Prompt cache rendered token boundaries: %s", plan["points"])

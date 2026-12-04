@@ -12,8 +12,9 @@ def _p(name, tmp_path):
 
 
 def test_support_tiers_follow_the_support_table(tmp_path):
-    assert _support("chat", _p("Qwen3.8-27B-oQ4e-mtp", tmp_path), {})["tier"] == "first_tier"
-    assert _support("chat", _p("Qwen3.8-Flash-Next-oQ2.5e-mtp", tmp_path), {})["tier"] == "first_tier"
+    q27 = {"model_type": "qwen3_5", "text_config": {"model_type": "qwen3_5_text", "num_hidden_layers": 64, "full_attention_interval": 4, "hidden_size": 5120}}
+    assert _support("chat", _p("Qwen3.8-27B-oQ4e-mtp", tmp_path), q27)["tier"] == "first_tier"
+    assert _support("chat", _p("Qwen3.8-Flash-Next-oQ2.5e-mtp", tmp_path), {"model_type": "qwen4_exp"})["tier"] == "first_tier"
     assert _support("chat", _p("Qwen3.5-0.8B", tmp_path), {"model_type": "qwen3_5"})["tier"] == "tuned_family"
     assert _support("chat", _p("Llama-3-8B", tmp_path), {"model_type": "llama"})["tier"] == "generic_text"
     assert _support("vlm", _p("gemma-4-e2b", tmp_path), {"model_type": "gemma4"})["tier"] == "generic_vision"

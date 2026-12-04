@@ -16,7 +16,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, cast
 
-from .manifest import ApcCapacity, Feature, LoadHooks, Traits
+from .manifest import ApcCapacity, Family, Feature, LoadHooks, Traits
 
 if TYPE_CHECKING:
     from .adapter import FamilyAdapter
@@ -138,6 +138,25 @@ def apc_capacity(config: dict | None) -> ApcCapacity | None:
         if all(text.get(key) == value for key, value in entry.match):
             return cast(ApcCapacity, entry)
     return None
+
+
+def family(config: dict | None) -> Family | None:
+    """The tuned family the arch serving this checkpoint declares (``FAMILY`` in its package), or None: the console's tier and
+    family name come from here, never from the checkpoint's file name."""
+    cfg = config or {}
+    text = cfg.get("text_config")
+    for mt in (text.get("model_type") if isinstance(text, dict) else None, cfg.get("model_type")):
+        name = resolve(mt if isinstance(mt, str) else None)
+        declared = getattr(load(name), "FAMILY", None) if name else None
+        if declared is not None:
+            return cast(Family, declared)
+    return None
+
+
+def family_text_config(config: dict | None) -> dict:
+    cfg = config or {}
+    text = cfg.get("text_config")
+    return text if isinstance(text, dict) else cfg
 
 
 def serves_exact(model_type: object) -> str | None:

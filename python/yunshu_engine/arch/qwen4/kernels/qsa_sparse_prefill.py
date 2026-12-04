@@ -24,7 +24,9 @@ from yunshu_engine.kernels import gpu_probe
 
 logger = logging.getLogger(__name__)
 
-D, H, KV, BLOCK, TOPK = 256, 24, 2, 4, 512
+D, KV, BLOCK, TOPK = 256, 2, 4, 512
+# query head counts the kernel is built for (GQA = heads / KV query heads per key head); each gets its own kernel
+SUPPORTED_HEADS = (16, 24)
 
 _HEADER = r"""
 #include <metal_stdlib>
@@ -105,7 +107,7 @@ inline int qsa_key(const device int* bi, int j, int ncomplete, int tail_start) {
 """
 
 _SOURCE = r"""
-  constexpr int D = 256, H = 24, GQA = 12, BK = 32, DS = 64, NB = 512;
+  constexpr int D = 256, H = __HEADS__, GQA = __GQA__, BK = 32, DS = 64, NB = 512;
   constexpr float masked = -3.402823466e+38f;
   const int T = int(Q_shape[2]);
   const long KROW = long(K_strides[2]), VROW = long(V_strides[2]);   // the cache's row stride; columns are contiguous
@@ -218,24 +220,29 @@ _SOURCE = r"""
   }
 """
 
-COUNTS = {"engaged": 0, "fallback": 0}
-_KERNEL: list[Any] = []
+COUNTS = {"engaged": 0, "fallback": 0, **{f"engaged_h{h}": 0 for h in SUPPORTED_HEADS}}
+_KERNELS: dict[int, Any] = {}
 _READY: list[bool] = []
 
 
-def _kernel() -> Any:
-    if not _KERNEL:
-        _KERNEL.append(
-            mx.fast.metal_kernel(
-                name="qsa_sparse_prefill_nax",
-                input_names=["Q", "K", "V", "BI", "NSEL", "QE", "SC"],
-                output_names=["O"],
-                source=_SOURCE,
-                header=_HEADER,
-                ensure_row_contiguous=False,
-            )
+def kernel_source(heads: int) -> str:
+    """The Metal body for ``heads`` query heads (GQA = heads / KV); only the H and GQA constants differ."""
+    if heads not in SUPPORTED_HEADS:
+        raise ValueError(f"qsa_sparse_prefill takes {SUPPORTED_HEADS} query heads, not {heads}")
+    return _SOURCE.replace("__HEADS__", str(heads)).replace("__GQA__", str(heads // KV))
+
+
+def _kernel(heads: int) -> Any:
+    if heads not in _KERNELS:
+        _KERNELS[heads] = mx.fast.metal_kernel(
+            name=f"qsa_sparse_prefill_nax_h{heads}",
+            input_names=["Q", "K", "V", "BI", "NSEL", "QE", "SC"],
+            output_names=["O"],
+            source=kernel_source(heads),
+            header=_HEADER,
+            ensure_row_contiguous=False,
         )
-    return _KERNEL[0]
+    return _KERNELS[heads]
 
 
 def ready() -> bool:
@@ -252,7 +259,7 @@ def eligible(
         isinstance(queries, mx.array)
         and queries.ndim == 4
         and queries.shape[0] == 1
-        and queries.shape[1] == H
+        and queries.shape[1] in SUPPORTED_HEADS
         and queries.shape[2] > 2
         and queries.shape[3] == D
         and queries.dtype == mx.bfloat16
@@ -278,7 +285,7 @@ def ineligible_reason(
     return (
         f"queries={shape(queries)} {dtype(queries)} keys={shape(keys)} {dtype(keys)} "
         f"block_indices={shape(block_indices)} block_size={block_size}; kernel takes "
-        f"queries [1,{H},T>2,{D}] bf16, keys [1,{KV},*,{D}] bf16, top-k {TOPK}, block {BLOCK}, "
+        f"queries [1,{'/'.join(map(str, SUPPORTED_HEADS))},T>2,{D}] bf16, keys [1,{KV},*,{D}] bf16, top-k {TOPK}, block {BLOCK}, "
         f"M5-class GPU (ready={ready()})"
     )
 
@@ -291,12 +298,12 @@ def attend(
     query_ends: mx.array,
     scale: float,
 ) -> mx.array:
-    """Attention output ``[1, 24, T, 256]`` over each row's selected blocks and tail block."""
+    """Attention output ``[1, H, T, 256]`` (H in SUPPORTED_HEADS) over each row's selected blocks and tail block."""
     rows = int(queries.shape[2])
     bi = mx.contiguous(mx.sort(block_indices.astype(mx.int32), axis=-1))
     nsel = mx.sum((bi >= 0).astype(mx.int32), axis=-1)
     qe = mx.contiguous(query_ends.astype(mx.int32))
-    out = _kernel()(
+    out = _kernel(int(queries.shape[1]))(
         inputs=[
             mx.contiguous(queries),
             keys,
@@ -340,6 +347,7 @@ def install() -> bool:
                     queries.shape[2],
                 )
             COUNTS["engaged"] += 1
+            COUNTS[f"engaged_h{int(queries.shape[1])}"] += 1
             return attend(
                 queries, keys, values, block_indices, query_ends, float(kw["scale"])
             )

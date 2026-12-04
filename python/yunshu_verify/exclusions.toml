@@ -4657,6 +4657,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_expert_stream.py::test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set"]
 
 [[exclude]]
+id = "setting:YUNSHU_APC_REFERENCE_MIN_GB=*"
+kind = "unit-tested"
+reason = "reference checkpoints are lossless (the entry holds the same bytes as a copied one): the named tests run the real round driver on a tiny Flash-Next model and assert the reference path runs only when the setting asks, serves the same checkpoint and tokens as the copy path and that a repeated prompt (APC hit) equals the cold run, and that admission drops the flush copy from the estimate only above the setting; the real checkpoints are judged by the long-conversation probes (Qwen4 4-turn 1M, hit == cold on Qwen4 / Flash-Next / 27B)"
+owner = "line-qwen4-1204"
+expires = 2027-01-31
+tests = ["tests/unit/test_round_driver_reference_checkpoint_flashnext.py::test_a_reference_checkpoint_serves_what_a_copied_one_does_on_the_qsa_layout", "tests/unit/test_memory_admission.py::test_a_prompt_whose_final_checkpoint_is_a_reference_checkpoint_is_admitted_without_the_flush_copy"]
+
+[[exclude]]
 id = "setting:YUNSHU_ESTREAM_PRUNE_COVERAGE=*"
 kind = "unit-tested"
 reason = "lossy option, default 0 (off): the named tests assert that off changes nothing, that a pruned layer never routes to a dropped expert, renormalizes over the kept ones and holds only the kept experts; the quality cost is measured by KL divergence on the real checkpoint in the BIGMOE probes"

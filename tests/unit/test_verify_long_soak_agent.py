@@ -44,12 +44,11 @@ class Ledger:
         self.active = 20 * GIB
 
     def body(self):
-        other = 3 * GIB if self.bugs.get("unowned") else 0
-        active = (
-            self.active
-            + other
-            + (3 * GIB * self.served if self.bugs.get("leak") else 0)
+        # as the real ledger: "other" is Metal active no owner claims, so a leak shows up there
+        other = (3 * GIB if self.bugs.get("unowned") else 0) + (
+            3 * GIB * self.served if self.bugs.get("leak") else 0
         )
+        active = self.active + other
         return {
             "total_gb": 128,
             "mlx": {"active_bytes": active, "peak_bytes": active, "cache_bytes": 0},

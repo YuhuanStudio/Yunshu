@@ -12,7 +12,7 @@ before using tools, structured output, logprobs or media. See
 
 | Tier | Models | What it means | Evidence / limits |
 |---|---|---|---|
-| First tier | Qwen3.8-27B (oQ4e-mtp) and Qwen3.8-Flash-Next (`qwen4_exp`, default checkpoint oQ2.5e-mtp) | Fully tuned: own packed layer, MTP and DFlash2 drafting, split-invariant prefill, exact prefix cache, every lossless optimization engaged | Dated decode, TTFT and correctness evidence in BENCHMARKS; do not transfer numbers to other quantizations |
+| First tier | Qwen3.8-27B (oQ4e-mtp), Qwen3.8-Flash-Next (`qwen4_exp`, default checkpoint oQ2.5e-mtp) and the official Qwen4-35B-A3B (`qwen4_moe`, oQ4e-mtp) | Fully tuned: own packed layer, MTP and DFlash2 drafting, split-invariant prefill, exact prefix cache, every lossless optimization engaged | Dated decode, TTFT and correctness evidence in BENCHMARKS; do not transfer numbers to other quantizations |
 | Tier 1 | The rest of the Qwen3.5 family (`qwen3_5`, `qwen3_6`, `qwen3_5_moe`: dense and MoE, any size) | Same packed layer, drafting and prefix cache as the first tier; exact feature support depends on checkpoint and backend | Per-checkpoint receipts below |
 | Generic | Every other mlx-vlm model (Gemma 4, Qwen3-Omni, DeepSeek-V4, GLM-5.3, Inkling-2-Mini, ...) and every text-only mlx-lm model | The model's own upstream forward, one call per row, on the round driver: prefix cache, sampling, constrained decoding, tools, concurrency; no packed kernels, no MTP / DFlash | Upstream support alone is not an endpoint certification; model-specific media, template and capability restrictions apply |
 | Decisions | Clef / Clef-flash MLX joint schema head | Separate forward-only engine; [guide](DECISIONS.md); other decision heads are rejected | |
@@ -27,7 +27,7 @@ the per-architecture feature manifests are generated in [architectures](../ARCHI
 | Config `model_type` | Architecture | Layer that serves it | Drafting |
 |---|---|---|---|
 | `qwen3_5`, `qwen3_6`, `qwen3_5_moe` | `qwen35` | Packed Qwen3.5 layer (`arch/qwen35/forward.py`): row-invariant lane projections, ragged slot KV, tree verify | Checkpoint MTP head or DFlash2 drafter |
-| `qwen4_exp` (Flash-Next) | `qwen4` | Flash-Next layer (`arch/qwen4/flashnext.py`, `flashnext_dflash.py`): hyper-connection, QSA attention, GDN and routed-MoE kernels, own row caches | Checkpoint MTP head or DFlash2 drafter |
+| `qwen4_exp` (Flash-Next), `qwen4_moe` (Qwen4-35B-A3B) | `qwen4` | Flash-Next layer (`arch/qwen4/flashnext.py`, `flashnext_dflash.py`): hyper-connection, QSA attention, GDN and routed-MoE kernels, own row caches | Checkpoint MTP head or DFlash2 drafter |
 | `glm5_next` (GLM-5.3) | `generic` (declared alias) | Generic layer | Optional checkpoint MTP head (`YUNSHU_GENERIC_HEAD`) |
 | `inkling2_loop` (Inkling-2-Mini, Thinking Machines) | `generic` (fallback; output framing and tool format declared in `arch/generic` Traits) | Generic layer: the loop (middle 12 of 24 layers, three passes) and the windowed / global attention run as upstream's own forward; one cache per layer application | None by default (the DSpark head in `mtp.safetensors` is not wired); n-gram / suffix opt-in |
 | Any other vision-language `model_type` | `generic` (fallback) | Generic layer: the model's upstream forward per row | n-gram / suffix, draft LM, Gemma-4 assistant, DeepSeek-V4 DSpark head: all opt-in |
@@ -47,6 +47,7 @@ checkpoint's MTP head, else a DFlash2 drafter found in the models directory or t
 target's hidden size and layer count), else plain decode. Today the measured choices are:
 
 - `qwen3_5` (Qwen3.8-27B): DFlash2 when a matching drafter is on disk, else MTP.
+- `qwen4_moe` (Qwen4-35B-A3B): the checkpoint's MTP head (no measured choice yet). The RadixArk DFlash2 drafter is not supported yet.
 - `qwen4_exp` (Flash-Next): the MTP head (it measured faster than DFlash2 with the current per-row verify cost; the entry
   says to re-measure it).
 - `qwen3_6`, `qwen3_5_moe`: no measured entry, so the MTP head when the checkpoint has one, else a matching DFlash2 drafter.

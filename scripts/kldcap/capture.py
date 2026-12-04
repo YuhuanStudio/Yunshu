@@ -24,7 +24,7 @@ K = 32
 BLOCK = 128
 HEAD_ROWS = 8  # rows per Flash-Next head call (flashnext_head)
 GROUP = 2048  # vocabulary slice of the two-stage top-K (top_k)
-H, KV, D, TOPK, QBLOCK = 24, 2, 256, 512, 4
+HEADS, KV, D, TOPK, QBLOCK = (16, 24), 2, 256, 512, 4  # query heads of the official Qwen4 release (16) and the Flash-Next preview (24)
 
 
 def top_k(logits, k: int = K, group: int = GROUP):
@@ -65,8 +65,10 @@ def top_k(logits, k: int = K, group: int = GROUP):
 def reference_attend(
     queries, keys, values, block_indices, query_ends, scale, rows_per_chunk=64
 ):
-    """Dense fp32 attention over each row's selected blocks and tail block: ``[1, 24, T, 256]``."""
+    """Dense fp32 attention over each row's selected blocks and tail block: ``[1, H, T, 256]`` (H = 16 or 24)."""
     import mlx.core as mx
+
+    gqa = int(queries.shape[1]) // KV
 
     rows = int(queries.shape[2])
     bi = mx.sort(block_indices.astype(mx.int32), axis=-1).reshape(rows, TOPK)
@@ -93,7 +95,7 @@ def reference_attend(
         heads = []
         for g in range(KV):
             k_c, v_c = kf[g][ids], vf[g][ids]
-            q_c = qf[12 * g : 12 * g + 12, r0:r1].transpose(1, 0, 2)
+            q_c = qf[gqa * g : gqa * g + gqa, r0:r1].transpose(1, 0, 2)
             s = mx.where(
                 valid[:, None, :],
                 mx.matmul(q_c, k_c.transpose(0, 2, 1)) * scale,
@@ -115,7 +117,7 @@ def _eligible(queries, keys, values, block_indices, kw) -> bool:
         and isinstance(keys, mx.array)
         and queries.ndim == 4
         and queries.shape[0] == 1
-        and queries.shape[1] == H
+        and queries.shape[1] in HEADS
         and queries.shape[2] > 1
         and queries.shape[3] == D
         and keys.shape[:2] == (1, KV)
@@ -123,6 +125,17 @@ def _eligible(queries, keys, values, block_indices, kw) -> bool:
         and block_indices.shape[-1] == TOPK
         and kw.get("block_size") == QBLOCK
     )
+
+
+def tokenizer_dir(model_dir: str) -> str:
+    """The directory the engine itself reads the tokenizer from (the official Qwen4 release ships a remote-code tokenizer, so its
+    family hands out a plain fast tokenizer built from the checkpoint's files)."""
+    from yunshu_engine.arch import registry
+
+    config = json.loads((Path(model_dir) / "config.json").read_text())
+    hooks = registry.load_hooks(config)
+    hooks.before_load(config)
+    return str(hooks.tokenizer_dir(model_dir))
 
 
 def detect_arch(model_dir: str, decode: bool = False) -> str:
@@ -760,7 +773,7 @@ def run(args) -> None:
     if steps and todo:
         from transformers import AutoTokenizer
 
-        tokenizer = AutoTokenizer.from_pretrained(args.model)
+        tokenizer = AutoTokenizer.from_pretrained(tokenizer_dir(args.model))
 
     out = Path(args.out)
     rows = []

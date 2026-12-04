@@ -13,12 +13,15 @@ from yunshu_engine.exceptions import UnregisteredArchitectureError
 
 @pytest.fixture
 def renamed(monkeypatch):
-    monkeypatch.setattr(fam, "QWEN4_MODEL_TYPES", ("qwen4_exp", "qwen4_moe"))
+    monkeypatch.setattr(
+        fam, "QWEN4_MODEL_TYPES", ("qwen4_exp", "qwen4_moe", "qwen4_zzz")
+    )
 
 
 def test_preview_and_unknown():
     assert fam.is_qwen4_family({"model_type": "qwen4_exp"})
-    assert not fam.is_qwen4_family({"model_type": "qwen4_moe"})
+    assert fam.is_qwen4_family({"model_type": "qwen4_moe"})
+    assert not fam.is_qwen4_family({"model_type": "qwen4_zzz"})
     assert not fam.is_qwen4_family({"model_type": "qwen3_5"})
     assert not fam.is_qwen4_family({})
     assert not fam.is_qwen4_family(None)
@@ -71,10 +74,11 @@ def test_renamed_engages_mtp_and_ple_gates(renamed, tmp_path, monkeypatch):
     from yunshu_engine.arch.qwen4 import ple_ssd
 
     monkeypatch.setattr(ple_ssd, "manifest_for", lambda p: tmp_path / "m.json")
+    monkeypatch.setattr(ple_ssd, "resident_fit", lambda path, config: (False, "test"))
     config = _pack(tmp_path, "qwen4_moe")
     assert mlxvlm_mtp.is_mtp_capable(str(tmp_path))
     assert ple_ssd.external_ple(config, tmp_path) is True
-    assert fam.is_qwen4_module_name("mlx_vlm.models.qwen4_moe.language")
+    assert fam.is_qwen4_module_name("mlx_vlm.models.qwen4_exp.language")
     assert not fam.is_qwen4_module_name("mlx_vlm.models.qwen5.language")
 
 
@@ -83,7 +87,7 @@ def test_unknown_type_engages_no_gate(tmp_path, monkeypatch):
     from yunshu_engine.arch.qwen4 import ple_ssd
 
     monkeypatch.setattr(ple_ssd, "manifest_for", lambda p: tmp_path / "m.json")
-    config = _pack(tmp_path, "qwen4_moe")
+    config = _pack(tmp_path, "qwen4_zzz")
     assert not mlxvlm_mtp.is_mtp_capable(str(tmp_path))
     assert ple_ssd.external_ple(config, tmp_path) is False
 
@@ -130,9 +134,10 @@ def test_kld_detect_arch_follows_registry(renamed, tmp_path):
     assert capture.detect_arch(str(tmp_path)) == "qwen4"
 
 
-def test_modules_apply_to_present_skip_absent(renamed, monkeypatch):
-    present = types.ModuleType("mlx_vlm.models.qwen4_moe.language")
-    monkeypatch.setitem(sys.modules, "mlx_vlm.models.qwen4_moe.language", present)
+def test_modules_apply_to_present_skip_absent(monkeypatch):
+    monkeypatch.setattr(fam, "QWEN4_MODEL_TYPES", ("qwen4_exp", "qwen4_zzz"))
+    present = types.ModuleType("mlx_vlm.models.qwen4_zzz.language")
+    monkeypatch.setitem(sys.modules, "mlx_vlm.models.qwen4_zzz.language", present)
     monkeypatch.setitem(
         sys.modules, "mlx_vlm.models.qwen4_exp.language", None
     )  # absent: ImportError
@@ -186,20 +191,20 @@ def test_text_sub_config_type_is_qwen4():
 def test_unregistered_qwen4_exp_architecture_names_the_model_type_to_add():
     # a renamed official release: Qwen4-Exp classes under a model_type the registry does not name
     cfg = {
-        "model_type": "qwen4_moe",
+        "model_type": "qwen4_zzz",
         "architectures": ["Qwen4ExpForConditionalGeneration"],
     }
-    assert fam.unregistered_qwen4_type(cfg) == "qwen4_moe"
+    assert fam.unregistered_qwen4_type(cfg) == "qwen4_zzz"
     text_only = {
-        "model_type": "qwen4_moe_text",
+        "model_type": "qwen4_zzz_text",
         "architectures": ["Qwen4ExpForCausalLM"],
     }
-    assert fam.unregistered_qwen4_type(text_only) == "qwen4_moe"
+    assert fam.unregistered_qwen4_type(text_only) == "qwen4_zzz"
     nested = {
-        "text_config": {"model_type": "qwen4_moe_text"},
+        "text_config": {"model_type": "qwen4_zzz_text"},
         "architectures": ["Qwen4ExpForConditionalGeneration"],
     }
-    assert fam.unregistered_qwen4_type(nested) == "qwen4_moe"
+    assert fam.unregistered_qwen4_type(nested) == "qwen4_zzz"
 
 
 def test_registered_or_unrelated_checkpoints_are_not_flagged():
@@ -214,11 +219,11 @@ def test_registered_or_unrelated_checkpoints_are_not_flagged():
     }
     assert fam.unregistered_qwen4_type(flash_text) is None
     other = {
-        "model_type": "qwen4_moe",
+        "model_type": "qwen4_zzz",
         "architectures": ["Qwen3_5MoeForConditionalGeneration"],
     }
     assert fam.unregistered_qwen4_type(other) is None
-    no_arch = {"model_type": "qwen4_moe"}
+    no_arch = {"model_type": "qwen4_zzz"}
     assert fam.unregistered_qwen4_type(no_arch) is None
     assert fam.unregistered_qwen4_type(None) is None
 
@@ -228,15 +233,15 @@ def test_unregistered_type_is_counted_and_warned_once(caplog):
 
     fallbacks.reset()
     cfg = {
-        "model_type": "qwen4_moe",
+        "model_type": "qwen4_zzz",
         "architectures": ["Qwen4ExpForConditionalGeneration"],
     }
     with caplog.at_level("WARNING"):
-        assert fam.note_unregistered_qwen4(cfg) == "qwen4_moe"
-        assert fam.note_unregistered_qwen4(cfg) == "qwen4_moe"
+        assert fam.note_unregistered_qwen4(cfg) == "qwen4_zzz"
+        assert fam.note_unregistered_qwen4(cfg) == "qwen4_zzz"
     counts = fallbacks.counts()["qwen4_unregistered_model_type"]
     assert counts["count"] == 2
-    assert "'qwen4_moe'" in counts["first"] and "QWEN4_MODEL_TYPES" in counts["first"]
+    assert "'qwen4_zzz'" in counts["first"] and "QWEN4_MODEL_TYPES" in counts["first"]
     assert (
         sum("qwen4_unregistered_model_type" in r.getMessage() for r in caplog.records)
         == 1
@@ -264,10 +269,10 @@ def test_registry_load_hooks_notes_an_unregistered_qwen4_type(monkeypatch):
         fam, "note_unregistered_qwen4", lambda cfg: seen.append(cfg.get("model_type"))
     )
     cfg = {
-        "model_type": "qwen4_moe",
+        "model_type": "qwen4_zzz",
         "architectures": ["Qwen4ExpForConditionalGeneration"],
     }
-    monkeypatch.setattr(fam, "note_unregistered_qwen4", lambda cfg: "qwen4_moe")
+    monkeypatch.setattr(fam, "note_unregistered_qwen4", lambda cfg: "qwen4_zzz")
     with pytest.raises(UnregisteredArchitectureError, match="QWEN4_MODEL_TYPES"):
         registry.load_hooks(cfg)
     assert seen == []
@@ -287,7 +292,9 @@ def test_registered_qwen4_type_loads_hooks_without_error():
 def test_no_qwen4_type_literal_gate_outside_the_registry():
     # one registry: a model_type string is compared nowhere but family.py (generic gdn_flavor tables hold class names)
     root = Path(__file__).resolve().parents[2] / "python"
-    pat = re.compile(r"""(==|!=|\bin\b|startswith\()\s*[(\[{]?\s*["']qwen4(_exp)?["']""")
+    pat = re.compile(
+        r"""(==|!=|\bin\b|startswith\()\s*[(\[{]?\s*["']qwen4(_exp)?["']"""
+    )
     hits = [
         f"{p.relative_to(root)}:{i}"
         for p in root.rglob("*.py")
@@ -296,3 +303,14 @@ def test_no_qwen4_type_literal_gate_outside_the_registry():
         if pat.search(line) and not re.search(r"\b(arch|kind) ==", line)
     ]
     assert hits == []
+
+
+def test_the_family_declares_its_long_context_workspace_bound():
+    from yunshu_engine.arch import registry
+    from yunshu_engine.arch.manifest import LoadHooks
+
+    hooks = registry.load_hooks({"model_type": "qwen4_moe"})
+    assert hooks.workspace_per_context_cap() == 8192
+    assert (
+        LoadHooks().workspace_per_context_cap() is None
+    )  # a family without a declared bound keeps the probe's fit

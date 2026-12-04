@@ -25,7 +25,7 @@ from yunshu_verify import paths as host  # noqa: E402  (machine paths: one sourc
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 MATRIX = ROOT / "python" / "yunshu_engine" / "path_matrix.json"
-JOB_TOKEN = re.compile(r"\b((?:modv2|modm|verify2|ab|omni|pm|p5|ctx1m|t1|gap)[a-z0-9]*-[a-z0-9][a-z0-9.\-]*|1[01]\d\d-\d{6}-\d\d-[a-z0-9.\-]+)")
+JOB_TOKEN = re.compile(r"\b((?:modv2|modm|verify2|ab|omni|pm|p5|ctx1m|t1|gap)[a-z0-9]*-[a-z0-9][a-z0-9.\-]*|1[0-2]\d\d-\d{6}-\d\d-[a-z0-9.\-]+)")
 
 
 def covering_cells() -> dict[tuple[str, str], list[str]]:

@@ -169,7 +169,7 @@ async def run(args):
         row = {
             "kind": "decode",
             "ple": tag,
-            "verify_ms": {k: verify_ms(k) for k in (2, 3, 4)},
+            "verify_ms": {k: verify_ms(k) for k in (1, 2, 4, 8)},
             "tf_hc": mode,
             "serial_build": summarize(b),
             "serial_eval": summarize(e),
@@ -309,8 +309,11 @@ async def run(args):
 
     try:
         layers = lm.model.layers
-        h4 = mx.random.normal((1, 1, 10240)).astype(mx.bfloat16)
-        h1 = mx.random.normal((1, 1, 2560)).astype(mx.bfloat16)
+        hidden = next(
+            ly for ly in layers if ly.is_linear
+        ).linear_attn.hidden_size  # 2560 on the preview, 2048 on the official release
+        h4 = mx.random.normal((1, 1, 4 * hidden)).astype(mx.bfloat16)
+        h1 = mx.random.normal((1, 1, hidden)).astype(mx.bfloat16)
         gdn_i = next(i for i, ly in enumerate(layers) if ly.is_linear)
         att_i = next(i for i, ly in enumerate(layers) if not ly.is_linear)
         census(
@@ -374,7 +377,7 @@ async def run(args):
         timed(_ql.Qwen4ExpBatchInvariantForward, "_qsa_attention", "qsa_attention"),
     ]
     try:
-        for k in (1, 2, 4):
+        for k in (1, 2, 4, 8):
             yk = mx.array([[ids[-1]] * k])
             acc2.clear()
             n = 6
@@ -427,7 +430,7 @@ async def run(args):
         _experts.expert_gateup = orig_gateup
     arr = np.stack(picks_by_token)  # [T, layers, top_k]
     union = {}
-    for k in (1, 2, 3, 4):
+    for k in (1, 2, 4, 8):
         sizes = []
         for t0 in range(0, arr.shape[0] - k + 1):
             win = arr[t0 : t0 + k]  # [k, layers, top_k]
@@ -493,7 +496,7 @@ async def run(args):
             if name:
                 set_stub(name, True)
             row = {}
-            for k in (1, 2, 4):
+            for k in (1, 2, 4, 8):
                 row[k] = verify_ms(k)
             ablation[name or "none"] = row
             if name:
@@ -505,7 +508,7 @@ async def run(args):
 
     # Host graph-build time of a k-row verify (no eval) vs its eval time: the serial gap inside an MTP round.
     gap = {}
-    for k in (1, 2, 3):
+    for k in (1, 2, 4, 8):
         yk = mx.array([[ids[-1]] * k])
         bs, es = [], []
         for i in range(10):
@@ -524,10 +527,47 @@ async def run(args):
         }
     emit({"kind": "verify_build_vs_eval", "by_rows": gap})
 
-    # cProfile over a few serial steps: where does host time go, and how often does a step sync?
+    # cProfile of the host graph build of a 4-row verify (the build is 2x the 1-row step from 2 rows on)
     import cProfile
     import pstats
 
+    y4 = mx.array([[ids[-1]] * 4])
+    vprof = cProfile.Profile()
+    n_v = 8
+    for _ in range(3):
+        hidden, _, txn = lm.speculative_verify_hidden(y4, cache)
+        mx.eval(hidden)
+        txn.abort()
+    for _ in range(n_v):
+        vprof.enable()
+        hidden, _, txn = lm.speculative_verify_hidden(y4, cache)
+        vprof.disable()
+        mx.eval(hidden)
+        txn.abort()
+    vrows = sorted(
+        (
+            (tt, nc, f"{Path(fn).name}:{line}:{name}")
+            for (fn, line, name), (_cc, nc, tt, _ct, _cl) in pstats.Stats(
+                vprof
+            ).stats.items()
+        ),
+        reverse=True,
+    )
+    emit(
+        {
+            "kind": "verify4_cprofile",
+            "top_by_tottime": [
+                {
+                    "fn": f,
+                    "tottime_ms_per_verify": round(t * 1e3 / n_v, 3),
+                    "calls_per_verify": round(n / n_v, 1),
+                }
+                for t, n, f in vrows[:30]
+            ],
+        }
+    )
+
+    # cProfile over a few serial steps: where does host time go, and how often does a step sync?
     prof = cProfile.Profile()
     y = y0
     n_prof = 8

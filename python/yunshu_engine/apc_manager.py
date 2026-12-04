@@ -118,6 +118,12 @@ _ADMISSION: contextvars.ContextVar[bool] = contextvars.ContextVar(
 _OWNED_SNAPSHOT: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "yunshu_apc_owned_snapshot", default=False
 )
+# Set while a reference checkpoint is stored: its bytes are the row's own buffers, already allocated (and counted in the live
+# cache), so admitting it asks the host for no new allocation (_make_room's headroom check counts none), only for room under the
+# APC byte budget.
+_NO_ALLOCATION: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "yunshu_apc_no_allocation", default=False
+)
 CLONE_EVAL_BYTES = 512 << 20
 
 
@@ -1844,6 +1850,47 @@ class _Coordinator(APCCoordinator):
         # first emitted token. A cancelled prefill explicitly discards its captures.
         return True
 
+    def defer_reference_checkpoint(self, token_ids, entries, *, extra_hash=0) -> bool:
+        """Queue a checkpoint whose ``entries`` are the row's own buffers (a move: nothing to copy, nothing to evaluate), for
+        ``flush_deferred_checkpoints`` to store as an owned snapshot. The caller guarantees the buffers are held by nobody else
+        (the decode batch has copied the row's prefill caches and dropped them) and that the entries are valid at
+        ``len(token_ids)`` tokens (``apc_reference``)."""
+        if not self.enabled or not entries:
+            return False
+        tokens = tuple(token_ids)
+        if self.store_declines(len(tokens), tokens):
+            return False
+        full_ids = getattr(self, "_current_ids", tokens)
+        _, policy = self._request_state(full_ids)
+        signature = ()
+        if policy is not None:
+            points = self.checkpoint_lengths(full_ids, set(), begin=False)
+            signature = tuple(p for p in points if p < len(tokens) and p % 2048)
+        self.__dict__.setdefault("_reference_keys", set()).add(
+            (tokens, int(extra_hash))
+        )
+        pending = self.__dict__.setdefault("_deferred_checkpoints", [])
+        pending.append(
+            (
+                tokens,
+                list(entries),
+                int(extra_hash),
+                [],
+                getattr(
+                    self,
+                    "_request_generation",
+                    getattr(self.manager, "_generation", None),
+                ),
+                policy,
+                signature,
+            )
+        )
+        self.deferred_checkpoint_count = (
+            getattr(self, "deferred_checkpoint_count", 0) + 1
+        )
+        _engagement.count("apc_reference_checkpoint")
+        return True
+
     def flush_deferred_checkpoints(self) -> None:
         pending = self.__dict__.pop("_deferred_checkpoints", [])
         self._deferred_bytes = 0
@@ -1890,6 +1937,10 @@ class _Coordinator(APCCoordinator):
                 if generation is not None:
                     kwargs["_generation"] = generation
                 t_store = time.perf_counter()
+                reference = (tokens, int(extra_hash)) in self.__dict__.get(
+                    "_reference_keys", ()
+                )
+                no_alloc = _NO_ALLOCATION.set(reference)
                 try:
                     if self.manager.store_exact_cache(tokens, snapshot, **kwargs):
                         self._publish_checkpoint_policy(
@@ -1900,6 +1951,8 @@ class _Coordinator(APCCoordinator):
                         "APC flush: store of %d tokens failed: %s", len(tokens), exc
                     )
                     failure = failure or exc
+                finally:
+                    _NO_ALLOCATION.reset(no_alloc)
                 store_ms.append(
                     f"{len(tokens)}t:{(time.perf_counter() - t_store) * 1e3:.1f}"
                 )
@@ -2184,7 +2237,9 @@ class YunshuAPCManager(APCManager):
         self._born: dict[int, int] = {}
         self._head_keys: set[int] = set()
         self._last_hit: tuple[tuple, int] | None = None
-        self._retry_anchor: int | None = None  # key of the prompt-end checkpoint a reply cache superseded (spared by the anchor byte budget)
+        self._retry_anchor: int | None = (
+            None  # key of the prompt-end checkpoint a reply cache superseded (spared by the anchor byte budget)
+        )
         self._last_shared_keys: list[int] = []
         self._nbytes_memo: dict[int, tuple[weakref.ReferenceType[Any], int]] = {}
         self._anchors: dict[int, int] = {}  # retained superseded checkpoint -> length
@@ -3247,6 +3302,10 @@ class YunshuAPCManager(APCManager):
         self.observation.reason = "memory_pressure"
         self._headroom_memo = None
         self._storing = retain_bytes > 0
+        if retain_bytes > 0 and _NO_ALLOCATION.get():
+            allocation_bytes = (
+                0  # the buffers exist already: no new allocation to find room for
+            )
         try:
             if self._anchors:
                 self._headroom_memo = self._memory_headroom()

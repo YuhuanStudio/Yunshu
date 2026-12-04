@@ -214,3 +214,11 @@ def test_bf16_table_loads_to_memory_and_refuses_explicit_ssd(tmp_path, monkeypat
     monkeypatch.setattr(settings, "get", lambda k, *a: "ssd")
     with pytest.raises(ValueError, match="bf16"):
         ple_ssd.external_ple(config, tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _ssd_by_default(monkeypatch):
+    """These tests are about the SSD choices: the resident-table budget check (its own tests are in test_ple_prepare.py) says no."""
+    from yunshu_engine.arch.qwen4 import ple_ssd as _ple_ssd
+
+    monkeypatch.setattr(_ple_ssd, "resident_fit", lambda path, config: (False, "test"))

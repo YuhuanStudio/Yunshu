@@ -37,8 +37,8 @@ target = ["server"]
 requires = ["chat"]
 est_s = 10
 step = [
-  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, prompt_cache_key = "verify-key", prompt_cache_retention = "in_memory"}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
-  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, stream = true, prompt_cache_key = "verify-key", prompt_cache_retention = "in_memory"}, expect = [{status = 200}, {json = "done", eq = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, chat_template_kwargs = {enable_thinking = false}, prompt_cache_key = "verify-key", prompt_cache_retention = "in_memory"}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, chat_template_kwargs = {enable_thinking = false}, stream = true, prompt_cache_key = "verify-key", prompt_cache_retention = "in_memory"}, expect = [{status = 200}, {json = "done", eq = true}]},
 ]
 
 [cell.api_responses_prompt_cache_background]
@@ -64,8 +64,8 @@ target = ["server"]
 requires = ["chat"]
 est_s = 10
 step = [
-  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 8, temperature = 0, messages = [{role = "user", content = [{type = "text", text = "Reference text to cache.", prompt_cache_breakpoint = {type = "ephemeral"}}, {type = "text", text = "Say hi."}]}]}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
-  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", max_tokens = 8, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "text", text = "Reference text to cache.", prompt_cache_breakpoint = {type = "ephemeral"}}, {type = "text", text = "Say hi."}]}]}, expect = [{status = 200}, {json = "done", eq = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 8, temperature = 0, chat_template_kwargs = {enable_thinking = false}, messages = [{role = "user", content = [{type = "text", text = "Reference text to cache.", prompt_cache_breakpoint = {type = "ephemeral"}}, {type = "text", text = "Say hi."}]}]}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", max_tokens = 8, temperature = 0, chat_template_kwargs = {enable_thinking = false}, stream = true, messages = [{role = "user", content = [{type = "text", text = "Reference text to cache.", prompt_cache_breakpoint = {type = "ephemeral"}}, {type = "text", text = "Say hi."}]}]}, expect = [{status = 200}, {json = "done", eq = true}]},
 ]
 
 [cell.api_chat_prompt_logprobs_stream]
@@ -103,8 +103,8 @@ requires = ["chat"]
 est_s = 15
 step = [
   {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "codeword.txt", content = "The codeword is BLUE.", type = "text/plain"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {fid = "id"}},
-  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 8, temperature = 0, messages = [{role = "user", content = [{type = "file", file = {file_id = "${fid}"}}, {type = "text", text = "What is the codeword?"}]}]}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}, {json = "usage.prompt_tokens", gt = 0}]},
-  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", max_tokens = 8, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "file", file = {file_id = "${fid}"}}, {type = "text", text = "What is the codeword?"}]}]}, expect = [{status = 200}, {json = "done", eq = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 8, temperature = 0, chat_template_kwargs = {enable_thinking = false}, messages = [{role = "user", content = [{type = "file", file = {file_id = "${fid}"}}, {type = "text", text = "What is the codeword?"}]}]}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}, {json = "usage.prompt_tokens", gt = 0}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", max_tokens = 8, temperature = 0, chat_template_kwargs = {enable_thinking = false}, stream = true, messages = [{role = "user", content = [{type = "file", file = {file_id = "${fid}"}}, {type = "text", text = "What is the codeword?"}]}]}, expect = [{status = 200}, {json = "done", eq = true}]},
 ]
 
 [cell.api_chat_image_stream]

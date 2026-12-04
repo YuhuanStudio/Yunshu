@@ -24,6 +24,7 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         self._ple_scales: dict = {}
         self._mtp_weights: dict | None = None
         self._direct_norms = False
+        self._config: dict | None = None
 
     def before_load(self, config: dict) -> None:
         # Only the op cap is raised (``max_ops_per_buffer``, applied by the engine with the user's setting
@@ -33,6 +34,64 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.arch.qwen4.config_gate import normalize_config
 
         normalize_config(config)
+        self._config = config
+
+    def loader_config(self, config: dict) -> dict:
+        """mlx-vlm picks the model package, and its vision tower checks the vision type, by ``model_type`` name; it ships none for
+        ``qwen4_moe`` (the official release, the ``qwen4_exp`` architecture). The copy handed to mlx-vlm names the implementing
+        package at the top and in the text / vision sub-configs; the checkpoint's own config and every family gate keep their names."""
+        from yunshu_engine.arch.qwen4 import family
+
+        def renamed(cfg: dict, suffix: str = "") -> dict:
+            name = cfg.get("model_type")
+            if not isinstance(name, str) or not name.endswith(suffix):
+                return cfg
+            base = name[: len(name) - len(suffix)] if suffix else name
+            module = family.module_of_type(base)
+            return cfg if module == base else {**cfg, "model_type": module + suffix}
+
+        out = renamed(config)
+        for key, suffix in (("text_config", "_text"), ("vision_config", "_vision")):
+            sub = config.get(key)
+            new = renamed(sub, suffix) if isinstance(sub, dict) else sub
+            if new is not sub:
+                if out is config:
+                    out = dict(config)
+                out[key] = new
+        return out
+
+    def prepare_dflash_drafter(self, drafter, lm, bits: int) -> None:
+        """The shared DFlash drafter preparation, plus how this family's drafter reads the target's hidden states (family.DRAFT_HIDDEN_REDUCTION)
+        for every capture site of the Flash-Next forward."""
+        from yunshu_engine.arch.qwen4 import family
+
+        super().prepare_dflash_drafter(drafter, lm, bits)
+        lm.model._yunshu_draft_reduction = family.draft_hidden_reduction(self._config)
+        logger.info("DFlash target hidden: %s", lm.model._yunshu_draft_reduction)
+
+    def tokenizer_dir(self, model_path):
+        """The release ships its tokenizer and processor as remote code (tiktoken, a Python chat encoder); the stock loaders get a
+        directory with a plain fast tokenizer and the processor settings instead (tokenizer_compat.ensure_frontend_dir). The preview
+        checkpoints are read as they are, except that one without tokenizer.json gets a tokenizer built from tiktoken.model."""
+        from pathlib import Path
+
+        from yunshu_engine.arch.qwen4 import family, tokenizer_compat
+
+        path = Path(model_path)
+        config = self._config or {}
+        model_type = config.get("model_type")
+        if (
+            isinstance(model_type, str)
+            and family.module_of_type(model_type) != model_type
+        ):
+            return tokenizer_compat.ensure_frontend_dir(
+                path, self.loader_config(config)
+            )
+        if (path / "tokenizer.json").is_file() or not (
+            path / "tiktoken.model"
+        ).is_file():
+            return model_path
+        return tokenizer_compat.ensure_tokenizer_dir(path)
 
     def check_weights(self, config: dict, weights: dict) -> None:
         from yunshu_engine.arch.qwen4.config_gate import check_ple_weights
@@ -234,6 +293,19 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
                 mx.eval(plan)
                 built += 1
         return built
+
+    def workspace_per_context_cap(self) -> int | None:
+        # The QSA indexer scores a chunk's rows in tiles of at most 256 MiB of fp32 scores (kernels/qsa_fused_select.py), so
+        # the prefill workspace stops growing at the short-context rate the admission probe fits (24,219 B per context
+        # token): measured beyond-KV peak of one cold prompt, checkpoint stores off, 2.23 / 2.72 / 3.45 GiB at 33K / 131K /
+        # 262K tokens = 5.6 KB per context token above 33K (docs/research/qwen4/prefill_peak_off3.json). 8 KB keeps margin.
+        return 8192
+
+    def prepare_tables(self, model) -> int:
+        # the resident PLE table becomes a few stacked tables, so its lookup needs no host sync mid-build
+        from yunshu_engine.arch.qwen4 import ple_device
+
+        return ple_device.stack_model(model.language_model)
 
     def release(self) -> None:
         self._mtp_weights = None

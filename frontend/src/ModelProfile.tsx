@@ -1,3 +1,4 @@
+import { tierText } from "./model-tier";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Skeleton } from "@yuhuanowo/yunui";
 import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
@@ -81,24 +82,6 @@ function NotReported() {
   );
 }
 
-function tierText(tier: string, label: string): string {
-  switch (tier) {
-    case "first_tier":
-      return t("models.profile.tier.first_tier");
-    case "tuned_family":
-      return t("models.profile.tier.tuned_family");
-    case "generic_text":
-      return t("models.profile.tier.generic_text");
-    case "generic_vision":
-      return t("models.profile.tier.generic_vision");
-    case "decisions":
-      return t("models.profile.tier.decisions");
-    case "other_modality":
-      return t("models.profile.tier.other_modality");
-    default:
-      return label || tier;
-  }
-}
 
 /** A row only a loaded engine can answer: say so instead of "not reported". */
 function whileLoaded(p: Profile): ReactNode {
@@ -283,7 +266,7 @@ export function ModelProfile({
           label={t("models.profile.row.tier")}
           mono={false}
           value={cell((p) =>
-            p.support ? tierText(p.support.tier, p.support.label) : <NotReported />,
+            p.support ? tierText(p.support.tier, p.support.label, p.support.family) : <NotReported />,
           )}
         />
         {textModel && (<>

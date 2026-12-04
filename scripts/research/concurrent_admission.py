@@ -38,7 +38,7 @@ def one(port, prompt, timeout):
             j = json.load(r)
             return 200, (j.get("usage") or {}).get("completion_tokens", 0), ""
     except urllib.error.HTTPError as e:
-        return e.code, 0, e.read().decode("utf-8", "replace")[:200]
+        return e.code, 0, e.read().decode("utf-8", "replace")[:2000]
     except Exception as e:  # noqa: BLE001
         return None, 0, repr(e)[:200]
 
@@ -75,6 +75,7 @@ def main():
             )
         )
         peak = ((mem.get("mlx") or {}).get("peak_bytes") or 0) / GIB
+        print("memory", json.dumps(mem)[:4000], flush=True)
         print("results", res, flush=True)
         print("metal_peak_gib", round(peak, 2), flush=True)
         bad = [

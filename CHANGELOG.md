@@ -113,6 +113,11 @@ patch release collects them.
 
 ### Added
 
+- The official Qwen4-35B-A3B (`qwen4_moe`, mlx-community oQ4e-mtp) is served as a first-tier model on the Flash-Next layer: its
+  kernels, MTP speculation, exact prefix cache and image input. The tokenizer (built from `tiktoken.model`) and the official Python
+  chat protocol (effort rungs, tools, reasoning) run without remote code; the QSA sparse-prefill kernel now takes 16 heads as well as
+  24. The DFlash2 drafter and the dense `qwen4` variant are not supported yet. The console's model page names the family from the
+  architecture (Qwen4 / Qwen3.5) instead of the file name, with localized layer and drafter chips.
 - Models have a name, not just an id: `display_name` ("Gemma 4 E2B IT" for `gemma-4-e2b-it-4bit`), `developer` and `family_name` come from the id and `config.json` (override per id in `~/.yunshu/model_catalog.json`); `/v1/models`, `/v1/yunshu/models/local` and `/v1/yunshu/status` `models[]` carry them, and status also carries `parameters`, `quantization`, `input_modalities`, `output_modalities` and `context_length`, so the console shows name + id + icon without re-deriving anything.
 - The console shows what memory admission and idle return did: verdicts per request (admitted / held / refused), 503
   `memory_busy` refusals with the last reason, the KV the LLM runner admitted but has not allocated, the restore pool

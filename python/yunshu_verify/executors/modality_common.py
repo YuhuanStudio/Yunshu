@@ -1,6 +1,16 @@
 """Constants shared by the modality mode modules."""
 
-MODES = ("embeddings", "scoring", "rerank", "tts", "asr", "ocr", "image", "roundtrip", "idle_return")
+MODES = (
+    "embeddings",
+    "scoring",
+    "rerank",
+    "tts",
+    "asr",
+    "ocr",
+    "image",
+    "roundtrip",
+    "idle_return",
+)
 PHRASE = "The quick brown fox jumps over the lazy dog near the old stone bridge."
 ROUNDTRIP_PHRASES = [
     "The quick brown fox jumps over the lazy dog.",

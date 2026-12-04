@@ -532,8 +532,14 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     idle = snapshot(ctx)
     unowned, top = census_unowned_gib(ctx)
     other_growth = (idle["other"] - base["other"]) / GIB
-    owned_growth = max(0, idle["retained"] - base["retained"])
-    excess = (idle["active"] - base["active"] - owned_growth) / GIB
+    # Active memory no owner claims at idle (the ledger's own remainder), not growth over a baseline snapshot: a baseline taken
+    # while named owners (the prefix cache) claimed bytes that were not Metal-active yet reads low, and the later move of those
+    # same bytes into Metal looked like a 10 GiB leak (229K rung, owners 63.8 GiB at both ends, active 54.05 then 64.67).
+    named_idle = sum(v for k, v in idle["owners"].items() if k != "other")
+    named_base = sum(v for k, v in base["owners"].items() if k != "other")
+    owners_over_active_gib = max(0, named_idle - idle["active"]) / GIB
+    base_owners_over_active_gib = max(0, named_base - base["active"]) / GIB
+    excess = other_growth  # active bytes no owner claims, grown since the baseline
     cache_growth = (idle["cache"] - base["cache"]) / GIB
     if unowned > float(k["unowned_gib"]):
         bad.append(
@@ -589,6 +595,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         baseline_cache_gib=round(base["cache"] / GIB, 2),
         idle_cache_gib=round(idle["cache"] / GIB, 2),
         idle_excess_gib=round(excess, 2),
+        owners_over_active_gib=round(owners_over_active_gib, 2),
+        baseline_owners_over_active_gib=round(base_owners_over_active_gib, 2),
         unowned_census_gib=round(unowned, 2),
         unowned_ledger_growth_gib=round(other_growth, 2),
         followup_footprint_growth_gib=round(follow_growth, 2),

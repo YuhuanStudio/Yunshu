@@ -7,7 +7,7 @@
 Mac 上的一个本地进程，通过 MLX 在设备端运行：对话与视觉模型、语音、embeddings 与图像，
 经由 OpenAI、Anthropic、Gemini、Ollama、MCP 与 Realtime API 提供，另有本地网页 console。
 为低延迟而设计：首字快、无损推测解码，并重用已经算过的前缀。**Qwen3.8-27B** 与
-**Qwen3.8-Flash-Next** 是两个第一梯队的调校模型；优先在 128 GB 的 M5 Max 上开发与测量。
+**Qwen3.8-Flash-Next** 与官方 **Qwen4-35B-A3B** 是第一梯队的调校模型；优先在 128 GB 的 M5 Max 上开发与测量。
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
@@ -232,6 +232,17 @@ yunshu serve -m Jundot/Qwen3.8-27B-oQ4e-mtp
 
 装好草稿模型后，启动日志会显示 `Speculative decoding: dflash`；没装时由模型自带的 MTP 头产生草稿。
 `yunshu doctor -m <model>` 会回报选用的路径，以及这台 Mac 的内存是否放得下。
+
+### Qwen4-35B-A3B (official release)
+
+```bash runnable
+yunshu pull mlx-community/Qwen4-35B-A3B-oQ4e-mtp      # 35 GB on disk
+yunshu serve -m mlx-community/Qwen4-35B-A3B-oQ4e-mtp
+```
+
+官方 Qwen4 发行版（`qwen4_moe`）就是 Flash-Next 架构，使用同一个 layer、kernel、MTP 推测解码与精确前缀缓存。
+它的 tokenizer 与聊天协议在上游是远程代码；云枢直接用 checkpoint 内的 `tiktoken.model` 建出 tokenizer，并自行渲染官方的 Python 聊天协议，
+所以不需要 `--trust-remote-code`。支持图片输入；DFlash2 草稿模型与稠密 `qwen4` 变体尚未支持。
 
 ### Qwen3.8-Flash-Next
 

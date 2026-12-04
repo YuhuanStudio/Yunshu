@@ -147,6 +147,13 @@ PROFILES: dict[str, dict] = {
 PROFILES["glm5_mtp"] = {
     **{k: v for k, v in PROFILES["glm5"].items() if k != "ignore"},
 }
+# the official Qwen4-35B-A3B release (model_type qwen4_moe): the Flash-Next architecture with 16 heads and hc_lowrank 256; the shipped
+# tokenizer files (tiktoken.model, no tokenizer.json) are copied, so the tiny checkpoint exercises tokenizer_dir and the chat encoder
+PROFILES["qwen4_moe"] = {
+    **PROFILES["flashnext"],
+    "source": str(paths.MODELS_PRIMARY) + "/mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+    "text": {**PROFILES["flashnext"]["text"], "ngram_vocab_size_base": 40000},
+}
 PROFILES["flashnext_idx8"] = {
     **PROFILES["flashnext"],
     "text": {**PROFILES["flashnext"]["text"], "indexer_n_heads": 8},
@@ -317,11 +324,15 @@ def _make_model(cfg: dict):
     """The real mlx-vlm model class built from a (tiny) config; a flat text-only config has no sub-configs to resolve."""
     from mlx_vlm.utils import get_model_and_args, update_module_configs
 
-    model_class, _ = get_model_and_args(config=copy.deepcopy(cfg))
-    mc = model_class.ModelConfig.from_dict(copy.deepcopy(cfg))
-    if "text_config" in cfg:
+    from yunshu_engine.arch import registry
+
+    # the family's own hooks name the package a release type runs on (qwen4_moe -> the qwen4_exp package), as the engine's loader does
+    built = registry.load_hooks(cfg).loader_config(copy.deepcopy(cfg))
+    model_class, _ = get_model_and_args(config=copy.deepcopy(built))
+    mc = model_class.ModelConfig.from_dict(copy.deepcopy(built))
+    if "text_config" in built:
         mc = update_module_configs(
-            mc, model_class, cfg, ["text", "vision", "perceiver", "projector", "audio"]
+            mc, model_class, built, ["text", "vision", "perceiver", "projector", "audio"]
         )
     return model_class.Model(mc)
 

@@ -135,3 +135,31 @@ def test_vendor_json_pins_the_upstream_sources():
         assert digest == e["source_sha256"], (
             f"upstream {e['symbol']} changed: review the patch"
         )
+
+
+def test_row_tile_bounds_the_scores_at_any_context():
+    assert qfs.row_tile(4, 8192) >= 2048  # a 32K context: all 2048 rows at once
+    assert qfs.row_tile(4, 16384) == 1024
+    assert qfs.row_tile(4, 65536) == 256  # 262K
+    assert qfs.row_tile(4, 262144) == qfs.MIN_TILE_ROWS  # 1M: the floor
+
+
+@pytest.mark.parametrize("rows", [1, 255, 256, 257, 700])
+def test_tiled_scoring_picks_what_one_matmul_picks(rows, monkeypatch):
+    """select_tiled scores a few rows at a time: the picks equal the untiled matmul + select_blocks for any row count."""
+    monkeypatch.setattr(
+        qfs, "TILE_BYTES", 4 * 1500 * 4 * 128
+    )  # 128-row tiles for these shapes
+    rng = np.random.default_rng(rows)
+    head_dim, blocks = 128, 1500
+    query = mx.array(rng.normal(size=(1, HI, rows, head_dim)).astype(np.float32))
+    keys = mx.array(rng.normal(size=(1, 1, blocks, head_dim)).astype(np.float32))
+    complete = mx.array(
+        (np.arange(rows, dtype=np.int32) * 2 + 600).clip(0, blocks)[None]
+    )
+    scores = query @ keys.astype(mx.float32).transpose(0, 1, 3, 2)
+    want = qfs.select_blocks(scores, complete, TOPK, DIVISOR)
+    got = qfs.select_tiled(query, keys, complete, TOPK, DIVISOR)
+    mx.eval(want, got)
+    assert np.array_equal(np.array(want), np.array(got))
+    assert qfs.is_sorted(got)

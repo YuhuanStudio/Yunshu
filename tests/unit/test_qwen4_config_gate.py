@@ -84,8 +84,19 @@ def test_head_grouping_and_kernel_shape_notes():
         cg.normalize_config(cfg(num_attention_heads=25))
     notes = cg.normalize_config(cfg(num_attention_heads=48, indexer_budget=1024))
     assert any(
-        "num_attention_heads=48 (kernel 24)" in n
+        "num_attention_heads=48 (kernel 16/24)" in n
         and "indexer_budget=1024 (kernel 2048)" in n
+        for n in notes
+    )
+
+
+def test_both_kernel_head_counts_are_silent_and_other_counts_note():
+    for heads in (16, 24):
+        assert cg.normalize_config(cfg(num_attention_heads=heads)) == []
+    notes = cg.normalize_config(cfg(num_attention_heads=20))
+    assert any(
+        "fused QSA prefill/decode kernels are shaped for other values" in n
+        and "num_attention_heads=20" in n
         for n in notes
     )
 

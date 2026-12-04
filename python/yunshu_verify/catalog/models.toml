@@ -1,7 +1,7 @@
 # Model catalog: one [[model]] per checkpoint the verification system knows. Data, not code.
 # Sources: docs/guides/MODEL_SUPPORT.md (receipts, omni table), scripts/release/local.env.example (gate families),
 # the M3 helper allowlist in docs/guides/VERIFICATION.md. Traits that drive cell selection are added with the executors that read
-# them: chat, vision, and parallel_tools (the model is expected to emit several tool calls in one turn).
+# them: chat, vision, parallel_tools (the model is expected to emit several tool calls in one turn) and parallel_tools_thinking (the same, only with thinking on).
 #   engine  = ModelType name in python/yunshu_engine/model_manager.py
 #   family  = arch family / model_type the checkpoint runs as
 #   devices = where correctness / timing runs; "m3" only for the helper allowlist (lead decides additions)
@@ -235,6 +235,17 @@ dir = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
 traits = ["chat", "vision", "parallel_tools", "ple_prepare", "flash_next", "expert_stream", "wired_big", "apc_host", "restart_host", "constrained"]
 nightly = true
 note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e are supported alternatives"
+
+[[model]]
+id = "qwen4-35b-a3b-oq4e-mtp"
+name = "mlx-community/Qwen4-35B-A3B-oQ4e-mtp"
+engine = "VLM"
+family = "qwen4_moe"
+devices = ["m5"]
+dir = "mlx-community/Qwen4-35B-A3B-oQ4e-mtp"
+traits = ["chat", "vision", "constrained", "parallel_tools_thinking", "ple_prepare", "flash_next", "mtp_weights", "apc_host", "restart_host"]  # parallel_tools_thinking: two calls in one turn only with thinking on (measured 12-04: thinking off answers one call per turn)
+mem_gb = 57  # measured peak 53.6 GB in the speed cells (q4moe-speed, 128K interleave, APC on) + 3: twice that exceeds the resident ceiling, so the paired speed arms alternate one server at a time (two resident servers peaked at 105.8 GB with 3.9 GB swap in q4moe-dflash3)
+note = "the official Qwen4-35B-A3B release (qwen4_moe, the Flash-Next architecture: 16 heads, hc_lowrank 256): 35 GB oQ4e with the MTP head; tokenizer and processor are remote code upstream, the engine builds them from tiktoken.model; dense qwen4 and the RadixArk DFlash2 drafter are follow-ups"
 
 [[model]]
 id = "qwen3.5-35b-a3b-4bit"

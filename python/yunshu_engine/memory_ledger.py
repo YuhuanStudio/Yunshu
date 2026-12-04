@@ -350,9 +350,7 @@ class MemoryLedger:
     def _reclaimable_total(self) -> int:
         return self.reclaimable_bytes()
 
-    def register_committed_source(
-        self, owner: str, nbytes: Callable[[], int]
-    ) -> None:
+    def register_committed_source(self, owner: str, nbytes: Callable[[], int]) -> None:
         """A host that does its own estimate-based admission (the LLM runner) reports, live, the part of its
         admitted requests that has not been materialized yet, so every other host's admission counts it as taken."""
         with self._lock:
@@ -410,6 +408,21 @@ class MemoryLedger:
             if decision.refuse:
                 self.refusals += 1
         return decision
+
+    def would_refuse(
+        self,
+        estimate: int,
+        committed: int,
+        any_active: bool,
+        host: HostAdmission | None = None,
+    ) -> bool:
+        """Whether ``judge`` would refuse this estimate now, without counting a verdict (a request that may drop an optional part of its
+        estimate asks before it judges)."""
+        return bool(
+            (host or self.admission())
+            .decide(int(estimate), committed, any_active)
+            .refuse
+        )
 
     def pressure_refusal(self, in_flight: int) -> float | None:
         """The pressure ratio when a new generation request must be refused (503) for it, else None: the
@@ -592,7 +605,9 @@ class MemoryLedger:
                 self._idle = IdleMemory(submit, self.busy)
             return self._idle
 
-    def register_idle_releaser(self, owner: str, release: Callable[[], int | None]) -> None:
+    def register_idle_releaser(
+        self, owner: str, release: Callable[[], int | None]
+    ) -> None:
         """The engine-level idle service: every engine (LLM runner, image, speech, embedding ...) registers what it keeps for
         its next request only; the one idle trim runs it with the others, before the allocator pool is returned, counted per
         owner in :meth:`IdleMemory.counters`."""

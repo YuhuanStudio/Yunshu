@@ -7,7 +7,7 @@
 One local process on your Mac, running on-device via MLX: chat and vision models, speech, embeddings
 and images behind OpenAI, Anthropic, Gemini, Ollama, MCP and Realtime APIs, plus a local web console.
 Built for low latency: fast first token, lossless speculative decode, and prefix reuse that skips work
-you already paid for. **Qwen3.8-27B** and **Qwen3.8-Flash-Next** are the two first-tier tuned models;
+you already paid for. **Qwen3.8-27B**, **Qwen3.8-Flash-Next** and the official **Qwen4-35B-A3B** are the first-tier tuned models;
 developed and measured first on an M5 Max with 128 GB.
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
@@ -249,6 +249,18 @@ yunshu serve -m Jundot/Qwen3.8-27B-oQ4e-mtp
 With the drafter installed the startup log says `Speculative decoding: dflash`; without it the
 model's own MTP head drafts. `yunshu doctor -m <model>` reports the selected path and whether the
 model fits this Mac's memory.
+
+### Qwen4-35B-A3B (official release)
+
+```bash runnable
+yunshu pull mlx-community/Qwen4-35B-A3B-oQ4e-mtp      # 35 GB on disk
+yunshu serve -m mlx-community/Qwen4-35B-A3B-oQ4e-mtp
+```
+
+The official Qwen4 release (`qwen4_moe`) is the Flash-Next architecture, so it runs on the same layer, kernels, MTP
+speculation and exact prefix cache. Its tokenizer and chat protocol are remote code upstream; Yunshu builds the tokenizer from
+the checkpoint's `tiktoken.model` and renders the official Python chat protocol itself, so no `--trust-remote-code` is needed.
+Images work; the DFlash2 drafter and the dense `qwen4` variant are not supported yet.
 
 ### Qwen3.8-Flash-Next
 

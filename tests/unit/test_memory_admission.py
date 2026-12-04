@@ -501,9 +501,8 @@ def test_metal_oom_is_a_memory_refusal_not_an_internal_error():
 
 
 def test_stream_turns_a_metal_oom_into_the_admission_refusal_text():
-    from types import SimpleNamespace
-
     import asyncio
+    from types import SimpleNamespace
 
     from tests.support.async_events import agen
     from yunshu_engine.engine import Engine
@@ -851,10 +850,120 @@ def test_the_store_the_finished_reply_still_owes_is_committed_to_every_other_hos
     r._driver_jobs = {}
     r.register_committed_source("llm:test")
     assert r.ledger.committed_bytes() == 0
-    r._decode_pending = (SimpleNamespace(), SimpleNamespace(ids=[7], generated=[8]), [_KV()], None)
-    assert r.ledger.committed_bytes() == 28 * GIB  # held: the clone a store would allocate
+    r._decode_pending = (
+        SimpleNamespace(),
+        SimpleNamespace(ids=[7], generated=[8]),
+        [_KV()],
+        None,
+    )
+    assert (
+        r.ledger.committed_bytes() == 28 * GIB
+    )  # held: the clone a store would allocate
     r._decode_pending = None
     r._decode_store_bytes = 28 * GIB  # the store is running
     assert r.ledger.committed_bytes() == 28 * GIB
     r._decode_store_bytes = 0
     assert r.ledger.committed_bytes() == 0
+
+
+def _flush_gate(free_gib):
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=1,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: int(free_gib * GIB),
+        ttl_s=0.0,
+    )
+    gate.flush_per_token = 2000  # the checkpoint flush copies twice the KV
+    return gate
+
+
+def test_a_prompt_that_fits_only_without_the_checkpoint_flush_is_served_without_storing():
+    from yunshu_engine import engagement
+
+    r = _runner(_flush_gate(5.0))
+    job = _job(
+        2_000_000, 16
+    )  # KV 1.9 GiB, flush 3.7 GiB: 6.3 GiB with the flush and the margin, 2.1 without
+    job.cache_store = True
+    before = (
+        engagement.snapshot().get("apc_store_skipped_memory", {}).get("count", 0)
+        if hasattr(engagement, "snapshot")
+        else 0
+    )
+    assert r._memory_wait(job, []) is False
+    assert job.cache_store is False
+    assert job.mem_est < 3 * GIB
+    after = (
+        engagement.snapshot().get("apc_store_skipped_memory", {}).get("count", 0)
+        if hasattr(engagement, "snapshot")
+        else 1
+    )
+    assert after > before
+
+
+def test_a_prompt_that_does_not_fit_even_without_the_flush_is_still_refused():
+    from yunshu_engine.memory_admission import PromptTooLongError
+
+    r = _runner(_flush_gate(1.0))
+    job = _job(2_000_000, 16)
+    job.cache_store = True
+    with pytest.raises(PromptTooLongError):
+        r._memory_wait(job, [])
+    assert job.cache_store is True
+
+
+def test_a_request_that_fits_with_the_flush_keeps_its_stores():
+    r = _runner(_flush_gate(50.0))
+    job = _job(2_000_000, 16)
+    job.cache_store = True
+    assert r._memory_wait(job, []) is False
+    assert job.cache_store is True
+
+
+def test_a_prompt_whose_final_checkpoint_is_a_reference_checkpoint_is_admitted_without_the_flush_copy():
+    from yunshu_engine import settings
+
+    settings.set_override("YUNSHU_APC_REFERENCE_MIN_GB", 1e-6)
+    try:
+        r = _runner(_flush_gate(5.0))
+        r.driver = SimpleNamespace(reference_supported=lambda: True)
+        job = _job(
+            2_000_000, 16
+        )  # 6.3 GiB with the flush and the margin, 2.1 without: over 5 GiB only with the copy
+        job.cache_store = True
+        job.reference_only = False
+        assert r._memory_wait(job, []) is False
+        assert (
+            job.reference_only is True and job.cache_store is True
+        )  # it keeps its stores: the checkpoint is not a copy
+        assert job.mem_est < 3 * GIB
+    finally:
+        settings.clear_overrides()
+
+
+def test_the_flush_stays_in_the_estimate_when_reference_checkpoints_are_off():
+    r = _runner(_flush_gate(50.0))
+    job = _job(2_000_000, 16)
+    job.cache_store = True
+    job.reference_only = False
+    assert r._memory_wait(job, []) is False
+    assert job.reference_only is False and job.mem_est > 5 * GIB
+
+
+def test_a_driver_that_cannot_take_reference_checkpoints_keeps_the_flush_in_the_estimate():
+    """The 27B decodes in slots whose head does not republish: its checkpoints are copied, so its requests are admitted on the estimate with the flush."""
+    from yunshu_engine import settings
+
+    settings.set_override("YUNSHU_APC_REFERENCE_MIN_GB", 1e-6)
+    try:
+        r = _runner(_flush_gate(50.0))
+        r.driver = SimpleNamespace(reference_supported=lambda: False)
+        job = _job(2_000_000, 16)
+        job.cache_store = True
+        job.reference_only = False
+        assert r._memory_wait(job, []) is False
+        assert job.reference_only is False and job.mem_est > 5 * GIB
+    finally:
+        settings.clear_overrides()

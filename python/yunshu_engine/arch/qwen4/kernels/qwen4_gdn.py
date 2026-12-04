@@ -20,8 +20,6 @@ from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
-
 logger = logging.getLogger(__name__)
 
 MAX_ROWS = 8
@@ -75,15 +73,16 @@ def _build_plan(module: Any) -> Any:
         module.in_proj_b,
         module.in_proj_a,
     )
-    nk, nv, dk = GDNWindowRecurrence.GEOMETRIES[0]
+    dims = prework._gdn_dims(module)  # the layer's own geometry (preview 16 / 48 / 128, official release 16 / 32 / 128)
+    nk, nv, dk, hidden = dims.hk, dims.hv, dims.dk, dims.hidden
     sizes = (2 * nk * dk + nv * dk, nv * dk, nv, nv)
     out = module.out_proj
     if not (
         all(
-            prework._canonical_projection(lin, n, None)
+            prework._canonical_projection(lin, n, None, in_dim=hidden)
             for lin, n in zip(projections, sizes, strict=True)
         )
-        and prework._canonical_projection(out, 2560, None, in_dim=nv * dk)
+        and prework._canonical_projection(out, hidden, None, in_dim=nv * dk)
     ):
         return None
     in_rows = _split_in_rows(prework, projections)
@@ -131,7 +130,7 @@ def gated_delta(
     from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
 
     length = int(inputs.shape[1]) if getattr(inputs, "ndim", 0) == 3 else 0
-    row_ok = _row_ok(inputs, mask, cache)
+    row_ok = _row_ok(layer, inputs, mask, cache)
     plan = plan_for(layer) if row_ok else None
     if row_ok:
         if plan is not None:
@@ -163,17 +162,19 @@ def gated_delta(
     return original(verifier, layer, inputs, mask, cache)
 
 
-def _row_ok(inputs: Any, mask: Any, cache: Any) -> bool:
+def _row_ok(layer: Any, inputs: Any, mask: Any, cache: Any) -> bool:
     """The window of one row may take the fused verify plan (``gated_delta``'s gate); per call: it reads the row count, mask and cache state."""
     from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
 
     length = int(inputs.shape[1]) if getattr(inputs, "ndim", 0) == 3 else 0
+    dims = prework._gdn_dims(layer)
     return (
-        mask is None
+        dims is not None
+        and mask is None
         and cache is not None
         and getattr(cache, "lengths", None) is None
         and 1 <= length <= MAX_ROWS
-        and prework._qwen4_verify_state_eligible(inputs, cache)
+        and prework._qwen4_verify_state_eligible(inputs, cache, dims)
     )
 
 
@@ -205,7 +206,7 @@ def gated_delta_rows(
         plan is None
         or int(mixed.shape[1]) > QMV_ROWS
         or not all(
-            _row_ok(w, m, c) for w, m, c in zip(windows, masks, caches, strict=True)
+            _row_ok(layer, w, m, c) for w, m, c in zip(windows, masks, caches, strict=True)
         )
     ):
         parts = [

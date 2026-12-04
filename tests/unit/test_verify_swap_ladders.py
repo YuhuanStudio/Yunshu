@@ -97,3 +97,17 @@ def test_run_cell_judges_each_swap_kind_by_the_process_counter(
     assert out.status == expected
     if expected == "FAIL":
         assert "MiB" in out.reasons[0]
+
+
+def test_recall_number_finds_the_answer_anywhere_in_the_reply():
+    from yunshu_verify.executors.long_ladder import recall_number
+
+    assert recall_number("12652", 12652) == 12652
+    assert (
+        recall_number("I can determine the answer from the pattern: 12652.", 12652)
+        == 12652
+    )
+    assert (
+        recall_number("The shelf is 1807 and the volume is 12653", 12652) == 1807
+    )  # no match: the first integer
+    assert recall_number("I cannot tell", 12652) is None

@@ -40,3 +40,36 @@ def test_the_probe_result_is_read_from_the_log_the_gpuq_status_line_names(tmp_pa
     ok, got = family_census.judge(f"job: done rc=0 device=m5 missing_outputs=[] log={log}\n", 0)
     assert ok and got["positions"] == 151
     assert not family_census.judge("job: done rc=0 log=/nonexistent/x.log\n", 0)[0]
+
+
+def test_reference_attention_hook_takes_the_official_release_heads():
+    """First real kld_ref run on Qwen4-35B-A3B: 'ref not engaged' because the hook only took 24 query heads (the release has 16)."""
+    import mlx.core as mx
+    from scripts.kldcap import capture
+
+    kw = {"causal": True, "block_size": 4}
+    keys = mx.zeros((1, 2, 8, 256))
+    bi = mx.zeros((1, 8, 512), dtype=mx.int32)
+    for heads, ok in ((16, True), (24, True), (20, False), (12, False)):
+        q = mx.zeros((1, heads, 8, 256))
+        assert capture._eligible(q, keys, keys, bi, kw) is ok
+
+
+def test_capture_reads_the_tokenizer_the_engine_reads(tmp_path, monkeypatch):
+    import json
+
+    from scripts.kldcap import capture
+
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen4_moe", "text_config": {"model_type": "qwen4_moe_text"}}))
+    seen = {}
+
+    class Hooks:
+        def before_load(self, config):
+            seen["config"] = config
+
+        def tokenizer_dir(self, path):
+            return "/frontend"
+
+    monkeypatch.setattr("yunshu_engine.arch.registry.load_hooks", lambda config: Hooks())
+    assert capture.tokenizer_dir(str(tmp_path)) == "/frontend"
+    assert seen["config"]["model_type"] == "qwen4_moe"

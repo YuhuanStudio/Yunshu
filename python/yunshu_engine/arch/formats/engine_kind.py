@@ -182,6 +182,9 @@ def live_remap() -> dict[str, str]:
     global _LIVE_REMAP
     if _LIVE_REMAP is None:
         merged = dict(MODEL_TYPE_REMAP)
+        from yunshu_engine.arch.qwen4.family import QWEN4_MODULE_OF_TYPE
+
+        merged.update(QWEN4_MODULE_OF_TYPE)  # the official Qwen4 release runs on the preview's package
         for module in ("mlx_lm.utils", "mlx_vlm.utils"):
             try:
                 table = getattr(__import__(module, fromlist=["MODEL_REMAPPING"]), "MODEL_REMAPPING", None)

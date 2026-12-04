@@ -540,6 +540,18 @@ est_s = 60
 counters = ["lane_linear"]
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
 
+# The resident PLE table (the official Qwen4 checkpoint's 128 shards, stacked at load) is looked up on the device: one count per lookup call.
+[cell.engaged_ple_device_lookup]
+covers = ["feature:ple_device_lookup@batch", "feature:ple_device_lookup@arch:flashnext"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["flash_next"]
+tiers = ["release", "bringup"]
+est_s = 90
+counters = ["ple_device_lookup"]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
+
 [cell.engaged_ple_ssd_rows]
 covers = ["feature:ple_ssd_rows@batch", "feature:ple_ssd_rows@generic"]
 level = "L1"

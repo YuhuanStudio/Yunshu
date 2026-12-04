@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import functools
 import logging
+from typing import NamedTuple
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -414,6 +415,9 @@ def _qwen4_prefill_kernels():
 
 
 def _qwen4_prefill_eligible(module, inputs, mask, cache) -> bool:
+    dims = _gdn_dims(module)
+    if dims is None:
+        return False
     if (
         not _QWEN4_PREFILL_ENABLED
         or mask is not None
@@ -422,7 +426,7 @@ def _qwen4_prefill_eligible(module, inputs, mask, cache) -> bool:
         or inputs.ndim != 3
         or inputs.shape[0] != 1
         or inputs.shape[1] < _QWEN4_PREFILL_MIN_ROWS
-        or inputs.shape[2] != _QWEN4_HIDDEN_SIZE
+        or inputs.shape[2] != dims.hidden
         or inputs.dtype != mx.bfloat16
         or mx.default_device() != mx.gpu
         or len(getattr(cache, "cache", ())) != 2
@@ -435,13 +439,13 @@ def _qwen4_prefill_eligible(module, inputs, mask, cache) -> bool:
     conv_state, recurrent_state = cache[0], cache[1]
     if conv_state is not None and not (
         isinstance(conv_state, mx.array)
-        and conv_state.shape == (1, 3, 10240)
+        and conv_state.shape == (1, 3, dims.conv_dim)
         and conv_state.dtype == mx.bfloat16
     ):
         return False
     if recurrent_state is not None and not (
         isinstance(recurrent_state, mx.array)
-        and recurrent_state.shape == (1, 48, 128, 128)
+        and recurrent_state.shape == (1, *dims.state_shape)
         and recurrent_state.dtype == mx.float32
     ):
         return False
@@ -779,7 +783,39 @@ def configure_qwen4_decode(model, *, wide_projections: bool) -> None:
 
 _ALLOWED_BITS = frozenset({2, 3, 4, 5, 6, 8})
 _ALLOWED_GROUPS = frozenset({32, 64, 128})
-_QWEN4_HIDDEN_SIZE = 2560
+_QWEN4_HIDDEN_SIZE = 2560  # the preview's width; every gate below reads the layer's own width through _gdn_dims
+
+
+class _Dims(NamedTuple):
+    """The geometry of one GDN layer as the layer itself declares it (width, key / value heads, head dims): every gate, plan and
+    state-shape check derives from it, so a family on this block with other head counts or width needs no table entry."""
+
+    hidden: int
+    hk: int
+    hv: int
+    dk: int
+    dv: int
+
+    @property
+    def conv_dim(self) -> int:
+        return 2 * self.hk * self.dk + self.hv * self.dv
+
+    @property
+    def state_shape(self) -> tuple[int, int, int]:
+        return (self.hv, self.dv, self.dk)
+
+
+def _gdn_dims(module) -> _Dims | None:
+    """The layer's geometry, or None for an object that is not a GDN layer (the gates then refuse it)."""
+    if not all(hasattr(module, a) for a in ("hidden_size", "num_k_heads", "num_v_heads", "head_k_dim", "head_v_dim")):
+        return None
+    return _Dims(
+        int(module.hidden_size),
+        int(module.num_k_heads),
+        int(module.num_v_heads),
+        int(module.head_k_dim),
+        int(module.head_v_dim),
+    )
 
 
 def _qwen4_gdn_geometry_ok(module) -> bool:
@@ -787,7 +823,10 @@ def _qwen4_gdn_geometry_ok(module) -> bool:
 
     from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
 
-    conv_dim = 2 * 16 * 128 + 48 * 128
+    dims = _gdn_dims(module)
+    if dims is None:
+        return False
+    conv_dim = dims.conv_dim
     if (
         not gdn_flavor.is_flavor_class("qwen4", type(module))
         or module.training
@@ -808,16 +847,16 @@ def _qwen4_gdn_geometry_ok(module) -> bool:
         or conv.weight.dtype != mx.bfloat16
         or norm is None
         or getattr(norm, "activation", None) != "sigmoid"
-        or norm.weight.shape != (128,)
+        or norm.weight.shape != (dims.dv,)
         or norm.weight.dtype != mx.bfloat16
-        or module.A_log.shape != (48,)
+        or module.A_log.shape != (dims.hv,)
         or module.A_log.dtype != mx.bfloat16
-        or module.dt_bias.shape != (48,)
+        or module.dt_bias.shape != (dims.hv,)
         or module.dt_bias.dtype != mx.bfloat16
     )
 
 
-def _canonical_projection(linear, rows, signatures, in_dim=_QWEN4_HIDDEN_SIZE):
+def _canonical_projection(linear, rows, signatures, in_dim):
     # The q4 prefill routing reclasses these projections to a QuantizedLinear
     # subclass; the fused decode reads their packed storage, not their forward.
     if not isinstance(linear, nn.QuantizedLinear) or linear.mode != "affine":
@@ -849,7 +888,8 @@ def _qwen4_decode_static_check(module) -> bool:
 
     if not _qwen4_gdn_geometry_ok(module):
         return False
-    conv_dim = 2 * 16 * 128 + 48 * 128
+    dims = _gdn_dims(module)
+    conv_dim = dims.conv_dim
 
     # The shipped oQe allocation is intentionally mixed per tensor.  This
     # kernel begins after those projections, so accept only the exact
@@ -863,14 +903,15 @@ def _qwen4_decode_static_check(module) -> bool:
         module.in_proj_qkv,
         conv_dim,
         qkv_signatures,
+        in_dim=dims.hidden,
     ):
         return False
     for linear, rows in (
-        (module.in_proj_z, 48 * 128),
-        (module.in_proj_b, 48),
-        (module.in_proj_a, 48),
+        (module.in_proj_z, dims.hv * dims.dv),
+        (module.in_proj_b, dims.hv),
+        (module.in_proj_a, dims.hv),
     ):
-        if not _canonical_projection(linear, rows, aux_signatures):
+        if not _canonical_projection(linear, rows, aux_signatures, in_dim=dims.hidden):
             return False
 
     out = module.out_proj
@@ -881,9 +922,9 @@ def _qwen4_decode_static_check(module) -> bool:
     out_signatures = None if wide else {(5, 128)}
     return _canonical_projection(
         out,
-        _QWEN4_HIDDEN_SIZE,
+        dims.hidden,
         out_signatures,
-        in_dim=module.num_v_heads * module.head_v_dim,
+        in_dim=dims.hv * dims.dv,
     )
 
 
@@ -1037,11 +1078,12 @@ def _qwen4_decode_static_eligible(module) -> bool:
     return _qwen4_decode_static_check(module)
 
 
-def _qwen4_decode_state_eligible(inputs, cache) -> bool:
+def _qwen4_decode_state_eligible(inputs, cache, dims) -> bool:
     """One bf16 row against a canonical, unpadded conv and recurrent state."""
     if (
-        not isinstance(inputs, mx.array)
-        or inputs.shape != (1, 1, 2560)
+        dims is None
+        or not isinstance(inputs, mx.array)
+        or inputs.shape != (1, 1, dims.hidden)
         or inputs.dtype != mx.bfloat16
         or getattr(cache, "lengths", None) is not None
         or getattr(cache, "left_padding", None) is not None
@@ -1051,10 +1093,10 @@ def _qwen4_decode_state_eligible(inputs, cache) -> bool:
     recurrent_state = cache[1]
     return (
         isinstance(conv_state, mx.array)
-        and conv_state.shape == (1, 3, 10240)
+        and conv_state.shape == (1, 3, dims.conv_dim)
         and conv_state.dtype == mx.bfloat16
         and isinstance(recurrent_state, mx.array)
-        and recurrent_state.shape == (1, 48, 128, 128)
+        and recurrent_state.shape == (1, *dims.state_shape)
         and recurrent_state.dtype == mx.float32
     )
 
@@ -1106,11 +1148,12 @@ def _build_qwen4_verify_plan(module):
         module.in_proj_b,
         module.in_proj_a,
     )
-    rows = (2 * 16 * 128 + 48 * 128, 48 * 128, 48, 48)
+    dims = _gdn_dims(module)
+    rows = (dims.conv_dim, dims.hv * dims.dv, dims.hv, dims.hv)
     out = module.out_proj
     if not (
-        all(_canonical_projection(linear, n, None) for linear, n in zip(projections, rows))
-        and _canonical_projection(out, _QWEN4_HIDDEN_SIZE, None, in_dim=48 * 128)
+        all(_canonical_projection(linear, n, None, in_dim=dims.hidden) for linear, n in zip(projections, rows, strict=True))
+        and _canonical_projection(out, dims.hidden, None, in_dim=dims.hv * dims.dv)
     ):
         return None
     fused = _one_row_fused_projections(projections)
@@ -1165,13 +1208,15 @@ def _qwen4_verify_plan(module):
     return cached_per_module(module, "_omlx_qwen4_verify_plan", _build_qwen4_verify_plan)
 
 
-def _qwen4_verify_state_eligible(inputs, cache) -> bool:
+def _qwen4_verify_state_eligible(inputs, cache, dims) -> bool:
     """B1 bf16 rows against a canonical conv and recurrent state."""
+    if dims is None:
+        return False
     if not (
         isinstance(inputs, mx.array)
         and inputs.ndim == 3
         and inputs.shape[0] == 1
-        and inputs.shape[2] == _QWEN4_HIDDEN_SIZE
+        and inputs.shape[2] == dims.hidden
         and inputs.dtype == mx.bfloat16
     ):
         return False
@@ -1179,10 +1224,10 @@ def _qwen4_verify_state_eligible(inputs, cache) -> bool:
     recurrent_state = cache[1]
     return (
         isinstance(conv_state, mx.array)
-        and conv_state.shape == (1, 3, 10240)
+        and conv_state.shape == (1, 3, dims.conv_dim)
         and conv_state.dtype == mx.bfloat16
         and isinstance(recurrent_state, mx.array)
-        and recurrent_state.shape == (1, 48, 128, 128)
+        and recurrent_state.shape == (1, *dims.state_shape)
         and recurrent_state.dtype == mx.float32
     )
 
@@ -1254,15 +1299,17 @@ def _qwen4_state_after(
     )[3]
 
 
-def _qwen4_batch_decode_state_eligible(inputs, cache) -> bool:
+def _qwen4_batch_decode_state_eligible(inputs, cache, dims) -> bool:
     """2..16 bf16 one-token rows against canonical per-row conv and
     recurrent states, outside a speculative transaction."""
+    if dims is None:
+        return False
     if not (
         isinstance(inputs, mx.array)
         and inputs.ndim == 3
         and 2 <= inputs.shape[0] <= _QWEN4_BATCH_DECODE_MAX_ROWS
         and inputs.shape[1] == 1
-        and inputs.shape[2] == _QWEN4_HIDDEN_SIZE
+        and inputs.shape[2] == dims.hidden
         and inputs.dtype == mx.bfloat16
         and getattr(cache, "lengths", None) is None
         and not getattr(cache, "is_speculating", False)
@@ -1273,10 +1320,10 @@ def _qwen4_batch_decode_state_eligible(inputs, cache) -> bool:
     recurrent_state = cache[1]
     return (
         isinstance(conv_state, mx.array)
-        and conv_state.shape == (rows, 3, 10240)
+        and conv_state.shape == (rows, 3, dims.conv_dim)
         and conv_state.dtype == mx.bfloat16
         and isinstance(recurrent_state, mx.array)
-        and recurrent_state.shape == (rows, 48, 128, 128)
+        and recurrent_state.shape == (rows, *dims.state_shape)
         and recurrent_state.dtype == mx.float32
     )
 
@@ -1340,7 +1387,7 @@ def _qwen4_decode_dynamic_eligible(
         and gdn_sink is None
         and mask is None
         and cache is not None
-        and _qwen4_decode_state_eligible(inputs, cache)
+        and _qwen4_decode_state_eligible(inputs, cache, _gdn_dims(module))
         and _qwen4_decode_static_eligible(module)
     )
 
@@ -1465,9 +1512,10 @@ def apply_qwen35_gdn_prework_patch() -> bool:
         # below could not claim it.
         if _QWEN4_DECODE_PLAN_ENABLED and mask is None and cache is not None:
             plan = _qwen4_decode_plan(self)
-            if plan is not None and _qwen4_decode_state_eligible(inputs, cache):
+            dims = _gdn_dims(self)
+            if plan is not None and _qwen4_decode_state_eligible(inputs, cache, dims):
                 return qwen4_decode(self, plan, inputs, cache)
-            if plan is not None and _qwen4_batch_decode_state_eligible(inputs, cache):
+            if plan is not None and _qwen4_batch_decode_state_eligible(inputs, cache, dims):
                 return _qwen4_batch_decode(self, plan, inputs, cache)
         if _qwen4_prefill_eligible(self, inputs, mask, cache):
             return _qwen4_prefill(self, inputs, cache)
@@ -1552,7 +1600,7 @@ def apply_qwen35_gdn_prework_patch() -> bool:
             and cache.lengths is None
             and 1 <= length <= _QWEN4_VERIFY_MAX_ROWS
             and (length == 1 or is_row_exact_armed())
-            and _qwen4_verify_state_eligible(inputs, cache)
+            and _qwen4_verify_state_eligible(inputs, cache, _gdn_dims(layer))
         ):
             plan = _qwen4_verify_plan(layer)
             if plan is not None:
