@@ -13,6 +13,12 @@ pytest.importorskip("greenlet")
 from yunshu_engine.kernels import row_lockstep, window_rows  # noqa: E402
 
 
+def _marked(module):
+    """A projection of the language model as the generic layer builds it: flagged and owned per instance (``window_rows.mark``)."""
+    window_rows.mark(module)
+    return module
+
+
 @pytest.fixture(autouse=True)
 def _installed(monkeypatch):
     from yunshu_engine.blocks import linear as shared_linear
@@ -46,7 +52,7 @@ def _installed(monkeypatch):
 def _lin(
     n=16, k=128
 ):  # K < 16 N: the split-K stock GEMV is not repeated by the row kernel (row_lockstep.supported)
-    lin = nn.Linear(k, n, bias=False)
+    lin = _marked(nn.Linear(k, n, bias=False))
     lin.weight = lin.weight.astype(mx.bfloat16)
     return lin
 
@@ -63,7 +69,7 @@ def test_rows_park_and_share_one_call(_installed):
 
 
 def test_biased_projection_rows_park_and_share_one_call(_installed):
-    lin = nn.Linear(128, 16, bias=True)
+    lin = _marked(nn.Linear(128, 16, bias=True))
     lin.weight = lin.weight.astype(mx.bfloat16)
     lin.bias = lin.bias.astype(mx.bfloat16)
     xs = [mx.random.normal((1, 1, 128)).astype(mx.bfloat16) for _ in range(3)]
@@ -75,7 +81,7 @@ def test_biased_projection_rows_park_and_share_one_call(_installed):
 
 
 def test_a_float_bias_that_is_not_bf16_is_not_shared(_installed):
-    lin = nn.Linear(128, 16, bias=True)
+    lin = _marked(nn.Linear(128, 16, bias=True))
     lin.weight = lin.weight.astype(mx.bfloat16)  # the bias stays float32
     xs = [mx.random.normal((1, 1, 128)).astype(mx.bfloat16) for _ in range(2)]
     row_lockstep.run_rows([lambda x=x: lin(x) for x in xs])
@@ -132,7 +138,7 @@ def test_quantized_rows_park_and_share_one_call(_installed, monkeypatch):
         return mx.concatenate([module(xs[i : i + 1]) for i in range(xs.shape[0])])
 
     monkeypatch.setattr(row_lockstep, "_quantized_rows", fake_q)
-    q = nn.QuantizedLinear(256, 64, bias=False, group_size=64, bits=4)
+    q = _marked(nn.QuantizedLinear(256, 64, bias=False, group_size=64, bits=4))
     q.scales = q.scales.astype(mx.bfloat16)
     q.biases = q.biases.astype(mx.bfloat16)
     xs = [mx.random.normal((1, 1, 256)).astype(mx.bfloat16) for _ in range(3)]
@@ -155,9 +161,9 @@ def test_a_layout_the_row_exact_kernel_cannot_take_is_declined_and_counted(
     monkeypatch.setattr(
         row_lockstep, "_quantized_rows", lambda m, xs: pytest.fail("shared")
     )
-    q = nn.QuantizedLinear(
+    q = _marked(nn.QuantizedLinear(
         256, 64, bias=False, group_size=64, bits=2
-    )  # 2-bit: not in the kernel's bit widths
+    ))  # 2-bit: not in the kernel's bit widths
     q.scales = q.scales.astype(mx.bfloat16)
     q.biases = q.biases.astype(mx.bfloat16)
     xs = [mx.random.normal((1, 1, 256)).astype(mx.bfloat16) for _ in range(2)]
@@ -182,7 +188,7 @@ _GUARD_LAYOUTS = [
 def test_guard_no_decline_on_a_supported_layout(bits, group, k):
     """CI guard: every layout the row-exact kernel claims (affine 4/5/6/8 bit, group 32/64/128, K not 64/128) is eligible and
     never counted as declined; a change to either side that opens a gap fails here."""
-    q = nn.QuantizedLinear(k, 64, bias=False, group_size=group, bits=bits)
+    q = _marked(nn.QuantizedLinear(k, 64, bias=False, group_size=group, bits=bits))
     q.scales = q.scales.astype(mx.bfloat16)
     q.biases = q.biases.astype(mx.bfloat16)
     x = mx.zeros((1, 1, k), dtype=mx.bfloat16)
@@ -202,7 +208,7 @@ def test_load_hooks_register_the_real_quantized_providers(model_type, monkeypatc
 
     monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", None)
     monkeypatch.setattr(shared_linear, "_QUANTIZED_SUPPORTED", None)
-    q = nn.QuantizedLinear(512, 64, bias=False, group_size=64, bits=4)
+    q = _marked(nn.QuantizedLinear(512, 64, bias=False, group_size=64, bits=4))
     q.scales = q.scales.astype(mx.bfloat16)
     q.biases = q.biases.astype(mx.bfloat16)
     x = mx.zeros((1, 1, 512), dtype=mx.bfloat16)
@@ -224,7 +230,7 @@ def _switch_bank(module_path):
     q = lin.to_quantized(group_size=64, bits=4)
     q.scales = q.scales.astype(mx.bfloat16)
     q.biases = q.biases.astype(mx.bfloat16)
-    return q
+    return _marked(q)
 
 
 @pytest.mark.parametrize(
@@ -270,8 +276,8 @@ def test_quad_k_rows_share_through_the_registered_hooks(k, bits, group, monkeypa
     monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", None)
     monkeypatch.setattr(shared_linear, "_QUANTIZED_SUPPORTED", None)
     registry.load_hooks(None).register_shared_providers()
-    lin = nn.Linear(k, 96, bias=False)
-    q = nn.QuantizedLinear.from_linear(lin, group_size=group, bits=bits)
+    lin = _marked(nn.Linear(k, 96, bias=False))
+    q = _marked(nn.QuantizedLinear.from_linear(lin, group_size=group, bits=bits))
     q.set_dtype(mx.bfloat16)
     xs = [mx.random.normal((1, 1, k)).astype(mx.bfloat16) for _ in range(3)]
     ref = [q(x) for x in xs]
@@ -639,7 +645,7 @@ def test_a_park_carries_its_position_count_and_the_window_route_is_asked_only_fo
             self.parked_with.append(n)
             return "parked"
 
-    linear = nn.Linear(256, 256, bias=False)
+    linear = _marked(nn.Linear(256, 256, bias=False))
     linear.weight = linear.weight.astype(mx.bfloat16)
     asked = []
 

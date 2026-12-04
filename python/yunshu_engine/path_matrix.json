@@ -2842,7 +2842,8 @@
             "python/yunshu_engine/arch/qwen4/hooks.py",
             "GDNWindowRecurrence.install_cache_replay()"
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_kernels PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'qwen4_gdn_fused' on the real checkpoint)"
       },
       "draft_vocab": {
         "s": "engaged",
@@ -2933,7 +2934,8 @@
             "python/yunshu_engine/round_driver/driver.py",
             "row.force"
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_thinking_budget PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'thinking_budget' on the real checkpoint)"
       },
       "spec_under_concurrency": {
         "s": "engaged",
@@ -3007,7 +3009,8 @@
             "python/yunshu_engine/batch_runner.py",
             "def prepare_media"
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_media_image_plain PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'media_input' on the real checkpoint)"
       },
       "draft_family_coverage": {
         "s": "engaged",
@@ -3045,7 +3048,8 @@
             "python/yunshu_engine/slice_host.py",
             "ledger.drained()"
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_media_image_idle PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'idle_memory_return' on the real checkpoint)"
       },
       "cancel": {
         "s": "engaged",
@@ -3063,7 +3067,8 @@
             "python/yunshu_engine/engine_load.py",
             "install_parallel_reads("
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_ple_ssd_rows PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'ple_ssd_rows' on the real checkpoint)"
       },
       "lane_promotion": {
         "s": "na",
@@ -3081,7 +3086,8 @@
             "def _fused_steps"
           ]
         ],
-        "why": "hyper-connection kernels exist only for the qwen4_exp hyper-connection module layout (input_mix_weight_down/up + hc_norm); deepseek_v4 / glm5_next hyper-connections are a different layout (mHC) so no other family can take them. Eligibility is read from the modules (tf_hc_forward._plan), never from model_type."
+        "why": "hyper-connection kernels exist only for the qwen4_exp hyper-connection module layout (input_mix_weight_down/up + hc_norm); deepseek_v4 / glm5_next hyper-connections are a different layout (mHC) so no other family can take them. Eligibility is read from the modules (tf_hc_forward._plan), never from model_type.",
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_kernels PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'qwen4_fused_hc' on the real checkpoint)"
       },
       "next_turn_rehearsal": {
         "s": "na",
@@ -3094,7 +3100,8 @@
             "python/yunshu_engine/engine_load.py",
             "gc_policy.install("
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_gc_policy PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'gc_policy' on the real checkpoint)"
       },
       "docs_ask": {
         "s": "na",
@@ -3112,7 +3119,8 @@
             "adapt_messages"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "no Flash-Next cell ran it (20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp lists it N/A or has no counter): the engaged cell requires the dflash trait, which the Flash-Next catalog row does not carry, so it did not run on this checkpoint; shared batch-runner code on every layer; unit-tested shared code, the Flash-Next checkpoint is a plain driver row with the same runner"
       },
       "cache_store_opt_out": {
         "s": "engaged",
@@ -3126,7 +3134,8 @@
             "_store_off"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_cache_store_opt_out PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'cache_store_opt_out' on the real checkpoint)"
       },
       "empty_prompt_refusal": {
         "s": "engaged",
@@ -3136,7 +3145,8 @@
             "require_non_empty_prompt"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "no Flash-Next cell ran it (20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp lists it N/A or has no counter): the engaged cell requires the dflash trait, which the Flash-Next catalog row does not carry, so it did not run on this checkpoint; shared batch-runner code on every layer; unit-tested shared code, the Flash-Next checkpoint is a plain driver row with the same runner"
       },
       "fast_top_logprobs": {
         "s": "engaged",
@@ -3146,7 +3156,8 @@
             "top_logprobs_device"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_fast_top_logprobs PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'fast_top_logprobs' on the real checkpoint)"
       },
       "finite_state_publish": {
         "s": "engaged",
@@ -3156,7 +3167,8 @@
             "recurrent_state_finite"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "verify 20261202-165058-efa08f3a-fixpath8-fn-batchcells-qwen3.8-flash-next-oq2.5e-mtp cell engaged_finite_state_publish_batch PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, requires chat + apc_host, counter 'finite_state_publish' rose)"
       },
       "generation_suppress_default": {
         "s": "engaged",
@@ -3166,7 +3178,8 @@
             "_generation_suppress_ids"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "no Flash-Next cell ran it (20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp lists it N/A or has no counter): the engaged cell requires the dflash trait, which the Flash-Next catalog row does not carry, so it did not run on this checkpoint; shared batch-runner code on every layer; unit-tested shared code, the Flash-Next checkpoint is a plain driver row with the same runner"
       },
       "grammar_dead_end_isolation": {
         "s": "engaged",
@@ -3176,7 +3189,8 @@
             "GrammarDeadEndError"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "no Flash-Next cell ran it (20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp lists it N/A or has no counter): the engaged cell requires the dflash trait, which the Flash-Next catalog row does not carry, so it did not run on this checkpoint; shared batch-runner code on every layer; unit-tested shared code, the Flash-Next checkpoint is a plain driver row with the same runner"
       },
       "grammar_mask_fast": {
         "s": "engaged",
@@ -3186,7 +3200,8 @@
             "allowed_mask"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_grammar_mask_fast PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'grammar_mask_fast' on the real checkpoint)"
       },
       "grammar_prewarm": {
         "s": "engaged",
@@ -3196,7 +3211,8 @@
             "prewarm_for_engine(self)"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "verify 20261202-165058-efa08f3a-fixpath8-fn-batchcells-qwen3.8-flash-next-oq2.5e-mtp cell engaged_grammar_prewarm_batch PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, requires chat + constrained, counter 'grammar_prewarm' present)"
       },
       "one_token_greedy": {
         "s": "engaged",
@@ -3206,7 +3222,8 @@
             "effective_temperature("
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_one_token_greedy PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'one_token_greedy' on the real checkpoint)"
       },
       "pil_channels_last": {
         "s": "engaged",
@@ -3216,7 +3233,8 @@
             "install_image_fixes"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "no Flash-Next cell ran it (20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp lists it N/A or has no counter): the engaged cell requires the dflash trait, which the Flash-Next catalog row does not carry, so it did not run on this checkpoint; shared batch-runner code on every layer; unit-tested shared code, the Flash-Next checkpoint is a plain driver row with the same runner"
       },
       "sdpa_chunk_pre_nax": {
         "s": "engaged",
@@ -3226,7 +3244,8 @@
             "sdpa_chunk.install()"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "M1-M4 only (pre-NAX chunked SDPA), not observable on this M5; the install is model-independent and proved by engaged_sdpa_chunk_pre_nax on M3"
       },
       "special_token_text": {
         "s": "engaged",
@@ -3236,7 +3255,8 @@
             "neutralize_special_text"
           ]
         ],
-        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending",
+        "real_check": "no Flash-Next cell ran it (20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp lists it N/A or has no counter): the engaged cell requires the dflash trait, which the Flash-Next catalog row does not carry, so it did not run on this checkpoint; shared batch-runner code on every layer; unit-tested shared code, the Flash-Next checkpoint is a plain driver row with the same runner"
       },
       "ngram_spec": {
         "s": "na",
@@ -3288,7 +3308,8 @@
             "hold_wired_for_generation"
           ]
         ],
-        "why": "the runner's slice holds the limit for every driver layer, Flash-Next included"
+        "why": "the runner's slice holds the limit for every driver layer, Flash-Next included",
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_wired_and_stream PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'wired_limit_generation' on the real checkpoint)"
       },
       "expert_stream": {
         "s": "engaged",
@@ -3302,7 +3323,8 @@
             "python/yunshu_engine/engine_load.py",
             "expert_stream.attach("
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_kernels PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'expert_stream' on the real checkpoint)"
       },
       "text_on_driver": {
         "s": "na",
@@ -3337,7 +3359,8 @@
             "python/yunshu_engine/round_driver/driver.py",
             "pipelinable_only"
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_pipelined_masked_rows PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'pipelined_masked_rows' on the real checkpoint)"
       },
       "pipelined_sampled_rows": {
         "s": "engaged",
@@ -3347,7 +3370,8 @@
             "python/yunshu_engine/round_driver/driver.py",
             "pipelined_sampled_rows"
           ]
-        ]
+        ],
+        "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_pipelined_sampled_rows PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'pipelined_sampled_rows' on the real checkpoint)"
       },
       "fused_experts": {
         "s": "na",

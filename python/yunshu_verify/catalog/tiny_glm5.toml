@@ -6,6 +6,6 @@ engine = "VLM"
 family = "glm5_next"
 devices = ["m3", "m5"]
 dir = "tiny/glm5"
-traits = ["chat", "tiny", "apc_prefix", "layer_generic", "generic_layer", "routed_moe", "hyper_connection", "kv_int8"]
+traits = ["chat", "tiny", "apc_prefix", "layer_generic", "generic_layer", "routed_moe", "hyper_connection", "kv_int8", "constrained"]
 mem_gb = 6
 note = "T1: the real GLM-5.3 Flash classes and tensor layout (tinyckpt.py check_against_real); 8 layers, 16 experts, no MTP head (no key-compatible mlx-vlm class); structural identity checks, never quality or speed"

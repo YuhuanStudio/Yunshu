@@ -58,15 +58,7 @@ PU_IDS = {
 
 # python-relative "file::qualname" -> (mechanism, class, PU id, one-line reason)
 # class "b" = duplicate of the same math or contract; "c" = legacy or dead (no runtime caller).
-DUPLICATES: dict[str, tuple[str, str, str, str]] = {
-    # 4 linear
-    "yunshu_engine/kernels/window_rows.py::install": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "window row-exact call sites for generic windows: patches upstream's projection calls (QuantizedLinear / Linear __call__, the tied head, QuantizedSwitchLinear), sdpa and RotatingKVCache; the projection patches could become per-instance subclasses installed by window_rows.mark (design in modv2/HANDOFF W-FIX-PATH3), sdpa and RotatingKVCache stay patches (module function / upstream class)",
-    ),
-}
+DUPLICATES: dict[str, tuple[str, str, str, str]] = {}
 
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
@@ -363,10 +355,8 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 1
-BUDGET_BY_MECHANISM: dict[str, int] = {
-    "4 linear": 1,
-}
+BUDGET = 0
+BUDGET_BY_MECHANISM: dict[str, int] = {}
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).

@@ -187,7 +187,7 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 item = "feature:finite_state_publish@batch"
 cells = ["engaged_finite_state_publish_batch"]
 evidence = "real"
-models = ["qwen3.8-27b-oq4e-mtp"]
+models = ["qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:finite_state_publish@generic"
@@ -265,7 +265,7 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 item = "feature:grammar_prewarm@batch"
 cells = ["engaged_grammar_prewarm_batch"]
 evidence = "real"
-models = ["qwen3.8-27b-oq4e-mtp"]
+models = ["qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:grammar_prewarm@generic"
@@ -457,13 +457,13 @@ models = ["qwen3-omni-30b-a3b-instruct-4bit"]
 item = "feature:pipelined_masked_rows@batch"
 cells = ["engaged_pipelined_masked_rows"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16"]
+models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:pipelined_masked_rows@generic"
 cells = ["engaged_pipelined_masked_rows"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16"]
+models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:pipelined_masked_rows@image"
@@ -487,13 +487,13 @@ models = ["qwen3-omni-30b-a3b-instruct-4bit"]
 item = "feature:pipelined_sampled_rows@batch"
 cells = ["engaged_pipelined_sampled_rows"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit"]
+models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:pipelined_sampled_rows@generic"
 cells = ["engaged_pipelined_sampled_rows"]
 evidence = "real"
-models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit"]
+models = ["gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.8-flash-next-oq2.5e-mtp"]
 
 [[row]]
 item = "feature:pipelined_sampled_rows@image"

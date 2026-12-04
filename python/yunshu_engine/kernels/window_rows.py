@@ -1,6 +1,11 @@
 # Patches upstream mlx symbols (see vendor.json kind=patches; `just vendor-check` flags source changes)
 """Row-invariant projections and attention for short decode windows on the generic layer.
 
+The projection call sites (``QuantizedLinear`` / ``Linear`` ``__call__``, the tied head's ``as_linear``, ``QuantizedSwitchLinear``) are owned per
+instance: ``mark`` swaps each marked module of the language model to a subclass of its own class (``blocks.owned`` pattern, same ``__name__``) whose
+call routes through ``blocks.linear.window_route`` and falls through to the class's own call. Only the SDPA function and ``RotatingKVCache``
+(a module function and an upstream class with no per-instance seam) stay patches in ``install``.
+
 A speculative window (2..8 positions, one upstream call) must give each position the bits of the one-token
 decode call. Stock MLX picks a different kernel with the row count: ``quantized_matmul`` (qmv at one row,
 qmm above), ``x @ W.T`` (GEMV, GEMM), and the SDPA kernel with one query row versus T (probe 11-16, M3,
@@ -34,6 +39,7 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from ..blocks.owned import ClassSwaps
 from . import install_registry, row_lockstep
 from .patching import PatchSet
 
@@ -44,7 +50,9 @@ from .patching import PatchSet
 MAX_ROWS = 8
 _PATCHES = (
     PatchSet()
-)  # every upstream attribute install() rebinds; uninstall() restores them
+)  # every upstream attribute install() rebinds (sdpa, RotatingKVCache); uninstall() restores them
+_SWAPS = ClassSwaps()  # the modules mark() swapped to an owning subclass; uninstall() puts their own class back
+_CLASSES: dict[tuple[type, type], type] = {}
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
 
@@ -83,15 +91,149 @@ def window_if(rows: int) -> contextlib.AbstractContextManager[None]:
     return window() if rows > 1 else contextlib.nullcontext()
 
 
+def _routed(module: Any, x: mx.array, head: bool) -> bool:
+    from ..blocks import linear as route_table  # the router is read off the module at call time
+
+    return (
+        route_table.window_route(
+            _rows(x),
+            depth=_STATE["depth"],
+            marked=bool(getattr(module, _MARK, False)),
+            head=head,
+            max_rows=MAX_ROWS,
+        )
+        is not None
+    )
+
+
+class _QuantizedLinearRows:
+    """A marked ``QuantizedLinear``: the lockstep park or the row-exact window projection, else the class's own call."""
+
+    OWNED_BY = "kernels.window_rows"
+
+    def __call__(self, x: mx.array) -> mx.array:
+        shared = row_lockstep.intercept(self, self.weight, x, lambda: _routed(self, x, False))  # type: ignore[attr-defined]
+        if shared is not None:
+            return shared
+        if _routed(self, x, False):
+            return get_quantized_linear()(self, x)
+        return super().__call__(x)  # type: ignore[misc, no-any-return]
+
+
+class _LinearRows:
+    """A marked ``Linear`` (unquantized): the lockstep park or the float window projection, else the class's own call."""
+
+    OWNED_BY = "kernels.window_rows"
+
+    def __call__(self, x: mx.array) -> mx.array:
+        shared = row_lockstep.intercept(self, self.weight, x, lambda: _routed(self, x, False))  # type: ignore[attr-defined]
+        if shared is not None:
+            return shared
+        if _routed(self, x, False):
+            return _float_window(self, x, lambda r: nn.Linear.__call__(self, r))  # type: ignore[arg-type]
+        return super().__call__(x)  # type: ignore[misc, no-any-return]
+
+
+class _QuantizedEmbeddingRows:
+    """A marked ``QuantizedEmbedding``: the tied head as a row-exact quantized projection in a window, else the class's own ``as_linear``."""
+
+    OWNED_BY = "kernels.window_rows"
+
+    def as_linear(self, x: mx.array) -> mx.array:
+        if _routed(self, x, True):
+            return get_quantized_linear()(_head_view(self, nn.QuantizedEmbedding.as_linear), x)  # type: ignore[arg-type]
+        return super().as_linear(x)  # type: ignore[misc, no-any-return]
+
+
+class _EmbeddingRows:
+    """A marked ``Embedding`` (unquantized): the lockstep park or the float window head, else the class's own ``as_linear``."""
+
+    OWNED_BY = "kernels.window_rows"
+
+    def as_linear(self, x: mx.array) -> mx.array:
+        shared = row_lockstep.intercept(self, self.weight, x, lambda: _routed(self, x, True))  # type: ignore[attr-defined]
+        if shared is not None:
+            return shared
+        if _routed(self, x, True):
+            return _float_window(self, x, lambda r: nn.Embedding.as_linear(self, r))  # type: ignore[arg-type]
+        return super().as_linear(x)  # type: ignore[misc, no-any-return]
+
+
+class _SwitchRows:
+    """A routed-expert ``QuantizedSwitchLinear``: the lockstep park at the shared gather, else the class's own call."""
+
+    OWNED_BY = "kernels.window_rows"
+
+    def __call__(self, x: mx.array, indices: mx.array, sorted_indices: bool = False) -> mx.array:
+        shared = row_lockstep.intercept_switch(self, x, indices, sorted_indices)
+        if shared is not None:
+            return shared
+        return super().__call__(x, indices, sorted_indices)  # type: ignore[misc, no-any-return]
+
+
+def _switch_bases() -> list[type]:
+    """The ``QuantizedSwitchLinear`` classes of the packages the engine runs on (one of the two may be absent)."""
+    out: list[type] = []
+    for mod in ("mlx_vlm.models.switch_layers", "mlx_lm.models.switch_layers"):
+        with contextlib.suppress(ImportError):
+            out.append(importlib.import_module(mod).QuantizedSwitchLinear)
+    return out
+
+
+def _owned_by_window(mixin: type, own_class: type) -> type:
+    """The subclass of ``own_class`` (the module's current class) with ``mixin`` in front; same ``__name__`` / ``__module__``, and the
+    model's own class behind ``blocks.owned.base_class`` so every strict class gate keeps working."""
+    from ..blocks.owned import _base_attr, base_class
+
+    key = (own_class, mixin)
+    cls = _CLASSES.get(key)
+    if cls is None:
+        cls = _CLASSES[key] = type(
+            own_class.__name__,
+            (mixin, own_class),
+            {
+                "__module__": own_class.__module__,
+                "__qualname__": own_class.__qualname__,
+                _base_attr: base_class(own_class),
+            },
+        )
+    return cls
+
+
+def _own_call(module: Any, base: type, mixin: type, attr: str) -> bool:
+    """Swap ``module`` to the owning subclass when its class runs the base class's own ``attr`` (a subclass that overrides the call
+    computes something else, as before: the class-level patch it never reached). Idempotent."""
+    cls = type(module)
+    if issubclass(cls, mixin) or getattr(cls, attr) is not getattr(base, attr):
+        return False
+    _SWAPS.swap(module, _owned_by_window(mixin, cls))
+    install_registry.touched("kernels.window_rows")
+    return True
+
+
 def mark(language_model: Any) -> int:
-    """Flag every projection and embedding head of ``language_model``; return how many."""
+    """Flag every projection and embedding head of ``language_model`` (and swap each, with the routed-expert gathers, to its owning
+    subclass); return how many were flagged."""
     n = 0
+    switch = _switch_bases()
+    table = (
+        (nn.QuantizedLinear, _QuantizedLinearRows, "__call__"),
+        (nn.Linear, _LinearRows, "__call__"),
+        (nn.QuantizedEmbedding, _QuantizedEmbeddingRows, "as_linear"),
+        (nn.Embedding, _EmbeddingRows, "as_linear"),
+    )
     for _, module in getattr(language_model, "named_modules", lambda: [])():
-        if isinstance(
-            module, (nn.Linear, nn.QuantizedLinear, nn.Embedding, nn.QuantizedEmbedding)
-        ):
-            setattr(module, _MARK, True)
-            n += 1
+        for base, mixin, attr in table:
+            if isinstance(module, base):
+                setattr(module, _MARK, True)
+                _own_call(module, base, mixin, attr)
+                n += 1
+                break
+        else:
+            for base in switch:
+                if isinstance(module, base):
+                    _own_call(module, base, _SwitchRows, "__call__")
+                    break
     return n
 
 
@@ -171,31 +313,10 @@ def _slice_mask(mask: Any, i: int, t: int, s: int, s_i: int) -> Any:
 
 
 def install() -> bool:
-    """Patch the layer calls once (chained over whatever is installed); False when already patched."""
+    """Patch the SDPA function and ``RotatingKVCache`` once (chained over whatever is installed); False when already patched. The
+    projection call sites are not patched: ``mark`` owns them per instance."""
     if _STATE["installed"]:
         return True
-    from mlx.nn.layers.quantized import QuantizedEmbedding, QuantizedLinear
-
-    from ..blocks import (
-        linear as route_table,
-    )  # once, not per call: the router is read off the module at call time
-
-    def routed(module: Any, x: mx.array, head: bool) -> bool:
-        return (
-            route_table.window_route(
-                _rows(x),
-                depth=_STATE["depth"],
-                marked=bool(getattr(module, _MARK, False)),
-                head=head,
-                max_rows=MAX_ROWS,
-            )
-            is not None
-        )
-
-    stock_qlinear = QuantizedLinear.__call__
-    stock_linear = nn.Linear.__call__
-    stock_qhead = QuantizedEmbedding.as_linear
-    stock_head = nn.Embedding.as_linear
     stock_sdpa = mx.fast.scaled_dot_product_attention
     from mlx_vlm.models.cache import RotatingKVCache
 
@@ -233,35 +354,6 @@ def install() -> bool:
             return k_all, v_all
         return stock_rotating(self, keys, values)
 
-    def qlinear_call(self: Any, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x, lambda: routed(self, x, False))
-        if shared is not None:
-            return shared
-        if routed(self, x, False):
-            return get_quantized_linear()(self, x)
-        return stock_qlinear(self, x)  # type: ignore[no-any-return]
-
-    def linear_call(self: Any, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x, lambda: routed(self, x, False))
-        if shared is not None:
-            return shared
-        if routed(self, x, False):
-            return _float_window(self, x, lambda r: stock_linear(self, r))
-        return stock_linear(self, x)  # type: ignore[no-any-return]
-
-    def qhead_as_linear(self: Any, x: mx.array) -> mx.array:
-        if routed(self, x, True):
-            return get_quantized_linear()(_head_view(self, stock_qhead), x)  # type: ignore[arg-type]
-        return stock_qhead(self, x)  # type: ignore[no-any-return]
-
-    def head_as_linear(self: Any, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x, lambda: routed(self, x, True))
-        if shared is not None:
-            return shared
-        if routed(self, x, True):
-            return _float_window(self, x, lambda r: stock_head(self, r))
-        return stock_head(self, x)  # type: ignore[no-any-return]
-
     def sdpa(
         q: mx.array, k: mx.array, v: mx.array, *args: Any, **kwargs: Any
     ) -> mx.array:
@@ -296,34 +388,14 @@ def install() -> bool:
             )
         return mx.concatenate(outs, axis=2)
 
-    def patch_switch(cls: type) -> None:
-        stock = cls.__call__
-
-        def switch_call(
-            self: Any, x: mx.array, indices: mx.array, sorted_indices: bool = False
-        ) -> mx.array:
-            shared = row_lockstep.intercept_switch(self, x, indices, sorted_indices)
-            if shared is not None:
-                return shared
-            return stock(self, x, indices, sorted_indices)  # type: ignore[no-any-return]
-
-        _PATCHES.setattr(cls, "__call__", switch_call)
-
-    for mod in ("mlx_vlm.models.switch_layers", "mlx_lm.models.switch_layers"):
-        with contextlib.suppress(ImportError):  # one of the two packages may be absent
-            patch_switch(importlib.import_module(mod).QuantizedSwitchLinear)
     _PATCHES.setattr(RotatingKVCache, "update_and_fetch", rotating_update)
-    _PATCHES.setattr(QuantizedLinear, "__call__", qlinear_call)
-    _PATCHES.setattr(nn.Linear, "__call__", linear_call)
-    _PATCHES.setattr(QuantizedEmbedding, "as_linear", qhead_as_linear)
-    _PATCHES.setattr(nn.Embedding, "as_linear", head_as_linear)
     _PATCHES.setattr(mx.fast, "scaled_dot_product_attention", sdpa)
     _STATE["installed"] = True
     _STATE["stock"] = (
-        stock_qlinear,
-        stock_linear,
-        stock_qhead,
-        stock_head,
+        nn.QuantizedLinear.__call__,
+        nn.Linear.__call__,
+        nn.QuantizedEmbedding.as_linear,
+        nn.Embedding.as_linear,
         stock_sdpa,
         stock_rotating,
     )
@@ -331,7 +403,8 @@ def install() -> bool:
 
 
 def uninstall() -> None:
-    """Restore the calls installed over (tests)."""
+    """Restore the calls installed over and put the swapped modules' own classes back (tests)."""
+    _SWAPS.restore()
     if not _STATE["installed"]:
         return
     _STATE.pop("stock", None)
@@ -339,4 +412,4 @@ def uninstall() -> None:
     _STATE["installed"] = False
 
 
-install_registry.register("kernels.window_rows", uninstall, patches=_PATCHES)
+install_registry.register("kernels.window_rows", uninstall, patches=_PATCHES, active=_SWAPS.active)

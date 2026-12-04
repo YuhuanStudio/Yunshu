@@ -35,3 +35,16 @@ def test_the_two_layer_kinds_differ_in_the_capability_the_trait_follows():
 
     assert not registry.adapter("flash_next").caps.kv_int8
     assert registry.adapter("qwen3_5").caps.kv_int8
+
+
+# constrained decoding (llguidance token masks, jump-forward, the grammar prewarm) is a driver feature, not a layer one: the round driver declares
+# its ``guide`` pipeline blocker for every layer, so every chat row of the catalog serves guided rows
+def test_every_layer_serves_guided_rows_through_the_one_driver():
+    from yunshu_engine.round_driver import driver as dm
+
+    assert "guide" in dm.PIPELINE_BLOCKERS
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda r: r["id"])
+def test_constrained_trait_is_on_every_chat_row(row):
+    assert "constrained" in row["traits"], row["id"]

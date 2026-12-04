@@ -26,7 +26,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-27B-oQ4e-mtp"
-traits = ["chat", "vision", "video", "parallel_tools", "mtp_weights", "image_apc", "dflash", "nax_prefill", "apc_host", "restart_host", "kv_int8"]  # mtp_weights: the head is in the checkpoint (YUNSHU_DRAFT=mtp forces it); mtp_head is for entries whose DEFAULT drafting is the head
+traits = ["chat", "vision", "video", "parallel_tools", "mtp_weights", "image_apc", "dflash", "nax_prefill", "apc_host", "restart_host", "kv_int8", "constrained"]  # mtp_weights: the head is in the checkpoint (YUNSHU_DRAFT=mtp forces it); mtp_head is for entries whose DEFAULT drafting is the head
 nightly = true
 mem_gb = 46  # measured verify-job peak 42.8 GB against the size-formula reservation 27; ceil(peak + 3)
 note = "first fully tuned model; MTP head and DFlash2 drafter"
@@ -38,7 +38,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
 dir = "TensorFold/Qwen3.8-27B-MLX-4bit"
-traits = ["chat", "kv_int8"]
+traits = ["chat", "kv_int8", "constrained"]
 
 [[model]]
 id = "qwen3.8-27b-4bit-kapitsa"
@@ -47,7 +47,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
 dir = "kapitsa/models/qwen3.8-27b-4bit"
-traits = ["chat", "kv_int8"]
+traits = ["chat", "kv_int8", "constrained"]
 
 [[model]]
 id = "openjev-mlx-4bit"
@@ -56,7 +56,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
 dir = "OpenJev/openjev-MLX-4bit"
-traits = ["chat", "kv_int8"]
+traits = ["chat", "kv_int8", "constrained"]
 
 [[model]]
 id = "qwen3.5-9b-mlx-4bit"
@@ -67,7 +67,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-9B-MLX-4bit"
-traits = ["chat", "vision", "video", "parallel_tools", "mtp_head", "mtp_weights", "image_apc", "apc_host", "kv_int8"]  # mtp_head: the checkpoint ships mtp-weights.safetensors, so rows draft by default (a drafting variant of the prefix cache)
+traits = ["chat", "vision", "video", "parallel_tools", "mtp_head", "mtp_weights", "image_apc", "apc_host", "kv_int8", "constrained"]  # mtp_head: the checkpoint ships mtp-weights.safetensors, so rows draft by default (a drafting variant of the prefix cache)
 mem_gb = 30  # measured verify-job peak 26.5 GB (reservation was 26); ceil(peak + 3)
 
 [[model]]
@@ -79,7 +79,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-2B-MLX-bf16"
-traits = ["chat", "vision", "video", "image_apc", "no_draft", "kv_int8"]  # no_draft: no MTP head and no drafter on disk, so a drafter that is "engaged" never drafts (identity reports not applicable)
+traits = ["chat", "vision", "video", "image_apc", "no_draft", "kv_int8", "constrained"]  # no_draft: no MTP head and no drafter on disk, so a drafter that is "engaged" never drafts (identity reports not applicable)
 
 [[model]]
 id = "qwen3.5-0.8b-mlx-bf16"
@@ -90,7 +90,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-0.8B-MLX-bf16"
-traits = ["chat", "vision", "settings_host", "restart_host", "multi_host", "image_apc", "apc_host", "no_draft", "kv_int8"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
+traits = ["chat", "vision", "settings_host", "restart_host", "multi_host", "image_apc", "apc_host", "no_draft", "kv_int8", "constrained"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
 mem_gb_long = 36  # measured peak 30.7 GB at 128K (ab long-speed, 2026-11-16) plus margin
 
 [[model]]
@@ -102,7 +102,7 @@ engine = "LLM"
 family = "qwen2"
 devices = ["m3", "m5"]
 dir = "Qwen2.5-3B-Instruct-4bit"
-traits = ["chat", "text_engine", "draft_lm_host", "kv_int8"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
+traits = ["chat", "text_engine", "draft_lm_host", "kv_int8", "constrained"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
 note = "text-only mlx-lm fast path"
 
 [[model]]
@@ -112,7 +112,7 @@ engine = "LLM"
 family = "qwen2"
 devices = ["m3", "m5"]
 dir = "Qwen2.5-3B-Instruct-bf16"
-traits = ["chat", "text_engine", "kv_int8"]
+traits = ["chat", "text_engine", "kv_int8", "constrained"]
 mem_gb = 12
 note = "bf16 dense text model with qkv biases: the dense layer through the multi-row GEMV (MS-048); was the per-row generic layer"
 
@@ -123,7 +123,7 @@ engine = "LLM"
 family = "qwen3"
 devices = ["m5"]
 dir = "Qwen3-1.7B-4bit"
-traits = ["chat", "text_engine", "kv_int8"]
+traits = ["chat", "text_engine", "kv_int8", "constrained"]
 mem_gb = 8
 note = "real Qwen3 dense checkpoint (QK-norm attention, SwiGLU): the real-weights pin of the text dense layer's QK-norm block next to tiny-qwen3dense (11-24)"
 
@@ -134,7 +134,7 @@ engine = "LLM"
 family = "gemma3_text"
 devices = ["m5"]
 dir = "gemma-3-1b-it-4bit"
-traits = ["chat", "text_engine", "kv_int8"]
+traits = ["chat", "text_engine", "kv_int8", "constrained"]
 mem_gb = 8
 note = "Gemma-3 text: dense GeGLU (gelu_approx(gate) * up) with sliding-window layers: the real checkpoint for MODM's GegluDense adoption row (11-24)"
 
@@ -145,7 +145,7 @@ engine = "LLM"
 family = "qwen2"
 devices = ["m5"]
 dir = "Qwen2.5-7B-Instruct-4bit"
-traits = ["chat", "text_engine", "kv_int8"]
+traits = ["chat", "text_engine", "kv_int8", "constrained"]
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "text-only mlx-lm model; the spec stages need it on the generic round driver"
 
@@ -158,7 +158,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
 dir = "gemma-4-e4b-it-bf16"
-traits = ["chat", "vision", "gemma4_assistant", "settings_host", "restart_host", "generic_host", "generic_layer", "kv_int8"]  # settings_host: the generic-layer host of the per-setting engagement cells (F24)  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
+traits = ["chat", "vision", "gemma4_assistant", "settings_host", "restart_host", "generic_host", "generic_layer", "kv_int8", "constrained"]  # settings_host: the generic-layer host of the per-setting engagement cells (F24)  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"
@@ -169,7 +169,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m3", "m5"]
 dir = "gemma-4-e2b-it-4bit"
-traits = ["chat", "vision", "generic_layer", "kv_int8"]
+traits = ["chat", "vision", "generic_layer", "kv_int8", "constrained"]
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "audio, image, video in; 3.3 GB; generic layer"
 
@@ -183,7 +183,7 @@ family = "qwen3_omni_moe"
 devices = ["m5"]
 dir = "Qwen3-Omni-30B-A3B-Instruct-4bit"
 speed_profile = "residencies"  # the decode level differs from one server process to the next (residency medians 78.6-93.6 tok/s on one tree): pairedspeed.residency_plan
-traits = ["chat", "vision", "audio_in", "omni_speech", "routed_moe", "stops_after_long_prompt", "kv_int8"]  # vision: images in chat (the Thinker is a VLM row; first run 11-24); audio_in: spoken audio as input_audio / audio_url in chat and Responses; omni_speech: Talker speech out (/v1/omni/speech/stream)
+traits = ["chat", "vision", "audio_in", "omni_speech", "routed_moe", "stops_after_long_prompt", "kv_int8", "constrained"]  # vision: images in chat (the Thinker is a VLM row; first run 11-24); audio_in: spoken audio as input_audio / audio_url in chat and Responses; omni_speech: Talker speech out (/v1/omni/speech/stream)
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "audio, image, video in; text and speech out (Thinker + Talker)"
 
@@ -194,7 +194,7 @@ engine = "VLM"
 family = "nemotron_h_nano_omni"
 devices = ["m5"]
 dir = "Nemotron-3-Nano-Omni-30B-A3B-Reasoning-4bit"
-traits = ["chat", "routed_moe", "kv_int8"]
+traits = ["chat", "routed_moe", "kv_int8", "constrained"]
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 
 [[model]]
@@ -230,7 +230,7 @@ engine = "VLM"
 family = "qwen4_exp"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
-traits = ["chat", "vision", "parallel_tools", "ple_prepare", "flash_next", "expert_stream", "wired_big", "apc_host", "restart_host"]
+traits = ["chat", "vision", "parallel_tools", "ple_prepare", "flash_next", "expert_stream", "wired_big", "apc_host", "restart_host", "constrained"]
 nightly = true
 note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e are supported alternatives"
 
@@ -241,7 +241,7 @@ engine = "VLM"
 family = "qwen3_5_moe"
 devices = ["m5"]
 dir = "Qwen3.5-35B-A3B-4bit"
-traits = ["chat", "vision", "apc_host", "layer_packed", "qwen35_moe", "kv_int8"]
+traits = ["chat", "vision", "apc_host", "layer_packed", "qwen35_moe", "kv_int8", "constrained"]
 mem_gb = 30
 note = "Qwen3.5 MoE (256 routed experts, GDN hybrid): the real checkpoint for the routed-decode row; config.json keeps tie_word_embeddings at the top level only; the checkpoint carries no mtp.* tensors (no MTP drafter to measure)"
 
@@ -255,7 +255,7 @@ devices = ["m5"]
 dir = "DeepSeek-V4-Flash-0731-oQ2e-mtp"
 mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
 streamed_giant = true  # a 100+ GB expert-streamed checkpoint: one sample takes 15-45 s, so the speed stage uses the streamed profile (pairedspeed.streamed_plan)
-traits = ["chat", "parallel_tools", "routed_moe", "kv_int8"]
+traits = ["chat", "parallel_tools", "routed_moe", "kv_int8", "constrained"]
 nightly = true
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "generic layer; declared alias, prefill-only caches, measured admission on 128 GB"
@@ -274,7 +274,7 @@ refequiv_timeout_min = 150  # every rep is a streamed prefill from the SSD (read
 mem_gb_refequiv = 57  # refequiv reservation: measured A/A peaks 53.0 / 53.6 / 54 GB (jobs 1124-073801, 092854, 182941; serial, resident share 0.3, interposer without buffer retention), ceil(peak + 3)
 apc_warm_na = "expert streaming leaves about 5 GiB of cache budget (apc_capacity_unmeasured): the prefix cache cannot hold a warm prompt (cached_tokens=0), so the warm TTFT, prefix, conc and decode-at-context cells cannot be measured"
 streamed_giant = true  # a 100+ GB expert-streamed checkpoint: one sample takes 15-45 s, so the speed stage uses the streamed profile (pairedspeed.streamed_plan)
-traits = ["chat", "vision", "parallel_tools", "expert_stream", "wired_hold", "routed_moe", "kv_int8"]  # wired_hold: engaged_wired_limit_generation; expert_stream: the engaged_flash_next_wired_and_stream cell proves expert_stream@generic here
+traits = ["chat", "vision", "parallel_tools", "expert_stream", "wired_hold", "routed_moe", "kv_int8", "constrained"]  # wired_hold: engaged_wired_limit_generation; expert_stream: the engaged_flash_next_wired_and_stream cell proves expert_stream@generic here
 nightly = true
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "generic layer via the glm5_next arch alias"
@@ -287,7 +287,7 @@ family = "inkling2_loop"
 devices = ["m5"]
 dir = "thinkingmachines/Inkling-2-Mini"
 mem_gb = 90  # measured bringup peak 87.2 GB (the 131K-prompt memory_ladder rung: MLX peak 78.9 GB over 47.7 GB resident) + 3; a short-prompt session peaks at 25-28 GB (famcheck 27.6, SDK check 24.9)
-traits = ["chat", "vision", "reasoning_cannot_disable", "kv_int8"]
+traits = ["chat", "vision", "reasoning_cannot_disable", "kv_int8", "constrained"]
 note = "generic layer; looped MoE (middle 12 of 24 layers x 3 passes, 128 experts top-8), 20 windowed (1024) + 4 global layers, framed-message output (Traits.framing), official NVFP4 / MXFP8 checkpoint (the vendor release format, hence the lossless reference: model card thinkingmachines/Inkling-2-Mini, mixed NVFP4 and MXFP8); no drafter (the DSpark head in mtp.safetensors is not wired)"
 
 [[model]]

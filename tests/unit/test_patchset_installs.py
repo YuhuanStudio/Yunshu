@@ -12,8 +12,7 @@ from tests.support.patchset_installs_support import _keep_process_patches  # noq
     [
         ("preempt", "mlx_vlm.models.qwen3_5.language:Qwen3_5DecoderLayer", "__call__"),
         ("cache_restore", "mlx_vlm.apc_adapters", "clone_cache_entry"),
-        ("window_rows", "mlx.nn.layers.quantized:QuantizedLinear", "__call__"),
-        ("window_rows", "mlx.nn:Linear", "__call__"),
+        ("window_rows", "mlx_vlm.models.cache:RotatingKVCache", "update_and_fetch"),
         ("window_rows", "mlx.core:fast", "scaled_dot_product_attention"),
     ],
 )
