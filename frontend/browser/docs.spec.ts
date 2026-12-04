@@ -218,10 +218,28 @@ for (const [locale, title] of [
       new URL(`../docs/guides/benchmarks${suffix}.mdx`, import.meta.url),
       "utf8",
     );
-    const pairs = [...source.matchAll(/\d+\.\d+\s*\/\s*\d+\.\d+/g)]
+    // Authored tables write each comparison as "Yunshu vs competitor" (see
+    // docs/BENCHMARKS.md); take the first three such pairs from the first table.
+    const lines = source.split("\n");
+    const tableStart = lines.findIndex((line) => line.startsWith("|"));
+    const tableLines = [];
+    for (
+      let i = Math.max(tableStart, 0);
+      tableStart >= 0 && i < lines.length;
+      i++
+    ) {
+      if (!lines[i].startsWith("|")) break;
+      tableLines.push(lines[i]);
+    }
+    const pairs = [
+      ...tableLines.join("\n").matchAll(/\d+(?:\.\d+)?\s+vs\s+\d+(?:\.\d+)?/g),
+    ]
       .slice(0, 3)
       .map((m) => m[0]);
-    expect(pairs).toHaveLength(3);
+    expect(
+      pairs,
+      `${locale}: expected 3 "N vs N" pairs in the first table`,
+    ).toHaveLength(3);
     await expect(article(page).getByRole("table").first()).toBeVisible();
     for (const pair of pairs) await expect(article(page)).toContainText(pair);
     expect(errors).toEqual([]);
