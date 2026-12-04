@@ -1172,70 +1172,77 @@ export function Requests({
                                 label={t("requests.list.colRequest")}
                                 data-testid="request-identity"
                               >
-                                <Entity
-                                  icon={
-                                    row.model ? (
-                                      <LocalModelIcon
-                                        id={row.model}
-                                        size={24}
-                                      />
-                                    ) : (
-                                      <EntityIcon>
-                                        <Activity size={14} />
-                                      </EntityIcon>
-                                    )
-                                  }
-                                  title={row.model ?? undefined}
-                                  idInline
-                                  name={
-                                    row.model
-                                      ? modelLabel(row.model)
-                                      : t("requests.list.modelUnknown")
-                                  }
-                                  badges={
-                                    <span className="md:hidden">
-                                      {statusNode}
-                                    </span>
-                                  }
-                                  id={
-                                    <span title={row.id}>
-                                      <IDBadge
-                                        text={shortId(row.id)}
-                                        truncate
-                                      />
-                                    </span>
-                                  }
-                                />
-                                <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground md:hidden">
-                                  {/* The time column is gone on phones; the time rides on this line. */}
-                                  {when != null && (
-                                    <span className="sm:hidden">
-                                      {clock(when)}
-                                      {" · "}
-                                    </span>
-                                  )}
-                                  {row.phase === "complete"
-                                    ? t("requests.list.mobileLine", {
-                                        ttft: ttftText,
-                                        total: totalText,
-                                        tps: fixed(speedValue),
-                                      })
-                                    : percent != null
-                                      ? t("requests.list.prefillPercent", {
-                                          percent: number(percent, 0),
+                                {/* w-0 min-w-full: the cell's intrinsic width stays zero, so the column takes what the others leave
+                                    instead of the name plus the id (372 px, which pushed the table 76 px past its card). */}
+                                <div className="w-0 min-w-full">
+                                  <Entity
+                                    icon={
+                                      row.model ? (
+                                        <LocalModelIcon
+                                          id={row.model}
+                                          size={24}
+                                        />
+                                      ) : (
+                                        <EntityIcon>
+                                          <Activity size={14} />
+                                        </EntityIcon>
+                                      )
+                                    }
+                                    title={row.model ?? undefined}
+                                    idInline
+                                    name={
+                                      row.model
+                                        ? modelLabel(row.model)
+                                        : t("requests.list.modelUnknown")
+                                    }
+                                    badges={
+                                      <span className="md:hidden">
+                                        {statusNode}
+                                      </span>
+                                    }
+                                    id={
+                                      <span
+                                        title={row.id}
+                                        className="flex min-w-0 max-w-full"
+                                      >
+                                        <IDBadge
+                                          text={shortId(row.id)}
+                                          truncate
+                                        />
+                                      </span>
+                                    }
+                                  />
+                                  <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground md:hidden">
+                                    {/* The time column is gone on phones; the time rides on this line. */}
+                                    {when != null && (
+                                      <span className="sm:hidden">
+                                        {clock(when)}
+                                        {" · "}
+                                      </span>
+                                    )}
+                                    {row.phase === "complete"
+                                      ? t("requests.list.mobileLine", {
+                                          ttft: ttftText,
+                                          total: totalText,
+                                          tps: fixed(speedValue),
                                         })
-                                      : `${elapsed(row.elapsed_s)} · ${fixed(speedValue)} tok/s`}
-                                </p>
-                                {/* Below 1040 px the usage column is gone (at 1024 it overflows by 2 px); the same numbers ride on a line of their own. */}
-                                {row.phase === "complete" && (
-                                  <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground min-[1040px]:hidden">
-                                    {t("requests.list.mobileUsage", {
-                                      prompt: number(row.prompt_tokens, 0),
-                                      out: number(row.completion_tokens, 0),
-                                      cached: number(row.cached_tokens, 0),
-                                    })}
+                                      : percent != null
+                                        ? t("requests.list.prefillPercent", {
+                                            percent: number(percent, 0),
+                                          })
+                                        : `${elapsed(row.elapsed_s)} · ${fixed(speedValue)} tok/s`}
                                   </p>
-                                )}
+                                  {/* Below 1040 px the usage column is gone (at 1024 it overflows by 2 px); the same numbers ride on a line of their own. */}
+                                  {row.phase === "complete" && (
+                                    <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground min-[1040px]:hidden">
+                                      {t("requests.list.mobileUsage", {
+                                        prompt: number(row.prompt_tokens, 0),
+                                        out: number(row.completion_tokens, 0),
+                                        cached: number(row.cached_tokens, 0),
+                                      })}
+                                    </p>
+                                  )}
+                                </div>
                               </Td>
                               <Td
                                 label={t("requests.list.colStatus")}

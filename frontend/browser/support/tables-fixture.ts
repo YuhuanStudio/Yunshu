@@ -85,11 +85,27 @@ const items = [
   },
 ];
 
+/** Real-shaped requests (the engine's `req_` + 24 hex, a long checkpoint name, mixed outcomes) instead of the short fixture ids. */
+let real: { model: string } | null = null;
+const hex = (seed: number, n = 32) =>
+  Array.from({ length: n }, (_, k) =>
+    ((seed * 2654435761 + k * 40503 + k * k * 7) % 16).toString(16),
+  ).join("");
+const realId = (i: number) => `req_${hex(i + 11)}`;
+const MODEL = () => real?.model ?? "org/qwen-mlx";
+
+const liveItems = () =>
+  items.map((it, k) =>
+    real ? { ...it, request_id: realId(100 + k), model: real.model } : it,
+  );
+
 const ring = (i: number) => ({
-  request_id: `ring-req-0123456789abcdef-${String(i).padStart(3, "0")}`,
+  request_id: real
+    ? realId(i)
+    : `ring-req-0123456789abcdef-${String(i).padStart(3, "0")}`,
   t: T - i * 7,
   path: "/v1/chat/completions",
-  model: "org/qwen-mlx",
+  model: MODEL(),
   status: i % 5 === 0 ? 500 : 200,
   finish_reason: "stop",
   stream: true,
@@ -103,14 +119,14 @@ const ring = (i: number) => ({
   },
   queue_wait_ms: 40,
   ttft_ms: 300 + i * 11,
-  prompt_tokens: 4000,
-  cached_tokens: 1000,
-  completion_tokens: 80,
+  prompt_tokens: real ? 8063 : 4000,
+  cached_tokens: real ? 0 : 1000,
+  completion_tokens: real ? 129 : 80,
   prefill_tps: 800,
   decode_tps: 40,
   cache: { tier: "ram", reload_ms: null },
   speculative: { mode: "mtp", acceptance_rate: 0.8, rounds: 20 },
-  cancelled: false,
+  cancelled: real ? i % 7 === 0 : false,
 });
 
 const cfgRow = (o: Record<string, unknown>) => ({
@@ -165,7 +181,11 @@ const dl = (id: string, state: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-export async function installTables(context: BrowserContext) {
+export async function installTables(
+  context: BrowserContext,
+  opts: { real?: { model: string } } = {},
+) {
+  real = opts.real ?? null;
   await context.addInitScript(() => {
     localStorage.setItem("yunshu.console.url", location.origin);
   });
@@ -264,7 +284,13 @@ export async function installTables(context: BrowserContext) {
               total_gb: 64,
               pressure: 0.3,
             },
-            requests: { active: 3, queued: 1, prefill: 1, decode: 1, items },
+            requests: {
+              active: 3,
+              queued: 1,
+              prefill: 1,
+              decode: 1,
+              items: liveItems(),
+            },
             last: {
               request_id: "qa-done-1",
               prompt_tokens: 1000,
@@ -546,7 +572,7 @@ export async function installTables(context: BrowserContext) {
       return r.fulfill(
         json({
           active: 2,
-          in_flight: items.map((i) => ({
+          in_flight: liveItems().map((i) => ({
             request_id: i.request_id,
             has_stats: true,
             phase: i.phase,
