@@ -890,7 +890,7 @@ export default function App() {
                   <LanguageSwitch variant="pill" />
                   <div className="flex items-center gap-1.5">
                     <IconButton
-                      className="card size-8 rounded-full"
+                      className="card inline-flex size-8 items-center justify-center rounded-full"
                       icon={<Search size={15} />}
                       label={t("shell.top.search")}
                       onClick={() => {
@@ -900,7 +900,7 @@ export default function App() {
                     />
                     {!wide && <NotificationCenter />}
                     <IconButton
-                      className="card size-8 rounded-full"
+                      className="card inline-flex size-8 items-center justify-center rounded-full"
                       icon={dark ? <Sun size={16} /> : <Moon size={16} />}
                       label={
                         dark
@@ -929,7 +929,7 @@ export default function App() {
             >
               <span className="relative inline-flex lg:hidden">
                 <IconButton
-                  className="card bar-pill-icon rounded-full"
+                  className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
                   icon={<Menu size={20} />}
                   label={t("shell.nav.open")}
                   onClick={() => setMenu(true)}
@@ -1068,7 +1068,7 @@ export default function App() {
                     <LanguageSwitch variant="pill" />
                   </span>
                   <IconButton
-                    className="card bar-pill-icon rounded-full"
+                    className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
                     icon={dark ? <Sun size={16} /> : <Moon size={16} />}
                     label={
                       dark
