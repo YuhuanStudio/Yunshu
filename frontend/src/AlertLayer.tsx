@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { age } from "./i18n/format.ts";
 import { isCalm } from "./outage-view";
+import { Button } from "@yuhuanowo/yunui";
 import { StatusPill } from "@yuhuanowo/yunui/patterns";
 import { AlertCapsule, ConnectionCapsule } from "./AlertCapsule.tsx";
 import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui.tsx";
@@ -286,22 +287,24 @@ export function AlertLayer({
     >
       {shown}
       {hidden > 0 && (
-        <button
-          type="button"
-          data-testid="alerts-more"
-          className="m-0 cursor-pointer appearance-none rounded-full border-0 bg-transparent p-0"
-          onClick={() => setAll(true)}
+        <StatusPill
+          asChild
+          dot={false}
+          label={
+            <span className="font-medium text-foreground">
+              {t("shell.alert.more", { n: hidden })}
+            </span>
+          }
+          className={ISLAND_CAPSULE}
         >
-          <StatusPill
-            dot={false}
-            label={
-              <span className="font-medium text-foreground">
-                {t("shell.alert.more", { n: hidden })}
-              </span>
-            }
-            className={ISLAND_CAPSULE}
+          <Button
+            variant="ghost"
+            size="xs"
+            type="button"
+            data-testid="alerts-more"
+            onClick={() => setAll(true)}
           />
-        </button>
+        </StatusPill>
       )}
     </div>
   );

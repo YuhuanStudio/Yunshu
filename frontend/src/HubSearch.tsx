@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Input, Label } from "@yuhuanowo/yunui";
+import { Input, Label, ListItem } from "@yuhuanowo/yunui";
 import { Search } from "lucide-react";
 import { type Connection } from "./api";
 import { isUnsupported, searchHub, type HubResult } from "./admin-models-api";
@@ -81,13 +81,13 @@ export function HubSearch({
         <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-xl border border-border">
           {results.map((r) => (
             <li key={r.repo}>
-              <button
+              <ListItem
                 type="button"
                 onClick={() => {
                   onPick(r.repo);
                   setText("");
                 }}
-                className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2 text-left text-sm hover:bg-muted"
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
               >
                 <span className="min-w-0 break-all font-medium">{r.repo}</span>
                 <span className="ml-auto text-xs tabular-nums text-muted-foreground">
@@ -98,7 +98,7 @@ export function HubSearch({
                   {r.likes != null &&
                     ` · ${t("downloads.hub.likes", { n: number(r.likes, 0) })}`}
                 </span>
-              </button>
+              </ListItem>
             </li>
           ))}
         </ul>

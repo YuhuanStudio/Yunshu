@@ -64,7 +64,6 @@ import {
 } from "@yuhuanowo/yunui/patterns";
 import { ChartCard, SeriesChart } from "./AnalyticsPanels";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
-import { observationCsv } from "./observation-csv";
 import { chartRows, windowPoints } from "./series";
 import { totalsFrom } from "./engineView";
 import { isCalm } from "./outage-view";
@@ -548,14 +547,17 @@ export function Dashboard({
   const chooseRange = (next: string) => setRange(next);
   function exportData() {
     const rows = engine.history.filter((s) => s.at >= start && s.at <= end);
-    const url = URL.createObjectURL(
-        new Blob([observationCsv(rows)], { type: "text/csv;charset=utf-8" }),
-      ),
-      a = document.createElement("a");
-    a.href = url;
-    a.download = `yunshu-observations-${range}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    // The CSV writer loads on the first export, not with the page.
+    void import("./observation-csv").then(({ observationCsv }) => {
+      const url = URL.createObjectURL(
+          new Blob([observationCsv(rows)], { type: "text/csv;charset=utf-8" }),
+        ),
+        a = document.createElement("a");
+      a.href = url;
+      a.download = `yunshu-observations-${range}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
   }
   // First-run onboarding only when nothing was ever configured or the token is
   // refused. A restart (502, refused, timeout) keeps the skeleton and the banner.

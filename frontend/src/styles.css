@@ -67,8 +67,8 @@ output {
 [data-yunui-density="compact"] .nav-tab {
   line-height: 20px;
 }
-/* Buttons follow their own size: 13 -> 20, 12 -> 16. */
-[data-yunui-density="compact"] .btn {
+/* Buttons follow their own size: 13 -> 20, 12 -> 16. A Button size="xs" keeps YunUI's 11 px line box. */
+[data-yunui-density="compact"] .btn:not(.btn-xs) {
   line-height: round(nearest, 1.45em, 4px);
 }
 [data-yunui-density="compact"] .heading-md,
@@ -86,7 +86,7 @@ output {
   font-weight: 400;
 }
 .nav-item,
-.btn,
+.btn:not(.btn-xs),
 .nav-tab {
   font-size: 13px;
   font-weight: 500;

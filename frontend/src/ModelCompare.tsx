@@ -1,4 +1,11 @@
-import { Button, Card, EmptyValue, IconButton } from "@yuhuanowo/yunui";
+import {
+  Button,
+  Card,
+  EmptyValue,
+  IconButton,
+  Table,
+  TableHead,
+} from "@yuhuanowo/yunui";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ModelModalities } from "./ModelModalities";
@@ -117,14 +124,15 @@ export function ModelCompare({
         </Button>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] table-fixed text-sm">
+        <Table className="min-w-[520px] table-fixed">
           <thead>
             <tr>
-              <th className="w-28 pb-2" />
+              <TableHead uppercase={false} className="w-28" />
               {models.map((m) => (
-                <th
+                <TableHead
                   key={m.id}
-                  className="pb-2 pr-3 text-left align-top font-normal"
+                  uppercase={false}
+                  className="align-top"
                 >
                   <div className="flex items-start gap-1">
                     <div className="min-w-0 flex-1">
@@ -137,7 +145,7 @@ export function ModelCompare({
                       onClick={() => onRemove(m.id)}
                     />
                   </div>
-                </th>
+                </TableHead>
               ))}
             </tr>
           </thead>
@@ -155,7 +163,7 @@ export function ModelCompare({
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
     </Card>
   );

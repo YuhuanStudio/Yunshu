@@ -1134,9 +1134,10 @@ export function Playground({
           data-testid="compare-columns"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              className="card flex h-8 min-w-0 flex-1 items-center gap-2 px-3 text-left text-xs"
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-w-0 flex-1 justify-start"
               aria-expanded={colsOpen}
               aria-label={t("playground.compare.editColumns")}
               data-testid="compare-columns-toggle"
@@ -1154,7 +1155,7 @@ export function Playground({
                 size={14}
                 className={`shrink-0 transition-transform ${colsOpen ? "rotate-180" : ""}`}
               />
-            </button>
+            </Button>
             {addColumnButton}
           </div>
           {colsOpen && (

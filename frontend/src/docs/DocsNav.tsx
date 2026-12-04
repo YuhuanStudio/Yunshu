@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import type { Node } from "fumadocs-core/page-tree";
+import { IconButton, NavItem } from "@yuhuanowo/yunui";
 import { t, useLocale } from "../i18n";
 import { docHref, loadToc } from "./data";
 import type { DocsToc } from "./types";
@@ -102,33 +103,36 @@ function Branch({
             <span className="min-w-0 flex-1 truncate">{String(node.name)}</span>
           </a>
         ) : (
-          <button
-            type="button"
-            className="nav-item min-w-0 flex-1 text-left"
-            style={indent(depth)}
-            aria-expanded={open}
+          <NavItem
+            className="min-w-0 flex-1"
+            depth={depth}
+            expanded={open}
+            label={<span className="min-w-0 flex-1 truncate">{String(node.name)}</span>}
             onClick={() => setOpen((v) => !v)}
-          >
-            <span className="min-w-0 flex-1 truncate">{String(node.name)}</span>
-            <ChevronDown
-              size={14}
-              className={`shrink-0 text-muted-foreground transition-transform duration-(--dur-fast) ${open ? "" : "-rotate-90"}`}
-            />
-          </button>
+            chevron={
+              <ChevronDown
+                size={14}
+                className={`shrink-0 text-muted-foreground transition-transform duration-(--dur-fast) ${open ? "" : "-rotate-90"}`}
+              />
+            }
+          />
         )}
         {index && (
-          <button
+          <IconButton
             type="button"
-            className="mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            size="sm"
+            tooltip={false}
+            className="mr-1"
             aria-expanded={open}
-            aria-label={String(node.name)}
+            label={String(node.name)}
             onClick={() => setOpen((v) => !v)}
-          >
-            <ChevronDown
-              size={14}
-              className={`transition-transform duration-(--dur-fast) ${open ? "" : "-rotate-90"}`}
-            />
-          </button>
+            icon={
+              <ChevronDown
+                size={14}
+                className={`transition-transform duration-(--dur-fast) ${open ? "" : "-rotate-90"}`}
+              />
+            }
+          />
         )}
       </div>
       {open && (

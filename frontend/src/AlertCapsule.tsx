@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import {
+  Button,
+  IconButton,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -31,25 +33,21 @@ export interface CapsuleAction {
   testid?: string;
 }
 
-const ACTION =
-  "relative inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border-0 bg-transparent p-0 font-medium leading-none text-foreground underline-offset-2 hover:underline focus-visible:underline " +
-  // a 11 px line is a small target: grow the hit area without growing the capsule
-  "after:absolute after:-inset-x-1.5 after:-inset-y-2 after:content-['']";
-
 function Action({ action }: { action: CapsuleAction }) {
   const [open, setOpen] = useState(false);
   if (action.panel)
     return (
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button
-            type="button"
-            className={ACTION}
+          <Button
+            variant="link"
+            size="xs"
+            className="shrink-0 whitespace-nowrap"
             data-testid={action.testid}
             data-capsule-action=""
           >
             {action.label}
-          </button>
+          </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-auto max-w-[min(24rem,90vw)]">
           {action.panel(() => setOpen(false))}
@@ -57,15 +55,16 @@ function Action({ action }: { action: CapsuleAction }) {
       </Popover>
     );
   return (
-    <button
-      type="button"
-      className={ACTION}
+    <Button
+      variant="link"
+      size="xs"
+      className="shrink-0 whitespace-nowrap"
       data-testid={action.testid}
       data-capsule-action=""
       onClick={action.onClick}
     >
       {action.label}
-    </button>
+    </Button>
   );
 }
 
@@ -141,15 +140,16 @@ export function AlertCapsule({
               </span>
             ))}
             {onDismiss ? (
-              <button
+              <IconButton
                 type="button"
-                aria-label={dismissLabel}
+                size="xs"
+                tooltip={false}
+                label={dismissLabel ?? ""}
                 data-capsule-dismiss=""
                 onClick={onDismiss}
-                className="relative ml-0.5 inline-flex size-[11px] shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground after:absolute after:-inset-2 after:content-['']"
-              >
-                <X size={11} aria-hidden />
-              </button>
+                className="ml-0.5"
+                icon={<X size={11} aria-hidden />}
+              />
             ) : null}
           </span>
         }

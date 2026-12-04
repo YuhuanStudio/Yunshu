@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Chip } from "@yuhuanowo/yunui";
 import type { MetricSeries } from "@yuhuanowo/yunui/charts";
 import { ChartCard, SeriesChart } from "./AnalyticsPanels";
 import { SegmentedTray } from "./SegmentedTray";
@@ -75,24 +76,19 @@ export function ModelsChart({
         {loaded.map((m) => {
           const on = !hidden.includes(m.id);
           return (
-            <button
+            <Chip
               key={m.id}
               type="button"
-              aria-pressed={on}
+              pressed={on}
               data-testid={`model-chip-${m.id}`}
               onClick={() =>
                 setHidden((h) =>
                   on ? [...h, m.id] : h.filter((x) => x !== m.id),
                 )
               }
-              className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
-                on
-                  ? "border-foreground/40 bg-muted text-foreground"
-                  : "border-border text-muted-foreground"
-              }`}
             >
               {modelLabel(m.id)}
-            </button>
+            </Chip>
           );
         })}
       </div>

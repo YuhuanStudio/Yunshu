@@ -85,7 +85,6 @@ import {
   useNow,
 } from "./ui";
 import { NotificationCenter } from "./NotificationCenter";
-import { ShortcutsSheet } from "./Shortcuts";
 import { SignalsProvider, useShellSignals } from "./signals";
 import { rememberedToken, rememberIfApplied } from "./token-store";
 import {
@@ -102,6 +101,9 @@ import {
 } from "./route";
 const AskAI = lazyPart(() => import("./docs/AskAI"));
 const DocsNav = lazyPart(() => import("./docs/DocsNav"));
+const ShortcutsSheet = lazyPage(() =>
+  import("./Shortcuts").then((m) => ({ default: m.ShortcutsSheet })),
+);
 // The sidebar rail draws model icons and names from the YunUI AI entry (the icon library, ~20 KB gzip); loading it
 // after first paint keeps it out of the shared entry. It sits at the sidebar's bottom edge, so its arrival moves nothing.
 const ModelRail = lazyPart(() =>
@@ -402,6 +404,13 @@ export default function App() {
     return () => removeEventListener("yunshu-docs-ask", open);
   }, []);
   const [help, setHelp] = useState(false);
+  // The shortcuts sheet opens on `?` only: its chunk stays out of the entry and warms at idle (lazyPage);
+  // once opened it stays mounted so the close animation runs.
+  const [helpSeen, setHelpSeen] = useState(false);
+  const openHelp = () => {
+    setHelpSeen(true);
+    setHelp(true);
+  };
   const loadedModels = engine.status?.models.filter((m) => m.loaded) ?? [];
   const [palette, setPalette] = useState(false),
     [query, setQuery] = useState("");
@@ -514,7 +523,7 @@ export default function App() {
         return;
       if (e.key === "?") {
         e.preventDefault();
-        setHelp(true);
+        openHelp();
         return;
       }
       if (chord && Date.now() - chord < 1200) {
@@ -577,7 +586,7 @@ export default function App() {
       title: t("shell.cmd.shortcuts"),
       icon: <Keyboard size={14} />,
       group: t("shell.cmd.actions"),
-      onSelect: () => setHelp(true),
+      onSelect: () => openHelp(),
     },
     {
       id: "polling",
@@ -1239,7 +1248,11 @@ export default function App() {
               />
             </Suspense>
           )}
-          <ShortcutsSheet open={help} onClose={() => setHelp(false)} />
+          {(helpSeen || help) && (
+            <Suspense fallback={null}>
+              <ShortcutsSheet open={help} onClose={() => setHelp(false)} />
+            </Suspense>
+          )}
           <CommandPalette
             open={palette}
             onClose={closePalette}

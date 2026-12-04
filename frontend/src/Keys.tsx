@@ -796,7 +796,6 @@ function UsageChart({ keys, usage }: { keys: ApiKey[]; usage: UsageDay[] }) {
             </SelectContent>
           </Select>
           <SegmentedSelect
-            variant="tray"
             options={[
               { value: "7", label: t("keys.usage.days", { count: 7 }) },
               { value: "14", label: t("keys.usage.days", { count: 14 }) },

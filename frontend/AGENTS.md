@@ -7,3 +7,7 @@ recipes identified in `.yunui/context.json`. Run `yunui doctor --strict`
 and repair setup failures instead of approximating the design with new controls.
 User instructions and this project's existing constraints take precedence.
 <!-- yunui:managed:end -->
+
+## Bundle budget
+
+A frontend change reports the per-route check-bundle numbers (Node 22, pako, from `pnpm test`) in its commit message or PR. The budget never moves; growth is fixed by splitting or lazy-loading with no first-paint change.

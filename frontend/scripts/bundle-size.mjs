@@ -2,8 +2,20 @@
 // gzip-measured. Usage: node scripts/bundle-size.mjs <distDir> [--check]
 // The budget (gzip KB per route) is checked with --check; `pnpm test` runs this on a fresh build.
 import { readFileSync, readdirSync } from "node:fs";
-import { gzipSync } from "node:zlib";
 import { join } from "node:path";
+import { gzip } from "pako";
+
+// Pinned compressor: Node's zlib builds differ by ~0.7 KB on the same bytes, so the size
+// must not depend on the Node version. pako (pinned devDependency) at level 6, the level
+// whose output is byte-identical to Node 22's zlib (the CI runtime) on every route.
+export function gzipLength(text) {
+  return gzip(new TextEncoder().encode(text), {
+    level: 6,
+    memLevel: 8,
+    windowBits: 15,
+    strategy: 0,
+  }).length;
+}
 
 /** The goal for a route's first load (gzip KB); not met yet: the shared shell (React, YunUI, Radix) is ~250 KB. */
 export const TARGET_KB = 250;
@@ -52,7 +64,7 @@ export function routeSizes(dist) {
       .map((n) => [n, readFileSync(join(dir, n), "utf8")]),
   );
   const gz = (names) =>
-    [...names].reduce((n, f) => n + gzipSync(files[f]).length, 0);
+    [...names].reduce((n, f) => n + gzipLength(files[f]), 0);
   const entry = Object.keys(files).find((n) => /^index-/.test(n));
   const base = closure(files, entry);
   const routes = {};

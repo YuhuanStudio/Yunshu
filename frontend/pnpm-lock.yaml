@@ -29,8 +29,8 @@ importers:
         specifier: ^2.0.14
         version: 2.0.14
       '@yuhuanowo/yunui':
-        specifier: file:vendor/yuhuanowo-yunui-0.2.18-console8c.tgz
-        version: file:vendor/yuhuanowo-yunui-0.2.18-console8c.tgz(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(katex@0.19.1)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react-markdown@10.1.0(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)(rehype-katex@7.0.1)(rehype-raw@7.0.0)(rehype-slug@6.0.0)(remark-gfm@4.0.1)(remark-math@6.0.0)(shiki@4.4.2)(tailwindcss@4.3.3)
+        specifier: file:vendor/yuhuanowo-yunui-0.2.19.tgz
+        version: file:vendor/yuhuanowo-yunui-0.2.19.tgz(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(katex@0.19.1)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react-markdown@10.1.0(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)(rehype-katex@7.0.1)(rehype-raw@7.0.0)(rehype-slug@6.0.0)(remark-gfm@4.0.1)(remark-math@6.0.0)(shiki@4.4.2)(tailwindcss@4.3.3)
       fumadocs-core:
         specifier: ^16.17.7
         version: 16.17.8(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.18)(lucide-react@1.28.0(react@19.2.8))(react-dom@19.2.8(react@19.2.8))(react-router@8.5.0(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(zod@4.6.7)
@@ -104,6 +104,9 @@ importers:
       github-slugger:
         specifier: 2.0.0
         version: 2.0.0
+      pako:
+        specifier: 3.0.3
+        version: 3.0.3
       prettier:
         specifier: 3.9.9
         version: 3.9.9
@@ -1704,9 +1707,9 @@ packages:
       babel-plugin-react-compiler:
         optional: true
 
-  '@yuhuanowo/yunui@file:vendor/yuhuanowo-yunui-0.2.18-console8c.tgz':
-    resolution: {integrity: sha512-VUDwmenMpJOu++0K9U4O8SNjevuNn8O3zmXHIcsVB5MO5cM8pryxP5NFzROFlog9+XYF6FZRwqN1a3pf0+jb+Q==, tarball: file:vendor/yuhuanowo-yunui-0.2.18-console8c.tgz}
-    version: 0.2.18
+  '@yuhuanowo/yunui@file:vendor/yuhuanowo-yunui-0.2.19.tgz':
+    resolution: {integrity: sha512-tE6A+2xP5xJKWFTklKH/wh+I3ZkqUCt/DhtCkPjexmbAEemrtO5p2VMBk9RkpeOaUdxZhNISDbHhEX9ikKigdA==, tarball: file:vendor/yuhuanowo-yunui-0.2.19.tgz}
+    version: 0.2.19
     hasBin: true
     peerDependencies:
       katex: '>=0.18.2'
@@ -2861,6 +2864,9 @@ packages:
 
   package-manager-detector@1.9.0:
     resolution: {integrity: sha512-zAMfbta9nPA8AKkA4WdmNAT8R8s6Dk0/xwPsqNnRidMFcLo1YkLuPDTgs2f64XdzS8vbLNnoJ+uUIkgbz7oRHA==}
+
+  pako@3.0.3:
+    resolution: {integrity: sha512-tmrebBBYI5FOw8QICGwJNqE8fotC8R+gwcxOvoFNv+GKehOI6Lc6YBolNcQNnC4v96l1wt7rh102ifD4kVeZAQ==}
 
   parse-entities@4.0.2:
     resolution: {integrity: sha512-GG2AQYWoLgL877gQIKeRPGO1xF9+eG1ujIb5soS5gPvLQ1y2o8FL90w2QWNdf9I361Mpp7726c+lj3U0qK1uGw==}
@@ -4768,7 +4774,7 @@ snapshots:
       '@rolldown/pluginutils': 1.0.1
       vite: 8.3.8(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
-  '@yuhuanowo/yunui@file:vendor/yuhuanowo-yunui-0.2.18-console8c.tgz(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(katex@0.19.1)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react-markdown@10.1.0(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)(rehype-katex@7.0.1)(rehype-raw@7.0.0)(rehype-slug@6.0.0)(remark-gfm@4.0.1)(remark-math@6.0.0)(shiki@4.4.2)(tailwindcss@4.3.3)':
+  '@yuhuanowo/yunui@file:vendor/yuhuanowo-yunui-0.2.19.tgz(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(katex@0.19.1)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react-markdown@10.1.0(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)(rehype-katex@7.0.1)(rehype-raw@7.0.0)(rehype-slug@6.0.0)(remark-gfm@4.0.1)(remark-math@6.0.0)(shiki@4.4.2)(tailwindcss@4.3.3)':
     dependencies:
       '@radix-ui/react-accordion': 1.3.1(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@radix-ui/react-avatar': 1.2.6(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -6249,6 +6255,8 @@ snapshots:
       regex-recursion: 6.0.2
 
   package-manager-detector@1.9.0: {}
+
+  pako@3.0.3: {}
 
   parse-entities@4.0.2:
     dependencies:

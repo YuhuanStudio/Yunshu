@@ -11,6 +11,8 @@ pnpm test:browser        # Chromium/WebKit, controlled API responses; no GPU
 pnpm build               # writes ../python/yunshu_gateway/console_static
 ```
 
+A frontend change reports the per-route check-bundle numbers (Node 22, pako, from `pnpm test`) in its commit message or PR. The budget never moves; growth is fixed by splitting or lazy-loading with no first-paint change.
+
 First browser-test run: `pnpm exec playwright install chromium webkit`.
 The built app is served by Yunshu at `/console/`. Enter an optional service token
 in Settings; tokens stay in memory. The console does not launch the engine.
