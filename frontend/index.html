@@ -10,6 +10,8 @@
     <link rel="icon" href="/web-app-manifest-192x192.png" sizes="192x192" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
+    <!-- The console draws both themes itself; without this Safari's automatic dark appearance repaints the light theme. -->
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)" />
     <!-- Model text is rendered as Markdown, whose images load from any URL the model writes: a prompt-injected

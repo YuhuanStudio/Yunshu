@@ -168,6 +168,14 @@ output {
   outline-offset: 2px;
 }
 
+/* The active theme is declared to the browser, so Safari's automatic dark appearance and the UA's own form controls,
+   scrollbars and canvas follow the console's choice instead of the system setting. */
+:root {
+  color-scheme: light;
+}
+:root.dark {
+  color-scheme: dark;
+}
 /* Tray (segmented) control: a recessed track with a raised selected segment, legible in both themes. */
 :root {
   --tray-track: var(--bg-elevated);
