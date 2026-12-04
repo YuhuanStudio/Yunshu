@@ -173,7 +173,8 @@ output {
 :root {
   color-scheme: light;
 }
-:root.dark {
+/* true-black is YunUI's second dark theme (its stylesheet scopes dark rules to both). */
+:root:is(.dark, .true-black) {
   color-scheme: dark;
 }
 /* Tray (segmented) control: a recessed track with a raised selected segment, legible in both themes. */
@@ -182,7 +183,8 @@ output {
   --tray-selected: var(--bg-card);
   --tray-selected-ring: var(--border-subtle);
 }
-.dark {
+.dark,
+.true-black {
   --tray-track: color-mix(in srgb, var(--bg-base) 55%, var(--bg-elevated));
   --tray-selected: color-mix(
     in srgb,
@@ -403,7 +405,7 @@ body {
 }
 @media (min-width: 768px) {
   .live-request-slot {
-    height: 3.75rem;
+    height: 2.75rem;
   }
 }
 

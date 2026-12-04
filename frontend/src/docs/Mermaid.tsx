@@ -9,13 +9,10 @@ export function Mermaid({
   children?: string;
 }) {
   const id = useId().replace(/[^a-z0-9]/gi, "");
-  const [dark, setDark] = useState(() =>
-    document.documentElement.classList.contains("dark"),
-  );
+  const isDark = () => document.documentElement.matches(".dark, .true-black");
+  const [dark, setDark] = useState(isDark);
   useEffect(() => {
-    const observer = new MutationObserver(() =>
-      setDark(document.documentElement.classList.contains("dark")),
-    );
+    const observer = new MutationObserver(() => setDark(isDark()));
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class"],

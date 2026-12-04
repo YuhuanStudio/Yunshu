@@ -597,10 +597,10 @@ test.describe("models library", () => {
     await install(page, world());
     await openModels(page);
     const booting = page.getByRole("row").filter({ hasText: "booting" });
-    await expect(booting).toContainText("載入中");
-    // the elapsed time sits on the state line in whole seconds ("載入中 4 秒")
-    await expect(booting).toContainText(/載入中\s*\d+\s*秒/);
-    await expect(booting).not.toContainText("已載入");
+    // the state is a dot whose aria-label carries the word; the elapsed time sits on the state line in whole seconds ("4 秒")
+    await expect(booting.getByLabel("載入中").first()).toBeAttached();
+    await expect(booting).toContainText(/\d+\s*秒/);
+    await expect(booting.getByLabel("已載入")).toHaveCount(0);
     const big = page.getByRole("row").filter({ hasText: "big" });
     await big.getByRole("button", { name: /的更多操作/ }).click();
     const unload = page.getByRole("menuitem", { name: "卸載" });
@@ -823,7 +823,9 @@ test.describe("iPhone width (402x874)", () => {
     await noOverflow(page);
     // the secondary header actions sit in the page's "..." menu on a phone
     await page.getByTestId("page-more").click();
-    await expect(page.getByRole("menuitem", { name: "下載模型" })).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "下載模型" }),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
     await inside(
       page,

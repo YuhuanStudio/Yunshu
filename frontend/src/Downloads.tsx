@@ -14,7 +14,6 @@ import {
   PopoverContent,
   PopoverTrigger,
   Progress,
-  StatusIndicator,
   Table,
   Tbody,
   Td,
@@ -43,6 +42,7 @@ import { ByteValue } from "./ByteValue";
 import { HubSearch } from "./HubSearch";
 import { Reasoned } from "./Reasoned";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { StatusDot, type StatusTone } from "./StatusDot";
 import {
   elapsed,
   fixed,
@@ -52,14 +52,14 @@ import {
   type Engine,
 } from "./ui";
 
-const jobStatus = (j: DownloadJob) =>
+const jobTone = (j: DownloadJob): StatusTone =>
   j.state === "failed"
-    ? "busy"
+    ? "failed"
     : j.state === "running" || j.state === "queued"
-      ? "away"
+      ? "running"
       : j.state === "done"
-        ? "online"
-        : "neutral";
+        ? "done"
+        : "cancelled";
 
 const jobLabel = (j: DownloadJob) =>
   j.state === "queued"
@@ -138,12 +138,7 @@ function JobRow({
         data-state-cell=""
       >
         <div className="flex items-center justify-center gap-1">
-          <StatusIndicator
-            className="gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
-            status={jobStatus(job)}
-          >
-            {jobLabel(job)}
-          </StatusIndicator>
+          <StatusDot tone={jobTone(job)} label={jobLabel(job)} />
           {notes.length > 0 && (
             <Popover>
               <PopoverTrigger asChild>
@@ -504,15 +499,25 @@ export default function Downloads({
             <Thead>
               <Tr>
                 <Th className="w-full">{t("downloads.col.repo")}</Th>
-                <Th className="text-center">{t("downloads.col.state")}</Th>
-                <Th align="right">{t("downloads.col.progress")}</Th>
-                <Th align="right" className="hidden md:table-cell">
+                <Th className="text-center w-[1%] whitespace-nowrap">
+                  {t("downloads.col.state")}
+                </Th>
+                <Th className="w-[1%] whitespace-nowrap" align="right">
+                  {t("downloads.col.progress")}
+                </Th>
+                <Th
+                  align="right"
+                  className="hidden md:table-cell w-[1%] whitespace-nowrap"
+                >
                   {t("downloads.col.speed")}
                 </Th>
-                <Th align="right" className="hidden lg:table-cell">
+                <Th
+                  align="right"
+                  className="hidden lg:table-cell w-[1%] whitespace-nowrap"
+                >
                   {t("downloads.col.files")}
                 </Th>
-                <Th className="w-px">
+                <Th className="w-[1%] whitespace-nowrap">
                   <span className="sr-only">{t("downloads.col.actions")}</span>
                 </Th>
               </Tr>

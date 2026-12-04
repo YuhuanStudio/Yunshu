@@ -158,9 +158,8 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
         .locator('[role="img"] svg')
         .first();
       const initial = await svg.innerHTML();
-      await page
-        .getByRole("button", { name: "Switch to dark", exact: true })
-        .click();
+      await page.locator("header.shell-bar [data-theme-toggle] button").click();
+      await page.locator(".dropdown-item").nth(1).click();
       await expect.poll(() => svg.innerHTML()).not.toBe(initial);
     }
     expect(errors).toEqual([]);

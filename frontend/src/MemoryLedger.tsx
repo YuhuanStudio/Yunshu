@@ -337,8 +337,10 @@ export function MemoryLedgerView({
             <Thead>
               <Tr>
                 <Th className="w-full">{t("overview.ledger.colOwner")}</Th>
-                <Th align="right">{t("overview.ledger.colSize")}</Th>
-                <Th className="text-center">
+                <Th className="w-[1%] whitespace-nowrap" align="right">
+                  {t("overview.ledger.colSize")}
+                </Th>
+                <Th className="text-center w-[1%] whitespace-nowrap">
                   {t("overview.ledger.colReclaimable")}
                 </Th>
               </Tr>

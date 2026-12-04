@@ -145,9 +145,15 @@ export function LatencyDistribution({ rows }: { rows: readonly Row[] }) {
         <Thead>
           <Tr>
             <Th className="w-full">{t("requests.dist.col.group")}</Th>
-            <Th align="right">{t("requests.dist.col.n")}</Th>
-            <Th align="right">P50</Th>
-            <Th align="right">P90</Th>
+            <Th className="w-[1%] whitespace-nowrap" align="right">
+              {t("requests.dist.col.n")}
+            </Th>
+            <Th className="w-[1%] whitespace-nowrap" align="right">
+              P50
+            </Th>
+            <Th className="w-[1%] whitespace-nowrap" align="right">
+              P90
+            </Th>
           </Tr>
         </Thead>
         <Tbody>

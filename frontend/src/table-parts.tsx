@@ -60,7 +60,8 @@ export function breakable(text: string) {
 
 /**
  * The entity cell: icon, then a name line (`font-medium truncate` plus shrink-0 badges) and an optional id line
- * under it. Pass `id` as a node (an IDBadge) so it keeps its own truncation.
+ * under it. Pass `id` as a node (an IDBadge) so it keeps its own truncation. `idInline` puts the id on the name line
+ * from md up (one line, the name ellipsised first); the id line under the name stays on phones.
  */
 export function Entity({
   icon,
@@ -68,27 +69,39 @@ export function Entity({
   badges,
   id,
   title,
+  idInline = false,
 }: {
   icon?: ReactNode;
   name: ReactNode;
   badges?: ReactNode;
   id?: ReactNode;
   title?: string;
+  idInline?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2.5" title={title}>
+    <div
+      className="flex min-w-0 items-center gap-2.5"
+      title={title ?? (typeof name === "string" ? name : undefined)}
+    >
       {icon}
       <div className="min-w-0">
-        <div
-          data-entity-row=""
-          className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5"
-        >
-          <span data-entity-name="" className="min-w-0 break-words font-medium">
-            {typeof name === "string" ? breakable(name) : name}
+        <div data-entity-row="" className="flex min-w-0 items-center gap-x-1.5">
+          {/* One line, ellipsis; the full name is in the entity's title. */}
+          <span data-entity-name="" className="min-w-0 truncate font-medium">
+            {name}
           </span>
           {badges}
+          {idInline && id != null && (
+            <span className="hidden min-w-0 max-w-[9rem] shrink md:inline-flex">
+              {id}
+            </span>
+          )}
         </div>
-        {id != null && <div className="mt-0.5 max-w-[16rem]">{id}</div>}
+        {id != null && (
+          <div className={`mt-0.5 max-w-[16rem] ${idInline ? "md:hidden" : ""}`}>
+            {id}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -18,11 +18,7 @@ import {
   Thead,
   Tr,
 } from "@yuhuanowo/yunui";
-import {
-  DashboardPage,
-  StatCard,
-  StatGrid,
-} from "@yuhuanowo/yunui/patterns";
+import { DashboardPage, StatCard, StatGrid } from "@yuhuanowo/yunui/patterns";
 import {
   Database,
   Gauge,
@@ -99,15 +95,25 @@ function EntriesTable({
           <Thead>
             <Tr>
               <Th className="w-full">{t("cache.entries.key")}</Th>
-              <Th className="hidden text-center md:table-cell">
+              <Th className="hidden text-center md:table-cell w-[1%] whitespace-nowrap">
                 {t("cache.entries.tier")}
               </Th>
-              <Th align="right">{t("cache.entries.tokens")}</Th>
-              <Th align="right">{t("cache.entries.bytes")}</Th>
-              <Th align="right" className="hidden md:table-cell">
+              <Th className="w-[1%] whitespace-nowrap" align="right">
+                {t("cache.entries.tokens")}
+              </Th>
+              <Th className="w-[1%] whitespace-nowrap" align="right">
+                {t("cache.entries.bytes")}
+              </Th>
+              <Th
+                align="right"
+                className="hidden md:table-cell w-[1%] whitespace-nowrap"
+              >
                 {t("cache.entries.hits")}
               </Th>
-              <Th align="right" className="hidden md:table-cell">
+              <Th
+                align="right"
+                className="hidden md:table-cell w-[1%] whitespace-nowrap"
+              >
                 {t("cache.entries.lastHit")}
               </Th>
             </Tr>
@@ -200,14 +206,22 @@ function ModelCacheCard({
               <Thead>
                 <Tr>
                   <Th className="w-full">{t("cache.tiers.tier")}</Th>
-                  <Th align="right">{t("cache.tiers.usage")}</Th>
-                  <Th align="right" className="hidden md:table-cell">
+                  <Th className="w-[1%] whitespace-nowrap" align="right">
+                    {t("cache.tiers.usage")}
+                  </Th>
+                  <Th
+                    align="right"
+                    className="hidden md:table-cell w-[1%] whitespace-nowrap"
+                  >
                     {t("cache.tiers.entries")}
                   </Th>
-                  <Th align="right" className="hidden md:table-cell">
+                  <Th
+                    align="right"
+                    className="hidden md:table-cell w-[1%] whitespace-nowrap"
+                  >
                     {t("cache.tiers.hits")}
                   </Th>
-                  <Th className="w-px">
+                  <Th className="w-[1%] whitespace-nowrap">
                     <span className="sr-only">{t("cache.clear.button")}</span>
                   </Th>
                 </Tr>

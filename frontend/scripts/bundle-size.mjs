@@ -22,7 +22,9 @@ export const TARGET_KB = 250;
 /** The regression guard `pnpm test` enforces today (gzip KB first load per route, and for the shared entry). */
 // +4 / +3 KB for the agent-interaction layer (ToolCall, stream pacing, soft-follow list, spring CSS), measured 2026-10-24.
 // +1 KB for the shared polls, queued refreshes and the Escape guard on Requests (304.2 KB measured 2026-10-26).
-export const BUDGET_KB = 305;
+// 305 -> 309 (user 2026-12-04, temporary): YunUI's stock ThemeToggle + next-themes (+3.4 KB on Dashboard). It returns
+// to 305 or lower when YunUI 0.2.20's per-module output lands (measured -27 KB per route on the console).
+export const BUDGET_KB = 309;
 export const ENTRY_BUDGET_KB = 273;
 // Fumadocs and the OpenAPI playground are only loaded inside Docs. The shell
 // and all other routes retain their existing budgets. Docs carries fumadocs' own layout

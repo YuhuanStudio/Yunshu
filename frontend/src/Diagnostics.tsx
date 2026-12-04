@@ -880,13 +880,24 @@ export function Diagnostics({
                             <Th className="w-full">
                               {t("diagnostics.cache.model")}
                             </Th>
-                            <Th align="right">
+                            <Th
+                              className="w-[1%] whitespace-nowrap"
+                              align="right"
+                            >
                               {t("diagnostics.cache.prefixHit")}
                             </Th>
-                            <Th align="right">
+                            <Th
+                              className="w-[1%] whitespace-nowrap"
+                              align="right"
+                            >
                               {t("diagnostics.cache.resident")}
                             </Th>
-                            <Th align="right">SSD</Th>
+                            <Th
+                              className="w-[1%] whitespace-nowrap"
+                              align="right"
+                            >
+                              SSD
+                            </Th>
                           </Tr>
                         </Thead>
                         <Tbody>

@@ -170,11 +170,11 @@ export function ObservePanel({
                   <Th
                     key={k}
                     align="right"
-                    className={
+                    className={`w-[1%] whitespace-nowrap ${
                       k === "phase" || k === "tokens"
                         ? ""
                         : "hidden md:table-cell"
-                    }
+                    }`}
                   >
                     {labels[k]}
                   </Th>

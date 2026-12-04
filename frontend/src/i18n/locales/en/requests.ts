@@ -311,7 +311,6 @@ const requests: Shape<typeof zh> = {
   "tile.activeAway": "Engine not answering",
   "list.restarted": "Engine restarted {time}",
   "list.switched": "Switched to another engine {time}",
-  "list.cachedShort": "{cached} cached · {pct}%",
   "list.mobileUsage": "{prompt} in · {cached} cached · {out} out",
   "list.awayEmpty": "The engine is away and nothing has been recorded yet",
   "list.away": "Engine went away {time}",

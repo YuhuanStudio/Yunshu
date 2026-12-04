@@ -1646,15 +1646,19 @@ export function Playground({
                       <Th className="w-full">
                         {t("playground.compare.col.run")}
                       </Th>
-                      <Th align="right">{t("playground.compare.col.ttft")}</Th>
-                      <Th align="right">{t("playground.compare.col.tps")}</Th>
-                      <Th align="right">
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
+                        {t("playground.compare.col.ttft")}
+                      </Th>
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
+                        {t("playground.compare.col.tps")}
+                      </Th>
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
                         {t("playground.compare.col.tokens")}
                       </Th>
-                      <Th align="right">
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
                         {t("playground.compare.col.cached")}
                       </Th>
-                      <Th className="text-center">
+                      <Th className="text-center w-[1%] whitespace-nowrap">
                         {t("playground.compare.col.finish")}
                       </Th>
                     </Tr>

@@ -46,6 +46,7 @@ import { has, t, tr } from "./i18n/index.ts";
 import QaLine from "./QaLine";
 import { SectionCard, UnavailableNotice } from "./ui";
 import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { StatusDot } from "./StatusDot";
 
 const tone = (status: string | null) =>
   status == null
@@ -64,6 +65,25 @@ const statusText = (status: string | null) =>
       has(`qa.status.${status}`)
       ? tr(`qa.status.${status}`)
       : status;
+
+/** A verdict in a table cell: a coloured dot, the word in its aria-label and tooltip. */
+function VerdictDot({ status }: { status: string | null }) {
+  const t = tone(status);
+  return (
+    <StatusDot
+      tone={
+        t === "online"
+          ? "done"
+          : t === "offline"
+            ? "failed"
+            : status == null
+              ? "queued"
+              : "prefill"
+      }
+      label={statusText(status)}
+    />
+  );
+}
 
 function Verdict({ status }: { status: string | null }) {
   return (
@@ -184,10 +204,18 @@ function AbSection({
                     <Thead>
                       <Tr>
                         <Th className="w-full">{t("qa.ab.metric")}</Th>
-                        <Th align="right">{t("qa.ab.context")}</Th>
-                        <Th align="right">{t("qa.ab.delta")}</Th>
-                        <Th align="right">{t("qa.ab.noise")}</Th>
-                        <Th align="right">{t("qa.ab.samples")}</Th>
+                        <Th className="w-[1%] whitespace-nowrap" align="right">
+                          {t("qa.ab.context")}
+                        </Th>
+                        <Th className="w-[1%] whitespace-nowrap" align="right">
+                          {t("qa.ab.delta")}
+                        </Th>
+                        <Th className="w-[1%] whitespace-nowrap" align="right">
+                          {t("qa.ab.noise")}
+                        </Th>
+                        <Th className="w-[1%] whitespace-nowrap" align="right">
+                          {t("qa.ab.samples")}
+                        </Th>
                       </Tr>
                     </Thead>
                     <Tbody>
@@ -229,10 +257,18 @@ function AbSection({
                   <Thead>
                     <Tr>
                       <Th className="w-full">{t("qa.ab.arm")}</Th>
-                      <Th align="right">{t("qa.ab.round")}</Th>
-                      <Th className="whitespace-nowrap">{t("qa.ab.cell")}</Th>
-                      <Th className="text-center">{t("qa.runs.verdict")}</Th>
-                      <Th align="right">{t("qa.ab.wall")}</Th>
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
+                        {t("qa.ab.round")}
+                      </Th>
+                      <Th className="whitespace-nowrap w-[1%]">
+                        {t("qa.ab.cell")}
+                      </Th>
+                      <Th className="text-center w-[1%] whitespace-nowrap">
+                        {t("qa.runs.verdict")}
+                      </Th>
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
+                        {t("qa.ab.wall")}
+                      </Th>
                     </Tr>
                   </Thead>
                   <Tbody>
@@ -250,8 +286,8 @@ function AbSection({
                         <Td className="whitespace-nowrap font-mono text-xs">
                           {a.cell}
                         </Td>
-                        <Td className="text-center">
-                          <Verdict status={a.status} />
+                        <Td className="text-center" data-state-cell="">
+                          <VerdictDot status={a.status} />
                         </Td>
                         <Td className={NUM_CELL}>
                           {a.wallS == null ? "—" : number(a.wallS, 1)}
@@ -461,9 +497,15 @@ function TrendChart({
               <Thead>
                 <Tr>
                   <Th className="w-full">{t("qa.chart.commit")}</Th>
-                  <Th className="whitespace-nowrap">{t("qa.chart.time")}</Th>
-                  <Th align="right">{t("qa.chart.value")}</Th>
-                  <Th align="right">{t("qa.chart.noise")}</Th>
+                  <Th className="whitespace-nowrap w-[1%]">
+                    {t("qa.chart.time")}
+                  </Th>
+                  <Th className="w-[1%] whitespace-nowrap" align="right">
+                    {t("qa.chart.value")}
+                  </Th>
+                  <Th className="w-[1%] whitespace-nowrap" align="right">
+                    {t("qa.chart.noise")}
+                  </Th>
                 </Tr>
               </Thead>
               <Tbody>
@@ -516,9 +558,11 @@ function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
           <Thead>
             <Tr>
               <Th className="w-full">{t("qa.covTrend.run")}</Th>
-              <Th align="right">{t("qa.coverage.items")}</Th>
+              <Th className="w-[1%] whitespace-nowrap" align="right">
+                {t("qa.coverage.items")}
+              </Th>
               {statuses.map((s) => (
-                <Th key={s} align="right">
+                <Th className="w-[1%] whitespace-nowrap" key={s} align="right">
                   {statusText(s)}
                 </Th>
               ))}
@@ -639,13 +683,22 @@ export default function Qa({ connection }: { connection: Connection }) {
             <Thead>
               <Tr>
                 <Th className="w-full">{t("qa.runs.run")}</Th>
-                <Th className="whitespace-nowrap">{t("qa.runs.tier")}</Th>
-                <Th className="hidden whitespace-nowrap md:table-cell">
+                <Th className="whitespace-nowrap w-[1%]">
+                  {t("qa.runs.tier")}
+                </Th>
+                <Th className="hidden whitespace-nowrap md:table-cell w-[1%]">
                   {t("qa.runs.device")}
                 </Th>
-                <Th className="text-center">{t("qa.runs.verdict")}</Th>
-                <Th align="right">{t("qa.runs.cellsHead")}</Th>
-                <Th align="right" className="hidden md:table-cell">
+                <Th className="text-center w-[1%] whitespace-nowrap">
+                  {t("qa.runs.verdict")}
+                </Th>
+                <Th className="w-[1%] whitespace-nowrap" align="right">
+                  {t("qa.runs.cellsHead")}
+                </Th>
+                <Th
+                  align="right"
+                  className="hidden md:table-cell w-[1%] whitespace-nowrap"
+                >
                   {t("qa.runs.started")}
                 </Th>
               </Tr>
@@ -668,8 +721,8 @@ export default function Qa({ connection }: { connection: Connection }) {
                   <Td className="hidden whitespace-nowrap text-xs md:table-cell">
                     {r.device ?? "—"}
                   </Td>
-                  <Td className="text-center">
-                    <Verdict status={r.verdict} />
+                  <Td className="text-center" data-state-cell="">
+                    <VerdictDot status={r.verdict} />
                   </Td>
                   <Td className={NUM_CELL}>{cellCounts(r)}</Td>
                   <Td
@@ -737,10 +790,18 @@ export default function Qa({ connection }: { connection: Connection }) {
             <Thead>
               <Tr>
                 <Th className="w-full">{t("qa.trends.metric")}</Th>
-                <Th className="whitespace-nowrap">{t("qa.trends.model")}</Th>
-                <Th align="right">{t("qa.trends.latest")}</Th>
-                <Th align="right">{t("qa.trends.change")}</Th>
-                <Th align="right">{t("qa.trends.runs")}</Th>
+                <Th className="whitespace-nowrap w-[1%]">
+                  {t("qa.trends.model")}
+                </Th>
+                <Th className="w-[1%] whitespace-nowrap" align="right">
+                  {t("qa.trends.latest")}
+                </Th>
+                <Th className="w-[1%] whitespace-nowrap" align="right">
+                  {t("qa.trends.change")}
+                </Th>
+                <Th className="w-[1%] whitespace-nowrap" align="right">
+                  {t("qa.trends.runs")}
+                </Th>
               </Tr>
             </Thead>
             <Tbody>
@@ -785,9 +846,15 @@ export default function Qa({ connection }: { connection: Connection }) {
             <Thead>
               <Tr>
                 <Th className="w-full">{t("qa.coverage.kind")}</Th>
-                <Th align="right">{t("qa.coverage.items")}</Th>
-                <Th align="right">{t("qa.coverage.green")}</Th>
-                <Th className="text-center">{t("qa.coverage.worst")}</Th>
+                <Th className="w-[1%] whitespace-nowrap" align="right">
+                  {t("qa.coverage.items")}
+                </Th>
+                <Th className="w-[1%] whitespace-nowrap" align="right">
+                  {t("qa.coverage.green")}
+                </Th>
+                <Th className="text-center w-[1%] whitespace-nowrap">
+                  {t("qa.coverage.worst")}
+                </Th>
               </Tr>
             </Thead>
             <Tbody>
@@ -807,8 +874,8 @@ export default function Qa({ connection }: { connection: Connection }) {
                       )}
                     </Td>
                     <Td className={NUM_CELL}>{percent(greenShare(row), 0)}</Td>
-                    <Td className="text-center">
-                      <Verdict status={worstStatus(row)} />
+                    <Td className="text-center" data-state-cell="">
+                      <VerdictDot status={worstStatus(row)} />
                     </Td>
                   </Tr>
                 ))}

@@ -291,7 +291,6 @@ const requests = {
   "tile.activeAway": "引擎未回應",
   "list.restarted": "引擎於 {time} 重新啟動",
   "list.switched": "於 {time} 切換到另一個引擎",
-  "list.cachedShort": "命中 {cached} · {pct}%",
   "list.mobileUsage": "輸入 {prompt} · 命中 {cached} · 輸出 {out}",
   "list.awayEmpty": "引擎暫時離線，也還沒有記錄到請求",
   "list.away": "引擎於 {time} 離線",

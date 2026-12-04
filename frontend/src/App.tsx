@@ -26,7 +26,7 @@ import {
   useCommandPaletteShortcut,
   type CommandPaletteItem,
   ScrollFade,
-  runViewTransition,
+  ThemeToggle,
 } from "@yuhuanowo/yunui";
 import { AlertLayer } from "./AlertLayer.tsx";
 import { Sidebar } from "@yuhuanowo/yunui/patterns";
@@ -338,10 +338,16 @@ function PageTabs({
   );
 }
 
+import { useTheme } from "next-themes";
+import { installThemeTransition, THEME_COLOR } from "./theme-transition";
 import { setCalm } from "./calm-state.ts";
 import { isCalm } from "./outage-view.ts";
 
 export default function App() {
+  const { resolvedTheme, setTheme } = useTheme();
+  const dark = resolvedTheme !== "light";
+  /** The palette's one-step switch: light <-> the zinc dark. Choosing among all four lives in the ThemeToggle. */
+  const toggleTheme = () => setTheme(dark ? "light" : "dark");
   const locale = useLocale();
   const docTitle = useDocTitle();
   const [{ page, sub }, setRoute] = useState(route),
@@ -353,13 +359,6 @@ export default function App() {
         return false;
       }
     }),
-    [dark, setDark] = useState(
-      () =>
-        stored(
-          "yunshu.console.theme",
-          matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-        ) === "dark",
-    ),
     [connection, setConnection] = useState<Connection>(() => ({
       baseUrl: base(),
       // Opt-in: only a token the user chose to remember on this device.
@@ -414,6 +413,19 @@ export default function App() {
   const loadedModels = engine.status?.models.filter((m) => m.loaded) ?? [];
   const [palette, setPalette] = useState(false),
     [query, setQuery] = useState("");
+  // The floating bar sits over the page, not inside its scroller, so its right inset must stop at the scroller's
+  // content edge (the classic scrollbar is inside the scroller); otherwise the theme toggle sits a bar-width off.
+  const [pageScroller, setPageScroller] = useState<HTMLElement | null>(null);
+  const [scrollbarW, setScrollbarW] = useState(0);
+  useEffect(() => {
+    if (!pageScroller) return;
+    const measure = () =>
+      setScrollbarW(pageScroller.offsetWidth - pageScroller.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(pageScroller);
+    return () => ro.disconnect();
+  }, [pageScroller]);
   // Focus goes back to whatever opened the palette (button or shortcut).
   const paletteOpener = useRef<HTMLElement | null>(null);
   const paletteFocusTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -600,7 +612,7 @@ export default function App() {
       title: dark ? t("shell.top.themeLight") : t("shell.top.themeDark"),
       icon: dark ? <Sun size={14} /> : <Moon size={14} />,
       group: t("shell.cmd.actions"),
-      onSelect: () => applyDark(!dark),
+      onSelect: () => toggleTheme(),
     },
   ];
   const q = query.trim().toLowerCase();
@@ -719,16 +731,13 @@ export default function App() {
     return () => removeEventListener("hashchange", fn);
   }, []);
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
     // The browser chrome (Safari's toolbar, an installed app's title bar) follows the console's own theme.
     for (const meta of document.querySelectorAll<HTMLMetaElement>(
       'meta[name="theme-color"]',
     ))
-      meta.content = dark ? "#0b0b0d" : "#f7f7f8";
-    try {
-      localStorage.setItem("yunshu.console.theme", dark ? "dark" : "light");
-    } catch {}
-  }, [dark]);
+      meta.content = THEME_COLOR[resolvedTheme ?? "light"] ?? THEME_COLOR.light;
+  }, [resolvedTheme]);
+  useEffect(installThemeTransition, []);
   function navigate(p: string, id: string | null = null) {
     location.hash = "/" + p + (id ? "/" + encodeURIComponent(id) : "");
     const from = routeRef.current.page;
@@ -741,13 +750,6 @@ export default function App() {
     // A page change fades the old page out (100 ms), then the new one does the soft entrance (200 ms).
     if (p !== from) changePage(apply);
     else apply();
-  }
-  /** Theme switch: one cross-fade of the whole page; every element transition is off while it runs. */
-  function applyDark(next: boolean) {
-    void runViewTransition(() => {
-      document.documentElement.classList.toggle("dark", next);
-      setDark(next);
-    }, "theme");
   }
   /** Follow a console link (`#/models?action=load`): the hashchange listener routes it. */
   function go(href: string) {
@@ -908,16 +910,9 @@ export default function App() {
                       }}
                     />
                     {!wide && <NotificationCenter />}
-                    <IconButton
-                      className="card inline-flex size-8 items-center justify-center rounded-full"
-                      icon={dark ? <Sun size={16} /> : <Moon size={16} />}
-                      label={
-                        dark
-                          ? t("shell.top.themeLight")
-                          : t("shell.top.themeDark")
-                      }
-                      onClick={() => applyDark(!dark)}
-                    />
+                    <span data-theme-toggle>
+                      <ThemeToggle variant="pill" align="left" />
+                    </span>
                   </div>
                 </div>
                 <Suspense fallback={null}>
@@ -935,6 +930,7 @@ export default function App() {
           >
             <header
               className={`shell-bar safe-top-4 safe-x pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-4 pt-4 transition-[left] duration-(--dur-slow) ease-(--ease-standard) sm:gap-4 lg:px-6 [&>*]:pointer-events-auto ${collapsed ? "lg:left-0" : "lg:left-64"}`}
+              style={{ right: scrollbarW }}
             >
               <span className="relative inline-flex lg:hidden">
                 <IconButton
@@ -1071,21 +1067,15 @@ export default function App() {
                     </span>
                     <Kbd className="max-xl:hidden">⌘K</Kbd>
                   </Button>
-                  {/* YunUI ThemeToggle is next-themes backed; the console owns its
-                  theme state (Settings shares it), so keep a pill IconButton. */}
                   <span className="bar-pill inline-flex items-center">
                     <LanguageSwitch variant="pill" />
                   </span>
-                  <IconButton
-                    className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
-                    icon={dark ? <Sun size={16} /> : <Moon size={16} />}
-                    label={
-                      dark
-                        ? t("shell.top.themeLight")
-                        : t("shell.top.themeDark")
-                    }
-                    onClick={() => applyDark(!dark)}
-                  />
+                  <span
+                    data-theme-toggle
+                    className="bar-pill inline-flex items-center"
+                  >
+                    <ThemeToggle variant="pill" />
+                  </span>
                 </div>
               )}
             </header>
@@ -1131,6 +1121,7 @@ export default function App() {
                       </div>
                     ) : (
                       <ScrollFade
+                        ref={setPageScroller}
                         data-testid="page-scroll"
                         className="relative mb-(--alert-reserve,0px) min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+1rem)] pt-[calc(var(--bar-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)] lg:pt-[calc(var(--bar-clear)+1.5rem)]"
                       >
@@ -1199,8 +1190,6 @@ export default function App() {
                               section={sub}
                               connection={connection}
                               save={save}
-                              dark={dark}
-                              setDark={applyDark}
                               disabled={!!busy}
                               engine={engine}
                               perform={perform}

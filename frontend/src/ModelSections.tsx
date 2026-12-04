@@ -619,6 +619,7 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
                 </Th>
                 <Th>{t("models.detail.live.col.outcome")}</Th>
                 <Th
+                  className="w-[1%] whitespace-nowrap"
                   align="right"
                   onSort={() => toggle("tokens")}
                   sortDirection={dir("tokens")}
@@ -626,6 +627,7 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
                   {t("models.detail.live.col.tokens")}
                 </Th>
                 <Th
+                  className="w-[1%] whitespace-nowrap"
                   align="right"
                   onSort={() => toggle("ttft")}
                   sortDirection={dir("ttft")}
@@ -633,6 +635,7 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
                   {t("models.detail.live.col.ttft")}
                 </Th>
                 <Th
+                  className="w-[1%] whitespace-nowrap"
                   align="right"
                   onSort={() => toggle("speed")}
                   sortDirection={dir("speed")}

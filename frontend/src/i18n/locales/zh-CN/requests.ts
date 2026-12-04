@@ -293,7 +293,6 @@ const requests: Shape<typeof zh> = {
   "tile.activeAway": "引擎未响应",
   "list.restarted": "引擎于 {time} 重新启动",
   "list.switched": "于 {time} 切换到另一个引擎",
-  "list.cachedShort": "命中 {cached} · {pct}%",
   "list.mobileUsage": "输入 {prompt} · 命中 {cached} · 输出 {out}",
   "list.awayEmpty": "引擎暂时离线，也还没有记录到请求",
   "list.away": "引擎于 {time} 离线",

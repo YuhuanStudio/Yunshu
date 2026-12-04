@@ -70,8 +70,10 @@ import {
   EntityIcon,
   Hanging,
   NUM_CELL,
+  ENTITY_CELL,
   TABLE_CLASS,
 } from "./table-parts";
+import { StatusDot, type StatusTone } from "./StatusDot";
 import { t } from "./i18n/index.ts";
 import { rollingMedian, trendDelta } from "./analytics";
 import {
@@ -520,10 +522,13 @@ export function Requests({
     },
   ];
   const xl = useMinWidth(1280);
+  // The inspector is inline (beside the list from 1440 px, under it from 1024 px) and a Sheet below 1024 px.
+  const inline = useMinWidth(1024);
+  const beside = useMinWidth(1440);
   // The inspector column is not a dialog, so it handles Escape itself and gives
   // focus back to the button that opened it.
   useEffect(() => {
-    if (!xl || !detail) return;
+    if (!inline || !detail) return;
     const onKey = (e: KeyboardEvent) => {
       if (!pageOwnsEscape(e, !!document.querySelector('[role="dialog"]')))
         return;
@@ -532,7 +537,7 @@ export function Requests({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [xl, detail]);
+  }, [inline, detail]);
   const newestFinished = useMemo(
     () =>
       finished.reduce<Row | null>(
@@ -552,7 +557,7 @@ export function Requests({
       )) ||
     detail ||
     // Nothing chosen on a wide screen: the details column shows the newest finished request, not a blank card.
-    (xl && !busyNow ? newestFinished : null);
+    (inline && !busyNow ? newestFinished : null);
   const done = view?.phase === "complete";
   const copyId = (id: string) => {
     void navigator.clipboard?.writeText(id).then(() => {
@@ -942,6 +947,10 @@ export function Requests({
         )}
       </div>
       <WorkspaceLayout
+        className={
+          beside ? undefined : "xl:flex-col! xl:[&>[data-slot=detail]]:w-full!"
+        }
+        stackDetail={inline && !beside}
         detailLabel={t("requests.detail.title")}
         list={
           <div className="space-y-5">
@@ -954,7 +963,7 @@ export function Requests({
                 <TooltipProvider delayDuration={200}>
                   <Table
                     // py-2: an entity row (name + id chip) must stay inside the fixed live lane height (styles.css .live-request-slot).
-                    className={`table-fixed md:min-w-[640px] [&_td]:py-2 ${TABLE_CLASS}`}
+                    className="table-auto [&_th]:px-2! [&_td]:px-2! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1!"
                     scrollLabel={t("requests.list.tableLabel")}
                   >
                     <Thead>
@@ -963,17 +972,19 @@ export function Requests({
                           k="time"
                           sort={sort}
                           setSort={setSort}
-                          className="w-20 whitespace-nowrap max-sm:hidden"
+                          className="w-[1%] whitespace-nowrap max-sm:hidden"
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
-                        <Th>{t("requests.list.colRequest")}</Th>
-                        <Th className="hidden w-28 text-center md:table-cell">
+                        <Th className={ENTITY_CELL}>
+                          {t("requests.list.colRequest")}
+                        </Th>
+                        <Th className="hidden w-[1%] text-center md:table-cell">
                           {t("requests.list.colStatus")}
                         </Th>
                         <Th
                           align="right"
-                          className="hidden w-32 whitespace-nowrap min-[1536px]:table-cell"
+                          className="hidden w-[1%] min-[1040px]:table-cell"
                         >
                           {t("requests.list.colUsage")}
                         </Th>
@@ -982,7 +993,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-[5.25rem] whitespace-nowrap md:table-cell"
+                          className="hidden w-[1%] whitespace-nowrap md:table-cell"
                         >
                           {t("requests.list.colTtft")}
                         </SortTh>
@@ -991,7 +1002,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-24 whitespace-nowrap md:table-cell"
+                          className="hidden w-[1%] whitespace-nowrap md:table-cell"
                         >
                           {t("requests.list.colTotal")}
                         </SortTh>
@@ -1000,14 +1011,14 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-16 whitespace-nowrap md:table-cell"
+                          className="hidden w-[1%] whitespace-nowrap md:table-cell"
                         >
                           tok/s
                         </SortTh>
-                        <Th className="hidden w-[5rem] whitespace-nowrap text-center min-[1800px]:table-cell">
+                        <Th className="hidden w-[1%] whitespace-nowrap text-center min-[1800px]:table-cell">
                           {t("requests.list.colSpec")}
                         </Th>
-                        <Th className="w-[4.5rem]">
+                        <Th className="w-[1%]">
                           <span className="sr-only">
                             {t("requests.list.colActions")}
                           </span>
@@ -1026,7 +1037,7 @@ export function Requests({
                               <Td className="max-sm:hidden" />
                               <Td />
                               <Td className="hidden md:table-cell" />
-                              <Td className="hidden min-[1536px]:table-cell" />
+                              <Td className="hidden min-[1040px]:table-cell" />
                               <Td className="hidden md:table-cell" />
                               <Td className="hidden md:table-cell" />
                               <Td className="hidden md:table-cell" />
@@ -1047,24 +1058,28 @@ export function Requests({
                             row.phase === "complete"
                               ? slowParts(row, rule)
                               : { ttft: false, total: false };
-                        const statusNode =
-                          row.phase !== "complete" ||
-                          (row.outcome && row.outcome !== "completed") ? (
-                            <StatusIndicator
-                              className="shrink-0 gap-1.5 whitespace-nowrap font-sans text-xs text-muted-foreground"
-                              status={
-                                row.phase === "complete"
-                                  ? outcomeDot(row.outcome)
-                                  : phaseDot(row.phase)
-                              }
-                            >
-                              {row.phase === "complete"
-                                ? row.outcome
-                                  ? outcomeLabel(row.outcome)
-                                  : ""
-                                : phaseLabel(row.phase)}
-                            </StatusIndicator>
-                          ) : undefined;
+                        const statusTone: StatusTone =
+                          row.phase === "complete"
+                            ? row.outcome === "error"
+                              ? "failed"
+                              : row.outcome === "cancelled"
+                                ? "cancelled"
+                                : "done"
+                            : row.phase === "prefill"
+                              ? "prefill"
+                              : row.phase === "decode"
+                                ? "decode"
+                                : "queued";
+                        const statusNode = (
+                          <StatusDot
+                            tone={statusTone}
+                            label={
+                              row.phase !== "complete"
+                                ? phaseLabel(row.phase)
+                                : outcomeLabel(row.outcome ?? "completed")
+                            }
+                          />
+                        );
                         const when = rowMs(row),
                           now = engine.updatedAt ?? Date.now();
                         const ttftText =
@@ -1106,7 +1121,7 @@ export function Requests({
                                   )}
                                 </Td>
                                 <Td className="hidden py-1 md:table-cell" />
-                                <Td className="hidden py-1 min-[1536px]:table-cell" />
+                                <Td className="hidden py-1 min-[1040px]:table-cell" />
                                 <Td className="hidden py-1 md:table-cell" />
                                 <Td className="hidden py-1 md:table-cell" />
                                 <Td className="hidden py-1 md:table-cell" />
@@ -1162,7 +1177,7 @@ export function Requests({
                                     row.model ? (
                                       <LocalModelIcon
                                         id={row.model}
-                                        size={28}
+                                        size={24}
                                       />
                                     ) : (
                                       <EntityIcon>
@@ -1171,6 +1186,7 @@ export function Requests({
                                     )
                                   }
                                   title={row.model ?? undefined}
+                                  idInline
                                   name={
                                     row.model
                                       ? modelLabel(row.model)
@@ -1210,9 +1226,9 @@ export function Requests({
                                         })
                                       : `${elapsed(row.elapsed_s)} · ${fixed(speedValue)} tok/s`}
                                 </p>
-                                {/* Below 1536 px the usage column is gone; the same numbers ride on a line of their own. */}
+                                {/* Below 1040 px the usage column is gone (at 1024 it overflows by 2 px); the same numbers ride on a line of their own. */}
                                 {row.phase === "complete" && (
-                                  <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground min-[1536px]:hidden">
+                                  <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground min-[1040px]:hidden">
                                     {t("requests.list.mobileUsage", {
                                       prompt: number(row.prompt_tokens, 0),
                                       out: number(row.completion_tokens, 0),
@@ -1227,16 +1243,12 @@ export function Requests({
                                 data-state-cell=""
                               >
                                 <div className="flex justify-center">
-                                  {statusNode ?? (
-                                    <span className="text-xs text-muted-foreground">
-                                      {outcomeLabel("completed")}
-                                    </span>
-                                  )}
+                                  {statusNode}
                                 </div>
                               </Td>
                               <Td
                                 label={t("requests.list.colUsage")}
-                                className={`hidden min-[1536px]:table-cell ${NUM_CELL}`}
+                                className={`hidden min-[1040px]:table-cell ${NUM_CELL}`}
                               >
                                 {row.modality ? (
                                   <span className="block truncate">
@@ -1247,36 +1259,33 @@ export function Requests({
                                     />
                                   </span>
                                 ) : (
-                                  <Hanging
-                                    under={
-                                      <span
-                                        title={pairOf(
-                                          (cached, prompt) =>
-                                            t("requests.list.cachedOf", {
-                                              cached,
-                                              prompt,
-                                            }),
-                                          number(row.cached_tokens, 0),
-                                          number(row.prompt_tokens, 0),
-                                        )}
-                                      >
-                                        {t("requests.list.cachedShort", {
-                                          cached: number(row.cached_tokens, 0),
-                                          pct: number(
-                                            (row.prompt_tokens ?? 0) > 0
-                                              ? ((row.cached_tokens ?? 0) /
-                                                  (row.prompt_tokens ?? 1)) *
-                                                  100
-                                              : 0,
-                                            0,
-                                          ),
-                                        })}
-                                      </span>
-                                    }
+                                  <span
+                                    className="block truncate"
+                                    title={pairOf(
+                                      (cached, prompt) =>
+                                        t("requests.list.cachedOf", {
+                                          cached,
+                                          prompt,
+                                        }),
+                                      number(row.cached_tokens, 0),
+                                      number(row.prompt_tokens, 0),
+                                    )}
                                   >
                                     {number(row.prompt_tokens, 0)} /{" "}
-                                    {number(row.completion_tokens, 0)}
-                                  </Hanging>
+                                    {row.completion_tokens == null
+                                      ? "—"
+                                      : number(row.completion_tokens, 0)}
+                                    {(row.prompt_tokens ?? 0) > 0 && (
+                                      <span className="text-muted-foreground">
+                                        {` · ${number(
+                                          ((row.cached_tokens ?? 0) /
+                                            (row.prompt_tokens ?? 1)) *
+                                            100,
+                                          0,
+                                        )}%`}
+                                      </span>
+                                    )}
+                                  </span>
                                 )}
                               </Td>
                               <Td
@@ -1335,7 +1344,7 @@ export function Requests({
                                       fallback={
                                         <span
                                           aria-hidden="true"
-                                          className="inline-block h-8 w-8"
+                                          className="inline-block h-7 w-7"
                                         />
                                       }
                                     >
@@ -1348,7 +1357,7 @@ export function Requests({
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-8 w-8"
+                                    className="h-7 w-7"
                                     aria-label={t("requests.list.details")}
                                     title={t("requests.list.details")}
                                     onClick={(e) => {
@@ -1505,7 +1514,7 @@ export function Requests({
           </div>
         }
         detail={
-          xl ? (
+          inline ? (
             <Card className="sticky top-0 max-h-[calc(100dvh-8rem)] overflow-y-auto p-4">
               <GroupLabel
                 className="px-0"
@@ -1543,7 +1552,7 @@ export function Requests({
           <SpeculationPanel rows={finished} connection={connection} />
         )}
       </Suspense>
-      {!xl && (
+      {!inline && (
         <Sheet
           open={!!detail}
           onClose={() => setDetail(null)}

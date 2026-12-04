@@ -73,6 +73,7 @@ import {
   usePinnedModels,
   type Sort,
 } from "./model-library";
+import { StatusDot } from "./StatusDot";
 export type { Perform } from "./ModelActions";
 
 /** A search matches the display name, the id or the developer, in any case. */
@@ -316,25 +317,30 @@ export function Models({
         <Card className="hidden overflow-hidden md:block">
           <Table
             scrollLabel={title}
-            className={`table-fixed min-w-[640px] ${TABLE_CLASS}`}
+            className={`table-auto min-w-[640px] ${TABLE_CLASS}`}
           >
             <Thead>
               <Tr>
-                <Th>{t("models.list.col.model")}</Th>
-                <Th className="w-36 text-center">
+                <Th className={ENTITY_CELL}>{t("models.list.col.model")}</Th>
+                <Th className="text-center w-[1%] whitespace-nowrap">
                   {t("models.list.col.state")}
                 </Th>
-                <Th align="right" className="hidden w-24 xl:table-cell">
-                  {t("models.list.col.size")}
-                </Th>
-                <Th className="w-48">{t("models.list.col.activity")}</Th>
                 <Th
                   align="right"
-                  className="hidden w-36 min-[1400px]:table-cell"
+                  className="hidden xl:table-cell w-[1%] whitespace-nowrap"
+                >
+                  {t("models.list.col.size")}
+                </Th>
+                <Th className="w-[1%] whitespace-nowrap">
+                  {t("models.list.col.activity")}
+                </Th>
+                <Th
+                  align="right"
+                  className="hidden min-[1400px]:table-cell w-[1%] whitespace-nowrap"
                 >
                   {t("models.list.col.keep")}
                 </Th>
-                <Th className="w-24">
+                <Th className="w-[1%] whitespace-nowrap">
                   <span className="sr-only">
                     {t("models.list.col.actions")}
                   </span>
@@ -376,37 +382,39 @@ export function Models({
                     <Td
                       label={t("models.list.col.state")}
                       className="whitespace-nowrap text-center"
+                      data-state-cell=""
                     >
-                      {/* The cell is the state line only, so it centres on the row like every other cell; while loading, the
+                      {/* The cell is the state dot only (the word rides on its aria-label and tooltip); while loading, the
                         elapsed time sits on the same line and the bar hangs under it without adding height. */}
-                      <div className="relative flex w-full justify-center">
-                        <StatusIndicator
-                          className="text-xs text-muted-foreground"
-                          status={
+                      <div className="relative flex w-full items-center justify-center gap-1.5">
+                        <StatusDot
+                          tone={
                             model.error
-                              ? "busy"
+                              ? "failed"
                               : model.loading
-                                ? "away"
+                                ? "prefill"
                                 : model.loaded
-                                  ? "online"
-                                  : "neutral"
+                                  ? "done"
+                                  : "queued"
                           }
-                        >
-                          <span className="whitespace-nowrap">
-                            {model.loading
+                          label={
+                            model.loading
                               ? t("models.state.loading")
                               : model.error
                                 ? t("models.state.failed")
                                 : model.loaded
                                   ? t("models.state.loaded")
-                                  : t("models.state.notLoaded")}
-                            {model.loading && (
-                              <span className="ml-1.5">
-                                <LoadingElapsed id={model.id} bare />
-                              </span>
-                            )}
+                                  : t("models.state.notLoaded")
+                          }
+                        />
+                        {model.loading && (
+                          <span
+                            data-state-keep=""
+                            className="tabular-nums text-xs text-muted-foreground"
+                          >
+                            <LoadingElapsed id={model.id} bare />
                           </span>
-                        </StatusIndicator>
+                        )}
                         {!model.loaded && !model.loading && fit && (
                           <span
                             data-testid={

@@ -160,7 +160,7 @@ export function ApiCatalog({ connection }: { connection: Connection }) {
         >
           <Thead>
             <Tr>
-              <Th className="w-20 text-center">
+              <Th className="text-center w-[1%] whitespace-nowrap">
                 {t("api.catalog.table.method")}
               </Th>
               <Th className="w-full">{t("api.catalog.table.path")}</Th>

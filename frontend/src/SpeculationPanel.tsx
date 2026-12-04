@@ -63,14 +63,25 @@ export function SpeculationPanel({
           <Thead>
             <Tr>
               <Th className="w-full">{t("requests.spec.col.mode")}</Th>
-              <Th align="right">{t("requests.spec.col.requests")}</Th>
-              <Th align="right" title={t("requests.spec.acceptHelp")}>
+              <Th className="w-[1%] whitespace-nowrap" align="right">
+                {t("requests.spec.col.requests")}
+              </Th>
+              <Th
+                className="w-[1%] whitespace-nowrap"
+                align="right"
+                title={t("requests.spec.acceptHelp")}
+              >
                 {t("requests.spec.col.accept")}
               </Th>
-              <Th align="right" className="hidden sm:table-cell">
+              <Th
+                align="right"
+                className="hidden sm:table-cell w-[1%] whitespace-nowrap"
+              >
                 {t("requests.spec.col.tokens")}
               </Th>
-              <Th align="right">{t("requests.spec.col.rounds")}</Th>
+              <Th className="w-[1%] whitespace-nowrap" align="right">
+                {t("requests.spec.col.rounds")}
+              </Th>
             </Tr>
           </Thead>
           <Tbody>
@@ -153,10 +164,18 @@ export function SpeculationPanel({
                   <Th className="w-full">
                     {t("requests.spec.counters.model")}
                   </Th>
-                  <Th align="right">{t("requests.spec.counters.cycles")}</Th>
-                  <Th align="right">{t("requests.spec.counters.accepts")}</Th>
-                  <Th align="right">{t("requests.spec.counters.rejects")}</Th>
-                  <Th align="right">{t("requests.spec.counters.adaptive")}</Th>
+                  <Th className="w-[1%] whitespace-nowrap" align="right">
+                    {t("requests.spec.counters.cycles")}
+                  </Th>
+                  <Th className="w-[1%] whitespace-nowrap" align="right">
+                    {t("requests.spec.counters.accepts")}
+                  </Th>
+                  <Th className="w-[1%] whitespace-nowrap" align="right">
+                    {t("requests.spec.counters.rejects")}
+                  </Th>
+                  <Th className="w-[1%] whitespace-nowrap" align="right">
+                    {t("requests.spec.counters.adaptive")}
+                  </Th>
                 </Tr>
               </Thead>
               <Tbody>

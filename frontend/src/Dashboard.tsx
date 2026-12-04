@@ -1183,9 +1183,24 @@ export function Dashboard({
                           <Th className="w-full">
                             {t("overview.throughput.colTime")}
                           </Th>
-                          <Th align="right">{t("overview.series.decode")}</Th>
-                          <Th align="right">{t("overview.series.prefill")}</Th>
-                          <Th align="right">Metal GB</Th>
+                          <Th
+                            className="w-[1%] whitespace-nowrap"
+                            align="right"
+                          >
+                            {t("overview.series.decode")}
+                          </Th>
+                          <Th
+                            className="w-[1%] whitespace-nowrap"
+                            align="right"
+                          >
+                            {t("overview.series.prefill")}
+                          </Th>
+                          <Th
+                            className="w-[1%] whitespace-nowrap"
+                            align="right"
+                          >
+                            Metal GB
+                          </Th>
                         </Tr>
                       </Thead>
                       <Tbody>

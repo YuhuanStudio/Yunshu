@@ -83,7 +83,8 @@ test("the tab icon is the YuhuanStudio icon, and the theme switch moves the brow
       ),
     );
   expect(await color()).toEqual(["#f7f7f8", "#f7f7f8"]);
-  await page.getByRole("button", { name: /深色|dark/i }).click();
+  await page.locator("header.shell-bar [data-theme-toggle] button").click();
+  await page.locator(".dropdown-item", { hasText: "Zinc" }).click();
   await expect.poll(color).toEqual(["#0b0b0d", "#0b0b0d"]);
   // the icon a browser tab shows: render the png at 16 px next to the ico's smallest entry
   if (SHOTS) {
@@ -261,7 +262,9 @@ test("the Playground's assistant avatar is the tile", async ({ page }) => {
   await expect(
     page
       .getByTestId("playground")
-      .locator('[data-yunui="chat-message"] img[src="/console/yuhuanstudio-logo.png"]')
+      .locator(
+        '[data-yunui="chat-message"] img[src="/console/yuhuanstudio-logo.png"]',
+      )
       .first(),
   ).toBeVisible();
   await shot(page, "chat-avatar-light");

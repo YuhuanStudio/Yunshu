@@ -288,9 +288,7 @@ test.describe("shell accessibility", () => {
     expect(order.banner).toBeGreaterThan(0);
   });
 
-  test("no clickToCopy key leaks on the model page", async ({
-    page,
-  }) => {
+  test("no clickToCopy key leaks on the model page", async ({ page }) => {
     await install(page, () => status());
     await page.goto("/console/#/overview");
     await page.goto("/console/#/models/Qwen3.8-27B");
@@ -307,17 +305,24 @@ test.describe("shell accessibility", () => {
     test.skip(browserName === "webkit");
     await install(page, () => status());
     await page.goto("/console/#/overview");
-    const toggle = page.getByRole("button", { name: /切換(深|淺)色/ });
+    const toggle = page.locator("header.shell-bar [data-theme-toggle] button");
     await toggle.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     await expect(toggle).toBeFocused();
     const outline = await toggle.evaluate((el) => {
       const cs = getComputedStyle(el);
-      return { style: cs.outlineStyle, width: cs.outlineWidth };
+      return {
+        style: cs.outlineStyle,
+        width: cs.outlineWidth,
+        ring: cs.boxShadow,
+      };
     });
-    expect(outline.style).not.toBe("none");
-    expect(parseFloat(outline.width)).toBeGreaterThanOrEqual(2);
+    // YunUI's ThemeToggle draws its focus ring as a 2 px box-shadow ring (outline-none).
+    const outlined = outline.style !== "none" && parseFloat(outline.width) >= 2;
+    expect(outlined || outline.ring !== "none", JSON.stringify(outline)).toBe(
+      true,
+    );
   });
 
   test("the polite live region does not chatter every poll", async ({

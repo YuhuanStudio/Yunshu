@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { PageHead } from "./PageHead";
 import { DocLink } from "./docs/DocLink";
-import { Button, Input, Kbd, PasswordInput, Switch } from "@yuhuanowo/yunui";
+import {
+  Button,
+  Input,
+  Kbd,
+  PasswordInput,
+  Switch,
+  ThemeToggle,
+} from "@yuhuanowo/yunui";
 import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
 import { Keyboard, Link2, Palette, ShieldCheck } from "lucide-react";
 import { StackRow } from "./stack-row";
@@ -24,8 +31,6 @@ export function Settings({
   section: requested,
   connection,
   save,
-  dark,
-  setDark,
   disabled,
   engine,
   perform,
@@ -34,8 +39,6 @@ export function Settings({
   section: string | null;
   connection: Connection;
   save: (next: Connection) => void;
-  dark: boolean;
-  setDark: (v: boolean) => void;
   disabled: boolean;
   engine: Engine;
   perform: Perform;
@@ -184,11 +187,9 @@ export function Settings({
                 title={t("settings.appearance.dark")}
                 description={t("settings.appearance.darkHelp")}
                 control={
-                  <Switch
-                    label={t("settings.appearance.dark")}
-                    checked={dark}
-                    onCheckedChange={setDark}
-                  />
+                  <span data-theme-toggle>
+                    <ThemeToggle variant="pill" />
+                  </span>
                 }
               />
               <StackRow

@@ -6,7 +6,7 @@ import { installTables } from "./support/tables-fixture";
 type Target = {
   name: string;
   hash?: string;
-  /** the row's name element (must truncate with an ellipsis) */
+  /** the row's name element (one line, truncated with an ellipsis) */
   nameSel?: string;
   /** the row's status/primary-state element (must be inside the viewport) */
   statusSel?: string;
@@ -79,11 +79,12 @@ for (const target of PAGES)
         return {
           pageScroll: document.documentElement.scrollWidth - vw,
           overflowing,
-          // a name wraps (after a slash, underscore or hyphen first) instead of widening the table or being cut
+          // a name stays on one line with an ellipsis (its full text is in the entity title), never a tall cell
           nameWraps: name.every(
             (e) =>
-              getComputedStyle(e).whiteSpace === "normal" &&
-              getComputedStyle(e).overflowWrap !== "normal",
+              getComputedStyle(e).whiteSpace === "nowrap" &&
+              getComputedStyle(e).textOverflow === "ellipsis" &&
+              e.getBoundingClientRect().height <= 24,
           ),
           names: name.length,
           statusInside: status.every((e) => {
@@ -99,7 +100,7 @@ for (const target of PAGES)
     expect(g.overflowing).toEqual([]);
     if (target.nameSel) {
       expect(g.names).toBeGreaterThan(0);
-      expect(g.nameWraps).toBe(true);
+      expect(g.nameWraps, "name one line + ellipsis").toBe(true);
     }
     if (target.statusSel) {
       expect(g.statuses).toBeGreaterThan(0);

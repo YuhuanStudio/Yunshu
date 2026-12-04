@@ -17,6 +17,20 @@
     <!-- Model text is rendered as Markdown, whose images load from any URL the model writes: a prompt-injected
          tracking pixel. The console shows only its own, attached (data:/blob:) images. -->
     <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:" />
+    <!-- Pre-paint theme: the stored choice (light, dark, true-black; "system" or nothing follows the OS) becomes the
+         class on <html> and the theme-color before the first paint; next-themes keeps it from there. -->
+    <script>
+      (function () {
+        try {
+          var d = document.documentElement,
+            s = localStorage.getItem("yunshu.console.theme"),
+            t = /^(light|dark|true-black)$/.test(s) ? s : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+            c = { light: "#f7f7f8", dark: "#0b0b0d", "true-black": "#000000" }[t];
+          d.classList.add(t);
+          document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = c; });
+        } catch (e) {}
+      })();
+    </script>
     <title>Yunshu · 本機推理工作台</title>
   </head>
   <body>

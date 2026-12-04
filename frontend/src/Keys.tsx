@@ -46,7 +46,13 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import { Entity, EntityIcon, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import {
+  ENTITY_CELL,
+  Entity,
+  EntityIcon,
+  NUM_CELL,
+  TABLE_CLASS,
+} from "./table-parts";
 import { Columns } from "./AnalyticsPanels";
 import type { Connection } from "./api";
 import { AdminError } from "./admin-settings-api";
@@ -227,13 +233,23 @@ export default function Keys({ connection }: { connection: Connection }) {
                 >
                   <Thead>
                     <Tr>
-                      <Th className="w-full">{t("keys.table.name")}</Th>
-                      <Th align="right">{t("keys.table.requests")}</Th>
-                      <Th align="right">{t("keys.table.tokens")}</Th>
-                      <Th align="right">{t("keys.table.lastUsed")}</Th>
-                      <Th align="right">{t("keys.table.expires")}</Th>
-                      <Th className="text-center">{t("keys.table.enabled")}</Th>
-                      <Th className="w-px">
+                      <Th className={ENTITY_CELL}>{t("keys.table.name")}</Th>
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
+                        {t("keys.table.requests")}
+                      </Th>
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
+                        {t("keys.table.tokens")}
+                      </Th>
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
+                        {t("keys.table.lastUsed")}
+                      </Th>
+                      <Th className="w-[1%] whitespace-nowrap" align="right">
+                        {t("keys.table.expires")}
+                      </Th>
+                      <Th className="text-center w-[1%] whitespace-nowrap">
+                        {t("keys.table.enabled")}
+                      </Th>
+                      <Th className="w-[1%] whitespace-nowrap">
                         <span className="sr-only">
                           {t("keys.table.actions")}
                         </span>
@@ -522,7 +538,7 @@ function KeyRow({
 }) {
   return (
     <Tr data-key-id={k.id}>
-      <Td label={t("keys.table.name")} className="w-full">
+      <Td label={t("keys.table.name")} className={ENTITY_CELL}>
         <Entity
           icon={
             <EntityIcon>

@@ -355,10 +355,10 @@ export function ConfigView({
                     {t("diagnostics.config.table.name")}
                   </Th>
                   <Th>{t("diagnostics.config.table.value")}</Th>
-                  <Th className="text-center">
+                  <Th className="text-center w-[1%] whitespace-nowrap">
                     {t("settings.config.applies")}
                   </Th>
-                  <Th className="hidden text-center sm:table-cell">
+                  <Th className="hidden text-center sm:table-cell w-[1%] whitespace-nowrap">
                     {t("diagnostics.config.table.source")}
                   </Th>
                 </Tr>

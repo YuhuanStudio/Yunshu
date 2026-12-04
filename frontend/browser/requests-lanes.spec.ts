@@ -3,7 +3,7 @@ import { replay } from "./support/real-load";
 
 // A live lane keeps its height whether it holds a request or is vacant. Below 768 px a filled row is 76.5-77 px (two lines, padding,
 // border) while the vacant slot was a fixed 72 px: a request that ended shrank its lane by 5 px and every row below it moved up
-// (the phone Requests page under a burst; real-load-replay.spec.ts catches the visible result). Desktop rows are 60 px = the slot.
+// (the phone Requests page under a burst; real-load-replay.spec.ts catches the visible result). Desktop rows are 44 px = the slot.
 for (const width of [360, 390, 700, 767, 768, 1440])
   test(`requests at ${width} px: a vacant lane is as tall as a filled one`, async ({
     browser,

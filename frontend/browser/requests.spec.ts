@@ -329,7 +329,8 @@ test.describe("requests page finished-request ring", () => {
     await requests.getByRole("button", { name: /顯示更多/ }).click();
     await expect(rows.filter({ hasText: "ring-req-" })).toHaveCount(100);
     const first = rows.filter({ hasText: "ring-req-" }).first();
-    const id = first.locator("span[title^='ring-req-']");
+    // The id shows once per breakpoint (inline from md up, under the name on phones): the visible one.
+    const id = first.locator("span[title^='ring-req-']:visible");
     await expect(id).toHaveAttribute(
       "title",
       /ring-req-0123456789abcdef-\d{3}/,
@@ -346,7 +347,7 @@ test.describe("requests page finished-request ring", () => {
       expect(boxes[i][0]).toBeGreaterThanOrEqual(
         (boxes[i - 1][1] as number) - 1,
       );
-    await expect(first).toContainText("命中 1,000 · 25%");
+    await expect(first).toContainText("· 25%");
     // The shell also asks for the downloads list (another page's endpoint); not this page's concern.
     expect(
       fixture.unexpected.filter(

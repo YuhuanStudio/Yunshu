@@ -33,7 +33,7 @@ test("the closure follows static edges only and survives cycles", () => {
 test("only deferred docs routes have the Fumadocs size allowance", () => {
   assert.equal(ENTRY_BUDGET_KB, 273); // +3 KB agent-interaction layer (2026-10-24)
   for (const name of ["Dashboard", "Requests", "Playground", "orama", "data"])
-    assert.equal(budgetForRoute(name), 305); // review branch 3e8a442: measured 304.2 KB
+    assert.equal(budgetForRoute(name), 309); // temporary 305 -> 309 for YunUI ThemeToggle (user 2026-12-04); back to 305 with YunUI 0.2.20
   assert.equal(budgetForRoute("Docs"), 340); // fumadocs layout replaces the hand-written sidebar/TOC: 328 KB (2026-10-28)
   assert.equal(budgetForRoute("ApiReference"), 650);
 });
