@@ -114,15 +114,20 @@ class ExtraStages(StageHost):
         return (evs[-1].get("probes_json") or {}) if evs else None
 
     def arm_fallbacks(self, arm: str) -> list[str] | None:
-        """Kernel-fallback kinds (``yunshu_engine.fallbacks``) in the arm's round-0 server log; None when the arm recorded none
-        (served from the reference cache, or captured by a tree that predates the record)."""
+        """Kernel-fallback kinds (``yunshu_engine.fallbacks``) the arm recorded in ANY round's server log (union over rounds: a
+        round's prompt lengths differ, so one round alone misses kinds); None when no round recorded any (reference cache, or a
+        tree that predates the record)."""
         evs = [
             e
-            for e in (self.rounds_state.get(0, {}).get("capture") or [])
-            if e["t"] == "arm" and e.get("arm") == arm
+            for rnd in sorted(self.rounds_state)
+            for e in (self.rounds_state[rnd].get("capture") or [])
+            if e["t"] == "arm"
+            and e.get("arm") == arm
+            and e.get("kernel_fallbacks") is not None
         ]
-        got = evs[-1].get("kernel_fallbacks") if evs else None
-        return None if got is None else list(got)
+        if not evs:
+            return None
+        return sorted({k for e in evs for k in e["kernel_fallbacks"]})
 
     def arm_declares_layers(self, arm: str) -> bool:
         """True when the arm's server logged the per-layer block declaration (``Layer blocks (...)``, MODM P0)."""

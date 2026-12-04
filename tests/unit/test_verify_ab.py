@@ -2049,6 +2049,46 @@ def test_smoke_does_not_blame_the_candidate_when_the_base_recorded_no_fallbacks(
     assert out["fail"] == [] and "reference cache" in out["nums"]["inconclusive"]
 
 
+class _RoundsSmokeStub(_SmokeStub):
+    """stage_smoke over several rounds: {round: its capture events}."""
+
+    def __init__(self, rounds):
+        self.rounds_state = {r: {"capture": evs} for r, evs in rounds.items()}
+        self.a = SimpleNamespace(engaged=[])
+
+
+def test_smoke_passes_when_the_base_fell_back_on_the_same_kind_in_a_later_round():
+    """j4: the candidate's round-0 tail-1 prompt took the stock GDN path; the base hit the same kind only in round 3 (a timing prompt)."""
+    kind = "qwen4_gdn_prework"
+    out = _RoundsSmokeStub(
+        {
+            0: [_arm_event("base", []), _arm_event("cand", [kind])],
+            3: [_arm_event("base", [kind]), _arm_event("cand", [kind])],
+        }
+    ).stage_smoke()
+    assert out["fail"] == []
+
+
+def test_smoke_fails_on_a_candidate_only_kind_in_any_round():
+    out = _RoundsSmokeStub(
+        {
+            0: [_arm_event("base", []), _arm_event("cand", [])],
+            2: [_arm_event("base", []), _arm_event("cand", ["attn_prefill_header"])],
+        }
+    ).stage_smoke()
+    assert "attn_prefill_header" in out["fail"][0]
+
+
+def test_smoke_stays_inconclusive_when_no_base_round_recorded_fallbacks():
+    out = _RoundsSmokeStub(
+        {
+            0: [{"t": "arm", "arm": "base"}, _arm_event("cand", ["x"])],
+            1: [{"t": "arm", "arm": "base"}, _arm_event("cand", ["x"])],
+        }
+    ).stage_smoke()
+    assert out["fail"] == [] and "reference cache" in out["nums"]["inconclusive"]
+
+
 def test_a_short_lane_overrun_is_resubmitted_once_on_the_long_lane_not_a_failed_verdict(
     tmp_path, repo, monkeypatch
 ):
