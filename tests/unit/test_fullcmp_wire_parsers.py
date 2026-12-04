@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as _vpaths
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -22,7 +23,7 @@ TF118_LOG = (
 )
 SPLASH_LOG = (
     "00:04:46 Decode cycles verify every row of the draft's block (--verify-rows auto, as "
-    "/Volumes/P5Plus/models/TensorFold/Qwen3.8-27B-MLX-4bit is dense).\n"
+    f"{_vpaths.MODELS_PRIMARY}/TensorFold/Qwen3.8-27B-MLX-4bit is dense).\n"
     "00:06:09 Ready · TensorFold/Qwen3.8-27B-MLX-4bit · context 140,000 · http://127.0.0.1:18990\n"
 )
 

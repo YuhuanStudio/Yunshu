@@ -3,6 +3,7 @@
 
 Inspired by oMLX's per-model config system. Only fields the engine reads exist here (a field nothing read was a silent
 no-op for a user who set it); a key the file carries that is not one of them is logged, never ignored quietly.
+Keys, readers and loading rules: docs/guides/MODEL_SETTINGS.md.
 """
 
 import json

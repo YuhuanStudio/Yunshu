@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-MODEL = Path("/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp")
+from yunshu_verify import paths as _vpaths
+
+MODEL = Path(f"{_vpaths.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp")
 TEXT = (
     "今天天气很好，我们去公园散步吧。臺灣的資訊工程師們正在討論語言模型的推論效能，"
     "「繁體中文」與简体中文混合；罕見字：龘、𠮷、鱻。表情符號😀也要正確。END"

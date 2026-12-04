@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as _vpaths
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
@@ -23,19 +24,19 @@ from yunshu_verify import m3sweep as m  # noqa: E402
 # the kind and arguments after the script, with the --out path removed. Local checkpoint paths.
 GOLDEN = {
     "env": "env --sync",
-    "wire-q25-3b": "wire --model /Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit",
-    "wire-q35-08b": "wire --model /Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16",
-    "wire-q35-9b": "wire --model /Volumes/P5Plus/models/Qwen3.5-9B-MLX-4bit",
-    "routes": "routes --model /Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16 --model /Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit --multi /Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16 --multi /Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit",
-    "omni-gemma": "omni --mode small --model /Volumes/P5Plus/models/gemma-4-e2b-it-4bit --tts /Volumes/P5Plus/models/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --asr /Volumes/P5Plus/models/Qwen3-ASR-1.7B-bf16",
-    "routes-speech": "routes --media tts=/Volumes/P5Plus/models/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --media asr=/Volumes/P5Plus/models/Qwen3-ASR-1.7B-bf16 --media translate=/Volumes/P5Plus/models/whisper-large-v3-mlx",
-    "routes-ocr": "routes --media ocr=/Volumes/P5Plus/models/GLM-OCR-bf16",
-    "routes-image": "routes --media image=/Volumes/P5Plus/models/Z-Image-Turbo-MLX-4bit",
-    "routes-embed": "routes --media embed=/Volumes/P5Plus/models/Qwen3-Embedding-0.6B",
-    "routes-embed2": "routes --media embed2=/Volumes/P5Plus/models/google/embeddinggemma-2",
-    "agent-q35-2b": "agent --strict --model /Volumes/P5Plus/models/Qwen3.5-2B-MLX-bf16",
-    "agent-q25-3b": "agent --model /Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit",
-    "units": "units --model /Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit --model /Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16",
+    "wire-q25-3b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
+    "wire-q35-08b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
+    "wire-q35-9b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-9B-MLX-4bit",
+    "routes": f"routes --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit --multi {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --multi {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
+    "omni-gemma": f"omni --mode small --model {_vpaths.MODELS_PRIMARY}/gemma-4-e2b-it-4bit --tts {_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --asr {_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16",
+    "routes-speech": f"routes --media tts={_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --media asr={_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16 --media translate={_vpaths.MODELS_PRIMARY}/whisper-large-v3-mlx",
+    "routes-ocr": f"routes --media ocr={_vpaths.MODELS_PRIMARY}/GLM-OCR-bf16",
+    "routes-image": f"routes --media image={_vpaths.MODELS_PRIMARY}/Z-Image-Turbo-MLX-4bit",
+    "routes-embed": f"routes --media embed={_vpaths.MODELS_PRIMARY}/Qwen3-Embedding-0.6B",
+    "routes-embed2": f"routes --media embed2={_vpaths.MODELS_PRIMARY}/google/embeddinggemma-2",
+    "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-2B-MLX-bf16",
+    "agent-q25-3b": f"agent --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
+    "units": f"units --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
 }  # fmt: skip
 
 

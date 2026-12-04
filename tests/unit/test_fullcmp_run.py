@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import harness_path
+from yunshu_verify import paths as _vpaths
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
@@ -1392,7 +1393,7 @@ def test_supersede_never_overwrites_and_cells_rerun_moves_existing_records(
 def test_bad_provenance_refuses_before_any_job(pin_file, tmp_path, monkeypatch, capsys):
     from tests.support.host_paths import unreadable_reason
 
-    if (why := unreadable_reason("/Volumes/P5Plus/yunshu-build")) is not None:
+    if (why := unreadable_reason(f"{_vpaths.BUILD_ROOT}")) is not None:
         pytest.skip(
             why
         )  # the harness prompt dir it checks first lives on the benchmark volume

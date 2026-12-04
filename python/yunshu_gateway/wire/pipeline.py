@@ -69,7 +69,7 @@ class OutputEvents:
             s.cached_tokens = max(s.cached_tokens, out.cached_tokens)
         s.engine_completion = max(s.engine_completion, out.completion_tokens or 0)
         reasoning = getattr(out, "current_state", None) == "reasoning"
-        text = out.token_text or ""
+        text = out.new_text or ""
         if out.completion_tokens:
             s.completion_tokens = max(s.completion_tokens, out.completion_tokens)
         elif text and not reasoning:
@@ -104,7 +104,7 @@ class OutputEvents:
                 err = str(out.error)
                 raise (self._on_error(err) if self._on_error else _engine_error(err))
             reasoning = self._fold(out)
-            text = out.token_text or ""
+            text = out.new_text or ""
             final = out.finish_reason is not None
             if self._on_output is not None:
                 self._on_output(s)

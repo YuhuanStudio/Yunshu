@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import harness_path
+from yunshu_verify import paths as _vpaths
 
 REPO = Path(__file__).resolve().parents[2]
 DEV = REPO / "scripts/dev"
@@ -979,7 +980,7 @@ def test_cli_and_ci_sandbox_commands_are_not_foreign_models():
     # 13 of 17 foreign-model hits were an agent's own grep)
     assert not hit("grep -rlE (yunshu_cli\\.doctor|yunshu_cli\\.serve) python")
     assert not hit("/usr/bin/grep -il mtp|mlx_vlm|flash_next scripts")
-    assert not hit("du -sg /Volumes/P5Plus/yunshu-test-envs/agentfail/bin/yunshu serve")
+    assert not hit(f"du -sg {_vpaths.TEST_ENVS}/agentfail/bin/yunshu serve")
     assert hit("uv run yunshu serve -m /models/27b")
 
 

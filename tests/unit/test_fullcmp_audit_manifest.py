@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as _vpaths
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -273,7 +274,7 @@ def test_new_engines_launch_their_census_binary():
     ):
         launch = be.build_launch(mid, 18999, "/nonexistent/home", {})
         assert binary in launch.cmd[0], (mid, launch.cmd[0])
-        assert "/Volumes/P5Plus/yunshu-build/competitors/" in launch.cmd[0]
+        assert f"{_vpaths.BUILD_ROOT}/competitors/" in launch.cmd[0]
 
 
 def test_configured_spec_mode_refuses_without_engagement_evidence():
@@ -533,13 +534,13 @@ def test_llama_b12061_command_line_uses_gguf_and_mtp_head():
 
 def test_engaged_mode_probes_for_new_engines():
     ready = (
-        "Loading speculative drafter (dflash): /Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2\n"
+        f"Loading speculative drafter (dflash): {_vpaths.MODELS_PRIMARY}/incoai/Qwen3.8-27B-DFlash2\n"
         "Drafter ready; speculative decoding enabled.\n"
     )
     assert be.detect_mode("mlx-vlm-server", ready) == "dflash"
     assert be.detect_mode("mlx-vlm-server", "no marker here") is None
     mtp_log = (
-        "srv load_model: loading draft model '/Volumes/P5Plus/models/unsloth/Qwen3.8-27B-GGUF/"
+        f"srv load_model: loading draft model '{_vpaths.MODELS_PRIMARY}/unsloth/Qwen3.8-27B-GGUF/"
         "MTP/mtp-Qwen3.8-27B-Q4_0.gguf'\n"
         "slot 0: id 0 | task 1 | draft acceptance = 0.62500 (   5 accepted /     8 generated), mean len = 2.50"
     )

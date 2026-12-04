@@ -295,7 +295,7 @@ have no singleton runs. It reports client decode tok/s; it is separate from the 
 A checkpoint model_manager classifies as a text model (no vision or audio part; DeepSeek-V4 and other families only mlx-vlm implements keep their vision-engine loading) loads through mlx-vlm's text model classes, the same loader as every
 checkpoint (`LoadMixin._load_vision_model`); the engine then marks it text-only (`Engine._text_only`) and adds its
 per-request LoRA bank, the family's model patches, the per-model settings and the embedder (`_setup_text_only`). There is no
-processor. Dense attention + SwiGLU families with quantized or bf16 projections (Qwen2.5, Llama; a bf16 projection the multi-row GEMV does not repeat runs one stock call per row:
+processor. Only this text load builds the LoRA bank: a VLM load has no adapter manager, so a request with `lora_adapter` is refused with `lora_adapter is not supported for model ... (no adapters registered)` (`engine.py` `_check_request_supported`). Dense attention + SwiGLU families with quantized or bf16 projections (Qwen2.5, Llama; a bf16 projection the multi-row GEMV does not repeat runs one stock call per row:
 `dense.supports`, `dense.rows_exact`) run on `DenseLayer`, where all decoding rows share ONE forward on ragged slot KV with
 row-exact projections; every other text family runs on the generic layer, one upstream call per row per round. Either way
 concurrent text requests interleave instead of serializing and solo == concurrent holds. The caches are mlx-vlm's classes
@@ -310,7 +310,7 @@ optimizations.
 Every text-only checkpoint mlx-vlm has a model class for runs on the driver; a model type only mlx-lm implements
 (bailing_moe_v3, gear, gptj, nanbeige, olmo_hybrid, plamo3, talkie) is refused at load with a message saying so (one loading
 path, no second loader). Families whose mlx-vlm text class differs from mlx-lm's in the 11-28 sweep (gpt2, gpt_bigcode,
-granite, granitemoe, internlm3, minicpm) load through mlx-vlm and are not verified. Custom `logits_processors` (a Python-API-only argument; HTTP carries none and answers 400) are accepted on the generic and text layers; the packed Qwen3.5 and Flash-Next layers reject them by declaration.
+granite, granitemoe, internlm3, minicpm) load through mlx-vlm and are not verified. Custom `logits_processors` (a Python-API-only argument; HTTP carries none and answers 400) are accepted on every layer: a row that carries them runs one token a step through its own processors and never drafts (`round_driver/driver.py`). The packed Qwen3.5 and Flash-Next layers reject per-request LoRA by declaration, not logits processors.
 
 ## n-gram speculation on the generic layer
 

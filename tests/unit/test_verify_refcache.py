@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_verify import paths as _vpaths
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
@@ -119,7 +121,7 @@ def test_device_class_unknown_and_never_raises(monkeypatch):
 
 
 def test_import_does_not_touch_micron_or_mlx():
-    assert str(refcache.ROOT) == "/Volumes/Micron/yunshu-kld-cache/ref"
+    assert str(refcache.ROOT) == f"{_vpaths.KLD_CACHE}/ref"
     code = (
         "import sys; sys.path.insert(0, sys.argv[1]); import yunshu_verify.refcache; "
         "assert 'mlx' not in sys.modules, 'mlx imported'"

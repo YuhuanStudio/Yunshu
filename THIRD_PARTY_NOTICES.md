@@ -233,3 +233,17 @@ and `row_exact_qmv.py` (Yunshu names: `gdn_prework.py`, `gdn_verify_fused.py`, `
 (`omlx/patches/`), licensed under the Apache License, Version 2.0 (SPDX-License-Identifier: Apache-2.0 in each file; some
 kernels credit mlx-serve and the mlxfast-challenge in their headers). Yunshu calls the Qwen4 fused GDN verify plan and
 deferred rollback from `python/yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py`.
+
+## Licenses of model and data sources in `vendor.json` (MS-160)
+
+Inventory as of 2026-12-04. Model-card licenses were read from the Hugging Face pages; a model card is not a
+copy of the upstream license text.
+
+| Entry (`vendor.json`) | What it is | License | Source |
+|---|---|---|---|
+| `tests/fixtures/priorfix/qwen3_reranker.jinja` (line 373), `reference/Qwen3-Reranker-0.6B-4bit` (line 3968) | `mlx-community/Qwen3-Reranker-0.6B-4bit`: MLX 4-bit conversion of Qwen/Qwen3-Reranker-0.6B; the vendored file is its `chat_template.jinja` | Apache-2.0 | `vendor.json` entry field; Hugging Face model card `License: apache-2.0` (both repos) |
+| `https://huggingface.co/openjev/openjev-MLX` (line 4313) | `openjev/openjev-MLX`: 8-bit MLX conversion of openjev/openjev, text-only, about 27 GB | cc-by-nc-4.0 (non-commercial) | `vendor.json` entry field; model card `License: cc-by-nc-4.0`. Kind `discovery-only`: nothing is copied into the repo |
+| spark-bench | no source in the repo or `vendor.json` | unknown | none. The owner must name the upstream (task row: find the upstream, then add it to `vendor.json` with its license) |
+
+The Qwen3-Reranker license (Apache-2.0) is reproduced by the upstream repository; the vendored chat template keeps its
+upstream license in `vendor.json`. OpenJev is non-commercial and is not redistributed by this repository.

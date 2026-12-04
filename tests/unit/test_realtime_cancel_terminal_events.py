@@ -24,10 +24,10 @@ class _LLM:
         self.hang = hang
 
     async def generate_stream(self, **kw):
-        yield engine_out(token_text="Hello there", finish_reason=None, error=None)
+        yield engine_out(new_text="Hello there", finish_reason=None, error=None)
         if self.hang:
             await asyncio.sleep(30)
-        yield engine_out(token_text=".", finish_reason="stop", error=None)
+        yield engine_out(new_text=".", finish_reason="stop", error=None)
 
 
 class _StallingTTS:

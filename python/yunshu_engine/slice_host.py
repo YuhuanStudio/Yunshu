@@ -116,7 +116,7 @@ class SliceHost:
 
     def _hold_wired_limit(self) -> None:
         """Large models (> half the working set) generate under the raised wired limit, held until
-        the idle trim (parity row 74: the old fast path's ``_wired_limit_ctx``)."""
+        the idle trim (parity row 74: the wired-limit scope the removed single-request generator used per call)."""
         wanted = getattr(self, "_wired_wanted", None)
         if wanted is None:
             from .idle_memory import wired_wanted

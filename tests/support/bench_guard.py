@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 import os
 
-BENCH_DIR = "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103"
+from yunshu_verify import paths as _vpaths
+
+BENCH_DIR = f"{_vpaths.BUILD_ROOT}/competitors/compsync/fullcmp-1103"
 CENSUS = os.path.join(BENCH_DIR, "census.json")
 DEV0_PIN = os.path.join(BENCH_DIR, "yunshu_pin.json")
 PB2_PIN = os.path.join(BENCH_DIR, "yunshu_pb2_pin.json")

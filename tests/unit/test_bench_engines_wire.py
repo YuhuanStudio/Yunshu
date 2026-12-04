@@ -6,6 +6,8 @@ real servers print (mlx_vlm/server/generation.py for mlx-vlm 0.7.11, llama.cpp b
 
 from scripts.research import bench_engines as be
 
+from yunshu_verify import paths as _vpaths
+
 
 def _launch(engine, tmp_path, ctx=1024):
     return be.build_launch(engine, 18995, tmp_path / "home", {"PATH": "/usr/bin"}, ctx)
@@ -33,7 +35,7 @@ def test_mlx_vlm_server_launch_uses_dflash2_drafter(tmp_path):
 
 def test_mlx_vlm_server_engaged_only_on_drafter_ready():
     loaded = (
-        "Loading speculative drafter (dflash): /Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2\n"
+        f"Loading speculative drafter (dflash): {_vpaths.MODELS_PRIMARY}/incoai/Qwen3.8-27B-DFlash2\n"
         "Auto-detected speculative draft kind: dflash\n"
         "Drafter ready; speculative decoding enabled.\n"
     )
@@ -81,7 +83,7 @@ def test_llama_cpp_b12061_launch_is_ud_q4_k_m_with_mtp_head(tmp_path):
 def test_llama_cpp_b12061_engaged_needs_drafted_reply():
     # b12061 prints per-request acceptance; a loaded MTP head alone is not evidence for this build
     loaded_only = (
-        "loading draft model '/Volumes/P5Plus/models/unsloth/Qwen3.8-27B-GGUF/MTP/"
+        f"loading draft model '{_vpaths.MODELS_PRIMARY}/unsloth/Qwen3.8-27B-GGUF/MTP/"
         "mtp-Qwen3.8-27B-Q4_0.gguf'\n"
     )
     assert be.detect_mode("llama-cpp-b12061", loaded_only) is None

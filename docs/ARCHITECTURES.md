@@ -76,7 +76,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `lazy_head`: no, the model's forward returns logits
 - `per_token_rows`: no, prefill returns the logits of the prompt-ending span only
 - `fn_trace`: no, Flash-Next telemetry only
-- `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py)
+- `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py); text-model loads only: a VLM load builds no bank and refuses lora_adapter (engine.py _check_request_supported)
 - `upstream_rows`: yes, the model's own upstream forward per row
 
 ### inkling2
@@ -92,7 +92,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `lazy_head`: no, the model's forward returns logits
 - `per_token_rows`: no, prefill returns the logits of the prompt-ending span only
 - `fn_trace`: no, Flash-Next telemetry only
-- `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py)
+- `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py); text-model loads only: a VLM load builds no bank and refuses lora_adapter (engine.py _check_request_supported)
 - `upstream_rows`: yes, the model's own upstream forward per row
 
 ### dense
@@ -108,7 +108,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `lazy_head`: no, the model's forward returns logits
 - `per_token_rows`: no, prefill returns the logits of the prompt-ending span only
 - `fn_trace`: no, Flash-Next telemetry only
-- `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py)
+- `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py); text-model loads only: a VLM load builds no bank and refuses lora_adapter (engine.py _check_request_supported)
 - `upstream_rows`: no, decoding rows run one forward on ragged slot KV (DenseBatch)
 
 ## Shared blocks

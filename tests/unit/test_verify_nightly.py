@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_verify import paths as _vpaths
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
@@ -213,7 +215,7 @@ def test_housekeeping_runs_tree_gc_and_branch_sweep(monkeypatch, tmp_path):
     assert (
         str(tmp_path / "scripts/dev/yv_tree_gc.py") in seen[0] and "--apply" in seen[0]
     )
-    assert "/Volumes/P5Plus/yunshu-build/snapshots" in seen[0] and seen[1] == (
+    assert f"{_vpaths.BUILD_ROOT}/snapshots" in seen[0] and seen[1] == (
         "sweep",
         True,
     )

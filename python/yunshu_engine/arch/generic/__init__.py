@@ -26,7 +26,7 @@ MANIFEST: dict[F, Support] = {
     F.PER_TOKEN_ROWS: no("prefill returns the logits of the prompt-ending span only"),
     F.FN_TRACE: no("Flash-Next telemetry only"),
     F.ROW_ADAPTERS: yes(
-        "one model call per row, the row's own LoRA delta (round_driver/lora.py)"
+        "one model call per row, the row's own LoRA delta (round_driver/lora.py); text-model loads only: a VLM load builds no bank and refuses lora_adapter (engine.py _check_request_supported)"
     ),
     F.UPSTREAM_ROWS: yes("the model's own upstream forward per row"),
 }

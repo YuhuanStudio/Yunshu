@@ -139,18 +139,12 @@ class TestRequestOutputUsageEdgeCases:
             "total_tokens",
         }
 
-    def test_token_text_backward_compat(self):
-        """token_text property should return new_text."""
-        out = RequestOutput(
-            request_id="req-1",
-            new_text="hello",
-        )
-        assert out.token_text == "hello"
-
-    def test_token_text_empty_when_no_new_text(self):
-        """token_text returns empty string when new_text is empty."""
-        out = RequestOutput(request_id="req-1")
-        assert out.token_text == ""
+    def test_token_text_alias_removed(self):
+        """The token_text alias is gone; new_text is the only step-text name (clean break)."""
+        out = RequestOutput(request_id="req-1", new_text="hello")
+        assert out.new_text == "hello"
+        assert not hasattr(out, "token_text")
+        assert RequestOutput(request_id="req-1").new_text == ""
 
     def test_no_legacy_aliases(self):
         out = RequestOutput(request_id="req-1", new_token_ids=[1], logprobs=[{"logprob": -1.0}])

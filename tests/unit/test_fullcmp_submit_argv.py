@@ -15,6 +15,7 @@ import pytest
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as _vpaths
 from yunshu_verify import paths as host
 
 
@@ -204,7 +205,7 @@ def test_job_body_naming_the_main_checkout_is_refused(monkeypatch, tmp_path):
     # a driver running from a worktree: the main checkout is foreign, its paths are refused
     monkeypatch.setattr(fr, "REPO_ROOT", tmp_path / "wt-driver")
     assert fr.script_problems(
-        "set -e\n/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python x.py"
+        f"set -e\n{_vpaths.MAIN_CHECKOUT}/.venv/bin/python x.py"
     )
 
 

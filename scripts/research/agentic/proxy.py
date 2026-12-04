@@ -394,6 +394,7 @@ class RecordingProxy:
             path=h.path.split("?", 1)[0],
             kind=kind,
             req_bytes=len(body),
+            client_port=h.client_address[1],  # tells a test's own connection from a stray client on the same proxy port
         )
         try:
             rj = json.loads(body) if body and kind else None

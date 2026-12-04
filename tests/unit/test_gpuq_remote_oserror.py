@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_verify import paths as _vpaths
+
 DEV = Path(__file__).resolve().parents[2] / "scripts/dev"
 sys.path.insert(0, str(DEV))
 
@@ -21,7 +23,7 @@ def _einval(self, *args, **kwargs):
 
 def test_model_sources_treats_unreadable_checkpoint_as_absent(monkeypatch, capsys):
     gpuq_remote = importlib.import_module("gpuq_remote")
-    model = "/Volumes/P5Plus/models/Unreadable-Model-bf16"
+    model = f"{_vpaths.MODELS_PRIMARY}/Unreadable-Model-bf16"
     monkeypatch.setattr(Path, "is_file", _einval)
 
     sources, synced = gpuq_remote.model_sources(

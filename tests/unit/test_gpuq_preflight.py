@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_verify import paths as _vpaths
+
 DEV = Path(__file__).resolve().parents[2] / "scripts/dev"
 sys.path.insert(0, str(DEV))
 spec = importlib.util.spec_from_file_location(
@@ -38,7 +40,7 @@ def test_preflight_catches_jobs_that_cannot_succeed(tmp_path):
     assert (
         "model path"
         in pf.preflight(
-            [PY, "good.py", "--model", "/Volumes/P5Plus/models/none/x"], cwd, env
+            [PY, "good.py", "--model", f"{_vpaths.MODELS_PRIMARY}/none/x"], cwd, env
         )[0]
     )
     assert pf.preflight(["true"], cwd, env) == []

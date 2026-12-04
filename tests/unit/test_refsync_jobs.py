@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as _vpaths
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -81,7 +82,7 @@ def test_detect_mode_new_engines():
         "info: Qwen3.8-27B: 1 streams of 5120 tokens, DFlash2 drafts for one of them\n"
         "[tensorfold] prompt chunks of up to 2,048 tokens, cut at replies 256+ tokens apart\n"
         "[tensorfold] serving Qwen3.8-27B-MLX-4bit at http://127.0.0.1:18990/v1 (sampling: temperature 1.0, "
-        "top_k 20, top_p 0.95; drafts: DFlash2 (/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2); "
+        f"top_k 20, top_p 0.95; drafts: DFlash2 ({_vpaths.MODELS_PRIMARY}/incoai/Qwen3.8-27B-DFlash2); "
         "context: 5120; loaded in 17.8s)\n"
     )
     assert be.detect_mode("tf-native", tf120) == "dflash"

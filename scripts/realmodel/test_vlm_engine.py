@@ -49,7 +49,7 @@ async def main():
         if output.finish_reason:
             break
     stream_time = time.monotonic() - t0
-    text = "".join(t.token_text for t in tokens if t.token_text)
+    text = "".join(t.new_text for t in tokens if t.new_text)
     print(f"  Streamed in {stream_time:.2f}s, {len(tokens)} tokens")
     print(f"  Text: {text}")
 

@@ -10,12 +10,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from yunshu_verify import paths as _vpaths
+
 
 def model_roots() -> list[Path]:
     roots = [
         os.environ.get("YUNSHU_TEST_MODELS"),
         os.environ.get("M3_MODELS"),
-        "/Volumes/P5Plus/models",
+        f"{_vpaths.MODELS_PRIMARY}",
         "~/.yunshu/models",
     ]
     return [Path(r).expanduser() for r in roots if r]

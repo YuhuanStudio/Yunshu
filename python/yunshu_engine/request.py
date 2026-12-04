@@ -142,11 +142,6 @@ class RequestOutput:
     prefill_progress: tuple[int, int] | None = None
 
     @property
-    def token_text(self) -> str:
-        """The step's text (the name the gateway pipeline and the realtime / OCR consumers read)."""
-        return self.new_text
-
-    @property
     def usage(self) -> dict[str, int]:
         return {
             "prompt_tokens": self.prompt_tokens,

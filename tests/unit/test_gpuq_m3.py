@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_verify import paths as _vpaths
+
 DEV = Path(__file__).resolve().parents[2] / "scripts/dev"
 sys.path.insert(0, str(DEV))
 sys.path.insert(0, str(DEV.parent / "research"))
@@ -77,10 +79,10 @@ def test_mapping(monkeypatch):
         cwd="/src/wt/sub",
         cmd=[
             "/src/.venv/bin/python",
-            "--model=/Volumes/Micron/models/Q27/a",
-            "/Volumes/P5Plus/yunshu-build/one.json",
+            f"--model={_vpaths.MODELS_SECONDARY}/Q27/a",
+            f"{_vpaths.BUILD_ROOT}/one.json",
         ],
-        env={"MODEL": "/Volumes/P5Plus/models/Q08", "SRC": "/src/wt"},
+        env={"MODEL": f"{_vpaths.MODELS_PRIMARY}/Q08", "SRC": "/src/wt"},
     )
     top, wt, pairs, models = paths(job, "/remote")
     assert top == "/src/wt"
@@ -102,13 +104,13 @@ def test_catalogue_models_mapped_not_synced(monkeypatch):
     job = dict(
         id="smoke",
         cwd="/src/wt",
-        cmd=["python", "--model", "/Volumes/P5Plus/models/Q08"],
+        cmd=["python", "--model", f"{_vpaths.MODELS_PRIMARY}/Q08"],
         env={
-            "M": "/Volumes/P5Plus/models/Q27",
-            "M_OMNI": "/Volumes/P5Plus/models/Omni30",
-            "YUNSHU_DRAFT": "/Volumes/P5Plus/models/Draft",
+            "M": f"{_vpaths.MODELS_PRIMARY}/Q27",
+            "M_OMNI": f"{_vpaths.MODELS_PRIMARY}/Omni30",
+            "YUNSHU_DRAFT": f"{_vpaths.MODELS_PRIMARY}/Draft",
             # the scripts/dev wrappers export paths.py --sh: a catalogue too (agentcompat m3 refused on it)
-            "YVP_FLAGSHIP_MODEL": "/Volumes/P5Plus/models/Q27",
+            "YVP_FLAGSHIP_MODEL": f"{_vpaths.MODELS_PRIMARY}/Q27",
         },
     )
     _, _, pairs, models = paths(job, "/remote")
@@ -653,7 +655,7 @@ def test_only_allowlisted_checkpoints_reach_the_laptop(monkeypatch, tmp_path):
     job = dict(
         id="big",
         cwd="/src/wt",
-        cmd=["python", "--model", "/Volumes/P5Plus/models/Qwen3.8-27B-oQ4e-mtp"],
+        cmd=["python", "--model", f"{_vpaths.MODELS_PRIMARY}/Qwen3.8-27B-oQ4e-mtp"],
         env={},
         timeout_s=60,
         outputs=[],
@@ -859,7 +861,7 @@ def test_m3_refuses_unlisted_checkpoint_at_submit(queue, monkeypatch):
     """A Flash-Next checkpoint is refused when it is submitted, not after dispatch
     (2026-10-29: device=m3 jobs failed with rc=None after their lane was chosen)."""
     monkeypatch.setenv("GPUQ_NO_PREFLIGHT", "1")
-    flash = "/Volumes/P5Plus/models/Qwen3.8-Flash-Next-oQ2.5e-mtp"
+    flash = f"{_vpaths.MODELS_PRIMARY}/Qwen3.8-Flash-Next-oQ2.5e-mtp"
     with pytest.raises(ValueError, match="not allowed on the laptop"):
         queue.submit(["true", "--model", flash], "fn-m3", 1, 0, device="m3")
     assert not list(queue.paths.jobs.glob("*.json"))
@@ -869,7 +871,7 @@ def test_m3_refuses_unlisted_checkpoint_at_submit(queue, monkeypatch):
     # an `any` job that only the M5 can run is never claimed by the laptop lane
     assert not queue._m3_eligible(row)
     small = queue.submit(
-        ["true", "--model", "/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16"],
+        ["true", "--model", f"{_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16"],
         "small-m3",
         1,
         0,
@@ -878,9 +880,9 @@ def test_m3_refuses_unlisted_checkpoint_at_submit(queue, monkeypatch):
     assert queue._read(queue.paths.jobs / (small + ".json")).get("m3_refused") == []
 
 
-VERIFY_TREE = "/Volumes/P5Plus/yunshu-build/verify/trees/c9e958814adf"
-OTHER_TREE = "/Volumes/P5Plus/yunshu-build/verify/trees/9f4397455664"
-MAIN_CHECKOUT = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu"
+VERIFY_TREE = f"{_vpaths.BUILD_ROOT}/verify/trees/c9e958814adf"
+OTHER_TREE = f"{_vpaths.BUILD_ROOT}/verify/trees/9f4397455664"
+MAIN_CHECKOUT = f"{_vpaths.MAIN_CHECKOUT}"
 
 
 def _toplevel_of(*args, **kwargs):
@@ -902,7 +904,7 @@ def test_verify_tree_job_maps_tree_into_m3_worktree(monkeypatch):
             MAIN_CHECKOUT + "/.venv/bin/python",
             VERIFY_TREE + "/scripts/research/tfbench.py",
             "--out",
-            "/Volumes/P5Plus/yunshu-build/verify/out.jsonl",
+            f"{_vpaths.BUILD_ROOT}/verify/out.jsonl",
         ],
         env={"TFB_YUNSHU_SRC": VERIFY_TREE + "/python"},
     )
@@ -1025,7 +1027,7 @@ def test_tfb_out_directory_is_collected_back(queue, monkeypatch, tmp_path):
     def check(cmd, **kwargs):
         if "[ -d" in " ".join(cmd):  # the collect probe: a directory only for TFB_OUT
             return "directory" if remote_tfb in " ".join(cmd) else ""
-        return "/Users/yuhuan/Documents/YuhuanStudio/Yunshu\n"
+        return f"{_vpaths.MAIN_CHECKOUT}\n"
 
     def sync(self, src, dest, back=False, delete=True):
         copies.append((src, dest, back))
@@ -1142,7 +1144,7 @@ def test_clean_main_checkout_job_still_goes_to_laptop(queue, checkouts, monkeypa
     main, _ = checkouts
     monkeypatch.chdir(main)
     monkeypatch.setenv("PATH", f"{main}/scripts/dev:/usr/bin:/bin")
-    model = "/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16"
+    model = f"{_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16"
     cmd = [str(main / ".venv/bin/python"), str(main / "a.py"), "--model", model]
     jid = queue.submit(cmd, "clean", 1, 0, device="any")
     row = queue._read(queue.paths.jobs / (jid + ".json"))
@@ -1193,7 +1195,7 @@ def test_verify_tree_job_may_name_the_main_checkout_harness(monkeypatch):
     env = {"PYTHONPATH": f"{main}/scripts/dev/..:{tree}/python"}
     assert gpuq_remote.source_tree_refusals(cmd, env, main) == []
     # a second checkout that is neither the main one nor the job's tree still refuses
-    other = "/Volumes/P5Plus/yunshu-build/wt-x"
+    other = f"{_vpaths.BUILD_ROOT}/wt-x"
     tops[other] = (other, common)
     assert gpuq_remote.source_tree_refusals(cmd + [f"{other}/a.py"], env, main)
 

@@ -73,7 +73,7 @@ class ScriptedEngine:
                 self.cancelled = ev.is_set()
                 return
             yield SimpleNamespace(
-                token_text=text[i : i + step],
+                new_text=text[i : i + step],
                 finish_reason=None,
                 prompt_tokens=7,
                 completion_tokens=i // step + 1,
@@ -82,7 +82,7 @@ class ScriptedEngine:
         if self.end_own_event and ev is not None:
             ev.set()
         yield SimpleNamespace(
-            token_text="",
+            new_text="",
             finish_reason="stop",
             prompt_tokens=7,
             completion_tokens=self.pieces,

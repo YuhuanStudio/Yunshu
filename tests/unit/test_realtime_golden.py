@@ -24,7 +24,7 @@ _NUM = re.compile(r'"(created_at|audio_end_ms|duration_ms|start_time|time)": ?[0
 
 def _out(text, finish=None, **kw):
     return SimpleNamespace(
-        token_text=text,
+        new_text=text,
         finish_reason=finish,
         error=kw.get("error"),
         prompt_tokens=kw.get("prompt_tokens", 4),

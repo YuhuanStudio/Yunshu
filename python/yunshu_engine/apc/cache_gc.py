@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SUFFIX = ".safetensors"
-# Matches yunshu_engine.ssd_kv_cache._READABLE_VERSIONS (the text tier's format marker).
+# The text tier's on-disk format marker (written by the removed ssd_kv_cache module, read by its files).
 READABLE_TEXT_VERSIONS = frozenset({"1"})
 MAX_HEADER = 100 * 1024 * 1024
 # A temp file younger than this may belong to a write in flight.

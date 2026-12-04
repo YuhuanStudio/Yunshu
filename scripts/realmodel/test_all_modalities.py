@@ -286,7 +286,7 @@ def test_vlm():
         ):
             chunks.append(chunk)
         elapsed = time.time() - t0
-        full_text = "".join(c.token_text for c in chunks)
+        full_text = "".join(c.new_text for c in chunks)
         print(f"\nStreamed {len(chunks)} chunks in {elapsed:.2f}s")
         print(f"Text: {repr(full_text[:200])}")
 

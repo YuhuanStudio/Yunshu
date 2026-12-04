@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_verify import paths as _vpaths
+
 mx = pytest.importorskip("mlx.core")
 
 
@@ -42,7 +44,7 @@ def _tiny_dir() -> Path | None:
     path = (
         Path(root) / "tiny" / "inkling2"
         if root
-        else Path("/Volumes/Micron/models/tiny/inkling2")
+        else Path(f"{_vpaths.MODELS_SECONDARY}/tiny/inkling2")
     )
     return path if (path / "config.json").exists() else None
 

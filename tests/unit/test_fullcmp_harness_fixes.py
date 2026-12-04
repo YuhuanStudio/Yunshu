@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import harness_path, use_harness
+from yunshu_verify import paths as _vpaths
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -62,7 +63,7 @@ def _row(**kw):
 def test_cell_env_exports_tfb_work_for_every_cell():
     env = fr.cell_env("yunshu", PIN, label="x", group="g")
     assert f"TFB_WORK={fr.TFB_WORK_DIR}" in env
-    assert fr.TFB_WORK_DIR == "/Volumes/P5Plus/yunshu-build/snapshot014-b2"
+    assert f"{_vpaths.BUILD_ROOT}/snapshot014-b2" == fr.TFB_WORK_DIR
 
 
 def test_profile_cell_command_also_exports_tfb_work(monkeypatch):

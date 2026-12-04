@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from yunshu_verify import paths as _vpaths
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from tests.support.refequiv_runner_support import LAYER, FakeWorker  # noqa: F401,F811
@@ -104,7 +106,7 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
 
     from tests.support.host_paths import unreadable_reason
 
-    if (why := unreadable_reason("/Volumes/P5Plus/yunshu-build")) is not None:
+    if (why := unreadable_reason(f"{_vpaths.BUILD_ROOT}")) is not None:
         pytest.skip(why)  # the tool snapshot tree is created on the benchmark volume
 
     from yunshu_verify import abrun, cli, session

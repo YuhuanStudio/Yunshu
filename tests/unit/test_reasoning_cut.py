@@ -38,7 +38,7 @@ def _out(text, state, finish=None, tokens=0):
         cached_tokens=0,
         completion_tokens=tokens,
         current_state=state,
-        token_text=text,
+        new_text=text,
         finish_reason=finish,
         matched_stop=None,
         stopped_by_stop_sequence=False,

@@ -11,7 +11,7 @@ from yunshu_gateway.wire.pipeline import OutputEvents
 
 def _out(text, n, finish=None, matched=None):
     return SimpleNamespace(
-        token_text=text,
+        new_text=text,
         finish_reason=finish,
         error=None,
         prompt_tokens=3,

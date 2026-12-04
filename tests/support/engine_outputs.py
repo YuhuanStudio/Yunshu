@@ -5,9 +5,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 
-def engine_out(token_text: str = "", finish_reason: str | None = None, **kw):
+def engine_out(new_text: str = "", finish_reason: str | None = None, **kw):
     fields = {
-        "token_text": token_text,
+        "new_text": new_text,
         "finish_reason": finish_reason,
         "error": None,
         "prompt_tokens": 0,

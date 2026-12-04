@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_verify import paths as _vpaths
+
 DEV = Path(__file__).resolve().parents[2] / "scripts/dev"
 
 
@@ -541,7 +543,7 @@ def test_external_worktrees_take_turns(q, monkeypatch):
     import time
 
     now = time.time()
-    w = "/Volumes/P5Plus/yunshu-build/codex/worktrees"
+    w = f"{_vpaths.BUILD_ROOT}/codex/worktrees"
     assert q.gpuq_jobs._owner(dict(cwd=f"{w}/wide-lead/x", env={})) == "wide-lead"
     assert q.gpuq_jobs._owner(dict(cwd="/repo/.claude/worktrees/a/b", env={})) == "a"
     assert q.gpuq_jobs._owner(dict(cwd="/repo", env={})) == "main"

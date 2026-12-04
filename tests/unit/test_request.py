@@ -66,13 +66,14 @@ class TestRequestOutput:
             "total_tokens": 30,
         }
 
-    def test_backward_compat_aliases(self):
+    def test_token_text_alias_removed(self):
         out = RequestOutput(
             request_id="test",
             new_text="hello",
             new_token_ids=[1, 2, 3],
         )
-        assert out.token_text == "hello"
+        assert out.new_text == "hello"
+        assert not hasattr(out, "token_text")
 
 
 class TestRequest:

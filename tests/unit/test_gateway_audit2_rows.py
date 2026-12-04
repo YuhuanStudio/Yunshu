@@ -23,7 +23,7 @@ def test_schema_stream_text_is_not_truncated():
 
     async def stream():
         yield SimpleNamespace(
-            token_text=big,
+            new_text=big,
             finish_reason="stop",
             prompt_tokens=1,
             completion_tokens=1,

@@ -8,7 +8,9 @@ import subprocess
 
 import pytest
 
-REAL_QUEUE = "/Volumes/P5Plus/yunshu-gpuq"
+from yunshu_verify import paths as _vpaths
+
+REAL_QUEUE = f"{_vpaths.GPUQ_DIR_DEFAULT}"
 REAL_RAW = "/Volumes/Micron/yunshu-fullcmp"
 
 
@@ -26,7 +28,7 @@ def test_a_gpuq_submit_on_the_real_queue_is_refused(monkeypatch):
     with pytest.raises(RuntimeError, match="real queue"):
         subprocess.run(
             [
-                "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq",
+                f"{_vpaths.MAIN_CHECKOUT}/scripts/dev/gpuq",
                 "submit",
                 "--",
                 "true",
@@ -39,7 +41,7 @@ def test_a_popen_on_the_real_queue_is_refused(monkeypatch):
     with pytest.raises(RuntimeError, match="real queue"):
         subprocess.Popen(
             [
-                "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq",
+                f"{_vpaths.MAIN_CHECKOUT}/scripts/dev/gpuq",
                 "run",
                 "--",
                 "true",

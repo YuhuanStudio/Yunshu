@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as _vpaths
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -223,7 +224,7 @@ def test_server_refuses_mismatched_path_before_popen(layout, monkeypatch):
 
 
 def test_pinned_cmd_replaces_main_checkout_entry(layout):
-    main_py = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+    main_py = f"{_vpaths.MAIN_CHECKOUT}/.venv/bin/python"
     cmd = [main_py, "-m", "yunshu_cli", "serve", "-m", "M", "--port", "18991"]
     got = fp.pinned_yunshu_cmd(
         cmd,

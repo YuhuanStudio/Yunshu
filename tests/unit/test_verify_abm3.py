@@ -11,6 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from yunshu_verify import paths as _vpaths
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
@@ -50,7 +52,7 @@ def test_preflight_problems_are_a_refusal_not_a_late_failure(monkeypatch):
 
 def test_the_remote_spec_names_no_machine_path_and_maps_each_arm_to_its_own_tree():
     spec = {
-        "run_id": "r", "model_dir": "/Volumes/P5Plus/models/tiny/qwen35", "capture_dir": "/Volumes/P5Plus/x/cap", "log_dir": "/Volumes/P5Plus/x/logs",
+        "run_id": "r", "model_dir": f"{_vpaths.MODELS_PRIMARY}/tiny/qwen35", "capture_dir": "/Volumes/P5Plus/x/cap", "log_dir": "/Volumes/P5Plus/x/logs",
         "arms": [{"name": "base", "tree": "/b", "python": None}, {"name": "cand", "tree": "/c", "python": None}, {"name": "candoff", "tree": "/c", "python": None}],
     }  # fmt: skip
     out = abm3.remote_spec(spec, ENTRY)

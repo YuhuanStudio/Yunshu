@@ -108,8 +108,7 @@ class RunStats:
     t_admit: float = 0.0  # left the queue, handed to the generator
     # The first prefill atom of this request started running. Admission comes earlier: with several
     # requests the scheduler runs their atoms one at a time, so an admitted request waits for its turn.
-    # ``tracks_prefill_start`` is set by the runner; paths that do not track it (the text fast path)
-    # count admission as the start.
+    # ``tracks_prefill_start`` is set by the runner; a runner that does not track it counts admission as the start.
     t_prefill_start: float = 0.0
     tracks_prefill_start: bool = False
     t_first: float = 0.0  # first generated token

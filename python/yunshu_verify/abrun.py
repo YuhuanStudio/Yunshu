@@ -1051,7 +1051,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
 
     @staticmethod
     def refuse_cancelled(j) -> None:
-        """A job the operator cancelled in gpuq is the operator's answer, not a failure to retry: the run ends INFRA and never resubmits it."""
+        """A job the operator cancelled in gpuq is the operator's answer, not a failure to retry: the run ends CANCELLED (not INFRA) and never resubmits it."""
         if getattr(j, "state", None) == "cancelled":
             raise CancelledError(
                 f"job {j.id} was cancelled by the operator (gpuq cancel); the run stops and does not resubmit it"

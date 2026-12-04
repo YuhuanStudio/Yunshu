@@ -22,19 +22,31 @@ OLD_JSON_FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 OLD_DS_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 
-def _per_call(fn, arg) -> float:
-    calls, began = 0, time.perf_counter()
-    while True:
-        fn(arg)
-        calls += 1
-        spent = time.perf_counter() - began
-        if spent >= 0.02:
-            return spent / calls
+ROUNDS = 5  # the best of five rounds: host load only ever adds time, so the minimum is the cost of the code
+
+
+def _per_call(fn, arg, clock=time.process_time, rounds=ROUNDS) -> float:
+    """Best (minimum) mean seconds per call over ``rounds`` rounds; a round is calls until 20 ms of ``clock`` have passed."""
+    best = float("inf")
+    for _ in range(rounds):
+        calls, began = 0, clock()
+        while True:
+            fn(arg)
+            calls += 1
+            spent = clock() - began
+            if spent >= 0.02:
+                break
+        best = min(best, spent / calls)
+    return best
+
+
+def _ratio(fn, make, n: int, clock=time.process_time, rounds=ROUNDS) -> float:
+    return _per_call(fn, make(4 * n), clock, rounds) / _per_call(fn, make(n), clock, rounds)
 
 
 def _grows_linearly(fn, make, n: int) -> None:
-    small, large = _per_call(fn, make(n)), _per_call(fn, make(4 * n))
-    assert large / small < 12, f"4x the input cost {large / small:.1f}x (linear ~4x)"
+    ratio = _ratio(fn, make, n)
+    assert ratio < 12, f"4x the input cost {ratio:.1f}x (linear ~4x)"
 
 
 def test_think_tag_regex_is_linear_in_a_whitespace_run():
@@ -100,3 +112,43 @@ def test_deepseek_fence_matches_the_old_pattern():
         opening = rest.find("```")
         got = None if opening < 0 else tf._fence_inner(rest, opening)
         assert got == (m.group(1).strip() if m else None), repr(rest)
+
+
+class _Virtual:
+    """A clock that moves only when the timed function says it ran: the timing helper is tested with no real time at all."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def clock(self):
+        return self.now
+
+
+def _virtual_fn(v, cost, n, spikes=()):
+    """Costs ``cost(len)`` of virtual time per call; the first calls on the 4n input are multiplied by ``spikes`` (host noise)."""
+    spikes = list(spikes)
+
+    def fn(arg):
+        factor = spikes.pop(0) if spikes and len(arg) > n else 1.0
+        v.now += cost(len(arg)) * factor
+
+    return fn
+
+
+def test_best_of_rounds_ignores_a_noisy_round_that_a_single_sample_would_fail():
+    # linear code, but the first round on the 4n input runs 4.45x slow (a loaded host): 17.8x for one sample, ~4x for the best of five
+    n = 1000
+    make = lambda k: "x" * k  # noqa: E731
+    v = _Virtual()
+    noisy = _virtual_fn(v, lambda size: 1e-6 * size, n, spikes=[4.45, 4.45])
+    assert _ratio(noisy, make, n, clock=v.clock, rounds=1) >= 12  # the old single-sample form fails on this noise
+    v = _Virtual()
+    noisy = _virtual_fn(v, lambda size: 1e-6 * size, n, spikes=[4.45, 4.45])
+    assert _ratio(noisy, make, n, clock=v.clock, rounds=5) < 12  # the best of five does not
+
+
+def test_best_of_rounds_still_fails_a_real_quadratic_cost():
+    n = 1000
+    v = _Virtual()
+    quadratic = _virtual_fn(v, lambda size: 1e-9 * size * size, n)
+    assert _ratio(quadratic, lambda k: "x" * k, n, clock=v.clock, rounds=5) >= 12

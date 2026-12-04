@@ -18,6 +18,7 @@ import pytest
 
 from tests.support.harness_path import harness_path, use_harness
 from tests.support.host_paths import unreadable_reason
+from yunshu_verify import paths as _vpaths
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -30,7 +31,7 @@ SPEC.loader.exec_module(run)
 fm = run.fm
 
 REAL_MANIFEST = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/manifest.jsonl"
+    f"{_vpaths.BUILD_ROOT}/competitors/compsync/fullcmp-1103/manifest.jsonl"
 )
 CORPUS_REASON = unreadable_reason(Path(run.TFB_WORK_DIR, "prompts"))
 CORPUS_OK = CORPUS_REASON is None

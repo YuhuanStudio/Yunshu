@@ -1842,7 +1842,7 @@
       "cells": {
         "batch": {
           "s": "na",
-          "why": "image prompts never enter the driver (job.prompt_kwargs is not None)"
+          "why": "the packed Qwen3.5 / Flash-Next layers serve no Gemma 4 or EmbeddingGemma 2 model (those run the generic layer); the fix patches their image processors, which the generic cell covers"
         },
         "generic": {
           "s": "engaged",
@@ -2526,19 +2526,6 @@
       "why": "XTC is stateful per draw (random exclusion), no position-keyed form. Rare; keep."
     },
     {
-      "id": "sliding-window-off-apc",
-      "a": "sliding-window cache families (Gemma)",
-      "b": "APC prefix cache",
-      "kind": "unimplemented",
-      "ev": [
-        [
-          "python/yunshu_engine/model_backend.py",
-          "return not (self.has_sliding_window or self.is_hybrid)"
-        ]
-      ],
-      "why": "A rotating cache cannot be restored at an arbitrary boundary; checkpoints at window-safe boundaries are possible (apcomni)."
-    },
-    {
       "id": "guide-off-copy-tree",
       "a": "any guide with logprobs or penalties (response-format guides draft a masked tree on the round driver; the speculative lane keeps their chain)",
       "b": "DFlash copy islands and fast tree",
@@ -2599,19 +2586,6 @@
       "why": "The DFlash fast tree applies a frequency / presence penalty per window row (keyed_sampling.tree_target_rows, the serial window_row arithmetic) when it is the request's only processor, so sampled requests with the model card's presence penalty keep the tree. logit_bias, the windowed repetition penalty, min_tokens / suppress masks, any guide or logprobs with a processor, and the MTP tree still verify on the chain under exact_verify."
     },
     {
-      "id": "media-off-driver",
-      "a": "image/audio/video prompts",
-      "b": "RoundDriver",
-      "kind": "unimplemented",
-      "ev": [
-        [
-          "python/yunshu_engine/batch_runner.py",
-          "job.prompt_kwargs is not None"
-        ]
-      ],
-      "why": "prompt embeddings with mrope positions are not packed by round_driver/forward.py."
-    },
-    {
       "id": "layer-rows-mixer-layers",
       "a": "generic-layer decode rows stacked through one decoder-layer call (kernels/layer_rows)",
       "b": "Nemotron-3-Nano-Omni (Nemotron-H hybrid mamba / attention / MoE layers)",
@@ -2632,8 +2606,8 @@
         "python/yunshu_engine/arch/qwen35/tree_verify.py",
         "python/yunshu_engine/kernels/omlx/verify_qmm.py"
       ],
-      "note": "Four verify/decode forwards for the same Qwen3.5 layers with their own GDN and attention handling.",
-      "unify": "One packed row forward parameterized by window shape (chain, tree, ragged rows)."
+      "note": "Not a duplicated forward. arch/qwen35/tree_verify.py holds the tree verify forward (its own _gdn_layer, tree_attention, _tree_attention_fused) and imports kernels/omlx/verify_qmm.py (tree_verify.py:51, as vq) for the quantized-matmul verify kernels (vk_qmm_sg8, vk_swiglu_sg8, the mma and split-K builders). verify_qmm.py has no GDN, attention or layer forward: the pair is a caller and its kernel library.",
+      "unify": "Dedupe is not claimed for this pair. The open item is the GDN and attention verify code that tree_verify.py carries next to the other verify forwards: one packed row forward parameterized by window shape (chain, tree, ragged rows)."
     }
   ],
   "orphans": {

@@ -46,13 +46,13 @@ class FakeEngine:
                 return
             await asyncio.sleep(0.005)
             yield engine_out(
-                token_text=words[i % len(words)] if n == len(words) else f"{i} ",
+                new_text=words[i % len(words)] if n == len(words) else f"{i} ",
                 finish_reason=None,
                 prompt_tokens=7,
                 completion_tokens=i + 1,
             )
         yield engine_out(
-            token_text="", finish_reason="stop", prompt_tokens=7, completion_tokens=n
+            new_text="", finish_reason="stop", prompt_tokens=7, completion_tokens=n
         )
 
 

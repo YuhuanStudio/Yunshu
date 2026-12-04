@@ -24,9 +24,9 @@ class _Engine:
     async def generate_stream(self, **kw):
         for piece in ("Hel", "lo"):
             yield engine_out(
-                token_text=piece, error=None, finished=False, finish_reason=None
+                new_text=piece, error=None, finished=False, finish_reason=None
             )
-        yield engine_out(token_text="", error=None, finished=True, finish_reason="stop")
+        yield engine_out(new_text="", error=None, finished=True, finish_reason="stop")
 
 
 def _events(modalities):

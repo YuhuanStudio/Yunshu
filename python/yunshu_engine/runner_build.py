@@ -421,7 +421,7 @@ def build_batch_runner(eng: Any, model_path: str):
                 ),
             )
             if eng._text_only:
-                # the text fast path reuses no prefix shorter than 32 tokens (min_prefix_length): a tiny shared
+                # text-only models reuse no prefix shorter than 32 tokens (exact_cache_min_tokens): a tiny shared
                 # head (a warm-up's 21 tokens) would otherwise split a cold prompt's prefill and change its bits
                 manager.exact_cache_min_tokens = max(
                     manager.exact_cache_min_tokens, 32

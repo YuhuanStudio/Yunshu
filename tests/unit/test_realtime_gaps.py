@@ -358,10 +358,10 @@ class _FakeEngine:
         self.prompt = prompt
         for w in ("Hello", " there", "."):
             yield engine_out(
-                token_text=w, finish_reason=None, prompt_tokens=7, completion_tokens=1
+                new_text=w, finish_reason=None, prompt_tokens=7, completion_tokens=1
             )
         yield engine_out(
-            token_text="", finish_reason="stop", prompt_tokens=7, completion_tokens=3
+            new_text="", finish_reason="stop", prompt_tokens=7, completion_tokens=3
         )
 
 

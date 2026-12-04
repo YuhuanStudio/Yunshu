@@ -188,6 +188,29 @@ ones that run there, and it judges correctness only. A server that does not come
 finishing its session, is `INFRA` and never green. The in-process target (`run` without `--model`) starts the gateway
 app once on a throwaway HOME with auth off and no model, so it needs no GPU and no checkpoint.
 
+### Hermetic server environment
+
+A verification server never inherits the caller's Yunshu configuration (`python/yunshu_verify/hermetic.py`). The rule is built in three places:
+
+* **Dropped variables.** `hermetic.DROP_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_")` (`hermetic.py:22`). Every
+  name with one of these prefixes is removed from the inherited environment before the process is built.
+* **Server process** (`class Server`, `python/yunshu_verify/target.py:211`). The environment is the inherited variables minus
+  `DROP_PREFIXES`, then `HOME` (a caller-owned home if one is passed, else a throwaway `verify-server-*` directory removed on stop),
+  `NO_PROXY=127.0.0.1` and `HF_HUB_OFFLINE=1`, then the cell's own `env`. Only the cell's `YUNSHU_*` keys become `--set` arguments;
+  any other cell key goes to the process environment. Without `--models-dir` or a stand-in `argv`, `YUNSHU_MODELS_DIR` is set to the
+  model's library root, because the drafter auto-detect searches it and the empty HOME has none. `HF_HOME` is not pinned here: it
+  is inherited only if the caller set it, so a model in the default cache needs `HF_HOME` in the cell `env`.
+* **Refequiv workers** (`python/yunshu_verify/refequiv/runner.py:58`). `hermetic.scrub(declared)` builds the environment: the same
+  drop, a fresh HOME, `HF_HOME` pinned to the caller's real cache (or `~/.cache/huggingface`), `HF_HUB_OFFLINE=1`,
+  `NO_PROXY=127.0.0.1`, then only the declared entries. The declared set always includes `hermetic.APC_DISK_OFF`
+  (the current APC disk setting and its pre-rename spelling, which `hermetic.py` builds from parts) so the disk tier is off under both spellings of the renamed setting.
+* **Tree preflight** (`preflight_tree`, `target.py:126`). Drops `DROP_PREFIXES` and sets `PYTHONPATH` to the tree. It does not
+  replace `HOME`; it only checks that each package resolves inside the tree.
+
+Two checks then fail closed. After a server is ready, `target.py:403` reads `/v1/yunshu/config` and raises if any setting's
+source is `file` or `env` and the cell did not declare it. The refequiv runner runs the same check on the settings its workers
+report (`refequiv/runner.py:92`). The non-default settings that remain are recorded in the verdict (`hermetic.non_default`).
+
 ## M3 sweep
 
 `yunshu-verify m3sweep` is the helper Mac's correctness sweep (the `m3sweep` check of the release checklist). It runs the
@@ -428,6 +451,12 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
   | `--detach` | return at once (the run goes on in the background, its log in the run directory); follow with `ab-status` and `ab-wait` |
   | `--models-dir DIR`, `--results DIR`, `--no-snapshot` | checkpoint directory, result store root, run the harness from this checkout |
 
+* **Labels.** `--label` names the run directory and the gpuq jobs. Each gpuq job is `ab-<short>-<key>` (`abplan.job_label`):
+  `<short>` is the label itself when it is 30 characters or fewer; a longer label keeps its first 21 characters, then `-`, then
+  the first 8 hex digits of the SHA-1 of the whole label. Two labels that share their first 30 characters therefore get different
+  gpuq labels (`tests/unit/test_verify_ab_submit.py::test_labels_sharing_thirty_characters_get_distinct_gpuq_labels`), and a
+  resubmission of the same label maps to the same job. Reusing a label with other parameters (base, cand, env, suite, model, reps)
+  is refused (`abrun.py:781`); gpuq itself refuses a second active job with the same label (`scripts/dev/gpuq.py:299`).
 * **State and results.** `<store>/ab/<label>-<candidate key, first 21 characters>/` holds `state.json`, the event files,
   `verdict.json` and `verdict.md` (a Chinese summary and an English PERF_TREND block), and `ab.log` for a detached run.
   A run that ends without a PASS / FAIL verdict prints `NO VERDICT: <reason>` and exits 4.
