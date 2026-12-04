@@ -113,8 +113,8 @@ GATE_STAGES, DEFAULT_STAGES = _load_stage_table()
 LONG_SUITE = "long-gate"  # identity + APC + concurrent sub-agents at 32K-128K; speed is per line, not a release blocker
 
 
-def _free_port(first: int = 18990, last: int = 18999) -> int:
-    """A free port of the shared test range at submit time, else any free one."""
+def _free_port(first: int = 18990, last: int = 18998) -> int:
+    """A free port of the shared range 18990-18998 at submit time; raises when all are busy."""
     for p in range(first, last + 1):
         with socket.socket() as s:
             try:
@@ -122,9 +122,7 @@ def _free_port(first: int = 18990, last: int = 18999) -> int:
             except OSError:
                 continue
         return p
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return cast("int", s.getsockname()[1])
+    raise RuntimeError(f"no free port in {first}-{last} (all busy)")
 
 
 def local_env() -> dict:

@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
@@ -134,8 +136,8 @@ def test_gate_job_port_is_free_at_submit_time():
     held.listen(1)
     port = held.getsockname()[1]
     try:
-        got = gate._free_port(first=port, last=port)
-        assert got != port and got > 0
+        with pytest.raises(RuntimeError):
+            gate._free_port(first=port, last=port)
     finally:
         held.close()
 
