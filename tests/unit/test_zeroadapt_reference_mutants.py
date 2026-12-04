@@ -20,6 +20,43 @@ from tests.support import zeroadapt_reference as ref  # noqa: E402
 
 TOPS = [[-1.0, -2.0, -3.0, -4.0, -5.0], [-1.5, -2.5, -3.5, -4.5, -5.5]]
 
+# Arrays kept alive by an earlier case in this process; a leftover here is what the admission gate then counts.
+_LEFTOVER: list = []
+
+
+def release_metal_state() -> None:
+    """Drop this process's freed MLX buffers and cycles so one case's memory cannot make the next case's admission refuse."""
+    import gc
+
+    import mlx.core as mx
+
+    gc.collect()
+    mx.clear_cache()
+
+
+@pytest.fixture(autouse=True)
+def _metal_state_released():
+    release_metal_state()
+    yield
+    release_metal_state()
+
+
+def _gib(n) -> str:
+    return "n/a" if n is None else f"{int(n) / (1 << 30):.2f} GiB"
+
+
+def metal_numbers() -> str:
+    """The raw numbers the admission gate compares, for a refusal message."""
+    import mlx.core as mx
+
+    from yunshu_engine import memory_admission as ma
+
+    return (
+        f"limit={_gib(ma.gate_limit(None, ma.working_set_bytes()))} "
+        f"active={_gib(mx.get_active_memory())} cache={_gib(mx.get_cache_memory())} "
+        f"footprint={_gib(ma.process_footprint())}"
+    )
+
 
 def test_marker_tokens_only_in_the_text_pass():
     assert ref.compare("<think> ok", TOPS, "ok", TOPS, ref_tokens=["<think>", "ok"], eng_tokens=["", "ok"]) is None
@@ -67,11 +104,29 @@ def _run(damage):
     mx.set_default_device(mx.cpu)
     out = Path(tempfile.mkdtemp(prefix="zeroadapt-mutant-")) / "llama"
     assert census.build("llama", out) is None
-    with serve(out) as (client, engine):
-        if damage is not None:
-            body = mutants._body(engine)
-            damage(body.layers, nn, mx, body=body)
-        return ref.reference_cell(client, out, ref.prompts_text(), engine=engine)
+    try:
+        with serve(out) as (client, engine):
+            if damage is not None:
+                body = mutants._body(engine)
+                damage(body.layers, nn, mx, body=body)
+            return ref.reference_cell(client, out, ref.prompts_text(), engine=engine)
+    except Exception as exc:
+        if "of the Metal working set is free" in str(exc):
+            raise RuntimeError(f"{exc} | {metal_numbers()}") from exc
+        raise
+
+
+def test_the_cleanup_releases_memory_left_by_an_earlier_case():
+    import mlx.core as mx
+
+    _LEFTOVER.append(mx.ones((1024, 1024, 16)))  # 64 MiB float32, kept alive by this module
+    mx.eval(_LEFTOVER[-1])
+    _LEFTOVER.clear()  # freed, but MLX keeps the buffer in its cache once the stream has finished with it
+    mx.synchronize()
+    cached = mx.get_cache_memory()
+    assert cached >= 32 << 20, metal_numbers()
+    release_metal_state()
+    assert mx.get_cache_memory() < cached // 2, metal_numbers()
 
 
 def test_the_clean_engine_passes_the_cell():
