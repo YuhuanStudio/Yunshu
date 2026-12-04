@@ -212,9 +212,12 @@ out = {}
 for path, item in sorted(app.openapi()["paths"].items()):
     if "get" not in item or "{" in path or not path.startswith(("/v1/yunshu", "/v1/admin")):
         continue
-    signal.alarm(8)  # a streaming or long-polling route would block the in-process client forever
+    signal.alarm(8)  # a route that does not even send its headers
     try:
-        out[path] = client.get(path).status_code
+        # headers only: a streaming route (/v1/yunshu/events, SSE) never ends, so reading its body raced the 8 s alarm and one of the two processes answered TimeoutError (D15: failed in full M3
+        # runs under load, passed elsewhere). The status is what the CLI dependency would change; the stream is closed unread.
+        with client.stream("GET", path) as resp:
+            out[path] = resp.status_code
     except BaseException as exc:
         out[path] = type(exc).__name__
     finally:
@@ -227,7 +230,7 @@ def _route_answers(mode: str) -> dict[str, object]:
     r = subprocess.run(
         [sys.executable, "-c", ROUTE_PROBE, mode],
         capture_output=True, text=True, timeout=280, cwd=ROOT,
-        env={"PYTHONPATH": str(PY), "PATH": "/usr/bin:/bin", "YUNSHU_QUIET_IMPORT": "1"},
+        env={"PYTHONPATH": str(PY), "PATH": "/usr/bin:/bin", "YUNSHU_QUIET_IMPORT": "1", "PYTHONHASHSEED": "0"},  # one import order for both probes, whatever the helper's load
     )
     lines = [ln for ln in r.stdout.splitlines() if ln.startswith("RESULT ")]
     assert lines, f"route probe ({mode}) printed no result (rc {r.returncode}): {r.stderr[-800:]}"

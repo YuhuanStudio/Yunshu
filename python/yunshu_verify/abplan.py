@@ -12,6 +12,7 @@ from typing import Any
 
 from . import ab
 
+APC_RESIDENT_GB = 12  # prefix-cache RAM budget of each arm of a resident two-arm speed / conc run (equal on both arms; the auto budget assumes one server alone)
 RESIDENT_MAX_GB = 96.0  # two resident copies must fit here (the M5's gpuq budget is about 101 GiB); a larger model alternates one at a time
 
 

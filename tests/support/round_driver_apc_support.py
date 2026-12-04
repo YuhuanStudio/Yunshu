@@ -22,7 +22,7 @@ def tiny():
 def _manager():
     from mlx_vlm.apc import APCManager
 
-    return APCManager(
+    mgr = APCManager(
         num_blocks=64,
         block_size=16,
         overrides={
@@ -31,6 +31,10 @@ def _manager():
             "checkpoint_interval_tokens": 256,
         },
     )
+    # D16 (like D12): admission asks the HOST how much memory is free; on a helper running twelve xdist workers the checkpoint store was refused, the lookup found nothing (hit 0) and
+    # test_c_qwen35_apc_hit_equals_cold failed once in the full suite. These tests are about hit == cold, not about the host's memory.
+    mgr._memory_headroom = lambda: 64 << 30
+    return mgr
 
 
 def _run(lm, drafter, prompts, apc=None, chunk=128, sampled=False):
@@ -95,5 +99,6 @@ def a_prompt_without_media_tokens_skips_the_media_scans(tiny, monkeypatch):
     out = []
     while d.busy():
         out += [e.token for e in d.step()]
-    assert hit > 0 and out == cold[0] == first[0]
+    assert hit > 0, f"no checkpoint was restored (hit {hit}): the store was refused, not an identity break"
+    assert out == cold[0] == first[0], (hit, out, cold[0], first[0])
     assert calls == []

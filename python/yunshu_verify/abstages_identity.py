@@ -162,11 +162,10 @@ class IdentityStages(StageHost):
                     names=("spec_off", "cand"),
                 )
         elif mode_change:
-            fail.append(
-                "--spec-mode-change-ok needs a candidate with speculation on to compare with its spec-off arm"
-            )
+            # A deliberate drop to spec off (MTP calibration: base mtp -> cand off) leaves no speculation to turn off: that half of the stage is N/A with its reason, never a FAIL (a FAIL means a
+            # defect; run a12b-qwen3.5-0.8b compared 10 items with 0 mismatches and still read FAIL). The base-vs-cand comparison above is unchanged.
             nums["spec_on_vs_off"] = (
-                f"not applicable: the candidate engaged {cm!r} (no speculation to turn off)"
+                f"not applicable: the candidate engaged {cm!r} by --spec-mode-change-ok (no speculation to turn off; base {bm!r} -> cand {cm!r})"
             )
         elif self.spec_off and declared:
             # a configured drafter that never engaged is a broken spec-on arm, not a case with nothing to compare

@@ -16,6 +16,7 @@
 #   stops_after_long_prompt (trait) = the model ends its reply after 4-5 tokens behind a ~30K prompt on every engine (Qwen3-Omni, W-GENCMP): the long-context decode cells (ab_speed_decode_long, decode_ctx) are N/A for it, with the trait named
 #   reasoning_cannot_disable (trait) = the lowest effort still reasons first: the session adds the model's measured reasoning length to every cell's output-token
 #     limit (`reasoning_reserve_tokens = N` states it instead of measuring) and reports an empty, length-cut, reasoning-only answer as BUDGET (INCONCLUSIVE), not FAIL
+#   speed_mem_gb = measured memory of ONE arm of a resident two-arm speed / conc run (the pinned prefix cache included); the paired speed job declares at least twice this
 #   traits  = what the model is declared to serve; a cell that `requires` a trait the model lacks is N/A, with the trait named
 
 [[model]]
@@ -158,6 +159,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
 dir = "gemma-4-e4b-it-bf16"
+speed_mem_gb = 38  # per arm of a RESIDENT speed run with the pinned 12 GiB prefix cache: fv2-aa-gm-1205/1206 peaked 73.6 / 74.7 GB over two arms against 62.9 / 52 declared (host swap 9.4 GB)
 traits = ["chat", "vision", "gemma4_assistant", "settings_host", "restart_host", "generic_host", "generic_layer", "kv_int8", "constrained"]  # settings_host: the generic-layer host of the per-setting engagement cells (F24)  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
 
 [[model]]

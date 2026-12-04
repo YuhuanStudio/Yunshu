@@ -12,7 +12,13 @@ from typing import Any, cast
 
 from . import ab, queue
 from .abhost import StageHost
-from .abplan import RESIDENT_MAX_GB, SPEED_STALL_MIN, arm_plan, conc_streams
+from .abplan import (
+    APC_RESIDENT_GB,
+    RESIDENT_MAX_GB,
+    SPEED_STALL_MIN,
+    arm_plan,
+    conc_streams,
+)
 from .gpuq import InfraError
 
 
@@ -153,8 +159,20 @@ class SpeedStages(StageHost):
                 "cand": self.spec_check(cells, True, self.speed_counts, fail)
             }
         noisy = ab.noisy_cells(sp["cells"], series) if not fail else []
+        warm_cached: dict[str, dict[str, list]] = {}
+        for e in metrics:  # a warm TTFT that swings between rounds is first a question about the CACHE: did every round restore the same number of tokens?
+            if e.get("cached_tokens") is not None:
+                warm_cached.setdefault(e["name"] + "@" + str(e.get("size", "")), {}).setdefault(e.get("arm", "?"), []).append(e["cached_tokens"])
+
+        def cache_note(metric_name: str) -> str:
+            for k, by_arm in warm_cached.items():
+                size = k.split("@", 1)[1]
+                if metric_name == f"ttft_warm_s@{size}" and len({v for vs in by_arm.values() for v in vs}) > 1:
+                    return f"; cached_tokens varied per round ({by_arm}): the cache restored a different prefix in different rounds, not process variance"
+            return ""
+
         inc = [
-            f"{r['metric']}: noise +-{r['noise_pct']:.1f}% is above the {ab.NOISE_MAX_PCT:.1f}% bound (rounds {r['round_deltas_pct']}); not a verdict, rerun quiet"
+            f"{r['metric']}: noise +-{r['noise_pct']:.1f}% is above the {ab.NOISE_MAX_PCT:.1f}% bound (rounds {r['round_deltas_pct']}){cache_note(r['metric'])}; not a verdict, rerun quiet"
             for r in noisy
         ]
         if rejected and not inc:
@@ -333,6 +351,12 @@ class SpeedStages(StageHost):
             "pipelinable": ps.pipelinable(self.entry),
             "canary": stage == "speed",  # the worker samples the machine canary before its servers load and after they stop
         }
+        if self.resident():
+            # Two servers on one GPU: each sizes its prefix cache for itself alone ("half of the memory left after the weights": 32 GiB on the 27B), and since C23 (entry cap 16 to 256) the cache fills
+            # toward that budget, so two resident 27B arms no longer fit (fv2-aa-27b-1204: 117.7 GB peak against 92 declared, 33.7 GB of the job swapped, A/A void). The same budget on both arms,
+            # unless a setting names its own: the warm cells need a few entries of a few GiB each (a 32K prompt is 2 GiB of KV).
+            for arm in spec["arms"]:
+                arm["env"].setdefault("YUNSHU_APC_MEMORY_GB", str(APC_RESIDENT_GB))
         if resid:
             spec["residencies"] = resid["residencies"]
         if streamed:
@@ -472,7 +496,9 @@ class SpeedStages(StageHost):
         from . import pairedspeed as ps
 
         """The paired speed job runs short requests: it reserves the plain measured peak, not the 128K peak a memory_long stage of the same suite needs."""
-        return queue.mem_gb(
+        return max(
+            float(self.entry.get("speed_mem_gb") or 0.0),  # a catalog row's measured per-arm memory of a RESIDENT speed run (with the pinned prefix cache)
+            queue.mem_gb(
             self.entry,
             self.a.models_dir,
             "speed_long" in self.stages
@@ -480,6 +506,7 @@ class SpeedStages(StageHost):
             or any(
                 ps.is_long(s) for s in ps.ctx_sizes(self.a.ctx, True)
             ),  # the default 32K cell keeps the plain reservation: a 32K KV is a few GB, the long headroom is the 128K peak and would end the resident mode of every 27B A/B
+        ),
         )
 
     def stage_gspec_speed(self) -> dict:

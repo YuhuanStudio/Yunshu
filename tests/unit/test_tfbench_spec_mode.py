@@ -210,6 +210,8 @@ def test_fatal_startup_does_not_spend_queue_time_polling(monkeypatch, tmp_path):
     monkeypatch.setattr(tfbench, "OUT", tmp_path)
     monkeypatch.setattr(tfbench, "free_port", lambda: 18999)
     monkeypatch.setattr(tfbench, "owns_listener", lambda *args: True)
+    # D16: 18999 is in the band other tests, agents and the console listen on; when something holds it Srv asks lsof (subprocess.run -> the Popen patched below, stdout an int) before it launches
+    monkeypatch.setattr(tfbench, "assert_port_free", lambda *a, **k: None)
 
     class Proc:
         def poll(self):

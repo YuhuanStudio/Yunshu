@@ -659,11 +659,12 @@ def test_long_pairs_raise_the_floor_and_the_cap_of_the_long_cells_only():
     ws = ps.default_workloads([1024, 32768, 131072], long_pairs=10)
     long_ = [w for w in ws if ps.is_long(w.size)]
     short = [w for w in ws if w.kind != "decode" and not ps.is_long(w.size)]
-    assert long_ and all(w.min_pairs == 10 and w.max_pairs == 10 for w in long_)
+    # a warm replay costs ~0.1 s whatever the length, so its cap is WARM_LONG_MAX_PAIRS (the floor is the bar's 10); the cold prefills and decode windows are capped at the bar
+    assert long_ and all(w.min_pairs == 10 and w.max_pairs == (ps.WARM_LONG_MAX_PAIRS if w.kind in ("ttft_warm", "ttft_prefix") else 10) for w in long_)
     assert short and all(w.min_pairs == 0 for w in short)
     assert all(ps.min_n(w) == 10 and ps.min_n(w, 2) == 5 for w in long_)  # arm swaps of 2 blocks: 5 swaps = 10 pairs
     dev = ps.default_workloads([131072])
-    assert all(ps.min_n(w) == ps.LONG_MIN_PAIRS and w.max_pairs == ps.LONG_MAX_PAIRS for w in dev if w.size)
+    assert all(ps.min_n(w) == ps.LONG_MIN_PAIRS and w.max_pairs == (ps.WARM_LONG_MAX_PAIRS if w.kind in ("ttft_warm", "ttft_prefix") else ps.LONG_MAX_PAIRS) for w in dev if w.size)
     assert ps.plan_long([131072], True, 10)["budget_s"] > 2 * ps.plan_long([131072], True)["budget_s"] - 600
 
 

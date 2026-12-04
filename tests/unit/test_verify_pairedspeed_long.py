@@ -2,6 +2,8 @@
 
 import time
 
+import pytest
+
 from yunshu_verify import pairedspeed as ps
 
 
@@ -294,3 +296,121 @@ def test_a_warm_cache_both_alternating_arms_missed_is_not_applicable_and_the_can
         live = [w]
         ps.run_chunk({"base": Arm(base_miss), "cand": Arm(cand_miss)}, live, run, 0, 1, lambda e: None)
         assert not live and w.name in run.failed and w.name in getattr(run, key), (base_miss, cand_miss, run.failed)
+
+
+class _CachedSeq:
+    """A client whose answers carry the given cached_tokens, in order (the last repeats)."""
+
+    def __init__(self, cached):
+        self.cached, self.i = list(cached), 0
+
+    def post(self, path, json=None, timeout=None):
+        c = self.cached[min(self.i, len(self.cached) - 1)]
+        self.i += 1
+
+        class R:
+            status_code = 200
+            headers = {"x-yunshu-ttft-ms": "90.0", "x-yunshu-decode-tps": "50.0", "x-yunshu-cached-tokens": str(c)}
+
+            @staticmethod
+            def json():
+                return {"usage": {"completion_tokens": 1, "prompt_tokens": 32768}}
+
+        return R()
+
+
+def _warm_sampler(cached):
+    s = object.__new__(ps.Sampler)
+    s.client, s.model, s.decode_tokens, s.warm, s.conc, s.bodies = _CachedSeq(cached), "m", 128, {32768: "notes"}, {}, {}
+    return s
+
+
+def test_a_partial_warm_hit_fails_closed_and_a_full_replay_records_its_cached_tokens():
+    """fv2-omni-ctx-1204 and the 1202 A/As (C24: a 32768-token prompt planned no prompt-end checkpoint): the warm request hit the 30720 grid checkpoint instead of the exact entry, 1.35 s against
+    0.09 s. That is a cache finding, not noise: the sample raises CacheMiss (both arms: N/A, the candidate alone: a lost cache) and every warm sample records its cached_tokens."""
+    w = ps.Workload("ttft_warm", 32768, 5)
+    r = _warm_sampler([32767, 32767]).sample(w, "n")
+    assert r["cached"] == 32767
+    with pytest.raises(ps.CacheMiss, match="partial prefix .cached_tokens 30720 of 32768"):
+        _warm_sampler([30720, 30720]).sample(w, "n")
+    with pytest.raises(ps.CacheMiss, match="cached_tokens=0"):
+        _warm_sampler([0]).sample(w, "n")
+
+
+def test_the_partial_hit_decision_per_arm_and_the_cached_tokens_in_the_pair_event():
+    class Arm:
+        def __init__(self, cached):
+            self.cached = cached
+
+        def enter(self):
+            pass
+
+        def sample(self, w, nonce):
+            if 32768 - self.cached > ps.WARM_TAIL_MAX:
+                raise ps.CacheMiss(f"{w.name}: a repeated prompt was served a partial prefix (cached_tokens {self.cached} of 32768)")
+            return {"ttft_ms": 90.0, "decode_tps": 50.0, "wall_ms": 91.0, "completion_tokens": 1, "prompt_tokens": 32768, "cached": self.cached}
+
+    for base_c, cand_c, key in ((30720, 30720, "na"), (32767, 30720, "cache_lost"), (30720, 32767, "na")):
+        run, w = ps.Run(), ps.Workload("ttft_warm", 32768, 5)
+        run.pairs[w.name] = {"base": [], "cand": []}
+        live = [w]
+        ps.run_chunk({"base": Arm(base_c), "cand": Arm(cand_c)}, live, run, 0, 1, lambda e: None)
+        assert w.name in getattr(run, key) and w.name in run.failed, (base_c, cand_c, run.failed)
+    events: list = []
+    run, w = ps.Run(), ps.Workload("ttft_warm", 32768, 5)
+    run.pairs[w.name] = {"base": [], "cand": []}
+    run.wall[w.name] = {"base": [], "cand": []}
+    ps.run_chunk({"base": Arm(32767), "cand": Arm(32767)}, [w], run, 0, 1, events.append)
+    pair = next(e for e in events if e["t"] == "pair")
+    assert pair["cached_base"] == 32767 and pair["cached_cand"] == 32767
+
+
+def test_three_pairs_cannot_fail_a_two_percent_bound_but_still_convict_a_large_effect():
+    """fv2-aa-fn-1202: an identical-tree A/A of Flash-Next FAILED ttft_warm@32k '+5.7% worse (CI of worseness [2.05, 9.29], 3 pairs, tolerance 2.0%)': three arm swaps (six samples each). A t
+    interval of three is the noise of the run, not a regression: under SMALL_N a FAIL also needs the whole interval above SMALL_N_EFFECT_PCT; otherwise the cell is INCONCLUSIVE."""
+    w = ps.Workload("ttft_warm", 32768, 5)
+
+    def swaps(deltas):  # three arm swaps, six samples each, one effect per swap
+        base = [1000.0] * 18
+        return base, [1000.0 * (1 + deltas[i // 6] / 100.0) for i in range(18)]
+
+    base, cand = swaps((4.21, 5.67, 7.13))  # the run's interval: mean +5.67%, worseness CI [2.05, 9.29]
+    row = ps.summarize(w, base, cand, ps.TOL_PCT, 6)
+    assert row["n_pairs"] == 3 and row["worse_ci_pct"][0] > 2.0 and abs(row["worse_ci_pct"][1] - 9.29) < 0.2, row
+    assert row["verdict"] == "inconclusive", row
+    base, big = swaps((19.0, 20.0, 21.0))
+    assert ps.summarize(w, base, big, ps.TOL_PCT, 6)["verdict"] == "regression"  # a large, tight effect is still a FAIL at three swaps
+    many = [1000.0 * (1 + d / 100.0) for d in (4.0, 5.0, 6.0, 5.5, 4.5, 5.2, 4.8, 5.1, 5.3, 4.9)]
+    assert ps.summarize(ps.Workload("ttft_warm", 8192, 80), [1000.0] * 10, many)["verdict"] == "regression"  # with enough pairs the same +5% is decided
+
+
+def test_a_process_bias_of_a_few_ms_on_a_warm_ttft_does_not_void_the_cell():
+    """fv2-aa-27b-1205: ttft_warm@32k (41 ms) stopped at its cap INCONCLUSIVE although every sample was a full replay and its interval was +-2 ms: the two server processes of a residency pair
+    differed by more than the 2% tolerance, which is 3 ms here, well under the 8 ms warm floor."""
+    w = ps.Workload("ttft_warm", 32768, 24)
+    res = [0] * 12 + [1] * 12 + [2] * 12 + [3] * 12  # four residencies: two clusters per load order
+    base, cand = [], []
+    for i, r in enumerate(res):
+        jit = 1 + 0.004 * ((i * 7) % 5 - 2)
+        base.append(41.0 * jit)
+        cand.append(41.0 * jit * (1.08 if r % 2 == 0 else 0.92))  # a process bias of +-8% = 3.3 ms that flips with the load order
+    row = ps.summarize(w, base, cand, ps.TOL_PCT, 1, res)
+    assert row["verdict"] == "ok", row
+    big = ps.summarize(ps.Workload("ttft_warm", 32768, 24), [400.0 * (1 + 0.004 * ((i * 7) % 5 - 2)) for i in range(48)], [400.0 * (1 + 0.004 * ((i * 7) % 5 - 2)) * (1.08 if res[i] % 2 == 0 else 0.92) for i in range(48)], ps.TOL_PCT, 1, res)
+    assert big["verdict"] != "ok", big  # at 400 ms the same 8% is 32 ms: over the floor, still a void cell
+
+
+def test_a_drift_only_the_base_arm_crossed_but_both_arms_share_is_common_mode_not_a_void_cell():
+    """fv2-aa-27b-1206: ttft_warm@1k rose 15 -> 32 ms across the repeats of a server in BOTH arms (the APC lookup and admission grow with the entries stored: lookup 4.4 -> 8.1 ms and the
+    rest of `add` 1.7 -> 6 ms from 13 to 87 entries), but only the base arm's growth crossed the 25% line, so the cell was void. The ratio cand/base is flat: decided by the pairs."""
+    w = ps.Workload("ttft_warm", 32768, 80)
+    n = 48
+    base = [20 * (1 + 0.0125 * i) + (0.2 if i % 2 else -0.2) for i in range(n)]  # +26% between the halves: over the 25% line
+    cand = [20 * (1 + 0.0118 * i) + (0.2 if i % 2 else -0.2) for i in range(n)]  # +24%: just under it
+    assert ps.drift_of(base) is not None and ps.drift_of(cand) is None, "the fixture is the one-arm detection"
+    row = ps.summarize(w, base, cand)
+    assert row["verdict"] == "ok" and not row["drift"] and abs(row["common_mode_drift"]["ratio_growth_pct"]) < 2.0, row
+    # the candidate alone growing (the base flat) is still the candidate's drift
+    flat = [20.0 + (0.3 if i % 2 else -0.3) for i in range(n)]
+    grow = [20.0 + 0.5 * i for i in range(n)]
+    assert ps.summarize(ps.Workload("ttft_cold", 1024, 80), flat, grow)["verdict"] == "drift"

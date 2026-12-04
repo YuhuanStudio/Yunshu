@@ -175,6 +175,7 @@ def metric(
     ctx: int | None = None,
     kind: str = "timing",
     size: int | str | None = None,
+    cached: int | None = None,
 ) -> dict:
     row = {
         "name": name,
@@ -185,6 +186,7 @@ def metric(
         "kind": kind,
     }
     row = {**row, "ctx": ctx} if ctx else row
+    row = {**row, "cached_tokens": cached} if cached is not None else row  # a warm TTFT is only a cache restore if the cache served the same prefix every time
     return {**row, "size": size} if size else row
 
 
@@ -248,7 +250,7 @@ def _ttft(cell: Cell, ctx: Ctx) -> Outcome:
             if nz > mx_noise
         ]
         metrics += [metric("ttft_cold_s", [r["ttft_s"] for r in c_res], "s", c_noise, toks, size=label),
-                    metric("ttft_warm_s", [r["ttft_s"] for r in h_res], "s", h_noise, toks, size=label)]  # fmt: skip
+                    metric("ttft_warm_s", [r["ttft_s"] for r in h_res], "s", h_noise, toks, size=label, cached=int(statistics.median(r["cached"] for r in h_res)))]  # fmt: skip
     return _verdict(bad, noisy, metrics, mx_noise)
 
 

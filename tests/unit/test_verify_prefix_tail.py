@@ -85,3 +85,16 @@ def test_a_tail_over_one_piece_is_not_applicable_not_a_failure(monkeypatch):
     # a genuine failure of the same cell still makes the run INCONCLUSIVE
     rows[0].pop("na")
     assert ps.overall(rows)[0] == "INCONCLUSIVE"
+
+
+def test_no_server_is_sent_the_same_tail_twice_and_both_arms_step_alike():
+    """fv2-aa-27b-1205: 241 ttft_prefix@8k pairs over 256 possible tails repeated some, and a repeated tail is an exact cache hit (20-34 ms against 116 ms): the cell was bimodal and could not decide
+    at its cap. 500 samples now get 500 distinct tails of one length, and two servers fed the same nonces get the same tails."""
+    nonces = [f"{(i * 2654435761) % 2**32:08x}" for i in range(500)]
+    a, b = set(), set()
+    tails_a = [ps.prefix_tail(n, a) for n in nonces]
+    tails_b = [ps.prefix_tail(n, b) for n in nonces]
+    assert len(set(tails_a)) == 500 and tails_a == tails_b
+    assert len({len(t.split()) for t in tails_a}) == 1
+    old = {" ".join(ps.TAIL_WORDS[(int.from_bytes(n.encode()[-8:].ljust(8, b"0"), "big") >> (4 * i)) % 16] for i in range(2)) for n in nonces}
+    assert len(old) <= 256  # the 2-word tail had 256 variants: 500 samples had to repeat

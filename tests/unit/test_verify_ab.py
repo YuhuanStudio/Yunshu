@@ -29,7 +29,7 @@ from tests.support.verify_ab_support import (  # noqa: F401,F811
     spec_for,
     stage,
 )
-from yunshu_verify import ab, abrun  # noqa: E402
+from yunshu_verify import ab, abplan, abrun  # noqa: E402
 from yunshu_verify.abstages import ExtraStages  # noqa: E402
 
 
@@ -1283,6 +1283,18 @@ def test_spec_mode_change_ok_compares_candidate_on_with_off_only(
         label="t2",
     )
     assert stage(v, "identity")["status"] == "FAIL"  # equal modes are not a mode change
+    # a deliberate drop to spec off (MTP calibration): nothing to turn off is N/A with its reason, not a FAIL (run a12b-qwen3.5-0.8b: 10 items, 0 mismatches, read FAIL)
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "mode": {"base": "mtp", "cand": "off"}},
+        suite="identity",
+        spec_mode_change_ok=True,
+        label="t3",
+    )
+    st = stage(v, "identity")
+    assert st["status"] == "PASS" and "not applicable" in st["numbers"]["spec_on_vs_off"] and st["numbers"]["base_vs_cand"]["mismatches"] == [], st
 
 
 def test_an_arm_with_its_own_venv_serves_from_it_and_keys_on_the_wheels(tmp_path):
@@ -2169,3 +2181,43 @@ def test_a_perf_ab_whose_candidate_never_engaged_the_path_fails_before_any_pair(
     assert not any("pairs" in str(s["label"]) or "speed" in str(s["label"]) for s in gq.submits), [
         s["label"] for s in gq.submits
     ]  # the paired-speed job was never submitted
+
+
+def test_a_noisy_warm_ttft_names_the_cache_when_cached_tokens_varied_per_round(tmp_path, repo, monkeypatch):
+    """fv2-omni-ctx-1204 (an A/A): ttft_warm_s@32k swung -93% / +29% between rounds. The base arm's warm request hit 32767 tokens in two rounds and the 30720 grid checkpoint in the others
+    (1.35 s against 0.09 s): the cache, not the process, varied. The INCONCLUSIVE reason says so."""
+    def m(name, cid, rnd, n):
+        if cid != "ab_speed_ttft_long":
+            return []
+        full = name == "cand" or rnd % 2 == 0
+        return [
+            {"name": "ttft_cold_s", "value": 12.4, "unit": "s", "n": 3, "noise": 0.0, "size": "32k"},
+            {"name": "ttft_warm_s", "value": 0.094 if full else 1.35, "unit": "s", "n": 3, "noise": 0.0, "size": "32k", "cached_tokens": 32767 if full else 30720},
+        ]
+
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "metrics": m}, suite="speed_ttft_long")
+    reasons = " ".join(stage(v, "speed_ttft_long")["reasons"])
+    assert stage(v, "speed_ttft_long")["status"] == "INCONCLUSIVE" and "cached_tokens varied per round" in reasons and "30720" in reasons, reasons
+
+
+def test_resident_arms_get_the_same_pinned_prefix_cache_budget_unless_a_setting_names_one(tmp_path, repo, monkeypatch):
+    """fv2-aa-27b-1204: two resident 27B servers each sized their prefix cache for themselves alone (32 GiB auto, filling since C23): 117.7 GB peak against 92 declared, 33.7 GB of the job swapped, the A/A void.
+    A resident two-arm run pins YUNSHU_APC_MEMORY_GB to the same value on both arms; an explicit --cand-env wins on its arm."""
+    base = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, base, suite="conc")
+    spec = gq.submits[0]["spec"]
+    assert spec["resident"] is True
+    envs = [a["env"].get("YUNSHU_APC_MEMORY_GB") for a in spec["arms"]]
+    assert envs == [str(abplan.APC_RESIDENT_GB)] * 2, envs
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, base, suite="conc", label="t2", cand_env=["YUNSHU_APC_MEMORY_GB=4"])
+    envs = {a["name"]: a["env"].get("YUNSHU_APC_MEMORY_GB") for a in gq.submits[0]["spec"]["arms"]}
+    assert envs == {"base": str(abplan.APC_RESIDENT_GB), "cand": "4"}, envs
+
+
+def test_a_resident_speed_job_declares_the_catalog_per_arm_memory_twice(tmp_path, repo, monkeypatch):
+    """fv2-aa-gm-1206: two resident gemma-4-e4b arms peaked at 74.7 GB against 52 declared (host swap 9.4 GB, the pairs void): the catalog reservation was the 23.7 GB of a job with no 12 GiB prefix cache.
+    A catalog speed_mem_gb (measured per arm, pin included) is the floor of the declaration, twice for two resident arms."""
+    base = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, base, suite="conc", model="gemma-4-e4b-it-bf16")
+    assert gq.submits[0]["spec"]["resident"] is True
+    assert gq.submits[0]["kw"]["mem_gb"] >= 2 * 38, gq.submits[0]["kw"]

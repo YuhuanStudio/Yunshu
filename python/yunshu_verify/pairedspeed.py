@@ -36,6 +36,8 @@ from . import tokensize
 from .executors.identity import facts, notes_text
 
 TOL_PCT = 2.0  # a candidate may be this much worse (percent) and still pass
+SMALL_N = 8  # fewer pairs (or arm swaps) than this cannot FAIL a 2% bound on their own: a t interval of 3 pairs called an identical Flash-Next tree +5.7% worse (fv2-aa-fn-1202, ttft_warm@32k)
+SMALL_N_EFFECT_PCT = 5.0  # ... unless the whole interval also clears this much: a few pairs still convict a large effect (a 32K prefill that got 20% slower), never a 2% one
 MIN_PAIRS = 10  # no decision before this many paired blocks
 MIN_GROUPS = 4  # ... or, with one arm resident at a time, this many arm swaps
 CHECK_EVERY = 4  # blocks between interval checks
@@ -56,6 +58,8 @@ DRIFT_GROWTH_PCT = (
     25.0  # and the later half's median differs from the earlier half's by this much
 )
 BUDGET_S = 780.0
+WARM_LONG_MAX_PAIRS = 24  # long warm cells: 1202 gemma ttft_warm@32k had a per-pair sd of ~3.8% (MDE +-3.43% at 7 pairs), so a 2% bound needs ~21 pairs; a pair is ~1 s of replays, never a prefill (the cold cell is capped at 5)
+WARM_TAIL_MAX = 256  # a warm replay may prefill at most this many prompt tokens again (full hits seen: 8128 of 8160, 32767 of 32768; the partial one: 30720 of 32768 = a 2048 tail)
 PREFIX_MAX_PAIRS = 240  # ttft_prefix@8k: per-pair spread 3.6% (27B) / 4.6% (Flash-Next) on recorded A/As; the 2% tolerance needs ~80 / ~250 pairs, and a pair is ~0.6 s, so 40 pairs left both INCONCLUSIVE at the cap
 DECODE_PAIRS_ALT = 180  # decode samples per cell when one arm is resident at a time: a swap takes 6 samples (chunk), so 60 samples were 10 groups (MDE 2-4%) against 48-52 pairs of a resident run
 BUDGET_ALTERNATING_S = 3000.0  # one arm resident at a time: every swap is a model load (and the larger decode cap needs the time)
@@ -659,11 +663,20 @@ PREFIX_TAIL_MARGIN = 32  # tokens left under a prefix cell's target for the warm
 TAIL_WORDS = ("alpha", "bravo", "cedar", "delta", "ember", "frost", "grove", "haven", "ivory", "jolly", "karma", "lemon", "mango", "noble", "ocean", "piano")  # fmt: skip
 
 
-def prefix_tail(nonce: str) -> str:
-    """The fresh tail of a ttft_prefix sample: two common words picked from the nonce, so its token count does not vary with the nonce
-    (a hex nonce tokenized to 5-9 tokens and pushed half the prompts past the next 64-token piece)."""
+def prefix_tail(nonce: str, used: set[int] | None = None) -> str:
+    """The fresh tail of a ttft_prefix sample: three common words picked from the nonce (4096 tails), so its token count does not vary with the nonce
+    (a hex nonce tokenized to 5-9 tokens and pushed half the prompts past the next 64-token piece). used is the tails this server has already been sent: a tail it has seen is an exact
+    cache hit (20-34 ms against 116 ms), not a fresh one. The old tail had 256 variants, so 241 pairs repeated some and fv2-aa-27b-1205 ttft_prefix@8k was bimodal and undecidable at its cap.
+    A server that is asked for a tail it has seen gets the next unused one (both arms see the same nonces, so they step alike)."""
     h = int.from_bytes(nonce.encode()[-8:].ljust(8, b"0"), "big")
-    return " Tail " + " ".join(TAIL_WORDS[(h >> (4 * i)) % 16] for i in range(2)) + "."
+    idx = h % 4096
+    if used is not None:
+        for step in range(4096):
+            idx = (h + step) % 4096
+            if idx not in used:
+                break
+        used.add(idx)
+    return " Tail " + " ".join(TAIL_WORDS[(idx >> (4 * i)) % 16] for i in range(3)) + "."
 
 
 def fit_targets(
@@ -727,11 +740,11 @@ def default_workloads(
         ):  # decode speed behind a long context: a cold 32K prefill is not needed per sample (the prompt is warm)
             out.append(Workload(DECODE_CTX_KIND, n, cap, min_pairs=lp))
         if resident or is_long(n):  # see SWAP_EXCLUDED
-            out.append(Workload("ttft_warm", n, cap or 80, min_pairs=lp))
+            out.append(Workload("ttft_warm", n, max(WARM_LONG_MAX_PAIRS, lp), min_pairs=lp))
         if (
             n >= PREFIX_MIN_TOKENS
         ):  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
-            out.append(Workload("ttft_prefix", n, cap or PREFIX_MAX_PAIRS, min_pairs=lp))
+            out.append(Workload("ttft_prefix", n, max(WARM_LONG_MAX_PAIRS, lp) if is_long(n) else PREFIX_MAX_PAIRS, min_pairs=lp))  # a cached prefix plus a tail is ~0.2 s at 32K: capped like the warm cell, not like the cold prefill
         out.append(
             Workload("ttft_cold", n, cap or (12 if n <= 2048 else 8), min_pairs=lp)
         )
@@ -1018,9 +1031,9 @@ def summarize(
     floor_applies = small and half_ms < ABS_FLOOR_MS
     if n < min_n(w, group):
         verdict = "inconclusive"
-    elif worse_lo > tol_pct and not small:
+    elif worse_lo > tol_pct and not small and (n >= SMALL_N or worse_lo > SMALL_N_EFFECT_PCT):
         verdict = "regression"
-    elif worse_hi < -tol_pct and not small:
+    elif worse_hi < -tol_pct and not small and (n >= SMALL_N or -worse_hi > SMALL_N_EFFECT_PCT):
         verdict = "improvement"
     elif (
         worse_hi <= tol_pct
@@ -1035,6 +1048,7 @@ def summarize(
         and len(halves or ()) == 2
         and abs(est["bias"]) > tol_pct
         and verdict != "inconclusive"
+        and not (w.kind == "ttft_warm" and abs(est["bias"]) / 100.0 * statistics.median(base) < WARM_FLOOR_MS)  # a few ms of process bias on a warm TTFT of tens of ms is under the warm floor
     ):
         verdict = "inconclusive"  # the two server processes differ by more than the tolerance: two residencies cannot tell process variance from an effect
     # M28: significantly worse but under the magnitude floor (the tolerance) is real, reported, and not a regression
@@ -1053,11 +1067,14 @@ def summarize(
             f = drift_of(x, group)
             if f and a not in drift:
                 drift[a] = f
-    if set(drift) == {"cand"} and _moves_with_base(base, cand, halves, drift["cand"]):
-        drift["base"] = {
-            **drift["cand"],
-            "common_mode": True,
-        }  # both arms moved together: the machine, not the candidate
+    if len(drift) == 1:
+        (only,) = drift
+        other = "base" if only == "cand" else "cand"
+        if _moves_with_base(base, cand, halves, drift[only]):
+            drift[other] = {
+                **drift[only],
+                "common_mode": True,
+            }  # both arms moved together (one just missed the detection line): the machine or the engine, not the candidate
     common_mode = None
     if set(drift) == {"base", "cand"}:
         g = ratio_growth_pct(base, cand, halves)
@@ -1404,12 +1421,18 @@ class Sampler:
                 raise CacheMiss(
                     f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)"
                 )
+            # FAIL CLOSED on a partial replay: when the exact entry is missing the engine serves the last grid checkpoint (a 32768-token prompt: 30720 cached, TTFT 1.35 s against 0.09 s, C24) and
+            # that is a cache finding, not noise to ask away. A partial hit on both arms is N/A with the reason, on the candidate alone a lost cache (FAIL when the base fully hits): _decide_cache_miss.
+            if r["prompt_tokens"] - r["cached"] > WARM_TAIL_MAX:
+                raise CacheMiss(
+                    f"{w.name}: a repeated prompt was served a partial prefix (cached_tokens {r['cached']} of {r['prompt_tokens']}: a {r['prompt_tokens'] - r['cached']}-token tail was prefilled again)"
+                )
             return r
         if w.kind == "ttft_prefix":
             r = ask(
                 self.client,
                 self.model,
-                self.warm[w.size] + prefix_tail(shared_nonce),
+                self.warm[w.size] + prefix_tail(shared_nonce, self.__dict__.setdefault("tails_used", set())),
                 1,
             )
             if not r["cached"]:
@@ -1581,6 +1604,7 @@ def record(
             "cand": vals["cand"],
             "order": order,
             "residency": residency,
+            **({"cached_base": got["base"]["cached"], "cached_cand": got["cand"]["cached"]} if w.kind == "ttft_warm" else {}),  # recorded on every warm sample
             "wall_base_ms": round(got["base"]["wall_ms"], 3),
             "wall_cand_ms": round(got["cand"]["wall_ms"], 3),
         }
