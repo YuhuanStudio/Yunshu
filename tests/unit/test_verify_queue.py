@@ -488,6 +488,39 @@ def test_session_without_long_cells_keeps_the_plain_reservation(tmp_path):
     assert gq.submits[0]["mem_gb"] == 14
 
 
+def apc_fork_cell(tokens):
+    return parse_cell(
+        "fork",
+        {
+            "covers": ["x"],
+            "level": "L2",
+            "kind": "apc_fork_below_tip",
+            "target": ["server"],
+            "est_s": 10,
+            "tokens": tokens,
+        },
+        "t.toml",
+    )
+
+
+def test_apc_fork_below_tip_60k_prompt_reserves_the_long_peak(tmp_path):
+    # 12-04: the 27B apc_fork_below_tip session (four ~60K prefills) declared 46 GB and peaked at 66.8 / 67.0 GB (jobs 1204-114200-00-gengap-c33b-*, 1204-132414-00-gengap-c33c-976e29ad-27b-*)
+    entry = {"id": "m", "devices": ["m5"], "traits": ["chat"], "mem_gb": 46}
+    gq = FakeGq([[SESSION, cell_ev("r1", "fork"), OK, DONE]])
+    queue.submit_session(
+        entry,
+        runner.Plan([apc_fork_cell(60000)], []),
+        lambda e: None,
+        run_id="r1",
+        spool=tmp_path,
+        tier="merge",
+        only=[],
+        gq=gq,
+        log=lambda m: None,
+    )
+    assert gq.submits[0]["mem_gb"] >= 70, gq.submits[0]["mem_gb"]
+
+
 def test_machine_swap_warns_only_a_passing_swap_kind_cell_and_never_changes_a_verdict(
     tmp_path,
 ):

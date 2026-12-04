@@ -255,12 +255,18 @@ LONG_RUNG = 32768  # a ladder rung at or above this is a long-context session
 BASE_RUNG = 131072  # the context LONG_HEADROOM_GB covers
 
 
+# a single long prefill (no rungs) and the param that holds its prompt size
+LONG_PROMPT_CELLS = {"apc_fork_below_tip": "tokens"}
+
+
 def max_rung(cells) -> int:
-    """The largest context a session's ladder cells (``rungs``) can reach; 0 when none is a long-context cell."""
+    """The largest context a session's ladder cells (``rungs``) or long prompt cells (``LONG_PROMPT_CELLS``) can reach; 0 when none is a long-context cell."""
     top = 0
     for c in cells:
         if c.kind in ("long_ladder", "memory_ladder"):
             top = max(top, *[int(r) for r in c.params.get("rungs", [])], 0)
+        elif c.kind in LONG_PROMPT_CELLS:
+            top = max(top, int(c.params.get(LONG_PROMPT_CELLS[c.kind], 0)))
     return top if top >= LONG_RUNG else 0
 
 
