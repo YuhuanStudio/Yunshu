@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ocrCapable, parseOcr } from "../src/ocr-api.ts";
+import { parseOcr } from "../src/ocr-api.ts";
+import { ocrCapable } from "../src/ocr-capable.ts";
 
 test("parseOcr: text and usage read, confidence ignored, unknown stays null", () => {
   const r = parseOcr({

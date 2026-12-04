@@ -16,22 +16,16 @@ import { SegmentedTray } from "./SegmentedTray";
 import { fixed, number } from "./ui";
 import { relative } from "./i18n/format.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
-import { newId, type HistoryEntry, type Preset } from "./playground-library.ts";
+import {
+  BUILTIN_PRESETS,
+  newId,
+  type HistoryEntry,
+  type Preset,
+} from "./playground-library.ts";
 
 // i18n-keys: playground.library.builtin.
 const builtinName = (id: string) => tr(`playground.library.builtin.${id}`);
 type Tab = "presets" | "history";
-
-/** The built-in presets: parameters only, the names come from the dictionary. */
-export const BUILTIN_PRESETS: readonly {
-  id: "precise" | "creative" | "json";
-  temperature: number;
-  format: "text" | "json";
-}[] = [
-  { id: "precise", temperature: 0.2, format: "text" },
-  { id: "creative", temperature: 1.0, format: "text" },
-  { id: "json", temperature: 0.2, format: "json" },
-];
 
 /**
  * Saved presets (system prompt + parameters + model + format) and the local conversation list,

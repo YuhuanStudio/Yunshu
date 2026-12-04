@@ -1,3 +1,5 @@
+import { num } from "./request-phases.ts";
+
 /**
  * Rule-based reading of one finished request: where did the time go, and which requests
  * of a set are slow. Pure functions over the server's own numbers, no I/O and no wording
@@ -48,9 +50,6 @@ export type Timed = {
   cache?: { tier?: string | null; reload_ms?: number | null } | null;
   speculative?: { mode?: string; acceptance_rate?: number | null } | null;
 };
-
-const num = (v: unknown): number | null =>
-  typeof v === "number" && Number.isFinite(v) ? v : null;
 
 /** Server-measured pieces in ms; null where the engine did not report them. */
 export function stages(r: Timed) {
@@ -185,30 +184,6 @@ export function isSlow(r: Timed, rule: SlowRule): boolean {
     (s.ttft != null && s.ttft > rule.ttftMs) ||
     (s.total != null && s.total > rule.totalMs)
   );
-}
-
-/**
- * How long a running request spent waiting and prefilling, from the server's phase timestamps. Agent
- * requests mostly hit the prefix cache, so their prefill lasts well under a second and a poll never lands
- * inside it: once the first token exists the row keeps showing what the prefill took.
- */
-export function phaseDurations(
-  r: Timed,
-): { queueMs: number; prefillMs: number; cachedPct: number | null } | null {
-  const o = r.offsets_ms ?? {},
-    admit = num(o.prefill_start) ?? num(o.admit),
-    first = num(o.first_token);
-  if (admit == null || first == null || first < admit) return null;
-  const prompt = num(r.prompt_tokens),
-    cached = num(r.cached_tokens);
-  return {
-    queueMs: admit,
-    prefillMs: first - admit,
-    cachedPct:
-      prompt != null && prompt > 0 && cached != null
-        ? Math.round((cached / prompt) * 100)
-        : null,
-  };
 }
 
 /** Which of the two thresholds a request crossed: a cell is coloured only for the figure that is slow. */

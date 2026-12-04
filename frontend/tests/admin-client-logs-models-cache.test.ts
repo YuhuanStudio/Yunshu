@@ -5,10 +5,10 @@ import { clearCache } from "../src/admin-cache-api.ts";
 import {
   downloadBundle,
   fetchLogs,
-  saveBlob,
   streamLogs,
   type LogRecord,
 } from "../src/admin-logs-api.ts";
+import { saveBlob } from "../src/save-blob.ts";
 import {
   orUnsupported,
   parseJob,
@@ -45,7 +45,10 @@ test("clearCache POSTs tier and model and reads freed bytes", async () => {
     async (calls) => {
       const r = await clearCache(c, { tier: "ssd", model: "m" });
       assert.deepEqual(r, { freedBytes: 42, cleared: 2 });
-      assert.equal(calls[0].url, "http://localhost:8000/v1/yunshu/cache/tiers/clear");
+      assert.equal(
+        calls[0].url,
+        "http://localhost:8000/v1/yunshu/cache/tiers/clear",
+      );
       assert.equal(calls[0].init.method, "POST");
       assert.deepEqual(JSON.parse(String(calls[0].init.body)), {
         tier: "ssd",
@@ -147,7 +150,10 @@ test("fetchLogs builds the query, parses records and drops malformed ones", asyn
       assert.equal(u.searchParams.get("level"), "warning");
       assert.equal(u.searchParams.get("since_id"), "4");
       assert.equal(u.searchParams.has("q"), false);
-      assert.equal(new Headers(calls[0].init.headers).get("Authorization"), "Bearer tok");
+      assert.equal(
+        new Headers(calls[0].init.headers).get("Authorization"),
+        "Bearer tok",
+      );
     },
   );
 });
@@ -172,7 +178,9 @@ test("streamLogs delivers records split across chunks and skips broken events", 
   const body = new ReadableStream<Uint8Array>({
     start(ctl) {
       ctl.enqueue(enc.encode(': ka\n\ndata: {"id":1,"t":1,"msg":"a"}\n\nda'));
-      ctl.enqueue(enc.encode('ta: {broken\n\ndata: {"id":2,"t":2,"msg":"b"}\n\n'));
+      ctl.enqueue(
+        enc.encode('ta: {broken\n\ndata: {"id":2,"t":2,"msg":"b"}\n\n'),
+      );
       ctl.close();
     },
   });
@@ -181,11 +189,23 @@ test("streamLogs delivers records split across chunks and skips broken events", 
     async (calls) => {
       const got: LogRecord[] = [];
       let opened = 0;
-      await streamLogs(c, { level: "info" }, (r) => got.push(r), new AbortController().signal, () => opened++);
-      assert.deepEqual(got.map((r) => r.id), [1, 2]);
+      await streamLogs(
+        c,
+        { level: "info" },
+        (r) => got.push(r),
+        new AbortController().signal,
+        () => opened++,
+      );
+      assert.deepEqual(
+        got.map((r) => r.id),
+        [1, 2],
+      );
       assert.equal(opened, 1);
       assert.equal(new URL(calls[0].url).pathname, "/v1/yunshu/logs/stream");
-      assert.equal(new Headers(calls[0].init.headers).get("Accept"), "text/event-stream");
+      assert.equal(
+        new Headers(calls[0].init.headers).get("Accept"),
+        "text/event-stream",
+      );
     },
   );
 });
@@ -196,9 +216,15 @@ test("streamLogs rejects with the status when the server refuses", async () => {
     async () => {
       let opened = false;
       await assert.rejects(
-        streamLogs(c, {}, () => undefined, new AbortController().signal, () => {
-          opened = true;
-        }),
+        streamLogs(
+          c,
+          {},
+          () => undefined,
+          new AbortController().signal,
+          () => {
+            opened = true;
+          },
+        ),
         (e: ApiError) => e.status === 404,
       );
       assert.equal(opened, false);
@@ -206,7 +232,12 @@ test("streamLogs rejects with the status when the server refuses", async () => {
   );
 });
 
-type FakeAnchor = { href: string; download: string; clicks: number; click(): void };
+type FakeAnchor = {
+  href: string;
+  download: string;
+  clicks: number;
+  click(): void;
+};
 
 function withDom(run: (anchors: FakeAnchor[], urls: Blob[]) => Promise<void>) {
   const g = globalThis as Record<string, unknown>;
@@ -236,7 +267,7 @@ function withDom(run: (anchors: FakeAnchor[], urls: Blob[]) => Promise<void>) {
   }) as typeof URL.createObjectURL;
   URL.revokeObjectURL = (() => undefined) as typeof URL.revokeObjectURL;
   // do not leave a 1 s timer behind
-  globalThis.setTimeout = ((() => 0) as unknown) as typeof setTimeout;
+  globalThis.setTimeout = (() => 0) as unknown as typeof setTimeout;
   return run(anchors, blobs).finally(() => {
     g.document = realDoc;
     URL.createObjectURL = realCreate;
@@ -280,7 +311,10 @@ test("downloadBundle uses the server's file name, else a default, and raises on 
     await withFetch(
       () => new Response("no", { status: 401 }),
       async () => {
-        await assert.rejects(downloadBundle(c), (e: ApiError) => e.status === 401);
+        await assert.rejects(
+          downloadBundle(c),
+          (e: ApiError) => e.status === 401,
+        );
         assert.equal(anchors.length, 2);
       },
     );

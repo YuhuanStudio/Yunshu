@@ -17,18 +17,24 @@ test("a decoding row keeps its first-token time as it runs", () => {
 
 test("before the first token there is no TTFT, not the time waited", () => {
   assert.equal(ttftCell({ phase: "queued", elapsed_s: 30 }), null);
-  assert.equal(ttftCell({ phase: "prefill", elapsed_s: 8, offsets_ms: { admit: 100 } }), null);
+  assert.equal(
+    ttftCell({ phase: "prefill", elapsed_s: 8, offsets_ms: { admit: 100 } }),
+    null,
+  );
 });
 
 test("the total column carries the running time until the request finishes", () => {
-  assert.deepEqual(totalCell({ phase: "decode", elapsed_s: 42 }), { ms: 42000, running: true });
+  assert.deepEqual(totalCell({ phase: "decode", elapsed_s: 42 }), {
+    ms: 42000,
+    running: true,
+  });
   assert.deepEqual(
     totalCell({ phase: "complete", offsets_ms: { done: 5000 } }),
     { ms: 5000, running: false },
   );
 });
 
-import { phaseDurations } from "../src/request-insight.ts";
+import { phaseDurations } from "../src/request-phases.ts";
 
 test("a decoding row keeps what its queue and prefill took, even when a poll never saw the prefill", () => {
   assert.deepEqual(

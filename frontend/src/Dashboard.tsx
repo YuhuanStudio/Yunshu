@@ -64,18 +64,18 @@ import {
 } from "@yuhuanowo/yunui/patterns";
 import { ChartCard, SeriesChart } from "./AnalyticsPanels";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
-import { observationCsv } from "./analytics";
+import { observationCsv } from "./observation-csv";
 import { chartRows, windowPoints } from "./series";
 import { totalsFrom } from "./engineView";
 import { isCalm } from "./outage-view";
 import {
   FoldSection,
   HealthLine,
-  NoValue,
   SpeedPair,
   StateStrip,
   TotalsLine,
 } from "./OverviewParts";
+import { NoValue } from "./NoValue";
 import { useSignals } from "./signals";
 import type { Connection, RequestRow } from "./api";
 import {
@@ -98,7 +98,7 @@ import {
   StatValue,
 } from "./ui";
 import { formatMs } from "./duration";
-import { phaseDurations } from "./request-insight";
+import { phaseDurations } from "./request-phases";
 import { HostPanel } from "./HostPanel";
 import { ModelsActivity } from "./ModelsActivity";
 import { routeHref } from "./route";
@@ -106,7 +106,7 @@ import { ModelsChart } from "./ModelsChart";
 import { familyOfKind, shownKind } from "./model-activity";
 import { parseMemory } from "./model-activity.ts";
 import { useHostTelemetry } from "./host-hook";
-import { NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { NUM_CELL, TABLE_CLASS } from "./table-classes";
 // Color follows the entity: decode is slot 1 and prefill slot 2 on every chart of the page; context
 // series (the sum, the reserve pool) are the de-emphasis gray.
 const memorySeries = (): MetricSeries[] => [

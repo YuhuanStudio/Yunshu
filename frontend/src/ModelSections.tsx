@@ -43,7 +43,8 @@ import {
 } from "./model-live";
 import type { Profile } from "./model-profile";
 import { outcomeLabel } from "./recentRequests";
-import { UnitRateText, UnitsText, unitLabel } from "./RequestParts";
+import { UnitRateText, UnitsText } from "./RequestParts";
+import { unitLabel } from "./unit-label";
 import type { Row } from "./RequestTrace";
 import { useSignals } from "./signals";
 import { number, useNow } from "./ui";

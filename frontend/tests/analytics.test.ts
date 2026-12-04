@@ -4,12 +4,12 @@ import {
   phaseDistribution,
   activityHeatmap,
   latencyDistribution,
-  observationCsv,
   observedRequests,
   percentile,
   rollingMedian,
   trendDelta,
 } from "../src/analytics.ts";
+import { observationCsv } from "../src/observation-csv.ts";
 import type { EngineStatus } from "../src/api.ts";
 const snapshot = (at: number, last: EngineStatus["last"] = null) => ({
   at,

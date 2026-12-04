@@ -1,4 +1,5 @@
 import { ApiError, type Connection } from "./api.ts";
+import { saveBlob } from "./save-blob.ts";
 
 /** One record of the server's in-memory log ring (already redacted by the server). */
 export type LogRecord = {
@@ -166,16 +167,6 @@ export async function streamLogs(
   } finally {
     reader.cancel().catch(() => undefined);
   }
-}
-
-/** Save text as a file through a temporary object URL. */
-export function saveBlob(name: string, blob: Blob) {
-  const href = URL.createObjectURL(blob),
-    a = document.createElement("a");
-  a.href = href;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
 /** `GET /v1/yunshu/bundle` (admin) saved with the server's file name. */

@@ -18,7 +18,7 @@ import { relative } from "./i18n/format.ts";
 import { lastRate, shortReply } from "./model-live";
 import { useSignals } from "./signals";
 import { clock, elapsed, modelLabel, number, sizeGb } from "./ui";
-import { unitLabel } from "./RequestParts";
+import { unitLabel } from "./unit-label";
 
 /** The label of a rate or unit; an id the console has no wording for shows as its own name. */
 const rateLabel = (id: string) =>

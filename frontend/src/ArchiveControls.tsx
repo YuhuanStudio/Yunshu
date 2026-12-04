@@ -1,6 +1,6 @@
 import { Button, Switch } from "@yuhuanowo/yunui";
 import { Download, Trash2 } from "lucide-react";
-import { saveBlob } from "./admin-logs-api";
+import { saveBlob } from "./save-blob";
 import { t, useLocale } from "./i18n/index.ts";
 import { number } from "./i18n/format";
 import {

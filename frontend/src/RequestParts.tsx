@@ -1,3 +1,4 @@
+import { unitLabel } from "./unit-label";
 import { ModelMultiPicker } from "./LazyModelPicker";
 import { identityOf } from "./model-directory";
 import { UNIT_KEYS, unitRate } from "./model-activity.ts";
@@ -6,10 +7,6 @@ import { number } from "./ui";
 
 // The parts of the Models activity a request list shows: the usage and speed of a row and the model filter.
 // Kept apart from ModelsActivity so the Requests page does not load the charts.
-
-/** The label of a unit; an id the console has no wording for shows as its own name. */
-export const unitLabel = (id: string) =>
-  has(`models.unit.${id}`) ? tr(`models.unit.${id}`) : id;
 
 // i18n-keys: requests.unit.
 const unitCountLabel = (id: string, n: number) =>

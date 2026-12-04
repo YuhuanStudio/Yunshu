@@ -114,7 +114,7 @@ import type { Perform } from "./Models";
 import { finishLabel, outcomeLabel } from "./recentRequests";
 import { useSignals } from "./signals";
 import { isCalm } from "./outage-view";
-import { NoValue } from "./OverviewParts";
+import { NoValue } from "./NoValue";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
 // them out of the Requests first load (the check-bundle budget).
 // The row "..." menu loads with the first row that can be cancelled.

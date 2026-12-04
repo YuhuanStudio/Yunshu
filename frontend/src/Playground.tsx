@@ -90,9 +90,8 @@ import {
 import { isCalm } from "./outage-view.ts";
 import { compareOutputs, runStats, type RunTiming } from "./playground-metrics";
 import { SegmentedTray } from "./SegmentedTray";
-import { ocrCapable } from "./ocr-api";
-import { BUILTIN_PRESETS, PlaygroundLibrary } from "./PlaygroundLibrary";
-import { saveBlob } from "./admin-logs-api";
+import { ocrCapable } from "./ocr-capable";
+import { saveBlob } from "./save-blob";
 import { readStoredLibrary, writeStoredLibrary } from "./library-store";
 import {
   deleteHistory,
@@ -109,6 +108,7 @@ import {
   saveLibrary,
   savePreset,
   upsertHistory,
+  BUILTIN_PRESETS,
   type HistoryEntry,
   type Library,
   type Preset,
@@ -219,6 +219,10 @@ function ReplyStats({
   );
 }
 
+// The library sheet is a dialog opened on demand: it loads in idle time and mounts at its first open.
+const PlaygroundLibrary = lazyPart(() =>
+  import("./PlaygroundLibrary").then((m) => ({ default: m.PlaygroundLibrary })),
+);
 // The tools tester is a dialog opened on demand: its schema validator and rounds loop load with it.
 const ToolsTester = lazyPart(() =>
   import("./ToolsTester").then((m) => ({ default: m.ToolsTester })),
@@ -347,6 +351,7 @@ export function Playground({
   const [colsOpen, setColsOpen] = useState(false);
   const toolsEverOpened = useRef(false);
   const ocrEverOpened = useRef(false);
+  const libraryEverOpened = useRef(false);
   const [model, setModel] = useState(initialModel),
     [mode, setMode] = useState<Mode>("chat"),
     [dialect, setDialect] = useState<Dialect>("chat"),
@@ -543,6 +548,17 @@ export function Playground({
   }
   if (toolsOpen) toolsEverOpened.current = true;
   if (ocrOpen) ocrEverOpened.current = true;
+  if (libraryOpen) libraryEverOpened.current = true;
+  // The library chunk loads in idle time, so the first open does not wait for it.
+  useEffect(() => {
+    const preload = () => void import("./PlaygroundLibrary");
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(preload);
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(preload, 1000);
+    return () => clearTimeout(id);
+  }, []);
   // OCR engines first, then any loaded VLM (the route falls back to one).
   const ocrModel =
     (engine.status?.models ?? []).find(
@@ -2021,114 +2037,120 @@ export function Playground({
           />
         </Suspense>
       )}
-      <PlaygroundLibrary
-        open={libraryOpen}
-        onClose={() => setLibraryOpen(false)}
-        presets={library.presets}
-        history={library.history}
-        stored={libraryStored}
-        currentPreset={currentPreset}
-        onApplyBuiltin={(id) => {
-          const b = BUILTIN_PRESETS.find((x) => x.id === id)!;
-          applyPreset(
-            {
-              system: "",
-              temperature: b.temperature,
-              maxTokens,
-              thinking: "auto",
-              format: b.format,
-              model: "",
-            },
-            tr(`playground.library.builtin.${id}`),
-          );
-        }}
-        onApply={(p) => applyPreset(p, p.name)}
-        onSave={(p) => {
-          updateLibrary({
-            ...library,
-            presets: savePreset(library.presets, p),
-          });
-          toast.success(t("playground.library.preset.saved", { name: p.name }));
-        }}
-        onDeletePreset={(id) =>
-          updateLibrary({
-            ...library,
-            presets: deletePreset(library.presets, id),
-          })
-        }
-        onRename={(id, name) => {
-          updateLibrary({
-            ...library,
-            presets: updatePreset(library.presets, id, { name }),
-          });
-          toast.success(t("playground.library.preset.updated", { name }));
-        }}
-        onOverwrite={(id) => {
-          const name = library.presets.find((p) => p.id === id)?.name ?? "";
-          updateLibrary({
-            ...library,
-            presets: updatePreset(library.presets, id, currentPreset()),
-          });
-          toast.success(t("playground.library.preset.updated", { name }));
-        }}
-        onBranch={(entry, keep) => {
-          const branch = branchEntry(entry, keep);
-          updateLibrary({
-            ...library,
-            history: upsertHistory(library.history, {
-              ...branch,
-              title: t("playground.library.history.branchTitle", {
-                title: entry.title,
-              }),
-            }),
-          });
-          toast.success(t("playground.library.history.branched"));
-        }}
-        onExport={() =>
-          saveBlob(
-            "yunshu-playground.json",
-            new Blob([JSON.stringify(exportLibrary(library), null, 2)], {
-              type: "application/json",
-            }),
-          )
-        }
-        onImport={(file) => {
-          void file
-            .text()
-            .then((text) => parseExport(JSON.parse(text)))
-            .catch(() => null)
-            .then((imported) => {
-              if (!imported) {
-                toast.error(t("playground.library.transfer.rejected"));
-                return;
-              }
-              const before = library;
-              updateLibrary(mergeLibraries(library, imported));
-              toast.info(
-                t("playground.library.transfer.imported", {
-                  presets: imported.presets.length,
-                  history: imported.history.length,
-                }),
-                undefined,
+      {libraryEverOpened.current && (
+        <Suspense fallback={null}>
+          <PlaygroundLibrary
+            open={libraryOpen}
+            onClose={() => setLibraryOpen(false)}
+            presets={library.presets}
+            history={library.history}
+            stored={libraryStored}
+            currentPreset={currentPreset}
+            onApplyBuiltin={(id) => {
+              const b = BUILTIN_PRESETS.find((x) => x.id === id)!;
+              applyPreset(
                 {
-                  duration: UNDO_WINDOW_MS,
-                  action: {
-                    label: t("playground.library.transfer.undo"),
-                    onClick: () => updateLibrary(before),
-                  },
+                  system: "",
+                  temperature: b.temperature,
+                  maxTokens,
+                  thinking: "auto",
+                  format: b.format,
+                  model: "",
                 },
+                tr(`playground.library.builtin.${id}`),
               );
-            });
-        }}
-        onResume={resume}
-        onDeleteHistory={(id) =>
-          updateLibrary({
-            ...library,
-            history: deleteHistory(library.history, id),
-          })
-        }
-        onClearHistory={() => updateLibrary({ ...library, history: [] })}
-      />
+            }}
+            onApply={(p) => applyPreset(p, p.name)}
+            onSave={(p) => {
+              updateLibrary({
+                ...library,
+                presets: savePreset(library.presets, p),
+              });
+              toast.success(
+                t("playground.library.preset.saved", { name: p.name }),
+              );
+            }}
+            onDeletePreset={(id) =>
+              updateLibrary({
+                ...library,
+                presets: deletePreset(library.presets, id),
+              })
+            }
+            onRename={(id, name) => {
+              updateLibrary({
+                ...library,
+                presets: updatePreset(library.presets, id, { name }),
+              });
+              toast.success(t("playground.library.preset.updated", { name }));
+            }}
+            onOverwrite={(id) => {
+              const name = library.presets.find((p) => p.id === id)?.name ?? "";
+              updateLibrary({
+                ...library,
+                presets: updatePreset(library.presets, id, currentPreset()),
+              });
+              toast.success(t("playground.library.preset.updated", { name }));
+            }}
+            onBranch={(entry, keep) => {
+              const branch = branchEntry(entry, keep);
+              updateLibrary({
+                ...library,
+                history: upsertHistory(library.history, {
+                  ...branch,
+                  title: t("playground.library.history.branchTitle", {
+                    title: entry.title,
+                  }),
+                }),
+              });
+              toast.success(t("playground.library.history.branched"));
+            }}
+            onExport={() =>
+              saveBlob(
+                "yunshu-playground.json",
+                new Blob([JSON.stringify(exportLibrary(library), null, 2)], {
+                  type: "application/json",
+                }),
+              )
+            }
+            onImport={(file) => {
+              void file
+                .text()
+                .then((text) => parseExport(JSON.parse(text)))
+                .catch(() => null)
+                .then((imported) => {
+                  if (!imported) {
+                    toast.error(t("playground.library.transfer.rejected"));
+                    return;
+                  }
+                  const before = library;
+                  updateLibrary(mergeLibraries(library, imported));
+                  toast.info(
+                    t("playground.library.transfer.imported", {
+                      presets: imported.presets.length,
+                      history: imported.history.length,
+                    }),
+                    undefined,
+                    {
+                      duration: UNDO_WINDOW_MS,
+                      action: {
+                        label: t("playground.library.transfer.undo"),
+                        onClick: () => updateLibrary(before),
+                      },
+                    },
+                  );
+                });
+            }}
+            onResume={resume}
+            onDeleteHistory={(id) =>
+              updateLibrary({
+                ...library,
+                history: deleteHistory(library.history, id),
+              })
+            }
+            onClearHistory={() => updateLibrary({ ...library, history: [] })}
+          />
+        </Suspense>
+      )}
       <Sheet
         open={attachmentOpen}
         onClose={() => setAttachmentOpen(false)}

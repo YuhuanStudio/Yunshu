@@ -265,3 +265,14 @@ export function reconcile(
   if (stored && has(stored)) return { library: stored, migrate: false };
   return { library: sync, migrate: stored !== undefined && has(sync) };
 }
+
+/** The built-in presets: parameters only, the names come from the dictionary. */
+export const BUILTIN_PRESETS: readonly {
+  id: "precise" | "creative" | "json";
+  temperature: number;
+  format: "text" | "json";
+}[] = [
+  { id: "precise", temperature: 0.2, format: "text" },
+  { id: "creative", temperature: 1.0, format: "text" },
+  { id: "json", temperature: 0.2, format: "json" },
+];
