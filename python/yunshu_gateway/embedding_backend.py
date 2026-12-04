@@ -7,6 +7,7 @@ for vectors; the router and the research ranker both call it.
 from __future__ import annotations
 
 import math
+from typing import cast
 
 
 async def get_embeddings(
@@ -37,8 +38,11 @@ async def get_embeddings(
     if hasattr(engine, "embed"):
         import functools
 
-        return await engine_run_on_mlx(
-            engine, functools.partial(engine.embed, texts, normalize=normalize)
+        return cast(
+            list[list[float]],
+            await engine_run_on_mlx(
+                engine, functools.partial(engine.embed, texts, normalize=normalize)
+            ),
         )
 
     return await fallback_embeddings(engine, texts, "MEAN", normalize=normalize)
@@ -74,10 +78,13 @@ async def fallback_embeddings(
             "This model cannot produce embeddings; load an embedding model for /v1/score, /v1/rerank, /v1/pooling and /v1/classify"
         )
     try:
-        return await engine_run_on_mlx(
-            engine,
-            lambda: pooled_embeddings(
-                model, tokenizer, texts, pooling_type, normalize=normalize
+        return cast(
+            list[list[float]],
+            await engine_run_on_mlx(
+                engine,
+                lambda: pooled_embeddings(
+                    model, tokenizer, texts, pooling_type, normalize=normalize
+                ),
             ),
         )
     except (AttributeError, TypeError):

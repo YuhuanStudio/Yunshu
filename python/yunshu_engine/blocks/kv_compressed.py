@@ -22,7 +22,7 @@ A row that does not start at position 0 must be seeded with ``adopt`` before its
 from __future__ import annotations
 
 import importlib
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -36,7 +36,7 @@ def _ratio(cfg: Any, index: int) -> int:
         if isinstance(cfg, dict)
         else getattr(cfg, "compress_ratios", None)
     )
-    return int(ratios[index])
+    return int(cast(Any, ratios)[index])
 
 
 class _Row:
@@ -107,7 +107,7 @@ class KVCompressor:
         R, comp = self.ratio, self.comp
         if row.tail_kv is not None:
             kv = mx.concatenate([row.tail_kv, kv], axis=1)
-            gate = mx.concatenate([row.tail_gate, gate], axis=1)
+            gate = mx.concatenate([cast(mx.array, row.tail_gate), gate], axis=1)
         usable = (kv.shape[1] // R) * R
         row.tail_kv = kv[:, usable:] if usable < kv.shape[1] else None
         row.tail_gate = gate[:, usable:] if usable < kv.shape[1] else None
@@ -120,14 +120,14 @@ class KVCompressor:
             if row.prev_kv is not None:
                 # group g pools with the second half of group g-1: run the previous group through and drop its entry
                 g_kv = mx.concatenate([row.prev_kv[:, None], g_kv], axis=1)
-                g_gate = mx.concatenate([row.prev_gate[:, None], g_gate], axis=1)
+                g_gate = mx.concatenate([cast(mx.array, row.prev_gate)[:, None], g_gate], axis=1)
                 dropped = True
             row.prev_kv, row.prev_gate = g_kv[:, -1], g_gate[:, -1]
         out = self._pool(g_kv, g_gate, comp.ape, self.head_dim)
         if dropped:
             out = out[:, 1:]
         out = comp.norm(out)
-        return comp.rope(out[:, None], offset=row.n_pooled * R).squeeze(1)
+        return cast(mx.array, comp.rope(out[:, None], offset=row.n_pooled * R).squeeze(1))
 
     def __call__(self, x, spans, lane, cache):
         """``x`` [B*T, D]; returns ``(entries, tails)``: per row ``[n_pooled, head_dim]`` and the pending tail

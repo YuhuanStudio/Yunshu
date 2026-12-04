@@ -14,10 +14,11 @@ import logging
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-
-from .engine_clock import timed
+from typing import cast
 
 import mlx.core as mx
+
+from .engine_clock import timed
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ def generation_stream() -> "mx.Stream":
     "There is no Stream(gpu, 0) in current thread"). The library generation streams are thread-local too and are not shared."""
     global _stream
     if _stream is None:
-        _stream = mx.new_thread_local_stream(mx.default_device())
+        _stream = cast("mx.Stream", mx.new_thread_local_stream(mx.default_device()))
     return _stream
 
 

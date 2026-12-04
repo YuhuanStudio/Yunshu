@@ -140,7 +140,7 @@ def format_streaming_logprobs(
     *,
     text_offset_start: int = 0,
     top_logprobs: int | None = None,
-    tokenizer: object | None = None,
+    tokenizer: Any | None = None,
 ) -> tuple[dict | None, int]:
     """Format per-token logprobs from streaming GenerationOutput into OpenAI Completions format.
 

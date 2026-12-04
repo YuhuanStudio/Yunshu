@@ -24,7 +24,7 @@ Yunxin's vLLM / LM Studio / OpenRouter adapters read exactly these keys
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from yunshu_engine import settings
 from yunshu_engine.model_card import ModelCard
@@ -272,7 +272,7 @@ def anthropic_capabilities(card: ModelCard) -> dict[str, Any]:
         },
         "image_input": sup(vision),
         "pdf_input": sup(False),
-        "structured_outputs": sup(card.structured_output.get("json_schema")),
+        "structured_outputs": sup(cast(bool, card.structured_output.get("json_schema"))),
         "thinking": {
             "supported": thinking,
             "types": {

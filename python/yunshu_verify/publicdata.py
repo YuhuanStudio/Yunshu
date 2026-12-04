@@ -16,7 +16,7 @@ import re
 import statistics
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 MIN_PAIRS = 10
 MAX_MDE_PCT = 3.0
@@ -106,7 +106,7 @@ def build(db) -> dict[str, Any]:
             "model": r["model"], "metric": r["metric"], "unit": r["unit"], "stage": r["stage"],
             "base": {"commit": r["base"], "median": r["base_median"]}, "candidate": {"commit": r["cand"], "median": r["cand_median"]},
             "delta_pct": r["delta_pct"], "ci_pct": [r["ci_lo"], r["ci_hi"]], "pairs": r["n"], "resident": bool(r["resident"]),
-            "run_id": r["run_id"], "measured": r["started"], "environment": {k: fp[k] for k in ("macos", "chip", "mem_gb", *PINS) if k in fp},
+            "run_id": r["run_id"], "measured": r["started"], "environment": {k: cast(dict, fp)[k] for k in ("macos", "chip", "mem_gb", *PINS) if k in cast(dict, fp)},
             "method": METHOD, "repro": repro(r),
         })  # fmt: skip
     return {"generated": time.time(), "bar": {"min_pairs": MIN_PAIRS, "max_mde_pct": MAX_MDE_PCT, "load_max": LOAD_MAX, "env": "live, AC, not throttled, pinned MLX versions"},

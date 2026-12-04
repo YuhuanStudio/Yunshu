@@ -33,7 +33,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -347,7 +347,7 @@ class ImageGenEngine(ModalityEngine):
         self._zimage_controlnet = None
         # LoRA wrappers keep the original Linear modules (the base weights) reachable: a stopped engine holds none.
         self._original_modules.clear()
-        self._diff_lora_restore = []
+        self._diff_lora_restore: list[Any] = []
 
     def _release_idle(self) -> int:
         """The Z-Image ControlNet is built on the first controlled request and reloaded by the next one: dropped when idle."""
@@ -1575,7 +1575,9 @@ class ImageGenEngine(ModalityEngine):
                     # load crashed→return False (masked by the FakeTransformer test
                     # only asserting isinstance(result, bool)). from_base also handles
                     # quantized base layers (the Z-Image transformer is 4-bit).
-                    lora_layer = LoRALinear.from_base(module, r=_rank, scale=_scale)
+                    lora_layer = LoRALinear.from_base(
+                        cast(Any, module), r=_rank, scale=_scale
+                    )
                     # Set the LoRA layer on the parent module. The DiT keeps its
                     # blocks in plain Python lists (self.layers/noise_refiner/
                     # context_refiner), so named_modules() yields names like

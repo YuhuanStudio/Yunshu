@@ -18,7 +18,7 @@ import threading
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -309,7 +309,7 @@ async def _create_message(
         return prepared
     engine, messages, req = prepared.engine, prepared.messages, prepared.req
     stop, loaded_adapter = prepared.stop, prepared.lora_adapter
-    _plan = req._prompt_cache_plan
+    _plan = cast(Any, req)._prompt_cache_plan
 
     if req.stream:
         return ClosingStreamingResponse(
@@ -563,7 +563,7 @@ async def _stream_anthropic(
         async for event in with_sse_keepalive(
             _token_source(),
             http_request=request,
-            cancel_event=rnd.meta.cancel_event,
+            cancel_event=cast(Any, rnd.meta).cancel_event,
         ):
             yield event.encode("utf-8") if isinstance(event, str) else event
 

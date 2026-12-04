@@ -1047,7 +1047,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 continue
             if isinstance(pr, int) and not isinstance(pr, bool):
                 return pr
-        return self.a.priority
+        return cast(int, self.a.priority)
 
     @staticmethod
     def refuse_cancelled(j) -> None:
@@ -1116,7 +1116,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
 
     def chunk_used_up(self) -> bool:
         cap = getattr(self.a, "chunk_min", None)
-        return bool(cap) and self.gpu_s / 60 >= float(cap)
+        return bool(cap) and self.gpu_s / 60 >= float(cast(float, cap))
 
     def over_budget(self) -> bool:
         return bool(self.a.budget_min) and self.gpu_s / 60 > float(self.a.budget_min)
@@ -1357,10 +1357,11 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         row = next((r for r in arms if r["name"] == "base"), None)
         if not row or not self.reuse_on():
             return None
-        cells, events, caps, arm_evs = {}, [], {}, {}
+        cells, events, arm_evs = {}, [], {}
+        caps: dict[str, Any] = {}
         for c in row["cells"]:
             try:
-                rec = basereuse.lookup(self.reuse_root(), self.reuse_key(c, rnd))
+                rec = cast("dict[str, Any]", basereuse.lookup(self.reuse_root(), self.reuse_key(c, rnd)))
             except Exception:  # an unreadable store is a miss, never an error
                 continue
             if basereuse.valid(rec, c, self.is_timing(c), time.time(), self.reuse_window_s()):

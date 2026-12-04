@@ -15,7 +15,7 @@ OpenAI API contract. Matryoshka dimension truncation is supported via the
 
 import logging
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -337,7 +337,7 @@ async def embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> d
                     status_code=422,
                     detail=f"input at index {i} is empty or whitespace-only",
                 )
-        texts = list(req.input)
+        texts = list(cast(list[str], req.input))
 
     if not texts:
         raise HTTPException(status_code=400, detail="Input cannot be empty")
@@ -458,7 +458,7 @@ async def embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> d
             import struct
 
             packed = struct.pack(f"{len(emb)}f", *emb)
-            emb_value = base64.b64encode(packed).decode("ascii")
+            emb_value: str | list[float] = base64.b64encode(packed).decode("ascii")
         else:
             emb_value = emb
 
@@ -717,7 +717,9 @@ async def _generate_embeddings(
     # ── Engine with embed() method (TextEmbedder.embed normalizes by default) ──
     if hasattr(engine, "embed"):
         # embed() is synchronous and does GPU work: run on the MLX thread
-        return await engine_run_on_mlx(engine, engine.embed, texts)
+        return cast(
+            list[list[float]], await engine_run_on_mlx(engine, engine.embed, texts)
+        )
 
     # Fallback: pooled hidden states of the served language model (no dedicated embedder).
     tokenizer = getattr(engine, "_tokenizer", None)
@@ -727,6 +729,9 @@ async def _generate_embeddings(
 
     from yunshu_engine.hidden_pooling import pooled_embeddings
 
-    return await engine_run_on_mlx(
-        engine, lambda: pooled_embeddings(model, tokenizer, texts, "MEAN")
+    return cast(
+        list[list[float]],
+        await engine_run_on_mlx(
+            engine, lambda: pooled_embeddings(model, tokenizer, texts, "MEAN")
+        ),
     )

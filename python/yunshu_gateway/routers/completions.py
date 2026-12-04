@@ -12,6 +12,7 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -432,7 +433,7 @@ def _open_completion_stream(
 
 async def _fold_completion(rnd: Round, body: CompletionBody) -> None:
     """Drive one choice's round to its end, folding the encoder's chunks into ``body``."""
-    enc, events = rnd.encoder, rnd.events
+    enc, events = rnd.encoder, cast(Any, rnd.events)
     try:
         for chunk in enc.opening():
             body.add(chunk)
@@ -643,7 +644,7 @@ async def _stream_completion(
             lora_adapter=loaded_adapter,
             on_output=_fold,
         )
-        enc, events = rnd.encoder, rnd.events
+        enc, events = rnd.encoder, cast(Any, rnd.events)
         try:
             for chunk in enc.opening():
                 yield to_sse(chunk)

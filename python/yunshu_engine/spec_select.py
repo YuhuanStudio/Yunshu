@@ -40,7 +40,7 @@ def _text_config(config: dict) -> dict:
 
 def _read_json(path: Path) -> dict | None:
     try:
-        return json.loads(path.read_text())
+        return cast("dict | None", json.loads(path.read_text()))
     except (OSError, ValueError):
         return None
 
@@ -157,7 +157,7 @@ def table_loss(target_config: dict) -> str | None:
         "dict[tuple[int, int], str] | None",
         registry.declaration("MEASURED_MTP_LOSS", str(model_type)),
     )
-    return loss.get(shape) if loss else None
+    return loss.get(cast("tuple[int, int]", shape)) if loss else None
 
 
 def choose(

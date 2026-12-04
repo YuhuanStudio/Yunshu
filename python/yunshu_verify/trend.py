@@ -299,7 +299,7 @@ def series(rows: list[dict]) -> dict[tuple, list[dict]]:
     method). The method part is left out of the key while it is the initial one, so the key of an unchanged series is stable."""
     out: dict[tuple, list[dict]] = {}
     for r in rows:
-        key = (r["model"], r["metric"], r["env"], r.get("era", ""))
+        key: tuple = (r["model"], r["metric"], r["env"], r.get("era", ""))
         if r.get("method", "m0") != "m0":
             key += (r["method"],)
         out.setdefault(key, []).append(r)

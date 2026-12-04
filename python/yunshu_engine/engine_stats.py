@@ -7,12 +7,31 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import cast
+from typing import TYPE_CHECKING, Any, cast
 
 logger = logging.getLogger("yunshu_engine.engine")
 
 
 class StatsMixin:
+    # Provided by Engine and the other mixins (declared for the type checker only; no attribute is created here).
+    _apc_backend: Any
+    _apc_refusal: Any
+    _batch_runner: Any
+    _has_vision: bool
+    _is_vlm: bool
+    _model_path: str
+    _num_requests_processed: int
+    _total_reasoning_tokens: int
+    _pipeline: Any
+    _running: bool
+    _start_time: float
+    _text_prompt_cache: Any
+
+    if TYPE_CHECKING:
+
+        @property
+        def is_loaded(self) -> bool: ...
+
     # ── Stats ──
 
     def apc_snapshot(self) -> dict | None:

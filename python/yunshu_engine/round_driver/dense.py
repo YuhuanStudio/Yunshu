@@ -153,7 +153,7 @@ def unsupported(lm: Any) -> str | None:
             from yunshu_engine.blocks.attn_plain import head_counts
 
             try:
-                d = int(attn.q_proj.weight.shape[0]) // head_counts(attn)[0]
+                d = int(cast(Any, attn).q_proj.weight.shape[0]) // head_counts(attn)[0]
             except AttributeError as exc:
                 return f"layer {i} attention head counts not readable ({exc})"
             if d % 32 or getattr(attn, "head_dim", d) != d:
@@ -381,7 +381,7 @@ class DenseBatch(DecodeSet):
         return None  # rows decode in shared slots, not in caches of their own
 
     def arrays(self) -> list:
-        return self.slots.arrays()
+        return cast(list, self.slots.arrays())
 
     def can_trim(self, extra: int = 0, row: Any = None) -> bool:
         """A window of ``extra`` more positions fits the tile; its rejected tail is cut by ``commit_window``

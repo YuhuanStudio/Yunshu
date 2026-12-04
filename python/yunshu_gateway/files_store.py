@@ -18,6 +18,7 @@ traversal is impossible. All writes are atomic (temp file + ``os.replace``).
 
 from __future__ import annotations
 
+import builtins
 import contextlib
 import contextvars
 import json
@@ -28,7 +29,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from yunshu_engine import settings
 
@@ -359,7 +360,7 @@ class FileStore:
     def get_meta(self, file_id: str) -> dict[str, Any]:
         fid = self._check(file_id)
         try:
-            meta = json.loads(self._meta(fid).read_text())
+            meta: dict[str, Any] = json.loads(self._meta(fid).read_text())
         except (FileNotFoundError, json.JSONDecodeError):
             raise FileNotFound(file_id) from None
         if meta.get("expires_at") and meta["expires_at"] <= time.time():
@@ -412,7 +413,7 @@ class FileStore:
 
     def load_batch(self, bid: str) -> dict[str, Any] | None:
         try:
-            return json.loads(self._bpath(bid).read_text())
+            return cast(dict[str, Any], json.loads(self._bpath(bid).read_text()))
         except (FileNotFoundError, json.JSONDecodeError):
             return None
 
@@ -426,7 +427,7 @@ class FileStore:
             self.save_batch(rec)
             return rec
 
-    def list_batches(self, api: str) -> list[dict[str, Any]]:
+    def list_batches(self, api: str) -> builtins.list[dict[str, Any]]:
         out = []
         for rec in self._records(self.root / "batches", "*.json"):
             if rec.get("api") == api:
@@ -448,7 +449,7 @@ class FileStore:
             fh.flush()
             os.fsync(fh.fileno())
 
-    def read_lines(self, bid: str, kind: str) -> list[dict[str, Any]]:
+    def read_lines(self, bid: str, kind: str) -> builtins.list[dict[str, Any]]:
         p = self.batch_file(bid, kind)
         if not p.exists():
             return []

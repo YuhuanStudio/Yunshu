@@ -21,7 +21,7 @@ weights: those run mlx-vlm's own exact fused ops.
 from __future__ import annotations
 
 from functools import cache
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import mlx.core as mx
 
@@ -323,11 +323,13 @@ class FusedSwitch:
     """Mixin of an owned ``SwitchGLU``: decode / verify calls below the sort threshold through the kernels, the rest its own call."""
 
     OWNED_BY: ClassVar[str] = "blocks.mlp_experts"
+    if TYPE_CHECKING:  # attributes of the composed SwitchGLU this mixin is combined with
+        gate_proj: Any
 
     def _own_call(
         self, x: mx.array, indices: mx.array, weights: Any, shared: Any, residual: Any
     ) -> mx.array:
-        base = super().__call__
+        base = cast(Any, super()).__call__
         if weights is None and shared is None and residual is None:
             return base(x, indices)  # type: ignore[no-any-return]
         return base(x, indices, weights, shared, residual=residual)  # type: ignore[no-any-return]

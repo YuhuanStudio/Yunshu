@@ -13,8 +13,8 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import AsyncIterator
-from typing import Any
+from collections.abc import AsyncIterator, Callable
+from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
@@ -131,6 +131,34 @@ def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> 
 
 
 class GenerateMixin:
+    # Provided by Engine and the other mixins (declared for the type checker only; no attribute is created here).
+    _model: Any
+    _batch_runner: Any
+    _num_requests_processed: int
+    _total_reasoning_tokens: int
+    _temp_files: list[str] | None
+    _temp_files_lock: threading.Lock
+    if TYPE_CHECKING:
+
+        @property
+        def model_name(self) -> str: ...
+
+    _cleanup_temp_files: Callable[..., None]
+    _extract_images: Callable[..., Any]
+    _extract_audio: Callable[..., Any]
+    _resolve_videos: Callable[..., Any]
+    _default_enable_thinking: Callable[..., Any]
+    _raw_prompt_text: Callable[..., Any]
+    _request_template_extra: Callable[..., Any]
+    _track_pipeline: Callable[..., Any]
+    _check_request_supported: Callable[..., Any]
+    _settle_rehearsal_early: Callable[..., Any]
+    _runner_kwargs: Callable[..., Any]
+    _take_active_lease: Callable[..., Any]
+    _count_prefix_cache: Callable[..., Any]
+    _maybe_rehearse: Callable[..., Any]
+    _runner_events: Callable[..., Any]
+
     async def generate(
         self,
         prompt: list[dict] | None = None,
@@ -703,7 +731,7 @@ class GenerateMixin:
 
         async def deliver(output: RequestOutput) -> bool:
             if put is not None:
-                return await put(output, cancel_event)
+                return cast(bool, await put(output, cancel_event))
             queue.put_nowait(output)
             return True
 

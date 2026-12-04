@@ -14,7 +14,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import paths
 
@@ -80,7 +80,7 @@ def _cause(log_dir: Path, job: dict) -> str:
             return name
     exc = re.findall(r"^([A-Za-z_.]*(?:Error|Exception|Exit)\b[^\n]{0,50})", tail, re.M)
     if exc:
-        return exc[-1]
+        return cast(str, exc[-1])
     last = lines[-1].strip()[:90] if lines else "empty log"
     return f"rc={job.get('rc')}, last output: {last}"
 
@@ -114,7 +114,7 @@ def minutes(job: dict) -> tuple[float, float]:
 
 def line_of(job: dict) -> str:
     """Who submitted a job: its YV_LINE (branch), else GPUQ_OWNER, else the snapshot / cwd directory name (same rule as `gpuq status`)."""
-    env = job.get("env") if isinstance(job.get("env"), dict) else {}
+    env = cast("dict[str, Any]", job.get("env")) if isinstance(job.get("env"), dict) else {}
     return (
         env.get("YV_LINE")
         or env.get("GPUQ_OWNER")
@@ -187,7 +187,7 @@ def table(jobs: list[dict], log_dir: Path, model_ids: list[str], results: Path |
             r["n_failed"] += 1
             c = _cause(log_dir, j)
             causes[c] += 1
-            cause_min[c] += run
+            cause_min[c] += run  # type: ignore[assignment]  # durations are floats; Counter's value type is int
         elif state == "cancelled":
             r["cancelled"] += run
             r["n_cancelled"] += 1

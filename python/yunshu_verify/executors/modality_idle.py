@@ -14,6 +14,8 @@ back under ``pool_return_gib``, the trim counted, and the engine's own idle rele
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from ..spec import Cell
 from . import Ctx, Fail, Outcome
 from ._client import post_ok
@@ -56,7 +58,7 @@ def releaser_counts(ctx: Ctx) -> dict[str, dict]:
     idle = r.json().get("idle")
     if not isinstance(idle, dict) or "releasers" not in idle:
         raise Fail("GET /v1/yunshu/memory has no idle.releasers block")
-    return idle["releasers"]
+    return cast("dict[str, dict[Any, Any]]", idle["releasers"])
 
 
 def _gib(n: int) -> float:

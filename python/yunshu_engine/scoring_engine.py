@@ -10,7 +10,7 @@ import asyncio
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .active_tracking import tracks_active
 from .modality_engine import ModalityEngine
@@ -22,7 +22,7 @@ _FAMILIES: dict = json.loads(
 
 
 def scoring_family(kind: str) -> dict:
-    return _FAMILIES[kind]
+    return cast("dict", _FAMILIES[kind])
 
 
 def sigmoid(x: float) -> float:
@@ -66,7 +66,7 @@ def config_value(config: dict, key: str, *, class_lacks=None):
     try:
         from transformers import AutoConfig
 
-        cls_config = AutoConfig.for_model(family)
+        cls_config = AutoConfig.for_model(cast(str, family))
         if not hasattr(cls_config, key) and class_lacks is not None:
             return class_lacks
         default = getattr(cls_config, key)
@@ -80,7 +80,7 @@ def config_value(config: dict, key: str, *, class_lacks=None):
 def scoring_max_length(config: dict, tokenizer_max_length=None) -> int:
     limit = int(config["max_position_embeddings"])
     if config.get("model_type") == "qwen3":
-        return min(scoring_family("qwen3")["max_length"], limit)
+        return cast(int, min(scoring_family("qwen3")["max_length"], limit))
     if config.get("model_type") in ("roberta", "xlm-roberta"):
         limit -= int(config_value(config, "pad_token_id")) + 1
     return (

@@ -22,7 +22,7 @@ import shutil
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -331,7 +331,7 @@ async def model_fit(model_id: str, request: Request) -> dict[str, Any]:
         )
     resolved = manager.resolve_model_id(model_id) or model_id
     try:
-        return manager.fit_check(resolved)
+        return cast(dict[str, Any], manager.fit_check(resolved))
     except KeyError:
         raise HTTPException(404, f"model '{model_id}' not registered") from None
 

@@ -74,8 +74,8 @@ def one_rerank(client, model: str, rec: dict, delay: float) -> None:
 
 
 def scenario(client, llm: str, rerank: str | None) -> dict:
-    chats = [{} for _ in range(Load.STREAMS)]
-    rer = [{} for _ in range(Load.RERANKS if rerank else 0)]
+    chats: list[dict] = [{} for _ in range(Load.STREAMS)]
+    rer: list[dict] = [{} for _ in range(Load.RERANKS if rerank else 0)]
     threads = [threading.Thread(target=one_stream, args=(client, llm, c)) for c in chats]
     threads += [threading.Thread(target=one_rerank, args=(client, rerank, r, Load.RERANK_AFTER_S + 0.15 * i)) for i, r in enumerate(rer)]
     for t in threads:

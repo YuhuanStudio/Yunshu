@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import copy
-from typing import Any
+from typing import Any, cast
 
 from .files_store import (
     ACCESS,
@@ -83,7 +83,7 @@ def resolve_file_block(block: dict[str, Any]) -> dict[str, Any]:
         and isinstance(src, dict)
         and src.get("type") == "file"
     ):
-        fid = src.get("file_id")
+        fid = cast(str, src.get("file_id"))
         mime = file_mime(fid)
         data = read_file_bytes(fid)
         new = {k: v for k, v in block.items() if k != "source"}

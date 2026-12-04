@@ -7,6 +7,7 @@ UnicodeDecodeError and crashed the gpuq daemon and every caller. Every ``ps`` ca
 from __future__ import annotations
 
 import subprocess
+from typing import cast
 
 
 def ps_run(args: list[str], **kwargs) -> subprocess.CompletedProcess:
@@ -18,4 +19,4 @@ def ps_stdout(args: list[str], **kwargs) -> str:
     """Like ``ps_run`` but raises ``CalledProcessError`` on a non-zero exit and returns stdout."""
     proc = ps_run(args, **kwargs)
     proc.check_returncode()
-    return proc.stdout
+    return cast(str, proc.stdout)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -260,6 +260,6 @@ async def model_impact(request: Request, model: str) -> dict:
     if manager is None:
         raise HTTPException(409, "Model management requires multi-model mode")
     try:
-        return manager.console_impact(model)
+        return cast(dict, manager.console_impact(model))
     except KeyError:
         raise HTTPException(404, "Model not found") from None

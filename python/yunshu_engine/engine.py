@@ -106,6 +106,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     _kv_format = "bf16"  # the resolved KV storage format (load sets it); the default for an engine built without load
 
     _text_only: bool = False  # set by load: model_manager classifies the checkpoint as a text model (ModelType.LLM)
+    _split_prefill: bool  # set by runner_build: the load's split decision (the family install label)
 
     def __init__(
         self,
@@ -346,7 +347,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 logits_processors=no_eos(),
                 cancel_event=threading.Event(),
             )
-            return await spec_calibrate.stream_rate(stream)
+            return cast("float | None", await spec_calibrate.stream_rate(stream))
 
         await rate()  # warm-up: compiles the shapes the timed passes use
         with_head = await rate()
@@ -366,7 +367,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             "MTP head" if choice == "mtp" else "plain decode",
             (mx.get_active_memory() - active0) / (1 << 20),
         )
-        return choice
+        return cast("str | None", choice)
 
     def _probe_prompt_ids(self) -> list[int]:
         """The probe's prompt: what a chat request renders (the template's tokens for one short user turn), so the first step takes the

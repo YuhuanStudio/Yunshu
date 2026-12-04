@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -115,8 +115,8 @@ def op_quant_kv() -> list[Case]:
         kd, vd = ours.update_and_fetch(k[..., 100:, :], v[..., 100:, :])
         stock = QuantizedKVCache(group_size=qk.GROUP_SIZE, bits=bits)
         sk, sv = stock.update_and_fetch(k, v)
-        skd = mx.dequantize(*sk, group_size=qk.GROUP_SIZE, bits=bits)
-        svd = mx.dequantize(*sv, group_size=qk.GROUP_SIZE, bits=bits)
+        skd = mx.dequantize(*cast(tuple[Any, Any, Any], sk), group_size=qk.GROUP_SIZE, bits=bits)
+        svd = mx.dequantize(*cast(tuple[Any, Any, Any], sv), group_size=qk.GROUP_SIZE, bits=bits)
         mx.eval(kd, vd, skd, svd)
         out.append(Case(f"bits{bits}_k_vs_mlxlm", _np(skd), _np(kd), bit=True))
         out.append(Case(f"bits{bits}_v_vs_mlxlm", _np(svd), _np(vd), bit=True))

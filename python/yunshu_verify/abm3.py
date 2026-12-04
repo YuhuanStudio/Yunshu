@@ -17,6 +17,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from . import REPO_ROOT, m3
 
@@ -47,7 +48,7 @@ def refusal(entry: dict, stages: list[str], a, base_arm, cand_arm) -> str | None
 
 def remote_spec(spec: dict, entry: dict) -> dict:
     """The job spec with every machine path replaced by a placeholder the helper's worker expands: arm trees, the model directory, capture and log dirs."""
-    out = json.loads(json.dumps(spec))
+    out: dict[str, Any] = json.loads(json.dumps(spec))
     out["model_dir"] = "${M3_MODELS}/" + entry["dir"]
     out["capture_dir"] = "${TMPDIR}/ab-captures"
     out["log_dir"] = "${TMPDIR}/ab-logs"

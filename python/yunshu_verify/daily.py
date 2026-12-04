@@ -22,11 +22,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 from . import REPO_ROOT, paths, publicdata
 
 MODELS = {"27b": "qwen3.8-27b-oq4e-mtp", "fn": "qwen3.8-flash-next-oq2.5e-mtp"}
-RUN = {
+RUN: dict[str, Any] = {
     "suite": "speed,conc",
     "ctx": "1024,8192,32768,131072",
     "conc_streams": "1,8",
@@ -45,7 +46,7 @@ def label(day: str, key: str) -> str:
 
 
 def argv(key: str, day: str, results: str | None = None) -> list[str]:
-    cmd = [
+    cmd: list[str] = [
         sys.executable, "-m", "yunshu_verify", "ab", "--base", "main", "--cand", "main", "--model", MODELS[key], "--suite", RUN["suite"],
         "--label", label(day, key), "--ctx", RUN["ctx"], "--conc-streams", RUN["conc_streams"], "--long-pairs", str(RUN["long_pairs"]), "--priority", str(RUN["priority"]), "--allow-underpowered", "--detach",
     ]  # fmt: skip

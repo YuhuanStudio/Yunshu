@@ -174,7 +174,7 @@ def compare(
                 td.parse_dump(control_ready["prefill_trace"]) if control_ready else None
             )
             traces[what] = td.diff_streamed(
-                *args, misses=None if None in m else m, control=ctl
+                *args, misses=None if None in m else cast(tuple[int, int], m), control=ctl
             )  # type: ignore[arg-type]
         else:
             traces[what] = diff(*args)
@@ -681,7 +681,7 @@ def main(argv: list[str] | None = None) -> int:
             cand_env=envs["cand"],
             prefill_nth=a.prefill_nth,
             base_cache=None if a.no_base_cache else BaseCache(),
-            **({"serial": True} if a.serial else {}),
+            **cast(dict[str, Any], {"serial": True} if a.serial else {}),
         )
         accepted.apply(r)
         print(describe(r), flush=True)

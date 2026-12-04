@@ -16,6 +16,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import cast
 
 from . import cost, perop
 from . import trace_diff as td
@@ -139,7 +140,7 @@ def improvements(contract: dict, fresh: dict) -> list[str]:
 
 
 def load(path: Path) -> dict:
-    return json.loads(path.read_text())
+    return cast(dict, json.loads(path.read_text()))
 
 
 def problems(doc: dict) -> list[str]:

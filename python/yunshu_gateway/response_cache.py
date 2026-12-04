@@ -12,7 +12,7 @@ import logging
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from yunshu_engine import settings
 
@@ -162,7 +162,7 @@ class ResponseCache:
                     await self._evict_if_needed(net_increase)
                 # Re-fetch after eviction — the entry may have been evicted
                 # as expired during _evict_if_needed (which yields control).
-                old = self._entries.get(request_hash)
+                old = cast(_CacheEntry, self._entries.get(request_hash))
                 if old is None:
                     # Evicted — treat as new entry
                     entry = _CacheEntry(
@@ -288,7 +288,7 @@ class ResponseCache:
 
 def _sort_dict(d: dict) -> dict:
     """Recursively sort a dictionary for deterministic hashing."""
-    result = {}
+    result: dict[Any, Any] = {}
     for k in sorted(d):
         v = d[k]
         if isinstance(v, dict):

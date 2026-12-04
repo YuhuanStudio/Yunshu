@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -28,24 +28,24 @@ def resolve_json_schema(req) -> dict | str | None:
     # their constraint silently overridden by a less specific schema.
     forced = getattr(req, "_forced_tool_grammar", None)
     if forced is not None:
-        return forced
+        return cast(dict | str, forced)
     # Forced-thinking grammar — set when thinking={enabled,...} on a model
     # that doesn't natively emit <think> tags. Forces the output to start
     # with <think>...</think> so downstream extract_thinking() can split.
     forced_think = getattr(req, "_forced_thinking_grammar", None)
     if forced_think is not None:
-        return forced_think
+        return cast(dict | str, forced_think)
     # Direct json_schema field takes priority
     js = getattr(req, "json_schema", None)
     if js is not None:
-        return js
+        return cast(dict | str, js)
     # Anthropic structured outputs: output_config.format (GA) or output_format (beta
     # structured-outputs-2025-11-13), both {"type": "json_schema", "schema": {...}}.
     _of = (getattr(req, "output_config", None) or {}).get("format") or getattr(
         req, "output_format", None
     )
     if isinstance(_of, dict) and _of.get("type") == "json_schema" and _of.get("schema"):
-        return _of["schema"]
+        return cast(dict | str, _of["schema"])
     # Grammar constraint (regex, choice, CFG) — only if actually provided
     grammar = getattr(req, "grammar", None)
     if grammar is not None and isinstance(grammar, (dict, str)):
@@ -60,7 +60,7 @@ def resolve_json_schema(req) -> dict | str | None:
             js_obj = rf.get("json_schema", {})
             schema = js_obj.get("schema")
             if schema:
-                return schema
+                return cast(dict | str, schema)
             return "json_object"
     return None
 

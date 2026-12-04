@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from typing import cast
 
 from .patching import PatchSet
 
@@ -103,21 +104,25 @@ def restore_all() -> list[str]:
         with_records = [e for e in pending if e.patches is not None and len(e.patches)]
         bare = [e for e in pending if e.patches is None]
         best_record = max(
-            with_records, key=lambda e: e.patches.newest_seq(), default=None
+            with_records,
+            key=lambda e: cast(PatchSet, e.patches).newest_seq(),
+            default=None,
         )
         best_bare = max(bare, key=lambda e: e.touched, default=None)
         if best_record is None and best_bare is None:
             break
         if best_bare is not None and (
-            best_record is None or best_bare.touched > best_record.patches.newest_seq()
+            best_record is None
+            or best_bare.touched > cast(PatchSet, best_record.patches).newest_seq()
         ):
             attempt(best_bare.name, best_bare.uninstall)
             done.append(best_bare.name)
             pending.remove(best_bare)
         else:
-            attempt(best_record.name, best_record.patches.restore_newest)
-            if best_record.name not in done:
-                done.append(best_record.name)
+            record = cast(_Entry, best_record)
+            attempt(record.name, cast(PatchSet, record.patches).restore_newest)
+            if record.name not in done:
+                done.append(record.name)
     # the module-level uninstalls clear their installed flags (the records are already undone)
     for e in reversed(sorted((e for e in pending if e.patches is not None), key=_seq)):
         attempt(e.name, e.uninstall)

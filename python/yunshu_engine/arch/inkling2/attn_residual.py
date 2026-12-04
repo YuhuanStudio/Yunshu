@@ -13,6 +13,8 @@ One threadgroup per row does the norms, the scores, the softmax and the weighted
 
 from __future__ import annotations
 
+from typing import Any
+
 import mlx.core as mx
 
 _SRC = r"""
@@ -86,7 +88,7 @@ _SRC = r"""
     }
 """
 
-_kernel = mx.fast.metal_kernel(
+_kernel: Any = mx.fast.metal_kernel(
     name="yunshu_attn_residual",
     input_names=["states", "query"],
     output_names=["out"],

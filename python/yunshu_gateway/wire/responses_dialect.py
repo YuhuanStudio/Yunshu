@@ -11,7 +11,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import HTTPException
 
@@ -525,7 +525,9 @@ def vlm_response(req, chat_data: dict, response_id: str) -> VlmResponse:
 
     text_s = text if getattr(req, "_custom_raw_input", False) else text.strip()
     msg_id = f"msg-{uuid.uuid4().hex[:24]}"
-    content_parts = [{"type": "output_text", "text": text_s, "annotations": []}]
+    content_parts: list[dict[str, Any]] = [
+        {"type": "output_text", "text": text_s, "annotations": []}
+    ]
     # reasoning is a SEPARATE output item (rs_ id) preceding the message —
     # OpenAI Responses spec shape — not a content part of the message.
     rs_id = f"rs-{uuid.uuid4().hex[:24]}" if reasoning else None
@@ -1110,7 +1112,7 @@ def prewarm_object(req, prefilled: dict, response_id: str) -> dict:
 
 async def fold_response_choice(rnd: Round, body: ResponsesBody, tok) -> None:
     """Drive one choice's round to its end, folding the encoder's events into ``body``."""
-    enc, events = rnd.encoder, rnd.events
+    enc, events = rnd.encoder, cast(Any, rnd.events)
     try:
         async for ev in events:
             for event in enc.feed(ev, events.state):

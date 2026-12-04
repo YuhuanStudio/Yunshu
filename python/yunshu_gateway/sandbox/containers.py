@@ -7,6 +7,7 @@ extend its own lifetime. Ids are validated before they touch a path.
 
 from __future__ import annotations
 
+import builtins
 import contextlib
 import json
 import os
@@ -268,7 +269,7 @@ class ContainerManager:
             self._sizes[cid] = _dir_size(self.root / cid)
         return self._sizes[cid]
 
-    def rescan(self, names: list[str] | None = None) -> None:
+    def rescan(self, names: builtins.list[str] | None = None) -> None:
         """Walk the containers' trees (all live ones by default) and replace the counters."""
         if names is None:
             names = [
@@ -283,7 +284,7 @@ class ContainerManager:
                     self._sizes[n] = v
             self._last_rescan = time.monotonic()
 
-    def _rescan_later(self, names: list[str]) -> None:
+    def _rescan_later(self, names: builtins.list[str]) -> None:
         """At most one background walk at a time, at most one per ``rescan_s``."""
         if self._rescanning or time.monotonic() - self._last_rescan < self.rescan_s:
             return

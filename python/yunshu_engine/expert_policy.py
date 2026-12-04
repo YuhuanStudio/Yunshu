@@ -228,7 +228,7 @@ def alias_nearest(rows: np.ndarray, keep: list[int]) -> np.ndarray:
     cosine similarity with its own (experts the router sends the same inputs to are the best stand-ins that need no
     training and no extra weights). ``YUNSHU_ESTREAM_PRUNE_MODE=alias``."""
     n = rows.shape[0]
-    unit = rows.astype(np.float32)
+    unit: np.ndarray = rows.astype(np.float32)
     unit = unit / np.maximum(np.linalg.norm(unit, axis=1, keepdims=True), 1e-12)
     out = np.arange(n, dtype=np.int32)
     gone = np.setdiff1d(np.arange(n), np.asarray(keep, dtype=np.int64))

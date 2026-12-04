@@ -55,6 +55,7 @@ and scales directly and dequantizes in registers — K/V traffic ~0.53x of bf16.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import cast
 
 import mlx.core as mx
 
@@ -567,7 +568,7 @@ def _kernel(name: str):
 
 
 _WORK: dict = {}
-_TILE_READY: list = []
+_TILE_READY: list[bool] = []
 
 
 def tile_ready() -> bool:
@@ -931,7 +932,7 @@ def _attend(
     wl = (tile or use_kp) and row_lengths is not None
     if wl:
         work, wstart, nslot = _work_list(
-            tuple(int(n) for n in row_lengths), T, nc, tile
+            tuple(int(n) for n in cast(Sequence[int], row_lengths)), T, nc, tile
         )
     else:
         # dense launch: every (bt, chunk < NC); slot bt * NC + c
@@ -949,9 +950,9 @@ def _attend(
         inputs = [
             queries,
             keys,
-            mx.contiguous(k_scales.astype(mx.float16)),
+            mx.contiguous(cast(mx.array, k_scales).astype(mx.float16)),
             values,
-            mx.contiguous(v_scales.astype(mx.float16)),
+            mx.contiguous(cast(mx.array, v_scales).astype(mx.float16)),
             lengths,
             slots,
             scale_arr,
@@ -1002,14 +1003,14 @@ def _attend(
             output_shapes=out_shapes,
             output_dtypes=[mx.float32, mx.float32, mx.float32],
         )
-    return _kernel("merge_f16" if f16 else "merge")(
+    return cast(mx.array, _kernel("merge_f16" if f16 else "merge")(
         inputs=[po, pm, pl, lengths, wstart],
         template=[("D", D), ("T", T), ("H", H), ("NC", nc), ("CK", CHUNK)],
         grid=(32, B * T * H, 1),
         threadgroup=(32, 1, 1),
         output_shapes=[(B, H, T, D)],
         output_dtypes=[mx.float16 if f16 else mx.bfloat16],
-    )[0]
+    )[0])
 
 
 # One threadgroup of 32 lanes per 32-dim group: the group's max |x| by one

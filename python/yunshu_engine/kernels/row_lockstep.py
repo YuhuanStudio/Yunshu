@@ -17,7 +17,7 @@ from __future__ import annotations
 import contextvars
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -243,7 +243,7 @@ def _one_row(module: Any, x: mx.array) -> mx.array:
     x2 = x.reshape(1, -1)
     if "bias" in module:
         return mx.addmm(module["bias"], x2, module.weight.T)
-    return x2 @ module.weight.T
+    return cast(mx.array, x2 @ module.weight.T)
 
 
 class _ModuleCall:
@@ -298,8 +298,8 @@ class _Lockstep:
             self.glets.append(g)
         self.owners = {id(g) for g in self.glets}
         self.parked: dict[
-            int, tuple[int, Any, mx.array]
-        ] = {}  # row -> (weight id, module, x)
+            int, tuple[int, Any, Any, int]
+        ] = {}  # row -> (weight id, module, payload, positions)
 
     def _body(self, i: int, fn: Callable[[], Any]) -> Callable[..., None]:
         def run(*_first: Any) -> None:
@@ -311,7 +311,7 @@ class _Lockstep:
         return id(greenlet.getcurrent()) in self.owners
 
     def park(self, module: Any, weight: Any, x: Any, n: int) -> mx.array:
-        return self.main.switch((id(weight), module, x, n))  # n: the positions of x, counted once here  # type: ignore[no-any-return]
+        return cast(mx.array, self.main.switch((id(weight), module, x, n)))  # n: the positions of x, counted once here
 
     def park_key(self, key: Any, module: Any, payload: Any) -> Any:
         return self.main.switch((key, module, payload, 0))
@@ -399,10 +399,10 @@ class _Lockstep:
                 if isinstance(self.parked[group[0]][2], tuple):
                     for lo in range(0, len(group), MAX_ROWS):
                         part = group[lo : lo + MAX_ROWS]
-                        ys = self._switch_part(w, part)
+                        part_out = self._switch_part(w, part)
                         for j, k in enumerate(part):
                             self.parked.pop(k)
-                            self._advance(k, ys[j : j + 1])
+                            self._advance(k, part_out[j : j + 1])
                     continue
                 for part in self._position_parts(group):
                     sizes = [self.parked[k][3] for k in part]

@@ -9,7 +9,7 @@ and returns a handle whose ``restore`` puts the original modules back.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import mlx.nn as nn
 
@@ -132,7 +132,7 @@ class BlockedAttention(_Wrapper):
             and "position_ids" not in kw
             and _positions_follow_cache(self._wrapped)
         ):
-            args, kw = args[:2], {**kw, "position_ids": args[2]}
+            args, kw = args[:2], {**kw, "position_ids": cast(Any, args)[2]}
         if block is not None and kw and not _takes_keywords(block, kw):
             args_fit = False  # the layer passes keywords (position_ids ...) the block's native call does not take
         else:
@@ -249,5 +249,5 @@ def install_mlp(layers: list, bound: Any) -> InstalledMLP:
             continue
         original = layer.mlp
         layer.mlp = BlockedMLP(bind.unwrapped(original), bound, i)
-        handle.swaps.append((layer, original))
+        cast(Any, handle.swaps).append((layer, original))
     return handle

@@ -22,6 +22,8 @@ Used for every 5/6/8-bit projection when projections are packed (see
 
 from __future__ import annotations
 
+from typing import cast
+
 import mlx.core as mx
 import mlx.nn as nn
 
@@ -75,7 +77,7 @@ class IntCodeLinear(nn.Module):
         self.scales = linear.scales
         self.biases = linear.biases
         # Group-major (scale, bias) bf16 pairs: (K/64, N, 2).
-        self.lane_sbt = lane_qmm.pack_scales(linear.scales, linear.biases)
+        self.lane_sbt = lane_qmm.pack_scales(linear.scales, cast(mx.array, linear.biases))
         self.freeze()
 
     def _extra_repr(self) -> str:
@@ -112,5 +114,5 @@ class IntCodeLinear(nn.Module):
         return (
             mx.take(self.weight, ids, axis=0),
             mx.take(self.scales, ids, axis=0),
-            mx.take(self.biases, ids, axis=0),
+            mx.take(cast(mx.array, self.biases), ids, axis=0),
         )

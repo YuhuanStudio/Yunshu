@@ -39,7 +39,7 @@ class ConversationItem:
         self.output = output
 
     def to_dict(self) -> dict:
-        d = {"id": self.item_id, "type": self.item_type, "status": self.status}
+        d: dict = {"id": self.item_id, "type": self.item_type, "status": self.status}
         if self.role:
             d["role"] = self.role
         if self.content:

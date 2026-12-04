@@ -189,7 +189,7 @@ class RealtimeSession:
         # LSTM/context state + a leftover buffer of resampled-16k float32 samples
         # not yet forming a full Silero window. Reset on buffer clear/commit.
         self._silero_state = None
-        self._silero_leftover = None  # np.ndarray | None
+        self._silero_leftover: Any = None  # np.ndarray | None
         # Track whether the active response includes audio modality
         self._active_modalities: list[str] = []
         # (self-audit): lifecycle bookkeeping for the active response.
@@ -1066,8 +1066,8 @@ class RealtimeSession:
         )
         if self._key_id:
             self._active_response.add_done_callback(lambda _t: self._settle_key())
-        self._active_response._response_id = response_id
-        self._active_response._item_id = item_id
+        cast(Any, self._active_response)._response_id = response_id
+        cast(Any, self._active_response)._item_id = item_id
         self._active_modalities = modalities
 
     def _parse_tool_calls(self, text: str, tools) -> tuple[list, str]:
@@ -2437,7 +2437,7 @@ class RealtimeSession:
                         if isinstance(result, bytes | bytearray):
                             audio_data = result
                         else:
-                            audio_data = getattr(result, "audio", None)
+                            audio_data = cast(Any, getattr(result, "audio", None))
                             if audio_data is None and isinstance(result, dict):
                                 audio_data = result.get("audio")
                         if audio_data is not None:
@@ -3171,7 +3171,7 @@ class RealtimeSession:
         Realtime feature, e.g. "answer in one word" for just this turn) instead
         of always using the session-level instructions.
         """
-        messages = []
+        messages: list[dict[str, Any]] = []
         # Prepend instructions as system message — per-response override wins.
         session_cfg = getattr(self, "session", None)
         _instr = instructions_override

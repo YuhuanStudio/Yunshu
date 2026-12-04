@@ -46,7 +46,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from yunshu_engine import settings
 from yunshu_engine.engine_clock import busy_sink
@@ -844,7 +844,7 @@ def note_ignored(req: Any, fields: tuple[str, ...]) -> None:
         return
     from yunshu_engine.request_tracker import current_request_info
 
-    info = current_request_info.get()
+    info = cast(RequestInfo | None, current_request_info.get())
     if info is not None:
         info.ignored_fields = names
 
@@ -860,7 +860,7 @@ def reserve_quota(max_tokens: int | None) -> None:
     when the request ends. 429 when the key has no room. A no-op without a key or a token quota."""
     from yunshu_engine.request_tracker import current_request_info
 
-    info = current_request_info.get()
+    info = cast(RequestInfo | None, current_request_info.get())
     key_id = (info.scope_state or {}).get("api_key_id") if info is not None else None
     if info is None or not key_id or info.quota_reserved or not max_tokens:
         return
@@ -1045,13 +1045,13 @@ def _stamp_usage(info: RequestInfo, kind: str, obj: dict, usage: dict) -> dict:
     the usage), inside the usage object for Messages / Responses (extra fields there are
     tolerated by the SDK models). Returns the stats."""
     if "x_yunshu" in (obj if kind == "chat" else usage):
-        return (obj if kind == "chat" else usage)["x_yunshu"]  # stamped upstream
+        return cast(dict, (obj if kind == "chat" else usage)["x_yunshu"])  # stamped upstream
     if kind == "chat":
         info.usage = usage
         info.t_done = time.perf_counter()
         obj["x_yunshu"] = build_stats(info, usage)
         info.stats_sent = True
-        return obj["x_yunshu"]
+        return cast(dict, obj["x_yunshu"])
     norm = normalize_usage(usage)
     if info.stats is not None:
         norm.pop("prompt_tokens", None)  # the engine's own count is exact
@@ -1059,7 +1059,7 @@ def _stamp_usage(info: RequestInfo, kind: str, obj: dict, usage: dict) -> dict:
     info.t_done = time.perf_counter()
     usage["x_yunshu"] = build_stats(info, norm)
     info.stats_sent = True
-    return usage["x_yunshu"]
+    return cast(dict, usage["x_yunshu"])
 
 
 def stamp_body(info: RequestInfo, kind: str, obj: dict) -> dict:

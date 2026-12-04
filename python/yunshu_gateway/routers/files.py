@@ -7,7 +7,7 @@ does, so that header picks the schema. One local store backs both.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -112,7 +112,7 @@ async def create_file(request: Request):
             store.put,
             data,
             upload.filename or "file",
-            purpose or "user_data",
+            cast(str, purpose or "user_data"),
             upload.content_type,
             expires_after,
             owner=_actor(request)[0],

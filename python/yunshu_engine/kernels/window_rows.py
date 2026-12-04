@@ -230,9 +230,9 @@ def mark(language_model: Any) -> int:
                 n += 1
                 break
         else:
-            for base in switch:
-                if isinstance(module, base):
-                    _own_call(module, base, _SwitchRows, "__call__")
+            for sbase in switch:
+                if isinstance(module, sbase):
+                    _own_call(module, sbase, _SwitchRows, "__call__")
                     break
     return n
 

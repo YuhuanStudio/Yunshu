@@ -379,8 +379,8 @@ class SpeedStages(StageHost):
         spec_file = self.dir / f"{key}.spec.json"
         spec_file.write_text(json.dumps(spec, indent=1))
         tree = self.queue_tree()
-        if why := harness_refusal(tree, spec_file):
-            raise InfraError(why)  # at plan time, not hours later in the speed job (fixpath6: ValueError decode_ctx)
+        if refusal := harness_refusal(tree, spec_file):
+            raise InfraError(refusal)  # at plan time, not hours later in the speed job (fixpath6: ValueError decode_ctx)
         argv = [
             "env",
             f"PYTHONPATH={tree / 'python'}:{tree}",

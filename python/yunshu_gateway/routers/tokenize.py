@@ -191,7 +191,7 @@ async def tokenize(req: TokenizeRequest, request: Request):
     else:
         prompts = req.prompt if isinstance(req.prompt, list) else [req.prompt]
         add = True if req.add_special_tokens is None else req.add_special_tokens
-        batches = [_encode(tokenizer, p, add) for p in prompts]
+        batches = [_encode(tokenizer, cast(str, p), add) for p in prompts]
         single = not isinstance(req.prompt, list)
     max_len = _resolve_context_limit(registry, model) if model else 0
     if not max_len:

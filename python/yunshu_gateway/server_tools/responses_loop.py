@@ -102,7 +102,7 @@ async def engine_round(req, request) -> RoundStream:
                 yield d
 
     kept = with_sse_keepalive(
-        source(), http_request=request, cancel_event=rnd.meta.cancel_event
+        source(), http_request=request, cancel_event=cast(Any, rnd.meta).cancel_event
     )
     return RoundStream(kept, rnd=rnd)
 

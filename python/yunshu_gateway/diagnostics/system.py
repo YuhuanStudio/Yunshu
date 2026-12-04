@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import platform
 import sys
+from typing import Any, cast
 
 from .common import Check, _pkg, _sysctl, _vkey
 
@@ -92,14 +93,14 @@ def check_mlx() -> tuple[list[Check], dict]:
             Check(
                 "mlx",
                 "fail",
-                f"MLX {mx.__version__}, Metal not available",
+                f"MLX {cast(Any, mx).__version__}, Metal not available",
                 "Run on the Mac itself (not in a VM or a sandbox without GPU access).",
             )
         ], info
     with contextlib.suppress(Exception):
         info = dict(mx.device_info())
     device = info.get("device_name", "GPU")
-    checks = [Check("mlx", "ok", f"MLX {mx.__version__} on {device} (Metal)")]
+    checks = [Check("mlx", "ok", f"MLX {cast(Any, mx).__version__} on {device} (Metal)")]
     vlm = _pkg("mlx-vlm")
     lm = _pkg("mlx-lm")
     checks.append(

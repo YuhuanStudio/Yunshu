@@ -2659,7 +2659,7 @@ class YunshuAPCManager(APCManager):
         if not cuts:
             return False
         n = len(token_ids) if n is None else n
-        return cuts.get(self._tail_key(token_ids, n)) == n
+        return cast(bool, cuts.get(self._tail_key(token_ids, n)) == n)
 
     def has_tail_cut_length(self, n: int) -> bool:
         return n in self.__dict__.get("_tail_cuts", {}).values()
@@ -3231,7 +3231,7 @@ class YunshuAPCManager(APCManager):
             ready = super().prepare_prefill(reserve_bytes)
         finally:
             _ADMISSION.reset(token)
-        return ready or super().prepare_prefill(reserve_bytes)
+        return cast(bool, ready or super().prepare_prefill(reserve_bytes))
 
     def _memory_headroom(self) -> int:
         memo = getattr(self, "_headroom_memo", None)

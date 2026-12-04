@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any, cast
 
 from yunshu_engine import settings
 
@@ -18,7 +19,7 @@ logger = logging.getLogger(__name__)
 # growth/DoS vector (the 36GB-Mac SIGABRT class). Default ~10MB ≈ 3.5 min @ 24kHz/16-bit
 # — generous for a real utterance, bounded against runaway. Configurable.
 def _max_input_audio_bytes() -> int:
-    return settings.get("YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES")
+    return cast(int, settings.get("YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES"))
 
 
 _OPENAI_STD_VOICES = {
@@ -78,7 +79,7 @@ def _max_conversation_items() -> int:
     # assistant (+ function_call) items and _build_messages replays the WHOLE history into
     # every prompt, so a client flooding conversation.item.create grows RSS without bound and
     # balloons per-prompt cost. Keep the most recent N (oldest evicted, see Conversation.add_item).
-    return settings.get("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS")
+    return cast(int, settings.get("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS"))
 
 
 # ── Session model ──
@@ -284,7 +285,7 @@ class SessionConfig:
             ):
                 return None, "modalities must be a non-empty list of text / audio"
         elif key == "max_response_output_tokens":
-            sentinel = object()
+            sentinel: Any = object()
             coerced = _coerce_max_response_tokens(value, sentinel)
             if coerced is sentinel:
                 return None, "max_response_output_tokens must be an integer or 'inf'"

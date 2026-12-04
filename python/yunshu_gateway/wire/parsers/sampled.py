@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from ..request import CanonicalRequest
 
@@ -26,6 +26,6 @@ def parse(
     fields.setdefault("priority", 0)  # the engine's own default; None is not a priority
     return CanonicalRequest(
         max_tokens=max_tokens,
-        **{k: sampling.get(k) for k in SAMPLING_KEYS},
+        **{k: cast(Any, sampling.get(k)) for k in SAMPLING_KEYS},
         **fields,
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from typing import Any
 
 from .. import REPO_ROOT
 from . import ResultStore
@@ -31,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     a = ap.parse_args(argv)
     st = ResultStore(a.root)
-    counts = st.backfill(REPO_ROOT)
+    counts: dict[str, Any] = st.backfill(REPO_ROOT)
     if a.retro:
         from pathlib import Path
 

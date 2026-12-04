@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import tempfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
@@ -184,7 +184,7 @@ def _resolve_loaded_model_id(manager, requested: str) -> str | None:
         if not entry.is_loaded:
             continue
         if entry.model_id == requested or entry.model_id.lower() == requested_lower:
-            return entry.model_id
+            return cast(str | None, entry.model_id)
     return None
 
 
@@ -978,20 +978,28 @@ async def create_transcription(
         resp.setdefault("duration", 0.0)
         # pad segments to the full OpenAI verbose_json segment schema so strict
         # SDK consumers that read avg_logprob/no_speech_prob/tokens don't get a partial obj.
-        resp["segments"] = _normalize_verbose_segments(resp.get("segments"))
+        resp["segments"] = _normalize_verbose_segments(cast(list, resp.get("segments")))
         if "words" not in resp and result.get("words"):
             resp["words"] = result["words"]
     elif response_format == "text":
-        return Response(content=result.get("text", ""), media_type="text/plain")
+        return cast(
+            dict, Response(content=result.get("text", ""), media_type="text/plain")
+        )
     elif response_format == "srt":
-        return Response(
-            content=_format_srt(result.get("segments", [])),
-            media_type="text/plain",
+        return cast(
+            dict,
+            Response(
+                content=_format_srt(result.get("segments", [])),
+                media_type="text/plain",
+            ),
         )
     elif response_format == "vtt":
-        return Response(
-            content=_format_vtt(result.get("segments", [])),
-            media_type="text/vtt",
+        return cast(
+            dict,
+            Response(
+                content=_format_vtt(result.get("segments", [])),
+                media_type="text/vtt",
+            ),
         )
     return resp
 

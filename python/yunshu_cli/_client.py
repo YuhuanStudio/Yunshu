@@ -120,9 +120,10 @@ class Gateway:
         ``kw`` is what httpx takes for that verb (``json``, ``files``, ``data``)."""
         import httpx
 
-        verb = {"GET": httpx.get, "POST": httpx.post, "DELETE": httpx.delete}[method]
+        verbs: dict[str, Any] = {"GET": httpx.get, "POST": httpx.post, "DELETE": httpx.delete}
+        verb = verbs[method]
         try:
-            resp = verb(
+            resp: httpx.Response = verb(
                 f"{self.url}{path}",
                 headers=auth_headers(),
                 timeout=timeout or self.timeout,

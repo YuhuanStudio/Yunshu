@@ -21,6 +21,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import cast
 
 from . import cost, perop
 from . import trace_diff as td
@@ -617,7 +618,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     c.set_defaults(fn=capture_main)
     a = ap.parse_args(argv)
-    return a.fn(a)
+    return cast(int, a.fn(a))
 
 
 if __name__ == "__main__":

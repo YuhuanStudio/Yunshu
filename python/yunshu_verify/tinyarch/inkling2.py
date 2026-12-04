@@ -16,6 +16,7 @@ import re
 import shutil
 import struct
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 
@@ -109,7 +110,7 @@ def _slice(
     for d in shape:
         n *= d
     f.seek(base + begin)
-    return f.read(n)
+    return cast(bytes, f.read(n))
 
 
 def build(profile: dict, out: Path) -> dict:
@@ -131,8 +132,8 @@ def build(profile: dict, out: Path) -> dict:
     shards = sorted(src.glob("model*.safetensors"))
     entries: list[tuple[str, dict, Path, int]] = []
     for shard in shards:
-        header, base = _read_header(shard)
-        for key, info in header.items():
+        shard_header, base = _read_header(shard)
+        for key, info in shard_header.items():
             if key != "__metadata__" and keep(key):
                 entries.append((key, info, shard, base))
     entries.sort(key=lambda e: e[0])

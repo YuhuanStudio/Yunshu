@@ -303,7 +303,7 @@ def inject_tool_system_prompt(
     tool_descriptions = []
     for tool in tools:
         func = tool.function
-        desc = {
+        desc: dict[str, Any] = {
             "name": func.name,
             "description": func.description or "",
         }

@@ -23,6 +23,7 @@ import re
 import uuid
 from decimal import Decimal
 from threading import Event
+from typing import cast
 
 from .conversations_store import ConversationError
 from .evals_grading import render
@@ -38,7 +39,7 @@ def choice_letter(response: str, letters: str = "ABCD") -> str:
     replaced read it as A)."""
     upper = response.strip().upper()
     pattern = re.escape(letters)
-    matches = re.findall(r"(?:answer\s*(?:is|:)\s*)([" + pattern + r"])\b", upper)
+    matches: list[str] = re.findall(r"(?:answer\s*(?:is|:)\s*)([" + pattern + r"])\b", upper)
     if matches:
         return matches[-1]
     text = response.strip()
@@ -85,7 +86,7 @@ def _as_list(value) -> list[str]:
 
 def code_of(response: str) -> str:
     """The last fenced code block of the reply (indentation kept), else its non-comment lines."""
-    blocks = re.findall(r"```(?:python)?\s*\n(.*?)```", response, re.DOTALL)
+    blocks: list[str] = re.findall(r"```(?:python)?\s*\n(.*?)```", response, re.DOTALL)
     if blocks:
         return (
             blocks[-1].strip("\n").rstrip()
@@ -193,7 +194,7 @@ def validate(g: dict, invalid) -> None:
         "last_number": ("reference",),
         "contains_any": ("references",),
         "python_tests": ("tests", "entry_point"),
-    }[extract]
+    }[cast(str, extract)]
     for key in need:
         if not isinstance(g.get(key), str):
             invalid(f"yunshu.answer_match {extract} requires a string {key}")

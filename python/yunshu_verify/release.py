@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import coverage as cov
 from . import queue, runner
@@ -191,7 +191,7 @@ def state_path(root: Path, tree: str) -> Path:
 
 def read_state(path: Path) -> dict[str, Any]:
     try:
-        return json.loads(path.read_text())
+        return cast(dict[str, Any], json.loads(path.read_text()))
     except (OSError, ValueError):
         return {"jobs": {}}
 

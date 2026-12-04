@@ -13,7 +13,7 @@ The recurrent state has no key buffers: it lives on the ragged ``Slots`` as ``ca
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Self, cast
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -63,7 +63,7 @@ class GDNWindowRecurrence:
 
         if not _REPLAY_PROVIDERS or not all(point() for point in _REPLAY_PROVIDERS):
             return False
-        gdn_verify_fused.apply_arrays_cache_replay_patch()
+        cast(Any, gdn_verify_fused).apply_arrays_cache_replay_patch()
         return True
 
     @staticmethod
@@ -108,7 +108,7 @@ class GDNWindowRecurrence:
                 buf[i] = mx.concatenate(
                     [buf[i], mx.zeros((grow, *buf[i].shape[1:]), buf[i].dtype)]
                 )
-        return buf
+        return cast(list[Any], buf)
 
     def seed(self, cache: Any, slot: int, conv: mx.array, state: mx.array) -> None:
         """Put one row's ``[1, K-1, conv_dim]`` conv state and ``[1, Hv, Dv, Dk]`` recurrent state in ``slot``."""
@@ -173,7 +173,7 @@ class GDNWindowRecurrence:
             buf[1] = _put(buf[1], slot, new_state.astype(buf[1].dtype))
             zr = z[lo:hi].reshape(1, T, -1, m.head_v_dim)
             outs.append(m.norm(out, zr).reshape(T, -1))
-        return lane(m.out_proj, mx.concatenate(outs, axis=0))
+        return cast(mx.array, lane(m.out_proj, mx.concatenate(outs, axis=0)))
 
     def __call__(self, x: mx.array, spans: Any, lane: Any, cache: Any) -> mx.array:
         return self.window(x, spans, lane, cache)

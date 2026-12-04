@@ -276,13 +276,13 @@ class HistoryStore:
                             for mid, v in per.items()
                         ],
                     )
-                    for dst, res, src in ((10, 10, 1), (60, 60, 10)):
-                        for b in sorted({int(t) // res * res for t, _ in model_samples}):
+                    for dst, dres, dsrc in ((10, 10, 1), (60, 60, 10)):
+                        for b in sorted({int(t) // dres * dres for t, _ in model_samples}):
                             db.execute(
                                 f"INSERT OR REPLACE INTO mm (res, t, model, requests, active, mem_gb) "
                                 f"SELECT {dst}, {int(b)}, model, AVG(requests), AVG(active), AVG(mem_gb) "
-                                f"FROM mm WHERE res = {src} AND t >= ? AND t < ? GROUP BY model",
-                                (b, b + res),
+                                f"FROM mm WHERE res = {dsrc} AND t >= ? AND t < ? GROUP BY model",
+                                (b, b + dres),
                             )
                 if requests:
                     cols = ", ".join(REQUEST_COLUMNS)

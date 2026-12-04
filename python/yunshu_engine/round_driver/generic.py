@@ -763,7 +763,7 @@ class GenericBatch(DecodeSet):
         from ..kernels import hc_tap
 
         names = [a for a in STATE_ATTRS if hasattr(self.lm, a)]
-        taps = {}  # row k -> the hyper-connection streams its forward recorded so far
+        taps: dict[int, Any] = {}  # row k -> the hyper-connection streams its forward recorded so far
         bank = getattr(self.lm, "row_adapters", None)
         selected: dict[int, str | None] = {}  # row k -> the LoRA adapter its forward selected (``row_adapter``)
         base_adapter = bank.current if bank is not None else None

@@ -614,7 +614,7 @@ async def _fold_choice(
     rnd: Round, json_schema: dict | str | None, body: ChatBody
 ) -> None:
     """Drive one choice's round to its end, folding the encoder's chunks into ``body``."""
-    enc, events = rnd.encoder, rnd.events
+    enc, events = rnd.encoder, cast(Any, rnd.events)
     try:
         async for ev in events:
             out = ev.output
@@ -797,7 +797,7 @@ def _open_chat_stream(
             return prompt_estimate
         if tok:
             try:
-                return engine.count_prompt_tokens(messages)
+                return cast(int, engine.count_prompt_tokens(messages))
             except Exception:
                 logger.debug("operation failed", exc_info=True)
         return 0
@@ -927,7 +927,7 @@ async def _stream_vlm_response_multi(
             tracker_id=f"{completion_id}-{i}",
             track_usage=False,
         )
-        enc, events = rnd.encoder, rnd.events
+        enc, events = rnd.encoder, cast(Any, rnd.events)
         try:
             async for ev in events:
                 for d in enc.feed(ev, events.state):
@@ -997,7 +997,7 @@ async def _stream_vlm_response_multi(
 
     try:
         async with contextlib.aclosing(
-            with_sse_keepalive(merged(), http_request=request, cancel_event=cancel_evt)
+            cast(Any, with_sse_keepalive(cast(Any, merged()), http_request=request, cancel_event=cancel_evt))
         ) as out:
             async for frame in out:
                 yield frame.encode("utf-8") if isinstance(frame, str) else frame
@@ -1022,7 +1022,7 @@ async def _stream_vlm_response(
         engine, messages, req, completion_id, json_schema, native_tools
     )
     enc, events = rnd.encoder, rnd.events
-    cancel_evt = rnd.meta.cancel_event
+    cancel_evt = cast(Any, rnd.meta).cancel_event
     done_emitted = False
 
     async def _token_source():
@@ -1046,8 +1046,11 @@ async def _stream_vlm_response(
 
     try:
         async with contextlib.aclosing(
-            with_sse_keepalive(
-                _token_source(), http_request=request, cancel_event=cancel_evt
+            cast(
+                Any,
+                with_sse_keepalive(
+                    _token_source(), http_request=request, cancel_event=cancel_evt
+                ),
             )
         ) as out:
             async for event in out:

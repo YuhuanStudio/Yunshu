@@ -17,6 +17,7 @@ import threading
 import time
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import cast
 
 try:
     import mlx.core as mx
@@ -24,7 +25,7 @@ try:
     HAS_MLX = True
 except ImportError:
     HAS_MLX = False
-    mx = None
+    mx = None  # type: ignore[assignment]  # mlx absent: the module name is bound to None, every use checks HAS_MLX
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +91,7 @@ def get_max_working_set_bytes() -> int:
         try:
             if mx.metal.is_available():
                 info = mx.device_info()
-                ws = info.get("max_recommended_working_set_size", 0)
+                ws = cast(int, info.get("max_recommended_working_set_size", 0))
                 if ws > 0:
                     return ws
         except Exception:
@@ -127,7 +128,7 @@ def get_mlx_device_name() -> str | None:
     if HAS_MLX:
         try:
             if mx.metal.is_available():
-                return mx.device_info().get("device_name")
+                return cast(str | None, mx.device_info().get("device_name"))
         except Exception:
             logger.debug("failed", exc_info=True)
     return None
@@ -151,7 +152,7 @@ def get_mlx_version() -> str:
 
         v = getattr(mlx.core, "__version__", None)
         if v:
-            return v
+            return cast(str, v)
     except Exception:
         logger.debug("mlx.core version detection failed", exc_info=True)
     try:
@@ -340,7 +341,7 @@ def is_mlx_available() -> bool:
         return False
 
 
-def format_bytes(b: int) -> str:
+def format_bytes(b: float) -> str:
     if b == 0:
         return "0 B"
     for unit in ("B", "KB", "MB", "GB", "TB"):

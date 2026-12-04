@@ -71,7 +71,7 @@ class MLAAttention:
     def bind(cls, module: Any, cfg: Any, index: int = 0) -> MLAAttention:
         indexed = None
         if getattr(module, "indexer", None) is not None:
-            kv_cls = registry.get("kv", "mla_latent_indexed")
+            kv_cls: Any = registry.get("kv", "mla_latent_indexed")
             if kv_cls is not None:
                 # the indexer keeps its own keys in the same Slots at layer index n_layers + index (the latent block
                 # owns cache.k[index]); the owner builds Slots with 2 * n_layers entries when any layer is indexed

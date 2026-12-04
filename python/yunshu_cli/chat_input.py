@@ -61,7 +61,7 @@ def make_reader(
         )
         return HTML(f" {session.model} · {think}{images} · Esc+Enter new line · /help ")
 
-    prompt = PromptSession(
+    prompt: PromptSession[str] = PromptSession(
         history=FileHistory(str(path)),
         completer=SlashCompleter(session),
         complete_while_typing=False,

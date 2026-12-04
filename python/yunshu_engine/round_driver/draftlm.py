@@ -64,7 +64,7 @@ class DraftLM:
             raise ValueError(
                 "the draft model's cache cannot trim (rotating / recurrent): it cannot serve as a drafter"
             )
-        return cache
+        return cast(list[Any], cache)
 
 
 class DraftLMDrafter(NgramDrafter):

@@ -187,7 +187,7 @@ class OmniEngine:
             return None
         from .batch_runner import TokenMaskProcessor
 
-        kw = {
+        kw: dict[str, Any] = {
             "suppress": ids,
             "min_tokens": 0,
             "ignore_eos": False,

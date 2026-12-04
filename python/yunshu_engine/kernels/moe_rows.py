@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 MAX_ROWS = 8
 SORT_AT = 64  # SwitchGLU sorts the routes of a call once indices.size reaches this (upstream constant)
 _SWAPS = ClassSwaps()
-_CLASSES: dict[type, type] = {}
+_CLASSES: dict[tuple[type, type], type] = {}
 _ACTIVE = {"rows": 0}  # rows of the batched call being run (0: none)
 STATS = {
     "calls": 0,

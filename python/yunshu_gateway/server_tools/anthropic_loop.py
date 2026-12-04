@@ -26,7 +26,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC
-from typing import Any
+from typing import Any, cast
 
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -109,7 +109,7 @@ async def engine_round(req, request) -> RoundStream:
             }
 
     kept = with_sse_keepalive(
-        source(), http_request=request, cancel_event=rnd.meta.cancel_event
+        source(), http_request=request, cancel_event=cast(Any, rnd.meta).cancel_event
     )
     return RoundStream(kept, rnd=rnd)
 
@@ -810,7 +810,7 @@ def _render_result_block(d: ServerToolDef, tool_id: str, out: ToolOutcome) -> di
                     "error_code": out.error_code or "unavailable",
                 },
             }
-        f = out.fetched
+        f = cast(Any, out.fetched)
         return {
             "type": "web_fetch_tool_result",
             "tool_use_id": tool_id,
@@ -969,7 +969,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
     out_index = 0
     started = False
     stop_reason = "end_turn"
-    stats = {"rounds": 0, "tools": [], "round_usage": []}
+    stats: dict[str, Any] = {"rounds": 0, "tools": [], "round_usage": []}
     msg_id = _new_id("msg_")
     paused = False
     inner_body = None  # the engine stream of the current round: closed on every exit so generation stops
@@ -1130,7 +1130,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                         d = rt.defs[cb["name"]]
                         sid = _new_id("mcptoolu_" if d.kind == "mcp" else "srvtoolu_")
                         if d.kind == "mcp":
-                            outb = {
+                            outb: dict[str, Any] = {
                                 "type": "mcp_tool_use",
                                 "id": sid,
                                 "name": d.tool_name,
@@ -1487,7 +1487,7 @@ class StreamError(Exception):
     def __init__(self, error: dict):
         super().__init__(error.get("message", "generation failed"))
         self.error = error
-        self.status = self.STATUS.get(error.get("type"), 500)
+        self.status = self.STATUS.get(cast(str, error.get("type")), 500)
 
 
 async def assemble_message(events: AsyncIterator[bytes]) -> dict:

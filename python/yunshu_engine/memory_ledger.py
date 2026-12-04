@@ -34,7 +34,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from . import settings
 from .idle_memory import IdleMemory
@@ -303,7 +303,7 @@ class MemoryLedger:
         return self._working_set()
 
     def ceiling_gb(self) -> float | None:
-        return settings.get("YUNSHU_MAX_MEMORY_GB")
+        return cast("float | None", settings.get("YUNSHU_MAX_MEMORY_GB"))
 
     def hard_limit_bytes(self) -> int | None:
         """What requests are kept under: the user's ceiling and the working set, whichever is lower."""

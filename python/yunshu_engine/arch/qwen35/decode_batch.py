@@ -142,7 +142,7 @@ class DecodeBatch(DecodeSet):
     def arrays(self) -> list[mx.array]:
         """Everything the batch keeps between steps (evaluated each step so no
         lazy graph carries over)."""
-        out = self.slots.arrays()
+        out: list[mx.array] = self.slots.arrays()
         out += [a for rows in self.state + self.conv for a in rows if a is not None]
         return out
 

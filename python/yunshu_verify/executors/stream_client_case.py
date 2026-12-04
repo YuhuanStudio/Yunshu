@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 from .. import expect as ex
 from ..spec import Cell
@@ -52,7 +53,7 @@ async def _drive(url: str, token: str | None, reqs: list, saved: dict) -> list[d
     out = []
     async with YunshuStream(url, token=token) as conn:
         for r in reqs:
-            events = []
+            events: list[Any] = []
 
             async def pump(r=r, events=events):
                 async for m in conn.request(

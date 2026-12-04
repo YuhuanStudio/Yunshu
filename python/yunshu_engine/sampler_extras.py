@@ -79,7 +79,7 @@ class DryProcessor:
         pen = {t: v for t, v in pen.items() if 0 <= t < vocab}
         if not pen:
             return logits
-        idx = mx.array(list(pen), dtype=mx.int32)
+        idx = mx.array(list(pen), dtype=mx.int32)  # type: ignore[assignment]  # the parameter idx is the DryIndex; this rebinds the name to the penalty index array
         vals = mx.array(list(pen.values()), dtype=mx.float32).astype(logits.dtype)
         return logits.at[..., idx].subtract(vals)
 

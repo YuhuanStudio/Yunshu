@@ -18,6 +18,8 @@ mic) uses a higher cut-off and a deeper expander.
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
 
 # type -> (high-pass cut-off Hz, expander depth (max attenuation, linear), margin over floor)
@@ -100,4 +102,4 @@ class NoiseReducer:
                 g0, g1, len(seg), dtype=np.float32
             )
             self._gain = g1
-        return np.clip(out, -32768, 32767).astype("<i2").tobytes()
+        return cast(bytes, np.clip(out, -32768, 32767).astype("<i2").tobytes())

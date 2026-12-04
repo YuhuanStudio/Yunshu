@@ -373,12 +373,12 @@ def _underpowered_cells(a) -> int | None:
         ]
         tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
         runs = scoreboard.load_runs(scoreboard.DEFAULT_RESULTS)
-        hist = scoreboard.cell_mde_history(runs, entry["id"])
-        under = scoreboard.underpowered(hist, names, tol) if "speed" in stages else {}
+        mde_hist = scoreboard.cell_mde_history(runs, entry["id"])
+        under = scoreboard.underpowered(mde_hist, names, tol) if "speed" in stages else {}
         long_under = {
             st: u
             for st in scoreboard.LONG_STAGES
-            if st in stages and (u := scoreboard.undecidable_long_stage(hist, st, tol))
+            if st in stages and (u := scoreboard.undecidable_long_stage(mde_hist, st, tol))
         }
     except (ValueError, KeyError, OSError):
         return None

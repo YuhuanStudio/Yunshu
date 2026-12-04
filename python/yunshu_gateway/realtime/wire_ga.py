@@ -15,7 +15,7 @@ Pure functions, no I/O: covered by tests/unit/test_realtime_ga.py.
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import Any, cast
 
 _FMT_TO_INTERNAL = {
     "audio/pcm": "pcm16",
@@ -41,7 +41,7 @@ def wants_beta(headers: Any) -> bool:
 
 def _fmt_to_internal(fmt: Any) -> str | None:
     if isinstance(fmt, dict):
-        return _FMT_TO_INTERNAL.get(fmt.get("type"))
+        return _FMT_TO_INTERNAL.get(cast(str, fmt.get("type")))
     if isinstance(fmt, str):
         return fmt
     return None

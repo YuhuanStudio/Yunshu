@@ -28,7 +28,7 @@ import contextvars
 import functools
 import inspect
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 # Engines (by id) whose request this task already passed through the ledger: a decorated entry point that calls another one
 # (``generate`` -> ``generate_image``) is admitted once, not twice against its own lease.
@@ -42,6 +42,10 @@ class ActiveRequestMixin:
     ``has_active_requests()`` the ModelManager probes. The state is created in
     ``__new__`` so it exists however the instance was built (``__init__`` need not
     cooperate, ``Cls.__new__(Cls)`` in a test is fine)."""
+
+    if TYPE_CHECKING:
+        _active_lock: threading.Lock
+        _active_count: int
 
     def __new__(cls, *args, **kwargs):
         self = super().__new__(cls)

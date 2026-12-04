@@ -255,11 +255,6 @@ class ResponsesRequest(RequestCommon):
     # (``"disabled"``, the default, answers 400); ``max_tool_calls`` caps the function
     # calls of one response; the rest are echoed on the Response object.
     truncation: Literal["auto", "disabled"] | None = None
-    max_tool_calls: int | None = Field(default=None, ge=1)
-    include: list[str] | None = None
-    conversation: str | dict | None = None
-    service_tier: str | None = None
-    prompt_cache_key: str | None = None
     prompt_cache_retention: str | None = None
     prompt_cache_options: dict | None = None
     safety_identifier: str | None = None

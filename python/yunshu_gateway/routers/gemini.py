@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -92,7 +92,7 @@ async def post_model_action(target: str, request: Request):
                 if done is None:
                     return Response(status_code=499)
             finally:
-                await events.aclose()
+                await cast(Any, events).aclose()
                 await rnd.aclose()
             return JSONResponse(
                 enc.body(done, model, include_thoughts=opts.include_thoughts)
@@ -203,7 +203,7 @@ async def _embed(action: str, body: dict, model: str, request: Request):
     if action == "embedContent":
         reqs = [body]
     else:
-        reqs = body.get("requests")
+        reqs = cast(list, body.get("requests"))
         if not isinstance(reqs, list) or not reqs:
             raise GeminiRequestError("requests is required")
     items = [
@@ -259,7 +259,7 @@ def _model_resource(item: dict) -> dict:
 async def _models(request: Request) -> list[dict]:
     from .models import list_models
 
-    return (await list_models(request)).get("data", [])
+    return cast(list, (await list_models(request)).get("data", []))
 
 
 @router.get("/models")

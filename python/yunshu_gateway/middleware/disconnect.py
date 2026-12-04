@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from typing import cast
 
 SCOPE_KEY = "yunshu.client_gone"
 
@@ -75,4 +76,4 @@ async def client_disconnected(http_request) -> bool:
     gone = http_request.scope.get(SCOPE_KEY)
     if gone is not None and gone.is_set():
         return True
-    return await http_request.is_disconnected()
+    return cast(bool, await http_request.is_disconnected())

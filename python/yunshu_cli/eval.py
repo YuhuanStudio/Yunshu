@@ -262,7 +262,7 @@ def _wait(gw: Gateway, eid: str, rid: str, label: str, total: int) -> dict:
     ) as progress:
         task = progress.add_task(label, total=total)
         while True:
-            run = gw.get(f"/v1/evals/{eid}/runs/{rid}")
+            run: dict[Any, Any] = gw.get(f"/v1/evals/{eid}/runs/{rid}")
             counts = run.get("result_counts") or {}
             progress.update(task, completed=counts.get("total", 0))
             if run["status"] not in ("queued", "in_progress"):

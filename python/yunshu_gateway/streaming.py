@@ -501,7 +501,7 @@ def format_openai_chunk(
     """Format a single SSE chunk in OpenAI Chat Completions format."""
     # OpenAI spec: first (role-only) chunk sends content: null, not content: ""
     if include_role and not delta_content:
-        delta = {"content": None}
+        delta: dict[str, Any] = {"content": None}
     else:
         delta = {"content": delta_content}
     if include_role:

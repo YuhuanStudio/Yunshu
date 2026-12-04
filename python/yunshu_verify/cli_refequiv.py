@@ -6,6 +6,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 from . import (
     REPO_ROOT,
@@ -322,7 +323,7 @@ def cmd_contracts(a) -> int:
     from .refequiv.runner import serial_needed, streamed_footprint  # noqa: F401
 
     path = REPO_ROOT / "docs" / "reports" / "BLOCK_CONTRACTS.json"
-    doc = ct.load(path) if path.exists() else {"schema": ct.SCHEMA, "rows": {}}
+    doc: dict[str, Any] = ct.load(path) if path.exists() else {"schema": ct.SCHEMA, "rows": {}}
     wanted = [(m, mode) for m, mode in ct.ROWS if not a.model or m in a.model]
     if not wanted:
         print(f"contracts: no row for {a.model}; rows: {sorted({m for m, _ in ct.ROWS})}", file=sys.stderr)
@@ -338,7 +339,7 @@ def cmd_contracts(a) -> int:
     outdir = Path(a.results or default_root()) / "contracts" / arm.commit[:8]
     outdir.mkdir(parents=True, exist_ok=True)
     g = Gpuq()
-    jobs = []
+    jobs: list[tuple[str, str, str | None, Path]] = []
     for mid, mode in wanted:
         if a.harvest:  # captures a finished job already wrote (its submitting command died): read, never resubmit
             jobs.append((mid, mode, None, outdir / f"{mid}-{mode}.json"))
@@ -352,7 +353,7 @@ def cmd_contracts(a) -> int:
         out = outdir / f"{mid}-{mode}.json"
         out.unlink(missing_ok=True)
         argv = [sys.executable, "-m", "yunshu_verify.refequiv.contracts", "--tree", str(arm.path), "--model", str(model_dir), "--mode", mode, "--out", str(out)]
-        jid = g.submit(f"verify2-contracts-{mid}-{mode}-{arm.commit[:7]}", ["env", f"PYTHONPATH={queue.TREE}/python", *[f"{k}={v}" for k, v in env.items()], *argv],
+        jid: str | None = g.submit(f"verify2-contracts-{mid}-{mode}-{arm.commit[:7]}", ["env", f"PYTHONPATH={queue.TREE}/python", *[f"{k}={v}" for k, v in env.items()], *argv],
                        timeout_min=int(entry.get("refequiv_timeout_min") or 25), mem_gb=mem, priority=a.priority, quiet=True, supersede=True)  # fmt: skip
         print(f"contracts {mid} {mode}: gpuq job {jid}", flush=True)
         jobs.append((mid, mode, jid, out))

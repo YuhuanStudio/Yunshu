@@ -6,6 +6,7 @@ import logging
 import subprocess
 import time
 from functools import lru_cache
+from typing import cast
 
 from fastapi import APIRouter, Request
 
@@ -189,7 +190,7 @@ async def readiness(request: Request) -> dict:
         content["reason_code"] = load_error_code(load_error)
         if _may_see_detail(request):
             content["reason"] = load_error
-    return _JSONResponse(status_code=200 if ready else 503, content=content)
+    return cast(dict, _JSONResponse(status_code=200 if ready else 503, content=content))
 
 
 @router.get("/health/live")

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import wave
+from typing import cast
 
 # response_format -> (container format, codec)
 _TARGETS: dict[str, tuple[str, str]] = {
@@ -46,7 +47,10 @@ def encode_wav(wav_bytes: bytes, fmt: str) -> bytes:
     samples = np.frombuffer(pcm, dtype="<i2").reshape(1, -1)
     buf = io.BytesIO()
     with av.open(buf, "w", format=container_fmt) as out:
-        stream = out.add_stream(codec, rate=out_rate, layout=layout)
+        # every codec in _TARGETS is an audio codec, so add_stream returns an AudioStream
+        stream = cast(
+            "av.AudioStream", out.add_stream(codec, rate=out_rate, layout=layout)
+        )
         resampler = av.AudioResampler(
             format=stream.codec_context.format.name,
             layout=layout,

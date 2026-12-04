@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import threading
 from collections import OrderedDict
+from typing import cast
 
 from yunshu_engine import settings
 
@@ -119,4 +120,4 @@ def owns_stored(request, payload: dict) -> bool:
         return True
     if is_admin(request):
         return True
-    return owner == resolve_owner(request)
+    return cast(bool, owner == resolve_owner(request))

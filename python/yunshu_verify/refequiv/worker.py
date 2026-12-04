@@ -291,7 +291,7 @@ async def run(args) -> int:
                 stack_misses[0] += 1
             return _orig_stack(self, distinct, *a, **k)
 
-        _es.LayerArena.stack = _counting_stack
+        _es.LayerArena.stack = _counting_stack  # type: ignore[method-assign]  # runtime monkeypatch of the arena's stack method
     except (ImportError, AttributeError):
         pass
     probe.stack_misses = lambda: stack_misses[0]

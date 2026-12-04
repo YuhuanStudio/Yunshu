@@ -11,7 +11,7 @@ fused router + experts (``tf_hc_forward._moe``).
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Self, cast
 
 import mlx.core as mx
 
@@ -312,7 +312,7 @@ class PlainMLP:
         self.up, self.down = getattr(mlp, pair[0]), getattr(mlp, pair[1])
         own = next((getattr(mlp, n) for n in _ACT_CHILDREN if getattr(mlp, n, None) is not None), None)
         self.activation = activation
-        self._act = own if own is not None else dict(_activation_candidates()).get(activation or "")
+        self._act: Any = own if own is not None else dict(_activation_candidates()).get(activation or "")
 
     @property
     def probe_projection(self) -> Any:
@@ -335,7 +335,7 @@ class PlainMLP:
         raise ValueError("plain_mlp: no activation reproduces the module (its own function is not one of gelu / relu / relu2 / silu)")
 
     def native(self, x: mx.array) -> mx.array:
-        return self.down(self._act(self.up(x)))
+        return cast(mx.array, self.down(self._act(self.up(x))))
 
     def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
         raise NotImplementedError("plain_mlp: per-row native call only (the dense layer lists the kind as unproven)")
@@ -382,7 +382,7 @@ class GatedMLP:
         gate, up = (second, first) if swap else (first, second)
         self.gate, self.up, self.down = getattr(mlp, gate), getattr(mlp, up), getattr(mlp, down)
         self.activation = activation
-        self._act = dict(_gated_activations()).get(activation or "")
+        self._act: Any = dict(_gated_activations()).get(activation or "")
 
     @property
     def probe_projection(self) -> Any:
@@ -404,7 +404,7 @@ class GatedMLP:
         raise ValueError("gated_mlp: no (gate order, activation) reproduces the module")
 
     def native(self, x: mx.array) -> mx.array:
-        return self.down(self._act(self.gate(x), self.up(x)))
+        return cast(mx.array, self.down(self._act(self.gate(x), self.up(x))))
 
     def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
         raise NotImplementedError("gated_mlp: per-row native call only (the dense layer lists the kind as unproven)")

@@ -12,8 +12,9 @@ import hashlib
 import json
 import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
@@ -158,6 +159,21 @@ class _VLMTextPromptCache:
 
 
 class PromptMixin:
+    # Provided by Engine and the other mixins (declared for the type checker only; no attribute is created here).
+    _config: dict
+    _tokenizer: Any
+    _processor: Any
+    _text_prompt_cache: Any
+    _model_default_thinking: Any
+    _reasoning_markers: Callable[..., Any]
+    _native_video_for: Callable[..., bool]
+    tokenizer: Any
+
+    if TYPE_CHECKING:
+
+        @property
+        def model_name(self) -> str: ...
+
     def _default_enable_thinking(
         self, enable_thinking: bool | None, constrained: bool = False
     ) -> bool | None:
@@ -172,7 +188,7 @@ class PromptMixin:
         if enable_thinking is not None:
             return enable_thinking
         if getattr(self, "_model_default_thinking", None) is not None:
-            return self._model_default_thinking
+            return cast("bool | None", self._model_default_thinking)
         if constrained:
             return False
         t = registry.traits(self._config.get("model_type"), self.model_name)
@@ -763,7 +779,7 @@ class PromptMixin:
         cached = self._text_prompt_cache.get_template_text(cache_key)
         if cached is not None:
             logger.debug("VLM template cache hit: %d chars", len(cached))
-            return cached
+            return cast("str", cached)
 
         # The text path runs the family adapter (Qwen's template rejects a system message
         # after the first: coding agents send per-turn notes mid-conversation); the vision

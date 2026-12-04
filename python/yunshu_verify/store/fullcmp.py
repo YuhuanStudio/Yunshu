@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import statistics
 from pathlib import Path
+from typing import cast
 
 from .runs import _j, ingest_jobs
 
@@ -31,8 +32,8 @@ def _samples(part: dict) -> list[tuple[str, str, int | None, float]]:
     """(metric, unit, trial, value) of one measurement part."""
     kind = part.get("part")
     if kind == "decode":
-        ph = PHASE_ALIAS.get(part.get("phase"), part.get("phase"))
-        out = []
+        ph = PHASE_ALIAS.get(cast(str, part.get("phase")), part.get("phase"))
+        out: list[tuple[str, str, int | None, float]] = []
         if part.get("dec_tps") is not None:
             out.append((f"{ph}_dec_tps", "tok/s", None, float(part["dec_tps"])))
         if part.get("ttft_s") is not None:
@@ -110,7 +111,7 @@ def ingest_root(db, raw_root: Path, gpuq_dir: Path | None = None) -> dict[str, i
             counts["incomplete"] += 1
             continue
         counts["files"] += 1
-        counts["samples"] += got
+        counts["samples"] += cast(int, got)
     for rid, jid in db.execute(
         "SELECT DISTINCT run_id, job_id FROM fullcmp_samples WHERE job_id IS NOT NULL"
     ).fetchall():

@@ -25,7 +25,7 @@ def _as_dict(cfg: Any) -> dict:
 
 
 _CHECKPOINT_CONFIGS: dict[
-    int, tuple[Any, dict]
+    int, tuple[Any, dict | None]
 ] = {}  # id(model) -> (the model or a weak reference to it, text config)
 # keys an mlx-lm / mlx-vlm args class may drop that the probes must read from the checkpoint's own config.json
 _CHECKPOINT_KEYS = ("hidden_activation", "hidden_act")

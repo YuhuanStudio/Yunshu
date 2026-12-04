@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from ...realtime import session_config
 from ..request import CanonicalRequest
@@ -58,7 +58,7 @@ def parse(
         presence_penalty=smp["presence_penalty"],
         logit_bias=getattr(session, "logit_bias", None),
         **{
-            k: getattr(session, k, None)
+            k: cast(Any, getattr(session, k, None))
             for k in session_config.SessionConfig.EXTRA_SAMPLERS
         },
         enable_thinking=getattr(session, "enable_thinking", False),

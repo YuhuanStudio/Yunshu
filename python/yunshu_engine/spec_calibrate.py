@@ -15,7 +15,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
-from typing import Any
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ def cached_choice(model_path: str) -> str | None:
     from .kernels import gpu_probe
 
     try:
-        return gpu_probe.recall(cache_name(model_path))["choice"]
+        return cast("str | None", gpu_probe.recall(cache_name(model_path))["choice"])
     except (KeyError, TypeError, OSError, ValueError):
         return None
 

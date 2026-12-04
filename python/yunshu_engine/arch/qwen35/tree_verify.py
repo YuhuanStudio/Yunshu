@@ -694,14 +694,17 @@ def tree_attention(
     q_b = mx.pad(q_b, [(0, 0), (0, 0), (0, 7), (0, 0), (0, 0)]).reshape(
         w, hkv, 8 * g, d
     )
-    return _window_partials_and_merge(
-        mx.contiguous(q_b),
-        tail_k,
-        tail_v,
-        (po_a, pm_a, pl_a, starts_a),
-        rc,
-        scale_arr,
-        (h, w, d),
+    return cast(
+        mx.array,
+        _window_partials_and_merge(
+            mx.contiguous(q_b),
+            tail_k,
+            tail_v,
+            (po_a, pm_a, pl_a, starts_a),
+            rc,
+            scale_arr,
+            (h, w, d),
+        ),
     )
 
 

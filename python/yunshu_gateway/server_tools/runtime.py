@@ -19,7 +19,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
@@ -443,7 +443,7 @@ def explicit_tool_request(text: str, defs) -> str | None:
     plainly asks for a search or a fetch, the first round is steered to that tool (tool_choice) and every
     later round is free again. Requests that only declare the tool leave the choice to the model.
     """
-    names = {d.kind: d.fname for d in defs if d.kind in ("web_search", "web_fetch")}
+    names: dict[str, str] = {d.kind: d.fname for d in defs if d.kind in ("web_search", "web_fetch")}
     if "web_fetch" in names and _FETCH_ASK.search(text or ""):
         return names["web_fetch"]
     if "web_search" in names and _SEARCH_ASK.search(text or ""):
@@ -681,7 +681,7 @@ class ServerToolRuntime:
             )
         try:
             prov, res = await run_search(
-                q,
+                cast(str, q),
                 allowed_domains=d.spec.get("allowed_domains"),
                 blocked_domains=d.spec.get("blocked_domains"),
                 user_location=d.spec.get("user_location"),
@@ -701,7 +701,7 @@ class ServerToolRuntime:
             )
         return ToolOutcome(
             "web_search",
-            format_search_text(q, res),
+            format_search_text(cast(str, q), res),
             results=res,
             query=q,
             provider=prov,

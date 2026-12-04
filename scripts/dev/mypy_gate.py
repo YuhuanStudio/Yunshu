@@ -8,6 +8,11 @@ old key, fail the gate. Use ``--update`` to rewrite the baseline after paying
 debt down (never to absorb new errors).
 
 Run through ``uv run`` so local ``just lint`` and CI use the same mypy.
+
+The gate must pass in two envs: the CI env (``--extra vision --extra compression``)
+and a full-extras env (``--all-extras``). Optional libraries such as ``av`` are
+typed as ``Any`` when their extra is absent, so code that only type-checks against
+the full install (or the reverse) fails in one env and not the other.
 """
 
 from __future__ import annotations

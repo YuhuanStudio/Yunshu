@@ -28,6 +28,7 @@ import time
 import wave
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 CHAT_TOKENS = (
     3000  # a stream that outlasts the longest single interferer (~40 s at 70 tok/s)
@@ -527,7 +528,7 @@ def worker(
         from tokenizers import Tokenizer
 
         tok = Tokenizer.from_file(str(primary / "tokenizer.json"))
-        ctx = {
+        ctx: dict[str, Any] = {
             "ids": ids,
             "wav": wav_30s(),
             "tokenizer": tok,

@@ -313,7 +313,7 @@ def residency_plan(history: dict[str, dict], sigma: dict[str, dict], tol_pct: fl
         info.append((w, wall, sg))
 
     def per_residency() -> float:
-        return 2 * load_s + 2 * k * sum(wall for _, wall, _ in info)
+        return cast(float, 2 * load_s + 2 * k * sum(wall for _, wall, _ in info))
 
     def mde(r: int, sg: float) -> float:
         return t_crit(CONF, r - 1) * sg / math.sqrt(r)
@@ -324,7 +324,7 @@ def residency_plan(history: dict[str, dict], sigma: dict[str, dict], tol_pct: fl
     cap_r = max(RESIDENCY_MIN, min(RESIDENCY_MAX, int(RESIDENCY_BUDGET_CAP_S / (1.2 * per_residency())) // 2 * 2))
     need = next((r for r in range(RESIDENCY_MIN, RESIDENCY_MAX + 1, 2) if worst(r) <= tol_pct), None)
     underpowered = need is None or need > cap_r
-    residencies = cap_r if underpowered else need
+    residencies = cap_r if underpowered else cast(int, need)
     budget = round(1.2 * residencies * per_residency() + 120)
     mdes = {w.name: round(mde(residencies, sg), 2) for w, _, sg in info}
     line = (
@@ -407,7 +407,7 @@ def history_costs(ab_root: Path, model_id: str) -> dict[str, dict]:
 
 def mde_pct(cv_pct: float, n_per_arm: int) -> float:
     """The half width (percent) of a 95% interval on a difference of two arms' means from ``n_per_arm`` samples each of coefficient of variation ``cv_pct``."""
-    return 1.96 * cv_pct * (2.0 / max(1, n_per_arm)) ** 0.5
+    return cast(float, 1.96 * cv_pct * (2.0 / max(1, n_per_arm)) ** 0.5)
 
 
 def streamed_plan(history: dict[str, dict], tol_pct: float, sizes: list[int], *, allow_underpowered: bool = False) -> dict:
@@ -449,7 +449,7 @@ def streamed_plan(history: dict[str, dict], tol_pct: float, sizes: list[int], *,
     need = next((g for g in range(STREAM_MIN_GROUPS, STREAM_MAX_GROUPS + 1) if worst(g) <= tol_pct), None)
     capped = need is not None and 1.25 * cost(need) + 120 <= STREAM_BUDGET_CAP_S
     underpowered = not capped
-    groups = need if capped else STREAM_GROUPS_RUN
+    groups = cast(int, need) if capped else STREAM_GROUPS_RUN
     budget = min(STREAM_BUDGET_CAP_S, 1.25 * cost(groups) + 120)
     mdes = {w.name: round(cell_mde(cv, sg, groups), 2) for w, _, cv, sg in info}
     line = (
@@ -1301,13 +1301,13 @@ class Sampler:
         pipelines plain decode steps; a request option such as min_tokens turns it off). On a pipelinable model a single-stream sample with none is NotPipelined."""
         path = getattr(self, "log_path", None)
         mark = Path(path).stat().st_size if path and Path(path).exists() else None
-        r = fn(self.client, self.model, text, max_tokens)
+        r: dict[str, Any] = fn(self.client, self.model, text, max_tokens)
         if mark is None or getattr(self, "pipe_blind", False):
             return r
         burst = None
         t_end = time.monotonic() + PIPE_LOG_WAIT_S
         while True:
-            with Path(path).open("rb") as f:
+            with Path(cast(str, path)).open("rb") as f:
                 f.seek(mark)
                 text_new = f.read().decode("utf-8", "replace")
             new = idle_steps(text_new)
@@ -1638,16 +1638,16 @@ def run_chunk(
                     elif isinstance(exc, InfraSample):
                         run.infra.add(w.name)
     for name, by_arm in missed.items():
-        exc = next(iter(by_arm.values()))
+        miss_exc = next(iter(by_arm.values()))
         if len(by_arm) == 2:
             run.na.add(name)
-            run.failed[name] = f"both arms: {exc}"[:300]
+            run.failed[name] = f"both arms: {miss_exc}"[:300]
         elif "cand" in by_arm:
             run.cache_lost.add(name)
-            run.failed[name] = f"the candidate lost the warm cache, the base kept it: {exc}"[:300]
+            run.failed[name] = f"the candidate lost the warm cache, the base kept it: {miss_exc}"[:300]
         else:
             run.na.add(name)
-            run.failed[name] = f"only the base missed the warm cache (the candidate gained it): {exc}"[:300]
+            run.failed[name] = f"only the base missed the warm cache (the candidate gained it): {miss_exc}"[:300]
     for w in list(live):
         if w.name in run.failed:
             live.remove(w)

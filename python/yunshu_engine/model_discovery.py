@@ -11,7 +11,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +35,9 @@ def detect_model_type(model_path: Path) -> ModelType:
     """Detect model type using model_manager's dynamic detection."""
     from .arch.formats import engine_kind
 
-    return engine_kind.DISCOVERY_KIND_FOR_TYPE.get(
-        model_type_of(model_path).name, "llm"
+    return cast(
+        "ModelType",
+        engine_kind.DISCOVERY_KIND_FOR_TYPE.get(model_type_of(model_path).name, "llm"),
     )
 
 
@@ -50,7 +51,7 @@ def model_type_of(model_path: str | Path):  # -> model_manager.ModelType
 def model_type_name(model_path: Path) -> str:
     """The server's own detection as a ModelType name ("LLM", "VLM", ...), "UNKNOWN" when it fails on an odd folder."""
     try:
-        return model_type_of(model_path).name
+        return cast("str", model_type_of(model_path).name)
     except Exception:  # noqa: BLE001 - listing must not fail on one odd folder
         logger.debug("type detection failed for %s", model_path, exc_info=True)
         return "UNKNOWN"

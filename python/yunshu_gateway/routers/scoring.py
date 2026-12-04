@@ -9,7 +9,7 @@ import logging
 import math
 import time
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -595,7 +595,7 @@ async def create_rerank(req: RerankRequest, request: Request):
 
     note(model=req.model, docs=len(req.documents))
     # Truncate long text documents; {text/image} objects pass through untouched.
-    truncated_docs = []
+    truncated_docs: list[str | dict] = []
     for doc in req.documents:
         if isinstance(doc, str) and len(doc) > _MAX_DOCUMENT_LENGTH:
             logger.debug(
@@ -627,7 +627,7 @@ async def create_rerank(req: RerankRequest, request: Request):
     if isinstance(engine, (VLEmbeddingEngine, TextScoringEngine)) and getattr(
         engine, "is_reranker", False
     ):
-        return await _rerank_cross_encoder(req, engine, truncated_docs)
+        return await _rerank_cross_encoder(req, engine, cast(list[str], truncated_docs))
 
     if req.use_activation is not None:
         raise HTTPException(400, "use_activation requires a text cross-encoder")
@@ -646,8 +646,8 @@ async def create_rerank(req: RerankRequest, request: Request):
 
     try:
         # Compute normalized embeddings for query and documents
-        query_emb = (await get_embeddings(engine, [req.query]))[0]
-        doc_embs = await get_embeddings(engine, truncated_docs)
+        query_emb = (await get_embeddings(engine, [cast(str, req.query)]))[0]
+        doc_embs = await get_embeddings(engine, cast(list[str], truncated_docs))
     except MemoryError:
         logger.error("Rerank OOM", exc_info=True)
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
@@ -904,7 +904,10 @@ async def _get_hidden_states(
         )
 
     if hasattr(engine, "pool"):
-        return await engine_run_on_mlx(engine, engine.pool, texts, pooling_type)
+        return cast(
+            list[list[float]],
+            await engine_run_on_mlx(engine, engine.pool, texts, pooling_type),
+        )
 
     # Fallback: raw hidden state extraction with pooling
     return await fallback_embeddings(engine, texts, pooling_type, normalize=False)

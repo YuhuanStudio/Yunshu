@@ -15,6 +15,7 @@ import signal
 import sys
 import time
 from dataclasses import dataclass, field
+from typing import cast
 
 import psutil
 
@@ -100,7 +101,7 @@ def _tree(pid: int, created: float | None = None) -> list[psutil.Process]:
 
 def start_time(pid: int) -> float | None:
     try:
-        return psutil.Process(pid).create_time()
+        return cast(float, psutil.Process(pid).create_time())
     except psutil.Error:
         return None
 

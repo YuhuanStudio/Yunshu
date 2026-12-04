@@ -10,6 +10,8 @@ or enumerate active request metadata.
 """
 
 
+from typing import cast
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
@@ -113,7 +115,7 @@ async def list_active_generations(request: Request):
             a
             for a in active
             if (lambda o: o is None or o == actor)(
-                tracker.get_owner(a.get("request_id"))
+                tracker.get_owner(cast(str, a.get("request_id")))
             )
         ]
     # Standardize to OpenAI list envelope `{object:"list", data:[...]}` to match

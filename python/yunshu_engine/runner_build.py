@@ -69,7 +69,7 @@ def _declare_layer_blocks(eng: Any, layer: Any) -> dict[str, dict[str, Any]]:
     if plan is EMPTY_PLAN:  # the plan could not be built (plan_build_failed is counted too): never a silent no-declaration
         fallbacks.record("layer_declaration_missing", f"{name}: no layer plan to declare")
         return {}
-    binds = getattr(adapter, "binds", frozenset())
+    binds: Any = getattr(adapter, "binds", frozenset())
     bound = getattr(layer, "bound", None)
     if name == "dense":  # the dense decode set runs every registered kind (and its plain GQA / SwiGLU path) itself
         from .round_driver import dense

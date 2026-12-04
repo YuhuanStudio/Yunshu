@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from yunshu_engine import settings
 
@@ -183,7 +183,7 @@ def _omni_tools_prompt(tools: list[dict], tool_choice: str | dict = "auto") -> s
         "Available tools:",
     ]
     for t in tools:
-        fn = t.get("function") if isinstance(t.get("function"), dict) else t
+        fn: dict = cast(dict, t.get("function") if isinstance(t.get("function"), dict) else t)
         name = fn.get("name", "")
         if not name:
             continue

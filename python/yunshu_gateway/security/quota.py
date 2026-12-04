@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from yunshu_gateway.stores._jsonstore import atomic_write_json
 
@@ -174,7 +174,7 @@ class QuotaLedger:
                     self._restore(old, payload)
                     self._drop_uncommitted()
                 return
-            self._committed_move = payload["last_move_id"]
+            self._committed_move = cast(int, payload["last_move_id"])
 
     def _restore(self, old: list, payload: dict) -> None:
         with self._lock:
@@ -305,7 +305,7 @@ class QuotaLedger:
                     f"Daily token quota exceeded for this API key (limit {tpd}).",
                     self._retry(st, idx, now, 2),
                 )
-            held = min(tokens, room)
+            held: int = min(tokens, room)
             st.reserved += held
             return held
 

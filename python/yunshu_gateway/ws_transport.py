@@ -23,7 +23,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -364,7 +364,7 @@ class Connection:
             api = msg.get("api", "chat.completions")
             if api == "chat":
                 api = "chat.completions"
-            body = msg.get("body")
+            body = cast(dict, msg.get("body"))
             req_id = msg.get("id")
             if not isinstance(req_id, (str, int)) or req_id == "":
                 await self._error(None, 400, "'id' (client request id) is required")

@@ -602,7 +602,7 @@ async def _noop_handler(params, req_id):
     return _rpc_response({}, req_id)
 
 
-_METHODS = {
+_METHODS: dict[str, Any] = {
     "initialize": _handle_initialize,
     "notifications/initialized": _noop_handler,
     "tools/list": _handle_tools_list,
@@ -620,7 +620,7 @@ _REGISTRY_METHODS = frozenset(
 
 # ── Built-in prompts ──
 
-_PROMPTS = {
+_PROMPTS: dict[str, dict[str, Any]] = {
     "summarize": {
         "description": "Summarize the given text",
         "template": "Please summarize the following text concisely:\n\n{text}",

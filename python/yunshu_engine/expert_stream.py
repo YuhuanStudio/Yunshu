@@ -23,7 +23,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import greenlet
 import mlx.core as mx
@@ -1047,7 +1047,7 @@ def _apply_prune(
             alias_of[lid] = (table, mx.array(~dropped, dtype=mx.float32) if mode == "skip" else None)
         else:
             # a pruned expert never reaches the router's top-k
-            gate.e_score_correction_bias = mx.where(
+            cast(Any, gate).e_score_correction_bias = mx.where(
                 mx.array(dropped), mx.array(-1e9, dtype=bias.dtype), bias
             )
             _probe_mask(lid, gate, keep, dropped)
@@ -1074,7 +1074,10 @@ def save_profile(
         online = arenas[0].online
     if online is None:
         online = expert_policy.OnlineProfile(model_dir, paths.home())
-    return online.fold({a.layer: a.count for a in arenas if a.count.sum() > 0})
+    return cast(
+        "Path | None",
+        online.fold({a.layer: a.count for a in arenas if a.count.sum() > 0}),
+    )
 
 
 def autosave(arenas: list[LayerArena]) -> None:

@@ -23,7 +23,7 @@ block whose ``native`` differs from the module's forward by more than ``ATTENTIO
 from __future__ import annotations
 
 import inspect
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Self, cast
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -49,7 +49,7 @@ def _sigmoid(g: mx.array) -> mx.array:
 
 
 def _softplus_f32(g: mx.array) -> mx.array:
-    return nn.softplus(g.astype(mx.float32))
+    return cast(mx.array, nn.softplus(g.astype(mx.float32)))
 
 
 GATE_ACTIVATIONS = (("sigmoid", _sigmoid), ("softplus_f32", _softplus_f32))
@@ -128,7 +128,7 @@ def staged_for(block: Any) -> StagedGQA:
     staged = block.__dict__.get("_staged")
     if staged is None:
         staged = block.__dict__["_staged"] = StagedGQA(block.module, block.index)
-    return staged
+    return cast(StagedGQA, staged)
 
 
 class StagedGQA:
@@ -246,7 +246,7 @@ class StagedGQA:
         kw = probe.probe_kwargs(x)
         want = module(x, None, None, **kw)
         want = want[0] if isinstance(want, tuple) else want
-        scale = float(mx.max(mx.abs(want.astype(mx.float32))).item()) or 1.0
+        scale = float(cast(float, mx.max(mx.abs(want.astype(mx.float32))).item())) or 1.0
         reasons = []
         for name, _ in GATE_ACTIVATIONS:
             made = cls(module, index, name)
@@ -254,9 +254,9 @@ class StagedGQA:
             got = got[0] if isinstance(got, tuple) else got
             err = (
                 float(
-                    mx.max(
+                    cast(float, mx.max(
                         mx.abs(got.astype(mx.float32) - want.astype(mx.float32))
-                    ).item()
+                    ).item())
                 )
                 / scale
             )
@@ -271,8 +271,8 @@ class StagedGQA:
 
     def _rope(self, t: mx.array, offset: Any, position_ids: Any) -> mx.array:
         if position_ids is not None:
-            return self.rope(t, offset, position_ids)
-        return self.rope(t, offset=offset)
+            return cast(mx.array, self.rope(t, offset, position_ids))
+        return cast(mx.array, self.rope(t, offset=offset))
 
     def _mrope_apply(
         self,
@@ -291,7 +291,7 @@ class StagedGQA:
             apply = sys.modules[
                 type(self.module).__module__
             ].apply_multimodal_rotary_pos_emb
-            return apply(q, k, cos, sin)
+            return cast(tuple[mx.array, mx.array], apply(q, k, cos, sin))
         if position_ids is None:
             offs = (
                 mx.array(offsets).reshape(1, -1, 1)
@@ -301,7 +301,7 @@ class StagedGQA:
             steps = mx.arange(q.shape[2]).reshape(1, 1, -1)
             base = offs if offs.ndim == 3 else offs.reshape(1, 1, 1)
             position_ids = mx.tile(base + steps, (3, 1, 1))
-        return self.rope.apply_rotary(q, k, position_ids, unsqueeze_dim=1)
+        return cast(tuple[mx.array, mx.array], self.rope.apply_rotary(q, k, position_ids, unsqueeze_dim=1))
 
     def _native_mrope(
         self,
@@ -316,7 +316,7 @@ class StagedGQA:
         import sys
 
         m = self.module
-        sdpa = getattr(
+        sdpa: Any = getattr(
             sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
         )
         b, n, _ = x.shape
@@ -339,7 +339,7 @@ class StagedGQA:
         if cache is not None:
             k, v = cache.update_and_fetch(k, v)
         out = sdpa(q, k, v, cache=cache, scale=self.scale, mask=mask, **self.sdpa_extra)
-        return self.out_proj(out.transpose(0, 2, 1, 3).reshape(b, n, -1))
+        return cast(mx.array, self.out_proj(out.transpose(0, 2, 1, 3).reshape(b, n, -1)))
 
     def _native_rows_mrope(
         self,
@@ -354,7 +354,7 @@ class StagedGQA:
         import sys
 
         m = self.module
-        sdpa = getattr(
+        sdpa: Any = getattr(
             sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
         )
         r, n, _ = x.shape
@@ -405,7 +405,7 @@ class StagedGQA:
             for i in range(r)
         ]
         out = mx.concatenate(outs, axis=0).transpose(0, 2, 1, 3).reshape(r, n, -1)
-        return self.out_proj(out)
+        return cast(mx.array, self.out_proj(out))
 
     def native(
         self,
@@ -424,7 +424,7 @@ class StagedGQA:
         import sys
 
         m = self.module
-        sdpa = getattr(
+        sdpa: Any = getattr(
             sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
         )
         if sdpa is None:
@@ -447,8 +447,8 @@ class StagedGQA:
         else:
             if self.fused is not None:
                 k, v = (
-                    k.reshape(b, n, self.n_kv_heads, d),
-                    v.reshape(b, n, self.n_kv_heads, d),
+                    cast(mx.array, k).reshape(b, n, self.n_kv_heads, d),
+                    cast(mx.array, v).reshape(b, n, self.n_kv_heads, d),
                 )
             else:
                 k = m.k_proj(x).reshape(b, n, self.n_kv_heads, d)
@@ -511,7 +511,7 @@ class StagedGQA:
         from .rows import Rows
 
         m = self.module
-        sdpa = getattr(
+        sdpa: Any = getattr(
             sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
         )
         if sdpa is None:
@@ -536,8 +536,8 @@ class StagedGQA:
         else:
             if self.fused is not None:
                 k, v = (
-                    k.reshape(r, n, self.n_kv_heads, d),
-                    v.reshape(r, n, self.n_kv_heads, d),
+                    cast(mx.array, k).reshape(r, n, self.n_kv_heads, d),
+                    cast(mx.array, v).reshape(r, n, self.n_kv_heads, d),
                 )
             else:
                 k = m.k_proj(x).reshape(r, n, self.n_kv_heads, d)

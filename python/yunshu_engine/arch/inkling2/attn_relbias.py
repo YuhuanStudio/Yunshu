@@ -11,6 +11,8 @@ bit; only the allocation differs.
 
 from __future__ import annotations
 
+from typing import Any
+
 import mlx.core as mx
 
 _SRC = r"""
@@ -49,7 +51,7 @@ _SRC = r"""
     out[(((size_t)b * H + h) * LQ + i) * (S + 1) + j] = val;
 """
 
-_kernel = mx.fast.metal_kernel(
+_kernel: Any = mx.fast.metal_kernel(
     name="yunshu_banded_sink_mask",
     input_names=["rel", "proj", "kshape", "sinks"],
     output_names=["out"],

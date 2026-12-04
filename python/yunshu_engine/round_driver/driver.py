@@ -1336,7 +1336,7 @@ class RoundDriver:
                 if cache:
                     arrays += cache_buffers(cache)
         seen: set[int] = set()
-        return [a for a in arrays if not (id(a) in seen or seen.add(id(a)))]
+        return [a for a in arrays if not (id(a) in seen or seen.add(id(a)))]  # type: ignore[func-returns-value]  # set.add returns None: falsy, so the first sight of each id is kept
 
     def live_kv_bytes(self) -> tuple[int, int] | None:
         """``(held, idle)`` bytes of the KV and recurrent state the rows hold right now (``live_kv_arrays``); ``idle`` is the

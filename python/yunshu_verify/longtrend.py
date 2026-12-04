@@ -22,12 +22,13 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 from . import REPO_ROOT, ab, basereuse, daily, jobest, paths, queue
 
 MODELS = daily.MODELS
 SUITES = ("long-speed",)
-RUN = {"long_pairs": 5, "priority": 1, "chunk_min": 120.0, "rounds": 4, "base_reuse_h": 24.0}
+RUN: dict[str, Any] = {"long_pairs": 5, "priority": 1, "chunk_min": 120.0, "rounds": 4, "base_reuse_h": 24.0}
 LOAD_S = 300  # fixed estimate of one arm's load when there is no history
 
 

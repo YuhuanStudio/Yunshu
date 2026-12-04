@@ -15,7 +15,7 @@ attention output after the output projection, ``[B*T, D]``.
 from __future__ import annotations
 
 import importlib
-from typing import Any
+from typing import Any, cast
 
 from .protocol import conforms
 
@@ -139,7 +139,7 @@ def _attention_self_check(made: Any, module: Any) -> None:
     key = (type(made).__name__, type(module).__name__, structure, width, str(dtype), getattr(made, "kind", ""))
     if key in _CHECKED:  # structural: one probe per distinct layer structure, the verdict is reused for every layer of it
         if _CHECKED[key] is not None:
-            _refuse(made, _CHECKED[key])
+            _refuse(made, cast(str, _CHECKED[key]))
         return
     t0 = time.perf_counter()
     x = mx.random.normal((1, 5, width), key=mx.random.key(1)).astype(dtype)
@@ -167,8 +167,8 @@ def _attention_self_check(made: Any, module: Any) -> None:
         _CHECKED[key] = None
         _skipped(made, f"{type(module).__name__} cannot be called bare ({type(exc).__name__}: {str(exc)[:80]})")
         return
-    scale = float(mx.max(mx.abs(want.astype(mx.float32))).item()) or 1.0
-    worst = float(mx.max(mx.abs(got.astype(mx.float32) - want.astype(mx.float32))).item())
+    scale = float(cast(float, mx.max(mx.abs(want.astype(mx.float32))).item())) or 1.0
+    worst = float(cast(float, mx.max(mx.abs(got.astype(mx.float32) - want.astype(mx.float32))).item()))
     logging.getLogger(__name__).info(
         "attention bind self-check %s on %s: %.1f ms, relative difference %.2e",
         made.kind, type(module).__name__, (time.perf_counter() - t0) * 1e3, worst / scale,

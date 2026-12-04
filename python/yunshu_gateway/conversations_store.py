@@ -24,7 +24,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from yunshu_engine import settings
 
@@ -176,7 +176,7 @@ class ConversationStore:
         path = self._path(conv_id)
         try:
             with open(path, encoding="utf-8") as fh:
-                return json.load(fh)
+                return cast(dict, json.load(fh))
         except (FileNotFoundError, json.JSONDecodeError):
             raise ConversationNotFound(conv_id) from None
 

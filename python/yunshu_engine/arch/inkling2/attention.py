@@ -238,7 +238,7 @@ def install(model: Any) -> int:
 
     core = range(0)
     n = 0
-    layer_of = {}
+    layer_of: dict[int, int] = {}
     for _, module in model.named_modules():
         if isinstance(module, DecoderLayer):
             layer_of[id(module.self_attn)] = len(layer_of)

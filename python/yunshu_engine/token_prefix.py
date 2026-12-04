@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 
 def starts_with(tokens, stored) -> bool:
     """``tokens[:len(stored)] == stored`` that rejects a non-matching ``stored`` in O(1).
@@ -20,7 +22,7 @@ def starts_with(tokens, stored) -> bool:
         or tokens[n >> 1] != stored[n >> 1]
     ):
         return False
-    return tokens[:n] == stored
+    return cast(bool, tokens[:n] == stored)
 
 
 _CHUNK = 1024

@@ -107,7 +107,7 @@ class _Ledger:
         model = entry.get("model")
         if not isinstance(model, str) or not model:
             return
-        row = {
+        row: dict[str, Any] = {
             "t": float(entry.get("t") or time.time()),
             "modality": entry.get("modality") or "text",
             "duration_s": entry.get("duration_s"),

@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import re
 import tomllib
+from typing import cast
 
 from . import PACKAGE_DIR, REPO_ROOT
 
@@ -19,7 +20,7 @@ def entries() -> dict[str, tuple[str, str, str]]:
     tree = ast.parse(CENSUS.read_text(encoding="utf-8"))
     for n in tree.body:
         if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "REAL_DIFFERENCES":
-            return ast.literal_eval(n.value)
+            return cast("dict[str, tuple[str, str, str]]", ast.literal_eval(cast(ast.expr, n.value)))
     raise RuntimeError("REAL_DIFFERENCES not found in test_path_census.py")
 
 

@@ -14,7 +14,9 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 from pathlib import Path
+from typing import Any
 
 from . import engagement, fallbacks, netguard, settings
 from .arch import registry
@@ -48,6 +50,12 @@ async def _resolve_media_target(url: str):
 
 
 class MediaMixin:
+    # Provided by Engine (declared for the type checker only; no attribute is created here).
+    _config: dict
+    _processor: Any
+    _temp_files: list[str] | None
+    _temp_files_lock: threading.Lock
+
     # ── Image Extraction ──
 
     async def _extract_images(self, messages: list[dict]) -> list[str]:

@@ -9,7 +9,7 @@ from __future__ import annotations
 import contextvars
 import json
 import time
-from typing import Any
+from typing import Any, cast
 
 from ...usage_shapes import responses_usage
 from ...x_yunshu import stamp_event
@@ -419,9 +419,13 @@ _ENGINE_STOPPED = ("cancel", "cancelled", "abort", "aborted", "error")
 def _ascii_only(event: dict) -> bool:
     """Reasoning summary events were always sent with ``ensure_ascii`` on; every other event with it off."""
     kind = event["type"]
-    return kind.startswith("response.reasoning_summary") or (
-        kind == "response.output_item.done"
-        and event.get("item", {}).get("type") == "reasoning"
+    return cast(
+        bool,
+        kind.startswith("response.reasoning_summary")
+        or (
+            kind == "response.output_item.done"
+            and event.get("item", {}).get("type") == "reasoning"
+        ),
     )
 
 

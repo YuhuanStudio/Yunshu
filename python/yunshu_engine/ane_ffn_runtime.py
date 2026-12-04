@@ -18,7 +18,7 @@ import time
 import weakref
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from yunshu_engine.blocks import owned
 
@@ -219,7 +219,7 @@ def runtime_of(language_model: Any) -> Runtime | None:
     for mlp in _layer_mlps(language_model):
         rt = getattr(mlp, "_ane_runtime", None)
         if rt is not None:
-            return rt
+            return cast("Runtime", rt)
     return None
 
 

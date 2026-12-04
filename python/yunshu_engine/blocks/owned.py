@@ -11,7 +11,8 @@ pattern already serves ``kernels/hc_tap`` and ``kernels/nax_gather``.
 from __future__ import annotations
 
 import weakref
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 from ..kernels import install_registry
 
@@ -122,4 +123,6 @@ def release(owner: str) -> int:
     return _SWAPS.restore(owner)
 
 
-install_registry.register("blocks.owned", release_all, active=_SWAPS.active)
+install_registry.register(
+    "blocks.owned", cast(Callable[[], None], release_all), active=_SWAPS.active
+)

@@ -30,7 +30,7 @@ import contextlib
 import logging
 import math
 import time
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
@@ -141,7 +141,7 @@ def model_rows_from_status(status: dict) -> dict[str, dict[str, float | None]]:
         out[str(m["id"])] = {
             "requests": finite_number(act.get("requests")),
             "active": finite_number(act.get("active")),
-            "mem_gb": None if finite_number(mem) is None else round(finite_number(mem) / GIB, 3),
+            "mem_gb": None if finite_number(mem) is None else round(cast(float, finite_number(mem)) / GIB, 3),
         }
     return out
 

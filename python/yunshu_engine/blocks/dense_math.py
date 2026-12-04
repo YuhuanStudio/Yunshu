@@ -9,7 +9,7 @@ expression its callers inlined before (same operations in the same order), so ou
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -43,4 +43,4 @@ def gated_mlp(
     act: Callable[[mx.array], mx.array], gate: Any, up: Any, down: Any, x: mx.array
 ) -> mx.array:
     """``down(act(gate(x)) * up(x))`` over the three projections (modules or callables)."""
-    return down(act(gate(x)) * up(x))
+    return cast(mx.array, down(act(gate(x)) * up(x)))

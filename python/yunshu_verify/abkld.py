@@ -139,7 +139,7 @@ def other_tokenizer(model: Path | str) -> bool:
     tokenizer cuts the same text into a different number of positions."""
     capture, _, _ = _kld_modules()
     try:
-        return capture.detect_arch(str(model)) == "generic"
+        return cast(bool, capture.detect_arch(str(model)) == "generic")
     except RuntimeError:
         return False
 

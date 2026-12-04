@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -58,7 +58,7 @@ async def _cache_data(
             "scope": "apc",
         }
 
-    return await run_unowned(collect)
+    return cast(dict, await run_unowned(collect))
 
 
 @router.get("/yunshu/cache", response_model=CacheView)
@@ -155,4 +155,4 @@ async def clear_resident_apc(request: Request) -> dict:
         }
 
     await settle()
-    return await run_unowned(clear)
+    return cast(dict, await run_unowned(clear))

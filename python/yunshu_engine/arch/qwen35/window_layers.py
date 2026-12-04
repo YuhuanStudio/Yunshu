@@ -8,7 +8,7 @@ order are one implementation (``tree_forward`` keeps its own loop: its fused res
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -107,4 +107,4 @@ def gdn_rows(
         )
         on_record(b, rec)
         mixed.append(out)
-    return verifier._linear(g.out_proj, mx.concatenate(mixed, axis=1))
+    return cast(mx.array, verifier._linear(g.out_proj, mx.concatenate(mixed, axis=1)))

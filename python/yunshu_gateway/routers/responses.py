@@ -18,7 +18,7 @@ import logging
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -513,7 +513,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     # Inject tool definitions
     messages, native = rd.plan_tools(req, messages, engine)
     if native is not None:
-        req._native_tools = native
+        cast(Any, req)._native_tools = native
 
     # Background mode pre-allocates the id (so the queued response returned to the
     # client and the polled/cancellable generation share one id). Consume it once.
@@ -662,7 +662,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         )
         # A POST /v1/responses/{id}/cancel sets the cancel event; the encoder reports the cut
         # as incomplete, the Response status a cancel names is "cancelled".
-        status = (
+        status: Any = (
             "cancelled"
             if _ns_cancel_event is not None and _ns_cancel_event.is_set()
             else finished[-1].status
@@ -1151,7 +1151,7 @@ async def count_input_tokens(request: Request):
     except ContextError as exc:
         return error_json(exc)
     messages, native = rd.plan_tools(
-        req, messages, registry.get_engine() if req.tools else None
+        req, messages, cast(Any, registry.get_engine() if req.tools else None)
     )
     return {
         "object": "response.input_tokens",

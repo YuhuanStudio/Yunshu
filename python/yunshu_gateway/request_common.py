@@ -6,7 +6,7 @@ A protocol that folds more at the same step (OpenAI's ``allowed_tools``) overrid
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -56,4 +56,4 @@ class RequestCommon(BaseModel):
     def effective_max_tokens(self) -> int:
         """max_completion_tokens if set, else max_tokens (OpenAI SDK compat)."""
         mct = getattr(self, "max_completion_tokens", None)
-        return mct if mct is not None else self.max_tokens  # type: ignore[attr-defined]
+        return cast(int, mct if mct is not None else self.max_tokens)  # type: ignore[attr-defined]

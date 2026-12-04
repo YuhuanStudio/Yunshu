@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import cast
 
 from yunshu_engine import settings
 
@@ -24,7 +25,7 @@ _SILERO_REPO = "mlx-community/silero-vad"
 
 
 def _silero_vad_enabled() -> bool:
-    return settings.get("YUNSHU_REALTIME_VAD") == "silero"
+    return cast(bool, settings.get("YUNSHU_REALTIME_VAD") == "silero")
 
 
 def _get_silero_vad():

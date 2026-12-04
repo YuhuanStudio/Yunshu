@@ -77,11 +77,13 @@ class SlidingWindowAttention:
         # with the other library's version reads the wrong mask shape)
         import sys
 
-        scaled_dot_product_attention = getattr(
+        scaled_dot_product_attention: Any = getattr(
             sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
         )
         if scaled_dot_product_attention is None:
-            from mlx_vlm.models.base import scaled_dot_product_attention
+            from mlx_vlm.models.base import scaled_dot_product_attention as fallback_sdpa
+
+            scaled_dot_product_attention = fallback_sdpa
 
         B, L, _ = x.shape
         d = int(m.head_dim)
@@ -153,11 +155,13 @@ class SlidingWindowAttention:
         from .rows import Rows
 
         m = self.m
-        sdpa = getattr(
+        sdpa: Any = getattr(
             sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
         )
         if sdpa is None:
-            from mlx_vlm.models.base import scaled_dot_product_attention as sdpa
+            from mlx_vlm.models.base import scaled_dot_product_attention as fallback_sdpa
+
+            sdpa = fallback_sdpa
 
         r, n, _ = x.shape
         d = int(m.head_dim)

@@ -17,7 +17,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -342,7 +342,7 @@ async def _run_completion(request: Request, body: dict, model: str, stream: bool
             prompt=body.get("prompt", ""),
             suffix=body.get("suffix"),
             stream=stream,
-            stream_options={"include_usage": True} if stream else None,
+            stream_options=cast(Any, {"include_usage": True} if stream else None),
             **kw,
         )
     except ValueError as exc:
@@ -473,7 +473,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
             }
         )
     else:
-        msgs = body.get("messages")
+        msgs = cast(list, body.get("messages"))
         if not isinstance(msgs, list):
             raise OllamaError(400, "messages is required")
     oa: dict[str, Any] = {
@@ -528,7 +528,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
     # One generation path: the non-stream body is the fold of the stream's events.
     rnd = await chat_round(chat_req, request)
     if not stream:
-        events = canonical(rnd.events, rnd.encoder)
+        events = canonical(cast(Any, rnd.events), rnd.encoder)
         try:
             done = await fold_unless_disconnected(request, events)
             if done is None:
@@ -536,7 +536,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
         except Exception as exc:
             raise public_failure(exc) from exc
         finally:
-            await events.aclose()
+            await cast(Any, events).aclose()
             await rnd.aclose()
         extra = {
             "done_reason": _done_reason(done.finish),
@@ -568,7 +568,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
         finish = None
         t_first = None
         tcs: list[dict] = []
-        events = canonical(rnd.events, rnd.encoder)
+        events = canonical(cast(Any, rnd.events), rnd.encoder)
         try:
             async for ev in events:
                 if ev.kind == "usage":
@@ -610,7 +610,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
 
             yield _ndjson({"error": ollama_error(e)[1]})
         finally:
-            await events.aclose()
+            await cast(Any, events).aclose()
             await rnd.aclose()
 
     return StreamingResponse(gen(), media_type="application/x-ndjson")
@@ -747,7 +747,7 @@ async def _list_models(request: Request) -> list[dict]:
         resp = await c.get("/v1/models")
     if resp.status_code != 200:
         raise _err_from(resp.text, resp.status_code)
-    return resp.json().get("data", [])
+    return cast(list, resp.json().get("data", []))
 
 
 @router.get("/tags")
