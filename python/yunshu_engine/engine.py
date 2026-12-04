@@ -1163,14 +1163,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     measured,
                     workspace,
                 )
-        cap = self._family_hooks().workspace_per_context_cap()
-        if cap is not None and workspace is not None and workspace[1] > cap:
-            logger.info(
-                "Memory admission: prefill workspace per context token %d B (probe fit) capped at %d B by the family's long-context bound",
-                workspace[1],
-                cap,
-            )
-            workspace = (workspace[0], cap)
         gate = build_gate(
             self._config,
             measured=measured,
@@ -1179,6 +1171,20 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
+        bound = self._family_hooks().workspace_per_context_cap()
+        if (
+            gate is not None
+            and bound is not None
+            and workspace is not None
+            and workspace[1] > bound[0]
+        ):
+            gate.workspace_bound = bound
+            logger.info(
+                "Memory admission: prefill workspace per context token %d B (probe fit) bounded at %d B from %d context tokens by the family's long-context bound",
+                workspace[1],
+                bound[0],
+                bound[1],
+            )
         arenas = getattr(self, "_estream_arenas", None)
         if gate is not None and arenas and measure:
             # the generic layer's layer-major prefill snapshots the cache at every checkpoint inside a step

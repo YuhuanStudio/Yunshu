@@ -294,12 +294,14 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
                 built += 1
         return built
 
-    def workspace_per_context_cap(self) -> int | None:
-        # The QSA indexer scores a chunk's rows in tiles of at most 256 MiB of fp32 scores (kernels/qsa_fused_select.py), so
-        # the prefill workspace stops growing at the short-context rate the admission probe fits (24,219 B per context
-        # token): measured beyond-KV peak of one cold prompt, checkpoint stores off, 2.23 / 2.72 / 3.45 GiB at 33K / 131K /
-        # 262K tokens = 5.6 KB per context token above 33K (docs/research/qwen4/prefill_peak_off3.json). 8 KB keeps margin.
-        return 8192
+    def workspace_per_context_cap(self) -> tuple[int, int] | None:
+        # The QSA indexer scores a chunk's rows in tiles of at most 256 MiB of fp32 scores (kernels/qsa_fused_select.py), so from about 64K
+        # context tokens (where the first tile split happens) the prefill workspace stops growing at the short-context rate the admission probe
+        # fits (19-24 KB per context token): measured beyond-KV peak of one cold prompt, checkpoint stores off, 2.23 / 2.72 / 3.45 GiB at 33K /
+        # 131K / 262K tokens = 5.6 KB per context token above 33K (docs/research/qwen4/prefill_peak_off3.json). 8 KB keeps margin. The bound
+        # starts at 131072 because the memory ladder's 113K rung (copy path, flush in the estimate) measured 11.24 GiB against an estimate of
+        # 9.72 with the bound applied from the first token (run 20261205-041009-56922c72-q4post-mem).
+        return (8192, 131072)
 
     def prepare_tables(self, model) -> int:
         # the resident PLE table becomes a few stacked tables, so its lookup needs no host sync mid-build

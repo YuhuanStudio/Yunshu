@@ -967,3 +967,26 @@ def test_a_driver_that_cannot_take_reference_checkpoints_keeps_the_flush_in_the_
         assert job.reference_only is False and job.mem_est > 5 * GIB
     finally:
         settings.clear_overrides()
+
+
+def test_a_declared_workspace_bound_applies_from_its_context_and_never_above_the_fit():
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=1,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ttl_s=0.0,
+    )
+    gate.workspace = (1000, 20_000)  # fixed bytes, bytes per context token
+    chunk = ma.PREFILL_STEP
+    plain = gate.chunk_workspace(chunk, 200_000)
+    assert plain == 1000 + 20_000 * 200_000
+    gate.workspace_bound = (8_000, 131_072)
+    assert (
+        gate.chunk_workspace(chunk, 100_000) == 1000 + 20_000 * 100_000
+    )  # below the start: the fit
+    assert gate.chunk_workspace(chunk, 200_000) == 1000 + 20_000 * 131_072 + 8_000 * (
+        200_000 - 131_072
+    )
+    gate.workspace_bound = (30_000, 131_072)  # a bound above the fit does not raise it
+    assert gate.chunk_workspace(chunk, 200_000) == plain

@@ -252,7 +252,9 @@ def activation_bytes_per_token(config: dict) -> int:
     return int(tc.get("hidden_size") or 0) * 2 * ACT_EXPANSION
 
 
-def weights_bytes_on_disk(model_path: str | Path, resident: float = 0.0, prune: float = 0.0) -> int:
+def weights_bytes_on_disk(
+    model_path: str | Path, resident: float = 0.0, prune: float = 0.0
+) -> int:
     """Bytes the weights will occupy: the safetensors files, less a Flash-Next PLE table that is read
     from the files instead of loaded (ple_ssd), and the routed experts streamed from disk (expert_stream)."""
     from .arch import registry
@@ -620,6 +622,8 @@ class MemoryGate(HostAdmission):
         self.ckpt_grid = 2048
         # measured prefill workspace of one full PREFILL_STEP chunk: (fixed, per context token) bytes
         self.workspace = workspace
+        # (bytes per context token, from this many context tokens): the family's declared long-context bound of the workspace slope (see chunk_workspace)
+        self.workspace_bound: tuple[int, int] | None = None
 
     def estimate(
         self, prompt_tokens: int, max_tokens: int, cached_tokens: int = 0
@@ -711,7 +715,16 @@ class MemoryGate(HostAdmission):
         across contexts on both sides of it) and scaled by chunk size; else the dense formula."""
         if self.workspace is not None:
             fixed, per_ctx = self.workspace
-            return int(chunk / PREFILL_STEP * (fixed + per_ctx * max(0, context)))
+            ctx = max(0, context)
+            if self.workspace_bound is not None:
+                bound, start = self.workspace_bound
+                # the fitted slope up to ``start`` context tokens, the family's declared bound (never above the fit) beyond
+                scaled = per_ctx * min(ctx, start) + min(per_ctx, bound) * max(
+                    0, ctx - start
+                )
+            else:
+                scaled = per_ctx * ctx
+            return int(chunk / PREFILL_STEP * (fixed + scaled))
         return (
             chunk * self.act_per_token + chunk * max(0, context) * self.attn_heads * 2
         )

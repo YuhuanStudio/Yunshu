@@ -314,9 +314,9 @@ class LoadHooks:
     def configure_dflash_serving(self, lm, drafter, kernels: dict) -> None:
         """After the kernels are installed: choose the DFlash copy / fast-tree plan and record it in ``kernels``."""
 
-    def workspace_per_context_cap(self) -> int | None:
-        """Bytes per context token a prefill chunk's workspace is known not to exceed at long context (the admission probe
-        measures at short contexts, below where a family's long-context bounds start), or None: the probe's own fit."""
+    def workspace_per_context_cap(self) -> tuple[int, int] | None:
+        """``(bytes per context token, from this many context tokens)`` a prefill chunk's workspace is known not to exceed at long context
+        (the admission probe fits at short contexts, below where a family's long-context bounds start), or None: the probe's own fit."""
         return None
 
     def prepare_tables(self, model) -> int:

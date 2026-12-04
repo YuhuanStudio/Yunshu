@@ -310,7 +310,7 @@ def test_the_family_declares_its_long_context_workspace_bound():
     from yunshu_engine.arch.manifest import LoadHooks
 
     hooks = registry.load_hooks({"model_type": "qwen4_moe"})
-    assert hooks.workspace_per_context_cap() == 8192
+    assert hooks.workspace_per_context_cap() == (8192, 131072)
     assert (
         LoadHooks().workspace_per_context_cap() is None
     )  # a family without a declared bound keeps the probe's fit

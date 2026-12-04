@@ -49,6 +49,7 @@ TOKENS_PER_FACT_BUDGET = 16  # sizing starts here; the server's own count correc
 SIZING_PASSES = 6
 KNOBS = {
     "decode_tokens": 160,  # the reply length of every request (decode rate is measured over it)
+    "recall_tokens": 0,  # reply room beyond decode_tokens (the long-context cells set 768): room for a model that explains the pattern before it names the volume (a reply cut off at decode_tokens read as a recall miss: Qwen4 at 64K, run 20261205-042322-56922c72)
     "idle_s": None,  # None: the engine's idle trim + 5 s (ml.idle_wait)
     "unowned_gib": 1.0,
     "idle_slack_gib": 1.5,
@@ -242,7 +243,9 @@ def noise_pct(a: float | None, b: float | None) -> float | None:
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     k = {**KNOBS, **{x: cell.params[x] for x in KNOBS if x in cell.params}}
-    decode = int(k["decode_tokens"])
+    decode = max(
+        int(k["decode_tokens"]), int(k["recall_tokens"])
+    )  # the reply room of every request: the prompt budget leaves it
     card = w.card(ctx)
     claims = bool(
         ((card.get("yunshu") or {}).get("prefix_cache") or {}).get("supported")

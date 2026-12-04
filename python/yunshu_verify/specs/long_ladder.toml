@@ -12,6 +12,7 @@ tiers = ["release", "bringup"]
 timing = true
 est_s = 1500
 rungs = [65536, 131072, 262144, 524288, 1048576]
+recall_tokens = 768  # room for a model that explains the pattern before it names the volume: a reply cut off at decode_tokens read as a recall miss (Qwen4 at 64K, run 20261205-042322-56922c72)
 # Measured recall ceilings (the largest rung whose recall is a pass/fail rule); above it a wrong number is noted in the evidence, not a FAIL.
 # Source: stock mlx-vlm greedy (scripts/research/stock_long_recall.py, no Yunshu code), 2026-11-22, gpuq jobs 1122-045923-00-rel4-stock-recall-fn,
 # 1122-045928-00-rel4-stock-recall-27b, 1122-061935-00-rel4-stock-recall-fn65k: Flash-Next passed 1 of 5 prompts at 60-65K and failed at 131K
@@ -30,4 +31,5 @@ tiers = ["release", "bringup"]
 timing = true
 est_s = 900
 rungs = [262144]
+recall_tokens = 768
 recall_ceiling = {"qwen3.8-flash-next-oq2.5e-mtp" = 0, "qwen3.8-27b-oq4e-mtp" = 131072, "qwen3.5-2b-mlx-bf16" = 0}
