@@ -80,7 +80,9 @@ export function Entity({
 }) {
   return (
     <div
-      className="flex min-w-0 items-center gap-2.5"
+      // w-0 min-w-full: in a table cell the entity's intrinsic width stays zero, so the column takes what the other
+      // columns leave (name + id otherwise made a 372 px cell and a table wider than its card); in a block it is 100%.
+      className="flex w-0 min-w-full items-center gap-2.5"
       title={title ?? (typeof name === "string" ? name : undefined)}
     >
       {icon}
@@ -98,7 +100,9 @@ export function Entity({
           )}
         </div>
         {id != null && (
-          <div className={`mt-0.5 max-w-[16rem] ${idInline ? "md:hidden" : ""}`}>
+          <div
+            className={`mt-0.5 max-w-[16rem] ${idInline ? "md:hidden" : ""}`}
+          >
             {id}
           </div>
         )}

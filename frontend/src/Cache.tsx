@@ -48,7 +48,13 @@ import { CacheLifecyclePanel } from "./CacheLifecyclePanel";
 import { number, percent, relative } from "./i18n/format";
 import { ModelInline } from "./ModelName";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import { Entity, EntityIcon, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import {
+  ENTITY_CELL,
+  Entity,
+  EntityIcon,
+  NUM_CELL,
+  TABLE_CLASS,
+} from "./table-parts";
 import { SectionCard, UnavailableNotice, modelLabel, type Engine } from "./ui";
 
 export function tierLabel(name: string): string {
@@ -94,7 +100,7 @@ function EntriesTable({
         <Table scrollLabel={t("cache.entries.title")} className={TABLE_CLASS}>
           <Thead>
             <Tr>
-              <Th className="w-full">{t("cache.entries.key")}</Th>
+              <Th className={ENTITY_CELL}>{t("cache.entries.key")}</Th>
               <Th className="hidden text-center md:table-cell w-[1%] whitespace-nowrap">
                 {t("cache.entries.tier")}
               </Th>
@@ -125,9 +131,11 @@ function EntriesTable({
                 data-flip={`${e.tier}:${e.key}`}
                 data-testid="cache-entry"
               >
-                <Td label={t("cache.entries.key")} className="w-full">
-                  <div className="max-w-[16rem]">
-                    <IDBadge text={e.key} truncate />
+                <Td label={t("cache.entries.key")} className={ENTITY_CELL}>
+                  <div className="w-0 min-w-full">
+                    <div className="max-w-[16rem]">
+                      <IDBadge text={e.key} truncate />
+                    </div>
                   </div>
                 </Td>
                 <Td
@@ -205,7 +213,7 @@ function ModelCacheCard({
             <Table scrollLabel={t("cache.tiers.title")} className={TABLE_CLASS}>
               <Thead>
                 <Tr>
-                  <Th className="w-full">{t("cache.tiers.tier")}</Th>
+                  <Th className={ENTITY_CELL}>{t("cache.tiers.tier")}</Th>
                   <Th className="w-[1%] whitespace-nowrap" align="right">
                     {t("cache.tiers.usage")}
                   </Th>
@@ -254,7 +262,7 @@ function ModelCacheCard({
                       data-testid="cache-tier"
                       data-tier={tier.name}
                     >
-                      <Td label={t("cache.tiers.tier")} className="w-full">
+                      <Td label={t("cache.tiers.tier")} className={ENTITY_CELL}>
                         <Entity
                           icon={
                             <EntityIcon>

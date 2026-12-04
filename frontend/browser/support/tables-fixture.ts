@@ -3,10 +3,46 @@ import type { BrowserContext } from "@playwright/test";
 const GB = 2 ** 30;
 const T = 1_800_000_000;
 
+/** In `real` mode every name / id / path a table row shows is padded with a 32-hex tail, so no cell can hide behind a short fixture string. */
+const PADDED = new Set([
+  "id",
+  "name",
+  "model",
+  "model_id",
+  "repo",
+  "repo_id",
+  "request_id",
+  "key",
+  "key_id",
+  "path",
+  "label",
+  "hash",
+  "prefix",
+]);
+const TAIL = "-0f3a9c1d5b7e2a4c8d6f0b1e3a5c7d9f";
+const pad = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(pad)
+    : v && typeof v === "object"
+      ? Object.fromEntries(
+          Object.entries(v).map(([k, x]) => [
+            k,
+            real &&
+            PADDED.has(k) &&
+            typeof x === "string" &&
+            x.length > 0 &&
+            x.length < 60 &&
+            !x.startsWith("req_")
+              ? x + TAIL
+              : pad(x),
+          ]),
+        )
+      : v;
+
 export const json = (body: unknown, status = 200) => ({
   status,
   contentType: "application/json",
-  body: JSON.stringify(body),
+  body: JSON.stringify(pad(body)),
 });
 
 const models = [
