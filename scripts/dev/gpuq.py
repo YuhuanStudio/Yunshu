@@ -496,6 +496,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     gate = gate or ServingGate()
     _release_quiet_hold(job, clock.now())
     job.update(state="running", started=clock.now(), pid=None)
+    job["out_before"] = _output_snapshot(job)
     log = open(paths.logs / f"{job['id']}.log", "w")  # noqa: SIM115 - closed after the job ends
     pause_file = paths.logs / f"{job['id']}.pauses.json"
     _write(pause_file, {"pauses": []})
@@ -627,13 +628,22 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     _stamp_local_outputs(job)
 
 
+def _output_snapshot(job):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
+    from device_evidence import snapshot_outputs
+    from gpuq_digest import output_paths
+
+    return snapshot_outputs(output_paths(job))
+
+
 def _stamp_local_outputs(job):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
     from device_evidence import stamp_output
     from gpuq_digest import output_paths
 
+    before = job.get("out_before", {})
     for output in output_paths(job):
-        stamp_output(output, "m5")
+        stamp_output(output, "m5", before=before)
 
 
 def _run_remote(job: dict, path: Path) -> None:

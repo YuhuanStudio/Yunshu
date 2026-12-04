@@ -43,13 +43,38 @@ def require_same_device(*arms, performance=False):
     return device
 
 
-def stamp_output(path, device, host=None):
-    """Stamp every JSON/JSONL row, including failure artifacts, before publication."""
+def _json_files(p):
+    return [c for c in p.rglob("*") if c.is_file() and c.suffix in {".json", ".jsonl"}]
+
+
+def _sig(child):
+    st = child.stat()
+    return [st.st_mtime_ns, st.st_size]
+
+
+def snapshot_outputs(paths):
+    """{path: [mtime_ns, size]} of every .json/.jsonl under each output directory, taken before a job."""
+    snap = {}
+    for path in paths:
+        p = Path(path)
+        if p.is_dir():
+            for child in _json_files(p):
+                snap[str(child)] = _sig(child)
+    return snap
+
+
+def stamp_output(path, device, host=None, before=None):
+    """Stamp every JSON/JSONL row, including failure artifacts, before publication.
+
+    For a directory, ``before`` (from snapshot_outputs) limits stamping to the files the job
+    wrote: new, or changed since the snapshot. A single file is always stamped.
+    """
     p = Path(path)
     if p.is_dir():
-        for child in p.rglob("*"):
-            if child.is_file() and child.suffix in {".json", ".jsonl"}:
-                stamp_output(child, device, host)
+        for child in _json_files(p):
+            if before is not None and _sig(child) == before.get(str(child)):
+                continue
+            stamp_output(child, device, host)
         return
     if not p.exists() or p.suffix not in {".json", ".jsonl"}:
         return

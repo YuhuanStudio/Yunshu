@@ -330,6 +330,85 @@ def test_collection_never_promotes_m3_source_evidence(tmp_path):
         require_same_device([rows], performance=True)
 
 
+def test_local_stamp_leaves_model_dir_files_the_job_did_not_write(queue, tmp_path):
+    """gpuq --out DIR: config.json and the safetensors index were there before the job and
+    stay byte-identical; only the json the job wrote is stamped (D17)."""
+    import json
+
+    model = tmp_path / "model"
+    model.mkdir()
+    (model / "config.json").write_text('{"model_type": "x"}\n')
+    (model / "model.safetensors.index.json").write_text('{"weight_map": {}}\n')
+    job = {
+        "cmd": ["python", "x.py", "--out", str(model)],
+        "cwd": str(tmp_path),
+        "outputs": [],
+    }
+    job["out_before"] = queue._output_snapshot(job)
+    (model / "result.json").write_text('{"rows": [{"tps": 1}]}\n')
+    kept = {
+        n: (model / n).read_bytes()
+        for n in ("config.json", "model.safetensors.index.json")
+    }
+    queue._stamp_local_outputs(job)
+    for name, data in kept.items():
+        assert (model / name).read_bytes() == data
+    assert json.loads((model / "result.json").read_text())["execution_device"] == "m5"
+
+
+def test_remote_collect_stamps_only_files_the_job_brought_back(
+    queue, monkeypatch, tmp_path
+):
+    """Collecting a TFB_OUT directory: a config.json already there is not stamped; the
+    result json the fake rsync brings back is stamped m3 (D17)."""
+    import json
+
+    import gpuq_remote
+    from gpuq_remote import Remote
+
+    build = tmp_path / "build"
+    tfb = build / "verify" / "runs" / "r" / "tfb" / "round_profile.cand-c1024-gaps"
+    tfb.mkdir(parents=True)
+    (tfb / "config.json").write_text('{"model_type": "x"}\n')
+    (tfb / "model.safetensors.index.json").write_text('{"weight_map": {}}\n')
+    cell = build / "verify" / "runs" / "r" / "cells" / "round_profile.cand-c1024-gaps.a1.jsonl"
+    monkeypatch.setattr(gpuq_remote, "BUILD", str(build))
+    job = dict(
+        id="prof",
+        cwd=MAIN_CHECKOUT,
+        cmd=["env", f"TFB_OUT={tfb}", "python", "tfbench.py", "--out", str(cell)],
+        env={},
+        timeout_s=60,
+    )
+    remote = Remote(job, queue.paths.jobs / "prof.json", queue, None)
+    remote_tfb = (
+        remote.repo + "/.m3-home/out/verify/runs/r/tfb/round_profile.cand-c1024-gaps"
+    )
+
+    def check(cmd, **kwargs):
+        if "[ -d" in " ".join(cmd):
+            return "directory" if remote_tfb in " ".join(cmd) else ""
+        return MAIN_CHECKOUT + "\n"
+
+    def sync(self, src, dest, back=False, delete=True):
+        if back and dest.endswith("/"):
+            Path(dest, "result.json").write_text('{"rows": [{"tps": 1}]}\n')
+
+    monkeypatch.setattr("subprocess.check_output", check)
+    monkeypatch.setattr(Remote, "sync", sync)
+    queue._write(queue.paths.jobs / "prof.json", job)
+    kept = {
+        n: (tfb / n).read_bytes() for n in ("config.json", "model.safetensors.index.json")
+    }
+    with (queue.paths.logs / "prof.log").open("w") as log:
+        remote.log = log
+        remote.collect()
+    for name, data in kept.items():
+        assert (tfb / name).read_bytes() == data
+    row = json.loads((tfb / "result.json").read_text())
+    assert row["device"] == "m3" and row["execution_device"] == "m3"
+
+
 @pytest.mark.parametrize("cancel_before_start", [False, True])
 def test_remote_worker_cancelled_while_lock_waiting(tmp_path, cancel_before_start):
     import fcntl

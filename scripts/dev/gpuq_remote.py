@@ -582,6 +582,10 @@ class Remote:
             _, _, pairs, _ = paths(self.job, self.repo)
             outputs = [(str(p), mapped(p, pairs)) for p in output_paths(self.job)]
             outputs += tfb_outputs(self.job, pairs)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
+        from device_evidence import snapshot_outputs, stamp_output
+
+        before = snapshot_outputs(Path(local) for local, _ in outputs)
         errors = []
         for local, remote in outputs:
             try:
@@ -598,14 +602,7 @@ class Remote:
                     self.sync(self.host + ":" + remote + "/", local + "/", back=True)
                 else:
                     self.sync(self.host + ":" + remote, local, back=True)
-                import sys
-
-                sys.path.insert(
-                    0, str(Path(__file__).resolve().parents[1] / "research")
-                )
-                from device_evidence import stamp_output
-
-                stamp_output(local, "m3", self.host)
+                stamp_output(local, "m3", self.host, before=before)
             except Exception as exc:
                 errors.append(str(exc))
         if errors:
