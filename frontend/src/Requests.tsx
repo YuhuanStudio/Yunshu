@@ -157,11 +157,6 @@ const PAGE = 50;
 /** Long ids keep both ends so ids that differ only at the tail stay distinguishable. */
 const shortId = (id: string) =>
   id.length > 32 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
-/** A short list tag: the id's prefix plus its first 3 characters (req_c7e2c5… -> req_c7e). */
-const tagId = (id: string) => {
-  const cut = id.indexOf("_") + 1;
-  return id.slice(0, cut + 3);
-};
 /** Error is the only red dot; a cancel is the user's own choice, so it stays neutral (amber means in progress). */
 const outcomeDot = (o?: string): "busy" | "neutral" =>
   o === "error" ? "busy" : "neutral";
@@ -1206,9 +1201,9 @@ export function Requests({
                                       </span>
                                     }
                                     id={
-                                      <span title={row.id} className="flex shrink-0">
-                                        {/* The list shows a 3-character tag (req_c7e); the full id is in the tooltip and the detail panel. */}
-                                        <IDBadge text={tagId(row.id)} />
+                                      <span className="flex w-[calc(8ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
+                                        {/* Only the head shows (req_c7e…): the chip is 8ch wide; a click still copies the full id. */}
+                                        <IDBadge text={row.id} truncate />
                                       </span>
                                     }
                                   />
