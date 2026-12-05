@@ -308,14 +308,16 @@ def main() -> int:
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--port", type=int, default=18991)
     ap.add_argument("--out", required=True)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+    from yunshu_verify import paths as host
+
     ap.add_argument(
-        "--yunshu-bin",
-        default="/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu",
+        "--yunshu-bin", default=str(host.MAIN_CHECKOUT / ".venv" / "bin" / "yunshu")
     )
     ap.add_argument(
-        "--omlx-bin", default="/Volumes/P5Plus/yunshu-build/venvs/omlx-dev/bin/omlx"
+        "--omlx-bin", default=str(host.BUILD_ROOT / "venvs/omlx-dev/bin/omlx")
     )
-    ap.add_argument("--work-dir", default="/Volumes/P5Plus/yunshu-build/tmp")
+    ap.add_argument("--work-dir", default=str(host.BUILD_ROOT / "tmp"))
     args = ap.parse_args()
     try:
         res = run(args)

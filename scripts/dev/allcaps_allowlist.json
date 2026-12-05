@@ -254,6 +254,7 @@
   "yunshu_engine/memory_admission.py:MIN_WORKING_GIB": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:PREFILL_STEP": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:PROMPT_TOO_LONG_MARK": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/mlx_env.py:DEFAULT_MB_CAP": "the Metal command-buffer size cap when the setting and the environment are unset: effectively no size commits (a scheduling constant, measured omlx-gap 2026-12-05)",
   "yunshu_engine/next_turn.py:MAX_REPLY_TOKENS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/next_turn.py:MIN_REPLY_TOKENS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/next_turn.py:SENTINEL": "unreviewed: PM-SWEEP-411 baseline",

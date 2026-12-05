@@ -429,6 +429,8 @@ const settingdesc = {
     "Memory bound of one decoded video in MiB of 8-bit RGB frames; the sampled frame count is cut so the clip fits.",
   YUNSHU_MLX_MAX_OPS_PER_BUFFER:
     "Metal command-buffer op cap (4-400). Unset: the loading family's declared value, or MLX's own. Read once before the first GPU op, so it holds for the first model a process loads.",
+  YUNSHU_MLX_MAX_MB_PER_BUFFER:
+    "Metal command-buffer size cap in MB. MLX commits a command buffer once the inputs bound to it pass this size, so a MoE layer's stacked expert weights ended one per layer. Unset: the environment's value, else 65536 (no size commits). Read once before the first GPU op, so it holds for the first model a process loads. Scheduling only.",
   YUNSHU_ESTREAM_PRUNE_MODE:
     "Lossy, only with a prune coverage above 0. What a pick of a dropped expert does: mask (router picks the next best kept expert), alias (run the most similar kept expert) or skip (add nothing).",
   YUNSHU_ESTREAM_PRUNE_CRITERION:

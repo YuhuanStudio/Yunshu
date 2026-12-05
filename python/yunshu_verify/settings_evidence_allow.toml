@@ -161,6 +161,10 @@ name = "YUNSHU_MLX_MAX_OPS_PER_BUFFER"
 reason = "Metal buffer op cap: perf option judged by ab speed stages"
 
 [[allow]]
+name = "YUNSHU_MLX_MAX_MB_PER_BUFFER"
+reason = "Metal buffer size cap: scheduling only, same arithmetic; judged by the same-machine A/B (omlx-gap study), no verify cell sets it"
+
+[[allow]]
 name = "YUNSHU_MODEL"
 reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
 

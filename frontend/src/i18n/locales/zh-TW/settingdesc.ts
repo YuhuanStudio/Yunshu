@@ -409,6 +409,8 @@ const settingdesc = {
     "單一解碼後影片的記憶體上限（8 位元 RGB 影格，單位 MiB）；取樣影格數會被裁到剛好放得下。",
   YUNSHU_MLX_MAX_OPS_PER_BUFFER:
     "Metal 命令緩衝區的運算數上限（4-400）。未設定：採用載入模型家族宣告的值，否則用 MLX 預設。於第一個 GPU 運算前讀取一次，僅對行程載入的第一個模型有效。",
+  YUNSHU_MLX_MAX_MB_PER_BUFFER:
+    "Metal 命令緩衝區的大小上限（MB）。MLX 在綁定的輸入超過此大小時就提交命令緩衝區，MoE 每層堆疊的專家權重因此每層各結束一個緩衝區。未設定：採用環境變數的值，否則 65536（不因大小提交）。於第一個 GPU 運算前讀取一次，僅對行程載入的第一個模型有效。只影響排程。",
   YUNSHU_ESTREAM_PRUNE_MODE:
     "有損，僅在剪枝覆蓋率大於 0 時有效。被剪掉的專家被選中時的處理：mask（路由改選次佳的保留專家）、alias（改跑最相似的保留專家）、skip（不加任何貢獻）。",
   YUNSHU_ESTREAM_PRUNE_CRITERION:

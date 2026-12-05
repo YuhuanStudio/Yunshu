@@ -409,6 +409,8 @@ const settingdesc = {
     "单个解码后视频的内存上限（8 位 RGB 帧，单位 MiB）；采样帧数会被裁到刚好放得下。",
   YUNSHU_MLX_MAX_OPS_PER_BUFFER:
     "Metal 命令缓冲区的运算数上限（4-400）。未设置：采用加载模型家族声明的值，否则用 MLX 默认。在第一个 GPU 运算前读取一次，仅对进程加载的第一个模型有效。",
+  YUNSHU_MLX_MAX_MB_PER_BUFFER:
+    "Metal 命令缓冲区的大小上限（MB）。MLX 在绑定的输入超过此大小时就提交命令缓冲区，MoE 每层堆叠的专家权重因此每层各结束一个缓冲区。未设置：采用环境变量的值，否则 65536（不因大小提交）。在第一个 GPU 运算前读取一次，仅对进程加载的第一个模型有效。只影响调度。",
   YUNSHU_ESTREAM_PRUNE_MODE:
     "有损，仅在剪枝覆盖率大于 0 时有效。被剪掉的专家被选中时的处理：mask（路由改选次佳的保留专家）、alias（改跑最相似的保留专家）、skip（不加任何贡献）。",
   YUNSHU_ESTREAM_PRUNE_CRITERION:
