@@ -45,7 +45,14 @@ def test_effort_rungs_the_regexes_cannot_read_come_from_the_loaded_profile():
     card = ModelCard.__new__(ModelCard)
     card.reasoning = {"supported": True, "effort_levels": [], "default_effort": None}
     card.prefix_cache = {}
-    profile = chat_profile.ChatProfile(effort_levels=("none", "low", "high"), effort_default="high")
-    _apply_engine(card, SimpleNamespace(_chat_profile=lambda: profile, get_stats=lambda: {}))
-    assert card.reasoning["effort_levels"] == ["none", "low", "high"] and card.reasoning["default_effort"] == "high"
+    profile = chat_profile.ChatProfile(
+        effort_levels=("none", "low", "high"), effort_default="high"
+    )
+    _apply_engine(
+        card, SimpleNamespace(_chat_profile=lambda: profile, get_stats=lambda: {})
+    )
+    assert (
+        card.reasoning["effort_levels"] == ["none", "low", "high"]
+        and card.reasoning["default_effort"] == "high"
+    )
     assert card.reasoning["effort_field"] == "reasoning_effort"

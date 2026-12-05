@@ -26,10 +26,18 @@ def runner(state, gq, started=2):
 
 def test_rerun_inherits_a_lead_reprioritization():
     state = {"jobs": {"a0.a1": {"job": "j1"}, "a1.a1": {"job": "j2"}}}
-    assert runner(state, Gq({"j1": 2, "j2": 0})).run_priority() == 0  # the lead moved the run to p0
+    # the lead moved the run to p0
+    assert runner(state, Gq({"j1": 2, "j2": 0})).run_priority() == 0
 
 
 def test_start_priority_when_nothing_is_in_the_queue_yet():
     assert runner({"jobs": {}}, Gq({})).run_priority() == 2
-    assert runner({"jobs": {"k": {"job": "gone"}}}, Gq({})).run_priority() == 2  # unreadable job file: the started priority
-    assert runner({"jobs": {"k": {"job": "j"}, "z": {"job": "gone"}}}, Gq({"j": 1})).run_priority() == 1  # skips the unreadable newest
+    # unreadable job file: the started priority
+    assert runner({"jobs": {"k": {"job": "gone"}}}, Gq({})).run_priority() == 2
+    # skips the unreadable newest
+    assert (
+        runner(
+            {"jobs": {"k": {"job": "j"}, "z": {"job": "gone"}}}, Gq({"j": 1})
+        ).run_priority()
+        == 1
+    )

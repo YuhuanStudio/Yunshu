@@ -28,7 +28,8 @@ def _settle():
     outputs referenced until a later dispatch flushes it (one quantize call's K, V, codes and scales = 51 MiB here, seen
     as a constant "residual" that was no leak of the pool): flush with a trivial eval, then free the allocator cache."""
     last = None
-    for _ in range(8):  # until two readings agree: how many dispatches the command buffer needs to let go is not fixed (D11: held 128 vs 192 MiB run to run)
+    # until two readings agree: how many dispatches the command buffer needs to let go is not fixed (D11: held 128 vs 192 MiB run to run)
+    for _ in range(8):
         _drain()
         mx.clear_cache()
         now = mx.get_active_memory()
@@ -69,7 +70,8 @@ def _fill(kv_format: str):
     # the last layer's float32 normal samples (64 MiB here) stay referenced by the unflushed command buffer until a later
     # dispatch: whether they were still counted decided ``held`` run to run (bf16 128 MiB, int8 192 MiB on a failing run)
     _settle()
-    held = sum(k.nbytes + v.nbytes for k, v in sources)  # the row's own bf16 cache, from its arrays (an active-memory difference carried whatever the command buffer still held)
+    # the row's own bf16 cache, from its arrays (an active-memory difference carried whatever the command buffer still held)
+    held = sum(k.nbytes + v.nbytes for k, v in sources)
     peak0 = mx.get_peak_memory()
     mx.reset_peak_memory()
     for i, (k, v) in enumerate(sources):
@@ -206,7 +208,8 @@ def _join_peak(kv_format: str, per_layer: bool):
         sources.append([k, v])
     k = v = None
     held = 2 * L * HKV * N * D * 2
-    slots.reserve(N + 512)  # room beyond the row, as the driver reserves: a write covering the whole buffer could alias
+    # room beyond the row, as the driver reserves: a write covering the whole buffer could alias
+    slots.reserve(N + 512)
     slot = slots.alloc()
     _settle()
     mx.reset_peak_memory()
@@ -217,7 +220,8 @@ def _join_peak(kv_format: str, per_layer: bool):
         if per_layer:
             slots.settle_layer(i)
             sources[i] = None
-            _drain()  # the layer's source is released before the next layer allocates, as the claim says; its release is not left to a race with the next dispatch
+            # the layer's source is released before the next layer allocates, as the claim says; its release is not left to a race with the next dispatch
+            _drain()
     if not per_layer:
         mx.eval(*slots.arrays())
         sources.clear()
@@ -231,11 +235,16 @@ def test_a_join_that_settles_each_layer_peaks_at_the_row_cache_plus_one_layer_no
     for fmt in ("bf16", "int8"):
         for per_layer in (False, True):
             out[(fmt, per_layer)] = _join_peak(fmt, per_layer)
-    detail = {f"{f}/{'layer' if p else 'all'}": tuple(x // 2**20 for x in v) for (f, p), v in out.items()}
+    detail = {
+        f"{f}/{'layer' if p else 'all'}": tuple(x // 2**20 for x in v)
+        for (f, p), v in out.items()
+    }
     # (peak, row cache, pool) in MiB. Measured on the M3: bf16 264 / 168-200 and int8 336 / 180 (all-at-once / per layer)
     for fmt in ("bf16", "int8"):
         peak, held, pool = out[(fmt, True)]
-        assert peak <= held + 2 * pool // L + LAYER_BF16, detail  # the row cache + about one layer
-        assert peak < out[(fmt, False)][0] - pool // 4, detail  # clearly below the all-at-once join (bf16 per layer measured 168-200)
+        # the row cache + about one layer
+        assert peak <= held + 2 * pool // L + LAYER_BF16, detail
+        # clearly below the all-at-once join (bf16 per layer measured 168-200)
+        assert peak < out[(fmt, False)][0] - pool // 4, detail
     # the symptom of the 27B: the all-at-once int8 join peaked above the bf16 one (transient quantize outputs of every layer)
     assert out[("int8", False)][0] > out[("bf16", False)][0], detail

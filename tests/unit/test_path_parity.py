@@ -301,7 +301,8 @@ FEATURES_2026_10_24 = {
     "lora_adapters",
     "media_input",
     "next_turn_rehearsal",
-    "nax_linear",  # NAX coverage census (2026-11-19): a recorded-gaps feature, not a new optimization (docs/research/modv2/NAX_COVERAGE.md)
+    # NAX coverage census (2026-11-19): a recorded-gaps feature, not a new optimization (docs/research/modv2/NAX_COVERAGE.md)
+    "nax_linear",
     "penalties_in_spec",
     "ple_device_lookup",
     "ple_ssd_rows",
@@ -346,7 +347,18 @@ def test_new_features_work_on_the_real_traffic_paths():
 # (scripts/dev/path_matrix_evidence.py rebuilds the field). An engaged cell without `run` must be listed here with the reason it has none;
 # the list may only shrink, and a NEW engaged cell without evidence fails.
 UNPROVEN_ENGAGED = frozenset(
-    ["ple_ssd_rows@generic", "qwen4_fused_hc@generic", "sdpa_chunk_pre_nax@generic", "pil_channels_last@generic", "qwen4_gdn_fused@generic", "wired_limit_generation@batch", "generation_suppress_default@batch", "generation_suppress_default@generic", "grammar_dead_end_isolation@batch", "grammar_dead_end_isolation@generic"]
+    [
+        "ple_ssd_rows@generic",
+        "qwen4_fused_hc@generic",
+        "sdpa_chunk_pre_nax@generic",
+        "pil_channels_last@generic",
+        "qwen4_gdn_fused@generic",
+        "wired_limit_generation@batch",
+        "generation_suppress_default@batch",
+        "generation_suppress_default@generic",
+        "grammar_dead_end_isolation@batch",
+        "grammar_dead_end_isolation@generic",
+    ]
 )
 # pil_channels_last@generic (modm13): the installed mlx-vlm (>= 0.7.9) fixes PIL layout itself, so the wrapped helper is never reached
 # with a PIL image and no real run can raise the counter (job 1125-091217: +0 on gemma-4-e4b); the unit test covers the old-pin patch.
@@ -357,7 +369,6 @@ UNPROVEN_ENGAGED = frozenset(
 # test_vlm_runner_row_isolation.py / test_round_driver_generic.py with a stand-in grammar.
 
 
-
 def test_engaged_cells_carry_a_real_run_or_are_listed_as_unproven():
     bare = set()
     for fid, path, cell in _cells():
@@ -365,13 +376,19 @@ def test_engaged_cells_carry_a_real_run_or_are_listed_as_unproven():
             continue
         run = cell.get("run")
         if run:
-            assert all(("run" in r and "cell" in r) or "job" in r for r in run), f"{fid}/{path}: run entries are {{run, cell, model, status}} or {{job}}"
+            assert all(("run" in r and "cell" in r) or "job" in r for r in run), (
+                f"{fid}/{path}: run entries are {{run, cell, model, status}} or {{job}}"
+            )
         else:
             bare.add(f"{fid}@{path}")
     new = sorted(bare - UNPROVEN_ENGAGED)
     gone = sorted(UNPROVEN_ENGAGED - bare)
-    assert not new, f"engaged without real-run evidence (run the covering cell and rerun scripts/dev/path_matrix_evidence.py --write, or declare the cell partial): {new}"
-    assert not gone, f"UNPROVEN_ENGAGED entries that now have evidence or are no longer engaged (delete them): {gone}"
+    assert not new, (
+        f"engaged without real-run evidence (run the covering cell and rerun scripts/dev/path_matrix_evidence.py --write, or declare the cell partial): {new}"
+    )
+    assert not gone, (
+        f"UNPROVEN_ENGAGED entries that now have evidence or are no longer engaged (delete them): {gone}"
+    )
 
 
 def test_ocr_column_has_no_missing_cell_and_no_reason_the_code_contradicts():
@@ -381,7 +398,17 @@ def test_ocr_column_has_no_missing_cell_and_no_reason_the_code_contradicts():
     # source-scan: the OCR route cannot run without the real checkpoint; the column is checked against the engine source text
     src = (ROOT / "python/yunshu_engine/ocr_engine.py").read_text()
     assert "self._vlm.generate(" in src and "Engine(self._model_path)" in src
-    stale = ("mlx_vlm.load", "not prepare_media", "no prefix cache", "no adapt_messages", "not a driver row")
+    stale = (
+        "mlx_vlm.load",
+        "not prepare_media",
+        "no prefix cache",
+        "no adapt_messages",
+        "not a driver row",
+    )
     for cell_id, cell in MATRIX["modality_columns"]["ocr"].items():
-        assert cell["s"] in ("engaged", "na", "partial"), f"ocr/{cell_id} is missing: engage it or declare the exclusion"
-        assert not any(s in cell.get("why", "") for s in stale), f"ocr/{cell_id}: reason contradicts ocr_engine.py"
+        assert cell["s"] in ("engaged", "na", "partial"), (
+            f"ocr/{cell_id} is missing: engage it or declare the exclusion"
+        )
+        assert not any(s in cell.get("why", "") for s in stale), (
+            f"ocr/{cell_id}: reason contradicts ocr_engine.py"
+        )

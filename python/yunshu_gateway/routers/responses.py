@@ -207,7 +207,8 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
     ):
         cur = stored_responses.get_stored_response(response_id)
         if cur is not None and cur.get("status") == "cancelled":
-            return  # a cancel already ended it; the engine's cancel exception is not a failure
+            # a cancel already ended it; the engine's cancel exception is not a failure
+            return
         stored_responses.store_response(
             response_id, rd.failed_payload(queued_payload, message, code, etype)
         )
@@ -369,7 +370,8 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     _check_permission(request, "can_infer")
     from ..x_yunshu import reserve_quota
 
-    if not req.background:  # a background run outlives this request; its tokens are counted when it ends
+    # a background run outlives this request; its tokens are counted when it ends
+    if not req.background:
         reserve_quota(getattr(req, "max_output_tokens", None) or 1 << 40)
     # every file_id this request resolves (inputs, computer screenshots, tool loops) is
     # limited to what the caller may see; the context is per request task

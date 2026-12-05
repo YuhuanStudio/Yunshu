@@ -4,7 +4,6 @@ No MLX device is used: the coordinator and manager are built with __new__ plus s
 and mlx_vlm's adjust_prefix_to_text_suffix_boundary is replaced by a monkeypatched identity.
 """
 
-
 import pytest
 
 from yunshu_engine import apc_manager as am
@@ -39,7 +38,8 @@ def test_head_boundary_loop_finds_the_marker_pair_it_starts_on():  # 10, 11, 12
     )  # 8 two tokens later is not a marker
 
 
-def test_head_boundary_loop_a_leading_pair_is_the_system_turn_not_a_boundary():  # 10, 11
+# 10, 11
+def test_head_boundary_loop_a_leading_pair_is_the_system_turn_not_a_boundary():
     m = _mgr_stub((7, 8))
     assert m._head_boundary_loop([7, 8, 1, 2, 3]) == 0
 

@@ -32,7 +32,9 @@ def _checkpoint(path):
         for proj in ("gate_proj", "up_proj", "down_proj"):
             mod = getattr(sw, proj)
             for kind in ("weight", "scales", "biases"):
-                flat[f"model.layers.{layer}.mlp.switch_mlp.{proj}.{kind}"] = getattr(mod, kind)
+                flat[f"model.layers.{layer}.mlp.switch_mlp.{proj}.{kind}"] = getattr(
+                    mod, kind
+                )
     mx.save_safetensors(str(path / "model.safetensors"), flat)
 
 
@@ -55,11 +57,13 @@ def _run(model, resident):
 def test_full_arena_skips_the_sync_and_keeps_the_bits(tmp_path):
     _checkpoint(tmp_path)
     model = _Two(*_pair())
-    arenas = es.attach(model, tmp_path, E, profile=None)  # every expert resident: slot ids come from the device map
+    # every expert resident: slot ids come from the device map
+    arenas = es.attach(model, tmp_path, E, profile=None)
     assert all(a.slots == E and a.warm for a in arenas)
     _run(model, _pair())
     for a in arenas:
-        assert a.t["calls"] == 6 and a.t["dec_calls"] == 0 and a.t["sync"] == 0.0  # a full arena never waits
+        # a full arena never waits
+        assert a.t["calls"] == 6 and a.t["dec_calls"] == 0 and a.t["sync"] == 0.0
 
 
 def test_streamed_layer_times_its_decode_calls_and_keeps_the_bits(tmp_path):
@@ -68,7 +72,8 @@ def test_streamed_layer_times_its_decode_calls_and_keeps_the_bits(tmp_path):
     arenas = es.attach(model, tmp_path, 8, profile=None)
     assert all(a.slots == 8 and not a.warm for a in arenas)
     _run(model, _pair())
-    assert all(a.t["dec_calls"] == 6 and a.t["dec_sync"] > 0.0 for a in arenas)  # a streamed decode call is timed
+    # a streamed decode call is timed
+    assert all(a.t["dec_calls"] == 6 and a.t["dec_sync"] > 0.0 for a in arenas)
 
 
 def test_loading_the_seed_is_not_counted_as_traffic(tmp_path):

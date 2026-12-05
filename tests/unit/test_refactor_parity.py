@@ -14,8 +14,17 @@ def rows(body: str):
 
 
 def test_exact_prefix_glob_and_list_cells_cover_a_path():
-    r = rows("python/a.py python/b/\tm\tw\te\npython/c_*.py\tm\tw\te\nscripts/x.py tests/unit/test_x.py\tm\tw\te\n")
-    gone = ["python/a.py", "python/b/deep/z.py", "python/c_foo.py", "tests/unit/test_x.py", "python/other.py", "docs/gone.md"]
+    r = rows(
+        "python/a.py python/b/\tm\tw\te\npython/c_*.py\tm\tw\te\nscripts/x.py tests/unit/test_x.py\tm\tw\te\n"
+    )
+    gone = [
+        "python/a.py",
+        "python/b/deep/z.py",
+        "python/c_foo.py",
+        "tests/unit/test_x.py",
+        "python/other.py",
+        "docs/gone.md",
+    ]
     assert rp.uncovered(gone, r) == ["python/other.py"]  # docs are not checked
 
 
@@ -37,7 +46,10 @@ def test_deleted_paths_come_from_the_diff_and_renames_are_moves(tmp_path):
     _git(tmp_path, "config", "user.email", "t@t")
     _git(tmp_path, "config", "user.name", "t")
     (tmp_path / "python").mkdir()
-    body = "".join(f"line {i} of the module with enough text to be recognised as the same file\n" for i in range(40))
+    body = "".join(
+        f"line {i} of the module with enough text to be recognised as the same file\n"
+        for i in range(40)
+    )
     (tmp_path / "python/gone.py").write_text(body + "a\n")
     (tmp_path / "python/moved.py").write_text(body + "b\n")
     _git(tmp_path, "add", "-A")
@@ -59,8 +71,16 @@ def test_deleted_paths_come_from_the_diff_and_renames_are_moves(tmp_path):
 
 
 def test_symbol_rows_cover_removed_functions_and_whole_file_rows_cover_symbols():
-    r = rows("python/a.py::Cls.*\tm\tw\te\npython/b.py::f\tm\tw\te\npython/c.py\tm\tw\te\n")
-    gone = ["python/a.py::Cls.x", "python/a.py::other", "python/b.py::f", "python/b.py::g", "python/c.py::h"]
+    r = rows(
+        "python/a.py::Cls.*\tm\tw\te\npython/b.py::f\tm\tw\te\npython/c.py\tm\tw\te\n"
+    )
+    gone = [
+        "python/a.py::Cls.x",
+        "python/a.py::other",
+        "python/b.py::f",
+        "python/b.py::g",
+        "python/c.py::h",
+    ]
     assert rp.uncovered(gone, r) == ["python/a.py::other", "python/b.py::g"]
 
 
@@ -82,12 +102,16 @@ def test_removed_symbols_ignore_moves_and_renames(tmp_path):
     (tmp_path / "python/b.py").write_text("def moved(x):\n    return x - 7\n")
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-q", "-m", "cand")
-    assert rp.removed_symbols("main", "cand", tmp_path) == ["python/a.py::dead", "python/a.py::C.n"]
+    assert rp.removed_symbols("main", "cand", tmp_path) == [
+        "python/a.py::dead",
+        "python/a.py::C.n",
+    ]
     pf = tmp_path / "PARITY.tsv"
     pf.write_text(HEAD + "python/a.py::dead\tm\tw\te\n")
     missing, _ = rp.check("main", "cand", pf, tmp_path, symbols=True)
     assert missing == ["python/a.py::C.n"]
-    assert rp.check("main", "cand", pf, tmp_path)[0] == []  # path level only: nothing deleted
+    # path level only: nothing deleted
+    assert rp.check("main", "cand", pf, tmp_path)[0] == []
 
 
 def test_cli_symbols_flag_reaches_check(tmp_path, monkeypatch):

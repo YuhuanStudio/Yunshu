@@ -43,15 +43,25 @@ def test_pooling_replaces_non_finite_components_and_answers_200(monkeypatch):
     with TestClient(create_app(), raise_server_exceptions=False) as c:
         r = c.post("/v1/pooling", json={"model": "m", "input": ["a", "b"]})
         assert r.status_code == 200, r.text
-        assert [d["data"] for d in r.json()["data"]] == [[0.0, 0.0, 1.0], [0.0, 2.0, 3.0]]
+        assert [d["data"] for d in r.json()["data"]] == [
+            [0.0, 0.0, 1.0],
+            [0.0, 2.0, 3.0],
+        ]
         json.loads(r.text)  # strict JSON: no bare NaN literal
-        b64 = c.post("/v1/pooling", json={"model": "m", "input": "a", "encoding_format": "base64"})
+        b64 = c.post(
+            "/v1/pooling",
+            json={"model": "m", "input": "a", "encoding_format": "base64"},
+        )
         assert b64.status_code == 200, b64.text
 
 
 async def _rerank(scores, top_n=None):
-    req = scoring.RerankRequest(model="m", query="q", documents=["d0", "d1", "d2", "d3", "d4"], top_n=top_n)
-    resp = await scoring._rerank_cross_encoder(req, _Engine(scores=scores), req.documents)
+    req = scoring.RerankRequest(
+        model="m", query="q", documents=["d0", "d1", "d2", "d3", "d4"], top_n=top_n
+    )
+    resp = await scoring._rerank_cross_encoder(
+        req, _Engine(scores=scores), req.documents
+    )
     return json.loads(resp.body)  # raises if a bare NaN was serialised
 
 

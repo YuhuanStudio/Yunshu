@@ -20,7 +20,8 @@ def gpuq(tmp_path, monkeypatch):
     import gpuq as module
 
     module = importlib.reload(module)
-    monkeypatch.setattr(module.gpuq_overrun, "budget_gb", lambda r: 1e9)  # the host's RAM must not decide a test
+    # the host's RAM must not decide a test
+    monkeypatch.setattr(module.gpuq_overrun, "budget_gb", lambda r: 1e9)
     monkeypatch.setattr(module.clock, "now", lambda: NOW)
     module.paths.jobs.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(module.gpuq_policy, "HOLD_MAX_S", 0)
@@ -28,8 +29,18 @@ def gpuq(tmp_path, monkeypatch):
 
 
 def mk(gpuq, i, **kw):
-    j = {"id": i, "label": i, "state": "pending", "submitted": NOW - 3600, "priority": 0, "timeout_s": 3600,
-         "cwd": "/x/wt-a", "env": {}, "mem_gb": 0.0, **kw}
+    j = {
+        "id": i,
+        "label": i,
+        "state": "pending",
+        "submitted": NOW - 3600,
+        "priority": 0,
+        "timeout_s": 3600,
+        "cwd": "/x/wt-a",
+        "env": {},
+        "mem_gb": 0.0,
+        **kw,
+    }
     gpuq._write(gpuq.paths.jobs / f"{i}.json", j)
     return j
 
@@ -44,11 +55,19 @@ def test_archive_moves_only_old_finished_jobs(gpuq):
     done(gpuq, "old2", 30)
     done(gpuq, "recent", 2)
     mk(gpuq, "pend")
-    mk(gpuq, "run", state="running", started=NOW - 99 * DAY)  # an old but still running job never moves
+    # an old but still running job never moves
+    mk(gpuq, "run", state="running", started=NOW - 99 * DAY)
     (gpuq.paths.jobs / "old1.json.lock").write_text("")
     assert gpuq.archive_old() == 2
-    assert sorted(p.name for p in gpuq.paths.jobs.glob("*.json")) == ["pend.json", "recent.json", "run.json"]
-    assert sorted(p.name for p in gpuq.paths.archive.glob("*.json")) == ["old1.json", "old2.json"]
+    assert sorted(p.name for p in gpuq.paths.jobs.glob("*.json")) == [
+        "pend.json",
+        "recent.json",
+        "run.json",
+    ]
+    assert sorted(p.name for p in gpuq.paths.archive.glob("*.json")) == [
+        "old1.json",
+        "old2.json",
+    ]
     assert not (gpuq.paths.jobs / "old1.json.lock").exists()
     assert sorted(j["id"] for j in gpuq._jobs()) == ["pend", "recent", "run"]
     assert json.loads((gpuq.paths.archive / "old1.json").read_text())["state"] == "done"
@@ -68,10 +87,16 @@ def test_history_readers_reach_archived_jobs(gpuq):
     assert "a-old" not in {j["id"] for j in gpuq._jobs()}
     # peak / overrun learning still sees the archived run
     gpuq.gpuq_policy._LEARNED.update(t=-1e18)
-    assert gpuq.gpuq_policy._need_gb({"label": "x-run-8", "mem_gb": 1.0}) >= 50.0 * 1.05 - 0.1
+    assert (
+        gpuq.gpuq_policy._need_gb({"label": "x-run-8", "mem_gb": 1.0})
+        >= 50.0 * 1.05 - 0.1
+    )
     from gpuq_state import job_files
 
-    assert [p.name for p in job_files(gpuq.paths.jobs)] == ["a-ancient.json", "a-old.json"]
+    assert [p.name for p in job_files(gpuq.paths.jobs)] == [
+        "a-ancient.json",
+        "a-old.json",
+    ]
 
 
 def test_wait_and_report_find_archived_job(gpuq, capsys):
@@ -89,7 +114,9 @@ def test_costs_load_jobs_reads_archive(gpuq):
 
     done(gpuq, "0101-000000-x", 20)
     gpuq.archive_old()
-    assert [j["id"] for j in costs.load_jobs(gpuq.paths.root, "0101")] == ["0101-000000-x"]
+    assert [j["id"] for j in costs.load_jobs(gpuq.paths.root, "0101")] == [
+        "0101-000000-x"
+    ]
 
 
 def test_poll_cost_independent_of_finished_history(gpuq, monkeypatch):
@@ -104,7 +131,8 @@ def test_poll_cost_independent_of_finished_history(gpuq, monkeypatch):
         gpuq._jobs()
         gpuq.gpuq_policy._need_gb({"label": "p1", "mem_gb": 1.0})
     live = _time.perf_counter() - t
-    assert live < 2.0, live  # ~10 ms each at most; 3000 live finished jobs cost ~7 ms per _jobs() before
+    # ~10 ms each at most; 3000 live finished jobs cost ~7 ms per _jobs() before
+    assert live < 2.0, live
 
 
 def test_scan_does_not_read_archive_per_poll(gpuq, monkeypatch):
@@ -123,6 +151,7 @@ def test_scan_does_not_read_archive_per_poll(gpuq, monkeypatch):
 
 def test_queue_policy_unchanged_across_priorities(gpuq):
     """The pick order of the same live set is identical with or without a big archived history."""
+
     def build():
         for n, pr in enumerate([-1, 0, 3, 1, 5, 2]):
             mk(gpuq, f"q{n}", priority=pr, submitted=NOW - 100 + n)

@@ -162,7 +162,9 @@ def test_realtime_session_update_validates_and_stores_the_extra_samplers():
     changed = s.update({"typical_p": 0.8, "mirostat": 2, "dry_multiplier": 1.0})
     assert sorted(changed) == ["dry_multiplier", "mirostat", "typical_p"]
     assert s.typical_p == 0.8 and s.mirostat == 2
-    s.update({"typical_p": 0.0, "mirostat": 1, "dry_base": "x", "dry_allowed_length": 0})
+    s.update(
+        {"typical_p": 0.0, "mirostat": 1, "dry_base": "x", "dry_allowed_length": 0}
+    )
     assert {f for f, _ in s.last_errors} == {
         "typical_p",
         "mirostat",

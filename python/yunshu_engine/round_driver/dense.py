@@ -92,7 +92,13 @@ _FALLBACK = {("attention", "plain_gqa"), ("mlp", "swiglu_dense")}
 # Registered and CPU-proven, but not adopted by the dense layer until a real token-identity run passes on a checkpoint
 # that uses it (geglu_dense: only Gemma carries it, and Gemma's sandwich norms keep it on the generic layer anyway);
 # such a model keeps the generic layer.
-_UNPROVEN: set[tuple[str, str]] = {("mlp", "geglu_dense"), ("attention", "staged_gqa"), ("attention", "kv_shared_attention"), ("mlp", "plain_mlp"), ("mlp", "gated_mlp")}
+_UNPROVEN: set[tuple[str, str]] = {
+    ("mlp", "geglu_dense"),
+    ("attention", "staged_gqa"),
+    ("attention", "kv_shared_attention"),
+    ("mlp", "plain_mlp"),
+    ("mlp", "gated_mlp"),
+}
 
 
 def _executable(block: str, kind: str) -> bool:
@@ -122,7 +128,8 @@ def unsupported(lm: Any) -> str | None:
         if getattr(layer, "mlp", None) is None:
             return f"layer {i} is not attention + MLP (self_attn / mlp missing)"
         if not spec.mlp.unsupported and registry.get("mlp", spec.mlp.kind) is not None:
-            try:  # the bind-time bit-equality self-check, so a refused block keeps this layer off the dense path
+            # the bind-time bit-equality self-check, so a refused block keeps this layer off the dense path
+            try:
                 registry.bind("mlp", spec.mlp.kind, unwrap(layer.mlp), None, i)
             except registry.BindRefusedError as exc:
                 return f"layer {i} mlp: {exc}"
@@ -182,7 +189,8 @@ def rows_unexact(lm: Any) -> str | None:
                 ("up_proj", _base(layer.mlp.up_proj)),
                 ("down_proj", _base(layer.mlp.down_proj)),
             )
-        except AttributeError as exc:  # a family whose attention / MLP is spelled another way (latent q, fused gate_up ...)
+        # a family whose attention / MLP is spelled another way (latent q, fused gate_up ...)
+        except AttributeError as exc:
             return f"layer {i} has no plain q/k/v/o + gate/up/down projections ({exc})"
         for name, lin in projections:
             if not isinstance(lin, nn.QuantizedLinear):
@@ -223,7 +231,9 @@ def vlm_text_stack_refusal(lm: Any) -> str | None:
         if not library.startswith(_PLAIN_ROPE_LIBRARIES):
             return f"layer {i} rope is {type(rope).__name__} of {library} (positions that are not the cache offset)"
     for holder in (lm, getattr(lm, "model", None)):
-        if holder is not None and any(hasattr(holder, n) for n in ("rope_deltas", "_rope_deltas", "position_ids")):
+        if holder is not None and any(
+            hasattr(holder, n) for n in ("rope_deltas", "_rope_deltas", "position_ids")
+        ):
             return "the text stack carries per-row rope deltas / position ids"
     return None
 
@@ -270,7 +280,8 @@ class DenseBatch(DecodeSet):
         # serves every row here, so there is no per-row time (None: the shared step time is used)
         self.time_rows = False
         self.row_s: list = []
-        self._window: dict[int, int] = {}  # id(row) -> its window length in the last forward
+        # id(row) -> its window length in the last forward
+        self._window: dict[int, int] = {}
         # keys stored per row, optimistic: the driver's lone-row pipelining builds step k + 1 before step k commits
         self._len: dict[int, int] = {}
         self.head = head_linear(self.body, self.top)

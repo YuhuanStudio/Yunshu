@@ -110,7 +110,8 @@ def _load_stage_table() -> tuple[dict[str, tuple[str, float, int, int]], list[st
 # prefix of a stage's check rows, timeout (min), memory (GB), stall (min): python/yunshu_verify/gate_stages.toml, the one
 # stage table gate.sh reads too. "long" is not a gate.sh stage: `yunshu-verify ab --suite long-gate` (its own gpuq jobs).
 GATE_STAGES, DEFAULT_STAGES = _load_stage_table()
-LONG_SUITE = "long-gate"  # identity + APC + concurrent sub-agents at 32K-128K; speed is per line, not a release blocker
+# identity + APC + concurrent sub-agents at 32K-128K; speed is per line, not a release blocker
+LONG_SUITE = "long-gate"
 
 
 def _free_port(first: int = 18990, last: int = 18998) -> int:
@@ -252,7 +253,8 @@ def run_long_stage(
         label=f"{label_prefix}-gate-long-{commit[:8]}",
         model=a["model"],
         priority=priority,
-        followup_drift_ok=True,  # the release documents the turn-2 drift against the previous release
+        # the release documents the turn-2 drift against the previous release
+        followup_drift_ok=True,
         results=str(runs) if runs else None,
     )
     rn = abrun.Runner(
@@ -361,14 +363,42 @@ def run_gate(
         if name == "blocks":
             from . import blocksrun
 
-            models = [m for m in env.get("GATE_BLOCKS_MODELS", "").split(",") if m] or list(blocksrun.TIER1)
-            log(f"gate blocks: per-block contracts of {', '.join(models)} at {commit[:12]}")
+            models = [
+                m for m in env.get("GATE_BLOCKS_MODELS", "").split(",") if m
+            ] or list(blocksrun.TIER1)
+            log(
+                f"gate blocks: per-block contracts of {', '.join(models)} at {commit[:12]}"
+            )
             try:
-                ok, reasons, where = blocksrun.run(models, commit, env.get("MODELS_DIR"), runs and str(runs), priority, g=gq, log=log)
+                ok, reasons, where = blocksrun.run(
+                    models,
+                    commit,
+                    env.get("MODELS_DIR"),
+                    runs and str(runs),
+                    priority,
+                    g=gq,
+                    log=log,
+                )
             except (InfraError, KeyError) as exc:
                 ok, reasons, where = False, [f"blocks: {exc}"], "-"
-            rd.append(name, {"ev": "stage_complete", "passed": ok, "reasons": reasons, "job": where, "fp": fp})
-            results.append({"name": name, "status": "PASS" if ok else "FAIL", "reasons": reasons, "job": where})
+            rd.append(
+                name,
+                {
+                    "ev": "stage_complete",
+                    "passed": ok,
+                    "reasons": reasons,
+                    "job": where,
+                    "fp": fp,
+                },
+            )
+            results.append(
+                {
+                    "name": name,
+                    "status": "PASS" if ok else "FAIL",
+                    "reasons": reasons,
+                    "job": where,
+                }
+            )
             log(f"gate blocks: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
             if not ok:
                 failed = name
@@ -442,7 +472,9 @@ def run_gate(
             "zsh",
             str(repo / "scripts/release/gate.sh"),
         ]
-        label = f"{label_prefix}-gate-{commit[:8]}-{name}-t{int(now()) % 100000 + 10000}"
+        label = (
+            f"{label_prefix}-gate-{commit[:8]}-{name}-t{int(now()) % 100000 + 10000}"
+        )
         jid = gq.submit(
             label,
             argv,
@@ -452,7 +484,8 @@ def run_gate(
             priority=priority,
             cwd=repo,
             quiet=name == "serve-27b",
-            supersede=True,  # a newer head of the same gate stage on this line replaces the older one that has not started (MS-139: stale heads started)
+            # a newer head of the same gate stage on this line replaces the older one that has not started (MS-139: stale heads started)
+            supersede=True,
         )
         rd.append(name, {"ev": "cell_submitted", "cell": name, "job": jid})
         log(f"gate {name}: job {jid}")
@@ -460,7 +493,8 @@ def run_gate(
         ok, reasons = judge_rows(read_stage_rows(out_dir), prefix)
         if job.state != "done" or job.rc not in (0, None):
             if ok and job.state == "done" and job.rc == 1:
-                pass  # rc 1 only reflects FAIL rows of other prefixes (none selected): rows decide
+                # rc 1 only reflects FAIL rows of other prefixes (none selected): rows decide
+                pass
             else:
                 ok = False
                 reasons.append(f"job {jid} {job.state} rc={job.rc}")

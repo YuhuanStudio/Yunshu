@@ -120,7 +120,9 @@ async def test_an_unestimated_entry_point_still_counts_as_busy_for_the_idle_time
 
 
 @pytest.mark.asyncio
-async def test_a_finished_non_llm_request_arms_the_one_idle_return_schedule(monkeypatch):
+async def test_a_finished_non_llm_request_arms_the_one_idle_return_schedule(
+    monkeypatch,
+):
     """MS-017: an image / speech / embedding engine returns the buffer pool through the process-wide IdleMemory
     (cancelled while it runs, armed when the request ends), not through a runner."""
     events: list[str] = []

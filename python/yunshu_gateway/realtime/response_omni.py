@@ -183,7 +183,9 @@ def _omni_tools_prompt(tools: list[dict], tool_choice: str | dict = "auto") -> s
         "Available tools:",
     ]
     for t in tools:
-        fn: dict = cast(dict, t.get("function") if isinstance(t.get("function"), dict) else t)
+        fn: dict = cast(
+            dict, t.get("function") if isinstance(t.get("function"), dict) else t
+        )
         name = fn.get("name", "")
         if not name:
             continue

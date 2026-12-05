@@ -43,7 +43,9 @@ def stock_is_fixed(rows: int, experts: int) -> bool:
     return rows >= 4 * experts
 
 
-def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any) -> str | None:
+def _rule(
+    shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any
+) -> str | None:
     (rows, k, n), (bits, group) = shape, quant
     if "nax" not in device:
         return "no-nax"
@@ -64,7 +66,14 @@ select.register("nax.gather", "tile", _rule)
 
 
 def eligible(rows: int, k: int, n: int, bits: int, group: int) -> bool:
-    return select.accepts("nax.gather", "tile", (rows, k, n), None, (bits, group), nax_prefill.device_caps())
+    return select.accepts(
+        "nax.gather",
+        "tile",
+        (rows, k, n),
+        None,
+        (bits, group),
+        nax_prefill.device_caps(),
+    )
 
 
 @cache
@@ -179,7 +188,8 @@ def gather(
     dims = mx.array([rows, n, k, experts], dtype=mx.int32)
     tiles = (
         rows // bm + experts
-    )  # an upper bound of the row tiles (an expert may add one partial tile); surplus return
+        # an upper bound of the row tiles (an expert may add one partial tile); surplus return
+    )
     out: mx.array = kernel(
         inputs=[x, weight, scales, biases, offsets_of(indices, experts), dims],
         template=[

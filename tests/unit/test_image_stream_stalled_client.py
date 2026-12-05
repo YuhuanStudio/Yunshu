@@ -40,7 +40,9 @@ async def test_never_reading_client_does_not_hold_the_executor(monkeypatch):
     monkeypatch.setattr(mx, "eval", lambda *a, **k: None)
     monkeypatch.setattr(mx.random, "normal", lambda **k: mx.zeros((1,)))
 
-    agen = eng.generate_image_stream("a cat", num_inference_steps=steps, width=64, height=64)
+    agen = eng.generate_image_stream(
+        "a cat", num_inference_steps=steps, width=64, height=64
+    )
     await agen.__anext__()  # first frame, then the client stops reading
     t0 = time.monotonic()
     assert await asyncio.get_running_loop().run_in_executor(None, produced.wait, 4.0)

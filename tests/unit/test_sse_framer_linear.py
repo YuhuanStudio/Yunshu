@@ -20,14 +20,18 @@ def test_one_big_feed_copies_each_byte_once():
     f = SSEFramer()
     frames = f.feed(data)
     assert len(frames) == 8000
-    assert f.copies <= len(data)  # the old per-frame buffer copy was ~ frames * bytes / 2
+    # the old per-frame buffer copy was ~ frames * bytes / 2
+    assert f.copies <= len(data)
     assert f.pending() == b""
 
 
 def test_matches_reference_under_random_chunking_and_crlf():
     rnd = random.Random(7)
     for _ in range(200):
-        parts = [rnd.choice([b"data: a", b"\r\n", b"\n", b"\n\n", b"\r\n\r\n", b": c", b"x"]) for _ in range(40)]
+        parts = [
+            rnd.choice([b"data: a", b"\r\n", b"\n", b"\n\n", b"\r\n\r\n", b": c", b"x"])
+            for _ in range(40)
+        ]
         data = b"".join(parts)
         want, tail = _old_frames(data)
         f = SSEFramer()
@@ -49,4 +53,5 @@ def test_one_frame_split_over_many_chunks_scans_each_byte_once():
             frames += f.feed(body[i : i + chunk])
         assert len(frames) == 1
         n = len(body) // chunk
-        assert f.scanned <= len(body) + n + 1  # one pass plus a one-byte seam per chunk, not chunks * frame size
+        # one pass plus a one-byte seam per chunk, not chunks * frame size
+        assert f.scanned <= len(body) + n + 1

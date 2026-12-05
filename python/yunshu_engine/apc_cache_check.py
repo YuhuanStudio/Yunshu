@@ -42,7 +42,9 @@ def _leaf_geometry(c: Any) -> LayerGeometry | None:
         type(c).__name__,
         int(keys.shape[1]),
         int(keys.shape[3]),
-        int(values.shape[3]) if values is not None and getattr(values, "ndim", 0) == 4 else 0,
+        int(values.shape[3])
+        if values is not None and getattr(values, "ndim", 0) == 4
+        else 0,
         str(keys.dtype),
         int(window) if isinstance(window, int) else None,
     )
@@ -125,7 +127,8 @@ def check(
         if head_layer:
             from mlx_vlm.models.cache import KVCache
 
-            if not isinstance(c, KVCache):  # Flash-Next's head layers are a KVCache subclass carrying indexer keys
+            # Flash-Next's head layers are a KVCache subclass carrying indexer keys
+            if not isinstance(c, KVCache):
                 return f"an MTP head layer is {name}, not a KVCache"
         elif tmpl is not None and type(tmpl).__name__ != name:
             return f"layer class {name} against the template's {type(tmpl).__name__}"
@@ -151,12 +154,20 @@ def check(
                     offset != n_tokens
                     or not 0 <= c.keep < window
                     or not 0 < c._idx <= rows
-                    or (tmpl is not None and (window, c.keep) != (getattr(tmpl, "max_size", None), getattr(tmpl, "keep", None)))
+                    or (
+                        tmpl is not None
+                        and (window, c.keep)
+                        != (
+                            getattr(tmpl, "max_size", None),
+                            getattr(tmpl, "keep", None),
+                        )
+                    )
                 ):
                     return f"rotating cache metadata off (offset {offset}, tokens {n_tokens}, rows {rows})"
             elif window is not None:
                 # any other windowed cache (an attention sink): the offset counts every token, the rows are the last window
-                if offset != n_tokens or rows < min(n_tokens, window):  # rows beyond that are a pre-allocated buffer
+                # rows beyond that are a pre-allocated buffer
+                if offset != n_tokens or rows < min(n_tokens, window):
                     return f"windowed {name} metadata off (offset {offset}, tokens {n_tokens}, rows {rows}, window {window})"
                 if tmpl is not None and getattr(tmpl, "max_size", window) != window:
                     return f"windowed {name} window {window} against the template's {getattr(tmpl, 'max_size', None)}"
@@ -185,12 +196,15 @@ def check(
         return None
 
     def layer_problem(c: Any, tmpl: Any, i: int, head_layer: bool) -> str | None:
-        if getattr(c, "caches", None) is not None and not hasattr(c, "keys"):  # a composite layer: each part on its own
+        # a composite layer: each part on its own
+        if getattr(c, "caches", None) is not None and not hasattr(c, "keys"):
             parts = getattr(tmpl, "caches", None)
             if parts is not None and len(parts) != len(c.caches):
                 return f"CacheList of {len(c.caches)} parts against the template's {len(parts)}"
             for j, sub in enumerate(c.caches):
-                why = leaf_problem(sub, parts[j] if parts is not None else None, (i, j), False)
+                why = leaf_problem(
+                    sub, parts[j] if parts is not None else None, (i, j), False
+                )
                 if why:
                     return why
             return None
@@ -198,7 +212,12 @@ def check(
 
     for i, c in enumerate(prompt_cache):
         in_template = template is not None and i < len(template)
-        why = layer_problem(c, template[i] if in_template else None, i, template is not None and not in_template)
+        why = layer_problem(
+            c,
+            template[i] if in_template else None,
+            i,
+            template is not None and not in_template,
+        )
         if why:
             return why
     return None
@@ -211,9 +230,12 @@ def pin_problem(prompt_cache, kv_heads=None, head_dim=None) -> str | None:
     for i, c in enumerate(prompt_cache or ()):
         for _path, leaf in _leaves(c, (i,)):
             g = _leaf_geometry(leaf)
-            if g is None or g.value_dim == 0:  # a keys-only (latent) cache has one head of its own width
+            # a keys-only (latent) cache has one head of its own width
+            if g is None or g.value_dim == 0:
                 continue
-            if (kv_heads is not None and g.kv_heads != kv_heads) or (head_dim is not None and g.key_dim != head_dim):
+            if (kv_heads is not None and g.kv_heads != kv_heads) or (
+                head_dim is not None and g.key_dim != head_dim
+            ):
                 return f"{g.cls}: kv_heads {g.kv_heads} head_dim {g.key_dim}, wanted kv_heads {kv_heads} head_dim {head_dim}"
     return None
 
@@ -235,7 +257,9 @@ class Validator:
             logger.debug("APC geometry learning failed", exc_info=True)
 
     def __call__(self, token_ids, prompt_cache) -> bool:
-        why = check(token_ids, prompt_cache, self.template, self.geometry, self.head_layers)
+        why = check(
+            token_ids, prompt_cache, self.template, self.geometry, self.head_layers
+        )
         self.last_reason = why
         if why is not None:
             self.refused += 1

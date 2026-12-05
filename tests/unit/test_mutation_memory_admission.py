@@ -23,7 +23,18 @@ class _Clock:
         return self.now
 
 
-def _adm(host, *, reserve=0, reclaim=0, ceiling=None, apc=0, held=0, clock=None, ttl=0.5, reads=None):
+def _adm(
+    host,
+    *,
+    reserve=0,
+    reclaim=0,
+    ceiling=None,
+    apc=0,
+    held=0,
+    clock=None,
+    ttl=0.5,
+    reads=None,
+):
     def read():
         if reads is not None:
             reads.append(1)
@@ -43,7 +54,9 @@ def _adm(host, *, reserve=0, reclaim=0, ceiling=None, apc=0, held=0, clock=None,
 
 
 def _host(available, swap=0, level=ma.LEVEL_NORMAL):
-    return ma.HostMemory(total=64 * GIB, available=available, swap_used=swap, level=level)
+    return ma.HostMemory(
+        total=64 * GIB, available=available, swap_used=swap, level=level
+    )
 
 
 # ---------------------------------------------------------------- decide
@@ -70,13 +83,21 @@ def test_refusal_boundary_and_only_when_idle():
     assert a.decide(est, 0, False).admit is True  # equal: fits
     a = _adm(_host(64 * GIB), ceiling=hard - 1)
     refused = a.decide(est, 0, False)
-    assert refused.refuse is True and refused.reason == "memory_limit" and refused.limit_bytes == hard - 1
-    busy = _adm(_host(64 * GIB), ceiling=hard - 1).decide(est, 0, True)  # something running: held at most, never refused
+    assert (
+        refused.refuse is True
+        and refused.reason == "memory_limit"
+        and refused.limit_bytes == hard - 1
+    )
+    # something running: held at most, never refused
+    busy = _adm(_host(64 * GIB), ceiling=hard - 1).decide(est, 0, True)
     assert busy.refuse is False
 
 
 def test_critical_pressure_holds_and_warn_does_not():
-    assert _adm(_host(60 * GIB, level=ma.LEVEL_CRITICAL)).decide(GIB, 0, True).admit is False
+    assert (
+        _adm(_host(60 * GIB, level=ma.LEVEL_CRITICAL)).decide(GIB, 0, True).admit
+        is False
+    )
     assert _adm(_host(60 * GIB, level=ma.LEVEL_WARN)).decide(GIB, 0, True).admit is True
 
 
@@ -134,14 +155,17 @@ def test_hard_free_counts_apc_entries_and_the_held_reply_cache():
 
 
 def test_available_is_the_smaller_bound_and_adds_reclaimable_buffers():
-    assert _adm(_host(10 * GIB), reclaim=2 * GIB, ceiling=4 * GIB).available() == 4 * GIB
+    assert (
+        _adm(_host(10 * GIB), reclaim=2 * GIB, ceiling=4 * GIB).available() == 4 * GIB
+    )
     assert _adm(_host(3 * GIB), reclaim=2 * GIB, ceiling=9 * GIB).available() == 5 * GIB
 
 
 def test_needs_held_release_includes_the_equal_case_and_excludes_a_fit_without_it():
     est = 4 * GIB
     need = _eff(est)
-    a = _adm(_host(GIB), ceiling=need - 2 * GIB, apc=0, held=2 * GIB)  # hard = need: fits only with the held bytes
+    # hard = need: fits only with the held bytes
+    a = _adm(_host(GIB), ceiling=need - 2 * GIB, apc=0, held=2 * GIB)
     assert a.needs_held_release(est) is True
     a = _adm(_host(GIB), ceiling=need, held=2 * GIB)  # fits without the release
     assert a.needs_held_release(est) is False
@@ -149,9 +173,17 @@ def test_needs_held_release_includes_the_equal_case_and_excludes_a_fit_without_i
 
 def test_pressure_shortfall_halves_the_reserve_at_warn_only():
     base = dict(reserve=8 * GIB)
-    assert _adm(_host(60 * GIB, level=ma.LEVEL_WARN), **base).pressure_shortfall() == 4 * GIB
-    assert _adm(_host(60 * GIB, level=ma.LEVEL_NORMAL), **base).pressure_shortfall() == 0
-    assert _adm(_host(5 * GIB, level=ma.LEVEL_NORMAL), **base).pressure_shortfall() == 3 * GIB
+    assert (
+        _adm(_host(60 * GIB, level=ma.LEVEL_WARN), **base).pressure_shortfall()
+        == 4 * GIB
+    )
+    assert (
+        _adm(_host(60 * GIB, level=ma.LEVEL_NORMAL), **base).pressure_shortfall() == 0
+    )
+    assert (
+        _adm(_host(5 * GIB, level=ma.LEVEL_NORMAL), **base).pressure_shortfall()
+        == 3 * GIB
+    )
 
 
 # ---------------------------------------------------------------- KV sizing
@@ -160,8 +192,18 @@ def test_pressure_shortfall_halves_the_reserve_at_warn_only():
 def test_kv_bytes_per_token_skips_shared_layers_and_counts_k_and_v():
     cfg = {
         "num_hidden_layers": 8,
-        "layer_types": ["full", "linear", "full", "linear", "full", "linear", "full", "full"],
-        "num_kv_shared_layers": 2,  # the last two reuse earlier KV: only the first six own theirs
+        "layer_types": [
+            "full",
+            "linear",
+            "full",
+            "linear",
+            "full",
+            "linear",
+            "full",
+            "full",
+        ],
+        # the last two reuse earlier KV: only the first six own theirs
+        "num_kv_shared_layers": 2,
         "num_attention_heads": 4,
         "num_key_value_heads": 2,
         "head_dim": 8,
@@ -172,8 +214,13 @@ def test_kv_bytes_per_token_skips_shared_layers_and_counts_k_and_v():
 
 
 def test_kv_bytes_per_token_full_attention_interval_counts_own_layers_only():
-    cfg = {"num_hidden_layers": 8, "full_attention_interval": 4, "num_attention_heads": 2, "head_dim": 4,
-           "num_kv_shared_layers": 2}
+    cfg = {
+        "num_hidden_layers": 8,
+        "full_attention_interval": 4,
+        "num_attention_heads": 2,
+        "head_dim": 4,
+        "num_kv_shared_layers": 2,
+    }
     assert ma.kv_bytes_per_token(cfg) == 2 * 2 * (6 // 4) * 2 * 4
     cfg["num_kv_shared_layers"] = 0
     assert ma.kv_bytes_per_token(cfg) == 2 * 2 * (8 // 4) * 2 * 4
@@ -191,9 +238,14 @@ def _gate(**kw):
 def test_estimate_is_kv_of_prompt_and_output_plus_the_uncached_chunk_workspace():
     g = _gate(attn_heads=2)
     p, m = 1000, 50
-    full = (p + m) * 100 + min(p, ma.PREFILL_STEP) * 240 + min(p, ma.PREFILL_STEP) * p * 2 * 2
+    full = (
+        (p + m) * 100
+        + min(p, ma.PREFILL_STEP) * 240
+        + min(p, ma.PREFILL_STEP) * p * 2 * 2
+    )
     assert g.estimate(p, m) == full
-    cached = (p + m) * 100 + 100 * 240 + 100 * p * 2 * 2  # 900 cached tokens: one 100-token chunk remains
+    # 900 cached tokens: one 100-token chunk remains
+    cached = (p + m) * 100 + 100 * 240 + 100 * p * 2 * 2
     assert g.estimate(p, m, cached_tokens=900) == cached
 
 

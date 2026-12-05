@@ -28,9 +28,17 @@ def test_gemma3_keeps_a_shipped_head_and_ties_a_missing_one(fixed):
     from mlx_vlm.models.gemma3.language import LanguageModel
 
     embed, head = mx.ones((4, 2)), mx.full((4, 2), 3.0)
-    keep = LanguageModel.sanitize(None, {"language_model.model.embed_tokens.weight": embed, "language_model.lm_head.weight": head})
+    keep = LanguageModel.sanitize(
+        None,
+        {
+            "language_model.model.embed_tokens.weight": embed,
+            "language_model.lm_head.weight": head,
+        },
+    )
     assert mx.array_equal(keep["language_model.lm_head.weight"], head)
-    tied = LanguageModel.sanitize(None, {"language_model.model.embed_tokens.weight": embed})
+    tied = LanguageModel.sanitize(
+        None, {"language_model.model.embed_tokens.weight": embed}
+    )
     assert mx.array_equal(tied["language_model.lm_head.weight"], embed)
 
 
@@ -51,7 +59,8 @@ def _gdn_pair():
     lm, vlm = Lm(cfg), Vlm(cfg)
     mx.eval(lm.parameters())
     vlm.load_weights(list(tree_flatten(lm.parameters())))
-    x = mx.random.normal((1, 16, 32)) * 0.02  # small activations: the eps is a visible part of mean(x^2)
+    # small activations: the eps is a visible part of mean(x^2)
+    x = mx.random.normal((1, 16, 32)) * 0.02
     return lm, vlm, x
 
 
@@ -64,7 +73,9 @@ def test_qwen3_next_qk_norm_eps_matches_the_reference():
         after = mx.abs(vlm(x) - want).max().item()
     finally:
         upstream_fixes.uninstall()
-    assert before > 1e-5, "the unpatched class no longer differs: the upstream fix landed, drop this patch"
+    assert before > 1e-5, (
+        "the unpatched class no longer differs: the upstream fix landed, drop this patch"
+    )
     assert after < 1e-6, (before, after)
 
 
@@ -92,7 +103,13 @@ def test_the_fixes_are_registered_and_undone():
     from mlx_vlm.models.gemma3.language import LanguageModel
 
     orig = LanguageModel.sanitize
-    assert upstream_fixes.install() == ["gemma3", "qwen3_next", "kimi_linear", "lfm2_moe", "minicpm3"]
+    assert upstream_fixes.install() == [
+        "gemma3",
+        "qwen3_next",
+        "kimi_linear",
+        "lfm2_moe",
+        "minicpm3",
+    ]
     assert LanguageModel.sanitize is not orig
     assert upstream_fixes.install() == []  # idempotent
     upstream_fixes.uninstall()
@@ -119,7 +136,9 @@ def test_kimi_linear_qk_norm_eps_matches_the_reference():
         after = mx.abs(vlm(x) - want).max().item()
     finally:
         upstream_fixes.uninstall()
-    assert before > 1e-6, "the unpatched class no longer differs: the upstream fix landed, drop this patch"
+    assert before > 1e-6, (
+        "the unpatched class no longer differs: the upstream fix landed, drop this patch"
+    )
     assert after < 1e-6, (before, after)
 
 
@@ -148,5 +167,7 @@ def test_lfm2_moe_routing_matches_the_reference():
     unpatched = Vlm(cfg)
     unpatched.load_weights(list(tree_flatten(lm.parameters())))
     before = mx.abs(unpatched(x) - want).max().item()
-    assert before > 1e-3, "the unpatched class no longer differs: the upstream fix landed, drop this patch"
+    assert before > 1e-3, (
+        "the unpatched class no longer differs: the upstream fix landed, drop this patch"
+    )
     assert after < 1e-5, (before, after)

@@ -41,7 +41,9 @@ def endpoint(fn):
         except ConversationError as exc:
             return conversation_error_response(exc)
         except FileStoreError as exc:
-            return conversation_error_response(ConversationError(exc.status, exc.message, exc.code))
+            return conversation_error_response(
+                ConversationError(exc.status, exc.message, exc.code)
+            )
 
     return wrapped
 
@@ -329,7 +331,9 @@ async def create_run(request: Request, eval_id: str):
 async def list_runs(request: Request, eval_id: str):
     store = get_store()
     await run_store_io(store.get_eval, eval_id)
-    rows = [r for r in await run_store_io(store.rows, "evalrun") if r["eval_id"] == eval_id]
+    rows = [
+        r for r in await run_store_io(store.rows, "evalrun") if r["eval_id"] == eval_id
+    ]
     status = request.query_params.get("status")
     if status:
         if status not in ("queued", "in_progress", "completed", "canceled", "failed"):

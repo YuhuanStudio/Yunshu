@@ -272,7 +272,9 @@ def anthropic_capabilities(card: ModelCard) -> dict[str, Any]:
         },
         "image_input": sup(vision),
         "pdf_input": sup(False),
-        "structured_outputs": sup(cast(bool, card.structured_output.get("json_schema"))),
+        "structured_outputs": sup(
+            cast(bool, card.structured_output.get("json_schema"))
+        ),
         "thinking": {
             "supported": thinking,
             "types": {

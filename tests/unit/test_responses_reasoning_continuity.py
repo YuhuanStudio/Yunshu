@@ -109,8 +109,5 @@ def test_reasoning_before_an_assistant_message():
 def test_seal_extra_only_when_included():
     assert seal_extra(_req(input="x"), "text") == {}
     r = _req(input="x", include=["reasoning.encrypted_content"])
-    assert (
-        unseal_reasoning(seal_extra(r, "text")["encrypted_content"])
-        == "text"
-    )
+    assert unseal_reasoning(seal_extra(r, "text")["encrypted_content"]) == "text"
     assert seal_extra(r, "") == {}

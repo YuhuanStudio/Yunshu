@@ -8,7 +8,10 @@ from __future__ import annotations
 
 def _has_sets(db) -> bool:
     """False for an index no ResultStore has opened since coverage sets (read-only readers never migrate it)."""
-    return db.execute("SELECT 1 FROM sqlite_master WHERE name='coverage_runs'").fetchone() is not None
+    return (
+        db.execute("SELECT 1 FROM sqlite_master WHERE name='coverage_runs'").fetchone()
+        is not None
+    )
 
 
 def run_statuses(db, run_id: str) -> dict[str, str]:
@@ -22,7 +25,9 @@ def run_statuses(db, run_id: str) -> dict[str, str]:
                 (run_id,),
             )
         }
-    for item, st in db.execute("SELECT item_id, status FROM coverage WHERE run_id=?", (run_id,)):
+    for item, st in db.execute(
+        "SELECT item_id, status FROM coverage WHERE run_id=?", (run_id,)
+    ):
         out[item] = st
     return out
 
@@ -31,7 +36,13 @@ def run_counts(db, run_id: str) -> dict[str, int]:
     """Items by status of a run, without materialising the items."""
     counts: dict[str, int] = {}
     if not _has_sets(db):
-        return {st: n for st, n in db.execute("SELECT status, COUNT(*) FROM coverage WHERE run_id=? GROUP BY status", (run_id,))}
+        return {
+            st: n
+            for st, n in db.execute(
+                "SELECT status, COUNT(*) FROM coverage WHERE run_id=? GROUP BY status",
+                (run_id,),
+            )
+        }
     q = (
         "SELECT COALESCE(c.status, s.status) AS st, COUNT(*) FROM coverage_set_items s JOIN coverage_runs r ON r.set_id = s.set_id "
         "LEFT JOIN coverage c ON c.run_id = r.run_id AND c.item_id = s.item_id WHERE r.run_id=? GROUP BY st"

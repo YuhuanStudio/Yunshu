@@ -70,7 +70,9 @@ def test_disconnect_mid_diffusion_reaches_the_pipeline_flag(monkeypatch, name):
             await asyncio.wait_for(task, 4)
 
     asyncio.run(main())
-    assert "ran_to_completion" not in seen, f"{name} ran the whole diffusion after the disconnect"
+    assert "ran_to_completion" not in seen, (
+        f"{name} ran the whole diffusion after the disconnect"
+    )
     assert seen["stopped_after"] < 2
 
 

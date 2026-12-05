@@ -23,7 +23,20 @@ def main() -> int:
         print("cannot build:", why)
         return 1
     cfg = json.loads((out / "config.json").read_text())
-    print("config:", {k: v for k, v in cfg.items() if k in ("model_type", "tie_word_embeddings", "quantization", "num_hidden_layers")})
+    print(
+        "config:",
+        {
+            k: v
+            for k, v in cfg.items()
+            if k
+            in (
+                "model_type",
+                "tie_word_embeddings",
+                "quantization",
+                "num_hidden_layers",
+            )
+        },
+    )
     weights = mx.load(str(out / "model.safetensors"))
     for k in sorted(weights):
         if needle in k:

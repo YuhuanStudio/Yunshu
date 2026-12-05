@@ -93,10 +93,13 @@ def test_an_idle_lane_does_not_admit_a_quiet_job_past_its_quiet_window(q, monkey
     monkeypatch.setattr(q, "_jobs", lambda: [done(700), quiet, plain])
     monkeypatch.setattr(q.gpuq_policy, "_jobs", lambda: [done(700), quiet, plain])
     gate = type("G", (), {"cpu": _BusyCpu(), "enabled": False, "cfg": {}})()
-    assert q.gpuq_policy.idle_admit([done(700), quiet], quiet, NOW) is True  # grace / active lines: bypassed
+    # grace / active lines: bypassed
+    assert q.gpuq_policy.idle_admit([done(700), quiet], quiet, NOW) is True
     assert q.gpuq_policy._cpu_blocker(quiet, gate) == "cpu"
-    assert quiet["quiet_hold_reason"] and "satisfied" not in quiet["quiet_hold_reason"]  # and the hold is on record
-    assert q.gpuq_policy._cpu_blocker(plain, gate) is None  # a correctness job never waits for a quiet CPU
+    # and the hold is on record
+    assert quiet["quiet_hold_reason"] and "satisfied" not in quiet["quiet_hold_reason"]
+    # a correctness job never waits for a quiet CPU
+    assert q.gpuq_policy._cpu_blocker(plain, gate) is None
 
 
 def test_two_backlog_jobs_are_never_admitted_in_one_tick(q):

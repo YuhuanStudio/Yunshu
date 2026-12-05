@@ -8,7 +8,9 @@ from collections.abc import Callable
 from typing import Any, cast
 
 
-def load_quantized_head(model: Any, weights: dict, geometry: Callable[[str, Any], Any], what: str) -> None:
+def load_quantized_head(
+    model: Any, weights: dict, geometry: Callable[[str, Any], Any], what: str
+) -> None:
     import mlx.nn as nn
     from mlx.utils import tree_flatten
 
@@ -18,5 +20,7 @@ def load_quantized_head(model: Any, weights: dict, geometry: Callable[[str, Any]
     missing = sorted(have - set(weights))
     extra = sorted(set(weights) - have)
     if missing or extra:
-        raise ValueError(f"{what} does not match the checkpoint: missing {missing[:6]}, unexpected {extra[:6]}")
+        raise ValueError(
+            f"{what} does not match the checkpoint: missing {missing[:6]}, unexpected {extra[:6]}"
+        )
     model.load_weights(list(weights.items()), strict=True)

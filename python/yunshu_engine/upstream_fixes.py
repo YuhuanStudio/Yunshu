@@ -66,8 +66,12 @@ def qwen3_next_call(language_module):
         if cache is not None and cache[0] is not None:
             conv_state = cache[0]
         else:
-            conv_state = mx.zeros((B, self.conv_kernel_size - 1, self.conv_dim), dtype=inputs.dtype)
-        mixed_qkv = mx.concatenate([q.reshape(B, S, -1), k.reshape(B, S, -1), v.reshape(B, S, -1)], axis=-1)
+            conv_state = mx.zeros(
+                (B, self.conv_kernel_size - 1, self.conv_dim), dtype=inputs.dtype
+            )
+        mixed_qkv = mx.concatenate(
+            [q.reshape(B, S, -1), k.reshape(B, S, -1), v.reshape(B, S, -1)], axis=-1
+        )
         if mask is not None:
             mixed_qkv = mx.where(mask[..., None], mixed_qkv, 0)
         conv_input = mx.concatenate([conv_state, mixed_qkv], axis=1)
@@ -91,11 +95,21 @@ def qwen3_next_call(language_module):
         ]
         state = cache[1] if cache else None
         inv_scale = k.shape[-1] ** -0.5
-        rms_eps = 1e-6 * inv_scale**2  # the reference l2norm eps is added to sum(x^2); rms_norm adds it to mean(x^2)
+        # the reference l2norm eps is added to sum(x^2); rms_norm adds it to mean(x^2)
+        rms_eps = 1e-6 * inv_scale**2
         q = (inv_scale**2) * mx.fast.rms_norm(q, None, rms_eps)
         k = inv_scale * mx.fast.rms_norm(k, None, rms_eps)
         out, state = gated_delta_update(
-            q, k, v, a, b, self.A_log, self.dt_bias, state, mask, use_kernel=not self.training
+            q,
+            k,
+            v,
+            a,
+            b,
+            self.A_log,
+            self.dt_bias,
+            state,
+            mask,
+            use_kernel=not self.training,
         )
         if cache is not None:
             cache[1] = state
@@ -134,10 +148,13 @@ def kimi_linear_call(language_module):
         k = k_conv.reshape(B, T, self.num_heads, self.head_dim)
         v = v_conv.reshape(B, T, self.num_heads, self.head_dim)
         inv_scale = self.scale
-        rms_eps = 1e-6 * inv_scale**2  # the reference l2norm eps is added to sum(x^2); rms_norm adds it to mean(x^2)
+        # the reference l2norm eps is added to sum(x^2); rms_norm adds it to mean(x^2)
+        rms_eps = 1e-6 * inv_scale**2
         q = (inv_scale**2) * mx.fast.rms_norm(q, None, rms_eps)
         k = inv_scale * mx.fast.rms_norm(k, None, rms_eps)
-        a_logits = self.f_b_proj(self.f_a_proj(x)).reshape(B, T, self.num_heads, self.head_dim)
+        a_logits = self.f_b_proj(self.f_a_proj(x)).reshape(
+            B, T, self.num_heads, self.head_dim
+        )
         b_logits = self.b_proj(x).reshape(B, T, self.num_heads)
         out, ssm_state = gated_delta_update(
             q, k, v, a_logits, b_logits, self.A_log.reshape(self.num_heads, 1),
@@ -147,8 +164,13 @@ def kimi_linear_call(language_module):
         if cache is not None:
             cache[3] = ssm_state
             cache.advance(T)
-        gate = self.g_b_proj(self.g_a_proj(x)).reshape(B, T, self.num_heads, self.head_dim)
-        out = (self.o_norm(out.reshape(B, T, self.num_heads, self.head_dim)) * mx.sigmoid(gate)).reshape(B, T, -1)
+        gate = self.g_b_proj(self.g_a_proj(x)).reshape(
+            B, T, self.num_heads, self.head_dim
+        )
+        out = (
+            self.o_norm(out.reshape(B, T, self.num_heads, self.head_dim))
+            * mx.sigmoid(gate)
+        ).reshape(B, T, -1)
         return self.o_proj(out)
 
     return __call__
@@ -193,7 +215,9 @@ def minicpm3_call(language_module):
     create_attention_mask = language_module.create_attention_mask
 
     def __call__(self, inputs, mask=None, cache=None, inputs_embeds=None):
-        h = (self.embed_tokens(inputs) if inputs_embeds is None else inputs_embeds) * self.args.scale_emb
+        h = (
+            self.embed_tokens(inputs) if inputs_embeds is None else inputs_embeds
+        ) * self.args.scale_emb
         if mask is None:
             mask = create_attention_mask(h, cache)
         if cache is None:
@@ -210,9 +234,24 @@ def install() -> list[str]:
     done: list[str] = []
     for label, module_name, cls_name, attr in (
         ("gemma3", "mlx_vlm.models.gemma3.language", "LanguageModel", "sanitize"),
-        ("qwen3_next", "mlx_vlm.models.qwen3_next.language", "Qwen3NextGatedDeltaNet", "__call__"),
-        ("kimi_linear", "mlx_vlm.models.kimi_linear.language", "KimiDeltaAttention", "__call__"),
-        ("lfm2_moe", "mlx_vlm.models.lfm2.language", "Lfm2MoeSparseMoeBlock", "__call__"),
+        (
+            "qwen3_next",
+            "mlx_vlm.models.qwen3_next.language",
+            "Qwen3NextGatedDeltaNet",
+            "__call__",
+        ),
+        (
+            "kimi_linear",
+            "mlx_vlm.models.kimi_linear.language",
+            "KimiDeltaAttention",
+            "__call__",
+        ),
+        (
+            "lfm2_moe",
+            "mlx_vlm.models.lfm2.language",
+            "Lfm2MoeSparseMoeBlock",
+            "__call__",
+        ),
         ("minicpm3", "mlx_vlm.models.minicpm3.language", "MiniCPM3Model", "__call__"),
     ):
         try:
@@ -281,7 +320,9 @@ def install_indexer_topk() -> bool:
     _partition_scores.yunshu_fix = True  # type: ignore[attr-defined]
     indexer._partition_scores = _partition_scores
     _installed.add("hy_v4.indexer")
-    logger.info("hy_v4 indexer: top-k selection without the shapeless compile (its negative kth is fixed at the first traced length)")
+    logger.info(
+        "hy_v4 indexer: top-k selection without the shapeless compile (its negative kth is fixed at the first traced length)"
+    )
     return True
 
 

@@ -42,7 +42,12 @@ def _register_probe(cache: ResponseCache) -> None:
         c = ref()
         if c is None:
             return None
-        return {"entries": len(c._entries), "max_entries": c._max_entries, "bytes": c._total_memory, "max_bytes": c._max_memory}
+        return {
+            "entries": len(c._entries),
+            "max_entries": c._max_entries,
+            "bytes": c._total_memory,
+            "max_bytes": c._max_memory,
+        }
 
     register_host_structure("response_cache", probe)
 

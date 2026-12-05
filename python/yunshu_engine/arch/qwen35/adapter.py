@@ -82,7 +82,8 @@ def _prefill(
 
     def step() -> mx.array | None:
         if captured is not None:
-            del captured[kept:]  # a rerun after an ANE failure starts this step's capture again
+            # a rerun after an ANE failure starts this step's capture again
+            del captured[kept:]
         return cast(
             mx.array | None,
             forward.lane_forward(
@@ -122,8 +123,17 @@ ADAPTER = FamilyAdapter(
     scoring_span=None,
     exclusive=False,
     serves={
-        ("attention", "gated_delta"): "the GDN window / split kernels installed on the linear-attention module (blocks.gdn_window, gdn_split)",
-        ("mlp", "swiglu_dense"): "the lane projections and fused SwiGLU installed on the model's own MLP (blocks.linear, fused_swiglu_xsum)",
-        ("mlp", "routed_moe"): "blocks.mlp_routed RoutedMoE rows through the packed forward",
+        (
+            "attention",
+            "gated_delta",
+        ): "the GDN window / split kernels installed on the linear-attention module (blocks.gdn_window, gdn_split)",
+        (
+            "mlp",
+            "swiglu_dense",
+        ): "the lane projections and fused SwiGLU installed on the model's own MLP (blocks.linear, fused_swiglu_xsum)",
+        (
+            "mlp",
+            "routed_moe",
+        ): "blocks.mlp_routed RoutedMoE rows through the packed forward",
     },
 )

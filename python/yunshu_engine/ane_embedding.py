@@ -577,7 +577,8 @@ class ANEEmbeddingProcessor:
             input_ids = mx.array([encoded])
 
             output = model(input_ids)
-            output = getattr(output, "logits", output)  # mlx-vlm's language model returns an output object
+            # mlx-vlm's language model returns an output object
+            output = getattr(output, "logits", output)
             if hasattr(output, "last_hidden_state"):
                 hidden = output.last_hidden_state
             else:

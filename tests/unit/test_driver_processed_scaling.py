@@ -80,7 +80,8 @@ def _run(n, monkeypatch):
 
 def test_processed_step_cost_is_flat_in_the_context_length(monkeypatch):
     costs = [_run(n, monkeypatch)[1] for n in (300, 1200, 4800)]
-    assert costs[2] <= costs[0] + 8, costs  # only the closure's 20-token window is converted per step
+    # only the closure's 20-token window is converted per step
+    assert costs[2] <= costs[0] + 8, costs
 
 
 def test_a_custom_processor_that_keeps_or_mutates_its_list_cannot_corrupt_the_history():
@@ -100,6 +101,7 @@ def test_a_custom_processor_that_keeps_or_mutates_its_list_cannot_corrupt_the_hi
     for k in range(4):
         row.context.append(k)
         drv.RoundDriver._processed(None, row, lg, first=False)
-        assert sorted(kept[-1]) == sorted([*row.context, -1])  # this call saw the true history (plus its own edit)
+        # this call saw the true history (plus its own edit)
+        assert sorted(kept[-1]) == sorted([*row.context, -1])
     assert row.context == [*ctx, 0, 1, 2, 3]
     assert len({id(k) for k in kept}) == len(kept)  # a fresh list per call

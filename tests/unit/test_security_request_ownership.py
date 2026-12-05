@@ -57,7 +57,9 @@ def _world():
 async def test_other_keys_request_is_neither_listed_nor_readable_nor_cancellable():
     info, owner, other, admin = _world()
     try:
-        listed = [r["request_id"] for r in (await other.get("/v1/requests")).json()["data"]]
+        listed = [
+            r["request_id"] for r in (await other.get("/v1/requests")).json()["data"]
+        ]
         assert "req_victim" not in listed
         assert (await other.get("/v1/requests/req_victim")).status_code == 404
         refused = await other.delete("/v1/requests/req_victim")
@@ -72,7 +74,9 @@ async def test_owner_and_admin_still_see_and_cancel_it():
     info, owner, other, admin = _world()
     try:
         for who in (owner, admin):
-            listed = [r["request_id"] for r in (await who.get("/v1/requests")).json()["data"]]
+            listed = [
+                r["request_id"] for r in (await who.get("/v1/requests")).json()["data"]
+            ]
             assert "req_victim" in listed
             assert (await who.get("/v1/requests/req_victim")).status_code == 200
         assert (await owner.delete("/v1/requests/req_victim")).status_code == 200

@@ -132,7 +132,8 @@ def guess_mime(
 # Files younger than this are never garbage-collected: a put() writes the blob and then
 # its metadata, so a fresh blob without metadata may simply be in flight.
 GC_GRACE_SECONDS = 600
-_RACY_NS = 2_000_000_000  # a record this fresh is not cached: a same-size rewrite inside the timestamp granularity would be missed
+# a record this fresh is not cached: a same-size rewrite inside the timestamp granularity would be missed
+_RACY_NS = 2_000_000_000
 
 
 class FileStore:
@@ -215,7 +216,8 @@ class FileStore:
             return None
         if not isinstance(rec, dict):
             return None
-        if time.time_ns() - st.st_mtime_ns > _RACY_NS:  # a file written within the timestamp granularity may be rewritten unseen
+        # a file written within the timestamp granularity may be rewritten unseen
+        if time.time_ns() - st.st_mtime_ns > _RACY_NS:
             self._json_cache[p] = (sig, rec)
         else:
             self._json_cache.pop(p, None)

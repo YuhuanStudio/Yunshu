@@ -173,7 +173,13 @@ class Sampler:
 
         ring = self.ring
         register_host_structure(
-            "history_ring", lambda: {"entries": len(ring), "max_entries": ring.capacity, "bytes": ring.nbytes, "max_bytes": ring.nbytes}
+            "history_ring",
+            lambda: {
+                "entries": len(ring),
+                "max_entries": ring.capacity,
+                "bytes": ring.nbytes,
+                "max_bytes": ring.nbytes,
+            },
         )
         self.errors = 0
         self.last_error: str | None = None

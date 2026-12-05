@@ -57,4 +57,3 @@ def test_sources_differ_only_in_the_head_constants():
 def test_unsupported_head_count_has_no_kernel_source():
     with pytest.raises(ValueError):
         qsp.kernel_source(20)
-

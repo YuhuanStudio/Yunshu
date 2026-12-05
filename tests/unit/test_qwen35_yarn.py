@@ -14,7 +14,9 @@ from yunshu_engine.arch.qwen35 import hooks as q35_hooks
 from yunshu_engine.arch.qwen35 import yarn
 
 
-def _config(rope: dict | None = None, model_type: str = "qwen3_5", native: int = 262144) -> dict:
+def _config(
+    rope: dict | None = None, model_type: str = "qwen3_5", native: int = 262144
+) -> dict:
     return {
         "model_type": model_type,
         "text_config": {
@@ -46,7 +48,9 @@ def test_declaration_is_the_model_card_form():
     assert text["max_position_embeddings"] == 1048576
     params = text["rope_parameters"]
     assert params["type"] == params["rope_type"] == "yarn"
-    assert params["factor"] == 4.0 and params["original_max_position_embeddings"] == 262144
+    assert (
+        params["factor"] == 4.0 and params["original_max_position_embeddings"] == 262144
+    )
     # every other key the family needs survives
     assert params["mrope_section"] == [11, 11, 10] and params["rope_theta"] == 10000000
 
@@ -64,7 +68,12 @@ def test_other_families_refused_by_name():
 
 @pytest.mark.parametrize("declared", ["yarn", "linear", "longrope"])
 def test_checkpoint_that_scales_already_is_refused(declared):
-    rope = {"mrope_section": [11, 11, 10], "rope_theta": 1e7, "partial_rotary_factor": 0.25, "type": declared}
+    rope = {
+        "mrope_section": [11, 11, 10],
+        "rope_theta": 1e7,
+        "partial_rotary_factor": 0.25,
+        "type": declared,
+    }
     with pytest.raises(ValueError, match="already declares rope scaling"):
         yarn.extend_config(_config(rope=rope), 4.0)
 
@@ -84,11 +93,27 @@ def test_qwen35_hooks_remember_the_declaration_and_check_the_model():
     assert hooks.yarn["limit"] == 1048576
     scaled = 1 + 0.1 * math.log(4.0)
     good = SimpleNamespace(
-        named_modules=lambda: [("a", SimpleNamespace(rotary_emb=SimpleNamespace(fused_apply=False, attention_scaling=scaled)))]
+        named_modules=lambda: [
+            (
+                "a",
+                SimpleNamespace(
+                    rotary_emb=SimpleNamespace(
+                        fused_apply=False, attention_scaling=scaled
+                    )
+                ),
+            )
+        ]
     )
     hooks.after_load(good)
     native = SimpleNamespace(
-        named_modules=lambda: [("a", SimpleNamespace(rotary_emb=SimpleNamespace(fused_apply=True, attention_scaling=1.0)))]
+        named_modules=lambda: [
+            (
+                "a",
+                SimpleNamespace(
+                    rotary_emb=SimpleNamespace(fused_apply=True, attention_scaling=1.0)
+                ),
+            )
+        ]
     )
     with pytest.raises(RuntimeError, match="did not take the YaRN declaration"):
         hooks.after_load(native)
@@ -97,7 +122,9 @@ def test_qwen35_hooks_remember_the_declaration_and_check_the_model():
 
 
 def test_native_hooks_skip_the_check():
-    q35_hooks.Qwen35Hooks().after_load(SimpleNamespace(named_modules=lambda: pytest.fail("walked")))
+    q35_hooks.Qwen35Hooks().after_load(
+        SimpleNamespace(named_modules=lambda: pytest.fail("walked"))
+    )
 
 
 def test_fingerprint_follows_the_setting(monkeypatch):
@@ -116,13 +143,18 @@ def _hf_yarn(dim, base, factor, original, beta_fast=32, beta_slow=1):
     def corr(n):
         return dim * math.log(original / (n * 2 * math.pi)) / (2 * math.log(base))
 
-    low, high = max(math.floor(corr(beta_fast)), 0), min(math.ceil(corr(beta_slow)), dim - 1)
+    low, high = (
+        max(math.floor(corr(beta_fast)), 0),
+        min(math.ceil(corr(beta_slow)), dim - 1),
+    )
     if low == high:
         high += 0.001
     ramp = np.clip((np.arange(dim // 2, dtype=np.float32) - low) / (high - low), 0, 1)
     pos = base ** (np.arange(0, dim, 2, dtype=np.float32) / dim)
     extra = 1.0 - ramp
-    return (1.0 / (factor * pos)) * (1 - extra) + (1.0 / pos) * extra, 0.1 * math.log(factor) + 1.0
+    return (1.0 / (factor * pos)) * (1 - extra) + (1.0 / pos) * extra, 0.1 * math.log(
+        factor
+    ) + 1.0
 
 
 def test_upstream_rotary_builds_the_declared_yarn():
@@ -148,5 +180,7 @@ def test_upstream_rotary_builds_the_declared_yarn():
     assert abs(rope.attention_scaling - scaling) < 1e-6
     assert rope.fused_apply is False
     # and it differs from the native table where the ramp bites
-    native = Qwen3_5RotaryEmbedding(64, max_position_embeddings=262144, base=10000000, mrope_section=[11, 11, 10])
+    native = Qwen3_5RotaryEmbedding(
+        64, max_position_embeddings=262144, base=10000000, mrope_section=[11, 11, 10]
+    )
     assert not np.allclose(np.array(native.inv_freq), np.array(rope.inv_freq))

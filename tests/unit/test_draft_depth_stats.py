@@ -7,7 +7,11 @@ from pathlib import Path
 from yunshu_engine.round_driver.ngram import NgramDrafter
 
 _SPEC = importlib.util.spec_from_file_location(
-    "bigmoe_serve_probe", Path(__file__).resolve().parents[2] / "scripts" / "research" / "bigmoe_serve_probe.py"
+    "bigmoe_serve_probe",
+    Path(__file__).resolve().parents[2]
+    / "scripts"
+    / "research"
+    / "bigmoe_serve_probe.py",
 )
 probe = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(probe)
@@ -48,9 +52,15 @@ def test_probe_arm_suffixes():
     assert probe.arm_extra_env("ds90") == {}
     assert probe.arm_extra_env("ds90b6") == {"YUNSHU_MTP_BLOCK_SIZE": "6"}
     assert probe.arm_extra_env("ds75p95") == {"YUNSHU_ESTREAM_PRUNE_COVERAGE": "0.95"}
-    assert probe.arm_extra_env("ds100a9139") == {"YUNSHU_ESTREAM_PRUNE_COVERAGE": "0.9139", "YUNSHU_ESTREAM_PRUNE_MODE": "alias"}
+    assert probe.arm_extra_env("ds100a9139") == {
+        "YUNSHU_ESTREAM_PRUNE_COVERAGE": "0.9139",
+        "YUNSHU_ESTREAM_PRUNE_MODE": "alias",
+    }
     assert probe.share_arm("ds100a9139") == 1.0
-    assert probe.arm_extra_env("ds90b4p97") == {"YUNSHU_MTP_BLOCK_SIZE": "4", "YUNSHU_ESTREAM_PRUNE_COVERAGE": "0.97"}
+    assert probe.arm_extra_env("ds90b4p97") == {
+        "YUNSHU_MTP_BLOCK_SIZE": "4",
+        "YUNSHU_ESTREAM_PRUNE_COVERAGE": "0.97",
+    }
 
 
 def test_row_stats_parses_depth_and_position_acceptance(tmp_path):

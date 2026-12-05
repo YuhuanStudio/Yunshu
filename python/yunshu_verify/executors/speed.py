@@ -186,7 +186,8 @@ def metric(
         "kind": kind,
     }
     row = {**row, "ctx": ctx} if ctx else row
-    row = {**row, "cached_tokens": cached} if cached is not None else row  # a warm TTFT is only a cache restore if the cache served the same prefix every time
+    # a warm TTFT is only a cache restore if the cache served the same prefix every time
+    row = {**row, "cached_tokens": cached} if cached is not None else row
     return {**row, "size": size} if size else row
 
 
@@ -302,7 +303,8 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
     return _verdict([], noisy, metrics, mx_noise, {"spec": spec})
 
 
-FOLLOWUP_ASK = "Now write a long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."  # a decode rate needs a long reply (a short answer stopped at 48 tokens)
+# a decode rate needs a long reply (a short answer stopped at 48 tokens)
+FOLLOWUP_ASK = "Now write a long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."
 
 
 def _followup(cell: Cell, ctx: Ctx) -> Outcome:

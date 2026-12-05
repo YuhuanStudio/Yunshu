@@ -32,7 +32,8 @@ def test_eight_concurrent_snapshots_of_one_commit_all_succeed(tmp_path, monkeypa
     git(repo, "init", "-q", "-b", "main")
     for i in range(
         400
-    ):  # many files: the checkout takes long enough for the others to see a half-built directory
+        # many files: the checkout takes long enough for the others to see a half-built directory
+    ):
         (repo / f"f{i}").write_text(str(i))
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "x")
@@ -89,7 +90,8 @@ def test_worktree_add_for_one_snapshot_never_runs_twice_at_once(tmp_path, monkey
 
     monkeypatch.setattr(queue.subprocess, "run", slow_run)
     results: list = []
-    start = threading.Barrier(6)  # all six reach snapshot_tree together, so an unserialised add would overlap inside the 0.4 s checkout
+    # all six reach snapshot_tree together, so an unserialised add would overlap inside the 0.4 s checkout
+    start = threading.Barrier(6)
 
     def one():
         start.wait(30)

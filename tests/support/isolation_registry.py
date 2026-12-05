@@ -102,33 +102,79 @@ _VERIFIER = "the speculative verifier mlx-vlm keeps as ONE module-level singleto
 _QWEN4 = "Flash-Next (qwen4_exp) class patch: acts only on that family's classes, whose state is family-scoped (kernels/scope.py); per-model ownership waits for B5"
 
 COMPOSITION: dict[str, tuple[str, str]] = {
-    "arch/inkling2/attention.py::fuse_projections": (INSTANCE, "swaps the class of each Inkling-2 attention module instance (blocks.owned) and rewrites that instance's projection weights as slices of one buffer; no module-level state"),
-    "arch/inkling2/residual.py::install": (INSTANCE, "swaps the class of each Inkling-2 AttentionResidual instance (blocks.owned); the fp32 query copy lives on the instance"),
-    "arch/inkling2/moe.py::install": (INSTANCE, "swaps the class of each Inkling-2 SparseMoE instance (blocks.owned); the fp32 router weight and the expert scales live on the instance"),
+    "arch/inkling2/attention.py::fuse_projections": (
+        INSTANCE,
+        "swaps the class of each Inkling-2 attention module instance (blocks.owned) and rewrites that instance's projection weights as slices of one buffer; no module-level state",
+    ),
+    "arch/inkling2/residual.py::install": (
+        INSTANCE,
+        "swaps the class of each Inkling-2 AttentionResidual instance (blocks.owned); the fp32 query copy lives on the instance",
+    ),
+    "arch/inkling2/moe.py::install": (
+        INSTANCE,
+        "swaps the class of each Inkling-2 SparseMoE instance (blocks.owned); the fp32 router weight and the expert scales live on the instance",
+    ),
     "blocks/kv.py::patch_qwen35_attention": (GLOBAL, _B5),
-    "kernels/gdn_prefill.py::install_split_hooks": (GLOBAL, _B5 + "; the per-model half (lm hook, owned GDN) already is per instance"),
-    "kernels/gdn_prefill.py::_patch_kernel": (GLOBAL, "mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel is a module-level function every Qwen3.5-family GDN module calls; per-model needs the owned GDN body (B5)"),
-    "kernels/omlx/verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": (GLOBAL, _VERIFIER),
+    "kernels/gdn_prefill.py::install_split_hooks": (
+        GLOBAL,
+        _B5 + "; the per-model half (lm hook, owned GDN) already is per instance",
+    ),
+    "kernels/gdn_prefill.py::_patch_kernel": (
+        GLOBAL,
+        "mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel is a module-level function every Qwen3.5-family GDN module calls; per-model needs the owned GDN body (B5)",
+    ),
+    "kernels/omlx/verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": (
+        GLOBAL,
+        _VERIFIER,
+    ),
     "kernels/omlx/verify_qmm.py::apply_verify_qmm_patch": (GLOBAL, _VERIFIER),
-    "kernels/omlx/gdn_prework.py::apply_qwen35_gdn_prework_patch": (GLOBAL, _VERIFIER + "; decode half acts on exact GDN type only"),
+    "kernels/omlx/gdn_prework.py::apply_qwen35_gdn_prework_patch": (
+        GLOBAL,
+        _VERIFIER + "; decode half acts on exact GDN type only",
+    ),
     "kernels/omlx/__init__.py::apply": (GLOBAL, _VERIFIER),
     "kernels/omlx/verify_qmm.py::_patch_verify_swiglu": (GLOBAL, _VERIFIER),
     "kernels/omlx/verify_qmm.py::_patch_verify_grouped_linears": (GLOBAL, _VERIFIER),
     "kernels/omlx/verify_linear.py::apply": (GLOBAL, _VERIFIER),
     "kernels/omlx/packed_linear.py::apply": (GLOBAL, _VERIFIER),
     "kernels/omlx/verify_qmm.py::_patch_verify_layer_flush": (GLOBAL, _VERIFIER),
-    "kernels/attn_prefill.py::_install": (GLOBAL, "mlx_vlm.models.qwen3_5.language.scaled_dot_product_attention is a module-level function; shape-gated and bit-identical to stock outside split mode"),
-    "upstream_fixes.py::install": (STATELESS, "class-level patches of five upstream mlx-vlm classes, each used only by its own family and carrying no state two loads could disagree on (vendor.json tracks them)"),
-    "kernels/gdn_qk_eps.py::install_lossless_default": (GLOBAL, "deliberate: Yunshu's pinned q/k epsilon for every family on the class; the fused kernels measure the installed function (a per-instance form would silently change their constants)"),
-    "kernels/sdpa_chunk.py::install": (STATELESS, "output-preserving row chunks of the stock fallback; default off"),
-    "kernels/window_rows.py::install": (GLOBAL, "patches nn.Linear / QuantizedLinear / Embedding.as_linear / mx.fast.scaled_dot_product_attention, shared by every model in the process; a pass-through outside a window scope and for unmarked modules (per-instance mark), so it cannot be instance-composed"),
-    "kernels/window_ssm.py::_patch": (GLOBAL, "NemotronH mixer class: pass-through for unmarked modules (per-instance mark + window depth)"),
+    "kernels/attn_prefill.py::_install": (
+        GLOBAL,
+        "mlx_vlm.models.qwen3_5.language.scaled_dot_product_attention is a module-level function; shape-gated and bit-identical to stock outside split mode",
+    ),
+    "upstream_fixes.py::install": (
+        STATELESS,
+        "class-level patches of five upstream mlx-vlm classes, each used only by its own family and carrying no state two loads could disagree on (vendor.json tracks them)",
+    ),
+    "kernels/gdn_qk_eps.py::install_lossless_default": (
+        GLOBAL,
+        "deliberate: Yunshu's pinned q/k epsilon for every family on the class; the fused kernels measure the installed function (a per-instance form would silently change their constants)",
+    ),
+    "kernels/sdpa_chunk.py::install": (
+        STATELESS,
+        "output-preserving row chunks of the stock fallback; default off",
+    ),
+    "kernels/window_rows.py::install": (
+        GLOBAL,
+        "patches nn.Linear / QuantizedLinear / Embedding.as_linear / mx.fast.scaled_dot_product_attention, shared by every model in the process; a pass-through outside a window scope and for unmarked modules (per-instance mark), so it cannot be instance-composed",
+    ),
+    "kernels/window_ssm.py::_patch": (
+        GLOBAL,
+        "NemotronH mixer class: pass-through for unmarked modules (per-instance mark + window depth)",
+    ),
     "kernels/window_ssm.py::uninstall": (GLOBAL, "restores window_ssm"),
     "kernels/window_rows.py::mark": (INSTANCE, "per-instance mark"),
     "kernels/window_ssm.py::mark": (INSTANCE, "per-instance mark"),
     "kernels/lane_virtual.py::install_qwen4": (GLOBAL, _QWEN4),
-    "kernels/omlx_q4/gdn_prework.py::apply_qwen35_gdn_prework_patch": (GLOBAL, _QWEN4 + "; chains to the previously installed implementation for non-Qwen4 modules"),
-    "kernels/omlx_q4/gdn_prework.py::configure_qwen4_decode": (INSTANCE, "per-instance mark on Qwen4 GDN modules"),
+    "kernels/omlx_q4/gdn_prework.py::apply_qwen35_gdn_prework_patch": (
+        GLOBAL,
+        _QWEN4
+        + "; chains to the previously installed implementation for non-Qwen4 modules",
+    ),
+    "kernels/omlx_q4/gdn_prework.py::configure_qwen4_decode": (
+        INSTANCE,
+        "per-instance mark on Qwen4 GDN modules",
+    ),
     "arch/qwen4/dflash.py::install": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/qsa_fused_select.py::install": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": (GLOBAL, _QWEN4),
@@ -136,37 +182,101 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     "arch/qwen4/kernels/tf_hc_forward.py::install": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/tf_hc_forward.py::_point_gated_delta": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/tf_hc_forward.py::uninstall": (GLOBAL, _QWEN4),
-    "arch/qwen4/ple_parallel.py::install": (GLOBAL, "Flash-Next PLE storage class (the loader reads it once per model through a module-level reader); " + _QWEN4),
-    "arch/qwen4/ple_device.py::install": (STATELESS, "class-level lookup shim that reads only the per-instance stacked-table mark (_yunshu_device) and falls through to the original lookup for every other table; installed when a resident table is stacked at load"),
-    "arch/qwen35/dflash_context.py::_install_context_window": (STATELESS, "drafter-only classes: the target verifies every draft"),
-    "arch/qwen35/dflash_context.py::install": (STATELESS, "adds a missing method only when the class lacks it"),
-    "arch/qwen35/dflash_tree.py::share_masks": (INSTANCE, "per-instance tree layer state"),
-    "kernels/omlx/gdn_verify_fused.py::apply_arrays_cache_replay_patch": (STATELESS, "cache bookkeeping on the cache class, harmless stacking"),
-    "kernels/omlx/gdn_verify_fused.py::_commit_replay": (INSTANCE, "cache instance state"),
-    "kernels/omlx/gdn_verify_fused.py::record_block": (INSTANCE, "cache instance state"),
-    "kernels/cache_restore.py::install": (STATELESS, "exact KV restore on mlx_vlm.apc_adapters.clone_cache_entry; falls through to the original for every other cache"),
-    "kernels/preempt.py::install": (STATELESS, "scheduling wrapper, a no-op outside the scope one runner job sets (single MLX thread, ContextVar)"),
+    "arch/qwen4/ple_parallel.py::install": (
+        GLOBAL,
+        "Flash-Next PLE storage class (the loader reads it once per model through a module-level reader); "
+        + _QWEN4,
+    ),
+    "arch/qwen4/ple_device.py::install": (
+        STATELESS,
+        "class-level lookup shim that reads only the per-instance stacked-table mark (_yunshu_device) and falls through to the original lookup for every other table; installed when a resident table is stacked at load",
+    ),
+    "arch/qwen35/dflash_context.py::_install_context_window": (
+        STATELESS,
+        "drafter-only classes: the target verifies every draft",
+    ),
+    "arch/qwen35/dflash_context.py::install": (
+        STATELESS,
+        "adds a missing method only when the class lacks it",
+    ),
+    "arch/qwen35/dflash_tree.py::share_masks": (
+        INSTANCE,
+        "per-instance tree layer state",
+    ),
+    "kernels/omlx/gdn_verify_fused.py::apply_arrays_cache_replay_patch": (
+        STATELESS,
+        "cache bookkeeping on the cache class, harmless stacking",
+    ),
+    "kernels/omlx/gdn_verify_fused.py::_commit_replay": (
+        INSTANCE,
+        "cache instance state",
+    ),
+    "kernels/omlx/gdn_verify_fused.py::record_block": (
+        INSTANCE,
+        "cache instance state",
+    ),
+    "kernels/cache_restore.py::install": (
+        STATELESS,
+        "exact KV restore on mlx_vlm.apc_adapters.clone_cache_entry; falls through to the original for every other cache",
+    ),
+    "kernels/preempt.py::install": (
+        STATELESS,
+        "scheduling wrapper, a no-op outside the scope one runner job sets (single MLX thread, ContextVar)",
+    ),
     "spec_metrics.py::install": (STATELESS, "counters only"),
     "penalty_context.py::install": (STATELESS, "sampler input only, family-neutral"),
-    "image_processor_fixes.py::_fix_merge_kwargs": (STATELESS, "kwargs-class default for one processor method, non-arithmetic"),
-    "image_processor_fixes.py::install": (STATELESS, "upstream image-processor bug fixes, non-arithmetic"),
-    "audio_patches.py::patch_kokoro_local_voices": (STATELESS, "upstream audio bug fix"),
-    "audio_patches.py::patch_qwen3_asr_chunk_language": (STATELESS, "upstream audio bug fix"),
+    "image_processor_fixes.py::_fix_merge_kwargs": (
+        STATELESS,
+        "kwargs-class default for one processor method, non-arithmetic",
+    ),
+    "image_processor_fixes.py::install": (
+        STATELESS,
+        "upstream image-processor bug fixes, non-arithmetic",
+    ),
+    "audio_patches.py::patch_kokoro_local_voices": (
+        STATELESS,
+        "upstream audio bug fix",
+    ),
+    "audio_patches.py::patch_qwen3_asr_chunk_language": (
+        STATELESS,
+        "upstream audio bug fix",
+    ),
     "audio_patches.py::patch_whisper_no_speech": (STATELESS, "upstream audio bug fix"),
     "blocks/owned.py::swap": (INSTANCE, "per-instance class swap"),
     "blocks/owned.py::restore": (INSTANCE, "per-instance class restore"),
     "blocks/owned.py::disown": (INSTANCE, "per-instance class restore"),
     "ane/ffn_program.py::allocate": (INSTANCE, "ANE program instance state"),
-    "upstream_fixes.py::install_indexer_topk": (STATELESS, "a pure function of its arguments that only the hy_v4 indexer calls; no state, nothing another family reaches"),
+    "upstream_fixes.py::install_indexer_topk": (
+        STATELESS,
+        "a pure function of its arguments that only the hy_v4 indexer calls; no state, nothing another family reaches",
+    ),
     "expert_stream.py::__init__": (INSTANCE, "expert-stream instance weights"),
     "expert_stream.py::_on_stack": (INSTANCE, "expert-stream instance weights"),
     "expert_stream.py::attach": (INSTANCE, "expert-stream instance weights"),
-    "moe_optimization.py::apply_moe_top_k": (INSTANCE, "per-instance top_k, a lossy user option"),
-    "deltanet_inversion.py::register_hooks": (INSTANCE, "research observer, per-instance"),
-    "deltanet_inversion.py::unregister_hooks": (INSTANCE, "research observer, per-instance"),
-    "checkpoint_keys.py::lenient_extras_load": (INSTANCE, "scoped context manager at load time"),
-    "engine_load.py::_quantize_shape_safety_patch": (INSTANCE, "scoped context manager at load time"),
-    "kernels/_variant.py::load_variant": (INSTANCE, "loads a variant of yunshu's own module"),
+    "moe_optimization.py::apply_moe_top_k": (
+        INSTANCE,
+        "per-instance top_k, a lossy user option",
+    ),
+    "deltanet_inversion.py::register_hooks": (
+        INSTANCE,
+        "research observer, per-instance",
+    ),
+    "deltanet_inversion.py::unregister_hooks": (
+        INSTANCE,
+        "research observer, per-instance",
+    ),
+    "checkpoint_keys.py::lenient_extras_load": (
+        INSTANCE,
+        "scoped context manager at load time",
+    ),
+    "engine_load.py::_quantize_shape_safety_patch": (
+        INSTANCE,
+        "scoped context manager at load time",
+    ),
+    "kernels/_variant.py::load_variant": (
+        INSTANCE,
+        "loads a variant of yunshu's own module",
+    ),
     "model_registry.py::__new__": (INSTANCE, "singleton, not an upstream patch"),
     "request.py::<module>": (INSTANCE, "yunshu's own enum"),
 }

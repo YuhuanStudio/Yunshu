@@ -115,7 +115,8 @@ def install(lm: Any) -> None:
         if active is not None:
             selected, captured, streams, width = active
             if id(self) in selected:
-                following = selected[id(self)]  # None: this layer's stream mean; a layer: the mix it reads from this output
+                # None: this layer's stream mean; a layer: the mix it reads from this output
+                following = selected[id(self)]
                 captured.append(
                     stream_mean(hidden, streams, width)
                     if following is None

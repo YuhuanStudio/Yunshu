@@ -15,7 +15,13 @@ def _call(monkeypatch, engines):
 
 
 def test_reports_the_apc_disk_tier(monkeypatch):
-    snap = {"disk_bytes": 5, "disk_max_bytes": 100, "disk_pending_bytes": 0, "disk_hits": 2, "disk_writes": 3}
+    snap = {
+        "disk_bytes": 5,
+        "disk_max_bytes": 100,
+        "disk_pending_bytes": 0,
+        "disk_hits": 2,
+        "disk_writes": 3,
+    }
     engine = SimpleNamespace(apc_snapshot=lambda: snap)
     out = _call(monkeypatch, [("m", engine)])
     assert out["active"] is True
@@ -23,4 +29,6 @@ def test_reports_the_apc_disk_tier(monkeypatch):
 
 
 def test_inactive_without_an_apc_disk_tier(monkeypatch):
-    assert _call(monkeypatch, [("m", SimpleNamespace(apc_snapshot=lambda: None))]) == {"active": False}
+    assert _call(monkeypatch, [("m", SimpleNamespace(apc_snapshot=lambda: None))]) == {
+        "active": False
+    }

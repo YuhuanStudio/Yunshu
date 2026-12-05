@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT = Path(__file__).resolve().parent.parent / "refequiv_accepted.toml"
-_META = {"device", "execution_device", "remote_host"}  # keys the result store adds next to the kernel names
+# keys the result store adds next to the kernel names
+_META = {"device", "execution_device", "remote_host"}
 
 
 def load(path: Path = DEFAULT) -> list[dict]:
@@ -25,7 +26,9 @@ def load(path: Path = DEFAULT) -> list[dict]:
 
 def sha_of(tree: str) -> str | None:
     """The commit a tree directory is at (None: not a git checkout)."""
-    r = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], capture_output=True, text=True)
+    r = subprocess.run(
+        ["git", "-C", str(tree), "rev-parse", "HEAD"], capture_output=True, text=True
+    )
     return r.stdout.strip() or None if r.returncode == 0 else None
 
 
@@ -52,13 +55,19 @@ def apply(res: dict, entries: list[dict] | None = None, resolve=sha_of) -> dict:
     for e in entries:
         if not (base.startswith(e["base"]) and cand.startswith(e["cand"])):
             continue
-        if e["model"].lower() not in str(res.get("model", "")).lower() or res.get("mode") not in e["modes"]:
+        if (
+            e["model"].lower() not in str(res.get("model", "")).lower()
+            or res.get("mode") not in e["modes"]
+        ):
             continue
         if host not in ("same", "faster") or not kernels:
             continue
         if not all(re.search(e["kernels"], k) for k in kernels):
             continue
-        if e.get("counts_equal", True) and any(isinstance(t, dict) and t.get("count_base") != t.get("count_cand") for t in traces):
+        if e.get("counts_equal", True) and any(
+            isinstance(t, dict) and t.get("count_base") != t.get("count_cand")
+            for t in traces
+        ):
             continue
         res["status"] = "ACCEPTED"
         res["accepted_reason"] = e["reason"]
@@ -67,7 +76,11 @@ def apply(res: dict, entries: list[dict] | None = None, resolve=sha_of) -> dict:
 
 
 def describe(res: dict) -> str:
-    return f"accepted trace change: {res['accepted_reason']}" if res.get("status") == "ACCEPTED" else ""
+    return (
+        f"accepted trace change: {res['accepted_reason']}"
+        if res.get("status") == "ACCEPTED"
+        else ""
+    )
 
 
 __all__: list[Any] = ["apply", "load", "sha_of", "describe"]

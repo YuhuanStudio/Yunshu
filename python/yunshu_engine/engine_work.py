@@ -16,7 +16,9 @@ async def run_engine_work(engine, fn, *args, workspace: int = 0):
     and runs unowned."""
     own = getattr(engine, "run_on_mlx", None)
     if callable(own):
-        return await (own(fn, *args, workspace=workspace) if workspace else own(fn, *args))
+        return await (
+            own(fn, *args, workspace=workspace) if workspace else own(fn, *args)
+        )
     return await run_unowned(fn, *args)
 
 

@@ -21,10 +21,13 @@ OVERHEAD_S = 60.0  # job start, tree sync, result write
 
 
 _CACHE_MAX = 8192
-_cache: OrderedDict[tuple[Path, str], tuple[tuple[int, int, int, int], Any]] = OrderedDict()
+_cache: OrderedDict[tuple[Path, str], tuple[tuple[int, int, int, int], Any]] = (
+    OrderedDict()
+)
 
 
-_RACY_NS = 2_000_000_000  # a file this fresh is not cached: an in-place rewrite inside the timestamp granularity would be missed
+# a file this fresh is not cached: an in-place rewrite inside the timestamp granularity would be missed
+_RACY_NS = 2_000_000_000
 
 
 def _stat_key(path: Path) -> tuple[int, int, int, int]:
@@ -71,9 +74,17 @@ def _events_of(path: Path, model: str) -> tuple[list[float], list[tuple[str, flo
             continue
         if e.get("model") != model:
             continue
-        if e.get("t") == "session" and e.get("status") == "done" and isinstance(e.get("load_s"), (int, float)):
+        if (
+            e.get("t") == "session"
+            and e.get("status") == "done"
+            and isinstance(e.get("load_s"), (int, float))
+        ):
             loads.append(float(e["load_s"]))
-        elif e.get("t") == "cell" and e.get("status") in ("PASS", "FAIL") and isinstance(e.get("wall_s"), (int, float)):
+        elif (
+            e.get("t") == "cell"
+            and e.get("status") in ("PASS", "FAIL")
+            and isinstance(e.get("wall_s"), (int, float))
+        ):
             cells.append((str(e.get("cell_id")), float(e["wall_s"])))
     return loads, cells
 
@@ -135,7 +146,8 @@ def timeout_min(
     return min(t, fallback_min), f"measured p90 {est:.0f} s x {SAFETY}"
 
 
-WHOLE_SAFETY = 1.3  # over the p95 of the whole-job wall time of the same (model, cell set, arm count)
+# over the p95 of the whole-job wall time of the same (model, cell set, arm count)
+WHOLE_SAFETY = 1.3
 
 
 def p95(xs: list[float]) -> float:
@@ -150,7 +162,14 @@ def signature(arm_cells: list[list[str]], shape: dict | None = None) -> str:
     return json.dumps([base, shape]) if shape else json.dumps(base)
 
 
-def _finished_jobs(results: Path, model: str, limit: int, timing: bool, clean: bool = True, shaped: bool = False):
+def _finished_jobs(
+    results: Path,
+    model: str,
+    limit: int,
+    timing: bool,
+    clean: bool = True,
+    shaped: bool = False,
+):
     """``(signature, state record)`` of the finished, complete jobs of ``model`` in the stored runs' state.json (newest first); with
     ``timing`` the timing jobs, whose contended / paused runs are left out (they were rerun and their time is not what the job costs)."""
     states = sorted(
@@ -180,10 +199,22 @@ def _finished_jobs(results: Path, model: str, limit: int, timing: bool, clean: b
                 continue
             if spec.get("model") != model:
                 continue
-            yield signature([a.get("cells") or [] for a in spec.get("arms", [])], (spec.get("shape") or None) if shaped else None), rec
+            yield (
+                signature(
+                    [a.get("cells") or [] for a in spec.get("arms", [])],
+                    (spec.get("shape") or None) if shaped else None,
+                ),
+                rec,
+            )
 
 
-def job_history(results: Path, model: str, limit: int = 600, timing: bool = False, shaped: bool = False) -> dict[str, list[float]]:
+def job_history(
+    results: Path,
+    model: str,
+    limit: int = 600,
+    timing: bool = False,
+    shaped: bool = False,
+) -> dict[str, list[float]]:
     """``{signature: [gpu_s]}`` of the finished, complete, non-timing jobs (``timing=True``: the timing jobs) of ``model`` in the stored
     runs' state.json (a job that overran its short timeout was resubmitted, and its final record is the resubmit's real time: the
     estimator learns from the overrun)."""
@@ -197,13 +228,28 @@ PEAK_MARGIN = 1.05  # over the highest measured peak of the same job shape
 PEAK_CAP_GB = 100.0  # the gpuq budget is about 101 GiB
 
 
-def peak_history(results: Path, jobs_dir: Path, model: str, limit: int = 600, timing: bool = False) -> dict[str, list[float]]:
+def peak_history(
+    results: Path, jobs_dir: Path, model: str, limit: int = 600, timing: bool = False
+) -> dict[str, list[float]]:
     """``{signature: [peak_gb]}`` of the same finished jobs, the peak read from the gpuq record of each (``peak_gb``): what a job of
     this shape really held, swap-affected runs included (a peak above the declaration is the evidence the declaration was low)."""
     out: dict[str, list[float]] = {}
     for sig, rec in _finished_jobs(results, model, limit, timing, clean=False):
         try:
-            peak = float(_cached(next(p for p in (jobs_dir / f"{rec.get('job')}.json", jobs_dir / "archive" / f"{rec.get('job')}.json") if p.exists() or p.parent.name == "archive"), _read_json).get("peak_gb") or 0.0)
+            peak = float(
+                _cached(
+                    next(
+                        p
+                        for p in (
+                            jobs_dir / f"{rec.get('job')}.json",
+                            jobs_dir / "archive" / f"{rec.get('job')}.json",
+                        )
+                        if p.exists() or p.parent.name == "archive"
+                    ),
+                    _read_json,
+                ).get("peak_gb")
+                or 0.0
+            )
         except (OSError, ValueError, TypeError):
             continue
         if peak > 0:
@@ -211,7 +257,9 @@ def peak_history(results: Path, jobs_dir: Path, model: str, limit: int = 600, ti
     return out
 
 
-def _memory_cell_peaks(arm_cells: list[list[str]], peaks: dict[str, list[float]]) -> list[float]:
+def _memory_cell_peaks(
+    arm_cells: list[list[str]], peaks: dict[str, list[float]]
+) -> list[float]:
     """Peaks of finished jobs (any shape) that shared a ``memory`` cell with this one: a memory ladder sets the job's peak whatever else runs beside it
     (fv2-aa-27b-1201: no job of the identity,memory,conc shape on record, declared the 70 GB catalog reservation and held 82 GB; the memory cell of earlier 27B jobs peaked 75 GB)."""
     mine = {c for a in arm_cells for c in a if "memory" in c}
@@ -229,23 +277,39 @@ def _memory_cell_peaks(arm_cells: list[list[str]], peaks: dict[str, list[float]]
     return out
 
 
-def measured_mem_gb(arm_cells: list[list[str]], peaks: dict[str, list[float]], declared_gb: float) -> tuple[float, str]:
+def measured_mem_gb(
+    arm_cells: list[list[str]], peaks: dict[str, list[float]], declared_gb: float
+) -> tuple[float, str]:
     """(GB to declare, why): the larger of ``declared_gb`` and the highest measured peak of the same job shape x 1.05 (rounded up,
     capped at the queue budget); ``declared_gb`` unchanged with no history."""
     xs = peaks.get(signature(arm_cells)) or []
     if not xs:
-        xs = _memory_cell_peaks(arm_cells, peaks)  # a job of another shape that ran the same memory ladder held what this one will
+        # a job of another shape that ran the same memory ladder held what this one will
+        xs = _memory_cell_peaks(arm_cells, peaks)
     if not xs:
         return declared_gb, "no peak history: catalog reservation"
     raw = math.ceil(max(xs) * PEAK_MARGIN)
     want = min(PEAK_CAP_GB, raw)
-    if raw > PEAK_CAP_GB:  # the margin does not fit the queue budget: say so, whatever is declared
-        return max(declared_gb, float(want)), f"measured peak {max(xs):.1f} GB x {PEAK_MARGIN} exceeds the {PEAK_CAP_GB:.0f} GB queue budget ({len(xs)} jobs): swap risk"
+    # the margin does not fit the queue budget: say so, whatever is declared
+    if raw > PEAK_CAP_GB:
+        return (
+            max(declared_gb, float(want)),
+            f"measured peak {max(xs):.1f} GB x {PEAK_MARGIN} exceeds the {PEAK_CAP_GB:.0f} GB queue budget ({len(xs)} jobs): swap risk",
+        )
     if want <= declared_gb:
         if max(xs) > declared_gb:
-            return declared_gb, f"measured peak {max(xs):.1f} GB is above the {declared_gb:.0f} GB declared and the queue budget ({len(xs)} jobs): swap risk"
-        return declared_gb, f"catalog reservation covers the measured peak {max(xs):.1f} GB ({len(xs)} jobs)"
-    return float(want), f"measured peak {max(xs):.1f} GB x {PEAK_MARGIN} over {len(xs)} jobs (catalog {declared_gb:.0f})"
+            return (
+                declared_gb,
+                f"measured peak {max(xs):.1f} GB is above the {declared_gb:.0f} GB declared and the queue budget ({len(xs)} jobs): swap risk",
+            )
+        return (
+            declared_gb,
+            f"catalog reservation covers the measured peak {max(xs):.1f} GB ({len(xs)} jobs)",
+        )
+    return (
+        float(want),
+        f"measured peak {max(xs):.1f} GB x {PEAK_MARGIN} over {len(xs)} jobs (catalog {declared_gb:.0f})",
+    )
 
 
 def whole_job_timeout_min(

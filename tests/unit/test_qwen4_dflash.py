@@ -99,27 +99,38 @@ def test_next_layer_mix_features_are_what_the_next_mixer_reads(target):
     layers = target.model.layers
     with mx.stream(mx.cpu):
         ids = mx.array([[1, 2, 3]])
-        streams = mx.tile(target.model.embed_tokens(ids), (1, 1, target.model.args.hc_count))
+        streams = mx.tile(
+            target.model.embed_tokens(ids), (1, 1, target.model.args.hc_count)
+        )
         h0 = layers[0](streams, ids, None, target.make_cache()[0], None)
         expected = layers[1].attn_hyper_connection(h0)[0]
 
         target.model._yunshu_draft_reduction = "stream_mean"
         mean_out, _ = capture_forward(target, ids, target.make_cache(), [0])
         target.model._yunshu_draft_reduction = "next_layer_mix"
-        verify_out, _ = capture_forward(target, ids, target.make_cache(), [0])  # the decode / verify capture
-        prefill_out = target(ids, cache=target.make_cache(), capture_layer_ids=[0], return_hidden=True)  # the prefill capture
+        # the decode / verify capture
+        verify_out, _ = capture_forward(target, ids, target.make_cache(), [0])
+        # the prefill capture
+        prefill_out = target(
+            ids, cache=target.make_cache(), capture_layer_ids=[0], return_hidden=True
+        )
         target.model._yunshu_draft_reduction = "stream_mean"
 
         assert mx.allclose(verify_out.hidden_states[0], expected, atol=1e-5).item()
         assert mx.allclose(prefill_out.hidden_states[0], expected, atol=1e-5).item()
-        assert not mx.allclose(verify_out.hidden_states[0], mean_out.hidden_states[0]).item()
-        assert mx.array_equal(verify_out.logits, mean_out.logits).item()  # the target's own forward is untouched
+        assert not mx.allclose(
+            verify_out.hidden_states[0], mean_out.hidden_states[0]
+        ).item()
+        # the target's own forward is untouched
+        assert mx.array_equal(verify_out.logits, mean_out.logits).item()
 
 
 def test_the_family_declares_how_its_drafter_reads_the_target():
     from yunshu_engine.arch.qwen4 import family
 
-    assert family.draft_hidden_reduction({"model_type": "qwen4_moe"}) == "next_layer_mix"
+    assert (
+        family.draft_hidden_reduction({"model_type": "qwen4_moe"}) == "next_layer_mix"
+    )
     assert family.draft_hidden_reduction({"model_type": "qwen4_exp"}) == "stream_mean"
     assert family.draft_hidden_reduction({}) == "stream_mean"
     assert family.draft_hidden_reduction(None) == "stream_mean"

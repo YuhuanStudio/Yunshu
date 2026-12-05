@@ -221,10 +221,15 @@ def test_non_stream_is_the_fold_of_the_stream(client):
             for p in c["candidates"][0]["content"]["parts"]
             if "functionCall" in p
         ]
+
         # ids are minted per request
         def _no_id(parts):
             return [
-                {"functionCall": {k: v for k, v in p["functionCall"].items() if k != "id"}}
+                {
+                    "functionCall": {
+                        k: v for k, v in p["functionCall"].items() if k != "id"
+                    }
+                }
                 for p in parts
             ]
 

@@ -82,10 +82,17 @@ def test_windowed_attention_sink_checkpoint_past_its_window_passes():
     assert loaded.keys.shape[2] == window
     template = [CacheList(AttentionSinkKVCache(max_size=window), KVCache())]
     layer = CacheList(loaded, _kv(KVCache, n, 8, 128))
-    assert apc_cache_check.Validator(template)(list(range(n)), [layer]), apc_cache_check.Validator(template).last_reason
+    assert apc_cache_check.Validator(template)(list(range(n)), [layer]), (
+        apc_cache_check.Validator(template).last_reason
+    )
     bad = AttentionSinkKVCache(max_size=window)
-    bad.update_and_fetch(mx.ones((1, 8, 10, 128), dtype=mx.bfloat16), mx.ones((1, 8, 10, 128), dtype=mx.bfloat16))
-    assert not apc_cache_check.Validator(template)(list(range(n)), [CacheList(bad, _kv(KVCache, n, 8, 128))])
+    bad.update_and_fetch(
+        mx.ones((1, 8, 10, 128), dtype=mx.bfloat16),
+        mx.ones((1, 8, 10, 128), dtype=mx.bfloat16),
+    )
+    assert not apc_cache_check.Validator(template)(
+        list(range(n)), [CacheList(bad, _kv(KVCache, n, 8, 128))]
+    )
 
 
 def test_rotating_ring_metadata_is_still_checked():
@@ -94,4 +101,6 @@ def test_rotating_ring_metadata_is_still_checked():
     template = [RotatingKVCache(max_size=window)]
     assert apc_cache_check.Validator(template)(list(range(n)), [ring])
     assert not apc_cache_check.Validator(template)(list(range(n + 1)), [ring])
-    assert not apc_cache_check.Validator([RotatingKVCache(max_size=16)])(list(range(n)), [ring])
+    assert not apc_cache_check.Validator([RotatingKVCache(max_size=16)])(
+        list(range(n)), [ring]
+    )

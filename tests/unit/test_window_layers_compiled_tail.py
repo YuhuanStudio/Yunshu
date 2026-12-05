@@ -24,7 +24,9 @@ def _lm(n_layers: int = 3, d: int = 32):
     mx.random.seed(7)
     layers = [
         SimpleNamespace(
-            input_layernorm=nn.RMSNorm(d), post_attention_layernorm=nn.RMSNorm(d), mlp=_Mlp(d, 64)
+            input_layernorm=nn.RMSNorm(d),
+            post_attention_layernorm=nn.RMSNorm(d),
+            mlp=_Mlp(d, 64),
         )
         for _ in range(n_layers)
     ]
@@ -44,10 +46,17 @@ def test_compiled_tail_equals_the_eager_walk_and_is_reused():
     lm, verifier = _lm(), _Verifier()
     for n in (1, 5):
         h = mx.random.normal((1, n, 32))
-        eager = wl.decoder_loop(lm, h, verifier, _mix, after=lambda i, x: None)  # an `after` hook walks eagerly
+        # an `after` hook walks eagerly
+        eager = wl.decoder_loop(lm, h, verifier, _mix, after=lambda i, x: None)
         compiled = wl.decoder_loop(lm, h, verifier, _mix)
         assert mx.array_equal(eager, compiled).item()
-    tails = [b.__dict__["_compiled_tails"][id(verifier)] for b in wl.layer_mlps(lm).current(lm.model.layers)]
+    tails = [
+        b.__dict__["_compiled_tails"][id(verifier)]
+        for b in wl.layer_mlps(lm).current(lm.model.layers)
+    ]
     again = wl.decoder_loop(lm, h, verifier, _mix)
     assert mx.array_equal(again, compiled).item()
-    assert [b.__dict__["_compiled_tails"][id(verifier)] for b in wl.layer_mlps(lm).current(lm.model.layers)] == tails
+    assert [
+        b.__dict__["_compiled_tails"][id(verifier)]
+        for b in wl.layer_mlps(lm).current(lm.model.layers)
+    ] == tails

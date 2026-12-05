@@ -114,7 +114,10 @@ def normalize_config(config: dict) -> list[str]:
         }
         off = [f"{k}={have[k]} (kernel {want[k]})" for k in want if have[k] != want[k]]
         if heads not in KERNEL_HEADS:
-            off.insert(0, f"num_attention_heads={heads} (kernel {'/'.join(map(str, KERNEL_HEADS))})")
+            off.insert(
+                0,
+                f"num_attention_heads={heads} (kernel {'/'.join(map(str, KERNEL_HEADS))})",
+            )
         if off:
             notes.append(
                 "fused QSA prefill/decode kernels are shaped for other values: "

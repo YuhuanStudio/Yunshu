@@ -89,7 +89,23 @@ def test_incremental_span_end_equals_a_scan_from_scratch(seed, quote):
         parse=lambda body, tools: [],
     )
     object.__setattr__(fmt, "span", SpanRule(quote=quote))
-    pieces = ["</c>", "<end>", '"', "'", "'''", "\\", "\\\\", "a", " ", '\\"', "x</", "c>", "<", "e", "nd>"]
+    pieces = [
+        "</c>",
+        "<end>",
+        '"',
+        "'",
+        "'''",
+        "\\",
+        "\\\\",
+        "a",
+        " ",
+        '\\"',
+        "x</",
+        "c>",
+        "<",
+        "e",
+        "nd>",
+    ]
     text = "<c>"
     memo: dict = {}
     for _ in range(120):

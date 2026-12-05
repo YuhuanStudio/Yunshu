@@ -26,11 +26,22 @@ def main() -> int:
     clean, _ = load_model(out, lazy=False)
     clean_layer = clean.model.layers[0]
     hidden = int(clean_layer.self_attn.q_proj.weight.shape[1])
-    x = mx.array(np.random.default_rng(0).standard_normal((1, 13, hidden)).astype("float32"))
+    x = mx.array(
+        np.random.default_rng(0).standard_normal((1, 13, hidden)).astype("float32")
+    )
     with serve(out) as (client, engine):
-        lm = engine._model.language_model if hasattr(engine._model, "language_model") else engine._model
+        lm = (
+            engine._model.language_model
+            if hasattr(engine._model, "language_model")
+            else engine._model
+        )
         layer = lm.model.layers[0]
-        print("engine layer 0 attention:", type(layer.self_attn).__name__, "mlp:", type(layer.mlp).__name__)
+        print(
+            "engine layer 0 attention:",
+            type(layer.self_attn).__name__,
+            "mlp:",
+            type(layer.mlp).__name__,
+        )
 
         def call(l):
             cache = RotatingKVCache(max_size=64)
@@ -42,7 +53,9 @@ def main() -> int:
         want = call(clean_layer)
 
         def rel(got):
-            return float(np.abs(got - want).max()) / max(float(np.abs(want).max()), 1e-9)
+            return float(np.abs(got - want).max()) / max(
+                float(np.abs(want).max()), 1e-9
+            )
 
         print(f"engine layer vs clean layer: {rel(call(layer)):.3e}")
         attn, mlp = layer.self_attn, layer.mlp

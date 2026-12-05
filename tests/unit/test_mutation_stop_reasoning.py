@@ -38,7 +38,8 @@ def test_flush_reports_complete_stop_it_dropped():
     buf = StopHoldbackBuffer(["END"])
     assert buf.feed("xEN") == "x"
     assert buf.feed("D!") == ""
-    buf._buf = "ENDQ"  # a final detokenizer flush can complete the stop without feed() seeing it
+    # a final detokenizer flush can complete the stop without feed() seeing it
+    buf._buf = "ENDQ"
     assert buf.flush() == ""
     assert buf.stop_hit is True and buf.matched == "END" and buf.dropped_chars == 4
 
@@ -67,8 +68,14 @@ def test_reasoning_cycles_are_joined_by_newline():
 def test_tool_call_without_open_reasoning_is_left_alone():
     text = "call: <tool_call>{}"
     assert close_reasoning_at_tool_call(text, prompt_opens_think=False) == text
-    assert close_reasoning_at_tool_call("<tool_call>{}", prompt_opens_think=False) == "<tool_call>{}"
-    assert close_reasoning_at_tool_call("<tool_call>{}", prompt_opens_think=True) == "</think><tool_call>{}"
+    assert (
+        close_reasoning_at_tool_call("<tool_call>{}", prompt_opens_think=False)
+        == "<tool_call>{}"
+    )
+    assert (
+        close_reasoning_at_tool_call("<tool_call>{}", prompt_opens_think=True)
+        == "</think><tool_call>{}"
+    )
 
 
 def test_tool_call_after_balanced_think_is_left_alone():
@@ -77,7 +84,9 @@ def test_tool_call_after_balanced_think_is_left_alone():
 
 
 def test_constrained_reply_never_gets_a_synthetic_close():
-    assert close_unterminated_reasoning("positive", True, constrained=True) == "positive"
+    assert (
+        close_unterminated_reasoning("positive", True, constrained=True) == "positive"
+    )
     assert close_unterminated_reasoning("positive", True) == "positive</think>"
 
 

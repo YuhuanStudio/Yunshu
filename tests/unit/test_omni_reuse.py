@@ -115,7 +115,9 @@ def test_realtime_enabled_auto_on_when_served_model_speaks(monkeypatch):
 
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (object(), object()))
+    monkeypatch.setattr(
+        omni, "_shared_speakable_model", lambda _r: (object(), object())
+    )
     assert response_omni._omni_realtime_enabled(registry()) is True
 
 
@@ -134,5 +136,7 @@ def test_realtime_env_zero_forces_cascade(monkeypatch):
     from yunshu_gateway.routers import omni
 
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "0")
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (object(), object()))
+    monkeypatch.setattr(
+        omni, "_shared_speakable_model", lambda _r: (object(), object())
+    )
     assert response_omni._omni_realtime_enabled(registry()) is False

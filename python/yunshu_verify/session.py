@@ -32,7 +32,8 @@ DEFAULT_MODEL_DIRS = (str(paths.MODELS_PRIMARY), str(paths.MODELS_SECONDARY))
 def catalog_entry(model_id: str) -> dict:
     if model_id.startswith(
         "tiny://"
-    ):  # a tiny random-weight checkpoint of an architecture (tinyckpt.py): catalog row tiny-<arch>
+        # a tiny random-weight checkpoint of an architecture (tinyckpt.py): catalog row tiny-<arch>
+    ):
         model_id = "tiny-" + model_id[len("tiny://") :]
     for row in load_catalog():
         if row["id"] == model_id:
@@ -89,8 +90,11 @@ def resolve_model_dir(entry: dict, dirs: list[Path]) -> Path:
     for d in dirs:
         try:
             # a transformers / mlx checkpoint has config.json; a diffusers pipeline (Z-Image) has model_index.json instead
-            present = (d / name / "config.json").exists() or (d / name / "model_index.json").exists()
-        except OSError as e:  # a volume that refuses the read (EINVAL on the M3 helper, 2026-11-20) holds no usable copy
+            present = (d / name / "config.json").exists() or (
+                d / name / "model_index.json"
+            ).exists()
+        # a volume that refuses the read (EINVAL on the M3 helper, 2026-11-20) holds no usable copy
+        except OSError as e:
             skipped.append(f"{d / name}: unreadable ({e.strerror or e})")
             continue
         if present:
@@ -303,7 +307,9 @@ def run_model(
             emit({**base, "status": "running", "load_s": round(load_s, 2)})
             rec = diag.Recorder()
             ctx = Ctx(
-                client=reasoning_budget.wrap(rec.attach(srv.client()), entry, srv.model_id, rec.notes),
+                client=reasoning_budget.wrap(
+                    rec.attach(srv.client()), entry, srv.model_id, rec.notes
+                ),
                 model=entry,
                 items=items,
                 notes=rec.notes,

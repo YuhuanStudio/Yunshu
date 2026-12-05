@@ -37,5 +37,10 @@ def test_benchmark_uses_mlpackage_not_mlmodelc():
 def test_no_second_generation_loop_in_the_ane_module():
     # the CoreML / GPU draft_token loops (a model reload per call, no caller, no setting) were deleted: speculative
     # drafting is the round driver's drafters (MTP head, DFlash, n-gram, draft LM)
-    for name in ("draft_token", "_draft_token_gpu", "_draft_token_coreml", "compile_drafter_model"):
+    for name in (
+        "draft_token",
+        "_draft_token_gpu",
+        "_draft_token_coreml",
+        "compile_drafter_model",
+    ):
         assert not hasattr(ane_embedding, name)

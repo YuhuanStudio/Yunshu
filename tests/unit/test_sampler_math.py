@@ -233,10 +233,13 @@ def test_dry_index_equals_dry_penalties_on_random_and_repetitive_sequences(seed)
     if seed % 2:
         period = [int(x) for x in rng.integers(0, 6, size=int(rng.integers(1, 9)))]
         seq = (period * 40)[: int(rng.integers(5, 200))]
-        for at in rng.integers(0, len(seq), size=3):  # a few noise tokens break the loop
+        # a few noise tokens break the loop
+        for at in rng.integers(0, len(seq), size=3):
             seq[int(at)] = int(rng.integers(0, 6))
     else:
-        seq = rng.integers(0, int(rng.choice([3, 8, 30])), size=int(rng.integers(2, 150))).tolist()
+        seq = rng.integers(
+            0, int(rng.choice([3, 8, 30])), size=int(rng.integers(2, 150))
+        ).tolist()
     allowed = int(rng.integers(0, 6))
     base = float(rng.choice([0.5, 1.0, 1.75, 4.0]))
     mult = float(rng.choice([0.8, 1.0]))

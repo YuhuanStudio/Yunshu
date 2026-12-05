@@ -72,8 +72,17 @@ def test_a_tail_over_one_piece_is_not_applicable_not_a_failure(monkeypatch):
     class Arm:
         def sample(self, w, nonce):
             if w.kind == "ttft_prefix":
-                raise ps.NotApplicableError("ttft_prefix@8k: the fresh tail was 2017 tokens")
-            return {"ttft_ms": 100.0, "decode_tps": 50.0, "cached": 0, "wall_ms": 101.0, "completion_tokens": 1, "prompt_tokens": 100}
+                raise ps.NotApplicableError(
+                    "ttft_prefix@8k: the fresh tail was 2017 tokens"
+                )
+            return {
+                "ttft_ms": 100.0,
+                "decode_tps": 50.0,
+                "cached": 0,
+                "wall_ms": 101.0,
+                "completion_tokens": 1,
+                "prompt_tokens": 100,
+            }
 
         def enter(self):
             pass
@@ -96,5 +105,14 @@ def test_no_server_is_sent_the_same_tail_twice_and_both_arms_step_alike():
     tails_b = [ps.prefix_tail(n, b) for n in nonces]
     assert len(set(tails_a)) == 500 and tails_a == tails_b
     assert len({len(t.split()) for t in tails_a}) == 1
-    old = {" ".join(ps.TAIL_WORDS[(int.from_bytes(n.encode()[-8:].ljust(8, b"0"), "big") >> (4 * i)) % 16] for i in range(2)) for n in nonces}
-    assert len(old) <= 256  # the 2-word tail had 256 variants: 500 samples had to repeat
+    old = {
+        " ".join(
+            ps.TAIL_WORDS[
+                (int.from_bytes(n.encode()[-8:].ljust(8, b"0"), "big") >> (4 * i)) % 16
+            ]
+            for i in range(2)
+        )
+        for n in nonces
+    }
+    # the 2-word tail had 256 variants: 500 samples had to repeat
+    assert len(old) <= 256

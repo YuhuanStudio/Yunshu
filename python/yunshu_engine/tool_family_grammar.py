@@ -19,7 +19,8 @@ QUOTE_TOKEN = (
 
 def _row(family: str) -> dict[str, str]:
     """The grammar shape of a tool family (arch/formats/tool_family_shapes.py TABLE)."""
-    if family == "response_template":  # the checkpoint's own declaration (ToolFormat.meta), not a table row
+    # the checkpoint's own declaration (ToolFormat.meta), not a table row
+    if family == "response_template":
         return {"call": "framed_json", "start": "call"}
     row = formats.table("tool_family_shapes").get(family)
     if row is None:
@@ -177,12 +178,19 @@ def build_native_grammar(
             meta = fmt.meta
             call_schema = {
                 "type": "object",
-                "properties": {meta["name_key"]: {"const": name}, meta["args_key"]: schema},
+                "properties": {
+                    meta["name_key"]: {"const": name},
+                    meta["args_key"]: schema,
+                },
                 "required": [meta["name_key"], meta["args_key"]],
                 "additionalProperties": False,
             }
             envelope = (
-                (lit(meta["header"]) + " " + _q(name) + " " if meta.get("header") else "")
+                (
+                    lit(meta["header"]) + " " + _q(name) + " "
+                    if meta.get("header")
+                    else ""
+                )
                 + f"{lit(fmt.start)} {js(call_schema)}"
                 + (" " + lit(meta["close"]) if meta.get("close") else "")
             )

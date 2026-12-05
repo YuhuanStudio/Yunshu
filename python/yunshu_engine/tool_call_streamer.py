@@ -90,12 +90,14 @@ class ToolCallStreamer:
 
     def reset(self) -> None:
         self._buf = ""
-        self._span_memo: dict = {}  # where the open call's end-marker scan resumes (see tool_format._span_end)
+        # where the open call's end-marker scan resumes (see tool_format._span_end)
+        self._span_memo: dict = {}
         self._state = StreamState.WHOLE if self._whole else StreamState.TEXT
         self._counter = 0
         self._accepted = 0
         self._failed_blocks = 0
-        self._json_open = False  # an open call whose end is the end of its JSON value (Mistral)
+        # an open call whose end is the end of its JSON value (Mistral)
+        self._json_open = False
 
     @property
     def state(self) -> StreamState:
@@ -108,7 +110,8 @@ class ToolCallStreamer:
             return []
         self._buf += token
         if self._json_open and "}" not in token and "]" not in token:
-            return []  # a JSON-ended call cannot complete without a closing bracket: no re-parse
+            # a JSON-ended call cannot complete without a closing bracket: no re-parse
+            return []
         return self._drain(final=False)
 
     def flush(self) -> list[StreamOutput]:

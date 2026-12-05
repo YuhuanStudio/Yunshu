@@ -24,21 +24,46 @@ def reserve_forced_on(tmp_path, monkeypatch):
     files_store.reset_store()
 
 
-def test_capture_returns_the_refused_file_with_name_size_reason_and_space_needed(reserve_forced_on, tmp_path):
+def test_capture_returns_the_refused_file_with_name_size_reason_and_space_needed(
+    reserve_forced_on, tmp_path
+):
     out = tmp_path / "out"
     out.mkdir()
     (out / "r.csv").write_bytes(b"data\n")
     ex = CodeExecutor.__new__(CodeExecutor)
     stored, refused = ex._capture(out, "")
     assert stored == []
-    assert refused == [{"filename": "r.csv", "bytes": 5, "reason": "disk free-space reserve", "needed_bytes": 7 * MIB}]
+    assert refused == [
+        {
+            "filename": "r.csv",
+            "bytes": 5,
+            "reason": "disk free-space reserve",
+            "needed_bytes": 7 * MIB,
+        }
+    ]
 
 
-def test_the_result_the_model_and_client_read_names_the_unsaved_file_and_it_is_counted(reserve_forced_on):
+def test_the_result_the_model_and_client_read_names_the_unsaved_file_and_it_is_counted(
+    reserve_forced_on,
+):
     before = (fallbacks.counts().get("code_exec_output_refused") or {}).get("count", 0)
     res = ExecResult(stdout="done\n")
-    note_refused(res, [{"filename": "r.csv", "bytes": 5, "reason": "disk free-space reserve", "needed_bytes": 7 * MIB}])
-    assert "r.csv" in res.stderr and "was NOT saved: disk free-space reserve" in res.stderr and "7 MiB more free space needed" in res.stderr
+    note_refused(
+        res,
+        [
+            {
+                "filename": "r.csv",
+                "bytes": 5,
+                "reason": "disk free-space reserve",
+                "needed_bytes": 7 * MIB,
+            }
+        ],
+    )
+    assert (
+        "r.csv" in res.stderr
+        and "was NOT saved: disk free-space reserve" in res.stderr
+        and "7 MiB more free space needed" in res.stderr
+    )
     assert "r.csv" in model_text(res) and res.refused[0]["bytes"] == 5
     assert fallbacks.counts()["code_exec_output_refused"]["count"] == before + 1
 
@@ -47,14 +72,24 @@ def test_a_files_api_upload_is_507_not_500(reserve_forced_on):
     store = files_store.get_store()
     with pytest.raises(StoreFullError) as ei:
         store.put(b"x", "a.txt", "assistants")
-    assert ei.value.status == 507 and ei.value.code == "insufficient_storage" and ei.value.needed_bytes == 7 * MIB
+    assert (
+        ei.value.status == 507
+        and ei.value.code == "insufficient_storage"
+        and ei.value.needed_bytes == 7 * MIB
+    )
 
 
-def test_a_batch_whose_result_file_is_refused_ends_failed_with_the_reason(reserve_forced_on):
+def test_a_batch_whose_result_file_is_refused_ends_failed_with_the_reason(
+    reserve_forced_on,
+):
     from yunshu_gateway.routers.batches import BatchJobRunner
 
     store = files_store.get_store()
-    rec = {"id": "batch_" + "b" * 24, "api": "openai", "counts": {"succeeded": 1, "errored": 0, "canceled": 0, "expired": 0}}
+    rec = {
+        "id": "batch_" + "b" * 24,
+        "api": "openai",
+        "counts": {"succeeded": 1, "errored": 0, "canceled": 0, "expired": 0},
+    }
     store.save_batch(rec)
     store.append_line(rec["id"], "out", {"custom_id": "1"})
     BatchJobRunner._finalize(None, store, rec, [], "completed")

@@ -26,15 +26,25 @@ def test_no_text_library_cache_classes_are_special_cased():
     for name in ("apc_manager.py", "kernels/cache_restore.py", "blocks/kv.py"):
         source = (PY / name).read_text()
         assert "mlx_lm.models.cache" not in source, name
-        assert "LmArraysCache" not in source and "LmKVCache" not in source and "LmBatchKVCache" not in source, name
+        assert (
+            "LmArraysCache" not in source
+            and "LmKVCache" not in source
+            and "LmBatchKVCache" not in source
+        ), name
 
 
 def test_mlx_vlm_is_a_core_dependency_and_the_text_library_stays():
     project = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]
-    core = {dep.split(">")[0].split("=")[0].split("[")[0].strip() for dep in project["dependencies"]}
+    core = {
+        dep.split(">")[0].split("=")[0].split("[")[0].strip()
+        for dep in project["dependencies"]
+    }
     assert "mlx-vlm" in core
-    assert "mlx-lm" in core  # tokenizer wrapper, chat templates, sampler helpers, LoRA tuner
-    assert not any(dep.startswith("mlx-vlm") for dep in project["optional-dependencies"]["vision"])
+    # tokenizer wrapper, chat templates, sampler helpers, LoRA tuner
+    assert "mlx-lm" in core
+    assert not any(
+        dep.startswith("mlx-vlm") for dep in project["optional-dependencies"]["vision"]
+    )
 
 
 def test_a_type_only_the_text_library_implements_is_refused_with_one_message():
@@ -46,7 +56,8 @@ def test_a_type_only_the_text_library_implements_is_refused_with_one_message():
 
     why = mlx_lm_only_refusal({"model_type": "gptj"})
     assert why is not None and "gptj" in why and "implemented only in mlx-lm" in why
-    assert mlx_lm_only_refusal({"model_type": "qwen2"}) is None  # mlx-vlm has a class for it (this helper only explains a miss)
+    # mlx-vlm has a class for it (this helper only explains a miss)
+    assert mlx_lm_only_refusal({"model_type": "qwen2"}) is None
     assert mlx_lm_only_refusal({"model_type": "no_such_family_xyz"}) is None
     assert mlx_lm_only_refusal({}) is None
 
@@ -57,5 +68,8 @@ def test_a_vlm_package_without_a_model_class_is_refused_with_a_message():
 
     from yunshu_engine.checkpoint_kind import incomplete_vlm_class_refusal
 
-    why = incomplete_vlm_class_refusal({"model_type": "mistral4"}, types.SimpleNamespace(__name__="mlx_vlm.models.mistral4"))
+    why = incomplete_vlm_class_refusal(
+        {"model_type": "mistral4"},
+        types.SimpleNamespace(__name__="mlx_vlm.models.mistral4"),
+    )
     assert "mistral4" in why and "language module" in why and "not supported" in why

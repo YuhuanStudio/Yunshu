@@ -37,13 +37,22 @@ def child(mode: str, directory: str) -> int:
 
         _device_info_for_cpu(mx)
         model, processor = load(directory)
-        for _ in stream_generate(model, processor, PROMPT, max_tokens=1, temperature=0.0):
+        for _ in stream_generate(
+            model, processor, PROMPT, max_tokens=1, temperature=0.0
+        ):
             pass
     else:
         from tests.support.cpu_serve import serve
 
         with serve(Path(directory)) as (client, _engine):
-            r = client.post("/v1/chat/completions", json={"model": "x", "messages": [{"role": "user", "content": PROMPT}], "max_tokens": 1})
+            r = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "x",
+                    "messages": [{"role": "user", "content": PROMPT}],
+                    "max_tokens": 1,
+                },
+            )
             assert r.status_code == 200, r.text[:200]
     print("OK", flush=True)
     return 0
@@ -63,7 +72,8 @@ def main() -> int:
         i = args.index("--modes")
         modes = tuple(args[i + 1].split(","))
         del args[i : i + 2]
-    if "--dir" in args:  # an existing checkpoint (real weights); with --gpu the children keep the default device
+    # an existing checkpoint (real weights); with --gpu the children keep the default device
+    if "--dir" in args:
         i = args.index("--dir")
         out = Path(args[i + 1])
         t = out.name
@@ -85,10 +95,26 @@ def main() -> int:
     for mode in modes:
         codes = []
         for _ in range(runs):
-            run = subprocess.run([sys.executable, "-m", "tests.support.zeroadapt_crash_repro", "--child", mode, str(out)], capture_output=True, text=True, timeout=600)
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "tests.support.zeroadapt_crash_repro",
+                    "--child",
+                    mode,
+                    str(out),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
             codes.append(run.returncode)
             if run.returncode != 0 and "Fatal" in run.stderr:
-                frames = [ln.strip() for ln in run.stderr.splitlines() if ln.strip().startswith("File")][:3]
+                frames = [
+                    ln.strip()
+                    for ln in run.stderr.splitlines()
+                    if ln.strip().startswith("File")
+                ][:3]
                 print(f"  {mode} crash frames: {frames}")
         print(f"{t} {mode}: exit statuses {codes}", flush=True)
     return 0

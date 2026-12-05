@@ -28,16 +28,33 @@ def _differ(monkeypatch, paths):
 
 
 def test_derive_names_a_mode_only_when_the_changed_files_name_exactly_one():
-    assert engagement.derive(["python/yunshu_engine/round_driver/dflash_row.py"]) == ["spec:dflash"]
-    assert engagement.derive(["python/yunshu_engine/round_driver/mtp_head.py", "docs/x.md"]) == ["spec:mtp"]
+    assert engagement.derive(["python/yunshu_engine/round_driver/dflash_row.py"]) == [
+        "spec:dflash"
+    ]
     assert engagement.derive(
-        ["python/yunshu_engine/round_driver/dflash_row.py", "python/yunshu_engine/round_driver/mtp_head.py"]
-    ) == []
-    assert engagement.derive(["python/yunshu_engine/kernels/gdn_prefill.py", "tests/unit/test_dflash.py"]) == []
+        ["python/yunshu_engine/round_driver/mtp_head.py", "docs/x.md"]
+    ) == ["spec:mtp"]
+    assert (
+        engagement.derive(
+            [
+                "python/yunshu_engine/round_driver/dflash_row.py",
+                "python/yunshu_engine/round_driver/mtp_head.py",
+            ]
+        )
+        == []
+    )
+    assert (
+        engagement.derive(
+            ["python/yunshu_engine/kernels/gdn_prefill.py", "tests/unit/test_dflash.py"]
+        )
+        == []
+    )
     assert engagement.derive(None) == []
 
 
-def test_a_perf_suite_without_an_engagement_is_refused_before_anything_is_queued(monkeypatch, capsys):
+def test_a_perf_suite_without_an_engagement_is_refused_before_anything_is_queued(
+    monkeypatch, capsys
+):
     _differ(monkeypatch, ["python/yunshu_engine/kernels/gdn_prefill.py"])
     rc = cli_ab._engagement_gate(_a())
     err = capsys.readouterr().err
@@ -52,27 +69,49 @@ def test_a_suite_without_a_timing_stage_needs_no_engagement(monkeypatch):
 def test_engaged_or_a_stated_reason_or_an_aa_passes(monkeypatch):
     _differ(monkeypatch, ["python/yunshu_engine/kernels/gdn_prefill.py"])
     a = _a(engaged=["log:DFlash2 drafts"])
-    assert cli_ab._engagement_gate(a) is None and a.suite == "smoke,speed"  # smoke checks it, so it is in the suite
+    # smoke checks it, so it is in the suite
+    assert cli_ab._engagement_gate(a) is None and a.suite == "smoke,speed"
     assert cli_ab._engagement_gate(_a(engaged_na="a kernel on every path")) is None
-    assert cli_ab._engagement_gate(_a(engaged_na="  ")) == 2  # a blank reason is not a reason
+    # a blank reason is not a reason
+    assert cli_ab._engagement_gate(_a(engaged_na="  ")) == 2
     monkeypatch.setattr(cli_ab, "_is_aa", lambda a: True)
     assert cli_ab._engagement_gate(_a()) is None  # an A/A measures the tool
 
 
 def test_a_dflash_only_change_derives_spec_dflash_and_adds_smoke(monkeypatch):
-    _differ(monkeypatch, ["python/yunshu_engine/round_driver/dflash_row.py", "CHANGELOG.md"])
+    _differ(
+        monkeypatch, ["python/yunshu_engine/round_driver/dflash_row.py", "CHANGELOG.md"]
+    )
     a = _a(suite="long-speed")
     assert cli_ab._engagement_gate(a) is None
-    assert a.engaged == ["spec:dflash"] and a.suite.split(",") == ["smoke", "speed_long"]
+    assert a.engaged == ["spec:dflash"] and a.suite.split(",") == [
+        "smoke",
+        "speed_long",
+    ]
 
 
-def test_engaged_stage_needs_its_stage_in_the_suite_and_log_regexes(monkeypatch, capsys):
+def test_engaged_stage_needs_its_stage_in_the_suite_and_log_regexes(
+    monkeypatch, capsys
+):
     """W-GENBATCH: a multi-row feature (stacked layers) prints only when two rows run together, so smoke's single-row round-0 log can never prove it."""
     _differ(monkeypatch, ["python/yunshu_engine/round_driver/generic.py"])
-    assert cli_ab._engagement_gate(_a(suite="smoke,speed", engaged=["log:stacked"], engaged_stage="conc")) == 2
+    assert (
+        cli_ab._engagement_gate(
+            _a(suite="smoke,speed", engaged=["log:stacked"], engaged_stage="conc")
+        )
+        == 2
+    )
     assert "not in the suite" in capsys.readouterr().err
-    assert cli_ab._engagement_gate(_a(suite="conc", engaged=["spec:mtp"], engaged_stage="conc")) == 2
+    assert (
+        cli_ab._engagement_gate(
+            _a(suite="conc", engaged=["spec:mtp"], engaged_stage="conc")
+        )
+        == 2
+    )
     assert "log:REGEX" in capsys.readouterr().err
-    assert cli_ab._engagement_gate(_a(suite="conc", engaged=[], engaged_stage="conc")) == 2
+    assert (
+        cli_ab._engagement_gate(_a(suite="conc", engaged=[], engaged_stage="conc")) == 2
+    )
     a = _a(suite="conc", engaged=["log:stacked"], engaged_stage="conc")
-    assert cli_ab._engagement_gate(a) is None and a.suite == "conc"  # no smoke is added: the stage's own log is the evidence
+    # no smoke is added: the stage's own log is the evidence
+    assert cli_ab._engagement_gate(a) is None and a.suite == "conc"

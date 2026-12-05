@@ -54,7 +54,12 @@ def test_store_errors_share_one_base():
     ):
         assert issubclass(cls, StoreError)
     err = files_store.FileStoreError(404, "gone", "not_found")
-    assert (err.status, err.message, err.code, err.param) == (404, "gone", "not_found", None)
+    assert (err.status, err.message, err.code, err.param) == (
+        404,
+        "gone",
+        "not_found",
+        None,
+    )
     with pytest.raises(StoreError):
         check_metadata([1])
 
@@ -89,7 +94,8 @@ def test_eval_store_round_trips_a_record_written_by_the_old_format(tmp_path):
     store = evals_store.EvalStore(tmp_path)
     rid = evals_store.new_id("eval")
     old = {"id": rid, "object": "eval", "name": "n", "metadata": {}}
-    (tmp_path / f"{rid}.json").write_text(json.dumps(old, ensure_ascii=False))  # what the old code wrote
+    # what the old code wrote
+    (tmp_path / f"{rid}.json").write_text(json.dumps(old, ensure_ascii=False))
     assert store.get(rid) == old
     store.save({**old, "name": "雲"})
     assert store.get(rid)["name"] == "雲"

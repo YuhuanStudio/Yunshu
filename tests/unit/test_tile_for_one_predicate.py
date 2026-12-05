@@ -48,7 +48,13 @@ def _attention(head_dim, heads, kv_heads):
         q_proj=lambda x: x,
         k_proj=lambda x: x,
         v_proj=lambda x: x,
-        _prepare_projected_qkv=lambda *a: (q, k, v, mx.zeros((1, 2, heads * head_dim)), None),
+        _prepare_projected_qkv=lambda *a: (
+            q,
+            k,
+            v,
+            mx.zeros((1, 2, heads * head_dim)),
+            None,
+        ),
         scale=0.5,
         o_proj=lambda x: x,
     )

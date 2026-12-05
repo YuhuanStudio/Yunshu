@@ -318,8 +318,20 @@ def test_render_status_shows_the_head_each_job_tests():
 
 def test_exit_0_without_a_pytest_summary_is_nothing_ran():
     # `pytest ... | tail` style wrappers turn pytest's 4/5 into exit 0; only a passed count proves tests ran
-    msg = g.nothing_ran_error(["bash", "-c", "python -m pytest x.py | tail"], 0, "ERROR: file or directory not found: x.py\n")
+    msg = g.nothing_ran_error(
+        ["bash", "-c", "python -m pytest x.py | tail"],
+        0,
+        "ERROR: file or directory not found: x.py\n",
+    )
     assert msg and "NOTHING RAN" in msg
     assert g.nothing_ran_error(PYTEST + ["a.py"], 0, "") is not None
-    assert g.nothing_ran_error(PYTEST + ["a.py"], 0, "21494 passed, 3 skipped in 200.1s\n") is None
-    assert g.nothing_ran_error(PYTEST + ["--collect-only", "-q"], 0, "12 tests collected\n") is None
+    assert (
+        g.nothing_ran_error(PYTEST + ["a.py"], 0, "21494 passed, 3 skipped in 200.1s\n")
+        is None
+    )
+    assert (
+        g.nothing_ran_error(
+            PYTEST + ["--collect-only", "-q"], 0, "12 tests collected\n"
+        )
+        is None
+    )

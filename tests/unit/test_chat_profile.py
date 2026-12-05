@@ -50,21 +50,38 @@ def test_levels_and_default_equal_the_regex_readers(name):
 
 def test_prompt_preopens_follows_the_default():
     assert chat_profile.derive(FixtureTokenizer("qwen3_8")).prompt_preopens is True
-    assert chat_profile.derive(FixtureTokenizer("qwen3_5_small")).prompt_preopens is False
+    assert (
+        chat_profile.derive(FixtureTokenizer("qwen3_5_small")).prompt_preopens is False
+    )
 
 
 def test_inkling2_from_response_template_alone():
     """No Traits, no tool format, no name hint: everything W-INKLING2 declared comes from tokenizer_config's response_template."""
     p = chat_profile.derive(FixtureTokenizer("inkling2"))
-    assert (p.reasoning_open, p.reasoning_close) == ("<|content_thinking|>", "<|end_message|>")
+    assert (p.reasoning_open, p.reasoning_close) == (
+        "<|content_thinking|>",
+        "<|end_message|>",
+    )
     assert p.source["reasoning"] == "response_template"
     f = p.frame
     assert f is not None
     assert f.header == "<|message_model|>"
     assert f.close == "<|end_message|>"
     assert f.kinds["tool_calls"] == ("<|content_invoke_tool_json|>",)
-    assert set(f.kinds["content"]) == {"<|content_text|>", "<|content_tool_error|>", "<|content_invoke_tool_text|>"}
-    assert p.effort_levels == ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+    assert set(f.kinds["content"]) == {
+        "<|content_text|>",
+        "<|content_tool_error|>",
+        "<|content_invoke_tool_text|>",
+    }
+    assert p.effort_levels == (
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
     assert p.effort_default == "high"
 
 

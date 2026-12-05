@@ -168,7 +168,8 @@ def test_m30_refuses_a_long_stage_when_every_recorded_metric_is_undecidable(
     assert cli._underpowered_cells(a) == 2
     assert "speed_long:decode_tps_c128k" in capsys.readouterr().err
     d = _under_args(suite="speed_long", drop_underpowered=True)
-    assert cli._underpowered_cells(d) == 4  # the only stage was dropped: no verdict (never exit 0)
+    # the only stage was dropped: no verdict (never exit 0)
+    assert cli._underpowered_cells(d) == 4
     cli2 = _long_history(
         monkeypatch,
         {"decode_tps_c128k": [6.0, 7.0, 8.0], "ttft_cold_s@128k": [0.5] * 3},
@@ -181,11 +182,21 @@ def test_warm_ttft_judges_against_an_absolute_ms_floor():
     w = ps.Workload("ttft_warm", 8192)
     n = ps.min_n(w) + 8
     base = [20.0 + (i % 5) for i in range(n)]
-    cand = [b + 4.0 * (1 if i % 2 else -1) for i, b in enumerate(base)]  # +-4 ms around the base level
+    # +-4 ms around the base level
+    cand = [b + 4.0 * (1 if i % 2 else -1) for i, b in enumerate(base)]
     row = ps.summarize(w, base, cand, 2.0)
     assert row["verdict"] in ("ok", "inconclusive") and row["verdict"] != "regression"
-    assert ps.ready(w, {"mde_pct": 30.0, "base_median": 22.0, "n_pairs": n, "verdict": "inconclusive"}, 2.0)  # 6.6 ms half-width < the floor
-    assert not ps.ready(w, {"mde_pct": 50.0, "base_median": 22.0, "n_pairs": n, "verdict": "inconclusive"}, 2.0)
+    # 6.6 ms half-width < the floor
+    assert ps.ready(
+        w,
+        {"mde_pct": 30.0, "base_median": 22.0, "n_pairs": n, "verdict": "inconclusive"},
+        2.0,
+    )
+    assert not ps.ready(
+        w,
+        {"mde_pct": 50.0, "base_median": 22.0, "n_pairs": n, "verdict": "inconclusive"},
+        2.0,
+    )
     # a real 10 ms warm regression (above the floor) is still one
     slow = [b + 10.0 for b in base]
     assert ps.summarize(w, base, slow, 2.0)["verdict"] == "regression"

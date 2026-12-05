@@ -483,7 +483,9 @@ def _healthy(url: str) -> bool:
 
         from ._client import http_kwargs
 
-        return httpx.get(f"{url}/health", timeout=2, **http_kwargs(url)).status_code == 200
+        return (
+            httpx.get(f"{url}/health", timeout=2, **http_kwargs(url)).status_code == 200
+        )
     except Exception:  # noqa: BLE001
         return False
 

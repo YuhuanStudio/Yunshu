@@ -65,7 +65,8 @@ def _finish(
         [c["status"] for c in cells], [*sessions, *(["INFRA"] if rc_failed else [])]
     )
     if over_budget and verdict == "PASS":
-        verdict = "INCONCLUSIVE"  # a session over its tier's GPU budget is reported, never waved through
+        # a session over its tier's GPU budget is reported, never waved through
+        verdict = "INCONCLUSIVE"
     wall = time.time() - started
     store.append(
         run_id,
@@ -150,9 +151,9 @@ def cmd_run(a) -> int:
             getattr(a, "cost", None),
         )
         # exit 1 / 4 = the session ran out and a cell FAILed / was INCONCLUSIVE (cmd_session): those are verdicts, not an INFRA run
-        failed = rc not in SessionExit.ran_to_a_verdict or not complete[
-            0
-        ]  # a helper run that ended without its closing record proves nothing
+        failed = (
+            rc not in SessionExit.ran_to_a_verdict or not complete[0]
+        )  # a helper run that ended without its closing record proves nothing
     return _finish(
         store,
         run_id,
@@ -207,7 +208,8 @@ def cmd_session(a) -> int:
 
     not_run: list[
         str
-    ] = []  # a requested cell that never ran, or a session that did not finish, is never a successful job
+        # a requested cell that never ran, or a session that did not finish, is never a successful job
+    ] = []
 
     not_green: dict[str, list[str]] = {"FAIL": [], "INCONCLUSIVE": []}
 
@@ -241,7 +243,8 @@ def cmd_session(a) -> int:
     )
     emit(
         {"t": "complete", "complete": True, "run_id": a.run_id}
-    )  # the closing record is written first, so a non-zero exit never makes the queue rerun the job: 3 a cell never ran, 1 a cell FAIL, 4 a cell INCONCLUSIVE
+        # the closing record is written first, so a non-zero exit never makes the queue rerun the job: 3 a cell never ran, 1 a cell FAIL, 4 a cell INCONCLUSIVE
+    )
     if not_run:
         print(
             f"FAILED: {not_run[0]}"
@@ -249,9 +252,16 @@ def cmd_session(a) -> int:
             flush=True,
         )
         return SessionExit.not_run
-    for status, rc in (("FAIL", SessionExit.fail), ("INCONCLUSIVE", SessionExit.inconclusive)):  # fail closed: a queue view of this job must not read green
+    # fail closed: a queue view of this job must not read green
+    for status, rc in (
+        ("FAIL", SessionExit.fail),
+        ("INCONCLUSIVE", SessionExit.inconclusive),
+    ):
         if not_green[status]:
-            print(f"session verdict: {len(not_green[status])} {status}: {' '.join(not_green[status][:5])}", flush=True)
+            print(
+                f"session verdict: {len(not_green[status])} {status}: {' '.join(not_green[status][:5])}",
+                flush=True,
+            )
             return rc
     return 0
 
@@ -282,7 +292,9 @@ def cmd_gpu(a) -> int:
         return 2
     want = getattr(a, "device", "auto")
     lane, why = (
-        m3.lane_choice(entry, plan.run, a.timing, a.record_golden) if want == "auto" else (want, "--device")
+        m3.lane_choice(entry, plan.run, a.timing, a.record_golden)
+        if want == "auto"
+        else (want, "--device")
     )
     if lane == "m3":
         try:
@@ -298,8 +310,14 @@ def cmd_gpu(a) -> int:
 
         return cmd_run(
             argparse.Namespace(
-                model=a.model, device="m3", tier=a.tier, only=a.only, results=a.results,
-                models_dir=a.models_dir, no_lock=False, cost=getattr(a, "cost", None),
+                model=a.model,
+                device="m3",
+                tier=a.tier,
+                only=a.only,
+                results=a.results,
+                models_dir=a.models_dir,
+                no_lock=False,
+                cost=getattr(a, "cost", None),
             )
         )
     if queue.TREE is None and not getattr(a, "no_snapshot", False):
@@ -430,7 +448,8 @@ def cmd_gate(a) -> int:
             cell_timeout_min=a.cell_timeout_min,
             log=lambda m: print(f"[gate] {m}", flush=True),
         )
-    except InfraError as exc:  # the tool or the queue broke: exit 2 like `ab`, never a traceback with exit 1
+    # the tool or the queue broke: exit 2 like `ab`, never a traceback with exit 1
+    except InfraError as exc:
         print(f"yunshu-verify gate: infra error: {exc}")
         return 2
 
@@ -442,19 +461,30 @@ def cmd_release(a) -> int:
 
     tree, _branch, dirty = runner.git_state()
     plan = release.build_plan(
-        tree, models=a.models, priority=a.priority, label=a.label, models_dir=a.models_dir, results=a.results,
+        tree,
+        models=a.models,
+        priority=a.priority,
+        label=a.label,
+        models_dir=a.models_dir,
+        results=a.results,
     )
     print("\n".join(release.render(plan)))
     if a.dry_run or plan.problems:
         return 2 if plan.problems else 0
-    if dirty:  # the jobs run against the live checkout: a pass on uncommitted edits is not a pass of this commit
-        print("yunshu-verify release: the working tree has uncommitted changes; commit or stash them (a pass would be recorded for HEAD, not for these edits)")
+    # the jobs run against the live checkout: a pass on uncommitted edits is not a pass of this commit
+    if dirty:
+        print(
+            "yunshu-verify release: the working tree has uncommitted changes; commit or stash them (a pass would be recorded for HEAD, not for these edits)"
+        )
         return 2
     root = ResultStore(a.results).root
     try:
         return release.run_plan(
-            plan, release.state_path(root, tree), release.subprocess_runner(root / "release" / f"rel-{tree[:12]}" / "logs"),
-            retry_failed=a.retry_failed, log=lambda m: print(f"[release] {m}", flush=True),
+            plan,
+            release.state_path(root, tree),
+            release.subprocess_runner(root / "release" / f"rel-{tree[:12]}" / "logs"),
+            retry_failed=a.retry_failed,
+            log=lambda m: print(f"[release] {m}", flush=True),
         )
     except InfraError as exc:
         print(f"yunshu-verify release: infra error: {exc}")

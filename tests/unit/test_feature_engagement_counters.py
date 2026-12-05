@@ -107,5 +107,6 @@ def test_apc_publish_gate_is_counted_before_the_finite_check(monkeypatch):
     m.prefill_grid = None
     m.enforce_anchor_budget = lambda: 0
     m.stats = type("S", (), {"record_reject": lambda *a, **k: None})()
-    assert m.store_exact_cache([1, 2, 3], []) is False  # a non-finite state is refused, the gate ran
+    # a non-finite state is refused, the gate ran
+    assert m.store_exact_cache([1, 2, 3], []) is False
     assert _count("finite_state_publish") == 1

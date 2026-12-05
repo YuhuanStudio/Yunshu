@@ -12,7 +12,9 @@ def _is_pytest_skip_call(call: ast.Call) -> str | None:
     f = call.func
     if isinstance(f, ast.Attribute) and f.attr in ("skip", "skipif", "xfail"):
         owner = f.value
-        if (isinstance(owner, ast.Name) and owner.id == "pytest") or (isinstance(owner, ast.Attribute) and owner.attr == "mark"):
+        if (isinstance(owner, ast.Name) and owner.id == "pytest") or (
+            isinstance(owner, ast.Attribute) and owner.attr == "mark"
+        ):
             return f.attr
     return None
 
@@ -21,11 +23,26 @@ def _has_reason(call: ast.Call, kind: str) -> bool:
     if any(k.arg == "reason" for k in call.keywords):
         return True
     owner = call.func.value  # type: ignore[attr-defined]
-    function_form = isinstance(owner, ast.Name)  # pytest.skip("why") / pytest.xfail("why"): the reason is the first positional
+    # pytest.skip("why") / pytest.xfail("why"): the reason is the first positional
+    function_form = isinstance(owner, ast.Name)
     return function_form and bool(call.args)
 
 
-GENERIC = {"", "skip", "skipped", "todo", "tbd", "fixme", "xxx", "wip", "later", "temp", "temporary", "none", "n/a"}
+GENERIC = {
+    "",
+    "skip",
+    "skipped",
+    "todo",
+    "tbd",
+    "fixme",
+    "xxx",
+    "wip",
+    "later",
+    "temp",
+    "temporary",
+    "none",
+    "n/a",
+}
 
 
 def _reason_node(call: ast.Call, kind: str) -> ast.expr | None:
@@ -33,7 +50,8 @@ def _reason_node(call: ast.Call, kind: str) -> ast.expr | None:
         if k.arg == "reason":
             return k.value
     owner = call.func.value  # type: ignore[attr-defined]
-    if isinstance(owner, ast.Name) and call.args:  # pytest.skip("why"): the reason is the first positional
+    # pytest.skip("why"): the reason is the first positional
+    if isinstance(owner, ast.Name) and call.args:
         return call.args[0]
     return None
 
@@ -50,14 +68,18 @@ def unreasoned(tree: ast.AST) -> list[int]:
             continue
         node = _reason_node(n, kind)
         if node is None or (
-            isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.strip().lower() in GENERIC
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value.strip().lower() in GENERIC
         ):
             out.append(n.lineno)
     return out
 
 
 def test_the_scanner_sees_a_missing_reason():
-    assert unreasoned(ast.parse("import pytest\npytest.skip()\n@pytest.mark.skipif(x)\ndef t(): ...")) == [2, 3]
+    assert unreasoned(
+        ast.parse("import pytest\npytest.skip()\n@pytest.mark.skipif(x)\ndef t(): ...")
+    ) == [2, 3]
     ok = "import pytest\npytest.skip('why')\n@pytest.mark.skipif(x, reason='y')\ndef t(): ...\npytest.xfail('z')"
     assert unreasoned(ast.parse(ok)) == []
 

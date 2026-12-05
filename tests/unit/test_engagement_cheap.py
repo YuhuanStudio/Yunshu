@@ -35,7 +35,9 @@ def test_lane_projection_call_bumps_lane_linear():
         pytest.skip("lane matmul not certified on this GPU")
     lin = nn.Linear(256, 64, bias=False)
     lin.set_dtype(mx.bfloat16)
-    lane = lane_linear.LaneLinear.from_quantized(nn.QuantizedLinear.from_linear(lin, group_size=64, bits=4))
+    lane = lane_linear.LaneLinear.from_quantized(
+        nn.QuantizedLinear.from_linear(lin, group_size=64, bits=4)
+    )
     engagement.reset()
     mx.eval(lane(mx.zeros((3, 256), mx.bfloat16)))
     mx.eval(lane(mx.zeros((1, 256), mx.bfloat16)))
@@ -51,7 +53,8 @@ def test_pil_image_read_channels_last_bumps_pil_channels_last():
 
     from yunshu_engine import image_processor_fixes as fixes
 
-    fixes.uninstall()  # start unpatched: install() returns only the modules it patches, so an earlier install in this worker made it []
+    # start unpatched: install() returns only the modules it patches, so an earlier install in this worker made it []
+    fixes.uninstall()
     patched = fixes.install()
     if not patched:
         pytest.skip("no image processor module in this mlx-vlm build")
@@ -64,8 +67,8 @@ def test_pil_image_read_channels_last_bumps_pil_channels_last():
         arr = module.to_numpy_array(image)
         module.infer_channel_dimension_format(arr)
         assert engagement.snapshot()["pil_channels_last"]["count"] == 1
-        module.infer_channel_dimension_format(np.zeros((3, 8, 8)))  # a plain array: not counted as PIL
+        # a plain array: not counted as PIL
+        module.infer_channel_dimension_format(np.zeros((3, 8, 8)))
         assert engagement.snapshot()["pil_channels_last"]["count"] == 1
     finally:
         fixes.uninstall()
-

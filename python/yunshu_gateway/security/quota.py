@@ -29,7 +29,8 @@ from .principal import QuotaExceededError
 BUCKET_S = 300
 N_BUCKETS = 288  # 24 h
 FLUSH_S = 30.0
-HOT_DAYS = 2  # days newer than this stay in keys-usage.json; older ones are appended to keys-usage-days.jsonl once
+# days newer than this stay in keys-usage.json; older ones are appended to keys-usage-days.jsonl once
+HOT_DAYS = 2
 
 
 def _day(t: float) -> str:
@@ -53,7 +54,8 @@ class _State:
         self.buckets: list[list[int]] = []  # [bucket_idx, requests, tokens], ascending
         self.req_sum = 0
         self.tok_sum = 0
-        self.reserved = 0  # tokens held by running requests (their max_tokens) until they settle
+        # tokens held by running requests (their max_tokens) until they settle
+        self.reserved = 0
         self.inflight = 0
         self.last_used: float | None = None
         self.days: dict[str, dict[str, int]] = {}
@@ -89,7 +91,10 @@ class QuotaLedger:
         self._write_lock = threading.Lock()
         self.archive_path = usage_path.with_name("keys-usage-days.jsonl")
         self._flush_thread: threading.Thread | None = None
-        self._archive_cache: tuple[tuple[int, int, int, int], dict[tuple[str, str], dict[str, int]]] | None = None
+        self._archive_cache: (
+            tuple[tuple[int, int, int, int], dict[tuple[str, str], dict[str, int]]]
+            | None
+        ) = None
         # archive lines carry the id of the move that wrote them; only moves up to this id are committed by the main file
         self._committed_move = 0
         self._load()
@@ -159,7 +164,12 @@ class QuotaLedger:
                 try:
                     with self.archive_path.open("a", encoding="ascii") as f:
                         for kid, day, row in old:
-                            f.write(json.dumps({"key": kid, "day": day, "move": move, **row}) + "\n")
+                            f.write(
+                                json.dumps(
+                                    {"key": kid, "day": day, "move": move, **row}
+                                )
+                                + "\n"
+                            )
                     payload["last_move_id"] = move
                 except (
                     OSError
@@ -170,7 +180,8 @@ class QuotaLedger:
             try:
                 self._write(self.usage_path, payload)
             except OSError:
-                if move:  # the move is not committed: its archive lines are void and the days stay live
+                # the move is not committed: its archive lines are void and the days stay live
+                if move:
                     self._restore(old, payload)
                     self._drop_uncommitted()
                 return
@@ -228,7 +239,9 @@ class QuotaLedger:
                 d = json.loads(ln)
                 if int(d.get("move") or 0) > self._committed_move:
                     continue  # an uncommitted move: its days are still in the main file
-                row = {m: int(v) for m, v in d.items() if m not in ("key", "day", "move")}
+                row = {
+                    m: int(v) for m, v in d.items() if m not in ("key", "day", "move")
+                }
                 cur = out.setdefault((d["key"], d["day"]), {})
                 for m, v in row.items():
                     cur[m] = cur.get(m, 0) + v
@@ -389,9 +402,11 @@ class QuotaLedger:
         """Per-day rows ``{key, name, day, requests, prompt_tokens, completion_tokens, cached_tokens, errors}``;
         ``names`` maps the existing key ids to their display names."""
         rows: list[dict[str, Any]] = []
-        with self._write_lock:  # a flush is not between "left the state" and "in the archive"
+        # a flush is not between "left the state" and "in the archive"
+        with self._write_lock:
             by_key: dict[str, dict[str, dict[str, int]]] = {}
-            for (k, day), row in self._archived().items():  # parsed outside the accounting lock
+            # parsed outside the accounting lock
+            for (k, day), row in self._archived().items():
                 by_key.setdefault(k, {})[day] = row
             with self._lock:
                 live = {

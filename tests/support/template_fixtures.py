@@ -24,7 +24,9 @@ class FixtureTokenizer:
     def get_added_vocab(self) -> dict[str, int]:
         return {t: i for i, t in enumerate(self._added)}
 
-    def apply_chat_template(self, messages: list[dict], tokenize: bool = False, **kwargs: Any) -> str:
+    def apply_chat_template(
+        self, messages: list[dict], tokenize: bool = False, **kwargs: Any
+    ) -> str:
         from transformers.utils.chat_template_utils import render_jinja_template
 
         out = render_jinja_template(

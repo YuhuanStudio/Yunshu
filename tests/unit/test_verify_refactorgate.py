@@ -98,12 +98,18 @@ def test_a_failed_refequiv_ends_the_run_and_an_ordinary_commit_skips_the_gate(
     assert cli._refactor_gate(_ns(cand_env=["A=1"])) is None and calls == []
 
 
-def test_a_requested_speed_suite_is_not_replaced_by_refequiv_when_the_runtime_may_differ(monkeypatch):
+def test_a_requested_speed_suite_is_not_replaced_by_refequiv_when_the_runtime_may_differ(
+    monkeypatch,
+):
     """11-26: base and cand many commits / an MLX version apart: refequiv said 'different' and the speed cells never ran."""
     cli, calls = _fake(monkeypatch, "refactor: split", [{"status": "FAIL"}], rc=1)
     monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: True)
     a = _ns()
-    assert cli._refactor_gate(a) is None and calls == [] and a.suite == "smoke,identity,speed"
+    assert (
+        cli._refactor_gate(a) is None
+        and calls == []
+        and a.suite == "smoke,identity,speed"
+    )
     # a suite with no speed stage still gets the gate, and --refactor asks for it explicitly
     assert cli._refactor_gate(_ns(suite="smoke,identity")) == 1 and len(calls) == 1
     assert cli._refactor_gate(_ns(refactor=True)) == 1 and len(calls) == 2
@@ -227,10 +233,14 @@ def test_waiting_for_a_job_reports_progress(monkeypatch):
 
     g = gpuq.Gpuq()
     states = iter(["pending", "pending", "running", "done"])
-    monkeypatch.setattr(g, "resolve", lambda jid: gpuq.Job({"id": jid, "state": next(states)}))
+    monkeypatch.setattr(
+        g, "resolve", lambda jid: gpuq.Job({"id": jid, "state": next(states)})
+    )
     slices = []
     monkeypatch.setattr(
-        subprocess, "run", lambda argv, **k: slices.append(argv[argv.index("--max-seconds") + 1])
+        subprocess,
+        "run",
+        lambda argv, **k: slices.append(argv[argv.index("--max-seconds") + 1]),
     )
     seen = []
     assert g.wait("j1", progress=lambda j, w: seen.append(j.state)).state == "done"
@@ -243,10 +253,15 @@ DOC = ["docs/a.md", "tests/unit/test_x.py"]
 
 def test_every_engine_commit_of_the_range_must_declare_lossless_and_no_overrides():
     yes = "kernels: fuse\n\nLossless: yes\n"
-    assert rg.range_declares_lossless([(yes, ENG), ("refactor: x", ENG)]) == (True, "all 2 engine commit(s) declare lossless")
+    assert rg.range_declares_lossless([(yes, ENG), ("refactor: x", ENG)]) == (
+        True,
+        "all 2 engine commit(s) declare lossless",
+    )
     ok, why = rg.range_declares_lossless([(yes, ENG), ("perf: faster", ENG)])
     assert not ok and "1 of 2" in why and "perf: faster" in why
-    assert not rg.range_declares_lossless([(yes, ENG), ("refactor: x\n\nLossless: no", ENG)])[0]
+    assert not rg.range_declares_lossless(
+        [(yes, ENG), ("refactor: x\n\nLossless: no", ENG)]
+    )[0]
     assert not rg.declares_lossless("refactor: split\n\nLossless: no\n")
     assert not rg.range_declares_lossless([])[0]
     # docs / tests commits need no declaration; a range with no engine commit declares nothing
@@ -254,14 +269,19 @@ def test_every_engine_commit_of_the_range_must_declare_lossless_and_no_overrides
     assert not rg.range_declares_lossless([("docs: words", DOC)])[0]
 
 
-def test_range_commits_parses_messages_and_paths_and_skips_merges_through_git(monkeypatch):
+def test_range_commits_parses_messages_and_paths_and_skips_merges_through_git(
+    monkeypatch,
+):
     seen = []
 
     def git(*a, **k):
         seen.append(a)
         return "\x01a: one\n\nbody\n\x02\nx/y.py\nz.md\n\x01b: two\n\x02\nq.py\n"
 
-    assert rg.range_commits("B", "C", git) == [("a: one\n\nbody\n", ["x/y.py", "z.md"]), ("b: two\n", ["q.py"])]
+    assert rg.range_commits("B", "C", git) == [
+        ("a: one\n\nbody\n", ["x/y.py", "z.md"]),
+        ("b: two\n", ["q.py"]),
+    ]
     assert "--no-merges" in seen[0] and seen[0][-1] == "B..C"
 
 
@@ -270,11 +290,25 @@ def test_the_gate_reads_the_whole_range_not_only_the_tip(monkeypatch):
     cli, calls = _fake(monkeypatch, "x", [{"status": "PASS", "speed_pairs": False}])
     monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: False)
     eng = "python/yunshu_engine/round_driver/driver.py"
-    log = lambda body: (lambda *a, **k: body if a[0] == "log" else "t")  # noqa: E731
-    monkeypatch.setattr(abrun, "git", log(f"\x01tip\n\nLossless: yes\n\x02\n{eng}\n\x01perf: faster\n\x02\n{eng}\n"))
+    log = lambda body: lambda *a, **k: body if a[0] == "log" else "t"  # noqa: E731
+    monkeypatch.setattr(
+        abrun,
+        "git",
+        log(f"\x01tip\n\nLossless: yes\n\x02\n{eng}\n\x01perf: faster\n\x02\n{eng}\n"),
+    )
     a = _ns()
-    assert cli._refactor_gate(a) is None and calls == [] and a.suite == "smoke,identity,speed"
-    monkeypatch.setattr(abrun, "git", log(f"\x01tip\n\nLossless: yes\n\x02\n{eng}\n\x01refactor: b\n\x02\n{eng}\n\x01docs: w\n\x02\ndocs/a.md\n"))
+    assert (
+        cli._refactor_gate(a) is None
+        and calls == []
+        and a.suite == "smoke,identity,speed"
+    )
+    monkeypatch.setattr(
+        abrun,
+        "git",
+        log(
+            f"\x01tip\n\nLossless: yes\n\x02\n{eng}\n\x01refactor: b\n\x02\n{eng}\n\x01docs: w\n\x02\ndocs/a.md\n"
+        ),
+    )
     assert cli._refactor_gate(_ns()) is None and len(calls) == 1
 
 
@@ -286,11 +320,21 @@ def test_commit_msg_check_requires_a_declaration_for_engine_commits_only():
     import commit_lossless_check as c
 
     engine = ["python/yunshu_engine/round_driver/driver.py", "tests/unit/test_x.py"]
-    assert "does not say whether it is lossless" in c.missing_declaration("round driver: faster", engine)
-    assert c.missing_declaration("round driver: faster\n\nLossless: no\n", engine) is None
+    assert "does not say whether it is lossless" in c.missing_declaration(
+        "round driver: faster", engine
+    )
+    assert (
+        c.missing_declaration("round driver: faster\n\nLossless: no\n", engine) is None
+    )
     assert c.missing_declaration("x\n\nLossless: yes\n", engine) is None
     assert c.missing_declaration("refactor: split", engine) is None
-    assert c.missing_declaration("docs: words", ["docs/a.md", "tests/unit/t.py", "python/yunshu_verify/ab.py"]) is None
+    assert (
+        c.missing_declaration(
+            "docs: words",
+            ["docs/a.md", "tests/unit/t.py", "python/yunshu_verify/ab.py"],
+        )
+        is None
+    )
     assert c.missing_declaration("x", []) is None
     assert c.missing_declaration("Merge main into line-x", engine) is None
 
@@ -307,12 +351,38 @@ def test_refequiv_timeout_is_learned_from_the_finished_gpuq_jobs(tmp_path):
     (jobs / "archive").mkdir(parents=True)
     stamp = time.strftime("%m%d")
     for i, minutes in enumerate((5, 5.5, 9, 10, 4.5)):
-        j = {"label": f"verify2-refequiv-m-b{i}-c{i}", "state": "done", "rc": 0, "started": 1000.0, "ended": 1000.0 + minutes * 60}
-        (jobs / ("archive" if i % 2 else ".")).joinpath(f"{stamp}-0000{i}-x.json").write_text(json.dumps(j))
-    other = {"label": "verify2-refequiv-other-a-b", "state": "done", "rc": 0, "started": 0, "ended": 6000}
-    failed = {"label": "verify2-refequiv-m-a-b", "state": "failed", "rc": 1, "started": 1, "ended": 6000}
+        j = {
+            "label": f"verify2-refequiv-m-b{i}-c{i}",
+            "state": "done",
+            "rc": 0,
+            "started": 1000.0,
+            "ended": 1000.0 + minutes * 60,
+        }
+        (jobs / ("archive" if i % 2 else ".")).joinpath(
+            f"{stamp}-0000{i}-x.json"
+        ).write_text(json.dumps(j))
+    other = {
+        "label": "verify2-refequiv-other-a-b",
+        "state": "done",
+        "rc": 0,
+        "started": 0,
+        "ended": 6000,
+    }
+    failed = {
+        "label": "verify2-refequiv-m-a-b",
+        "state": "failed",
+        "rc": 1,
+        "started": 1,
+        "ended": 6000,
+    }
     (jobs / f"{stamp}-1-o.json").write_text(json.dumps(other))
     (jobs / f"{stamp}-2-f.json").write_text(json.dumps(failed))
-    assert cr.learned_timeout_min("m", 42, jobs) [0] == 18 and "p95 10.0 min of 5" in cr.learned_timeout_min("m", 42, jobs)[1]  # 10 x 1.5 + 3
-    assert cr.learned_timeout_min("m", 12, jobs)[0] == 12  # never above the declared value
-    assert cr.learned_timeout_min("nobody", 42, jobs)[0] == 42  # no history: the declared value
+    # 10 x 1.5 + 3
+    assert (
+        cr.learned_timeout_min("m", 42, jobs)[0] == 18
+        and "p95 10.0 min of 5" in cr.learned_timeout_min("m", 42, jobs)[1]
+    )
+    # never above the declared value
+    assert cr.learned_timeout_min("m", 12, jobs)[0] == 12
+    # no history: the declared value
+    assert cr.learned_timeout_min("nobody", 42, jobs)[0] == 42

@@ -6,7 +6,10 @@ import struct
 import zlib
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("vlm_dense_identity", Path(__file__).resolve().parents[2] / "scripts/research/vlm_dense_identity.py")
+spec = importlib.util.spec_from_file_location(
+    "vlm_dense_identity",
+    Path(__file__).resolve().parents[2] / "scripts/research/vlm_dense_identity.py",
+)
 tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 
@@ -27,7 +30,13 @@ def _reply(text, lp):
 
 def test_compare_passes_identical_arms_and_fails_a_text_or_logprob_difference():
     a = {"layer": "not applicable", "replies": {"k": _reply("hi", [-0.1, -0.2])}}
-    assert tool.compare(a, {"layer": "engaged", "replies": {"k": _reply("hi", [-0.1, -0.2000001])}})[0]
-    assert not tool.compare(a, {"layer": "engaged", "replies": {"k": _reply("ho", [-0.1, -0.2])}})[0]
-    assert not tool.compare(a, {"layer": "engaged", "replies": {"k": _reply("hi", [-0.1, -0.3])}})[0]
+    assert tool.compare(
+        a, {"layer": "engaged", "replies": {"k": _reply("hi", [-0.1, -0.2000001])}}
+    )[0]
+    assert not tool.compare(
+        a, {"layer": "engaged", "replies": {"k": _reply("ho", [-0.1, -0.2])}}
+    )[0]
+    assert not tool.compare(
+        a, {"layer": "engaged", "replies": {"k": _reply("hi", [-0.1, -0.3])}}
+    )[0]
     assert not tool.compare(a, {"layer": "engaged", "replies": {}})[0]

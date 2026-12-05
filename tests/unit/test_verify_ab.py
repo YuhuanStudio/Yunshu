@@ -83,11 +83,24 @@ def test_noisy_cells_flags_noise_above_the_bound():
 def test_a_warm_ttft_cell_whose_spread_is_under_the_warm_floor_is_not_noisy():
     """b60 A/A (Flash-Next 32K): ttft_warm_s median 37 ms, rounds -7 / +16 / +28 / +3 % = 7 ms of spread, called noisy against the 5 ms
     jitter bound and the run INCONCLUSIVE. A warm TTFT is a cache restore measured in ms: the paired cells' 8 ms warm floor applies here too."""
-    series = {"ttft_warm_s@32k": {"unit": "s", "base": [0.0367] * 4, "cand": [0.0341, 0.0427, 0.0469, 0.0378]}}
+    series = {
+        "ttft_warm_s@32k": {
+            "unit": "s",
+            "base": [0.0367] * 4,
+            "cand": [0.0341, 0.0427, 0.0469, 0.0378],
+        }
+    }
     sp = ab.speed_compare(series)
     assert not ab.noisy_cells(sp["cells"], series)
-    cold = {"ttft_cold_s@32k": {"unit": "s", "base": [0.0367] * 4, "cand": [0.0341, 0.0427, 0.0469, 0.0378]}}
-    assert ab.noisy_cells(ab.speed_compare(cold)["cells"], cold)  # the 5 ms bound still holds for everything else
+    cold = {
+        "ttft_cold_s@32k": {
+            "unit": "s",
+            "base": [0.0367] * 4,
+            "cand": [0.0341, 0.0427, 0.0469, 0.0378],
+        }
+    }
+    # the 5 ms bound still holds for everything else
+    assert ab.noisy_cells(ab.speed_compare(cold)["cells"], cold)
 
 
 def test_missing_round_is_reported_missing():
@@ -690,7 +703,8 @@ def test_spec_stage_arms_the_candidate_with_the_catalog_env(
     assert arms["candoff"]["YUNSHU_NGRAM_DEFAULT"] == "0"
     assert "base_vs_cand" in stage(v, "gspec_identity")["numbers"]
     assert (
-        stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"] == 3 + 4 + 2 + 8 + 16 + 32
+        stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"]
+        == 3 + 4 + 2 + 8 + 16 + 32
     )  # every gspec cell's prompts (the row-count cells carry one prompt per row)
 
 
@@ -1294,7 +1308,11 @@ def test_spec_mode_change_ok_compares_candidate_on_with_off_only(
         label="t3",
     )
     st = stage(v, "identity")
-    assert st["status"] == "PASS" and "not applicable" in st["numbers"]["spec_on_vs_off"] and st["numbers"]["base_vs_cand"]["mismatches"] == [], st
+    assert (
+        st["status"] == "PASS"
+        and "not applicable" in st["numbers"]["spec_on_vs_off"]
+        and st["numbers"]["base_vs_cand"]["mismatches"] == []
+    ), st
 
 
 def test_an_arm_with_its_own_venv_serves_from_it_and_keys_on_the_wheels(tmp_path):
@@ -1458,33 +1476,66 @@ def test_memory_regression_beyond_tolerance_fails(tmp_path, repo, monkeypatch):
 def mem_metrics_by_name(cand_extra: dict[str, float]):
     """The memory cell's gated metrics (Metal peak and active during the request, the idle state and the footprint after the idle release) plus its evidence-only ones
     (the footprint right after the request and the allocator cache); ``cand_extra`` moves single metrics of the candidate."""
-    base = {"mem_peak_gib": 20.0, "mem_active_gib": 18.0, "mem_footprint_gib": 19.0, "mem_cache_gib": 0.6, "mem_idle_active_gib": 17.5, "mem_idle_other_gib": 0.0, "mem_idle_footprint_gib": 18.2}
+    base = {
+        "mem_peak_gib": 20.0,
+        "mem_active_gib": 18.0,
+        "mem_footprint_gib": 19.0,
+        "mem_cache_gib": 0.6,
+        "mem_idle_active_gib": 17.5,
+        "mem_idle_other_gib": 0.0,
+        "mem_idle_footprint_gib": 18.2,
+    }
 
     def m(name, cid, rnd, n):
         if cid != "ab_memory":
             return []
-        return [{"name": k, "value": v + (cand_extra.get(k, 0.0) if name == "cand" else 0.0), "unit": "GiB", "kind": "memory", "ctx": 8192} for k, v in base.items()]
+        return [
+            {
+                "name": k,
+                "value": v + (cand_extra.get(k, 0.0) if name == "cand" else 0.0),
+                "unit": "GiB",
+                "kind": "memory",
+                "ctx": 8192,
+            }
+            for k, v in base.items()
+        ]
 
     return m
 
 
-def test_an_allocator_cache_bump_in_the_footprint_does_not_fail_the_memory_cell(tmp_path, repo, monkeypatch):
+def test_an_allocator_cache_bump_in_the_footprint_does_not_fail_the_memory_cell(
+    tmp_path, repo, monkeypatch
+):
     """B11 (W-BLOCKCOV's 32K owner probe): the footprint right after a request carried +0.5 GiB that was +0.51 GiB of allocator cache, and the loaded-state footprint varies ~1 GiB run to run,
     while Metal active bytes and the Metal peak were equal in both arms. The cell gates the peak, the active bytes and the idle-release state; the footprint and the cache are reported, never gated."""
     code, v, _, _ = run_ab(
         tmp_path,
         repo,
         monkeypatch,
-        {"capture": digest_capture(), "metrics": mem_metrics_by_name({"mem_footprint_gib": 2.0, "mem_cache_gib": 2.0})},
+        {
+            "capture": digest_capture(),
+            "metrics": mem_metrics_by_name(
+                {"mem_footprint_gib": 2.0, "mem_cache_gib": 2.0}
+            ),
+        },
         suite="memory",
     )
     st = stage(v, "memory")
     assert st["status"] == "PASS", st["reasons"]
-    assert st["numbers"]["not_gated"]["cand"]["mem_cache_gib@8192"] == 2.6 and "mem_footprint_gib@8192" not in " ".join(c["metric"] for c in st["numbers"]["cells"])
+    assert st["numbers"]["not_gated"]["cand"][
+        "mem_cache_gib@8192"
+    ] == 2.6 and "mem_footprint_gib@8192" not in " ".join(
+        c["metric"] for c in st["numbers"]["cells"]
+    )
 
 
-def test_the_active_bytes_and_the_idle_release_footprint_still_gate_the_memory_cell(tmp_path, repo, monkeypatch):
-    for label, extra, metric in (("a", {"mem_active_gib": 2.0}, "mem_active_gib@8192"), ("b", {"mem_idle_footprint_gib": 1.0}, "mem_idle_footprint_gib")):
+def test_the_active_bytes_and_the_idle_release_footprint_still_gate_the_memory_cell(
+    tmp_path, repo, monkeypatch
+):
+    for label, extra, metric in (
+        ("a", {"mem_active_gib": 2.0}, "mem_active_gib@8192"),
+        ("b", {"mem_idle_footprint_gib": 1.0}, "mem_idle_footprint_gib"),
+    ):
         code, v, _, _ = run_ab(
             tmp_path,
             repo,
@@ -1572,29 +1623,81 @@ def test_conc_is_one_paired_job_of_warm_streams_with_a_five_percent_tolerance(
     assert stage(v, "conc")["numbers"]["pairs"] == [ROW]
 
 
-def test_engaged_stage_judges_the_stage_own_candidate_log_and_fails_closed(tmp_path, repo, monkeypatch):
+def test_engaged_stage_judges_the_stage_own_candidate_log_and_fails_closed(
+    tmp_path, repo, monkeypatch
+):
     """`--engaged log:REGEX --engaged-stage conc`: the regex is searched in the candidate servers' logs of the conc stage (a multi-row feature prints only when rows run together),
     not in the single-row round-0 smoke log; a stage that left no candidate log, or a log without the line, fails."""
-    base = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
-    kw = {"suite": "conc", "engaged": ["log:stacked layers: 2 rows"], "engaged_stage": "conc"}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {**base, "stage_log": "INFO driver: stacked layers: 2 rows\n"}, **kw)
+    base = {
+        "capture": digest_capture(),
+        "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+    }
+    kw = {
+        "suite": "conc",
+        "engaged": ["log:stacked layers: 2 rows"],
+        "engaged_stage": "conc",
+    }
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**base, "stage_log": "INFO driver: stacked layers: 2 rows\n"},
+        **kw,
+    )
     st = stage(v, "conc")
-    assert code == 0 and st["status"] == "PASS" and st["numbers"]["engaged_ok"] is True and st["numbers"]["engaged_stage"] == "conc"
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {**base, "stage_log": "INFO driver: one row\n"}, label="t2", **kw)
+    assert (
+        code == 0
+        and st["status"] == "PASS"
+        and st["numbers"]["engaged_ok"] is True
+        and st["numbers"]["engaged_stage"] == "conc"
+    )
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**base, "stage_log": "INFO driver: one row\n"},
+        label="t2",
+        **kw,
+    )
     st = stage(v, "conc")
-    assert code == 1 and st["status"] == "FAIL" and "feature not engaged" in st["reasons"][0] and "conc server logs" in st["reasons"][0]
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, base, label="t3", **kw)  # the stage left no candidate log: nothing proves the path
+    assert (
+        code == 1
+        and st["status"] == "FAIL"
+        and "feature not engaged" in st["reasons"][0]
+        and "conc server logs" in st["reasons"][0]
+    )
+    # the stage left no candidate log: nothing proves the path
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, base, label="t3", **kw)
     st = stage(v, "conc")
-    assert st["status"] == "FAIL" and "recorded no candidate server log" in st["reasons"][0]
+    assert (
+        st["status"] == "FAIL"
+        and "recorded no candidate server log" in st["reasons"][0]
+    )
 
 
-def test_a_speed_stage_whose_cells_never_ran_is_infra_with_the_reason_not_no_comparable_metrics(tmp_path, repo, monkeypatch):
+def test_a_speed_stage_whose_cells_never_ran_is_infra_with_the_reason_not_no_comparable_metrics(
+    tmp_path, repo, monkeypatch
+):
     """fv2-omni-ctx-1201: the model did not load on that tree, every speed_long cell was NOT_RUN, and the verdict read FAIL "no comparable speed metrics"."""
     cells = ab.STAGES["speed_long"]["cells"]
-    status = {(arm, c): ("NOT_RUN", [f"arm session did not run: model load failed ({arm})"]) for arm in ("base", "cand") for c in cells}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "status": status}, suite="speed_long")
+    status = {
+        (arm, c): ("NOT_RUN", [f"arm session did not run: model load failed ({arm})"])
+        for arm in ("base", "cand")
+        for c in cells
+    }
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "status": status},
+        suite="speed_long",
+    )
     st = stage(v, "speed_long")
-    assert st["status"] == "INFRA" and "model load failed" in " ".join(st["reasons"]) and "no comparable" not in " ".join(st["reasons"]), st
+    assert (
+        st["status"] == "INFRA"
+        and "model load failed" in " ".join(st["reasons"])
+        and "no comparable" not in " ".join(st["reasons"])
+    ), st
 
 
 def test_conc_regression_fails_and_speed_tol_overrides(tmp_path, repo, monkeypatch):
@@ -1937,16 +2040,37 @@ def test_paired_speed_in_a_contended_job_is_not_a_pass(tmp_path, repo, monkeypat
         stage(v, "speed")["reasons"]
     )
     st = stage(v, "speed")
-    assert st["reasons"][0].startswith("ENV: ") and st["numbers"]["env_void"] is True  # void as ENV, not noise
+    # void as ENV, not noise
+    assert st["reasons"][0].startswith("ENV: ") and st["numbers"]["env_void"] is True
 
 
-def test_a_regression_measured_in_a_contended_job_is_void_not_a_fail(tmp_path, repo, monkeypatch):
+def test_a_regression_measured_in_a_contended_job_is_void_not_a_fail(
+    tmp_path, repo, monkeypatch
+):
     """A slowdown seen while the host was busy is not evidence about the change: ENV, rerun when quiet (the FN negative control read +39% base drift under load)."""
     why = ["decode: +6.0% worse (CI of worseness [5.1, 6.9], 24 pairs, tolerance 2.0%)"]
-    script = {"capture": digest_capture(), "pairs": {"verdict": "FAIL", "why": why, "rows": [{**ROW, "verdict": "regression"}]}}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, gq_kw={"contended": [0, 1, 2]}, suite="speed")
+    script = {
+        "capture": digest_capture(),
+        "pairs": {
+            "verdict": "FAIL",
+            "why": why,
+            "rows": [{**ROW, "verdict": "regression"}],
+        },
+    }
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        script,
+        gq_kw={"contended": [0, 1, 2]},
+        suite="speed",
+    )
     st = stage(v, "speed")
-    assert v["overall"] == "INCONCLUSIVE" and st["numbers"]["measured_verdict"] == "FAIL" and st["reasons"][0].startswith("ENV: ")
+    assert (
+        v["overall"] == "INCONCLUSIVE"
+        and st["numbers"]["measured_verdict"] == "FAIL"
+        and st["reasons"][0].startswith("ENV: ")
+    )
 
 
 def test_paired_speed_job_without_a_complete_record_is_infra(
@@ -1979,13 +2103,29 @@ def test_a_job_the_operator_cancelled_is_never_resubmitted(tmp_path, repo, monke
     assert "操作員取消" in (rn.dir / "verdict.md").read_text()
 
 
-def test_an_infra_stage_without_a_raised_error_still_carries_its_cause(tmp_path, repo, monkeypatch):
+def test_an_infra_stage_without_a_raised_error_still_carries_its_cause(
+    tmp_path, repo, monkeypatch
+):
     from yunshu_verify import ab
 
-    stages = [{"name": "identity", "status": "INFRA", "reasons": ["arm base: server never ready", "x"]}]
+    stages = [
+        {
+            "name": "identity",
+            "status": "INFRA",
+            "reasons": ["arm base: server never ready", "x"],
+        }
+    ]
     assert ab.overall(stages, ["identity"]) == ("INFRA_ERROR", 2)
-    assert ab.infra_cause(stages, ["identity"]) == "identity: arm base: server never ready; x"
-    assert ab.infra_cause([{"name": "identity", "status": "INFRA", "reasons": []}], ["identity"]) == "identity: no reason recorded"
+    assert (
+        ab.infra_cause(stages, ["identity"])
+        == "identity: arm base: server never ready; x"
+    )
+    assert (
+        ab.infra_cause(
+            [{"name": "identity", "status": "INFRA", "reasons": []}], ["identity"]
+        )
+        == "identity: no reason recorded"
+    )
 
 
 class _SmokeStub(ExtraStages):
@@ -2026,10 +2166,15 @@ def test_layer_native_kinds_are_compared_when_both_arms_declare_layers_and_skipp
     kind = "layer_native:attention:mla_attention"
     declared = {"layer_declared": True}
     bad = _SmokeStub(
-        [{**_arm_event("base", []), **declared}, {**_arm_event("cand", [kind]), **declared}]
+        [
+            {**_arm_event("base", []), **declared},
+            {**_arm_event("cand", [kind]), **declared},
+        ]
     ).stage_smoke()
     assert kind in bad["fail"][0]
-    skipped = _SmokeStub([_arm_event("base", []), {**_arm_event("cand", [kind]), **declared}]).stage_smoke()
+    skipped = _SmokeStub(
+        [_arm_event("base", []), {**_arm_event("cand", [kind]), **declared}]
+    ).stage_smoke()
     assert skipped["fail"] == [] and kind in skipped["nums"]["layer_native_skipped"]
 
 
@@ -2037,7 +2182,9 @@ def test_fallback_regex_accepts_colon_kinds():
     import re
 
     line = "Kernel fallback (layer_native:attention:mla_attention): x; using the upstream path"
-    assert re.findall(r"Kernel fallback \(([\w:]+)\)", line) == ["layer_native:attention:mla_attention"]
+    assert re.findall(r"Kernel fallback \(([\w:]+)\)", line) == [
+        "layer_native:attention:mla_attention"
+    ]
 
 
 def test_smoke_does_not_blame_the_candidate_when_the_base_recorded_no_fallbacks():
@@ -2131,17 +2278,32 @@ def test_a_timing_job_that_overruns_its_learned_timeout_is_resubmitted_with_the_
     def killed_wait(self, jid):
         j = orig_wait(self, jid)
         if jid == "job0":
-            j.d.update(state="timeout", rc=-2, timeout_s=3000.0)  # long lane: not the short-lane rule
+            # long lane: not the short-lane rule
+            j.d.update(state="timeout", rc=-2, timeout_s=3000.0)
             j.state, j.rc = "timeout", -2
         return j
 
     monkeypatch.setattr(FakeGq, "wait", killed_wait)
-    monkeypatch.setattr(abrun.Runner, "job_timeout_min", lambda self, *a, **k: (50.0, "timing job, whole-job p95 1500 s x 1.3 over 4 runs"))
+    monkeypatch.setattr(
+        abrun.Runner,
+        "job_timeout_min",
+        lambda self, *a, **k: (
+            50.0,
+            "timing job, whole-job p95 1500 s x 1.3 over 4 runs",
+        ),
+    )
     code, v, gq, rn = run_ab(
-        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "metrics": metrics(80, 80.5, (0.01, -0.01, 0.0))}, gq_kw={"incomplete": (0,)},
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics(80, 80.5, (0.01, -0.01, 0.0))},
+        gq_kw={"incomplete": (0,)},
     )
     assert code == 0 and v["overall"] == "PASS", v
-    assert gq.submits[0]["kw"]["timeout_min"] == 50.0 and gq.submits[1]["kw"]["timeout_min"] >= 20.0
+    assert (
+        gq.submits[0]["kw"]["timeout_min"] == 50.0
+        and gq.submits[1]["kw"]["timeout_min"] >= 20.0
+    )
 
 
 def test_a_stage_whose_cells_were_all_not_applicable_is_inconclusive_never_pass_or_infra(
@@ -2211,53 +2373,111 @@ def test_a_perf_ab_whose_candidate_never_engaged_the_path_fails_before_any_pair(
     a = args(
         tmp_path, repo, base=str(repo), suite="smoke,speed", engaged=["spec:dflash"]
     )  # the fake's arms run mtp
-    gq = Gq({"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}})
+    gq = Gq(
+        {
+            "capture": digest_capture(),
+            "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+        }
+    )
     rn = abrun.Runner(a, gq=gq, log=lambda m: None, results=Path(a.results))
     code = rn.run()
     v = json.loads((rn.dir / "verdict.json").read_text())
     assert v["overall"] == "FAIL" and code == 1, v["overall"]
     speed = stage(v, "speed")
-    assert speed["status"] == "FAIL" and "feature not engaged" in " ".join(speed["reasons"])
-    assert not any("pairs" in str(s["label"]) or "speed" in str(s["label"]) for s in gq.submits), [
-        s["label"] for s in gq.submits
-    ]  # the paired-speed job was never submitted
+    assert speed["status"] == "FAIL" and "feature not engaged" in " ".join(
+        speed["reasons"]
+    )
+    assert not any(
+        "pairs" in str(s["label"]) or "speed" in str(s["label"]) for s in gq.submits
+    ), [s["label"] for s in gq.submits]  # the paired-speed job was never submitted
 
 
-def test_a_noisy_warm_ttft_names_the_cache_when_cached_tokens_varied_per_round(tmp_path, repo, monkeypatch):
+def test_a_noisy_warm_ttft_names_the_cache_when_cached_tokens_varied_per_round(
+    tmp_path, repo, monkeypatch
+):
     """fv2-omni-ctx-1204 (an A/A): ttft_warm_s@32k swung -93% / +29% between rounds. The base arm's warm request hit 32767 tokens in two rounds and the 30720 grid checkpoint in the others
     (1.35 s against 0.09 s): the cache, not the process, varied. The INCONCLUSIVE reason says so."""
+
     def m(name, cid, rnd, n):
         if cid != "ab_speed_ttft_long":
             return []
         full = name == "cand" or rnd % 2 == 0
         return [
-            {"name": "ttft_cold_s", "value": 12.4, "unit": "s", "n": 3, "noise": 0.0, "size": "32k"},
-            {"name": "ttft_warm_s", "value": 0.094 if full else 1.35, "unit": "s", "n": 3, "noise": 0.0, "size": "32k", "cached_tokens": 32767 if full else 30720},
+            {
+                "name": "ttft_cold_s",
+                "value": 12.4,
+                "unit": "s",
+                "n": 3,
+                "noise": 0.0,
+                "size": "32k",
+            },
+            {
+                "name": "ttft_warm_s",
+                "value": 0.094 if full else 1.35,
+                "unit": "s",
+                "n": 3,
+                "noise": 0.0,
+                "size": "32k",
+                "cached_tokens": 32767 if full else 30720,
+            },
         ]
 
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "metrics": m}, suite="speed_ttft_long")
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "metrics": m},
+        suite="speed_ttft_long",
+    )
     reasons = " ".join(stage(v, "speed_ttft_long")["reasons"])
-    assert stage(v, "speed_ttft_long")["status"] == "INCONCLUSIVE" and "cached_tokens varied per round" in reasons and "30720" in reasons, reasons
+    assert (
+        stage(v, "speed_ttft_long")["status"] == "INCONCLUSIVE"
+        and "cached_tokens varied per round" in reasons
+        and "30720" in reasons
+    ), reasons
 
 
-def test_resident_arms_get_the_same_pinned_prefix_cache_budget_unless_a_setting_names_one(tmp_path, repo, monkeypatch):
+def test_resident_arms_get_the_same_pinned_prefix_cache_budget_unless_a_setting_names_one(
+    tmp_path, repo, monkeypatch
+):
     """fv2-aa-27b-1204: two resident 27B servers each sized their prefix cache for themselves alone (32 GiB auto, filling since C23): 117.7 GB peak against 92 declared, 33.7 GB of the job swapped, the A/A void.
     A resident two-arm run pins YUNSHU_APC_MEMORY_GB to the same value on both arms; an explicit --cand-env wins on its arm."""
-    base = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
+    base = {
+        "capture": digest_capture(),
+        "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+    }
     code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, base, suite="conc")
     spec = gq.submits[0]["spec"]
     assert spec["resident"] is True
     envs = [a["env"].get("YUNSHU_APC_MEMORY_GB") for a in spec["arms"]]
     assert envs == [str(abplan.APC_RESIDENT_GB)] * 2, envs
-    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, base, suite="conc", label="t2", cand_env=["YUNSHU_APC_MEMORY_GB=4"])
-    envs = {a["name"]: a["env"].get("YUNSHU_APC_MEMORY_GB") for a in gq.submits[0]["spec"]["arms"]}
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        base,
+        suite="conc",
+        label="t2",
+        cand_env=["YUNSHU_APC_MEMORY_GB=4"],
+    )
+    envs = {
+        a["name"]: a["env"].get("YUNSHU_APC_MEMORY_GB")
+        for a in gq.submits[0]["spec"]["arms"]
+    }
     assert envs == {"base": str(abplan.APC_RESIDENT_GB), "cand": "4"}, envs
 
 
-def test_a_resident_speed_job_declares_the_catalog_per_arm_memory_twice(tmp_path, repo, monkeypatch):
+def test_a_resident_speed_job_declares_the_catalog_per_arm_memory_twice(
+    tmp_path, repo, monkeypatch
+):
     """fv2-aa-gm-1206: two resident gemma-4-e4b arms peaked at 74.7 GB against 52 declared (host swap 9.4 GB, the pairs void): the catalog reservation was the 23.7 GB of a job with no 12 GiB prefix cache.
     A catalog speed_mem_gb (measured per arm, pin included) is the floor of the declaration, twice for two resident arms."""
-    base = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
-    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, base, suite="conc", model="gemma-4-e4b-it-bf16")
+    base = {
+        "capture": digest_capture(),
+        "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+    }
+    code, v, gq, _ = run_ab(
+        tmp_path, repo, monkeypatch, base, suite="conc", model="gemma-4-e4b-it-bf16"
+    )
     assert gq.submits[0]["spec"]["resident"] is True
     assert gq.submits[0]["kw"]["mem_gb"] >= 2 * 38, gq.submits[0]["kw"]

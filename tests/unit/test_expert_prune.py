@@ -69,7 +69,9 @@ def _checkpoint(path):
         for proj in ("gate_proj", "up_proj", "down_proj"):
             mod = getattr(sw, proj)
             for kind in ("weight", "scales", "biases"):
-                flat[f"model.layers.{layer}.mlp.switch_mlp.{proj}.{kind}"] = getattr(mod, kind)
+                flat[f"model.layers.{layer}.mlp.switch_mlp.{proj}.{kind}"] = getattr(
+                    mod, kind
+                )
     mx.save_safetensors(str(path / "model.safetensors"), flat)
 
 
@@ -89,8 +91,10 @@ def test_prune_keep_covers_the_traffic_and_never_goes_below_the_floor():
     counts = np.array([50.0, 30, 10, 5, 3, 1, 1, 0])
     assert expert_policy.prune_keep(counts, 0.8, 1) == [0, 1]
     assert expert_policy.prune_keep(counts, 0.9, 1) == [0, 1, 2]
-    assert expert_policy.prune_keep(counts, 0.5, 4) == [0, 1, 2, 3]  # the router's top-k must exist
-    assert expert_policy.prune_keep(np.zeros(8), 0.9, 2) == list(range(8))  # no traffic: nothing to judge by
+    # the router's top-k must exist
+    assert expert_policy.prune_keep(counts, 0.5, 4) == [0, 1, 2, 3]
+    # no traffic: nothing to judge by
+    assert expert_policy.prune_keep(np.zeros(8), 0.9, 2) == list(range(8))
     assert expert_policy.prune_keep(counts, 0.0, 1) == list(range(8))  # off
 
 
@@ -99,22 +103,27 @@ def test_pruned_router_never_picks_a_dropped_expert_and_renormalizes(tmp_path):
     model = _model()
     arenas = es.attach(model, tmp_path, 1.0, profile=_profile(), prune=0.9)
     keep0 = expert_policy.prune_keep(_profile()[0], 0.9, K)
-    assert len(keep0) == K  # 0.9 of the traffic needs 3 experts, the floor lifts it to the router's top-k
+    # 0.9 of the traffic needs 3 experts, the floor lifts it to the router's top-k
+    assert len(keep0) == K
     pruned = {a.layer: a for a in arenas}
     assert pruned[0].keep == keep0 and pruned[0].eligible == K and pruned[0].slots == K
-    assert pruned[1].eligible == E - 1  # uniform traffic: 0.9 of it needs 15 of 16 experts
+    # uniform traffic: 0.9 of it needs 15 of 16 experts
+    assert pruned[1].eligible == E - 1
     x = mx.random.normal((1, 5, D)).astype(mx.bfloat16)
     y, inds = model.layers[0].mlp(x)
     mx.eval(y, inds)
     assert set(np.asarray(inds).reshape(-1).tolist()) <= set(keep0)
     # reference: the same router bias on the unstreamed switch gives the same bits (only the kept experts exist there)
     ref = _model()
-    ref.layers[0].mlp.gate.e_score_correction_bias = model.layers[0].mlp.gate.e_score_correction_bias
+    ref.layers[0].mlp.gate.e_score_correction_bias = model.layers[
+        0
+    ].mlp.gate.e_score_correction_bias
     want, _ = ref.layers[0].mlp(x)
     mx.eval(want)
     assert mx.array_equal(want, y)
     weights = model.layers[0].mlp.gate(x)[1]
-    assert np.allclose(np.asarray(weights.sum(axis=-1)), 1.0, atol=1e-5)  # renormalized over the kept experts
+    # renormalized over the kept experts
+    assert np.allclose(np.asarray(weights.sum(axis=-1)), 1.0, atol=1e-5)
     assert pruned[0].warm  # every kept expert is resident: no host sync
 
 
@@ -122,7 +131,8 @@ def test_pruned_arenas_load_only_the_kept_experts(tmp_path):
     _checkpoint(tmp_path)
     full = es.attach(_model(), tmp_path, 1.0, profile=_profile())
     pruned = es.attach(_model(), tmp_path, 1.0, profile=_profile(), prune=0.9)
-    assert sum(a.bytes_read for a in full) == 0  # fill is not traffic; compare resident slots instead
+    # fill is not traffic; compare resident slots instead
+    assert sum(a.bytes_read for a in full) == 0
     assert sum(len(a.slot_of) for a in pruned) < sum(len(a.slot_of) for a in full)
     assert len({a.layer: a for a in pruned}[0].slot_of) == K
 
@@ -132,7 +142,9 @@ def test_pruning_needs_a_profile_and_a_prunable_layer(tmp_path):
     with pytest.raises(es.StreamError, match="routing profile"):
         es.attach(_model(), tmp_path, 1.0, profile=None, prune=0.9)
     with pytest.raises(es.StreamError, match="no layer"):
-        es.attach(_model(), tmp_path, 1.0, profile={0: np.ones(E), 1: np.ones(E)}, prune=0.999)
+        es.attach(
+            _model(), tmp_path, 1.0, profile={0: np.ones(E), 1: np.ones(E)}, prune=0.999
+        )
 
 
 def test_a_pruned_session_does_not_teach_the_learned_profile(tmp_path):
@@ -146,21 +158,30 @@ def test_off_changes_nothing(tmp_path):
     _checkpoint(tmp_path)
     a = es.attach(_model(), tmp_path, 8, profile=None)
     b = es.attach(_model(), tmp_path, 8, profile=None, prune=0.0)
-    assert [(x.slots, x.eligible, x.keep) for x in a] == [(x.slots, x.eligible, x.keep) for x in b]
+    assert [(x.slots, x.eligible, x.keep) for x in a] == [
+        (x.slots, x.eligible, x.keep) for x in b
+    ]
 
 
 def test_admission_bytes_follow_the_kept_experts(tmp_path, monkeypatch):
     _checkpoint(tmp_path)
     monkeypatch.setattr(expert_policy, "load_profile", lambda *_a, **_k: _profile())
     eb = es.layer_expert_bytes(tmp_path) // E
-    assert es.weights_delta(tmp_path, 1.0) == 0 and es.weights_delta(tmp_path, 0.5) == -(E // 2) * eb * 2
+    assert (
+        es.weights_delta(tmp_path, 1.0) == 0
+        and es.weights_delta(tmp_path, 0.5) == -(E // 2) * eb * 2
+    )
     kept0 = len(expert_policy.prune_keep(_profile()[0], 0.9, 1))
     kept1 = len(expert_policy.prune_keep(_profile()[1], 0.9, 1))
     assert es.weights_delta(tmp_path, 1.0, 0.9) == -((E - kept0) + (E - kept1)) * eb
-    assert es.streamed_bytes(tmp_path, 1.0, 0.9) == -es.weights_delta(tmp_path, 1.0, 0.9)
+    assert es.streamed_bytes(tmp_path, 1.0, 0.9) == -es.weights_delta(
+        tmp_path, 1.0, 0.9
+    )
 
 
-def test_pruning_loads_full_kept_arenas_when_the_automatic_share_is_zero(tmp_path, monkeypatch):
+def test_pruning_loads_full_kept_arenas_when_the_automatic_share_is_zero(
+    tmp_path, monkeypatch
+):
     from types import SimpleNamespace
 
     from yunshu_engine import engine
@@ -168,11 +189,14 @@ def test_pruning_loads_full_kept_arenas_when_the_automatic_share_is_zero(tmp_pat
     monkeypatch.setenv("YUNSHU_ESTREAM_RESIDENT", "-1")
     monkeypatch.setenv("YUNSHU_MEMORY_ADMISSION", "0")
     fake = SimpleNamespace(_config={})
-    assert engine.Engine._resolve_estream_resident(fake, tmp_path) == 0.0  # off: nothing changes
+    # off: nothing changes
+    assert engine.Engine._resolve_estream_resident(fake, tmp_path) == 0.0
     monkeypatch.setenv("YUNSHU_ESTREAM_PRUNE_COVERAGE", "0.97")
-    assert engine.Engine._resolve_estream_resident(fake, tmp_path) == 1.0  # the kept experts, fully resident
+    # the kept experts, fully resident
+    assert engine.Engine._resolve_estream_resident(fake, tmp_path) == 1.0
     monkeypatch.setenv("YUNSHU_ESTREAM_RESIDENT", "0")
-    assert engine.Engine._resolve_estream_resident(fake, tmp_path) == 0.0  # explicit never-stream wins
+    # explicit never-stream wins
+    assert engine.Engine._resolve_estream_resident(fake, tmp_path) == 0.0
     monkeypatch.setenv("YUNSHU_ESTREAM_RESIDENT", "0.8")
     assert engine.Engine._resolve_estream_resident(fake, tmp_path) == 0.8
 
@@ -180,11 +204,17 @@ def test_pruning_loads_full_kept_arenas_when_the_automatic_share_is_zero(tmp_pat
 def test_criterion_chooses_which_experts_not_how_many():
     counts = np.array([50.0, 30, 10, 5, 3, 1, 1, 0])
     base = expert_policy.prune_keep(counts, 0.9, 1)  # [0, 1, 2]
-    sal = np.array([0.1, 0.1, 0.1, 0.1, 0.1, 9.0, 0.1, 99.0])  # expert 7 was never picked: its saliency is ignored
-    reap = expert_policy.prune_keep(counts, 0.9, 1, expert_policy.prune_scores(counts, sal, "reap"))
+    # expert 7 was never picked: its saliency is ignored
+    sal = np.array([0.1, 0.1, 0.1, 0.1, 0.1, 9.0, 0.1, 99.0])
+    reap = expert_policy.prune_keep(
+        counts, 0.9, 1, expert_policy.prune_scores(counts, sal, "reap")
+    )
     assert len(reap) == len(base) == 3 and 5 in reap and 7 not in reap
-    contrib = expert_policy.prune_keep(counts, 0.9, 1, expert_policy.prune_scores(counts, sal, "contribution"))
-    assert contrib == [0, 1, 5]  # saliency x picks: expert 5 (9 x 1 = 9) beats expert 2 (0.1 x 10 = 1)
+    contrib = expert_policy.prune_keep(
+        counts, 0.9, 1, expert_policy.prune_scores(counts, sal, "contribution")
+    )
+    # saliency x picks: expert 5 (9 x 1 = 9) beats expert 2 (0.1 x 10 = 1)
+    assert contrib == [0, 1, 5]
     assert expert_policy.prune_scores(counts, None, "frequency") is None
     with pytest.raises(ValueError, match="saliency"):
         expert_policy.prune_scores(counts, None, "reap")
@@ -192,10 +222,19 @@ def test_criterion_chooses_which_experts_not_how_many():
         expert_policy.prune_scores(counts, sal, "magic")
 
 
-def test_reap_criterion_fails_closed_without_saliency_and_keeps_the_salient_expert(tmp_path):
+def test_reap_criterion_fails_closed_without_saliency_and_keeps_the_salient_expert(
+    tmp_path,
+):
     _checkpoint(tmp_path)
     with pytest.raises(es.StreamError, match="saliency"):
-        es.attach(_model(), tmp_path, 1.0, profile=_profile(), prune=0.9, prune_criterion="reap")
+        es.attach(
+            _model(),
+            tmp_path,
+            1.0,
+            profile=_profile(),
+            prune=0.9,
+            prune_criterion="reap",
+        )
     sal = {0: np.full(E, 0.1), 1: np.full(E, 0.1)}
     sal[0][7] = 5.0
     sal[0][0] = 0.0001  # the most picked expert is the least salient
@@ -204,11 +243,23 @@ def test_reap_criterion_fails_closed_without_saliency_and_keeps_the_salient_expe
     pruned = {
         a.layer: a
         for a in es.attach(
-            _model(), tmp_path, 1.0, profile=prof, prune=0.9, prune_criterion="reap", prune_saliency=sal
+            _model(),
+            tmp_path,
+            1.0,
+            profile=prof,
+            prune=0.9,
+            prune_criterion="reap",
+            prune_saliency=sal,
         )
     }
-    freq = {a.layer: a for a in es.attach(_model(), tmp_path, 1.0, profile=prof, prune=0.9)}
-    assert len(pruned[0].keep) == len(freq[0].keep) and 7 in pruned[0].keep and 0 not in pruned[0].keep
+    freq = {
+        a.layer: a for a in es.attach(_model(), tmp_path, 1.0, profile=prof, prune=0.9)
+    }
+    assert (
+        len(pruned[0].keep) == len(freq[0].keep)
+        and 7 in pruned[0].keep
+        and 0 not in pruned[0].keep
+    )
     assert 0 in freq[0].keep and 7 not in freq[0].keep
 
 
@@ -218,7 +269,9 @@ def test_saliency_hook_sees_every_streamed_call(tmp_path):
     arenas = es.attach(model, tmp_path, 1.0, profile=_profile())
     seen = []
     for a in arenas:
-        a.saliency = lambda layer, inds, out: seen.append((layer, tuple(inds.shape), tuple(out.shape)))
+        a.saliency = lambda layer, inds, out: seen.append(
+            (layer, tuple(inds.shape), tuple(out.shape))
+        )
     x = mx.random.normal((1, 3, D)).astype(mx.bfloat16)
     mx.eval(model.layers[0].mlp(x)[0])
     assert seen == [(0, (1, 3, K), (1, 3, K, D))]
@@ -233,7 +286,8 @@ def test_saliency_survives_the_profile_files_and_an_online_fold(tmp_path):
     assert np.array_equal(expert_policy.load_saliency(model_dir, home)[0], sal[0])
     online = expert_policy.OnlineProfile(model_dir, home)
     online.fold({0: np.full(8, 3.0)})
-    assert np.array_equal(expert_policy.load_saliency(model_dir, home)[0], sal[0])  # means stay, counts moved
+    # means stay, counts moved
+    assert np.array_equal(expert_policy.load_saliency(model_dir, home)[0], sal[0])
     assert expert_policy.load_profile(model_dir, home)[0].sum() > counts[0].sum()
     assert expert_policy.load_saliency(model_dir, tmp_path / "other") is None
 
@@ -243,7 +297,8 @@ def test_calibration_tap_records_picks_and_router_weight_times_output_norm(tmp_p
     from pathlib import Path
 
     spec = importlib.util.spec_from_file_location(
-        "bigmoe_calibrate", Path(__file__).resolve().parents[2] / "scripts/research/bigmoe_calibrate.py"
+        "bigmoe_calibrate",
+        Path(__file__).resolve().parents[2] / "scripts/research/bigmoe_calibrate.py",
     )
     bc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bc)
@@ -279,7 +334,8 @@ def test_calibration_tap_sees_a_gate_that_calls_itself_per_token(tmp_path):
     from pathlib import Path
 
     spec = importlib.util.spec_from_file_location(
-        "bigmoe_calibrate", Path(__file__).resolve().parents[2] / "scripts/research/bigmoe_calibrate.py"
+        "bigmoe_calibrate",
+        Path(__file__).resolve().parents[2] / "scripts/research/bigmoe_calibrate.py",
     )
     bc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bc)
@@ -288,7 +344,9 @@ def test_calibration_tap_sees_a_gate_that_calls_itself_per_token(tmp_path):
         def __call__(self, x):
             if 1 < x.shape[1] <= 8:
                 parts = [self(x[:, i : i + 1]) for i in range(x.shape[1])]
-                return tuple(mx.concatenate(p, axis=1) for p in zip(*parts, strict=False))
+                return tuple(
+                    mx.concatenate(p, axis=1) for p in zip(*parts, strict=False)
+                )
             return super().__call__(x)
 
     _checkpoint(tmp_path)
@@ -300,7 +358,11 @@ def test_calibration_tap_sees_a_gate_that_calls_itself_per_token(tmp_path):
     bc.install_saliency(model, arenas, cal, state)
     x = mx.random.normal((1, 5, D)).astype(mx.bfloat16)
     mx.eval(model.layers[0].mlp(x)[0])
-    assert state["calls"] == 1 and cal.rows[("code", "p", 0)] == 5 and cal.c[("code", "p", 0)].sum() == 5 * K
+    assert (
+        state["calls"] == 1
+        and cal.rows[("code", "p", 0)] == 5
+        and cal.c[("code", "p", 0)].sum() == 5 * K
+    )
 
 
 def test_calibration_tap_matches_interleaved_calls_by_their_picks(tmp_path):
@@ -310,7 +372,8 @@ def test_calibration_tap_matches_interleaved_calls_by_their_picks(tmp_path):
     from pathlib import Path
 
     spec = importlib.util.spec_from_file_location(
-        "bigmoe_calibrate", Path(__file__).resolve().parents[2] / "scripts/research/bigmoe_calibrate.py"
+        "bigmoe_calibrate",
+        Path(__file__).resolve().parents[2] / "scripts/research/bigmoe_calibrate.py",
     )
     bc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bc)
@@ -323,12 +386,14 @@ def test_calibration_tap_matches_interleaved_calls_by_their_picks(tmp_path):
     moe = model.layers[0].mlp
     x1, x2 = (mx.random.normal((1, 5, D)).astype(mx.bfloat16) for _ in range(2))
     i1, w1 = moe.gate(x1)
-    i2, w2 = moe.gate(x2)  # the second span's router before the first span's switch call
+    # the second span's router before the first span's switch call
+    i2, w2 = moe.gate(x2)
     o1, o2 = moe.switch_mlp(x1, i1), moe.switch_mlp(x2, i2)
     want = np.zeros(E)
     for i, w, o in ((i1, w1, o1), (i2, w2, o2)):
         norms = np.asarray(mx.sqrt(mx.sum(mx.square(o.astype(mx.float32)), axis=-1)))
         np.add.at(want, np.asarray(i).reshape(-1), (np.asarray(w) * norms).reshape(-1))
     assert state["calls"] == 2 and np.allclose(cal.s[("code", "p", 0)], want, rtol=1e-4)
-    with pytest.raises(RuntimeError, match="did not see"):  # a switch call with picks no router produced
+    # a switch call with picks no router produced
+    with pytest.raises(RuntimeError, match="did not see"):
         moe.switch_mlp(x1, mx.array(np.asarray(i1)))

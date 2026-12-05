@@ -18,8 +18,13 @@ def _glm_gate():
     from mlx_vlm.models.glm5_next.language import MoEGate
 
     cfg = SimpleNamespace(
-        num_experts_per_tok=K, n_group=1, topk_group=1, routed_scaling_factor=2.5, norm_topk_prob=True,
-        n_routed_experts=E, hidden_size=D,
+        num_experts_per_tok=K,
+        n_group=1,
+        topk_group=1,
+        routed_scaling_factor=2.5,
+        norm_topk_prob=True,
+        n_routed_experts=E,
+        hidden_size=D,
     )
     return MoEGate(cfg)
 
@@ -28,8 +33,15 @@ def _ds_gate():
     from mlx_vlm.models.deepseek_v4.language import MoEGate
 
     cfg = SimpleNamespace(
-        num_experts_per_tok=K, n_routed_experts=E, hidden_size=D, num_hash_layers=0, scoring_func="sqrtsoftplus",
-        routed_scaling_factor=1.5, norm_topk_prob=True, vocab_size=32, vision_n_layers=0,
+        num_experts_per_tok=K,
+        n_routed_experts=E,
+        hidden_size=D,
+        num_hash_layers=0,
+        scoring_func="sqrtsoftplus",
+        routed_scaling_factor=1.5,
+        norm_topk_prob=True,
+        vocab_size=32,
+        vision_n_layers=0,
     )
     return MoEGate(cfg, 3)
 
@@ -65,7 +77,9 @@ class Model(nn.Module):
         mx.eval(self.parameters())
 
 
-@pytest.mark.parametrize("make_gate", [_glm_gate, _ds_gate], ids=["glm5", "deepseek_v4"])
+@pytest.mark.parametrize(
+    "make_gate", [_glm_gate, _ds_gate], ids=["glm5", "deepseek_v4"]
+)
 @pytest.mark.parametrize("mode", ["mask", "alias", "skip"])
 def test_zero_drop_is_bit_equal_for_both_modes(tmp_path, make_gate, mode):
     _checkpoint(tmp_path)
@@ -73,20 +87,34 @@ def test_zero_drop_is_bit_equal_for_both_modes(tmp_path, make_gate, mode):
     ref = Model(make_gate)
     want = [ly.mlp(x) for ly in ref.layers]
     mx.eval(want)
-    picked = [np.bincount(np.asarray(w[1]).reshape(-1), minlength=E).astype(np.float64) for w in want]
-    assert all(0 < (p > 0).sum() < E for p in picked)  # a real prune: some experts unused, none of the used ones dropped
+    picked = [
+        np.bincount(np.asarray(w[1]).reshape(-1), minlength=E).astype(np.float64)
+        for w in want
+    ]
+    # a real prune: some experts unused, none of the used ones dropped
+    assert all(0 < (p > 0).sum() < E for p in picked)
     prof = {i: p for i, p in enumerate(picked)}
     model = Model(make_gate)
-    arenas = es.attach(model, tmp_path, 1.0, profile=prof, prune=0.999999, prune_mode=mode)
+    arenas = es.attach(
+        model, tmp_path, 1.0, profile=prof, prune=0.999999, prune_mode=mode
+    )
     by = {a.layer: a for a in arenas}
-    assert [sorted(by[i].keep) for i in range(2)] == [sorted(np.flatnonzero(p).tolist()) for p in picked]
+    assert [sorted(by[i].keep) for i in range(2)] == [
+        sorted(np.flatnonzero(p).tolist()) for p in picked
+    ]
     for ly, (y, inds, w) in zip(model.layers, want, strict=True):
         got = ly.mlp(x)
         mx.eval(got)
-        assert mx.array_equal(got[0], y) and mx.array_equal(got[1], inds) and mx.array_equal(got[2], w)
+        assert (
+            mx.array_equal(got[0], y)
+            and mx.array_equal(got[1], inds)
+            and mx.array_equal(got[2], w)
+        )
 
 
-@pytest.mark.parametrize("make_gate", [_glm_gate, _ds_gate], ids=["glm5", "deepseek_v4"])
+@pytest.mark.parametrize(
+    "make_gate", [_glm_gate, _ds_gate], ids=["glm5", "deepseek_v4"]
+)
 def test_modes_differ_in_what_a_dropped_pick_does(tmp_path, make_gate):
     _checkpoint(tmp_path)
     x = mx.random.normal((1, 40, D)).astype(mx.bfloat16)
@@ -127,9 +155,14 @@ def test_modes_differ_in_what_a_dropped_pick_does(tmp_path, make_gate):
     live = mx.array(~np.isin(np.asarray(inds0), gone)).astype(mx.float32)
     want = (full * (w0 * live)[..., None]).sum(axis=-2)
     assert np.allclose(np.asarray(got), np.asarray(want), atol=2e-2, rtol=2e-2)
-    assert not np.allclose(np.asarray(got), np.asarray(ref.layers[0].mlp(x)[0]), atol=2e-2)  # a real drop
+    # a real drop
+    assert not np.allclose(
+        np.asarray(got), np.asarray(ref.layers[0].mlp(x)[0]), atol=2e-2
+    )
     with pytest.raises(es.StreamError, match="mask, alias or skip"):
-        es.attach(Model(make_gate), tmp_path, 1.0, profile=prof, prune=0.8, prune_mode="merge")
+        es.attach(
+            Model(make_gate), tmp_path, 1.0, profile=prof, prune=0.8, prune_mode="merge"
+        )
 
 
 def test_alias_nearest_is_pure_and_identity_on_kept():
@@ -141,19 +174,28 @@ def test_alias_nearest_is_pure_and_identity_on_kept():
 
 @pytest.mark.parametrize(
     ("attr", "value", "why"),
-    [("n_group", 2, "group-limited"), ("bias_vl", mx.zeros((E,)), "vision"), ("norm_topk_prob", False, "norm_topk_prob")],
+    [
+        ("n_group", 2, "group-limited"),
+        ("bias_vl", mx.zeros((E,)), "vision"),
+        ("norm_topk_prob", False, "norm_topk_prob"),
+    ],
 )
-def test_mask_mode_fails_closed_on_routers_it_cannot_renormalize(tmp_path, attr, value, why):
+def test_mask_mode_fails_closed_on_routers_it_cannot_renormalize(
+    tmp_path, attr, value, why
+):
     _checkpoint(tmp_path)
     m = Model(_glm_gate)
     setattr(m.layers[0].mlp.gate, attr, value)
     prof = {0: np.array([9.0, 5, 3, 2, 1, 1] + [0.1] * (E - 6)), 1: np.ones(E)}
     with pytest.raises(es.StreamError, match=why):
         es.attach(m, tmp_path, 1.0, profile=prof, prune=0.7, prune_mode="mask")
-    es.attach(m, tmp_path, 1.0, profile=prof, prune=0.7, prune_mode="alias")  # the stand-in modes do not depend on the router
+    # the stand-in modes do not depend on the router
+    es.attach(m, tmp_path, 1.0, profile=prof, prune=0.7, prune_mode="alias")
 
 
-def test_a_router_that_ignores_the_mask_is_refused_and_a_hash_layer_stays_whole(tmp_path):
+def test_a_router_that_ignores_the_mask_is_refused_and_a_hash_layer_stays_whole(
+    tmp_path,
+):
     _checkpoint(tmp_path)
 
     class Leaky(nn.Module):
@@ -164,7 +206,9 @@ def test_a_router_that_ignores_the_mask_is_refused_and_a_hash_layer_stays_whole(
             self.e_score_correction_bias = mx.zeros((E,))
 
         def __call__(self, x):  # picks by raw score, never reads the bias
-            inds = mx.argpartition(-(x @ self.weight.T).astype(mx.float32), kth=K - 1, axis=-1)[..., :K]
+            inds = mx.argpartition(
+                -(x @ self.weight.T).astype(mx.float32), kth=K - 1, axis=-1
+            )[..., :K]
             return inds, mx.ones(inds.shape) / K
 
     m = Model(_glm_gate)
@@ -173,7 +217,8 @@ def test_a_router_that_ignores_the_mask_is_refused_and_a_hash_layer_stays_whole(
     with pytest.raises(es.StreamError, match="still picks"):
         es.attach(m, tmp_path, 1.0, profile=prof, prune=0.7)
     h = Model(_glm_gate)
-    h.layers[0].mlp.gate.tid2eid = mx.zeros((8, K), dtype=mx.int32)  # hash routing: by token id, no score to mask
+    # hash routing: by token id, no score to mask
+    h.layers[0].mlp.gate.tid2eid = mx.zeros((8, K), dtype=mx.int32)
     arenas = {a.layer: a for a in es.attach(h, tmp_path, 1.0, profile=prof, prune=0.7)}
     assert arenas[0].keep is None and arenas[1].keep is not None
 
@@ -181,18 +226,29 @@ def test_a_router_that_ignores_the_mask_is_refused_and_a_hash_layer_stays_whole(
 def test_a_pruned_arena_refuses_a_routed_pruned_expert(tmp_path):
     _checkpoint(tmp_path)
     prof = {0: np.array([9.0, 5, 3, 2, 1, 1] + [0.1] * (E - 6)), 1: np.ones(E)}
-    arenas = {a.layer: a for a in es.attach(Model(_glm_gate), tmp_path, 1.0, profile=prof, prune=0.7)}
+    arenas = {
+        a.layer: a
+        for a in es.attach(Model(_glm_gate), tmp_path, 1.0, profile=prof, prune=0.7)
+    }
     gone = sorted(set(range(E)) - set(arenas[0].keep))[0]
     with pytest.raises(es.StreamError, match="pruned experts"):
         arenas[0].ensure([arenas[0].keep[0], gone])
 
 
-def test_admission_counts_the_routers_top_k_floor_and_leaves_hash_layers_whole(tmp_path, monkeypatch):
+def test_admission_counts_the_routers_top_k_floor_and_leaves_hash_layers_whole(
+    tmp_path, monkeypatch
+):
     import json
 
     _checkpoint(tmp_path)
-    (tmp_path / "config.json").write_text(json.dumps({"num_experts_per_tok": K, "num_hash_layers": 1}))
-    prof = {0: np.array([50.0, 30, 10, 5, 3, 1, 1, 0] + [0] * (E - 8)), 1: np.array([50.0, 30, 10, 5, 3, 1, 1, 0] + [0] * (E - 8))}
+    (tmp_path / "config.json").write_text(
+        json.dumps({"num_experts_per_tok": K, "num_hash_layers": 1})
+    )
+    prof = {
+        0: np.array([50.0, 30, 10, 5, 3, 1, 1, 0] + [0] * (E - 8)),
+        1: np.array([50.0, 30, 10, 5, 3, 1, 1, 0] + [0] * (E - 8)),
+    }
     monkeypatch.setattr(expert_policy, "load_profile", lambda *_a, **_k: prof)
     sizes = es.kept_sizes(tmp_path, 0.9)
-    assert sizes[0] == E and sizes[1] == K  # layer 0 hash-routed: whole; layer 1: 3 experts cover 0.9, the floor lifts it to top-k
+    # layer 0 hash-routed: whole; layer 1: 3 experts cover 0.9, the floor lifts it to top-k
+    assert sizes[0] == E and sizes[1] == K

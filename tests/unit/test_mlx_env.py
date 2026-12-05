@@ -33,7 +33,9 @@ def test_the_setting_beats_both(monkeypatch):
     assert mlx_env.apply_ops_cap(200) == "100"
 
 
-def test_a_later_load_asking_for_another_value_is_told_not_silently_given_the_first(monkeypatch, caplog):
+def test_a_later_load_asking_for_another_value_is_told_not_silently_given_the_first(
+    monkeypatch, caplog
+):
     monkeypatch.setattr(settings, "get", lambda k, *a: None)
     assert mlx_env.apply_ops_cap(200) == "200"
     monkeypatch.setattr(settings, "get", lambda k, *a: 50)

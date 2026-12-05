@@ -332,7 +332,12 @@ def test_json_flag_works_after_the_subcommand(tmp_path):
     from yunshu_cli import hoist_json
 
     assert hoist_json(["status", "--json"]) == ["--json", "status"]
-    assert hoist_json(["cache", "gc", "--json", "--yes"]) == ["--json", "cache", "gc", "--yes"]
+    assert hoist_json(["cache", "gc", "--json", "--yes"]) == [
+        "--json",
+        "cache",
+        "gc",
+        "--yes",
+    ]
     assert hoist_json(["--json", "status"]) == ["--json", "status"]
     assert hoist_json(["complete", "--", "--json"]) == ["complete", "--", "--json"]
     assert hoist_json(["status"]) == ["status"]
@@ -343,16 +348,25 @@ def test_trailing_json_flag_prints_json_end_to_end(tmp_path):
     import subprocess
     import sys
 
-    env = {**os.environ, "HOME": str(tmp_path), "YUNSHU_GATEWAY_URL": "http://127.0.0.1:9"}
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "YUNSHU_GATEWAY_URL": "http://127.0.0.1:9",
+    }
     r = subprocess.run(
         [sys.executable, "-m", "yunshu_cli", "cache", "status", "--json"],
-        capture_output=True, text=True, env=env, timeout=60,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
     )
     assert r.returncode == 0, r.stderr
     assert "caches" in json.loads(r.stdout)
 
 
-def test_rm_of_an_unknown_model_is_a_failure_that_names_the_directory(tmp_path, monkeypatch):
+def test_rm_of_an_unknown_model_is_a_failure_that_names_the_directory(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("HOME", str(tmp_path))
     r = runner.invoke(app, ["--json", "model", "rm", "nosuch", "--yes"])
     err = json.loads(r.stdout)
@@ -363,7 +377,11 @@ def test_rm_of_an_unknown_model_is_a_failure_that_names_the_directory(tmp_path, 
 @pytest.mark.parametrize(
     ("exc_name", "text", "expect"),
     [
-        ("RepositoryNotFoundError", "401 Client Error. (Request ID: Root=1-x)\n\nRepository Not Found for url: ...", "not found on the Hugging Face Hub"),
+        (
+            "RepositoryNotFoundError",
+            "401 Client Error. (Request ID: Root=1-x)\n\nRepository Not Found for url: ...",
+            "not found on the Hugging Face Hub",
+        ),
         ("GatedRepoError", "403 gated", "HF_TOKEN"),
         ("ConnectError", "[Errno 8] nodename nor servname", "unreachable"),
         ("OSError", "[Errno 28] No space left on device", "disk is full"),
@@ -380,7 +398,9 @@ def test_pull_failure_is_one_readable_line(exc_name, text, expect):
 
 def test_models_alias_is_not_listed_twice_in_help():
     out = runner.invoke(app, ["--help"], terminal_width=120).output
-    rows = [l.split()[1] for l in out.splitlines() if l.startswith("│ ") and l.split()[1:]]
+    rows = [
+        l.split()[1] for l in out.splitlines() if l.startswith("│ ") and l.split()[1:]
+    ]
     assert "model" in rows and "models" not in rows
 
 
@@ -396,14 +416,21 @@ def test_launch_and_chat_say_the_same_thing_when_nothing_listens(monkeypatch, tm
     import httpx
 
     monkeypatch.setenv("HOME", str(tmp_path))
+
     def refuse(*a, **kw):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(httpx, "get", refuse)
-    r = runner.invoke(app, ["--json", "launch", "claude", "--dry-run", "--url", "http://127.0.0.1:9"])
+    r = runner.invoke(
+        app, ["--json", "launch", "claude", "--dry-run", "--url", "http://127.0.0.1:9"]
+    )
     assert r.exit_code == 1 and json.loads(r.stdout)["kind"] == "unreachable", r.output
     r = runner.invoke(app, ["chat", "--url", "http://127.0.0.1:9"])
-    assert r.exit_code == 1 and "yunshu serve" in r.output and "--url" in " ".join(r.output.split())
+    assert (
+        r.exit_code == 1
+        and "yunshu serve" in r.output
+        and "--url" in " ".join(r.output.split())
+    )
 
 
 def test_importing_the_cli_does_not_load_the_http_client():
@@ -412,7 +439,9 @@ def test_importing_the_cli_does_not_load_the_http_client():
     import sys
 
     code = "import sys, yunshu_cli; sys.exit(1 if 'httpx' in sys.modules else 0)"
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+    )
     assert r.returncode == 0, "httpx imported at CLI import time"
 
 
@@ -422,7 +451,9 @@ def test_directory_as_input_file_is_a_usage_error_not_a_traceback(tmp_path):
         assert r.exit_code == 2 and "directory" in " ".join(r.output.split()), r.output
 
 
-def test_output_in_a_missing_directory_is_refused_before_any_request(tmp_path, monkeypatch):
+def test_output_in_a_missing_directory_is_refused_before_any_request(
+    tmp_path, monkeypatch
+):
     import httpx
 
     def boom(*a, **kw):
@@ -430,12 +461,27 @@ def test_output_in_a_missing_directory_is_refused_before_any_request(tmp_path, m
 
     monkeypatch.setattr(httpx, "post", boom)
     for cmd in (["speak", "hi"], ["image", "hi"]):
-        r = runner.invoke(app, ["--json", *cmd, "--out", str(tmp_path / "no" / "x.bin")])
-        assert r.exit_code == 2 and "does not exist" in " ".join(r.output.split()), r.output
+        r = runner.invoke(
+            app, ["--json", *cmd, "--out", str(tmp_path / "no" / "x.bin")]
+        )
+        assert r.exit_code == 2 and "does not exist" in " ".join(r.output.split()), (
+            r.output
+        )
 
 
 def test_output_flag_is_spelled_out_everywhere(tmp_path):
-    r = runner.invoke(app, ["--json", "diagnose", "bundle", "--out", str(tmp_path / "b.json"), "--port", "9"])
+    r = runner.invoke(
+        app,
+        [
+            "--json",
+            "diagnose",
+            "bundle",
+            "--out",
+            str(tmp_path / "b.json"),
+            "--port",
+            "9",
+        ],
+    )
     assert r.exit_code == 0, r.output
     assert (tmp_path / "b.json").exists()
 
@@ -445,19 +491,41 @@ def test_bench_latency_rejects_zero_requests():
     assert r.exit_code == 2
 
 
-@pytest.mark.parametrize("bad", ["nonsense", "localhost:8000", "ftp://x", "http://localhost:abc"])
+@pytest.mark.parametrize(
+    "bad", ["nonsense", "localhost:8000", "ftp://x", "http://localhost:abc"]
+)
 def test_a_url_that_is_not_an_address_is_a_usage_error(bad):
-    for cmd in (["status"], ["tokenize", "hi"], ["launch", "claude", "--dry-run"], ["bench", "latency"]):
+    for cmd in (
+        ["status"],
+        ["tokenize", "hi"],
+        ["launch", "claude", "--dry-run"],
+        ["bench", "latency"],
+    ):
         r = runner.invoke(app, ["--json", *cmd, "--url", bad])
         assert r.exit_code == 2, (cmd, r.output)
         assert "not a server address" in json.loads(r.stdout)["error"], (cmd, r.output)
 
 
 @pytest.mark.parametrize("name_length", range(1, 120, 9))
-def test_error_text_does_not_depend_on_the_length_of_the_path_it_names(tmp_path, monkeypatch, name_length):
+def test_error_text_does_not_depend_on_the_length_of_the_path_it_names(
+    tmp_path, monkeypatch, name_length
+):
     """The terminal-wrap flake (D8): a path of the wrong length put a line break inside 'does not exist' of Rich's error box. Whatever the length, the message is on one line."""
     import httpx
 
-    monkeypatch.setattr(httpx, "post", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("a request was sent")))
-    r = runner.invoke(app, ["--json", "speak", "hi", "--out", str(tmp_path / ("d" * name_length) / "x.bin")])
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("a request was sent")),
+    )
+    r = runner.invoke(
+        app,
+        [
+            "--json",
+            "speak",
+            "hi",
+            "--out",
+            str(tmp_path / ("d" * name_length) / "x.bin"),
+        ],
+    )
     assert r.exit_code == 2 and "does not exist" in r.output, r.output

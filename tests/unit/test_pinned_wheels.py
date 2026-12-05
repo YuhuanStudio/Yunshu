@@ -250,9 +250,7 @@ def test_pin_transitive_adds_mlx_audio_beside_mlx_vlm_in_extras():
     extras = project["optional-dependencies"]
     # mlx-vlm is a core dependency (every checkpoint loads through it) and the omni extra repeats it
     for requirements in (project["dependencies"], extras["omni"]):
-        assert (
-            "mlx-audio==0.6.5" in requirements and "mlx-vlm==0.7.12" in requirements
-        )
+        assert "mlx-audio==0.6.5" in requirements and "mlx-vlm==0.7.12" in requirements
     assert extras["audio"].count("mlx-audio==0.6.5") == 1
     # idempotent
     assert pw.pin_transitive(out, "mlx-vlm", pins, ["mlx-audio"]) == out

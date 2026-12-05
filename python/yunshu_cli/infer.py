@@ -241,7 +241,9 @@ def rerank(
 
 
 def transcribe(
-    file: Path = typer.Argument(..., exists=True, dir_okay=False, help="Audio file to transcribe."),
+    file: Path = typer.Argument(
+        ..., exists=True, dir_okay=False, help="Audio file to transcribe."
+    ),
     url: str = _URL,
     model: str = _MODEL,
     language: str | None = typer.Option(None, "--language", "-l"),
@@ -265,7 +267,13 @@ def transcribe(
 
 def speak(
     text: str = typer.Argument(..., help="Text to synthesize."),
-    out: Path = typer.Option(..., "--out", "-o", callback=_check_out_dir, help="Output audio file (.wav/.mp3)."),
+    out: Path = typer.Option(
+        ...,
+        "--out",
+        "-o",
+        callback=_check_out_dir,
+        help="Output audio file (.wav/.mp3).",
+    ),
     url: str = _URL,
     model: str = _MODEL,
     voice: str = typer.Option("ethan", "--voice", help="Voice / speaker."),
@@ -287,7 +295,9 @@ def speak(
 
 
 def ocr(
-    file: Path = typer.Argument(..., exists=True, dir_okay=False, help="Image file to OCR."),
+    file: Path = typer.Argument(
+        ..., exists=True, dir_okay=False, help="Image file to OCR."
+    ),
     url: str = _URL,
     model: str = _MODEL,
 ):
@@ -305,7 +315,9 @@ def ocr(
 
 def image(
     prompt: str = typer.Argument(..., help="Image prompt."),
-    out: Path = typer.Option(..., "--out", "-o", callback=_check_out_dir, help="Output image file (.png)."),
+    out: Path = typer.Option(
+        ..., "--out", "-o", callback=_check_out_dir, help="Output image file (.png)."
+    ),
     url: str = _URL,
     model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
     size: str = typer.Option("1024x1024", "--size"),
@@ -402,9 +414,13 @@ def cancel(
 
 
 def image_edit(
-    image_file: Path = typer.Argument(..., exists=True, dir_okay=False, help="Source image to edit."),
+    image_file: Path = typer.Argument(
+        ..., exists=True, dir_okay=False, help="Source image to edit."
+    ),
     prompt: str = typer.Argument(..., help="Edit instruction."),
-    out: Path = typer.Option(..., "--out", "-o", callback=_check_out_dir, help="Output image file (.png)."),
+    out: Path = typer.Option(
+        ..., "--out", "-o", callback=_check_out_dir, help="Output image file (.png)."
+    ),
     url: str = _URL,
     model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
     steps: int = typer.Option(4, "--steps", help="Inference steps."),
@@ -439,8 +455,12 @@ def image_edit(
 
 
 def image_variations(
-    image_file: Path = typer.Argument(..., exists=True, dir_okay=False, help="Source image."),
-    out: Path = typer.Option(..., "--out", "-o", callback=_check_out_dir, help="Output image file."),
+    image_file: Path = typer.Argument(
+        ..., exists=True, dir_okay=False, help="Source image."
+    ),
+    out: Path = typer.Option(
+        ..., "--out", "-o", callback=_check_out_dir, help="Output image file."
+    ),
     url: str = _URL,
     model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
     steps: int = typer.Option(4, "--steps"),

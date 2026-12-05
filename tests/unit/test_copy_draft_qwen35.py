@@ -12,7 +12,9 @@ from tests.support.round_driver_support import PROMPTS, N, _run, tiny  # noqa: F
 
 
 @pytest.mark.parametrize("corrupt_at", [None, 1])
-def test_qwen35_mtp_rows_verify_copy_runs_and_keep_the_plain_stream(tiny, monkeypatch, corrupt_at):
+def test_qwen35_mtp_rows_verify_copy_runs_and_keep_the_plain_stream(
+    tiny, monkeypatch, corrupt_at
+):
     from yunshu_engine import copy_drafter
     from yunshu_engine.round_driver.batch import MAX_WINDOW
     from yunshu_engine.round_driver.driver import RoundDriver
@@ -54,7 +56,8 @@ def test_qwen35_mtp_rows_verify_copy_runs_and_keep_the_plain_stream(tiny, monkey
     got, driver = _run(lm, drafter, PROMPTS)
     assert got == ref  # solo == concurrent == spec off, with copy windows in the rounds
     assert proposed and judged and any(taken), "no copy round was taken"
-    assert max(len(p) for p in proposed) <= MAX_WINDOW - 1  # the packed decode set's window
+    # the packed decode set's window
+    assert max(len(p) for p in proposed) <= MAX_WINDOW - 1
     if corrupt_at is None:
         assert any(n == a for n, a in judged), "a faithful copy never landed whole"
     else:

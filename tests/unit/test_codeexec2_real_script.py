@@ -38,11 +38,7 @@ from yunshu_gateway.server_tools import anthropic_loop, responses_loop
 from yunshu_verify import paths as host
 
 ROOT = Path(__file__).resolve().parents[2]
-_DEV = Path(
-    os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
-    )
-)
+_DEV = Path(os.environ.get("YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)))
 
 
 def load_script():

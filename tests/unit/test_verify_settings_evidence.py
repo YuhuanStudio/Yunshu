@@ -11,9 +11,13 @@ from yunshu_verify import settings_evidence as se  # noqa: E402
 def test_every_setting_has_a_cell_or_a_reason():
     r = se.unaccounted()
     assert not r["missing"], (
-        "settings with no cell and no row in settings_evidence_allow.toml: " + ", ".join(r["missing"])
+        "settings with no cell and no row in settings_evidence_allow.toml: "
+        + ", ".join(r["missing"])
     )
-    assert not r["stale"], "allow rows to delete (the setting has a cell now, or is gone): " + ", ".join(r["stale"])
+    assert not r["stale"], (
+        "allow rows to delete (the setting has a cell now, or is gone): "
+        + ", ".join(r["stale"])
+    )
     assert not r["empty_reason"], r["empty_reason"]
 
 
@@ -22,7 +26,9 @@ def test_a_new_setting_without_a_cell_is_reported(monkeypatch):
     first = next(iter(reg.values()))
     from dataclasses import replace
 
-    reg["YUNSHU_NEW_UNTESTED_FLAG"] = replace(first, name="YUNSHU_NEW_UNTESTED_FLAG", category="engine")
+    reg["YUNSHU_NEW_UNTESTED_FLAG"] = replace(
+        first, name="YUNSHU_NEW_UNTESTED_FLAG", category="engine"
+    )
     monkeypatch.setattr(se, "_registry", lambda: reg)
     assert se.unaccounted()["missing"] == ["YUNSHU_NEW_UNTESTED_FLAG"]
 

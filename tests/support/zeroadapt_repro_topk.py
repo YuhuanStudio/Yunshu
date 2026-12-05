@@ -24,9 +24,16 @@ def run(first: int, lengths: tuple[int, ...], top_k: int = 2, trials: int = 30) 
             q = mx.array(rng.standard_normal((1, 2, 1, 8)).astype("float32"))
             k = mx.array(rng.standard_normal((1, 1, n, 8)).astype("float32"))
             w = mx.array(rng.random((1, 1, 2)).astype("float32") + 0.1)
-            got = np.asarray(indexer._partition_scores(top_k, False)(q, k, w, None))[..., -top_k:]
-            s = (np.maximum(np.asarray(q @ k.swapaxes(-1, -2)), 0) * np.asarray(w.swapaxes(-1, -2))[..., None]).sum(axis=1)
-            wrong += set(got.reshape(-1).tolist()) != set(np.argsort(-s.reshape(-1))[:top_k].tolist())
+            got = np.asarray(indexer._partition_scores(top_k, False)(q, k, w, None))[
+                ..., -top_k:
+            ]
+            s = (
+                np.maximum(np.asarray(q @ k.swapaxes(-1, -2)), 0)
+                * np.asarray(w.swapaxes(-1, -2))[..., None]
+            ).sum(axis=1)
+            wrong += set(got.reshape(-1).tolist()) != set(
+                np.argsort(-s.reshape(-1))[:top_k].tolist()
+            )
     return wrong
 
 
@@ -38,7 +45,9 @@ def main() -> int:
     print("default device:", mx.default_device())
     lengths = (52, 53, 54, 55, 56, 57, 90, 200)
     for first in (52, 56, 200):
-        print(f"main thread, first traced length {first}: wrong selections {run(first, lengths)}")
+        print(
+            f"main thread, first traced length {first}: wrong selections {run(first, lengths)}"
+        )
         out: list[int] = []
 
         def work(first=first, out=out):

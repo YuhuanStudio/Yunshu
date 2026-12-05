@@ -148,7 +148,8 @@ def test_layer_mlps_build_once_and_follow_a_swapped_module():
     first = bound.current(layers)[0]
     assert isinstance(first, blocks.DenseMLP) and bound.current(layers)[0] is first
     assert isinstance(bound.current(layers)[1], blocks.RoutedMoE)
-    layers[0].mlp = Dense()  # a swapped-in module: the block is rebuilt for it, never reused
+    # a swapped-in module: the block is rebuilt for it, never reused
+    layers[0].mlp = Dense()
     again = bound.current(layers)[0]
     assert again is not first and again.mlp is layers[0].mlp
 

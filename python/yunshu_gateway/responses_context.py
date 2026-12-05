@@ -234,7 +234,11 @@ def missing_chain_hop_error(root_id: str, hop_id: str) -> ContextError:
     """The 404 for a ``previous_response_id`` chain hop that is gone (evicted, deleted, foreign)."""
     from . import stored_responses
 
-    where = "" if hop_id == root_id else f" (an earlier response in the chain of '{root_id}')"
+    where = (
+        ""
+        if hop_id == root_id
+        else f" (an earlier response in the chain of '{root_id}')"
+    )
     return ContextError(
         404,
         f"Previous response with id '{hop_id}' not found{where}. Yunshu keeps "

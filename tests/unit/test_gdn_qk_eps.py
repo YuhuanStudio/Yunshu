@@ -17,7 +17,8 @@ def _lossless_default_installed():
     """The round driver installs the lossless q/k norm default before any model compute; these tests measure THAT function. Without the
     install the class carries mlx-vlm's own norm (0.7.12: per-head-dim epsilon), which the tests passed against only when an earlier test in
     the same worker had installed it and never restored it (run alone, five failed). Install here, restore after."""
-    real_kind = gdn_qk_eps.qk_norm_kind  # a test may monkeypatch the module attribute: clear the real cache, not that
+    # a test may monkeypatch the module attribute: clear the real cache, not that
+    real_kind = gdn_qk_eps.qk_norm_kind
     real_kind.cache_clear()
     gdn_qk_eps.install_lossless_default()
     real_kind.cache_clear()
@@ -94,7 +95,6 @@ def test_kernel_sources_carry_the_measured_epsilon(monkeypatch):
         assert f"sumsq / float(DK) + {gdn_qk_eps.expression('float(DK)', kind)}" in arm
     # L2 arms keep mlx-lm's sum + 1e-6
     assert "T(1e-6f)" in prework._SOURCE
-
 
 
 @pytest.mark.parametrize("dtype", [mx.float32, mx.bfloat16])

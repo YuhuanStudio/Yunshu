@@ -233,7 +233,8 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             if _is_ptc(t):
                 ptc_tools.append(t)
                 if "direct" not in _callers(t):
-                    continue  # callable from code only: the model is not offered it directly
+                    # callable from code only: the model is not offered it directly
+                    continue
             s.client_tools.append(t)
     if ptc_tools and code_tool is None:
         return _err(
@@ -849,7 +850,8 @@ def _render_result_block(d: ServerToolDef, tool_id: str, out: ToolOutcome) -> di
                 "too_many_requests",
                 "execution_time_exceeded",
             ):
-                code = "unavailable"  # the Python tool's error vocabulary has no file-size code
+                # the Python tool's error vocabulary has no file-size code
+                code = "unavailable"
             return {
                 "type": rt,
                 "tool_use_id": tool_id,
@@ -972,7 +974,8 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
     stats: dict[str, Any] = {"rounds": 0, "tools": [], "round_usage": []}
     msg_id = _new_id("msg_")
     paused = False
-    inner_body = None  # the engine stream of the current round: closed on every exit so generation stops
+    # the engine stream of the current round: closed on every exit so generation stops
+    inner_body = None
     try:
         rs = setup.resume
         if rs is not None:
@@ -1515,7 +1518,9 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
                         obj = json.loads(fr.data.strip())
                     except ValueError:
                         continue
-                    name = fr.event or (obj.get("type", "") if isinstance(obj, dict) else "")
+                    name = fr.event or (
+                        obj.get("type", "") if isinstance(obj, dict) else ""
+                    )
                     yield name, obj
 
         return gen()

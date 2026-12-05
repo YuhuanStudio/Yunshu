@@ -144,7 +144,12 @@ def test_expect_status_and_settle_s(monkeypatch):
 
     c = cell(counters=["x"])
     c.params["request"][0]["expect_status"] = 400
-    assert engagement_case.run(c, Ctx(client=Refuses(["x"]), vars={"model": "m"})).evidence["counters"]["x"]["after"] == 1
+    assert (
+        engagement_case.run(
+            c, Ctx(client=Refuses(["x"]), vars={"model": "m"})
+        ).evidence["counters"]["x"]["after"]
+        == 1
+    )
     c.params["request"][0].pop("expect_status")
     with pytest.raises(Fail, match="-> 400"):  # the default stays 200
         engagement_case.run(c, Ctx(client=Refuses(["x"]), vars={"model": "m"}))

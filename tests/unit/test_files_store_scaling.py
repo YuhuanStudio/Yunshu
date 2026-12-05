@@ -75,14 +75,20 @@ def test_list_and_batches_parse_each_file_once(tmp_path, monkeypatch, n):
 def test_a_same_size_rewrite_is_never_served_stale(tmp_path):
     s = FileStore(tmp_path, 10**6)
     bid = f"batch_{0:024x}"
-    s.save_batch({"id": bid, "api": "openai", "created_at": 1, "status": "in_progress", "n": 1})
+    s.save_batch(
+        {"id": bid, "api": "openai", "created_at": 1, "status": "in_progress", "n": 1}
+    )
     assert s.list_batches("openai")[0]["n"] == 1
-    s.save_batch({"id": bid, "api": "openai", "created_at": 1, "status": "in_progress", "n": 2})  # same length, same tick
+    # same length, same tick
+    s.save_batch(
+        {"id": bid, "api": "openai", "created_at": 1, "status": "in_progress", "n": 2}
+    )
     assert s.list_batches("openai")[0]["n"] == 2
     _age(tmp_path)
     assert s.list_batches("openai")[0]["n"] == 2  # now cached
     f = next((tmp_path / "batches").glob("*.json"))
     m = f.stat().st_mtime_ns
-    f.write_text(f.read_text().replace('"n": 2', '"n": 3'))  # in-place rewrite, same size
+    # in-place rewrite, same size
+    f.write_text(f.read_text().replace('"n": 2', '"n": 3'))
     os.utime(f, ns=(m, m))  # mtime put back: only the ctime shows the change
     assert s.list_batches("openai")[0]["n"] == 3

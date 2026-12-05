@@ -237,9 +237,7 @@ def test_merged_table_is_the_default_and_validates():
 def test_merged_table_positive_regex_matches_a_real_splash_log():
     """Real-log check (skipped when the logs are not on disk): splash's per-request line is in a
     spec-on run's own log, so the splash dflash entry can engage on a request."""
-    logs = glob.glob(
-        f"{host.FULLCMP_ROOT}/wire-1103/splash-1.5.0/*.server.log"
-    )
+    logs = glob.glob(f"{host.FULLCMP_ROOT}/wire-1103/splash-1.5.0/*.server.log")
     if not logs:
         pytest.skip("no real splash server log on disk")
     table = fe.load_table()
@@ -544,9 +542,7 @@ def test_omlx_mtp_line_is_per_row_acceptance_and_matches_the_real_log(tmp_path):
         if ev["kind"] == "acceptance_regex" and "MTP" in ev["pattern_or_path"]
     )
     assert item["group"] == "accepted"
-    real = glob.glob(
-        f"{host.FULLCMP_ROOT}/smoke/*/out/server-omlx-0.7.3-conc-0.log"
-    )
+    real = glob.glob(f"{host.FULLCMP_ROOT}/smoke/*/out/server-omlx-0.7.3-conc-0.log")
     if not real:
         pytest.skip("no real oMLX conc log on disk")
     text = Path(real[0]).read_text(errors="replace")
@@ -841,9 +837,7 @@ def test_audit_acceptance_verdict_uses_the_evidence_not_the_attr_fields_on_real_
 
     checked = []
     for engine in WIRE_1105_ENGINES:
-        for jl in sorted(
-            glob.glob(f"{host.FULLCMP_ROOT}/wire-1105/{engine}/*.jsonl")
-        ):
+        for jl in sorted(glob.glob(f"{host.FULLCMP_ROOT}/wire-1105/{engine}/*.jsonl")):
             if jl.endswith(".telemetry.jsonl"):
                 continue
             rows = [
@@ -908,9 +902,7 @@ def test_attr_rows_on_the_real_wire_1105_records_are_filled_for_every_measured_r
     table = fe.load_table()
     checked = []
     for engine in WIRE_1105_ENGINES:
-        for jl in sorted(
-            glob.glob(f"{host.FULLCMP_ROOT}/wire-1105/{engine}/*.jsonl")
-        ):
+        for jl in sorted(glob.glob(f"{host.FULLCMP_ROOT}/wire-1105/{engine}/*.jsonl")):
             if jl.endswith(".telemetry.jsonl"):
                 continue
             lines = [
@@ -979,9 +971,7 @@ def test_kapitsa_tok_cycle_only_engine_is_proven_per_row_on_the_real_raw():
     """Regression (wire-1105b): kapitsa's chat line has tok/cycle and 'KFlash (DFlash2): N cycles' but
     no accepted count. The acceptance verdict is the per-row evidence (tok/cycle > 1.0), not attr.accepted.
     A stale per-row problem from another evidence item must not fail it."""
-    jls = sorted(
-        glob.glob(f"{host.FULLCMP_ROOT}/wire-1105b/kapitsa-0.2.26/*-r0.jsonl")
-    )
+    jls = sorted(glob.glob(f"{host.FULLCMP_ROOT}/wire-1105b/kapitsa-0.2.26/*-r0.jsonl"))
     jls = [j for j in jls if "telemetry" not in j]
     if not jls:
         pytest.skip("no real kapitsa raw on disk")
@@ -997,9 +987,7 @@ def test_kapitsa_tok_cycle_only_engine_is_proven_per_row_on_the_real_raw():
 def test_mlx_vlm_probe_is_re_evaluated_by_the_audit_on_the_real_raw():
     """Regression (wire-1105b): the audit did not pass the probe response; the header's engine_probe is None
     for this engine. The recorded part=probe row must reach the evaluation: no 'unverified' violation."""
-    jls = sorted(
-        glob.glob(f"{host.FULLCMP_ROOT}/wire-1105b/mlx-vlm-server/*-r0.jsonl")
-    )
+    jls = sorted(glob.glob(f"{host.FULLCMP_ROOT}/wire-1105b/mlx-vlm-server/*-r0.jsonl"))
     jls = [j for j in jls if "telemetry" not in j]
     if not jls:
         pytest.skip("no real mlx-vlm raw on disk")

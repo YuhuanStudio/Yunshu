@@ -42,7 +42,8 @@ def _outs():
 
 async def _drain(eng):
     return [
-        o async for o in eng.generate_stream(messages=[{"role": "user", "content": "x"}])
+        o
+        async for o in eng.generate_stream(messages=[{"role": "user", "content": "x"}])
     ]
 
 

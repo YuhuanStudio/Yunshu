@@ -25,7 +25,9 @@ def test_router_token_counters_reach_metrics_once(router, monkeypatch) -> None:
     # (worksteal puts such tests next to this one), which moved the counters between the snapshot and the assertion
     # and only this thread sees it: a request another test left running on a background thread keeps writing to the real singleton
     store, real, me = mw._Metrics(), mw.get_metrics, threading.get_ident()
-    monkeypatch.setattr(mw, "get_metrics", lambda: store if threading.get_ident() == me else real())
+    monkeypatch.setattr(
+        mw, "get_metrics", lambda: store if threading.get_ident() == me else real()
+    )
     m = mw.get_metrics()
     before = (m.prompt_tokens, m.completion_tokens)
     mod._record_metrics(10, 5)

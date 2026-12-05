@@ -156,7 +156,11 @@ def test_driver_reads_layer_caps_not_the_layer_name() -> None:
 
     rx = re.compile(r"\blayer\.name\s*(==|!=|in\b|not in\b)")
     bad = {
-        p.name: [i + 1 for i, line in enumerate(p.read_text().splitlines()) if rx.search(line)]
+        p.name: [
+            i + 1
+            for i, line in enumerate(p.read_text().splitlines())
+            if rx.search(line)
+        ]
         for p in ROUND_DRIVER.glob("*.py")
     }
     assert not {k: v for k, v in bad.items() if v}

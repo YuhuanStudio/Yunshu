@@ -725,7 +725,9 @@ def test_agent_sessions_leave_one_or_two_checkpoints_each_on_the_ssd(tmp_path):
     disk.flush()
     # a session's retry anchor (the checkpoint its last request restored) is evicted from RAM by the anchor budget
     # but stays registered, so its SSD copy survives the disk supersede: one extra per session, not a pile
-    assert len(disk._exact_index) <= 1 + 3 * 2 + 3, "stale checkpoints pile up on the SSD"
+    assert len(disk._exact_index) <= 1 + 3 * 2 + 3, (
+        "stale checkpoints pile up on the SSD"
+    )
     assert cached / prompt > 0.7
     assert mgr.disk_superseded >= 12
 

@@ -70,9 +70,23 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             print(f"layer {i}: bind refused: {exc}")
             continue
-        hidden = int(att.q_proj.weight.shape[1]) if att.q_proj.weight.ndim == 2 and "uint" not in str(att.q_proj.weight.dtype) else int(cfg["hidden_size"])
-        dtype = att.o_proj.weight.dtype if "int" not in str(att.o_proj.weight.dtype) else mx.float32
-        xs = [mx.array(rng.standard_normal((1, n, hidden)).astype("float32")).astype(dtype) for n in (13, 1, 1)]
+        hidden = (
+            int(att.q_proj.weight.shape[1])
+            if att.q_proj.weight.ndim == 2
+            and "uint" not in str(att.q_proj.weight.dtype)
+            else int(cfg["hidden_size"])
+        )
+        dtype = (
+            att.o_proj.weight.dtype
+            if "int" not in str(att.o_proj.weight.dtype)
+            else mx.float32
+        )
+        xs = [
+            mx.array(rng.standard_normal((1, n, hidden)).astype("float32")).astype(
+                dtype
+            )
+            for n in (13, 1, 1)
+        ]
 
         def run(call, xs=xs, window=block.window):
             cache = RotatingKVCache(max_size=window)
@@ -87,8 +101,13 @@ def main() -> int:
 
         own = run(lambda x, m, c: att(x, m, c))
         nat = run(lambda x, m, c: block.native(x, m, c))
-        rel = [float(np.abs(a - b).max()) / max(float(np.abs(a).max()), 1e-9) for a, b in zip(own, nat, strict=True)]
-        print(f"layer {i} window {block.window} dtype {dtype}: relative max diff prefill {rel[0]:.3e}, decode {rel[1]:.3e} {rel[2]:.3e}")
+        rel = [
+            float(np.abs(a - b).max()) / max(float(np.abs(a).max()), 1e-9)
+            for a, b in zip(own, nat, strict=True)
+        ]
+        print(
+            f"layer {i} window {block.window} dtype {dtype}: relative max diff prefill {rel[0]:.3e}, decode {rel[1]:.3e} {rel[2]:.3e}"
+        )
         # the layer's MLP through the block the engine would bind, against the module's own call
         from yunshu_engine.arch.plan_probes.mlp import mlp_kind
         from yunshu_engine.blocks import registry
@@ -100,7 +119,9 @@ def main() -> int:
             xm = xs[0]
             a = np.asarray(layer.mlp(xm).astype(mx.float32))
             b = np.asarray(mblock.native(xm).astype(mx.float32))
-            print(f"layer {i} mlp native vs module: relative max diff {float(np.abs(a - b).max()) / max(float(np.abs(a).max()), 1e-9):.3e}")
+            print(
+                f"layer {i} mlp native vs module: relative max diff {float(np.abs(a - b).max()) / max(float(np.abs(a).max()), 1e-9):.3e}"
+            )
     return 0
 
 

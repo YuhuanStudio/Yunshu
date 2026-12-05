@@ -48,7 +48,12 @@ PACKED_VOCAB = (
 class Handle:
     def __init__(self):
         self.stats = SimpleNamespace(
-            spec_drafted=0, spec_accepted=0, spec_rounds=0, spec_copy_rounds=0, spec_copy_tokens=0, spec_mode=None
+            spec_drafted=0,
+            spec_accepted=0,
+            spec_rounds=0,
+            spec_copy_rounds=0,
+            spec_copy_tokens=0,
+            spec_mode=None,
         )
 
 

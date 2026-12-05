@@ -44,6 +44,8 @@ def test_latency_benchmark_stops_at_the_first_refused_connection(monkeypatch):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(httpx, "post", refuse)
-    r = CliRunner().invoke(app, ["--json", "bench", "latency", "--url", "http://127.0.0.1:9"])
+    r = CliRunner().invoke(
+        app, ["--json", "bench", "latency", "--url", "http://127.0.0.1:9"]
+    )
     assert r.exit_code == 1 and len(calls) == 1
     assert "yunshu serve" in r.stdout

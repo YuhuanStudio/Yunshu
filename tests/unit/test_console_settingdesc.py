@@ -20,4 +20,7 @@ def test_every_setting_has_a_console_description():
         text = (ROOT / f"frontend/src/i18n/locales/{loc}/settingdesc.ts").read_text()
         have = set(re.findall(r"^\s*(YUNSHU_[A-Z0-9_]+):", text, re.M))
         missing += [f"{loc}: {n}" for n in names if n not in have]
-    assert not missing, "add settingdesc entries in frontend/src/i18n/locales/*/settingdesc.ts:\n" + "\n".join(missing)
+    assert not missing, (
+        "add settingdesc entries in frontend/src/i18n/locales/*/settingdesc.ts:\n"
+        + "\n".join(missing)
+    )

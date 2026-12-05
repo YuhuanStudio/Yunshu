@@ -468,7 +468,12 @@ def test_num_predict_unset_or_unlimited_sends_no_max_tokens(client, num_predict)
     options = {} if num_predict is None else {"num_predict": num_predict}
     r = client.post(
         "/api/chat",
-        json={"model": "demo-4bit", "stream": False, "messages": [{"role": "user", "content": "hi"}], "options": options},
+        json={
+            "model": "demo-4bit",
+            "stream": False,
+            "messages": [{"role": "user", "content": "hi"}],
+            "options": options,
+        },
     )
     assert r.status_code == 200
     assert "max_tokens" not in client.seen[-1]

@@ -129,7 +129,9 @@ _log = logging.getLogger(__name__)
 
 def _carries_adapter(bank: Any, rows: list) -> bool:
     """Some row of this step selects a LoRA adapter (its forward then differs per row beyond what a stacked layer call can carry)."""
-    return bank is not None and any(getattr(getattr(r, "req", None), "adapter", None) for r in rows)
+    return bank is not None and any(
+        getattr(getattr(r, "req", None), "adapter", None) for r in rows
+    )
 
 
 @contextlib.contextmanager
@@ -417,7 +419,10 @@ def seed_media_rope(lm: Any, row: Any, feats: PromptFeatures) -> None:
         return
     ids = mx.array(row.req.ids, dtype=mx.int32)[None]
     position_ids, deltas = get_index(
-        ids, feats.kwargs.get("image_grid_thw"), feats.kwargs.get("video_grid_thw"), None
+        ids,
+        feats.kwargs.get("image_grid_thw"),
+        feats.kwargs.get("video_grid_thw"),
+        None,
     )
     row.state.saved["_position_ids"] = position_ids
     row.state.saved["_rope_deltas"] = deltas
@@ -602,7 +607,8 @@ class GenericBatch(DecodeSet):
         window_rows.mark(language_model)
         window_ssm.mark(language_model)
         moe_rows.install(language_model)
-        layer_rows.install(language_model)  # the positions of a multimodal-rotary row travel as layer arguments (position_ids / position_embeddings)
+        # the positions of a multimodal-rotary row travel as layer arguments (position_ids / position_embeddings)
+        layer_rows.install(language_model)
         self.lm = language_model
         self.kv_format = kv_format
         self.rows: list = []
@@ -692,9 +698,13 @@ class GenericBatch(DecodeSet):
         for n in lens:
             starts.append(starts[-1] + int(n))
         began = time.perf_counter()
-        outs = self._forward_lockstep(list(range(len(lens))), starts, tokens, hidden, lens)
-        if self.time_rows and len(lens) > 1 and any(
-            getattr(r, "ngram", None) is not None for r in self.rows
+        outs = self._forward_lockstep(
+            list(range(len(lens))), starts, tokens, hidden, lens
+        )
+        if (
+            self.time_rows
+            and len(lens) > 1
+            and any(getattr(r, "ngram", None) is not None for r in self.rows)
         ):
             # the rows' forwards were one shared computation: evaluate it once and charge each drafting row its share of
             # the round by window positions (a cost estimate for the window-length policy; no output depends on it)
@@ -750,12 +760,22 @@ class GenericBatch(DecodeSet):
 
         rows = [self.rows[i] for i in picks]
         if len(picks) > 1 and not getattr(self, "lockstep_logged", False):
-            self.lockstep_logged = True  # one line per batch: the served-path proof a verification run matches with --engaged
-            _log.info("generic layer: lockstep rows engaged (%d rows share projections)", len(picks))
+            # one line per batch: the served-path proof a verification run matches with --engaged
+            self.lockstep_logged = True
+            _log.info(
+                "generic layer: lockstep rows engaged (%d rows share projections)",
+                len(picks),
+            )
+
         def one(i: int, row: Any):
             def run():
                 return self._row_call(
-                    i, row, 1 if lens is None else int(lens[i]), starts[i], tokens, hidden
+                    i,
+                    row,
+                    1 if lens is None else int(lens[i]),
+                    starts[i],
+                    tokens,
+                    hidden,
                 )
 
             return run
@@ -763,13 +783,16 @@ class GenericBatch(DecodeSet):
         from ..kernels import hc_tap
 
         names = [a for a in STATE_ATTRS if hasattr(self.lm, a)]
-        taps: dict[int, Any] = {}  # row k -> the hyper-connection streams its forward recorded so far
+        # row k -> the hyper-connection streams its forward recorded so far
+        taps: dict[int, Any] = {}
         bank = getattr(self.lm, "row_adapters", None)
-        selected: dict[int, str | None] = {}  # row k -> the LoRA adapter its forward selected (``row_adapter``)
+        # row k -> the LoRA adapter its forward selected (``row_adapter``)
+        selected: dict[int, str | None] = {}
         base_adapter = bank.current if bank is not None else None
 
         def swap(k: int, enter: bool) -> None:
-            if bank is not None:  # each row's own adapter is selected whenever that row runs
+            # each row's own adapter is selected whenever that row runs
+            if bank is not None:
                 if enter:
                     bank.current = selected.get(k)
                 else:
@@ -789,7 +812,11 @@ class GenericBatch(DecodeSet):
         try:
             from ..kernels import layer_rows
 
-            with layer_rows.suspended() if _carries_adapter(bank, rows) else contextlib.nullcontext():
+            with (
+                layer_rows.suspended()
+                if _carries_adapter(bank, rows)
+                else contextlib.nullcontext()
+            ):
                 return row_lockstep.run_rows(
                     [one(i, r) for i, r in zip(picks, rows, strict=True)],
                     swap if names or bank is not None or hc_tap.installed() else None,
@@ -829,7 +856,8 @@ class GenericBatch(DecodeSet):
         if txn is not None:
             from ..kernels import window_rows
 
-            with window_rows.replay():  # the kept rows go back in one token at a time, as decode would write them
+            # the kept rows go back in one token at a time, as decode would write them
+            with window_rows.replay():
                 txn.commit([int(used)])
         elif used < n:
             # a processor can reject a forced token; keep only the verified prefix

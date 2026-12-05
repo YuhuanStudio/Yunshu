@@ -80,7 +80,8 @@ def test_one_slice_is_queued_at_a_time_and_each_slice_resubmits_until_drained():
     host = _Toy(ex)
     host.submit("a")
     host.submit("b")
-    assert len(ex.queue) == 1 and host.busy()  # the second submit joined the queued slice
+    # the second submit joined the queued slice
+    assert len(ex.queue) == 1 and host.busy()
     ex.run_all()  # slice 1 takes "a" and re-queues, slice 2 takes "b" and drains
     assert host.work == [] and host.drained_calls == 1
     assert not host.busy() and host._driving is False
@@ -101,7 +102,11 @@ def test_a_crash_outside_the_body_fails_every_consumer_instead_of_dying_silently
     host.submit("a")
     host.crash = True
     ex.run_all()  # does not raise on the executor thread (resubmit=True)
-    assert isinstance(host.failed, RuntimeError) and host._driving is False and not host.busy()
+    assert (
+        isinstance(host.failed, RuntimeError)
+        and host._driving is False
+        and not host.busy()
+    )
     host.crash = True
     with pytest.raises(RuntimeError):
         host._drive_slice(resubmit=False)
@@ -110,7 +115,11 @@ def test_a_crash_outside_the_body_fails_every_consumer_instead_of_dying_silently
 def test_a_failing_executor_fails_the_queued_work():
     host = _Toy(_Exec(fail=True))
     host.submit("a")
-    assert isinstance(host.failed, RuntimeError) and host.work == [] and host._driving is False
+    assert (
+        isinstance(host.failed, RuntimeError)
+        and host.work == []
+        and host._driving is False
+    )
 
 
 def test_the_host_names_its_three_hooks():
@@ -131,7 +140,15 @@ def test_batch_runner_is_a_host_subclass_and_does_not_redefine_the_loop():
     cls = _class("batch_runner.py", "BatchRunner")
     assert [ast.unparse(b) for b in cls.bases] == ["SliceHost"]
     own = {n.name for n in cls.body if isinstance(n, ast.FunctionDef)}
-    loop = {"_schedule", "busy", "_drive_slice", "_after_slice", "_hold_wired_limit", "_drained", "_claim_slice_locked"}
+    loop = {
+        "_schedule",
+        "busy",
+        "_drive_slice",
+        "_after_slice",
+        "_hold_wired_limit",
+        "_drained",
+        "_claim_slice_locked",
+    }
     assert not own & loop, f"the slice loop lives in slice_host: {sorted(own & loop)}"
     assert {"_has_work", "_fail_all", "_drive_slice_body"} <= own
 
@@ -143,5 +160,13 @@ def test_the_host_imports_no_ar_concern():
         if isinstance(n, ast.ImportFrom):
             mods.add(n.module or "")
             mods.update(a.name for a in n.names)
-    banned = ("apc", "round_driver", "batch_runner", "token_prefix", "media", "sampling", "constraint")
+    banned = (
+        "apc",
+        "round_driver",
+        "batch_runner",
+        "token_prefix",
+        "media",
+        "sampling",
+        "constraint",
+    )
     assert not [m for m in mods if any(b in m for b in banned)], sorted(mods)

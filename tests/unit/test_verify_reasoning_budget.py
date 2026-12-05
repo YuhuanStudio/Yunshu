@@ -27,28 +27,75 @@ def stub(seen: list):
         body = json.loads(request.content)
         seen.append(body)
         limit = body.get("max_tokens", 10_000)
-        if "messages" in body and body["messages"][0]["content"].startswith("Reply with the single word"):
+        if "messages" in body and body["messages"][0]["content"].startswith(
+            "Reply with the single word"
+        ):
             used = THINK
         else:
             used = THINK + 10
         if request.url.path == "/v1/messages":
             if limit < used:
-                return httpx.Response(200, json={"stop_reason": "max_tokens", "content": [{"type": "thinking", "thinking": "hmm"}], "usage": {"output_tokens": limit}})
-            return httpx.Response(200, json={"stop_reason": "end_turn", "content": [{"type": "text", "text": "ok"}], "usage": {"output_tokens": used}})
+                return httpx.Response(
+                    200,
+                    json={
+                        "stop_reason": "max_tokens",
+                        "content": [{"type": "thinking", "thinking": "hmm"}],
+                        "usage": {"output_tokens": limit},
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "stop_reason": "end_turn",
+                    "content": [{"type": "text", "text": "ok"}],
+                    "usage": {"output_tokens": used},
+                },
+            )
         if limit < used:
-            msg = {"role": "assistant", "content": "", "reasoning_content": "let me think"}
-            return httpx.Response(200, json={"choices": [{"message": msg, "finish_reason": "length"}], "usage": {"completion_tokens": limit}})
-        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok", "reasoning_content": "done"}, "finish_reason": "stop"}], "usage": {"completion_tokens": used}})
+            msg = {
+                "role": "assistant",
+                "content": "",
+                "reasoning_content": "let me think",
+            }
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": msg, "finish_reason": "length"}],
+                    "usage": {"completion_tokens": limit},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "ok",
+                            "reasoning_content": "done",
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"completion_tokens": used},
+            },
+        )
 
     return handler
 
 
 def client(seen):
-    return httpx.Client(base_url="http://stub", transport=httpx.MockTransport(stub(seen)))
+    return httpx.Client(
+        base_url="http://stub", transport=httpx.MockTransport(stub(seen))
+    )
 
 
 ENTRY = {"id": "m", "traits": ["chat", rb.TRAIT]}
-BODY = {"model": "m", "messages": [{"role": "user", "content": "say ok"}], "max_tokens": 8}
+BODY = {
+    "model": "m",
+    "messages": [{"role": "user", "content": "say ok"}],
+    "max_tokens": 8,
+}
 
 
 def test_a_model_without_the_trait_gets_its_plain_client():
@@ -60,10 +107,18 @@ def test_the_reserve_is_measured_from_the_models_own_reasoning_and_added_to_the_
     seen: list = []
     notes: dict = {}
     c = rb.wrap(client(seen), ENTRY, "m", notes)
-    assert notes["reasoning_reserve_tokens"] == rb.clamp(rb.SAFETY * (THINK + 10)) and len(notes["reasoning_probe_tokens"]) == 3
+    assert (
+        notes["reasoning_reserve_tokens"] == rb.clamp(rb.SAFETY * (THINK + 10))
+        and len(notes["reasoning_probe_tokens"]) == 3
+    )
     r = c.post("/v1/chat/completions", json=BODY)
-    assert r.json()["choices"][0]["message"]["content"] == "ok"  # 8 tokens would have been all reasoning
-    assert seen[-1]["max_tokens"] == 8 + notes["reasoning_reserve_tokens"] and BODY["max_tokens"] == 8  # the caller's body is never mutated
+    # 8 tokens would have been all reasoning
+    assert r.json()["choices"][0]["message"]["content"] == "ok"
+    # the caller's body is never mutated
+    assert (
+        seen[-1]["max_tokens"] == 8 + notes["reasoning_reserve_tokens"]
+        and BODY["max_tokens"] == 8
+    )
 
 
 def test_a_catalog_stated_reserve_replaces_the_measurement_and_exact_cells_opt_out():
@@ -81,21 +136,85 @@ def test_a_catalog_stated_reserve_replaces_the_measurement_and_exact_cells_opt_o
 
 
 def test_scale_body_covers_every_wire_name_for_the_limit():
-    assert rb.scale_body("/v1/responses", {"max_output_tokens": 10}, 100) == ({"max_output_tokens": 110}, True)
-    assert rb.scale_body("/api/chat", {"options": {"num_predict": 20, "seed": 1}}, 100) == ({"options": {"num_predict": 120, "seed": 1}}, True)
-    assert rb.scale_body("/v1/chat/completions", {"max_completion_tokens": 4, "max_tokens": 6}, 100)[0] == {"max_completion_tokens": 104, "max_tokens": 106}
-    assert rb.scale_body("/v1/chat/completions", {"messages": []}, 100) == ({"messages": []}, False)
+    assert rb.scale_body("/v1/responses", {"max_output_tokens": 10}, 100) == (
+        {"max_output_tokens": 110},
+        True,
+    )
+    assert rb.scale_body(
+        "/api/chat", {"options": {"num_predict": 20, "seed": 1}}, 100
+    ) == ({"options": {"num_predict": 120, "seed": 1}}, True)
+    assert rb.scale_body(
+        "/v1/chat/completions", {"max_completion_tokens": 4, "max_tokens": 6}, 100
+    )[0] == {"max_completion_tokens": 104, "max_tokens": 106}
+    assert rb.scale_body("/v1/chat/completions", {"messages": []}, 100) == (
+        {"messages": []},
+        False,
+    )
 
 
 def test_exhausted_judges_each_wire_by_empty_length_and_reasoning():
-    cut = {"choices": [{"message": {"content": "", "reasoning_content": "x"}, "finish_reason": "length"}]}
+    cut = {
+        "choices": [
+            {
+                "message": {"content": "", "reasoning_content": "x"},
+                "finish_reason": "length",
+            }
+        ]
+    }
     assert rb.exhausted("/v1/chat/completions", cut)
-    assert not rb.exhausted("/v1/chat/completions", {"choices": [{"message": {"content": "", "reasoning_content": ""}, "finish_reason": "length"}]})  # nothing was reasoned: an engine fault
-    assert not rb.exhausted("/v1/chat/completions", {"choices": [{"message": {"content": "hi", "reasoning_content": "x"}, "finish_reason": "length"}]})  # it answered
-    assert not rb.exhausted("/v1/chat/completions", {"choices": [{"message": {"content": "", "reasoning_content": "x"}, "finish_reason": "stop"}]})
-    assert rb.exhausted("/v1/messages", {"stop_reason": "max_tokens", "content": [{"type": "thinking", "thinking": "x"}]})
-    assert rb.exhausted("/api/chat", {"done_reason": "length", "message": {"content": "", "thinking": "x"}})
-    assert rb.exhausted("/v1/responses", {"incomplete_details": {"reason": "max_output_tokens"}, "output": [{"type": "reasoning", "summary": [{"text": "x"}]}]})
+    # nothing was reasoned: an engine fault
+    assert not rb.exhausted(
+        "/v1/chat/completions",
+        {
+            "choices": [
+                {
+                    "message": {"content": "", "reasoning_content": ""},
+                    "finish_reason": "length",
+                }
+            ]
+        },
+    )
+    # it answered
+    assert not rb.exhausted(
+        "/v1/chat/completions",
+        {
+            "choices": [
+                {
+                    "message": {"content": "hi", "reasoning_content": "x"},
+                    "finish_reason": "length",
+                }
+            ]
+        },
+    )
+    assert not rb.exhausted(
+        "/v1/chat/completions",
+        {
+            "choices": [
+                {
+                    "message": {"content": "", "reasoning_content": "x"},
+                    "finish_reason": "stop",
+                }
+            ]
+        },
+    )
+    assert rb.exhausted(
+        "/v1/messages",
+        {
+            "stop_reason": "max_tokens",
+            "content": [{"type": "thinking", "thinking": "x"}],
+        },
+    )
+    assert rb.exhausted(
+        "/api/chat",
+        {"done_reason": "length", "message": {"content": "", "thinking": "x"}},
+    )
+    assert rb.exhausted(
+        "/v1/responses",
+        {
+            "incomplete_details": {"reason": "max_output_tokens"},
+            "output": [{"type": "reasoning", "summary": [{"text": "x"}]}],
+        },
+    )
     sse = 'data: {"choices":[{"delta":{"reasoning_content":"hm"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n'
     assert rb.exhausted_stream(sse)
 
@@ -106,28 +225,45 @@ def asks_content(ctx, path="/v1/chat/completions"):
         raise Fail("json choices.0.message.content = '' fails nonempty True")
 
 
-def test_an_empty_length_cut_answer_with_reasoning_is_budget_not_a_model_fail(monkeypatch):
+def test_an_empty_length_cut_answer_with_reasoning_is_budget_not_a_model_fail(
+    monkeypatch,
+):
     """The 2026-11-30 Inkling bring-up: 39 cells FAILed 'content = empty' while the model was still reasoning. Without the reserve (a plain client) the same cell is BUDGET."""
     seen: list = []
     cell = Cell(id="api_chat_misc", covers=("x",), level="L1", kind="stub")
-    monkeypatch.setattr(runner.executors, "executor", lambda kind: lambda c, ctx: asks_content(ctx))
-    plain = Ctx(client=rb.BudgetClient(client(seen), 0, {}), notes={})  # reserve 0: the budget is what the cell asked for
+    monkeypatch.setattr(
+        runner.executors, "executor", lambda kind: lambda c, ctx: asks_content(ctx)
+    )
+    # reserve 0: the budget is what the cell asked for
+    plain = Ctx(client=rb.BudgetClient(client(seen), 0, {}), notes={})
     plain.client._notes = plain.notes
     out, _ = runner.run_cell(cell, plain)
-    assert out.status == "INCONCLUSIVE" and out.reasons[0].startswith("BUDGET:") and out.evidence["budget"] is True
-    assert "fails nonempty" in " ".join(out.reasons)  # the original failure stays on record
+    assert (
+        out.status == "INCONCLUSIVE"
+        and out.reasons[0].startswith("BUDGET:")
+        and out.evidence["budget"] is True
+    )
+    # the original failure stays on record
+    assert "fails nonempty" in " ".join(out.reasons)
     # a real FAIL (the model answered, wrongly) is still a FAIL, and the reserve turns the budget case into a pass
     notes: dict = {}
     ctx = Ctx(client=rb.wrap(client(seen), ENTRY, "m", notes), notes=notes)
     out, _ = runner.run_cell(cell, ctx)
     assert out.status == "PASS"
-    monkeypatch.setattr(runner.executors, "executor", lambda kind: lambda c, ctx: (_ for _ in ()).throw(Fail("wrong answer")))
+    monkeypatch.setattr(
+        runner.executors,
+        "executor",
+        lambda kind: lambda c, ctx: (_ for _ in ()).throw(Fail("wrong answer")),
+    )
     out, _ = runner.run_cell(cell, ctx)
     assert out.status == "FAIL" and out.reasons == ["wrong answer"]
 
 
 def test_budget_hits_of_an_earlier_cell_never_color_the_next_one(monkeypatch):
-    notes = {"budget_hits": [{"cell": "earlier", "path": "/v1/chat/completions"}], "current_cell": "later"}
+    notes = {
+        "budget_hits": [{"cell": "earlier", "path": "/v1/chat/completions"}],
+        "current_cell": "later",
+    }
     assert rb.judge(notes, Outcome("FAIL", ["x"]), Outcome).status == "FAIL"
     out = Outcome("PASS")
     notes["budget_hits"] = [{"cell": "later", "path": "/v1/messages"}]
@@ -138,7 +274,10 @@ def test_the_run_verdict_of_a_budget_only_run_is_inconclusive():
     assert runner.verdict(["PASS", "INCONCLUSIVE"]) == "INCONCLUSIVE"
 
 
-@pytest.mark.parametrize("measured,want", [([], rb.RESERVE_DEFAULT), ([10], rb.RESERVE_MIN), ([5000], rb.RESERVE_MAX)])
+@pytest.mark.parametrize(
+    "measured,want",
+    [([], rb.RESERVE_DEFAULT), ([10], rb.RESERVE_MIN), ([5000], rb.RESERVE_MAX)],
+)
 def test_calibration_clamps_and_falls_back(measured, want):
     class C:
         def __init__(self):
@@ -148,7 +287,9 @@ def test_calibration_clamps_and_falls_back(measured, want):
             self.i += 1
             if not measured:
                 raise httpx.ConnectError("down")
-            return httpx.Response(200, json={"usage": {"completion_tokens": measured[0]}})
+            return httpx.Response(
+                200, json={"usage": {"completion_tokens": measured[0]}}
+            )
 
     assert rb.calibrate(C(), "m")[0] == want
 

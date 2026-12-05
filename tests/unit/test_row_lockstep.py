@@ -50,8 +50,10 @@ def _installed(monkeypatch):
 
 
 def _lin(
-    n=16, k=128
-):  # K < 16 N: the split-K stock GEMV is not repeated by the row kernel (row_lockstep.supported)
+    n=16,
+    k=128,
+    # K < 16 N: the split-K stock GEMV is not repeated by the row kernel (row_lockstep.supported)
+):
     lin = _marked(nn.Linear(k, n, bias=False))
     lin.weight = lin.weight.astype(mx.bfloat16)
     return lin
@@ -161,9 +163,9 @@ def test_a_layout_the_row_exact_kernel_cannot_take_is_declined_and_counted(
     monkeypatch.setattr(
         row_lockstep, "_quantized_rows", lambda m, xs: pytest.fail("shared")
     )
-    q = _marked(nn.QuantizedLinear(
-        256, 64, bias=False, group_size=64, bits=2
-    ))  # 2-bit: not in the kernel's bit widths
+    q = _marked(
+        nn.QuantizedLinear(256, 64, bias=False, group_size=64, bits=2)
+    )  # 2-bit: not in the kernel's bit widths
     q.scales = q.scales.astype(mx.bfloat16)
     q.biases = q.biases.astype(mx.bfloat16)
     xs = [mx.random.normal((1, 1, 256)).astype(mx.bfloat16) for _ in range(2)]

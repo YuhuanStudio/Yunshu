@@ -52,7 +52,8 @@ from yunshu_engine.kernels.omlx import verify_qmm as vq
 
 logger = logging.getLogger(__name__)
 
-MAX_ROWS = 32  # lane projections (<= 128 rows), the fused GDN kernels (<= 32), the tile kernel's token groups
+# lane projections (<= 128 rows), the fused GDN kernels (<= 32), the tile kernel's token groups
+MAX_ROWS = 32
 NARROW_ROWS = (
     8  # without lane projections only the sg8 / packed kernels' window is row-invariant
 )
@@ -62,8 +63,10 @@ NARROW_ROWS = (
 # the MTP chain verify, another path). It costs 90-100 ms at 32K against 71 ms at 32 rows
 # (a third 16-row projection block), which a 48-row copy round does not earn back on the
 # 32K code trace (~1.4%), so the limit stays 32.
-FAST_MAX_ROWS = 64  # 2026-11-02: fast_chain bit-equal to one-row decode at 32/48/64 rows at 32K (probe_wide_verify job 1102-065136); the chain verify stays at 32 (not bit-equal past it)
-FUSED_ROWS = FAST_MAX_ROWS  # fast-tree windows up to this width take the fused attention (one shared-prefix launch)
+# 2026-11-02: fast_chain bit-equal to one-row decode at 32/48/64 rows at 32K (probe_wide_verify job 1102-065136); the chain verify stays at 32 (not bit-equal past it)
+FAST_MAX_ROWS = 64
+# fast-tree windows up to this width take the fused attention (one shared-prefix launch)
+FUSED_ROWS = FAST_MAX_ROWS
 CK = ra.CHUNK
 
 
@@ -264,7 +267,15 @@ def _gdn_layer(
     elif w == 1 and gdn_replay.tail_fits(layer, conv_prev, mixed):
         # a plain decode step commits its one row: the window kernel also writes that state and conv tail
         y, rows = gdn_replay.window(
-            layer, state, q, k, v, a, b, shape.parents_array(), commit=(conv_prev, mixed)
+            layer,
+            state,
+            q,
+            k,
+            v,
+            a,
+            b,
+            shape.parents_array(),
+            commit=(conv_prev, mixed),
         )
     else:
         y, rows = gdn_replay.window(layer, state, q, k, v, a, b, shape.parents_array())
@@ -363,13 +374,25 @@ def _tile_partials(
     if scales is None:
         kernel = ra._kernel("tile")
         inputs = [q_fused, keys, values, lengths, slots, scale, work, wstart]
-        scratch = int(lengths.size) * hkv * 64 * d  # VZ: one zero-padded V step per (row, KV head)
+        # VZ: one zero-padded V step per (row, KV head)
+        scratch = int(lengths.size) * hkv * 64 * d
     else:
         from yunshu_engine.kernels import int8_tile
 
         kernel = int8_tile._kernel()
         k_scales, v_scales = scales
-        inputs = [q_fused, keys, k_scales, values, v_scales, lengths, slots, scale, work, wstart]
+        inputs = [
+            q_fused,
+            keys,
+            k_scales,
+            values,
+            v_scales,
+            lengths,
+            slots,
+            scale,
+            work,
+            wstart,
+        ]
         scratch = groups * 2 * int8_tile.N_STEP * d
     po, pm, pl, _scratch = kernel(
         inputs=inputs,
@@ -567,7 +590,8 @@ def tree_attention(
     q8 = k_scales is not None
     v_scales = cache.v_scales if q8 else None
     if q8:
-        require_int8_kernels()  # fails closed: no dequantized fallback (the oracles live in tests/support/int8_oracles.py)
+        # fails closed: no dequantized fallback (the oracles live in tests/support/int8_oracles.py)
+        require_int8_kernels()
     if keys.shape[2] % 64:
         pad = [
             (0, 0),
@@ -1031,7 +1055,9 @@ def _tree_forward(
         res.records[i] = rec
         # fused residual add + RMSNorm (bit-exact to the separate ops)
         post = layer.post_attention_layernorm
-        if select.accepts("verify.add_rms", "fused", h.shape, h.dtype, None, b=r, norm=post):
+        if select.accepts(
+            "verify.add_rms", "fused", h.shape, h.dtype, None, b=r, norm=post
+        ):
             h, normed, _ = _add_rms(shape, h, r, post)
         else:
             h = h + r
@@ -1042,7 +1068,9 @@ def _tree_forward(
         if prof:
             t0 = _tick("mlp_ms", ff, t0)
         nxt = nxt_norm.get(i)
-        if nxt is not None and select.accepts("verify.add_rms", "fused", h.shape, h.dtype, None, b=ff, norm=nxt):
+        if nxt is not None and select.accepts(
+            "verify.add_rms", "fused", h.shape, h.dtype, None, b=ff, norm=nxt
+        ):
             h, normed, _ = _add_rms(shape, h, ff, nxt)
         else:
             h = h + ff

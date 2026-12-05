@@ -79,7 +79,8 @@ class SliceHost:
             self._executor.submit(self._drive_slice)
         except Exception as exc:
             logger.exception("batch runner could not schedule a slice")
-            self._fail_all(exc)  # first: consumers wait for a terminal; the counter must not be able to skip it
+            # first: consumers wait for a terminal; the counter must not be able to skip it
+            self._fail_all(exc)
             with contextlib.suppress(Exception):
                 fallbacks.record("runner_schedule_failed", repr(exc))
 
@@ -92,7 +93,9 @@ class SliceHost:
         except Exception as exc:
             # Anything that escapes the body's own handler (wired probe, meter) would die silently on
             # the executor thread with ``_driving`` still set and every consumer waiting for a terminal.
-            logger.exception("batch runner slice crashed outside its handler; failing all requests")
+            logger.exception(
+                "batch runner slice crashed outside its handler; failing all requests"
+            )
             self._fail_all(exc)
             with contextlib.suppress(Exception):
                 fallbacks.record("runner_slice_crashed", repr(exc))

@@ -3,19 +3,30 @@
 from yunshu_verify.refequiv import accepted
 
 ENTRY = {
-    "base": "7e2d01d", "cand": "61c5e5c", "model": "27b-oq4e-mtp", "modes": ["mtp"], "kernels": "^CV2ISigmoid",
+    "base": "7e2d01d",
+    "cand": "61c5e5c",
+    "model": "27b-oq4e-mtp",
+    "modes": ["mtp"],
+    "kernels": "^CV2ISigmoid",
     "reason": "fused",
 }
 
 
 def result(**kw):
     res = {
-        "status": "FAIL", "mode": "mtp", "model": "/models/Qwen3.8-27B-oQ4e-mtp", "base_tree": "b", "cand_tree": "c",
+        "status": "FAIL",
+        "mode": "mtp",
+        "model": "/models/Qwen3.8-27B-oQ4e-mtp",
+        "base_tree": "b",
+        "cand_tree": "c",
         "host_us_per_round": {"verdict": "faster"},
         "dispatch_trace": {
             "decode": {
-                "equal": False, "count_base": 5, "count_cand": 5,
-                "only_base": {"CV2ISigmoidX": 64, "device": "m5"}, "only_cand": {"CV2ISigmoidY": 64},
+                "equal": False,
+                "count_base": 5,
+                "count_cand": 5,
+                "only_base": {"CV2ISigmoidX": 64, "device": "m5"},
+                "only_cand": {"CV2ISigmoidY": 64},
             },
             "prefill": {"equal": True, "count_base": 3, "count_cand": 3},
         },

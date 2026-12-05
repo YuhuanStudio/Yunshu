@@ -91,12 +91,19 @@ def test_embedding_gemma2_validate_inputs_sees_audio_and_video(token):
 
     proc = object.__new__(EmbeddingGemma2Processor)
     for name, value in dict(
-        image_token="<|image|>", video_token="<|video|>", audio_token="<|audio|>",
-        boa_token="<boa>", eoa_token="<eoa>",
+        image_token="<|image|>",
+        video_token="<|video|>",
+        audio_token="<|audio|>",
+        boa_token="<boa>",
+        eoa_token="<eoa>",
     ).items():
         object.__setattr__(proc, name, value)
     proc.tokenizer = SimpleNamespace(init_kwargs={})
-    media = {"audio": [np.zeros(160, np.float32)]} if token == "audio_token" else {"videos": [[_pixels(2)]]}
+    media = (
+        {"audio": [np.zeros(160, np.float32)]}
+        if token == "audio_token"
+        else {"videos": [[_pixels(2)]]}
+    )
     proc.validate_inputs(text=["hi " + getattr(proc, token)], **media)
 
 
@@ -109,7 +116,11 @@ def _bare_processor():
 
     proc = object.__new__(EmbeddingGemma2Processor)
     for name, value in dict(
-        image_token="<|image|>", video_token="<|video|>", audio_token="<|audio|>", boa_token="<boa>", eoa_token="<eoa>",
+        image_token="<|image|>",
+        video_token="<|video|>",
+        audio_token="<|audio|>",
+        boa_token="<boa>",
+        eoa_token="<eoa>",
     ).items():
         object.__setattr__(proc, name, value)
     proc.tokenizer = SimpleNamespace(init_kwargs={}, model_input_names=[])
@@ -125,6 +136,8 @@ def test_upstream_embedding_gemma2_processor_still_needs_the_wrappers():
         with pytest.raises(TypeError):
             proc._merge_kwargs(tokenizer_init_kwargs={}, return_tensors="np")
         with pytest.raises(ValueError):
-            proc.validate_inputs(text=["hi <|audio|>"], audio=[np.zeros(160, np.float32)])
+            proc.validate_inputs(
+                text=["hi <|audio|>"], audio=[np.zeros(160, np.float32)]
+            )
     finally:
         image_processor_fixes.install()

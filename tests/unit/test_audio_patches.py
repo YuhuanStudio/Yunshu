@@ -25,8 +25,11 @@ class _Tok:
     def convert_tokens_to_ids(self, name):
         return self._vocab.get(name, 50257)  # unk == eot
 
-    def convert_ids_to_tokens(self, token_id):  # the id round trip mlx-audio >= 0.6.8 uses
-        return next((n for n, i in self._vocab.items() if i == token_id), "<|endoftext|>")
+    # the id round trip mlx-audio >= 0.6.8 uses
+    def convert_ids_to_tokens(self, token_id):
+        return next(
+            (n for n, i in self._vocab.items() if i == token_id), "<|endoftext|>"
+        )
 
 
 @pytest.fixture

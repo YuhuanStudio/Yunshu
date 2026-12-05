@@ -47,4 +47,3 @@ def test_apply_installs_and_is_idempotent(monkeypatch):
     assert seen == [(False, True), (False, False)]
     assert verify_qmm._is_armed() is False
     assert verify_qmm.is_row_exact_armed() is False
-

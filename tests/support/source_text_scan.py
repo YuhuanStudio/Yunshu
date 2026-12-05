@@ -24,13 +24,16 @@ def offenders(tests_dir: Path) -> set[str]:
         except SyntaxError:
             continue
         for fn in ast.walk(tree):
-            if not isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) or not fn.name.startswith("test_"):
+            if not isinstance(
+                fn, ast.FunctionDef | ast.AsyncFunctionDef
+            ) or not fn.name.startswith("test_"):
                 continue
             body = ast.get_source_segment(text, fn) or ""
             if MARK in body:
                 continue
             reads = "inspect.getsource" in body or (
-                "read_text()" in body and any(k in body for k in ("python/", "yunshu_", "parents["))
+                "read_text()" in body
+                and any(k in body for k in ("python/", "yunshu_", "parents["))
             )
             asserts_substring = any(
                 isinstance(n, ast.Assert)

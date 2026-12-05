@@ -35,7 +35,11 @@ class GDNWindowRecurrence:
     kind: ClassVar[str] = "gated_delta"
     invariance: ClassVar[Invariance] = Invariance(True, alignment=64)
     # (n_k_heads, n_v_heads, head_dim) the fused window plans admit; the single place the rule lives
-    GEOMETRIES: ClassVar[tuple[tuple[int, int, int], ...]] = ((16, 48, 128), (16, 32, 128))  # (key heads, value heads, head dim): the preview and the official Qwen4-35B-A3B
+    # (key heads, value heads, head dim): the preview and the official Qwen4-35B-A3B
+    GEOMETRIES: ClassVar[tuple[tuple[int, int, int], ...]] = (
+        (16, 48, 128),
+        (16, 32, 128),
+    )
 
     def __init__(self, module: Any, index: int = 0):
         self.module = module

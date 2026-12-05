@@ -85,8 +85,14 @@ def test_real_library_feed_forwards():
     from mlx_lm.models import gpt_bigcode, nanochat, nemotron, starcoder2
 
     cases = [
-        (nemotron.MLP, SimpleNamespace(hidden_size=D, intermediate_size=F, mlp_bias=False)),
-        (starcoder2.MLP, SimpleNamespace(hidden_size=D, intermediate_size=F, use_bias=False)),
+        (
+            nemotron.MLP,
+            SimpleNamespace(hidden_size=D, intermediate_size=F, mlp_bias=False),
+        ),
+        (
+            starcoder2.MLP,
+            SimpleNamespace(hidden_size=D, intermediate_size=F, use_bias=False),
+        ),
         (gpt_bigcode.MLP, SimpleNamespace(hidden_size=D, intermediate_size=F)),
         (nanochat.MLP, SimpleNamespace(hidden_size=D, intermediate_size=F)),
     ]
@@ -111,15 +117,25 @@ def test_gated_feed_forwards_under_other_names_bind_with_the_probed_gate_order()
 
     modules = []
     for cls, args in (
-        (qwen.MLP, SimpleNamespace(hidden_size=D, intermediate_size=2 * F, no_bias=True)),
-        (exaone.MLP, SimpleNamespace(hidden_size=D, intermediate_size=F, mlp_bias=False)),
+        (
+            qwen.MLP,
+            SimpleNamespace(hidden_size=D, intermediate_size=2 * F, no_bias=True),
+        ),
+        (
+            exaone.MLP,
+            SimpleNamespace(hidden_size=D, intermediate_size=F, mlp_bias=False),
+        ),
     ):
         modules.append(cls(args))
 
     class LlamaStyle(nn.Module):
         def __init__(self):
             super().__init__()
-            self.w1, self.w3, self.w2 = nn.Linear(D, F, bias=False), nn.Linear(D, F, bias=False), nn.Linear(F, D, bias=False)
+            self.w1, self.w3, self.w2 = (
+                nn.Linear(D, F, bias=False),
+                nn.Linear(D, F, bias=False),
+                nn.Linear(F, D, bias=False),
+            )
 
         def __call__(self, x):
             return self.w2(nn.silu(self.w1(x)) * self.w3(x))
@@ -130,14 +146,21 @@ def test_gated_feed_forwards_under_other_names_bind_with_the_probed_gate_order()
         block = registry.bind("mlp", "gated_mlp", module, {}, 0)
         x = mx.random.normal((1, 3, D), key=mx.random.key(3))
         assert bool(mx.array_equal(block.native(x), module(x))), type(module).__name__
-    assert modules[0] is not None and registry.bind("mlp", "gated_mlp", modules[0], {}, 0).activation == "swiglu"
+    assert (
+        modules[0] is not None
+        and registry.bind("mlp", "gated_mlp", modules[0], {}, 0).activation == "swiglu"
+    )
 
 
 def test_a_gated_alias_mlp_with_an_unknown_activation_is_refused():
     class Odd(nn.Module):
         def __init__(self):
             super().__init__()
-            self.w1, self.w3, self.w2 = nn.Linear(D, F, bias=False), nn.Linear(D, F, bias=False), nn.Linear(F, D, bias=False)
+            self.w1, self.w3, self.w2 = (
+                nn.Linear(D, F, bias=False),
+                nn.Linear(D, F, bias=False),
+                nn.Linear(F, D, bias=False),
+            )
 
         def __call__(self, x):
             return self.w2(nn.softplus(self.w1(x)) * self.w3(x))

@@ -44,7 +44,9 @@ def test_the_family_adapters_live_in_their_arch_packages() -> None:
 def test_the_generic_layer_refuses_a_model_an_exclusive_layer_serves() -> None:
 
     # the exclusive adapter's own probe claims this one (the engine's Flash-Next text config)
-    flash = type("LanguageModel", (), {"__module__": "mlx_vlm.models.qwen4_exp.language"})()
+    flash = type(
+        "LanguageModel", (), {"__module__": "mlx_vlm.models.qwen4_exp.language"}
+    )()
     assert registry.adapter("flash_next").probe(flash)
     layer = ComposedLayer(registry.adapter("generic"), flash)
     with pytest.raises(ValueError, match="takes no drafter and no Flash-Next model"):

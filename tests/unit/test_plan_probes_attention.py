@@ -148,7 +148,9 @@ def test_a_module_with_neither_rope_name_is_the_no_rope_stage():
     bare = SimpleNamespace(q_proj=1, k_proj=1, v_proj=1, o_proj=1)
     got = attention_kind(bare, {}, 0)
     assert got.kind == "staged_gqa" and not got.unsupported
-    assert "rope" in attention_kind(SimpleNamespace(q_proj=1, o_proj=1), {}, 0).unsupported
+    assert (
+        "rope" in attention_kind(SimpleNamespace(q_proj=1, o_proj=1), {}, 0).unsupported
+    )
 
 
 def _gated_qwen35(**extra):

@@ -295,7 +295,11 @@ def check_placement(
             dev = device(p)
         except OSError:
             continue
-        where = "the startup disk" if boot is not None and dev == boot else "an external volume"
+        where = (
+            "the startup disk"
+            if boot is not None and dev == boot
+            else "an external volume"
+        )
         name = f"placement {label}"
         detail = f"{directory} on {where}, {_gib(du.free)} free of {_gib(du.total)}"
         if label == "prefix cache":

@@ -23,7 +23,8 @@ OLD_JSON_FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 OLD_DS_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 
-ROUNDS = 5  # the best of five rounds: host load only ever adds time, so the minimum is the cost of the code
+# the best of five rounds: host load only ever adds time, so the minimum is the cost of the code
+ROUNDS = 5
 
 
 def _per_call(fn, arg, clock=time.process_time, rounds=ROUNDS) -> float:
@@ -42,7 +43,9 @@ def _per_call(fn, arg, clock=time.process_time, rounds=ROUNDS) -> float:
 
 
 def _ratio(fn, make, n: int, clock=time.process_time, rounds=ROUNDS) -> float:
-    return _per_call(fn, make(4 * n), clock, rounds) / _per_call(fn, make(n), clock, rounds)
+    return _per_call(fn, make(4 * n), clock, rounds) / _per_call(
+        fn, make(n), clock, rounds
+    )
 
 
 def _grows_linearly(fn, make, n: int) -> None:
@@ -51,9 +54,17 @@ def _grows_linearly(fn, make, n: int) -> None:
 
 
 def test_think_tag_regex_is_linear_in_a_whitespace_run():
-    _grows_linearly(rp._THINK_OPEN.search, lambda n: "answer <think" + " " * n + "more", 4000)
-    _grows_linearly(rp._THINK_CLOSE.search, lambda n: "answer </think" + " " * n + "more", 4000)
-    _grows_linearly(rp.GenericReasoningParser().parse, lambda n: "answer <think" + " " * n + "more", 4000)
+    _grows_linearly(
+        rp._THINK_OPEN.search, lambda n: "answer <think" + " " * n + "more", 4000
+    )
+    _grows_linearly(
+        rp._THINK_CLOSE.search, lambda n: "answer </think" + " " * n + "more", 4000
+    )
+    _grows_linearly(
+        rp.GenericReasoningParser().parse,
+        lambda n: "answer <think" + " " * n + "more",
+        4000,
+    )
 
 
 def test_extract_thinking_is_linear_in_unclosed_open_tags():
@@ -86,8 +97,13 @@ def _random_strings(pieces, count, seed):
 def test_think_tags_match_the_old_patterns():
     pieces = ["<think", "</think", ">", "/", " ", "\n", "x", "<", "think", "/ ", "> "]
     for text in _random_strings(pieces, 6000, 1):
-        for new, old in ((rp._THINK_OPEN, OLD_THINK_OPEN), (rp._THINK_CLOSE, OLD_THINK_CLOSE)):
-            assert [m.span() for m in new.finditer(text)] == [m.span() for m in old.finditer(text)], text
+        for new, old in (
+            (rp._THINK_OPEN, OLD_THINK_OPEN),
+            (rp._THINK_CLOSE, OLD_THINK_CLOSE),
+        ):
+            assert [m.span() for m in new.finditer(text)] == [
+                m.span() for m in old.finditer(text)
+            ], text
         block = streaming._first_think_block(text)
         m = OLD_THINKING.search(text)
         assert (block is None) == (m is None), text
@@ -140,10 +156,12 @@ def test_best_of_rounds_ignores_a_noisy_round_that_a_single_sample_would_fail():
     make = lambda k: "x" * k  # noqa: E731
     v = _Virtual()
     noisy = _virtual_fn(v, lambda size: 1e-6 * size, n, spikes=[4.45, 4.45])
-    assert _ratio(noisy, make, n, clock=v.clock, rounds=1) >= 12  # the old single-sample form fails on this noise
+    # the old single-sample form fails on this noise
+    assert _ratio(noisy, make, n, clock=v.clock, rounds=1) >= 12
     v = _Virtual()
     noisy = _virtual_fn(v, lambda size: 1e-6 * size, n, spikes=[4.45, 4.45])
-    assert _ratio(noisy, make, n, clock=v.clock, rounds=5) < 12  # the best of five does not
+    # the best of five does not
+    assert _ratio(noisy, make, n, clock=v.clock, rounds=5) < 12
 
 
 def test_best_of_rounds_still_fails_a_real_quadratic_cost():

@@ -190,7 +190,9 @@ def build_settings(
     ]
     return {
         "network": {
-            "allowedDomains": [h for h in (network_allow or []) if valid_host_pattern(h)],
+            "allowedDomains": [
+                h for h in (network_allow or []) if valid_host_pattern(h)
+            ],
             "deniedDomains": [],
             "deniedResolvedAddresses": list(PRIVATE_RANGES),
             "allowLocalBinding": False,

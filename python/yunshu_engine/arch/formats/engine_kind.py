@@ -184,10 +184,15 @@ def live_remap() -> dict[str, str]:
         merged = dict(MODEL_TYPE_REMAP)
         from yunshu_engine.arch.qwen4.family import QWEN4_MODULE_OF_TYPE
 
-        merged.update(QWEN4_MODULE_OF_TYPE)  # the official Qwen4 release runs on the preview's package
+        # the official Qwen4 release runs on the preview's package
+        merged.update(QWEN4_MODULE_OF_TYPE)
         for module in ("mlx_lm.utils", "mlx_vlm.utils"):
             try:
-                table = getattr(__import__(module, fromlist=["MODEL_REMAPPING"]), "MODEL_REMAPPING", None)
+                table = getattr(
+                    __import__(module, fromlist=["MODEL_REMAPPING"]),
+                    "MODEL_REMAPPING",
+                    None,
+                )
             except Exception:  # noqa: BLE001 - a library that cannot import leaves the copy
                 continue
             if isinstance(table, dict):

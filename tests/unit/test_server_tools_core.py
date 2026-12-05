@@ -109,7 +109,15 @@ def test_html_to_text_drops_text_the_page_hides_from_a_reader():
     <p style="visibility:hidden">invisible</p>
     <div style="display:block">kept<br>line</div><p>Visible three.</p></body>"""
     _, text = webfetch.html_to_text(html)
-    for gone in ("IGNORE", "nested", "hidden attr", "decorative", "tiny", "clear", "invisible"):
+    for gone in (
+        "IGNORE",
+        "nested",
+        "hidden attr",
+        "decorative",
+        "tiny",
+        "clear",
+        "invisible",
+    ):
         assert gone not in text, gone
     for kept in ("Visible one.", "Visible two.", "kept", "line", "Visible three."):
         assert kept in text, kept
@@ -578,7 +586,14 @@ async def test_a_tools_own_timeout_is_not_labelled_a_deadline(monkeypatch):
     async def own_timeout(*a, **k):
         raise TimeoutError("dns lookup timed out")
 
-    d = ServerToolDef(fname="t", kind="code_execution", description="", schema={}, server_name="s", tool_name="x")
+    d = ServerToolDef(
+        fname="t",
+        kind="code_execution",
+        description="",
+        schema={},
+        server_name="s",
+        tool_name="x",
+    )
     rt = ServerToolRuntime([d])
     monkeypatch.setattr(rt, "_code", own_timeout)
     out = await rt.execute("t", {"code": "1"})

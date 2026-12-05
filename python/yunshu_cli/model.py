@@ -146,7 +146,11 @@ def starters():
     for r in rows:
         fits = {True: "yes", False: "no", None: "?"}[r["fits"]]
         table.add_row(
-            r["repo"], r["role"], f"{r['weights_gb']:.1f} GB", f"{r['min_ram_gb']} GB", fits
+            r["repo"],
+            r["role"],
+            f"{r['weights_gb']:.1f} GB",
+            f"{r['min_ram_gb']} GB",
+            fits,
         )
     console.print(table)
     console.print("[dim]Download one with: yunshu pull <model>[/]")
@@ -156,7 +160,11 @@ def _download_failure(repo_id: str, exc: Exception) -> str:
     """One readable line for a failed download: the Hub's own text is a multi-line request dump with a request id."""
     name = type(exc).__name__
     text = str(exc)
-    if name == "RepositoryNotFoundError" or "Repository Not Found" in text or "404" in text:
+    if (
+        name == "RepositoryNotFoundError"
+        or "Repository Not Found" in text
+        or "404" in text
+    ):
         why = (
             f"{repo_id} was not found on the Hugging Face Hub. Check the spelling (`org/name`); for a private "
             "or gated repository, run `hf auth login` or set HF_TOKEN."
@@ -166,7 +174,10 @@ def _download_failure(repo_id: str, exc: Exception) -> str:
             f"{repo_id} is gated or needs permission. Accept its terms on huggingface.co, then run "
             "`hf auth login` or set HF_TOKEN."
         )
-    elif name in ("LocalEntryNotFoundError", "ConnectError", "ConnectionError") or "connect" in text.lower():
+    elif (
+        name in ("LocalEntryNotFoundError", "ConnectError", "ConnectionError")
+        or "connect" in text.lower()
+    ):
         why = "the Hugging Face Hub is unreachable. Check the network (or set YUNSHU_HF_ENDPOINT for a mirror) and run the same command again to resume."
     elif "No space left" in text:
         why = "the disk is full. Free space or use `--dir <other disk>`, then run the same command again to resume."

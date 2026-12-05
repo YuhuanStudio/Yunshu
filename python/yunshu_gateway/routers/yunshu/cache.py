@@ -45,7 +45,10 @@ async def _cache_data(
                 models.append(model)
                 entries.extend({"model": model, **row} for row in snap["entries"])
                 events.extend({"model": model, **row} for row in snap["events"])
-        entries.sort(key=lambda row: (row["model"], row.get("tier", ""), row.get("id", "")))  # a stable order, so pages do not skip or repeat rows
+        # a stable order, so pages do not skip or repeat rows
+        entries.sort(
+            key=lambda row: (row["model"], row.get("tier", ""), row.get("id", ""))
+        )
         return {
             "object": "yunshu.cache",
             "data": entries[offset : offset + limit],

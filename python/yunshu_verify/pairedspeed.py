@@ -36,8 +36,10 @@ from . import tokensize
 from .executors.identity import facts, notes_text
 
 TOL_PCT = 2.0  # a candidate may be this much worse (percent) and still pass
-SMALL_N = 8  # fewer pairs (or arm swaps) than this cannot FAIL a 2% bound on their own: a t interval of 3 pairs called an identical Flash-Next tree +5.7% worse (fv2-aa-fn-1202, ttft_warm@32k)
-SMALL_N_EFFECT_PCT = 5.0  # ... unless the whole interval also clears this much: a few pairs still convict a large effect (a 32K prefill that got 20% slower), never a 2% one
+# fewer pairs (or arm swaps) than this cannot FAIL a 2% bound on their own: a t interval of 3 pairs called an identical Flash-Next tree +5.7% worse (fv2-aa-fn-1202, ttft_warm@32k)
+SMALL_N = 8
+# ... unless the whole interval also clears this much: a few pairs still convict a large effect (a 32K prefill that got 20% slower), never a 2% one
+SMALL_N_EFFECT_PCT = 5.0
 MIN_PAIRS = 10  # no decision before this many paired blocks
 MIN_GROUPS = 4  # ... or, with one arm resident at a time, this many arm swaps
 CHECK_EVERY = 4  # blocks between interval checks
@@ -47,9 +49,11 @@ DRIFT_MIN_N = 5  # samples of one residency needed to judge a trend
 HALF_MIN = (
     4  # pairs each half-way residency needs before the halves replace the whole series
 )
-RESIDENCIES = 4  # server residencies per arm in a resident run: the load order alternates, and their medians are the clusters of the interval
+# server residencies per arm in a resident run: the load order alternates, and their medians are the clusters of the interval
+RESIDENCIES = 4
 RES_MIN = 2  # pairs a residency needs to count as one cluster (4 or more residencies)
-T_CRIT = {  # two-sided Student t, df 1..9 (a cluster-robust interval over K residencies has K-1 df)
+# two-sided Student t, df 1..9 (a cluster-robust interval over K residencies has K-1 df)
+T_CRIT = {
     0.95: (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262),
     0.99: (63.657, 9.925, 5.841, 4.604, 4.032, 3.707, 3.499, 3.355, 3.250),
 }
@@ -58,13 +62,20 @@ DRIFT_GROWTH_PCT = (
     25.0  # and the later half's median differs from the earlier half's by this much
 )
 BUDGET_S = 780.0
-WARM_LONG_MAX_PAIRS = 24  # long warm cells: 1202 gemma ttft_warm@32k had a per-pair sd of ~3.8% (MDE +-3.43% at 7 pairs), so a 2% bound needs ~21 pairs; a pair is ~1 s of replays, never a prefill (the cold cell is capped at 5)
-WARM_TAIL_MAX = 256  # a warm replay may prefill at most this many prompt tokens again (full hits seen: 8128 of 8160, 32767 of 32768; the partial one: 30720 of 32768 = a 2048 tail)
-PREFIX_MAX_PAIRS = 240  # ttft_prefix@8k: per-pair spread 3.6% (27B) / 4.6% (Flash-Next) on recorded A/As; the 2% tolerance needs ~80 / ~250 pairs, and a pair is ~0.6 s, so 40 pairs left both INCONCLUSIVE at the cap
-DECODE_PAIRS_ALT = 180  # decode samples per cell when one arm is resident at a time: a swap takes 6 samples (chunk), so 60 samples were 10 groups (MDE 2-4%) against 48-52 pairs of a resident run
-BUDGET_ALTERNATING_S = 3000.0  # one arm resident at a time: every swap is a model load (and the larger decode cap needs the time)
-PREFIX_MIN_TOKENS = 3072  # the 2048-token checkpoint grid: a prefix shorter than 2 grid steps is not reusable (identity.LONG_PREFIX, 240 facts, is about 3.4k tokens)
-ABS_FLOOR_MS = 0.5  # a time metric whose median moved by less than this is timer granularity, never a regression
+# long warm cells: 1202 gemma ttft_warm@32k had a per-pair sd of ~3.8% (MDE +-3.43% at 7 pairs), so a 2% bound needs ~21 pairs; a pair is ~1 s of replays, never a prefill (the cold cell is capped at 5)
+WARM_LONG_MAX_PAIRS = 24
+# a warm replay may prefill at most this many prompt tokens again (full hits seen: 8128 of 8160, 32767 of 32768; the partial one: 30720 of 32768 = a 2048 tail)
+WARM_TAIL_MAX = 256
+# ttft_prefix@8k: per-pair spread 3.6% (27B) / 4.6% (Flash-Next) on recorded A/As; the 2% tolerance needs ~80 / ~250 pairs, and a pair is ~0.6 s, so 40 pairs left both INCONCLUSIVE at the cap
+PREFIX_MAX_PAIRS = 240
+# decode samples per cell when one arm is resident at a time: a swap takes 6 samples (chunk), so 60 samples were 10 groups (MDE 2-4%) against 48-52 pairs of a resident run
+DECODE_PAIRS_ALT = 180
+# one arm resident at a time: every swap is a model load (and the larger decode cap needs the time)
+BUDGET_ALTERNATING_S = 3000.0
+# the 2048-token checkpoint grid: a prefix shorter than 2 grid steps is not reusable (identity.LONG_PREFIX, 240 facts, is about 3.4k tokens)
+PREFIX_MIN_TOKENS = 3072
+# a time metric whose median moved by less than this is timer granularity, never a regression
+ABS_FLOOR_MS = 0.5
 # A warm TTFT is a few tens of ms (27B at 8K: 13 ms server total, 6-8 ms of it the CPU-side cache lookup, 3-7 ms wait_first), so a percent interval
 # is dominated by process / machine level noise: the b42 shared-nonce A/As of the same commit on both arms had warm@8k levels moving 17 -> 27 ms and one arm
 # 7 ms above the other for ten blocks (MDE 34 % = 7.8 ms), warm@1k +-0.5 ms. A warm cell therefore also judges against this absolute floor: a median move
@@ -79,31 +90,42 @@ HEADERS = {
 DEFAULT_TOKENS = (
     1024,
     8192,
-)  # the TTFT sizes when --ctx is not given (the old 70 and 560 facts at about 14.6 tokens each)
-LONG_DEFAULT_TOKENS = 32768  # the long cell every default speed plan carries (long-requests-first): `ab --short` drops it and the verdict says "short-only"
+    # the TTFT sizes when --ctx is not given (the old 70 and 560 facts at about 14.6 tokens each)
+)
+# the long cell every default speed plan carries (long-requests-first): `ab --short` drops it and the verdict says "short-only"
+LONG_DEFAULT_TOKENS = 32768
 TTFT_KINDS = ("ttft_cold", "ttft_warm", "ttft_prefix")
-DECODE_CTX_KIND = "decode_ctx"  # decode tokens/s of one stream from a warm prompt of ``size`` tokens (decode at 32K context)
-CONC_KIND = "conc_decode"  # tag = the number of simultaneous streams: warm prompts of ``size`` tokens decoding together, per-stream tokens/s
-CONC_SIZE = 8192  # decode under concurrency does not need a cold 32K prefill per sample (190 s, ten pairs would be an hour): the prompts are warm, the streams really overlap
+# decode tokens/s of one stream from a warm prompt of ``size`` tokens (decode at 32K context)
+DECODE_CTX_KIND = "decode_ctx"
+# tag = the number of simultaneous streams: warm prompts of ``size`` tokens decoding together, per-stream tokens/s
+CONC_KIND = "conc_decode"
+# decode under concurrency does not need a cold 32K prefill per sample (190 s, ten pairs would be an hour): the prompts are warm, the streams really overlap
+CONC_SIZE = 8192
 CONC_STREAMS = (1, 2)
 # a bare notes prompt is answered in ~28 tokens, and Qwen3-Omni-Instruct answered even "write a long story" over 32K of notes in 1-3 tokens: the stream must run the whole decode window, and it must do so by its own
 # length. The engine's min_tokens would force it, but a request with min_tokens runs its row un-pipelined ("row not pipelined: processors", 0 pipelined steps): a rate measured there is not what a user gets.
 # A numbered list of 150 items, each a sentence of its own, is about 5000 tokens of natural reply.
 CONC_ASK = "\nWrite a numbered list of 150 items. Item k restates the k-th note above in one full sentence and adds one new related detail. Do not stop before item 150."
-CONC_MIN_OVERLAP = 0.5  # of the shorter stream's wall time the streams must have run together (else the sample measured two solo runs)
-LONG_TOKENS = 32768  # a prompt this long is a long-context workload: a cold prefill is minutes (27B 128K: 189 s), so pair counts and chunks shrink
-LONG_MIN_PAIRS = 4  # the decision floor of a long workload (a prefill is near-deterministic; ten pairs of 128K would be an hour)
+# of the shorter stream's wall time the streams must have run together (else the sample measured two solo runs)
+CONC_MIN_OVERLAP = 0.5
+# a prompt this long is a long-context workload: a cold prefill is minutes (27B 128K: 189 s), so pair counts and chunks shrink
+LONG_TOKENS = 32768
+# the decision floor of a long workload (a prefill is near-deterministic; ten pairs of 128K would be an hour)
+LONG_MIN_PAIRS = 4
 LONG_MAX_PAIRS = 5
 LONG_CHUNK = (
     2  # blocks per arm residency when only one arm fits (each swap is a model load)
 )
-HEARTBEAT_S = 30.0  # a request in flight emits a heartbeat this often (one mechanism for every long request: gpuq's stall clock, the events file)
+# a request in flight emits a heartbeat this often (one mechanism for every long request: gpuq's stall clock, the events file)
+HEARTBEAT_S = 30.0
 TIMEOUT_BASE_S = 300.0
-TIMEOUT_S_PER_TOKEN = 0.012  # about 8x the measured 27B cold prefill (1.5 ms/token), so a slow machine is not a timeout but a hang is
+# about 8x the measured 27B cold prefill (1.5 ms/token), so a slow machine is not a timeout but a hang is
+TIMEOUT_S_PER_TOKEN = 0.012
 PREFILL_S_PER_TOKEN = (
     0.0015  # measured 27B cold prefill (189 s at 128K): sizes the budget of a long run
 )
-DECODE_CTX_S = 30.0  # one decode_ctx sample on a warm long prompt (160 tokens at 10-30 tok/s plus the warm-up repeat)
+# one decode_ctx sample on a warm long prompt (160 tokens at 10-30 tok/s plus the warm-up repeat)
+DECODE_CTX_S = 30.0
 LOAD_S = 300.0  # one server start (a 27B load plus warm-up)
 
 
@@ -125,7 +147,8 @@ class Workload:
     size: int = 0
     max_pairs: int = 60
     tag: str = ""  # decode: a key of PROMPTS
-    min_pairs: int = 0  # 0: the default rule (``min_n``); a number: this many pairs before a decision (``--long-pairs``: the public bar's 10 on a long cell)
+    # 0: the default rule (``min_n``); a number: this many pairs before a decision (``--long-pairs``: the public bar's 10 on a long cell)
+    min_pairs: int = 0
 
     @property
     def name(self) -> str:
@@ -152,7 +175,8 @@ class Workload:
         return self.kind in ("decode", CONC_KIND, DECODE_CTX_KIND)
 
 
-AGENT_BODIES_ENV = "VERIFY_AGENT_BODIES"  # a directory of recorded agent request bodies (Chat Completions JSON), e.g. from agentbench
+# a directory of recorded agent request bodies (Chat Completions JSON), e.g. from agentbench
+AGENT_BODIES_ENV = "VERIFY_AGENT_BODIES"
 
 
 def agent_bodies(directory: str | os.PathLike | None = None) -> dict[str, dict]:
@@ -203,12 +227,18 @@ WARM_KINDS = frozenset(
 STOPS_AFTER_LONG_PROMPT_WHY = "the model ends its reply after 4-5 tokens behind a ~30K prompt on every engine (catalog trait stops_after_long_prompt): no decode rate at long context can be measured"
 
 
-def split_long_decode(workloads: list[dict], traits: Iterable[str]) -> tuple[list[dict], dict[str, str]]:
+def split_long_decode(
+    workloads: list[dict], traits: Iterable[str]
+) -> tuple[list[dict], dict[str, str]]:
     """``(kept, {cell: reason})``: the decode-at-context cells of a model with the ``stops_after_long_prompt`` trait are not applicable (the cell would end INFRA "too few tokens" every time)."""
     if "stops_after_long_prompt" not in set(traits):
         return workloads, {}
     kept = [w for w in workloads if w.get("kind") != DECODE_CTX_KIND]
-    return kept, {Workload(**w).name: STOPS_AFTER_LONG_PROMPT_WHY for w in workloads if w.get("kind") == DECODE_CTX_KIND}
+    return kept, {
+        Workload(**w).name: STOPS_AFTER_LONG_PROMPT_WHY
+        for w in workloads
+        if w.get("kind") == DECODE_CTX_KIND
+    }
 
 
 def split_warm(
@@ -240,7 +270,9 @@ def check_workloads(workloads: Iterable[dict]) -> None:
             )
 
 
-def fit_sizes(sizes: list[int], window: int | None, gen: int = 160, margin: int = 512) -> tuple[list[int], list[int]]:
+def fit_sizes(
+    sizes: list[int], window: int | None, gen: int = 160, margin: int = 512
+) -> tuple[list[int], list[int]]:
     """``(kept, dropped)`` of the TTFT / decode-at-context / prefix + tail sizes for a model window: a size fits when the prompt, its generation and the margin do.
     The smallest size is always kept; an unknown window drops nothing."""
     if not window:
@@ -251,11 +283,14 @@ def fit_sizes(sizes: list[int], window: int | None, gen: int = 160, margin: int 
     return kept, [s for s in sizes if s not in kept]
 
 
-RESIDENCY_BLOCK = 8  # samples per cell per arm in one residency of the many-residencies profile
-RESIDENCY_MIN = 8  # fewest residencies the profile plans (an even count: the load order alternates)
+# samples per cell per arm in one residency of the many-residencies profile
+RESIDENCY_BLOCK = 8
+# fewest residencies the profile plans (an even count: the load order alternates)
+RESIDENCY_MIN = 8
 RESIDENCY_MAX = 80
 RESIDENCY_BUDGET_CAP_S = 3600.0  # the profile's default budget: an hour
-RESIDENCY_PRIOR_SIGMA = 8.0  # percent: the sd of the residency-pair deltas of Qwen3-Omni (27B: 0.5, the streamed giants not measured)
+# percent: the sd of the residency-pair deltas of Qwen3-Omni (27B: 0.5, the streamed giants not measured)
+RESIDENCY_PRIOR_SIGMA = 8.0
 RESIDENCY_LOAD_S = 40.0  # restart of both arms when the model has no history
 
 
@@ -264,7 +299,9 @@ def history_residency_sigma(ab_root: Path, model_id: str) -> dict[str, dict]:
     runs, with the number of residencies: the process-to-process variance that a count of samples cannot average away. Only runs with at least four residencies
     count (the cluster estimator's unit)."""
     deltas: dict[str, list[float]] = {}
-    for d in sorted(Path(ab_root).glob("*/verdict.json")) if Path(ab_root).is_dir() else []:
+    for d in (
+        sorted(Path(ab_root).glob("*/verdict.json")) if Path(ab_root).is_dir() else []
+    ):
         try:
             if json.loads(d.read_text()).get("model") != model_id:
                 continue
@@ -280,24 +317,43 @@ def history_residency_sigma(ab_root: Path, model_id: str) -> dict[str, dict]:
             per: dict[str, dict[int, tuple[list[float], list[float]]]] = {}
             for e in evs:
                 if e.get("t") == "pair" and e.get("base") and e.get("cand"):
-                    bc = per.setdefault(e["workload"], {}).setdefault(int(e.get("residency") or 0), ([], []))
+                    bc = per.setdefault(e["workload"], {}).setdefault(
+                        int(e.get("residency") or 0), ([], [])
+                    )
                     bc[0].append(float(e["base"]))
                     bc[1].append(float(e["cand"]))
             for w, by in per.items():
-                good = [(statistics.median(c) / statistics.median(b) - 1.0) * 100.0 for b, c in by.values() if len(b) >= 3]
+                good = [
+                    (statistics.median(c) / statistics.median(b) - 1.0) * 100.0
+                    for b, c in by.values()
+                    if len(b) >= 3
+                ]
                 if len(good) >= 4:
                     deltas.setdefault(w, []).extend(good)
-    return {w: {"sigma_pct": statistics.stdev(v), "n": len(v)} for w, v in deltas.items() if len(v) >= 4}
+    return {
+        w: {"sigma_pct": statistics.stdev(v), "n": len(v)}
+        for w, v in deltas.items()
+        if len(v) >= 4
+    }
 
 
-def residency_plan(history: dict[str, dict], sigma: dict[str, dict], tol_pct: float, *, allow_underpowered: bool = False, sizes: list[int] | None = None) -> dict:
+def residency_plan(
+    history: dict[str, dict],
+    sigma: dict[str, dict],
+    tol_pct: float,
+    *,
+    allow_underpowered: bool = False,
+    sizes: list[int] | None = None,
+) -> dict:
     """The many-residencies profile for a model whose speed level differs from one server process to the next (Qwen3-Omni: residency medians 78.6-93.6 tok/s on one
     tree, pair deltas -16..+17%, sd about 8% against 0.5% for the 27B): the interval counts PROCESSES, so the only lever is the number of residencies. Both arms
     restart every residency (the load order alternates), ``RESIDENCY_BLOCK`` samples of each cell per arm in between; the half width is t(R-1) * sd / sqrt(R). ``residencies``
     is the smallest even count within the tolerance; when that needs more than ``RESIDENCY_BUDGET_CAP_S`` the plan is ``underpowered`` (refused unless
     ``allow_underpowered``, then the count the cap affords) and the plan line states the MDE it can reach. Returns the workloads, residencies, budget, MDE and line."""
     sizes = sizes or [8192]
-    cells = [("decode", "prose", 0), ("decode", "code", 0)] + [("ttft_warm", "", s) for s in sizes if s < LONG_TOKENS]
+    cells = [("decode", "prose", 0), ("decode", "code", 0)] + [
+        ("ttft_warm", "", s) for s in sizes if s < LONG_TOKENS
+    ]
     k = RESIDENCY_BLOCK
     load_s = (history.get("_load_s") or {}).get("wall_s", RESIDENCY_LOAD_S)
     info = []
@@ -321,22 +377,43 @@ def residency_plan(history: dict[str, dict], sigma: dict[str, dict], tol_pct: fl
     def worst(r: int) -> float:
         return max(mde(r, sg) for _, _, sg in info)
 
-    cap_r = max(RESIDENCY_MIN, min(RESIDENCY_MAX, int(RESIDENCY_BUDGET_CAP_S / (1.2 * per_residency())) // 2 * 2))
-    need = next((r for r in range(RESIDENCY_MIN, RESIDENCY_MAX + 1, 2) if worst(r) <= tol_pct), None)
+    cap_r = max(
+        RESIDENCY_MIN,
+        min(
+            RESIDENCY_MAX,
+            int(RESIDENCY_BUDGET_CAP_S / (1.2 * per_residency())) // 2 * 2,
+        ),
+    )
+    need = next(
+        (r for r in range(RESIDENCY_MIN, RESIDENCY_MAX + 1, 2) if worst(r) <= tol_pct),
+        None,
+    )
     underpowered = need is None or need > cap_r
     residencies = cap_r if underpowered else cast(int, need)
     budget = round(1.2 * residencies * per_residency() + 120)
     mdes = {w.name: round(mde(residencies, sg), 2) for w, _, sg in info}
     line = (
         f"many-residencies profile: cells {', '.join(w.name for w, _, _ in info)}; {residencies} residencies (both arms restarted each, {k} samples/cell/arm), budget {budget / 60:.0f} min; "
-        + "expected MDE " + ", ".join(f"{n} +-{m:.1f}%" for n, m in mdes.items())
+        + "expected MDE "
+        + ", ".join(f"{n} +-{m:.1f}%" for n, m in mdes.items())
         + f" (tolerance {tol_pct:g}%"
-        + (f"; NOT reachable within {RESIDENCY_BUDGET_CAP_S / 3600:g} h: underpowered" if underpowered else "")
-        + (f"; no history for {', '.join(prior)}: prior process sigma {RESIDENCY_PRIOR_SIGMA:g}%" if prior else "; process sigma from the model's own earlier runs")
+        + (
+            f"; NOT reachable within {RESIDENCY_BUDGET_CAP_S / 3600:g} h: underpowered"
+            if underpowered
+            else ""
+        )
+        + (
+            f"; no history for {', '.join(prior)}: prior process sigma {RESIDENCY_PRIOR_SIGMA:g}%"
+            if prior
+            else "; process sigma from the model's own earlier runs"
+        )
         + ")"
     )
     return {
-        "workloads": [Workload(w.kind, w.size, residencies * k, tag=w.tag).__dict__ for w, _, _ in info],
+        "workloads": [
+            Workload(w.kind, w.size, residencies * k, tag=w.tag).__dict__
+            for w, _, _ in info
+        ],
         "residencies": residencies,
         "budget_s": budget,
         "expected_mde": mdes,
@@ -346,14 +423,18 @@ def residency_plan(history: dict[str, dict], sigma: dict[str, dict], tol_pct: fl
     }
 
 
-STREAM_BLOCK = 8  # samples per cell per arm in one residency block of the streamed profile
-STREAM_GROUPS_RUN = 6  # groups (a base block and a cand block each) of a run that accepts its MDE (--allow-underpowered)
+# samples per cell per arm in one residency block of the streamed profile
+STREAM_BLOCK = 8
+# groups (a base block and a cand block each) of a run that accepts its MDE (--allow-underpowered)
+STREAM_GROUPS_RUN = 6
 STREAM_MIN_GROUPS = 4
 STREAM_MAX_GROUPS = 16
 STREAM_BUDGET_CAP_S = 7200.0  # the longest job the profile plans (two hours)
-STREAM_PRIOR = {"decode": (24.0, 7.0), "ttft": (21.0, 3.0)}  # (seconds per sample, CV %) when the model has no history: measured GLM-5.3, the slower of the two
+# (seconds per sample, CV %) when the model has no history: measured GLM-5.3, the slower of the two
+STREAM_PRIOR = {"decode": (24.0, 7.0), "ttft": (21.0, 3.0)}
 STREAM_PRIOR_LOAD_S = 45.0
-STREAM_TTFT_DECIDES_AFTER = 2  # groups: a cold TTFT cell (CV about 2%) is decided early and drops out
+# groups: a cold TTFT cell (CV about 2%) is decided early and drops out
+STREAM_TTFT_DECIDES_AFTER = 2
 
 
 def history_costs(ab_root: Path, model_id: str) -> dict[str, dict]:
@@ -365,7 +446,9 @@ def history_costs(ab_root: Path, model_id: str) -> dict[str, dict]:
     walls: dict[str, list[float]] = {}
     deltas: dict[str, list[float]] = {}
     loads: list[float] = []
-    for d in sorted(Path(ab_root).glob("*/verdict.json")) if Path(ab_root).is_dir() else []:
+    for d in (
+        sorted(Path(ab_root).glob("*/verdict.json")) if Path(ab_root).is_dir() else []
+    ):
         try:
             if json.loads(d.read_text()).get("model") != model_id:
                 continue
@@ -376,32 +459,64 @@ def history_costs(ab_root: Path, model_id: str) -> dict[str, dict]:
                 evs = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
             except (OSError, ValueError):
                 continue
-            chunk = next((int(e["chunk"]) for e in evs if e.get("t") == "plan" and e.get("chunk")), 1)
+            chunk = next(
+                (
+                    int(e["chunk"])
+                    for e in evs
+                    if e.get("t") == "plan" and e.get("chunk")
+                ),
+                1,
+            )
             per: dict[str, list[dict]] = {}
             for e in evs:
-                if e.get("t") == "pair" and e.get("base") is not None and e.get("cand") is not None and e.get("wall_base_ms"):
+                if (
+                    e.get("t") == "pair"
+                    and e.get("base") is not None
+                    and e.get("cand") is not None
+                    and e.get("wall_base_ms")
+                ):
                     per.setdefault(e["workload"], []).append(e)
                 elif e.get("t") == "arm" and e.get("load_s"):
                     loads.append(float(e["load_s"]))
             for w, rows in per.items():
-                walls.setdefault(w, []).extend(float(r["wall_base_ms"]) / 1000.0 for r in rows)
-                if chunk > 1:  # blocks of ``chunk`` consecutive samples are one residency
+                walls.setdefault(w, []).extend(
+                    float(r["wall_base_ms"]) / 1000.0 for r in rows
+                )
+                # blocks of ``chunk`` consecutive samples are one residency
+                if chunk > 1:
                     for i in range(0, len(rows) - chunk + 1, chunk):
                         blk = rows[i : i + chunk]
                         b = [float(r["base"]) for r in blk]
                         c = [float(r["cand"]) for r in blk]
                         if statistics.mean(b) > 0 and len(b) >= 3:
-                            cvs.setdefault(w, []).append(100.0 * statistics.pstdev(b) / statistics.mean(b))
-                            if chunk == STREAM_BLOCK:  # only the streamed profile's own blocks (ABBA, the first-loaded arm's cold start cancels): the single-swap runs before it
+                            cvs.setdefault(w, []).append(
+                                100.0 * statistics.pstdev(b) / statistics.mean(b)
+                            )
+                            # only the streamed profile's own blocks (ABBA, the first-loaded arm's cold start cancels): the single-swap runs before it
+                            if chunk == STREAM_BLOCK:
                                 # read +7-9% in the first block of every job, a bias the alternating order removes, not a spread to plan for
-                                deltas.setdefault(w, []).append(100.0 * (statistics.median(c) / statistics.median(b) - 1.0))
+                                deltas.setdefault(w, []).append(
+                                    100.0
+                                    * (
+                                        statistics.median(c) / statistics.median(b)
+                                        - 1.0
+                                    )
+                                )
     out: dict[str, dict] = {}
     for w, c in cvs.items():
-        out[w] = {"wall_s": statistics.median(walls[w]), "cv_pct": statistics.median(c), "n": len(c) * chunk}
+        out[w] = {
+            "wall_s": statistics.median(walls[w]),
+            "cv_pct": statistics.median(c),
+            "n": len(c) * chunk,
+        }
         if len(deltas.get(w, [])) >= 5:  # a few block deltas are no spread estimate
             out[w]["sigma_g_pct"] = statistics.stdev(deltas[w])
     if loads:
-        out["_load_s"] = {"wall_s": statistics.median(loads), "cv_pct": 0.0, "n": len(loads)}
+        out["_load_s"] = {
+            "wall_s": statistics.median(loads),
+            "cv_pct": 0.0,
+            "n": len(loads),
+        }
     return out
 
 
@@ -410,20 +525,32 @@ def mde_pct(cv_pct: float, n_per_arm: int) -> float:
     return cast(float, 1.96 * cv_pct * (2.0 / max(1, n_per_arm)) ** 0.5)
 
 
-def streamed_plan(history: dict[str, dict], tol_pct: float, sizes: list[int], *, allow_underpowered: bool = False) -> dict:
+def streamed_plan(
+    history: dict[str, dict],
+    tol_pct: float,
+    sizes: list[int],
+    *,
+    allow_underpowered: bool = False,
+) -> dict:
     """The streamed-giant profile (a 100+ GB expert-streamed checkpoint: one sample is 15-45 s, one arm swap about 40 s; the generic protocol fitted ONE group in
     its 1800 s budget and ended every cell 'time budget' after 1 pair). Cells: decode prose and code (code is where draft acceptance differs most) and the cold
     1K TTFT; zh and cold 8K only through ``--ctx``. Blocks of ``STREAM_BLOCK`` samples per cell per arm, one load per arm per block, the arm order alternating
     (A B | B A: the resident arm stays resident), cells that decided drop out. ``groups`` is the smallest count whose expected MDE is within the tolerance;
     when that needs more than ``STREAM_BUDGET_CAP_S`` the plan is ``underpowered``: refused unless ``allow_underpowered``, then ``STREAM_GROUPS_RUN`` groups
     and the plan line states the MDE it can reach. Returns workloads (dicts), chunk, budget_s, groups, per-cell expected MDE at that count and the line."""
-    cells = [("decode", "prose", 0), ("decode", "code", 0)] + [("ttft_cold", "", s) for s in sizes if s < LONG_TOKENS]
+    cells = [("decode", "prose", 0), ("decode", "code", 0)] + [
+        ("ttft_cold", "", s) for s in sizes if s < LONG_TOKENS
+    ]
     prior_from = []
     info = []
     for kind, tag, size in cells:
         w = Workload(kind, size, 1, tag=tag)
         h = history.get(w.name)
-        wall, cv = (h["wall_s"], h["cv_pct"]) if h else STREAM_PRIOR["decode" if kind == "decode" else "ttft"]
+        wall, cv = (
+            (h["wall_s"], h["cv_pct"])
+            if h
+            else STREAM_PRIOR["decode" if kind == "decode" else "ttft"]
+        )
         if not h:
             prior_from.append(w.name)
         info.append((w, wall, max(cv, 0.5), (h or {}).get("sigma_g_pct")))
@@ -433,7 +560,11 @@ def streamed_plan(history: dict[str, dict], tol_pct: float, sizes: list[int], *,
     def cost(groups: int) -> float:
         total = 0.0
         for g in range(groups):
-            alive = [wall for w, wall, _, _ in info if w.kind == "decode" or g < STREAM_TTFT_DECIDES_AFTER]
+            alive = [
+                wall
+                for w, wall, _, _ in info
+                if w.kind == "decode" or g < STREAM_TTFT_DECIDES_AFTER
+            ]
             total += 2 * k * sum(alive) + 2 * load_s
         return total
 
@@ -444,9 +575,18 @@ def streamed_plan(history: dict[str, dict], tol_pct: float, sizes: list[int], *,
         return max(m, 1.96 * sg / groups**0.5) if sg else m
 
     def worst(groups: int) -> float:
-        return max(cell_mde(cv, sg, groups) for w, _, cv, sg in info if w.kind == "decode")
+        return max(
+            cell_mde(cv, sg, groups) for w, _, cv, sg in info if w.kind == "decode"
+        )
 
-    need = next((g for g in range(STREAM_MIN_GROUPS, STREAM_MAX_GROUPS + 1) if worst(g) <= tol_pct), None)
+    need = next(
+        (
+            g
+            for g in range(STREAM_MIN_GROUPS, STREAM_MAX_GROUPS + 1)
+            if worst(g) <= tol_pct
+        ),
+        None,
+    )
     capped = need is not None and 1.25 * cost(need) + 120 <= STREAM_BUDGET_CAP_S
     underpowered = not capped
     groups = cast(int, need) if capped else STREAM_GROUPS_RUN
@@ -454,14 +594,26 @@ def streamed_plan(history: dict[str, dict], tol_pct: float, sizes: list[int], *,
     mdes = {w.name: round(cell_mde(cv, sg, groups), 2) for w, _, cv, sg in info}
     line = (
         f"streamed profile: cells {', '.join(w.name for w, _, _, _ in info)}; {k} samples/block, {groups} groups, budget {budget / 60:.0f} min; "
-        + "expected MDE " + ", ".join(f"{n} +-{m:.1f}%" for n, m in mdes.items())
+        + "expected MDE "
+        + ", ".join(f"{n} +-{m:.1f}%" for n, m in mdes.items())
         + f" (tolerance {tol_pct:g}%"
-        + (f"; NOT reachable within {STREAM_BUDGET_CAP_S / 3600:g} h: underpowered" if underpowered else "")
-        + (f"; no history for {', '.join(prior_from)}: prior sigma" if prior_from else "; sigma from the model's own earlier runs")
+        + (
+            f"; NOT reachable within {STREAM_BUDGET_CAP_S / 3600:g} h: underpowered"
+            if underpowered
+            else ""
+        )
+        + (
+            f"; no history for {', '.join(prior_from)}: prior sigma"
+            if prior_from
+            else "; sigma from the model's own earlier runs"
+        )
         + ")"
     )
     return {
-        "workloads": [Workload(w.kind, w.size, groups * k, tag=w.tag).__dict__ for w, _, _, _ in info],
+        "workloads": [
+            Workload(w.kind, w.size, groups * k, tag=w.tag).__dict__
+            for w, _, _, _ in info
+        ],
         "chunk": k,
         "groups": groups,
         "budget_s": round(budget),
@@ -499,11 +651,13 @@ def plan_long(sizes: Iterable[int], resident: bool, pairs: int = 0) -> dict:
 class _Beat:
     emit: Callable[[dict], None] | None = None
     deadline: float | None = (
-        None  # time.monotonic() at which the queue's job timeout stops the worker (minus DEADLINE_MARGIN_S)
+        # time.monotonic() at which the queue's job timeout stops the worker (minus DEADLINE_MARGIN_S)
+        None
     )
 
 
-DEADLINE_MARGIN_S = 45.0  # the worker ends itself this long before gpuq would (a clean exit with its partial pairs, not a SIGINT on a socket)
+# the worker ends itself this long before gpuq would (a clean exit with its partial pairs, not a SIGINT on a socket)
+DEADLINE_MARGIN_S = 45.0
 
 
 class DeadlineExceeded(Exception):  # noqa: N818
@@ -628,13 +782,22 @@ class TooFewTokens(InfraSample):
     """A decode sample the MODEL ended early (Qwen3-Omni answers a ~30K prompt in 4-5 tokens on every engine): "too few tokens: model stopped", not a measurement."""
 
 
-PIPE_STATS: list[tuple[str, dict]] = []  # every Sampler's (arm, counts) of this worker: the result event sums them per arm
+# every Sampler's (arm, counts) of this worker: the result event sums them per arm
+PIPE_STATS: list[tuple[str, dict]] = []
 
 
 def pipe_summary() -> dict[str, dict]:
     out: dict[str, dict] = {}
     for arm, st in PIPE_STATS:
-        o = out.setdefault(arm, {"samples": 0, "pipelined_steps": 0, "decode_steps": 0, "zero_pipelined": 0})
+        o = out.setdefault(
+            arm,
+            {
+                "samples": 0,
+                "pipelined_steps": 0,
+                "decode_steps": 0,
+                "zero_pipelined": 0,
+            },
+        )
         for k, v in st.items():
             o[k] += v
     return out
@@ -642,15 +805,22 @@ def pipe_summary() -> dict[str, dict]:
 
 PLAIN_ROW = re.compile(r"Round driver engaged without drafting")
 IDLE_LINE = re.compile(r"round driver idle: (\d+) decode steps \((\d+) pipelined\)")
-PIPE_MIN_STEPS = 8  # a burst shorter than this has no steady state to pipeline (the first step of every burst is never ahead)
-PIPE_LOG_WAIT_S = 3.0  # the driver logs when it goes idle, which can be just after the response returned
-NOT_PIPELINED_TRAITS = frozenset({"mtp_weights", "dflash", "draft_lm_host"})  # a row that drafts runs rounds, not plain pipelined steps
+# a burst shorter than this has no steady state to pipeline (the first step of every burst is never ahead)
+PIPE_MIN_STEPS = 8
+# the driver logs when it goes idle, which can be just after the response returned
+PIPE_LOG_WAIT_S = 3.0
+# a row that drafts runs rounds, not plain pipelined steps
+NOT_PIPELINED_TRAITS = frozenset({"mtp_weights", "dflash", "draft_lm_host"})
 
 
 def pipelinable(entry: dict | None) -> bool:
     """A plain decode row (no drafter declared by the catalog entry) queues the next step before reading the last one; zero pipelined steps on such a model is a wrong path."""
     e = entry or {}
-    return bool(e) and not e.get("drafter") and not (NOT_PIPELINED_TRAITS & set(e.get("traits", ())))
+    return (
+        bool(e)
+        and not e.get("drafter")
+        and not (NOT_PIPELINED_TRAITS & set(e.get("traits", ())))
+    )
 
 
 def idle_steps(log_text: str) -> list[tuple[int, int]]:
@@ -658,8 +828,10 @@ def idle_steps(log_text: str) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in IDLE_LINE.findall(log_text)]
 
 
-PIECE_TOKENS = 64  # the engine prefills a tail in 64-token pieces: each piece is one pass over the weights (27B: +50 ms)
-PREFIX_TAIL_MARGIN = 32  # tokens left under a prefix cell's target for the warm prompt's own header and the tail
+# the engine prefills a tail in 64-token pieces: each piece is one pass over the weights (27B: +50 ms)
+PIECE_TOKENS = 64
+# tokens left under a prefix cell's target for the warm prompt's own header and the tail
+PREFIX_TAIL_MARGIN = 32
 TAIL_WORDS = ("alpha", "bravo", "cedar", "delta", "ember", "frost", "grove", "haven", "ivory", "jolly", "karma", "lemon", "mango", "noble", "ocean", "piano")  # fmt: skip
 
 
@@ -676,7 +848,9 @@ def prefix_tail(nonce: str, used: set[int] | None = None) -> str:
             if idx not in used:
                 break
         used.add(idx)
-    return " Tail " + " ".join(TAIL_WORDS[(idx >> (4 * i)) % 16] for i in range(3)) + "."
+    return (
+        " Tail " + " ".join(TAIL_WORDS[(idx >> (4 * i)) % 16] for i in range(3)) + "."
+    )
 
 
 def fit_targets(
@@ -737,18 +911,31 @@ def default_workloads(
         cap = (max(LONG_MAX_PAIRS, lp)) if is_long(n) else 0
         if is_long(
             n
-        ):  # decode speed behind a long context: a cold 32K prefill is not needed per sample (the prompt is warm)
+            # decode speed behind a long context: a cold 32K prefill is not needed per sample (the prompt is warm)
+        ):
             out.append(Workload(DECODE_CTX_KIND, n, cap, min_pairs=lp))
         if resident or is_long(n):  # see SWAP_EXCLUDED
-            out.append(Workload("ttft_warm", n, max(WARM_LONG_MAX_PAIRS, lp), min_pairs=lp))
+            out.append(
+                Workload("ttft_warm", n, max(WARM_LONG_MAX_PAIRS, lp), min_pairs=lp)
+            )
         if (
             n >= PREFIX_MIN_TOKENS
-        ):  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
-            out.append(Workload("ttft_prefix", n, max(WARM_LONG_MAX_PAIRS, lp) if is_long(n) else PREFIX_MAX_PAIRS, min_pairs=lp))  # a cached prefix plus a tail is ~0.2 s at 32K: capped like the warm cell, not like the cold prefill
+            # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
+        ):
+            # a cached prefix plus a tail is ~0.2 s at 32K: capped like the warm cell, not like the cold prefill
+            out.append(
+                Workload(
+                    "ttft_prefix",
+                    n,
+                    max(WARM_LONG_MAX_PAIRS, lp) if is_long(n) else PREFIX_MAX_PAIRS,
+                    min_pairs=lp,
+                )
+            )
         out.append(
             Workload("ttft_cold", n, cap or (12 if n <= 2048 else 8), min_pairs=lp)
         )
-    for b in bodies:  # real agent traffic: a recorded request cold (nonce) and its follow-up on a warm prefix
+    # real agent traffic: a recorded request cold (nonce) and its follow-up on a warm prefix
+    for b in bodies:
         out += [
             Workload("agentic_cold", 0, 8, tag=b),
             Workload("agentic_warm", 0, 30, tag=b),
@@ -761,7 +948,8 @@ def deltas_pct(base: list[float], cand: list[float]) -> list[float]:
     return [(c / b - 1.0) * 100.0 for b, c in zip(base, cand, strict=True) if b > 0]
 
 
-EXACT_BELOW = 8  # a percentile bootstrap of the median under-covers at a handful of samples (n=4 spans about 87 %): below this the order-statistic interval is used
+# a percentile bootstrap of the median under-covers at a handful of samples (n=4 spans about 87 %): below this the order-statistic interval is used
+EXACT_BELOW = 8
 
 
 def exact_median_ci(xs: list[float], conf: float = CONF) -> tuple[float, float]:
@@ -889,7 +1077,9 @@ def _moves_with_base(
     return growth is not None and abs(growth) < 0.5 * abs(finding["growth_pct"])
 
 
-def ratio_growth_pct(base: list[float], cand: list[float], halves: list[list[int]] | None) -> float | None:
+def ratio_growth_pct(
+    base: list[float], cand: list[float], halves: list[list[int]] | None
+) -> float | None:
     """How far the paired ratio cand/base moved from the earlier to the later half of the repeats (median over the residencies), in
     percent; None when no residency has enough pairs to judge. Zero while both arms rise or fall together: the paired delta is a ratio
     of adjacent samples, so a common trend (clocks, thermals, a neighbour) cancels in it and only a trend of ONE arm moves it."""
@@ -1000,7 +1190,8 @@ def summarize(
             "why": "no pairs",
         }
     halves = split_residencies(base, cand, residency) if group <= 1 else None
-    if halves:  # the process bias of the arm that loaded first flips sign between the halves and cancels
+    # the process bias of the arm that loaded first flips sign between the halves and cancels
+    if halves:
         parts = [
             deltas_pct([base[i] for i in ix], [cand[i] for i in ix]) for ix in halves
         ]
@@ -1012,7 +1203,8 @@ def summarize(
         lo, hi = bootstrap_ci(d)
         if (
             3 <= n < 6
-        ):  # a few arm swaps (each one process pair) or a few long pairs (a 32K cold prefill, capped at 5 pairs): a t interval over them, not the unbounded order statistics (fv2-aa-gm-1201: ttft_cold@32k stopped at its 5-pair cap with CI [None, None])
+            # a few arm swaps (each one process pair) or a few long pairs (a 32K cold prefill, capped at 5 pairs): a t interval over them, not the unbounded order statistics (fv2-aa-gm-1201: ttft_cold@32k stopped at its 5-pair cap with CI [None, None])
+        ):
             med = sum(d) / n
             lo, hi = t_interval(d)
     sign = -1.0 if w.higher_is_better else 1.0
@@ -1031,15 +1223,24 @@ def summarize(
     floor_applies = small and half_ms < ABS_FLOOR_MS
     if n < min_n(w, group):
         verdict = "inconclusive"
-    elif worse_lo > tol_pct and not small and (n >= SMALL_N or worse_lo > SMALL_N_EFFECT_PCT):
+    elif (
+        worse_lo > tol_pct
+        and not small
+        and (n >= SMALL_N or worse_lo > SMALL_N_EFFECT_PCT)
+    ):
         verdict = "regression"
-    elif worse_hi < -tol_pct and not small and (n >= SMALL_N or -worse_hi > SMALL_N_EFFECT_PCT):
+    elif (
+        worse_hi < -tol_pct
+        and not small
+        and (n >= SMALL_N or -worse_hi > SMALL_N_EFFECT_PCT)
+    ):
         verdict = "improvement"
     elif (
         worse_hi <= tol_pct
         or (small and floor_applies)
         or (w.kind == "ttft_warm" and half_ms < WARM_FLOOR_MS)
-    ):  # a warm cell whose whole interval is under the ms floor cannot tell its effect from level noise: ok (a decided regression / improvement above still wins)
+        # a warm cell whose whole interval is under the ms floor cannot tell its effect from level noise: ok (a decided regression / improvement above still wins)
+    ):
         verdict = "ok"
     else:
         verdict = "inconclusive"
@@ -1048,9 +1249,14 @@ def summarize(
         and len(halves or ()) == 2
         and abs(est["bias"]) > tol_pct
         and verdict != "inconclusive"
-        and not (w.kind == "ttft_warm" and abs(est["bias"]) / 100.0 * statistics.median(base) < WARM_FLOOR_MS)  # a few ms of process bias on a warm TTFT of tens of ms is under the warm floor
+        # a few ms of process bias on a warm TTFT of tens of ms is under the warm floor
+        and not (
+            w.kind == "ttft_warm"
+            and abs(est["bias"]) / 100.0 * statistics.median(base) < WARM_FLOOR_MS
+        )
     ):
-        verdict = "inconclusive"  # the two server processes differ by more than the tolerance: two residencies cannot tell process variance from an effect
+        # the two server processes differ by more than the tolerance: two residencies cannot tell process variance from an effect
+        verdict = "inconclusive"
     # M28: significantly worse but under the magnitude floor (the tolerance) is real, reported, and not a regression
     real_under_floor = verdict == "ok" and worse_lo > 0 and not small
     segs = (  # a reload restarts the engine: each residency is judged on its own
@@ -1074,17 +1280,24 @@ def summarize(
             drift[other] = {
                 **drift[only],
                 "common_mode": True,
-            }  # both arms moved together (one just missed the detection line): the machine or the engine, not the candidate
+                # both arms moved together (one just missed the detection line): the machine or the engine, not the candidate
+            }
     common_mode = None
     if set(drift) == {"base", "cand"}:
         g = ratio_growth_pct(base, cand, halves)
         flat = min(tol_pct, 0.5 * min(abs(f["growth_pct"]) for f in drift.values()))
         # a warm TTFT is a few ms: both arms drifting and the pairs' ratio moving by less than the warm floor in ms is level noise, not an effect
-        warm_noise = w.kind == "ttft_warm" and g is not None and abs(g) / 100.0 * statistics.median(base) < WARM_FLOOR_MS
+        warm_noise = (
+            w.kind == "ttft_warm"
+            and g is not None
+            and abs(g) / 100.0 * statistics.median(base) < WARM_FLOOR_MS
+        )
         if g is not None and (abs(g) < flat or warm_noise):
-            common_mode = {"arms": drift, "ratio_growth_pct": round(g, 2)}  # both arms rose together: the pairs still compare them
+            # both arms rose together: the pairs still compare them
+            common_mode = {"arms": drift, "ratio_growth_pct": round(g, 2)}
             drift = {}
-    if drift:  # fails closed: a number that moves with the repeat index in ONE arm (or against the other) is not a measurement
+    # fails closed: a number that moves with the repeat index in ONE arm (or against the other) is not a measurement
+    if drift:
         verdict = "drift"
     return {
         "metric": w.name,
@@ -1133,7 +1346,14 @@ def header_float(resp, key: str) -> float | None:
         return None
 
 
-def ask(client, model: str, text: str, max_tokens: int, timeout: float = 600.0, min_tokens: int | None = None) -> dict:
+def ask(
+    client,
+    model: str,
+    text: str,
+    max_tokens: int,
+    timeout: float = 600.0,
+    min_tokens: int | None = None,
+) -> dict:
     """One non-streaming request: the engine's own numbers (response headers) and the client wall time. ``min_tokens`` (the engine's vLLM-named option: EOS masked until
     N tokens) is NOT what a decode-rate sample sends: it runs the row un-pipelined (0 pipelined steps), so the rate would be the slow path's. A sample gets its length from its prompt."""
     t0 = time.perf_counter()
@@ -1195,7 +1415,12 @@ class Sampler:
     ):
         self.client, self.model, self.decode_tokens = client, model, decode_tokens
         self.log_path, self.pipelinable = log_path, pipelinable
-        self.pipe_stats = {"samples": 0, "pipelined_steps": 0, "decode_steps": 0, "zero_pipelined": 0}
+        self.pipe_stats = {
+            "samples": 0,
+            "pipelined_steps": 0,
+            "decode_steps": 0,
+            "zero_pipelined": 0,
+        }
         PIPE_STATS.append((arm, self.pipe_stats))
         self.bodies = bodies or {}
         self.warm: dict[int, str] = {}
@@ -1231,7 +1456,8 @@ class Sampler:
                 self.post(
                     self.body(w.tag, ""), 1
                 )  # the recorded request itself fills the prefix cache
-        for w in workloads:  # one discarded sample of every workload: the first request of a shape after a load is slow (kernels, page-in)
+        # one discarded sample of every workload: the first request of a shape after a load is slow (kernels, page-in)
+        for w in workloads:
             with contextlib.suppress(RuntimeError):
                 self.sample(w, "warmup")
 
@@ -1311,12 +1537,14 @@ class Sampler:
                 f.seek(mark)
                 text_new = f.read().decode("utf-8", "replace")
             new = idle_steps(text_new)
-            burst = max(new, default=None)  # the request's own burst is the longest one since it started
+            # the request's own burst is the longest one since it started
+            burst = max(new, default=None)
             if burst is not None or time.monotonic() >= t_end:
                 break
             time.sleep(0.2)
         if burst is None:
-            self.pipe_blind = True  # this server's log carries no "round driver idle" line (another log level / path): do not wait for it on every sample
+            # this server's log carries no "round driver idle" line (another log level / path): do not wait for it on every sample
+            self.pipe_blind = True
             return r
         steps, ahead = burst
         r["decode_steps"], r["pipelined_steps"] = steps, ahead
@@ -1328,17 +1556,27 @@ class Sampler:
             st["zero_pipelined"] += int(ahead == 0)
         # the engine's own engagement decides, not the catalog: the request ran as a PLAIN row ("Round driver engaged without drafting") and still pipelined nothing. A drafting row (Flash-Next
         # MTP, the 27B DFlash2) runs rounds, not plain pipelined steps: fv2-aa-fn-1201 called every decode sample of Flash-Next INFRA on the catalog guess.
-        if PLAIN_ROW.search(text_new) and single and steps >= PIPE_MIN_STEPS and ahead == 0:
-            raise NotPipelined(f"a decode sample ran {steps} steps with 0 pipelined on a model that pipelines plain rows: the engaged path is not the one users get")
+        if (
+            PLAIN_ROW.search(text_new)
+            and single
+            and steps >= PIPE_MIN_STEPS
+            and ahead == 0
+        ):
+            raise NotPipelined(
+                f"a decode sample ran {steps} steps with 0 pipelined on a model that pipelines plain rows: the engaged path is not the one users get"
+            )
         return r
 
     def _conc_sample(self, w: Workload) -> dict:
         """``int(w.tag)`` simultaneous streams from warm prompts: the engine's own per-stream decode tokens/s, averaged. A sample whose streams did
         not run together, or whose prompt was not served from the cache, is not what its name says."""
         texts = [self.conc[(w.size, i)] for i in range(int(w.tag or 1))]
-        for t in texts:  # an unmeasured repeat: the prompt is the newest in the cache (the same reason as ttft_warm) and a hit is checked
+        # an unmeasured repeat: the prompt is the newest in the cache (the same reason as ttft_warm) and a hit is checked
+        for t in texts:
             if not ask(self.client, self.model, t, 1)["cached"]:
-                raise CacheMissError(f"{w.name}: a warm prompt reported cached_tokens=0")
+                raise CacheMissError(
+                    f"{w.name}: a warm prompt reported cached_tokens=0"
+                )
         spans: list[tuple[float, float]] = []
 
         def one(t: str) -> dict:
@@ -1392,7 +1630,12 @@ class Sampler:
                     )
             return r
         if w.kind == "decode":
-            r = self._timed(ask, f"[{shared_nonce}] {PROMPTS.get(w.tag, COUNT_PROMPT)}", self.decode_tokens, single=True)
+            r = self._timed(
+                ask,
+                f"[{shared_nonce}] {PROMPTS.get(w.tag, COUNT_PROMPT)}",
+                self.decode_tokens,
+                single=True,
+            )
             if r["completion_tokens"] < self.decode_tokens * 0.8:
                 raise TooFewTokens(
                     f"decode sample: too few tokens: the model stopped after {r['completion_tokens']} tokens"
@@ -1432,7 +1675,10 @@ class Sampler:
             r = ask(
                 self.client,
                 self.model,
-                self.warm[w.size] + prefix_tail(shared_nonce, self.__dict__.setdefault("tails_used", set())),
+                self.warm[w.size]
+                + prefix_tail(
+                    shared_nonce, self.__dict__.setdefault("tails_used", set())
+                ),
                 1,
             )
             if not r["cached"]:
@@ -1459,16 +1705,20 @@ class Run:
     stopped: dict[str, str] = field(default_factory=dict)
     na: set[str] = field(
         default_factory=set
-    )  # workloads that cannot be measured on this model by design (NotApplicableError): a subset of ``failed``
+        # workloads that cannot be measured on this model by design (NotApplicableError): a subset of ``failed``
+    )
     infra: set[str] = field(
         default_factory=set
-    )  # NotPipelined: the engaged path was not the one users get (a subset of ``failed``)
+        # NotPipelined: the engaged path was not the one users get (a subset of ``failed``)
+    )
     cache_lost: set[str] = field(
         default_factory=set
-    )  # warm-cache precondition missed in the candidate only: a regression (a subset of ``failed``)
+        # warm-cache precondition missed in the candidate only: a regression (a subset of ``failed``)
+    )
     failed: dict[str, str] = field(
         default_factory=dict
-    )  # a workload whose sample was not what its name says (cached 0, a short generation, no header)
+        # a workload whose sample was not what its name says (cached 0, a short generation, no header)
+    )
     prompt_tokens: dict[str, list[int]] = field(
         default_factory=dict
     )  # the server's own prompt count of each sampled request (the measured size)
@@ -1492,11 +1742,13 @@ def ready(w: Workload, row: dict, tol_pct: float = TOL_PCT) -> bool:
         and mde / 100.0 * row["base_median"] < WARM_FLOOR_MS
         and row.get("n_pairs", 0) >= min_n(w)
     ):
-        return True  # the interval is already narrower than the warm floor in ms: more pairs only measure the machine's level noise
+        # the interval is already narrower than the warm floor in ms: more pairs only measure the machine's level noise
+        return True
     return mde is not None and mde <= tol_pct / 2.0
 
 
-EARLY_CONF = 0.99  # peeking at every block spends alpha: an early stop on a decisive three-valued verdict needs this wider interval
+# peeking at every block spends alpha: an early stop on a decisive three-valued verdict needs this wider interval
+EARLY_CONF = 0.99
 
 
 def decisive_early(
@@ -1604,7 +1856,15 @@ def record(
             "cand": vals["cand"],
             "order": order,
             "residency": residency,
-            **({"cached_base": got["base"]["cached"], "cached_cand": got["cand"]["cached"]} if w.kind == "ttft_warm" else {}),  # recorded on every warm sample
+            # recorded on every warm sample
+            **(
+                {
+                    "cached_base": got["base"]["cached"],
+                    "cached_cand": got["cand"]["cached"],
+                }
+                if w.kind == "ttft_warm"
+                else {}
+            ),
             "wall_base_ms": round(got["base"]["wall_ms"], 3),
             "wall_cand_ms": round(got["cand"]["wall_ms"], 3),
         }
@@ -1618,7 +1878,8 @@ def run_chunk(
     first, second = (("base", "cand"), ("cand", "base"))[(block // chunk) % 2]
     nonces = {(b, w.name): uuid.uuid4().hex[:10] for b in range(chunk) for w in live}
     got: dict[tuple[int, str], dict] = {}
-    missed: dict[str, dict[str, Exception]] = {}  # a warm cell whose cache a restarted arm did not hold: both arms is the machine (N/A), the candidate alone a lost cache
+    # a warm cell whose cache a restarted arm did not hold: both arms is the machine (N/A), the candidate alone a lost cache
+    missed: dict[str, dict[str, Exception]] = {}
     for arm in (first, second):
         arms[arm].enter()
         for b in range(chunk):
@@ -1644,10 +1905,16 @@ def run_chunk(
             run.failed[name] = f"both arms: {miss_exc}"[:300]
         elif "cand" in by_arm:
             run.cache_lost.add(name)
-            run.failed[name] = f"the candidate lost the warm cache, the base kept it: {miss_exc}"[:300]
+            run.failed[name] = (
+                f"the candidate lost the warm cache, the base kept it: {miss_exc}"[:300]
+            )
         else:
             run.na.add(name)
-            run.failed[name] = f"only the base missed the warm cache (the candidate gained it): {miss_exc}"[:300]
+            run.failed[name] = (
+                f"only the base missed the warm cache (the candidate gained it): {miss_exc}"[
+                    :300
+                ]
+            )
     for w in list(live):
         if w.name in run.failed:
             live.remove(w)
@@ -1677,7 +1944,8 @@ def run_pairs(
     live = list(workloads)
     t0 = clock()
     block = 0
-    last = 0.0  # the length of the previous round: a round that cannot finish inside the budget is not started (the job would be killed mid-request, with no result row)
+    # the length of the previous round: a round that cannot finish inside the budget is not started (the job would be killed mid-request, with no result row)
+    last = 0.0
     residency, reloaded_at, loading = (
         0,
         0,
@@ -1697,7 +1965,8 @@ def run_pairs(
                 block - reloaded_at >= seg
                 or clock() - t0 - loading >= budget_s * (residency + 1) / residencies
             )
-        ):  # the servers restart in reversed order: the load-order bias of one arm alternates, and each residency is one cluster of the interval
+            # the servers restart in reversed order: the load-order bias of one arm alternates, and each residency is one cluster of the interval
+        ):
             t_load = clock()
             reload()
             loading += clock() - t_load
@@ -1706,7 +1975,8 @@ def run_pairs(
             reloaded_at = block
         if (
             chunk > 1
-        ):  # one resident server at a time: ``chunk`` blocks on one arm, then the same blocks on the other
+            # one resident server at a time: ``chunk`` blocks on one arm, then the same blocks on the other
+        ):
             run_chunk(arms, live, run, block, chunk, emit)
             block += chunk
             live = decide(run, live, block, tol_pct, chunk)
@@ -1941,14 +2211,19 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
     started = [0]  # server starts so far: every start has its own log file
     per_arm: dict[
         str, int
-    ] = {}  # starts of each arm: the n-th start of both arms is one residency and shares its nonce
+        # starts of each arm: the n-th start of both arms is one residency and shares its nonce
+    ] = {}
 
     def start(name: str):
         a = arms_spec[name]
         started[0] += 1
         per_arm[name] = per_arm.get(name, 0) + 1
-        stage_tag = f"{spec['log_stage']}_" if spec.get("log_stage") else ""  # the stage's own server logs: --engaged-stage reads them
-        log = Path(spec["log_dir"]) / f"{spec['run_id']}_{stage_tag}{name}_{started[0]}.log"
+        # the stage's own server logs: --engaged-stage reads them
+        stage_tag = f"{spec['log_stage']}_" if spec.get("log_stage") else ""
+        log = (
+            Path(spec["log_dir"])
+            / f"{spec['run_id']}_{stage_tag}{name}_{started[0]}.log"
+        )
         srv = factory(
             Path(spec["model_dir"]),
             SESSION_ENV | dict(a.get("env") or {}),

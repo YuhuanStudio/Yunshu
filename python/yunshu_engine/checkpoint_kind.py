@@ -63,4 +63,6 @@ def is_embedding_checkpoint(name: str | None) -> bool:
     """A sentence-transformers style embedding model: its directory has ``1_Pooling/config.json``."""
     if not isinstance(name, str) or not name:
         return False
-    return os.path.isfile(os.path.join(local_model_dir(name), "1_Pooling", "config.json"))
+    return os.path.isfile(
+        os.path.join(local_model_dir(name), "1_Pooling", "config.json")
+    )

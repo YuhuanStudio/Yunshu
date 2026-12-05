@@ -7,8 +7,19 @@ _H = "a" * 64
 _NEED = {
     "tensorfold": ({"1.1.8 tarball", "1.2.1 tarball", "1.3.4 tarball"}, {"1.3.4"}),
     "splash": ({"1.5.0 tarball", "1.7.1 tarball"}, {"1.7.1"}),
-    "omlx": ({"0.7.3 wheel cp313", "0.7.3rc1 wheel cp313", "0.7.4.dev1 wheel cp313", "0.8.3 wheel cp313"}, {"0.8.3"}),
-    "llama_cpp": ({"b12061 macos-arm64 tarball", "b12651 macos-arm64 tarball"}, {"b12651"}),
+    "omlx": (
+        {
+            "0.7.3 wheel cp313",
+            "0.7.3rc1 wheel cp313",
+            "0.7.4.dev1 wheel cp313",
+            "0.8.3 wheel cp313",
+        },
+        {"0.8.3"},
+    ),
+    "llama_cpp": (
+        {"b12061 macos-arm64 tarball", "b12651 macos-arm64 tarball"},
+        {"b12651"},
+    ),
     "mlx-serve": ({"26.11.1 binary mlx-serve"}, set()),
     "mlx_lm_server": ({"mlx_lm-0.32.2-py3-none-any.whl (PyPI digest)"}, set()),
     "mlx_vlm_server": ({"mlx_vlm-0.8.0-py3-none-any.whl (PyPI digest)"}, {"0.8.0"}),

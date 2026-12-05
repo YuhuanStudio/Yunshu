@@ -81,7 +81,8 @@ def render(
         effort = EFFORT[reasoning_effort]
     thinking = enable_thinking
     if thinking is False:
-        effort = None  # off, whatever the effort field says (the encoder refuses the pair)
+        # off, whatever the effort field says (the encoder refuses the pair)
+        effort = None
     elif effort is not None:
         thinking = None  # the effort alone decides
     text = _encoder().render_string(
@@ -94,8 +95,14 @@ def render(
     )
     if continue_final_message:
         tail = ref.IM_END + "\n"
-        if not messages or messages[-1].get("role") != "assistant" or not text.endswith(tail):
-            raise ValueError("continue_final_message needs the conversation to end with an assistant message")
+        if (
+            not messages
+            or messages[-1].get("role") != "assistant"
+            or not text.endswith(tail)
+        ):
+            raise ValueError(
+                "continue_final_message needs the conversation to end with an assistant message"
+            )
         return text[: -len(tail)]
     return text
 

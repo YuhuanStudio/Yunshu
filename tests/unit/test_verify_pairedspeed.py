@@ -305,7 +305,8 @@ def test_drift_in_both_arms_is_a_void_cell_not_a_regression_and_in_the_candidate
     moving is the machine or the protocol; the cell is void (INCONCLUSIVE). Only a candidate that drifts alone is the change's fault."""
     rng = random.Random(10)
     b = [120 + 14 * i + rng.gauss(0, 5) for i in range(30)]
-    c = [x * (1 + 0.01 * i + rng.gauss(0, 0.01)) for i, x in enumerate(b)]  # both climb and the candidate climbs faster: the ratio moves
+    # both climb and the candidate climbs faster: the ratio moves
+    c = [x * (1 + 0.01 * i + rng.gauss(0, 0.01)) for i, x in enumerate(b)]
     row = ps.summarize(WARM, b, c)
     assert row["verdict"] == "drift" and set(row["drift"]) == {"base", "cand"}
     verdict, why = ps.overall([row])
@@ -325,7 +326,10 @@ def test_a_trend_both_arms_share_is_decided_by_the_pairs_not_voided():
     c = [x * (1 + rng.gauss(0, 0.004)) for x in b]
     row = ps.summarize(ps.Workload("decode", tag="code"), b, c)
     assert row["verdict"] == "ok" and not row["drift"]
-    assert set(row["common_mode_drift"]["arms"]) == {"base", "cand"} and abs(row["common_mode_drift"]["ratio_growth_pct"]) < 1
+    assert (
+        set(row["common_mode_drift"]["arms"]) == {"base", "cand"}
+        and abs(row["common_mode_drift"]["ratio_growth_pct"]) < 1
+    )
     assert ps.overall([row])[0] == "PASS"
 
 
@@ -334,17 +338,25 @@ def test_both_arms_drifting_with_a_pair_ratio_move_under_the_warm_floor_is_level
     warm floor. For a warm cell that is level noise; a candidate that drifts ALONE is still a FAIL (test_a_candidate_only_drift_still_fails)."""
     rng = random.Random(14)
     b = [12 + 0.15 * i + rng.gauss(0, 0.3) for i in range(60)]
-    c = [x * (1 + 0.001 * i + rng.gauss(0, 0.005)) for i, x in enumerate(b)]  # ratio +5% over the series, 0.6 ms
+    # ratio +5% over the series, 0.6 ms
+    c = [x * (1 + 0.001 * i + rng.gauss(0, 0.005)) for i, x in enumerate(b)]
     row = ps.summarize(WARM, b, c)
-    assert row["verdict"] != "drift" and row["common_mode_drift"]["ratio_growth_pct"] > 2.0
-    cold = ps.summarize(ps.Workload("ttft_cold", 70, 60), [x * 8 for x in b], [x * 8 for x in c])
-    assert cold["verdict"] == "drift"  # the same trend on a cell with no warm floor stays a void cell
+    assert (
+        row["verdict"] != "drift" and row["common_mode_drift"]["ratio_growth_pct"] > 2.0
+    )
+    cold = ps.summarize(
+        ps.Workload("ttft_cold", 70, 60), [x * 8 for x in b], [x * 8 for x in c]
+    )
+    # the same trend on a cell with no warm floor stays a void cell
+    assert cold["verdict"] == "drift"
 
 
 def test_ttft_prefix_cells_get_enough_pairs_to_reach_the_tolerance():
     """b42 A/As: ttft_prefix@8k stopped at its 40-pair cap with MDE 2.8% (27B) and 4.8% (Flash-Next) against a 2% tolerance: INCONCLUSIVE by
     construction. The 2% interval needs ~80 / ~250 pairs of ~0.6 s."""
-    cell = next(w for w in ps.default_workloads(sizes=[8192]) if w.kind == "ttft_prefix")
+    cell = next(
+        w for w in ps.default_workloads(sizes=[8192]) if w.kind == "ttft_prefix"
+    )
     assert cell.max_pairs >= 240
 
 
@@ -352,7 +364,11 @@ def test_a_drifting_cell_stops_sampling_at_once():
     rng = random.Random(11)
     run = ps.Run()
     b = [120 + 14 * i + rng.gauss(0, 5) for i in range(12)]
-    run.pairs[WARM.name] = {"base": b, "cand": [x * (1 + 0.02 * i) for i, x in enumerate(b)]}  # the candidate climbs faster than the base
+    # the candidate climbs faster than the base
+    run.pairs[WARM.name] = {
+        "base": b,
+        "cand": [x * (1 + 0.02 * i) for i, x in enumerate(b)],
+    }
     live = ps.decide(run, [WARM], 12, 2.0)
     assert live == [] and run.stopped[WARM.name].startswith("drift")
 
@@ -633,7 +649,9 @@ def test_both_arms_of_a_residency_share_the_prompt_nonce(tmp_path, monkeypatch):
             pass
 
     class Rec:
-        def __init__(self, client, model, workloads, decode_tokens, bodies, nonce=None, **kw):
+        def __init__(
+            self, client, model, workloads, decode_tokens, bodies, nonce=None, **kw
+        ):
             made.append(nonce)
 
     monkeypatch.setattr(ps, "Sampler", Rec)
@@ -650,7 +668,12 @@ def test_both_arms_of_a_residency_share_the_prompt_nonce(tmp_path, monkeypatch):
         "run_id": "r1", "log_dir": str(tmp_path), "resident": True,
     }  # fmt: skip
     ps.worker(spec, lambda ev: None, server_factory=Srv)
-    assert len(made) == 4 and made[0] == made[1] and made[2] == made[3] and made[0] != made[2]
+    assert (
+        len(made) == 4
+        and made[0] == made[1]
+        and made[2] == made[3]
+        and made[0] != made[2]
+    )
     assert all(n and len(n) == 8 for n in made)
     assert ps.residency_nonce("r1", 1) != ps.residency_nonce("r2", 1)
 
@@ -660,12 +683,31 @@ def test_long_pairs_raise_the_floor_and_the_cap_of_the_long_cells_only():
     long_ = [w for w in ws if ps.is_long(w.size)]
     short = [w for w in ws if w.kind != "decode" and not ps.is_long(w.size)]
     # a warm replay costs ~0.1 s whatever the length, so its cap is WARM_LONG_MAX_PAIRS (the floor is the bar's 10); the cold prefills and decode windows are capped at the bar
-    assert long_ and all(w.min_pairs == 10 and w.max_pairs == (ps.WARM_LONG_MAX_PAIRS if w.kind in ("ttft_warm", "ttft_prefix") else 10) for w in long_)
+    assert long_ and all(
+        w.min_pairs == 10
+        and w.max_pairs
+        == (ps.WARM_LONG_MAX_PAIRS if w.kind in ("ttft_warm", "ttft_prefix") else 10)
+        for w in long_
+    )
     assert short and all(w.min_pairs == 0 for w in short)
-    assert all(ps.min_n(w) == 10 and ps.min_n(w, 2) == 5 for w in long_)  # arm swaps of 2 blocks: 5 swaps = 10 pairs
+    # arm swaps of 2 blocks: 5 swaps = 10 pairs
+    assert all(ps.min_n(w) == 10 and ps.min_n(w, 2) == 5 for w in long_)
     dev = ps.default_workloads([131072])
-    assert all(ps.min_n(w) == ps.LONG_MIN_PAIRS and w.max_pairs == (ps.WARM_LONG_MAX_PAIRS if w.kind in ("ttft_warm", "ttft_prefix") else ps.LONG_MAX_PAIRS) for w in dev if w.size)
-    assert ps.plan_long([131072], True, 10)["budget_s"] > 2 * ps.plan_long([131072], True)["budget_s"] - 600
+    assert all(
+        ps.min_n(w) == ps.LONG_MIN_PAIRS
+        and w.max_pairs
+        == (
+            ps.WARM_LONG_MAX_PAIRS
+            if w.kind in ("ttft_warm", "ttft_prefix")
+            else ps.LONG_MAX_PAIRS
+        )
+        for w in dev
+        if w.size
+    )
+    assert (
+        ps.plan_long([131072], True, 10)["budget_s"]
+        > 2 * ps.plan_long([131072], True)["budget_s"] - 600
+    )
 
 
 def test_the_daily_command_asks_for_the_bars_pairs_on_long_cells():
@@ -683,7 +725,9 @@ class Missing:
 
     def sample(self, w, nonce):
         if self.miss and w.kind in ps.WARM_KINDS:
-            raise ps.CacheMissError(f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)")
+            raise ps.CacheMissError(
+                f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)"
+            )
         return self.inner.sample(w, nonce)
 
 
@@ -692,7 +736,9 @@ def test_a_warm_cell_that_misses_the_cache_in_both_arms_is_not_applicable_and_th
     rng = random.Random(21)
     arms = {"base": Missing(rng, True), "cand": Missing(rng, True)}
     _, rows = ps.run_pairs(arms, [DEC, WARM], budget_s=60)
-    warm = next(r for r in rows if r["metric"].startswith("ttft") and r["verdict"] == "invalid")
+    warm = next(
+        r for r in rows if r["metric"].startswith("ttft") and r["verdict"] == "invalid"
+    )
     assert warm.get("na") and "both arms" in warm["why"]
     assert ps.overall(rows)[0] == "PASS", ps.overall(rows)
 
@@ -709,7 +755,9 @@ def test_a_warm_cell_that_misses_in_the_base_only_is_a_note_not_a_failure():
     rng = random.Random(23)
     arms = {"base": Missing(rng, True), "cand": Missing(rng, False)}
     _, rows = ps.run_pairs(arms, [DEC, WARM], budget_s=60)
-    assert ps.overall(rows)[0] == "PASS" and any("only the base missed" in r.get("why", "") for r in rows)
+    assert ps.overall(rows)[0] == "PASS" and any(
+        "only the base missed" in r.get("why", "") for r in rows
+    )
 
 
 def test_a_cheap_decode_cell_takes_more_pairs_per_block_beside_a_costly_long_cell():
@@ -722,10 +770,15 @@ def test_a_cheap_decode_cell_takes_more_pairs_per_block_beside_a_costly_long_cel
         run.wall[w.name] = {"base": [ms] * 2, "cand": [ms] * 2}
     assert ps.reps_per_block(run, cold, [cold, dec]) == 1
     assert ps.reps_per_block(run, dec, [dec]) == 1, "alone it keeps one pair per block"
-    assert ps.reps_per_block(run, dec, [cold, dec]) == ps.REPS_MAX  # 190 s / 3 s = 63, capped
+    # 190 s / 3 s = 63, capped
+    assert ps.reps_per_block(run, dec, [cold, dec]) == ps.REPS_MAX
     run.pairs[dec.name]["base"] = [1.0] * 58
-    assert ps.reps_per_block(run, dec, [cold, dec]) == 2, "never past the cell's own pair cap"
+    assert ps.reps_per_block(run, dec, [cold, dec]) == 2, (
+        "never past the cell's own pair cap"
+    )
     fresh = ps.Run()
     fresh.pairs[dec.name] = {"base": [], "cand": []}
     fresh.wall[dec.name] = {"base": [], "cand": []}
-    assert ps.reps_per_block(fresh, dec, [cold, dec]) == 1, "no cost measured yet: one pair"
+    assert ps.reps_per_block(fresh, dec, [cold, dec]) == 1, (
+        "no cost measured yet: one pair"
+    )

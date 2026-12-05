@@ -73,11 +73,15 @@ class TestDeepSeekPatches:
 class TestQwen35Patches:
     def test_yarn_and_dual_chunk_are_not_claimed(self):
         # nothing reads the flags the old entries set: no patch name may say YaRN / dual-chunk was applied
-        config = FakeConfig(rope_scaling={"type": "yarn", "factor": 4.0}, max_position_embeddings=131072)
+        config = FakeConfig(
+            rope_scaling={"type": "yarn", "factor": 4.0}, max_position_embeddings=131072
+        )
         model = FakeModel(config)
         patches = apply_model_patches(model, None, "Qwen3.5-72B")
         assert "qwen35_yarn_rope" not in patches and "qwen35_dual_chunk" not in patches
-        assert not hasattr(model, "_yunshu_yarn_enabled") and not hasattr(model, "_yunshu_dual_chunk")
+        assert not hasattr(model, "_yunshu_yarn_enabled") and not hasattr(
+            model, "_yunshu_dual_chunk"
+        )
 
     def test_no_patch_for_qwen25(self):
         model = FakeModel(None)
@@ -88,7 +92,8 @@ class TestQwen35Patches:
         """Bug fix: 'qwen3_5' was not matched — only '3.5' and '3-5' were."""
         config = FakeConfig(rope_scaling={"type": "yarn", "factor": 4.0})
         model = FakeModel(config)
-        model.model = type("M", (), {"layers": [object()] * 3})()  # more layers than the config: the MTP head detection matches the name
+        # more layers than the config: the MTP head detection matches the name
+        model.model = type("M", (), {"layers": [object()] * 3})()
         config.num_hidden_layers = 2
         patches = apply_model_patches(model, None, "Qwen3_5-7B")
         assert "qwen35_mtp_detect" in patches

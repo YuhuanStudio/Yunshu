@@ -69,8 +69,17 @@ def test_eligible_gates(ready):
     assert lane_linear.eligible(_lazy_linear(deep_tiled, k, bits))
     assert lane_linear.eligible(_lazy_linear(100, k, bits))
     # IntCodeLinear never tiles
-    assert not select.accepts("linear.int_code", "tile", (), None, None, linear=_lazy_linear(deep_tiled, k, bits))
-    assert select.accepts("linear.int_code", "tile", (), None, None, linear=_lazy_linear(100, k, bits))
+    assert not select.accepts(
+        "linear.int_code",
+        "tile",
+        (),
+        None,
+        None,
+        linear=_lazy_linear(deep_tiled, k, bits),
+    )
+    assert select.accepts(
+        "linear.int_code", "tile", (), None, None, linear=_lazy_linear(100, k, bits)
+    )
 
 
 def test_lane_matmul_refuses_before_launch():

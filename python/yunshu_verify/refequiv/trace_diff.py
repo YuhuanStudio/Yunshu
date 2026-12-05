@@ -112,7 +112,8 @@ def diff_streamed(
             res["misses"] = {"base": misses[0], "cand": misses[1]}
     elif misses is None:
         res["copies_explained"] = (
-            None  # an old worker record without the load count and no control: nothing proves the copies
+            # an old worker record without the load count and no control: nothing proves the copies
+            None
         )
         ok = False
     else:
@@ -185,7 +186,9 @@ def threshold_from_noise(aa_ci: dict, floor_us: float = 20.0, k: float = 2.0) ->
     return cast("float", max(floor_us, k * half + abs(aa_ci["median"])))
 
 
-def host_verdict(ci: dict, threshold_us: float, floor_us: float = 20.0, spread: dict | None = None) -> str:
+def host_verdict(
+    ci: dict, threshold_us: float, floor_us: float = 20.0, spread: dict | None = None
+) -> str:
     """'slower'/'faster' when the whole CI sits beyond the small ``floor_us`` on one side of zero (a CI that excludes zero by more than the
     floor is a host-time change however loose the noise threshold is), unless ``spread`` (the CI of one tree against its own second
     process) reaches as far: then the difference is what two processes of one tree differ by and the verdict is 'unclear'. 'same' when the

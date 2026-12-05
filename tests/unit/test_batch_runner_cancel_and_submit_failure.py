@@ -23,7 +23,10 @@ def _runner(jobs):
     r._aux_driver = None
     r.emitted = []
     r.admitted = []
-    r._emit = lambda job, item: (r.emitted.append((job.name, item)), setattr(job, "terminal", True))
+    r._emit = lambda job, item: (
+        r.emitted.append((job.name, item)),
+        setattr(job, "terminal", True),
+    )
     r.inflight = lambda: len(r._pending)
     r._drained = lambda: None
     r._schedule = lambda: None
@@ -41,8 +44,14 @@ def _job(name, cancelled=False):
     if cancelled:
         ev.set()
     return SimpleNamespace(
-        name=name, cancel_event=ev, abandoned=False, terminal=False, priority=0, last_service=0.0,
-        stats=SimpleNamespace(finish_reason=None, t_first=None), driver=None,
+        name=name,
+        cancel_event=ev,
+        abandoned=False,
+        terminal=False,
+        priority=0,
+        last_service=0.0,
+        stats=SimpleNamespace(finish_reason=None, t_first=None),
+        driver=None,
     )
 
 
@@ -95,7 +104,8 @@ def test_crash_outside_the_slice_handler_fails_the_requests_not_hangs_them():
     r._hold_wired_limit = boom
     r._executor = object()
     before = fallbacks.counts().get("runner_slice_crashed", {}).get("count", 0)
-    BatchRunner._drive_slice(r)  # on the executor thread: must not raise, must end the job
+    # on the executor thread: must not raise, must end the job
+    BatchRunner._drive_slice(r)
     assert fallbacks.counts()["runner_slice_crashed"]["count"] == before + 1
     assert job.terminal and isinstance(r.emitted[0][1], OSError)
     assert r._driving is False
@@ -126,6 +136,8 @@ def test_a_raising_fallback_counter_cannot_skip_failing_the_requests(monkeypatch
     job2 = _job("b")
     r2 = _runner([job2])
     r2._pending = [job2]
-    r2._executor = SimpleNamespace(submit=lambda fn: (_ for _ in ()).throw(RuntimeError("down")))
+    r2._executor = SimpleNamespace(
+        submit=lambda fn: (_ for _ in ()).throw(RuntimeError("down"))
+    )
     BatchRunner._schedule(r2)
     assert job2.terminal and isinstance(r2.emitted[0][1], RuntimeError)

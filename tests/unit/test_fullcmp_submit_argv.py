@@ -204,9 +204,7 @@ def test_self_check_refuses_a_missing_model(fake_world, monkeypatch):
 def test_job_body_naming_the_main_checkout_is_refused(monkeypatch, tmp_path):
     # a driver running from a worktree: the main checkout is foreign, its paths are refused
     monkeypatch.setattr(fr, "REPO_ROOT", tmp_path / "wt-driver")
-    assert fr.script_problems(
-        f"set -e\n{_vpaths.MAIN_CHECKOUT}/.venv/bin/python x.py"
-    )
+    assert fr.script_problems(f"set -e\n{_vpaths.MAIN_CHECKOUT}/.venv/bin/python x.py")
 
 
 def test_driver_checkout_paths_are_not_main_checkout_references(monkeypatch, tmp_path):

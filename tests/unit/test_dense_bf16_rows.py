@@ -71,13 +71,16 @@ def test_a_bf16_dense_model_is_row_exact_per_projection_and_a_float32_or_float16
     # down_proj K = 4096 on N = 256 is K >= 16 * N: stock takes the split-K GEMV, which the multi-row kernel does not repeat;
     # that projection runs one stock call per row (still row-exact), the model stays on the dense layer
     split = _llama(inter=4096)
-    assert not shared_linear.float_projection_ok(split.language_model.model.layers[0].mlp.down_proj)
+    assert not shared_linear.float_projection_ok(
+        split.language_model.model.layers[0].mlp.down_proj
+    )
     assert dense.rows_exact(split.language_model), dense.why_not(split.language_model)
     for dtype in (mx.float32, mx.float16):
         lm = _llama(dtype=dtype).language_model
         assert not dense.rows_exact(lm)
         assert "not bf16" in dense.why_not(lm)
-    assert dense.rows_exact(_llama(bias=True).language_model)  # a bf16 bias joins the accumulator before the one rounding
+    # a bf16 bias joins the accumulator before the one rounding
+    assert dense.rows_exact(_llama(bias=True).language_model)
 
 
 def test_a_projection_that_does_not_qualify_runs_one_stock_call_per_row():
@@ -98,12 +101,15 @@ def test_a_projection_that_does_not_qualify_runs_one_stock_call_per_row():
     [
         (False, 512, 256, 4, False),
         (True, 512, 256, 4, False),
-        (False, 4096, 256, 4, False),  # down_proj is a split-K shape, one stock call per row
+        # down_proj is a split-K shape, one stock call per row
+        (False, 4096, 256, 4, False),
         (True, 4096, 256, 4, False),  # split-K plus a bf16 bias
         (False, 8192, 256, 4, False),  # a deeper split-K
         (False, 448, 256, 4, False),  # K of down_proj is not a multiple of 128
-        (False, 512, 192, 3, False),  # K of the qkv / gate / up projections is not a multiple of 128
-        (True, 512, 256, 4, True),  # a float32 bias: the projection is not the bf16 GEMV
+        # K of the qkv / gate / up projections is not a multiple of 128
+        (False, 512, 192, 3, False),
+        # a float32 bias: the projection is not the bf16 GEMV
+        (True, 512, 256, 4, True),
     ],
 )
 def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(
@@ -139,7 +145,12 @@ def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(
     model.set_dtype(mx.bfloat16)
     if f32_bias:
         for layer in model.language_model.model.layers:
-            for proj in (layer.self_attn.q_proj, layer.self_attn.k_proj, layer.self_attn.v_proj, layer.self_attn.o_proj):
+            for proj in (
+                layer.self_attn.q_proj,
+                layer.self_attn.k_proj,
+                layer.self_attn.v_proj,
+                layer.self_attn.o_proj,
+            ):
                 proj.bias = proj.bias.astype(mx.float32)
     mx.eval(model.parameters())
     lm = model.language_model

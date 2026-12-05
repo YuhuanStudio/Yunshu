@@ -23,7 +23,10 @@ def test_slow_body_survives_the_disconnect_poll():
                 return m
             await asyncio.sleep(3600)
 
-        request = Request({"type": "http", "method": "POST", "headers": [], "query_string": b""}, receive)
+        request = Request(
+            {"type": "http", "method": "POST", "headers": [], "query_string": b""},
+            receive,
+        )
 
         @abandon_on_disconnect
         async def handler(request: Request):

@@ -17,11 +17,19 @@ TOOLS = [
         "function": {
             "name": "get_weather",
             "description": "Weather",
-            "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
+            "parameters": {
+                "type": "object",
+                "properties": {"city": {"type": "string"}},
+                "required": ["city"],
+            },
         },
     }
 ]
-CALL = {"id": "c1", "type": "function", "function": {"name": "get_weather", "arguments": {"city": "Paris"}}}
+CALL = {
+    "id": "c1",
+    "type": "function",
+    "function": {"name": "get_weather", "arguments": {"city": "Paris"}},
+}
 USER = [{"role": "user", "content": "weather in Paris?"}]
 
 
@@ -29,7 +37,9 @@ def _assistant_tail(tok: FixtureTokenizer) -> str | None:
     """The text the template writes for the assistant turn (after the conversation up to the user message)."""
     head = tok.apply_chat_template(USER, add_generation_prompt=True, tools=TOOLS)
     full = tok.apply_chat_template(
-        [*USER, {"role": "assistant", "content": "", "tool_calls": [CALL]}], add_generation_prompt=False, tools=TOOLS
+        [*USER, {"role": "assistant", "content": "", "tool_calls": [CALL]}],
+        add_generation_prompt=False,
+        tools=TOOLS,
     )
     return full[len(head) :] if full.startswith(head) else None
 
@@ -40,18 +50,28 @@ def test_the_templates_own_tool_call_parses_back(name):
     tok = FixtureTokenizer(name)
     tok.name_or_path = name
     tail = _assistant_tail(tok)
-    assert tail is not None and "get_weather" in tail, "the template renders no tool call for an assistant turn"
-    calls, _rest = tool_format.parse_tool_output(tail, tool_format.formats_for_tokenizer(tok), TOOLS, record=False)
+    assert tail is not None and "get_weather" in tail, (
+        "the template renders no tool call for an assistant turn"
+    )
+    calls, _rest = tool_format.parse_tool_output(
+        tail, tool_format.formats_for_tokenizer(tok), TOOLS, record=False
+    )
     assert [c["name"] for c in calls] == ["get_weather"], tail
     assert json.loads(calls[0]["arguments"]) == {"city": "Paris"}
 
 
-@pytest.mark.parametrize("name", ["qwen3_8", "qwen3_5_small", "gemma4", "glm5_3", "nemotron_omni", "inkling2"])
+@pytest.mark.parametrize(
+    "name",
+    ["qwen3_8", "qwen3_5_small", "gemma4", "glm5_3", "nemotron_omni", "inkling2"],
+)
 def test_the_profile_names_a_reasoning_wrapper_the_template_uses(name):
     tok = FixtureTokenizer(name)
     p = chat_profile.derive(tok)
     assert p.reasoning_open and p.reasoning_close
-    assert p.reasoning_open in tok.chat_template or p.source["reasoning"] == "response_template"
+    assert (
+        p.reasoning_open in tok.chat_template
+        or p.source["reasoning"] == "response_template"
+    )
 
 
 class _Inline:
@@ -64,7 +84,13 @@ class _Inline:
     def apply_chat_template(self, messages, tokenize=False, **kw):
         from transformers.utils.chat_template_utils import render_jinja_template
 
-        out = render_jinja_template([messages], chat_template=self.chat_template, bos_token="", eos_token="", **kw)
+        out = render_jinja_template(
+            [messages],
+            chat_template=self.chat_template,
+            bos_token="",
+            eos_token="",
+            **kw,
+        )
         out = out[0] if isinstance(out, tuple) else out
         return out[0] if isinstance(out, list) else out
 
@@ -83,8 +109,12 @@ def test_a_template_no_table_knows_has_its_call_syntax_read_from_the_template():
     fmt = tool_format.formats_for_tokenizer(tok)[0]
     assert (fmt.name, fmt.start, fmt.end) == ("template_probe", "[[CALL]]", "[[/CALL]]")
     text = 'ok [[CALL]]{"fn": "get_weather", "params": {"city": "Paris"}}[[/CALL]]'
-    calls, rest = tool_format.parse_tool_output(text, tool_format.formats_for_tokenizer(tok), TOOLS, record=False)
-    assert [c["name"] for c in calls] == ["get_weather"] and json.loads(calls[0]["arguments"]) == {"city": "Paris"}
+    calls, rest = tool_format.parse_tool_output(
+        text, tool_format.formats_for_tokenizer(tok), TOOLS, record=False
+    )
+    assert [c["name"] for c in calls] == ["get_weather"] and json.loads(
+        calls[0]["arguments"]
+    ) == {"city": "Paris"}
     assert rest.strip() == "ok"
 
 
@@ -99,5 +129,6 @@ def test_the_probe_agrees_with_the_table_on_a_hermes_template_and_declines_the_x
     qwen25 = FixtureTokenizer("qwen2_5")
     fmt = tool_format.probe_format(qwen25)
     assert fmt is not None and (fmt.start, fmt.end) == ("<tool_call>", "</tool_call>")
-    for name in ("qwen3_8", "glm5_3", "gemma4"):  # XML / quoted-call syntaxes: not a JSON object, so nothing is guessed
+    # XML / quoted-call syntaxes: not a JSON object, so nothing is guessed
+    for name in ("qwen3_8", "glm5_3", "gemma4"):
         assert tool_format.probe_format(FixtureTokenizer(name)) is None, name

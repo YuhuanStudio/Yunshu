@@ -11,11 +11,28 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 GUIDES = sorted((ROOT / "docs" / "guides").glob("*.md"))
 PATH_ROOTS = (
-    "python/", "scripts/", "tests/", "docs/", "frontend/", "kernels/", "yunshu_engine/",
-    "yunshu_gateway/", "yunshu_cli/", "yunshu_kv/", "yunshu_control/",
+    "python/",
+    "scripts/",
+    "tests/",
+    "docs/",
+    "frontend/",
+    "kernels/",
+    "yunshu_engine/",
+    "yunshu_gateway/",
+    "yunshu_cli/",
+    "yunshu_kv/",
+    "yunshu_control/",
 )
 # Paths a guide may name that are generated, per-machine, or deliberately historical.
-PATH_ALLOW = ("test_x.py", "research/", "GPUQ_DIR/", "docs/reports/raw/", "~/", "/Volumes/", "/Users/")
+PATH_ALLOW = (
+    "test_x.py",
+    "research/",
+    "GPUQ_DIR/",
+    "docs/reports/raw/",
+    "~/",
+    "/Volumes/",
+    "/Users/",
+)
 SUFFIX = r"(?:py|md|sh|json|tsv|toml|yml|yaml|metal|mdx|txt)"
 
 
@@ -47,7 +64,10 @@ def _resolve(p: str) -> bool:
     if (ROOT / p).exists():
         return True
     p = p.removeprefix("./")
-    return any(any(ROOT.glob(f"{base}/**/{p}")) for base in ("python", "scripts", "tests", "docs", "catalog", "frontend"))
+    return any(
+        any(ROOT.glob(f"{base}/**/{p}"))
+        for base in ("python", "scripts", "tests", "docs", "catalog", "frontend")
+    )
 
 
 @pytest.mark.parametrize("path", GUIDES, ids=lambda p: p.name)
@@ -56,7 +76,11 @@ def test_guide_repo_paths_exist(path):
     missing = []
     for tok in re.findall(r"`([^`\n]+)`", path.read_text()):
         for p in re.findall(rf"[\w./-]+\.{SUFFIX}\b", tok):
-            if p.startswith(("http", "~", "/")) or any(a in p for a in PATH_ALLOW) or _is_placeholder(p):
+            if (
+                p.startswith(("http", "~", "/"))
+                or any(a in p for a in PATH_ALLOW)
+                or _is_placeholder(p)
+            ):
                 continue
             if "/" in p and not p.startswith(PATH_ROOTS) and not (ROOT / p).exists():
                 # relative to a package (kernels/x.py): checked below

@@ -26,7 +26,9 @@ FIXTURES = sorted((ROOT / "tests" / "fixtures" / "eligibility").glob("*.json"))
 
 
 def _oracle():
-    spec = importlib.util.spec_from_file_location("elig_oracle", ROOT / "scripts" / "research" / "elig_oracle.py")
+    spec = importlib.util.spec_from_file_location(
+        "elig_oracle", ROOT / "scripts" / "research" / "elig_oracle.py"
+    )
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
@@ -53,10 +55,14 @@ def test_fixtures_cover_the_three_families_and_the_sweep() -> None:
     assert {"qwen3.8-27b", "qwen3.8-flash-next", "generic-qwen2.5-7b"} <= names
     tables = [json.loads(p.read_text()) for p in FIXTURES]
     assert any(t["sweep"] for t in tables)
-    assert sum(len(v) for t in tables for v in t["live"].values()) > 100, "the recorded live rows (27B group / swiglu, the 3B row-exact) must be present"
+    assert sum(len(v) for t in tables for v in t["live"].values()) > 100, (
+        "the recorded live rows (27B group / swiglu, the 3B row-exact) must be present"
+    )
     for t in tables:
         assert t["rebuild_mismatches"] == []
-        assert '"execution_device"' not in json.dumps(t), "gpuq stamps its metadata into --out json at every level: strip it"
+        assert '"execution_device"' not in json.dumps(t), (
+            "gpuq stamps its metadata into --out json at every level: strip it"
+        )
 
 
 def _declines() -> dict:
@@ -84,7 +90,14 @@ def test_verify_qmm_declines_are_counted_with_their_reason() -> None:
     ORACLE.nn.Module.__init__(norm)
     dict.__setitem__(norm, "weight", ORACLE.Arr((2048,), bf16))
     a = ORACLE.Arr((3, 2048), bf16)
-    _bump("verify.add_rms", "fused", "width", lambda: select.accepts("verify.add_rms", "fused", a.shape, a.dtype, None, b=a, norm=norm))
+    _bump(
+        "verify.add_rms",
+        "fused",
+        "width",
+        lambda: select.accepts(
+            "verify.add_rms", "fused", a.shape, a.dtype, None, b=a, norm=norm
+        ),
+    )
 
 
 def test_row_exact_declines_are_counted_with_their_reason() -> None:
@@ -93,9 +106,16 @@ def test_row_exact_declines_are_counted_with_their_reason() -> None:
     lin = ORACLE.r_linear(ORACLE._ql(1024, 128, 4, 64, "affine", "bf16", "bf16", False))
     x = ORACLE.Arr((3, 128), mx.bfloat16)
     op = f"qmv.row.{rq.VARIANT}"
-    _bump(op, "kernel", "quad-k", lambda: select.accepts(op, "kernel", x.shape, x.dtype, None, linear=lin))
+    _bump(
+        op,
+        "kernel",
+        "quad-k",
+        lambda: select.accepts(op, "kernel", x.shape, x.dtype, None, linear=lin),
+    )
     assert select.accepts(op, "quad-linear", x.shape, x.dtype, None, linear=lin)
-    assert not select.accepts(op, "quad", (128,), mx.bfloat16, (4, 64, "affine", False, mx.bfloat16))
+    assert not select.accepts(
+        op, "quad", (128,), mx.bfloat16, (4, 64, "affine", False, mx.bfloat16)
+    )
     assert _declines()[(f"qmv.row.{rq.VARIANT}", "quad", "biases")] >= 1
 
 
@@ -108,12 +128,32 @@ def test_the_other_migrated_ops_count_their_declines() -> None:
     )
 
     q8 = ORACLE.r_linear(ORACLE._ql(1024, 512, 8, 64, "affine", "bf16", "bf16", False))
-    _bump("linear.packed", "q4g64", "bits", lambda: select.accepts("linear.packed", "q4g64", (), None, None, linear=q8))
+    _bump(
+        "linear.packed",
+        "q4g64",
+        "bits",
+        lambda: select.accepts("linear.packed", "q4g64", (), None, None, linear=q8),
+    )
     assert select.accepts("linear.int_code", "tile", (), None, None, linear=q8)
     q4 = ORACLE.r_linear(ORACLE._ql(1024, 512, 4, 64, "affine", "bf16", "bf16", False))
-    _bump("linear.int_code", "tile", "bits", lambda: select.accepts("linear.int_code", "tile", (), None, None, linear=q4))
-    sw = ORACLE.r_linear(ORACLE._ql(1024, 512, 4, 64, "affine", "bf16", "bf16", True, switch=True), ORACLE.nn.Module)
-    _bump("moe.verify_gather", "switch", "bias", lambda: select.accepts("moe.verify_gather", "switch", (), mx.bfloat16, None, linear=sw))
+    _bump(
+        "linear.int_code",
+        "tile",
+        "bits",
+        lambda: select.accepts("linear.int_code", "tile", (), None, None, linear=q4),
+    )
+    sw = ORACLE.r_linear(
+        ORACLE._ql(1024, 512, 4, 64, "affine", "bf16", "bf16", True, switch=True),
+        ORACLE.nn.Module,
+    )
+    _bump(
+        "moe.verify_gather",
+        "switch",
+        "bias",
+        lambda: select.accepts(
+            "moe.verify_gather", "switch", (), mx.bfloat16, None, linear=sw
+        ),
+    )
     q = ORACLE.Arr((1, 24, 4, 256), mx.bfloat16)
     k = ORACLE.Arr((1, 4, 100, 128), mx.bfloat16)
     before = _declines().get(("verify.sdpa", "split", "head-dim"), 0)
@@ -139,7 +179,9 @@ def test_a_row_exact_quad_k_is_the_declared_reason_in_the_q4_tree_too() -> None:
     x = ORACLE.Arr((3, 128), mx.bfloat16)
     # q4: the stock one-row call takes the qmv traversal at every K
     assert select.accepts("qmv.row.q4", "kernel", x.shape, x.dtype, None, linear=lin)
-    assert not select.accepts("qmv.row.q4", "quad-linear", x.shape, x.dtype, None, linear=lin)
+    assert not select.accepts(
+        "qmv.row.q4", "quad-linear", x.shape, x.dtype, None, linear=lin
+    )
     assert _declines()[("qmv.row.q4", "quad-linear", "variant")] >= 1
 
 
@@ -180,22 +222,35 @@ UNROUTED = {
 def _predicates() -> dict[str, bool]:
     found: dict[str, bool] = {}
     base = ROOT / "python" / "yunshu_engine"
-    paths = [*sorted((base / "kernels").rglob("*.py")), *sorted((base / "arch").rglob("kernels/**/*.py"))]
+    paths = [
+        *sorted((base / "kernels").rglob("*.py")),
+        *sorted((base / "arch").rglob("kernels/**/*.py")),
+    ]
     for path in paths:
         text = path.read_text()
         for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.FunctionDef) and _PREDICATE.search(node.name) and not node.name.endswith("_rule"):
+            if (
+                isinstance(node, ast.FunctionDef)
+                and _PREDICATE.search(node.name)
+                and not node.name.endswith("_rule")
+            ):
                 source = ast.get_source_segment(text, node) or ""
-                found[f"{path.relative_to(base).as_posix()}:{node.name}"] = "select.accepts(" in source or "select.select(" in source
+                found[f"{path.relative_to(base).as_posix()}:{node.name}"] = (
+                    "select.accepts(" in source or "select.select(" in source
+                )
     return found
 
 
 def test_no_private_eligibility_predicate_outside_the_registry() -> None:
     found = _predicates()
     new = sorted(k for k, routed in found.items() if not routed and k not in UNROUTED)
-    assert not new, f"route these through kernels.select (register a rule, call select.accepts) or add a reasoned UNROUTED entry: {new}"
+    assert not new, (
+        f"route these through kernels.select (register a rule, call select.accepts) or add a reasoned UNROUTED entry: {new}"
+    )
     stale = sorted(k for k in UNROUTED if k not in found or found[k])
-    assert not stale, f"UNROUTED entries that no longer exist or are routed now: {stale}"
+    assert not stale, (
+        f"UNROUTED entries that no longer exist or are routed now: {stale}"
+    )
 
 
 # ── (4) every select.accepts call site asks a registered (op, impl) ─────────────────────────────────────────────
@@ -211,18 +266,35 @@ def _accepts_sites() -> list[tuple[str, str, str, int]]:
         text = path.read_text()
         if "select.accepts(" not in text:
             continue
-        rel = path.relative_to(ROOT / "python").with_suffix("").as_posix().replace("/", ".")
+        rel = (
+            path.relative_to(ROOT / "python")
+            .with_suffix("")
+            .as_posix()
+            .replace("/", ".")
+        )
         for node in ast.walk(ast.parse(text)):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "accepts"):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "accepts"
+            ):
                 continue
-            if not (isinstance(node.func.value, ast.Name) and node.func.value.id == "select" and len(node.args) >= 2):
+            if not (
+                isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "select"
+                and len(node.args) >= 2
+            ):
                 continue
             op, impl = node.args[0], node.args[1]
-            assert isinstance(impl, ast.Constant) and isinstance(impl.value, str), f"{rel}:{node.lineno}: impl must be a literal"
+            assert isinstance(impl, ast.Constant) and isinstance(impl.value, str), (
+                f"{rel}:{node.lineno}: impl must be a literal"
+            )
             if isinstance(op, ast.Constant) and isinstance(op.value, str):
                 sites.append((rel, op.value, impl.value, node.lineno))
             else:
-                assert isinstance(op, ast.Name) and op.id == "_OP", f"{rel}:{node.lineno}: op must be a literal or the module's _OP"
+                assert isinstance(op, ast.Name) and op.id == "_OP", (
+                    f"{rel}:{node.lineno}: op must be a literal or the module's _OP"
+                )
                 sites.append((rel, "_OP", impl.value, node.lineno))
     return sites
 
@@ -237,8 +309,14 @@ def test_every_select_accepts_call_site_queries_a_registered_rule() -> None:
         module = importlib.import_module(rel)
         ops = [module._OP] if op == "_OP" else [op]
         if op == "_OP" and rel.endswith("omlx.row_exact_qmv"):
-            ops.append(importlib.import_module("yunshu_engine.kernels.omlx_q4.row_exact_qmv")._OP)
+            ops.append(
+                importlib.import_module(
+                    "yunshu_engine.kernels.omlx_q4.row_exact_qmv"
+                )._OP
+            )
         for resolved in ops:
             if impl not in select.impls(resolved):
                 unregistered.append(f"{rel}:{line} ({resolved}, {impl})")
-    assert not unregistered, f"select.accepts asks rules that no import registers: {unregistered}"
+    assert not unregistered, (
+        f"select.accepts asks rules that no import registers: {unregistered}"
+    )

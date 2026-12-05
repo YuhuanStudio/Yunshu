@@ -435,7 +435,9 @@ def sparse_prefill(
         if scaled != 1.0:
             # manual_rope below builds plain base-frequency angles: under YaRN (YUNSHU_YARN_FACTOR) it would
             # place the selected tokens at the wrong rotations
-            raise ValueError("sparse_prefill: a YaRN-scaled rope is not supported (manual_rope is unscaled)")
+            raise ValueError(
+                "sparse_prefill: a YaRN-scaled rope is not supported (manual_rope is unscaled)"
+            )
 
     if not isinstance(tokens, mx.array):
         tokens = mx.array(tokens)

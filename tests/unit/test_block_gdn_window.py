@@ -120,7 +120,13 @@ def test_installer_geometry_gate_agrees_with_the_block(monkeypatch):
             dt_bias=mx.zeros((nv,), dtype=mx.bfloat16),
         )
 
-    for nk, nv, dk in [(16, 48, 128), (16, 48, 64), (8, 48, 128), (16, 32, 128), (16, 24, 128)]:
+    for nk, nv, dk in [
+        (16, 48, 128),
+        (16, 48, 64),
+        (8, 48, 128),
+        (16, 32, 128),
+        (16, 24, 128),
+    ]:
         installer = prework._qwen4_gdn_geometry_ok(fake(nk, nv, dk, dk))
         assert installer == GDNWindowRecurrence.geometry_ok(nk, nv, dk), (nk, nv, dk)
 

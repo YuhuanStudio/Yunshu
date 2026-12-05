@@ -118,17 +118,32 @@ def _fix_merge_kwargs(patched: list[str]) -> None:
 
     orig = cls._merge_kwargs
 
-    def _merge_kwargs(self, ModelProcessorKwargs=None, tokenizer_init_kwargs=None, **kwargs):
+    def _merge_kwargs(
+        self, ModelProcessorKwargs=None, tokenizer_init_kwargs=None, **kwargs
+    ):
         if ModelProcessorKwargs is None:
             ModelProcessorKwargs = kwargs_cls
-        return orig(self, ModelProcessorKwargs, tokenizer_init_kwargs=tokenizer_init_kwargs, **kwargs)
+        return orig(
+            self,
+            ModelProcessorKwargs,
+            tokenizer_init_kwargs=tokenizer_init_kwargs,
+            **kwargs,
+        )
 
-    def validate_inputs(self, images=None, text=None, videos=None, audio=None, **kwargs):
+    def validate_inputs(
+        self, images=None, text=None, videos=None, audio=None, **kwargs
+    ):
         # mlx-vlm's override re-implements these checks but calls super() without videos / audio, and
         # transformers 5.24's base validation then rejects every <|audio|> / <|video|> text as "no inputs passed"
-        if audio is not None and (self.audio_token is None or self.boa_token is None or self.eoa_token is None):
-            raise ValueError("Audio inputs were provided, but the tokenizer does not have an `audio_token` defined.")
-        return ProcessorMixin.validate_inputs(self, images=images, text=text, videos=videos, audio=audio, **kwargs)
+        if audio is not None and (
+            self.audio_token is None or self.boa_token is None or self.eoa_token is None
+        ):
+            raise ValueError(
+                "Audio inputs were provided, but the tokenizer does not have an `audio_token` defined."
+            )
+        return ProcessorMixin.validate_inputs(
+            self, images=images, text=text, videos=videos, audio=audio, **kwargs
+        )
 
     _PATCHES.setattr(cls, "validate_inputs", validate_inputs)
     _PATCHES.setattr(cls, "_merge_kwargs", _merge_kwargs)

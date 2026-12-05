@@ -202,7 +202,8 @@ class ChatCompletionStore:
             if p is None:
                 raise _not_found(cid)
             p.unlink(missing_ok=True)
-            self._names = None  # rebuilt on next use (a second record with the same id may now show)
+            # rebuilt on next use (a second record with the same id may now show)
+            self._names = None
 
     @staticmethod
     def _page(
@@ -265,7 +266,10 @@ class ChatCompletionStore:
             if after:
                 if after not in ids:
                     raise ChatStoreError(
-                        400, f"after id '{after[:80]}' not found", "invalid_value", "after"
+                        400,
+                        f"after id '{after[:80]}' not found",
+                        "invalid_value",
+                        "after",
                     )
                 i = ids.index(after) + 1
                 names = names[i:]

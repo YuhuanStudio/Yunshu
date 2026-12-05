@@ -78,7 +78,12 @@ def reset() -> None:
 def untraced():
     """Counters changed inside the block are put back on exit (a load probe's block uses must not show as served traffic)."""
     with _lock:
-        saved = (dict(_counts), dict(_last), dict(_ms), {k: cell[0] for k, cell in _cheap.items()})
+        saved = (
+            dict(_counts),
+            dict(_last),
+            dict(_ms),
+            {k: cell[0] for k, cell in _cheap.items()},
+        )
     try:
         yield
     finally:

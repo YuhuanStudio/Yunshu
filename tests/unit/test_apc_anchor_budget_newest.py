@@ -41,15 +41,20 @@ def test_the_checkpoint_a_request_just_stored_survives_the_anchor_budget(monkeyp
     # request 1: its checkpoints, then its reply cache (the longest entry) supersedes both: they become anchors
     assert manager.store_exact_cache(early, big(2048), extra_hash=7)
     assert manager.store_exact_cache(end, big(6000), extra_hash=7)
-    manager.begin_request()  # the reply cache is stored by a later request generation than the checkpoints it supersedes
+    # the reply cache is stored by a later request generation than the checkpoints it supersedes
+    manager.begin_request()
     assert manager.store_exact_cache(reply, big(6004), extra_hash=7, _any_length=True)
     manager.begin_request()
     # request 2 is the same prompt: whatever the budget dropped, it stores its prompt-end checkpoint again
     assert manager.store_exact_cache(end, big(6000), extra_hash=7)
-    assert manager.holds_exact(end, 7), "the newest checkpoint was evicted as an anchor over the budget"
+    assert manager.holds_exact(end, 7), (
+        "the newest checkpoint was evicted as an anchor over the budget"
+    )
 
 
-def test_the_prompt_end_checkpoint_survives_its_own_reply_cache_over_the_budget(monkeypatch):
+def test_the_prompt_end_checkpoint_survives_its_own_reply_cache_over_the_budget(
+    monkeypatch,
+):
     """A re-ask of a prompt restores its prompt-end checkpoint, not the reply cache (that continues the reply): the supersede keeps it as the
     retry anchor, and the anchor byte budget must not drop that one (Flash-Next 30K: 28672 restored instead of 29952 after every reply)."""
     monkeypatch.setattr(am, "ANCHOR_BUDGET_MAX_BYTES", 2 << 20)
@@ -61,4 +66,6 @@ def test_the_prompt_end_checkpoint_survives_its_own_reply_cache_over_the_budget(
     assert manager.store_exact_cache(end, big(6000), extra_hash=7)
     manager.begin_request()
     assert manager.store_exact_cache(reply, big(6004), extra_hash=7, _any_length=True)
-    assert manager.holds_exact(end, 7), "the retry anchor (the prompt-end checkpoint) was dropped by the anchor budget"
+    assert manager.holds_exact(end, 7), (
+        "the retry anchor (the prompt-end checkpoint) was dropped by the anchor budget"
+    )

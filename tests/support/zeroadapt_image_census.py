@@ -16,7 +16,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-CELLS = ("load", "describe", "stream", "apc", "concurrent", "reference", "no_dropped", "no5xx")
+CELLS = (
+    "load",
+    "describe",
+    "stream",
+    "apc",
+    "concurrent",
+    "reference",
+    "no_dropped",
+    "no5xx",
+)
 
 
 def png_data_url(rgb: tuple[int, int, int]) -> str:
@@ -36,7 +45,8 @@ def build_qwen3_5(out: Path) -> None:
     build_qwen35_dir(out)
     from tests.support.zeroadapt_reference import scale_init_file
 
-    scale_init_file(out / "model.safetensors")  # a sane init: finite logits for the stock reference
+    # a sane init: finite logits for the stock reference
+    scale_init_file(out / "model.safetensors")
     # the Qwen2 vocabulary the tests ship has no vision tokens: add them and point the config's ids at them
     tok = AutoTokenizer.from_pretrained(str(out))
     names = ["<|vision_start|>", "<|vision_end|>", "<|image_pad|>", "<|video_pad|>"]
@@ -144,7 +154,8 @@ def _qwen_vl_dir(
     )
     model.set_dtype(mx.float32)
     mx.eval(model.parameters())
-    if flat:  # the original Qwen2-VL layout on disk: every text field at the top level, no text_config (mlx-vlm rebuilds it)
+    # the original Qwen2-VL layout on disk: every text field at the top level, no text_config (mlx-vlm rebuilds it)
+    if flat:
         text = dict(cfg.pop("text_config"))
         text.pop("model_type", None)
         cfg.update(text)
@@ -264,7 +275,14 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
                 import traceback
 
                 frames = traceback.extract_tb(record.exc_info[2])[-3:]
-                text += " [" + " <- ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in reversed(frames)) + "]"
+                text += (
+                    " ["
+                    + " <- ".join(
+                        f"{Path(f.filename).name}:{f.lineno}:{f.name}"
+                        for f in reversed(frames)
+                    )
+                    + "]"
+                )
             logs.append(text)
 
     grab = _Grab(level=logging.WARNING)
@@ -277,7 +295,9 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
     try:
         with serve(out, YUNSHU_APC_DISK=0) as (client, _engine):
             if _engine is None:
-                raise RuntimeError(f"load failed: {str(getattr(client.app.state, 'load_error', ''))[-300:]} LOG {logs[-3:]}")
+                raise RuntimeError(
+                    f"load failed: {str(getattr(client.app.state, 'load_error', ''))[-300:]} LOG {logs[-3:]}"
+                )
             result["load"] = ("pass", "")
             proc = getattr(_engine, "_processor", None)
             result["processor"] = (
@@ -369,15 +389,38 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
                     fh.write(base64.b64decode(url.split(",", 1)[1]))
                 prompts = {
                     "short image prompt": _msg((255, 0, 0), "Describe the image."),
-                    "long image prompt": _msg((255, 0, 0), "Describe the image carefully. " * 14),
-                    "text-only prompt": [{"role": "user", "content": "The quick brown fox jumps over the lazy dog. " * 8}],
+                    "long image prompt": _msg(
+                        (255, 0, 0), "Describe the image carefully. " * 14
+                    ),
+                    "text-only prompt": [
+                        {
+                            "role": "user",
+                            "content": "The quick brown fox jumps over the lazy dog. "
+                            * 8,
+                        }
+                    ],
                 }
                 bare = {
-                    name: [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": m[0]["content"][1]["text"]}]}]
+                    name: [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "image"},
+                                {"type": "text", "text": m[0]["content"][1]["text"]},
+                            ],
+                        }
+                    ]
                     for name, m in prompts.items()
                     if isinstance(m[0]["content"], list)
                 }
-                return ref.reference_cell(client, out, prompts, image_path=fh.name, template_prompts=bare, engine=_engine)
+                return ref.reference_cell(
+                    client,
+                    out,
+                    prompts,
+                    image_path=fh.name,
+                    template_prompts=bare,
+                    engine=_engine,
+                )
 
             def c_no5xx():
                 bad = [c for c in statuses if c >= 500]
@@ -415,7 +458,8 @@ def judge(family: str, out: Path) -> dict[str, Any]:
     if cells.get("reference", ("", ""))[0] == "na" and "NaN" in cells["reference"][1]:
         from tests.support.zeroadapt_reference import scale_init_file
 
-        scale_init_file(out / "model.safetensors")  # stock mlx-vlm overflowed on the random init: a sane init, then every cell again
+        # stock mlx-vlm overflowed on the random init: a sane init, then every cell again
+        scale_init_file(out / "model.safetensors")
         cells = run_cells(out)
     ok = all(state in ("pass", "na") for state, _ in cells.values())
     return {"status": "pass" if ok else "fail", "cells": cells}

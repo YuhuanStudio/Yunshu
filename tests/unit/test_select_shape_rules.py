@@ -33,9 +33,26 @@ def test_attn_prefill_rule_declines_with_a_named_reason() -> None:
     scale = attn_prefill._SCALE
     assert attn_prefill._rule((q, k), mx.bfloat16, scale, frozenset()) is None
     assert attn_prefill._rule((q, k), mx.float16, scale, frozenset()) == "dtype"
-    assert attn_prefill._rule(((2, *q[1:]), (2, *k[1:])), mx.bfloat16, scale, frozenset()) == "batch"
-    assert attn_prefill._rule(((1, 24, 8, attn_prefill.BD), k), mx.bfloat16, scale, frozenset()) == "rows"
-    assert attn_prefill._rule(((1, 24, 8, attn_prefill.BD), k), mx.bfloat16, scale, frozenset(), split=True) is None
+    assert (
+        attn_prefill._rule(((2, *q[1:]), (2, *k[1:])), mx.bfloat16, scale, frozenset())
+        == "batch"
+    )
+    assert (
+        attn_prefill._rule(
+            ((1, 24, 8, attn_prefill.BD), k), mx.bfloat16, scale, frozenset()
+        )
+        == "rows"
+    )
+    assert (
+        attn_prefill._rule(
+            ((1, 24, 8, attn_prefill.BD), k),
+            mx.bfloat16,
+            scale,
+            frozenset(),
+            split=True,
+        )
+        is None
+    )
 
 
 def test_lane_slice_rule_matches_the_limit() -> None:

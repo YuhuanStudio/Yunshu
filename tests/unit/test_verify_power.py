@@ -42,9 +42,30 @@ def test_sampler_attributes_samples_to_the_current_cell_and_closes():
 
 def test_summarize_energy_is_watts_times_seconds_for_cpu_plus_gpu():
     rows = [
-        {"cell": "c", "seconds": 1.0, "cpu_w": 10.0, "gpu_w": 30.0, "gpu_active": 0.5, "gpu_states": [["OFF", 1], ["P1", 1]]},
-        {"cell": "c", "seconds": 2.0, "cpu_w": 20.0, "gpu_w": 40.0, "gpu_active": 1.0, "gpu_states": [["P1", 2]]},
-        {"cell": None, "seconds": 1.0, "cpu_w": None, "gpu_w": None, "gpu_active": None, "gpu_states": []},
+        {
+            "cell": "c",
+            "seconds": 1.0,
+            "cpu_w": 10.0,
+            "gpu_w": 30.0,
+            "gpu_active": 0.5,
+            "gpu_states": [["OFF", 1], ["P1", 1]],
+        },
+        {
+            "cell": "c",
+            "seconds": 2.0,
+            "cpu_w": 20.0,
+            "gpu_w": 40.0,
+            "gpu_active": 1.0,
+            "gpu_states": [["P1", 2]],
+        },
+        {
+            "cell": None,
+            "seconds": 1.0,
+            "cpu_w": None,
+            "gpu_w": None,
+            "gpu_active": None,
+            "gpu_states": [],
+        },
     ]
     t = power.summarize(rows)
     c = t["c"]
@@ -68,9 +89,22 @@ def test_unavailable_source_records_the_reason_and_writes_nothing(tmp_path):
 
 
 def test_flush_writes_labelled_summary_then_raw_samples(tmp_path):
-    samples = [{"ts": 1.0, "cell": "c", "seconds": 1.0, "cpu_w": 1.0, "gpu_w": 2.0, "gpu_active": 0.1, "gpu_states": []}]
+    samples = [
+        {
+            "ts": 1.0,
+            "cell": "c",
+            "seconds": 1.0,
+            "cpu_w": 1.0,
+            "gpu_w": 2.0,
+            "gpu_active": 0.1,
+            "gpu_states": [],
+        }
+    ]
     assert power.flush(samples, tmp_path, run_id="r1", source="session", model="m") == 1
-    lines = [json.loads(x) for x in (tmp_path / "diag" / "r1.power.jsonl").read_text().splitlines()]
+    lines = [
+        json.loads(x)
+        for x in (tmp_path / "diag" / "r1.power.jsonl").read_text().splitlines()
+    ]
     assert lines[0]["kind"] == "power_summary" and lines[0]["public"] is False
     assert lines[0]["label"] == "SoC CPU+GPU energy (excludes DRAM/SSD/fans)"
     assert lines[0]["cells"]["c"]["soc_energy_j"] == 3.0

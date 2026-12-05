@@ -29,7 +29,9 @@ def wide_windows():
 
 
 @pytest.mark.parametrize("corrupt_at", [None, 1])
-def test_copy_windows_equal_the_plain_loop_and_are_wider_than_ngram_windows(monkeypatch, corrupt_at):
+def test_copy_windows_equal_the_plain_loop_and_are_wider_than_ngram_windows(
+    monkeypatch, corrupt_at
+):
     from yunshu_engine import copy_drafter
 
     lm = TinyLM()
@@ -65,4 +67,7 @@ def test_copy_windows_equal_the_plain_loop_and_are_wider_than_ngram_windows(monk
         assert any(n == a for n, a in judged), "a faithful copy never landed whole"
     else:
         assert all(a <= corrupt_at for n, a in judged if n > corrupt_at)
-    assert h.stats.spec_copy_rounds > 0 and h.stats.spec_copy_tokens >= h.stats.spec_copy_rounds
+    assert (
+        h.stats.spec_copy_rounds > 0
+        and h.stats.spec_copy_tokens >= h.stats.spec_copy_rounds
+    )

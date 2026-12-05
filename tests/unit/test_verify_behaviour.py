@@ -56,7 +56,9 @@ class Mock:
         self.lock = threading.Lock()
 
     # -- helpers
-    def gen_tokens(self, prompt: str, n: int = 6, body: dict | None = None) -> list[str]:
+    def gen_tokens(
+        self, prompt: str, n: int = 6, body: dict | None = None
+    ) -> list[str]:
         seed = sum(map(ord, prompt)) % 97
         if (body or {}).get("temperature", 0) > 0:  # sampled: the seed is the stream
             if self.bugs.get("unseeded"):
@@ -186,7 +188,13 @@ class Mock:
                 content = " ".join(toks)
                 lp = {
                     "content": [
-                        {"token": t, "logprob": 0.0 if self.bugs.get("flat_logprob") else -0.1 * i, "top_logprobs": []}
+                        {
+                            "token": t,
+                            "logprob": 0.0
+                            if self.bugs.get("flat_logprob")
+                            else -0.1 * i,
+                            "top_logprobs": [],
+                        }
                         for i, t in enumerate(toks)
                     ]
                 }
@@ -400,19 +408,33 @@ def test_sampled_rows_keep_their_split_when_batched():
     # negative controls: a row whose reasoning moved to another row, and a leaked marker
     bad = reasoning_split.check_rows(solo, [_g("other thought", "7"), _g()])
     assert len(bad) == 2 and all("solo and concurrent" in b for b in bad)
-    assert any("leaked" in b for b in reasoning_split.check_rows(solo[:1], [_g(content="42 </think>")]))
+    assert any(
+        "leaked" in b
+        for b in reasoning_split.check_rows(solo[:1], [_g(content="42 </think>")])
+    )
 
 
 def test_sampled_rows_run_inside_the_oracle_and_reach_the_server_with_seeds():
     seeds = []
     m = Mock()
     base = m.chat
-    m.chat = lambda body: (seeds.append((body.get("temperature"), body.get("seed"))), base(body))[1]
+    m.chat = lambda body: (
+        seeds.append((body.get("temperature"), body.get("seed"))),
+        base(body),
+    )[1]
     out = run(RS, m)
     assert out.status == "PASS", out.reasons
     assert out.evidence["sampled_rows"]["rows"] == 3
     assert {s for s in seeds if s[1]} >= {(0.8, 100), (0.8, 101), (0.8, 102)}
-    assert "sampled_rows" not in run(cell("reasoning_split", prompt="p", max_tokens=64, budget=24, sampled_rows=0), Mock()).evidence
+    assert (
+        "sampled_rows"
+        not in run(
+            cell(
+                "reasoning_split", prompt="p", max_tokens=64, budget=24, sampled_rows=0
+            ),
+            Mock(),
+        ).evidence
+    )
 
 
 def test_reasoning_split_spec_lint():
@@ -591,8 +613,13 @@ def test_sampled_rows_share_no_seed():
         def gen_tokens(self, prompt, n=6, body=None):
             return super().gen_tokens(prompt, n, {**(body or {}), "seed": 0})
 
-    out = run(cell("identity", mode="concurrent", n=2, max_tokens=6, temperature=0.8, span=0), SameSeed())
-    assert out.status == "FAIL" and "different seed" in " ".join(out.reasons), out.reasons
+    out = run(
+        cell("identity", mode="concurrent", n=2, max_tokens=6, temperature=0.8, span=0),
+        SameSeed(),
+    )
+    assert out.status == "FAIL" and "different seed" in " ".join(out.reasons), (
+        out.reasons
+    )
 
 
 def test_sampled_rows_of_a_degenerate_distribution_are_inconclusive_not_failed():
@@ -605,13 +632,17 @@ def test_sampled_rows_of_a_degenerate_distribution_are_inconclusive_not_failed()
 
     c = cell("identity", mode="concurrent", n=2, max_tokens=6, temperature=0.8, span=0)
     out = run(c, Sharp(flat_logprob=True))
-    assert out.status == "INCONCLUSIVE" and "cannot draw another token" in " ".join(out.reasons), out.reasons
+    assert out.status == "INCONCLUSIVE" and "cannot draw another token" in " ".join(
+        out.reasons
+    ), out.reasons
     assert run(c, Sharp()).status == "FAIL"
 
 
 def test_sampled_temperature_lint():
     assert executors.lint(cell("identity", mode="concurrent", n=2, temperature=0)) != []
-    assert executors.lint(cell("identity", mode="concurrent", n=2, temperature=0.7)) == []
+    assert (
+        executors.lint(cell("identity", mode="concurrent", n=2, temperature=0.7)) == []
+    )
 
 
 def test_identity_spec_lint():

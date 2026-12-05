@@ -1,6 +1,7 @@
 """A failing APC checkpoint store in the layer-major (snapshot) path is counted, not an UnboundLocalError: a local
 ``from .. import fallbacks`` further down made ``fallbacks`` local to the whole method, so the earlier
 ``fallbacks.record`` raised instead of recording."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -27,6 +28,10 @@ def test_snapshot_store_failure_is_recorded():
         mtp_cache=None,
         salt=b"",
     )
-    me = SimpleNamespace(_store_window=lambda r, e: None, layer=SimpleNamespace(apc_view=lambda c: c), _deferred_apcs=[])
+    me = SimpleNamespace(
+        _store_window=lambda r, e: None,
+        layer=SimpleNamespace(apc_view=lambda c: c),
+        _deferred_apcs=[],
+    )
     RoundDriver._store_checkpoint(me, row, 8, snap=([object()], []))
     assert fallbacks.counts()["apc_store_failed"]["count"] == before + 1

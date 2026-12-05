@@ -4,7 +4,6 @@
 - MCPServerConfig dataclass
 """
 
-
 from yunshu_gateway.routers.mcp import (
     MCPServerConfig,
     MCPTool,

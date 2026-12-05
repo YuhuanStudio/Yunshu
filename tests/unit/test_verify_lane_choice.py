@@ -50,7 +50,11 @@ def test_thinking_on_only_for_toggle_models_that_default_off():
     from yunshu_verify.executors import _wire as w
 
     card = lambda **r: {"yunshu": {"reasoning": {"supported": True, **r}}}  # noqa: E731
-    assert w.thinking_on(card(toggle="enable_thinking", default_enabled=False)) == {"enable_thinking": True}
-    assert w.thinking_on(card(toggle="enable_thinking", default_enabled=None)) == {"enable_thinking": True}
+    assert w.thinking_on(card(toggle="enable_thinking", default_enabled=False)) == {
+        "enable_thinking": True
+    }
+    assert w.thinking_on(card(toggle="enable_thinking", default_enabled=None)) == {
+        "enable_thinking": True
+    }
     assert w.thinking_on(card(toggle="enable_thinking", default_enabled=True)) == {}
     assert w.thinking_on(card(toggle=None, default_enabled=True)) == {}

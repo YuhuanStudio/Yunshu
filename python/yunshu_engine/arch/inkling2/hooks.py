@@ -62,4 +62,6 @@ class Inkling2Hooks(GenericHooks):
 
         n = moe.install(model)
         if n:
-            logger.info("inkling2: %d sparse MoE blocks run the fused decode kernels", n)
+            logger.info(
+                "inkling2: %d sparse MoE blocks run the fused decode kernels", n
+            )

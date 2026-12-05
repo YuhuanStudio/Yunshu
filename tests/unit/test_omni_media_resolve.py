@@ -21,7 +21,8 @@ def _run(coro):
 
 
 def test_local_path_passthrough(monkeypatch):
-    monkeypatch.setenv("YUNSHU_ALLOW_LOCAL_FILES", "1")  # the one local-file rule: opt-in outside YUNSHU_MEDIA_DIR
+    # the one local-file rule: opt-in outside YUNSHU_MEDIA_DIR
+    monkeypatch.setenv("YUNSHU_ALLOW_LOCAL_FILES", "1")
     tmp: list[str] = []
     assert _run(_resolve_media("/data/scene.png", "image", tmp)) == "/data/scene.png"
     assert tmp == []  # no temp file created for a plain path

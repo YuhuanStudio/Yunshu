@@ -24,7 +24,9 @@ def _safe_card(path: str, **kw) -> ModelCard:
         mid = kw.get("model_id") or Path(path).name
         from yunshu_engine.model_identity import identity
 
-        card = ModelCard(id=mid, display_name=identity(mid)["display_name"] or mid, kind="chat")
+        card = ModelCard(
+            id=mid, display_name=identity(mid)["display_name"] or mid, kind="chat"
+        )
         card.created = kw.get("created") or int(time.time())
         card.state = {"loaded": kw.get("loaded", False), "status": "unknown"}
         return card

@@ -33,9 +33,11 @@ def _scores(n: int, seed: int) -> tuple:
 
 
 def _expected(q, k, w, top_k: int) -> set[int]:
-    s = np.maximum(np.asarray(q @ k.swapaxes(-1, -2)), 0) * np.asarray(w.swapaxes(-1, -2))[..., None]
+    s = (
+        np.maximum(np.asarray(q @ k.swapaxes(-1, -2)), 0)
+        * np.asarray(w.swapaxes(-1, -2))[..., None]
+    )
     return set(np.argsort(-s.sum(axis=1).reshape(-1))[:top_k].tolist())
-
 
 
 def test_upstream_is_still_wrong():
@@ -65,8 +67,12 @@ def test_top_k_is_the_top_k_at_every_length_after_the_first():
     top_k = 2
     for n in (52, 56, 57, 90, 200, 53):
         q, k, w = _scores(n, n)
-        chosen = np.asarray(indexer._partition_scores(top_k, False)(q, k, w, None))[..., -top_k:]
-        assert set(chosen.reshape(-1).tolist()) == _expected(q, k, w, top_k), f"length {n}"
+        chosen = np.asarray(indexer._partition_scores(top_k, False)(q, k, w, None))[
+            ..., -top_k:
+        ]
+        assert set(chosen.reshape(-1).tolist()) == _expected(q, k, w, top_k), (
+            f"length {n}"
+        )
 
 
 def test_masked_positions_are_never_chosen():

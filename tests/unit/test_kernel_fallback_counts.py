@@ -172,8 +172,10 @@ def test_qwen4_gdn_prework_fallback_is_counted():
     from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
 
     prework._note_qwen4_fallback(
-        SimpleNamespace(), mx.zeros((1, 1, 2560), dtype=mx.bfloat16)
-    )  # helper-level: the decode closure is only installed by apply (GPU and mlx-vlm patch)
+        SimpleNamespace(),
+        mx.zeros((1, 1, 2560), dtype=mx.bfloat16),
+        # helper-level: the decode closure is only installed by apply (GPU and mlx-vlm patch)
+    )
     assert _count("qwen4_gdn_prework") == 1
 
 
@@ -218,9 +220,9 @@ def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
         )
         assert got == "stock"
         assert _count("verify_sdpa_split_unsupported") == 1
-    finally:  # the patch set remembers the fake as the original: restore_all would put it back for later tests
+    # the patch set remembers the fake as the original: restore_all would put it back for later tests
+    finally:
         split.uninstall_qwen35_verify_sdpa_split_patch()
-
 
 
 def test_ragged_kv_lane_window_miss_is_counted(monkeypatch):

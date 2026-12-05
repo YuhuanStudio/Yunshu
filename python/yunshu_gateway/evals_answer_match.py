@@ -39,7 +39,9 @@ def choice_letter(response: str, letters: str = "ABCD") -> str:
     replaced read it as A)."""
     upper = response.strip().upper()
     pattern = re.escape(letters)
-    matches: list[str] = re.findall(r"(?:answer\s*(?:is|:)\s*)([" + pattern + r"])\b", upper)
+    matches: list[str] = re.findall(
+        r"(?:answer\s*(?:is|:)\s*)([" + pattern + r"])\b", upper
+    )
     if matches:
         return matches[-1]
     text = response.strip()

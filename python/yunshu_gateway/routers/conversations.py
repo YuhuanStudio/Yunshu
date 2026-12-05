@@ -75,7 +75,9 @@ async def json_object_body(request: Request) -> dict:
     return data
 
 
-def conversation_int_param(request: Request, name: str, default: int, lo: int, hi: int) -> int:
+def conversation_int_param(
+    request: Request, name: str, default: int, lo: int, hi: int
+) -> int:
     raw = request.query_params.get(name)
     if raw is None:
         return default
@@ -132,7 +134,9 @@ async def update_conversation(conversation_id: str, request: Request):
             raise ConversationError(
                 400, "metadata is required", "missing_required_parameter", "metadata"
             )
-        return await run_store_io(get_store().update_metadata, conversation_id, body["metadata"])
+        return await run_store_io(
+            get_store().update_metadata, conversation_id, body["metadata"]
+        )
     except ConversationError as exc:
         return conversation_error_response(exc)
 

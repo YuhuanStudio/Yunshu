@@ -183,13 +183,18 @@ class ExtraStages(StageHost):
                 )
                 if not self.arm_declares_layers("base"):
                     skipped = [k for k in new if k.startswith("layer_native:")]
-                    if skipped:  # a base from before the declaration emits none: nothing to compare, noted not failed
+                    # a base from before the declaration emits none: nothing to compare, noted not failed
+                    if skipped:
                         nums["layer_native_skipped"] = (
-                            "base declares no layers (pre-P0 tree): not compared: " + ", ".join(skipped)
+                            "base declares no layers (pre-P0 tree): not compared: "
+                            + ", ".join(skipped)
                         )
                         new = [k for k in new if k not in skipped]
-                declared = {k: DECLARED_FALLBACKS[k] for k in new if k in DECLARED_FALLBACKS}
-                if declared:  # a declared, identical-output fallback a base from before the counting never recorded: noted, not failed
+                declared = {
+                    k: DECLARED_FALLBACKS[k] for k in new if k in DECLARED_FALLBACKS
+                }
+                # a declared, identical-output fallback a base from before the counting never recorded: noted, not failed
+                if declared:
                     nums["declared_fallbacks"] = declared
                     new = [k for k in new if k not in declared]
                 if new:
@@ -198,13 +203,15 @@ class ExtraStages(StageHost):
                     )
             nums["kernel_fallbacks"] = kinds
         if getattr(self.a, "engaged_stage", None) and getattr(self.a, "engaged", None):
-            nums["engaged_stage"] = self.a.engaged_stage  # judged on that stage's own server logs, not on this single-row round-0 log
+            # judged on that stage's own server logs, not on this single-row round-0 log
+            nums["engaged_stage"] = self.a.engaged_stage
         elif not (fail or infra) and getattr(self.a, "engaged", None):
             fail.extend(self.engagement_failures() or [])
             nums["engaged"] = list(self.a.engaged)
             nums["engaged_ok"] = not fail
         elif getattr(self.a, "engaged_na", None):
-            nums["engaged_na"] = self.a.engaged_na  # recorded: the change is not behind an engaged path
+            # recorded: the change is not behind an engaged path
+            nums["engaged_na"] = self.a.engaged_na
         nums["engaged_spec_mode"] = {
             "base": self.arm_mode("base")[1],
             "cand": self.arm_mode("cand")[1],
@@ -231,7 +238,8 @@ class ExtraStages(StageHost):
         for arm, s in summ.items():
             if "no_counters" in s:
                 reason = f"no counter evidence ({arm}): {s['no_counters']}"
-                if has_speed:  # an arm that prints no round counters cannot be compared by counters; the speed stage decides
+                # an arm that prints no round counters cannot be compared by counters; the speed stage decides
+                if has_speed:
                     return self.stage_result(
                         "probe",
                         [],
@@ -281,7 +289,9 @@ class ExtraStages(StageHost):
         for arm in vals:
             for e in self.events("metric", timing=False, arm=arm, cell=cell):
                 if e.get("kind") == "memory" and e["name"] in ab.MEM_EVIDENCE:
-                    evidence[arm][f"{e['name']}@{e['ctx']}" if e.get("ctx") else e["name"]] = float(e["value"])
+                    evidence[arm][
+                        f"{e['name']}@{e['ctx']}" if e.get("ctx") else e["name"]
+                    ] = float(e["value"])
                 if e.get("kind") == "memory" and (
                     e["name"] in ab.MEM_GATED
                     or e["name"].startswith(ab.MEM_OWNER_PREFIX)
@@ -296,7 +306,9 @@ class ExtraStages(StageHost):
         fail += [f"missing {m}" for m in cmp_["missing"]]
         if not cmp_["cells"]:
             fail.append("no memory metrics in either arm")
-        return self.stage_result(name, fail, [], {"cells": cmp_["cells"], "not_gated": evidence})
+        return self.stage_result(
+            name, fail, [], {"cells": cmp_["cells"], "not_gated": evidence}
+        )
 
     def stage_memory(self) -> dict:
         return self.memory_stage("memory", "ab_memory")
@@ -323,7 +335,8 @@ class ExtraStages(StageHost):
         unpinned = [
             a for a, d in (("basepin", b), ("candpin", c)) if not d.get("depth_pinned")
         ]
-        if unpinned:  # no proof the pin engaged means it did not: the numbers could vary with wall time
+        # no proof the pin engaged means it did not: the numbers could vary with wall time
+        if unpinned:
             return self.stage_result(
                 "proxy",
                 [
@@ -336,10 +349,12 @@ class ExtraStages(StageHost):
         nums = {
             **r["numbers"],
             "na": r["na"],
-        }  # prompts neither arm drafted on (no indexed MTP head, GS-9B-NODRAFT): M10 is N/A there, not a failure
+            # prompts neither arm drafted on (no indexed MTP head, GS-9B-NODRAFT): M10 is N/A there, not a failure
+        }
         if (
             r["one_sided"] and self.base.commit == self.cand.commit
-        ):  # the same tree drafted on one side only: the tool or the machine, not the change
+            # the same tree drafted on one side only: the tool or the machine, not the change
+        ):
             return self.stage_result(
                 "proxy",
                 [],

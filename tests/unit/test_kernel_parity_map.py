@@ -34,9 +34,15 @@ PARITY = {
     "kernels/omlx/gdn_prework.py": ["test_gdn_qk_eps.py"],
     "kernels/omlx/moe_verify_gather.py": ["test_omlx_row_exact.py"],
     "kernels/omlx/verify_qmm.py": ["test_verify_qmm_output_parity.py"],
-    "kernels/omlx/packed_linear.py": ["test_packed_linear.py", "test_int_code_linear.py"],
+    "kernels/omlx/packed_linear.py": [
+        "test_packed_linear.py",
+        "test_int_code_linear.py",
+    ],
     "kernels/omlx_q4/gdn_prework.py": ["test_gdn_qk_eps.py"],
-    "kernels/tensorfold/lane_qmm.py": ["test_lane_linear.py", "test_int_code_linear.py"],
+    "kernels/tensorfold/lane_qmm.py": [
+        "test_lane_linear.py",
+        "test_int_code_linear.py",
+    ],
     "arch/qwen35/tree_verify.py": ["test_fast_tree_wide.py"],
     "arch/qwen35/tree_glue.py": ["test_tree_glue.py"],
     "arch/qwen35/dflash_fast.py": ["test_dflash_partial_accept.py"],

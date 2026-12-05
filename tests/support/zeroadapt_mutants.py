@@ -34,17 +34,33 @@ def fp32_copy(model_dir: Path) -> Path | None:
             shutil.copy2(f, out / f.name)
     for f in files:
         weights = mx.load(str(f))
-        if any(not mx.issubdtype(w.dtype, mx.floating) for w in weights.values() if w.ndim >= 2):
+        if any(
+            not mx.issubdtype(w.dtype, mx.floating)
+            for w in weights.values()
+            if w.ndim >= 2
+        ):
             shutil.rmtree(out.parent, ignore_errors=True)
             return None  # packed integer weights: quantized
         # a huge table (the per-layer embeddings of a Gemma-4 tiny are 4 GB) keeps its dtype: both sides read the same rounded values, so it adds no noise
         mx.save_safetensors(
             str(out / f.name),
-            {k: (w.astype(mx.float32) if mx.issubdtype(w.dtype, mx.floating) and w.size <= BIG else w) for k, w in weights.items()},
+            {
+                k: (
+                    w.astype(mx.float32)
+                    if mx.issubdtype(w.dtype, mx.floating) and w.size <= BIG
+                    else w
+                )
+                for k, w in weights.items()
+            },
             metadata={"format": "mlx"},
         )
     cfg = json.loads((out / "config.json").read_text())
-    for holder in (cfg, cfg.get("text_config") or {}, cfg.get("vision_config") or {}, cfg.get("audio_config") or {}):
+    for holder in (
+        cfg,
+        cfg.get("text_config") or {},
+        cfg.get("vision_config") or {},
+        cfg.get("audio_config") or {},
+    ):
         for key in ("torch_dtype", "dtype"):
             if key in holder:
                 holder[key] = "float32"
@@ -54,8 +70,13 @@ def fp32_copy(model_dir: Path) -> Path | None:
 
 
 def _body(engine):
-    body = engine._model.language_model if hasattr(engine._model, "language_model") else engine._model
-    while not hasattr(body, "norm") and hasattr(body, "model"):  # adapter -> Model -> the decoder stack that owns layers and the final norm
+    body = (
+        engine._model.language_model
+        if hasattr(engine._model, "language_model")
+        else engine._model
+    )
+    # adapter -> Model -> the decoder stack that owns layers and the final norm
+    while not hasattr(body, "norm") and hasattr(body, "model"):
         body = body.model
     return body
 
@@ -84,7 +105,9 @@ def damage_rope(layers, nn, mx, body=None):
         att = layer.self_attn
         rope = getattr(att, "rope", None)
         if rope is not None and hasattr(rope, "base"):
-            att.rope = nn.RoPE(rope.dims, traditional=rope.traditional, base=rope.base * 64.0)
+            att.rope = nn.RoPE(
+                rope.dims, traditional=rope.traditional, base=rope.base * 64.0
+            )
 
 
 def damage_norm(layers, nn, mx, body=None):
@@ -93,7 +116,11 @@ def damage_norm(layers, nn, mx, body=None):
     layers[0].post_attention_layernorm = nn.Identity()
 
 
-DAMAGES = {"scale-1pct": damage_scale, "rope-base": damage_rope, "dropped-norm": damage_norm}
+DAMAGES = {
+    "scale-1pct": damage_scale,
+    "rope-base": damage_rope,
+    "dropped-norm": damage_norm,
+}
 
 
 def run(model_dir: Path, damage=None):

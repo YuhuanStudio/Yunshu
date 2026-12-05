@@ -33,6 +33,8 @@ def test_native_equals_the_modules_own_forward_on_prefill_and_decode():
             break
         assert run.returncode in (-10, -11), run.stderr[-400:]
     assert out, "the process died with the known fatal signal on every run"
-    diffs = re.findall(r"relative max diff prefill ([0-9.e+-]+), decode ([0-9.e+-]+) ([0-9.e+-]+)", out)
+    diffs = re.findall(
+        r"relative max diff prefill ([0-9.e+-]+), decode ([0-9.e+-]+) ([0-9.e+-]+)", out
+    )
     assert diffs, out
     assert all(float(v) == 0.0 for row in diffs for v in row), out

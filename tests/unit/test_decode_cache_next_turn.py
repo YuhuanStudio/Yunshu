@@ -252,7 +252,9 @@ def test_int8_row_reply_cache_is_not_held_for_the_follow_up():
     assert runner._driver_store_decode(row) is True
 
 
-def test_a_failed_standing_handoff_releases_the_standing_slot_before_the_copy_path(monkeypatch):
+def test_a_failed_standing_handoff_releases_the_standing_slot_before_the_copy_path(
+    monkeypatch,
+):
     """The offer holds the live reply buffers; when a later step of the hand-over raises, the copy path
     pools those buffers, so the standing slot must be dropped (a restore into the pool would write into it)."""
     from mlx_vlm import apc

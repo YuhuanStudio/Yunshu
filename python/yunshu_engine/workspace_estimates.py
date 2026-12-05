@@ -24,7 +24,8 @@ Points = tuple[tuple[float, float], ...]
 # image: key = width * height (pixels). Untiled VAE decode up to 1 megapixel (the cliff: 1024^2 13.3 GiB), tiled above
 # 1 MP (the engine's own rule, ``width * height > 1024 * 1024``) at a flat ~5.06 GiB, measured at 1280^2 / 1536^2 / 2048^2.
 IMAGE_UNTILED: Points = ((512 * 512, 5.055), (768 * 768, 7.479), (1024 * 1024, 13.298))
-IMAGE_TILED: Points = ((2048 * 2048, 5.059),)  # flat from 1280^2 to 2048^2 (b43-ws2-image)
+# flat from 1280^2 to 2048^2 (b43-ws2-image)
+IMAGE_TILED: Points = ((2048 * 2048, 5.059),)
 IMAGE_TILE_ABOVE_PIXELS = 1024 * 1024
 
 # tts: key = characters of the text. Kokoro levels off at 2.8 GiB from 720 characters on (it splits long text);

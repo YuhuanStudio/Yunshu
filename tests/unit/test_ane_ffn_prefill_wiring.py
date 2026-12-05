@@ -21,7 +21,9 @@ def _prefill(captured=None):
 
 def test_prompt_step_goes_through_the_guard_when_a_runtime_exists(monkeypatch):
     calls = []
-    monkeypatch.setattr(forward, "lane_forward", lambda lm, seg, **kw: calls.append("fwd") or "h")
+    monkeypatch.setattr(
+        forward, "lane_forward", lambda lm, seg, **kw: calls.append("fwd") or "h"
+    )
     runtime = object()
     monkeypatch.setattr(ane_ffn_runtime, "runtime_of", lambda lm: runtime)
 
@@ -50,7 +52,9 @@ def test_a_rerun_after_an_ane_failure_restarts_the_hidden_capture(monkeypatch):
 
     monkeypatch.setattr(forward, "lane_forward", fwd)
     monkeypatch.setattr(ane_ffn_runtime, "runtime_of", lambda lm: object())
-    monkeypatch.setattr(ane_ffn_runtime, "guarded", lambda rt, c, step: (step(), step())[1])
+    monkeypatch.setattr(
+        ane_ffn_runtime, "guarded", lambda rt, c, step: (step(), step())[1]
+    )
     captured = ["earlier"]  # a previous span's rows stay
     _prefill(captured)
     assert captured == ["earlier", "x"]

@@ -186,7 +186,8 @@ def bench_latency(
                         f"  [red]Request {i + 1} failed: {resp.status_code}[/]"
                     )
             except httpx.ConnectError:
-                unreachable(url)  # ten identical "connection refused" lines say nothing more than one
+                # ten identical "connection refused" lines say nothing more than one
+                unreachable(url)
             except Exception as e:
                 logger.debug(
                     "Latency benchmark request %d failed", i + 1, exc_info=True

@@ -966,7 +966,8 @@ async def mcp_client_status(request: Request) -> dict:
     if mcp_mgr is None:
         return {"enabled": False, "connected_servers": 0, "total_tools": 0}
     stats = mcp_mgr.get_stats()
-    if not is_admin(request):  # server names, URLs and tool names are the operator's; counts stay readable
+    # server names, URLs and tool names are the operator's; counts stay readable
+    if not is_admin(request):
         return {
             "enabled": True,
             "connected_servers": stats.get("connected_servers", 0),

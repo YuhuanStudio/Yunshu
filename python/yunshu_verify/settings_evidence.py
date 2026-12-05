@@ -50,7 +50,11 @@ def unaccounted() -> dict[str, list[str]]:
     )
     stale = sorted(
         [n for n in by_name if n not in reg or n in cov]
-        + [f"category:{c}" for c in by_cat if not any(s.category == c for s in reg.values())]
+        + [
+            f"category:{c}"
+            for c in by_cat
+            if not any(s.category == c for s in reg.values())
+        ]
     )
     empty = sorted(
         [n for n, r in by_name.items() if not r.strip()]

@@ -70,7 +70,9 @@ def test_gate_job_still_first(q):
 
 
 def test_one_per_window_counts_from_end_and_survives_restart(q):
-    prev = mk("prev", -1, state="done", started=NOW - 2 * H, ended=NOW - H, starved_admit=True)
+    prev = mk(
+        "prev", -1, state="done", started=NOW - 2 * H, ended=NOW - H, starved_admit=True
+    )
     jobs = [prev, *stream(), mk("bk", -1, wait=9 * H)]
     assert q._admit(jobs, q.ServingGate())["id"].startswith("s")
     q.clock[0] = NOW + 5.5 * H  # window (6 h) after prev ended
@@ -85,7 +87,15 @@ def test_no_second_while_one_running(q):
 
 
 def test_other_lane_is_independent(q):
-    prev = mk("prev", -1, state="done", started=NOW - H, ended=NOW - 60, starved_admit=True, device="m3")
+    prev = mk(
+        "prev",
+        -1,
+        state="done",
+        started=NOW - H,
+        ended=NOW - 60,
+        starved_admit=True,
+        device="m3",
+    )
     jobs = [prev, *stream(), mk("bk", -1, wait=9 * H)]
     assert q._admit(jobs, q.ServingGate())["id"] == "bk"
 
@@ -103,8 +113,14 @@ def test_starved_never_preempts(q):
 
 
 def test_starved_bypasses_line_hold(q):
-    running = mk("held", 1, owner="busy", state="done", started=NOW - 600, ended=NOW - 5)
-    jobs = [running, mk("s", 1, wait=30, owner="busy"), mk("bk", -1, wait=9 * H, owner="other")]
+    running = mk(
+        "held", 1, owner="busy", state="done", started=NOW - 600, ended=NOW - 5
+    )
+    jobs = [
+        running,
+        mk("s", 1, wait=30, owner="busy"),
+        mk("bk", -1, wait=9 * H, owner="other"),
+    ]
     assert q._admit(jobs, q.ServingGate())["id"] == "bk"
 
 
@@ -120,7 +136,9 @@ def test_no_backlog_no_change(q):
 def sup(q, monkeypatch):
     patched = []
     monkeypatch.setattr(
-        q.gpuq_policy, "_patch_job", lambda path, **kw: patched.append((Path(path).stem, kw))
+        q.gpuq_policy,
+        "_patch_job",
+        lambda path, **kw: patched.append((Path(path).stem, kw)),
     )
     monkeypatch.setattr(q.gpuq_policy, "STALE_COMMITS", 60)
     behind = {"n": 10}
@@ -131,12 +149,22 @@ def sup(q, monkeypatch):
 
 
 def snap(sha, line="line-x", **kw):
-    return {"cwd": f"/b/snapshots/{sha}", "env": {"GPUQ_OWNER": "line", "YV_LINE": line}, **kw}
+    return {
+        "cwd": f"/b/snapshots/{sha}",
+        "env": {"GPUQ_OWNER": "line", "YV_LINE": line},
+        **kw,
+    }
 
 
 def test_stale_public_measurement_is_cancelled_not_admitted(sup):
     sup.behind["n"] = 114
-    old = mk("pub", -1, wait=23 * H, label="ab-pub-live-27b-speed-speed.pairs", **snap("bff29802fba0"))
+    old = mk(
+        "pub",
+        -1,
+        wait=23 * H,
+        label="ab-pub-live-27b-speed-speed.pairs",
+        **snap("bff29802fba0"),
+    )
     jobs = [*stream(), old]
     assert sup._admit(jobs, sup.ServingGate())["id"].startswith("s")
     assert old["cancel"] and old["cancel_reason"].startswith("superseded")
@@ -146,13 +174,21 @@ def test_stale_public_measurement_is_cancelled_not_admitted(sup):
 
 def test_fresh_tree_measurement_is_admitted(sup):
     sup.behind["n"] = 20
-    old = mk("pub", -1, wait=5 * H, label="ab-pub-live-27b-speed-speed.pairs", **snap("bff29802fba0"))
+    old = mk(
+        "pub",
+        -1,
+        wait=5 * H,
+        label="ab-pub-live-27b-speed-speed.pairs",
+        **snap("bff29802fba0"),
+    )
     assert sup._admit([*stream(), old], sup.ServingGate())["id"] == "pub"
 
 
 def test_stale_non_measurement_label_is_not_cancelled(sup):
     sup.behind["n"] = 500
-    old = mk("kld", -1, wait=5 * H, label="recover-spec-tree-auto", **snap("aaaaaaaaaaaa"))
+    old = mk(
+        "kld", -1, wait=5 * H, label="recover-spec-tree-auto", **snap("aaaaaaaaaaaa")
+    )
     assert sup._admit([*stream(), old], sup.ServingGate())["id"] == "kld"
 
 
@@ -186,10 +222,20 @@ def test_higher_priorities_untouched(sup):
 
 
 def test_measured_peak_raises_need_for_same_label(q, monkeypatch):
-    done = mk("d", -1, state="done", started=NOW - 3000, ended=NOW - 100, peak_gb=84.7, mem_gb=70, label="ab-pub-live-27b-speed-speed.pairs")
+    done = mk(
+        "d",
+        -1,
+        state="done",
+        started=NOW - 3000,
+        ended=NOW - 100,
+        peak_gb=84.7,
+        mem_gb=70,
+        label="ab-pub-live-27b-speed-speed.pairs",
+    )
     nxt = mk("n", -1, mem_gb=70, label="ab-pub-live-27b-speed-speed.pairs")
     monkeypatch.setattr(q.gpuq_policy, "_jobs", lambda: [done, nxt])
-    monkeypatch.setattr(q.gpuq_overrun, "budget_gb", lambda r: 500.0)  # the real machine's RAM must not decide the test
+    # the real machine's RAM must not decide the test
+    monkeypatch.setattr(q.gpuq_overrun, "budget_gb", lambda r: 500.0)
     q.gpuq_policy._LEARNED.update(t=-1e18)
     assert q.gpuq_policy._need_gb(nxt) == 84.7
 
@@ -202,7 +248,16 @@ def test_digest_flags_underdeclared_memory(tmp_path):
     jobs.mkdir()
     import json
 
-    base = {"id": "j1", "label": "x-a", "state": "done", "rc": 0, "ended": 100.0, "started": 10.0, "peak_gb": 84.7, "mem_gb": 70.0}
+    base = {
+        "id": "j1",
+        "label": "x-a",
+        "state": "done",
+        "rc": 0,
+        "ended": 100.0,
+        "started": 10.0,
+        "peak_gb": 84.7,
+        "mem_gb": 70.0,
+    }
     (jobs / "j1.json").write_text(json.dumps(base))
     (jobs / "j2.json").write_text(json.dumps({**base, "id": "j2", "peak_gb": 70.5}))
     res = d.collect(tmp_path, 0.0, 1000.0)
@@ -215,7 +270,14 @@ def test_queue_depth_by_line(q):
     import gpuq_views as v
 
     def j(i, st, line, t, **kw):
-        return {"id": i, "state": st, "env": {"YV_LINE": line} if line else {"GPUQ_OWNER": "own"}, "timeout_s": t * 60, "submitted": NOW, **kw}
+        return {
+            "id": i,
+            "state": st,
+            "env": {"YV_LINE": line} if line else {"GPUQ_OWNER": "own"},
+            "timeout_s": t * 60,
+            "submitted": NOW,
+            **kw,
+        }
 
     jobs = [
         j("a", "pending", "line-a", 60),
@@ -225,17 +287,33 @@ def test_queue_depth_by_line(q):
         j("e", "done", "line-a", 999),
         j("f", "pending", "line-a", 999, cancel=True),
     ]
-    assert v.line_depth(jobs, NOW) == [("line-a", 2, 0, 90.0), ("line-b", 0, 1, 60.0), ("own", 1, 0, 5.0)]
+    assert v.line_depth(jobs, NOW) == [
+        ("line-a", 2, 0, 90.0),
+        ("line-b", 0, 1, 60.0),
+        ("own", 1, 0, 5.0),
+    ]
 
 
 def test_timeout_warning_when_declared_far_above_label_history():
     import gpuq_views as v
 
     def done(i, mins):
-        return {"id": i, "label": "ab-speed-27b", "state": "done", "rc": 0, "started": 1000, "ended": 1000 + mins * 60}
+        return {
+            "id": i,
+            "label": "ab-speed-27b",
+            "state": "done",
+            "rc": 0,
+            "started": 1000,
+            "ended": 1000 + mins * 60,
+        }
 
     hist = [done("a", 8), done("b", 10), done("c", 9)]
-    big = {"id": "p", "label": "ab-speed-27b", "state": "pending", "timeout_s": 120 * 60}
+    big = {
+        "id": "p",
+        "label": "ab-speed-27b",
+        "state": "pending",
+        "timeout_s": 120 * 60,
+    }
     ok = {"id": "q", "label": "ab-speed-27b", "state": "pending", "timeout_s": 30 * 60}
     new = {"id": "r", "label": "never-seen", "state": "pending", "timeout_s": 600 * 60}
     w = v.timeout_warnings(hist + [big, ok, new])

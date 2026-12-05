@@ -17,16 +17,31 @@ from .session import model_dirs, resolve_model_dir
 PREFIX = "VERIFY-EVENT "
 
 
-MAX_SYNC_GB = 8.0  # an unlisted checkpoint (a tiny architecture checkpoint) may be synced to the helper only up to this size
+# an unlisted checkpoint (a tiny architecture checkpoint) may be synced to the helper only up to this size
+MAX_SYNC_GB = 8.0
 
 
 # Cell kinds that make a timing / memory / device-numerics claim (or run long contexts): they stay on the M5.
 M5_ONLY_KINDS = frozenset(
-    {"speed", "memory_ladder", "long_ladder", "apc_fork_below_tip", "soak", "round_profile", "op_parity", "golden", "identity", "quality_eval", "needle"}
+    {
+        "speed",
+        "memory_ladder",
+        "long_ladder",
+        "apc_fork_below_tip",
+        "soak",
+        "round_profile",
+        "op_parity",
+        "golden",
+        "identity",
+        "quality_eval",
+        "needle",
+    }
 )
 
 
-def lane_choice(entry: dict, cells, timing: bool = False, record_golden: bool = False) -> tuple[str, str]:
+def lane_choice(
+    entry: dict, cells, timing: bool = False, record_golden: bool = False
+) -> tuple[str, str]:
     """(lane, why) for a session job: the helper Mac (``m3``) only when the catalog row is on the helper allowlist
     (``devices`` has m3) and no selected cell makes a timing, memory, golden or long-context claim; everything else, M5."""
     if "m3" not in entry.get("devices", ()):
@@ -35,7 +50,9 @@ def lane_choice(entry: dict, cells, timing: bool = False, record_golden: bool = 
         return "m5", "timing / golden recording requested"
     claims = sorted({c.id for c in cells if c.timing or c.kind in M5_ONLY_KINDS})
     if claims:
-        return "m5", "cells that claim timing / memory / device numerics: " + ", ".join(claims[:4]) + ("..." if len(claims) > 4 else "")
+        return "m5", "cells that claim timing / memory / device numerics: " + ", ".join(
+            claims[:4]
+        ) + ("..." if len(claims) > 4 else "")
     return "m3", "allowlisted model, correctness-only cells"
 
 

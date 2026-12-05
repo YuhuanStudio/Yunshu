@@ -26,7 +26,9 @@ MIB = 1 << 20
 
 def _engine(nbytes: int):
     params = {"w": SimpleNamespace(nbytes=nbytes)}
-    return SimpleNamespace(is_loaded=True, _model=SimpleNamespace(parameters=lambda: params))
+    return SimpleNamespace(
+        is_loaded=True, _model=SimpleNamespace(parameters=lambda: params)
+    )
 
 
 def _entry(model_id: str, model_type: ModelType, nbytes: int):
@@ -107,7 +109,9 @@ def _app(gate: asyncio.Event | None = None) -> FastAPI:
 
 
 def _text_request(model: str = "llm-1") -> None:
-    info = x_yunshu.RequestInfo(request_id="r-text", method="POST", path="/v1/chat/completions")
+    info = x_yunshu.RequestInfo(
+        request_id="r-text", method="POST", path="/v1/chat/completions"
+    )
     st = RunStats()
     base = info.arrived
     st.prompt_tokens, st.cached_tokens, st.generated = 100, 0, 40
@@ -130,7 +134,9 @@ async def _drive(client: httpx.AsyncClient) -> None:
 
 @pytest.mark.asyncio
 async def test_every_loaded_model_reports_memory_and_its_own_rates():
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_app()), base_url="http://t") as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_app()), base_url="http://t"
+    ) as c:
         _text_request()
         await _drive(c)
         status = (await c.get("/v1/yunshu/status")).json()
@@ -147,7 +153,8 @@ async def test_every_loaded_model_reports_memory_and_its_own_rates():
     assert emb["modality"] == "embedding" and emb["requests"] == 1
     assert emb["rates"]["items_per_s"] > 100  # 32 items in about 50 ms of work
     assert models["tts-1"]["activity"]["rates"]["chars_per_s"] > 0
-    assert models["tts-1"]["activity"]["rates"]["realtime_factor"] > 10  # 8 s of audio in about 50 ms
+    # 8 s of audio in about 50 ms
+    assert models["tts-1"]["activity"]["rates"]["realtime_factor"] > 10
     assert models["asr-1"]["activity"]["rates"]["realtime_factor"] > 10
     img = models["img-1"]["activity"]["rates"]
     assert img["steps_per_s"] > 0 and img["images"] == 1 and img["s_per_image"] > 0
@@ -155,14 +162,23 @@ async def test_every_loaded_model_reports_memory_and_its_own_rates():
 
 @pytest.mark.asyncio
 async def test_status_last_stays_the_text_request_and_the_ring_carries_every_modality():
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_app()), base_url="http://t") as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_app()), base_url="http://t"
+    ) as c:
         _text_request()
         await _drive(c)
         status = (await c.get("/v1/yunshu/status")).json()
         recent = (await c.get("/v1/yunshu/requests/recent")).json()["data"]
-        only_asr = (await c.get("/v1/yunshu/requests/recent", params={"model": "asr-1"})).json()["data"]
+        only_asr = (
+            await c.get("/v1/yunshu/requests/recent", params={"model": "asr-1"})
+        ).json()["data"]
     assert status["last"]["request_id"] == "r-text"
-    assert {r["modality"] for r in recent if "modality" in r} == {"embedding", "tts", "asr", "image"}
+    assert {r["modality"] for r in recent if "modality" in r} == {
+        "embedding",
+        "tts",
+        "asr",
+        "image",
+    }
     assert [r["model"] for r in only_asr] == ["asr-1"]
     assert only_asr[0]["audio_s"] == 10.0 and only_asr[0]["duration_s"] > 0
 
@@ -171,14 +187,20 @@ async def test_status_last_stays_the_text_request_and_the_ring_carries_every_mod
 async def test_in_flight_non_text_request_is_listed_with_its_model():
     gate = asyncio.Event()
     app = _app(gate)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://t"
+    ) as c:
         pending = asyncio.create_task(c.post("/v1/audio/transcriptions", json={}))
         await asyncio.sleep(0.1)
         status = (await c.get("/v1/yunshu/status")).json()
         gate.set()
         await pending
     items = [r for r in status["requests"]["items"] if r.get("modality") == "asr"]
-    assert len(items) == 1 and items[0]["model"] == "asr-1" and items[0]["phase"] == "running"
+    assert (
+        len(items) == 1
+        and items[0]["model"] == "asr-1"
+        and items[0]["phase"] == "running"
+    )
     assert status["requests"]["active"] == 1
     asr = {m["id"]: m for m in status["models"]}["asr-1"]
     assert asr["activity"]["active"] == 1
@@ -192,7 +214,9 @@ async def test_failed_non_text_request_is_not_counted():
     async def _unused():  # pragma: no cover - route only to keep the app valid
         return {}
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://t"
+    ) as c:
         status = (await c.get("/v1/yunshu/status")).json()
     emb = {m["id"]: m for m in status["models"]}["emb-1"]["activity"]
     assert emb["requests"] == 0 and emb["rates"]["items_per_s"] is None
@@ -201,18 +225,29 @@ async def test_failed_non_text_request_is_not_counted():
 def test_a_text_checkpoint_that_serves_embeddings_reports_that_family():
     entry = _entry("qwen-emb", ModelType.LLM, 10 * MIB)
     x_yunshu.registry.record_done(
-        {"t": time.time(), "request_id": "e1", "model": "qwen-emb", "modality": "embedding",
-         "items": 10, "duration_s": 0.5, "prompt_tokens": 100}
+        {
+            "t": time.time(),
+            "request_id": "e1",
+            "model": "qwen-emb",
+            "modality": "embedding",
+            "items": 10,
+            "duration_s": 0.5,
+            "prompt_tokens": 100,
+        }
     )
     act = modality_metrics.activity(entry.model_id, "text")
     assert act["by_modality"]["embedding"]["rates"]["items_per_s"] == 20.0
-    assert act["rates"]["decode_tps"] is None  # nothing text-shaped happened: unknown, not 0
+    # nothing text-shaped happened: unknown, not 0
+    assert act["rates"]["decode_tps"] is None
 
 
 @pytest.mark.asyncio
 async def test_other_modalities_do_not_move_the_text_throughput_or_the_history_rows():
     from yunshu_console.poller import row_from_status
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_app()), base_url="http://t") as c:
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_app()), base_url="http://t"
+    ) as c:
         _text_request()
         before = (await c.get("/v1/yunshu/status")).json()["throughput"]
         await _drive(c)
@@ -233,12 +268,15 @@ def test_the_memory_block_cache_does_not_keep_an_unloaded_engine_alive():
     from yunshu_gateway.routers.yunshu import snapshot
 
     class Eng:
-        _model = SimpleNamespace(parameters=lambda: {"w": SimpleNamespace(nbytes=5 * MIB)})
+        _model = SimpleNamespace(
+            parameters=lambda: {"w": SimpleNamespace(nbytes=5 * MIB)}
+        )
 
     eng = Eng()
     ref = weakref.ref(eng)
     assert snapshot._model_memory(eng, None)["weights_bytes"] == 5 * MIB
-    assert snapshot._model_memory(eng, None)["weights_bytes"] == 5 * MIB  # the second read is the cached block
+    # the second read is the cached block
+    assert snapshot._model_memory(eng, None)["weights_bytes"] == 5 * MIB
     del eng
     gc.collect()
     assert ref() is None
@@ -250,7 +288,12 @@ def test_the_poller_turns_a_status_into_per_model_series_rows():
     rows = model_rows_from_status(
         {
             "models": [
-                {"id": "a", "loaded": True, "activity": {"requests": 3, "active": 1}, "memory": {"total_bytes": 2 << 30}},
+                {
+                    "id": "a",
+                    "loaded": True,
+                    "activity": {"requests": 3, "active": 1},
+                    "memory": {"total_bytes": 2 << 30},
+                },
                 {"id": "b", "loaded": False},
                 {"id": "c", "loaded": True, "size_bytes": 1 << 30},
             ]

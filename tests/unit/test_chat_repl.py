@@ -325,9 +325,13 @@ def test_ctrl_c_cancels_on_the_server_and_the_repl_goes_on(server, monkeypatch):
     assert "fine" in out(console)
 
 
-def test_second_ctrl_c_while_cancelling_still_cancels_on_the_server(server, monkeypatch):
+def test_second_ctrl_c_while_cancelling_still_cancels_on_the_server(
+    server, monkeypatch
+):
     server.slow = True
-    server.default = answer("a long answer that never finishes on its own", stats=False)[:-1]
+    server.default = answer(
+        "a long answer that never finishes on its own", stats=False
+    )[:-1]
     calls = {"n": 0, "post": 0}
     real = chat_render.StreamRenderer.content
     real_post = chat_repl.cancel_request.__globals__["httpx"].post
@@ -360,7 +364,8 @@ def test_server_down_keeps_the_repl_and_the_question():
     console = make_console()
     import socket
 
-    with socket.socket() as probe:  # a port just closed: nothing listens there (port 9 answered 503 once on the M3)
+    # a port just closed: nothing listens there (port 9 answered 503 once on the M3)
+    with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     session = Session(model="m", url=f"http://127.0.0.1:{port}")
@@ -376,9 +381,7 @@ def test_server_down_keeps_the_repl_and_the_question():
     assert seen == ["", "my long question"]
 
 
-def test_a_proxy_in_the_environment_never_carries_loopback_traffic(
-    server, monkeypatch
-):
+def test_a_proxy_in_the_environment_never_carries_loopback_traffic(server, monkeypatch):
     # A dead proxy (a closed port) in every proxy variable: loopback requests must go direct, so a closed port is
     # "Cannot reach the server" (not a proxy error) and the live local server still answers.
     import socket
@@ -418,7 +421,11 @@ def test_http_error_is_shown_not_raised(server):
 def test_cli_exits_cleanly_when_the_server_is_down():
     res = CliRunner().invoke(app, ["chat", "--url", "http://127.0.0.1:9"])
     flat = " ".join(res.output.split())
-    assert res.exit_code == 1 and "Cannot connect to http://127.0.0.1:9" in flat and "--url" in flat
+    assert (
+        res.exit_code == 1
+        and "Cannot connect to http://127.0.0.1:9" in flat
+        and "--url" in flat
+    )
 
 
 def test_piped_input_answers_once_in_plain_text(server):
@@ -482,7 +489,9 @@ def test_importing_the_command_does_not_load_prompt_toolkit():
         f"import sys; sys.path[:0] = {list(sys.path)!r}; "
         "import yunshu_cli.chat; print('prompt_toolkit' in sys.modules)"
     )
-    res = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    res = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True
+    )
     assert res.stdout.strip() == "False", res.stderr
 
 

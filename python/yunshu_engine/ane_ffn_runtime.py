@@ -24,7 +24,8 @@ from yunshu_engine.blocks import owned
 
 logger = logging.getLogger(__name__)
 
-_RUNTIMES: weakref.WeakSet[Runtime] = weakref.WeakSet()  # live runtimes: the model's MLP modules hold the strong reference
+# live runtimes: the model's MLP modules hold the strong reference
+_RUNTIMES: weakref.WeakSet[Runtime] = weakref.WeakSet()
 
 
 class AneChunkFailed(RuntimeError):  # noqa: N818
@@ -211,7 +212,9 @@ def bind(runtime: Runtime, mlps: list) -> Runtime:
 
 def _layer_mlps(language_model: Any) -> list:
     layers = getattr(getattr(language_model, "model", None), "layers", None) or ()
-    return [m for m in (getattr(layer, "mlp", None) for layer in layers) if m is not None]
+    return [
+        m for m in (getattr(layer, "mlp", None) for layer in layers) if m is not None
+    ]
 
 
 def runtime_of(language_model: Any) -> Runtime | None:

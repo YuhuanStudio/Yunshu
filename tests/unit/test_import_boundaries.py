@@ -79,13 +79,22 @@ print("RESULT " + json.dumps({k: sorted(v) for k, v in hits.items()}))
 """
 
 
-def violations(pkg: str, blocked: tuple[str, ...], extra_path: tuple[str, ...] = ()) -> dict[str, list[str]]:  # noqa: C901
+def violations(
+    pkg: str, blocked: tuple[str, ...], extra_path: tuple[str, ...] = ()
+) -> dict[str, list[str]]:  # noqa: C901
     pytest.importorskip("mlx_vlm")
     env_path = ":".join([str(PY), *extra_path])
     r = subprocess.run(
         [sys.executable, "-c", PROBE, pkg, ",".join(blocked)],
-        capture_output=True, text=True, timeout=600,
-        env={"PYTHONPATH": env_path, "PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "YUNSHU_QUIET_IMPORT": "1"},
+        capture_output=True,
+        text=True,
+        timeout=600,
+        env={
+            "PYTHONPATH": env_path,
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(Path.home()),
+            "YUNSHU_QUIET_IMPORT": "1",
+        },
         cwd=ROOT,
     )
     lines = [ln for ln in r.stdout.splitlines() if ln.startswith("RESULT ")]
@@ -93,11 +102,17 @@ def violations(pkg: str, blocked: tuple[str, ...], extra_path: tuple[str, ...] =
     return json.loads(lines[-1][7:])  # type: ignore[no-any-return]
 
 
-def _compare(found: dict[str, list[str]], allow: dict[str, list[str]], what: str) -> None:
-    new = {m: v for m, v in found.items() if sorted(set(v) - set(allow.get(m, ()))) }
+def _compare(
+    found: dict[str, list[str]], allow: dict[str, list[str]], what: str
+) -> None:
+    new = {m: v for m, v in found.items() if sorted(set(v) - set(allow.get(m, ())))}
     stale = {m: v for m, v in allow.items() if not set(v) <= set(found.get(m, ()))}
-    assert not new, f"{what}: new boundary violation (use the public API of the other package, or move the code): {new}"
-    assert not stale, f"{what}: allowlist entries that no longer reach across (delete them): {stale}"
+    assert not new, (
+        f"{what}: new boundary violation (use the public API of the other package, or move the code): {new}"
+    )
+    assert not stale, (
+        f"{what}: allowlist entries that no longer reach across (delete them): {stale}"
+    )
 
 
 # engine -> gateway: MUST be empty at release (audit F16).
@@ -112,11 +127,17 @@ VERIFY_TO_SCRIPTS: dict[str, list[str]] = {
 
 
 def test_engine_does_not_import_the_gateway() -> None:
-    _compare(violations("yunshu_engine", ("yunshu_gateway",)), ENGINE_TO_GATEWAY, "engine -> gateway")
+    _compare(
+        violations("yunshu_engine", ("yunshu_gateway",)),
+        ENGINE_TO_GATEWAY,
+        "engine -> gateway",
+    )
 
 
 def test_gateway_does_not_import_the_cli() -> None:
-    _compare(violations("yunshu_gateway", ("yunshu_cli",)), GATEWAY_TO_CLI, "gateway -> cli")
+    _compare(
+        violations("yunshu_gateway", ("yunshu_cli",)), GATEWAY_TO_CLI, "gateway -> cli"
+    )
 
 
 def script_module_names() -> tuple[str, ...]:
@@ -146,7 +167,11 @@ def script_module_names() -> tuple[str, ...]:
 def test_verify_does_not_import_scripts() -> None:
     blocked = script_module_names()
     assert "scripts" in blocked and len(blocked) > 20
-    _compare(violations("yunshu_verify", blocked, (str(ROOT),)), VERIFY_TO_SCRIPTS, "verify -> scripts")
+    _compare(
+        violations("yunshu_verify", blocked, (str(ROOT),)),
+        VERIFY_TO_SCRIPTS,
+        "verify -> scripts",
+    )
 
 
 def test_the_probe_names_a_module_that_reaches_across(tmp_path) -> None:
@@ -159,9 +184,13 @@ def test_the_probe_names_a_module_that_reaches_across(tmp_path) -> None:
     (tmp_path / "forbidden_pkg" / "__init__.py").write_text("")
     r = subprocess.run(
         [sys.executable, "-c", PROBE, "demo_pkg", "forbidden_pkg"],
-        capture_output=True, text=True, env={"PYTHONPATH": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        env={"PYTHONPATH": str(tmp_path), "PATH": "/usr/bin:/bin"},
     )
-    out = json.loads(next(ln for ln in r.stdout.splitlines() if ln.startswith("RESULT "))[7:])
+    out = json.loads(
+        next(ln for ln in r.stdout.splitlines() if ln.startswith("RESULT "))[7:]
+    )
     assert out == {"demo_pkg.bad": ["forbidden_pkg"]}
 
 
@@ -169,13 +198,19 @@ def test_the_probe_sees_a_lazy_import_inside_a_function(tmp_path) -> None:
     pkg = tmp_path / "demo2"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
-    (pkg / "lazy.py").write_text("def f():\n    import forbidden2\n    return forbidden2\n")
+    (pkg / "lazy.py").write_text(
+        "def f():\n    import forbidden2\n    return forbidden2\n"
+    )
     (pkg / "clean.py").write_text('NAME = "forbidden2"  # a string is not an import\n')
     r = subprocess.run(
         [sys.executable, "-c", PROBE, "demo2", "forbidden2"],
-        capture_output=True, text=True, env={"PYTHONPATH": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        env={"PYTHONPATH": str(tmp_path), "PATH": "/usr/bin:/bin"},
     )
-    out = json.loads(next(ln for ln in r.stdout.splitlines() if ln.startswith("RESULT "))[7:])
+    out = json.loads(
+        next(ln for ln in r.stdout.splitlines() if ln.startswith("RESULT "))[7:]
+    )
     assert out == {"demo2.lazy": ["forbidden2"]}
 
 
@@ -229,11 +264,22 @@ print("RESULT " + json.dumps(out))
 def _route_answers(mode: str) -> dict[str, object]:
     r = subprocess.run(
         [sys.executable, "-c", ROUTE_PROBE, mode],
-        capture_output=True, text=True, timeout=280, cwd=ROOT,
-        env={"PYTHONPATH": str(PY), "PATH": "/usr/bin:/bin", "YUNSHU_QUIET_IMPORT": "1", "PYTHONHASHSEED": "0"},  # one import order for both probes, whatever the helper's load
+        capture_output=True,
+        text=True,
+        timeout=280,
+        cwd=ROOT,
+        # one import order for both probes, whatever the helper's load
+        env={
+            "PYTHONPATH": str(PY),
+            "PATH": "/usr/bin:/bin",
+            "YUNSHU_QUIET_IMPORT": "1",
+            "PYTHONHASHSEED": "0",
+        },
     )
     lines = [ln for ln in r.stdout.splitlines() if ln.startswith("RESULT ")]
-    assert lines, f"route probe ({mode}) printed no result (rc {r.returncode}): {r.stderr[-800:]}"
+    assert lines, (
+        f"route probe ({mode}) printed no result (rc {r.returncode}): {r.stderr[-800:]}"
+    )
     return json.loads(lines[-1][7:])  # type: ignore[no-any-return]
 
 
@@ -248,6 +294,8 @@ def test_admin_routes_answer_the_same_with_the_cli_blocked() -> None:
             pool.submit(_route_answers, "blocked"),
         )
         free, blocked = f_free.result(), f_blocked.result()
-    assert len(free) >= 10, f"the probe reached only {len(free)} routes: it is not exercising the admin surface"
+    assert len(free) >= 10, (
+        f"the probe reached only {len(free)} routes: it is not exercising the admin surface"
+    )
     broke = {p: ["yunshu_cli"] for p in free if free[p] != blocked.get(p)}
     _compare(broke, GATEWAY_ROUTES_NEEDING_CLI, "gateway routes -> cli")

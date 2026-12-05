@@ -11,7 +11,8 @@ from yunshu_engine.kernels.tensorfold.lane_qmm import ready
 
 def _emb(vocab=256, dim=128):
     e = nn.QuantizedEmbedding(vocab, dim, group_size=64, bits=4)
-    e.set_dtype(mx.bfloat16)  # the lane kernel reads bf16 scales (every served checkpoint)
+    # the lane kernel reads bf16 scales (every served checkpoint)
+    e.set_dtype(mx.bfloat16)
     return e
 
 

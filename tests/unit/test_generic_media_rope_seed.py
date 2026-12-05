@@ -18,13 +18,19 @@ class _FakeLM:
         self.index_calls = []
 
     def get_rope_index(self, ids, image_grid_thw, video_grid_thw, mask):
-        self.index_calls.append((int(ids.shape[1]), image_grid_thw, video_grid_thw, mask))
+        self.index_calls.append(
+            (int(ids.shape[1]), image_grid_thw, video_grid_thw, mask)
+        )
         n = int(ids.shape[1])
-        return mx.broadcast_to(mx.arange(n).reshape(1, 1, n) + 5, (3, 1, n)), mx.array([[7]])
+        return mx.broadcast_to(mx.arange(n).reshape(1, 1, n) + 5, (3, 1, n)), mx.array(
+            [[7]]
+        )
 
 
 def _row(n=12):
-    return SimpleNamespace(req=SimpleNamespace(ids=list(range(n))), state=generic.RowState())
+    return SimpleNamespace(
+        req=SimpleNamespace(ids=list(range(n))), state=generic.RowState()
+    )
 
 
 def test_the_restored_media_row_gets_the_whole_prompts_index():
@@ -57,15 +63,22 @@ class _GlmLikeLM:
 
     def get_rope_index(self, ids, image_grid_thw, video_grid_thw, mask):
         n = int(ids.shape[1])
-        if n != self.total:  # upstream: "shape mismatch: value array of shape (3,N) could not be broadcast"
-            raise ValueError(f"shape mismatch: index for {self.total} tokens, chunk of {n}")
-        return mx.broadcast_to(mx.arange(n).reshape(1, 1, n) + 3, (3, 1, n)), mx.array([[3]])
+        # upstream: "shape mismatch: value array of shape (3,N) could not be broadcast"
+        if n != self.total:
+            raise ValueError(
+                f"shape mismatch: index for {self.total} tokens, chunk of {n}"
+            )
+        return mx.broadcast_to(mx.arange(n).reshape(1, 1, n) + 3, (3, 1, n)), mx.array(
+            [[3]]
+        )
 
     def __call__(self, ids, cache=None, **kwargs):
         offset = len(self.observed)
         n = int(ids.shape[1])
         if self._position_ids is None:
-            self._position_ids, self._rope_deltas = self.get_rope_index(ids, None, None, None)
+            self._position_ids, self._rope_deltas = self.get_rope_index(
+                ids, None, None, None
+            )
         self.observed.extend(self._position_ids[0, 0, offset : offset + n].tolist())
         return mx.zeros((1, n, 8))
 
@@ -79,7 +92,11 @@ def test_a_media_prompt_longer_than_the_chunk_numbers_every_chunk_from_the_whole
         req=SimpleNamespace(ids=list(range(total)), media=True),
         cache=[],
         features=PromptFeatures(
-            {"inputs_embeds": mx.zeros((1, total, 8)), "image_grid_thw": mx.array([[1, 4, 4]])}, total
+            {
+                "inputs_embeds": mx.zeros((1, total, 8)),
+                "image_grid_thw": mx.array([[1, 4, 4]]),
+            },
+            total,
         ),
         state=generic.RowState(),
     )

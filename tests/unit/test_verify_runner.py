@@ -708,7 +708,8 @@ def test_select_by_target_tier_glob_and_trait():
         ).run
     ] == ["srv"]
     assert [c.id for c in runner.select(cells, target="inproc").run] == ["c"]
-    with pytest.raises(SystemExit, match="zz"):  # an unmatched --only is an error, not an empty plan
+    # an unmatched --only is an error, not an empty plan
+    with pytest.raises(SystemExit, match="zz"):
         runner.select(cells, target="inproc", only=["zz*"])
 
 
@@ -1266,6 +1267,10 @@ def test_an_only_glob_that_matches_no_cell_is_an_error_not_a_smaller_run():
     from yunshu_verify import runner
 
     cells = cov.load_specs()
-    assert runner.select(cells, target="server", traits={"chat"}, only=["speed_concurrent4"]).run
+    assert runner.select(
+        cells, target="server", traits={"chat"}, only=["speed_concurrent4"]
+    ).run
     with pytest.raises(SystemExit, match="speed_concurrent2"):
-        runner.select(cells, target="server", only=["speed_concurrent4", "speed_concurrent2"])
+        runner.select(
+            cells, target="server", only=["speed_concurrent4", "speed_concurrent2"]
+        )

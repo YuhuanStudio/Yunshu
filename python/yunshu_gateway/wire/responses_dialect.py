@@ -889,7 +889,9 @@ async def fit_prompt(req, messages: list, engine: GatewayEngine) -> tuple[list, 
 
         fallbacks.record(
             "prompt_size_validation_skipped",
-            lambda: "the gateway's prompt-size guard raised; the engine's exact window check still applies",
+            lambda: (
+                "the gateway's prompt-size guard raised; the engine's exact window check still applies"
+            ),
         )
         logger.warning("prompt-size validation skipped", exc_info=True)
     return messages, _tok

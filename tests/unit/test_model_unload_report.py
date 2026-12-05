@@ -159,7 +159,9 @@ def test_manager_set_pinned_marks_the_entry():
     import threading
 
     manager._sync_lock = threading.Lock()
-    manager._entries = {"m": MM.ModelEntry(model_id="m", model_path="/x", estimated_bytes=0)}
+    manager._entries = {
+        "m": MM.ModelEntry(model_id="m", model_path="/x", estimated_bytes=0)
+    }
     assert manager.set_pinned("m") and manager._entries["m"].is_pinned
     assert manager.set_pinned("m", False) and not manager._entries["m"].is_pinned
     assert manager.set_pinned("nope") is False

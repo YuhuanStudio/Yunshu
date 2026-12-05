@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-M3RUN = Path(os.environ.get("M3RUN_UNDER_TEST") or ROOT / "scripts" / "dev" / "m3run")  # the env var: a check against an older script
+# the env var: a check against an older script
+M3RUN = Path(os.environ.get("M3RUN_UNDER_TEST") or ROOT / "scripts" / "dev" / "m3run")
 
 FAKE_SSH = """#!/bin/bash
 # a fake helper: logs every command; "the run" prints its running line and sleeps; the kill / cancel scripts are only logged
@@ -38,7 +39,9 @@ def reap_recorded(pid_file: Path) -> None:
     if not pid_file.exists():
         return
     pid, ppid = (int(x) for x in pid_file.read_text().split())
-    out = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pid)], capture_output=True, text=True).stdout.split(None, 1)
+    out = subprocess.run(
+        ["ps", "-o", "ppid=,command=", "-p", str(pid)], capture_output=True, text=True
+    ).stdout.split(None, 1)
     if len(out) == 2 and int(out[0]) == ppid and out[1].strip() == "sleep 120":
         os.kill(pid, signal.SIGTERM)
 
@@ -71,18 +74,35 @@ def wait_for(path: Path, timeout=30.0):
         time.sleep(0.2)
 
 
-@pytest.mark.parametrize(("sig", "rc"), [(signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)])
-def test_a_signal_to_the_wrapper_kills_the_remote_run_and_the_local_pipeline(remote, sig, rc):
+@pytest.mark.parametrize(
+    ("sig", "rc"), [(signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)]
+)
+def test_a_signal_to_the_wrapper_kills_the_remote_run_and_the_local_pipeline(
+    remote, sig, rc
+):
     tmp, env = remote
-    p = subprocess.Popen([str(M3RUN), "--committed", "--no-cache", "--", "true"], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    p = subprocess.Popen(
+        [str(M3RUN), "--committed", "--no-cache", "--", "true"],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
     wait_for(tmp / "runpid")
     run_pid = int((tmp / "runpid").read_text().split()[0])
     p.send_signal(sig)
     assert p.wait(timeout=30) == rc
     log = (tmp / "log").read_text()
-    assert "signalled; cancelling" in (p.stdout.read() if p.stdout else "") or "kill -TERM" in log
-    assert log.count("kill -TERM") >= 1, "the remote kill script (by the recorded pid) ran on the helper"
-    with pytest.raises(ProcessLookupError):  # the local fake-ssh child (the run) is gone too
+    assert (
+        "signalled; cancelling" in (p.stdout.read() if p.stdout else "")
+        or "kill -TERM" in log
+    )
+    assert log.count("kill -TERM") >= 1, (
+        "the remote kill script (by the recorded pid) ran on the helper"
+    )
+    # the local fake-ssh child (the run) is gone too
+    with pytest.raises(ProcessLookupError):
         for _ in range(50):
             os.kill(run_pid, 0)
             time.sleep(0.1)
@@ -92,18 +112,39 @@ def test_a_signal_to_the_wrapper_kills_the_remote_run_and_the_local_pipeline(rem
 
 def test_cancel_kills_the_running_helper_job_by_recorded_pid_only(remote):
     tmp, env = remote
-    r = subprocess.run([str(M3RUN), "--cancel"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(
+        [str(M3RUN), "--cancel"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert r.returncode == 0 and "cancelling fake" in r.stdout
     script = (tmp / "log").read_text()
-    assert "state=running" in script and "pgrep -P" in script and "kill -TERM" in script and "m3run-jobs" in script
-    assert "pkill" not in script and "killall" not in script, "never by name: only the recorded process tree of an m3run job"
+    assert (
+        "state=running" in script
+        and "pgrep -P" in script
+        and "kill -TERM" in script
+        and "m3run-jobs" in script
+    )
+    assert "pkill" not in script and "killall" not in script, (
+        "never by name: only the recorded process tree of an m3run job"
+    )
     assert "rm -f --" in script, "the record of the killed run is removed"
 
 
 def test_cancel_can_name_one_job_and_returns_the_helper_status(remote):
     tmp, env = remote
     env = {**env, "FAKE_CANCEL_RC": "3"}
-    r = subprocess.run([str(M3RUN), "--cancel", "1795908598-5588-3898"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(
+        [str(M3RUN), "--cancel", "1795908598-5588-3898"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert r.returncode == 3
     assert "1795908598-5588-3898" in (tmp / "log").read_text()
 
@@ -113,7 +154,9 @@ def test_the_census_chains_need_an_explicit_request_on_the_bench_machine(monkeyp
     sys_path = str(ROOT / "tests" / "unit")
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("unit_conftest_probe", ROOT / "tests" / "unit" / "conftest.py")
+    spec = importlib.util.spec_from_file_location(
+        "unit_conftest_probe", ROOT / "tests" / "unit" / "conftest.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     monkeypatch.syspath_prepend(sys_path)
     monkeypatch.syspath_prepend(str(ROOT))
@@ -136,7 +179,9 @@ def test_the_census_chains_need_an_explicit_request_on_the_bench_machine(monkeyp
     assert mod._fullcmp_e2e_requested(Cfg("")) is False
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="the helper is a Mac (stat -f, ps etime)")
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="the helper is a Mac (stat -f, ps etime)"
+)
 def test_cancel_without_a_job_touches_only_this_worktrees_live_run(remote, tmp_path):
     """Real cancel script against a temp repo: this worktree's live run dies; another worktree's run and a stale (dead-pid) record are not signalled."""
     tmp, env = remote
@@ -144,18 +189,38 @@ def test_cancel_without_a_job_touches_only_this_worktrees_live_run(remote, tmp_p
     jobs = repo / ".m3-home" / "m3run-jobs"
     jobs.mkdir(parents=True)
     own_wt = str(repo / ".m3-wt" / ROOT.name)
-    procs = {k: subprocess.Popen(["sleep", "300"]) for k in ("own", "other")}  # only these two, started here, are ever ended here
+    # only these two, started here, are ever ended here
+    procs = {k: subprocess.Popen(["sleep", "300"]) for k in ("own", "other")}
     done = subprocess.Popen(["true"])
     done.wait()
     try:
-        for name, pid, wt in (("own", procs["own"].pid, own_wt), ("other", procs["other"].pid, str(repo / ".m3-wt" / "someone-else")), ("dead", done.pid, own_wt)):
-            (jobs / name).write_text(f"id={name}\nstate=running\npid={pid}\nwt={wt}\ncmd=x\n")
-        r = subprocess.run([str(M3RUN), "--cancel"], cwd=ROOT, env={**env, "M3_REPO": str(repo), "FAKE_EXEC": "1"}, capture_output=True, text=True, timeout=60)
+        for name, pid, wt in (
+            ("own", procs["own"].pid, own_wt),
+            ("other", procs["other"].pid, str(repo / ".m3-wt" / "someone-else")),
+            ("dead", done.pid, own_wt),
+        ):
+            (jobs / name).write_text(
+                f"id={name}\nstate=running\npid={pid}\nwt={wt}\ncmd=x\n"
+            )
+        r = subprocess.run(
+            [str(M3RUN), "--cancel"],
+            cwd=ROOT,
+            env={**env, "M3_REPO": str(repo), "FAKE_EXEC": "1"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         assert r.returncode == 0, r.stderr
         assert "cancelling own" in r.stdout and "record dead is stale" in r.stdout
-        assert procs["own"].wait(timeout=20) is not None, "this worktree's run was ended"
+        assert procs["own"].wait(timeout=20) is not None, (
+            "this worktree's run was ended"
+        )
         assert procs["other"].poll() is None, "another worktree's run was left alone"
-        assert (jobs / "other").exists() and not (jobs / "own").exists() and not (jobs / "dead").exists()
+        assert (
+            (jobs / "other").exists()
+            and not (jobs / "own").exists()
+            and not (jobs / "dead").exists()
+        )
     finally:
         for pr in procs.values():
             if pr.poll() is None:

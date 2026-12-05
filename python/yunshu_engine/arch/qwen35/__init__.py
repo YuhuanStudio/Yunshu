@@ -8,7 +8,9 @@ MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("checkpoint MTP head"),
     F.SPEC_DFLASH: yes("external DFlash drafter, tree verify"),
     F.SPEC_NGRAM: no("spec runs through the head / DFlash batch, not row drafters"),
-    F.COPY_DRAFT: yes("MTP head rows (window at most MAX_WINDOW - 1) and DFlash rows (sampled / guided rows too)"),
+    F.COPY_DRAFT: yes(
+        "MTP head rows (window at most MAX_WINDOW - 1) and DFlash rows (sampled / guided rows too)"
+    ),
     F.KV_INT8: yes("slot buffers bf16 or int8"),
     F.SPLIT_INVARIANT_PREFILL: yes("64-aligned APC checkpoints, atoms merge"),
     F.REPLAY_SLOTS: yes(),
@@ -26,7 +28,13 @@ MANIFEST: dict[F, Support] = {
 # The console's family name; the dense 27B (64 layers, width 5120) is the first-tier checkpoint of the family (tuned and measured)
 FAMILY = Family(
     name="Qwen3.5",
-    first_tier=((("num_hidden_layers", 64), ("full_attention_interval", 4), ("hidden_size", 5120)),),
+    first_tier=(
+        (
+            ("num_hidden_layers", 64),
+            ("full_attention_interval", 4),
+            ("hidden_size", 5120),
+        ),
+    ),
 )
 
 # Empirical resident size: ~160 MiB + 130 KiB per token (within 0.6% of three measured points).
@@ -41,7 +49,8 @@ APC_CAPACITY: tuple[ApcCapacity, ...] = (
         ),
         fixed_bytes=160 << 20,
         per_token_bytes=130 << 10,
-        margin=1.2,  # the 20% margin covers short history growth and the chunk overhead of a nominal fit
+        # the 20% margin covers short history growth and the chunk overhead of a nominal fit
+        margin=1.2,
         calibrated_from="8K/32K/64K checkpoint resident-byte probes, Qwen3.8-27B",
     ),
 )
@@ -61,9 +70,18 @@ MEASURED_DRAFT: dict[str, tuple[str, str]] = {
 # the head's round beats the plain step (docs/research/perf/INVCOST_1130.md: head rounds are not pipelined, ~16 ms host graph build).
 MEASURED_MTP_LOSS: dict[str, dict[tuple[int, int], str]] = {
     "qwen3_5": {
-        (32, 4096): "invcost-svs3-9b-main / -mine (Qwen3.5-9B-MLX-4bit, same session): free-row decode MTP 62.4 / 60.4 tok/s vs no drafting 72.5 (main) / 80.7 (shared decode step)",
-        (24, 1024): "invcost-svs4-0.8B (Qwen3.5-0.8B-MLX-bf16): free-row decode MTP 81.9 vs no drafting 243.5 tok/s",
-        (24, 2048): "invcost-svs4-2B (Qwen3.5-2B-MLX-bf16): free-row decode MTP 30.6 vs no drafting 107.2 tok/s",
+        (
+            32,
+            4096,
+        ): "invcost-svs3-9b-main / -mine (Qwen3.5-9B-MLX-4bit, same session): free-row decode MTP 62.4 / 60.4 tok/s vs no drafting 72.5 (main) / 80.7 (shared decode step)",
+        (
+            24,
+            1024,
+        ): "invcost-svs4-0.8B (Qwen3.5-0.8B-MLX-bf16): free-row decode MTP 81.9 vs no drafting 243.5 tok/s",
+        (
+            24,
+            2048,
+        ): "invcost-svs4-2B (Qwen3.5-2B-MLX-bf16): free-row decode MTP 30.6 vs no drafting 107.2 tok/s",
     },
 }
 

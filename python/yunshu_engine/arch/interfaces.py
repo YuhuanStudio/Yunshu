@@ -65,8 +65,10 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "copy-needs-a-drafting-mode",
         "prompt-copy windows replace a drafted window, so copy_draft is supported only with MTP, DFlash or row drafters",
-        lambda m, h: not _on(m, Feature.COPY_DRAFT)
-        or _on(m, Feature.SPEC_MTP, Feature.SPEC_DFLASH, Feature.SPEC_NGRAM),
+        lambda m, h: (
+            not _on(m, Feature.COPY_DRAFT)
+            or _on(m, Feature.SPEC_MTP, Feature.SPEC_DFLASH, Feature.SPEC_NGRAM)
+        ),
     ),
 )
 

@@ -11,7 +11,8 @@ from yunshu_engine.kernels import ragged_attention as ra  # noqa: E402
 
 def test_the_template_chunk_count_takes_log_many_values_over_a_long_context():
     values = {ra.chunk_grid(n) for n in range(1, 131073)}
-    assert values == {1, 2, 4, 8, 16, 32, 64, 128, 256}  # not 256 distinct specializations
+    # not 256 distinct specializations
+    assert values == {1, 2, 4, 8, 16, 32, 64, 128, 256}
     assert all(ra.chunk_grid(n) * ra.CHUNK >= n for n in range(1, 8192, 37))
 
 
@@ -29,7 +30,16 @@ def test_a_bucketed_chunk_grid_gives_the_exact_grids_bits(monkeypatch, D, impl, 
         kw = {"row_lengths": lens} if wl and impl == "key_parallel" else {}
 
         def run():
-            out = ra._attend(q, keys, values, mx.array(lens, dtype=mx.int32), 0.0625, max_length=n, impl=impl, **kw)
+            out = ra._attend(
+                q,
+                keys,
+                values,
+                mx.array(lens, dtype=mx.int32),
+                0.0625,
+                max_length=n,
+                impl=impl,
+                **kw,
+            )
             mx.eval(out)
             return out
 

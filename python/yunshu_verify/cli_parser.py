@@ -13,7 +13,11 @@ from . import cli as C  # noqa: N812
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="yunshu-verify", description=C.__doc__)
-    ap.add_argument("--parse-only", action="store_true", help="parse the command line with this tree's own parser and exit 0 / 2 without running anything: the planner checks every queued tool job with it")
+    ap.add_argument(
+        "--parse-only",
+        action="store_true",
+        help="parse the command line with this tree's own parser and exit 0 / 2 without running anything: the planner checks every queued tool job with it",
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser(
         "coverage",
@@ -237,10 +241,26 @@ def main(argv: list[str] | None = None) -> int:
         "contracts",
         help="the per-block performance contract: dispatches, GPU time, bytes and roofline share per model, checked against docs/reports/BLOCK_CONTRACTS.json",
     )
-    ct_.add_argument("--model", action="append", help="catalog model id (default: every contract row)")
-    ct_.add_argument("--tree", default="main", help="git ref or checkout to measure (pinned to its commit)")
-    ct_.add_argument("--write", action="store_true", help="re-baseline the file from this capture (say why in the commit)")
-    ct_.add_argument("--harvest", action="store_true", help="read the captures of a pinned commit that finished jobs already wrote (<results>/contracts/<commit>/), submit nothing")
+    ct_.add_argument(
+        "--model",
+        action="append",
+        help="catalog model id (default: every contract row)",
+    )
+    ct_.add_argument(
+        "--tree",
+        default="main",
+        help="git ref or checkout to measure (pinned to its commit)",
+    )
+    ct_.add_argument(
+        "--write",
+        action="store_true",
+        help="re-baseline the file from this capture (say why in the commit)",
+    )
+    ct_.add_argument(
+        "--harvest",
+        action="store_true",
+        help="read the captures of a pinned commit that finished jobs already wrote (<results>/contracts/<commit>/), submit nothing",
+    )
     ct_.add_argument("--priority", type=int, default=-1)
     ct_.add_argument("--models-dir")
     ct_.add_argument("--results")
@@ -249,16 +269,50 @@ def main(argv: list[str] | None = None) -> int:
         "blocks",
         help="per-block contract captures (attention / mixer / MLP / norm / head / sampler per model): one gpuq job per model writes raw dumps under <results>/blocks/<commit>/",
     )
-    bl_.add_argument("--model", action="append", help="catalog model id (default: every plan)")
-    bl_.add_argument("--tree", default="main", help="git ref or checkout to measure (pinned to its commit)")
+    bl_.add_argument(
+        "--model", action="append", help="catalog model id (default: every plan)"
+    )
+    bl_.add_argument(
+        "--tree",
+        default="main",
+        help="git ref or checkout to measure (pinned to its commit)",
+    )
     bl_.add_argument("--priority", type=int, default=3)
-    bl_.add_argument("--check", action="store_true", help="submit nothing: attribute the captures of --commit and check them against python/yunshu_verify/block_contracts.json")
-    bl_.add_argument("--write", action="store_true", help="like --check, then re-baseline the contract file and docs/reports/BLOCK_ROOFLINE.md from the captures (say why in the commit)")
-    bl_.add_argument("--run", action="store_true", help="the nightly / pre-merge cell: submit the captures not yet taken for --tree, wait, check the contract; exit 0 only when every planned cell holds")
-    bl_.add_argument("--noise", action="store_true", help="submit nothing: the per-block GPU-time spread between the captures of --commit repetition 0 and 1 (the tolerance's evidence)")
-    bl_.add_argument("--rep", type=int, default=0, help="capture repetition (1+ = a repeat of the same commit into <commit>-r<rep>, for --noise)")
-    bl_.add_argument("--fresh", action="store_true", help="capture every cell again even when its dump exists")
-    bl_.add_argument("--commit", help="captured commit (8 hex) under <results>/blocks/ (default: the newest)")
+    bl_.add_argument(
+        "--check",
+        action="store_true",
+        help="submit nothing: attribute the captures of --commit and check them against python/yunshu_verify/block_contracts.json",
+    )
+    bl_.add_argument(
+        "--write",
+        action="store_true",
+        help="like --check, then re-baseline the contract file and docs/reports/BLOCK_ROOFLINE.md from the captures (say why in the commit)",
+    )
+    bl_.add_argument(
+        "--run",
+        action="store_true",
+        help="the nightly / pre-merge cell: submit the captures not yet taken for --tree, wait, check the contract; exit 0 only when every planned cell holds",
+    )
+    bl_.add_argument(
+        "--noise",
+        action="store_true",
+        help="submit nothing: the per-block GPU-time spread between the captures of --commit repetition 0 and 1 (the tolerance's evidence)",
+    )
+    bl_.add_argument(
+        "--rep",
+        type=int,
+        default=0,
+        help="capture repetition (1+ = a repeat of the same commit into <commit>-r<rep>, for --noise)",
+    )
+    bl_.add_argument(
+        "--fresh",
+        action="store_true",
+        help="capture every cell again even when its dump exists",
+    )
+    bl_.add_argument(
+        "--commit",
+        help="captured commit (8 hex) under <results>/blocks/ (default: the newest)",
+    )
     bl_.add_argument("--models-dir")
     bl_.add_argument("--results")
     bl_.set_defaults(fn=C.cmd_blocks)
@@ -378,7 +432,10 @@ def main(argv: list[str] | None = None) -> int:
     ab_.add_argument(
         "--speed-tol", type=float, help="percent regression tolerance (default 2)"
     )
-    ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192 (default 1024,8192,32768: the plan carries a long cell)")
+    ab_.add_argument(
+        "--ctx",
+        help="TTFT sizes in tokens, e.g. 1024,8192 (default 1024,8192,32768: the plan carries a long cell)",
+    )
     ab_.add_argument(
         "--device",
         choices=("m5", "m3", "auto"),
@@ -510,19 +567,38 @@ def main(argv: list[str] | None = None) -> int:
     ab_.set_defaults(fn=C.cmd_ab)
     aw = sub.add_parser("ab-worker", help="the queue job of one A/B round")
     aw.add_argument("--spec")
-    aw.add_argument("--spec-m3", metavar="REL", help="the spec file at $M3_MODELS/REL (m3run quotes the command, so the helper's variable cannot be written in it)")
+    aw.add_argument(
+        "--spec-m3",
+        metavar="REL",
+        help="the spec file at $M3_MODELS/REL (m3run quotes the command, so the helper's variable cannot be written in it)",
+    )
     aw.add_argument("--events")
-    aw.add_argument("--stdout-events", action="store_true", help="print events as VERIFY-EVENT lines (the helper-Mac lane of `ab --device m3`)")
-    aw.add_argument("--expand-env", action="store_true", help="expand ${VAR} placeholders of the spec from the environment (the helper lane's tree and model paths)")
+    aw.add_argument(
+        "--stdout-events",
+        action="store_true",
+        help="print events as VERIFY-EVENT lines (the helper-Mac lane of `ab --device m3`)",
+    )
+    aw.add_argument(
+        "--expand-env",
+        action="store_true",
+        help="expand ${VAR} placeholders of the spec from the environment (the helper lane's tree and model paths)",
+    )
     aw.set_defaults(fn=C.cmd_ab_worker)
     pw = sub.add_parser(
         "speed-pairs-worker", help="the queue job of the paired speed stage of ab"
     )
     pw.add_argument("--spec", required=True)
     pw.add_argument("--events")
-    pw.add_argument("--check", action="store_true", help="validate the spec (workload kinds) and exit 0 / 2 without loading a model: the planner runs it in the harness tree before queueing")
+    pw.add_argument(
+        "--check",
+        action="store_true",
+        help="validate the spec (workload kinds) and exit 0 / 2 without loading a model: the planner runs it in the harness tree before queueing",
+    )
     pw.set_defaults(fn=C.cmd_speed_pairs_worker)
-    ao = sub.add_parser("ab-orphans", help="A/B runs whose orchestrator died before a verdict (jobs may still be in gpuq); --resume NAME relaunches one")
+    ao = sub.add_parser(
+        "ab-orphans",
+        help="A/B runs whose orchestrator died before a verdict (jobs may still be in gpuq); --resume NAME relaunches one",
+    )
     ao.add_argument("--resume", metavar="NAME")
     ao.add_argument("--results", metavar="DIR")
     ao.set_defaults(fn=C.cmd_ab_orphans)
@@ -579,9 +655,22 @@ def main(argv: list[str] | None = None) -> int:
         "release",
         help="the release tier as one resumable plan: the five focus models' release-tier sessions and the gate's serve-27b / soak stages; --dry-run lists jobs, GPU minutes and memory",
     )
-    rl.add_argument("--dry-run", action="store_true", help="print the plan (jobs, estimated GPU minutes, memory, focus coverage) and run nothing")
-    rl.add_argument("--models", choices=("focus", "all"), default="focus", help="focus: the models MS-136 names; all: every M5 catalog model with release cells")
-    rl.add_argument("--retry-failed", action="store_true", help="rerun jobs that failed on this tree (default: they stay failed, passed ones are skipped)")
+    rl.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the plan (jobs, estimated GPU minutes, memory, focus coverage) and run nothing",
+    )
+    rl.add_argument(
+        "--models",
+        choices=("focus", "all"),
+        default="focus",
+        help="focus: the models MS-136 names; all: every M5 catalog model with release cells",
+    )
+    rl.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="rerun jobs that failed on this tree (default: they stay failed, passed ones are skipped)",
+    )
     rl.add_argument("--priority", type=int, default=0)
     rl.add_argument("--label", default="rel", help="gpuq job label prefix")
     rl.add_argument("--models-dir")
@@ -709,12 +798,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     from . import harness
 
-    harness.enter_harness(a.cmd, bool(getattr(a, "no_snapshot", False)), list(sys.argv[1:] if argv is None else argv))
+    harness.enter_harness(
+        a.cmd,
+        bool(getattr(a, "no_snapshot", False)),
+        list(sys.argv[1:] if argv is None else argv),
+    )
     from .interpreter import require
 
     if require(
         a.cmd
-    ):  # the interpreter the queued jobs launch with must import the engine's dependencies
+        # the interpreter the queued jobs launch with must import the engine's dependencies
+    ):
         return 2
     a.raw_argv = list(sys.argv[2:] if argv is None else argv[1:])
     return cast("int", a.fn(a))

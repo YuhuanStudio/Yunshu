@@ -148,7 +148,8 @@ def scale_tensors_dropped(extra: Any) -> list[str]:
         "weight_scale_2",
         "weight_global_scale",
         "pre_quant_scale",
-        "weight_scale_inv",  # an fp8 checkpoint: the stock loader transforms it, this loader does not
+        # an fp8 checkpoint: the stock loader transforms it, this loader does not
+        "weight_scale_inv",
     )
     return sorted(
         k
@@ -310,6 +311,7 @@ def refuse_unused_head(extra: Any, weights: Any, model_params: Any) -> None:
                 "serve the wrong head (the weight is not used). The key layout is not the one the class expects."
             )
 
+
 def refuse_mlx_lm_only(path: str | Path) -> None:
     """Yunshu loads and generates through mlx-vlm only (the text library is a helper library): an architecture only the text library
     implements is refused at load, with the reason, instead of failing deeper in the loader."""
@@ -322,7 +324,9 @@ def refuse_mlx_lm_only(path: str | Path) -> None:
         config = json.loads((Path(path) / "config.json").read_text())
     except (OSError, ValueError):
         return
-    model_type = engine_kind.remap(str(config.get("model_type", "")).lower().replace("-", "_"))
+    model_type = engine_kind.remap(
+        str(config.get("model_type", "")).lower().replace("-", "_")
+    )
     if model_type and importlib.util.find_spec(f"mlx_vlm.models.{model_type}") is None:
         raise RuntimeError(
             f"model_type {model_type!r} is implemented only in mlx-lm. Yunshu loads and generates through mlx-vlm only, so this "
@@ -431,10 +435,15 @@ class LoadMixin:
     def _note_generic_family(self, config: dict, hooks: Any) -> None:
         """A model_type no arch entry claims runs on mlx-vlm's own forward: say so once per load (what it gets and what it does not)."""
         text = config.get("text_config")
-        types = [config.get("model_type"), text.get("model_type") if isinstance(text, dict) else None]
+        types = [
+            config.get("model_type"),
+            text.get("model_type") if isinstance(text, dict) else None,
+        ]
         name_hint = str(getattr(self, "model_name", "") or "")
         if hooks.family != "generic" or any(
-            isinstance(t, str) and (registry.resolve(t) or registry.declares(t, name_hint)) for t in types
+            isinstance(t, str)
+            and (registry.resolve(t) or registry.declares(t, name_hint))
+            for t in types
         ):
             return
         name = next((t for t in types if isinstance(t, str) and t), "?")
@@ -622,7 +631,8 @@ class LoadMixin:
 
         from .upstream_fixes import install as install_upstream_fixes
 
-        install_upstream_fixes()  # gemma3 head, qwen3_next q/k norm eps, minicpm3 token embedding scale (the text library's behaviour)
+        # gemma3 head, qwen3_next q/k norm eps, minicpm3 token embedding scale (the text library's behaviour)
+        install_upstream_fixes()
         if not (hasattr(model_class, "Model") and hasattr(model_class, "ModelConfig")):
             from .checkpoint_kind import incomplete_vlm_class_refusal
 
@@ -749,7 +759,8 @@ class LoadMixin:
         weight_params = set(dict(weights).keys())
         extra = weight_params - model_params
         refuse_unused_head(extra, weights, model_params)
-        self._dropped_weights = sorted(extra)  # the census asserts this is empty (a silently dropped tensor is a wrong model)
+        # the census asserts this is empty (a silently dropped tensor is a wrong model)
+        self._dropped_weights = sorted(extra)
         if extra:
             dropped = scale_tensors_dropped(extra)
             if dropped:
@@ -1044,10 +1055,21 @@ class LoadMixin:
                 for i in (_single(t) for t in toks)
                 if i is not None
             )
-            tool = next((i for i in (_single(t) for t in frame.kinds.get("tool_calls", ())) if i is not None), None)
+            tool = next(
+                (
+                    i
+                    for i in (_single(t) for t in frame.kinds.get("tool_calls", ()))
+                    if i is not None
+                ),
+                None,
+            )
             if header is not None and kinds:
                 self._message_framing_ids = (header, kinds, tool)
-                logger.info("Framed-message output from the %s: header %s", profile.source.get("frame", "checkpoint"), frame.header)
+                logger.info(
+                    "Framed-message output from the %s: header %s",
+                    profile.source.get("frame", "checkpoint"),
+                    frame.header,
+                )
 
     def _chat_profile(self):
         """What this checkpoint's tokenizer and chat template say about its chat format (``chat_profile``), derived once."""
@@ -1055,6 +1077,8 @@ class LoadMixin:
         if cached is None:
             from . import chat_profile
 
-            cached = chat_profile.derive(getattr(self, "_tokenizer", None), getattr(self, "_model_path", None))
+            cached = chat_profile.derive(
+                getattr(self, "_tokenizer", None), getattr(self, "_model_path", None)
+            )
             self._chat_profile_cache = cached
         return cached

@@ -80,7 +80,8 @@ def _fake_originals() -> dict[str, list[str]]:
         for target, attr, old in list(getattr(patches, "_saved", ())):
             try:
                 owner = getattr(old, "__module__", None)
-            except Exception:  # an object with a raising __getattr__ (torch.classes) is not a test's fake
+            # an object with a raising __getattr__ (torch.classes) is not a test's fake
+            except Exception:
                 continue
             if (
                 callable(old)
@@ -128,7 +129,8 @@ def pytest_runtest_teardown(item, nextitem):
             try:
                 registry._ENTRIES[
                     name
-                ].patches._saved.clear()  # the saved originals are fakes: dropping them is the only clean undo
+                    # the saved originals are fakes: dropping them is the only clean undo
+                ].patches._saved.clear()
             except Exception as exc:
                 problems.append(f"{name}: could not drop leaked records: {exc}")
         problems.append(
@@ -220,7 +222,8 @@ def _fresh_buffer_cache():
 
     def reset():
         bc = sys.modules.get("yunshu_engine.kernels.buffer_cache")
-        if bc is not None and hasattr(bc, "_RESTORE_BUFFERS"):  # a test may stub the module
+        # a test may stub the module
+        if bc is not None and hasattr(bc, "_RESTORE_BUFFERS"):
             bc._RESTORE_BUFFERS.clear()
             bc._STANDING_HOLDERS.clear()
             for k in ("idle_offers", "pool_used"):
@@ -625,7 +628,9 @@ _NEEDS_BENCH_MACHINE = frozenset(
 
 def _fullcmp_e2e_requested(config) -> bool:
     """The census chains run only when asked for: the marker expression names them, or the environment flag is set."""
-    return "fullcmp_e2e" in (config.getoption("-m", default="") or "") or os.environ.get("YUNSHU_TEST_FULLCMP_E2E") not in (None, "", "0")
+    return "fullcmp_e2e" in (
+        config.getoption("-m", default="") or ""
+    ) or os.environ.get("YUNSHU_TEST_FULLCMP_E2E") not in (None, "", "0")
 
 
 def pytest_collection_modifyitems(config, items):
@@ -661,7 +666,11 @@ def pytest_collection_modifyitems(config, items):
             if machine and not _fullcmp_e2e_requested(config):
                 # one chain is a named census (11-30 min a test, about 2 h in all): a broad `pytest tests/unit` on the bench machine must not start it by being collected
                 # (a mistaken full census held the helper's M3 lock for 2 h). Ask for it: `-m fullcmp_e2e` or YUNSHU_TEST_FULLCMP_E2E=1.
-                item.add_marker(pytest.mark.skip(reason="a named census chain (about 2 h in all): run it with -m fullcmp_e2e or YUNSHU_TEST_FULLCMP_E2E=1"))
+                item.add_marker(
+                    pytest.mark.skip(
+                        reason="a named census chain (about 2 h in all): run it with -m fullcmp_e2e or YUNSHU_TEST_FULLCMP_E2E=1"
+                    )
+                )
             # one chain runs 11-30 min; the default per-test cap would kill it
             item.add_marker(pytest.mark.timeout(_FULLCMP_E2E_TIMEOUT_S))
         else:
@@ -1001,11 +1010,13 @@ def _gateway_leaks(item) -> list[str]:
     leaked = []
     defs = item._fixtureinfo.name2fixturedefs
     if any(defs.get(n) and defs[n][-1].scope != "function" for n in item.fixturenames):
-        return leaked  # a module / session fixture's own patch is still active: not a leak of this test
+        # a module / session fixture's own patch is still active: not a leak of this test
+        return leaked
     for name, base in _GATEWAY_BASELINE.items():
         mod = _sys.modules.get(name)
         if mod is None or mod is not base["__module__"]:
-            continue  # a test re-imported the module: its functions are new objects, not a leak
+            # a test re-imported the module: its functions are new objects, not a leak
+            continue
         for k, v in base.items():
             if k != "__module__" and getattr(mod, k, v) is not v:
                 leaked.append(f"{name}.{k} (now {getattr(mod, k, None)!r})")
@@ -1017,7 +1028,8 @@ _UNIT_DIR = _os.path.dirname(_os.path.abspath(__file__))
 _SKIP_BUDGET_FILE = _os.path.join(
     _os.path.dirname(_os.path.abspath(__file__)), "skip_budget.txt"
 )
-_FULL_SUITE_MIN_TESTS = 15000  # a run that collected fewer tests is a selection (a file, -k, m3fast), not the gate
+# a run that collected fewer tests is a selection (a file, -k, m3fast), not the gate
+_FULL_SUITE_MIN_TESTS = 15000
 
 
 def skip_budget_verdict(
@@ -1087,14 +1099,22 @@ def _no_leaked_stdout_writers():
     before = set(threading.enumerate())
     handlers = set(logging.getLogger().handlers)
     yield
-    alive = [t.name for t in threading.enumerate() if t not in before and t.is_alive() and t.name in _STDOUT_WRITER_THREADS]
+    alive = [
+        t.name
+        for t in threading.enumerate()
+        if t not in before and t.is_alive() and t.name in _STDOUT_WRITER_THREADS
+    ]
     assert not alive, f"the test left stdout-writing threads running: {alive}"
     leaked = [
         h
         for h in logging.getLogger().handlers
-        if h not in handlers and isinstance(h, logging.StreamHandler) and getattr(h, "stream", None) in (sys.stdout, sys.__stdout__)
+        if h not in handlers
+        and isinstance(h, logging.StreamHandler)
+        and getattr(h, "stream", None) in (sys.stdout, sys.__stdout__)
     ]
-    assert not leaked, f"the test left a root-logger handler writing to stdout: {leaked}"
+    assert not leaked, (
+        f"the test left a root-logger handler writing to stdout: {leaked}"
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -1105,4 +1125,6 @@ def _files_store_ignores_the_host_disk_reserve(request, monkeypatch):
         return
     from yunshu_gateway import files_store
 
-    monkeypatch.setattr(files_store.FileStore, "_below_reserve", lambda self, incoming: False)
+    monkeypatch.setattr(
+        files_store.FileStore, "_below_reserve", lambda self, incoming: False
+    )

@@ -23,7 +23,8 @@ from typing import Any
 TRAIT = "reasoning_cannot_disable"
 RESERVE_MIN = 256
 RESERVE_MAX = 4096
-RESERVE_DEFAULT = 1024  # when the probes cannot be read: the longest reasoning seen on Inkling-2-Mini's bring-up cells
+# when the probes cannot be read: the longest reasoning seen on Inkling-2-Mini's bring-up cells
+RESERVE_DEFAULT = 1024
 SAFETY = 1.5
 PROBE_MAX_TOKENS = 1536
 PROBES = (
@@ -32,8 +33,27 @@ PROBES = (
     "Which planet is closest to the Sun? A) Venus B) Mercury C) Mars D) Earth. Answer with the letter only.",
 )
 LIMIT_KEYS = ("max_tokens", "max_completion_tokens", "max_output_tokens")
-EXACT_KINDS = frozenset({"declp", "speed", "golden", "identity", "round_profile", "soak", "memory_ladder", "probe"})  # executors whose claim IS a token count (logprob per token, decode rate, digest, load shape)
-PATHS = ("/v1/chat/completions", "/v1/messages", "/v1/responses", "/v1/completions", "/api/chat", "/api/generate")
+# executors whose claim IS a token count (logprob per token, decode rate, digest, load shape)
+EXACT_KINDS = frozenset(
+    {
+        "declp",
+        "speed",
+        "golden",
+        "identity",
+        "round_profile",
+        "soak",
+        "memory_ladder",
+        "probe",
+    }
+)
+PATHS = (
+    "/v1/chat/completions",
+    "/v1/messages",
+    "/v1/responses",
+    "/v1/completions",
+    "/api/chat",
+    "/api/generate",
+)
 
 
 def has_trait(entry: dict | None) -> bool:
@@ -55,7 +75,11 @@ def scale_body(path: str, body: Any, reserve: int) -> tuple[Any, bool]:
             out[k] += reserve
             changed = True
     opts = out.get("options")
-    if isinstance(opts, dict) and isinstance(opts.get("num_predict"), int) and opts["num_predict"] > 0:
+    if (
+        isinstance(opts, dict)
+        and isinstance(opts.get("num_predict"), int)
+        and opts["num_predict"] > 0
+    ):
         out["options"] = {**opts, "num_predict": opts["num_predict"] + reserve}
         changed = True
     return out, changed
@@ -82,16 +106,35 @@ def exhausted(path: str, data: Any) -> bool:
         return (
             data.get("stop_reason") == "max_tokens"
             and not any(_text(b.get("text")) for b in blocks if b.get("type") == "text")
-            and any(_text(b.get("thinking")) for b in blocks if b.get("type") == "thinking")
+            and any(
+                _text(b.get("thinking")) for b in blocks if b.get("type") == "thinking"
+            )
         )
     if "output" in data:  # OpenAI responses
         items = [i for i in data.get("output") or [] if isinstance(i, dict)]
-        said = any(_text(c.get("text")) for i in items if i.get("type") == "message" for c in i.get("content") or [] if isinstance(c, dict))
-        thought = any(i.get("type") == "reasoning" and (i.get("summary") or i.get("content")) for i in items)
-        return (data.get("incomplete_details") or {}).get("reason") == "max_output_tokens" and not said and thought
+        said = any(
+            _text(c.get("text"))
+            for i in items
+            if i.get("type") == "message"
+            for c in i.get("content") or []
+            if isinstance(c, dict)
+        )
+        thought = any(
+            i.get("type") == "reasoning" and (i.get("summary") or i.get("content"))
+            for i in items
+        )
+        return (
+            (data.get("incomplete_details") or {}).get("reason") == "max_output_tokens"
+            and not said
+            and thought
+        )
     if "message" in data and "done_reason" in data:  # ollama chat
         m = data.get("message") or {}
-        return data.get("done_reason") == "length" and not _text(m.get("content")) and bool(_text(m.get("thinking")))
+        return (
+            data.get("done_reason") == "length"
+            and not _text(m.get("content"))
+            and bool(_text(m.get("thinking")))
+        )
     return False
 
 
@@ -128,8 +171,10 @@ class BudgetClient:
 
     def _scaled(self, path: str, kw: dict) -> dict:
         if (
-            self._notes.get("current_cell_params") or {}
-        ).get("max_tokens_exact") or self._notes.get("current_cell_kind") in EXACT_KINDS or "json" not in kw:
+            (self._notes.get("current_cell_params") or {}).get("max_tokens_exact")
+            or self._notes.get("current_cell_kind") in EXACT_KINDS
+            or "json" not in kw
+        ):
             return kw
         body, changed = scale_body(str(path), kw["json"], self.reserve)
         if changed:
@@ -139,11 +184,17 @@ class BudgetClient:
     def _judge(self, path: str, resp: Any) -> None:
         try:
             ctype = resp.headers.get("content-type") or ""
-            hit = exhausted_stream(resp.text) if "event-stream" in ctype else ("json" in ctype and exhausted(str(path), resp.json()))
+            hit = (
+                exhausted_stream(resp.text)
+                if "event-stream" in ctype
+                else ("json" in ctype and exhausted(str(path), resp.json()))
+            )
         except Exception:  # noqa: BLE001  # an unreadable answer is the executor's to judge, never this classifier's
             return
         if hit:
-            self._notes.setdefault("budget_hits", []).append({"cell": self._notes.get("current_cell"), "path": str(path)})
+            self._notes.setdefault("budget_hits", []).append(
+                {"cell": self._notes.get("current_cell"), "path": str(path)}
+            )
 
     def post(self, url: Any, **kw: Any) -> Any:
         resp = self._inner.post(url, **self._scaled(url, kw))
@@ -159,7 +210,9 @@ class BudgetClient:
         return self._inner.stream(method, url, **self._scaled(url, kw))
 
 
-def calibrate(client: Any, model_id: str, entry: dict | None = None) -> tuple[int, list[int]]:
+def calibrate(
+    client: Any, model_id: str, entry: dict | None = None
+) -> tuple[int, list[int]]:
     """(reserve, measured): the catalog's ``reasoning_reserve_tokens`` when stated, else SAFETY x the longest completion of the probes, clamped."""
     stated = (entry or {}).get("reasoning_reserve_tokens")
     if isinstance(stated, int) and stated > 0:
@@ -169,7 +222,12 @@ def calibrate(client: Any, model_id: str, entry: dict | None = None) -> tuple[in
         try:
             r = client.post(
                 "/v1/chat/completions",
-                json={"model": model_id, "messages": [{"role": "user", "content": prompt}], "max_tokens": PROBE_MAX_TOKENS, "temperature": 0},
+                json={
+                    "model": model_id,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": PROBE_MAX_TOKENS,
+                    "temperature": 0,
+                },
             )
             n = (r.json().get("usage") or {}).get("completion_tokens")
         except Exception:  # noqa: BLE001
@@ -190,14 +248,21 @@ def wrap(client: Any, entry: dict | None, model_id: str, notes: dict) -> Any:
 
 def judge(notes: dict, out: Any, outcome_cls: Any) -> Any:
     """A FAIL of a cell whose answers ran out of budget becomes INCONCLUSIVE with a BUDGET reason; any other outcome is returned as it is."""
-    hits = [h for h in notes.pop("budget_hits", []) if h.get("cell") == notes.get("current_cell")]
+    hits = [
+        h
+        for h in notes.pop("budget_hits", [])
+        if h.get("cell") == notes.get("current_cell")
+    ]
     if out.status != "FAIL" or not hits:
         return out
     paths = sorted({h["path"] for h in hits})
     reserve = notes.get("reasoning_reserve_tokens")
     return outcome_cls(
         "INCONCLUSIVE",
-        [f"BUDGET: {len(hits)} answer(s) on {', '.join(paths)} ended by length with only reasoning (reserve {reserve} tokens added): the token budget, not the model, is what failed", *out.reasons],
+        [
+            f"BUDGET: {len(hits)} answer(s) on {', '.join(paths)} ended by length with only reasoning (reserve {reserve} tokens added): the token budget, not the model, is what failed",
+            *out.reasons,
+        ],
         out.metrics,
         {**out.evidence, "budget": True, "budget_hits": len(hits)},
     )

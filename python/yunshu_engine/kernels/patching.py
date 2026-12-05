@@ -34,7 +34,8 @@ class PatchSet:
         self._saved: list[tuple[Any, str, Any]] = []
         # id(record) -> global install sequence (tests append bare records to _saved)
         self._seqs: dict[int, int] = {}
-        self.last_seq = 0  # global order of the latest setattr (install_registry restores newest first)
+        # global order of the latest setattr (install_registry restores newest first)
+        self.last_seq = 0
 
     next_seq = staticmethod(_next_seq)
 
@@ -103,7 +104,8 @@ class PatchSet:
                 return
             old = obj.__dict__.get(_STASH, {}).pop(old, _MISSING)
         if old is _MISSING:
-            if name in vars(obj):  # an attribute only inherited (another set's patch on a base) is not this record's to delete
+            # an attribute only inherited (another set's patch on a base) is not this record's to delete
+            if name in vars(obj):
                 delattr(obj, name)
         else:
             setattr(obj, name, old)  # noqa: B010

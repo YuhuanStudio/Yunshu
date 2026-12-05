@@ -13,9 +13,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
-pytestmark = pytest.mark.skipif(
-    not mx.metal.is_available(), reason="needs Metal"
-)
+pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 
 from yunshu_engine.kernels import select  # noqa: E402
 from yunshu_engine.kernels.omlx import verify_qmm as vq  # noqa: E402
@@ -136,7 +134,9 @@ def test_add_rms_norm_is_bit_equal_to_the_separate_ops(rows, dtype):
     b = mx.random.normal((rows, d)).astype(dtype)
     norm = nn.RMSNorm(d, eps=1e-6)
     norm.weight = (1 + 0.1 * mx.random.normal((d,))).astype(dtype)
-    assert select.accepts("verify.add_rms", "fused", a.shape, a.dtype, None, b=b, norm=norm)
+    assert select.accepts(
+        "verify.add_rms", "fused", a.shape, a.dtype, None, b=b, norm=norm
+    )
     s_out, n_out, xs_out = vq.add_rms_norm(a, b, norm)
     s_ref = a + b
     n_ref = norm(s_ref)

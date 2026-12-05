@@ -283,6 +283,8 @@ def _first_think_block(text: str) -> tuple[int, int, str] | None:
     if closed is None:
         return None
     return opened.start(), closed.end(), text[opened.end() : closed.start()]
+
+
 _TOOL_CALL_BLOCK = re.compile(r"<tool_call>.*?</tool_call>", re.DOTALL)
 _HARMONY_PATTERN = re.compile(
     r"\[REASONING\](.*?)\[/REASONING\](.*)", re.DOTALL | re.IGNORECASE
@@ -608,7 +610,9 @@ def abandon_on_disconnect(handler):
             try:
                 await request.body()
             except Exception:
-                raise HTTPException(status_code=499, detail="Client disconnected") from None
+                raise HTTPException(
+                    status_code=499, detail="Client disconnected"
+                ) from None
         out = await run_with_disconnect_guard(
             request, handler(*args, **kwargs), poll_interval=0.2
         )

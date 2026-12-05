@@ -28,7 +28,9 @@ def job(ids, *, salt=7):
 
 
 def runner():
-    return BatchRunner(object(), object(), apc_manager=SimpleNamespace(), prefix_invariant=True)
+    return BatchRunner(
+        object(), object(), apc_manager=SimpleNamespace(), prefix_invariant=True
+    )
 
 
 def test_later_calls_copy_no_tokens_at_any_size():
@@ -51,7 +53,9 @@ def test_common_prefix_len_matches_the_slice_rule():
     for _ in range(300):
         n = rng.randrange(0, 3000)
         a = [rng.randrange(3) for _ in range(n)]
-        b = list(a[: rng.randrange(0, n + 1)]) + [rng.randrange(3) for _ in range(rng.randrange(0, 50))]
+        b = list(a[: rng.randrange(0, n + 1)]) + [
+            rng.randrange(3) for _ in range(rng.randrange(0, 50))
+        ]
         c = token_prefix.common_prefix_len(a, b)
         for m in {0, c, c + 1, min(len(a), len(b)), rng.randrange(0, n + 1)}:
             if m <= min(len(a), len(b)):

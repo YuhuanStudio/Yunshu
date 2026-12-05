@@ -219,6 +219,7 @@ target-version = "py313"
 src = ["python", "tests"]
 extend-exclude = [
     "reference",
+    "python/yunshu_engine/_vendor",
     "scripts/research/agentic/tasks",
     "python/yunshu_engine/kernels/omlx/verify_qmm.py",
     "python/yunshu_engine/kernels/omlx/gdn_prework.py",
@@ -264,6 +265,11 @@ ignore = [
     "N801", "N802", "N807", "N814", "N817",
     "SIM102", "SIM117", "B027", "B015", "E701",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# F811: tests import pytest fixtures from tests/support and take them as test arguments; the parameter shadows the import by design.
+# E731: small lambda helpers in tests (they carried per-line noqa, which the formatter moves off the line).
+"tests/**" = ["F811", "E731"]
 
 [tool.mypy]
 python_version = "3.13"

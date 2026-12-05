@@ -98,18 +98,6 @@ MODEL_TYPES = sorted(
 )
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 @pytest.mark.parametrize(
     "model_id",
     [
@@ -154,5 +142,3 @@ def test_staged_patterns_are_the_table():
     assert list(sp.ModelPreprocessorRegistry._FAMILY_PATTERNS) == list(
         OLD_FAMILY_PATTERNS
     )
-
-

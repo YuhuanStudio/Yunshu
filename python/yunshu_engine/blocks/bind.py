@@ -70,7 +70,10 @@ def unwrapped(module: Any) -> Any:
 def _modules(layer: Any) -> dict[str, Any]:
     name = attention_attr(layer)
     attention = getattr(layer, name, None) if name else None
-    return {"attention": unwrapped(attention), "mlp": unwrapped(getattr(layer, "mlp", None))}
+    return {
+        "attention": unwrapped(attention),
+        "mlp": unwrapped(getattr(layer, "mlp", None)),
+    }
 
 
 def bind_plan(

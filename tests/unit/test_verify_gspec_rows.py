@@ -22,7 +22,9 @@ def test_row_cells_exist_and_are_in_the_spec_stage(n):
     assert f"ab_gspec_rows_{n}" in ab.STAGES["gspec_identity"]["cells"]
     prompts = cell.params["prompt"]
     assert len(prompts) == n and cell.params["concurrent"] is True
-    assert len({golden.text_of(p) for p in prompts}) == n, "every row must be a different prompt"
+    assert len({golden.text_of(p) for p in prompts}) == n, (
+        "every row must be a different prompt"
+    )
     assert executors.lint(cell) == []
     assert {"base", "cand", "candoff"} == set(ab.STAGES["gspec_identity"]["arms"])
 

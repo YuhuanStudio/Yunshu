@@ -324,7 +324,8 @@ def compiled_layer_class():
     return CompiledDecoderLayer
 
 
-_SWAPS = ClassSwaps()  # the drafter layers swapped to the compiled class, for ``uninstall_layers``
+# the drafter layers swapped to the compiled class, for ``uninstall_layers``
+_SWAPS = ClassSwaps()
 
 
 def compile_layers(view) -> int:
@@ -347,7 +348,9 @@ def uninstall_layers() -> None:
     _SWAPS.restore()
 
 
-install_registry.register("arch.qwen35.dflash_tree", uninstall_layers, active=_SWAPS.active)
+install_registry.register(
+    "arch.qwen35.dflash_tree", uninstall_layers, active=_SWAPS.active
+)
 
 
 def share_masks() -> bool:

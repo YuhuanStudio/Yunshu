@@ -18,15 +18,18 @@ from . import paths
 
 DEFAULT_RESULTS = paths.RESULTS
 DECISIVE = ("PASS", "FAIL")
-VERDICTS = ("PASS", "FAIL", "INCONCLUSIVE")  # a run that measured and answered; INFRA / CANCELLED / NOT_RUN runs never ran a comparison
+# a run that measured and answered; INFRA / CANCELLED / NOT_RUN runs never ran a comparison
+VERDICTS = ("PASS", "FAIL", "INCONCLUSIVE")
 
 
 class Target:
     """Numeric targets the scoreboard is judged against (2026-11-28: none were written down)."""
 
     aa_fail_rate = 0.05  # an A/A run is a FAIL by chance only: the tests' alpha
-    aa_not_green_rate = 0.15  # FAIL + INCONCLUSIVE of the A/A runs that reached a verdict
-    decode_mde_pct = 2.0  # median decode_tps limit_pct (the CI half width the protocol can resolve), 27B / Flash-Next
+    # FAIL + INCONCLUSIVE of the A/A runs that reached a verdict
+    aa_not_green_rate = 0.15
+    # median decode_tps limit_pct (the CI half width the protocol can resolve), 27B / Flash-Next
+    decode_mde_pct = 2.0
 
 
 def load_runs(results: Path, since: float = 0.0) -> list[dict]:
@@ -40,13 +43,15 @@ def load_runs(results: Path, since: float = 0.0) -> list[dict]:
             runs.append(v)
     return runs
 
+
 DIAGNOSTIC_SUITES = frozenset({"round_profile"})
 
 
 def is_aa(run: dict) -> bool:
     """An A/A run: labelled so (``aa``, ``aap`` paired-speed, ``-aa-``, ``-aa`` suffix) or the same commit and settings on both arms
     (a spec on/off pair of one commit differs by its stage, never by label, so a ``gspec`` stage run is not one)."""
-    if run.get("suite") in DIAGNOSTIC_SUITES:  # candidate-only diagnostics carry the same tree on both sides by construction; they compare nothing
+    # candidate-only diagnostics carry the same tree on both sides by construction; they compare nothing
+    if run.get("suite") in DIAGNOSTIC_SUITES:
         return False
     label = str(run.get("label", "")).lower()
     if label.startswith(("aa", "ab-aa")) or "-aa-" in label or label.endswith("-aa"):
@@ -69,14 +74,17 @@ def _norm(status: str | None) -> str:
 def _overall(run: dict) -> str:
     """A run's verdict class. Before the CANCELLED verdict an operator cancel was stored as INFRA_ERROR with the cancel in its cause."""
     o = _norm(run.get("overall"))
-    if o == "INFRA" and "cancelled by the operator" in str(run.get("infra_error") or ""):
+    if o == "INFRA" and "cancelled by the operator" in str(
+        run.get("infra_error") or ""
+    ):
         return "CANCELLED"
     return o
 
 
 def scoreboard(runs: list[dict]) -> dict:
     overall = Counter(_overall(r) for r in runs)
-    cancelled = overall.pop("CANCELLED", 0)  # the operator's answer: neither a verdict nor an infrastructure failure
+    # the operator's answer: neither a verdict nor an infrastructure failure
+    cancelled = overall.pop("CANCELLED", 0)
     n = len(runs) - cancelled
     runs = [r for r in runs if _overall(r) != "CANCELLED"]
     decisive = sum(overall[k] for k in DECISIVE)
@@ -113,7 +121,9 @@ def scoreboard(runs: list[dict]) -> dict:
         "aa_runs": len(aa),
         "aa_never_ran": len(aa_all) - len(aa),
         "aa_false_alarm_rate": len(aa_bad) / len(aa) if aa else None,
-        "aa_fail_rate": sum(_norm(r.get("overall")) == "FAIL" for r in aa) / len(aa) if aa else None,
+        "aa_fail_rate": sum(_norm(r.get("overall")) == "FAIL" for r in aa) / len(aa)
+        if aa
+        else None,
         "aa_fail_runs": sum(_norm(r.get("overall")) == "FAIL" for r in aa),
         "aa_by_stage": dict(
             Counter(
@@ -142,21 +152,31 @@ def cell_mde_history(
                 for c in (s.get("numbers") or {}).get("pairs", []) or []:
                     if isinstance(c.get("mde_pct"), (int, float)) and c.get("n_pairs"):
                         base_ms = c.get("base_median")
-                        if (  # a warm TTFT whose interval is under the warm floor in ms is decided ok by the floor: not underpowered (27B ttft_warm@1k: +-3% of 13 ms)
+                        # a warm TTFT whose interval is under the warm floor in ms is decided ok by the floor: not underpowered (27B ttft_warm@1k: +-3% of 13 ms)
+                        if (
                             str(c["metric"]).startswith("ttft_warm")
                             and isinstance(base_ms, (int, float))
                             and c["mde_pct"] / 100.0 * base_ms < WARM_FLOOR_MS
                         ):
                             continue
                         if str(c.get("stopped", "")).startswith("drift"):
-                            continue  # a void cell's interval says nothing about what the protocol can resolve
+                            # a void cell's interval says nothing about what the protocol can resolve
+                            continue
                         mde = float(c["mde_pct"])
-                        cap = PREFIX_MAX_PAIRS if str(c["metric"]).startswith("ttft_prefix") else (
-                            DECODE_PAIRS_ALT if str(c["metric"]).startswith("decode:") and not resident else 0
+                        cap = (
+                            PREFIX_MAX_PAIRS
+                            if str(c["metric"]).startswith("ttft_prefix")
+                            else (
+                                DECODE_PAIRS_ALT
+                                if str(c["metric"]).startswith("decode:")
+                                and not resident
+                                else 0
+                            )
                         )
                         old_cap = re.match(r"pair cap (\d+)", str(c.get("stopped", "")))
                         if old_cap and cap > int(old_cap.group(1)):
-                            mde *= (int(old_cap.group(1)) / cap) ** 0.5  # it ended at a pair cap that is higher now: the interval narrows with sqrt(samples)
+                            # it ended at a pair cap that is higher now: the interval narrows with sqrt(samples)
+                            mde *= (int(old_cap.group(1)) / cap) ** 0.5
                         out[c["metric"]].append(mde)
             if (
                 s.get("name") in LONG_STAGES

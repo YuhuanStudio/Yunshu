@@ -19,8 +19,14 @@ VERDICTS = ("real", "weak-pin")
 def entries() -> dict[str, tuple[str, str, str]]:
     tree = ast.parse(CENSUS.read_text(encoding="utf-8"))
     for n in tree.body:
-        if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "REAL_DIFFERENCES":
-            return cast("dict[str, tuple[str, str, str]]", ast.literal_eval(cast(ast.expr, n.value)))
+        if (
+            isinstance(n, ast.AnnAssign)
+            and getattr(n.target, "id", "") == "REAL_DIFFERENCES"
+        ):
+            return cast(
+                "dict[str, tuple[str, str, str]]",
+                ast.literal_eval(cast(ast.expr, n.value)),
+            )
     raise RuntimeError("REAL_DIFFERENCES not found in test_path_census.py")
 
 

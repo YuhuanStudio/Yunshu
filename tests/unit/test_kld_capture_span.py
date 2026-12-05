@@ -13,14 +13,17 @@ from kldcap import capture  # noqa: E402
 
 def test_a_cache_without_an_offset_does_not_mark_the_first_span_bad():
     assert not capture.span_out_of_order(None, begun=0, recorded=0)  # the first chunk
-    assert not capture.span_out_of_order(None, begun=150, recorded=150)  # the last prompt token after it
+    # the last prompt token after it
+    assert not capture.span_out_of_order(None, begun=150, recorded=150)
 
 
 def test_a_span_that_does_not_continue_the_prompt_is_bad_with_or_without_an_offset():
-    assert capture.span_out_of_order(None, begun=64, recorded=0)  # a restored prefix: spans began before this one that were never recorded
+    # a restored prefix: spans began before this one that were never recorded
+    assert capture.span_out_of_order(None, begun=64, recorded=0)
     assert capture.span_out_of_order(128, begun=128, recorded=0)
     assert capture.span_out_of_order(0, begun=0, recorded=64)
-    assert not capture.span_out_of_order(64, begun=999, recorded=64)  # an offset, when there is one, decides
+    # an offset, when there is one, decides
+    assert not capture.span_out_of_order(64, begun=999, recorded=64)
 
 
 def test_cache_offset_reads_the_first_integer_offset_and_none_when_there_is_none():

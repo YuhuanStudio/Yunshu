@@ -7,7 +7,9 @@ import pytest
 from yunshu_engine import tool_format as tf
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 
-TOOLS = [{"type": "function", "function": {"name": "f", "parameters": {"type": "object"}}}]
+TOOLS = [
+    {"type": "function", "function": {"name": "f", "parameters": {"type": "object"}}}
+]
 
 
 def _run(n, monkeypatch):

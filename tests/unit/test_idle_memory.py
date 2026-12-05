@@ -144,6 +144,7 @@ def test_runner_request_cancels_pending_idle_schedule(monkeypatch):
 
 def test_idle_trim_releases_host_allocator_after_mlx(monkeypatch):
     from yunshu_engine import idle_memory, mlx_executor
+
     calls = []
     monkeypatch.setattr(idle_memory.gc, "collect", lambda: calls.append("gc"))
     monkeypatch.setattr(idle_memory, "_gib", lambda: (20, 0))
@@ -308,7 +309,10 @@ def test_a_late_collect_does_not_push_the_trim_back():
     t0 = time.monotonic()
     idle.drained()
     assert _wait(lambda: log == ["collect", "trim"])
-    assert times["trim"] - t0 < 0.3 + 0.15  # counted from the drain; from the collect it would be >= 0.57
+    # counted from the drain; from the collect it would be >= 0.57
+    assert times["trim"] - t0 < 0.3 + 0.15
+
+
 def test_releasers_run_before_the_trim_and_are_counted_per_name():
     log, busy = [], {"busy": False}
     idle = _make(busy, log)
@@ -355,7 +359,8 @@ def test_the_global_trim_holds_no_llm_only_state():
     from yunshu_engine import idle_memory
 
     src = inspect.getsource(idle_memory._trim)
-    assert "replay" not in src and "ane_ffn" not in src  # those are the LLM runner's releaser
+    # those are the LLM runner's releaser
+    assert "replay" not in src and "ane_ffn" not in src
 
 
 def test_runner_registers_its_idle_holders_and_unregisters_on_close(monkeypatch):
@@ -374,7 +379,9 @@ def test_runner_holders_are_released_by_the_runners_service(monkeypatch):
     from yunshu_engine.round_driver import replay
 
     calls = []
-    monkeypatch.setattr(buffer_cache, "clear_restore_buffers", lambda: calls.append("spares"))
+    monkeypatch.setattr(
+        buffer_cache, "clear_restore_buffers", lambda: calls.append("spares")
+    )
     monkeypatch.setattr(ane_ffn_runtime, "release_idle", lambda: calls.append("ane"))
     monkeypatch.setattr(replay, "resident_bytes", lambda: 42)
     monkeypatch.setattr(replay, "clear", lambda: calls.append("replay"))

@@ -53,7 +53,11 @@ def _gguf_vocab(path: Path) -> tuple[dict[str, int], list[str], list[str]]:
     tt = fields["tokenizer.ggml.token_type"]
     types = [int(tt.parts[i][0]) for i in tt.data]
     control = [t for t, ty in zip(tokens, types, strict=True) if ty == 3]
-    return {t: i for i, t in enumerate(tokens)}, strings("tokenizer.ggml.merges"), control
+    return (
+        {t: i for i, t in enumerate(tokens)},
+        strings("tokenizer.ggml.merges"),
+        control,
+    )
 
 
 def build_tokenizer(dst: Path, template: str = "qwen38"):
@@ -146,7 +150,9 @@ def build_qwen3_dir(dst: Path, vocab_size: int = 151936, seed: int = 0) -> Path:
     return dst
 
 
-def qwen35_config(vocab_size: int = 151936, layers: int = 4, lane_shape: bool = False) -> dict:
+def qwen35_config(
+    vocab_size: int = 151936, layers: int = 4, lane_shape: bool = False
+) -> dict:
     """The Qwen3.5 layout (gated-delta-net layers + a full attention layer every 4th, M-RoPE,
     vision tower with spatial merge) at toy width. Ids follow the Qwen tokenizer's vocabulary.
     ``lane_shape``: the GDN head dims the packed layer's fused kernels are built for (128 / 128), so the
@@ -315,7 +321,8 @@ def build_dflash2_dir(dst: Path, target: dict | None = None, seed: int = 5) -> P
         rope_theta=10000.0,
         tie_word_embeddings=True,
         num_target_layers=text["num_hidden_layers"],
-        layer_types=["sliding_attention"],  # the packed DFlash lane needs a bounded context window
+        # the packed DFlash lane needs a bounded context window
+        layer_types=["sliding_attention"],
         sliding_window=128,
         dflash_config=dict(
             block_size=8,

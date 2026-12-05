@@ -93,7 +93,8 @@ class DFlashBatch(DecodeSet):
         # WindowTransaction: id(row) -> (verify result, prepared GPU walk) of the open tree window
         self._held: dict[int, tuple[Any, Any]] = {}
         self.rings: dict[int, Any] = {}
-        self.copy_rows: CopyRows | None = None  # prompt-copy runs (blocks/copy_draft.py), built at the first join
+        # prompt-copy runs (blocks/copy_draft.py), built at the first join
+        self.copy_rows: CopyRows | None = None
         # A lone drafting row's next lattice, queued behind its verify before the host readback
         # (``_prebuild``): id(row) -> lattice
         self.prebuilt: dict[int, Any] = {}
@@ -162,7 +163,8 @@ class DFlashBatch(DecodeSet):
         for row in rows:
             engagement.count(
                 "ragged_kv"
-            )  # the row's keys are per-row-length ragged KV (tree verify reads each row to its own length)
+                # the row's keys are per-row-length ragged KV (tree verify reads each row to its own length)
+            )
             if self.kv_format == "int8":
                 self._quantize_cache(row.cache)
             if not self.can_draft:

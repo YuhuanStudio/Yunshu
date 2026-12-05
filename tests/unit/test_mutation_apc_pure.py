@@ -32,8 +32,10 @@ def test_anchor_gap_is_a_third_of_the_length_above_the_floor():
 def test_thin_chain_keeps_an_anchor_exactly_one_gap_below_the_next():
     g = ANCHOR_MIN_GAP
     chain = {"a": g // 2, "b": g}
-    assert thin_chain(chain, 100 * g) == ["a", "b"]  # b - 0 == gap: not closer than the gap
-    assert thin_chain({"a": g // 2, "b": g - 1}, 100 * g) == ["b"]  # closer: a is redundant
+    # b - 0 == gap: not closer than the gap
+    assert thin_chain(chain, 100 * g) == ["a", "b"]
+    # closer: a is redundant
+    assert thin_chain({"a": g // 2, "b": g - 1}, 100 * g) == ["b"]
 
 
 def test_restore_is_refused_when_the_suffix_after_it_is_not_text_only():

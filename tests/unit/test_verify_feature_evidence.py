@@ -23,7 +23,11 @@ def test_table_matches_the_manifest():
 
 def test_a_new_feature_without_a_cell_fails_the_guard():
     items = dict(manifest.build())
-    feat = next(i for i in items.values() if i.id.startswith("feature:") and i.auto_exclusion is None)
+    feat = next(
+        i
+        for i in items.values()
+        if i.id.startswith("feature:") and i.auto_exclusion is None
+    )
     ghost = replace(feat, id="feature:brand_new_untested_thing@batch")
     items[ghost.id] = ghost
     rep = coverage.evaluate_repo(items)
@@ -38,7 +42,12 @@ def test_real_models_ignores_tiny_and_other_statuses(tmp_path):
     c.execute("create table cells (cell_id, model, status)")
     c.executemany(
         "insert into cells values (?,?,?)",
-        [("a", "tiny-qwen35", "PASS"), ("a", "qwen3.8-27b", "FAIL"), ("a", "gemma-4", "PASS"), ("b", "qwen3.8-27b", "PASS")],
+        [
+            ("a", "tiny-qwen35", "PASS"),
+            ("a", "qwen3.8-27b", "FAIL"),
+            ("a", "gemma-4", "PASS"),
+            ("b", "qwen3.8-27b", "PASS"),
+        ],
     )
     c.commit()
     c.close()

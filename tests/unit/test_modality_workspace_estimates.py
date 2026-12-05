@@ -22,7 +22,10 @@ def _engines() -> dict[str, bool]:
     for path in ENGINE.glob("*.py"):
         for node in ast.parse(path.read_text()).body:
             if isinstance(node, ast.ClassDef):
-                has = any(isinstance(n, ast.FunctionDef) and n.name == "workspace_bytes" for n in node.body)
+                has = any(
+                    isinstance(n, ast.FunctionDef) and n.name == "workspace_bytes"
+                    for n in node.body
+                )
                 classes[node.name] = ([ast.unparse(b) for b in node.bases], has)
 
     def walk(name: str) -> tuple[bool, bool]:  # (is a modality engine, has an estimate)
@@ -41,8 +44,16 @@ def _engines() -> dict[str, bool]:
 
 def test_every_modality_engine_has_an_estimate_or_a_named_exemption():
     engines = _engines()
-    assert {"ImageGenEngine", "TTSEngine", "ASREngine", "VLEmbeddingEngine", "TextScoringEngine"} <= set(engines)
+    assert {
+        "ImageGenEngine",
+        "TTSEngine",
+        "ASREngine",
+        "VLEmbeddingEngine",
+        "TextScoringEngine",
+    } <= set(engines)
     missing = sorted(n for n, has in engines.items() if not has and n not in EXEMPT)
     assert not missing, f"no workspace_bytes and not exempt (MS-016): {missing}"
     stale = sorted(n for n in EXEMPT if engines.get(n, False) or n not in engines)
-    assert not stale, f"exemption outdated (the engine now has an estimate or is gone): {stale}"
+    assert not stale, (
+        f"exemption outdated (the engine now has an estimate or is gone): {stale}"
+    )

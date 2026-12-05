@@ -73,7 +73,8 @@ def _build_plan(module: Any) -> Any:
         module.in_proj_b,
         module.in_proj_a,
     )
-    dims = prework._gdn_dims(module)  # the layer's own geometry (preview 16 / 48 / 128, official release 16 / 32 / 128)
+    # the layer's own geometry (preview 16 / 48 / 128, official release 16 / 32 / 128)
+    dims = prework._gdn_dims(module)
     nk, nv, dk, hidden = dims.hk, dims.hv, dims.dk, dims.hidden
     sizes = (2 * nk * dk + nv * dk, nv * dk, nv, nv)
     out = module.out_proj
@@ -206,7 +207,8 @@ def gated_delta_rows(
         plan is None
         or int(mixed.shape[1]) > QMV_ROWS
         or not all(
-            _row_ok(layer, w, m, c) for w, m, c in zip(windows, masks, caches, strict=True)
+            _row_ok(layer, w, m, c)
+            for w, m, c in zip(windows, masks, caches, strict=True)
         )
     ):
         parts = [

@@ -62,7 +62,8 @@ class StatsMixin:
             runner = self._batch_runner
             release = getattr(runner, "release_held_decode", None)
             if callable(release):
-                release()  # a finished reply's cache still held for its follow-up would be stored after the clear
+                # a finished reply's cache still held for its follow-up would be stored after the clear
+                release()
         return fn(tier) if callable(fn) else None
 
     def memory_admission_snapshot(self) -> dict | None:
@@ -129,8 +130,10 @@ class StatsMixin:
 
         layer_blocks = getattr(runner, "layer_blocks", None)
         if layer_blocks:
-            stats["layer_blocks"] = layer_blocks  # per plan kind: block / served / native (reason) and the layer count
-        stats["fallbacks"] = fallbacks.counts()  # silent-fallback rule: counted, next to the logged first one
+            # per plan kind: block / served / native (reason) and the layer count
+            stats["layer_blocks"] = layer_blocks
+        # silent-fallback rule: counted, next to the logged first one
+        stats["fallbacks"] = fallbacks.counts()
         snap = self.apc_snapshot()
         if snap is not None:
             stats["apc"] = snap

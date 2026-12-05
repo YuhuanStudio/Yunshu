@@ -15,6 +15,7 @@ from yunshu_engine.blocks.copy_draft import HEAD_MIN_MATCH, CopyRows, setting_de
 def RowCopies(depth):  # noqa: N802  (the head's configuration of the block)
     return CopyRows(depth, min_match=HEAD_MIN_MATCH)
 
+
 REPEAT = [
     11,
     12,
@@ -184,7 +185,8 @@ def test_mtp_rows_verify_copy_runs_and_keep_the_plain_stream(
     def draft(self, rows, heads, first=None, sync=False):
         real_draft(self, rows, heads, first, sync)
         seen.append(self.copied_rows)
-        assert all(rows[b].nd > 0 and rows[b].copy_run for b in self.copied_rows)  # widened in place
+        # widened in place
+        assert all(rows[b].nd > 0 and rows[b].copy_run for b in self.copied_rows)
 
     monkeypatch.setattr(RoundDriver, "_draft", draft)
     use = prompts[:1] if lone else prompts

@@ -36,11 +36,7 @@ V = {
     "0120": {"type": "code_execution_20260120", "name": "code_execution"},
     "0521": {"type": "code_execution_20260521", "name": "code_execution"},
 }
-_DEV = Path(
-    os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
-    )
-)
+_DEV = Path(os.environ.get("YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)))
 WEATHER = {
     "name": "get_weather",
     "description": "Weather for a city",
@@ -97,7 +93,8 @@ def env(tmp_path, monkeypatch):
         app.include_router(anthropic.router, prefix="/v1")
         app.include_router(files_router.router, prefix="/v1")
         c = TestClient(app)
-        c.__enter__()  # one event loop for the whole test: the Python process belongs to it
+        # one event loop for the whole test: the Python process belongs to it
+        c.__enter__()
         clients.append(c)
         return c, inner
 

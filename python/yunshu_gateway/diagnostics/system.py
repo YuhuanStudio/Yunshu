@@ -100,7 +100,9 @@ def check_mlx() -> tuple[list[Check], dict]:
     with contextlib.suppress(Exception):
         info = dict(mx.device_info())
     device = info.get("device_name", "GPU")
-    checks = [Check("mlx", "ok", f"MLX {cast(Any, mx).__version__} on {device} (Metal)")]
+    checks = [
+        Check("mlx", "ok", f"MLX {cast(Any, mx).__version__} on {device} (Metal)")
+    ]
     vlm = _pkg("mlx-vlm")
     lm = _pkg("mlx-lm")
     checks.append(

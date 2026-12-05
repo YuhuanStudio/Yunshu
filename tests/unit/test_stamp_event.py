@@ -20,7 +20,9 @@ def _with(path, fn):
 
 
 def _data(frame: str) -> dict:
-    return json.loads(next(ln for ln in frame.split("\n") if ln.startswith("data:"))[5:])
+    return json.loads(
+        next(ln for ln in frame.split("\n") if ln.startswith("data:"))[5:]
+    )
 
 
 def test_outside_a_tracked_request_nothing_is_stamped():
@@ -40,7 +42,8 @@ def test_chat_usage_chunk_and_first_token():
     info, out = _with("/v1/chat/completions", run)
     assert info.t_first_chunk is not None and info.stats_sent
     assert out["x_yunshu"]["completion_tokens"] == 2
-    assert list(out)[-1] == "x_yunshu"  # appended last: key order of the rest is unchanged
+    # appended last: key order of the rest is unchanged
+    assert list(out)[-1] == "x_yunshu"
 
 
 def test_chat_without_usage_chunk_gets_stats_comment_before_done_once():

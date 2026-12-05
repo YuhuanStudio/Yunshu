@@ -152,13 +152,17 @@ class StagedGQA:
         )
         if (
             self.scale is None
-        ):  # the native call reads it; a module that scales inside its forward keeps that forward
+            # the native call reads it; a module that scales inside its forward keeps that forward
+        ):
             raise ValueError(
                 "staged_gqa: the attention has no `scale` / `sm_scale` attribute"
             )
         sinks = getattr(
-            module, "sinks", None
-        )  # attention sinks (gpt-oss): a per-head logit joined to every softmax, passed to sdpa
+            module,
+            "sinks",
+            None,
+            # attention sinks (gpt-oss): a per-head logit joined to every softmax, passed to sdpa
+        )
         self.sdpa_extra = {"sinks": sinks} if sinks is not None else {}
         self.n_heads, self.n_kv_heads = head_counts(module)
         declared = getattr(module, "head_dim", None)
@@ -246,7 +250,9 @@ class StagedGQA:
         kw = probe.probe_kwargs(x)
         want = module(x, None, None, **kw)
         want = want[0] if isinstance(want, tuple) else want
-        scale = float(cast(float, mx.max(mx.abs(want.astype(mx.float32))).item())) or 1.0
+        scale = (
+            float(cast(float, mx.max(mx.abs(want.astype(mx.float32))).item())) or 1.0
+        )
         reasons = []
         for name, _ in GATE_ACTIVATIONS:
             made = cls(module, index, name)
@@ -254,9 +260,12 @@ class StagedGQA:
             got = got[0] if isinstance(got, tuple) else got
             err = (
                 float(
-                    cast(float, mx.max(
-                        mx.abs(got.astype(mx.float32) - want.astype(mx.float32))
-                    ).item())
+                    cast(
+                        float,
+                        mx.max(
+                            mx.abs(got.astype(mx.float32) - want.astype(mx.float32))
+                        ).item(),
+                    )
                 )
                 / scale
             )
@@ -301,7 +310,10 @@ class StagedGQA:
             steps = mx.arange(q.shape[2]).reshape(1, 1, -1)
             base = offs if offs.ndim == 3 else offs.reshape(1, 1, 1)
             position_ids = mx.tile(base + steps, (3, 1, 1))
-        return cast(tuple[mx.array, mx.array], self.rope.apply_rotary(q, k, position_ids, unsqueeze_dim=1))
+        return cast(
+            tuple[mx.array, mx.array],
+            self.rope.apply_rotary(q, k, position_ids, unsqueeze_dim=1),
+        )
 
     def _native_mrope(
         self,
@@ -339,7 +351,9 @@ class StagedGQA:
         if cache is not None:
             k, v = cache.update_and_fetch(k, v)
         out = sdpa(q, k, v, cache=cache, scale=self.scale, mask=mask, **self.sdpa_extra)
-        return cast(mx.array, self.out_proj(out.transpose(0, 2, 1, 3).reshape(b, n, -1)))
+        return cast(
+            mx.array, self.out_proj(out.transpose(0, 2, 1, 3).reshape(b, n, -1))
+        )
 
     def _native_rows_mrope(
         self,
@@ -442,7 +456,8 @@ class StagedGQA:
             q = self.q_norm(q)
         if shared_kv is not None:
             k, v = (
-                shared_kv  # the owning layer's keys and values, already normed, rotated and cached
+                # the owning layer's keys and values, already normed, rotated and cached
+                shared_kv
             )
         else:
             if self.fused is not None:

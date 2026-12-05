@@ -34,14 +34,18 @@ from ..kernels.tensorfold import lane_qmm
 logger = logging.getLogger(__name__)
 
 _CALLS = engagement.cheap("lane_linear")
-ONE_ROW_HITS = engagement.cheap("lane_one_row_plan")  # one-row calls that took the precomputed plan (the "round driver idle" line reports it)
+# one-row calls that took the precomputed plan (the "round driver idle" line reports it)
+ONE_ROW_HITS = engagement.cheap("lane_one_row_plan")
 PIECE = 512  # prefill dispatch only; other lane callers retain the 128-row guard
 NARROW = 256  # outputs below this run the lane matmul in prefill too
-WIDE_GROUP = 128  # checkpoint groups of 128 are read as two 64-groups with the scale and bias repeated
+# checkpoint groups of 128 are read as two 64-groups with the scale and bias repeated
+WIDE_GROUP = 128
 # The stock-rows threshold (calls above it run MLX's own quantized matmul on the weight untiled for the call: the lane kernel
 # reads the whole weight once per 128 rows, ~25% of a cold prefill) and the group-sum policy live in ``kernels.arming``.
-STOCK_MIN_ROWS = 512  # what the runner turns it on at (untiling the weight costs ~0.16 s a call; lane costs ~0.3 ms/token more)
-WINDOW_MAX_ROWS = 8  # == kernels.window_rows.MAX_ROWS (the row-exact qmv contract's widest window); callers pass their own
+# what the runner turns it on at (untiling the weight costs ~0.16 s a call; lane costs ~0.3 ms/token more)
+STOCK_MIN_ROWS = 512
+# == kernels.window_rows.MAX_ROWS (the row-exact qmv contract's widest window); callers pass their own
+WINDOW_MAX_ROWS = 8
 
 
 def eligible(module: Any) -> bool:
@@ -83,14 +87,16 @@ class LinearRoute(enum.Enum):
     """Which kernel a lane projection call takes. Chosen by ``linear_route`` from the call's shape and the armed mode,
     never from the model or its family (the first op of the shape-keyed route table, MODV2 T-78 / T-82)."""
 
-    SPLIT_NARROW_ATOM = "split_narrow_atom"  # split-invariant prefill, narrow/wide output, full-atom single launch
+    # split-invariant prefill, narrow/wide output, full-atom single launch
+    SPLIT_NARROW_ATOM = "split_narrow_atom"
     SPLIT_NARROW_PIECE = (
         "split_narrow_piece"  # same outputs, at most one piece: the lane rows kernel
     )
     SPLIT_NARROW_LANE = (
         "split_narrow_lane"  # same outputs, more than one piece: lane only
     )
-    SPLIT_UNQUALIFIED = "split_unqualified"  # a projection split-invariant prefill cannot take: an error
+    # a projection split-invariant prefill cannot take: an error
+    SPLIT_UNQUALIFIED = "split_unqualified"
     SPLIT_ATOM = "split_atom"  # full NAX atoms
     SPLIT_TAIL = "split_tail"  # M64 tail of the atom arithmetic
     STOCK_NARROW_ATOM = "stock_narrow_atom"  # stock-rows mode: narrow full atoms
@@ -101,7 +107,8 @@ class LinearRoute(enum.Enum):
     )
     LANE_PIECE = "lane_piece"  # at most one piece of rows
     LANE_PIECES = "lane_pieces"  # more rows: the lane kernel in pieces
-    HEAD_ROWS = "head_rows"  # decode window: the vocabulary projection (quantized embedding read as a linear) over the window rows
+    # decode window: the vocabulary projection (quantized embedding read as a linear) over the window rows
+    HEAD_ROWS = "head_rows"
     WINDOW_ROWS = (
         "window_rows"  # decode window: any other marked projection over the window rows
     )
@@ -207,7 +214,8 @@ class LaneLinear(nn.Module):
     # raises inside it, twice per projection per decode step (994 calls a round on 27B, host profile 1126).
     nt = lane_qmm.NT
     sk: int | None = None
-    _one: Any = None  # the one-row plan holder (``_OnePlan``), set by the first one-row call
+    # the one-row plan holder (``_OnePlan``), set by the first one-row call
+    _one: Any = None
 
     def __init__(self, weight, scales, biases, bits: int, group_size: int, bias=None):
         super().__init__()
@@ -269,7 +277,8 @@ class LaneLinear(nn.Module):
         # default 32-row block, 10-35% faster on projections up to ~20K wide;
         # the 248K-wide LM head is slower that way)
         m = int(x2.shape[0])
-        _CALLS[0] += 1  # engagement counter "lane_linear": every lane projection that ran (read via engagement.cheap)
+        # engagement counter "lane_linear": every lane projection that ran (read via engagement.cheap)
+        _CALLS[0] += 1
         block = (
             32
             if prefill_narrow
@@ -404,7 +413,9 @@ class LaneLinear(nn.Module):
             and not gdn_prefill.split_projection()
         ):
             # one live row, the plan validated by this module's first full call: the same kernel without the per-call checks
-            y = lane_qmm.lane_matmul_one(x, x.reshape(1, self.input_dims), self["weight"], self["sbt"], one.plan)
+            y = lane_qmm.lane_matmul_one(
+                x, x.reshape(1, self.input_dims), self["weight"], self["sbt"], one.plan
+            )
             if y is not None:
                 _CALLS[0] += 1
                 ONE_ROW_HITS[0] += 1
@@ -468,7 +479,13 @@ class LaneLinear(nn.Module):
         if m == 1 and self._one is None:
             self._one = _OnePlan(
                 lane_qmm.one_row_plan(
-                    self.output_dims, self.input_dims, tiled=self.tiled, nt=self.nt, sk=self.sk, group=self.group_size, bits=self.bits
+                    self.output_dims,
+                    self.input_dims,
+                    tiled=self.tiled,
+                    nt=self.nt,
+                    sk=self.sk,
+                    group=self.group_size,
+                    bits=self.bits,
                 )
             )
         return y.reshape(*lead, self.output_dims).astype(dtype)
@@ -493,7 +510,8 @@ def lane_head(embedding: Any) -> LaneLinear | None:
     linear = embedding_as_linear(embedding)
     if not eligible(linear):
         return None
-    return LaneLinear.from_quantized(linear)  # the one conversion: group-128 tables are read as two 64-groups
+    # the one conversion: group-128 tables are read as two 64-groups
+    return LaneLinear.from_quantized(linear)
 
 
 EVAL_BATCH_BYTES = (

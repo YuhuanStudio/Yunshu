@@ -32,18 +32,30 @@ def range_declares_lossless(commits: list[tuple[str, list[str]]]) -> tuple[bool,
     engine-touching commit declares nothing."""
     from . import impact
 
-    engine = [(m, n) for m, n in commits if (m or "").strip() and (lambda i: i.everything or i.models)(impact.classify(n))]
+    engine = [
+        (m, n)
+        for m, n in commits
+        if (m or "").strip()
+        and (lambda i: i.everything or i.models)(impact.classify(n))
+    ]
     if not engine:
         return False, "no engine-touching commit to read a declaration from"
-    undeclared = [m.strip().splitlines()[0][:60] for m, _ in engine if not declares_lossless(m)]
+    undeclared = [
+        m.strip().splitlines()[0][:60] for m, _ in engine if not declares_lossless(m)
+    ]
     if undeclared:
-        return False, f"{len(undeclared)} of {len(engine)} engine commit(s) do not declare lossless (first: {undeclared[0]!r})"
+        return (
+            False,
+            f"{len(undeclared)} of {len(engine)} engine commit(s) do not declare lossless (first: {undeclared[0]!r})",
+        )
     return True, f"all {len(engine)} engine commit(s) declare lossless"
 
 
 def range_commits(base: str, cand: str, git) -> list[tuple[str, list[str]]]:
     """(message, changed paths) of every non-merge commit of ``base..cand`` (``git`` is abrun.git)."""
-    out = git("log", "--no-merges", "--name-only", "--format=%x01%B%x02", f"{base}..{cand}")
+    out = git(
+        "log", "--no-merges", "--name-only", "--format=%x01%B%x02", f"{base}..{cand}"
+    )
     commits = []
     for block in out.split("\x01")[1:]:
         msg, _, names = block.partition("\x02")

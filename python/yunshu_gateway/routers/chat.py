@@ -997,7 +997,12 @@ async def _stream_vlm_response_multi(
 
     try:
         async with contextlib.aclosing(
-            cast(Any, with_sse_keepalive(cast(Any, merged()), http_request=request, cancel_event=cancel_evt))
+            cast(
+                Any,
+                with_sse_keepalive(
+                    cast(Any, merged()), http_request=request, cancel_event=cancel_evt
+                ),
+            )
         ) as out:
             async for frame in out:
                 yield frame.encode("utf-8") if isinstance(frame, str) else frame

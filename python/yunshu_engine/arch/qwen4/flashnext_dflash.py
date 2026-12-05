@@ -41,8 +41,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-PROPOSALS = 15  # most drafter positions per round (the drafter's trained block minus one is used)
-CHAIN_DEPTH = flashnext.COPY_DEPTH  # deepest chain a cost-aware budget may pick (the old lane's ``install_chain_budget``)
+# most drafter positions per round (the drafter's trained block minus one is used)
+PROPOSALS = 15
+# deepest chain a cost-aware budget may pick (the old lane's ``install_chain_budget``)
+CHAIN_DEPTH = flashnext.COPY_DEPTH
 
 
 def walk_on_device(window: mx.array, target: mx.array):
@@ -149,7 +151,9 @@ class FlashNextDFlash(DFlashBatch):
             if count:
                 ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
             self.rings[id(row)] = ring
-            if self.copy_rows is None and (depth := setting_depth(flashnext.COPY_DEPTH)):
+            if self.copy_rows is None and (
+                depth := setting_depth(flashnext.COPY_DEPTH)
+            ):
                 # YUNSHU_SPEC_COPY_ROWS; the cap is the widest chain the verify is certified bit-equal to plain decode for
                 self.copy_rows = CopyRows(depth, label="Flash-Next DFlash")
             row.slot = id(row)
@@ -199,7 +203,8 @@ class FlashNextDFlash(DFlashBatch):
         from yunshu_engine.arch.qwen35.tree_verify import TreeShape
         from yunshu_engine.round_driver.contracts import Item
 
-        prof = self.prof  # the round profile / GPU window hooks the Qwen3.5 batch has (round_profile suite evidence)
+        # the round profile / GPU window hooks the Qwen3.5 batch has (round_profile suite evidence)
+        prof = self.prof
         if not prof.on:
             gpu_window.tick(
                 capture_kernels=False
@@ -219,11 +224,7 @@ class FlashNextDFlash(DFlashBatch):
             if not r.drafting or r.force or _plain_guided(r) or not room:
                 rooms.append(0)
                 continue
-            copied = (
-                self.copy_rows.propose(r)
-                if self.copy_rows is not None
-                else []
-            )
+            copied = self.copy_rows.propose(r) if self.copy_rows is not None else []
             if copied:
                 copies[b] = copied
                 rooms.append(len(copied))
@@ -234,7 +235,8 @@ class FlashNextDFlash(DFlashBatch):
         prof.mark("plan")
         gpu_window.mark(
             "dflash.plan"
-        )  # the GPU window charges idle time to the host segment named after its opening mark
+            # the GPU window charges idle time to the host segment named after its opening mark
+        )
         live = [b for b, n in enumerate(nodes) if n and b not in forced]
         copies = {b: c for b, c in copies.items() if b in live}
         chains: dict[int, mx.array] = {}

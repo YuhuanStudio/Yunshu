@@ -97,9 +97,12 @@ class FakeServer:
 
 def _run(monkeypatch, tmp_path, fake, **kw):
     monkeypatch.setattr(tb, "send", fake.send)
-    clock = iter(range(0, 1000, 5))  # the timed pass takes 5 s of wall (the fake server is instant)
+    # the timed pass takes 5 s of wall (the fake server is instant)
+    clock = iter(range(0, 1000, 5))
     monkeypatch.setattr(tb.time, "perf_counter", lambda: float(next(clock)))
-    monkeypatch.setattr(tb, "concurrent_prompt", lambda i, t, c, v=0, run=0: f"p{i}-{run}")
+    monkeypatch.setattr(
+        tb, "concurrent_prompt", lambda i, t, c, v=0, run=0: f"p{i}-{run}"
+    )
     monkeypatch.setattr(tb, "check_decode_len", lambda *a, **k: None)
     out = tmp_path / "o.jsonl"
     rows = []

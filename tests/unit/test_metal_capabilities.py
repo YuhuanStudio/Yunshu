@@ -1,6 +1,5 @@
 """Numerical admission and serial floating-point projections on Apple GPUs."""
 
-
 import pytest
 
 mx = pytest.importorskip("mlx.core")
@@ -75,8 +74,6 @@ def test_nax_requires_the_installed_metallib(monkeypatch):
     assert not omlx.is_nax_available()
     _device(monkeypatch, "applegpu_g17s")
     assert omlx.is_nax_available()
-
-
 
 
 @pytest.mark.parametrize(

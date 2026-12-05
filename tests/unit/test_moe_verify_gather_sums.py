@@ -52,7 +52,9 @@ def test_gathered_kernel_still_requires_n_multiple_of_8():
         )
 
     def ok(n):
-        return select.accepts("moe.verify_gather", "switch", (), mx.bfloat16, None, linear=linear(n))
+        return select.accepts(
+            "moe.verify_gather", "switch", (), mx.bfloat16, None, linear=linear(n)
+        )
 
     assert ok(16) is True
     assert ok(12) is False
@@ -81,8 +83,14 @@ def test_two_and_three_bit_gather_equals_gather_qmm_and_the_served_gate_refuses_
         x = mx.random.normal((3, 512)).astype(mx.bfloat16)
         rhs = mx.array([1, 5, 2, 7, 0, 3], dtype=mx.uint32)
         want = mx.gather_qmm(
-            x[:, None, None, :], lin.weight, lin.scales, lin.biases,
-            rhs_indices=rhs.reshape(3, 2), transpose=True, group_size=group, bits=bits,
+            x[:, None, None, :],
+            lin.weight,
+            lin.scales,
+            lin.biases,
+            rhs_indices=rhs.reshape(3, 2),
+            transpose=True,
+            group_size=group,
+            bits=bits,
         ).reshape(6, 512)
         got = gather.gather_qmv(lin, x, rhs, 2)
         assert mx.array_equal(got, want), f"bits={bits}"

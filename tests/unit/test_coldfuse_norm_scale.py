@@ -12,7 +12,8 @@ from yunshu_engine.kernels import gdn_prefill  # noqa: E402
 def test_rms_scale_exact(tokens, heads, inverse):
     from yunshu_engine.kernels import gdn_qk_eps
 
-    gdn_qk_eps.install_lossless_default()  # render() is read-only; the driver installs the default before any forward
+    # render() is read-only; the driver installs the default before any forward
+    gdn_qk_eps.install_lossless_default()
     gdn_prefill._NORM_SCALE_KERNEL = (
         None  # a kernel rendered earlier in this process may predate the install
     )
@@ -40,7 +41,8 @@ def test_the_owned_body_dispatches_the_fused_norm_on_the_certified_head(monkeypa
     class Layer:
         _normalize_qk = lossless_default
 
-    class OtherNorm:  # a family whose installed norm is not the certified default keeps its own arithmetic
+    # a family whose installed norm is not the certified default keeps its own arithmetic
+    class OtherNorm:
         def _normalize_qk(self, q, k):
             return "own"
 
@@ -56,4 +58,5 @@ def test_the_owned_body_dispatches_the_fused_norm_on_the_certified_head(monkeypa
     calls.clear()
     assert gdn_split.normalize_qk(OtherNorm(), x, x) == "own" and calls == []
     other = SimpleNamespace(dtype=mx.bfloat16, shape=(1, 64, 16, 64), ndim=4)
-    assert gdn_split.normalize_qk(Layer(), other, other) == "upstream"  # not the certified head: the module's own
+    # not the certified head: the module's own
+    assert gdn_split.normalize_qk(Layer(), other, other) == "upstream"

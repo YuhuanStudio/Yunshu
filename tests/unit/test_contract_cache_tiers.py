@@ -16,7 +16,9 @@ def _card(kind):
 
 @pytest.mark.parametrize("kind", ["chat", "vlm", "omni"])
 def test_an_apc_disk_tier_is_listed_for_every_text_kind(monkeypatch, kind):
-    monkeypatch.setattr(settings, "get_bool", lambda name, *a: name == "YUNSHU_APC_DISK")
+    monkeypatch.setattr(
+        settings, "get_bool", lambda name, *a: name == "YUNSHU_APC_DISK"
+    )
     assert capability_contract._cache_tiers(_card(kind)) == [
         {"tier": "ram", "kind": "apc"},
         {"tier": "ssd", "kind": "apc"},
@@ -25,4 +27,6 @@ def test_an_apc_disk_tier_is_listed_for_every_text_kind(monkeypatch, kind):
 
 def test_no_ssd_tier_when_the_disk_tier_is_off(monkeypatch):
     monkeypatch.setattr(settings, "get_bool", lambda name, *a: False)
-    assert capability_contract._cache_tiers(_card("chat")) == [{"tier": "ram", "kind": "apc"}]
+    assert capability_contract._cache_tiers(_card("chat")) == [
+        {"tier": "ram", "kind": "apc"}
+    ]

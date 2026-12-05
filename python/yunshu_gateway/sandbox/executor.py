@@ -44,7 +44,12 @@ def _refusal(name: str, size: int, err: Exception) -> dict:
     from ..files_store import StoreFullError
 
     if isinstance(err, StoreFullError):
-        return {"filename": name, "bytes": size, "reason": err.reason, "needed_bytes": err.needed_bytes}
+        return {
+            "filename": name,
+            "bytes": size,
+            "reason": err.reason,
+            "needed_bytes": err.needed_bytes,
+        }
     return {"filename": name, "bytes": size, "reason": str(err), "needed_bytes": 0}
 
 
@@ -192,7 +197,9 @@ class CodeExecutor:
                             f"The sandbox runtime cannot be started ({e}). "
                             + INSTALL_HINT
                         ) from e
-                files, refused = await asyncio.to_thread(self._capture, out_dir, c.owner)
+                files, refused = await asyncio.to_thread(
+                    self._capture, out_dir, c.owner
+                )
             finally:
                 shutil.rmtree(out_dir, ignore_errors=True)
         res = ExecResult(
@@ -383,7 +390,9 @@ class CodeExecutor:
         res.text = res.text or model_text(res)
         return res
 
-    def store_outputs(self, c: Container, entries: list) -> tuple[list[dict], list[dict]]:
+    def store_outputs(
+        self, c: Container, entries: list
+    ) -> tuple[list[dict], list[dict]]:
         """Copy files a cell created into the Files API (Anthropic returns them as file ids); ``(stored, refused)``."""
         from ..files_store import FileStoreError, get_store
 
@@ -401,7 +410,9 @@ class CodeExecutor:
                 )
             except (cfiles.FileOpError, FileStoreError) as err:
                 logger.warning("code_exec output not stored: %s", err)
-                refused.append(_refusal(os.path.basename(e.rel), getattr(e, "size", 0) or 0, err))
+                refused.append(
+                    _refusal(os.path.basename(e.rel), getattr(e, "size", 0) or 0, err)
+                )
                 continue
             found.append({"file_id": meta["id"], "filename": os.path.basename(e.rel)})
         return found, refused

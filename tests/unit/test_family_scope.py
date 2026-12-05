@@ -58,7 +58,6 @@ def test_the_engine_executor_is_scoped():
     assert eng._executor.submit(scope.current).result() == "qwen4"
 
 
-
 def test_chunked_recurrence_is_per_family(monkeypatch):
     monkeypatch.setitem(
         gdn_prefill._STATE, "installed", True

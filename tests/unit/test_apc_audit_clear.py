@@ -21,7 +21,8 @@ def test_clear_ssd_does_not_let_a_queued_write_come_back(tmp_path):
     m.disk._write_payload_impl = slow
     m.begin_request()
     assert m.store_exact_cache(_ids(2000), _cache(96))
-    threading.Timer(0.3, gate.set).start()  # the writer is still holding the payload when the console clears
+    # the writer is still holding the payload when the console clears
+    threading.Timer(0.3, gate.set).start()
     m.clear_tier("ssd")
     m.disk.flush()
     assert _files(tmp_path) == []
@@ -58,7 +59,15 @@ def test_retracting_a_standing_hit_leaves_an_unrelated_lookup_record_alone(tmp_p
     m.tier_hits["ram"] += 1
     m.stats.hits += 1
     m.stats.matched_tokens += 5
-    m._hit_undo.append({"n": 5, "deltas": {"hits": 1, "matched_tokens": 5}, "ekey": None, "eprior": None, "standing": True})
+    m._hit_undo.append(
+        {
+            "n": 5,
+            "deltas": {"hits": 1, "matched_tokens": 5},
+            "ekey": None,
+            "eprior": None,
+            "standing": True,
+        }
+    )
     m.retract_lookup(5)
     assert other in m.lookups and m.tier_hits["ram"] == 1
     assert m.stats.hits == 0 and m.stats.matched_tokens == 0

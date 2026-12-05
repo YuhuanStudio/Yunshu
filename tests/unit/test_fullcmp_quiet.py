@@ -251,7 +251,8 @@ def test_process_that_exits_keeps_its_last_seen_cpu(monkeypatch):
     # 30% of a core for 5 s, then gone: 1.5 CPU-s over the 10 s window = 15%.
     frames = steady({900: (1, 30.0, "burner")}, samples=6) + [{}] * 6
     rec = run_check(frames, monkeypatch=monkeypatch)
-    assert [(h["pid"], h["name"]) for h in rec["holders"]] == [(900, "burner")]  # recorded, not dropped on exit
+    # recorded, not dropped on exit
+    assert [(h["pid"], h["name"]) for h in rec["holders"]] == [(900, "burner")]
     assert rec["violators"] == []  # 15% is under the 20% single-holder limit
     assert rec["total_foreign_pct"] == pytest.approx(15.0, abs=0.05)
 
@@ -425,7 +426,9 @@ AGENT_TREE = {
 def test_holders_are_attributed_to_their_agent_session(monkeypatch):
     rec = run_check(steady(AGENT_TREE), monkeypatch=monkeypatch)
     by_pid = {h["pid"]: h for h in rec["holders"]}
-    assert by_pid[701]["owner"] == "agent-session" and by_pid[701]["session"] == "claude"
+    assert (
+        by_pid[701]["owner"] == "agent-session" and by_pid[701]["session"] == "claude"
+    )
     assert by_pid[701]["via"] == ["claude", "zsh"]
     assert by_pid[701]["cmd"].startswith("node /opt/agent/run.js")
     assert by_pid[800]["owner"] == "other" and by_pid[800]["session"] is None

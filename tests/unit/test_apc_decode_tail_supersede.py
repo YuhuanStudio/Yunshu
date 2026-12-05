@@ -10,7 +10,10 @@ from yunshu_engine import engagement
 
 def _manager():
     return am.YunshuAPCManager(
-        num_blocks=8, block_size=16, overrides={"memory_max_gb": 1}, head_marker=(900, 901)
+        num_blocks=8,
+        block_size=16,
+        overrides={"memory_max_gb": 1},
+        head_marker=(900, 901),
     )
 
 
@@ -42,7 +45,9 @@ def test_a_decode_tail_keeps_the_prompt_end_checkpoint_for_an_identical_reask():
     engagement.reset()
     m, keys = _setup()
     m._supersede(PROMPT + REPLY, 0, 1, decode_tail=True)
-    assert keys[12288] in m._exact_cache, "the reply cache evicted the checkpoint the same prompt needs"
+    assert keys[12288] in m._exact_cache, (
+        "the reply cache evicted the checkpoint the same prompt needs"
+    )
     assert engagement.snapshot()["apc_decode_tail_kept_prompt_checkpoint"]["count"] == 1
 
 

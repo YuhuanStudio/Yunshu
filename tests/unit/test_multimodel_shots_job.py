@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("shots_when_up", ROOT / "scripts/research/multimodel_shots_when_up.py")
+    spec = importlib.util.spec_from_file_location(
+        "shots_when_up", ROOT / "scripts/research/multimodel_shots_when_up.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -19,7 +21,11 @@ def _load():
 
 class _Engine(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
-        body = {"status": "ok"} if self.path == "/health" else {"models": [{"loaded": True}, {"loaded": True}]}
+        body = (
+            {"status": "ok"}
+            if self.path == "/health"
+            else {"models": [{"loaded": True}, {"loaded": True}]}
+        )
         raw = json.dumps(body).encode()
         self.send_response(200)
         self.send_header("content-length", str(len(raw)))
@@ -36,8 +42,23 @@ def test_half_loaded_engine_is_a_failure_not_screenshots(tmp_path, capsys, monke
     mod = _load()
     monkeypatch.setattr(
         "sys.argv",
-        ["x", "--tree", str(tmp_path), "--out", str(tmp_path / "o"), "--tag", "t", "--engine",
-         f"http://127.0.0.1:{srv.server_port}", "--want-models", "6", "--warm-s", "0", "--load-wait-s", "1"],
+        [
+            "x",
+            "--tree",
+            str(tmp_path),
+            "--out",
+            str(tmp_path / "o"),
+            "--tag",
+            "t",
+            "--engine",
+            f"http://127.0.0.1:{srv.server_port}",
+            "--want-models",
+            "6",
+            "--warm-s",
+            "0",
+            "--load-wait-s",
+            "1",
+        ],
     )
     try:
         assert mod.main() == 1

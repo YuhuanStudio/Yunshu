@@ -34,16 +34,20 @@ ROWS: tuple[tuple[str, str], ...] = (
     ("qwen2.5-7b-instruct-4bit", "plain"),
     ("qwen3-1.7b-4bit", "plain"),
 )
-DISPATCH_SLACK = 0.0  # a launch count is exact: no slack. A deliberate change re-baselines with --write and says why in the commit
-GPU_TOL_PCT = 10.0  # perop's A/A noise floor is 5 % per kernel / 1.3 % per round; 10 % keeps a loaded machine from failing a night
-BYTES_TOL_PCT = 5.0  # bound bytes grow with the allocated KV capacity, which varies a little with the prompt
+# a launch count is exact: no slack. A deliberate change re-baselines with --write and says why in the commit
+DISPATCH_SLACK = 0.0
+# perop's A/A noise floor is 5 % per kernel / 1.3 % per round; 10 % keeps a loaded machine from failing a night
+GPU_TOL_PCT = 10.0
+# bound bytes grow with the allocated KV capacity, which varies a little with the prompt
+BYTES_TOL_PCT = 5.0
 
 
 def key(model: str, mode: str) -> str:
     return f"{model}:{mode}"
 
 
-DECODE_ROWS = {"plain": 1, "mtp": 2, "dflash": 5}  # rows of one decode round's window (the upper bound of the experts each layer routes to)
+# rows of one decode round's window (the upper bound of the experts each layer routes to)
+DECODE_ROWS = {"plain": 1, "mtp": 2, "dflash": 5}
 
 
 def moe_shape(model_dir: str | Path) -> tuple[int, int] | None:
@@ -53,14 +57,20 @@ def moe_shape(model_dir: str | Path) -> tuple[int, int] | None:
     except (OSError, ValueError):
         return None
     for c in (cfg.get("text_config") or {}, cfg):
-        e = c.get("num_experts") or c.get("n_routed_experts") or c.get("num_local_experts")
+        e = (
+            c.get("num_experts")
+            or c.get("n_routed_experts")
+            or c.get("num_local_experts")
+        )
         k = c.get("num_experts_per_tok") or c.get("moe_top_k") or c.get("top_k_experts")
         if e and k:
             return int(e), int(k)
     return None
 
 
-def span_row(trace: str, bytes_text: str, cbs: str, routed: float | None = None) -> dict:
+def span_row(
+    trace: str, bytes_text: str, cbs: str, routed: float | None = None
+) -> dict:
     """Dispatches, bound bytes, GPU microseconds and the byte-roofline share of one captured window. ``routed`` (MoE models): the share of the
     expert weights one round reads; ``roofline_pct`` then prices only those bytes and ``bytes_all_experts`` keeps the bound-range total."""
     names = [d.name for d in td.parse_dump(trace)]
@@ -79,11 +89,19 @@ def span_row(trace: str, bytes_text: str, cbs: str, routed: float | None = None)
     }
     if routed is not None and routed < 1.0:
         r = cost.routed_cost(names, lines, routed)
-        row.update({
-            "bytes_all_experts": c["bytes"], "predicted_all_experts_us": c["predicted_us"], "expert_bytes": r["expert_bytes"],
-            "routed_fraction": round(routed, 4), "bytes": r["bytes"], "predicted_us": r["predicted_us"],
-            "roofline_pct": round(100.0 * r["predicted_us"] / gpu, 1) if gpu > 0 else None,
-        })
+        row.update(
+            {
+                "bytes_all_experts": c["bytes"],
+                "predicted_all_experts_us": c["predicted_us"],
+                "expert_bytes": r["expert_bytes"],
+                "routed_fraction": round(routed, 4),
+                "bytes": r["bytes"],
+                "predicted_us": r["predicted_us"],
+                "roofline_pct": round(100.0 * r["predicted_us"] / gpu, 1)
+                if gpu > 0
+                else None,
+            }
+        )
     return row
 
 
@@ -93,10 +111,18 @@ def row_from_ready(ready: dict, moe: tuple[int, int] | None = None) -> dict:
     for what in ("decode", "prefill"):
         for k in (f"{what}_trace", f"{what}_bytes", f"{what}_cbs"):
             if not ready.get(k):
-                raise RuntimeError(f"{k}: empty (the interposer build lacks the export, or nothing was captured)")
+                raise RuntimeError(
+                    f"{k}: empty (the interposer build lacks the export, or nothing was captured)"
+                )
         # a decode round routes DECODE_ROWS x top-k experts per layer; a prefill span touches (nearly) all of them: its bytes stay as bound
-        frac = cost.routed_fraction(moe[0], moe[1], DECODE_ROWS.get(ready["mode"], 1)) if moe and what == "decode" else None
-        out[what] = span_row(ready[f"{what}_trace"], ready[f"{what}_bytes"], ready[f"{what}_cbs"], frac)
+        frac = (
+            cost.routed_fraction(moe[0], moe[1], DECODE_ROWS.get(ready["mode"], 1))
+            if moe and what == "decode"
+            else None
+        )
+        out[what] = span_row(
+            ready[f"{what}_trace"], ready[f"{what}_bytes"], ready[f"{what}_cbs"], frac
+        )
     return out
 
 
@@ -118,11 +144,17 @@ def check(contract: dict, fresh: dict) -> list[str]:
     out = []
     d, p = fresh["decode"], fresh["prefill"]
     if d["dispatches"] > b["decode_dispatches"] * (1 + DISPATCH_SLACK):
-        out.append(f"decode dispatches {d['dispatches']} > budget {b['decode_dispatches']}")
+        out.append(
+            f"decode dispatches {d['dispatches']} > budget {b['decode_dispatches']}"
+        )
     if p["dispatches"] > b["prefill_dispatches"] * (1 + DISPATCH_SLACK):
-        out.append(f"prefill dispatches {p['dispatches']} > budget {b['prefill_dispatches']}")
+        out.append(
+            f"prefill dispatches {p['dispatches']} > budget {b['prefill_dispatches']}"
+        )
     if d["gpu_us"] > b["decode_gpu_us"]:
-        out.append(f"decode GPU {d['gpu_us']:.0f} us > budget {b['decode_gpu_us']:.0f} us")
+        out.append(
+            f"decode GPU {d['gpu_us']:.0f} us > budget {b['decode_gpu_us']:.0f} us"
+        )
     if d["bytes"] > b["decode_bytes"]:
         out.append(f"decode bound bytes {d['bytes']} > budget {b['decode_bytes']}")
     if d.get("unfinished") or p.get("unfinished"):
@@ -135,7 +167,9 @@ def improvements(contract: dict, fresh: dict) -> list[str]:
     m = contract["measured"]["decode"]
     out = []
     if fresh["decode"]["dispatches"] < m["dispatches"]:
-        out.append(f"decode dispatches {m['dispatches']} -> {fresh['decode']['dispatches']}")
+        out.append(
+            f"decode dispatches {m['dispatches']} -> {fresh['decode']['dispatches']}"
+        )
     return out
 
 
@@ -151,7 +185,11 @@ def problems(doc: dict) -> list[str]:
     for k, c in sorted((doc.get("rows") or {}).items()):
         try:
             m, b = c["measured"]["decode"], c["budget"]
-            if b["decode_dispatches"] < m["dispatches"] or b["decode_gpu_us"] < m["gpu_us"] or b["decode_bytes"] < m["bytes"]:
+            if (
+                b["decode_dispatches"] < m["dispatches"]
+                or b["decode_gpu_us"] < m["gpu_us"]
+                or b["decode_bytes"] < m["bytes"]
+            ):
                 out.append(f"{k}: budget below its own measurement")
             if c["measured"]["prefill"]["dispatches"] > b["prefill_dispatches"]:
                 out.append(f"{k}: prefill budget below its own measurement")
@@ -160,12 +198,16 @@ def problems(doc: dict) -> list[str]:
     return out
 
 
-def capture(tree: str, model: str, mode: str, ctx: int, logdir: Path, spawn=None) -> dict:
+def capture(
+    tree: str, model: str, mode: str, ctx: int, logdir: Path, spawn=None
+) -> dict:
     """One worker with one op per command buffer on ``tree``: the contract row of ``model`` in ``mode``."""
     from . import runner
 
     logdir.mkdir(parents=True, exist_ok=True)
-    w = (spawn or runner.Worker)(tree, model, mode, ctx, logdir / f"contract-{mode}.log", extra_env=perop.ENV)
+    w = (spawn or runner.Worker)(
+        tree, model, mode, ctx, logdir / f"contract-{mode}.log", extra_env=perop.ENV
+    )
     try:
         return row_from_ready(w.ready, moe_shape(model))
     finally:
@@ -183,7 +225,10 @@ def main(argv: list[str] | None = None) -> int:
     row = capture(a.tree, a.model, a.mode, a.ctx, a.out.parent / (a.out.stem + "-logs"))
     a.out.write_text(json.dumps(row, indent=1))
     d = row["decode"]
-    print(f"{a.mode}: decode {d['dispatches']} dispatches, {d['gpu_us']:.0f} us GPU, {d['bytes'] / 1e9:.2f} GB bound, roofline {d['roofline_pct']} %", flush=True)
+    print(
+        f"{a.mode}: decode {d['dispatches']} dispatches, {d['gpu_us']:.0f} us GPU, {d['bytes'] / 1e9:.2f} GB bound, roofline {d['roofline_pct']} %",
+        flush=True,
+    )
     return 1 if d["unfinished"] or row["prefill"]["unfinished"] else 0
 
 

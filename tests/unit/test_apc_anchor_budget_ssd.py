@@ -44,19 +44,26 @@ def two_requests(manager, prompt):
 def test_an_anchor_whose_ssd_write_was_refused_stays_in_ram(tmp_path, monkeypatch):
     monkeypatch.setattr(am, "ANCHOR_BUDGET_MAX_BYTES", 2 << 20)
     manager = _disk_mgr(tmp_path, persist_on_store=True)
-    manager.disk._write_payload = lambda *a, **k: False  # the disk is under the cache reserve: every write is skipped
+    # the disk is under the cache reserve: every write is skipped
+    manager.disk._write_payload = lambda *a, **k: False
     prompt = list(range(1, 6101))
     early, _ = two_requests(manager, prompt)
     manager.disk.flush()
     manager.enforce_anchor_budget()
-    assert manager.holds_exact(early, 7), "an anchor with no SSD copy was dropped over the byte budget: it is lost everywhere"
+    assert manager.holds_exact(early, 7), (
+        "an anchor with no SSD copy was dropped over the byte budget: it is lost everywhere"
+    )
 
 
-def test_an_anchor_with_an_ssd_copy_is_still_dropped_from_ram_over_the_budget(tmp_path, monkeypatch):
+def test_an_anchor_with_an_ssd_copy_is_still_dropped_from_ram_over_the_budget(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(am, "ANCHOR_BUDGET_MAX_BYTES", 2 << 20)
     manager = _disk_mgr(tmp_path, persist_on_store=True)
     prompt = list(range(1, 6101))
     early, _ = two_requests(manager, prompt)
     manager.disk.flush()
     manager.enforce_anchor_budget()
-    assert not manager.holds_exact(early, 7), "the budget no longer sheds anchors the SSD can restore"
+    assert not manager.holds_exact(early, 7), (
+        "the budget no longer sheds anchors the SSD can restore"
+    )

@@ -21,7 +21,8 @@ from typing import Any
 
 from . import REPO_ROOT, m3
 
-STAGES_ON_M3 = frozenset({"smoke", "identity", "apc"})  # correctness only: a timing, memory or device-numerics claim stays on the M5
+# correctness only: a timing, memory or device-numerics claim stays on the M5
+STAGES_ON_M3 = frozenset({"smoke", "identity", "apc"})
 _PLACEHOLDER = re.compile(r"\$\{(\w+)\}")
 
 
@@ -53,7 +54,11 @@ def remote_spec(spec: dict, entry: dict) -> dict:
     out["capture_dir"] = "${TMPDIR}/ab-captures"
     out["log_dir"] = "${TMPDIR}/ab-logs"
     for arm in out["arms"]:
-        arm["tree"] = "${M3_TREE_BASE}" if arm["name"] in ("base", "basepin") else "${M3_TREE_CAND}"
+        arm["tree"] = (
+            "${M3_TREE_BASE}"
+            if arm["name"] in ("base", "basepin")
+            else "${M3_TREE_CAND}"
+        )
         arm["python"] = None
     return out
 
@@ -61,9 +66,12 @@ def remote_spec(spec: dict, entry: dict) -> dict:
 def expand_env(value):
     """``${VAR}`` placeholders of a spec (strings anywhere inside) expanded from the environment; an unset variable is an error, not an empty path."""
     if isinstance(value, str):
+
         def sub(m: re.Match) -> str:
             if m.group(1) not in os.environ:
-                raise KeyError(f"spec placeholder ${{{m.group(1)}}} is not set on this machine")
+                raise KeyError(
+                    f"spec placeholder ${{{m.group(1)}}} is not set on this machine"
+                )
             return os.environ[m.group(1)]
 
         return _PLACEHOLDER.sub(sub, value)
@@ -79,13 +87,24 @@ def capture_events(capture_dir: Path) -> list[dict]:
     if not capture_dir.is_dir():
         return []
     return [
-        {"t": "capture_file", "name": str(p.relative_to(capture_dir)), "text": p.read_text(encoding="utf-8")}
+        {
+            "t": "capture_file",
+            "name": str(p.relative_to(capture_dir)),
+            "text": p.read_text(encoding="utf-8"),
+        }
         for p in sorted(capture_dir.rglob("*"))
         if p.is_file()
     ]
 
 
-def command(entry: dict, base_commit: str, cand_commit: str, spec_dir: Path, spec_name: str, models_dir: str | None) -> list[str]:
+def command(
+    entry: dict,
+    base_commit: str,
+    cand_commit: str,
+    spec_dir: Path,
+    spec_name: str,
+    models_dir: str | None,
+) -> list[str]:
     """The ``m3run`` command line: harness tree = cwd, the two arm commits as extra trees, the checkpoint and the spec directory synced as models."""
     from .session import model_dirs, resolve_model_dir
 
@@ -106,7 +125,7 @@ def parse_line(line: str) -> dict | None:
     if not line.startswith(m3.PREFIX):
         return None
     try:
-        ev = json.loads(line[len(m3.PREFIX):])
+        ev = json.loads(line[len(m3.PREFIX) :])
     except json.JSONDecodeError:
         return None
     return ev if isinstance(ev, dict) and "t" in ev else None
@@ -135,7 +154,13 @@ def run(
     capture_dir.mkdir(parents=True, exist_ok=True)
     cmd = command(entry, base_commit, cand_commit, spec_dir, "spec.json", models_dir)
     t0 = time.time()
-    proc = popen(cmd, cwd=str(harness_tree or REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    proc = popen(
+        cmd,
+        cwd=str(harness_tree or REPO_ROOT),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
     assert proc.stdout is not None
     complete = False
     with events_file.open("a", encoding="utf-8") as f:

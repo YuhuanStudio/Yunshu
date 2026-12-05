@@ -34,7 +34,8 @@ HOT = (
     "mlx_vlm",
     "mlx_lm",
 )  # python frames counted by call; builtins (mx ops) are counted by name
-CAP_STEP = 10  # the decode step (counted from the request's first) whose dispatches are captured
+# the decode step (counted from the request's first) whose dispatches are captured
+CAP_STEP = 10
 COUNT_STEPS = 4  # steps CAP_STEP.. whose Python calls are counted
 
 
@@ -124,12 +125,14 @@ class Probe:
         self.mode = "idle"  # idle | capture | timing | count
         self.decode_i = 0
         self.prefill_i = 0
-        self.prefill_nth = 1  # the prefill step (counted from the capture request's first) whose dispatches are captured
+        # the prefill step (counted from the capture request's first) whose dispatches are captured
+        self.prefill_nth = 1
         self.captured: dict[str, str] = {}
         self.counts: Counter = Counter()
         self.miss_calls = (
             lambda: 0
-        )  # expert-stream loads that issue copies so far: arena loads + staged stacks with a missing expert (set by run(); 0 for a resident model)
+            # expert-stream loads that issue copies so far: arena loads + staged stacks with a missing expert (set by run(); 0 for a resident model)
+        )
         self.stack_misses = lambda: 0
         self.host_us: list[float] = []
         self.wall_us: list[float] = []
@@ -185,7 +188,8 @@ class Probe:
             n = self.cdll.metalrt_cap_end()
         self.captured[f"{name}_misses"] = str(
             self.miss_calls() - m0
-        )  # arena loads + staged stacks with a missing expert inside the window: each issues copies
+            # arena loads + staged stacks with a missing expert inside the window: each issues copies
+        )
         self.captured[f"{name}_stack_misses"] = str(self.stack_misses() - s0)
         self.captured[name] = dump(self.cdll)
         self.captured[f"{name}_bytes"] = dump_bytes(self.cdll)
@@ -246,7 +250,8 @@ async def run(args) -> int:
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
 
-    try:  # tool code, not product compatibility: the trees under test span the engine module rename
+    # tool code, not product compatibility: the trees under test span the engine module rename
+    try:
         from yunshu_engine.engine import Engine as VLMEngine
     except ImportError:
         from yunshu_engine.vlm_engine import VLMEngine  # type: ignore[no-redef]  # the trees under test span the module rename
@@ -273,14 +278,19 @@ async def run(args) -> int:
     engine = VLMEngine(
         args.model,
         EngineConfig(prefill_step_size=2048),
-        **({"text_mode": True} if takes_text_mode and is_text_checkpoint(args.model) else {}),
+        **(
+            {"text_mode": True}
+            if takes_text_mode and is_text_checkpoint(args.model)
+            else {}
+        ),
     )
     await engine.start()
     tok = tokenizer_of(engine)
     probe = Probe(mx, cdll)
     probe.prefill_nth = args.prefill_nth
     stack_misses = [0]
-    try:  # tool-side, tree-agnostic: a prefill chunk that routes more experts than the slots builds a staged stack, and each stack with a
+    # tool-side, tree-agnostic: a prefill chunk that routes more experts than the slots builds a staged stack, and each stack with a
+    try:
         # missing expert copies the rows in (LayerArena.stack never bumps t["miss_calls"]: 11-24 GLM A/A saw 856 vs 859 copies with 0 loads)
         from yunshu_engine import expert_stream as _es
 
@@ -341,8 +351,10 @@ async def run(args) -> int:
     for mode in ("capture", "count"):
         probe.mode, probe.decode_i, probe.prefill_i = mode, 0, 0
         await go(
-            160, args.ctx
-        )  # MTP/DFlash commit several tokens per step: enough tokens for CAP_STEP+COUNT_STEPS steps
+            160,
+            args.ctx,
+            # MTP/DFlash commit several tokens per step: enough tokens for CAP_STEP+COUNT_STEPS steps
+        )
     probe.mode = "idle"
     for name in ("prefill", "decode"):
         if name not in probe.captured:
@@ -390,7 +402,9 @@ async def run(args) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
-    ap.add_argument("--mode", choices=("mtp", "dflash", "default", "plain"), required=True)
+    ap.add_argument(
+        "--mode", choices=("mtp", "dflash", "default", "plain"), required=True
+    )
     ap.add_argument("--ctx", type=int, default=1024)
     ap.add_argument(
         "--prefill-nth",

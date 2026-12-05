@@ -46,7 +46,9 @@ def select(
     for g in only or ():
         if not any(fnmatch.fnmatchcase(c.id, g) for c in cells):
             # a misspelled or retired cell id must not shrink the run silently (11-27: --only speed_concurrent2 ran nothing and the job still exited 0)
-            raise SystemExit(f"yunshu-verify: --only {g!r} matches no cell id (known: {', '.join(sorted(c.id for c in cells)[:8])} ...)")
+            raise SystemExit(
+                f"yunshu-verify: --only {g!r} matches no cell id (known: {', '.join(sorted(c.id for c in cells)[:8])} ...)"
+            )
     for c in cells:
         if (
             target not in c.target
@@ -55,7 +57,8 @@ def select(
         ):
             continue
         if tier is None and c.tiers == ("ab",):
-            continue  # an A/B-only cell needs the arm harness (`yunshu-verify ab`); a plain run must not pick it up
+            # an A/B-only cell needs the arm harness (`yunshu-verify ab`); a plain run must not pick it up
+            continue
         if only and not any(fnmatch.fnmatchcase(c.id, g) for g in only):
             continue
         if "tiny" in traits and c.cost > 1 and "server" in c.target:
@@ -186,7 +189,8 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
     ctx.notes["current_cell"] = (
         cell.id
     )  # diag.Recorder tags the engine numbers of this cell's requests
-    ctx.notes["current_cell_params"] = getattr(cell, "params", None) or {}  # reasoning_budget: max_tokens_exact
+    # reasoning_budget: max_tokens_exact
+    ctx.notes["current_cell_params"] = getattr(cell, "params", None) or {}
     ctx.notes["current_cell_kind"] = getattr(cell, "kind", "")
     ctx.notes.pop("budget_hits", None)
     try:
@@ -213,7 +217,8 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
             out = judge_process_swap(out, before, after)
         elif (
             before is not None and after is not None
-        ):  # a cell that failed for another reason still reports what the server's own pages did
+            # a cell that failed for another reason still reports what the server's own pages did
+        ):
             out.metrics.append(
                 {
                     "name": "process_compressed_growth_mib",

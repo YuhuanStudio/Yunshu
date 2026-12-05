@@ -12,11 +12,14 @@ from typing import Any
 
 from . import ab
 
-APC_RESIDENT_GB = 12  # prefix-cache RAM budget of each arm of a resident two-arm speed / conc run (equal on both arms; the auto budget assumes one server alone)
-RESIDENT_MAX_GB = 96.0  # two resident copies must fit here (the M5's gpuq budget is about 101 GiB); a larger model alternates one at a time
+# prefix-cache RAM budget of each arm of a resident two-arm speed / conc run (equal on both arms; the auto budget assumes one server alone)
+APC_RESIDENT_GB = 12
+# two resident copies must fit here (the M5's gpuq budget is about 101 GiB); a larger model alternates one at a time
+RESIDENT_MAX_GB = 96.0
 
 
-SPEED_STALL_MIN = 45  # the paired speed worker prints only per finished pair; a 128K cold prefill is silent for many minutes
+# the paired speed worker prints only per finished pair; a 128K cold prefill is silent for many minutes
+SPEED_STALL_MIN = 45
 
 
 DRAFTER_ENV = (
@@ -80,7 +83,8 @@ def arm_plan(
     arms = {a: cs for a, cs in arms.items() if cs}
     names: list[str] = [a for a in ("base", "cand") if a in arms]
     if rnd % 2 and len(names) == 2:
-        names.reverse()  # alternate the order so a drift of the machine does not always favour one arm
+        # alternate the order so a drift of the machine does not always favour one arm
+        names.reverse()
     names += [a for a in arms if a not in names]
     out = []
     for a in names:
@@ -99,7 +103,11 @@ def read_state(d: Path) -> dict:
 def job_label(label: str, key: str) -> str:
     """The gpuq label of one A/B job. A long run label keeps a readable head plus a hash of the whole label, so two run labels that
     share their first 30 characters (two models) never collide into 'duplicate active label' (2026-11-28 audit)."""
-    short = label if len(label) <= 30 else f"{label[:21]}-{hashlib.sha1(label.encode()).hexdigest()[:8]}"
+    short = (
+        label
+        if len(label) <= 30
+        else f"{label[:21]}-{hashlib.sha1(label.encode()).hexdigest()[:8]}"
+    )
     return f"ab-{short}-{key}"
 
 

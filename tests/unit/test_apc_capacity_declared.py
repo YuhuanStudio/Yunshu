@@ -140,7 +140,8 @@ def test_a_family_without_a_table_gets_its_capacity_from_the_measured_cache_cost
     )
     got = engine._derived_apc_capacity()
     assert (got.fixed_bytes, got.per_token_bytes, got.margin) == (64 << 20, 20480, 1.2)
-    assert engine._apc_capacity_allows(_Ids(range(30000)))  # 64 MiB + 30000 x 20 KiB, x1.2: fits 1 GiB
+    # 64 MiB + 30000 x 20 KiB, x1.2: fits 1 GiB
+    assert engine._apc_capacity_allows(_Ids(range(30000)))
     assert not engine._apc_capacity_allows(_Ids(range(60000)))  # does not
 
 

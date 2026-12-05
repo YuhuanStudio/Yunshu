@@ -76,7 +76,9 @@ def _own_input(module: Any, projection: Any = None) -> Any:
     """A fixed tiny random input of the module's width and dtype: the first projection's input features."""
     import mlx.core as mx
 
-    width, dtype = projection_input(projection if projection is not None else module.gate_proj)
+    width, dtype = projection_input(
+        projection if projection is not None else module.gate_proj
+    )
     return mx.random.normal((1, 2, width), key=mx.random.key(0)).astype(dtype)
 
 
@@ -84,7 +86,8 @@ def projection_input(proj: Any) -> tuple[int, Any]:
     """(input features, floating dtype) of a linear: dense, affine-quantized (scales) or bit-packed (``in_features`` with an integer weight)."""
     import mlx.core as mx
 
-    while "weight" not in proj and "scales" not in proj and "base" in proj:  # a per-request LoRA projection wraps the base layer
+    # a per-request LoRA projection wraps the base layer
+    while "weight" not in proj and "scales" not in proj and "base" in proj:
         proj = proj["base"]
     if hasattr(proj, "scales"):
         return int(proj.scales.shape[-1]) * int(proj.group_size), proj.scales.dtype
@@ -93,7 +96,9 @@ def projection_input(proj: Any) -> tuple[int, Any]:
     if mx.issubdtype(weight.dtype, mx.floating):
         return width, weight.dtype
     scale = getattr(proj, "weight_scale", None)
-    return width, scale.dtype if scale is not None and mx.issubdtype(scale.dtype, mx.floating) else mx.float32
+    return width, scale.dtype if scale is not None and mx.issubdtype(
+        scale.dtype, mx.floating
+    ) else mx.float32
 
 
 ATTENTION_CHECK_RTOL = 1e-3
@@ -101,7 +106,8 @@ ATTENTION_CHECK_RTOL = 1e-3
 a block that reorders a reduction differs by ~1e-6 of the scale in float32 (1e-3 under bf16 rounding); a skipped norm, output gate or scale moves the
 output by percent (the Hunyuan-v1 skipped norm was 33%). Tests: tests/unit/test_attention_bind_self_check.py (a skipped gate and a skipped norm fail)."""
 
-_CHECKED: dict[tuple, str | None] = {}  # structure signature -> refusal reason (None: passed)
+# structure signature -> refusal reason (None: passed)
+_CHECKED: dict[tuple, str | None] = {}
 
 
 def reset_self_check_cache() -> None:
@@ -119,8 +125,12 @@ def _attention_self_check(made: Any, module: Any) -> None:
 
     unhandled = _unhandled_children(made, module)
     if unhandled:
-        _refuse(made, f"{type(module).__name__} has {', '.join(unhandled)}, which {type(made).__name__} does not compute (a parameterless stage included)")
-    proj = getattr(module, "q_proj", None)  # nn.Module is a dict: an empty one is falsy, so no `or`
+        _refuse(
+            made,
+            f"{type(module).__name__} has {', '.join(unhandled)}, which {type(made).__name__} does not compute (a parameterless stage included)",
+        )
+    # nn.Module is a dict: an empty one is falsy, so no `or`
+    proj = getattr(module, "q_proj", None)
     if proj is None:
         from .stage_names import FUSED_QKV, first_of
 
@@ -130,14 +140,26 @@ def _attention_self_check(made: Any, module: Any) -> None:
     base = _unwrapped_projection(proj)
     try:
         width, dtype = projection_input(base)
-    except AttributeError:  # an opaque wrapper: refused with its name, never silently unchecked
-        _refuse(made, f"cannot read the width of {type(proj).__name__} (an opaque wrapper around the q projection): the self-check cannot run")
+    # an opaque wrapper: refused with its name, never silently unchecked
+    except AttributeError:
+        _refuse(
+            made,
+            f"cannot read the width of {type(proj).__name__} (an opaque wrapper around the q projection): the self-check cannot run",
+        )
     try:
         structure = tuple(sorted(module.children()))
     except Exception:  # noqa: BLE001
         structure = ()
-    key = (type(made).__name__, type(module).__name__, structure, width, str(dtype), getattr(made, "kind", ""))
-    if key in _CHECKED:  # structural: one probe per distinct layer structure, the verdict is reused for every layer of it
+    key = (
+        type(made).__name__,
+        type(module).__name__,
+        structure,
+        width,
+        str(dtype),
+        getattr(made, "kind", ""),
+    )
+    # structural: one probe per distinct layer structure, the verdict is reused for every layer of it
+    if key in _CHECKED:
         if _CHECKED[key] is not None:
             _refuse(made, cast(str, _CHECKED[key]))
         return
@@ -146,13 +168,17 @@ def _attention_self_check(made: Any, module: Any) -> None:
     kw = made.probe_kwargs(x) if hasattr(made, "probe_kwargs") else {}
 
     def _probe(fresh_cache: bool):
-        def cache():  # an attention that reads ``cache.offset`` takes a fresh empty cache: the same fixed input, nothing stored before it
+        # an attention that reads ``cache.offset`` takes a fresh empty cache: the same fixed input, nothing stored before it
+        def cache():
             from mlx_lm.models.cache import KVCache
 
             return KVCache() if fresh_cache else None
 
         g, w = made.native(x, None, cache(), **kw), module(x, None, cache(), **kw)
-        g, w = (g[0] if isinstance(g, tuple) else g), (w[0] if isinstance(w, tuple) else w)
+        g, w = (
+            (g[0] if isinstance(g, tuple) else g),
+            (w[0] if isinstance(w, tuple) else w),
+        )
         mx.eval(g, w)
         return g, w
 
@@ -162,13 +188,22 @@ def _attention_self_check(made: Any, module: Any) -> None:
         except AttributeError as exc:
             if "offset" not in str(exc):
                 raise
-            got, want = _probe(True)  # Qwen3-Omni's Thinker attention (mlx-vlm) reads cache.offset: a bare call needs an empty cache, not None
+            # Qwen3-Omni's Thinker attention (mlx-vlm) reads cache.offset: a bare call needs an empty cache, not None
+            got, want = _probe(True)
     except Exception as exc:  # noqa: BLE001 - the module cannot take this bare call (it needs model state: shared KV, positions)
         _CHECKED[key] = None
-        _skipped(made, f"{type(module).__name__} cannot be called bare ({type(exc).__name__}: {str(exc)[:80]})")
+        _skipped(
+            made,
+            f"{type(module).__name__} cannot be called bare ({type(exc).__name__}: {str(exc)[:80]})",
+        )
         return
     scale = float(cast(float, mx.max(mx.abs(want.astype(mx.float32))).item())) or 1.0
-    worst = float(cast(float, mx.max(mx.abs(got.astype(mx.float32) - want.astype(mx.float32))).item()))
+    worst = float(
+        cast(
+            float,
+            mx.max(mx.abs(got.astype(mx.float32) - want.astype(mx.float32))).item(),
+        )
+    )
     logging.getLogger(__name__).info(
         "attention bind self-check %s on %s: %.1f ms, relative difference %.2e",
         made.kind, type(module).__name__, (time.perf_counter() - t0) * 1e3, worst / scale,
@@ -183,7 +218,23 @@ def _attention_self_check(made: Any, module: Any) -> None:
     _CHECKED[key] = None
 
 
-_PROJECTION_CHILDREN = frozenset(("q_proj", "k_proj", "v_proj", "o_proj", "qkv_proj", "q_k_v_proj", "c_attn", "dense", "out_proj", "c_proj", "rope", "rotary_emb", "indexer"))
+_PROJECTION_CHILDREN = frozenset(
+    (
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "qkv_proj",
+        "q_k_v_proj",
+        "c_attn",
+        "dense",
+        "out_proj",
+        "c_proj",
+        "rope",
+        "rotary_emb",
+        "indexer",
+    )
+)
 
 
 def _unhandled_children(made: Any, module: Any) -> list[str]:
@@ -194,7 +245,11 @@ def _unhandled_children(made: Any, module: Any) -> list[str]:
     if computes is None or not callable(items):
         return []
     return sorted(
-        k for k, v in items() if k not in _PROJECTION_CHILDREN and k not in computes and callable(getattr(v, "parameters", None))
+        k
+        for k, v in items()
+        if k not in _PROJECTION_CHILDREN
+        and k not in computes
+        and callable(getattr(v, "parameters", None))
     )
 
 
@@ -202,7 +257,11 @@ def _unwrapped_projection(proj: Any) -> Any:
     """The linear under a wrapper that adds a per-row delta on top of it (the per-row LoRA linear keeps its ``base``): the block computes the base
     path, and the probe runs with no adapter selected, so the check reads and runs the base."""
     seen = 0
-    while seen < 4 and not hasattr(proj, "scales") and getattr(proj, "weight", None) is None:
+    while (
+        seen < 4
+        and not hasattr(proj, "scales")
+        and getattr(proj, "weight", None) is None
+    ):
         inner = proj.get("base") if hasattr(proj, "get") else None
         if inner is None:
             inner = getattr(proj, "base", None)
@@ -236,7 +295,11 @@ def _self_check(block: str, made: Any, module: Any) -> None:
         _attention_self_check(made, module)
         return
     probe_projection = getattr(made, "probe_projection", None)
-    if block != "mlp" or not hasattr(made, "native") or not (hasattr(module, "gate_proj") or probe_projection is not None):
+    if (
+        block != "mlp"
+        or not hasattr(made, "native")
+        or not (hasattr(module, "gate_proj") or probe_projection is not None)
+    ):
         return
     import mlx.core as mx
 

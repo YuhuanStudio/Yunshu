@@ -362,8 +362,6 @@ class TestResponseCache:
 class TestModuleSingletons:
     """Tests for module-level singleton accessors."""
 
-
-
     def test_get_response_cache(self):
         cache = get_response_cache()
         assert isinstance(cache, ResponseCache)

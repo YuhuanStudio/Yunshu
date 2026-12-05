@@ -141,7 +141,9 @@ def test_ocr_stop_releases_an_owned_engine_and_keeps_a_shared_one(cache_clears):
     assert owned.stopped and len(cache_clears) == 2
 
 
-def test_every_started_engine_registers_an_idle_releaser_and_stop_removes_it(cache_clears):
+def test_every_started_engine_registers_an_idle_releaser_and_stop_removes_it(
+    cache_clears,
+):
     from yunshu_engine.memory_ledger import get_ledger
 
     async def go():
@@ -167,8 +169,13 @@ def test_idle_trim_runs_a_non_llm_engines_releaser_and_counts_it(cache_clears):
         e = _Fake()
         e._release_idle = lambda: 11  # type: ignore[method-assign]
         ledger._idle = IdleMemory(
-            lambda fn: fn(), ledger.busy, collect_after_s=0.01, trim_after_s=0.03,
-            collect=lambda: None, trim=lambda: None, heartbeat_s=0,
+            lambda fn: fn(),
+            ledger.busy,
+            collect_after_s=0.01,
+            trim_after_s=0.03,
+            collect=lambda: None,
+            trim=lambda: None,
+            heartbeat_s=0,
         )
         await e.start()
         with ledger.activity():
@@ -202,8 +209,12 @@ def test_two_engines_of_one_model_name_keep_their_own_releasers(cache_clears):
         idle = get_ledger().idle()
         await a.start()
         await b.start()
-        await a.stop()  # the old instance stopping must not unregister the new one's releaser
-        assert idle._releasers[b._idle_owner]() == 2 and a._idle_owner not in idle._releasers
+        # the old instance stopping must not unregister the new one's releaser
+        await a.stop()
+        assert (
+            idle._releasers[b._idle_owner]() == 2
+            and a._idle_owner not in idle._releasers
+        )
         await b.stop()
 
     asyncio.run(go())

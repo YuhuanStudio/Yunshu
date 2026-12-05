@@ -105,7 +105,9 @@ def test_one_row_call_takes_the_plan_and_counts_the_hit(monkeypatch):
     monkeypatch.setattr(
         lane_qmm,
         "lane_matmul_one",
-        lambda x, x2, w, sbt, plan: seen.append(plan) or mx.zeros((1, 32), dtype=mx.bfloat16),
+        lambda x, x2, w, sbt, plan: (
+            seen.append(plan) or mx.zeros((1, 32), dtype=mx.bfloat16)
+        ),
     )
     monkeypatch.setattr(linear.gdn_prefill, "split_projection", lambda: False)
     before = linear.ONE_ROW_HITS[0]

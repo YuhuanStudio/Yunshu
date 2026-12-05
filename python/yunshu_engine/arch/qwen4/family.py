@@ -38,7 +38,11 @@ DEFAULT_DRAFT_HIDDEN_REDUCTION = "stream_mean"
 def draft_hidden_reduction(config: Mapping[str, Any] | None) -> str:
     """The target-hidden reduction the family's drafter was trained with (see ``DRAFT_HIDDEN_REDUCTION``)."""
     model_type = (config or {}).get("model_type")
-    return DRAFT_HIDDEN_REDUCTION.get(model_type, DEFAULT_DRAFT_HIDDEN_REDUCTION) if isinstance(model_type, str) else DEFAULT_DRAFT_HIDDEN_REDUCTION
+    return (
+        DRAFT_HIDDEN_REDUCTION.get(model_type, DEFAULT_DRAFT_HIDDEN_REDUCTION)
+        if isinstance(model_type, str)
+        else DEFAULT_DRAFT_HIDDEN_REDUCTION
+    )
 
 
 def module_of_type(model_type: str) -> str:
@@ -202,4 +206,5 @@ def register_gdn_flavor() -> None:
     )
 
 
-register_gdn_flavor()  # also called by Qwen4Hooks.install_kernels, so the kernels never see it unregistered
+# also called by Qwen4Hooks.install_kernels, so the kernels never see it unregistered
+register_gdn_flavor()

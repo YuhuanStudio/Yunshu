@@ -186,7 +186,12 @@ class StreamFold:
                 index = choice.get("index", 0)
                 m = self.choices.setdefault(
                     index,
-                    {"role": "assistant", "content": [], "reasoning_content": [], "tool_calls": []},
+                    {
+                        "role": "assistant",
+                        "content": [],
+                        "reasoning_content": [],
+                        "tool_calls": [],
+                    },
                 )
                 delta = choice.get("delta", {})
                 m["content"].append(delta.get("content") or "")
@@ -197,7 +202,11 @@ class StreamFold:
                     i = tc.get("index", 0)
                     while len(m["tool_calls"]) <= i:
                         m["tool_calls"].append(
-                            {"id": "", "type": "function", "function": {"name": "", "arguments": []}}
+                            {
+                                "id": "",
+                                "type": "function",
+                                "function": {"name": "", "arguments": []},
+                            }
                         )
                     call = m["tool_calls"][i]
                     call["id"] += tc.get("id") or ""
@@ -213,7 +222,11 @@ class StreamFold:
         elif t == "content_block_delta":
             self.blocks[event["index"]]  # KeyError on a delta before its block start
             d = event["delta"]
-            for src, dst in (("thinking", "thinking"), ("text", "text"), ("partial_json", "_json")):
+            for src, dst in (
+                ("thinking", "thinking"),
+                ("text", "text"),
+                ("partial_json", "_json"),
+            ):
                 if src in d:
                     self.parts.setdefault((event["index"], dst), []).append(d[src])
         elif t == "message_delta":
@@ -226,7 +239,8 @@ class StreamFold:
         if self.dead:
             return None
         try:
-            for frame in self.framer.feed(b"\n\n"):  # an unterminated last frame still counts
+            # an unterminated last frame still counts
+            for frame in self.framer.feed(b"\n\n"):
                 if frame.data and frame.data != "[DONE]":
                     self._event(json.loads(frame.data))
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -238,12 +252,18 @@ class StreamFold:
                 m["content"] = "".join(m["content"])
                 m["reasoning_content"] = "".join(m["reasoning_content"])
                 for call in m["tool_calls"]:
-                    call["function"]["arguments"] = "".join(call["function"]["arguments"])
+                    call["function"]["arguments"] = "".join(
+                        call["function"]["arguments"]
+                    )
             return "chat", {"choices": self.choices, "finished": self.finished}
         for (index, dst), parts in self.parts.items():
             b = self.blocks[index]
             b[dst] = b.get(dst, "") + "".join(parts)
-        return "messages", {"blocks": self.blocks, "complete": self.complete, "stopped": self.stopped}
+        return "messages", {
+            "blocks": self.blocks,
+            "complete": self.complete,
+            "stopped": self.stopped,
+        }
 
 
 class ToolReasoningMiddleware:
@@ -258,7 +278,16 @@ class ToolReasoningMiddleware:
 
         def probe():
             c = ref()
-            return None if c is None else {"entries": len(c.data), "max_entries": c.entries, "bytes": c.size, "max_bytes": c.max_bytes}
+            return (
+                None
+                if c is None
+                else {
+                    "entries": len(c.data),
+                    "max_entries": c.entries,
+                    "bytes": c.size,
+                    "max_bytes": c.max_bytes,
+                }
+            )
 
         register_host_structure("tool_reasoning_cache", probe)
 
@@ -336,7 +365,8 @@ class ToolReasoningMiddleware:
                 if capture:
                     seen += len(chunk)
                     if fold is not None:
-                        fold.feed(chunk)  # frames are folded as they arrive; only the folded state is kept
+                        # frames are folded as they arrive; only the folded state is kept
+                        fold.feed(chunk)
                     else:
                         response.extend(chunk)
                 if seen > self.cache.max_bytes:

@@ -147,16 +147,25 @@ def family_support(vs: list[dict], catalog: list[dict]) -> str:
     for r in catalog:
         fams.setdefault(str(r.get("family") or "?"), []).append(r["id"])
     cols = sorted({s for m in got.values() for s in m})
-    lines = ["| family | models | " + " | ".join(cols) + " |", "|---|---|" + "---|" * len(cols)]
+    lines = [
+        "| family | models | " + " | ".join(cols) + " |",
+        "|---|---|" + "---|" * len(cols),
+    ]
     for fam, ids in sorted(fams.items()):
         ran = [m for m in ids if m in got]
         if not ran:
-            lines.append(f"| {fam} | {len(ids)} | " + " | ".join("NOT_RUN" for _ in cols) + " |")
+            lines.append(
+                f"| {fam} | {len(ids)} | " + " | ".join("NOT_RUN" for _ in cols) + " |"
+            )
             continue
         cells = []
         for c in cols:
             sts = [got[m][c]["status"] for m in ran if c in got[m]]
-            cells.append("-" if not sts else f"{min(sts, key=lambda s: _RANK.get(s, 1))} ({len(sts)}/{len(ids)})")
+            cells.append(
+                "-"
+                if not sts
+                else f"{min(sts, key=lambda s: _RANK.get(s, 1))} ({len(sts)}/{len(ids)})"
+            )
         lines.append(f"| {fam} | {len(ids)} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
@@ -177,21 +186,43 @@ def accuracy_rows(vs: list[dict], model: str | None = None) -> list[dict]:
             if name not in ACCURACY_STAGES or st.get("status") in (None, "INFRA"):
                 continue
             if name == "kld":
-                sets = [x for x in (nums.get("continuous") or {}).values() if isinstance(x, dict) and x.get("kld_mean") is not None]
+                sets = [
+                    x
+                    for x in (nums.get("continuous") or {}).values()
+                    if isinstance(x, dict) and x.get("kld_mean") is not None
+                ]
                 if not sets:
                     continue
                 num = {
                     "kld_mean": statistics.fmean(x["kld_mean"] for x in sets),
                     "kld_p99": None,
-                    "top1": min(x["top1_agree"] for x in sets if x.get("top1_agree") is not None) if any(x.get("top1_agree") is not None for x in sets) else None,
+                    "top1": min(
+                        x["top1_agree"] for x in sets if x.get("top1_agree") is not None
+                    )
+                    if any(x.get("top1_agree") is not None for x in sets)
+                    else None,
                     "delta_ppl": None,
                 }
             else:
                 b = nums.get("base_vs_cand") or {}
                 if b.get("kld_mean") is None:
                     continue
-                num = {"kld_mean": b["kld_mean"], "kld_p99": b.get("kld_p99"), "top1": b.get("top1"), "delta_ppl": b.get("delta_ppl")}
-            rows.append({"investigation": v.get("label") or v.get("run_id"), "model": v.get("model"), "commit": _commit(v), "stage": name, "status": st.get("status"), **num})
+                num = {
+                    "kld_mean": b["kld_mean"],
+                    "kld_p99": b.get("kld_p99"),
+                    "top1": b.get("top1"),
+                    "delta_ppl": b.get("delta_ppl"),
+                }
+            rows.append(
+                {
+                    "investigation": v.get("label") or v.get("run_id"),
+                    "model": v.get("model"),
+                    "commit": _commit(v),
+                    "stage": name,
+                    "status": st.get("status"),
+                    **num,
+                }
+            )
     return rows
 
 
@@ -204,7 +235,10 @@ def accuracy(vs: list[dict], model: str | None = None) -> str:
     def f(x, p=4):
         return "-" if x is None else f"{x:.{p}f}"
 
-    lines = ["| investigation | model | commit | stage | status | KLD mean | KLD p99 | top-1 | dPPL |", "|---|---|---|---|---|---|---|---|---|"]
+    lines = [
+        "| investigation | model | commit | stage | status | KLD mean | KLD p99 | top-1 | dPPL |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
     lines += [
         f"| {r['investigation']} | {r['model']} | {r['commit']} | {r['stage']} | {r['status']} | {f(r['kld_mean'])} | {f(r['kld_p99'], 3)} | {f(r['top1'], 3)} | {f(r['delta_ppl'], 2)} |"
         for r in rows

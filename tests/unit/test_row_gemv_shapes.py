@@ -72,7 +72,18 @@ def test_the_gate_admits_the_projection_shapes_of_the_generic_models():
         assert row_lockstep.supported(n, k), (n, k)
 
 
-@pytest.mark.parametrize("n,k", [(2048, 2048), (256, 2048), (11008, 2048), (2048, 11008), (1536, 2560), (512, 1024), (128, 1024)])
+@pytest.mark.parametrize(
+    "n,k",
+    [
+        (2048, 2048),
+        (256, 2048),
+        (11008, 2048),
+        (2048, 11008),
+        (1536, 2560),
+        (512, 1024),
+        (128, 1024),
+    ],
+)
 def test_a_biased_projection_equals_the_one_row_nn_linear(n, k):
     """``nn.Linear`` with a bias is one ``addmm`` GEMV (the bias joins the float accumulator before the single rounding)."""
     lin = nn.Linear(k, n, bias=True)
@@ -81,4 +92,6 @@ def test_a_biased_projection_equals_the_one_row_nn_linear(n, k):
     x = mx.random.normal((8, k)).astype(mx.bfloat16)
     ref = mx.concatenate([lin(x[r : r + 1]) for r in range(8)])
     got = row_lockstep.rows_matmul(lin.weight, x, lin.bias)
-    assert bool(mx.array_equal(got, ref)), f"biased rows_matmul differs from the one-row nn.Linear at N={n} K={k}"
+    assert bool(mx.array_equal(got, ref)), (
+        f"biased rows_matmul differs from the one-row nn.Linear at N={n} K={k}"
+    )

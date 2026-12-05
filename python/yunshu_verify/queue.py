@@ -33,7 +33,8 @@ from .spec import Cell
 from .target import load_timeout
 
 TIER_CAP_GPU_MIN = {
-    "quick": 20,  # a multi-group model (27B: 5 restart-class groups, one load each) ran 7 min uncontended; 12 min timed out under load
+    # a multi-group model (27B: 5 restart-class groups, one load each) ran 7 min uncontended; 12 min timed out under load
+    "quick": 20,
     "merge": 45,
     "release": 150,
     "nightly": 120,
@@ -45,7 +46,8 @@ ATTEMPTS = 2  # first run plus one resume
 
 
 TREE: Path | None = (
-    None  # the frozen tree a queued session runs from (set by `snapshot_tree`); None: this checkout
+    # the frozen tree a queued session runs from (set by `snapshot_tree`); None: this checkout
+    None
 )
 SNAPSHOTS = paths.SNAPSHOTS
 SNAPSHOT_KEEP_S = 3 * 86400
@@ -77,7 +79,8 @@ def snapshot_tree(log: Callable[[str], None] = print) -> Path:
     SNAPSHOTS.mkdir(parents=True, exist_ok=True)
     with (
         (SNAPSHOTS / ".lock").open("a") as lock
-    ):  # one creator per tree: the others wait for a finished checkout (a loser that looked at a half-built tree failed three submits in a row)
+        # one creator per tree: the others wait for a finished checkout (a loser that looked at a half-built tree failed three submits in a row)
+    ):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not d.exists():
             r = subprocess.run(
@@ -87,7 +90,8 @@ def snapshot_tree(log: Callable[[str], None] = print) -> Path:
             )
             if (
                 r.returncode != 0 and _tree_at(d) != sha
-            ):  # an older unlocked creator may still have made it: accepted when it is really at sha
+                # an older unlocked creator may still have made it: accepted when it is really at sha
+            ):
                 raise subprocess.CalledProcessError(
                     r.returncode, r.args, r.stdout, r.stderr
                 )
@@ -130,8 +134,16 @@ def estimate_s(cells: list[Cell], load_s: float) -> float:
     return load_s + sum(c.est_s for c in cells)
 
 
-SWAP_LIMIT_MB = 1000.0  # a job that pushed more than 1 GB of its own memory to swap, or a host whose swap grew by more than that during it, did not measure memory or speed
-SWAP_KINDS = ("memory_ladder", "long_ladder", "apc_fork_below_tip", "speed", "soak", "round_profile")
+# a job that pushed more than 1 GB of its own memory to swap, or a host whose swap grew by more than that during it, did not measure memory or speed
+SWAP_LIMIT_MB = 1000.0
+SWAP_KINDS = (
+    "memory_ladder",
+    "long_ladder",
+    "apc_fork_below_tip",
+    "speed",
+    "soak",
+    "round_profile",
+)
 
 
 def swap_reasons(job: dict) -> list[str]:
@@ -247,8 +259,10 @@ def _load_estimate(entry: dict, models_dir: str | None) -> float:
         return 120.0
 
 
-LONG_WINDOW_CAP = 262144  # rungs above the model window are N/A by the card; no catalog model here serves more
-LONG_HEADROOM_GB = 24.0  # KV cache and prefill workspace of a 128K context on top of the weights, when the catalog has no measurement
+# rungs above the model window are N/A by the card; no catalog model here serves more
+LONG_WINDOW_CAP = 262144
+# KV cache and prefill workspace of a 128K context on top of the weights, when the catalog has no measurement
+LONG_HEADROOM_GB = 24.0
 
 
 LONG_RUNG = 32768  # a ladder rung at or above this is a long-context session
@@ -322,8 +336,10 @@ def submit_session(
     gq = gq or gpuq_client()
     groups = group_by_env(plan.run)
     env = next(
-        iter(groups), ()
-    )  # one job runs every restart-class group one after another (`session.run_model`): one load per group
+        iter(groups),
+        (),
+        # one job runs every restart-class group one after another (`session.run_model`): one load per group
+    )
     if len(groups) > 1:
         env = tuple(sorted(groups))
     sid = f"{run_id}/{entry['id']}/{cfg_hash(env)}"

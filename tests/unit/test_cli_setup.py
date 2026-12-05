@@ -391,19 +391,39 @@ def test_service_install_uninstall(home, tmp_path, launchctl):
     assert not dest.exists()
 
 
-def test_service_plist_is_private_and_install_refuses_secret_settings(home, tmp_path, launchctl):
+def test_service_plist_is_private_and_install_refuses_secret_settings(
+    home, tmp_path, launchctl
+):
     # S8: the plist was written with the default umask and `--set KEY=secret` put a token into it.
     import stat
 
     m = _model(tmp_path / "m")
-    r = runner.invoke(app, ["service", "install", "-m", str(m), "-p", "18980", "--set", "auth_token=hunter2hunter2"])
-    assert r.exit_code == 2 and "AUTH_TOKEN" in r.output and "config set" in " ".join(r.output.split())
+    r = runner.invoke(
+        app,
+        [
+            "service",
+            "install",
+            "-m",
+            str(m),
+            "-p",
+            "18980",
+            "--set",
+            "auth_token=hunter2hunter2",
+        ],
+    )
+    assert (
+        r.exit_code == 2
+        and "AUTH_TOKEN" in r.output
+        and "config set" in " ".join(r.output.split())
+    )
     assert not paths.launch_agent_plist().exists()
     r = runner.invoke(app, ["service", "install", "-m", str(m), "-p", "18980"])
     assert r.exit_code == 0, r.output
     for plist in (paths.launch_agent_plist(), paths.console_launch_agent_plist()):
         assert stat.S_IMODE(plist.stat().st_mode) == 0o600, plist
-    assert service.secret_set_items(["YUNSHU_BRAVE_API_KEY=x", "MTP=1"]) == ["YUNSHU_BRAVE_API_KEY"]
+    assert service.secret_set_items(["YUNSHU_BRAVE_API_KEY=x", "MTP=1"]) == [
+        "YUNSHU_BRAVE_API_KEY"
+    ]
 
 
 def test_service_install_needs_a_model(home, launchctl):

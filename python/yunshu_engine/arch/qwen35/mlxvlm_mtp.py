@@ -76,7 +76,9 @@ def tie_word_embeddings(src_cfg: dict) -> bool:
     if tie is None:
         tie = src_cfg.get("tie_word_embeddings")
     if tie is None:
-        raise ValueError("MTP head: config.json names no tie_word_embeddings (text_config or top level)")
+        raise ValueError(
+            "MTP head: config.json names no tie_word_embeddings (text_config or top level)"
+        )
     return bool(tie)
 
 

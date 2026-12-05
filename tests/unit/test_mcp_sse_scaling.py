@@ -22,7 +22,11 @@ class _Chunks(httpx.AsyncByteStream):
 
 def _body(pad: int) -> bytes:
     note = 'data: {"jsonrpc":"2.0","method":"notifications/message"}\r\n\r\n'
-    ok = {"jsonrpc": "2.0", "id": 1, "result": {"serverInfo": {"name": "s", "pad": "x" * pad}}}
+    ok = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {"serverInfo": {"name": "s", "pad": "x" * pad}},
+    }
     return (note * 50 + f"data: {json.dumps(ok)}\r\n\r\n").encode()
 
 
@@ -30,9 +34,18 @@ def _conn(body: bytes, size: int, **kw):
     def handler(req):
         if "id" not in json.loads(req.content or b"{}"):
             return httpx.Response(202)
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=_Chunks(body, size))
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=_Chunks(body, size),
+        )
 
-    return McpConnection("https://example.com/mcp", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), timeout=20, **kw)
+    return McpConnection(
+        "https://example.com/mcp",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        timeout=20,
+        **kw,
+    )
 
 
 async def test_big_reply_in_many_chunks_is_scanned_linearly(monkeypatch):
@@ -52,7 +65,8 @@ async def test_big_reply_in_many_chunks_is_scanned_linearly(monkeypatch):
         await c.connect()
         assert c.server_info["name"] == "s" and len(c.server_info["pad"]) == 256 * 1024
         n = len(body) // size + 1
-        assert sum(f.scanned for f in scanned) <= len(body) + 2 * n + 4  # old: chunks * frame bytes
+        # old: chunks * frame bytes
+        assert sum(f.scanned for f in scanned) <= len(body) + 2 * n + 4
 
 
 async def test_oversized_unterminated_event_is_refused(monkeypatch):

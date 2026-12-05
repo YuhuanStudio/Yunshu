@@ -7,7 +7,9 @@ from __future__ import annotations
 from tests.support.realtime_world import ScriptedEngine, realtime_world
 from yunshu_gateway.realtime.session_config import SessionConfig
 
-CALL = '<tool_call>\n{"name": "get_weather", "arguments": {"city": "Paris"}}\n</tool_call>'
+CALL = (
+    '<tool_call>\n{"name": "get_weather", "arguments": {"city": "Paris"}}\n</tool_call>'
+)
 TOOLS = [
     {
         "type": "function",
@@ -69,7 +71,12 @@ def test_none_per_response_emits_no_call(monkeypatch):
 
 def test_none_as_the_session_default_applies_to_every_response(monkeypatch):
     with realtime_world(ScriptedEngine(CALL), monkeypatch) as sock:
-        sock.send({"type": "session.update", "session": {"tool_choice": "none", "tools": TOOLS}})
+        sock.send(
+            {
+                "type": "session.update",
+                "session": {"tool_choice": "none", "tools": TOOLS},
+            }
+        )
         sock.until("session.updated")
         sock.say("weather in Paris?")
         events = sock.respond(modalities=["text"])

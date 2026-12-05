@@ -619,7 +619,8 @@ def _tile_selftest() -> bool:
     except Exception:  # noqa: BLE001 - any compile, launch or numerical failure
         return False
     finally:
-        _TILE_READY.clear()  # the probe call above let itself through; the caller records the verdict
+        # the probe call above let itself through; the caller records the verdict
+        _TILE_READY.clear()
 
 
 _ARANGE: dict = {}
@@ -1003,14 +1004,17 @@ def _attend(
             output_shapes=out_shapes,
             output_dtypes=[mx.float32, mx.float32, mx.float32],
         )
-    return cast(mx.array, _kernel("merge_f16" if f16 else "merge")(
-        inputs=[po, pm, pl, lengths, wstart],
-        template=[("D", D), ("T", T), ("H", H), ("NC", nc), ("CK", CHUNK)],
-        grid=(32, B * T * H, 1),
-        threadgroup=(32, 1, 1),
-        output_shapes=[(B, H, T, D)],
-        output_dtypes=[mx.float16 if f16 else mx.bfloat16],
-    )[0])
+    return cast(
+        mx.array,
+        _kernel("merge_f16" if f16 else "merge")(
+            inputs=[po, pm, pl, lengths, wstart],
+            template=[("D", D), ("T", T), ("H", H), ("NC", nc), ("CK", CHUNK)],
+            grid=(32, B * T * H, 1),
+            threadgroup=(32, 1, 1),
+            output_shapes=[(B, H, T, D)],
+            output_dtypes=[mx.float16 if f16 else mx.bfloat16],
+        )[0],
+    )
 
 
 # One threadgroup of 32 lanes per 32-dim group: the group's max |x| by one

@@ -22,17 +22,26 @@ def _isolated(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     settings.clear_overrides()
     key_store.configure(tmp_path / "keys.json")
-    monkeypatch.setattr(console_module, "_KEYS", None)  # the console reads the key file of this test
-    monkeypatch.setattr("yunshu_common.keys.default_path", lambda: tmp_path / "keys.json")
+    # the console reads the key file of this test
+    monkeypatch.setattr(console_module, "_KEYS", None)
+    monkeypatch.setattr(
+        "yunshu_common.keys.default_path", lambda: tmp_path / "keys.json"
+    )
     yield
     key_store._store = None
     settings.clear_overrides()
 
 
 def _console(peer: str) -> httpx.AsyncClient:
-    upstream = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})), base_url="http://127.0.0.1:8000")
+    upstream = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})),
+        base_url="http://127.0.0.1:8000",
+    )
     app = console_app("http://127.0.0.1:8000", client=upstream, poll=False)
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=(peer, 5555)), base_url="http://127.0.0.1:8100")
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=(peer, 5555)),
+        base_url="http://127.0.0.1:8100",
+    )
 
 
 def _h(secret):
@@ -64,7 +73,13 @@ async def test_debug_routes_accept_an_admin_scope_key_not_an_infer_key(monkeypat
     app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.include_router(monitoring.router)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=("203.0.113.5", 1)), base_url="http://engine.test") as c:
-        assert (await c.get("/debug/system", headers=_h(infer))).status_code in (401, 403)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("203.0.113.5", 1)),
+        base_url="http://engine.test",
+    ) as c:
+        assert (await c.get("/debug/system", headers=_h(infer))).status_code in (
+            401,
+            403,
+        )
         r = await c.get("/debug/system", headers=_h(admin))
         assert r.status_code not in (401, 403), r.text

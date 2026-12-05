@@ -22,7 +22,15 @@ def coverage_events(
             ran = [s for c in cells for s in cell_status.get(c, [])]
             status = next((w for w in WORST if w in ran), "NOT_RUN")
             if status != default:
-                rows.append({"t": "coverage", "run_id": run_id, "item_id": item, "status": status, "cell_ids": cells})
+                rows.append(
+                    {
+                        "t": "coverage",
+                        "run_id": run_id,
+                        "item_id": item,
+                        "status": status,
+                        "cell_ids": cells,
+                    }
+                )
     return [{"t": "coverage_defaults", "run_id": run_id, "items": defaults}, *rows]
 
 

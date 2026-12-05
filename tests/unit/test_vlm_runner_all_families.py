@@ -202,7 +202,10 @@ def test_restorable_sliding_window_family_gets_checkpoint_apc(monkeypatch):
 
     eng = Engine("/models/gemma-4-e2b-it-4bit")
     eng._config = {"model_type": "gemma4"}
-    lm = SimpleNamespace(named_modules=lambda: [], make_cache=lambda: [RotatingKVCache(max_size=8), KVCache()])
+    lm = SimpleNamespace(
+        named_modules=lambda: [],
+        make_cache=lambda: [RotatingKVCache(max_size=8), KVCache()],
+    )
     eng._model = SimpleNamespace(language_model=lm)
     eng._processor = object()
     eng._mx_large_model = False

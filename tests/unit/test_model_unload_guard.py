@@ -201,8 +201,12 @@ async def test_load_plan_raises_before_any_eviction_when_the_slot_cannot_be_free
     mgr = ModelManager()
     mgr.max_memory_bytes = 1000
     mgr.max_models = 1
-    _loaded_entry(mgr, "idle", _BusyEngine(busy=False), ModelType.LLM, 600, last_access=1.0)
-    _loaded_entry(mgr, "busy", _BusyEngine(busy=True), ModelType.LLM, 300, last_access=2.0)
+    _loaded_entry(
+        mgr, "idle", _BusyEngine(busy=False), ModelType.LLM, 600, last_access=1.0
+    )
+    _loaded_entry(
+        mgr, "busy", _BusyEngine(busy=True), ModelType.LLM, 300, last_access=2.0
+    )
     charge(mgr, "idle")
     charge(mgr, "busy")
     async with mgr._lock:

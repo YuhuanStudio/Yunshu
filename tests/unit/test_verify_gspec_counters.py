@@ -344,18 +344,29 @@ def test_a_tiny_tier_with_a_random_head_reports_not_applicable_instead_of_failin
     zero = counts(12, 0)
     fail, _ = ab.spec_gate({"copy_code": zero}, spec_on=True, expect=["copy_code"])
     assert fail and "never drafted/accepted" in fail[0]
-    fail, nums = ab.spec_gate({"copy_code": zero}, spec_on=True, expect=["copy_code"], tiny=True)
-    assert fail == [] and nums["copy_code"]["not_applicable"] == ab.tiny_no_accept_reason
+    fail, nums = ab.spec_gate(
+        {"copy_code": zero}, spec_on=True, expect=["copy_code"], tiny=True
+    )
+    assert (
+        fail == [] and nums["copy_code"]["not_applicable"] == ab.tiny_no_accept_reason
+    )
     # a cell over its items (identity)
     items = {"a": zero, "b": counts(0, 0)}
     assert ab.spec_cell_gate(items, spec_on=True)[0]
     f, n = ab.spec_cell_gate(items, spec_on=True, tiny=True)
-    assert f == [] and n["not_applicable"] == ab.tiny_no_accept_reason and n["accepted"] == 0
+    assert (
+        f == []
+        and n["not_applicable"] == ab.tiny_no_accept_reason
+        and n["accepted"] == 0
+    )
     # fail-closed parts stay on the tiny tier: a spec-off arm that drafted, and a response without counters
     assert ab.spec_cell_gate({"a": counts(5, 0)}, spec_on=False, tiny=True)[0]
     assert ab.spec_cell_gate({"a": None}, spec_on=True, tiny=True)[0]
     # a tiny arm that DID accept is reported normally
-    assert "not_applicable" not in ab.spec_cell_gate({"a": counts(12, 8)}, spec_on=True, tiny=True)[1]
+    assert (
+        "not_applicable"
+        not in ab.spec_cell_gate({"a": counts(12, 8)}, spec_on=True, tiny=True)[1]
+    )
 
 
 def test_a_model_whose_drafter_does_not_draft_is_not_applicable_not_a_fail():
@@ -366,10 +377,21 @@ def test_a_model_whose_drafter_does_not_draft_is_not_applicable_not_a_fail():
     zero = counts(0, 0)
     assert ab.spec_cell_gate({"a": zero}, spec_on=True)[0]  # no trait: still a failure
     f, n = ab.spec_cell_gate({"a": zero}, spec_on=True, na_reason=ab.no_draft_reason)
-    assert f == [] and n["not_applicable"] == ab.no_draft_reason and "trait no_draft" in n["not_applicable"]
-    fail, nums = ab.spec_gate({"copy_code": zero}, spec_on=True, expect=["copy_code"], na_reason=ab.no_draft_reason)
+    assert (
+        f == []
+        and n["not_applicable"] == ab.no_draft_reason
+        and "trait no_draft" in n["not_applicable"]
+    )
+    fail, nums = ab.spec_gate(
+        {"copy_code": zero},
+        spec_on=True,
+        expect=["copy_code"],
+        na_reason=ab.no_draft_reason,
+    )
     assert fail == [] and nums["copy_code"]["not_applicable"] == ab.no_draft_reason
-    assert ab.spec_cell_gate({"a": counts(5, 0)}, spec_on=False, na_reason=ab.no_draft_reason)[0]
+    assert ab.spec_cell_gate(
+        {"a": counts(5, 0)}, spec_on=False, na_reason=ab.no_draft_reason
+    )[0]
     assert ab.spec_cell_gate({"a": None}, spec_on=True, na_reason=ab.no_draft_reason)[0]
     assert "no_draft" in session.catalog_entry("qwen3.5-2b-mlx-bf16")["traits"]
     assert "mtp_head" not in session.catalog_entry("qwen3.5-2b-mlx-bf16")["traits"]
@@ -382,16 +404,22 @@ def test_no_draft_trait_needs_evidence_on_disk(tmp_path, monkeypatch):
     from yunshu_engine import mtp_checkpoint, spec_select
     from yunshu_verify.abstages_identity import IdentityStages
 
-    (tmp_path / "config.json").write_text('{"num_hidden_layers": 24, "hidden_size": 2048}')
+    (tmp_path / "config.json").write_text(
+        '{"num_hidden_layers": 24, "hidden_size": 2048}'
+    )
     host = IdentityStages.__new__(IdentityStages)
     host.entry = {"traits": ["chat", "no_draft"]}
     host.model_dir = tmp_path
     host.a = SimpleNamespace(models_dir=None)
     monkeypatch.setattr(mtp_checkpoint, "ships_mtp_tensors", lambda p: False)
     monkeypatch.setattr(spec_select, "find_dflash_drafter", lambda cfg, d=None: None)
-    assert host.no_draft_reason() == ab.no_draft_reason  # no head, no drafter: proven not applicable
-    monkeypatch.setattr(spec_select, "find_dflash_drafter", lambda cfg, d=None: "/m/Qwen3.5-2B-DFlash")
-    assert host.no_draft_reason() is None  # a drafter appeared: never-drafted is a FAIL again
+    # no head, no drafter: proven not applicable
+    assert host.no_draft_reason() == ab.no_draft_reason
+    monkeypatch.setattr(
+        spec_select, "find_dflash_drafter", lambda cfg, d=None: "/m/Qwen3.5-2B-DFlash"
+    )
+    # a drafter appeared: never-drafted is a FAIL again
+    assert host.no_draft_reason() is None
     monkeypatch.setattr(spec_select, "find_dflash_drafter", lambda cfg, d=None: None)
     monkeypatch.setattr(mtp_checkpoint, "ships_mtp_tensors", lambda p: True)
     assert host.no_draft_reason() is None

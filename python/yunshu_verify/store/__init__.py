@@ -44,17 +44,26 @@ class ResultStore:
         flag set in the same commit), then VACUUM to return the space. VACUUM is separate and idempotent: a locked database
         leaves ``coverage_vacuum`` pending for the next open instead of failing the constructor or losing the vacuum."""
         self.db.commit()
-        if not self.db.execute("SELECT 1 FROM meta WHERE key='coverage_layout'").fetchone():
+        if not self.db.execute(
+            "SELECT 1 FROM meta WHERE key='coverage_layout'"
+        ).fetchone():
             try:
                 self.db.execute("BEGIN IMMEDIATE")
             except sqlite3.OperationalError:
-                return  # another writer is migrating (or holds the db): the next open retries; readers fall back to coverage rows
+                # another writer is migrating (or holds the db): the next open retries; readers fall back to coverage rows
+                return
             try:
-                if not self.db.execute("SELECT 1 FROM meta WHERE key='coverage_layout'").fetchone():
+                if not self.db.execute(
+                    "SELECT 1 FROM meta WHERE key='coverage_layout'"
+                ).fetchone():
                     removed = coverage_sets.compress_legacy(self.db)
-                    self.db.execute("INSERT OR REPLACE INTO meta VALUES ('coverage_layout', 'sets')")
+                    self.db.execute(
+                        "INSERT OR REPLACE INTO meta VALUES ('coverage_layout', 'sets')"
+                    )
                     if removed:
-                        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('coverage_vacuum', 'pending')")
+                        self.db.execute(
+                            "INSERT OR REPLACE INTO meta VALUES ('coverage_vacuum', 'pending')"
+                        )
                 self.db.commit()
             except BaseException:
                 self.db.rollback()
@@ -94,7 +103,11 @@ class ResultStore:
             )  # checked before anything is written
         if event["t"] == "coverage_defaults" and "items" in event:
             # the run's event keeps the set's id; the items live once under their hash
-            event = {"t": event["t"], "run_id": event["run_id"], "set_id": coverage_sets.write_set(self.root, event["items"])}
+            event = {
+                "t": event["t"],
+                "run_id": event["run_id"],
+                "set_id": coverage_sets.write_set(self.root, event["items"]),
+            }
         d = self.root / "runs" / run_id
         d.mkdir(parents=True, exist_ok=True)
         with open(d / "events.jsonl", "a", encoding="utf-8") as f:
@@ -116,7 +129,12 @@ class ResultStore:
                 if line.strip():
                     events.append(json.loads(line))
         missing = sorted(
-            {e["set_id"] for e in events if e["t"] == "coverage_defaults" and not coverage_sets.set_file(self.root, e["set_id"]).exists()}
+            {
+                e["set_id"]
+                for e in events
+                if e["t"] == "coverage_defaults"
+                and not coverage_sets.set_file(self.root, e["set_id"]).exists()
+            }
         )
         if missing:
             raise FileNotFoundError(
@@ -128,7 +146,8 @@ class ResultStore:
                     self.db.execute(f"DELETE FROM {name}")
             for e in events:
                 self._ingest(e)
-            coverage_sets.compress_legacy(self.db)  # per-item coverage events of runs written before coverage sets
+            # per-item coverage events of runs written before coverage sets
+            coverage_sets.compress_legacy(self.db)
             self.db.commit()
         except BaseException:
             self.db.rollback()

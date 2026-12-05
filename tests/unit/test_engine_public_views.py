@@ -12,7 +12,10 @@ def _eng(cfg):
 
 
 def test_context_limit_and_hidden_size_read_the_config_or_its_text_config():
-    assert _eng({"max_position_embeddings": 4096, "hidden_size": 64}).context_limit() == 4096
+    assert (
+        _eng({"max_position_embeddings": 4096, "hidden_size": 64}).context_limit()
+        == 4096
+    )
     nested = {"text_config": {"max_position_embeddings": 8192, "hidden_size": 128}}
     assert _eng(nested).context_limit() == 8192 and _eng(nested).hidden_size() == 128
     thinker = {"thinker_config": {"text_config": {"context_length": 32768}}}

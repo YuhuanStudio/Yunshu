@@ -22,6 +22,7 @@ from .engine_clock import timed
 
 logger = logging.getLogger(__name__)
 
+
 class _TimedExecutor(ThreadPoolExecutor):
     """The one MLX thread; closures queued from a tracked request report their run time (engine_clock)."""
 
@@ -48,7 +49,9 @@ def generation_stream() -> "mx.Stream":
 
 def _init_mlx_thread() -> None:
     """Create the stream on the executor thread, before any closure runs."""
-    logger.info(f"MLX executor thread initialized: generation_stream = {generation_stream()}")
+    logger.info(
+        f"MLX executor thread initialized: generation_stream = {generation_stream()}"
+    )
 
 
 async def run_on_mlx(fn, *args):

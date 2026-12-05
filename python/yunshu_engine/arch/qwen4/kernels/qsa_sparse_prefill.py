@@ -228,7 +228,9 @@ _READY: list[bool] = []
 def kernel_source(heads: int) -> str:
     """The Metal body for ``heads`` query heads (GQA = heads / KV); only the H and GQA constants differ."""
     if heads not in SUPPORTED_HEADS:
-        raise ValueError(f"qsa_sparse_prefill takes {SUPPORTED_HEADS} query heads, not {heads}")
+        raise ValueError(
+            f"qsa_sparse_prefill takes {SUPPORTED_HEADS} query heads, not {heads}"
+        )
     return _SOURCE.replace("__HEADS__", str(heads)).replace("__GQA__", str(heads // KV))
 
 

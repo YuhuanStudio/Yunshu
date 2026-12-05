@@ -46,7 +46,9 @@ def config_for(n: int, k: int, bits: int, group: int) -> tuple[int, int, int, in
     return SMALL_TILE if n < SMALL_N else BIG_TILE
 
 
-def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any) -> str | None:
+def _rule(
+    shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any
+) -> str | None:
     """The shapes the fixed tile takes: K a multiple of the K tile and of the group, a width the stock kernel
     instantiates; narrow outputs (below one 16-column fragment) stay on the stock matmul."""
     (m, k, n), (bits, group) = shape, quant
@@ -71,7 +73,9 @@ select.register("nax.raw", "tile", _rule)
 
 
 def eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
-    return select.accepts("nax.raw", "tile", (m, k, n), None, (bits, group), nax_prefill.device_caps())
+    return select.accepts(
+        "nax.raw", "tile", (m, k, n), None, (bits, group), nax_prefill.device_caps()
+    )
 
 
 def _tgp_impl_has_k_end(header: str) -> bool:
@@ -193,7 +197,8 @@ class NaxRawLinear(nn.QuantizedLinear):
         return y.reshape(*lead, n).astype(dtype)
 
 
-ROUTER_BLOCK = 2048  # the prefill step: the stock matmul's kernel for a full chunk, which every run length is padded to
+# the prefill step: the stock matmul's kernel for a full chunk, which every run length is padded to
+ROUTER_BLOCK = 2048
 
 
 class DenseBlockLinear(nn.Linear):

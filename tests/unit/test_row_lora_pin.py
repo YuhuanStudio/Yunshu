@@ -32,7 +32,8 @@ def test_an_unloaded_adapter_under_a_row_is_an_error_not_the_base_model():
             wrapper(x)
     with bank.use(None):
         assert mx.array_equal(wrapper(x), x).item()
-    bank.weights["other"] = {}  # an adapter that does not target this projection: the base result, by design
+    # an adapter that does not target this projection: the base result, by design
+    bank.weights["other"] = {}
     with bank.use("other"):
         assert mx.array_equal(wrapper(x), x).item()
 
@@ -45,17 +46,23 @@ def test_the_prompt_tail_replay_key_carries_the_requests_namespace_when_apc_is_o
             layer=SimpleNamespace(caps=SimpleNamespace(replay=True)),
             lm=object(),
             dflash=None,
-            apc_salt=lambda extra, drafting, ngram=False: hash(("salt", extra, drafting, ngram)) & 0xFFFF,
+            apc_salt=lambda extra, drafting, ngram=False: (
+                hash(("salt", extra, drafting, ngram)) & 0xFFFF
+            ),
         )
         row = SimpleNamespace(
-            req=SimpleNamespace(ids=list(range(40)), prompt_logprobs=None, extra_hash=extra_hash),
+            req=SimpleNamespace(
+                ids=list(range(40)), prompt_logprobs=None, extra_hash=extra_hash
+            ),
             finished=False,
             apc=None,
             salt=0,
             mtp_cache=None,
             ngram=None,
         )
-        return drv.RoundDriver._replay_key(fake, SimpleNamespace(row=row, start=0, end=40))
+        return drv.RoundDriver._replay_key(
+            fake, SimpleNamespace(row=row, start=0, end=40)
+        )
 
     a, b = key(11), key(22)  # the same token ids over two different images
     assert a is not None and b is not None and a != b

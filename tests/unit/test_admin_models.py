@@ -56,7 +56,12 @@ class FakeHub:
         if query == "boom":
             raise RuntimeError("hub unreachable")
         return [
-            {"repo": "mlx-community/Qwen3-4B-4bit", "downloads": 10, "likes": 2, "pipeline": "text-generation"}
+            {
+                "repo": "mlx-community/Qwen3-4B-4bit",
+                "downloads": 10,
+                "likes": 2,
+                "pipeline": "text-generation",
+            }
         ][:limit]
 
     def download(self, repo, revision, patterns, local_dir, on_file, on_bytes):
@@ -742,8 +747,15 @@ def test_hub_search_lists_repos_and_validates_the_query(env):
     assert hub.searched == ("qwen3", 12, False)
     # the route is not read as a download job id
     assert client.get("/v1/yunshu/downloads/search").status_code == 422
-    assert client.get("/v1/yunshu/downloads/search", params={"q": "a"}).status_code == 422
-    assert client.get("/v1/yunshu/downloads/search", params={"q": "ab", "limit": 99}).status_code == 422
+    assert (
+        client.get("/v1/yunshu/downloads/search", params={"q": "a"}).status_code == 422
+    )
+    assert (
+        client.get(
+            "/v1/yunshu/downloads/search", params={"q": "ab", "limit": 99}
+        ).status_code
+        == 422
+    )
 
 
 def test_hub_search_failure_is_a_clear_502(env):

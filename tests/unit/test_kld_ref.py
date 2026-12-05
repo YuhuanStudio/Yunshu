@@ -302,7 +302,8 @@ def test_detect_arch_is_generic_for_decode_capture_only(tmp_path):
 
     (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
     assert capture.detect_arch(str(tmp_path), decode=True) == "generic"
-    assert capture.detect_arch(str(tmp_path)) == "generic"  # prefill capture is generic too (install_generic_prefill)
+    # prefill capture is generic too (install_generic_prefill)
+    assert capture.detect_arch(str(tmp_path)) == "generic"
 
 
 def test_capture_run_entry_point_takes_generic_arch_for_decode_only(
@@ -333,7 +334,9 @@ def test_capture_run_entry_point_takes_generic_arch_for_decode_only(
         "complete"
     ]
     capture.run(args(0))  # prefill capture takes the generic arch as well
-    assert json.loads((tmp_path / "out0.jsonl").read_text().splitlines()[-1])["complete"]
+    assert json.loads((tmp_path / "out0.jsonl").read_text().splitlines()[-1])[
+        "complete"
+    ]
 
 
 def test_hooked_server_argv_is_what_the_yunshu_cli_accepts():
@@ -353,7 +356,9 @@ def test_hooked_server_argv_is_what_the_yunshu_cli_accepts():
         assert flag in out
 
 
-def test_generic_prefill_capture_records_every_position_of_a_dense_text_model(tmp_path, monkeypatch):
+def test_generic_prefill_capture_records_every_position_of_a_dense_text_model(
+    tmp_path, monkeypatch
+):
     """11-24: kld_ref had no hooks for qwen2 / any dense model. The generic layer's own model calls (the prompt chunk, then the last
     prompt token) are tapped: the window holds the top-K log-probs of EVERY position, equal to one full forward of the model."""
     from types import SimpleNamespace
@@ -387,18 +392,25 @@ def test_generic_prefill_capture_records_every_position_of_a_dense_text_model(tm
 
         events = []
         monkeypatch.setattr(gen, "_call", fake_call)
-        monkeypatch.setattr(rd.RoundDriver, "_prefill_step", lambda self, *a, **k: list(events))
+        monkeypatch.setattr(
+            rd.RoundDriver, "_prefill_step", lambda self, *a, **k: list(events)
+        )
         expect = tmp_path / "_current.json"
         expect.write_text(json.dumps(dict(wid="w0")))
         capture.install_generic_prefill("base", expect, tmp_path, [0])
-        mx.eval(gen._call(None, row, mx.array(ids[:-1], dtype=mx.int32)[None]))  # the chunk
-        mx.eval(gen._call(None, row, mx.array(ids[-1:], dtype=mx.int32)[None]))  # the last prompt token
+        # the chunk
+        mx.eval(gen._call(None, row, mx.array(ids[:-1], dtype=mx.int32)[None]))
+        # the last prompt token
+        mx.eval(gen._call(None, row, mx.array(ids[-1:], dtype=mx.int32)[None]))
         events.append(1)  # the first token left: the prompt phase is over
         rd.RoundDriver._prefill_step(None)
         full = model(mx.array(ids, dtype=mx.int32)[None])[0].astype(mx.float32)
         lp = full - mx.logsumexp(full, axis=-1, keepdims=True)
         win = np.load(tmp_path / "w0.npz")
-        assert win["tokens"].tolist() == ids and win["lp"].shape == (len(ids), capture.K)
+        assert win["tokens"].tolist() == ids and win["lp"].shape == (
+            len(ids),
+            capture.K,
+        )
         top = mx.sort(lp, axis=-1)[:, -capture.K :][:, ::-1]
         np.testing.assert_allclose(win["lp"], np.array(top), atol=1e-4)
         assert not expect.exists()
@@ -413,7 +425,9 @@ def test_generic_prefill_capture_records_every_position_of_a_dense_text_model(tm
         mx.set_default_device(previous)
 
 
-def test_generic_prefill_capture_records_layer_major_spans_started_before_the_first_returns(tmp_path, monkeypatch):
+def test_generic_prefill_capture_records_layer_major_spans_started_before_the_first_returns(
+    tmp_path, monkeypatch
+):
     """GLM-5.3 (first KLD run, 11-26): layer-major prefill starts every span before the first one returns, so the cache offset at a span's
     start is not its prompt position and the window was marked bad ("the capture hook wrote no window"). Under layer-major the position is
     the tokens begun before the span; a first span on a restored prefix still fails closed."""
@@ -428,10 +442,15 @@ def test_generic_prefill_capture_records_layer_major_spans_started_before_the_fi
     from yunshu_engine.round_driver import generic as gen
 
     ids = [5 + (7 * i) % 50 for i in range(40)]
-    row = SimpleNamespace(cache=[SimpleNamespace(offset=0)])  # the layer-major cache has not advanced when each span begins
+    # the layer-major cache has not advanced when each span begins
+    row = SimpleNamespace(cache=[SimpleNamespace(offset=0)])
     events = []
-    monkeypatch.setattr(gen, "_call", lambda lm, row, tokens, **kw: mx.zeros((1, tokens.shape[1], 8)))
-    monkeypatch.setattr(rd.RoundDriver, "_prefill_step", lambda self, *a, **k: list(events))
+    monkeypatch.setattr(
+        gen, "_call", lambda lm, row, tokens, **kw: mx.zeros((1, tokens.shape[1], 8))
+    )
+    monkeypatch.setattr(
+        rd.RoundDriver, "_prefill_step", lambda self, *a, **k: list(events)
+    )
     monkeypatch.setattr(expert_stream, "_RUN", object())
     expect = tmp_path / "_current.json"
     expect.write_text(json.dumps(dict(wid="w0")))
@@ -460,7 +479,9 @@ def test_generic_prefill_capture_records_layer_major_spans_started_before_the_fi
     assert not (tmp_path / "w1.npz").exists()
 
 
-def test_a_model_with_another_tokenizer_is_held_to_the_comparison_not_the_manifest_size(tmp_path):
+def test_a_model_with_another_tokenizer_is_held_to_the_comparison_not_the_manifest_size(
+    tmp_path,
+):
     """11-24 (first real kld_ref on qwen2.5-3b): the corpus manifest is sized with the Flash-Next tokenizer, qwen2.5 cuts the 8192-token window into
     8428 positions and the stage reported INFRA 'expected 8192'. With ``any_tokenizer`` the manifest size is not asserted; the arms are compared
     with each other, and a mismatch between them still fails closed."""
@@ -474,7 +495,9 @@ def test_a_model_with_another_tokenizer_is_held_to_the_comparison_not_the_manife
     )
     with pytest.raises(RuntimeError, match="expected 8192"):
         stage.load_arm(tmp_path, manifest)
-    assert stage.load_arm(tmp_path, manifest, any_tokenizer=True)["w"].ids.shape[0] == 8428
+    assert (
+        stage.load_arm(tmp_path, manifest, any_tokenizer=True)["w"].ids.shape[0] == 8428
+    )
     short = tmp_path / "short"
     short.mkdir()
     np.savez(

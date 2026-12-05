@@ -11,7 +11,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.mark.parametrize(
     "target",
-    ["yunshu_engine.apc", "yunshu_engine.apc.disk_budget", "yunshu_engine.apc.fingerprint", "yunshu_engine.apc.cache_gc"],
+    [
+        "yunshu_engine.apc",
+        "yunshu_engine.apc.disk_budget",
+        "yunshu_engine.apc.fingerprint",
+        "yunshu_engine.apc.cache_gc",
+    ],
 )
 def test_import_does_not_load_heavy_modules(target):
     code = (
@@ -20,5 +25,11 @@ def test_import_does_not_load_heavy_modules(target):
         "assert not loaded, loaded"
     )
     env = {"PYTHONPATH": str(ROOT / "python"), "PATH": "/usr/bin:/bin"}
-    child = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=env)
+    child = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=env,
+    )
     assert child.returncode == 0, child.stderr

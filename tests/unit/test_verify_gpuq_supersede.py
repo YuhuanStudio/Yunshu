@@ -85,7 +85,15 @@ def test_a_job_from_a_pinned_snapshot_is_matched_by_its_line_not_its_cwd(tmp_pat
 
     def job(jid, line, cwd):
         (tmp_path / f"{jid}.json").write_text(
-            json.dumps({"id": jid, "label": f"rel-gate-aaaaaaaa-serve-27b-t{jid}", "cwd": cwd, "state": "pending", "env": {gpuq.LINE_ENV: line} if line else {}})
+            json.dumps(
+                {
+                    "id": jid,
+                    "label": f"rel-gate-aaaaaaaa-serve-27b-t{jid}",
+                    "cwd": cwd,
+                    "state": "pending",
+                    "env": {gpuq.LINE_ENV: line} if line else {},
+                }
+            )
         )
 
     job("11111", "line-a", "/snap/old")  # the same line, another tree: replaced
@@ -93,7 +101,8 @@ def test_a_job_from_a_pinned_snapshot_is_matched_by_its_line_not_its_cwd(tmp_pat
     job("33333", "", "/wt/a")  # an old job with no line: matched by cwd
     job("44444", "", "/wt/other")  # no line, another cwd: kept
     assert q.superseded_by(label, "/wt/a", "new", "line-a") == ["11111", "33333"]
-    assert q.superseded_by(label, "/wt/a", "new", "") == ["33333"]  # a submitter that cannot name its line keeps the cwd rule
+    # a submitter that cannot name its line keeps the cwd rule
+    assert q.superseded_by(label, "/wt/a", "new", "") == ["33333"]
 
 
 def test_every_submit_records_its_line_in_the_job_env(tmp_path, monkeypatch):
@@ -102,8 +111,16 @@ def test_every_submit_records_its_line_in_the_job_env(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(gpuq, "current_line", lambda: "line-a")
     real = subprocess.run
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: seen.append(k.get("env")) or real(["/bin/echo", "jid"], **{**k, "env": None}))
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **k: (
+            seen.append(k.get("env"))
+            or real(["/bin/echo", "jid"], **{**k, "env": None})
+        ),
+    )
     q = gpuq.Gpuq(binary="/bin/echo", jobs_dir=tmp_path)
     q.submit("l-aaaaaaa", ["x"], timeout_min=30, mem_gb=1, supersede=True)
     q.submit("l", ["x"], timeout_min=30, mem_gb=1)
-    assert seen[0][gpuq.LINE_ENV] == seen[1][gpuq.LINE_ENV] == "line-a"  # every submit records its line (gpuq status groups by it)
+    # every submit records its line (gpuq status groups by it)
+    assert seen[0][gpuq.LINE_ENV] == seen[1][gpuq.LINE_ENV] == "line-a"

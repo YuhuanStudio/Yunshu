@@ -15,11 +15,13 @@ from typing import Any, cast
 
 from .executors import golden
 
-NOISE_MAX_PCT = 5.0  # a speed verdict needs every metric's noise at or below this (percent of the median)
+# a speed verdict needs every metric's noise at or below this (percent of the median)
+NOISE_MAX_PCT = 5.0
 NOISE_MIN_ABS_S = (
     0.005  # a time metric whose noise is below this many seconds is timer jitter
 )
-NOISE_WARM_ABS_S = 0.008  # the warm TTFT floor of the paired cells (pairedspeed.WARM_FLOOR_MS): a restored prefix's TTFT jitters by ms
+# the warm TTFT floor of the paired cells (pairedspeed.WARM_FLOOR_MS): a restored prefix's TTFT jitters by ms
+NOISE_WARM_ABS_S = 0.008
 TOL_PCT = 2.0
 CONFIRM_ROUNDS = 2
 TIMING_RETRIES = (
@@ -137,7 +139,8 @@ STAGES = {k: STAGES[k] for k in ORDER}
 SUITES = {
     "quick": ("smoke", "probe", "identity", "apc", "kld", "speed"),
     "tiny": ("smoke", "identity", "apc", "speed", "memory"),
-    "tiny-correctness": ("smoke", "identity", "apc"),  # the stages `--device m3` can run on the helper Mac
+    # the stages `--device m3` can run on the helper Mac
+    "tiny-correctness": ("smoke", "identity", "apc"),
     "full": ("smoke", "identity", "apc", "quality", "kld", "speed", "memory"),
     "long": ("identity", "apc", "speed_long", "memory_long", "longqa", "conc"),
     "long-gate": ("identity", "apc", "conc"),
@@ -246,7 +249,8 @@ def pct(a: float, b: float) -> float:
     return (b / a - 1.0) * 100.0
 
 
-MIN_ROUNDS = 4  # Mann-Whitney with 3 per arm cannot reach p < 0.05 (smallest two-sided p 0.10); 4 per arm can (0.029)
+# Mann-Whitney with 3 per arm cannot reach p < 0.05 (smallest two-sided p 0.10); 4 per arm can (0.029)
+MIN_ROUNDS = 4
 DEFAULT_ROUNDS = 4
 
 
@@ -366,10 +370,10 @@ def noisy_cells(
     for r in rows:
         if r["noise_pct"] <= max_pct:
             continue
-        if (
-            series[r["metric"]]["unit"] == "s"
-            and r["noise_pct"] / 100.0 * max(r["base_median"], r["cand_median"])
-            <= (NOISE_WARM_ABS_S if r["metric"].startswith("ttft_warm") else NOISE_MIN_ABS_S)
+        if series[r["metric"]]["unit"] == "s" and r["noise_pct"] / 100.0 * max(
+            r["base_median"], r["cand_median"]
+        ) <= (
+            NOISE_WARM_ABS_S if r["metric"].startswith("ttft_warm") else NOISE_MIN_ABS_S
         ):
             continue
         out.append(r)
@@ -455,7 +459,8 @@ def compare_digests(
             if input_change_ok and not strict:
                 changed.append(
                     row
-                )  # a deliberate tokenization change: listed, and the item leaves the comparison
+                    # a deliberate tokenization change: listed, and the item leaves the comparison
+                )
                 n -= 1
             else:
                 bad.append(row)
@@ -543,7 +548,8 @@ def engaged_spec_mode(log: str) -> str | None:
 
 
 # -- speculation counters (gspec stages) -------------------------------------------------------------------------------------
-COPY_PREFIX = "copy_"  # prompts that repeat their own text: the n-gram window must draft and accept on them
+# prompts that repeat their own text: the n-gram window must draft and accept on them
+COPY_PREFIX = "copy_"
 
 
 def prompt_names(params: dict) -> list[str]:
@@ -594,12 +600,18 @@ def spec_gate(
             "drafted": d,
             "accepted": a,
             "accept_rate": round(a / d, 3) if d else None,
-            **({"per_depth": depth_rates(c["per_depth"])} if c.get("per_depth") else {}),
+            **(
+                {"per_depth": depth_rates(c["per_depth"])} if c.get("per_depth") else {}
+            ),
         }
         if not spec_on:
             if d:
                 fail.append(f"{name}: spec-off arm drafted {d} tokens (must be 0)")
-        elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0) and na_reason_of(tiny, na_reason):
+        elif (
+            name.startswith(COPY_PREFIX)
+            and (d == 0 or a == 0)
+            and na_reason_of(tiny, na_reason)
+        ):
             nums[name]["not_applicable"] = na_reason_of(tiny, na_reason)
         elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0):
             fail.append(
@@ -663,7 +675,8 @@ def spec_cell_gate(
             [f"spec-off arm drafted {drafted} tokens (must be 0)"] if drafted else []
         ), nums
     if not drafted or not accepted:
-        if why := na_reason_of(tiny, na_reason):  # a random head (tiny) or no drafter at all (no_draft) accepts nothing: reported, never a failure of that tier
+        # a random head (tiny) or no drafter at all (no_draft) accepts nothing: reported, never a failure of that tier
+        if why := na_reason_of(tiny, na_reason):
             return [], {**nums, "not_applicable": why}
         return [
             f"the drafter was engaged but never drafted/accepted in this cell (drafted {drafted}, accepted {accepted}): spec on == spec off compared plain rows"
@@ -693,15 +706,19 @@ EXIT = {
     "FAIL": 1,
     "INFRA_ERROR": 2,
     "INCOMPLETE": 2,
-    "CANCELLED": 5,  # the operator cancelled a job: no verdict, and not an infrastructure failure
+    # the operator cancelled a job: no verdict, and not an infrastructure failure
+    "CANCELLED": 5,
     "INCONCLUSIVE": 3,
-    "NO_VERDICT": 4,  # `ab` ended without running a suite (impact says unaffected, every stage dropped): never 0, only PASS is 0
-    "N/A": 4,  # every stage did not apply: no PASS / FAIL was reached, so the exit is never 0
+    # `ab` ended without running a suite (impact says unaffected, every stage dropped): never 0, only PASS is 0
+    "NO_VERDICT": 4,
+    # every stage did not apply: no PASS / FAIL was reached, so the exit is never 0
+    "N/A": 4,
 }
 
 
-
-def overall(stages: list[dict], planned: list[str], infra: str = "", cancelled: str = "") -> tuple[str, int]:
+def overall(
+    stages: list[dict], planned: list[str], infra: str = "", cancelled: str = ""
+) -> tuple[str, int]:
     done = {s["name"]: s for s in stages}
     rows = [done.get(n) or {"name": n, "status": "NOT_RUN"} for n in planned]
     if cancelled:
@@ -714,7 +731,8 @@ def overall(stages: list[dict], planned: list[str], infra: str = "", cancelled: 
         return (
             "INFRA_ERROR",
             2,
-        )  # an arm that did not run is the tool's or the environment's problem, not a verdict
+            # an arm that did not run is the tool's or the environment's problem, not a verdict
+        )
     if any(r["status"] == "INCONCLUSIVE" for r in rows):
         return "INCONCLUSIVE", 3  # untrusted evidence: neither a pass nor a regression
     live = [
@@ -734,7 +752,10 @@ def infra_cause(stages: list[dict], planned: list[str]) -> str:
         for s in stages
         if s.get("status") == "INFRA" and s["name"] in planned
     ]
-    return " | ".join(parts)[:600] or "no stage recorded a cause (a stage ended INFRA without reasons)"
+    return (
+        " | ".join(parts)[:600]
+        or "no stage recorded a cause (a stage ended INFRA without reasons)"
+    )
 
 
 def numbers_en(s: dict) -> str:
@@ -764,9 +785,15 @@ def _numbers_text(s: dict) -> str:
             for r in n["pairs"]
             if r.get("n_pairs")
         ]
-        return "; ".join(parts) + (
-            "; one arm resident at a time" if n.get("resident") is False else ""
-        ) + ("; SHORT-ONLY: no 32K+ cell, says nothing about long contexts" if n.get("short_only") else "")
+        return (
+            "; ".join(parts)
+            + ("; one arm resident at a time" if n.get("resident") is False else "")
+            + (
+                "; SHORT-ONLY: no 32K+ cell, says nothing about long contexts"
+                if n.get("short_only")
+                else ""
+            )
+        )
     if s["name"] in ("identity", "gspec_identity"):
         return "; ".join(
             f"{k} {n[k]['compared']} items, {len(n[k]['mismatches'])} mismatches"
@@ -861,11 +888,14 @@ MEM_GATED = (
     "mem_idle_active_gib",
     "mem_idle_other_gib",
     "mem_idle_footprint_gib",  # the process footprint after the idle-release window
-)  # evidence only, never gated: mem_idle_excess_gib, mem_footprint_gib (right after a request it carries the allocator cache and the loaded state's ~1 GiB run-to-run spread), mem_cache_gib
+    # evidence only, never gated: mem_idle_excess_gib, mem_footprint_gib (right after a request it carries the allocator cache and the loaded state's ~1 GiB run-to-run spread), mem_cache_gib
+)
 MEM_EVIDENCE = ("mem_footprint_gib", "mem_cache_gib")
-MEM_IDLE_FOOTPRINT_GIB = 0.5  # after the idle release two arms' footprints matched in the 32K owner probe; half a GiB is above the loaded-state noise that remains
+# after the idle release two arms' footprints matched in the 32K owner probe; half a GiB is above the loaded-state noise that remains
+MEM_IDLE_FOOTPRINT_GIB = 0.5
 MEM_OWNER_PREFIX = "mem_idle_owner_gib:"
-MEM_IDLE_ABS_GIB = 0.21  # the idle end states of two arms differ by no more than this (flat: they are not percentages of the model)
+# the idle end states of two arms differ by no more than this (flat: they are not percentages of the model)
+MEM_IDLE_ABS_GIB = 0.21
 
 
 def _memory_limit(name: str, base: float, tol_pct: float, abs_gib: float) -> float:

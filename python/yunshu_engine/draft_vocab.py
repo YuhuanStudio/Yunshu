@@ -313,7 +313,8 @@ class DraftVocab:
         return best.reshape(hidden.shape[:-1])
 
 
-HEAD_BITS = (4, 8)  # affine head widths the reduced readout reads (a draft only proposes: no invariance needed)
+# affine head widths the reduced readout reads (a draft only proposes: no invariance needed)
+HEAD_BITS = (4, 8)
 
 
 def install(

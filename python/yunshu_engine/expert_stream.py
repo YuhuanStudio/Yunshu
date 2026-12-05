@@ -229,7 +229,10 @@ def kept_sizes(model_dir: str | Path, prune: float) -> dict[int, int] | None:
     if profile is None:
         return None
     cfg = _moe_config(model_dir)
-    top_k, hashed = int(cfg.get("num_experts_per_tok") or 1), int(cfg.get("num_hash_layers") or 0)
+    top_k, hashed = (
+        int(cfg.get("num_experts_per_tok") or 1),
+        int(cfg.get("num_hash_layers") or 0),
+    )
     files = ExpertFiles(model_dir)
     try:
         return {
@@ -327,7 +330,9 @@ def _arena_addresses(arrays: dict) -> dict[tuple[str, str], int]:
     return out
 
 
-def _lru_victims(slot_of: OrderedDict[int, int], pin: set[int], count: int) -> list[int]:
+def _lru_victims(
+    slot_of: OrderedDict[int, int], pin: set[int], count: int
+) -> list[int]:
     """The ``count`` least recently used experts that are not pinned, in LRU order (one pass over the arena)."""
     out: list[int] = []
     if count <= 0:
@@ -337,7 +342,9 @@ def _lru_victims(slot_of: OrderedDict[int, int], pin: set[int], count: int) -> l
             out.append(v)
             if len(out) == count:
                 return out
-    raise StreamError(f"{count} experts to load but only {len(out)} unpinned slots to evict")
+    raise StreamError(
+        f"{count} experts to load but only {len(out)} unpinned slots to evict"
+    )
 
 
 class LayerArena:
@@ -358,7 +365,8 @@ class LayerArena:
         self._kept = frozenset(keep) if keep is not None else frozenset()
         # mode "alias": device table expert -> the kept expert that stands in for it (None: the router never picks a dropped one)
         self.alias: mx.array | None = None
-        self.skip: mx.array | None = None  # mode skip: 1.0 for a kept expert, 0.0 for a dropped one (its pick adds nothing)
+        # mode skip: 1.0 for a kept expert, 0.0 for a dropped one (its pick adds nothing)
+        self.skip: mx.array | None = None
         self.eligible = len(keep) if keep is not None else self.num_experts
         self.slots = max(1, min(slots, self.eligible))
         self.slot_of: OrderedDict[int, int] = OrderedDict()  # expert -> slot, LRU first
@@ -388,13 +396,16 @@ class LayerArena:
         )  # storage address of each arena tensor: misses load straight into the slots
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
-        self.online: Any = None  # expert_policy.OnlineProfile shared by the model's arenas (set by attach)
+        # expert_policy.OnlineProfile shared by the model's arenas (set by attach)
+        self.online: Any = None
         self.autosave: Callable[[], None] | None = None
         self.count = np.zeros(
             self.num_experts
         )  # how often each expert was routed to (the routing profile of this session)
-        self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
-        self.saliency: Any = None  # optional callable(layer, picks, expert outputs [.., k, D]): REAP calibration (bigmoe_calibrate.py)
+        # optional callable(layer, host picks [rows, k]): routing traces for offline replay
+        self.recorder: Any = None
+        # optional callable(layer, picks, expert outputs [.., k, D]): REAP calibration (bigmoe_calibrate.py)
+        self.saliency: Any = None
         self.map = mx.zeros(
             (self.num_experts,), dtype=mx.int32
         )  # expert -> slot on the device (valid for resident experts)
@@ -405,7 +416,8 @@ class LayerArena:
         self.unregistered = (
             False  # a chunk was yielded and its result not registered yet (see chunks)
         )
-        self.dry = False  # probe mode: calls run on the arena's current bytes, no routing sync and no reads (see dry_run)
+        # probe mode: calls run on the arena's current bytes, no routing sync and no reads (see dry_run)
+        self.dry = False
         self.t = {
             "sync": 0.0,
             "read": 0.0,
@@ -475,7 +487,8 @@ class LayerArena:
                 f"layer {self.layer}: a chunk's result was not registered with arena.reads() before the next load"
             )
         t0 = time.perf_counter()
-        self.settle()  # a lazy result built from the previous call may still read the slots about to be overwritten
+        # a lazy result built from the previous call may still read the slots about to be overwritten
+        self.settle()
         dests = {
             k: [self._addr[k] + s * self._slot_bytes[k] for s in targets]
             for k in self.arrays
@@ -584,7 +597,8 @@ class LayerArena:
         self.reset_stats()
 
 
-_LAST_EXIT = [0.0]  # perf_counter at the end of the last decode layer call (the gap to the next one is host graph building)
+# perf_counter at the end of the last decode layer call (the gap to the next one is host graph building)
+_LAST_EXIT = [0.0]
 _GAP_MAX_S = 0.05
 
 
@@ -617,7 +631,8 @@ class StreamedSwitch:
 
     def _run(self, x: mx.array, indices: mx.array) -> mx.array:
         tm = self.arena.t
-        if self.arena.dry:  # memory probe: the staged call's shapes and allocations, no reads (values are meaningless)
+        # memory probe: the staged call's shapes and allocations, no reads (values are meaningless)
+        if self.arena.dry:
             return self._staged(x, indices, [])
         if (
             self.arena.warm
@@ -635,7 +650,8 @@ class StreamedSwitch:
         tm["sync"] += t1 - t0
         tm["calls"] += 1
         decode = host.size <= 16 * host.shape[-1]  # at most 16 rows
-        if decode and gap < _GAP_MAX_S:  # a longer gap is the time between two tokens, not between two layers
+        # a longer gap is the time between two tokens, not between two layers
+        if decode and gap < _GAP_MAX_S:
             tm["dec_gap"] += gap
         if decode:
             tm["dec_calls"] += 1
@@ -682,9 +698,12 @@ class StreamedSwitch:
 
 PENDING_BYTES = (
     1 << 20
-)  # a lazy result bigger than this is evaluated at once instead of being held for the next load
-STEP_TOKENS = 16384  # prompt tokens one idle prefill step covers when experts stream (the spans of a step share each layer's reads)
-APC_GRID = 2048  # the prefix cache's checkpoint grid (a checkpoint every 2048 prompt tokens): how many a step can hold
+    # a lazy result bigger than this is evaluated at once instead of being held for the next load
+)
+# prompt tokens one idle prefill step covers when experts stream (the spans of a step share each layer's reads)
+STEP_TOKENS = 16384
+# the prefix cache's checkpoint grid (a checkpoint every 2048 prompt tokens): how many a step can hold
+APC_GRID = 2048
 LAYER_MAJOR = {
     "steps": 0,
     "spans": 0,
@@ -882,7 +901,12 @@ def attach(
     for name, mod in model.named_modules():
         sw = getattr(mod, "switch_mlp", None)
         m = re.search(r"layers\.(\d+)(?:\.|$)", name)
-        if sw is None or m is None or isinstance(sw, StreamedSwitch) or not streams_name(name):
+        if (
+            sw is None
+            or m is None
+            or isinstance(sw, StreamedSwitch)
+            or not streams_name(name)
+        ):
             continue
         lid = int(m.group(1))
         if lid not in files.layers:
@@ -906,13 +930,24 @@ def attach(
     alias_of: dict[int, tuple[mx.array, mx.array | None]] = {}
     if prune > 0.0:
         keep_of = _apply_prune(
-            found, files, profile, prune, floors, prune_mode, alias_of, prune_criterion, prune_saliency
+            found,
+            files,
+            profile,
+            prune,
+            floors,
+            prune_mode,
+            alias_of,
+            prune_criterion,
+            prune_saliency,
         )
         profile = {
             lid: _masked(profile[lid], keep_of[lid]) if lid in keep_of else profile[lid]
             for lid in layers
         }
-        experts = {lid: len(keep_of[lid]) if lid in keep_of else e for lid, e in experts.items()}
+        experts = {
+            lid: len(keep_of[lid]) if lid in keep_of else e
+            for lid, e in experts.items()
+        }
         floors = {lid: min(floors[lid], experts[lid]) for lid in layers}
     uniform = {
         lid: max(
@@ -940,7 +975,8 @@ def attach(
     from . import paths
 
     if keep_of:
-        return arenas  # a pruned session's counts must not teach the learned profile that the dropped experts are unused
+        # a pruned session's counts must not teach the learned profile that the dropped experts are unused
+        return arenas
     online = expert_policy.OnlineProfile(model_dir, paths.home())
     for arena in arenas:
         arena.online = online
@@ -979,15 +1015,23 @@ def _probe_mask(lid: int, gate: Any, keep: list[int], dropped: np.ndarray) -> No
     weights: a leaked pick would silently compute with another expert's slot)."""
     rows = getattr(gate, "weight", None)
     if not isinstance(rows, mx.array) or rows.ndim != 2:
-        raise StreamError(f"layer {lid}: the router has no [experts, hidden] weight to probe the prune mask with")
-    x = mx.random.normal((1, 64, int(rows.shape[1])), key=mx.random.key(0)).astype(mx.bfloat16)
+        raise StreamError(
+            f"layer {lid}: the router has no [experts, hidden] weight to probe the prune mask with"
+        )
+    x = mx.random.normal((1, 64, int(rows.shape[1])), key=mx.random.key(0)).astype(
+        mx.bfloat16
+    )
     try:
         out = gate(x)
         picked = np.unique(np.asarray(out[0]).reshape(-1))
     except Exception as e:  # noqa: BLE001 - an unprobeable router is not pruned
-        raise StreamError(f"layer {lid}: the pruned router could not be probed ({type(e).__name__}: {e})") from e
+        raise StreamError(
+            f"layer {lid}: the pruned router could not be probed ({type(e).__name__}: {e})"
+        ) from e
     if dropped[picked].any():
-        raise StreamError(f"layer {lid}: the pruned router still picks dropped experts {picked[dropped[picked]].tolist()}")
+        raise StreamError(
+            f"layer {lid}: the pruned router still picks dropped experts {picked[dropped[picked]].tolist()}"
+        )
 
 
 def _apply_prune(
@@ -1007,15 +1051,21 @@ def _apply_prune(
     router row). Mode ``skip``: as alias, and the stand-in's output is zeroed, so the pick contributes nothing. Returns {layer: kept experts} for the layers that lost experts. Fails closed: no profile, an unknown mode,
     or no layer prunable."""
     if mode not in ("mask", "alias", "skip"):
-        raise StreamError(f"YUNSHU_ESTREAM_PRUNE_MODE must be mask, alias or skip, not {mode!r}")
+        raise StreamError(
+            f"YUNSHU_ESTREAM_PRUNE_MODE must be mask, alias or skip, not {mode!r}"
+        )
     if profile is None or not all(lid in profile for _, lid, _, _ in found):
         raise StreamError(
             "YUNSHU_ESTREAM_PRUNE_COVERAGE needs a routing profile for every layer (shipped or learned): serve the model "
             "streamed first, or install a profile"
         )
     if criterion not in expert_policy.PRUNE_CRITERIA:
-        raise StreamError(f"YUNSHU_ESTREAM_PRUNE_CRITERION must be one of {expert_policy.PRUNE_CRITERIA}, not {criterion!r}")
-    if criterion != "frequency" and (saliency is None or not all(lid in saliency for _, lid, _, _ in found)):
+        raise StreamError(
+            f"YUNSHU_ESTREAM_PRUNE_CRITERION must be one of {expert_policy.PRUNE_CRITERIA}, not {criterion!r}"
+        )
+    if criterion != "frequency" and (
+        saliency is None or not all(lid in saliency for _, lid, _, _ in found)
+    ):
         raise StreamError(
             f"YUNSHU_ESTREAM_PRUNE_CRITERION={criterion} needs a profile with calibrated expert saliency for every layer "
             "(scripts/research/bigmoe_calibrate.py); this checkpoint's profile has none"
@@ -1025,15 +1075,24 @@ def _apply_prune(
         gate = getattr(mod, "gate", None)
         bias = getattr(gate, "e_score_correction_bias", None)
         if not isinstance(bias, mx.array):
-            continue  # a hash-routed layer has no score bias to renormalize through: it stays whole
+            # a hash-routed layer has no score bias to renormalize through: it stays whole
+            continue
         if getattr(gate, "tid2eid", None) is not None or getattr(gate, "hash", False):
-            continue  # a hash-routed layer picks by token id, not by score: it stays whole (even with a vision bias)
+            # a hash-routed layer picks by token id, not by score: it stays whole (even with a vision bias)
+            continue
         if mode == "mask":
             _require_maskable(lid, gate)
         n = files.num_experts[lid]
-        top_k = int(getattr(gate, "top_k", 0) or getattr(gate, "num_experts_per_tok", 0) or 0)
-        score = expert_policy.prune_scores(profile[lid], None if saliency is None else saliency[lid], criterion)
-        keep = expert_policy.prune_keep(profile[lid], prune, max(floors[lid], top_k), score)  # the router needs top-k kept experts
+        top_k = int(
+            getattr(gate, "top_k", 0) or getattr(gate, "num_experts_per_tok", 0) or 0
+        )
+        score = expert_policy.prune_scores(
+            profile[lid], None if saliency is None else saliency[lid], criterion
+        )
+        # the router needs top-k kept experts
+        keep = expert_policy.prune_keep(
+            profile[lid], prune, max(floors[lid], top_k), score
+        )
         if len(keep) >= n:
             continue
         dropped = np.ones(n, dtype=bool)
@@ -1041,10 +1100,17 @@ def _apply_prune(
         if mode != "mask":
             rows = getattr(gate, "weight", None)
             if not isinstance(rows, mx.array) or rows.ndim != 2 or rows.shape[0] != n:
-                raise StreamError(f"layer {lid}: the router has no [experts, hidden] weight to match stand-ins by")
+                raise StreamError(
+                    f"layer {lid}: the router has no [experts, hidden] weight to match stand-ins by"
+                )
             assert alias_of is not None
-            table = mx.array(expert_policy.alias_nearest(np.asarray(rows.astype(mx.float32)), keep))
-            alias_of[lid] = (table, mx.array(~dropped, dtype=mx.float32) if mode == "skip" else None)
+            table = mx.array(
+                expert_policy.alias_nearest(np.asarray(rows.astype(mx.float32)), keep)
+            )
+            alias_of[lid] = (
+                table,
+                mx.array(~dropped, dtype=mx.float32) if mode == "skip" else None,
+            )
         else:
             # a pruned expert never reaches the router's top-k
             cast(Any, gate).e_score_correction_bias = mx.where(

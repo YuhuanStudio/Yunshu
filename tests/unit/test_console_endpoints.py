@@ -304,11 +304,16 @@ def test_ledger_exact_sum_ignores_leftover_global_store_bytes(monkeypatch):
 
     _fake_world(monkeypatch)
     monkeypatch.setattr(memory_ledger, "measured_weight_bytes", lambda e: None)
-    monkeypatch.setattr(window_store, "resident_bytes", lambda: 129024)  # a leaked store, as a loaded worker has
+    # a leaked store, as a loaded worker has
+    monkeypatch.setattr(window_store, "resident_bytes", lambda: 129024)
     led = memory_ledger.collect(_manager(_entry("big", _Eng({}), est=14 * GB)), None)
     by = {(o["kind"], o["id"]): o for o in led["owners"]}
-    assert by[("apc_draft_window", None)]["bytes"] == 129024  # the ledger does attribute it (correct)
-    assert sum(o["bytes"] or 0 for o in led["owners"] if o["kind"] != "mlx_cache") == 20 * GB
+    # the ledger does attribute it (correct)
+    assert by[("apc_draft_window", None)]["bytes"] == 129024
+    assert (
+        sum(o["bytes"] or 0 for o in led["owners"] if o["kind"] != "mlx_cache")
+        == 20 * GB
+    )
 
 
 def test_ledger_owners_sum_and_unknowns_are_null(monkeypatch):
@@ -446,7 +451,8 @@ async def test_config_endpoint_sources_and_masking():
         assert all(s["stability"] == "stable" for s in j["settings"])
         allr = (await c.get("/v1/yunshu/config?include=all")).json()
         assert len(allr["settings"]) > len(j["settings"])
-        assert {s["stability"] for s in allr["settings"]} >= {"stable"}  # experimental ones exist only while an experiment is open
+        # experimental ones exist only while an experiment is open
+        assert {s["stability"] for s in allr["settings"]} >= {"stable"}
         assert (
             allr["experimental_count"]
             <= allr["experimental_max"]

@@ -83,7 +83,10 @@ def _same(got: dict, want: dict) -> None:
     if got == want:
         return
     a, b = want["body"], got["body"]
-    i = next((k for k, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
+    i = next(
+        (k for k, (x, y) in enumerate(zip(a, b, strict=False)) if x != y),
+        min(len(a), len(b)),
+    )
     raise AssertionError(
         f"status {want['status']} -> {got['status']}; first body difference at {i}:\n"
         f"golden: {a[max(0, i - 100) : i + 100]!r}\ngot:    {b[max(0, i - 100) : i + 100]!r}"

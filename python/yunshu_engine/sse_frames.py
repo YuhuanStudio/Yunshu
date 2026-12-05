@@ -17,7 +17,8 @@ class Frame:
     event: str | None  # the ``event:`` name, if any
     data: str  # the ``data:`` lines joined with a newline ("" for a comment-only frame)
     comments: list[str]  # ``:`` comment lines, stripped, without the colon
-    raw: bytes  # the frame exactly as it was on the wire, including its blank-line terminator
+    # the frame exactly as it was on the wire, including its blank-line terminator
+    raw: bytes
 
     def json(self) -> Any:
         """The data parsed as JSON; ``ValueError`` when it is not (``[DONE]`` included)."""
@@ -28,7 +29,8 @@ class SSEFramer:
     """Incremental decoder: ``feed(bytes | str)`` -> the complete frames now available."""
 
     def __init__(self) -> None:
-        self._buf = bytearray()  # CRLF-normalised; only the unterminated tail is kept between feeds
+        # CRLF-normalised; only the unterminated tail is kept between feeds
+        self._buf = bytearray()
         self.copies = 0  # bytes copied into frames (a linear-cost witness for tests)
         self.scanned = 0  # bytes searched for a frame end
 
@@ -40,7 +42,8 @@ class SSEFramer:
         if buf.endswith(b"\r") and lone_lf:
             del buf[-1:]  # a CRLF split across two feeds
         self.scanned += len(new) + 1
-        start = max(0, len(buf) - 1)  # a "\n\n" may straddle the old tail and the new bytes
+        # a "\n\n" may straddle the old tail and the new bytes
+        start = max(0, len(buf) - 1)
         buf += new
         out: list[Frame] = []
         pos = 0

@@ -24,5 +24,7 @@ def test_an_architecture_only_mlx_lm_implements_is_refused_with_the_reason(tmp_p
 
 def test_architectures_mlx_vlm_implements_pass(tmp_path):
     engine_load.refuse_mlx_lm_only(_dir(tmp_path, "llama"))
-    engine_load.refuse_mlx_lm_only(_dir(tmp_path, "mistral"))  # remapped to llama by the libraries' own tables
-    engine_load.refuse_mlx_lm_only(tmp_path / "missing")  # no config: the loader names that itself
+    # remapped to llama by the libraries' own tables
+    engine_load.refuse_mlx_lm_only(_dir(tmp_path, "mistral"))
+    # no config: the loader names that itself
+    engine_load.refuse_mlx_lm_only(tmp_path / "missing")

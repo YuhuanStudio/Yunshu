@@ -177,7 +177,9 @@ def test_every_measured_loss_shape_takes_plain_decode(tmp_path, monkeypatch):
         assert got.kind == "none" and run.split()[0] in got.reason
 
 
-def test_a_drafter_beside_the_target_is_found_without_the_models_dir_setting(tmp_path, monkeypatch):
+def test_a_drafter_beside_the_target_is_found_without_the_models_dir_setting(
+    tmp_path, monkeypatch
+):
     """W-SPEEDSTOCK: the drafter at <root>/incoai/Qwen3.8-27B-DFlash2 was missed because only ~/.yunshu/models and the HF cache were
     searched; the target's own models root (<root>/<org>/<name>) is searched too."""
     monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
@@ -185,10 +187,21 @@ def test_a_drafter_beside_the_target_is_found_without_the_models_dir_setting(tmp
     target_dir = tmp_path / "root" / "Jundot" / "Qwen3.8-27B-oQ4e-mtp"
     target_dir.mkdir(parents=True)
     elsewhere = tmp_path / "nothing-here"
-    c = spec_select.choose(TARGET, spec_family=True, mtp_capable=True, models_dir=elsewhere, model_path=target_dir)
+    c = spec_select.choose(
+        TARGET,
+        spec_family=True,
+        mtp_capable=True,
+        models_dir=elsewhere,
+        model_path=target_dir,
+    )
     assert (c.kind, c.drafter, c.automatic) == ("dflash", str(d), True)
     # without the target path the unset models dir does not see it (the old behaviour)
-    assert spec_select.choose(TARGET, spec_family=True, mtp_capable=True, models_dir=elsewhere).kind == "mtp"
+    assert (
+        spec_select.choose(
+            TARGET, spec_family=True, mtp_capable=True, models_dir=elsewhere
+        ).kind
+        == "mtp"
+    )
 
 
 def test_the_configured_models_dir_is_searched(tmp_path, monkeypatch):
@@ -199,7 +212,9 @@ def test_the_configured_models_dir_is_searched(tmp_path, monkeypatch):
     assert c.kind == "dflash" and c.drafter == str(d)
 
 
-def test_the_choice_and_the_rejected_candidates_are_logged(tmp_path, monkeypatch, caplog):
+def test_the_choice_and_the_rejected_candidates_are_logged(
+    tmp_path, monkeypatch, caplog
+):
     import logging
 
     monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
@@ -207,10 +222,17 @@ def test_the_choice_and_the_rejected_candidates_are_logged(tmp_path, monkeypatch
     with caplog.at_level(logging.INFO, logger="yunshu_engine.spec_select"):
         c = _choose(tmp_path, monkeypatch)
     assert c.kind == "mtp"
-    assert any("Other-DFlash" in r.message and "not used" in r.message and "hidden_size" in r.message for r in caplog.records)
+    assert any(
+        "Other-DFlash" in r.message
+        and "not used" in r.message
+        and "hidden_size" in r.message
+        for r in caplog.records
+    )
 
 
-def test_an_hf_cache_repo_without_a_snapshot_directory_is_skipped_with_a_log_line(tmp_path, monkeypatch, caplog):
+def test_an_hf_cache_repo_without_a_snapshot_directory_is_skipped_with_a_log_line(
+    tmp_path, monkeypatch, caplog
+):
     import logging
     import types
 
@@ -218,31 +240,55 @@ def test_an_hf_cache_repo_without_a_snapshot_directory_is_skipped_with_a_log_lin
 
     rev = types.SimpleNamespace(
         last_modified=1,
-        files=[types.SimpleNamespace(file_name="config.json"), types.SimpleNamespace(file_name="m.safetensors")],
+        files=[
+            types.SimpleNamespace(file_name="config.json"),
+            types.SimpleNamespace(file_name="m.safetensors"),
+        ],
         snapshot_path=str(tmp_path / "missing-snapshot"),
         size_on_disk=1,
         commit_hash="abcdef123456",
     )
-    repo = types.SimpleNamespace(repo_type="model", repo_id="x/Qwen3.8-27B-DFlash2", revisions=[rev])
+    repo = types.SimpleNamespace(
+        repo_type="model", repo_id="x/Qwen3.8-27B-DFlash2", revisions=[rev]
+    )
     fake = types.SimpleNamespace(repos=[repo])
     monkeypatch.setattr("huggingface_hub.scan_cache_dir", lambda: fake)
     with caplog.at_level(logging.INFO, logger="yunshu_engine.model_discovery"):
         assert model_discovery.hf_cache_snapshots() == []
-    assert any("DFlash2" in r.message and "skipped" in r.message for r in caplog.records)
+    assert any(
+        "DFlash2" in r.message and "skipped" in r.message for r in caplog.records
+    )
 
 
-def test_a_found_drafter_and_an_explicit_draft_setting_win_over_calibration(tmp_path, monkeypatch):
+def test_a_found_drafter_and_an_explicit_draft_setting_win_over_calibration(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
     monkeypatch.setenv("YUNSHU_SPEC_CALIBRATE", "1")
     d = _drafter(tmp_path / "root" / "incoai" / "Qwen3.8-27B-DFlash2")
     target_dir = tmp_path / "root" / "Jundot" / "Qwen3.8-27B-oQ4e-mtp"
     target_dir.mkdir(parents=True)
     c = spec_select.choose(
-        TARGET, spec_family=True, mtp_capable=True, models_dir=tmp_path / "none", model_path=target_dir, measure_path=str(target_dir)
+        TARGET,
+        spec_family=True,
+        mtp_capable=True,
+        models_dir=tmp_path / "none",
+        model_path=target_dir,
+        measure_path=str(target_dir),
     )
-    assert (c.kind, c.drafter) == ("dflash", str(d))  # the drafter beside the target beats the MTP calibration
+    # the drafter beside the target beats the MTP calibration
+    assert (c.kind, c.drafter) == ("dflash", str(d))
     monkeypatch.setenv("YUNSHU_DRAFT", "off")
-    assert spec_select.choose(TARGET, spec_family=True, mtp_capable=True, models_dir=tmp_path, model_path=target_dir).kind == "none"
+    assert (
+        spec_select.choose(
+            TARGET,
+            spec_family=True,
+            mtp_capable=True,
+            models_dir=tmp_path,
+            model_path=target_dir,
+        ).kind
+        == "none"
+    )
 
 
 QWEN4 = {
@@ -269,28 +315,48 @@ def _sglang_drafter(path, taps=(19, 23, 27, 31, 35), hidden=2048, vocab=248320):
 def test_a_drafter_with_no_declared_depth_matches_by_what_it_reads_and_taps(tmp_path):
     d = _sglang_drafter(tmp_path / "RadixArk-Qwen4-35B-A3B-Dflash2")
     assert spec_select.drafter_matches(d, QWEN4)
-    assert spec_select.drafter_mismatch(json.loads((d / "config.json").read_text()), QWEN4) is None
-    assert not spec_select.drafter_matches(_sglang_drafter(tmp_path / "a-dflash", hidden=5120), QWEN4)
-    assert not spec_select.drafter_matches(_sglang_drafter(tmp_path / "b-dflash", vocab=151936), QWEN4)
-    shallow = {"text_config": {"num_hidden_layers": 30, "hidden_size": 2048, "vocab_size": 248320}}
+    assert (
+        spec_select.drafter_mismatch(json.loads((d / "config.json").read_text()), QWEN4)
+        is None
+    )
+    assert not spec_select.drafter_matches(
+        _sglang_drafter(tmp_path / "a-dflash", hidden=5120), QWEN4
+    )
+    assert not spec_select.drafter_matches(
+        _sglang_drafter(tmp_path / "b-dflash", vocab=151936), QWEN4
+    )
+    shallow = {
+        "text_config": {
+            "num_hidden_layers": 30,
+            "hidden_size": 2048,
+            "vocab_size": 248320,
+        }
+    }
     assert "taps layer 35" in spec_select.forced_mismatch(d, shallow)
 
 
-def test_the_drafter_directory_is_found_whatever_the_case_of_its_name(tmp_path, monkeypatch):
+def test_the_drafter_directory_is_found_whatever_the_case_of_its_name(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
     d = _sglang_drafter(tmp_path / "RadixArk" / "Qwen4-35B-A3B-Dflash2")
     assert spec_select.find_dflash_drafter(QWEN4, tmp_path) == str(d)
 
 
-def test_a_drafter_without_a_declared_depth_is_loaded_with_the_targets_depth(tmp_path, monkeypatch):
+def test_a_drafter_without_a_declared_depth_is_loaded_with_the_targets_depth(
+    tmp_path, monkeypatch
+):
     """First DFlash2 load of the official Qwen4 drafter: mlx-vlm's config refuses a null num_target_layers."""
     monkeypatch.setattr("yunshu_engine.paths.home", lambda: tmp_path / "home")
     d = _sglang_drafter(tmp_path / "RadixArk-Qwen4-35B-A3B-Dflash2")
     out = Path(spec_select.loader_drafter_dir(d, QWEN4))
     assert out != d and (out / "model.safetensors").is_symlink()
     cfg = json.loads((out / "config.json").read_text())
-    assert cfg["num_target_layers"] == 40 and cfg["dflash_config"]["target_layer_ids"] == [19, 23, 27, 31, 35]
-    assert json.loads((d / "config.json").read_text())["num_target_layers"] is None  # the source stays as it was
+    assert cfg["num_target_layers"] == 40 and cfg["dflash_config"][
+        "target_layer_ids"
+    ] == [19, 23, 27, 31, 35]
+    # the source stays as it was
+    assert json.loads((d / "config.json").read_text())["num_target_layers"] is None
     assert spec_select.loader_drafter_dir(d, QWEN4) == str(out)  # built once
 
 
@@ -300,7 +366,9 @@ def test_a_drafter_that_states_its_depth_is_loaded_as_it_is(tmp_path, monkeypatc
     assert spec_select.loader_drafter_dir(d, TARGET) == str(d)
 
 
-def test_a_causal_draft_block_is_withheld_from_the_loader_and_restored_on_the_drafter(tmp_path, monkeypatch):
+def test_a_causal_draft_block_is_withheld_from_the_loader_and_restored_on_the_drafter(
+    tmp_path, monkeypatch
+):
     """The artifact declares is_causal; DFlash2Config refuses it while the attention class implements it."""
     from types import SimpleNamespace
 
@@ -309,15 +377,24 @@ def test_a_causal_draft_block_is_withheld_from_the_loader_and_restored_on_the_dr
     out = Path(spec_select.loader_drafter_dir(d, QWEN4))
     assert json.loads((out / "config.json").read_text())["is_causal"] is False
     assert json.loads((d / "config.json").read_text())["is_causal"] is True
-    layers = [SimpleNamespace(self_attn=SimpleNamespace(is_causal=False)) for _ in range(5)]
+    layers = [
+        SimpleNamespace(self_attn=SimpleNamespace(is_causal=False)) for _ in range(5)
+    ]
     drafter = SimpleNamespace(layers=layers)
     assert spec_select.apply_declared_attention(drafter, out) is True
     assert all(layer.self_attn.is_causal for layer in layers)
-    other = SimpleNamespace(layers=[SimpleNamespace(self_attn=SimpleNamespace(is_causal=False))])
-    assert spec_select.apply_declared_attention(other, d) is False and not other.layers[0].self_attn.is_causal
+    other = SimpleNamespace(
+        layers=[SimpleNamespace(self_attn=SimpleNamespace(is_causal=False))]
+    )
+    assert (
+        spec_select.apply_declared_attention(other, d) is False
+        and not other.layers[0].self_attn.is_causal
+    )
 
 
-def test_a_causal_drafter_that_states_its_depth_still_gets_the_flag_handling(tmp_path, monkeypatch):
+def test_a_causal_drafter_that_states_its_depth_still_gets_the_flag_handling(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr("yunshu_engine.paths.home", lambda: tmp_path / "home")
     d = _sglang_drafter(tmp_path / "x-dflash")
     cfg = json.loads((d / "config.json").read_text())

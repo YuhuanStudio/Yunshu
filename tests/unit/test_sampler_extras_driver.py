@@ -247,9 +247,7 @@ def test_filter_chain_with_typical_matches_the_llama_cpp_order(seed):
     typical_p = float(rng.choice([0.3, 0.6, 0.9]))
     top_p = float(rng.choice([1.0, 0.8]))
     min_p = float(rng.choice([0.0, 0.05]))
-    params = RowParams(
-        1.0, top_p, top_k, min_p, 1, typical_p=typical_p
-    )
+    params = RowParams(1.0, top_p, top_k, min_p, 1, typical_p=typical_p)
     got = np.isfinite(np.array(keyed_sampling.filter_logprobs(mx.array(lp), params)))[0]
     assert (got == _llama_chain_keep(lp[0], top_k, typical_p, top_p, min_p)).all()
 
@@ -270,17 +268,20 @@ def test_top_k_changes_which_tokens_typical_keeps():
 
 
 def test_defaults_off_filter_order_is_unchanged_without_typical():
-    lp = mx.array(np.log(np.array([[0.4, 0.2, 0.1, 0.1, 0.05, 0.05, 0.05, 0.05]], np.float32)))
-    out = np.array(
-        keyed_sampling.filter_logprobs(lp, RowParams(0.5, 0.7, 3, 0.02, 1))
+    lp = mx.array(
+        np.log(np.array([[0.4, 0.2, 0.1, 0.1, 0.05, 0.05, 0.05, 0.05]], np.float32))
     )
+    out = np.array(keyed_sampling.filter_logprobs(lp, RowParams(0.5, 0.7, 3, 0.02, 1)))
     from mlx_lm.sample_utils import apply_min_p
 
-    ref = np.array(
-        keyed_sampling.top_k_filter(
-            apply_min_p(keyed_sampling.top_p_filter(lp, 0.7), 0.02), 3
+    ref = (
+        np.array(
+            keyed_sampling.top_k_filter(
+                apply_min_p(keyed_sampling.top_p_filter(lp, 0.7), 0.02), 3
+            )
         )
-    ) * 2.0
+        * 2.0
+    )
     assert np.array_equal(out, ref)
 
 
@@ -304,7 +305,8 @@ def test_dry_index_equals_the_full_scan_at_every_step(seed):
             seq[:done], mult, base, allowed, brk, last_n=last_n
         )
         got = idx.penalties(mult, base, allowed, brk, last_n=last_n)
-        assert got == want  # the dict order has no effect: the processor subtracts at unique ids
+        # the dict order has no effect: the processor subtracts at unique ids
+        assert got == want
 
 
 def test_dry_processor_grows_its_index_and_reindexes_a_new_context():

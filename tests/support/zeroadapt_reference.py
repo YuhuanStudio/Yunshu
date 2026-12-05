@@ -21,8 +21,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-TOL = 1e-3  # fp32 on the CPU device; a clean engine on the same classes is bit-exact (max diff 0) and chunked vs one-piece prefill differs by ~1e-6
-TOL_REL = 1e-4  # plus a relative part: a -10 log-probability may move 0.002. A 1% scale on one layer's MLP moves it by 0.004 and is caught
+# fp32 on the CPU device; a clean engine on the same classes is bit-exact (max diff 0) and chunked vs one-piece prefill differs by ~1e-6
+TOL = 1e-3
+# plus a relative part: a -10 log-probability may move 0.002. A 1% scale on one layer's MLP moves it by 0.004 and is caught
+TOL_REL = 1e-4
 STEPS = 16
 TOP = 5
 
@@ -44,7 +46,9 @@ def _device_info_for_cpu(mx: Any) -> None:
         owner.device_info = patched
 
 
-def stock_steps(model_dir: Path, prompt: str, image_path: str | None, max_tokens: int = STEPS) -> tuple[str, list[list[float]]]:
+def stock_steps(
+    model_dir: Path, prompt: str, image_path: str | None, max_tokens: int = STEPS
+) -> tuple[str, list[list[float]]]:
     """(text, per-step top-``TOP`` log-probabilities, descending) from stock mlx-vlm; the decoded token of each step is left in ``stock_steps.tokens``."""
     import mlx.core as mx
     import numpy as np
@@ -65,11 +69,18 @@ def stock_steps(model_dir: Path, prompt: str, image_path: str | None, max_tokens
         if result.logprobs is not None:
             stock_steps.tokens.append(tokenizer.decode([int(result.token)]))  # type: ignore[attr-defined]
             lp = np.asarray(mx.array(result.logprobs).astype(mx.float32))
-            tops.append(sorted((float(v) for v in np.partition(lp.reshape(-1), -TOP)[-TOP:]), reverse=True))
+            tops.append(
+                sorted(
+                    (float(v) for v in np.partition(lp.reshape(-1), -TOP)[-TOP:]),
+                    reverse=True,
+                )
+            )
     return "".join(text), tops
 
 
-def stock_steps_lm(model_dir: Path, prompt: str, max_tokens: int = STEPS) -> tuple[str, list[list[float]]]:
+def stock_steps_lm(
+    model_dir: Path, prompt: str, max_tokens: int = STEPS
+) -> tuple[str, list[list[float]]]:
     """The same from the mlx-lm library (greedy), the reference for a checkpoint the engine serves through mlx-lm's own classes (text loader)."""
     import mlx.core as mx
     import numpy as np
@@ -84,17 +95,28 @@ def stock_steps_lm(model_dir: Path, prompt: str, max_tokens: int = STEPS) -> tup
         stock_steps.prompt_tokens = result.prompt_tokens  # type: ignore[attr-defined]
         stock_steps.tokens.append(tokenizer.decode([int(result.token)]))  # type: ignore[attr-defined]
         lp = np.asarray(mx.array(result.logprobs).astype(mx.float32))
-        tops.append(sorted((float(v) for v in np.partition(lp.reshape(-1), -TOP)[-TOP:]), reverse=True))
+        tops.append(
+            sorted(
+                (float(v) for v in np.partition(lp.reshape(-1), -TOP)[-TOP:]),
+                reverse=True,
+            )
+        )
     return "".join(text), tops
 
 
 def engine_steps(
-    client: Any, messages: list[dict], max_tokens: int = STEPS, template_messages: list[dict] | None = None
+    client: Any,
+    messages: list[dict],
+    max_tokens: int = STEPS,
+    template_messages: list[dict] | None = None,
 ) -> tuple[str, list[list[float]], str]:
     """(text, per-step top-``TOP`` log-probabilities, rendered prompt) from the engine through the real gateway."""
-    kw: dict = {}  # no thinking switch: both sides take the template's and the engine's own defaults (a thinking-off mapping would not
+    # no thinking switch: both sides take the template's and the engine's own defaults (a thinking-off mapping would not
+    kw: dict = {}
     # reach the /apply-template route, and the two prompts would differ by the effort tokens, not by the model)
-    rendered = client.post("/apply-template", json={"messages": template_messages or messages, **kw})
+    rendered = client.post(
+        "/apply-template", json={"messages": template_messages or messages, **kw}
+    )
     prompt = rendered.json()["prompt"] if rendered.status_code == 200 else ""
     r = client.post(
         "/v1/chat/completions",
@@ -107,11 +129,18 @@ def engine_steps(
     engine_steps.prompt_tokens = r.json().get("usage", {}).get("prompt_tokens")  # type: ignore[attr-defined]
     choice = r.json()["choices"][0]
     content = choice["logprobs"]["content"]
-    tops = [sorted((e["logprob"] for e in c.get("top_logprobs", [])), reverse=True)[:TOP] for c in content]
+    tops = [
+        sorted((e["logprob"] for e in c.get("top_logprobs", [])), reverse=True)[:TOP]
+        for c in content
+    ]
     engine_steps.tokens = [c.get("token", "") for c in content]  # type: ignore[attr-defined]
     message = choice["message"]
     # reasoning and answer together: with a thinking template the greedy tokens may all be reasoning, which the engine splits off
-    return (message.get("reasoning_content") or "") + (message.get("content") or ""), tops, prompt
+    return (
+        (message.get("reasoning_content") or "") + (message.get("content") or ""),
+        tops,
+        prompt,
+    )
 
 
 def compare(
@@ -128,12 +157,19 @@ def compare(
     rel = TOL_REL if rel is None else rel
     n = min(len(ref_tops), len(eng_tops))
     for i in range(n):
-        near_tie = len(ref_tops[i]) > 1 and ref_tops[i][0] - ref_tops[i][1] <= TOL + rel * abs(ref_tops[i][0])
-        if ref_tokens is not None and eng_tokens is not None and i < min(len(ref_tokens), len(eng_tokens)):
+        near_tie = len(ref_tops[i]) > 1 and ref_tops[i][0] - ref_tops[i][
+            1
+        ] <= TOL + rel * abs(ref_tops[i][0])
+        if (
+            ref_tokens is not None
+            and eng_tokens is not None
+            and i < min(len(ref_tokens), len(eng_tokens))
+        ):
             rt, et = ref_tokens[i], eng_tokens[i]
             if et and rt != et:
                 if near_tie:
-                    break  # a declared near-tie: the two greedy walks go different ways from here, nothing further is comparable
+                    # a declared near-tie: the two greedy walks go different ways from here, nothing further is comparable
+                    break
                 return f"step {i} chose a different token: stock {rt!r} engine {et!r} (top-2 gap {ref_tops[i][0] - ref_tops[i][1]:.5f} is not a near-tie)"
         for k, (a, b) in enumerate(zip(ref_tops[i], eng_tops[i], strict=False)):
             if abs(a - b) > TOL + rel * abs(a):
@@ -148,7 +184,14 @@ def compare(
 
 
 def max_logprob_diff(ref_tops: list[list[float]], eng_tops: list[list[float]]) -> float:
-    return max((abs(a - b) for r, e in zip(ref_tops, eng_tops, strict=False) for a, b in zip(r, e, strict=False)), default=0.0)
+    return max(
+        (
+            abs(a - b)
+            for r, e in zip(ref_tops, eng_tops, strict=False)
+            for a, b in zip(r, e, strict=False)
+        ),
+        default=0.0,
+    )
 
 
 def reference_cell(
@@ -167,7 +210,8 @@ def reference_cell(
         seen: list[str] = []
         runner = getattr(engine, "_batch_runner", None)
         original = getattr(runner, "prepare_media", None)
-        if original is not None:  # the exact prompt text the engine hands the processor for this request
+        # the exact prompt text the engine hands the processor for this request
+        if original is not None:
 
             def recording(prompt, *a, **k):
                 seen.append(prompt)
@@ -175,7 +219,9 @@ def reference_cell(
 
             runner.prepare_media = recording
         try:
-            eng_text, eng_tops, rendered = engine_steps(client, messages, template_messages=(template_prompts or {}).get(name))
+            eng_text, eng_tops, rendered = engine_steps(
+                client, messages, template_messages=(template_prompts or {}).get(name)
+            )
         finally:
             if original is not None:
                 runner.prepare_media = original
@@ -185,20 +231,33 @@ def reference_cell(
             failures.append(f"{name}: no rendered prompt")
             continue
         try:
-            if getattr(engine, "_text_mode", False):  # served through mlx-lm's classes: that library is the reference
+            # served through mlx-lm's classes: that library is the reference
+            if getattr(engine, "_text_mode", False):
                 ref_text, ref_tops = stock_steps_lm(model_dir, rendered)
             else:
-                ref_text, ref_tops = stock_steps(model_dir, rendered, image_path if "image" in name else None)
+                ref_text, ref_tops = stock_steps(
+                    model_dir, rendered, image_path if "image" in name else None
+                )
         except Exception as exc:  # noqa: BLE001 - stock mlx-vlm could not run the prompt: say which
-            failures.append(f"{name}: NA stock raised {exc!r:.140} on prompt {rendered[:160]!r}")  # the reference cannot run: not an engine finding
+            # the reference cannot run: not an engine finding
+            failures.append(
+                f"{name}: NA stock raised {exc!r:.140} on prompt {rendered[:160]!r}"
+            )
             continue
-        if any(v != v or v < -1e4 for step in ref_tops for v in step):  # NaN or a numerically broken stock (log-probabilities of -1e5)  # NaN: the reference itself is unusable on this tiny
-            failures.append(f"{name}: NA stock mlx-vlm produced NaN logits (random weights); the engine's step 0 top-1 is {eng_tops[0][0]:.4f}")
+        # NaN or a numerically broken stock (log-probabilities of -1e5)  # NaN: the reference itself is unusable on this tiny
+        if any(v != v or v < -1e4 for step in ref_tops for v in step):
+            failures.append(
+                f"{name}: NA stock mlx-vlm produced NaN logits (random weights); the engine's step 0 top-1 is {eng_tops[0][0]:.4f}"
+            )
             continue
         worst[0] = max(worst[0], max_logprob_diff(ref_tops, eng_tops))
         why = compare(
-            ref_text, ref_tops, eng_text, eng_tops, ref_tokens=list(getattr(stock_steps, "tokens", [])),
-            eng_tokens=list(getattr(engine_steps, "tokens", []))
+            ref_text,
+            ref_tops,
+            eng_text,
+            eng_tops,
+            ref_tokens=list(getattr(stock_steps, "tokens", [])),
+            eng_tokens=list(getattr(engine_steps, "tokens", [])),
         )
         if why:
             failures.append(
@@ -214,14 +273,16 @@ def reference_cell(
 
 
 def prompts_text() -> dict[str, list[dict]]:
-    long = "The quick brown fox jumps over the lazy dog. " * 24  # well past the census's 64-token prefill chunk
+    # well past the census's 64-token prefill chunk
+    long = "The quick brown fox jumps over the lazy dog. " * 24
     return {
         "short": [{"role": "user", "content": "hello there"}],
         "long": [{"role": "user", "content": long}],
     }
 
 
-HARMLESS_DROPPED = ("mtp.", "rotary_emb.inv_freq", "lm_head.weight")  # a draft head, a recomputed buffer, a tied head: not the model's tensors
+# a draft head, a recomputed buffer, a tied head: not the model's tensors
+HARMLESS_DROPPED = ("mtp.", "rotary_emb.inv_freq", "lm_head.weight")
 
 
 def dropped_weights_cell(engine):
@@ -232,9 +293,11 @@ def dropped_weights_cell(engine):
         return ("na", "this loader reports no dropped-weights list")
     bad = [k for k in dropped if not any(h in k for h in HARMLESS_DROPPED)]
     if bad:
-        return ("fail", f"{len(bad)} checkpoint tensors the loader dropped, first {bad[:5]}")
+        return (
+            "fail",
+            f"{len(bad)} checkpoint tensors the loader dropped, first {bad[:5]}",
+        )
     return ("pass", "")
-
 
 
 def scale_init_file(path: Path) -> None:
@@ -251,8 +314,16 @@ def scale_init_file(path: Path) -> None:
         if not mx.issubdtype(w.dtype, mx.floating):
             out[name] = w
         elif low.endswith("a_log"):
-            out[name] = mx.log(mx.linspace(1.0, 16.0, int(w.size))).reshape(w.shape).astype(w.dtype)
-        elif low.endswith(("dt_bias", ".d")) or low.endswith("norm.weight") or "layernorm" in low:
+            out[name] = (
+                mx.log(mx.linspace(1.0, 16.0, int(w.size)))
+                .reshape(w.shape)
+                .astype(w.dtype)
+            )
+        elif (
+            low.endswith(("dt_bias", ".d"))
+            or low.endswith("norm.weight")
+            or "layernorm" in low
+        ):
             out[name] = mx.ones(w.shape, dtype=w.dtype)
         elif w.ndim >= 2:
             out[name] = (mx.random.normal(w.shape) * 0.05).astype(w.dtype)
@@ -261,4 +332,15 @@ def scale_init_file(path: Path) -> None:
     mx.save_safetensors(str(path), out, metadata={"format": "mlx"})
 
 
-__all__ = ["HARMLESS_DROPPED", "TOL", "dropped_weights_cell", "compare", "engine_steps", "prompts_text", "reference_cell", "scale_init_file", "stock_steps", "stock_steps_lm"]
+__all__ = [
+    "HARMLESS_DROPPED",
+    "TOL",
+    "dropped_weights_cell",
+    "compare",
+    "engine_steps",
+    "prompts_text",
+    "reference_cell",
+    "scale_init_file",
+    "stock_steps",
+    "stock_steps_lm",
+]

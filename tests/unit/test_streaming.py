@@ -54,8 +54,6 @@ async def test_stream_response_closes_generator_when_send_fails():
 # ── ThinkingParser ──
 
 
-
-
 # ── OpenAI SSE Formatters ──
 
 
@@ -96,8 +94,6 @@ class TestOpenAIFormat:
 
     def test_done_signal(self):
         assert format_openai_done() == "data: [DONE]\n\n"
-
-
 
     def test_unicode_content(self):
         chunk = format_openai_chunk(
@@ -168,8 +164,6 @@ class TestSentinel:
 
 class TestLogprobsFormatting:
     """Tests for logprobs in SSE formatters."""
-
-
 
     def test_chunk_with_logprobs(self):
         lp = {

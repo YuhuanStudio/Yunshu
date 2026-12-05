@@ -15,7 +15,8 @@ class ExecResult:
     files: list[dict] = field(default_factory=list)  # [{"file_id", "filename"}]
     refused: list[dict] = field(
         default_factory=list
-    )  # output files the Files store did not take: [{"filename", "bytes", "reason", "needed_bytes"}]
+        # output files the Files store did not take: [{"filename", "bytes", "reason", "needed_bytes"}]
+    )
     data: dict = field(default_factory=dict)  # text-editor result fields
     text: str = ""  # what the model reads
     elapsed: float = 0.0
@@ -45,10 +46,21 @@ def note_refused(r: ExecResult, refused: list[dict]) -> None:
 
     r.refused = refused
     for f in refused:
-        need = f" ({f['needed_bytes'] / (1 << 20):.0f} MiB more free space needed)" if f.get("needed_bytes") else ""
+        need = (
+            f" ({f['needed_bytes'] / (1 << 20):.0f} MiB more free space needed)"
+            if f.get("needed_bytes")
+            else ""
+        )
         line = f"[yunshu] output file {f['filename']} ({f['bytes']} bytes) was NOT saved: {f['reason']}{need}"
-        r.stderr = r.stderr + ("" if r.stderr.endswith("\n") or not r.stderr else "\n") + line + "\n"
-        fallbacks.record("code_exec_output_refused", lambda f=f: f"{f['filename']}: {f['reason']}")
+        r.stderr = (
+            r.stderr
+            + ("" if r.stderr.endswith("\n") or not r.stderr else "\n")
+            + line
+            + "\n"
+        )
+        fallbacks.record(
+            "code_exec_output_refused", lambda f=f: f"{f['filename']}: {f['reason']}"
+        )
 
 
 def model_text(r: ExecResult) -> str:

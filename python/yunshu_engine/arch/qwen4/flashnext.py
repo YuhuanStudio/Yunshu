@@ -464,7 +464,8 @@ def fused_chain_forward(
             mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
             mixed = mixed.reshape(1, total, dims)
             if next_mix and (index - 1) in capture:
-                features.append(mixed)  # the mix this layer's mixer reads from the previous layer's output
+                # the mix this layer's mixer reads from the previous layer's output
+                features.append(mixed)
             if layer.is_linear and packed_gdn is not None:
                 # one projection pass over every row's window (row-exact tiles)
                 branch = packed_gdn(
@@ -751,7 +752,8 @@ class FlashNextHead:
         ] = {}  # id(row) -> its head cache (rows in the decode batch)
         self.rows: list = []
         self.slots = _HeadArrays(self)
-        self.pack_rows = PACK_ROWS  # rows x window one fused-kernel pack holds (the driver caps copy runs by it)
+        # rows x window one fused-kernel pack holds (the driver caps copy runs by it)
+        self.pack_rows = PACK_ROWS
 
     @property
     def vocab(self):

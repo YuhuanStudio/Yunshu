@@ -78,7 +78,8 @@ class DraftLMDrafter(NgramDrafter):
 
     def _forward(self, tokens: list[int]) -> int:
         out = self.draft.model(mx.array(tokens, dtype=mx.int32)[None], cache=self.cache)
-        logits = getattr(out, "logits", out)  # mlx-vlm's language model returns an output object
+        # mlx-vlm's language model returns an output object
+        logits = getattr(out, "logits", out)
         return int(mx.argmax(logits[0, -1]).item())  # type: ignore[arg-type]
 
     def _trim(self, n: int) -> None:
@@ -93,7 +94,8 @@ class DraftLMDrafter(NgramDrafter):
         from .generic import _trimmable
 
         if not all(_trimmable(c, n - self.fed + room) for c in self.cache):
-            return []  # a rotating draft cache that would wrap cannot cut its chain back
+            # a rotating draft cache that would wrap cannot cut its chain back
+            return []
         if (
             self.fed >= n
         ):  # the context is shorter than the draft's (never in a plain row): resync

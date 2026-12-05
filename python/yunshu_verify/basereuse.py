@@ -44,7 +44,9 @@ def cell_key(
     )
 
 
-def valid(rec: dict | None, cell: str, timing: bool, now: float, window_s: float) -> bool:
+def valid(
+    rec: dict | None, cell: str, timing: bool, now: float, window_s: float
+) -> bool:
     """A stored record stands in for the cell: same cell, events present, and (timing only) younger than the window."""
     if not rec or rec.get("cell") != cell or not rec.get("events"):
         return False
@@ -56,13 +58,19 @@ def base_events(evs: list[dict], cell: str) -> list[dict]:
     return [
         e
         for e in evs
-        if e.get("arm") == "base" and (e.get("t") == "arm" or (e.get("t") in ("cell", "metric") and e.get("cell_id") == cell))
+        if e.get("arm") == "base"
+        and (
+            e.get("t") == "arm"
+            or (e.get("t") in ("cell", "metric") and e.get("cell_id") == cell)
+        )
     ]
 
 
 def storable(events: list[dict], cell: str) -> bool:
     """Every cell event of the base arm passed (a failure or an INFRA is not a reference) and there is at least one."""
-    st = [e["status"] for e in events if e.get("t") == "cell" and e.get("cell_id") == cell]
+    st = [
+        e["status"] for e in events if e.get("t") == "cell" and e.get("cell_id") == cell
+    ]
     return bool(st) and all(s in OK_STATUS for s in st)
 
 
@@ -75,7 +83,14 @@ def lookup(root: Path, key: str) -> dict[str, Any] | None:
     return refcache.get(root, key)
 
 
-def stored_rounds(root: Path, model: str, base_commit: str, cells: list[str], now: float, window_s: float) -> set[int]:
+def stored_rounds(
+    root: Path,
+    model: str,
+    base_commit: str,
+    cells: list[str],
+    now: float,
+    window_s: float,
+) -> set[int]:
     """Rounds of a timing series whose every base cell in ``cells`` is stored for ``model`` and this base commit and still valid: what a
     planned run would not measure again (a planning estimate; the run itself keys on the full fingerprint)."""
     import json

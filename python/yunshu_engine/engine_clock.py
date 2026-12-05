@@ -14,8 +14,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-busy_sink: contextvars.ContextVar[Callable[[float], None] | None] = contextvars.ContextVar(
-    "yunshu_engine_busy_sink", default=None
+busy_sink: contextvars.ContextVar[Callable[[float], None] | None] = (
+    contextvars.ContextVar("yunshu_engine_busy_sink", default=None)
 )
 
 

@@ -125,7 +125,9 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
 
     def resolve(name, spec, pin=False, **kw):
         arms[name] = spec
-        return type("A", (), {"commit": spec * 8, "path": tmp_path / name, "python": None})()
+        return type(
+            "A", (), {"commit": spec * 8, "path": tmp_path / name, "python": None}
+        )()
 
     monkeypatch.setattr(abrun, "resolve_arm", resolve)
     monkeypatch.setattr("yunshu_verify.target.preflight_tree", lambda *a, **k: None)
@@ -324,18 +326,35 @@ def test_default_modes_always_include_an_unpinned_arm():
     import inspect
 
     src = inspect.getsource(worker)
-    assert '"default"' in src and 'args.mode == "mtp"' in src  # only mtp pins the drafter
+    # only mtp pins the drafter
+    assert '"default"' in src and 'args.mode == "mtp"' in src
 
 
 def test_a_small_ci_excluding_zero_is_slower_when_a_second_base_process_shows_the_spread_is_smaller():
     """Flash-Next 11-26: +478 us/round, CI [+133, +1157], threshold 3107 was 'same'. With a measured process spread below the shift it is slower."""
     tr = "k\t4,1,1\t32,1,1\tG\t1\t2\t0\n" * 3
-    ready = {"decode_trace": tr, "prefill_trace": tr, "decode_counts": {}, "decode_bytes": "", "prefill_bytes": ""}
+    ready = {
+        "decode_trace": tr,
+        "prefill_trace": tr,
+        "decode_counts": {},
+        "decode_bytes": "",
+        "prefill_bytes": "",
+    }
 
     def runs(offset):
-        return [{"host_us": [20000.0 + offset + (i % 3) * 20.0 + j for j in range(8)], "wall_us": [1.0] * 8} for i in range(12)]
+        return [
+            {
+                "host_us": [20000.0 + offset + (i % 3) * 20.0 + j for j in range(8)],
+                "wall_us": [1.0] * 8,
+            }
+            for i in range(12)
+        ]
 
     base, cand = runs(0.0), runs(478.0)
     proc = (runs(0.0), runs(5.0))
     r = runner.compare(ready, ready, base, cand, proc_runs=proc)
-    assert r["host_us_per_round"]["verdict"] == "slower" and r["status"] == "FAIL" and r["speed_pairs"]
+    assert (
+        r["host_us_per_round"]["verdict"] == "slower"
+        and r["status"] == "FAIL"
+        and r["speed_pairs"]
+    )

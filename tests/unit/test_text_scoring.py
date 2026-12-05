@@ -111,7 +111,9 @@ def test_rejected_executor_submission_does_not_leave_engine_busy(
             raise RuntimeError("executor shut down")
 
     _, engine = head_client
-    monkeypatch.setattr("yunshu_engine.mlx_executor.get_mlx_executor", lambda: Rejected())
+    monkeypatch.setattr(
+        "yunshu_engine.mlx_executor.get_mlx_executor", lambda: Rejected()
+    )
     with pytest.raises(RuntimeError, match="shut down"):
         asyncio.run(engine.run_on_mlx(lambda: None))
     assert not engine.has_active_requests()
@@ -536,7 +538,9 @@ def test_published_bge_quantized_namespace_keeps_head(tmp_path, labels):
     )
 
 
-def test_qwen3_reranker_loads_through_the_vision_library_and_scores_the_yes_no_gap(tmp_path, monkeypatch):
+def test_qwen3_reranker_loads_through_the_vision_library_and_scores_the_yes_no_gap(
+    tmp_path, monkeypatch
+):
     """The Qwen3 reranker checkpoint loads with mlx-vlm's loader (its language model returns an output object, not an array) and the
     score is the yes - no logit gap of the last position."""
     import asyncio
@@ -566,7 +570,9 @@ def test_qwen3_reranker_loads_through_the_vision_library_and_scores_the_yes_no_g
     path = tmp_path / "Qwen3-Reranker-tiny"
     path.mkdir()
     (path / "config.json").write_text(json.dumps(cfg))
-    mx.save_safetensors(str(path / "model.safetensors"), dict(tree_flatten(ref.parameters())))
+    mx.save_safetensors(
+        str(path / "model.safetensors"), dict(tree_flatten(ref.parameters()))
+    )
 
     from yunshu_engine.scoring_engine import scoring_family
 
@@ -576,11 +582,17 @@ def test_qwen3_reranker_loads_through_the_vision_library_and_scores_the_yes_no_g
         def convert_tokens_to_ids(self, token):
             return {fam["positive_token"]: 7, fam["negative_token"]: 9}[token]
 
-    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: Tok())
-    monkeypatch.setattr("yunshu_engine.scoring_engine.qwen_input_ids", lambda *a, **k: [1, 5, 9, 2, 7])
+    monkeypatch.setattr(
+        transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: Tok()
+    )
+    monkeypatch.setattr(
+        "yunshu_engine.scoring_engine.qwen_input_ids", lambda *a, **k: [1, 5, 9, 2, 7]
+    )
     engine = TextScoringEngine(str(path))
     assert engine.kind == "qwen3"
     engine._load_sync()
     got = asyncio.run(engine.score_pairs([("q", "d")], use_activation=False))[0]
-    logits = ref.language_model(mx.array([[1, 5, 9, 2, 7]])).logits[0, -1].astype(mx.float32)
+    logits = (
+        ref.language_model(mx.array([[1, 5, 9, 2, 7]])).logits[0, -1].astype(mx.float32)
+    )
     assert got == pytest.approx(float(logits[7] - logits[9]), abs=1e-5)

@@ -145,7 +145,10 @@ def model_kind(model_type: ModelType, engine: Any = None) -> str:
     and its audio input is in the card's input_modalities. A loaded text engine's own flags win over the load-time
     classification (speech out -> omni, vision -> vlm)."""
     if model_type in (ModelType.LLM, ModelType.VLM, ModelType.STS):
-        if model_type is ModelType.STS or getattr(engine, "_has_speech_out", False) is True:
+        if (
+            model_type is ModelType.STS
+            or getattr(engine, "_has_speech_out", False) is True
+        ):
             return "omni"
         if getattr(engine, "has_vision", False) is True:
             return "vlm"
@@ -804,7 +807,8 @@ class ModelManager:
                     await engine.stop()
                     engine = None
                     raise RuntimeError("Model load cancelled")
-                if self._shutting_down:  # the manager shut down while this load ran: nothing stops a resident engine later
+                # the manager shut down while this load ran: nothing stops a resident engine later
+                if self._shutting_down:
                     raise RuntimeError("Model manager is shutting down")
 
                 entry.engine = engine
@@ -859,7 +863,8 @@ class ModelManager:
 
                 return engine
 
-            except BaseException as e:  # a cancelled load (CancelledError) must not leave the entry loading
+            # a cancelled load (CancelledError) must not leave the entry loading
+            except BaseException as e:
                 entry.is_loading = False
                 entry.is_loaded = False
                 entry.engine = None
@@ -1140,7 +1145,8 @@ class ModelManager:
                 [(e.model_id, e.estimated_bytes) for e in order],
             )
             if plan.verdict == "wont_fit":
-                return  # _ensure_memory_available raises with the full message, still before any eviction
+                # _ensure_memory_available raises with the full message, still before any eviction
+                return
             take = len(plan.would_evict)
         if self.max_models > 0:
             loaded = sum(1 for e in self._entries.values() if e.is_loaded)

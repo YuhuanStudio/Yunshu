@@ -4,7 +4,8 @@ from yunshu_engine.kernels import gdn_prefill
 
 
 def test_a_test_that_flips_the_chunked_flag_leaves_it_changed():
-    gdn_prefill._STATE["chunked"] = False  # what _patch_kernel(chunked=False) does for Flash-Next
+    # what _patch_kernel(chunked=False) does for Flash-Next
+    gdn_prefill._STATE["chunked"] = False
 
 
 def test_the_next_test_sees_the_default_again():

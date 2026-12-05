@@ -14,9 +14,11 @@ def test_store_is_a_bounded_lru(monkeypatch):
     monkeypatch.setattr(stored_responses, "RESPONSE_STORE_MAX", 3)
     for i in range(3):
         stored_responses.store_response(f"r{i}", {"id": f"r{i}"})
-    assert stored_responses.get_stored_response("r0") is not None  # touch: r0 is now newest
+    # touch: r0 is now newest
+    assert stored_responses.get_stored_response("r0") is not None
     stored_responses.store_response("r3", {"id": "r3"})
-    assert stored_responses.get_stored_response("r1") is None  # oldest untouched is evicted
+    # oldest untouched is evicted
+    assert stored_responses.get_stored_response("r1") is None
     assert stored_responses.get_stored_response("r0") is not None
     assert stored_responses.delete_stored_response("r0") is True
     assert stored_responses.delete_stored_response("r0") is False

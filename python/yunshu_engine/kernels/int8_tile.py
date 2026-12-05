@@ -150,7 +150,16 @@ def tile_partials_q8(
     """``tree_verify._tile_partials`` on an int8 cache (codes [1, HKV, CAP, D], fp16 scales
     [1, HKV, CAP, D / 32]); returns PO, PM, PL and the per-(row, token) first slot."""
     return _tree_verify()._tile_partials(
-        q_fused, keys, values, lengths, slots, scale, plan, t_tokens, nc, scales=(k_scales, v_scales)
+        q_fused,
+        keys,
+        values,
+        lengths,
+        slots,
+        scale,
+        plan,
+        t_tokens,
+        nc,
+        scales=(k_scales, v_scales),
     )
 
 

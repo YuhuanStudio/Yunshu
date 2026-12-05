@@ -30,7 +30,11 @@ def test_byte_cap_evicts_least_recently_used_and_counts(monkeypatch):
     assert sr.get_stored_response("r0") is None  # 4 x ~3 KB does not fit in 10 KB
     assert sr.get_stored_response("r3") is not None
     row = _row()
-    assert row["bytes"] <= 10000 and row["max_bytes"] == 10000 and row["evicted_by_bytes"] >= 1
+    assert (
+        row["bytes"] <= 10000
+        and row["max_bytes"] == 10000
+        and row["evicted_by_bytes"] >= 1
+    )
 
 
 def test_recently_read_entry_survives(monkeypatch):
@@ -40,7 +44,9 @@ def test_recently_read_entry_survives(monkeypatch):
     sr.get_stored_response("a")
     sr.store_response("c", _big(3000))
     sr.store_response("d", _big(3000))
-    assert sr.get_stored_response("a") is not None and sr.get_stored_response("b") is None
+    assert (
+        sr.get_stored_response("a") is not None and sr.get_stored_response("b") is None
+    )
 
 
 def test_newest_is_kept_even_above_cap_and_restore_replaces_size(monkeypatch):
@@ -79,7 +85,10 @@ def test_running_background_responses_are_never_evicted(monkeypatch):
     sr.store_response("job2", {**_big(3000), "status": "in_progress"})
     for i in range(6):
         sr.store_response(f"done{i}", {**_big(3000), "status": "completed"})
-    assert sr.get_stored_response("job") is not None and sr.get_stored_response("job2") is not None
+    assert (
+        sr.get_stored_response("job") is not None
+        and sr.get_stored_response("job2") is not None
+    )
     assert sr.get_stored_response("done5") is not None
 
 

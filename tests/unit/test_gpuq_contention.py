@@ -48,7 +48,8 @@ def _memory_evidence(monkeypatch):
     monkeypatch.setattr(h.ContentionMonitor, "__init__", init)
     monkeypatch.setattr(h, "host_available_bytes", lambda: 100_000_000_000)
     # The host's own swap counter (vm_stat) is not a fixture: on a swapping helper the fixture-driven CPU tests latched ('.r1', ['swap'], 8.0) (D10). A test of swap sets its own reader.
-    monkeypatch.setattr(h, "real_swapout_bytes", h.swapout_bytes, raising=False)  # the vm_stat parser itself is tested below
+    # the vm_stat parser itself is tested below
+    monkeypatch.setattr(h, "real_swapout_bytes", h.swapout_bytes, raising=False)
     monkeypatch.setattr(h, "swapout_bytes", lambda: 0)
     monkeypatch.setattr(
         h,
@@ -639,7 +640,8 @@ def test_daemon_reserves_quiet_winner_instead_of_starting_nonquiet_work(
     q, monkeypatch, cpu, window, max_wait, cap, expected, timeout
 ):
     ticks = [100.0]
-    monkeypatch.setattr(q.gpuq_policy, "MAX_QUIET_DEFERRALS", 0)  # this test is about the timeout itself; deferral has its own test
+    # this test is about the timeout itself; deferral has its own test
+    monkeypatch.setattr(q.gpuq_policy, "MAX_QUIET_DEFERRALS", 0)
     monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
     monkeypatch.setattr(q.time, "time", lambda: ticks[0])
     monkeypatch.setenv("GPUQ_QUIET_HOLD_MAX_S", str(cap))
@@ -683,19 +685,34 @@ def test_daemon_reserves_quiet_winner_instead_of_starting_nonquiet_work(
 
 
 @pytest.mark.parametrize("regular_priority", [0, 1, 3])
-def test_quiet_timeout_defers_a_timing_job_behind_the_next_job_at_most_three_times(q, monkeypatch, regular_priority):
+def test_quiet_timeout_defers_a_timing_job_behind_the_next_job_at_most_three_times(
+    q, monkeypatch, regular_priority
+):
     """A timing job whose quiet wait timed out used to start under interference (371 GPU-min in 7 days, all discarded)."""
     ticks = [100.0]
     monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
     monkeypatch.setattr(q.time, "time", lambda: ticks[0])
     monkeypatch.setenv("GPUQ_QUIET_HOLD_MAX_S", "10")
-    quiet = q.submit(["true"], "quiet-winner", 3, 0, quiet=True, cpu_config=dict(window_s=20, max_wait_s=10))
+    quiet = q.submit(
+        ["true"],
+        "quiet-winner",
+        3,
+        0,
+        quiet=True,
+        cpu_config=dict(window_s=20, max_wait_s=10),
+    )
     ticks[0] += 1
     regular = q.submit(["true"], "regular", regular_priority, 0)
     ticks[0] = 100
     busy = dict(pid=7, cpu_pct=80.0, cmd="python -c something")
-    monkeypatch.setattr(helper().QuietGate, "sample", lambda self, now: {**sample(500, now), "foreign_models": [busy]})
-    monkeypatch.setattr(q.time, "sleep", lambda seconds: ticks.__setitem__(0, ticks[0] + seconds))
+    monkeypatch.setattr(
+        helper().QuietGate,
+        "sample",
+        lambda self, now: {**sample(500, now), "foreign_models": [busy]},
+    )
+    monkeypatch.setattr(
+        q.time, "sleep", lambda seconds: ticks.__setitem__(0, ticks[0] + seconds)
+    )
     order = []
 
     class Finished(BaseException):
@@ -706,24 +723,39 @@ def test_quiet_timeout_defers_a_timing_job_behind_the_next_job_at_most_three_tim
         if job["id"] == quiet:
             job["done_marker"] = True
             raise Finished
-        q._patch_job(path, state="done", rc=0, ended=ticks[0])  # the regular job finishes; the next one may be deferred again
+        # the regular job finishes; the next one may be deferred again
+        q._patch_job(path, state="done", rc=0, ended=ticks[0])
 
     monkeypatch.setattr(q, "_execute", execute)
     with pytest.raises(Finished):
         q.daemon()
     assert order[0] == regular  # the timing job stepped aside once
     rec = q._read(q.paths.jobs / f"{quiet}.json")
-    assert rec["quiet_deferrals"] == 1 and "python -c something" in rec["quiet_defer_reason"]
+    assert (
+        rec["quiet_deferrals"] == 1
+        and "python -c something" in rec["quiet_defer_reason"]
+    )
 
 
-def test_a_timing_job_with_nothing_else_pending_starts_flagged_and_status_names_the_process(q, monkeypatch, capsys):
+def test_a_timing_job_with_nothing_else_pending_starts_flagged_and_status_names_the_process(
+    q, monkeypatch, capsys
+):
     pol = q.gpuq_policy
     now = 500.0
-    job = dict(id="a", label="t", state="pending", priority=1, quiet=True, quiet_timeout=True, quiet_hold_reason="busy")
+    job = dict(
+        id="a",
+        label="t",
+        state="pending",
+        priority=1,
+        quiet=True,
+        quiet_timeout=True,
+        quiet_hold_reason="busy",
+    )
     assert pol._defer_for_quiet(job, [job], {"a": None}, now) is None
     other = dict(id="b", label="o", state="pending", priority=0, submitted=1)
     job["quiet_deferrals"] = pol.MAX_QUIET_DEFERRALS
-    assert pol._defer_for_quiet(job, [job, other], {"a": None, "b": None}, now) is None  # bounded: then it starts
+    # bounded: then it starts
+    assert pol._defer_for_quiet(job, [job, other], {"a": None, "b": None}, now) is None
 
 
 def test_reserved_quiet_deadline_survives_poll_gap():
@@ -772,12 +804,19 @@ def test_status_reports_quiet_hold_duration_limit_and_reason(q, monkeypatch, cap
 
 def test_status_names_the_process_a_timing_job_was_deferred_for(q, monkeypatch, capsys):
     jid = q.submit(["true"], "held", 1, 0, quiet=True)
-    q._patch_job(q.paths.jobs / (jid + ".json"), waiting="cpu", quiet_deferrals=2,
-                 quiet_defer_reason="foreign model process 7 busy 80.0% (python -c x)")
+    q._patch_job(
+        q.paths.jobs / (jid + ".json"),
+        waiting="cpu",
+        quiet_deferrals=2,
+        quiet_defer_reason="foreign model process 7 busy 80.0% (python -c x)",
+    )
     monkeypatch.setattr(q.clock, "now", lambda: 142)
     monkeypatch.setattr(q, "_daemon_running", lambda: True)
     q.status()
-    assert "deferred 2x for: foreign model process 7 busy 80.0% (python -c x)" in capsys.readouterr().out
+    assert (
+        "deferred 2x for: foreign model process 7 busy 80.0% (python -c x)"
+        in capsys.readouterr().out
+    )
 
 
 def test_priority_pause_reserves_quiet_winner(q, monkeypatch):
@@ -1025,7 +1064,9 @@ def test_swapout_bytes_reads_vm_stat(monkeypatch):
     assert h.real_swapout_bytes() == 3 * 16384
 
 
-def test_a_cpu_heavy_holder_never_holds_a_timing_job_and_its_niced_cpu_is_not_foreign_load(q, monkeypatch):
+def test_a_cpu_heavy_holder_never_holds_a_timing_job_and_its_niced_cpu_is_not_foreign_load(
+    q, monkeypatch
+):
     """11-29: the first cpu-heavy held timing jobs for a live holder and the M5 sat idle with ten p5 jobs queued. The holder record is attribution only; the
     command runs niced (and at background QoS), which the sampler already ignores."""
     import cpu_heavy
@@ -1037,12 +1078,21 @@ def test_a_cpu_heavy_holder_never_holds_a_timing_job_and_its_niced_cpu_is_not_fo
     gate.cpu = h.QuietGate()
     monkeypatch.setattr(q.clock, "now", lambda: 100.0)
     monkeypatch.setattr(gate.cpu, "sample", lambda now: sample(20, now))
-    monkeypatch.setattr(cpu_heavy, "holders", lambda base=None: [{"label": "playwright", "pid": 4242}])
-    assert q.gpuq_policy._blocker(q._read(path), gate) is None, "a live holder must not hold the GPU idle"
-    rows = "\n".join(f"{p} 1 {p} {nice} {pct} 0:10.00 {name}" for p, nice, pct, name in ((11, 10, 700.0, "chrome"), (12, 0, 5.0, "bash")))
+    monkeypatch.setattr(
+        cpu_heavy, "holders", lambda base=None: [{"label": "playwright", "pid": 4242}]
+    )
+    assert q.gpuq_policy._blocker(q._read(path), gate) is None, (
+        "a live holder must not hold the GPU idle"
+    )
+    rows = "\n".join(
+        f"{p} 1 {p} {nice} {pct} 0:10.00 {name}"
+        for p, nice, pct, name in ((11, 10, 700.0, "chrome"), (12, 0, 5.0, "bash"))
+    )
     monkeypatch.setattr(h, "process_snapshot", lambda: rows)
     s = h.CpuSampler().sample()
-    assert s["foreign_cpu_pct"] == 5.0, "a process niced to 10 (the cpu-heavy wrapper) is not foreign load"
+    assert s["foreign_cpu_pct"] == 5.0, (
+        "a process niced to 10 (the cpu-heavy wrapper) is not foreign load"
+    )
 
 
 _FEED = [0]
@@ -1052,7 +1102,14 @@ def _feed(q, series, admission, peaks=(), step=2.0, bound=450.0, niced=0.0):
     """Run a ContentionMonitor over ``series`` (one poll every ``step`` s) after an admission sample; ``peaks`` are poll indexes forced to a spike."""
     h = helper()
     _FEED[0] += 1
-    jid = q.submit(["true"], f"feed{_FEED[0]}", 1, 0, quiet=True, cpu_config=dict(threshold_pct=1620.0, measure_pct=bound))
+    jid = q.submit(
+        ["true"],
+        f"feed{_FEED[0]}",
+        1,
+        0,
+        quiet=True,
+        cpu_config=dict(threshold_pct=1620.0, measure_pct=bound),
+    )
     path = q.paths.jobs / (jid + ".json")
     job = q._read(path)
     job["started"] = 1000.0
@@ -1062,7 +1119,12 @@ def _feed(q, series, admission, peaks=(), step=2.0, bound=450.0, niced=0.0):
     for i, cpu in enumerate(series):
         t += step
         v = 585 if i in peaks else cpu
-        mon.sampler = types.SimpleNamespace(owned=set(), sample=lambda pid, now=None, v=v, t=t: dict(sample(v, t), since=t - step, niced_cpu_pct=niced))
+        mon.sampler = types.SimpleNamespace(
+            owned=set(),
+            sample=lambda pid, now=None, v=v, t=t: dict(
+                sample(v, t), since=t - step, niced_cpu_pct=niced
+            ),
+        )
         mon.record("poll", now=t)
     return job
 
@@ -1071,23 +1133,46 @@ def test_peaks_do_not_make_a_timing_job_contended_but_sustained_load_does(q):
     """fv2-rerun-fixmodm7-glm-5.3 ran three times: each run was flagged by 2 s spikes of 537 / 585 / 627% (0.1-1.5% of a 2000 s window) and its verdict waited.
     A job is contended by sustained foreign load over its window (>= 5% of it above the bound after the pre-start baseline, or a mean excess of 40% of the
     bound); the peak stays a note."""
-    fixture = json.loads((Path(__file__).parent / "fixtures" / "glm_rerun_cpu_samples_1129.json").read_text())
+    fixture = json.loads(
+        (
+            Path(__file__).parent / "fixtures" / "glm_rerun_cpu_samples_1129.json"
+        ).read_text()
+    )
     for name, run in fixture.items():
         # the saved periodic samples stand for the window; the 13 / 4 / 1 two-second spikes of the real polls are put back on top of them
-        series = [c for c in run["series"] for _ in range(15)]  # a 30 s sample covers 15 polls of 2 s
-        spikes = {".r0": range(100, 126, 2), ".r1": range(100, 108, 2), ".r2": [100]}.get(name, [])
+        # a 30 s sample covers 15 polls of 2 s
+        series = [c for c in run["series"] for _ in range(15)]
+        spikes = {
+            ".r0": range(100, 126, 2),
+            ".r1": range(100, 108, 2),
+            ".r2": [100],
+        }.get(name, [])
         job = _feed(q, series, run["admission"], peaks=set(spikes))
-        assert not job.get("contended"), (name, job.get("contention_reasons"), job.get("foreign_cpu_above_s"))
+        assert not job.get("contended"), (
+            name,
+            job.get("contention_reasons"),
+            job.get("foreign_cpu_above_s"),
+        )
         assert job["foreign_cpu_max_pct"] >= 585, "the peak is still recorded as a note"
-    steady = _feed(q, [700] * 120, 100)  # 700% for 240 s from the start of the window: sustained
-    assert steady["contended"] and "foreign_cpu_sustained" in steady["contention_reasons"]
-    late = _feed(q, [100] * 150 + [700] * 40 + [100] * 110, 100)  # a Playwright suite that starts mid-job and runs for a fifth of it
+    # 700% for 240 s from the start of the window: sustained
+    steady = _feed(q, [700] * 120, 100)
+    assert (
+        steady["contended"] and "foreign_cpu_sustained" in steady["contention_reasons"]
+    )
+    # a Playwright suite that starts mid-job and runs for a fifth of it
+    late = _feed(q, [100] * 150 + [700] * 40 + [100] * 110, 100)
     assert late["contended"]
-    mean_high = _feed(q, [330] * 200, 100)  # no single poll at the bound, but a mean excess of 230% (>= 40% of 450) over 400 s
+    # no single poll at the bound, but a mean excess of 230% (>= 40% of 450) over 400 s
+    mean_high = _feed(q, [330] * 200, 100)
     assert mean_high["contended"]
-    steady_user = _feed(q, [250] * 200, 250)  # a steady process present before the start (the baseline) is not load
-    assert not steady_user["contended"] and steady_user["foreign_cpu_baseline_pct"] == 225
-    assert not _feed(q, [100] * 20, 100).get("contended"), "no decision before a minute of the window has been seen"
+    # a steady process present before the start (the baseline) is not load
+    steady_user = _feed(q, [250] * 200, 250)
+    assert (
+        not steady_user["contended"] and steady_user["foreign_cpu_baseline_pct"] == 225
+    )
+    assert not _feed(q, [100] * 20, 100).get("contended"), (
+        "no decision before a minute of the window has been seen"
+    )
     saturated = _feed(q, [1700] * 3, 100)  # the saturation bound still applies at once
     assert saturated["contended"]
 
@@ -1096,15 +1181,30 @@ def test_a_niced_burner_makes_a_timing_job_contended_and_is_recorded(q, monkeypa
     """D9 (W-GENGAP): a cpu-heavy build, niced and at background QoS, swung Qwen3-Omni reps 61-90 tok/s while gpuq said quiet, because the sampler ignored every process
     niced to 10 or more. Admission still ignores it (a holder never delays a timing job), but its CPU is sampled and COUNTS in the measurement of a timing job."""
     h = helper()
-    rows = "\n".join(f"{p} 1 {p} {nice} {pct} 0:10.00 {name}" for p, nice, pct, name in ((11, 10, 700.0, "clang"), (12, 15, 200.0, "node"), (13, 0, 5.0, "bash")))
+    rows = "\n".join(
+        f"{p} 1 {p} {nice} {pct} 0:10.00 {name}"
+        for p, nice, pct, name in (
+            (11, 10, 700.0, "clang"),
+            (12, 15, 200.0, "node"),
+            (13, 0, 5.0, "bash"),
+        )
+    )
     monkeypatch.setattr(h, "process_snapshot", lambda: rows)
     s = h.CpuSampler().sample()
     assert s["foreign_cpu_pct"] == 5.0 and s["niced_cpu_pct"] == 900.0
     assert [p["name"] for p in s["top_niced"]] == ["clang", "node"]
-    burner = _feed(q, [100] * 120, 100, niced=700.0)  # 4 minutes beside a 7-core niced burner: the foreign load alone is the 100% baseline
-    assert burner["contended"] and "foreign_cpu_sustained" in burner["contention_reasons"] and "niced_cpu_present" in burner["contention_reasons"]
-    assert burner["niced_cpu_max_pct"] == 700.0 and burner["niced_cpu_mean_pct"] == 700.0
+    # 4 minutes beside a 7-core niced burner: the foreign load alone is the 100% baseline
+    burner = _feed(q, [100] * 120, 100, niced=700.0)
+    assert (
+        burner["contended"]
+        and "foreign_cpu_sustained" in burner["contention_reasons"]
+        and "niced_cpu_present" in burner["contention_reasons"]
+    )
+    assert (
+        burner["niced_cpu_max_pct"] == 700.0 and burner["niced_cpu_mean_pct"] == 700.0
+    )
     quiet = _feed(q, [100] * 120, 100)  # the same window without it
     assert not quiet.get("contended") and quiet["niced_cpu_max_pct"] == 0.0
-    light = _feed(q, [100] * 120, 100, niced=40.0)  # a status line's worth of niced work is recorded, not contention
+    # a status line's worth of niced work is recorded, not contention
+    light = _feed(q, [100] * 120, 100, niced=40.0)
     assert not light.get("contended") and light["niced_cpu_max_pct"] == 40.0

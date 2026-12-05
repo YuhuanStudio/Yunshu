@@ -147,7 +147,9 @@ class TestRequestOutputUsageEdgeCases:
         assert RequestOutput(request_id="req-1").new_text == ""
 
     def test_no_legacy_aliases(self):
-        out = RequestOutput(request_id="req-1", new_token_ids=[1], logprobs=[{"logprob": -1.0}])
+        out = RequestOutput(
+            request_id="req-1", new_token_ids=[1], logprobs=[{"logprob": -1.0}]
+        )
         assert not any(hasattr(out, n) for n in ("token_id", "logprob"))
 
     def test_cached_tokens_default_zero(self):

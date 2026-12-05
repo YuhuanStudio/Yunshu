@@ -26,7 +26,15 @@ def harness_refusal(tree: Path, spec_file: Path) -> str | None:
     """Ask the harness tree itself (``speed-pairs-worker --check``, CPU only, no model) whether it can run this spec; the reason when it cannot.
     A tree older than the planner has no ``--check`` and refuses too: planner and harness must come from one snapshot."""
     r = subprocess.run(
-        [sys.executable, "-m", "yunshu_verify", "speed-pairs-worker", "--spec", str(spec_file), "--check"],
+        [
+            sys.executable,
+            "-m",
+            "yunshu_verify",
+            "speed-pairs-worker",
+            "--spec",
+            str(spec_file),
+            "--check",
+        ],
         env=dict(os.environ, PYTHONPATH=f"{tree / 'python'}:{tree}"),
         capture_output=True,
         text=True,
@@ -143,7 +151,8 @@ class SpeedStages(StageHost):
                         )[:400]
                     ],
                 )
-        if not sp["cells"] and infra:  # no cell measured because the arms' sessions or cells did not run (a model that does not load, a decode that stopped): say that, not "no comparable metrics"
+        # no cell measured because the arms' sessions or cells did not run (a model that does not load, a decode that stopped): say that, not "no comparable metrics"
+        if not sp["cells"] and infra:
             return self.stage_result(name, [], infra, nums)
         fail = [
             f"{r['metric']}: {r['base_median']} -> {r['cand_median']} ({r['delta_pct']:+.1f}%, limit {r['limit_pct']:.1f}%)"
@@ -160,14 +169,20 @@ class SpeedStages(StageHost):
             }
         noisy = ab.noisy_cells(sp["cells"], series) if not fail else []
         warm_cached: dict[str, dict[str, list]] = {}
-        for e in metrics:  # a warm TTFT that swings between rounds is first a question about the CACHE: did every round restore the same number of tokens?
+        # a warm TTFT that swings between rounds is first a question about the CACHE: did every round restore the same number of tokens?
+        for e in metrics:
             if e.get("cached_tokens") is not None:
-                warm_cached.setdefault(e["name"] + "@" + str(e.get("size", "")), {}).setdefault(e.get("arm", "?"), []).append(e["cached_tokens"])
+                warm_cached.setdefault(
+                    e["name"] + "@" + str(e.get("size", "")), {}
+                ).setdefault(e.get("arm", "?"), []).append(e["cached_tokens"])
 
         def cache_note(metric_name: str) -> str:
             for k, by_arm in warm_cached.items():
                 size = k.split("@", 1)[1]
-                if metric_name == f"ttft_warm_s@{size}" and len({v for vs in by_arm.values() for v in vs}) > 1:
+                if (
+                    metric_name == f"ttft_warm_s@{size}"
+                    and len({v for vs in by_arm.values() for v in vs}) > 1
+                ):
                     return f"; cached_tokens varied per round ({by_arm}): the cache restored a different prefix in different rounds, not process variance"
             return ""
 
@@ -249,14 +264,25 @@ class SpeedStages(StageHost):
         logs, _ = engaged_specs(list(getattr(self.a, "engaged", []) or []))
         files = sorted((self.dir / "logs").glob(f"{self.run_id}_{stage}_cand_*.log"))
         text = "\n".join(f.read_text(errors="replace") for f in files)
-        fail = [f"engaged: --engaged-stage {stage}: the stage recorded no candidate server log (it did not run): nothing proves the path"] if not files else [
-            f"engaged: feature not engaged: no line matching {rx!r} in the candidate's {stage} server logs ({len(files)} log(s))" for rx in logs if not re.search(rx, text)
-        ]
+        fail = (
+            [
+                f"engaged: --engaged-stage {stage}: the stage recorded no candidate server log (it did not run): nothing proves the path"
+            ]
+            if not files
+            else [
+                f"engaged: feature not engaged: no line matching {rx!r} in the candidate's {stage} server logs ({len(files)} log(s))"
+                for rx in logs
+                if not re.search(rx, text)
+            ]
+        )
         out["numbers"]["engaged"] = list(getattr(self.a, "engaged", []) or [])
         out["numbers"]["engaged_stage"] = stage
         out["numbers"]["engaged_ok"] = not fail
         if fail:
-            out["status"], out["reasons"] = "FAIL", [*fail, *([] if out["status"] == "PASS" else out["reasons"])]
+            out["status"], out["reasons"] = (
+                "FAIL",
+                [*fail, *([] if out["status"] == "PASS" else out["reasons"])],
+            )
         return out
 
     def _stage_speed_pairs(self, stage: str = "speed") -> dict:
@@ -279,17 +305,23 @@ class SpeedStages(StageHost):
             else ps.ctx_sizes(self.a.ctx, getattr(self.a, "short", False))
         )  # token targets, fitted to the served tokenizer by the worker
         window_dropped: list[int] = []
-        if not conc:  # every sized cell fits the model window at plan time (composed length), not 11 minutes into the job
+        # every sized cell fits the model window at plan time (composed length), not 11 minutes into the job
+        if not conc:
             from .abrun import WINDOW_MARGIN, model_window
 
-            sizes, window_dropped = ps.fit_sizes(sizes, model_window(self.model_dir), 160, WINDOW_MARGIN)
+            sizes, window_dropped = ps.fit_sizes(
+                sizes, model_window(self.model_dir), 160, WINDOW_MARGIN
+            )
         loads = (
             1 + 2 * (ps.RESIDENCIES - 1) if self.resident() else 4
         )  # every residency restart loads both arms
         long_pairs = int(getattr(self.a, "long_pairs", 0) or 0)
         plan = ps.plan_long(
-            sizes, self.resident(), long_pairs
-        )  # a 32K+ target: budget, chunk and timeout from the prefill cost, not the short-prompt constants
+            sizes,
+            self.resident(),
+            long_pairs,
+            # a 32K+ target: budget, chunk and timeout from the prefill cost, not the short-prompt constants
+        )
         budget = (
             float(self.a.budget_min) * 60
             if self.a.budget_min
@@ -303,30 +335,61 @@ class SpeedStages(StageHost):
             # a 100+ GB expert-streamed checkpoint: one sample takes 15-45 s, the generic protocol fitted one group in its budget (1 pair per cell, 'time budget').
             # Cells, block size, groups and budget come from the model's own history; the plan says up front what MDE it can reach.
             hist = ps.history_costs(self.dir.parent, str(self.entry["id"]))
-            ssizes = [s for s in sizes if s < ps.LONG_TOKENS] if self.a.ctx else [1024]  # cold 8K and zh only when asked for
-            streamed = ps.streamed_plan(hist, tol, ssizes or [1024], allow_underpowered=bool(getattr(self.a, "allow_underpowered", False)))
+            # cold 8K and zh only when asked for
+            ssizes = [s for s in sizes if s < ps.LONG_TOKENS] if self.a.ctx else [1024]
+            streamed = ps.streamed_plan(
+                hist,
+                tol,
+                ssizes or [1024],
+                allow_underpowered=bool(getattr(self.a, "allow_underpowered", False)),
+            )
             self.log(streamed["line"])
             if streamed["refused"]:
-                raise InfraError(f"{streamed['line']}: pass --allow-underpowered to run it and state that MDE")
-            budget = float(self.a.budget_min) * 60 if self.a.budget_min else float(streamed["budget_s"])
+                raise InfraError(
+                    f"{streamed['line']}: pass --allow-underpowered to run it and state that MDE"
+                )
+            budget = (
+                float(self.a.budget_min) * 60
+                if self.a.budget_min
+                else float(streamed["budget_s"])
+            )
         resid = None
-        if not conc and stage == "speed" and not streamed and self.entry.get("speed_profile") == "residencies" and self.resident():
+        if (
+            not conc
+            and stage == "speed"
+            and not streamed
+            and self.entry.get("speed_profile") == "residencies"
+            and self.resident()
+        ):
             # the speed level differs from one server process to the next (Qwen3-Omni): the interval counts processes, so the profile restarts both arms many times
             rsizes = [s for s in sizes if s < ps.LONG_TOKENS] if self.a.ctx else [8192]
             rdir = self.dir.parent
             resid = ps.residency_plan(
-                ps.history_costs(rdir, str(self.entry["id"])), ps.history_residency_sigma(rdir, str(self.entry["id"])), tol, sizes=rsizes or [8192],
+                ps.history_costs(rdir, str(self.entry["id"])),
+                ps.history_residency_sigma(rdir, str(self.entry["id"])),
+                tol,
+                sizes=rsizes or [8192],
                 allow_underpowered=bool(getattr(self.a, "allow_underpowered", False)),
             )
             self.log(resid["line"])
             if resid["refused"]:
-                raise InfraError(f"{resid['line']}: pass --allow-underpowered to run it and state that MDE")
-            budget = float(self.a.budget_min) * 60 if self.a.budget_min else float(resid["budget_s"])
+                raise InfraError(
+                    f"{resid['line']}: pass --allow-underpowered to run it and state that MDE"
+                )
+            budget = (
+                float(self.a.budget_min) * 60
+                if self.a.budget_min
+                else float(resid["budget_s"])
+            )
         spec: dict[str, Any] = {
             "run_id": self.run_id,
             "model_dir": str(self.model_dir),
             "arms": [self.arm_spec({"name": n}) for n in ("base", "cand")],
-            "workloads": resid["workloads"] if resid else streamed["workloads"] if streamed else [
+            "workloads": resid["workloads"]
+            if resid
+            else streamed["workloads"]
+            if streamed
+            else [
                 w.__dict__ | {}
                 for w in (
                     ps.conc_workloads(streams=conc_streams(self.a))
@@ -349,7 +412,8 @@ class SpeedStages(StageHost):
             "log_dir": str(self.dir / "logs"),
             "log_stage": stage,
             "pipelinable": ps.pipelinable(self.entry),
-            "canary": stage == "speed",  # the worker samples the machine canary before its servers load and after they stop
+            # the worker samples the machine canary before its servers load and after they stop
+            "canary": stage == "speed",
         }
         if self.resident():
             # Two servers on one GPU: each sizes its prefix cache for itself alone ("half of the memory left after the weights": 32 GiB on the 27B), and since C23 (entry cap 16 to 256) the cache fills
@@ -368,19 +432,30 @@ class SpeedStages(StageHost):
         ) / 60 + 10
         spec["job_timeout_s"] = (
             job_timeout_min * 60
-        )  # the worker ends itself before the queue's timeout (pairedspeed.set_deadline)
-        spec["workloads"], na_cells = ps.split_warm(spec["workloads"], self.entry.get("apc_warm_na"))
-        spec["workloads"], na_long = ps.split_long_decode(spec["workloads"], self.entry.get("traits", ()))
+            # the worker ends itself before the queue's timeout (pairedspeed.set_deadline)
+        )
+        spec["workloads"], na_cells = ps.split_warm(
+            spec["workloads"], self.entry.get("apc_warm_na")
+        )
+        spec["workloads"], na_long = ps.split_long_decode(
+            spec["workloads"], self.entry.get("traits", ())
+        )
         na_cells = {**na_cells, **na_long}
         if na_cells and not spec["workloads"]:
             why = next(iter(na_cells.values()))
             self.log(f"{stage}: not applicable on {self.entry['id']}: {why}")
-            return {"name": stage, "status": "N/A", "reasons": [why], "numbers": {"not_applicable": na_cells}}
+            return {
+                "name": stage,
+                "status": "N/A",
+                "reasons": [why],
+                "numbers": {"not_applicable": na_cells},
+            }
         spec_file = self.dir / f"{key}.spec.json"
         spec_file.write_text(json.dumps(spec, indent=1))
         tree = self.queue_tree()
         if refusal := harness_refusal(tree, spec_file):
-            raise InfraError(refusal)  # at plan time, not hours later in the speed job (fixpath6: ValueError decode_ctx)
+            # at plan time, not hours later in the speed job (fixpath6: ValueError decode_ctx)
+            raise InfraError(refusal)
         argv = [
             "env",
             f"PYTHONPATH={tree / 'python'}:{tree}",
@@ -423,7 +498,8 @@ class SpeedStages(StageHost):
                 tol,
                 spec.get("chunk", 1) if not self.resident() else 1,
             )
-            if part:  # pairs were measured: report them (INCONCLUSIVE, never a verdict) instead of a bare INFRA
+            # pairs were measured: report them (INCONCLUSIVE, never a verdict) instead of a bare INFRA
+            if part:
                 return self.stage_result(
                     stage,
                     [],
@@ -438,7 +514,11 @@ class SpeedStages(StageHost):
                 )
             return self.stage_result(stage, [], [why], {})
         res = rows[-1]
-        canaries = {e.get("phase"): {m: e.get(m) for m in ("matmul_ms", "copy_gbps")} for e in queue.read_events_any(Path(rec["events"])) if e.get("t") == "canary" and "error" not in e}
+        canaries = {
+            e.get("phase"): {m: e.get(m) for m in ("matmul_ms", "copy_gbps")}
+            for e in queue.read_events_any(Path(rec["events"]))
+            if e.get("t") == "canary" and "error" not in e
+        }
         nums = {
             "pairs": res["rows"],
             "resident": res["resident"],
@@ -447,13 +527,38 @@ class SpeedStages(StageHost):
             "canary_samples": (canaries.get("pre"), canaries.get("post")),
         }
         if resid:
-            nums["residency_plan"] = {k: resid[k] for k in ("residencies", "budget_s", "expected_mde", "underpowered", "line")}
+            nums["residency_plan"] = {
+                k: resid[k]
+                for k in (
+                    "residencies",
+                    "budget_s",
+                    "expected_mde",
+                    "underpowered",
+                    "line",
+                )
+            }
         if streamed:
-            nums["streamed_plan"] = {k: streamed[k] for k in ("groups", "chunk", "budget_s", "expected_mde", "underpowered", "line")}
+            nums["streamed_plan"] = {
+                k: streamed[k]
+                for k in (
+                    "groups",
+                    "chunk",
+                    "budget_s",
+                    "expected_mde",
+                    "underpowered",
+                    "line",
+                )
+            }
         if window_dropped:
-            nums["window_dropped"] = {ps.tokensize.fmt_tokens(s): "prompt + generation + margin exceed the model window" for s in window_dropped}
+            nums["window_dropped"] = {
+                ps.tokensize.fmt_tokens(
+                    s
+                ): "prompt + generation + margin exceed the model window"
+                for s in window_dropped
+            }
         if na_cells:
-            nums["not_applicable"] = na_cells  # dropped at plan time: the prefix cache of this model cannot hold a warm prompt
+            # dropped at plan time: the prefix cache of this model cannot hold a warm prompt
+            nums["not_applicable"] = na_cells
         if not conc and ps.short_only(sizes):
             nums["short_only"] = (
                 True  # no 32K+ cell: the verdict is labelled (long-requests-first)
@@ -469,7 +574,8 @@ class SpeedStages(StageHost):
         }
         if arm_settings:
             nums["settings"] = (
-                arm_settings  # the non-default settings each arm's server reported running with
+                # the non-default settings each arm's server reported running with
+                arm_settings
             )
         if rec.get("contended") or rec.get("paused"):
             # still contended after the automatic reruns: the host, not the change, shaped these numbers. Void as ENV (never a FAIL, never counted as noise).
@@ -480,9 +586,13 @@ class SpeedStages(StageHost):
                 [f"ENV: the host was busy during the measurement (job CPU-contended or paused, {1 + ab.TIMING_RETRIES} attempts): timing not trusted, rerun when quiet (the measured verdict was {res['verdict']})"],
             )  # fmt: skip
         if res.get("pipelined"):
-            nums["pipelined_steps"] = res["pipelined"]  # per arm: samples, decode steps, pipelined steps, samples with none
-        off_path = [f"{r['metric']}: {r['why']}" for r in res.get("rows", []) if r.get("infra")]
-        if off_path:  # a decode sample on the un-pipelined path of a model that pipelines: not a measurement of what users get
+            # per arm: samples, decode steps, pipelined steps, samples with none
+            nums["pipelined_steps"] = res["pipelined"]
+        off_path = [
+            f"{r['metric']}: {r['why']}" for r in res.get("rows", []) if r.get("infra")
+        ]
+        # a decode sample on the un-pipelined path of a model that pipelines: not a measurement of what users get
+        if off_path:
             return self.stage_result(stage, [], off_path, nums)
         if res["verdict"] == "FAIL":
             return self.stage_result(stage, res["why"], [], nums)
@@ -497,16 +607,19 @@ class SpeedStages(StageHost):
 
         """The paired speed job runs short requests: it reserves the plain measured peak, not the 128K peak a memory_long stage of the same suite needs."""
         return max(
-            float(self.entry.get("speed_mem_gb") or 0.0),  # a catalog row's measured per-arm memory of a RESIDENT speed run (with the pinned prefix cache)
+            # a catalog row's measured per-arm memory of a RESIDENT speed run (with the pinned prefix cache)
+            float(self.entry.get("speed_mem_gb") or 0.0),
             queue.mem_gb(
-            self.entry,
-            self.a.models_dir,
-            "speed_long" in self.stages
-            or "speed_ttft_long" in self.stages
-            or any(
-                ps.is_long(s) for s in ps.ctx_sizes(self.a.ctx, True)
-            ),  # the default 32K cell keeps the plain reservation: a 32K KV is a few GB, the long headroom is the 128K peak and would end the resident mode of every 27B A/B
-        ),
+                self.entry,
+                self.a.models_dir,
+                "speed_long" in self.stages
+                or "speed_ttft_long" in self.stages
+                or any(
+                    ps.is_long(s)
+                    for s in ps.ctx_sizes(self.a.ctx, True)
+                    # the default 32K cell keeps the plain reservation: a 32K KV is a few GB, the long headroom is the 128K peak and would end the resident mode of every 27B A/B
+                ),
+            ),
         )
 
     def stage_gspec_speed(self) -> dict:

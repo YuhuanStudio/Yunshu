@@ -123,9 +123,12 @@ class IdleMemory:
     def _run_releasers(self) -> None:
         with self._lock:
             for name in [
-                n for n, r in self._releasers.items() if not getattr(r, "alive", lambda: True)()
+                n
+                for n, r in self._releasers.items()
+                if not getattr(r, "alive", lambda: True)()
             ]:
-                del self._releasers[name]  # its engine was dropped without unregistering
+                # its engine was dropped without unregistering
+                del self._releasers[name]
                 self.released.pop(name, None)
             todo = list(self._releasers.items())
         for name, release in todo:

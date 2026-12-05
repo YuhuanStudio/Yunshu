@@ -7,8 +7,17 @@ from yunshu_verify.executors import _wire
 
 def _resp(rows):
     return _wire.spec_counts(
-        {"speculative": {"mode": "mtp", "drafted": sum(d for d, _ in rows), "accepted": rows[0][1],
-                         "per_depth": [{"position": i, "drafted": d, "accepted": a} for i, (d, a) in enumerate(rows)]}}
+        {
+            "speculative": {
+                "mode": "mtp",
+                "drafted": sum(d for d, _ in rows),
+                "accepted": rows[0][1],
+                "per_depth": [
+                    {"position": i, "drafted": d, "accepted": a}
+                    for i, (d, a) in enumerate(rows)
+                ],
+            }
+        }
     )
 
 
@@ -18,7 +27,10 @@ def test_spec_sum_adds_per_position():
 
 
 def test_cell_gate_and_line_show_depth():
-    items = {"a": _wire.spec_sum(_resp([(4, 3), (2, 1)])), "b": _wire.spec_sum(_resp([(5, 4), (3, 1)]))}
+    items = {
+        "a": _wire.spec_sum(_resp([(4, 3), (2, 1)])),
+        "b": _wire.spec_sum(_resp([(5, 4), (3, 1)])),
+    }
     fail, nums = ab.spec_cell_gate(items, spec_on=True)
     assert not fail
     assert nums["per_depth"] == [[0, 9, 7, 0.778], [1, 5, 2, 0.4]]
@@ -27,6 +39,14 @@ def test_cell_gate_and_line_show_depth():
 
 
 def test_response_without_depth_keeps_the_old_line():
-    items = {"a": _wire.spec_sum(_wire.spec_counts({"speculative": {"mode": "mtp", "drafted": 4, "accepted": 2}}))}
+    items = {
+        "a": _wire.spec_sum(
+            _wire.spec_counts(
+                {"speculative": {"mode": "mtp", "drafted": 4, "accepted": 2}}
+            )
+        )
+    }
     _, nums = ab.spec_cell_gate(items, spec_on=True)
-    assert "per_depth" not in nums and "by depth" not in ab.spec_en({"cand": {"c": {"p": nums}}})
+    assert "per_depth" not in nums and "by depth" not in ab.spec_en(
+        {"cand": {"c": {"p": nums}}}
+    )

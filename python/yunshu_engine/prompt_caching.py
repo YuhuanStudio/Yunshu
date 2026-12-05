@@ -191,7 +191,8 @@ def _tool_ends(prompt: str, tools: list[dict]) -> list[int | None]:
     ``str.find`` jumps between braces), and only successful decodes are revisited by later tools.
     """
     decoder = json.JSONDecoder()
-    parsed: list[tuple[int, object, int]] = []  # (start, object, length) of every JSON object
+    # (start, object, length) of every JSON object
+    parsed: list[tuple[int, object, int]] = []
     starts: list[int] = []
     scan = 0  # next offset to look for a '{' from
     ends: list[int | None] = []
@@ -375,9 +376,7 @@ def rendered_boundaries(
     marker_chars = {}
     occurrences = _marker_occurrences(marked_prompt, markers)
     positions = {m: (occ[0] if occ else -1) for m, occ in occurrences.items()}
-    placed = sorted(
-        (pos, len(m)) for m, pos in positions.items() if pos >= 0
-    )
+    placed = sorted((pos, len(m)) for m, pos in positions.items() if pos >= 0)
     placed_at = [pos for pos, _ in placed]
     placed_len = list(itertools.accumulate(size for _, size in placed))
     for marker, duration in markers.items():

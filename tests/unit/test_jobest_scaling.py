@@ -17,10 +17,26 @@ def _store(root, n):
         jobs = {}
         for k in range(3):
             key = f"identity.{k}"
-            jobs[key] = {"final": True, "complete": True, "gpu_s": 100.0 + k, "job": f"j{i}_{k}"}
-            (d / f"{key}.spec.json").write_text(json.dumps({"model": "m", "arms": [{"cells": ["a", "b"]}]}))
+            jobs[key] = {
+                "final": True,
+                "complete": True,
+                "gpu_s": 100.0 + k,
+                "job": f"j{i}_{k}",
+            }
+            (d / f"{key}.spec.json").write_text(
+                json.dumps({"model": "m", "arms": [{"cells": ["a", "b"]}]})
+            )
         (d / "state.json").write_text(json.dumps({"jobs": jobs}))
-        ev = [{"t": "session", "model": "m", "status": "done", "load_s": 20.0}, {"t": "cell", "model": "m", "status": "PASS", "cell_id": "a", "wall_s": 3.0}]
+        ev = [
+            {"t": "session", "model": "m", "status": "done", "load_s": 20.0},
+            {
+                "t": "cell",
+                "model": "m",
+                "status": "PASS",
+                "cell_id": "a",
+                "wall_s": 3.0,
+            },
+        ]
         (d / "x.events.jsonl").write_text("\n".join(json.dumps(e) for e in ev))
 
 
@@ -28,7 +44,8 @@ def _store(root, n):
 def test_repeated_asks_read_no_files(tmp_path, monkeypatch, n):
     getattr(jobest, "_cache", {}).clear()
     _store(tmp_path, n)
-    old = time.time() - 3600  # files younger than the timestamp granularity are deliberately not cached
+    # files younger than the timestamp granularity are deliberately not cached
+    old = time.time() - 3600
     for f in tmp_path.rglob("*"):
         if f.is_file():
             os.utime(f, (old, old))
@@ -40,16 +57,24 @@ def test_repeated_asks_read_no_files(tmp_path, monkeypatch, n):
         return real(self, *a, **k)
 
     monkeypatch.setattr(pathlib.Path, "read_text", counting)
-    first = (jobest.job_history(tmp_path, "m", limit=10_000), jobest.history(tmp_path, "m", limit=10_000))
+    first = (
+        jobest.job_history(tmp_path, "m", limit=10_000),
+        jobest.history(tmp_path, "m", limit=10_000),
+    )
     assert len(first[0]) == 1 and len(first[1]["loads"]) == n
     reads[0] = 0
     for _ in range(5):  # five more jobs of the same run ask again
-        again = (jobest.job_history(tmp_path, "m", limit=10_000), jobest.history(tmp_path, "m", limit=10_000))
+        again = (
+            jobest.job_history(tmp_path, "m", limit=10_000),
+            jobest.history(tmp_path, "m", limit=10_000),
+        )
         assert again == first
     assert reads[0] == 0  # old: 5 * (4n + n) reads
     f = next((tmp_path / "ab").glob("run00000/state.json"))
     f.write_text(json.dumps({"jobs": {}}))  # a changed file is re-read
-    assert sum(len(v) for v in jobest.job_history(tmp_path, "m", limit=10_000).values()) == 3 * (n - 1)
+    assert sum(
+        len(v) for v in jobest.job_history(tmp_path, "m", limit=10_000).values()
+    ) == 3 * (n - 1)
 
 
 def test_a_same_size_rewrite_with_the_mtime_put_back_is_never_served_stale(tmp_path):

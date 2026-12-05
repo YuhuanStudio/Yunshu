@@ -24,7 +24,8 @@ def q(tmp_path, monkeypatch):
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module.gpuq_overrun, "budget_gb", lambda r: 1e9)  # the host's RAM must not decide a test
+    # the host's RAM must not decide a test
+    monkeypatch.setattr(module.gpuq_overrun, "budget_gb", lambda r: 1e9)
     # A private clock: patching sleep/monotonic on the shared time module would also patch other threads.
     module.time = types.SimpleNamespace(**vars(time))
     monkeypatch.setattr(module.gpuq_views, "time", types.SimpleNamespace(**vars(time)))
@@ -230,7 +231,13 @@ def test_label_reuse_preserves_all_previous_job_artifacts(q):
 def test_waiting_never_lifts_a_backlog_job(q, monkeypatch):
     now = 100_000.0
     monkeypatch.setattr(q.clock, "now", lambda: now)
-    old = dict(id="old", state="pending", priority=-1, submitted=now - 3 * q.gpuq_policy.AGE_S, env={})
+    old = dict(
+        id="old",
+        state="pending",
+        priority=-1,
+        submitted=now - 3 * q.gpuq_policy.AGE_S,
+        env={},
+    )
     fresh = dict(id="fresh", state="pending", priority=0, submitted=now - 5, env={})
     # No lift to p0: the bounded starvation admission (STARVE_S) is the only way a backlog job passes p0 work.
     assert q._eff_priority(old, now) == -1
@@ -242,7 +249,13 @@ def test_old_running_backlog_job_is_preempted_like_any_backlog_job(q, monkeypatc
     now = 100_000.0
     monkeypatch.setattr(q.clock, "now", lambda: now)
     old = dict(
-        id="old", state="running", priority=-1, submitted=now - 3 * q.gpuq_policy.AGE_S, started=now - 60, pid=1, env={}
+        id="old",
+        state="running",
+        priority=-1,
+        submitted=now - 3 * q.gpuq_policy.AGE_S,
+        started=now - 60,
+        pid=1,
+        env={},
     )
     q._write(q.paths.jobs / "old.json", old)
     q.submit(["true"], "interactive", 1, 0)
@@ -250,12 +263,14 @@ def test_old_running_backlog_job_is_preempted_like_any_backlog_job(q, monkeypatc
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     monkeypatch.setattr(q, "_execute", lambda *a, **k: None)
     q._priority_step(pauser, q.ServingGate(), now)
-    assert pauser.paused  # no aged slice: waiting earns a backlog job no guaranteed running time
+    # no aged slice: waiting earns a backlog job no guaranteed running time
+    assert pauser.paused
 
 
 def test_priority_caps_demote_secondary_labels(q):
     (q.paths.root / "priority_caps.json").write_text('{"bigmoe-": -2, "mm-": -9}')
-    t0 = time.time() - 60  # young: a job past STARVE_S would earn a starvation admission
+    # young: a job past STARVE_S would earn a starvation admission
+    t0 = time.time() - 60
     job(q, "a", label="bigmoe-quality", state="pending", priority=0, submitted=t0 + 1)
     job(q, "b", label="wide4-timing", state="pending", priority=0, submitted=t0 + 2)
     job(q, "c", label="mm-smoke", state="pending", priority=-9, submitted=t0 + 3)
@@ -434,7 +449,8 @@ def test_research_job_is_requeued_when_p0_work_does_not_fit(q, monkeypatch):
 def test_memory_need_learns_from_recent_peaks_of_the_same_workload(q, monkeypatch):
     now = 500_000.0
     monkeypatch.setattr(q.clock, "now", lambda: now)
-    q.gpuq_policy._LEARNED.update(t=-1e18)  # another test file may have filled the shared cache
+    # another test file may have filled the shared cache
+    q.gpuq_policy._LEARNED.update(t=-1e18)
     job(q, "a", label="wide7-probe-1", ended=now - 3600, peak_gb=49.0)
     job(
         q,
@@ -886,12 +902,37 @@ def test_sweep_group_never_signals_the_daemons_own_group(q):
 
 def test_a_requeued_verify_session_resumes_instead_of_restarting(q):
     """gpuq stopped 9 p-1 `yunshu_verify session` jobs 20-38 min in (196 GPU-min in 7 days); the copy re-ran every cell from zero."""
-    session = ["env", "PYTHONPATH=/x", "/v/bin/python3", "-m", "yunshu_verify", "session", "--model", "m", "--events", "/e.jsonl"]
+    session = [
+        "env",
+        "PYTHONPATH=/x",
+        "/v/bin/python3",
+        "-m",
+        "yunshu_verify",
+        "session",
+        "--model",
+        "m",
+        "--events",
+        "/e.jsonl",
+    ]
     low = job(q, "low", state="running", priority=-1, cmd=session)
-    plain = job(q, "plain", state="running", priority=-1, cmd=["python", "scripts/research/probe.py", "a"])
+    plain = job(
+        q,
+        "plain",
+        state="running",
+        priority=-1,
+        cmd=["python", "scripts/research/probe.py", "a"],
+    )
     clone = q._read(q.paths.jobs / f"{q._requeue(low, q.paths.jobs / 'low.json')}.json")
     assert clone["cmd"] == [*session, "--skip-done"]
-    other = q._read(q.paths.jobs / f"{q._requeue(plain, q.paths.jobs / 'plain.json')}.json")
-    assert other["cmd"] == ["python", "scripts/research/probe.py", "a"]  # only a verify session knows --skip-done
+    other = q._read(
+        q.paths.jobs / f"{q._requeue(plain, q.paths.jobs / 'plain.json')}.json"
+    )
+    # only a verify session knows --skip-done
+    assert other["cmd"] == ["python", "scripts/research/probe.py", "a"]
     again = job(q, "again", state="running", priority=-1, cmd=[*session, "--skip-done"])
-    assert q._read(q.paths.jobs / f"{q._requeue(again, q.paths.jobs / 'again.json')}.json")["cmd"].count("--skip-done") == 1
+    assert (
+        q._read(
+            q.paths.jobs / f"{q._requeue(again, q.paths.jobs / 'again.json')}.json"
+        )["cmd"].count("--skip-done")
+        == 1
+    )

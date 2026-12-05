@@ -14,7 +14,9 @@ from yunshu_engine.model_manager import ModelType, instantiate_engine
 def _config(tmp_path, model_type, name="m"):
     d = tmp_path / name
     d.mkdir()
-    (d / "config.json").write_text(json.dumps({"model_type": model_type, "architectures": ["X"]}))
+    (d / "config.json").write_text(
+        json.dumps({"model_type": model_type, "architectures": ["X"]})
+    )
     return str(d)
 
 

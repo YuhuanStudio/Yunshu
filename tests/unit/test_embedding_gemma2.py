@@ -300,4 +300,5 @@ def test_embedding_gemma2_has_no_bare_http_client():
     import pathlib
 
     src = pathlib.Path(eg.__file__).read_text()
-    assert "urllib.request" not in src and "urlopen" not in src  # source-scan: SSRF policy lives in netguard
+    # source-scan: SSRF policy lives in netguard
+    assert "urllib.request" not in src and "urlopen" not in src

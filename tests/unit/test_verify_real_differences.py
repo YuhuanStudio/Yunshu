@@ -17,7 +17,9 @@ def test_the_table_has_one_row_per_entry_and_matches_the_tests():
         assert row["owner"].strip(), key
         assert row["verdict"] in rd.VERDICTS, key
         for f in ("mechanism", "pin", "pin_kind", "names_entry"):
-            assert row[f] == now[key][f], f"{key}: {f} is {now[key][f]!r} now, table says {row[f]!r}"
+            assert row[f] == now[key][f], (
+                f"{key}: {f} is {now[key][f]!r} now, table says {row[f]!r}"
+            )
         assert (row["verdict"] == "real") == row["names_entry"], key
 
 

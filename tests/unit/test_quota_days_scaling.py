@@ -81,7 +81,9 @@ def test_archive_parse_is_cached_until_the_file_changes(tmp_path):
     assert led._archived() is not first and ("k", "2000-01-01") in led._archived()
 
 
-def test_a_crash_between_the_archive_append_and_the_main_write_does_not_double_count(tmp_path, monkeypatch):
+def test_a_crash_between_the_archive_append_and_the_main_write_does_not_double_count(
+    tmp_path, monkeypatch
+):
     led = QuotaLedger(tmp_path / "keys-usage.json", lambda: {"k"})
     led.ensure(["k"])
     old = _day(time.time() - 100 * 86400)
@@ -97,9 +99,17 @@ def test_a_crash_between_the_archive_append_and_the_main_write_does_not_double_c
     assert [r["requests"] for r in led.usage({"k": "key"}) if r["day"] == old] == [5]
     # the same crash seen by a restarted process: main still has the day, the archive has an uncommitted move
     (tmp_path / "keys-usage.json").write_text(
-        json.dumps({"version": 1, "last_move_id": 0, "keys": {"k": {"days": {old: {"requests": 5}}, "buckets": []}}})
+        json.dumps(
+            {
+                "version": 1,
+                "last_move_id": 0,
+                "keys": {"k": {"days": {old: {"requests": 5}}, "buckets": []}},
+            }
+        )
     )
-    (tmp_path / "keys-usage-days.jsonl").write_text(json.dumps({"key": "k", "day": old, "move": 1, "requests": 5}) + "\n")
+    (tmp_path / "keys-usage-days.jsonl").write_text(
+        json.dumps({"key": "k", "day": old, "move": 1, "requests": 5}) + "\n"
+    )
     led2 = QuotaLedger(tmp_path / "keys-usage.json", lambda: {"k"})
     assert [r["requests"] for r in led2.usage({"k": "key"}) if r["day"] == old] == [5]
     led2._dirty = True

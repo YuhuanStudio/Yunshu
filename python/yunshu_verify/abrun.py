@@ -310,7 +310,8 @@ def parse_kv(items: list | None) -> dict:
     return out
 
 
-WINDOW_MARGIN = 512  # tokens kept free under the window: the notes are fitted to a target within a few tokens (131100 for 131072), plus the chat template
+# tokens kept free under the window: the notes are fitted to a target within a few tokens (131100 for 131072), plus the chat template
+WINDOW_MARGIN = 512
 
 
 def model_window(model_dir: Path) -> int | None:
@@ -326,7 +327,8 @@ def model_window(model_dir: Path) -> int | None:
     return None
 
 
-FACT_TOKENS = 23  # tokens per note fact: the larger of the measured 14.6 (Qwen) and 23 (Flash-Next); a plan that drops too little is the cost this guards
+# tokens per note fact: the larger of the measured 14.6 (Qwen) and 23 (Flash-Next); a plan that drops too little is the cost this guards
+FACT_TOKENS = 23
 FOLLOWUP_TOKENS = 64  # the follow-up turn and the chat template around it
 
 
@@ -339,7 +341,9 @@ def composed_tokens(params: dict, size: int) -> int:
     return size + gen + history + WINDOW_MARGIN
 
 
-def window_overrides(model_dir: Path, cell_ids: list[str], overrides: dict | None = None) -> dict:
+def window_overrides(
+    model_dir: Path, cell_ids: list[str], overrides: dict | None = None
+) -> dict:
     """Cell overrides that drop the sized prompts that cannot fit the model's window, for EVERY kind of cell that builds a prompt: named ``prompts`` (decode
     long), ``tokens`` lists (cold TTFT, follow-up, prefix + tail, whatever ``--ctx`` rewrote: ``overrides`` are applied first) and ``facts`` lists, each judged by
     ``composed_tokens``. The smallest size is kept so a cell never loses all of them (an unfit smallest size is the cell's own error at run time). {} when the
@@ -356,15 +360,23 @@ def window_overrides(model_dir: Path, cell_ids: list[str], overrides: dict | Non
         p = {**c.params, **(overrides or {}).get(cid, {})}
         prompts = p.get("prompts") or []
         if prompts and all("tokens" in k for k in prompts):
-            keep = [k for k in prompts if composed_tokens(p, int(k["tokens"])) <= window]
+            keep = [
+                k for k in prompts if composed_tokens(p, int(k["tokens"])) <= window
+            ]
             if len(keep) < len(prompts):
-                out[cid] = {"prompts": keep or [min(prompts, key=lambda k: int(k["tokens"]))]}
+                out[cid] = {
+                    "prompts": keep or [min(prompts, key=lambda k: int(k["tokens"]))]
+                }
         elif isinstance(p.get("tokens"), list) and p["tokens"]:
             keep_t = [t for t in p["tokens"] if composed_tokens(p, int(t)) <= window]
             if len(keep_t) < len(p["tokens"]):
                 out[cid] = {"tokens": keep_t or [min(p["tokens"])]}
         elif isinstance(p.get("facts"), list) and p["facts"]:
-            keep_f = [f for f in p["facts"] if composed_tokens(p, int(f) * FACT_TOKENS) <= window]
+            keep_f = [
+                f
+                for f in p["facts"]
+                if composed_tokens(p, int(f) * FACT_TOKENS) <= window
+            ]
             if len(keep_f) < len(p["facts"]):
                 out[cid] = {"facts": keep_f or [min(p["facts"])]}
     return out
@@ -524,7 +536,8 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                     "load_s": round(load_s, 2),
                     "log_matches": matches,
                     "kernel_fallbacks": fallbacks,
-                    "layer_declared": "Layer blocks (" in text,  # a tree before MODM P0 declares none
+                    # a tree before MODM P0 declares none
+                    "layer_declared": "Layer blocks (" in text,
                     "hostmem": ctx.notes.get("hostmem", []),
                 }
             )
@@ -631,7 +644,9 @@ def ab_args(**kw):
 def reject(msg: str) -> int:
     """A submission refused before any gpuq job: the reason, then a last REJECTED line (ab.log of such a run must end with it) and exit 2."""
     print(f"yunshu-verify ab: {msg}", file=sys.stderr, flush=True)
-    print(f"REJECTED: nothing was submitted to gpuq ({msg})", file=sys.stderr, flush=True)
+    print(
+        f"REJECTED: nothing was submitted to gpuq ({msg})", file=sys.stderr, flush=True
+    )
     return 2
 
 
@@ -677,7 +692,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         )
         self.rounds_state: dict[
             int, dict
-        ] = {}  # round -> {"timing": events | None, "capture": events | None, "capture_dir", "reasons": [...]}
+            # round -> {"timing": events | None, "capture": events | None, "capture_dir", "reasons": [...]}
+        ] = {}
 
     # -- setup
     def setup(self) -> int | None:
@@ -733,13 +749,15 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             self.model_dir = resolve_model_dir(self.entry, dirs)
             self.lane = "m5"
             want = getattr(a, "device", "m5")
-            if want in ("m3", "auto"):  # the helper Mac runs the correctness stages of an allowlisted tiny checkpoint (abm3)
+            # the helper Mac runs the correctness stages of an allowlisted tiny checkpoint (abm3)
+            if want in ("m3", "auto"):
                 from . import abm3
 
                 why = abm3.refusal(self.entry, self.stages, a, self.base, self.cand)
                 if why is None:
                     self.lane = "m3"
-                    a.no_ref_cache = a.no_base_reuse = True  # a base capture from the helper is never reused for the M5, or the other way round
+                    # a base capture from the helper is never reused for the M5, or the other way round
+                    a.no_ref_cache = a.no_base_reuse = True
                 elif want == "m3":
                     raise ValueError(f"--device m3: {why}")
         except (ValueError, KeyError, FileNotFoundError, InfraError) as e:
@@ -810,8 +828,12 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         if rj.exists() or not argv:
             return
         pins = {
-            "--base": self.base.commit if not Path(self.a.base).is_dir() else str(self.base.path),
-            "--cand": self.cand.commit if not Path(self.a.cand).is_dir() else str(self.cand.path),
+            "--base": self.base.commit
+            if not Path(self.a.base).is_dir()
+            else str(self.base.path),
+            "--cand": self.cand.commit
+            if not Path(self.a.cand).is_dir()
+            else str(self.cand.path),
         }
         rj.write_text(json.dumps(pin_args([x for x in argv if x != "--detach"], pins)))
 
@@ -965,7 +987,9 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             j.state == "timeout"
             and not force_long
             and not queue.complete(evs)
-            and (float(j.d.get("timeout_s") or 1e9) <= 600 or rec.get("timeout_learned"))
+            and (
+                float(j.d.get("timeout_s") or 1e9) <= 600 or rec.get("timeout_learned")
+            )
         ):
             # the queue killed a job at its declared timeout (short lane, or a p95-learned one that a genuinely slower candidate overruns): that
             # is the estimate being wrong, not a failed verdict; the resubmit declares the fixed estimate so a slow candidate gets its speed verdict
@@ -1010,7 +1034,12 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             "log_dir": str(d / "logs"),
         }
         ctx_cells = round_cell_overrides(self.a.ctx)
-        spec["cells"] = {**ctx_cells, **window_overrides(self.model_dir, [c for r in arms for c in r["cells"]], ctx_cells)}
+        spec["cells"] = {
+            **ctx_cells,
+            **window_overrides(
+                self.model_dir, [c for r in arms for c in r["cells"]], ctx_cells
+            ),
+        }
         spec["shape"] = self.job_shape()
         return spec
 
@@ -1021,7 +1050,9 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         d = self.dir
         spec = self.job_spec(key, arms, rnd)
         (d / "captures" / key).mkdir(parents=True, exist_ok=True)
-        self.log(f"{key}: helper Mac (m3run), arms {', '.join(r['name'] for r in arms)}")
+        self.log(
+            f"{key}: helper Mac (m3run), arms {', '.join(r['name'] for r in arms)}"
+        )
         complete, rc, wall = abm3.run(
             self.entry, spec, self.base.commit, self.cand.commit, d, events, d / "captures" / key,
             queue.TREE, self.a.models_dir, key, log=self.log,
@@ -1059,7 +1090,11 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
 
     def job_shape(self) -> dict:
         """What besides the cell list sets a timing job's length: ctx overrides, long pairs and rounds (stored in the job spec)."""
-        return {"ctx": self.a.ctx, "long_pairs": getattr(self.a, "long_pairs", 0) or 0, "rounds": self.rounds}
+        return {
+            "ctx": self.a.ctx,
+            "long_pairs": getattr(self.a, "long_pairs", 0) or 0,
+            "rounds": self.rounds,
+        }
 
     def job_timeout_min(
         self, arms: list[dict], timing: bool, fixed_min: float, spec_cells=None
@@ -1069,17 +1104,27 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         from . import jobest
 
         if timing:
-            try:  # a timing job declares what the same job shape (model, cells, arms) really took, not the fixed 1.5x guess
+            # a timing job declares what the same job shape (model, cells, arms) really took, not the fixed 1.5x guess
+            try:
                 shape = self.job_shape()
                 hit = jobest.whole_job_timeout_min(
                     [list(r["cells"]) for r in arms],
-                    jobest.job_history(self.dir.parent.parent, str(self.entry["id"]), timing=True, shaped=True),
+                    jobest.job_history(
+                        self.dir.parent.parent,
+                        str(self.entry["id"]),
+                        timing=True,
+                        shaped=True,
+                    ),
                     fixed_min,
                     shape,
                 )
             except Exception:  # an unreadable store is no history
                 hit = None
-            return (hit[0], "timing job, " + hit[1]) if hit else (fixed_min, "timing job: fixed estimate")
+            return (
+                (hit[0], "timing job, " + hit[1])
+                if hit
+                else (fixed_min, "timing job: fixed estimate")
+            )
 
         try:
             whole = jobest.whole_job_timeout_min(
@@ -1108,7 +1153,10 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         base = queue.mem_gb(self.entry, self.a.models_dir, self.long_ctx)
         try:
             peaks = jobest.peak_history(
-                self.dir.parent.parent, self.gq.jobs_dir, str(self.entry["id"]), timing=timing
+                self.dir.parent.parent,
+                self.gq.jobs_dir,
+                str(self.entry["id"]),
+                timing=timing,
             )
         except Exception:  # an unreadable store or queue dir is no history
             return base, "history unreadable: catalog reservation"
@@ -1129,7 +1177,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         )
         planned = arms
         ref = self.ref_hit(arms) if rnd == 0 and tag == "a" else None
-        if ref:  # the base's deterministic captures are a cached reference: this A/B loads the candidate only
+        # the base's deterministic captures are a cached reference: this A/B loads the candidate only
+        if ref:
             arms = [r for r in arms if r["name"] != "base"]
             self.log(f"reference cache hit: the base arm is not run ({ref['key']})")
         reuse = self.reuse_lookup(arms, rnd) if tag == "a" and not ref else None
@@ -1146,7 +1195,12 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                     f"base reused from {rec.get('label')} / {rec.get('run_id')} ({basereuse.age_text(rec)}): round {rnd} cell {c} not run"
                 )
             self.reused.extend(
-                {"cell": c, "round": rnd, "from": rec.get("run_id"), "label": rec.get("label")}
+                {
+                    "cell": c,
+                    "round": rnd,
+                    "from": rec.get("run_id"),
+                    "label": rec.get("label"),
+                }
                 for c, rec in sorted(reuse["cells"].items())
             )
             if not arms:  # every cell of the round came from the store
@@ -1300,12 +1354,17 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                     "base": self.base.commit,
                 },
             )
-        except Exception as exc:  # a read-only or absent cache disk costs a load next time, nothing else
+        # a read-only or absent cache disk costs a load next time, nothing else
+        except Exception as exc:
             self.log(f"reference cache not written: {exc}")
 
     # -- base reuse (basereuse.py): per cell of the base arm, stored by fingerprint, timing cells valid for a window
     def reuse_on(self) -> bool:
-        return not getattr(self.a, "no_base_reuse", True) and not self.base.dirty and self.tool_id() is not None
+        return (
+            not getattr(self.a, "no_base_reuse", True)
+            and not self.base.dirty
+            and self.tool_id() is not None
+        )
 
     def reuse_root(self) -> Path:
         return Path(getattr(self.a, "base_reuse_dir", None) or basereuse.ROOT)
@@ -1321,7 +1380,9 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         if not hasattr(self, "_tool_id"):
             self._tool_id = refcache.tree_id(queue.TREE or REPO_ROOT)
             if self._tool_id is None and not getattr(self.a, "no_base_reuse", True):
-                self.log("base reuse is off: the verify tool tree has uncommitted changes or is not a git checkout (run from a committed tree / the queue snapshot)")
+                self.log(
+                    "base reuse is off: the verify tool tree has uncommitted changes or is not a git checkout (run from a committed tree / the queue snapshot)"
+                )
         return cast("str | None", self._tool_id)
 
     def reuse_key(self, cell: str, rnd: int) -> str:
@@ -1333,7 +1394,15 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             {
                 "params": spec.params,
                 # everything that decides the cell's result besides the params: its executor, level, env, target, timing flag, where-filters
-                "cell": [spec.kind, spec.level, spec.env, spec.target, spec.timing, spec.where, spec.where_not],
+                "cell": [
+                    spec.kind,
+                    spec.level,
+                    spec.env,
+                    spec.target,
+                    spec.timing,
+                    spec.where,
+                    spec.where_not,
+                ],
                 "ctx": round_cell_overrides(self.a.ctx).get(cell),
                 "rounds": self.rounds if timing else None,
             },
@@ -1343,7 +1412,9 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         settings = {k: str(v) for k, v in {**self.env, **self.base_env}.items()}
         return basereuse.cell_key(
             model_identity=abkld.checkpoint_identity(self.model_dir),
-            tree=(refcache.tree_id(self.base.path) or self.base.commit) + "+tool:" + str(self.tool_id()),
+            tree=(refcache.tree_id(self.base.path) or self.base.commit)
+            + "+tool:"
+            + str(self.tool_id()),
             device=refcache.device_exact(),
             runtime=refcache.runtime_id(self.base.python),
             cell=cell,
@@ -1361,17 +1432,32 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         caps: dict[str, Any] = {}
         for c in row["cells"]:
             try:
-                rec = cast("dict[str, Any]", basereuse.lookup(self.reuse_root(), self.reuse_key(c, rnd)))
+                rec = cast(
+                    "dict[str, Any]",
+                    basereuse.lookup(self.reuse_root(), self.reuse_key(c, rnd)),
+                )
             except Exception:  # an unreadable store is a miss, never an error
                 continue
-            if basereuse.valid(rec, c, self.is_timing(c), time.time(), self.reuse_window_s()):
+            if basereuse.valid(
+                rec, c, self.is_timing(c), time.time(), self.reuse_window_s()
+            ):
                 cells[c] = rec
                 events += [e for e in rec["events"] if e.get("t") != "arm"]
-                arm_evs.update({json.dumps(e, sort_keys=True): e for e in rec["events"] if e.get("t") == "arm"})
+                arm_evs.update(
+                    {
+                        json.dumps(e, sort_keys=True): e
+                        for e in rec["events"]
+                        if e.get("t") == "arm"
+                    }
+                )
                 caps.update(rec.get("captures") or {})
         if not cells:
             return None
-        return {"cells": cells, "events": events + list(arm_evs.values()), "captures": caps}
+        return {
+            "cells": cells,
+            "events": events + list(arm_evs.values()),
+            "captures": caps,
+        }
 
     @staticmethod
     def write_captures(capture_dir: str, caps: dict) -> None:
@@ -1389,7 +1475,9 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         if st["capture"] is None:
             st["capture"], st["capture_dir"] = reuse["events"], cd
 
-    def reuse_store(self, arms: list[dict], evs: list[dict], capture_dir: str, rnd: int) -> None:
+    def reuse_store(
+        self, arms: list[dict], evs: list[dict], capture_dir: str, rnd: int
+    ) -> None:
         """Keep every base cell of a clean finished job that passed."""
         row = next((r for r in arms if r["name"] == "base"), None)
         if not row or not self.reuse_on():
@@ -1405,9 +1493,19 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 refcache.put(
                     self.reuse_root(),
                     self.reuse_key(c, rnd),
-                    {"cell": c, "events": got, "captures": caps, "label": self.a.label, "run_id": self.run_id, "base": self.base.commit, "round": rnd, "model": str(self.entry["id"])},
+                    {
+                        "cell": c,
+                        "events": got,
+                        "captures": caps,
+                        "label": self.a.label,
+                        "run_id": self.run_id,
+                        "base": self.base.commit,
+                        "round": rnd,
+                        "model": str(self.entry["id"]),
+                    },
                 )
-            except Exception as exc:  # a read-only store costs a rerun next time, nothing else
+            # a read-only store costs a rerun next time, nothing else
+            except Exception as exc:
                 self.log(f"base result not stored: {exc}")
                 return
 
@@ -1437,7 +1535,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         except Exception as e:  # noqa: BLE001 - the tool's own bug is an infra error, never a pass
             infra = f"{type(e).__name__}: {e}\n{traceback.format_exc()[-800:]}"
         verdict, code = ab.overall(stages, self.stages, infra, cancelled)
-        if verdict == "INFRA_ERROR" and not infra:  # an INFRA run always carries its cause (10 of 61 in 7 days had none)
+        # an INFRA run always carries its cause (10 of 61 in 7 days had none)
+        if verdict == "INFRA_ERROR" and not infra:
             infra = ab.infra_cause(stages, self.stages)
         ld = self.layerdiff_on_failure(stages) if not infra else None
         v = {
@@ -1547,23 +1646,38 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 and self.rounds_state.get(0, {}).get("capture") is None
                 and capture_stages(main)
             ):
-                break  # no capture evidence at all: the later rounds cannot rescue the comparison
-            if rnd == 0 and engagement.perf_stages(main) and getattr(self.a, "engaged", None) and not getattr(self.a, "engaged_stage", None):  # --engaged-stage: the stage's own log is judged after it runs
+                # no capture evidence at all: the later rounds cannot rescue the comparison
+                break
+            # --engaged-stage: the stage's own log is judged after it runs
+            if (
+                rnd == 0
+                and engagement.perf_stages(main)
+                and getattr(self.a, "engaged", None)
+                and not getattr(self.a, "engaged_stage", None)
+            ):
                 # canary time: the candidate's own server log of the first arm session says whether the path under test ran; a
                 # timing round on a path that never engaged is hours of GPU for an INCONCLUSIVE (VERIFY-ROWS: both arms mtp, change DFlash-only)
                 refused = self.engagement_failures(need_arm=True)
                 if refused:
                     self.engagement_refused = refused
-                    self.log("engagement refused before any timing round: " + "; ".join(refused))
+                    self.log(
+                        "engagement refused before any timing round: "
+                        + "; ".join(refused)
+                    )
                     break
         for s in diag:
             self.diagnostic(s)
         self.next_round = max(self.next_round, n_rounds)
         out = []
-        for s in self.stages:  # M24: what each stage cost (wall seconds and the queue's GPU seconds), so a verdict's minutes can be attributed
+        # M24: what each stage cost (wall seconds and the queue's GPU seconds), so a verdict's minutes can be attributed
+        for s in self.stages:
             t0, g0 = time.time(), self.gpu_s
-            if s in engagement.PERF_STAGES and getattr(self, "engagement_refused", None):
-                r = self.stage_result(s, list(self.engagement_refused), [], {"engagement_refused": True})
+            if s in engagement.PERF_STAGES and getattr(
+                self, "engagement_refused", None
+            ):
+                r = self.stage_result(
+                    s, list(self.engagement_refused), [], {"engagement_refused": True}
+                )
             else:
                 r = self.not_run_is_inconclusive(s, getattr(self, "stage_" + s)())
             r["wall_s"], r["gpu_s"] = (
@@ -1703,7 +1817,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         rid = self.run_id
         from .store import runs as run_tables
 
-        try:  # the normalized record (run, stages, every metric with its interval, the environment it ran in)
+        # the normalized record (run, stages, every metric with its interval, the environment it ran in)
+        try:
             run_tables.ingest_ab(
                 store.db,
                 {**v, "run_id": rid},
@@ -1782,7 +1897,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 else []
             ):
                 if "delta_pct" not in r:
-                    continue  # a memory row carries GiB, not percent: it is in the cell's evidence
+                    # a memory row carries GiB, not percent: it is in the cell's evidence
+                    continue
                 for suffix, val, unit in (
                     ("delta_pct", r["delta_pct"], "%"),
                     ("noise_pct", r["noise_pct"], "%"),

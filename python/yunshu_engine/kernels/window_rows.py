@@ -50,8 +50,10 @@ from .patching import PatchSet
 MAX_ROWS = 8
 _PATCHES = (
     PatchSet()
-)  # every upstream attribute install() rebinds (sdpa, RotatingKVCache); uninstall() restores them
-_SWAPS = ClassSwaps()  # the modules mark() swapped to an owning subclass; uninstall() puts their own class back
+    # every upstream attribute install() rebinds (sdpa, RotatingKVCache); uninstall() restores them
+)
+# the modules mark() swapped to an owning subclass; uninstall() puts their own class back
+_SWAPS = ClassSwaps()
 _CLASSES: dict[tuple[type, type], type] = {}
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
@@ -114,7 +116,9 @@ class _QuantizedLinearRows:
     OWNED_BY = "kernels.window_rows"
 
     def __call__(self, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x, lambda: _routed(self, x, False))  # type: ignore[attr-defined]
+        shared = row_lockstep.intercept(
+            self, self.weight, x, lambda: _routed(self, x, False)
+        )  # type: ignore[attr-defined]
         if shared is not None:
             return shared
         if _routed(self, x, False):
@@ -128,7 +132,9 @@ class _LinearRows:
     OWNED_BY = "kernels.window_rows"
 
     def __call__(self, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x, lambda: _routed(self, x, False))  # type: ignore[attr-defined]
+        shared = row_lockstep.intercept(
+            self, self.weight, x, lambda: _routed(self, x, False)
+        )  # type: ignore[attr-defined]
         if shared is not None:
             return shared
         if _routed(self, x, False):
@@ -143,7 +149,9 @@ class _QuantizedEmbeddingRows:
 
     def as_linear(self, x: mx.array) -> mx.array:
         if _routed(self, x, True):
-            return get_quantized_linear()(_head_view(self, nn.QuantizedEmbedding.as_linear), x)  # type: ignore[arg-type]
+            return get_quantized_linear()(
+                _head_view(self, nn.QuantizedEmbedding.as_linear), x
+            )  # type: ignore[arg-type]
         return super().as_linear(x)  # type: ignore[misc, no-any-return]
 
 
@@ -153,7 +161,9 @@ class _EmbeddingRows:
     OWNED_BY = "kernels.window_rows"
 
     def as_linear(self, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(self, self.weight, x, lambda: _routed(self, x, True))  # type: ignore[attr-defined]
+        shared = row_lockstep.intercept(
+            self, self.weight, x, lambda: _routed(self, x, True)
+        )  # type: ignore[attr-defined]
         if shared is not None:
             return shared
         if _routed(self, x, True):
@@ -166,7 +176,9 @@ class _SwitchRows:
 
     OWNED_BY = "kernels.window_rows"
 
-    def __call__(self, x: mx.array, indices: mx.array, sorted_indices: bool = False) -> mx.array:
+    def __call__(
+        self, x: mx.array, indices: mx.array, sorted_indices: bool = False
+    ) -> mx.array:
         shared = row_lockstep.intercept_switch(self, x, indices, sorted_indices)
         if shared is not None:
             return shared
@@ -414,4 +426,6 @@ def uninstall() -> None:
     _STATE["installed"] = False
 
 
-install_registry.register("kernels.window_rows", uninstall, patches=_PATCHES, active=_SWAPS.active)
+install_registry.register(
+    "kernels.window_rows", uninstall, patches=_PATCHES, active=_SWAPS.active
+)

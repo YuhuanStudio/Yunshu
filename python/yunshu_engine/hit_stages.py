@@ -21,7 +21,21 @@ import time
 logger = logging.getLogger(__name__)
 
 _REC: dict | None = None
-_NAMES = ("standing", "vocab", "add", "lookup", "plan", "boundaries", "hash", "window", "flush", "build", "admit", "salt", "tail")
+_NAMES = (
+    "standing",
+    "vocab",
+    "add",
+    "lookup",
+    "plan",
+    "boundaries",
+    "hash",
+    "window",
+    "flush",
+    "build",
+    "admit",
+    "salt",
+    "tail",
+)
 
 
 def begin(owner: int | None = None) -> None:
@@ -60,7 +74,9 @@ def mark(name: str) -> None:
         rec["marks"][name] = time.perf_counter()
 
 
-def finish(ids: int, hit: int, emit_s: float, owner: int | None = None) -> dict[str, float] | None:
+def finish(
+    ids: int, hit: int, emit_s: float, owner: int | None = None
+) -> dict[str, float] | None:
     """Log and clear the record (first token handed out). Returns every stage in ms (whatever ``add`` /
     ``stage`` measured, plus wait_first, emit, other, total) for the request's stats; None when no record."""
     global _REC
@@ -73,7 +89,9 @@ def finish(ids: int, hit: int, emit_s: float, owner: int | None = None) -> dict[
     wait = now - emit_s - rec["marks"]["add_end"] if "add_end" in rec["marks"] else 0.0
     listed = sum(rec.get(k, 0.0) for k in ("standing", "vocab", "add")) + wait + emit_s
     stages = {
-        k: round(v * 1e3, 3) for k, v in rec.items() if k not in ("t0", "owner", "marks")
+        k: round(v * 1e3, 3)
+        for k, v in rec.items()
+        if k not in ("t0", "owner", "marks")
     }
     stages.update(
         wait_first=round(wait * 1e3, 3),

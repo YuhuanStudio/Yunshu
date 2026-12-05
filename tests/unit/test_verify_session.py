@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import runner, serverlaunch, session, target  # noqa: E402
 from yunshu_verify.spec import Cell, parse_cell  # noqa: E402
 
-READY_S = 240.0  # an upper bound for a hang only: wait_ready returns the moment /health/ready answers and fails at once when the process exits or reports a load error, so a loaded host (full M3 run) is waited out, not failed after a fixed 20 s
+# an upper bound for a hang only: wait_ready returns the moment /health/ready answers and fails at once when the process exits or reports a load error, so a loaded host (full M3 run) is waited out, not failed after a fixed 20 s
+READY_S = 240.0
 
 SERVER = textwrap.dedent(
     """
@@ -415,7 +416,9 @@ def test_ready_answer_of_another_servers_port_is_not_our_readiness(
         deadline = time.monotonic() + 20
         while True:  # the winner listens
             try:
-                if target.listener_pids(winner.port, target.process_tree(winner.proc.pid)):
+                if target.listener_pids(
+                    winner.port, target.process_tree(winner.proc.pid)
+                ):
                     break
             except Exception:  # noqa: BLE001
                 pass
@@ -437,9 +440,7 @@ def test_ready_answer_of_another_servers_port_is_not_our_readiness(
             assert (
                 elapsed >= 0.4
             )  # its own stand-in's delay, not the winner's instant answer
-            assert target.listener_pids(
-                loser.port, target.process_tree(loser.proc.pid)
-            )
+            assert target.listener_pids(loser.port, target.process_tree(loser.proc.pid))
         finally:
             loser.stop()
     finally:
@@ -523,16 +524,26 @@ def _session_exit(tmp_path, monkeypatch, statuses):
             emit({"t": "cell", "cell_id": f"c{i}", "status": st, "reasons": []})
 
     monkeypatch.setattr(session, "run_model", fake_run_model)
-    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m", "traits": ["chat"]})
+    monkeypatch.setattr(
+        session, "catalog_entry", lambda m: {"id": "m", "traits": ["chat"]}
+    )
     monkeypatch.setattr(cli_run, "_items_provider", lambda: lambda cell: [])
     a = types.SimpleNamespace(
-        model="m", record_golden=False, tier=None, only=[], skip_done=False,
-        events=str(tmp_path / "ev.jsonl"), run_id="r", models_dir=None,
+        model="m",
+        record_golden=False,
+        tier=None,
+        only=[],
+        skip_done=False,
+        events=str(tmp_path / "ev.jsonl"),
+        run_id="r",
+        models_dir=None,
     )
     return cli.cmd_session(a), _event_rows(tmp_path / "ev.jsonl")[-1]
 
 
-def test_a_session_with_a_fail_or_inconclusive_cell_does_not_exit_zero(tmp_path, monkeypatch):
+def test_a_session_with_a_fail_or_inconclusive_cell_does_not_exit_zero(
+    tmp_path, monkeypatch
+):
     """2026-11-28: vrest-seed-gemma was gpuq 'done rc=0' while its only cell was INCONCLUSIVE."""
     assert _session_exit(tmp_path, monkeypatch, ["PASS", "N/A"])[0] == 0
     rc, last = _session_exit(tmp_path, monkeypatch, ["PASS", "INCONCLUSIVE"])
@@ -541,7 +552,9 @@ def test_a_session_with_a_fail_or_inconclusive_cell_does_not_exit_zero(tmp_path,
     assert _session_exit(tmp_path, monkeypatch, ["FAIL", "NOT_RUN"])[0] == 3
 
 
-def test_an_m3_session_whose_cell_failed_is_a_verdict_not_an_infra_run(tmp_path, monkeypatch):
+def test_an_m3_session_whose_cell_failed_is_a_verdict_not_an_infra_run(
+    tmp_path, monkeypatch
+):
     """cmd_session now exits 1 / 4 for a FAIL / INCONCLUSIVE cell; the M3 lane must not read that exit as a broken session."""
     import types
 
@@ -550,17 +563,46 @@ def test_an_m3_session_whose_cell_failed_is_a_verdict_not_an_infra_run(tmp_path,
     for rc, cell_status in ((1, "FAIL"), (4, "INCONCLUSIVE"), (3, "NOT_RUN")):
         seen = {}
 
-        def fake_run_on_m3(entry, run_id, tier, only, emit, *a, rc=rc, cell_status=cell_status, **k):
-            emit({"t": "cell", "cell_id": "c", "status": cell_status, "reasons": [], "run_id": run_id})
+        def fake_run_on_m3(
+            entry, run_id, tier, only, emit, *a, rc=rc, cell_status=cell_status, **k
+        ):
+            emit(
+                {
+                    "t": "cell",
+                    "cell_id": "c",
+                    "status": cell_status,
+                    "reasons": [],
+                    "run_id": run_id,
+                }
+            )
             emit({"t": "complete", "complete": True, "run_id": run_id})
             return rc
 
         monkeypatch.setattr(m3, "run_on_m3", fake_run_on_m3)
-        monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m", "traits": [], "devices": ["m3"]})
-        monkeypatch.setattr(cli_run, "_finish", lambda store, run_id, started, cells, sessions, failed, *a, seen=seen, **k: seen.update(failed=failed) or 0)
+        monkeypatch.setattr(
+            session,
+            "catalog_entry",
+            lambda m: {"id": "m", "traits": [], "devices": ["m3"]},
+        )
+        monkeypatch.setattr(
+            cli_run,
+            "_finish",
+            lambda store, run_id, started, cells, sessions, failed, *a, seen=seen, **k: (
+                seen.update(failed=failed) or 0
+            ),
+        )
         monkeypatch.setattr(m3, "preflight", lambda *a, **k: None)
         monkeypatch.setattr(cli_run.cov, "load_specs", lambda: [])
         monkeypatch.setattr(cli_run.manifest, "build", lambda: [])
-        a = types.SimpleNamespace(model="m", device="m3", tier=None, only=[], results=str(tmp_path / f"r{rc}"), models_dir=None, no_lock=False, cost=None)
+        a = types.SimpleNamespace(
+            model="m",
+            device="m3",
+            tier=None,
+            only=[],
+            results=str(tmp_path / f"r{rc}"),
+            models_dir=None,
+            no_lock=False,
+            cost=None,
+        )
         cli_run.cmd_run(a)
         assert seen["failed"] is (rc == 3), (rc, seen)

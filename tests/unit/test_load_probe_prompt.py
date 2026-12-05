@@ -9,7 +9,9 @@ from yunshu_engine.engine import Engine
 
 
 class Tok:
-    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=False):
+    def apply_chat_template(
+        self, messages, tokenize=False, add_generation_prompt=False
+    ):
         return "<s>user\nHello<e>\n<s>assistant\n"
 
     def encode(self, text, add_special_tokens=False):
@@ -43,7 +45,10 @@ def test_a_fallback_a_real_request_takes_after_the_probe_still_counts_and_logs_f
     with fallbacks.untraced():
         fallbacks.record("qwen4_gdn_prework", "the probe's own call")
     assert fallbacks.counts() == {}
-    assert fallbacks.record("qwen4_gdn_prework", "a real request") is True  # first of its kind again: logged
-    assert fallbacks.counts() == {"qwen4_gdn_prework": {"count": 1, "first": "a real request"}}
+    # first of its kind again: logged
+    assert fallbacks.record("qwen4_gdn_prework", "a real request") is True
+    assert fallbacks.counts() == {
+        "qwen4_gdn_prework": {"count": 1, "first": "a real request"}
+    }
     fallbacks.record("qwen4_gdn_prework", "another")
     assert fallbacks.counts()["qwen4_gdn_prework"]["count"] == 2

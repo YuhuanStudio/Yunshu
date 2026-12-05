@@ -439,7 +439,9 @@ def test_dflash_lane_runs_on_cpu_and_spec_on_equals_off():
     lane_dir = build_qwen35_dir(
         session_dir("qwen35-lane"), dtype=mx.bfloat16, lane_shape=True
     )
-    drafter = build_dflash2_dir(session_dir("dflash2"), target=qwen35_config(lane_shape=True))
+    drafter = build_dflash2_dir(
+        session_dir("dflash2"), target=qwen35_config(lane_shape=True)
+    )
     on, off = _spec_on_off(
         lane_dir,
         {"YUNSHU_DRAFT": str(drafter), "YUNSHU_DRAFT_BITS": 0},

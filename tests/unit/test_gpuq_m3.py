@@ -147,7 +147,8 @@ def test_transport_interrupt_kills_owned_process(queue, monkeypatch, reason):
     import gpuq_remote
     from gpuq_remote import InterruptedError, Remote
 
-    monkeypatch.setattr(gpuq_remote, "LOCK_WAIT_S", 0)  # the local hard bound is timeout_s + the lock queue
+    # the local hard bound is timeout_s + the lock queue
+    monkeypatch.setattr(gpuq_remote, "LOCK_WAIT_S", 0)
     job = dict(
         id="interrupt",
         env={},
@@ -373,7 +374,14 @@ def test_remote_collect_stamps_only_files_the_job_brought_back(
     tfb.mkdir(parents=True)
     (tfb / "config.json").write_text('{"model_type": "x"}\n')
     (tfb / "model.safetensors.index.json").write_text('{"weight_map": {}}\n')
-    cell = build / "verify" / "runs" / "r" / "cells" / "round_profile.cand-c1024-gaps.a1.jsonl"
+    cell = (
+        build
+        / "verify"
+        / "runs"
+        / "r"
+        / "cells"
+        / "round_profile.cand-c1024-gaps.a1.jsonl"
+    )
     monkeypatch.setattr(gpuq_remote, "BUILD", str(build))
     job = dict(
         id="prof",
@@ -400,7 +408,8 @@ def test_remote_collect_stamps_only_files_the_job_brought_back(
     monkeypatch.setattr(Remote, "sync", sync)
     queue._write(queue.paths.jobs / "prof.json", job)
     kept = {
-        n: (tfb / n).read_bytes() for n in ("config.json", "model.safetensors.index.json")
+        n: (tfb / n).read_bytes()
+        for n in ("config.json", "model.safetensors.index.json")
     }
     with (queue.paths.logs / "prof.log").open("w") as log:
         remote.log = log
@@ -559,7 +568,8 @@ def test_remote_worker_cancel_kills_descendants(tmp_path):
     command = f'import subprocess,time; from pathlib import Path; subprocess.Popen([{sys.executable!r},"-c",{child!r}]); Path({str(ready)!r}).touch(); time.sleep(30)'
     payload = dict(
         env=_isolated_env(tmp_path),
-        timeout=120,  # the worker's own limit: far above a loaded host's interpreter start
+        # the worker's own limit: far above a loaded host's interpreter start
+        timeout=120,
         cwd=str(tmp_path),
         pid=str(pid),
         rc=str(rc),
@@ -570,7 +580,8 @@ def test_remote_worker_cancel_kills_descendants(tmp_path):
         [sys.executable, str(DEV / "gpuq_remote_worker.py"), json.dumps(payload)]
     )
     try:
-        deadline = time.monotonic() + 60  # two interpreter starts: seconds on a host at load ~30 (W-GENBATCH's sweep failed a 3 s wait)
+        # two interpreter starts: seconds on a host at load ~30 (W-GENBATCH's sweep failed a 3 s wait)
+        deadline = time.monotonic() + 60
         while not (beat.exists() and ready.exists()) and time.monotonic() < deadline:
             time.sleep(0.01)
         assert ready.exists() and beat.exists()
@@ -587,7 +598,9 @@ def test_remote_worker_cancel_kills_descendants(tmp_path):
                 break
             size = now
         else:
-            raise AssertionError("the heartbeat of the descendant never stopped: the cancel left it running")
+            raise AssertionError(
+                "the heartbeat of the descendant never stopped: the cancel left it running"
+            )
         assert not pid.exists()
     finally:
         if proc.poll() is None:

@@ -35,7 +35,10 @@ def test_partial_rows_from_events_never_decide():
 
 def test_speed_timeout_counts_every_residency_restart():
     src = (
-        Path(__file__).resolve().parents[2] / "python" / "yunshu_verify" / "abstages_speed.py"
+        Path(__file__).resolve().parents[2]
+        / "python"
+        / "yunshu_verify"
+        / "abstages_speed.py"
     ).read_text()
     assert ps.RESIDENCIES == 4
     assert "1 + 2 * (ps.RESIDENCIES - 1)" in src

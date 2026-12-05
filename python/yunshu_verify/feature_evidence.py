@@ -26,9 +26,7 @@ def mapped_features() -> dict[str, list[str]]:
     items = manifest.build()
     rep = coverage.evaluate_repo(items)
     return {
-        i: sorted(c)
-        for i, c in rep.cells.items()
-        if i.startswith("feature:") and c
+        i: sorted(c) for i, c in rep.cells.items() if i.startswith("feature:") and c
     }
 
 
@@ -84,7 +82,9 @@ def main(argv: list[str] | None = None) -> int:
 
     rows = [(i, c, real_models(db, c)) for i, c in sorted(mapped_features().items())]
     TABLE.write_text(render(rows, datetime.date.today().isoformat()), encoding="utf-8")
-    print(f"{len(rows)} rows, {sum(1 for r in rows if not r[2])} without real-run evidence")
+    print(
+        f"{len(rows)} rows, {sum(1 for r in rows if not r[2])} without real-run evidence"
+    )
     return 0
 
 

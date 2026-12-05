@@ -71,9 +71,11 @@ def test_speed_fails_a_decode_that_stops_before_the_floor():
     client = httpx.Client(transport=httpx.MockTransport(handle), base_url="http://mock")
     cell = _cell(kind="speed", mode="decode", timing=True)
     out, _ = runner.run_cell(cell, Ctx(client=client, vars={"model": "mock"}))
-    assert out.status == "INFRA" and "too few tokens" in " ".join(out.reasons) and "stopped after 3 tokens" in " ".join(out.reasons), (
-        out.reasons
-    )
+    assert (
+        out.status == "INFRA"
+        and "too few tokens" in " ".join(out.reasons)
+        and "stopped after 3 tokens" in " ".join(out.reasons)
+    ), out.reasons
 
 
 def test_speed_fails_a_token_count_endpoint_that_errors():

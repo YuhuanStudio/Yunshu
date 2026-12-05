@@ -1,6 +1,5 @@
 """Eval run progress costs O(1) per row (bytes written / read per save do not grow with the run)."""
 
-
 import inspect
 
 from yunshu_gateway import evals_store
@@ -26,21 +25,39 @@ def _drive(tmp_path, n, monkeypatch):
     store = EvalStore(tmp_path)
     monkeypatch.setattr(store, "get_eval", lambda eid: {})
     written = [0]
-    real_w, real_wj = getattr(evals_store, "atomic_write", None), evals_store.atomic_write_json
+    real_w, real_wj = (
+        getattr(evals_store, "atomic_write", None),
+        evals_store.atomic_write_json,
+    )
     import json
 
     if real_w is not None:
-        monkeypatch.setattr(evals_store, "atomic_write", lambda p, d, **k: (written.__setitem__(0, written[0] + len(d)), real_w(p, d, **k)))
+        monkeypatch.setattr(
+            evals_store,
+            "atomic_write",
+            lambda p, d, **k: (
+                written.__setitem__(0, written[0] + len(d)),
+                real_w(p, d, **k),
+            ),
+        )
     monkeypatch.setattr(
         evals_store,
         "atomic_write_json",
-        lambda p, r, **k: (written.__setitem__(0, written[0] + len(json.dumps(r))), real_wj(p, r, **k)),
+        lambda p, r, **k: (
+            written.__setitem__(0, written[0] + len(json.dumps(r))),
+            real_wj(p, r, **k),
+        ),
     )
     rec = _run(n)
     store.save(rec)
     written[0] = 0
     for i in range(n):
-        item = {"id": f"i{i}", "status": "pass", "results": [], "sample": {"output": "y" * 80}}
+        item = {
+            "id": f"i{i}",
+            "status": "pass",
+            "results": [],
+            "sample": {"output": "y" * 80},
+        }
         rec["_outputs"].append(item)
         rec["result_counts"]["total"] += 1
         store.save_progress(rec, item) if _NEW else store.save_progress(rec)
@@ -60,7 +77,11 @@ def test_bytes_written_grow_linearly(tmp_path, monkeypatch):
 def test_record_reads_back_whole(tmp_path, monkeypatch):
     store, rec, _ = _drive(tmp_path, 30, monkeypatch)
     got = store.get(rec["id"])
-    assert got["_outputs"] == rec["_outputs"] and got["_rows"] == rec["_rows"] and got["result_counts"]["total"] == 30
+    assert (
+        got["_outputs"] == rec["_outputs"]
+        and got["_rows"] == rec["_rows"]
+        and got["result_counts"]["total"] == 30
+    )
     store.change(rec["id"], status="completed")
     got = store.get(rec["id"])
     assert got["status"] == "completed" and len(got["_outputs"]) == 30

@@ -33,7 +33,8 @@ GROUPS = (32, 64, 128)
 
 
 class Tune:
-    ROUTE_CAP = 64  # SwitchGLU sorts a call of this many routes or more (a different kernel: the module's own call runs)
+    # SwitchGLU sorts a call of this many routes or more (a different kernel: the module's own call runs)
+    ROUTE_CAP = 64
 
 
 STATS = {"calls": 0, "stock_routes": 0, "stock_shape": 0, "stock_args": 0}
@@ -323,7 +324,8 @@ class FusedSwitch:
     """Mixin of an owned ``SwitchGLU``: decode / verify calls below the sort threshold through the kernels, the rest its own call."""
 
     OWNED_BY: ClassVar[str] = "blocks.mlp_experts"
-    if TYPE_CHECKING:  # attributes of the composed SwitchGLU this mixin is combined with
+    # attributes of the composed SwitchGLU this mixin is combined with
+    if TYPE_CHECKING:
         gate_proj: Any
 
     def _own_call(

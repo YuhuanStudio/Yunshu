@@ -28,11 +28,7 @@ from yunshu_gateway.server_tools.anthropic_loop import normalize_history
 from yunshu_verify import paths as host
 
 CE = {"type": "code_execution_20250825", "name": "code_execution"}
-_DEV = Path(
-    os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
-    )
-)
+_DEV = Path(os.environ.get("YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)))
 
 
 def call(name, inp, id_="toolu_m1"):

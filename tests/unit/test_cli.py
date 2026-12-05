@@ -95,7 +95,8 @@ class TestCLIRegistration:
         assert "latency" in commands
         assert "throughput" in commands
         assert "memory" in commands
-        assert "inference" not in commands  # no second serving path: latency / throughput hit the server
+        # no second serving path: latency / throughput hit the server
+        assert "inference" not in commands
 
     def test_diagnose_command_options(self):
         from yunshu_cli.diagnose import diagnose_app

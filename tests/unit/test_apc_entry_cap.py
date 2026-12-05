@@ -27,4 +27,6 @@ def test_a_warm_checkpoint_survives_a_burst_of_small_requests():
     for i in range(40):  # distinct small prompts: nothing in common with the warm one
         small = [10_000 + i * 100 + k for k in range(64)]
         assert manager.store_exact_cache(small, _cache(64), extra_hash=7)
-    assert manager.holds_exact(warm, 7), "the byte budget was nowhere near full, yet the warm checkpoint was evicted"
+    assert manager.holds_exact(warm, 7), (
+        "the byte budget was nowhere near full, yet the warm checkpoint was evicted"
+    )

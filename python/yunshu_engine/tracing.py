@@ -673,6 +673,7 @@ class HealthDashboard:
         data: dict[str, Any] = {"active": False}
         try:
             from yunshu_engine.engine import Engine
+
             registry = self.registry
             if registry is None:
                 return data

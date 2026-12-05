@@ -87,7 +87,12 @@ def _cause(log_dir: Path, job: dict) -> str:
 
 def load_jobs(gpuq_dir: Path, day: str) -> list[dict]:
     out = []
-    for f in sorted([*(gpuq_dir / "jobs").glob(f"{day}-*.json"), *(gpuq_dir / "jobs" / "archive").glob(f"{day}-*.json")]):
+    for f in sorted(
+        [
+            *(gpuq_dir / "jobs").glob(f"{day}-*.json"),
+            *(gpuq_dir / "jobs" / "archive").glob(f"{day}-*.json"),
+        ]
+    ):
         try:
             d = json.loads(f.read_text())
         except (OSError, ValueError):
@@ -114,7 +119,11 @@ def minutes(job: dict) -> tuple[float, float]:
 
 def line_of(job: dict) -> str:
     """Who submitted a job: its YV_LINE (branch), else GPUQ_OWNER, else the snapshot / cwd directory name (same rule as `gpuq status`)."""
-    env = cast("dict[str, Any]", job.get("env")) if isinstance(job.get("env"), dict) else {}
+    env = (
+        cast("dict[str, Any]", job.get("env"))
+        if isinstance(job.get("env"), dict)
+        else {}
+    )
     return (
         env.get("YV_LINE")
         or env.get("GPUQ_OWNER")
@@ -126,7 +135,13 @@ def line_of(job: dict) -> str:
 def by_line(jobs: list[dict]) -> dict[str, dict[str, float]]:
     """Per submitting line: jobs, useful GPU-min (done with rc 0), failed, cancelled, other (running or unfinished), and the useful share."""
     out: dict[str, dict[str, float]] = defaultdict(
-        lambda: {"jobs": 0, "useful": 0.0, "failed": 0.0, "cancelled": 0.0, "other": 0.0}
+        lambda: {
+            "jobs": 0,
+            "useful": 0.0,
+            "failed": 0.0,
+            "cancelled": 0.0,
+            "other": 0.0,
+        }
     )
     for j in jobs:
         r = out[line_of(j)]
@@ -144,10 +159,24 @@ def by_line(jobs: list[dict]) -> dict[str, dict[str, float]]:
     for r in out.values():
         tot = r["useful"] + r["failed"] + r["cancelled"] + r["other"]
         r["useful_share"] = r["useful"] / tot if tot else 0.0
-    return dict(sorted(out.items(), key=lambda kv: -(kv[1]["useful"] + kv[1]["failed"] + kv[1]["cancelled"] + kv[1]["other"])))
+    return dict(
+        sorted(
+            out.items(),
+            key=lambda kv: (
+                -(
+                    kv[1]["useful"]
+                    + kv[1]["failed"]
+                    + kv[1]["cancelled"]
+                    + kv[1]["other"]
+                )
+            ),
+        )
+    )
 
 
-def table(jobs: list[dict], log_dir: Path, model_ids: list[str], results: Path | None = None) -> dict[str, Any]:
+def table(
+    jobs: list[dict], log_dir: Path, model_ids: list[str], results: Path | None = None
+) -> dict[str, Any]:
     idx = arm_index(results)
     seen: dict = {}
     jobs = sorted(jobs, key=lambda j: j.get("started") or j.get("submitted") or 0.0)
@@ -262,7 +291,9 @@ def render(t: dict[str, Any], day: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-BASE_ARMS = ("base",)  # arm names that are the reference side of a comparison (base, basepin, basectl)
+# arm names that are the reference side of a comparison (base, basepin, basectl)
+BASE_ARMS = ("base",)
+
 
 def _arm_seconds(events: Path) -> dict[str, float]:
     """Seconds per arm of one job: the session load times plus the cell wall times its events record."""
@@ -300,21 +331,34 @@ def arm_index(results: Path | None = None) -> dict[str, dict]:
             if not isinstance(rec, dict) or not rec.get("job") or not rec.get("events"):
                 continue
             try:
-                spec = json.loads(Path(str(rec["events"]).replace(".events.jsonl", ".spec.json")).read_text())
+                spec = json.loads(
+                    Path(
+                        str(rec["events"]).replace(".events.jsonl", ".spec.json")
+                    ).read_text()
+                )
             except (OSError, ValueError):
                 continue
-            arms = [a for a in spec.get("arms") or [] if isinstance(a, dict) and a.get("name")]
+            arms = [
+                a
+                for a in spec.get("arms") or []
+                if isinstance(a, dict) and a.get("name")
+            ]
             if not arms:
                 continue
             model = str(spec.get("model") or st.get("model"))
             stem = name.split(".r")[0] if name.startswith("speed") else name
-            pair = name.startswith("speed.pairs")  # a paired timing job interleaves its arms: they share its seconds equally
+            # a paired timing job interleaves its arms: they share its seconds equally
+            pair = name.startswith("speed.pairs")
             secs = {} if pair else _arm_seconds(Path(rec["events"]))
             tot = sum(secs.get(a["name"], 0.0) for a in arms)
             trees = tuple(str(a.get("tree")) for a in arms)
             rows = []
             for a in arms:
-                share = 1 / len(arms) if pair or tot <= 0 else secs.get(a["name"], 0.0) / tot
+                share = (
+                    1 / len(arms)
+                    if pair or tot <= 0
+                    else secs.get(a["name"], 0.0) / tot
+                )
                 key = (
                     (trees if pair else str(a.get("tree"))),
                     str(a.get("python")),
@@ -322,17 +366,38 @@ def arm_index(results: Path | None = None) -> dict[str, dict]:
                     json.dumps(a.get("env"), sort_keys=True),
                     json.dumps(a.get("proc_env"), sort_keys=True),
                     tuple(sorted(a.get("cells") or [])),
-                    (stem, json.dumps([spec.get("workloads"), spec.get("shape"), spec.get("tol_pct")], sort_keys=True)) if pair else "",
+                    (
+                        stem,
+                        json.dumps(
+                            [
+                                spec.get("workloads"),
+                                spec.get("shape"),
+                                spec.get("tol_pct"),
+                            ],
+                            sort_keys=True,
+                        ),
+                    )
+                    if pair
+                    else "",
                 )
                 rows.append({"name": a["name"], "share": share, "key": key})
             # the driver does not trust the timing of a contended / paused job and reruns it: the minutes bought nothing
-            out[str(rec["job"])] = {"run": st.get("run_id"), "arms": rows, "discard": bool(rec.get("timing") and (rec.get("contended") or rec.get("paused")))}
+            out[str(rec["job"])] = {
+                "run": st.get("run_id"),
+                "arms": rows,
+                "discard": bool(
+                    rec.get("timing") and (rec.get("contended") or rec.get("paused"))
+                ),
+            }
     return out
 
 
 AA_LABEL = re.compile(r"(^|-)aap?\d*(-|$)")
-REFEQUIV_LABEL = re.compile(r"refequiv-(?P<model>.+)-(?P<base>[0-9a-f]{7})-(?P<cand>[0-9a-f]{7})(?P<cfg>-[0-9a-f]{6})?$")
-REFEQUIV_CONTROL = 2 / 3  # base arm + base control of a live refequiv: the part a cached base replaces
+REFEQUIV_LABEL = re.compile(
+    r"refequiv-(?P<model>.+)-(?P<base>[0-9a-f]{7})-(?P<cand>[0-9a-f]{7})(?P<cfg>-[0-9a-f]{6})?$"
+)
+# base arm + base control of a live refequiv: the part a cached base replaces
+REFEQUIV_CONTROL = 2 / 3
 
 
 def _refequiv_live_share(job: dict) -> float:
@@ -343,7 +408,11 @@ def _refequiv_live_share(job: dict) -> float:
         res = json.loads(Path(cmd[cmd.index("--out") + 1]).read_text())
         modes = [r for r in res if isinstance(r, dict) and r.get("wall_s")]
         total = sum(r["wall_s"] for r in modes)
-        return sum(r["wall_s"] for r in modes if r.get("base_cache") != "hit") / total if total else 1.0
+        return (
+            sum(r["wall_s"] for r in modes if r.get("base_cache") != "hit") / total
+            if total
+            else 1.0
+        )
     except (ValueError, IndexError, OSError, TypeError):
         return 1.0
 
@@ -372,7 +441,8 @@ def _split(job: dict, idx: dict[str, dict], seen: dict) -> tuple[float, float, f
             new.append(a["key"])
         for k in new:
             seen.setdefault(k, rec["run"])
-        if AA_LABEL.search(job.get("label", "")):  # an A/A repeats the same tree on purpose: it measures the noise floor
+        # an A/A repeats the same tree on purpose: it measures the noise floor
+        if AA_LABEL.search(job.get("label", "")):
             control, remeasure = control + remeasure, 0.0
         return useful, control, remeasure
     m = REFEQUIV_LABEL.search(job.get("label", ""))
@@ -386,13 +456,37 @@ def _split(job: dict, idx: dict[str, dict], seen: dict) -> tuple[float, float, f
     return run, 0.0, 0.0
 
 
-FAIL_CLASSES = ("verdict", "infra", "timeout", "harness", "preempted", "superseded", "cancelled", "other")
+FAIL_CLASSES = (
+    "verdict",
+    "infra",
+    "timeout",
+    "harness",
+    "preempted",
+    "superseded",
+    "cancelled",
+    "other",
+)
 
 # (class, regex over the log tail): the first hit wins. A job that ran to a verdict FAIL measured something; the rest burned GPU for nothing.
 CLASS_RULES = (
-    ("verdict", re.compile(r"trace: DIFFERENT|dispatch trace differs|RESULT FAIL|\bDIFFERS\b|!= solo|hit != cold|cand-base median|\bFAIL \(|\d+ failed, \d+ passed|session verdict: \d+ (?:FAIL|INCONCLUSIVE)")),
-    ("infra", re.compile(r"INFRA|ReadTimeout|RemoteProtocolError|not ready after|load failed|cannot be served|stream produced no token|out of memory|OOM|Insufficient Memory|kIOGPU|port \d+ is not free")),
-    ("harness", re.compile(r"refusing to submit|unrecognized arguments|the following arguments are required|unknown probe|FileNotFoundError|ModuleNotFoundError|No module named|cannot construct served length|empty capture|only \d+ of \d+ windows|only \d+ paired reps|NOT_RUN|usage:")),
+    (
+        "verdict",
+        re.compile(
+            r"trace: DIFFERENT|dispatch trace differs|RESULT FAIL|\bDIFFERS\b|!= solo|hit != cold|cand-base median|\bFAIL \(|\d+ failed, \d+ passed|session verdict: \d+ (?:FAIL|INCONCLUSIVE)"
+        ),
+    ),
+    (
+        "infra",
+        re.compile(
+            r"INFRA|ReadTimeout|RemoteProtocolError|not ready after|load failed|cannot be served|stream produced no token|out of memory|OOM|Insufficient Memory|kIOGPU|port \d+ is not free"
+        ),
+    ),
+    (
+        "harness",
+        re.compile(
+            r"refusing to submit|unrecognized arguments|the following arguments are required|unknown probe|FileNotFoundError|ModuleNotFoundError|No module named|cannot construct served length|empty capture|only \d+ of \d+ windows|only \d+ paired reps|NOT_RUN|usage:"
+        ),
+    ),
 )
 
 
@@ -409,11 +503,17 @@ def classify(job: dict, log_dir: Path, superseded: bool = False) -> tuple[str, s
         return "cancelled", "cancelled by hand"
     cause = _cause(log_dir, job)
     if state in ("timeout", "stalled", "lost"):
-        return "timeout", f"{state} after {minutes(job)[0]:.0f} min (declared {(job.get('timeout_s') or 0) / 60:.0f} min, stall {(job.get('stall_s') or 0) / 60:.0f} min)"
+        return (
+            "timeout",
+            f"{state} after {minutes(job)[0]:.0f} min (declared {(job.get('timeout_s') or 0) / 60:.0f} min, stall {(job.get('stall_s') or 0) / 60:.0f} min)",
+        )
     tail = ""
     with contextlib.suppress(OSError):
         text = (log_dir / f"{job['id']}.log").read_text(errors="replace")[-12000:]
-        tail = "\n".join([ln for ln in text.splitlines() if not ln.startswith("gpuq:")][-60:])  # the end of the log: earlier lines are progress and skips
+        # the end of the log: earlier lines are progress and skips
+        tail = "\n".join(
+            [ln for ln in text.splitlines() if not ln.startswith("gpuq:")][-60:]
+        )
     for klass, rx in CLASS_RULES:
         hit = next((ln for ln in reversed(tail.splitlines()) if rx.search(ln)), None)
         if hit:
@@ -423,13 +523,29 @@ def classify(job: dict, log_dir: Path, superseded: bool = False) -> tuple[str, s
 
 def is_failure(job: dict) -> bool:
     state = job.get("state")
-    return state in ("failed", "stalled", "timeout", "lost") or (state == "done" and job.get("rc") not in (0, None))
+    return state in ("failed", "stalled", "timeout", "lost") or (
+        state == "done" and job.get("rc") not in (0, None)
+    )
 
 
-LEDGER_COLS = ("useful", "control", "remeasure", "discarded", "verdict", "failed", "cancelled", "other")
+LEDGER_COLS = (
+    "useful",
+    "control",
+    "remeasure",
+    "discarded",
+    "verdict",
+    "failed",
+    "cancelled",
+    "other",
+)
 
 
-def day_ledger(jobs: list[dict], idx: dict[str, dict] | None = None, seen: dict | None = None, log_dir: Path | None = None) -> dict[str, float]:
+def day_ledger(
+    jobs: list[dict],
+    idx: dict[str, dict] | None = None,
+    seen: dict | None = None,
+    log_dir: Path | None = None,
+) -> dict[str, float]:
     """One day's GPU-min by purpose: ``useful`` (successful, new work), ``control`` (the reference side a comparison needs), ``remeasure``
     (a reference / paired job / refequiv base that an earlier job of another run had already measured: exact, from the run records),
     ``verdict`` (the job ran to a FAIL answer: it measured), ``failed`` (failed, stalled, timed out, lost: infra, timeout, harness),
@@ -472,7 +588,9 @@ def window_jobs(gpuq_dir: Path, days: int) -> list[dict]:
     return sorted(jobs, key=lambda j: j.get("started") or j.get("submitted") or 0.0)
 
 
-def ledger(gpuq_dir: Path, days: int = 7, results: Path | None = None) -> dict[str, dict[str, float]]:
+def ledger(
+    gpuq_dir: Path, days: int = 7, results: Path | None = None
+) -> dict[str, dict[str, float]]:
     """The last ``days`` days that have jobs (job ids start with MMDD), oldest first, each as ``day_ledger``; "an earlier job already
     measured it" looks across the whole window, in start order."""
     idx = arm_index(results)
@@ -480,7 +598,10 @@ def ledger(gpuq_dir: Path, days: int = 7, results: Path | None = None) -> dict[s
     by_day: dict[str, list[dict]] = defaultdict(list)
     for j in window_jobs(gpuq_dir, days):
         by_day[j["id"][:4]].append(j)
-    return {d: day_ledger(by_day.get(d, []), idx, seen, gpuq_dir / "logs") for d in _days(gpuq_dir, days)}
+    return {
+        d: day_ledger(by_day.get(d, []), idx, seen, gpuq_dir / "logs")
+        for d in _days(gpuq_dir, days)
+    }
 
 
 def render_ledger(led: dict[str, dict[str, float]]) -> str:
@@ -525,19 +646,35 @@ def causes(gpuq_dir: Path, days: int = 7, top: int = 10) -> list[dict]:
             continue
         run, _ = minutes(j)
         key = (kind_of(j.get("label", "")), label_stem(j.get("label", "")))
-        sup = j.get("state") == "cancelled" and last_sub[key] > (j.get("submitted") or 0.0)
+        sup = j.get("state") == "cancelled" and last_sub[key] > (
+            j.get("submitted") or 0.0
+        )
         klass, cause = classify(j, gpuq_dir / "logs", sup)
         g = groups[(klass, re.sub(r"\d+", "N", cause)[:70], key[1])]
         g[0] += 1
         g[1] += run
     ranked = sorted(groups.items(), key=lambda kv: -kv[1][1])[:top]
-    return [{"class": k[0], "cause": k[1], "stem": k[2], "jobs": v[0], "min": round(v[1], 1)} for k, v in ranked]
+    return [
+        {
+            "class": k[0],
+            "cause": k[1],
+            "stem": k[2],
+            "jobs": v[0],
+            "min": round(v[1], 1),
+        }
+        for k, v in ranked
+    ]
 
 
 def render_causes(rows: list[dict]) -> str:
-    out = ["| # | GPU-min | jobs | class | cause | label stem |", "|---:|---:|---:|---|---|---|"]
+    out = [
+        "| # | GPU-min | jobs | class | cause | label stem |",
+        "|---:|---:|---:|---|---|---|",
+    ]
     for i, r in enumerate(rows, 1):
-        out.append(f"| {i} | {r['min']:.0f} | {r['jobs']} | {r['class']} | {r['cause']} | {r['stem']} |")
+        out.append(
+            f"| {i} | {r['min']:.0f} | {r['jobs']} | {r['class']} | {r['cause']} | {r['stem']} |"
+        )
     return "\n".join(out) + "\n"
 
 

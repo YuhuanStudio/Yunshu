@@ -315,21 +315,31 @@ def test_non_text_request_keeps_its_family_and_what_it_measured(tmp_path):
     s = mk(tmp_path)
     s.add_request(
         {
-            "request_id": "emb1", "t": T0 + 100.0, "model": "emb-1", "path": "/v1/embeddings", "status": 200,
-            "modality": "embedding", "items": 32, "prompt_tokens": 640, "duration_s": 0.4,
+            "request_id": "emb1",
+            "t": T0 + 100.0,
+            "model": "emb-1",
+            "path": "/v1/embeddings",
+            "status": 200,
+            "modality": "embedding",
+            "items": 32,
+            "prompt_tokens": 640,
+            "duration_s": 0.4,
             "offsets_ms": {"done": 400.0},
         }
     )
     s.flush()
     row = s.requests_page(limit=5)["data"][0]
     assert row["modality"] == "embedding" and row["items"] == 32.0
-    assert row["duration_s"] == 0.4 and row["total_ms"] == 400.0 and row["audio_s"] is None
+    assert (
+        row["duration_s"] == 0.4 and row["total_ms"] == 400.0 and row["audio_s"] is None
+    )
 
 
 def test_per_model_series_persist_roll_up_and_survive_a_restart(tmp_path):
     clock = Clock(T0 + 7200)
     store = mk(tmp_path, clock)
-    for i in range(120):  # two minutes; the second model is loaded only for the second minute
+    # two minutes; the second model is loaded only for the second minute
+    for i in range(120):
         per = {"llm": {"requests": 4.0, "active": float(i % 2), "mem_gb": 1.5}}
         if i >= 60:
             per["asr"] = {"requests": 2.0, "active": 0.0, "mem_gb": 0.5}
@@ -341,12 +351,16 @@ def test_per_model_series_persist_roll_up_and_survive_a_restart(tmp_path):
     assert set(fine["series"]) == {"llm", "asr"} and len(fine["t"]) == 120
     assert fine["series"]["asr"]["mem_gb"][0] is None  # not loaded yet: unknown, not 0
     assert fine["series"]["asr"]["mem_gb"][-1] == 0.5
-    coarse = again.read(T0 + 6990, T0 + 7200, step=60)["models"]  # a coarser step averages
+    # a coarser step averages
+    coarse = again.read(T0 + 6990, T0 + 7200, step=60)["models"]
     assert len(coarse["t"]) <= 3
     assert all(v == 4.0 for v in coarse["series"]["llm"]["requests"] if v is not None)
-    clock.t = T0 + 7000 + 86400 * 2  # 10 s rows beyond a day are pruned, 1 min rows stay
+    # 10 s rows beyond a day are pruned, 1 min rows stay
+    clock.t = T0 + 7000 + 86400 * 2
     again.flush()
-    again.add_model_sample(clock.t, {"llm": {"requests": 1.0, "active": 0.0, "mem_gb": 1.5}})
+    again.add_model_sample(
+        clock.t, {"llm": {"requests": 1.0, "active": 0.0, "mem_gb": 1.5}}
+    )
     again.flush()
     old = again.read(T0 + 6990, T0 + 7200, step=60)["models"]
     assert len(old["t"]) >= 1 and old["series"]["llm"]["mem_gb"][0] == 1.5

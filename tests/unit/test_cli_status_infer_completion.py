@@ -114,7 +114,9 @@ def test_status_unreachable_server_exits_1_with_a_hint(monkeypatch):
     r = runner.invoke(app, ["--json", "status", "--url", URL])
     assert r.exit_code == 1
     err = json.loads(r.stdout)
-    assert "yunshu serve" in err["error"] and "--url" in err["error"] and err["url"] == URL
+    assert (
+        "yunshu serve" in err["error"] and "--url" in err["error"] and err["url"] == URL
+    )
 
 
 def test_status_survives_failing_debug_routes(monkeypatch):

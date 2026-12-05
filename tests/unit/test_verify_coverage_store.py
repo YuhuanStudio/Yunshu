@@ -51,12 +51,22 @@ def test_a_run_stores_only_non_default_rows_and_answers_are_unchanged(tmp_path):
     rep = _rep()
     expect = {}
     for k in range(5):
-        by_cell = {f"cell{i}": ["PASS" if (i + k) % 2 else "FAIL"] for i in range(ITEMS) if i % 50 == 1 and (i + k) % 3}
+        by_cell = {
+            f"cell{i}": ["PASS" if (i + k) % 2 else "FAIL"]
+            for i in range(ITEMS)
+            if i % 50 == 1 and (i + k) % 3
+        }
         _write_run(store, f"r{k}", rep, by_cell, float(k))
         expect[f"r{k}"] = _naive(rep, by_cell)
     rows = store.db.execute("SELECT COUNT(*) FROM coverage").fetchone()[0]
     assert rows <= 5 * (ITEMS // 50 + 1)  # old: 5 * 300 rows
-    assert store.db.execute("SELECT COUNT(DISTINCT set_id) FROM coverage_runs").fetchone()[0] == 1  # one manifest, one set
+    # one manifest, one set
+    assert (
+        store.db.execute("SELECT COUNT(DISTINCT set_id) FROM coverage_runs").fetchone()[
+            0
+        ]
+        == 1
+    )
     for rid, want in expect.items():
         assert cv.run_statuses(store.db, rid) == want
         counts = {}
@@ -74,7 +84,9 @@ def test_reindex_rebuilds_the_same_answers(tmp_path):
     _write_run(store, "r0", rep, {"cell1": ["PASS"]}, 1.0)
     before = cv.run_statuses(store.db, "r0")
     store.reindex()
-    assert cv.run_statuses(store.db, "r0") == before and before["route:GET /r1"] == "PASS"
+    assert (
+        cv.run_statuses(store.db, "r0") == before and before["route:GET /r1"] == "PASS"
+    )
 
 
 def _legacy_store(root, rep, runs):
@@ -86,39 +98,65 @@ def _legacy_store(root, rep, runs):
     for rid, started, by_cell in runs:
         db.execute("INSERT INTO runs (run_id, started) VALUES (?,?)", (rid, started))
         for item, st in _naive(rep, by_cell).items():
-            db.execute("INSERT INTO coverage VALUES (?,?,?,?)", (rid, item, st, json.dumps(rep.cells.get(item, []))))
+            db.execute(
+                "INSERT INTO coverage VALUES (?,?,?,?)",
+                (rid, item, st, json.dumps(rep.cells.get(item, []))),
+            )
     db.commit()
     db.close()
 
 
 def test_a_store_in_the_old_layout_is_folded_with_the_same_answers(tmp_path):
     rep = _rep()
-    runs = [("a", 1.0, {"cell1": ["PASS"]}), ("b", 2.0, {"cell1": ["FAIL"], "cell51": ["N/A"]}), ("c", 3.0, {})]
+    runs = [
+        ("a", 1.0, {"cell1": ["PASS"]}),
+        ("b", 2.0, {"cell1": ["FAIL"], "cell51": ["N/A"]}),
+        ("c", 3.0, {}),
+    ]
     _legacy_store(tmp_path, rep, runs)
     store = ResultStore(tmp_path)
     for rid, _, by_cell in runs:
         assert cv.run_statuses(store.db, rid) == _naive(rep, by_cell)
-    assert store.db.execute("SELECT COUNT(*) FROM coverage").fetchone()[0] <= 3  # only the measured / N/A rows are left
-    assert store.db.execute("SELECT value FROM meta WHERE key='coverage_layout'").fetchone()[0] == "sets"
+    # only the measured / N/A rows are left
+    assert store.db.execute("SELECT COUNT(*) FROM coverage").fetchone()[0] <= 3
+    assert (
+        store.db.execute(
+            "SELECT value FROM meta WHERE key='coverage_layout'"
+        ).fetchone()[0]
+        == "sets"
+    )
     store.close()
     ResultStore(tmp_path).close()  # opening again changes nothing
 
 
 def test_readers_still_answer_on_an_index_without_sets(tmp_path):
     db = sqlite3.connect(tmp_path / "x.sqlite")
-    db.execute("CREATE TABLE coverage (run_id TEXT, item_id TEXT, status TEXT, cell_ids TEXT)")
-    db.executemany("INSERT INTO coverage VALUES ('r', ?, ?, '[]')", [("a", "PASS"), ("b", "NOT_RUN")])
-    assert cv.run_statuses(db, "r") == {"a": "PASS", "b": "NOT_RUN"} and cv.run_counts(db, "r") == {"PASS": 1, "NOT_RUN": 1}
+    db.execute(
+        "CREATE TABLE coverage (run_id TEXT, item_id TEXT, status TEXT, cell_ids TEXT)"
+    )
+    db.executemany(
+        "INSERT INTO coverage VALUES ('r', ?, ?, '[]')",
+        [("a", "PASS"), ("b", "NOT_RUN")],
+    )
+    assert cv.run_statuses(db, "r") == {"a": "PASS", "b": "NOT_RUN"} and cv.run_counts(
+        db, "r"
+    ) == {"PASS": 1, "NOT_RUN": 1}
 
 
 @pytest.mark.parametrize("n", [100, 400])
 def test_rows_per_run_do_not_grow_with_the_manifest(tmp_path, n):
     store = ResultStore(tmp_path / str(n))
     _write_run(store, "r", _rep(n * 10), {"cell1": ["PASS"]}, 1.0)
-    assert store.db.execute("SELECT COUNT(*) FROM coverage").fetchone()[0] <= 1 + n * 10 // 50  # mapped items only
+    # mapped items only
+    assert (
+        store.db.execute("SELECT COUNT(*) FROM coverage").fetchone()[0]
+        <= 1 + n * 10 // 50
+    )
 
 
-def test_reindex_with_a_missing_coverage_set_fails_and_leaves_the_index_untouched(tmp_path):
+def test_reindex_with_a_missing_coverage_set_fails_and_leaves_the_index_untouched(
+    tmp_path,
+):
     store = ResultStore(tmp_path)
     _write_run(store, "r0", _rep(), {"cell1": ["PASS"]}, 1.0)
     before = cv.run_statuses(store.db, "r0")
@@ -127,7 +165,9 @@ def test_reindex_with_a_missing_coverage_set_fails_and_leaves_the_index_untouche
         f.unlink()
     with pytest.raises(FileNotFoundError, match="index unchanged"):
         store.reindex()
-    assert store.db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == runs_before == 1
+    assert (
+        store.db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == runs_before == 1
+    )
     assert cv.run_statuses(store.db, "r0") == before
 
 
@@ -135,8 +175,11 @@ def test_reindex_rolls_back_when_ingest_fails_midway(tmp_path):
     store = ResultStore(tmp_path)
     _write_run(store, "r0", _rep(), {"cell1": ["PASS"]}, 1.0)
     before = cv.run_statuses(store.db, "r0")
-    (tmp_path / "runs" / "a0").mkdir()  # sorts before r0, so the tables are already emptied when it fails
-    (tmp_path / "runs" / "a0" / "events.jsonl").write_text(json.dumps({"t": "no_such_event"}) + "\n")
+    # sorts before r0, so the tables are already emptied when it fails
+    (tmp_path / "runs" / "a0").mkdir()
+    (tmp_path / "runs" / "a0" / "events.jsonl").write_text(
+        json.dumps({"t": "no_such_event"}) + "\n"
+    )
     with pytest.raises(KeyError):
         store.reindex()
     assert cv.run_statuses(store.db, "r0") == before
@@ -146,7 +189,9 @@ def _meta(store, key):
     return store.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
 
 
-def test_a_locked_vacuum_does_not_crash_open_and_is_retried_on_the_next_open(tmp_path, monkeypatch):
+def test_a_locked_vacuum_does_not_crash_open_and_is_retried_on_the_next_open(
+    tmp_path, monkeypatch
+):
     rep = _rep()
     runs = [("a", 1.0, {"cell1": ["PASS"]}), ("b", 2.0, {})]
     _legacy_store(tmp_path, rep, runs)
@@ -158,7 +203,11 @@ def test_a_locked_vacuum_does_not_crash_open_and_is_retried_on_the_next_open(tmp
 
     monkeypatch.setattr(ResultStore, "_vacuum", locked, raising=False)
     store = ResultStore(tmp_path)  # must not raise
-    assert _meta(store, "coverage_layout") and _meta(store, "coverage_vacuum") == ("pending",) and calls == [1]
+    assert (
+        _meta(store, "coverage_layout")
+        and _meta(store, "coverage_vacuum") == ("pending",)
+        and calls == [1]
+    )
     for rid, _, by_cell in runs:
         assert cv.run_statuses(store.db, rid) == _naive(rep, by_cell)
     store.close()
@@ -182,5 +231,6 @@ def test_migration_is_one_transaction_flag_commits_with_the_fold(tmp_path, monke
     with pytest.raises(RuntimeError):
         ResultStore(tmp_path)
     monkeypatch.undo()
-    store = ResultStore(tmp_path)  # nothing half-applied: the fold is redone and answers are intact
+    # nothing half-applied: the fold is redone and answers are intact
+    store = ResultStore(tmp_path)
     assert cv.run_statuses(store.db, "a") == _naive(rep, {"cell1": ["PASS"]})

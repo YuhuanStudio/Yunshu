@@ -166,7 +166,9 @@ def test_store_does_not_wait_for_a_file_being_written(tmp_path):
     # "must not wait for it" is an ordering fact, not a stopwatch: the call returns while the writer is still held (a call that
     # waited would block until the 120 s gate timeout and fail the 60 s join)
     out: list = []
-    th = threading.Thread(target=lambda: out.append(m.store_exact_cache(_ids(5000), _cache(96))))
+    th = threading.Thread(
+        target=lambda: out.append(m.store_exact_cache(_ids(5000), _cache(96)))
+    )
     th.start()
     th.join(60)
     assert not th.is_alive() and out == [True] and not gate.is_set()

@@ -75,7 +75,8 @@ def drafter_matches(drafter_dir: Path, target_config: dict) -> bool:
         return False
     text = _text_config(target_config)
     if cfg.get("hidden_size") is None or text.get("hidden_size") is None:
-        return False  # a drafter that does not say what it reads is never picked automatically
+        # a drafter that does not say what it reads is never picked automatically
+        return False
     return drafter_mismatch(cfg, target_config) is None
 
 
@@ -109,8 +110,14 @@ def loader_drafter_dir(drafter_dir: str | Path, target_config: dict) -> str:
     declared: dict = {}
     if cfg.get("num_target_layers") is None and isinstance(depth, int) and depth > 0:
         fixed["num_target_layers"] = depth
-        if isinstance(fixed.get("dflash_config"), dict) and fixed["dflash_config"].get("num_target_layers") is None:
-            fixed["dflash_config"] = {**fixed["dflash_config"], "num_target_layers": depth}
+        if (
+            isinstance(fixed.get("dflash_config"), dict)
+            and fixed["dflash_config"].get("num_target_layers") is None
+        ):
+            fixed["dflash_config"] = {
+                **fixed["dflash_config"],
+                "num_target_layers": depth,
+            }
     if cfg.get("is_causal") is True and "dflash_config" in cfg:
         fixed["is_causal"] = False
         declared["is_causal"] = True
@@ -139,7 +146,11 @@ def apply_declared_attention(drafter, loaded_dir: str | Path) -> bool:
     declared = _read_json(Path(str(loaded_dir)) / DECLARED_FILE) or {}
     if not declared.get("is_causal"):
         return False
-    layers = getattr(drafter, "layers", None) or getattr(getattr(drafter, "model", None), "layers", None) or []
+    layers = (
+        getattr(drafter, "layers", None)
+        or getattr(getattr(drafter, "model", None), "layers", None)
+        or []
+    )
     n = 0
     for layer in layers:
         attn = getattr(layer, "self_attn", None)
@@ -162,7 +173,9 @@ def is_27b_class(target_config: dict) -> bool:
     return text.get("num_hidden_layers") == 64 and text.get("hidden_size") == 5120
 
 
-def search_roots(models_dir: Path | None, model_path: str | Path | None = None) -> list[Path]:
+def search_roots(
+    models_dir: Path | None, model_path: str | Path | None = None
+) -> list[Path]:
     """Directories a DFlash2 drafter is looked for in: the configured models dir (``YUNSHU_MODELS_DIR``, else ``~/.yunshu/models``)
     and the models root of the target itself, so a target loaded from ``<root>/<org>/<name>`` or ``<root>/<name>`` finds a drafter
     that sits beside it (``<root>/<org2>/<drafter>``) without the user repeating the root in a setting. Duplicates are dropped."""
@@ -196,7 +209,9 @@ def _candidate_dirs(roots: list[Path]) -> list[Path]:
             for p in sorted(base.glob(pattern)):
                 if p.is_dir() and "dflash" in p.name.lower() and p not in found:
                     found.append(p)
-    found += [snap for repo, snap, _ in hf_cache_snapshots() if "dflash" in repo.lower()]
+    found += [
+        snap for repo, snap, _ in hf_cache_snapshots() if "dflash" in repo.lower()
+    ]
     return found
 
 
@@ -222,7 +237,9 @@ def find_dflash_drafter(
         elif not any(cand.glob("*.safetensors")):
             why = "no *.safetensors weights"
         else:
-            why = forced_mismatch(cand, target_config) or "shape differs from this target"
+            why = (
+                forced_mismatch(cand, target_config) or "shape differs from this target"
+            )
         logger.info("DFlash2 drafter candidate %s not used: %s", cand, why)
     return None
 

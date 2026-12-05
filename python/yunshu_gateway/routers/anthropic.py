@@ -547,9 +547,7 @@ async def _stream_anthropic(
     lora_adapter=None,
 ) -> AsyncIterator[bytes]:
     """Anthropic SSE streaming with keepalive, disconnect detection, and tool-use deltas."""
-    rnd = _open_stream(
-        engine, messages, req, stop, temp_files, lora_adapter
-    )
+    rnd = _open_stream(engine, messages, req, stop, temp_files, lora_adapter)
     enc, events = rnd.encoder, rnd.events
 
     async def _token_source():

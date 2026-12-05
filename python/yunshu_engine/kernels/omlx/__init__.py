@@ -149,7 +149,8 @@ def apply() -> dict:
 def uninstall() -> None:
     """Put back the speculative verify entry points ``apply`` armed."""
     _PATCHES.restore()
-    _STATE["applied"] = None  # not applied: the next apply() installs again (an empty dict made it return {})
+    # not applied: the next apply() installs again (an empty dict made it return {})
+    _STATE["applied"] = None
 
 
 install_registry.register("kernels.omlx", uninstall, patches=_PATCHES)

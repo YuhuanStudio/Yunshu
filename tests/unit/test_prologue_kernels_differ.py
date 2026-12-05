@@ -59,7 +59,9 @@ def test_the_rope_tails_are_the_same_but_for_the_position_axis_selector():
 
 def _defs(path: Path) -> set[str]:
     return {
-        n.name for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.FunctionDef)
+        n.name
+        for n in ast.walk(ast.parse(path.read_text()))
+        if isinstance(n, ast.FunctionDef)
     }
 
 

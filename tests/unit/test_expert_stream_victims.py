@@ -33,7 +33,11 @@ def test_victims_equal_the_naive_choice(seed):
     slots = int(rng.integers(4, 60))
     order = rng.permutation(slots * 2)[:slots].tolist()
     slot_of = OrderedDict((e, i) for i, e in enumerate(order))
-    pin = set(rng.choice(order, size=int(rng.integers(0, slots // 2 + 1)), replace=False).tolist())
+    pin = set(
+        rng.choice(
+            order, size=int(rng.integers(0, slots // 2 + 1)), replace=False
+        ).tolist()
+    )
     count = int(rng.integers(0, slots - len(pin) + 1))
     assert es._lru_victims(slot_of, pin, count) == _naive(slot_of, pin, count)
 
@@ -58,7 +62,9 @@ def test_too_few_unpinned_slots_raise_before_anything_changes():
     assert list(slot_of) == [0, 1, 2, 3]
 
 
-def test_ensure_raises_stream_error_and_leaves_the_arena_alone_when_no_slot_can_be_evicted(tmp_path):
+def test_ensure_raises_stream_error_and_leaves_the_arena_alone_when_no_slot_can_be_evicted(
+    tmp_path,
+):
     from tests.unit.test_expert_stream import _arena
 
     arena = _arena(tmp_path, slots=2)
@@ -66,7 +72,17 @@ def test_ensure_raises_stream_error_and_leaves_the_arena_alone_when_no_slot_can_
     # a broken invariant: no free slot and the only resident expert is pinned by this call
     arena.slot_of = OrderedDict([(0, arena.slot_of[0])])
     arena.free = []
-    before = (list(arena.slot_of.items()), list(arena.free), arena.evictions, arena.misses)
+    before = (
+        list(arena.slot_of.items()),
+        list(arena.free),
+        arena.evictions,
+        arena.misses,
+    )
     with pytest.raises(es.StreamError, match="unpinned"):
         arena.ensure([0, 3])
-    assert (list(arena.slot_of.items()), list(arena.free), arena.evictions, arena.misses)[:3] == before[:3]
+    assert (
+        list(arena.slot_of.items()),
+        list(arena.free),
+        arena.evictions,
+        arena.misses,
+    )[:3] == before[:3]

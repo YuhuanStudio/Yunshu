@@ -120,4 +120,6 @@ def test_int_mode_is_default():
 
     assert pl.int_mode() == "int"
     # 5-bit layers are not repacked by the 4-bit packed kernels.
-    assert not select.accepts("linear.packed", "q4g64", (), None, None, linear=_linear(2048, 1024, 5))
+    assert not select.accepts(
+        "linear.packed", "q4g64", (), None, None, linear=_linear(2048, 1024, 5)
+    )

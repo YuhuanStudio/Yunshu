@@ -385,9 +385,13 @@ def _fence_inner(text: str, start: int) -> str | None:
 
 def _json_fence(text: str) -> str | None:
     """The inner text of a body that is one code fence, else None (``text`` is already stripped)."""
-    if not (text.startswith(_FENCE) and text.endswith(_FENCE)) or len(text) < 2 * len(_FENCE):
+    if not (text.startswith(_FENCE) and text.endswith(_FENCE)) or len(text) < 2 * len(
+        _FENCE
+    ):
         return None
-    at = len(_FENCE) + (4 if text.startswith("json", len(_FENCE)) and len(text) >= 10 else 0)
+    at = len(_FENCE) + (
+        4 if text.startswith("json", len(_FENCE)) and len(text) >= 10 else 0
+    )
     return text[at : len(text) - len(_FENCE)].strip()
 
 
@@ -688,16 +692,32 @@ def _probe_format(tokenizer: Any) -> ToolFormat | None:
             "function": {
                 "name": _PROBE_NAME,
                 "description": "probe",
-                "parameters": {"type": "object", "properties": {"city": {"type": "string"}}},
+                "parameters": {
+                    "type": "object",
+                    "properties": {"city": {"type": "string"}},
+                },
             },
         }
     ]
     user = [{"role": "user", "content": "probe question"}]
-    call = {"id": "c1", "type": "function", "function": {"name": _PROBE_NAME, "arguments": {"city": _PROBE_VALUE}}}
+    call = {
+        "id": "c1",
+        "type": "function",
+        "function": {"name": _PROBE_NAME, "arguments": {"city": _PROBE_VALUE}},
+    }
     try:
-        plain = tokenizer.apply_chat_template([*user, {"role": "assistant", "content": _PROBE_ANCHOR}], tokenize=False, tools=tools)
+        plain = tokenizer.apply_chat_template(
+            [*user, {"role": "assistant", "content": _PROBE_ANCHOR}],
+            tokenize=False,
+            tools=tools,
+        )
         called = tokenizer.apply_chat_template(
-            [*user, {"role": "assistant", "content": _PROBE_ANCHOR, "tool_calls": [call]}], tokenize=False, tools=tools
+            [
+                *user,
+                {"role": "assistant", "content": _PROBE_ANCHOR, "tool_calls": [call]},
+            ],
+            tokenize=False,
+            tools=tools,
         )
     except Exception:  # noqa: BLE001 - a template that cannot render a call has nothing to read
         return None
@@ -705,16 +725,28 @@ def _probe_format(tokenizer: Any) -> ToolFormat | None:
         plain = plain[0]
     if isinstance(called, list):
         called = called[0]
-    if not isinstance(plain, str) or not isinstance(called, str) or _PROBE_NAME not in called:
+    if (
+        not isinstance(plain, str)
+        or not isinstance(called, str)
+        or _PROBE_NAME not in called
+    ):
         return None
     # the call is what follows the reply text the template renders for both turns (anchored on it, so a marker that shares its first
     # characters with the turn's closing text is not cut), up to the turn's own closing text
     anchor = called.find(_PROBE_ANCHOR)
-    plain_tail = plain[plain.find(_PROBE_ANCHOR) + len(_PROBE_ANCHOR) :] if _PROBE_ANCHOR in plain else ""
+    plain_tail = (
+        plain[plain.find(_PROBE_ANCHOR) + len(_PROBE_ANCHOR) :]
+        if _PROBE_ANCHOR in plain
+        else ""
+    )
     if anchor < 0 or _PROBE_ANCHOR not in plain:
         return None
     after = called[anchor + len(_PROBE_ANCHOR) :]
-    middle = after[: len(after) - len(plain_tail)] if plain_tail and after.endswith(plain_tail) else after
+    middle = (
+        after[: len(after) - len(plain_tail)]
+        if plain_tail and after.endswith(plain_tail)
+        else after
+    )
     name_at = middle.find(_PROBE_NAME)
     if name_at < 0:
         return None
@@ -729,14 +761,23 @@ def _probe_format(tokenizer: Any) -> ToolFormat | None:
         if not isinstance(value, dict):
             continue
         name_key = next((k for k, v in value.items() if v == _PROBE_NAME), None)
-        args_key = next((k for k, v in value.items() if isinstance(v, dict) and _PROBE_VALUE in json.dumps(v)), None)
+        args_key = next(
+            (
+                k
+                for k, v in value.items()
+                if isinstance(v, dict) and _PROBE_VALUE in json.dumps(v)
+            ),
+            None,
+        )
         if name_key is None or args_key is None:
             continue
         start, end = middle[:open_at].strip(), middle[open_at + length :].strip()
         if not start or _PROBE_NAME in start or _PROBE_NAME in end:
             return None
 
-        def parse(body: str, _tools: Any, name_key: str = name_key, args_key: str = args_key) -> list[Call]:
+        def parse(
+            body: str, _tools: Any, name_key: str = name_key, args_key: str = args_key
+        ) -> list[Call]:
             obj, _ = json.JSONDecoder().raw_decode(body.lstrip())
             args = obj[args_key]
             if isinstance(args, str):
@@ -745,7 +786,9 @@ def _probe_format(tokenizer: Any) -> ToolFormat | None:
                 raise ValueError("not a function call")
             return [_call(obj[name_key], args)]
 
-        return ToolFormat("template_probe" if end else "template_probe_json", start, end, parse)
+        return ToolFormat(
+            "template_probe" if end else "template_probe_json", start, end, parse
+        )
     return None
 
 
@@ -765,7 +808,9 @@ def template_format(tokenizer: Any) -> ToolFormat | None:
     syntax = for_tokenizer(tokenizer).tool_syntax
     if syntax is None:
         return None
-    function = syntax.transform.get("function") if isinstance(syntax.transform, dict) else None
+    function = (
+        syntax.transform.get("function") if isinstance(syntax.transform, dict) else None
+    )
     name_path = _placeholder_path((function or {}).get("name"))
     args_path = _placeholder_path((function or {}).get("arguments"))
     if not name_path or not args_path:
@@ -816,7 +861,11 @@ def formats_for_tokenizer(tokenizer: Any) -> tuple[ToolFormat, ...]:
             except Exception:  # noqa: BLE001
                 native = None
             if native is not None:
-                logger.info("Tool-call format read from the chat template: %s ... %s", native.start, native.end or "(JSON end)")
+                logger.info(
+                    "Tool-call format read from the chat template: %s ... %s",
+                    native.start,
+                    native.end or "(JSON end)",
+                )
     if native is HARMONY:
         return (native, HARMONY_SUFFIX, *_FALLBACK)
     return (native, *_FALLBACK) if native is not None else _FALLBACK
@@ -926,7 +975,8 @@ def _span_end(
             key = (fmt.name, marker, body_start)
             st = memo.get(key) if memo is not None else None
             if st is None:
-                st = [body_start, body_start, ""]  # search from, scan position, scan quote
+                # search from, scan position, scan quote
+                st = [body_start, body_start, ""]
                 if memo is not None:
                     memo[key] = st
             idx = text.find(marker, st[0])
@@ -948,7 +998,8 @@ def _span_end(
                     break
                 st[0] = idx + len(marker)
                 idx = text.find(marker, st[0])
-            if idx < 0:  # no occurrence starts before the last len(marker) - 1 chars: resume there
+            # no occurrence starts before the last len(marker) - 1 chars: resume there
+            if idx < 0:
                 st[0] = max(st[0], len(text) - len(marker) + 1)
         if not ends:
             return None

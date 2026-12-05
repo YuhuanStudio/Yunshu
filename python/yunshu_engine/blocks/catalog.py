@@ -21,7 +21,8 @@ class BlockSpec:
     split_invariant: bool
     needs: tuple[str, ...]
     validated_on: tuple[str, ...]
-    served_by: str  # a kind with no registered block: what runs it ("" for a registered block)
+    # a kind with no registered block: what runs it ("" for a registered block)
+    served_by: str
     reason: str  # a limit or a gap of the kind ("" when none)
 
 
@@ -35,12 +36,20 @@ def _row(
     served_by: str = "",
     reason: str = "",
 ) -> BlockSpec:
-    return BlockSpec(block, kind, structure, False, needs, validated_on, served_by, reason)
+    return BlockSpec(
+        block, kind, structure, False, needs, validated_on, served_by, reason
+    )
 
 
 _ROWS: tuple[BlockSpec, ...] = (
-    _row("attention", "plain_gqa", "q_proj,k_proj,v_proj,o_proj,rope and none of q_norm,k_norm,sinks,window_size"),
-    _row("attention", "qk_norm_gqa", "q_proj,k_proj,v_proj,o_proj,rope and q_norm,k_norm"),
+    _row(
+        "attention",
+        "plain_gqa",
+        "q_proj,k_proj,v_proj,o_proj,rope and none of q_norm,k_norm,sinks,window_size",
+    ),
+    _row(
+        "attention", "qk_norm_gqa", "q_proj,k_proj,v_proj,o_proj,rope and q_norm,k_norm"
+    ),
     _row(
         "attention",
         "staged_gqa",
@@ -90,7 +99,12 @@ _ROWS: tuple[BlockSpec, ...] = (
         reason="bound for the per-row ``native`` call only (the keys and values come in as ``shared_kv``); the slot-KV ``__call__`` raises "
         "NotImplementedError and the dense layer lists the kind as unproven",
     ),
-    _row("attention", "other", "else: the reason names the missing or extra attribute", reason="no structural block"),
+    _row(
+        "attention",
+        "other",
+        "else: the reason names the missing or extra attribute",
+        reason="no structural block",
+    ),
     _row("mlp", "swiglu_dense", "gate_proj,up_proj,down_proj"),
     _row(
         "mlp",
@@ -128,7 +142,12 @@ _ROWS: tuple[BlockSpec, ...] = (
         reason="registered; the packed hybrid layers run it, no generic adapter binds it (module router + experts "
         "are the arithmetic)",
     ),
-    _row("mlp", "other", "else: the reason names the missing or extra attribute", reason="no structural block"),
+    _row(
+        "mlp",
+        "other",
+        "else: the reason names the missing or extra attribute",
+        reason="no structural block",
+    ),
     _row(
         "kv",
         "slot_ragged",
@@ -200,8 +219,14 @@ def execution(
     return "declared" if spec.served_by else "none"
 
 
-def unsupported_reason(block: str, kind: str, *, registered: Collection[tuple[str, str]], bound: Collection[tuple[str, str]]) -> str:
-    """"" when something runs the kind (``execution`` is not ``none``), else the row's reason; unknown pairs get an error text."""
+def unsupported_reason(
+    block: str,
+    kind: str,
+    *,
+    registered: Collection[tuple[str, str]],
+    bound: Collection[tuple[str, str]],
+) -> str:
+    """ "" when something runs the kind (``execution`` is not ``none``), else the row's reason; unknown pairs get an error text."""
     if (block, kind) not in CATALOG:
         return f"unknown block {block}:{kind}"
     if execution(block, kind, registered=registered, bound=bound) != "none":

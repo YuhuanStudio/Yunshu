@@ -105,7 +105,8 @@ def test_layer_engages_only_in_split_prefill_and_matches_upstream(monkeypatch):
     owned.own(layer, gdn_split.SplitPrefillGDN)
     x = (mx.random.normal((1, 130, 64)) * 0.5).astype(mx.bfloat16)
     ref_cache = _cache()
-    ref = Qwen3_5GatedDeltaNet.__call__(layer, x, cache=ref_cache)  # the model's own forward is the reference
+    # the model's own forward is the reference
+    ref = Qwen3_5GatedDeltaNet.__call__(layer, x, cache=ref_cache)
     mx.eval(ref, *ref_cache.state)
     before = gdn_prefill.fused_conv_calls()
     # outside a prefill scope: upstream path, counter untouched
@@ -115,7 +116,8 @@ def test_layer_engages_only_in_split_prefill_and_matches_upstream(monkeypatch):
     base = _cache()
     ref_cache = ArraysCache(2)
     ref_cache.cache = list(base.cache)
-    ref = Qwen3_5GatedDeltaNet.__call__(layer, x, cache=ref_cache)  # the model's own forward is the reference
+    # the model's own forward is the reference
+    ref = Qwen3_5GatedDeltaNet.__call__(layer, x, cache=ref_cache)
     cache = ArraysCache(2)
     cache.cache = list(base.cache)
     with gdn_prefill.prefill_scope(True):

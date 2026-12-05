@@ -27,7 +27,8 @@ def rig(tmp_path):
 def post(px, path, body):
     c = http.client.HTTPConnection("127.0.0.1", px.port, timeout=10)
     c.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
-    px.client_ports.append(c.sock.getsockname()[1])  # this test's own connections: the proxy records the client port of each request
+    # this test's own connections: the proxy records the client port of each request
+    px.client_ports.append(c.sock.getsockname()[1])
     r = c.getresponse()
     data = r.read()
     c.close()
@@ -38,7 +39,11 @@ def post(px, path, body):
 def posts(px):
     """This test's own POST records only: a stray client on the same proxy port (a recycled ephemeral port) also lands in the
     proxy's list; indexing snapshot()[0] then read that record, which has no prompt_tokens (A034, 2 of 25 serial runs)."""
-    return [r for r in px.snapshot() if r["method"] == "POST" and r.get("client_port") in px.client_ports]
+    return [
+        r
+        for r in px.snapshot()
+        if r["method"] == "POST" and r.get("client_port") in px.client_ports
+    ]
 
 
 TOOLS = {
@@ -211,6 +216,8 @@ def test_a_stray_post_on_the_proxy_port_is_not_taken_for_this_test(rig):
     c.close()
     assert px.wait_idle()
     post(px, "/v1/messages", {"model": "fake", "stream": False, "messages": []})
-    assert [r["path"] for r in px.snapshot() if r["method"] == "POST"][0] == "/stray", "premise: the stray is listed first"
+    assert [r["path"] for r in px.snapshot() if r["method"] == "POST"][0] == "/stray", (
+        "premise: the stray is listed first"
+    )
     r = posts(px)[0]
     assert r["path"] == "/v1/messages" and r["prompt_tokens"] == 100

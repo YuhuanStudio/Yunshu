@@ -36,9 +36,12 @@ from .ngram import LAST_HIDDEN, NgramDrafter
 logger = logging.getLogger(__name__)
 
 _NO_PROPOSER = object()
-MAX_BLOCK = 4  # drafts per window (the head is trained for one: deeper chains reuse it autoregressively)
-DEFAULT_DRAFTS = 2  # drafts per window when YUNSHU_MTP_BLOCK_SIZE is unset (upstream's runtime default block of 3)
-FEED_CHUNK = 256  # positions per catch-up forward (bounds the head's activation peak after a long cool-down)
+# drafts per window (the head is trained for one: deeper chains reuse it autoregressively)
+MAX_BLOCK = 4
+# drafts per window when YUNSHU_MTP_BLOCK_SIZE is unset (upstream's runtime default block of 3)
+DEFAULT_DRAFTS = 2
+# positions per catch-up forward (bounds the head's activation peak after a long cool-down)
+FEED_CHUNK = 256
 _KEY = MTP_STAGE_KEY
 
 
@@ -152,7 +155,6 @@ class MtpHead:
     ) -> MtpHead:
         import importlib
 
-
         found = detect(model_path)
         if found is None:
             raise ValueError(f"{model_path}: no MTP head tensors")
@@ -253,7 +255,8 @@ class MtpDrafter(NgramDrafter):
     name = mode = "mtp-head"
     lone_only = False  # the cache is the row's own: rows draft side by side
     taps = (LAST_HIDDEN,)
-    window = 512  # prompt positions the head sees (its first feed); a longer prompt's older part is not read
+    # prompt positions the head sees (its first feed); a longer prompt's older part is not read
+    window = 512
 
     def __init__(self, head: MtpHead) -> None:
         super().__init__("mtp-head", proposer=_NO_PROPOSER)
@@ -293,7 +296,8 @@ class MtpDrafter(NgramDrafter):
             return []
         first = (
             n - 1 - count
-        )  # position of the first absorbed row; context[j + 1] is the token paired with row j
+            # position of the first absorbed row; context[j + 1] is the token paired with row j
+        )
         sess = self.sess
         if sess.pos is not None and sess.pos != first:
             # the absorbed rows are not contiguous with the cache (a cut window): start over from these rows

@@ -126,7 +126,10 @@ def test_a_neighbour_row_is_untouched_by_another_rows_rejected_windows():
     out = run(make(lm), [req(lm, ids_a, 70, ha), req(lm, ids_b, 70, hb)])
     assert tokens(out, ha) == reference(lm, ids_a, 70)
     assert tokens(out, hb) == reference(lm, ids_b, 70)
-    assert ha.stats.spec_drafted > ha.stats.spec_accepted or hb.stats.spec_drafted > hb.stats.spec_accepted
+    assert (
+        ha.stats.spec_drafted > ha.stats.spec_accepted
+        or hb.stats.spec_drafted > hb.stats.spec_accepted
+    )
 
 
 def test_which_windows_draft_does_not_depend_on_the_machines_speed(monkeypatch):

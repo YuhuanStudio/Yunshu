@@ -143,7 +143,16 @@ def install(capacity: int = CAPACITY) -> RingHandler:
 
         register_host_structure(
             "log_ring",
-            lambda: None if _handler is None else {"entries": len(_handler._ring), "max_entries": capacity, "bytes": None, "max_bytes": capacity * MAX_MESSAGE},
+            lambda: (
+                None
+                if _handler is None
+                else {
+                    "entries": len(_handler._ring),
+                    "max_entries": capacity,
+                    "bytes": None,
+                    "max_bytes": capacity * MAX_MESSAGE,
+                }
+            ),
         )
         logging.getLogger().addHandler(_handler)
     return _handler

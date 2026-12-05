@@ -192,9 +192,15 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
                 if hasattr(engine, "is_running") and not engine.is_running:
                     await engine.start()
                 if req.pin is not None:
-                    manager.set_pinned(manager.resolve_model_id(req.model) or req.model, req.pin)
+                    manager.set_pinned(
+                        manager.resolve_model_id(req.model) or req.model, req.pin
+                    )
                 log_operation("model_load", req.model, "success", actor=actor)
-                return {"status": "loaded", "model": req.model, **({"pinned": req.pin} if req.pin is not None else {})}
+                return {
+                    "status": "loaded",
+                    "model": req.model,
+                    **({"pinned": req.pin} if req.pin is not None else {}),
+                }
             except KeyError:
                 log_operation(
                     "model_load",

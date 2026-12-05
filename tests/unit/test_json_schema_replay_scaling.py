@@ -107,18 +107,30 @@ def test_replay_across_the_buffer_cap_trim_equals_a_straight_replay():
 
     schema = {
         "type": "object",
-        "properties": {"a": {"type": "string"}, "n": {"type": "integer"}, "b": {"type": "string"}},
+        "properties": {
+            "a": {"type": "string"},
+            "n": {"type": "integer"},
+            "b": {"type": "string"},
+        },
     }
     c = JsonSchemaConstraint(schema)
     c.advance('{"a": "' + "x" * 600 + '", "n": 7, "b": "')
     while len(c._text_buffer) < js._TEXT_BUFFER_CAP - 12:
         c.advance("y" * min(500, js._TEXT_BUFFER_CAP - 12 - len(c._text_buffer)))
-    assert len(c._text_buffer) == js._TEXT_BUFFER_CAP - 12 and c._number_start > js._TEXT_BUFFER_MARGIN
-    for token in ('abcdefghijklmnopqrstuvwxyz"', 'zzzzzzzzzzzzzzzz", ', 'qq\\"qqqqqqqqqqqqqqqqqqqq'):
+    assert (
+        len(c._text_buffer) == js._TEXT_BUFFER_CAP - 12
+        and c._number_start > js._TEXT_BUFFER_MARGIN
+    )
+    for token in (
+        'abcdefghijklmnopqrstuvwxyz"',
+        'zzzzzzzzzzzzzzzz", ',
+        'qq\\"qqqqqqqqqqqqqqqqqqqq',
+    ):
         before = _state(c)
         assert c._token_accepted(token) is _reference_accepts(c, token)
         assert _state(c) == before
         assert type(c._text_buffer) is str
     ref = copy.deepcopy(c)
-    ref.advance("w" * 40)  # the straight advance trims (offsets shift), as the replay did on its copy
+    # the straight advance trims (offsets shift), as the replay did on its copy
+    ref.advance("w" * 40)
     assert len(ref._text_buffer) < js._TEXT_BUFFER_CAP

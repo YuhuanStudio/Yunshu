@@ -6,7 +6,11 @@ import sys
 from pathlib import Path
 
 _SPEC = importlib.util.spec_from_file_location(
-    "bigmoe_compare_arms", Path(__file__).resolve().parents[2] / "scripts" / "research" / "bigmoe_compare_arms.py"
+    "bigmoe_compare_arms",
+    Path(__file__).resolve().parents[2]
+    / "scripts"
+    / "research"
+    / "bigmoe_compare_arms.py",
 )
 cmp = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(cmp)
@@ -17,8 +21,15 @@ def _req(mode, sha, **kw):
 
 
 def _arm(sha_plain="a", sha_spec="a", extra=()):
-    return dict(requests=[_req("ladder_plain", sha_plain, rung=1024), _req("ladder_spec", sha_spec, rung=1024), *extra],
-                attach=None, peak=None)
+    return dict(
+        requests=[
+            _req("ladder_plain", sha_plain, rung=1024),
+            _req("ladder_spec", sha_spec, rung=1024),
+            *extra,
+        ],
+        attach=None,
+        peak=None,
+    )
 
 
 def _run(tmp_path, monkeypatch, arms, ref=None):
@@ -49,5 +60,12 @@ def test_spec_not_equal_to_plain_fails(tmp_path, monkeypatch):
 
 
 def test_a_request_error_or_an_arm_error_fails(tmp_path, monkeypatch):
-    assert _run(tmp_path, monkeypatch, dict(a=_arm(extra=[dict(mode="plain", session=0, error="boom")]))) == 1
+    assert (
+        _run(
+            tmp_path,
+            monkeypatch,
+            dict(a=_arm(extra=[dict(mode="plain", session=0, error="boom")])),
+        )
+        == 1
+    )
     assert _run(tmp_path, monkeypatch, dict(a=dict(error="load failed"))) == 1

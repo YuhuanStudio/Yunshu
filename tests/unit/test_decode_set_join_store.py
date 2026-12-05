@@ -26,9 +26,15 @@ def test_store_layer_writes_each_row_settles_then_frees_the_layers_row_cache():
     s = DecodeSet()
     s.slots = _Slots()
     plain = SimpleNamespace(cache=[SimpleNamespace(keys="K", values="V")], slot=3, n=7)
-    int8 = SimpleNamespace(cache=[SimpleNamespace(k_scales="S", keys=None, values=None)], slot=4, n=9)
+    int8 = SimpleNamespace(
+        cache=[SimpleNamespace(k_scales="S", keys=None, values=None)], slot=4, n=9
+    )
     s._store_layer(0, [plain, int8])
-    assert s.slots.calls == [("prefix", 0, 3, "K", "V", 7), ("codes", 0, 4, "S", 9), ("settle", 0)]
+    assert s.slots.calls == [
+        ("prefix", 0, 3, "K", "V", 7),
+        ("codes", 0, 4, "S", 9),
+        ("settle", 0),
+    ]
     assert plain.cache == [None] and int8.cache == [None]
 
 

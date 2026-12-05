@@ -31,7 +31,9 @@ def test_a_plain_module_stays_plain_and_a_qk_norm_module_stays_qk_norm():
     assert attention_kind(_Attn(["q_norm", "k_norm"]), {}, 0).kind == "qk_norm_gqa"
 
 
-@pytest.mark.parametrize("extra", [["q_norm", "k_norm", "attn_gate"], ["post_rope_scale"]])
+@pytest.mark.parametrize(
+    "extra", [["q_norm", "k_norm", "attn_gate"], ["post_rope_scale"]]
+)
 def test_an_extra_sub_module_keeps_the_models_own_forward(extra):
     choice = attention_kind(_Attn(extra), {}, 0)
     assert choice.kind == "other"
@@ -39,7 +41,13 @@ def test_an_extra_sub_module_keeps_the_models_own_forward(extra):
 
 
 def test_a_stage_the_staged_block_computes_is_its_own_kind():
-    for extra in (["query_layernorm", "key_layernorm"], ["gate_proj"], ["g_proj"], ["attn_sub_norm"], ["q_norm", "k_norm", "v_norm"]):
+    for extra in (
+        ["query_layernorm", "key_layernorm"],
+        ["gate_proj"],
+        ["g_proj"],
+        ["attn_sub_norm"],
+        ["q_norm", "k_norm", "v_norm"],
+    ):
         assert attention_kind(_Attn(extra), {}, 0).kind == "staged_gqa", extra
 
 

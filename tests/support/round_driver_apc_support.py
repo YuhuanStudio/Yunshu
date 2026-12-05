@@ -99,6 +99,8 @@ def a_prompt_without_media_tokens_skips_the_media_scans(tiny, monkeypatch):
     out = []
     while d.busy():
         out += [e.token for e in d.step()]
-    assert hit > 0, f"no checkpoint was restored (hit {hit}): the store was refused, not an identity break"
+    assert hit > 0, (
+        f"no checkpoint was restored (hit {hit}): the store was refused, not an identity break"
+    )
     assert out == cold[0] == first[0], (hit, out, cold[0], first[0])
     assert calls == []

@@ -5,7 +5,8 @@ from types import SimpleNamespace
 
 def _load():
     spec = importlib.util.spec_from_file_location(
-        "qwen4_probe", Path(__file__).parents[2] / "scripts" / "research" / "qwen4_probe.py"
+        "qwen4_probe",
+        Path(__file__).parents[2] / "scripts" / "research" / "qwen4_probe.py",
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -24,7 +25,11 @@ def test_summarize_reads_calls_reasoning_and_content():
         }
     )
     got = _load().summarize(msg, "tool_calls")
-    assert got["n_calls"] == 2 and got["reasoning"] == "think" and got["finish"] == "tool_calls"
+    assert (
+        got["n_calls"] == 2
+        and got["reasoning"] == "think"
+        and got["finish"] == "tool_calls"
+    )
     assert got["calls"][1]["arguments"] == '{"city": "Tokyo"}'
 
 

@@ -51,7 +51,8 @@ class Fake:
             int(self.bugs.get("held_gib", 0) * GIB)
             if self.idled and self.served > 1
             else 0
-        )  # a real retention, only after the ladder's requests (the baseline warm-up is the first)
+            # a real retention, only after the ladder's requests (the baseline warm-up is the first)
+        )
         return {
             "total_gb": 128,
             "mlx": {
@@ -255,9 +256,11 @@ def test_retained_memory_after_idle_fails(tmp_path):
 def _go_with_idle(tmp_path, monkeypatch, bugs):
     f = Fake(tmp_path, **bugs)
 
-    def trim(_s):  # the engine's idle trim ran: the allocator pool goes back unless it is stuck
+    # the engine's idle trim ran: the allocator pool goes back unless it is stuck
+    def trim(_s):
         f.idled = True
-        f.pool = f.pool if bugs.get("pool_stuck") and f.served > 4 else 0  # stuck: only after the follow-up (request 5)
+        # stuck: only after the follow-up (request 5)
+        f.pool = f.pool if bugs.get("pool_stuck") and f.served > 4 else 0
 
     monkeypatch.setattr(ml.time, "sleep", trim)
     client = httpx.Client(transport=httpx.MockTransport(f.handle), base_url="http://t")
@@ -365,7 +368,8 @@ def test_a_follow_up_may_leave_the_allocator_pool_the_next_trim_returns(
     assert out.status == "PASS", out.reasons
     d = out.evidence["followup_diagnosis"]
     assert d["cache_growth_gib"] == 2.15 and d["after_trim"]["cache_gib"] == 0
-    assert set(d["variants"]) == {"max_tokens_1", "max_tokens_8", "max_tokens_8_repeat"}  # where the refill happens
+    # where the refill happens
+    assert set(d["variants"]) == {"max_tokens_1", "max_tokens_8", "max_tokens_8_repeat"}
     assert d["variants"]["max_tokens_1"]["cache_growth_gib"] == 2.15
 
 
@@ -399,7 +403,8 @@ def run_with_handover(tmp_path, monkeypatch, **kw):
 def test_the_peak_is_read_after_the_handover_so_the_store_clone_counts_against_the_estimate(
     tmp_path, monkeypatch
 ):
-    assert run_with_handover(tmp_path, monkeypatch).status == "PASS"  # read at the reply: no clone yet
+    # read at the reply: no clone yet
+    assert run_with_handover(tmp_path, monkeypatch).status == "PASS"
     out = run_with_handover(tmp_path, monkeypatch, handover_s=7.0)
     assert out.status == "FAIL"
     assert any("short of the measured" in r for r in out.reasons), out.reasons
@@ -427,5 +432,9 @@ def test_a_rung_is_sized_in_tokens_by_the_served_models_tokenizer(tmp_path):
     ctx = Ctx(vars={"model_dir": str(tmp_path), "nonce": "n"})
     for rung in (1024, 4096):
         n = len(tok.encode(ml.sized_prompt(ctx, rung)).ids)
-        assert rung <= n < rung + 20, (rung, n)  # the smallest fact count that reaches the rung
-    assert ml.sized_prompt(Ctx(vars={"nonce": "n"}), 1400).count("Fact ") == 1400 // ml.TOKENS_PER_FACT
+        # the smallest fact count that reaches the rung
+        assert rung <= n < rung + 20, (rung, n)
+    assert (
+        ml.sized_prompt(Ctx(vars={"nonce": "n"}), 1400).count("Fact ")
+        == 1400 // ml.TOKENS_PER_FACT
+    )

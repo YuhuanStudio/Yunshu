@@ -45,7 +45,8 @@ FOCUS_GATE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("27b-soak-p99-served", ("soak-realistic",)),
 )
 GATE_JOB_STAGES = ("serve-27b", "soak-realistic")
-FOCUS_MODELS = (ASR, Q2B, GEMMA, FLASHNEXT, M27B)  # cheap first: a failure there costs the least GPU
+# cheap first: a failure there costs the least GPU
+FOCUS_MODELS = (ASR, Q2B, GEMMA, FLASHNEXT, M27B)
 STATUS = ("pending", "running", "passed", "failed")
 
 
@@ -57,7 +58,8 @@ class Job:
     argv: list[str]
     est_min: float
     mem_gb: float
-    cells: list[str] = field(default_factory=list)  # release-tier cell ids the job runs (session) or the gate stages
+    # release-tier cell ids the job runs (session) or the gate stages
+    cells: list[str] = field(default_factory=list)
     model_only: int = 0  # cells that need the served model (cost 2)
     focus: list[str] = field(default_factory=list)
 
@@ -74,7 +76,8 @@ class Plan:
 
     @property
     def peak_mem_gb(self) -> float:
-        return max((j.mem_gb for j in self.jobs), default=0.0)  # jobs run one after the other
+        # jobs run one after the other
+        return max((j.mem_gb for j in self.jobs), default=0.0)
 
 
 def _gate_table() -> dict[str, tuple[str, float, int, int]]:
@@ -109,7 +112,11 @@ def build_plan(
     ids = list(FOCUS_MODELS)
     if models == "all":
         ids += sorted(
-            i for i, e in cat.items() if i not in ids and "m5" in e.get("devices", ()) and "tiny" not in e.get("traits", ())
+            i
+            for i, e in cat.items()
+            if i not in ids
+            and "m5" in e.get("devices", ())
+            and "tiny" not in e.get("traits", ())
         )
     elif models != "focus":
         problems.append(f"--models is focus or all, not {models!r}")
@@ -124,7 +131,13 @@ def build_plan(
         if "m5" not in entry.get("devices", ()):
             problems.append(f"{mid}: not an M5 model (devices {entry.get('devices')})")
             continue
-        plan = runner.select(cells, target="server", traits=frozenset(entry.get("traits", ())), tier="release", only=[])
+        plan = runner.select(
+            cells,
+            target="server",
+            traits=frozenset(entry.get("traits", ())),
+            tier="release",
+            only=[],
+        )
         if not plan.run:
             if mid in FOCUS_MODELS:
                 problems.append(f"{mid}: no release-tier cell selected")
@@ -135,7 +148,9 @@ def build_plan(
                 continue
             miss = [g for g in globs if not any(fnmatch.fnmatch(c, g) for c in got)]
             if miss:
-                problems.append(f"focus check {name}: no release-tier cell of {mid} matches {miss}")
+                problems.append(
+                    f"focus check {name}: no release-tier cell of {mid} matches {miss}"
+                )
             else:
                 covered.setdefault(mid, []).append(name)
         est = queue.estimate_s(plan.run, load_est(entry, models_dir)) / 60
@@ -144,7 +159,22 @@ def build_plan(
                 id=f"session:{mid}",
                 kind="session",
                 model=mid,
-                argv=[py, "-m", "yunshu_verify", "gpu", "--tier", "release", "--model", mid, "--priority", str(priority), "--label", f"{label}-{mid.split('-')[0]}-{mid[:24]}", *(["--models-dir", models_dir] if models_dir else []), *(["--results", results] if results else [])],
+                argv=[
+                    py,
+                    "-m",
+                    "yunshu_verify",
+                    "gpu",
+                    "--tier",
+                    "release",
+                    "--model",
+                    mid,
+                    "--priority",
+                    str(priority),
+                    "--label",
+                    f"{label}-{mid.split('-')[0]}-{mid[:24]}",
+                    *(["--models-dir", models_dir] if models_dir else []),
+                    *(["--results", results] if results else []),
+                ],
                 est_min=round(est, 1),
                 mem_gb=float(mem_of(entry, models_dir)),
                 cells=got,
@@ -158,14 +188,27 @@ def build_plan(
     else:
         for name, stages in FOCUS_GATE:
             if not set(stages) <= set(GATE_JOB_STAGES):
-                problems.append(f"focus check {name}: stages {stages} are not in the release gate job")
+                problems.append(
+                    f"focus check {name}: stages {stages} are not in the release gate job"
+                )
         timeout = sum(gates[s][1] for s in GATE_JOB_STAGES)
         jobs.append(
             Job(
                 id="gate:" + "+".join(GATE_JOB_STAGES),
                 kind="gate",
                 model=M27B,
-                argv=[py, "-m", "yunshu_verify", "gate", "--stages", ",".join(GATE_JOB_STAGES), "--priority", str(priority), "--label-prefix", label],
+                argv=[
+                    py,
+                    "-m",
+                    "yunshu_verify",
+                    "gate",
+                    "--stages",
+                    ",".join(GATE_JOB_STAGES),
+                    "--priority",
+                    str(priority),
+                    "--label-prefix",
+                    label,
+                ],
                 est_min=float(timeout),  # an upper bound: the stages' declared timeouts
                 mem_gb=float(max(gates[s][2] for s in GATE_JOB_STAGES)),
                 cells=list(GATE_JOB_STAGES),
@@ -176,10 +219,16 @@ def build_plan(
 
 
 def render(plan: Plan) -> list[str]:
-    out = [f"release plan for tree {plan.tree[:12]}: {len(plan.jobs)} job(s), ~{plan.est_min:.0f} GPU min (gate stages: their timeouts), peak memory {plan.peak_mem_gb:g} GB"]
-    out.append(f"{'job':<46}{'GPU min':>9}{'mem GB':>8}{'cells':>7}{'model-only':>11}  focus")
+    out = [
+        f"release plan for tree {plan.tree[:12]}: {len(plan.jobs)} job(s), ~{plan.est_min:.0f} GPU min (gate stages: their timeouts), peak memory {plan.peak_mem_gb:g} GB"
+    ]
+    out.append(
+        f"{'job':<46}{'GPU min':>9}{'mem GB':>8}{'cells':>7}{'model-only':>11}  focus"
+    )
     for j in plan.jobs:
-        out.append(f"{j.id:<46}{j.est_min:>9.0f}{j.mem_gb:>8g}{len(j.cells):>7}{j.model_only:>11}  {', '.join(j.focus) or '-'}")
+        out.append(
+            f"{j.id:<46}{j.est_min:>9.0f}{j.mem_gb:>8g}{len(j.cells):>7}{j.model_only:>11}  {', '.join(j.focus) or '-'}"
+        )
     out += [f"PROBLEM {p}" for p in plan.problems]
     return out
 
@@ -248,14 +297,18 @@ def run_plan(
         return 2
     st = read_state(state_file)
     digest = plan_digest(plan)
-    if st.get("jobs") and st.get("plan") != digest:  # another --models / --results / cell set on the same sha: those passes prove another plan
-        log("the plan differs from the recorded one (models / cells / dirs); earlier passes are discarded")
+    # another --models / --results / cell set on the same sha: those passes prove another plan
+    if st.get("jobs") and st.get("plan") != digest:
+        log(
+            "the plan differs from the recorded one (models / cells / dirs); earlier passes are discarded"
+        )
         st = {"jobs": {}}
     st.setdefault("jobs", {})
     st.update(tree=plan.tree, plan=digest)
     for j in plan.jobs:
         rec = st["jobs"].get(j.id) or {}
-        if rec.get("status") == "running":  # an interrupted run: the job's own resume (gpuq job / gate stage persistence) takes over
+        # an interrupted run: the job's own resume (gpuq job / gate stage persistence) takes over
+        if rec.get("status") == "running":
             rec["status"] = "pending"
             st["jobs"][j.id] = rec
     todo = pending(plan, st, retry_failed)
@@ -263,18 +316,37 @@ def run_plan(
     for jid in skipped:
         log(f"{jid}: {st['jobs'].get(jid, {}).get('status')} on this tree, skipped")
     for j in todo:
-        st["jobs"][j.id] = {"status": "running", "started": time.time(), "est_min": j.est_min}
+        st["jobs"][j.id] = {
+            "status": "running",
+            "started": time.time(),
+            "est_min": j.est_min,
+        }
         write_state(state_file, st)
         log(f"{j.id}: running (~{j.est_min:.0f} min, {j.mem_gb:g} GB)")
         rc, note = run_job(j)
-        st["jobs"][j.id] = {**st["jobs"][j.id], "status": "passed" if rc == 0 else "failed", "rc": rc, "note": note, "ended": time.time()}
+        st["jobs"][j.id] = {
+            **st["jobs"][j.id],
+            "status": "passed" if rc == 0 else "failed",
+            "rc": rc,
+            "note": note,
+            "ended": time.time(),
+        }
         write_state(state_file, st)
         log(f"{j.id}: {st['jobs'][j.id]['status']} (rc {rc}) {note}")
-    failed = [j.id for j in plan.jobs if st["jobs"].get(j.id, {}).get("status") == "failed"]
-    unfinished = [j.id for j in plan.jobs if st["jobs"].get(j.id, {}).get("status") != "passed" and j.id not in failed]
+    failed = [
+        j.id for j in plan.jobs if st["jobs"].get(j.id, {}).get("status") == "failed"
+    ]
+    unfinished = [
+        j.id
+        for j in plan.jobs
+        if st["jobs"].get(j.id, {}).get("status") != "passed" and j.id not in failed
+    ]
     st["overall"] = "PASS" if not failed and not unfinished else "FAIL"
     write_state(state_file, st)
-    log(f"release {st['overall']}: {len(plan.jobs) - len(failed) - len(unfinished)}/{len(plan.jobs)} passed" + (f"; failed {failed}" if failed else ""))
+    log(
+        f"release {st['overall']}: {len(plan.jobs) - len(failed) - len(unfinished)}/{len(plan.jobs)} passed"
+        + (f"; failed {failed}" if failed else "")
+    )
     return 0 if st["overall"] == "PASS" else 1
 
 
@@ -283,11 +355,22 @@ def subprocess_runner(logdir: Path) -> Callable[[Job], tuple[int, str]]:
         logdir.mkdir(parents=True, exist_ok=True)
         f = logdir / (job.id.replace(":", "_").replace("+", "_") + ".log")
         with f.open("a") as fh:
-            rc = subprocess.run(job.argv, stdout=fh, stderr=subprocess.STDOUT, check=False).returncode
+            rc = subprocess.run(
+                job.argv, stdout=fh, stderr=subprocess.STDOUT, check=False
+            ).returncode
         return rc, f"log {f}"
 
     return go
 
 
 def as_json(plan: Plan) -> str:
-    return json.dumps({"tree": plan.tree, "est_min": plan.est_min, "peak_mem_gb": plan.peak_mem_gb, "problems": plan.problems, "jobs": [asdict(j) for j in plan.jobs]}, indent=1)
+    return json.dumps(
+        {
+            "tree": plan.tree,
+            "est_min": plan.est_min,
+            "peak_mem_gb": plan.peak_mem_gb,
+            "problems": plan.problems,
+            "jobs": [asdict(j) for j in plan.jobs],
+        },
+        indent=1,
+    )

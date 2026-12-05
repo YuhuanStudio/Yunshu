@@ -356,7 +356,10 @@ def test_real_templates_keep_reasoning_and_empty_tool_arguments(family, wire):
     from jinja2 import Environment
 
     source = _data(
-        Path(__file__).parents[1] / "fixtures" / "glmspark_templates" / f"{family}.jinja"
+        Path(__file__).parents[1]
+        / "fixtures"
+        / "glmspark_templates"
+        / f"{family}.jinja"
     )
     if wire == "openai":
         messages = extract_messages(

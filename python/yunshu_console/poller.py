@@ -141,7 +141,9 @@ def model_rows_from_status(status: dict) -> dict[str, dict[str, float | None]]:
         out[str(m["id"])] = {
             "requests": finite_number(act.get("requests")),
             "active": finite_number(act.get("active")),
-            "mem_gb": None if finite_number(mem) is None else round(cast(float, finite_number(mem)) / GIB, 3),
+            "mem_gb": None
+            if finite_number(mem) is None
+            else round(cast(float, finite_number(mem)) / GIB, 3),
         }
     return out
 
@@ -198,7 +200,8 @@ class Poller:
         self.boot_id: str | None = None
         self.seq: int | None = None
         self.requests_recorded = 0
-        self.requests_missed = 0  # finished requests the engine's ring dropped before this poller read them
+        # finished requests the engine's ring dropped before this poller read them
+        self.requests_missed = 0
         self._window: collections.deque[dict] = collections.deque()
         self._host: dict[str, float | None] = dict.fromkeys(FIELDS[-5:])
         self._host_at = 0.0

@@ -101,11 +101,15 @@ def test_tensorfold_134_turns_the_disk_prompt_cache_on_and_121_does_not():
     assert "--prompt-cache-disk" not in old
     assert new[0] == be.TF_134_BIN and _arg(new, "--parallel") == "2"
     assert _arg(new, "--drafter") == be.DRAFTER
+
     # everything else is the predecessor's launch
     def strip(c):
         return [
-            x for x in c if x not in ("--prompt-cache-disk",) and "tf-prompt-cache" not in x
+            x
+            for x in c
+            if x not in ("--prompt-cache-disk",) and "tf-prompt-cache" not in x
         ]  # noqa: E731
+
     assert strip(new)[1:] == old[1:]
 
 
@@ -189,7 +193,10 @@ def test_the_detect_mode_of_each_repinned_engine_matches_its_predecessor():
     )
     assert be.detect_mode("llama-cpp-b12651", ll) == "dflash"
     # /props reads speculative.types "none" on this build while the drafter runs: it is not evidence either way
-    assert be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"none"}') == "dflash"
+    assert (
+        be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"none"}')
+        == "dflash"
+    )
     assert be.detect_mode("llama-cpp-b12651", "nothing drafted") is None
 
 
@@ -202,9 +209,7 @@ B12651_START = (
     "0.01.753.196 I common_speculative_impl_draft_dflash: - n_max=7, n_min=0, p_min=0.00\n"
     "0.01.770.234 I srv  server_on_li: listening on http://127.0.0.1:18992\n"
 )
-B12651_DRAFTED = (
-    "0.17.294.519 I slot print_timing: id  0 | task 0 | draft acceptance = 0.50000 (    7 accepted /    14 generated), mean len =  4.50\n"
-)
+B12651_DRAFTED = "0.17.294.519 I slot print_timing: id  0 | task 0 | draft acceptance = 0.50000 (    7 accepted /    14 generated), mean len =  4.50\n"
 
 
 def test_b12651_startup_check_accepts_the_wiring_line_and_the_final_check_needs_a_drafted_reply():

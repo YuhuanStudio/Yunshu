@@ -111,7 +111,21 @@ _BLOCK = {
 }
 
 
-_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+_VOID = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "source",
+    "track",
+    "wbr",
+}
 _HIDDEN_STYLE = re.compile(
     r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?|font-size\s*:\s*0(?:px|em|rem|pt|%)?)\s*(?:!important\s*)?(?:;|$)",
     re.I,
@@ -180,7 +194,8 @@ class _Extract(HTMLParser):
         if tag in _SKIP and tag != "head":
             self._skip = max(0, self._skip - 1)
             return
-        for i in range(len(self._open) - 1, -1, -1):  # close the nearest open element of this name
+        # close the nearest open element of this name
+        for i in range(len(self._open) - 1, -1, -1):
             if self._open[i][0] == tag:
                 self._hidden -= sum(h for _, h in self._open[i:])
                 del self._open[i:]

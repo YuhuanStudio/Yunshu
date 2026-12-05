@@ -23,7 +23,9 @@ def test_a_drafting_mtp_row_has_its_own_namespace():
 
 
 def test_a_dflash_row_keeps_the_plain_namespace():
-    assert _salt(dflash=object(), drafting=True) == _salt(dflash=object(), drafting=False)
+    assert _salt(dflash=object(), drafting=True) == _salt(
+        dflash=object(), drafting=False
+    )
 
 
 def test_ngram_model_identity_and_layer_suffix_each_separate_the_key():

@@ -16,16 +16,26 @@ def _repo(path: Path, body: str) -> Path:
     (path / "tests").mkdir()
     (path / "tests/test_a.py").write_text(body)
     (path / "notes.py").write_text("x = 1\n")
-    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"]):
+    for cmd in (
+        ["init", "-q"],
+        ["add", "-A"],
+        ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"],
+    ):
         subprocess.run(["git", *cmd], cwd=path, check=True)
     return path
 
 
-def test_same_content_in_two_checkouts_gets_the_same_mtime_and_a_changed_file_does_not(tmp_path):
-    a, b = _repo(tmp_path / "a", "def test():\n    assert 1\n"), _repo(tmp_path / "b", "def test():\n    assert 1\n")
+def test_same_content_in_two_checkouts_gets_the_same_mtime_and_a_changed_file_does_not(
+    tmp_path,
+):
+    a, b = (
+        _repo(tmp_path / "a", "def test():\n    assert 1\n"),
+        _repo(tmp_path / "b", "def test():\n    assert 1\n"),
+    )
     c = _repo(tmp_path / "c", "def test():\n    assert 2\n")
     os.utime(b / "tests/test_a.py", (5, 5))
-    assert [pyc.pin_mtimes(x) for x in (a, b, c)] == [1, 1, 1]  # notes.py is outside the pinned roots
+    # notes.py is outside the pinned roots
+    assert [pyc.pin_mtimes(x) for x in (a, b, c)] == [1, 1, 1]
     m = [int((x / "tests/test_a.py").stat().st_mtime) for x in (a, b, c)]
     assert m[0] == m[1] != m[2]
 

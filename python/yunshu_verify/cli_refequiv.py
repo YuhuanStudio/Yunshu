@@ -37,7 +37,13 @@ def refequiv_label(model_id: str, base: str, cand: str, tag: str = "") -> str:
     return f"verify2-refequiv-{model_id}-{base[:7]}-{cand[:7]}{tag}"
 
 
-def learned_timeout_min(model_id: str, declared_min: int, jobs_dir: Path | None = None, days: int = 14, min_runs: int = 3) -> tuple[int, str]:
+def learned_timeout_min(
+    model_id: str,
+    declared_min: int,
+    jobs_dir: Path | None = None,
+    days: int = 14,
+    min_runs: int = 3,
+) -> tuple[int, str]:
     """The timeout a refequiv job of this model declares: the 95th percentile of what its finished gpuq jobs (any probe, any pair of the
     last ``days`` days: the whole job, load and both trees included, not the probe's own wall_s) really ran x 1.5 + 3 min, never above the
     catalog / static value and never below 10 min. Two FN jobs declared 42 min while 54 earlier runs took at most 10 (2026-11-28): the
@@ -49,19 +55,34 @@ def learned_timeout_min(model_id: str, declared_min: int, jobs_dir: Path | None 
     took: list[float] = []
     for day in range(days):
         stamp = time.strftime("%m%d", time.localtime(time.time() - day * 86400))
-        for f in [*jobs_dir.glob(f"{stamp}-*.json"), *(jobs_dir / "archive").glob(f"{stamp}-*.json")]:
+        for f in [
+            *jobs_dir.glob(f"{stamp}-*.json"),
+            *(jobs_dir / "archive").glob(f"{stamp}-*.json"),
+        ]:
             try:
                 j = json.loads(f.read_text())
             except (OSError, ValueError):
                 continue
-            if str(j.get("label", "")).startswith(prefix) and j.get("state") == "done" and j.get("rc") in (0, None) and j.get("started") and j.get("ended"):
+            if (
+                str(j.get("label", "")).startswith(prefix)
+                and j.get("state") == "done"
+                and j.get("rc") in (0, None)
+                and j.get("started")
+                and j.get("ended")
+            ):
                 took.append(float(j["ended"]) - float(j["started"]))
     if len(took) < min_runs:
-        return declared_min, f"{declared_min} min declared ({len(took)} earlier job(s), need {min_runs})"
+        return (
+            declared_min,
+            f"{declared_min} min declared ({len(took)} earlier job(s), need {min_runs})",
+        )
     xs = sorted(took)
     p95 = xs[min(len(xs) - 1, -(-95 * len(xs) // 100) - 1)]
     learned = min(declared_min, max(10, int(p95 * 1.5 / 60) + 3))
-    return learned, f"{learned} min (p95 {p95 / 60:.1f} min of {len(xs)} finished jobs x 1.5 + 3, declared {declared_min})"
+    return (
+        learned,
+        f"{learned} min (p95 {p95 / 60:.1f} min of {len(xs)} finished jobs x 1.5 + 3, declared {declared_min})",
+    )
 
 
 def default_modes(entry: dict) -> list[str]:
@@ -113,7 +134,8 @@ def cmd_refequiv(a) -> int:
         return 2
     if (
         queue.TREE is None
-    ):  # PM-SNAPSHOT-RULE: the queued job runs the tool from a frozen copy, not the live worktree
+        # PM-SNAPSHOT-RULE: the queued job runs the tool from a frozen copy, not the live worktree
+    ):
         queue.TREE = queue.snapshot_tree()
         print(f"refequiv tool tree: {queue.TREE}")
     tool_tree = queue.TREE
@@ -145,16 +167,22 @@ def cmd_refequiv(a) -> int:
     if getattr(a, "no_base_cache", False):
         argv.append("--no-base-cache")
     serial = serial_needed(entry_mem)
-    if serial:  # two resident copies do not fit the job: one worker at a time, and the reservation is one copy
+    # two resident copies do not fit the job: one worker at a time, and the reservation is one copy
+    if serial:
         argv.append("--serial")
     timeout_min, why_timeout = learned_timeout_min(
-        entry["id"], int(entry.get("refequiv_timeout_min") or 10 + 6 * len(modes) + (20 if serial else 0))
+        entry["id"],
+        int(
+            entry.get("refequiv_timeout_min")
+            or 10 + 6 * len(modes) + (20 if serial else 0)
+        ),
     )
     print(f"refequiv timeout: {why_timeout}")
     g = Gpuq()
     g.gate = bool(
         getattr(a, "gate", False)
-    )  # a merge / refactor gate leads its priority (gpuq --gate), ahead of measurement jobs
+        # a merge / refactor gate leads its priority (gpuq --gate), ahead of measurement jobs
+    )
     jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=timeout_min,
                    mem_gb=entry_mem * (1 if serial else 2), priority=a.priority, quiet=True, supersede=True)  # fmt: skip
     print(
@@ -163,7 +191,8 @@ def cmd_refequiv(a) -> int:
     job = g.wait(
         jid,
         progress=lambda j, waited: print(
-            f"refequiv: gpuq job {j.id} {j.state} (p{a.priority}, {waited / 60:.0f} min so far)", flush=True
+            f"refequiv: gpuq job {j.id} {j.state} (p{a.priority}, {waited / 60:.0f} min so far)",
+            flush=True,
         ),
     )
     print(g.log_tail(jid, 30))
@@ -286,18 +315,40 @@ def cmd_blocks(a) -> int:
     from . import blocksrun as br
     from .refequiv import blocks as bk
 
-    wanted = [m for m in (br.TIER1 if a.run and not a.model else bk.PLANS) if not a.model or m in a.model]
+    wanted = [
+        m
+        for m in (br.TIER1 if a.run and not a.model else bk.PLANS)
+        if not a.model or m in a.model
+    ]
     if not wanted:
-        print(f"blocks: no plan for {a.model}; plans: {sorted(bk.PLANS)}", file=sys.stderr)
+        print(
+            f"blocks: no plan for {a.model}; plans: {sorted(bk.PLANS)}", file=sys.stderr
+        )
         return 2
     results = a.results or default_root()
     if a.check or a.write or a.noise:
         base = Path(results) / "blocks"
-        commit = a.commit or max((d.name.split("-r")[0] for d in base.iterdir() if d.is_dir()), key=lambda n: (base / n).stat().st_mtime, default=None) if base.is_dir() else None
+        commit = (
+            a.commit
+            or max(
+                (d.name.split("-r")[0] for d in base.iterdir() if d.is_dir()),
+                key=lambda n: (base / n).stat().st_mtime,
+                default=None,
+            )
+            if base.is_dir()
+            else None
+        )
         if not commit:
-            print(f"blocks: no captures under {base} (run `yunshu-verify blocks` first)", file=sys.stderr)
+            print(
+                f"blocks: no captures under {base} (run `yunshu-verify blocks` first)",
+                file=sys.stderr,
+            )
             return 2
-        rc, lines = br.noise_report(results, commit, wanted, a.models_dir) if a.noise else br.check(results, commit, wanted, a.models_dir, write=a.write)
+        rc, lines = (
+            br.noise_report(results, commit, wanted, a.models_dir)
+            if a.noise
+            else br.check(results, commit, wanted, a.models_dir, write=a.write)
+        )
         print(*lines, sep="\n", file=sys.stderr if rc else sys.stdout)
         return rc
     try:
@@ -307,12 +358,22 @@ def cmd_blocks(a) -> int:
             for w in why:
                 print(f"  {w}", file=sys.stderr)
             return 0 if ok else 1
-        commit, jobs = br.submit(wanted, a.tree, a.models_dir, results, a.priority, rep=a.rep, fresh=a.fresh)
+        commit, jobs = br.submit(
+            wanted, a.tree, a.models_dir, results, a.priority, rep=a.rep, fresh=a.fresh
+        )
     except (abrun.InfraError, InfraError) as exc:
         print(f"blocks: {exc}", file=sys.stderr)
         return 2
     for mid, jid in jobs.items():
-        print(f"blocks {mid}: " + (f"gpuq job {jid} -> {br.capture_root(results, commit, a.rep) / mid}" if jid else f"already captured at {commit}"), flush=True)
+        print(
+            f"blocks {mid}: "
+            + (
+                f"gpuq job {jid} -> {br.capture_root(results, commit, a.rep) / mid}"
+                if jid
+                else f"already captured at {commit}"
+            ),
+            flush=True,
+        )
     return 0
 
 
@@ -323,10 +384,15 @@ def cmd_contracts(a) -> int:
     from .refequiv.runner import serial_needed, streamed_footprint  # noqa: F401
 
     path = REPO_ROOT / "docs" / "reports" / "BLOCK_CONTRACTS.json"
-    doc: dict[str, Any] = ct.load(path) if path.exists() else {"schema": ct.SCHEMA, "rows": {}}
+    doc: dict[str, Any] = (
+        ct.load(path) if path.exists() else {"schema": ct.SCHEMA, "rows": {}}
+    )
     wanted = [(m, mode) for m, mode in ct.ROWS if not a.model or m in a.model]
     if not wanted:
-        print(f"contracts: no row for {a.model}; rows: {sorted({m for m, _ in ct.ROWS})}", file=sys.stderr)
+        print(
+            f"contracts: no row for {a.model}; rows: {sorted({m for m, _ in ct.ROWS})}",
+            file=sys.stderr,
+        )
         return 2
     try:
         arm = abrun.resolve_arm("cand", a.tree, pin=True)
@@ -341,18 +407,41 @@ def cmd_contracts(a) -> int:
     g = Gpuq()
     jobs: list[tuple[str, str, str | None, Path]] = []
     for mid, mode in wanted:
-        if a.harvest:  # captures a finished job already wrote (its submitting command died): read, never resubmit
+        # captures a finished job already wrote (its submitting command died): read, never resubmit
+        if a.harvest:
             jobs.append((mid, mode, None, outdir / f"{mid}-{mode}.json"))
             continue
         entry = session.catalog_entry(mid)
-        model_dir = next((d / entry["dir"] for d in session.model_dirs(a.models_dir) if (d / entry["dir"]).exists()), None)
+        model_dir = next(
+            (
+                d / entry["dir"]
+                for d in session.model_dirs(a.models_dir)
+                if (d / entry["dir"]).exists()
+            ),
+            None,
+        )
         if model_dir is None:
-            print(f"contracts: {mid}: checkpoint {entry['dir']} not found", file=sys.stderr)
+            print(
+                f"contracts: {mid}: checkpoint {entry['dir']} not found",
+                file=sys.stderr,
+            )
             continue
         mem, env = streamed_footprint(entry)
         out = outdir / f"{mid}-{mode}.json"
         out.unlink(missing_ok=True)
-        argv = [sys.executable, "-m", "yunshu_verify.refequiv.contracts", "--tree", str(arm.path), "--model", str(model_dir), "--mode", mode, "--out", str(out)]
+        argv = [
+            sys.executable,
+            "-m",
+            "yunshu_verify.refequiv.contracts",
+            "--tree",
+            str(arm.path),
+            "--model",
+            str(model_dir),
+            "--mode",
+            mode,
+            "--out",
+            str(out),
+        ]
         jid: str | None = g.submit(f"verify2-contracts-{mid}-{mode}-{arm.commit[:7]}", ["env", f"PYTHONPATH={queue.TREE}/python", *[f"{k}={v}" for k, v in env.items()], *argv],
                        timeout_min=int(entry.get("refequiv_timeout_min") or 25), mem_gb=mem, priority=a.priority, quiet=True, supersede=True)  # fmt: skip
         print(f"contracts {mid} {mode}: gpuq job {jid}", flush=True)
@@ -369,7 +458,9 @@ def cmd_contracts(a) -> int:
         k = ct.key(mid, mode)
         if a.write:
             doc["rows"][k] = ct.baseline(row, arm.commit)
-            print(f"{k}: baselined at {arm.commit[:8]} ({row['decode']['dispatches']} decode dispatches)")
+            print(
+                f"{k}: baselined at {arm.commit[:8]} ({row['decode']['dispatches']} decode dispatches)"
+            )
         elif k not in doc["rows"]:
             print(f"{k}: no contract row yet (run with --write)")
             bad += 1
@@ -388,20 +479,32 @@ def cmd_hol_probe(a) -> int:
     """MS-137: the head-of-line probe as one gpuq job (the 27B and one model of every other modality on one server)."""
     from . import hol
 
-    out = Path(a.results or default_root()) / "hol" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out = (
+        Path(a.results or default_root())
+        / "hol"
+        / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    )
     out.parent.mkdir(parents=True, exist_ok=True)
     if queue.TREE is None:
         queue.TREE = queue.snapshot_tree()
     g = Gpuq()
     entry = session.catalog_entry("qwen3.8-27b-oq4e-mtp")
-    argv = [sys.executable, "-m", "yunshu_verify.hol", "--out", str(out), *(["--models-dir", a.models_dir] if a.models_dir else [])]
+    argv = [
+        sys.executable,
+        "-m",
+        "yunshu_verify.hol",
+        "--out",
+        str(out),
+        *(["--models-dir", a.models_dir] if a.models_dir else []),
+    ]
     jid = g.submit(f"verify2-hol-probe-{out.stem}", ["env", f"PYTHONPATH={queue.TREE}/python", *argv], timeout_min=120,
                    mem_gb=float(entry.get("mem_gb", 46)) + 30, priority=a.priority, quiet=True, supersede=True)  # fmt: skip
     print(f"hol-probe: gpuq job {jid}", flush=True)
     job = g.wait(
         jid,
         progress=lambda j, waited: print(
-            f"refequiv: gpuq job {j.id} {j.state} (p{a.priority}, {waited / 60:.0f} min so far)", flush=True
+            f"refequiv: gpuq job {j.id} {j.state} (p{a.priority}, {waited / 60:.0f} min so far)",
+            flush=True,
         ),
     )
     print(g.log_tail(jid, 30))

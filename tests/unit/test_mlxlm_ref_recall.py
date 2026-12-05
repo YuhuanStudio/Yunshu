@@ -5,7 +5,9 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-_PATH = Path(__file__).resolve().parents[2] / "scripts" / "research" / "mlxlm_ref_recall.py"
+_PATH = (
+    Path(__file__).resolve().parents[2] / "scripts" / "research" / "mlxlm_ref_recall.py"
+)
 _spec = importlib.util.spec_from_file_location("mlxlm_ref_recall", _PATH)
 assert _spec is not None and _spec.loader is not None
 rec = importlib.util.module_from_spec(_spec)
@@ -17,7 +19,9 @@ def test_facts_and_question_match_the_ladder_wording():
         "Reference notes. Fact 1: the archive shelf 1 holds ledger volume 10. "
         "Fact 2: the archive shelf 2 holds ledger volume 17."
     )
-    assert rec.question(5).startswith("\nQuestion: which ledger volume is on shelf 5? Reply with the number alone")
+    assert rec.question(5).startswith(
+        "\nQuestion: which ledger volume is on shelf 5? Reply with the number alone"
+    )
 
 
 def test_shelf_and_expected_answer():
@@ -54,13 +58,36 @@ def test_first_int_takes_the_first_integer_anywhere():
 
 
 def test_verdict_row_right_only_when_first_int_matches_and_no_error():
-    ok = rec.verdict_row(rung=65536, expected=14003, text="14003\n1", prompt_tokens=65500,
-                         prompt_tps=900.0, peak_gib=20.0)
+    ok = rec.verdict_row(
+        rung=65536,
+        expected=14003,
+        text="14003\n1",
+        prompt_tokens=65500,
+        prompt_tps=900.0,
+        peak_gib=20.0,
+    )
     assert ok["right"] is True and ok["first_int"] == 14003 and ok["error"] is None
-    wrong = rec.verdict_row(rung=131072, expected=14003, text="3874", prompt_tokens=131000,
-                            prompt_tps=800.0, peak_gib=30.123456)
+    wrong = rec.verdict_row(
+        rung=131072,
+        expected=14003,
+        text="3874",
+        prompt_tokens=131000,
+        prompt_tps=800.0,
+        peak_gib=30.123456,
+    )
     assert wrong["right"] is False and wrong["first_int"] == 3874
     assert wrong["peak_gib"] == 30.123
-    err = rec.verdict_row(rung=262144, expected=1, text=None, prompt_tokens=262144, prompt_tps=None,
-                          peak_gib=50.0, error="RuntimeError('out of memory')")
-    assert err["right"] is False and err["answer_text"] is None and err["error"].startswith("RuntimeError")
+    err = rec.verdict_row(
+        rung=262144,
+        expected=1,
+        text=None,
+        prompt_tokens=262144,
+        prompt_tps=None,
+        peak_gib=50.0,
+        error="RuntimeError('out of memory')",
+    )
+    assert (
+        err["right"] is False
+        and err["answer_text"] is None
+        and err["error"].startswith("RuntimeError")
+    )

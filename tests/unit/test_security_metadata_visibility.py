@@ -35,7 +35,11 @@ def _isolated(tmp_path, monkeypatch):
 
 class _Mcp:
     def get_stats(self):
-        return {"connected_servers": 2, "total_tools": 5, "servers": [{"name": "files", "url": "http://internal"}]}
+        return {
+            "connected_servers": 2,
+            "total_tools": 5,
+            "servers": [{"name": "files", "url": "http://internal"}],
+        }
 
     def list_tools(self):
         return [{"name": "read_secret"}]
@@ -68,7 +72,14 @@ def _world():
 
 def _finished(actor):
     x_yunshu.registry.record_done(
-        {"t": time.time(), "request_id": f"req-{actor}", "model": "m", "actor": actor, "prompt_tokens": 1, "completion_tokens": 1}
+        {
+            "t": time.time(),
+            "request_id": f"req-{actor}",
+            "model": "m",
+            "actor": actor,
+            "prompt_tokens": 1,
+            "completion_tokens": 1,
+        }
     )
 
 
@@ -97,7 +108,8 @@ async def test_status_keeps_counts_but_not_another_keys_rows():
     try:
         sa = (await ca.get("/v1/yunshu/status")).json()
         sb = (await cb.get("/v1/yunshu/status")).json()
-        assert sa["requests"]["active"] == sb["requests"]["active"] == 1  # the totals are everyone's
+        # the totals are everyone's
+        assert sa["requests"]["active"] == sb["requests"]["active"] == 1
         assert [r["request_id"] for r in sa["requests"]["items"]] == ["req_live"]
         assert sb["requests"]["items"] == [] and sb["last"] is None
         assert sa["last"]["request_id"] == f"req-key:{a.id}"
@@ -114,7 +126,9 @@ async def test_mcp_client_names_and_tools_are_admin_only_counts_are_open():
         assert st == {"enabled": True, "connected_servers": 2, "total_tools": 5}
         assert (await ca.get("/v1/mcp/client/tools")).status_code == 403
         assert "servers" in (await admin.get("/v1/mcp/client/status")).json()
-        assert (await admin.get("/v1/mcp/client/tools")).json()["tools"] == [{"name": "read_secret"}]
+        assert (await admin.get("/v1/mcp/client/tools")).json()["tools"] == [
+            {"name": "read_secret"}
+        ]
     finally:
         await ca.aclose()
         await admin.aclose()
@@ -124,7 +138,15 @@ def test_tavily_research_and_logs_follow_the_calling_key():
     from yunshu_gateway.tavily.service import TavilyService
 
     svc = TavilyService.__new__(TavilyService)
-    svc.tasks = {"t1": {"request_id": "t1", "status": "completed", "usage": {}, "_owner": "key:a", "_started": 0.0}}
+    svc.tasks = {
+        "t1": {
+            "request_id": "t1",
+            "status": "completed",
+            "usage": {},
+            "_owner": "key:a",
+            "_started": 0.0,
+        }
+    }
     assert svc.research("t1", {"actor": "key:a", "admin": False})["request_id"] == "t1"
     assert svc.research("t1", {"actor": "key:x", "admin": True})["request_id"] == "t1"
     with pytest.raises(TavilyError) as ei:

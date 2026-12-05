@@ -33,7 +33,8 @@ SPLIT_PATTERN = (
     r"|\s+(?!\S)"
     r"|\s+"
 )
-NUM_RESERVED = 276  # special slots after the base vocabulary: 248044 + 276 = the config's vocab_size 248320
+# special slots after the base vocabulary: 248044 + 276 = the config's vocab_size 248320
+NUM_RESERVED = 276
 _FORMAT_VERSION = 1
 
 
@@ -111,14 +112,18 @@ def build_tokenizer_json(ranks: dict[bytes, int], specials: dict[str, int]) -> s
     tok = Tokenizer(BPE(vocab=vocab, merges=merges, byte_fallback=False))
     tok.pre_tokenizer = pre_tokenizers.Sequence(
         [
-            pre_tokenizers.Split(Regex(SPLIT_PATTERN), behavior="isolated", invert=False),
+            pre_tokenizers.Split(
+                Regex(SPLIT_PATTERN), behavior="isolated", invert=False
+            ),
             pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=False),
         ]
     )
     tok.decoder = decoders.ByteLevel()
     ordered = sorted(specials.items(), key=lambda kv: kv[1])
     if [i for _, i in ordered] != list(range(len(ranks), len(ranks) + len(ordered))):
-        raise ValueError("special token ids must follow the base vocabulary without a gap")
+        raise ValueError(
+            "special token ids must follow the base vocabulary without a gap"
+        )
     tok.add_special_tokens(  # ids are assigned in this order, after the base vocabulary
         [AddedToken(name, special=True, normalized=False) for name, _ in ordered]
     )
@@ -131,7 +136,9 @@ def _cache_root() -> Path:
     return paths.home() / "cache" / "qwen4_tokenizer"
 
 
-def ensure_tokenizer_dir(model_path: str | Path, cache_root: Path | None = None) -> Path:
+def ensure_tokenizer_dir(
+    model_path: str | Path, cache_root: Path | None = None
+) -> Path:
     """A directory the stock tokenizer loader reads without remote code (see the module docstring)."""
     model_path = Path(model_path)
     if (model_path / "tokenizer.json").is_file():
@@ -165,7 +172,9 @@ def ensure_tokenizer_dir(model_path: str | Path, cache_root: Path | None = None)
     fast["tokenizer_class"] = "PreTrainedTokenizerFast"
     (out / "tokenizer_config.json").write_text(json.dumps(fast, indent=1))
     logger.info(
-        "Qwen4 tokenizer built from tiktoken.model (%d base tokens) into %s", len(ranks), out
+        "Qwen4 tokenizer built from tiktoken.model (%d base tokens) into %s",
+        len(ranks),
+        out,
     )
     return out
 
@@ -176,7 +185,11 @@ _FRONTEND_COPIES = ("preprocessor_config.json", "video_preprocessor_config.json"
 def _fast_tokenizer_config(source: Path) -> dict:
     """``tokenizer_config.json`` without the remote class: the stock fast tokenizer reads the checkpoint's control tokens."""
     config = json.loads(source.read_text()) if source.is_file() else {}
-    fast = {k: v for k, v in config.items() if k not in ("auto_map", "tokenizer_class", "chat_template")}
+    fast = {
+        k: v
+        for k, v in config.items()
+        if k not in ("auto_map", "tokenizer_class", "chat_template")
+    }
     fast["tokenizer_class"] = "PreTrainedTokenizerFast"
     return fast
 
@@ -198,7 +211,9 @@ def ensure_frontend_dir(
     h.update(str((tok_dir / "tokenizer.json").stat().st_size).encode())
     for src in sources:
         h.update(src.read_bytes() if src.is_file() else b"-")
-    out = (cache_root or _cache_root()) / f"frontend-{h.hexdigest()[:16]}-v{_FORMAT_VERSION}"
+    out = (
+        cache_root or _cache_root()
+    ) / f"frontend-{h.hexdigest()[:16]}-v{_FORMAT_VERSION}"
     done = out / ".complete"
     if done.is_file():
         return out
@@ -210,11 +225,17 @@ def ensure_frontend_dir(
     tok_cfg = tok_dir / "tokenizer_config.json"
     if not tok_cfg.is_file():
         tok_cfg = model_path / "tokenizer_config.json"
-    (out / "tokenizer_config.json").write_text(json.dumps(_fast_tokenizer_config(tok_cfg), indent=1))
+    (out / "tokenizer_config.json").write_text(
+        json.dumps(_fast_tokenizer_config(tok_cfg), indent=1)
+    )
     (out / "config.json").write_text(json.dumps(loader_config, indent=1))
     for src in sources:
         if src.is_file():
-            data = {k: v for k, v in json.loads(src.read_text()).items() if k not in ("auto_map", "processor_class")}
+            data = {
+                k: v
+                for k, v in json.loads(src.read_text()).items()
+                if k not in ("auto_map", "processor_class")
+            }
             (out / src.name).write_text(json.dumps(data, indent=1))
     (out / "processor_config.json").write_text("{}")
     done.write_text("ok")

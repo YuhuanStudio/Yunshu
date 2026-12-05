@@ -77,17 +77,28 @@ PYTHON = os.environ.get("YV_PYTHON", str(Path(MAIN_CHECKOUT) / ".venv/bin/python
 TEST_CACHE = Path(os.environ.get("YV_TEST_CACHE", "/Volumes/P5Plus/yunshu-test-cache"))
 PERIPH_TOOLS = os.environ.get("YV_RANDOM_TOOLS", str(BUILD_ROOT / "periph-pytools"))
 SVC_FIXTURES = Path(os.environ.get("SVC_FIXTURES", str(BUILD_ROOT / "svc/fixtures")))
-ZIMAGE_MODEL = os.environ.get("SVC_ZIMAGE", str(MODELS_PRIMARY / "Z-Image-Turbo-MLX-4bit"))
-SRT_BIN = BUILD_ROOT / "srt/node_modules/.bin"  # the code sandbox (srt + node) the HumanEval grader runs in
+ZIMAGE_MODEL = os.environ.get(
+    "SVC_ZIMAGE", str(MODELS_PRIMARY / "Z-Image-Turbo-MLX-4bit")
+)
+# the code sandbox (srt + node) the HumanEval grader runs in
+SRT_BIN = BUILD_ROOT / "srt/node_modules/.bin"
 KLD_CORPUS = BUILD_ROOT / "kld-corpus"
 UPSTREAM_SCAN = Path(os.environ.get("VENDOR_SCAN_DIR") or BUILD_ROOT / "upstream-scan")
 TEST_ENVS = Path(os.environ.get("YV_TEST_ENVS", "/Volumes/P5Plus/yunshu-test-envs"))
-FULLCMP_ROOT = Path(os.environ.get("YV_FULLCMP_ROOT", str(MODELS_SECONDARY.parent / "yunshu-fullcmp")))
+FULLCMP_ROOT = Path(
+    os.environ.get("YV_FULLCMP_ROOT", str(MODELS_SECONDARY.parent / "yunshu-fullcmp"))
+)
 COMPETITORS = BUILD_ROOT / "competitors"
 CODEX_DIR = BUILD_ROOT / "codex"
 MLXMAIN_WHEELS = BUILD_ROOT / "mlxmain-wheels"
-APC_ROOT = Path(os.environ.get("YV_APC_ROOT", str(MODELS_SECONDARY.parent / "yunshu-apc")))  # SSD prefix-cache tier of the bench runs
-SCRATCH_ROOT = Path(os.environ.get("YV_SCRATCH_ROOT", str(MODELS_SECONDARY.parent / "tmp")))  # throwaway work dirs of research scripts
+# SSD prefix-cache tier of the bench runs
+APC_ROOT = Path(
+    os.environ.get("YV_APC_ROOT", str(MODELS_SECONDARY.parent / "yunshu-apc"))
+)
+# throwaway work dirs of research scripts
+SCRATCH_ROOT = Path(
+    os.environ.get("YV_SCRATCH_ROOT", str(MODELS_SECONDARY.parent / "tmp"))
+)
 VENVS = Path(os.environ.get("YV_VENVS", str(MODELS_PRIMARY.parent / "venvs")))
 HF_CACHE = Path(os.environ.get("YV_HF_CACHE", str(MODELS_PRIMARY.parent / "hf-cache")))
 GPUQ_BIN = str(Path(MAIN_CHECKOUT) / "scripts/dev/gpuq")

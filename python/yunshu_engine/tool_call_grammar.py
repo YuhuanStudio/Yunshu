@@ -650,7 +650,8 @@ def compile_tool_grammar(
         from .tool_family_grammar import build_native_grammar
         from .tool_format import INJECTED_JSON, native_format, template_format
 
-        fmt = template_format(tokenizer) or native_format(tokenizer)  # the checkpoint's own declaration first
+        # the checkpoint's own declaration first
+        fmt = template_format(tokenizer) or native_format(tokenizer)
         if fmt is None and style == "json":
             fmt = INJECTED_JSON
         choice = normalize_tool_choice(tool_choice)

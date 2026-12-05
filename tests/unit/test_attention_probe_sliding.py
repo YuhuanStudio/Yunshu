@@ -23,9 +23,14 @@ def _layer(index: int, pattern: int = 6):
 
 def test_gemma3_global_layers_are_not_sliding_window():
     kinds = [attention_kind(_layer(i), _CFG, i).kind for i in range(12)]
-    assert kinds == ["sliding_window_attention"] * 5 + ["qk_norm_gqa"] + ["sliding_window_attention"] * 5 + ["qk_norm_gqa"]
+    assert kinds == ["sliding_window_attention"] * 5 + ["qk_norm_gqa"] + [
+        "sliding_window_attention"
+    ] * 5 + ["qk_norm_gqa"]
 
 
 def test_a_module_without_is_sliding_still_follows_the_config_window():
     plain = SimpleNamespace(q_proj=1, k_proj=1, v_proj=1, o_proj=1, rope=1)
-    assert attention_kind(plain, {"sliding_window": 128}, 0).kind == "sliding_window_attention"
+    assert (
+        attention_kind(plain, {"sliding_window": 128}, 0).kind
+        == "sliding_window_attention"
+    )

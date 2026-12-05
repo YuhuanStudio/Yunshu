@@ -142,7 +142,8 @@ app.add_typer(serve_app, name="serve", rich_help_panel=_START)
 app.add_typer(service_app, name="service", rich_help_panel=_START)
 app.add_typer(chat_app, name="chat", rich_help_panel=_START)
 app.add_typer(model_app, name="model", rich_help_panel=_SERVER)
-app.add_typer(model_app, name="models", hidden=True)  # spelling of `model`; one line in --help
+# spelling of `model`; one line in --help
+app.add_typer(model_app, name="models", hidden=True)
 app.add_typer(config_app, name="config", rich_help_panel=_SERVER)
 app.add_typer(status_app, name="status", rich_help_panel=_SERVER)
 app.add_typer(launch_app, name="launch", rich_help_panel=_SERVER)

@@ -132,7 +132,11 @@ class AdapterEntry:
 
             h = hashlib.blake2b(digest_size=16)
             root = Path(self.adapter_path)
-            for name in ("adapter_config.json", "adapters.safetensors", "adapter_model.safetensors"):
+            for name in (
+                "adapter_config.json",
+                "adapters.safetensors",
+                "adapter_model.safetensors",
+            ):
                 f = root / name
                 h.update(name.encode())
                 try:

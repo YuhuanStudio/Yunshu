@@ -11,9 +11,7 @@ from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 _BAD_LARK = 'start: ("a"'
 
 
-@pytest.mark.parametrize(
-    "parse", [_chat_shared.parse_response_format_or_400]
-)
+@pytest.mark.parametrize("parse", [_chat_shared.parse_response_format_or_400])
 @pytest.mark.parametrize("bad", [_BAD_LARK, "start: undefined_rule\n", "x ::= y"])
 def test_bad_lark_grammar_is_400_at_validation(parse, bad):
     with pytest.raises(HTTPException) as err:

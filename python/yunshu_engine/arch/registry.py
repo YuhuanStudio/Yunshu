@@ -45,7 +45,8 @@ ENTRIES: tuple[ArchEntry, ...] = (
     ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
     ArchEntry("qwen4", _qwen4_types),
     ArchEntry("generic", ("glm5_next",)),
-    ArchEntry("inkling2", ("inkling2_loop",)),  # the generic layer; owned attention (arch/inkling2)
+    # the generic layer; owned attention (arch/inkling2)
+    ArchEntry("inkling2", ("inkling2_loop",)),
     ArchEntry("dense"),  # chosen structurally (dense.supports), claims no model_type
 )
 FALLBACK = "generic"
@@ -145,7 +146,10 @@ def family(config: dict | None) -> Family | None:
     family name come from here, never from the checkpoint's file name."""
     cfg = config or {}
     text = cfg.get("text_config")
-    for mt in (text.get("model_type") if isinstance(text, dict) else None, cfg.get("model_type")):
+    for mt in (
+        text.get("model_type") if isinstance(text, dict) else None,
+        cfg.get("model_type"),
+    ):
         name = resolve(mt if isinstance(mt, str) else None)
         declared = getattr(load(name), "FAMILY", None) if name else None
         if declared is not None:

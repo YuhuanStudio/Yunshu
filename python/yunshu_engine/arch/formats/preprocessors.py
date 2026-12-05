@@ -34,4 +34,3 @@ STAGED_FAMILIES: dict[str, list[str]] = {
 }
 
 TABLE: dict[str, Any] = {"staged_families": STAGED_FAMILIES}
-

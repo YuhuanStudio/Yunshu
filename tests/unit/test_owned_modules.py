@@ -53,7 +53,8 @@ def test_an_owned_module_keeps_its_name_identity_and_parameters():
     after = dict(tree_flatten(m.parameters()))
     assert before.keys() == after.keys()
     x = mx.ones((1, 4))
-    assert mx.array_equal(m(x), Attention.__call__(m, x) * 2).item()  # the mixin owns the call, super() is the model's
+    # the mixin owns the call, super() is the model's
+    assert mx.array_equal(m(x), Attention.__call__(m, x) * 2).item()
     assert m.scale == 0.5  # plain attributes are the instance's own
 
 
@@ -62,7 +63,8 @@ def test_owning_is_idempotent_and_disown_restores_the_model_class():
     assert owned.own(m, Mixin) is True
     first = type(m)
     assert owned.own(m, Mixin) is False and type(m) is first  # never wrapped twice
-    assert owned.owned_class(Attention, Mixin) is first  # one cached class per (base, mixin)
+    # one cached class per (base, mixin)
+    assert owned.owned_class(Attention, Mixin) is first
     assert owned.disown(m) is True
     assert type(m) is Attention and not owned.is_owned(m)
     assert owned.disown(m) is False
@@ -112,4 +114,6 @@ def test_no_strict_type_gate_on_a_model_class_remains():
 def test_the_gdn_prework_gate_asks_for_the_base_class():
     # the Qwen3.5 (oMLX) tree is the only one with a decode gate on the model's own class; the Flash-Next tree selects by flavor
     text = (ROOT / "kernels/omlx/gdn_prework.py").read_text()
-    assert re.search(r"base_class\(\s*type\(module\)\s*\)\s*is not Qwen3_5GatedDeltaNet", text)
+    assert re.search(
+        r"base_class\(\s*type\(module\)\s*\)\s*is not Qwen3_5GatedDeltaNet", text
+    )

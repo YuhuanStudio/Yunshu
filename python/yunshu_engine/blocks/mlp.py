@@ -131,10 +131,17 @@ def _swiglu() -> Any:
         return lambda gate, up: nn.silu(gate) * up
 
 
-def _gated(mlp: Any, activation: Callable[[mx.array, mx.array], mx.array], project: Callable[[Any, mx.array], mx.array], x: mx.array) -> mx.array:
+def _gated(
+    mlp: Any,
+    activation: Callable[[mx.array, mx.array], mx.array],
+    project: Callable[[Any, mx.array], mx.array],
+    x: mx.array,
+) -> mx.array:
     """The one gated feed-forward body of the dense blocks: ``down(activation(gate(x), up(x)))`` with every projection
     called through ``project(module, tensor)`` (the module itself, one segment at a time, or the row-exact linear)."""
-    return project(mlp.down_proj, activation(project(mlp.gate_proj, x), project(mlp.up_proj, x)))
+    return project(
+        mlp.down_proj, activation(project(mlp.gate_proj, x), project(mlp.up_proj, x))
+    )
 
 
 def _direct(module: Any, x: mx.array) -> mx.array:
@@ -166,7 +173,9 @@ class DenseMLP:
 
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
         """The packed segment form: each projection per segment (lane projections as their own kernel)."""
-        return _gated(self.mlp, get_swiglu(), lambda m, t: _project(m, t, spans, lane), x)
+        return _gated(
+            self.mlp, get_swiglu(), lambda m, t: _project(m, t, spans, lane), x
+        )
 
     def rows(self, x: mx.array, linear: Any) -> mx.array:
         """The decode-batch form: ``x`` [rows, D] through gate / up / SwiGLU / down with ``linear`` (row-exact)."""
@@ -273,7 +282,13 @@ register("mlp", GegluDense)
 
 # the two-matrix feed-forward spellings (input projection, output projection); the activation between them is the module's own child
 # (``act`` / ``act_fn`` ...) or, when the module calls a function, the candidate that reproduces it on the bind probe
-PLAIN_MLP_PAIRS = (("up_proj", "down_proj"), ("c_fc", "c_proj"), ("fc1", "fc2"), ("dense_h_to_4h", "dense_4h_to_h"), ("fc_in", "fc_out"))
+PLAIN_MLP_PAIRS = (
+    ("up_proj", "down_proj"),
+    ("c_fc", "c_proj"),
+    ("fc1", "fc2"),
+    ("dense_h_to_4h", "dense_4h_to_h"),
+    ("fc_in", "fc_out"),
+)
 _ACT_CHILDREN = ("act", "act_fn", "activation_fn", "activation")
 
 
@@ -310,9 +325,20 @@ class PlainMLP:
         if pair is None:
             raise ValueError("plain_mlp: no (up, down) projection pair")
         self.up, self.down = getattr(mlp, pair[0]), getattr(mlp, pair[1])
-        own = next((getattr(mlp, n) for n in _ACT_CHILDREN if getattr(mlp, n, None) is not None), None)
+        own = next(
+            (
+                getattr(mlp, n)
+                for n in _ACT_CHILDREN
+                if getattr(mlp, n, None) is not None
+            ),
+            None,
+        )
         self.activation = activation
-        self._act: Any = own if own is not None else dict(_activation_candidates()).get(activation or "")
+        self._act: Any = (
+            own
+            if own is not None
+            else dict(_activation_candidates()).get(activation or "")
+        )
 
     @property
     def probe_projection(self) -> Any:
@@ -332,13 +358,17 @@ class PlainMLP:
             made = cls(module, index, name)
             if bool(mx.array_equal(made.native(x), want)):
                 return made
-        raise ValueError("plain_mlp: no activation reproduces the module (its own function is not one of gelu / relu / relu2 / silu)")
+        raise ValueError(
+            "plain_mlp: no activation reproduces the module (its own function is not one of gelu / relu / relu2 / silu)"
+        )
 
     def native(self, x: mx.array) -> mx.array:
         return cast(mx.array, self.down(self._act(self.up(x))))
 
     def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
-        raise NotImplementedError("plain_mlp: per-row native call only (the dense layer lists the kind as unproven)")
+        raise NotImplementedError(
+            "plain_mlp: per-row native call only (the dense layer lists the kind as unproven)"
+        )
 
 
 register("mlp", PlainMLP)
@@ -346,7 +376,11 @@ register("mlp", PlainMLP)
 
 # gated feed-forwards whose projections are not named gate / up / down: ((the two input projections), the output projection). Which input is the
 # gate, and the gate activation, are not readable from the module: the bind probe takes the (order, activation) that reproduces it bit for bit
-GATED_ALIASES = ((("c_fc_0", "c_fc_1"), "c_proj"), (("w1", "w3"), "w2"), (("w1", "w2"), "c_proj"))
+GATED_ALIASES = (
+    (("c_fc_0", "c_fc_1"), "c_proj"),
+    (("w1", "w3"), "w2"),
+    (("w1", "w2"), "c_proj"),
+)
 
 
 def gated_alias(mlp: Any) -> tuple[tuple[str, str], str] | None:
@@ -356,7 +390,9 @@ def gated_alias(mlp: Any) -> tuple[tuple[str, str], str] | None:
     return None
 
 
-def _gated_activations() -> tuple[tuple[str, Callable[[mx.array, mx.array], mx.array]], ...]:
+def _gated_activations() -> tuple[
+    tuple[str, Callable[[mx.array, mx.array], mx.array]], ...
+]:
     import mlx.nn as nn
 
     return (
@@ -372,7 +408,13 @@ class GatedMLP:
     kind: ClassVar[str] = "gated_mlp"
     invariance: ClassVar[Invariance] = Invariance(False)
 
-    def __init__(self, mlp: Any, index: int = 0, swap: bool = False, activation: str | None = None) -> None:
+    def __init__(
+        self,
+        mlp: Any,
+        index: int = 0,
+        swap: bool = False,
+        activation: str | None = None,
+    ) -> None:
         self.mlp = mlp
         self.index = int(index)
         found = gated_alias(mlp)
@@ -380,7 +422,11 @@ class GatedMLP:
             raise ValueError("gated_mlp: no (gate, up, down) projection spelling")
         (first, second), down = found
         gate, up = (second, first) if swap else (first, second)
-        self.gate, self.up, self.down = getattr(mlp, gate), getattr(mlp, up), getattr(mlp, down)
+        self.gate, self.up, self.down = (
+            getattr(mlp, gate),
+            getattr(mlp, up),
+            getattr(mlp, down),
+        )
         self.activation = activation
         self._act: Any = dict(_gated_activations()).get(activation or "")
 
@@ -407,7 +453,9 @@ class GatedMLP:
         return cast(mx.array, self.down(self._act(self.gate(x), self.up(x))))
 
     def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
-        raise NotImplementedError("gated_mlp: per-row native call only (the dense layer lists the kind as unproven)")
+        raise NotImplementedError(
+            "gated_mlp: per-row native call only (the dense layer lists the kind as unproven)"
+        )
 
 
 register("mlp", GatedMLP)

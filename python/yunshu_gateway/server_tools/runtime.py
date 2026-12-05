@@ -337,7 +337,8 @@ def _url_key(url: str) -> str:
 @dataclass
 class ServerToolDef:
     fname: str  # the function name the model sees
-    kind: str  # "web_search" | "web_fetch" | "mcp" | "code_execution" | "code_interpreter" | "shell"
+    # "web_search" | "web_fetch" | "mcp" | "code_execution" | "code_interpreter" | "shell"
+    kind: str
     description: str
     schema: dict
     server_name: str | None = None  # mcp: server label / name
@@ -443,7 +444,9 @@ def explicit_tool_request(text: str, defs) -> str | None:
     plainly asks for a search or a fetch, the first round is steered to that tool (tool_choice) and every
     later round is free again. Requests that only declare the tool leave the choice to the model.
     """
-    names: dict[str, str] = {d.kind: d.fname for d in defs if d.kind in ("web_search", "web_fetch")}
+    names: dict[str, str] = {
+        d.kind: d.fname for d in defs if d.kind in ("web_search", "web_fetch")
+    }
     if "web_fetch" in names and _FETCH_ASK.search(text or ""):
         return names["web_fetch"]
     if "web_search" in names and _SEARCH_ASK.search(text or ""):
@@ -604,7 +607,11 @@ class ServerToolRuntime:
         except TimeoutError as e:
             if not _deadline.expired():  # the tool's own timeout, not our backstop
                 out = ToolOutcome(
-                    d.kind, f"Error: {type(e).__name__}: {e}", True, "unavailable", str(e)
+                    d.kind,
+                    f"Error: {type(e).__name__}: {e}",
+                    True,
+                    "unavailable",
+                    str(e),
                 )
                 out.elapsed = time.monotonic() - t0
                 _log_failure(fname, args, out)

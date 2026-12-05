@@ -399,7 +399,8 @@ class DiskBudget:
             if owner is not None and dropped is not None:
                 if not dropped:
                     return False
-            else:  # no live store owns the namespace (never registered, or the store was unloaded): remove the file
+            # no live store owns the namespace (never registered, or the store was unloaded): remove the file
+            else:
                 e.path.unlink()
         except FileNotFoundError:
             pass
@@ -474,7 +475,11 @@ class DiskBudget:
                 kept: list[tuple[float, int, Path]] = []
                 while self._total > cap and self._heap:
                     item = heapq.heappop(self._heap)
-                    e = self._entries.get(item[2]) if self._entries is not None else None
+                    e = (
+                        self._entries.get(item[2])
+                        if self._entries is not None
+                        else None
+                    )
                     if e is None or e.mtime != item[0]:
                         continue  # superseded or already gone: a stale heap item
                     if e.path in busy:

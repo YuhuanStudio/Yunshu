@@ -37,7 +37,8 @@ MODALITY_PATHS: dict[str, str] = {
     "/v1/ocr": "ocr",
 }
 
-MODALITY_PATHS.update({p[3:]: m for p, m in list(MODALITY_PATHS.items())})  # the unprefixed aliases
+# the unprefixed aliases
+MODALITY_PATHS.update({p[3:]: m for p, m in list(MODALITY_PATHS.items())})
 
 # The counters a route may note (all additive, all numbers).
 COUNTERS = ("items", "tokens", "chars", "audio_s", "steps", "images", "docs", "pages")
@@ -57,7 +58,8 @@ class Call:
     arrived_wall: float = field(default_factory=time.time)
     model: str | None = None
     counters: dict[str, float] = field(default_factory=dict)
-    engine_s: float = 0.0  # seconds the request's closures ran on the MLX thread (engine_clock)
+    # seconds the request's closures ran on the MLX thread (engine_clock)
+    engine_s: float = 0.0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def add_engine_s(self, seconds: float) -> None:
@@ -189,12 +191,19 @@ class ColdPrefill:
         return fresh >= cls.MIN_FRESH and fresh >= cached
 
 
-def _weighted(rows: list[dict[str, Any]], tokens: str, ms: str, keep=None) -> float | None:
+def _weighted(
+    rows: list[dict[str, Any]], tokens: str, ms: str, keep=None
+) -> float | None:
     """Sum of tokens over sum of seconds across ``rows`` that carry both; a rate over rows is never a mean of rates."""
     n = s = 0.0
     for r in rows:
         t, m = r.get(tokens), r.get(ms)
-        if not isinstance(t, (int, float)) or not isinstance(m, (int, float)) or t <= 0 or m <= 0:
+        if (
+            not isinstance(t, (int, float))
+            or not isinstance(m, (int, float))
+            or t <= 0
+            or m <= 0
+        ):
             continue
         if keep is not None and not keep(r):
             continue
@@ -225,10 +234,14 @@ def _busy_s(rows: list[dict[str, Any]]) -> float:
 
 
 def rates_basis(modality: str, rows: list[dict[str, Any]]) -> str:
-    """"engine" for text (phase timestamps) and for a family whose every row carries engine-measured time."""
+    """ "engine" for text (phase timestamps) and for a family whose every row carries engine-measured time."""
     if modality in ("text", "vision", "llm", "vlm", "omni"):
         return "engine"
-    return "engine" if rows and all(r.get("engine_s") for r in rows) else "request_wall_time"
+    return (
+        "engine"
+        if rows and all(r.get("engine_s") for r in rows)
+        else "request_wall_time"
+    )
 
 
 def rates(modality: str, rows: list[dict[str, Any]], window_s: float) -> dict[str, Any]:
@@ -243,8 +256,12 @@ def rates(modality: str, rows: list[dict[str, Any]], window_s: float) -> dict[st
         return {
             "decode_tps": decode_tps(rows),
             "prefill_tps": cold_prefill_tps(rows),
-            "ttft_p50_ms": round(p, 1) if (p := _percentile(ttft, 0.5)) is not None else None,
-            "completion_tokens_per_s": _per_second(total("completion_tokens"), window_s),
+            "ttft_p50_ms": round(p, 1)
+            if (p := _percentile(ttft, 0.5)) is not None
+            else None,
+            "completion_tokens_per_s": _per_second(
+                total("completion_tokens"), window_s
+            ),
             "prompt_tokens_per_s": _per_second(total("prompt_tokens"), window_s),
         }
     if modality == "embedding":
@@ -336,7 +353,9 @@ def modality_of_kind(kind: str | None) -> str:
     return KIND_MODALITY.get(kind or "llm", kind or "text")
 
 
-def finished_entry(call: Call, status: int, served: str | None) -> dict[str, Any] | None:
+def finished_entry(
+    call: Call, status: int, served: str | None
+) -> dict[str, Any] | None:
     """The finished-request ring row of a successful call; None when no model answered."""
     model = served or call.model
     if status != 200 or not model:

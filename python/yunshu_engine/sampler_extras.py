@@ -40,8 +40,10 @@ class DryProcessor:
         if hasattr(tokens, "tolist"):
             n = int(tokens.shape[0])
             have = len(idx) if idx is not None else 0
-            if idx is not None and 0 < have <= n and (
-                int(tokens[have - 1].item()) == idx.ids[-1]
+            if (
+                idx is not None
+                and 0 < have <= n
+                and (int(tokens[have - 1].item()) == idx.ids[-1])
             ):
                 idx.extend(tokens[have:].tolist())
                 return idx

@@ -37,8 +37,7 @@ def test_required_prefills_opening_marker():
 def test_named_function_prefills_name_and_args_open():
     tc = ToolChoiceFunction(type="function", function={"name": "get_weather"})
     assert (
-        tool_choice_prefill(tc)
-        == '<tool_call>\n{"name": "get_weather", "arguments": {'
+        tool_choice_prefill(tc) == '<tool_call>\n{"name": "get_weather", "arguments": {'
     )
 
 
@@ -91,7 +90,8 @@ def _parse_with_prefill(prefill: str, model_completion: str, tool_choice):
     CONTINUATION (model_completion); prepend the prefill, parse, enforce."""
     raw_text = prefill + model_completion
     raw_calls, _content = parse_tool_output(raw_text, FORMATS)
-    calls = raw_calls  # the tool streamer enforces tool_choice (tests/unit/test_tool_streamer_tool_choice.py)
+    # the tool streamer enforces tool_choice (tests/unit/test_tool_streamer_tool_choice.py)
+    calls = raw_calls
     return raw_text, raw_calls, calls
 
 

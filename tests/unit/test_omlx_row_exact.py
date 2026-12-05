@@ -63,7 +63,9 @@ def test_row_exact_projection_matches_one_row_decode(bits, rows):
     lin = _qlinear(1024, 512, bits, seed=bits * 10 + rows)
     x = (mx.random.normal((1, rows, 1024)) * 0.5).astype(mx.bfloat16)
     # the shared kernel must take the layout (a per-row fallback is trivially exact)
-    assert select.accepts(row_exact_qmv._OP, "kernel", x.shape, x.dtype, None, linear=lin), bits
+    assert select.accepts(
+        row_exact_qmv._OP, "kernel", x.shape, x.dtype, None, linear=lin
+    ), bits
     out = row_exact_qmv.quantized_linear(lin, x)
     for r in range(rows):
         ref = lin(x[:, r : r + 1, :])
@@ -87,7 +89,9 @@ def test_row_exact_fp_projection_matches_one_row_decode(mode, bits, k, n, rows):
     x = (mx.random.normal((1, rows, k)) * 0.5).astype(mx.bfloat16)
     if n % 8 and not row_exact_qmv.qmv_fast_layout(k, n, bits):
         pytest.skip("partial rows need the float-sums MLX build")
-    assert select.accepts(row_exact_qmv._OP, "kernel", x.shape, x.dtype, None, linear=q), mode
+    assert select.accepts(
+        row_exact_qmv._OP, "kernel", x.shape, x.dtype, None, linear=q
+    ), mode
     out = row_exact_qmv.quantized_linear(q, x)
     for r in range(rows):
         assert mx.array_equal(out[:, r : r + 1, :], q(x[:, r : r + 1, :])).item(), (

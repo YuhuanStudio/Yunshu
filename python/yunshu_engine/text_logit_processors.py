@@ -132,7 +132,8 @@ class GeneratedTokenPenalty:
 
     @staticmethod
     def _add(cnt: mx.array, ids) -> mx.array:
-        if isinstance(ids, mx.array):  # a sampled token still on the device: always inside the vocabulary
+        # a sampled token still on the device: always inside the vocabulary
+        if isinstance(ids, mx.array):
             return cnt.at[ids.reshape(-1).astype(mx.int32)].add(1.0)
         ids = _in_range(ids, cnt.shape[0])
         if not ids:

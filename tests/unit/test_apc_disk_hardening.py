@@ -533,5 +533,6 @@ def test_namespace_follows_expert_pruning(tmp_path, monkeypatch):
     monkeypatch.setenv("YUNSHU_ESTREAM_PRUNE_MODE", "alias")
     alias97 = eng._apc_disk_namespace()
     monkeypatch.setenv("YUNSHU_ESTREAM_PRUNE_COVERAGE", "0")
-    assert eng._apc_disk_namespace() == plain  # off: the unpruned namespace is unchanged
+    # off: the unpruned namespace is unchanged
+    assert eng._apc_disk_namespace() == plain
     assert len({plain, p95, p97, alias97}) == 4

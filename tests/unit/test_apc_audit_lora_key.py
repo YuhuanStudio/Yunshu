@@ -21,7 +21,9 @@ def _salt(bank, adapter):
     runner = BatchRunner.__new__(BatchRunner)
     runner.model = SimpleNamespace(language_model=SimpleNamespace(row_adapters=bank))
     runner.apc_semantic_hash = 7
-    job = SimpleNamespace(salt=None, prompt_kwargs=None, adapter=adapter, cache_plan=None)
+    job = SimpleNamespace(
+        salt=None, prompt_kwargs=None, adapter=adapter, cache_plan=None
+    )
     return runner._driver_extra_hash(job)
 
 
@@ -29,7 +31,8 @@ def test_same_name_other_weights_is_another_key(tmp_path):
     bank = RowLoRABank(SimpleNamespace(), max_loras=2)
     bank.register_adapter("foo", _adapter(tmp_path / "a" / "foo", b"old weights"))
     before = _salt(bank, "foo")
-    other = RowLoRABank(SimpleNamespace(), max_loras=2)  # a restart after the directory was retrained in place
+    # a restart after the directory was retrained in place
+    other = RowLoRABank(SimpleNamespace(), max_loras=2)
     other.register_adapter("foo", _adapter(tmp_path / "b" / "foo", b"new weights"))
     assert _salt(other, "foo") != before
     again = RowLoRABank(SimpleNamespace(), max_loras=2)

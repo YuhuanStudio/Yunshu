@@ -10,8 +10,12 @@ import pytest
 
 from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
 
-PREVIEW = SimpleNamespace(hidden_size=2560, num_k_heads=16, num_v_heads=48, head_k_dim=128, head_v_dim=128)
-OFFICIAL = SimpleNamespace(hidden_size=2048, num_k_heads=16, num_v_heads=32, head_k_dim=128, head_v_dim=128)
+PREVIEW = SimpleNamespace(
+    hidden_size=2560, num_k_heads=16, num_v_heads=48, head_k_dim=128, head_v_dim=128
+)
+OFFICIAL = SimpleNamespace(
+    hidden_size=2048, num_k_heads=16, num_v_heads=32, head_k_dim=128, head_v_dim=128
+)
 
 
 class Cache(list):
@@ -21,10 +25,17 @@ class Cache(list):
 
 
 def states(dims, rows=1):
-    return Cache([mx.zeros((rows, 3, dims.conv_dim), dtype=mx.bfloat16), mx.zeros((rows, *dims.state_shape), dtype=mx.float32)])
+    return Cache(
+        [
+            mx.zeros((rows, 3, dims.conv_dim), dtype=mx.bfloat16),
+            mx.zeros((rows, *dims.state_shape), dtype=mx.float32),
+        ]
+    )
 
 
-@pytest.mark.parametrize(("layer", "conv", "hidden"), [(PREVIEW, 10240, 2560), (OFFICIAL, 8192, 2048)])
+@pytest.mark.parametrize(
+    ("layer", "conv", "hidden"), [(PREVIEW, 10240, 2560), (OFFICIAL, 8192, 2048)]
+)
 def test_dims_come_from_the_layer(layer, conv, hidden):
     dims = prework._gdn_dims(layer)
     assert (dims.conv_dim, dims.hidden) == (conv, hidden)
@@ -33,8 +44,14 @@ def test_dims_come_from_the_layer(layer, conv, hidden):
 def test_an_object_that_is_not_a_gdn_layer_has_no_dims():
     assert prework._gdn_dims(None) is None
     assert prework._gdn_dims(SimpleNamespace(hidden_size=1)) is None
-    assert prework._qwen4_verify_state_eligible(mx.zeros((1, 1, 8)), Cache(), None) is False
-    assert prework._qwen4_decode_state_eligible(mx.zeros((1, 1, 8)), Cache(), None) is False
+    assert (
+        prework._qwen4_verify_state_eligible(mx.zeros((1, 1, 8)), Cache(), None)
+        is False
+    )
+    assert (
+        prework._qwen4_decode_state_eligible(mx.zeros((1, 1, 8)), Cache(), None)
+        is False
+    )
 
 
 @pytest.mark.parametrize("layer", [PREVIEW, OFFICIAL])

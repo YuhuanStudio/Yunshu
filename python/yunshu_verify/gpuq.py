@@ -63,8 +63,10 @@ def gpuq_dir() -> Path:
     raise InfraError("GPUQ_DIR is not set")
 
 
-_SHA = re.compile(r"^(?:[0-9a-f]{7,12}|t\d{5,})$")  # a commit sha, or a submission stamp ``t<seconds>`` (the gate's unique suffix)
-LINE_ENV = "YV_LINE"  # the submitting checkout's branch, recorded in the job's env: a job from a pinned tree / snapshot still names its line
+# a commit sha, or a submission stamp ``t<seconds>`` (the gate's unique suffix)
+_SHA = re.compile(r"^(?:[0-9a-f]{7,12}|t\d{5,})$")
+# the submitting checkout's branch, recorded in the job's env: a job from a pinned tree / snapshot still names its line
+LINE_ENV = "YV_LINE"
 
 
 def supersede_key(label: str) -> str:
@@ -76,7 +78,12 @@ def supersede_key(label: str) -> str:
 def current_line() -> str:
     """The branch of the harness checkout that submits (the line these jobs belong to); "" when it is not a git checkout or HEAD is detached."""
     try:
-        r = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
     except (OSError, subprocess.SubprocessError):
         return ""
     b = r.stdout.strip() if r.returncode == 0 else ""
@@ -115,7 +122,8 @@ class Gpuq:
         of the same line (cwd) and the same label up to the commit shas that has not started is cancelled."""
         from . import harness
 
-        if why := harness.job_refusal(argv):  # a command or flag the job's own tree cannot parse: refused now, not in the job
+        # a command or flag the job's own tree cannot parse: refused now, not in the job
+        if why := harness.job_refusal(argv):
             raise InfraError(why)
         cmd = [
             self.bin,
@@ -154,7 +162,11 @@ class Gpuq:
         cmd += ["--", *argv]
         line = current_line()  # always recorded: gpuq status groups the queue by line
         r = subprocess.run(
-            cmd, capture_output=True, text=True, cwd=str(cwd) if cwd else None, env={**os.environ, LINE_ENV: line} if line else None,
+            cmd,
+            capture_output=True,
+            text=True,
+            cwd=str(cwd) if cwd else None,
+            env={**os.environ, LINE_ENV: line} if line else None,
         )
         text = (r.stdout + r.stderr).strip()
         if r.returncode != 0:
@@ -164,11 +176,15 @@ class Gpuq:
             raise InfraError(f"gpuq submit printed no job id: {text[-300:]}")
         jid = ids[-1].split()[-1]
         if supersede:
-            for old in self.superseded_by(label, str(cwd) if cwd else os.getcwd(), jid, line):
+            for old in self.superseded_by(
+                label, str(cwd) if cwd else os.getcwd(), jid, line
+            ):
                 self.cancel(old)
         return jid
 
-    def superseded_by(self, label: str, cwd: str, new_id: str = "", line: str = "") -> list[str]:
+    def superseded_by(
+        self, label: str, cwd: str, new_id: str = "", line: str = ""
+    ) -> list[str]:
         """Ids of the queued, not yet started jobs that ``label`` (submitted from ``cwd`` on branch ``line``) replaces. A job that recorded its line
         (``YV_LINE`` in its env) is matched by line, so a pinned snapshot tree of an older head (another cwd) is still the same line's; an older job
         without one is matched by cwd as before."""
@@ -180,16 +196,25 @@ class Gpuq:
                 continue
             if d.get("id") == new_id or d.get("state") in TERMINAL or d.get("started"):
                 continue
-            theirs = (d.get("env") or {}).get(LINE_ENV) if isinstance(d.get("env"), dict) else None
+            theirs = (
+                (d.get("env") or {}).get(LINE_ENV)
+                if isinstance(d.get("env"), dict)
+                else None
+            )
             same_line = (theirs == line) if (line and theirs) else d.get("cwd") == cwd
-            if d.get("label") != label and supersede_key(d.get("label", "")) == key and same_line:
+            if (
+                d.get("label") != label
+                and supersede_key(d.get("label", "")) == key
+                and same_line
+            ):
                 out.append(d["id"])
         return out
 
     def job(self, jid: str) -> Job:
         p = self.jobs_dir / f"{jid}.json"
         if not p.exists() and (self.jobs_dir / "archive" / f"{jid}.json").exists():
-            p = self.jobs_dir / "archive" / f"{jid}.json"  # finished jobs older than GPUQ_ARCHIVE_DAYS moved there
+            # finished jobs older than GPUQ_ARCHIVE_DAYS moved there
+            p = self.jobs_dir / "archive" / f"{jid}.json"
         for _ in range(5):
             try:
                 return Job(json.loads(p.read_text()))
@@ -207,7 +232,9 @@ class Gpuq:
             j = self.job(nxt)
         return j
 
-    def wait(self, jid: str, max_seconds: int = 3000, progress=None, slice_s: int = 300) -> Job:
+    def wait(
+        self, jid: str, max_seconds: int = 3000, progress=None, slice_s: int = 300
+    ) -> Job:
         """Block until the job (or its requeued copy) is terminal. Never concludes from a cut-off wait.
         ``progress(job, waited_s)`` is called after every slice (``slice_s``) so a long queue wait is not silent."""
         t0 = time.monotonic()
@@ -218,7 +245,13 @@ class Gpuq:
             if progress is not None:
                 progress(j, time.monotonic() - t0)
             subprocess.run(
-                [self.bin, "wait", "--max-seconds", str(min(max_seconds, slice_s) if progress else max_seconds), j.id],
+                [
+                    self.bin,
+                    "wait",
+                    "--max-seconds",
+                    str(min(max_seconds, slice_s) if progress else max_seconds),
+                    j.id,
+                ],
                 capture_output=True,
             )
 

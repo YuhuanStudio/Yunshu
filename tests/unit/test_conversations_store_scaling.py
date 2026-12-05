@@ -20,8 +20,22 @@ def test_append_writes_only_the_new_lines(tmp_path, monkeypatch):
             store.add_items(conv["id"], [_msg(0)] * 20)
         written = [0]
         real_w, real_wj = cs.atomic_write, cs.atomic_write_json
-        monkeypatch.setattr(cs, "atomic_write", lambda p, d, **k: (written.__setitem__(0, written[0] + len(d)), real_w(p, d, **k)))
-        monkeypatch.setattr(cs, "atomic_write_json", lambda p, r, **k: (written.__setitem__(0, written[0] + len(json.dumps(r))), real_wj(p, r, **k)))
+        monkeypatch.setattr(
+            cs,
+            "atomic_write",
+            lambda p, d, **k: (
+                written.__setitem__(0, written[0] + len(d)),
+                real_w(p, d, **k),
+            ),
+        )
+        monkeypatch.setattr(
+            cs,
+            "atomic_write_json",
+            lambda p, r, **k: (
+                written.__setitem__(0, written[0] + len(json.dumps(r))),
+                real_wj(p, r, **k),
+            ),
+        )
         store.add_items(conv["id"], [_msg(0), _msg(1)])
         sizes[n] = written[0]
         monkeypatch.undo()
@@ -44,10 +58,22 @@ def test_legacy_inline_record_still_reads_and_migrates(tmp_path):
     store = cs.ConversationStore(tmp_path)
     cid = cs.new_id()
     it = cs.normalize_item(_msg(0))
-    (tmp_path / f"{cid}.json").write_text(json.dumps({"id": cid, "object": "conversation", "created_at": 1, "metadata": {}, "items": [it]}))
+    (tmp_path / f"{cid}.json").write_text(
+        json.dumps(
+            {
+                "id": cid,
+                "object": "conversation",
+                "created_at": 1,
+                "metadata": {},
+                "items": [it],
+            }
+        )
+    )
     assert store.all_items(cid) == [it]
     store.add_items(cid, [_msg(1)])
-    assert len(store.all_items(cid)) == 2 and "items" not in json.loads((tmp_path / f"{cid}.json").read_text())
+    assert len(store.all_items(cid)) == 2 and "items" not in json.loads(
+        (tmp_path / f"{cid}.json").read_text()
+    )
     store.delete_item(cid, it["id"])
     assert len(store.all_items(cid)) == 1
     store.delete(cid)

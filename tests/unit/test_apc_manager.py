@@ -859,7 +859,8 @@ def test_dense_media_lane_uses_exact_checkpoint_and_rejects_foreign_pixels():
     c = m.coordinator(SimpleNamespace(make_cache=lambda: [KVCache()]))
     assert (
         c.strategy == "checkpoint"
-    )  # a plain-KV model stores exact checkpoints on every family (the driver restores checkpoints only)
+        # a plain-KV model stores exact checkpoints on every family (the driver restores checkpoints only)
+    )
     c.media_checkpoint = True
     assert c.is_checkpoint and c.legacy_mode == "exact"
     ids = [1] * 20 + [4242] * 8 + [2] * 80
@@ -1463,9 +1464,12 @@ def test_flush_does_not_drop_anchors_while_the_new_checkpoints_are_half_stored()
     state_only = sum(
         sum(x.nbytes for x in m._exact_cache[k].prompt_cache[0].cache) for k in anchors
     )
-    m.anchor_budget_bytes = lambda: state_only + 20000  # the donor's K/V is far above it
+    # the donor's K/V is far above it
+    m.anchor_budget_bytes = lambda: state_only + 20000
     for tokens, snap, extra, _t, gen in pending:
-        m.store_exact_cache(tokens, snap, extra_hash=extra, _generation=gen, _owned=True)
+        m.store_exact_cache(
+            tokens, snap, extra_hash=extra, _generation=gen, _owned=True
+        )
         assert anchors <= set(m._exact_cache), "dropped before the batch was stored"
     m.finish_anchor_sharing()
     assert anchors <= set(m._exact_cache)

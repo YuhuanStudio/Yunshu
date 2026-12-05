@@ -24,7 +24,8 @@ from yunshu_engine import engagement
 from yunshu_engine.blocks import owned
 
 logger = logging.getLogger(__name__)
-_cell = engagement.cheap("hc_rows")  # one count per window sublayer call this model's modules ran position by position
+# one count per window sublayer call this model's modules ran position by position
+_cell = engagement.cheap("hc_rows")
 
 
 def _upstream() -> Any:
@@ -36,7 +37,8 @@ def _upstream() -> Any:
 class RowInvariantHyperConnection:
     """Mixin of an owned ``HyperConnection``: the window ``apply_branch`` of this model only."""
 
-    OWNED_BY = "kernels.hc_rows"  # the patching module whose uninstall releases the modules owned with this mixin
+    # the patching module whose uninstall releases the modules owned with this mixin
+    OWNED_BY = "kernels.hc_rows"
 
     def apply_branch(
         self: Any, x: mx.array, norm: Any, branch: Any, *args: Any, **kwargs: Any
@@ -46,7 +48,10 @@ class RowInvariantHyperConnection:
         if x.ndim != 4 or not 1 < length <= hc.DECODE_BLOCK_SIZE or self.training:
             return super().apply_branch(x, norm, branch, *args, **kwargs)  # type: ignore[misc]
         if not _cell[0]:
-            logger.info("hc_rows engaged: a %d-position window runs the one-token hyper-connection path", length)
+            logger.info(
+                "hc_rows engaged: a %d-position window runs the one-token hyper-connection path",
+                length,
+            )
         _cell[0] += 1
         parts = [self(mx.contiguous(x[:, i : i + 1])) for i in range(length)]
         collapsed = norm(mx.concatenate([p[0] for p in parts], axis=1))

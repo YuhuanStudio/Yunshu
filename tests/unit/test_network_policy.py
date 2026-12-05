@@ -424,14 +424,16 @@ async def test_b18_mcp_slow_dns_is_inside_deadline(monkeypatch):
     release = threading.Event()
 
     def slow(host, port, *a, **k):
-        release.wait(30)  # resolver stays blocked until the connect has already given up
+        # resolver stays blocked until the connect has already given up
+        release.wait(30)
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (PUBLIC, port))]
 
     monkeypatch.setattr(socket, "getaddrinfo", slow)
     c, _ = conn_for(mcp_handler([]), allow_private=False, timeout=0.5)
     try:
         with pytest.raises(McpError, match="timed out"):
-            await c.connect()  # the deadline covers DNS: it fires while the resolver is blocked
+            # the deadline covers DNS: it fires while the resolver is blocked
+            await c.connect()
         assert not release.is_set()
     finally:
         release.set()
@@ -505,7 +507,8 @@ async def test_b18_web_fetch_slow_dns_has_total_deadline(monkeypatch):
         with pytest.raises(webfetch.FetchError) as e:
             await webfetch.fetch_url("https://example.com/")
         assert e.value.code == "url_not_accessible"
-        assert not release.is_set()  # the total deadline fired while DNS was still blocked
+        # the total deadline fired while DNS was still blocked
+        assert not release.is_set()
     finally:
         release.set()
 

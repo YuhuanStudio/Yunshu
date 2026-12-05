@@ -59,9 +59,10 @@ def test_a_worktree_named_by_a_pin_file_is_kept(tmp_path):
         )
     )
     pins = ws.pinned_paths(tmp_path / "competitors")
-    assert ws.decide(
-        wt("/b/wt-fullcmp-pb2"), **{**KW, "pins": pins}
-    ) == "named by a *_pin.json"
+    assert (
+        ws.decide(wt("/b/wt-fullcmp-pb2"), **{**KW, "pins": pins})
+        == "named by a *_pin.json"
+    )
     assert ws.is_pinned(
         "/b/venv-y", pins
     )  # a path inside a pinned venv protects its parent

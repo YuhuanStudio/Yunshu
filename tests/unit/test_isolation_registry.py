@@ -31,9 +31,13 @@ def test_open_budget_only_goes_down():
 
 def test_every_gated_site_says_how_it_composes_with_a_second_model():
     """MS-059: per-instance, stateless shim, or process-global with the reason it cannot be per-model yet."""
-    assert set(reg.COMPOSITION) == set(reg.GATED), sorted(set(reg.COMPOSITION) ^ set(reg.GATED))
+    assert set(reg.COMPOSITION) == set(reg.GATED), sorted(
+        set(reg.COMPOSITION) ^ set(reg.GATED)
+    )
     for site, (kind, why) in reg.COMPOSITION.items():
         assert kind in (reg.INSTANCE, reg.STATELESS, reg.GLOBAL), site
         assert why.strip(), site
     global_sites = [s for s, (k, _) in reg.COMPOSITION.items() if k == reg.GLOBAL]
-    assert len(global_sites) == reg.GLOBAL_BUDGET, "a converted site leaves GLOBAL: lower GLOBAL_BUDGET in the same commit"
+    assert len(global_sites) == reg.GLOBAL_BUDGET, (
+        "a converted site leaves GLOBAL: lower GLOBAL_BUDGET in the same commit"
+    )

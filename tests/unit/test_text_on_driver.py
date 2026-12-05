@@ -196,6 +196,7 @@ def test_warm_prompts_are_prefilled_through_the_runner(monkeypatch):
     )()
     eng._executor = None
     calls = []
+
     async def generate(ids, **kw):
         calls.append((ids, kw["max_tokens"]))
 
@@ -268,7 +269,9 @@ def test_a_vision_checkpoint_quantizes_only_its_language_model_on_load():
     eng = Engine.__new__(Engine)
     eng._text_only = False
     tower = nn.Linear(32, 32)
-    eng._model = SimpleNamespace(language_model=tiny_model().language_model, vision_tower=tower)
+    eng._model = SimpleNamespace(
+        language_model=tiny_model().language_model, vision_tower=tower
+    )
     assert eng._quantize_language_model() is False  # unset: nothing changes
     try:
         settings.set_override("YUNSHU_QUANT_MODE", "mxfp4")
@@ -307,7 +310,9 @@ def test_affine_quantizes_the_language_model_on_load():
     eng = Engine.__new__(Engine)
     eng._text_only = False
     tower = nn.Linear(32, 32)
-    eng._model = SimpleNamespace(language_model=tiny_model().language_model, vision_tower=tower)
+    eng._model = SimpleNamespace(
+        language_model=tiny_model().language_model, vision_tower=tower
+    )
     assert eng._quantize_language_model() is False  # control: unset quantizes nothing
     try:
         settings.set_override("YUNSHU_QUANT_MODE", "affine")
@@ -336,7 +341,8 @@ def test_low_bit_kv_is_refused_for_a_family_with_a_measured_unusable_result(tmp_
             with pytest.raises(RuntimeError, match="refused.*KLD 9.2"):
                 Engine._text_kv_format(tmp_path)
         settings.set_override("YUNSHU_KV_PRECISION", "int8")
-        assert Engine._text_kv_format(tmp_path) == "int8"  # 8-bit measured fine on the same checkpoint
+        # 8-bit measured fine on the same checkpoint
+        assert Engine._text_kv_format(tmp_path) == "int8"
         (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
         settings.set_override("YUNSHU_KV_PRECISION", "q4")
         assert Engine._text_kv_format(tmp_path) == "q4"
@@ -344,7 +350,9 @@ def test_low_bit_kv_is_refused_for_a_family_with_a_measured_unusable_result(tmp_
         settings.clear_overrides()
 
 
-def test_vision_language_checkpoint_carries_bf16_or_int8_kv_and_refuses_the_rest(tmp_path):
+def test_vision_language_checkpoint_carries_bf16_or_int8_kv_and_refuses_the_rest(
+    tmp_path,
+):
     from yunshu_engine import settings
     from yunshu_engine.engine import Engine
 

@@ -118,9 +118,13 @@ def test_check_rows_names_the_caller_and_the_defect():
     from yunshu_engine.blocks.speculative import check_rows
 
     shared = object()
-    with pytest.raises(ValueError, match="demo needs matching nonempty tokens and caches"):
+    with pytest.raises(
+        ValueError, match="demo needs matching nonempty tokens and caches"
+    ):
         check_rows([], [], "demo")
-    with pytest.raises(ValueError, match="demo needs matching nonempty tokens and caches"):
+    with pytest.raises(
+        ValueError, match="demo needs matching nonempty tokens and caches"
+    ):
         check_rows([1, 2], [shared], "demo")
     with pytest.raises(ValueError, match="demo needs independent caches"):
         check_rows([1, 2], [shared, shared], "demo")

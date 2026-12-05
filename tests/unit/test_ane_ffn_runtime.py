@@ -220,10 +220,12 @@ def test_two_models_in_one_process_never_share_a_runtime():
     assert Dense.__dict__["__call__"] is stock  # the class is untouched
     assert type(b[0]) is Dense and b[0](1) == ("gpu", 1)  # B is not A's
     assert [m(7) for m in a] == [("A", 0, 7), ("A", 1, 7)]
-    rt_mod.bind(RunsSplit("B"), b)  # a second model with its own split does not take A's layers
+    # a second model with its own split does not take A's layers
+    rt_mod.bind(RunsSplit("B"), b)
     assert [m(7) for m in b] == [("B", 0, 7), ("B", 1, 7)]
     assert [m(7) for m in a] == [("A", 0, 7), ("A", 1, 7)]
-    ra.engaged = False  # A's step is not a guarded one: its modules run the model's own call, B's split is unaffected
+    # A's step is not a guarded one: its modules run the model's own call, B's split is unaffected
+    ra.engaged = False
     assert a[0](3) == ("gpu", 3) and b[0](3) == ("B", 0, 3)
     from yunshu_engine.blocks import owned
 
@@ -246,7 +248,9 @@ def test_closing_one_model_closes_only_its_runtime_and_its_apc_suffix():
     class Closable(RunsSplit):
         def __init__(self, name):
             super().__init__(name)
-            self.split = SimpleNamespace(close=lambda: self.__dict__.__setitem__("closed", True))
+            self.split = SimpleNamespace(
+                close=lambda: self.__dict__.__setitem__("closed", True)
+            )
 
     lm_a, a = model(2, first_dense=False)
     lm_b, b = model(2)
@@ -254,7 +258,8 @@ def test_closing_one_model_closes_only_its_runtime_and_its_apc_suffix():
     rt_mod.bind(ra, a[1:])
     rt_mod.bind(rb, b)
     suffix = "+ane-ffn-splash-v1"
-    assert rt_mod.kernel_suffix(lm_a) == suffix  # layer 0 is not split, the model still is
+    # layer 0 is not split, the model still is
+    assert rt_mod.kernel_suffix(lm_a) == suffix
     assert rt_mod.kernel_suffix(lm_b) == suffix
     assert rt_mod.close(lm_a) is True
     assert getattr(ra, "closed", False) and not getattr(rb, "closed", False)

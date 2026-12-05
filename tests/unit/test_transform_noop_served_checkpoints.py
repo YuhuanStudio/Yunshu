@@ -10,7 +10,10 @@ from yunshu_verify import paths as _vpaths
 
 pytest.importorskip("mlx_vlm")
 
-PRIMARY, SECONDARY = Path(f"{_vpaths.MODELS_PRIMARY}"), Path(f"{_vpaths.MODELS_SECONDARY}")
+PRIMARY, SECONDARY = (
+    Path(f"{_vpaths.MODELS_PRIMARY}"),
+    Path(f"{_vpaths.MODELS_SECONDARY}"),
+)
 CHECKPOINTS = (
     PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp",
     SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",

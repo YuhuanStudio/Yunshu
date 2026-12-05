@@ -70,7 +70,11 @@ def extend_config(config: dict, factor: float) -> dict | None:
         native,
         text["max_position_embeddings"],
     )
-    return {"factor": float(factor), "native": native, "limit": text["max_position_embeddings"]}
+    return {
+        "factor": float(factor),
+        "native": native,
+        "limit": text["max_position_embeddings"],
+    }
 
 
 def rotary_modules(model: Any) -> Iterator[Any]:
@@ -89,13 +93,18 @@ def check_loaded(model: Any, info: dict) -> int:
     n = 0
     for rope in rotary_modules(model):
         n += 1
-        if getattr(rope, "fused_apply", True) or abs(float(rope.attention_scaling) - want) > 1e-6:
+        if (
+            getattr(rope, "fused_apply", True)
+            or abs(float(rope.attention_scaling) - want) > 1e-6
+        ):
             raise RuntimeError(
                 "YUNSHU_YARN_FACTOR: a rotary module did not take the YaRN declaration "
                 f"(fused_apply={getattr(rope, 'fused_apply', None)}, attention_scaling={rope.attention_scaling}, "
                 f"expected {want:.6f}); the installed mlx-vlm may not scale this family's rope"
             )
     if n == 0:
-        raise RuntimeError("YUNSHU_YARN_FACTOR: the model has no MRoPE module to extend")
+        raise RuntimeError(
+            "YUNSHU_YARN_FACTOR: the model has no MRoPE module to extend"
+        )
     logger.info("YaRN engaged on %d rotary modules (factor %g)", n, info["factor"])
     return n

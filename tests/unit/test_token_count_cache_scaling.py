@@ -17,10 +17,17 @@ class _Tok:
 @pytest.mark.parametrize("n", [100, 400, 1600])
 def test_second_pass_over_the_history_does_not_tokenize(n):
     tok, cache = _Tok(), TokenCountCache()
-    messages = [{"role": "user" if i % 2 else "assistant", "content": f"message {i} " + "x" * 1500} for i in range(n)]
+    messages = [
+        {
+            "role": "user" if i % 2 else "assistant",
+            "content": f"message {i} " + "x" * 1500,
+        }
+        for i in range(n)
+    ]
     first = count_message_tokens(messages, tok, text_counter=cache.count)
     assert tok.calls == n
     tok.calls = 0
     for _ in range(3):  # the next three turns resend the same history
         assert count_message_tokens(messages, tok, text_counter=cache.count) == first
-    assert tok.calls == 0  # old: 128 entries < n messages, so every pass missed every message
+    # old: 128 entries < n messages, so every pass missed every message
+    assert tok.calls == 0

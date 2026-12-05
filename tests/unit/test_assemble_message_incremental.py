@@ -13,12 +13,39 @@ def _ev(name, obj):
 
 
 def _stream(n):
-    yield _ev("message_start", {"type": "message_start", "message": {"id": "m", "role": "assistant", "usage": {"input_tokens": 1}}})
-    yield _ev("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+    yield _ev(
+        "message_start",
+        {
+            "type": "message_start",
+            "message": {"id": "m", "role": "assistant", "usage": {"input_tokens": 1}},
+        },
+    )
+    yield _ev(
+        "content_block_start",
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {"type": "text", "text": ""},
+        },
+    )
     for _ in range(n):
-        yield _ev("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ab"}})
+        yield _ev(
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "ab"},
+            },
+        )
     yield _ev("content_block_stop", {"type": "content_block_stop", "index": 0})
-    yield _ev("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": n}})
+    yield _ev(
+        "message_delta",
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn"},
+            "usage": {"output_tokens": n},
+        },
+    )
     yield _ev("message_stop", {"type": "message_stop"})
 
 
@@ -41,7 +68,8 @@ async def test_each_chunk_is_framed_on_arrival(monkeypatch, n):
 
     msg = await anthropic_loop.assemble_message(events())
     assert msg["content"][0]["text"] == "ab" * n and msg["usage"]["output_tokens"] == n
-    assert max(fed) == max(map(len, chunks)) and sum(fed) == sum(map(len, chunks))  # old: one feed of everything
+    # old: one feed of everything
+    assert max(fed) == max(map(len, chunks)) and sum(fed) == sum(map(len, chunks))
 
 
 @pytest.mark.asyncio

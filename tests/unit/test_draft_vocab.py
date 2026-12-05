@@ -260,4 +260,5 @@ def test_the_greedy_readout_and_the_lattice_share_one_readout():
 
     src = inspect.getsource(DraftVocab.argmax)
     assert "logits_subset(" in src and "_matmul(" not in src
-    assert inspect.getsource(DraftVocab).count("self._matmul(x,") == 3  # base, script, extra: all in logits_subset
+    # base, script, extra: all in logits_subset
+    assert inspect.getsource(DraftVocab).count("self._matmul(x,") == 3

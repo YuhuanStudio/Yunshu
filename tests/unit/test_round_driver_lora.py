@@ -295,7 +295,8 @@ def test_a_live_row_keeps_its_adapter_while_another_request_loads_one(tmp_path):
     d.add(r)
     d.step()  # the row is live and decoding under adapter one
     with pytest.raises(RuntimeError, match="in use"):
-        bank.load_adapter("two")  # max_loras 1: the only loaded adapter is held by the row, so nothing is evicted
+        # max_loras 1: the only loaded adapter is held by the row, so nothing is evicted
+        bank.load_adapter("two")
     assert set(bank.weights) == {"one"}
     got = []
     while d.busy():

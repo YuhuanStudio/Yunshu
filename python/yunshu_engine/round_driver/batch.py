@@ -40,7 +40,8 @@ from ..kernels import ragged_attention as ra
 CAP_STEP = 512  # key capacity granularity (a multiple of the tile's 64)
 MAX_WINDOW = 8  # the tile kernel's token window
 IDLE_GROWTH_BYTES = 1 << 30  # most idle KV a pool growth may add once slots are large
-DECODE_GROWTH = 2048  # most keys a slot buffer grows by at once (tree_verify.DECODE_STEP_CAP's headroom)
+# most keys a slot buffer grows by at once (tree_verify.DECODE_STEP_CAP's headroom)
+DECODE_GROWTH = 2048
 
 
 def _round_cap(n: int) -> int:
@@ -72,7 +73,8 @@ class Slots:
         return self.kv_format == "int8"
 
     def alloc(self) -> int:
-        engagement.count("ragged_kv")  # a row takes a slot of the ragged per-row-length KV (once per row)
+        # a row takes a slot of the ragged per-row-length KV (once per row)
+        engagement.count("ragged_kv")
         if not self.free:
             # doubling while buffers are small; once a slot is large (every slot is as long as the longest row)
             # a quarter of the pool, at least one slot, so R joins copy O(R) slots in total, not O(R^2). The slots
@@ -165,7 +167,13 @@ class Slots:
         row's bf16 cache (and, when int8, every layer's quantize outputs) alive until the last write has run, so the join
         peaks at the row cache + the pool + a pool-sized transient. Evaluated per layer, the caller can drop a layer's row
         cache as soon as it is stored."""
-        mx.eval(*[a for a in (self.k[i], self.v[i], self.ks[i], self.vs[i]) if a is not None])
+        mx.eval(
+            *[
+                a
+                for a in (self.k[i], self.v[i], self.ks[i], self.vs[i])
+                if a is not None
+            ]
+        )
 
     def write_codes(self, i: int, slot: int, c: Any, n: int) -> None:
         """Store a row's first ``n`` keys from an int8 row cache (codes + scales) as they are."""
@@ -325,7 +333,9 @@ def attend(
         assert stored_k is not None and stored_v is not None
         fallbacks.record(
             "ragged_attention_dtype",
-            lambda: f"ragged Metal kernels take bf16; q {queries.dtype} / k {keys.dtype} ran masked SDPA (MTP head kept in fp16 / fp32)",
+            lambda: (
+                f"ragged Metal kernels take bf16; q {queries.dtype} / k {keys.dtype} ran masked SDPA (MTP head kept in fp16 / fp32)"
+            ),
         )
         # slice before the gather: take on the whole CAP row copied the unused keys too
         ks = mx.take(stored_k[..., : plan.max_length, :], plan.slot_ids, axis=0)

@@ -104,13 +104,16 @@ def kernel_source(rows: int, bias: bool = False) -> str:
     """
 
 
-def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any) -> str | None:
+def _rule(
+    shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any
+) -> str | None:
     n, k = shape
     if k % 128:
         return "k-tile"
     if n % TM or n < TM:
         return "n-tile"
-    if k >= 16 * n:  # MLX (matmul.cpp gemv_axbpy) takes bn=8 once K >= 16 * N (eight simdgroups split K: another summation order)
+    # MLX (matmul.cpp gemv_axbpy) takes bn=8 once K >= 16 * N (eight simdgroups split K: another summation order)
+    if k >= 16 * n:
         return "k-split"
     return None
 
@@ -311,7 +314,8 @@ class _Lockstep:
         return id(greenlet.getcurrent()) in self.owners
 
     def park(self, module: Any, weight: Any, x: Any, n: int) -> mx.array:
-        return cast(mx.array, self.main.switch((id(weight), module, x, n)))  # n: the positions of x, counted once here
+        # n: the positions of x, counted once here
+        return cast(mx.array, self.main.switch((id(weight), module, x, n)))
 
     def park_key(self, key: Any, module: Any, payload: Any) -> Any:
         return self.main.switch((key, module, payload, 0))
@@ -375,7 +379,11 @@ class _Lockstep:
                     for lo in range(0, len(group), cap):
                         part = group[lo : lo + cap]
                         ys = layer_rows.run_part(
-                            w, [(c.spec, c.leaves, c.rowargs) for c in (self.parked[k][2] for k in part)]
+                            w,
+                            [
+                                (c.spec, c.leaves, c.rowargs)
+                                for c in (self.parked[k][2] for k in part)
+                            ],
                         )
                         for j, k in enumerate(part):
                             self.parked.pop(k)
@@ -414,7 +422,12 @@ class _Lockstep:
                         STATS["stock_calls"] += 1
                     else:
                         xs = mx.concatenate(
-                            [self.parked[k][2].reshape(-1, self.parked[k][2].shape[-1]) for k in part],
+                            [
+                                self.parked[k][2].reshape(
+                                    -1, self.parked[k][2].shape[-1]
+                                )
+                                for k in part
+                            ],
                             axis=0,
                         )
                         y = (
@@ -461,7 +474,8 @@ def run_rows(
     global _RUN
     if len(fns) < 2 or _RUN is not None or greenlet is None:
         out = []
-        for k, fn in enumerate(fns):  # one after another, each with its own state in place
+        # one after another, each with its own state in place
+        for k, fn in enumerate(fns):
             if swap is not None:
                 swap(k, True)
             try:
@@ -517,7 +531,8 @@ def intercept(
     if n < 1:
         return None
     if n > 1 and not (n <= MAX_ROWS and (window() if callable(window) else window)):
-        return None  # the window route is asked only for a window: a decode row's one position never needs it
+        # the window route is asked only for a window: a decode row's one position never needs it
+        return None
     if not (quantized_eligible(module, x) or eligible(module, weight, x)):
         return None
     return run.park(module, weight, x, n)
@@ -572,7 +587,9 @@ def intercept_layer(module: Any, args: tuple, kwargs: dict) -> Any:
     if isinstance(sig, str):
         return NOT_PARKED
     spec, leaves, rowargs = sig
-    return run.park_key(("layer", id(module), spec), module, _LayerCall(spec, leaves, rowargs))
+    return run.park_key(
+        ("layer", id(module), spec), module, _LayerCall(spec, leaves, rowargs)
+    )
 
 
 def _stacked_projection(module: Any, x: mx.array) -> mx.array | None:

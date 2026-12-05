@@ -350,7 +350,9 @@ def test_auxiliary_default_resolves_loaded_model_alias(title, monkeypatch, quali
         current_request_info.reset(token)
 
 
-def test_auxiliary_driver_is_the_main_recipe_minus_the_prefix_cache(runner, monkeypatch):
+def test_auxiliary_driver_is_the_main_recipe_minus_the_prefix_cache(
+    runner, monkeypatch
+):
     """MS-014: the priority<0 driver keeps the main layer's init arguments (the prefill-only admission room), the
     row drafters, draft width and plan, shares the bound blocks, and has no APC."""
     from yunshu_engine.round_driver import composed
@@ -371,8 +373,13 @@ def test_auxiliary_driver_is_the_main_recipe_minus_the_prefix_cache(runner, monk
     room = object()
     main_layer = SimpleNamespace(adapter="adapter", init_kw={"prefill_only_room": room})
     runner.driver = SimpleNamespace(
-        layer=main_layer, lm="lm", plan="plan", chunk=512, row_drafters="rows",
-        max_draft=5, kv_format="bf16",
+        layer=main_layer,
+        lm="lm",
+        plan="plan",
+        chunk=512,
+        row_drafters="rows",
+        max_draft=5,
+        kv_format="bf16",
     )
     runner.drafter, runner.draft_kind = None, None
     runner._build_aux_driver()

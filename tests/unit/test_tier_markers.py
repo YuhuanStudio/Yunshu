@@ -13,7 +13,16 @@ from tests.support import tiers  # noqa: E402
 
 def _collected(*args: str) -> int:
     out = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *args],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            *args,
+        ],
         capture_output=True,
         text=True,
         cwd=REPO,
@@ -64,5 +73,8 @@ def test_ci_runs_every_hosted_tier_as_its_own_job():
     """MS-153: the CI unit job is a matrix over the tiers (gpu needs real models and runs through gpuq), selected by the tier marker."""
     text = (REPO / ".github/workflows/ci.yml").read_text()
     assert "tier: [cpu, mlx, e2e]" in text
-    assert '-m "${{ matrix.tier }} and not serial"' in text and '-m "${{ matrix.tier }} and serial"' in text
+    assert (
+        '-m "${{ matrix.tier }} and not serial"' in text
+        and '-m "${{ matrix.tier }} and serial"' in text
+    )
     assert set(tiers.TIERS) - {"gpu"} == {"cpu", "mlx", "e2e"}

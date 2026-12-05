@@ -29,7 +29,8 @@ def args(tmp_path, **kw):
         label="t",
         raw_argv=[],
         no_snapshot=True,
-        engaged_na="these tests exercise other submit refusals",  # a timing suite must name its path (engagement.py)
+        # a timing suite must name its path (engagement.py)
+        engaged_na="these tests exercise other submit refusals",
     )
     d.update(kw)
     return types.SimpleNamespace(**d)
@@ -130,7 +131,10 @@ def test_an_underpowered_decode_only_env_ab_is_refused_at_submit_not_after_the_p
     monkeypatch.setattr(
         scoreboard,
         "cell_mde_history",
-        lambda runs, mid: {"decode:prose": [2.2, 2.3, 2.2], "ttft_warm@1k": [5.0, 6.0, 7.0]},
+        lambda runs, mid: {
+            "decode:prose": [2.2, 2.3, 2.2],
+            "ttft_warm@1k": [5.0, 6.0, 7.0],
+        },
     )
     a = args(
         tmp_path,
@@ -153,7 +157,11 @@ def test_labels_sharing_thirty_characters_get_distinct_gpuq_labels():
     from yunshu_verify.abplan import job_label
 
     head = "keeper-aa-speed_ttft_long-qwen3.8-"
-    a, b = job_label(head + "27b-oq4e-mtp", "a0"), job_label(head + "flash-next-oq2.5e", "a0")
+    a, b = (
+        job_label(head + "27b-oq4e-mtp", "a0"),
+        job_label(head + "flash-next-oq2.5e", "a0"),
+    )
     assert a != b and a.endswith("-a0") and a.startswith("ab-keeper-aa-speed_ttft_-")
     assert job_label("short-label", "a0") == "ab-short-label-a0"
-    assert job_label(head + "27b-oq4e-mtp", "a0") == a  # stable: a resubmission still finds its own job
+    # stable: a resubmission still finds its own job
+    assert job_label(head + "27b-oq4e-mtp", "a0") == a

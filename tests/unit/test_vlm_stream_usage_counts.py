@@ -70,27 +70,28 @@ def _stream(tokens, stop=("STOP",)):
     q = Q()
     asyncio.run(
         Engine._stream_vlm_runner_text(
-        eng,
-        mx.array([1, 2, 3]),
-        "r",
-        q,
-        max_tokens=50,
-        temperature=0.0,
-        top_p=1.0,
-        top_k=0,
-        min_p=0.0,
-        seed=None,
-        stop=list(stop),
-        stop_token_ids=None,
-        repetition_penalty=1.0,
-        frequency_penalty=0.0,
-        presence_penalty=0.0,
-        logit_bias=None,
-        json_schema=None,
-        enable_thinking=None,
-        thinking_budget=None,
-        cancel_event=None,
-    ))
+            eng,
+            mx.array([1, 2, 3]),
+            "r",
+            q,
+            max_tokens=50,
+            temperature=0.0,
+            top_p=1.0,
+            top_k=0,
+            min_p=0.0,
+            seed=None,
+            stop=list(stop),
+            stop_token_ids=None,
+            repetition_penalty=1.0,
+            frequency_penalty=0.0,
+            presence_penalty=0.0,
+            logit_bias=None,
+            json_schema=None,
+            enable_thinking=None,
+            thinking_budget=None,
+            cancel_event=None,
+        )
+    )
     return q.items
 
 

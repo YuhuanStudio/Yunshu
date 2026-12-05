@@ -50,7 +50,8 @@ class EvalStore:
         return self.root / f"{id}.json"
 
     def _side(self, id: str, kind: str) -> Path:
-        return self.root / f"{id}.{kind}"  # not *.json: the id globs never see a sidecar
+        # not *.json: the id globs never see a sidecar
+        return self.root / f"{id}.{kind}"
 
     def header(self, id: str) -> dict:
         """The record as stored: a run that has made progress keeps its rows and output items in sidecars."""
@@ -79,7 +80,8 @@ class EvalStore:
 
     def change(self, id: str, **changes) -> dict:
         with _lock:
-            rec = self.header(id)  # a split run stays split: its sidecars are not rewritten
+            # a split run stays split: its sidecars are not rewritten
+            rec = self.header(id)
             rec.update(changes)
             return self.save(rec)
 
@@ -112,8 +114,11 @@ class EvalStore:
             stored = self.header(rec["id"])
             if stored.get("eval_id") != rec["eval_id"]:
                 raise ConversationError(404, "Run not found", "not_found")
-            if not stored.get("_split"):  # first progress: move rows and the items so far out of the record
-                atomic_write_json(self._side(rec["id"], "rows"), rec["_rows"], allow_nan=False)
+            # first progress: move rows and the items so far out of the record
+            if not stored.get("_split"):
+                atomic_write_json(
+                    self._side(rec["id"], "rows"), rec["_rows"], allow_nan=False
+                )
                 atomic_write(
                     self._side(rec["id"], "items"),
                     b"".join(_line(i) for i in rec["_outputs"]),

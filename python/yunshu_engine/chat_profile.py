@@ -60,13 +60,18 @@ class ToolSyntax:
 class ChatProfile:
     reasoning_open: str | None = None
     reasoning_close: str | None = None
-    reasoning_label: str | None = None  # text the model writes after the open marker ("thought" for a channel)
-    prompt_preopens: bool | None = None  # the generation prompt ends inside an open reasoning block (default switches)
-    thinking_switch: str | None = None  # template variable that turns reasoning on / off
-    thinking_default: bool | None = None  # what the template does when the switch is not given
+    # text the model writes after the open marker ("thought" for a channel)
+    reasoning_label: str | None = None
+    # the generation prompt ends inside an open reasoning block (default switches)
+    prompt_preopens: bool | None = None
+    # template variable that turns reasoning on / off
+    thinking_switch: str | None = None
+    # what the template does when the switch is not given
+    thinking_default: bool | None = None
     effort_levels: tuple[str, ...] = ()
     effort_default: str | None = None
-    turn_end: str | None = None  # special token the template writes after an assistant turn
+    # special token the template writes after an assistant turn
+    turn_end: str | None = None
     frame: MessageFrame | None = None
     tool_syntax: ToolSyntax | None = None
     source: dict[str, str] = field(default_factory=dict)
@@ -105,7 +110,11 @@ def _render(tokenizer: Any, messages: list[dict], **kwargs: Any) -> str | None:
 
 def _norm(token: str) -> str:
     low = token.lower()
-    low = re.sub(r"\b(start|begin|open|end|close|stop|finish)\b|[_:]?(start|begin|open|end|close|stop|finish)[_:]?", "", low)
+    low = re.sub(
+        r"\b(start|begin|open|end|close|stop|finish)\b|[_:]?(start|begin|open|end|close|stop|finish)[_:]?",
+        "",
+        low,
+    )
     return re.sub(r"[^a-z]", "", low)
 
 
@@ -140,7 +149,11 @@ def _pair_from_tokens(tokens: list[str]) -> tuple[str, str] | None:
 def _field_anchor(spec: dict, which: str) -> tuple[re.Pattern | None, list[str]]:
     lit = spec.get(which)
     pat = spec.get(f"{which}_pattern")
-    lits = [lit] if isinstance(lit, str) else [s for s in (lit or []) if isinstance(s, str)]
+    lits = (
+        [lit]
+        if isinstance(lit, str)
+        else [s for s in (lit or []) if isinstance(s, str)]
+    )
     if isinstance(pat, str):
         try:
             return re.compile(pat), lits
@@ -159,12 +172,16 @@ def _read_response_template(tokenizer: Any, model_path: Any) -> Any:
     try:
         from pathlib import Path
 
-        return json.loads((Path(model_path) / "tokenizer_config.json").read_text()).get("response_template")
+        return json.loads((Path(model_path) / "tokenizer_config.json").read_text()).get(
+            "response_template"
+        )
     except (OSError, ValueError):
         return None
 
 
-def _from_response_template(tokenizer: Any, tokens: list[str], p: ChatProfile, rt: Any = None) -> None:
+def _from_response_template(
+    tokenizer: Any, tokens: list[str], p: ChatProfile, rt: Any = None
+) -> None:
     rt = rt if rt is not None else getattr(tokenizer, "response_template", None)
     if not isinstance(rt, dict) or not isinstance(rt.get("fields"), dict):
         return
@@ -182,11 +199,20 @@ def _from_response_template(tokenizer: Any, tokens: list[str], p: ChatProfile, r
         opens = [t for t in tokens if open_re.fullmatch(t)]
         kinds[name] = tuple(opens)
         close_tokens[name] = [c for c in close_lits if c in tokens]
-        for h in tokens:  # an optional leading token (the message header) the pattern accepts before the kind marker
-            if opens and any(open_re.fullmatch(f"{h}x{o}") or open_re.fullmatch(f"{h}{o}") for o in opens):
+        # an optional leading token (the message header) the pattern accepts before the kind marker
+        for h in tokens:
+            if opens and any(
+                open_re.fullmatch(f"{h}x{o}") or open_re.fullmatch(f"{h}{o}")
+                for o in opens
+            ):
                 headers.add(h)
     calls = fields.get("tool_calls")
-    if isinstance(calls, dict) and calls.get("content") == "json" and isinstance(calls.get("transform"), dict) and kinds.get("tool_calls"):
+    if (
+        isinstance(calls, dict)
+        and calls.get("content") == "json"
+        and isinstance(calls.get("transform"), dict)
+        and kinds.get("tool_calls")
+    ):
         p.tool_syntax = ToolSyntax(kinds["tool_calls"][0], calls["transform"])
         p.source["tool_syntax"] = "response_template"
     reasoning = kinds.get("reasoning_content")
@@ -209,7 +235,9 @@ def _from_response_template(tokenizer: Any, tokens: list[str], p: ChatProfile, r
 # ── rung 2 / 3 ───────────────────────────────────────────────────────────────
 
 
-def _reasoning_from_tokens(tokenizer: Any, tokens: list[str], text: str, p: ChatProfile) -> None:
+def _reasoning_from_tokens(
+    tokenizer: Any, tokens: list[str], text: str, p: ChatProfile
+) -> None:
     if p.reasoning_open is not None:
         return
     pair = _pair_from_tokens(tokens)
@@ -226,7 +254,11 @@ def _switch(tokenizer: Any, text: str, p: ChatProfile) -> None:
     """The template variable that turns reasoning on / off: a name in the template that changes the prompt when flipped."""
     names = []
     for n in _SWITCH_NAME.findall(text):
-        if n not in names and n not in ("reasoning_content", "reasoning", "thinking_content"):
+        if n not in names and n not in (
+            "reasoning_content",
+            "reasoning",
+            "thinking_content",
+        ):
             names.append(n)
     base = _render(tokenizer, _PROBE_USER, add_generation_prompt=True)
     if base is None:
@@ -236,13 +268,18 @@ def _switch(tokenizer: Any, text: str, p: ChatProfile) -> None:
         if "effort" in name or "budget" in name:
             continue
         on = _render(tokenizer, _PROBE_USER, add_generation_prompt=True, **{name: True})
-        off = _render(tokenizer, _PROBE_USER, add_generation_prompt=True, **{name: False})
+        off = _render(
+            tokenizer, _PROBE_USER, add_generation_prompt=True, **{name: False}
+        )
         if on is None or off is None or on == off:
             continue
         p.thinking_switch = name
         p.thinking_default = True if base == on else False if base == off else None
         p.source["switch"] = "probe"
-        if p.reasoning_open and (on.rstrip().endswith(p.reasoning_open) or off.rstrip().endswith(p.reasoning_open)):
+        if p.reasoning_open and (
+            on.rstrip().endswith(p.reasoning_open)
+            or off.rstrip().endswith(p.reasoning_open)
+        ):
             p.prompt_preopens = base.rstrip().endswith(p.reasoning_open)
         return
     if p.reasoning_open and base.rstrip().endswith(p.reasoning_open):
@@ -253,11 +290,15 @@ def _effort(tokenizer: Any, text: str, p: ChatProfile) -> None:
     if "reasoning_effort" not in text:
         return
     base = _render(tokenizer, _PROBE_USER, add_generation_prompt=True)
-    bad = _render(tokenizer, _PROBE_USER, add_generation_prompt=True, reasoning_effort=_NOT_A_RUNG)
+    bad = _render(
+        tokenizer, _PROBE_USER, add_generation_prompt=True, reasoning_effort=_NOT_A_RUNG
+    )
     levels: list[str] = []
     default = None
     for rung in _EFFORT_RUNGS:
-        got = _render(tokenizer, _PROBE_USER, add_generation_prompt=True, reasoning_effort=rung)
+        got = _render(
+            tokenizer, _PROBE_USER, add_generation_prompt=True, reasoning_effort=rung
+        )
         if got is None or (bad is not None and got == bad):
             continue
         levels.append(rung)
@@ -270,7 +311,9 @@ def _effort(tokenizer: Any, text: str, p: ChatProfile) -> None:
 
 
 def _turn_end(tokenizer: Any, tokens: list[str], p: ChatProfile) -> None:
-    one = _render(tokenizer, [*_PROBE_USER, {"role": "assistant", "content": _PROBE_ANSWER}])
+    one = _render(
+        tokenizer, [*_PROBE_USER, {"role": "assistant", "content": _PROBE_ANSWER}]
+    )
     if one is None or _PROBE_ANSWER not in one:
         return
     tail = one.split(_PROBE_ANSWER, 1)[1]
@@ -293,7 +336,9 @@ def derive(tokenizer: Any, model_path: Any = None) -> ChatProfile:
     text = _template_text(tokenizer)
     tokens = _special_tokens(tokenizer)
     for step in (
-        lambda: _from_response_template(tokenizer, tokens, p, _read_response_template(tokenizer, model_path)),
+        lambda: _from_response_template(
+            tokenizer, tokens, p, _read_response_template(tokenizer, model_path)
+        ),
         lambda: _reasoning_from_tokens(tokenizer, tokens, text, p),
         lambda: _switch(tokenizer, text, p),
         lambda: _effort(tokenizer, text, p),

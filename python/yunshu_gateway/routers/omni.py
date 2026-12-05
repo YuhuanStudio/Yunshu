@@ -117,7 +117,9 @@ async def _download_media(url: str, kind: str, tmp: list[str]) -> str:
             path = final
     except ValueError as e:
         status = 413 if "size limit" in str(e) else 400
-        raise HTTPException(status_code=status, detail=f"cannot fetch {kind}: {e}") from e
+        raise HTTPException(
+            status_code=status, detail=f"cannot fetch {kind}: {e}"
+        ) from e
     return path
 
 

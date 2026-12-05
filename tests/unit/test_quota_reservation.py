@@ -58,7 +58,10 @@ def test_reserve_quota_holds_once_per_request_and_answers_429_when_full(store):
             try:
                 with pytest.raises(HTTPException) as ei:
                     x_yunshu.reserve_quota(5)
-                assert ei.value.status_code == 429 and int(ei.value.headers["Retry-After"]) >= 1
+                assert (
+                    ei.value.status_code == 429
+                    and int(ei.value.headers["Retry-After"]) >= 1
+                )
             finally:
                 current_request_info.reset(t3)
         finally:
@@ -72,9 +75,17 @@ def test_account_tokens_counts_routes_without_record_done(store):
     tok = x_yunshu._scope_state.set({"api_key_id": rec.id})
     try:
         x_yunshu.account_tokens(prompt=60)  # an embeddings request
-        x_yunshu.account_tokens(completion=x_yunshu.approx_tokens("x" * 160))  # audio / Tavily text
+        # audio / Tavily text
+        x_yunshu.account_tokens(completion=x_yunshu.approx_tokens("x" * 160))
     finally:
         x_yunshu._scope_state.reset(tok)
-    assert store.ledger.window(rec.id, __import__("time").time())["window"]["tokens"] == 100
+    assert (
+        store.ledger.window(rec.id, __import__("time").time())["window"]["tokens"]
+        == 100
+    )
     with pytest.raises(QuotaExceededError):
-        store.admit(__import__("yunshu_gateway.security.principal", fromlist=["Principal"]).Principal("key", frozenset({"infer"}), rec.id))
+        store.admit(
+            __import__(
+                "yunshu_gateway.security.principal", fromlist=["Principal"]
+            ).Principal("key", frozenset({"infer"}), rec.id)
+        )

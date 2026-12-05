@@ -131,7 +131,8 @@ def test_a_cancelled_or_failed_engine_start_releases_the_half_built_engine():
             eng._model = object()  # what a load builds before it fails
             if cancel:
                 in_load.set()
-                release.wait(30)  # the load thread is held until the cancel has happened
+                # the load thread is held until the cancel has happened
+                release.wait(30)
                 return
             raise RuntimeError("load failed after the model was assigned")
 

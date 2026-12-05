@@ -31,7 +31,8 @@ REFUSED = {
     "olmo_hybrid",
     "plamo3",
     "talkie",
-    "mistral4",  # mlx-vlm ships only its language module (reachable through the mistral3 wrapper): refused with its own message
+    # mlx-vlm ships only its language module (reachable through the mistral3 wrapper): refused with its own message
+    "mistral4",
 }
 # the mlx-vlm text class differs from mlx-lm's (measured 11-28): they load and run, their logits are not the text library's
 NOT_VERIFIED = {"granite", "granitemoe", "internlm3", "minicpm"}
@@ -48,9 +49,23 @@ LAYOUT_DIFFERS = {"bailing_hybrid", "gemma4", "internlm2", "muse_glimmer"}
 # vision tower / fields the tiny text-library layout lacks, or a config the class rejects); the real checkpoints of the wrapper types load
 # through the vision loader as before (qwen3_5, qwen3_vl, gemma3, mistral3 ... are served daily), the rest are unproven through the one loader
 LAYOUT_DIFFERS |= {
-    "deepseek_v41",  # the tiny checkpoint is in the text library's weight layout (KeyError language_model.model.layers.1.attn_hc.weight in mlx-vlm's sanitize); the TensorFold checkpoint on disk holds config + README only: no real DeepSeek-V4.1 weights to load here
-    "gemma3", "gemma3n", "kimi_k25", "kimi_k3", "kimi_vl", "lfm2-vl", "llama4",
-    "minimax_m3_vl", "mistral3", "pixtral", "qwen2_vl", "qwen3_5", "qwen3_5_moe", "qwen3_vl", "qwen3_vl_moe",
+    # the tiny checkpoint is in the text library's weight layout (KeyError language_model.model.layers.1.attn_hc.weight in mlx-vlm's sanitize); the TensorFold checkpoint on disk holds config + README only: no real DeepSeek-V4.1 weights to load here
+    "deepseek_v41",
+    "gemma3",
+    "gemma3n",
+    "kimi_k25",
+    "kimi_k3",
+    "kimi_vl",
+    "lfm2-vl",
+    "llama4",
+    "minimax_m3_vl",
+    "mistral3",
+    "pixtral",
+    "qwen2_vl",
+    "qwen3_5",
+    "qwen3_5_moe",
+    "qwen3_vl",
+    "qwen3_vl_moe",
 }
 
 

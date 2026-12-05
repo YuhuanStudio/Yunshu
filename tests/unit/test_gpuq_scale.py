@@ -55,7 +55,10 @@ def test_reap_superseded_label_key_calls_linear(q, monkeypatch):
     out = []
     for p in SIZES:
         jobs = [_job(i, "line-a", f"cell-{i}", 10 * H) for i in range(p)]
-        jobs += [_job(p + i, "line-a", f"live-{i}", 1, prio=1, state="done") for i in range(p)]
+        jobs += [
+            _job(p + i, "line-a", f"live-{i}", 1, prio=1, state="done")
+            for i in range(p)
+        ]
         calls[0] = 0
         pol.reap_superseded(jobs, NOW)
         out.append(calls[0])
@@ -72,7 +75,10 @@ def test_reap_superseded_newest_on_other_tree_wins(q):
     pol.reap_superseded(jobs, NOW)
     assert old["cancel"] and "j3" in old["cancel_reason"]
     assert not newer.get("cancel") and not other_line.get("cancel")
-    only_same = [_job(5, "line-a", "k", 10 * H), {**_job(6, "line-a", "k", 1 * H), "cwd": "/b/snapshots/00000005"}]
+    only_same = [
+        _job(5, "line-a", "k", 10 * H),
+        {**_job(6, "line-a", "k", 1 * H), "cwd": "/b/snapshots/00000005"},
+    ]
     pol.reap_superseded(only_same, NOW)
     assert not only_same[0].get("cancel")
 
@@ -80,9 +86,15 @@ def test_reap_superseded_newest_on_other_tree_wins(q):
 def _write_jobs(q, n_final, n_active=3):
     q.paths.jobs.mkdir(parents=True, exist_ok=True)
     for i in range(n_final):
-        q._write(q.paths.jobs / f"f{i}.json", {**_job(i, "l", f"f{i}", 100, state="done"), "started": 1.0, "ended": 2.0})
+        q._write(
+            q.paths.jobs / f"f{i}.json",
+            {**_job(i, "l", f"f{i}", 100, state="done"), "started": 1.0, "ended": 2.0},
+        )
     for i in range(n_active):
-        q._write(q.paths.jobs / f"a{i}.json", {**_job(10**6 + i, "l", f"a{i}", 100, prio=1), "id": f"a{i}"})
+        q._write(
+            q.paths.jobs / f"a{i}.json",
+            {**_job(10**6 + i, "l", f"a{i}", 100, prio=1), "id": f"a{i}"},
+        )
 
 
 class _StopError(Exception):
@@ -116,23 +128,45 @@ def test_daemon_tick_takes_one_job_snapshot(q, monkeypatch):
     """A tick that runs the cancel sweep and the m5 lane admission (nothing admitted) copies the job rows once."""
     _write_jobs(q, 50, n_active=0)
     # a pending job that no lane can take (m3 device, m3 not eligible) keeps the m5 admission path off its row
-    q._write(q.paths.jobs / "c.json", {**_job(900, "l", "c", 100, prio=1), "id": "c", "cancel": True})
+    q._write(
+        q.paths.jobs / "c.json",
+        {**_job(900, "l", "c", 100, prio=1), "id": "c", "cancel": True},
+    )
     monkeypatch.setattr(q, "_m3_owner_idle", lambda: False)
     ends = _run_ticks(q, monkeypatch, 4)
     per_tick = [b - a for a, b in zip(ends, ends[1:], strict=False)]
     assert per_tick and all(n <= 1 for n in per_tick), ends
-    assert q._read(q.paths.jobs / "c.json")["state"] == "cancelled"  # the sweep ran on the snapshot
+    # the sweep ran on the snapshot
+    assert q._read(q.paths.jobs / "c.json")["state"] == "cancelled"
 
 
 def test_idle_exit_rereads_jobs_so_a_late_submit_is_not_stranded(q, monkeypatch):
     """A job landing after the tick snapshot but before the idle-exit return keeps the daemon alive (F1)."""
     _write_jobs(q, 3, n_active=0)
     monkeypatch.setattr(q, "IDLE_EXIT_S", -1)  # idle immediately
-    monkeypatch.setattr(q, "_admit", lambda *a, **k: q._write(q.paths.jobs / "late.json", {**_job(901, "l", "late", 5, prio=1), "id": "late"}) or None)
+    monkeypatch.setattr(
+        q,
+        "_admit",
+        lambda *a, **k: (
+            q._write(
+                q.paths.jobs / "late.json",
+                {**_job(901, "l", "late", 5, prio=1), "id": "late"},
+            )
+            or None
+        ),
+    )
     monkeypatch.setattr(q, "_m3_owner_idle", lambda: False)
     ends = []
-    monkeypatch.setattr(q, "_wake_wait", lambda t, s: (ends.append(1), (_ for _ in ()).throw(_StopError()) if len(ends) > 2 else s)[1])
-    with pytest.raises(_StopError):  # the daemon did not return at the first idle check: it saw the late pending job
+    monkeypatch.setattr(
+        q,
+        "_wake_wait",
+        lambda t, s: (
+            ends.append(1),
+            (_ for _ in ()).throw(_StopError()) if len(ends) > 2 else s,
+        )[1],
+    )
+    # the daemon did not return at the first idle check: it saw the late pending job
+    with pytest.raises(_StopError):
         q.daemon()
     assert len(ends) >= 1
 
@@ -174,12 +208,16 @@ def test_dir_change_does_not_restat_finished_files(q, monkeypatch):
             f.unlink()
         _write_jobs(q, n)
         q.gpuq_jobs._job_protos()
-        q._write(q.paths.jobs / "a0.json", {**_job(10**6, "l", "a0", 100, prio=1), "id": "a0", "note": n})
+        q._write(
+            q.paths.jobs / "a0.json",
+            {**_job(10**6, "l", "a0", 100, prio=1), "id": "a0", "note": n},
+        )
         monkeypatch.setattr(os, "scandir", Scan)
         stats[0] = 0
         _v, protos = q.gpuq_jobs._job_protos()
         monkeypatch.setattr(os, "scandir", real_scandir)
-        assert any(d.get("note") == n for d, _ in protos)  # the changed active file is picked up
+        # the changed active file is picked up
+        assert any(d.get("note") == n for d, _ in protos)
         out.append(stats[0])
     assert max(out) <= 10, out
 
@@ -187,7 +225,11 @@ def test_dir_change_does_not_restat_finished_files(q, monkeypatch):
 def _archive(q, n, age_days, prefix="x"):
     q.paths.archive.mkdir(parents=True, exist_ok=True)
     for i in range(n):
-        j = {**_job(i, "l", f"{prefix}-{i}", 100, state="done"), "id": f"{prefix}{i}", "started": 1.0}
+        j = {
+            **_job(i, "l", f"{prefix}-{i}", 100, state="done"),
+            "id": f"{prefix}{i}",
+            "started": 1.0,
+        }
         j["ended"] = j["submitted"] = NOW - age_days * 86400
         q._write(q.paths.archive / f"{prefix}{i}.json", j)
         import os
@@ -204,7 +246,9 @@ def test_submit_history_parses_only_recent_archive_files(q, monkeypatch):
     monkeypatch.setattr(q.gpuq_jobs, "_read", lambda p: reads.append(str(p)) or real(p))
     out = []
     for n in SIZES:
-        for f in list(q.paths.archive.glob("*.json")) if q.paths.archive.exists() else []:
+        for f in (
+            list(q.paths.archive.glob("*.json")) if q.paths.archive.exists() else []
+        ):
             f.unlink()
         _archive(q, n, age_days=15)
         _archive(q, 5, age_days=1, prefix="r")
@@ -224,18 +268,26 @@ def test_cold_learn_reuses_the_recent_learned_file(q, monkeypatch):
     monkeypatch.setattr(q.gpuq_jobs, "_read", lambda p: reads.append(str(p)) or real(p))
     out = []
     for n in SIZES:
-        for f in list(q.paths.archive.glob("*.json")) if q.paths.archive.exists() else []:
+        for f in (
+            list(q.paths.archive.glob("*.json")) if q.paths.archive.exists() else []
+        ):
             f.unlink()
         _archive(q, n, age_days=15)
         pol._LEARNED.update(t=-1e18, peaks={}, floors={}, cold=True)
         q.gpuq_jobs._ARCHIVED.update(dir=None)
-        q._write(q.paths.root / "learned.json", {"t": NOW - 30, "peaks": {"w": 7.0}, "floors": {}})
+        q._write(
+            q.paths.root / "learned.json",
+            {"t": NOW - 30, "peaks": {"w": 7.0}, "floors": {}},
+        )
         reads.clear()
         assert pol._learn(NOW)["peaks"] == {"w": 7.0}
         out.append(len(reads))
     assert max(out) <= 2, out
     pol._LEARNED.update(t=-1e18, peaks={}, floors={}, cold=True)
-    q._write(q.paths.root / "learned.json", {"t": NOW - 5000, "peaks": {"w": 7.0}, "floors": {}})
+    q._write(
+        q.paths.root / "learned.json",
+        {"t": NOW - 5000, "peaks": {"w": 7.0}, "floors": {}},
+    )
     assert pol._learn(NOW)["peaks"] == {}  # stale: recomputed from the jobs
 
 
@@ -251,7 +303,11 @@ def test_digest_and_report_parse_only_the_window(tmp_path, monkeypatch):
     now = 2_000_000_000.0
     loads = [0]
     real = json.loads
-    monkeypatch.setattr(json, "loads", lambda *a, **k: loads.__setitem__(0, loads[0] + 1) or real(*a, **k))
+    monkeypatch.setattr(
+        json,
+        "loads",
+        lambda *a, **k: loads.__setitem__(0, loads[0] + 1) or real(*a, **k),
+    )
     digest_out, report_out = [], []
     for n in SIZES:
         root = tmp_path / f"r{n}"
@@ -260,7 +316,19 @@ def test_digest_and_report_parse_only_the_window(tmp_path, monkeypatch):
 
         def put(name, ended):
             p = arch / f"{name}.json"
-            p.write_text(json.dumps({"id": name, "label": name, "state": "done", "rc": 0, "started": ended - 5, "ended": ended, "submitted": ended - 9}))
+            p.write_text(
+                json.dumps(
+                    {
+                        "id": name,
+                        "label": name,
+                        "state": "done",
+                        "rc": 0,
+                        "started": ended - 5,
+                        "ended": ended,
+                        "submitted": ended - 9,
+                    }
+                )
+            )
             os.utime(p, (ended, ended))
 
         for i in range(n):
@@ -270,7 +338,9 @@ def test_digest_and_report_parse_only_the_window(tmp_path, monkeypatch):
         loads[0] = 0
         res = gpuq_digest.collect(root, now - 3600, now)
         digest_out.append(loads[0])
-        assert "new0" in json.dumps(res, default=str) and "old0" not in json.dumps(res, default=str)
+        assert "new0" in json.dumps(res, default=str) and "old0" not in json.dumps(
+            res, default=str
+        )
         loads[0] = 0
         jobs = gpuq_report.load_jobs(root / "jobs", now - 3600 - 3600)
         report_out.append(loads[0])
@@ -304,19 +374,28 @@ def test_learned_file_corrupt_or_future_is_ignored(q, saved):
 
 def test_learned_file_stale_when_a_job_ended_after_it(q):
     q.paths.jobs.mkdir(parents=True, exist_ok=True)
-    done = {**_job(1, "l", "w-1", 100, state="done"), "started": NOW - 50, "ended": NOW - 10, "peak_gb": 90.0}
+    done = {
+        **_job(1, "l", "w-1", 100, state="done"),
+        "started": NOW - 50,
+        "ended": NOW - 10,
+        "peak_gb": 90.0,
+    }
     q._write(q.paths.jobs / "d.json", done)
     stale = {"t": NOW - 30, "peaks": {"zz": 1.0}, "floors": {}}
-    assert "zz" not in _fresh_learned(q, stale)["peaks"]  # recomputed: the job ended after the file
+    # recomputed: the job ended after the file
+    assert "zz" not in _fresh_learned(q, stale)["peaks"]
     running = {**_job(2, "l", "w-2", 100, state="running"), "overrun_gb": 99.0}
     q._write(q.paths.jobs / "r.json", running)
     q.gpuq_jobs._JOBS_CACHE.update(dir=None)
     older = {"t": NOW - 1, "peaks": {"zz": 1.0}, "floors": {}}
-    assert "zz" not in _fresh_learned(q, {**older, "t": NOW - 1})["peaks"]  # live overrun stamp: recompute
+    # live overrun stamp: recompute
+    assert "zz" not in _fresh_learned(q, {**older, "t": NOW - 1})["peaks"]
 
 
 def test_learned_file_fresh_is_reused(q):
-    assert _fresh_learned(q, {"t": NOW - 30, "peaks": {"w": 7.0}, "floors": {}})["peaks"] == {"w": 7.0}
+    assert _fresh_learned(q, {"t": NOW - 30, "peaks": {"w": 7.0}, "floors": {}})[
+        "peaks"
+    ] == {"w": 7.0}
 
 
 def test_concurrent_submits_of_one_label_admit_exactly_one(q, monkeypatch, tmp_path):
@@ -328,7 +407,9 @@ def test_concurrent_submits_of_one_label_admit_exactly_one(q, monkeypatch, tmp_p
     monkeypatch.setattr(q, "_poke_daemon", lambda: None)
     monkeypatch.setattr(q.gpuq_preflight, "label_problems", lambda l: [])
     monkeypatch.setattr(q.gpuq_preflight, "spaced_arg_problems", lambda *a: [])
-    monkeypatch.setattr(q.gpuq_policy, "_need_gb", lambda j: float(j.get("mem_gb") or 0))
+    monkeypatch.setattr(
+        q.gpuq_policy, "_need_gb", lambda j: float(j.get("mem_gb") or 0)
+    )
     q.paths.jobs.mkdir(parents=True, exist_ok=True)
     q.paths.logs.mkdir(parents=True, exist_ok=True)
     res, barrier = [], threading.Barrier(6)
@@ -354,7 +435,9 @@ def test_submit_blocks_on_warm_cache_without_lock_scan(q, monkeypatch):
     q.gpuq_jobs._job_protos()
     c = q.gpuq_jobs._JOBS_CACHE
     # simulate a coarse-timestamp volume: a job appears without the directory key changing
-    q._write(q.paths.jobs / "dup.json", {**_job(5, "l", "dup-label", 5, prio=0), "id": "dup"})
+    q._write(
+        q.paths.jobs / "dup.json", {**_job(5, "l", "dup-label", 5, prio=0), "id": "dup"}
+    )
     c["key"] = q.paths.jobs.stat().st_mtime_ns
     monkeypatch.setenv("GPUQ_NO_PREFLIGHT", "1")
     monkeypatch.setattr(q, "_ensure_daemon", lambda: None)

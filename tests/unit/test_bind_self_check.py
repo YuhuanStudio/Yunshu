@@ -39,7 +39,9 @@ def test_a_silu_block_on_a_gelu_module_is_refused_and_counted():
 
 def test_the_matching_block_binds():
     assert registry.bind("mlp", "swiglu_dense", _Gated(nn.silu), {}, 0) is not None
-    assert registry.bind("mlp", "geglu_dense", _Gated(nn.gelu_approx), {}, 0) is not None
+    assert (
+        registry.bind("mlp", "geglu_dense", _Gated(nn.gelu_approx), {}, 0) is not None
+    )
 
 
 def test_an_exact_gelu_module_is_not_run_as_the_approximate_geglu():

@@ -176,7 +176,10 @@ def test_top_n_sigma_keeps_a_token_exactly_on_the_threshold():
 # ---------------------------------------------------------------- constrained decoding state restore
 
 
-_OBJ = {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}}
+_OBJ = {
+    "type": "object",
+    "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+}
 
 
 def test_rollback_restores_the_seen_keys_not_a_shared_reference():
@@ -241,8 +244,17 @@ def test_choice_index_is_carried():
 
 
 def test_reasoning_and_tool_calls_travel_together():
-    tc = [{"index": 0, "id": "c", "type": "function", "function": {"name": "f", "arguments": ""}}]
-    delta = _chunk(delta_content="", thinking_content="why", tool_calls=tc)["choices"][0]["delta"]
+    tc = [
+        {
+            "index": 0,
+            "id": "c",
+            "type": "function",
+            "function": {"name": "f", "arguments": ""},
+        }
+    ]
+    delta = _chunk(delta_content="", thinking_content="why", tool_calls=tc)["choices"][
+        0
+    ]["delta"]
     assert delta["reasoning_content"] == "why" and delta["tool_calls"] == tc
 
 
@@ -263,6 +275,9 @@ def test_gated_sampler_feeds_the_sampled_free_token_to_the_gate():
     from yunshu_engine.reasoning_gate import ReasoningGate, ThinkGatedSampler
 
     gate = ReasoningGate(3, [4])
-    sampler = ThinkGatedSampler(lambda lg: mx.argmax(lg, axis=-1), lambda lg: None, gate)
-    token = sampler(mx.array([0.0, 0.0, 0.0, 10.0, 20.0]))  # eos (4) is blocked while open, so 3 wins
+    sampler = ThinkGatedSampler(
+        lambda lg: mx.argmax(lg, axis=-1), lambda lg: None, gate
+    )
+    # eos (4) is blocked while open, so 3 wins
+    token = sampler(mx.array([0.0, 0.0, 0.0, 10.0, 20.0]))
     assert int(token) == 3 and gate.open is False

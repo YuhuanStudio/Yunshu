@@ -28,7 +28,8 @@ import mlx.core as mx
 from yunshu_engine import engagement
 from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import MAX_ROWS
 
-_INHERITED = object()  # qwen4_exp had no _gated_delta of its own before GDNWindowRecurrence.install(cache_replay=True)
+# qwen4_exp had no _gated_delta of its own before GDNWindowRecurrence.install(cache_replay=True)
+_INHERITED = object()
 
 _STATE: dict[str, Any] = {
     "original": None,
@@ -384,7 +385,9 @@ def _tf_model(
     pending = (
         None  # (branch [rows, dims], inject gates) of the previous layer's MoE block
     )
-    mix = hidden_sink is not None and qwen4_dflash.reduction_of(model) == "next_layer_mix"
+    mix = (
+        hidden_sink is not None and qwen4_dflash.reduction_of(model) == "next_layer_mix"
+    )
     for index, (layer, layer_cache) in enumerate(zip(model.layers, cache, strict=True)):
         layer_mask = ssm_mask if layer.is_linear else fa_mask
         hn, ssp = norm(h, pending)
@@ -398,7 +401,8 @@ def _tf_model(
         mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
         mixed = mixed.reshape(batch, length, dims)
         if mix and (index - 1) in capture_layer_ids:
-            hidden_sink.append(mixed)  # the mix this layer's mixer reads from the previous layer's output
+            # the mix this layer's mixer reads from the previous layer's output
+            hidden_sink.append(mixed)
         if layer.is_linear:
             branch = self._gated_delta(
                 layer.linear_attn, mixed, layer_mask, layer_cache

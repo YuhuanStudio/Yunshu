@@ -19,13 +19,21 @@ class _Log:
 def _note(monkeypatch, config, family="generic"):
     log = _Log()
     monkeypatch.setattr("yunshu_engine.engine_load.logger", log)
-    LoadMixin._note_generic_family(SimpleNamespace(), config, SimpleNamespace(family=family))
+    LoadMixin._note_generic_family(
+        SimpleNamespace(), config, SimpleNamespace(family=family)
+    )
     return "\n".join(log.lines)
 
 
 def test_an_unclaimed_model_type_is_logged_and_counted(monkeypatch):
     engagement.reset()
-    text = _note(monkeypatch, {"model_type": "some_new_family", "text_config": {"model_type": "some_new_text"}})
+    text = _note(
+        monkeypatch,
+        {
+            "model_type": "some_new_family",
+            "text_config": {"model_type": "some_new_text"},
+        },
+    )
     assert "some_new_family" in text and "no Yunshu family entry" in text
     assert "generic_family" in engagement.snapshot()
 
@@ -44,7 +52,8 @@ def test_families_with_declared_traits_or_an_entry_do_not_count(monkeypatch):
 
     engagement.reset()
     for config in (
-        {"model_type": "gemma4", "text_config": {"model_type": "gemma4_text"}},  # Traits only, generic layer
+        # Traits only, generic layer
+        {"model_type": "gemma4", "text_config": {"model_type": "gemma4_text"}},
         {"model_type": "qwen3_5"},
         {"model_type": "qwen4_exp"},  # Flash-Next
     ):
@@ -57,5 +66,7 @@ def test_an_undeclared_tiny_counts(monkeypatch):
     from yunshu_engine import engagement
 
     engagement.reset()
-    assert "no Yunshu family entry" in _note(monkeypatch, {"model_type": "a_tiny_undeclared_family"})
+    assert "no Yunshu family entry" in _note(
+        monkeypatch, {"model_type": "a_tiny_undeclared_family"}
+    )
     assert engagement.snapshot()["generic_family"]["count"] == 1

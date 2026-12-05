@@ -492,7 +492,9 @@ class PromptMixin:
                 ),
                 [],
             ) or list(
-                self._chat_profile().effort_levels if hasattr(self, "_chat_profile") else ()
+                self._chat_profile().effort_levels
+                if hasattr(self, "_chat_profile")
+                else ()
             )  # a template the regexes do not read: the probed rungs
         if not supported:
             return None
@@ -521,7 +523,11 @@ class PromptMixin:
             return {}
         chat_profile = getattr(self, "_chat_profile", None)
         profile = chat_profile() if chat_profile is not None else None
-        if profile is not None and profile.thinking_switch is None and "none" in profile.effort_levels:
+        if (
+            profile is not None
+            and profile.thinking_switch is None
+            and "none" in profile.effort_levels
+        ):
             return {"reasoning_effort": "none"}
         return {}
 
@@ -935,7 +941,10 @@ class PromptMixin:
             from . import engagement
 
             engagement.count("turn_end_stop_from_template")
-            logger.info("Turn end %s (written by the chat template) added to the stop tokens", end)
+            logger.info(
+                "Turn end %s (written by the chat template) added to the stop tokens",
+                end,
+            )
 
     def _generation_suppress_ids(self) -> list[int]:
         """``suppress_tokens`` from the checkpoint's generation_config.json (token ids the

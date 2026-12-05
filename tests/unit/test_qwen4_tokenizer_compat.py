@@ -8,7 +8,24 @@ import regex
 
 from yunshu_engine.arch.qwen4 import tokenizer_compat as tc
 
-WORDS = [b"th", b"he", b"the", b" t", b" th", b" the", b"in", b"ing", b"er", b"\xe4\xbd", b"\xe4\xbd\xa0", b"lo", b"ll", b"llo", b"hello", b" hello"]
+WORDS = [
+    b"th",
+    b"he",
+    b"the",
+    b" t",
+    b" th",
+    b" the",
+    b"in",
+    b"ing",
+    b"er",
+    b"\xe4\xbd",
+    b"\xe4\xbd\xa0",
+    b"lo",
+    b"ll",
+    b"llo",
+    b"hello",
+    b" hello",
+]
 
 
 def tiny_ranks() -> dict[bytes, int]:
@@ -44,7 +61,9 @@ def reference_encode(text: str, ranks) -> list[int]:
 def build(ranks):
     from tokenizers import Tokenizer
 
-    specials = {f"<|reserved_token_{i}|>": len(ranks) + i for i in range(tc.NUM_RESERVED)}
+    specials = {
+        f"<|reserved_token_{i}|>": len(ranks) + i for i in range(tc.NUM_RESERVED)
+    }
     specials["<|im_end|>"] = specials.pop(f"<|reserved_token_{2}|>")
     return Tokenizer.from_str(tc.build_tokenizer_json(ranks, specials)), specials
 
@@ -62,7 +81,9 @@ def build(ranks):
 def test_encode_matches_the_reference_bpe(text):
     ranks = tiny_ranks()
     tok, _ = build(ranks)
-    assert tok.encode(text, add_special_tokens=False).ids == reference_encode(text, ranks)
+    assert tok.encode(text, add_special_tokens=False).ids == reference_encode(
+        text, ranks
+    )
     assert tok.decode(tok.encode(text, add_special_tokens=False).ids) == text
 
 
@@ -72,7 +93,8 @@ def test_special_tokens_are_added_after_the_base_vocabulary():
     end = specials["<|im_end|>"]
     assert end >= len(ranks)
     assert tok.encode("a<|im_end|>", add_special_tokens=False).ids[-1] == end
-    tok.encode_special_tokens = True  # the chat encoder's data segments: a control string is plain text there
+    # the chat encoder's data segments: a control string is plain text there
+    tok.encode_special_tokens = True
     assert end not in tok.encode("a<|im_end|>", add_special_tokens=False).ids
 
 
@@ -95,19 +117,28 @@ def test_tokenizer_dir_prefers_the_checkpoint_files(tmp_path):
 def test_tokenizer_dir_builds_from_tiktoken_model_once(tmp_path):
     ranks = tiny_ranks()
     (tmp_path / "tiktoken.model").write_text(
-        "\n".join(f"{base64.b64encode(t).decode()} {r}" for t, r in ranks.items()) + "\n"
+        "\n".join(f"{base64.b64encode(t).decode()} {r}" for t, r in ranks.items())
+        + "\n"
     )
     (tmp_path / "tokenizer_config.json").write_text(
         json.dumps(
-            {"auto_map": {"AutoTokenizer": ["x", None]}, "tokenizer_class": "Qwen4Tokenizer", "chat_template": "t",
-             "added_tokens_decoder": {str(len(ranks)): {"content": "<|im_start|>"}}}
+            {
+                "auto_map": {"AutoTokenizer": ["x", None]},
+                "tokenizer_class": "Qwen4Tokenizer",
+                "chat_template": "t",
+                "added_tokens_decoder": {str(len(ranks)): {"content": "<|im_start|>"}},
+            }
         )
     )
     cache = tmp_path / "cache"
     out = tc.ensure_tokenizer_dir(tmp_path, cache)
     assert out.parent == cache and (out / "tokenizer.json").is_file()
     cfg = json.loads((out / "tokenizer_config.json").read_text())
-    assert cfg["tokenizer_class"] == "PreTrainedTokenizerFast" and "auto_map" not in cfg and "chat_template" not in cfg
+    assert (
+        cfg["tokenizer_class"] == "PreTrainedTokenizerFast"
+        and "auto_map" not in cfg
+        and "chat_template" not in cfg
+    )
     stamp = (out / "tokenizer.json").stat().st_mtime_ns
     assert tc.ensure_tokenizer_dir(tmp_path, cache) == out
     assert (out / "tokenizer.json").stat().st_mtime_ns == stamp
@@ -119,7 +150,6 @@ def test_missing_vocabulary_is_named(tmp_path):
         tc.ensure_tokenizer_dir(tmp_path)
 
 
-
 def test_hooks_hand_the_loader_a_plain_tokenizer_dir(tmp_path, monkeypatch):
     from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 
@@ -127,10 +157,12 @@ def test_hooks_hand_the_loader_a_plain_tokenizer_dir(tmp_path, monkeypatch):
     model = tmp_path / "m"
     model.mkdir()
     hooks = Qwen4Hooks()
-    assert hooks.tokenizer_dir(model) == model  # nothing to build from: the loader reports its own error
+    # nothing to build from: the loader reports its own error
+    assert hooks.tokenizer_dir(model) == model
     ranks = tiny_ranks()
     (model / "tiktoken.model").write_text(
-        "\n".join(f"{base64.b64encode(t).decode()} {r}" for t, r in ranks.items()) + "\n"
+        "\n".join(f"{base64.b64encode(t).decode()} {r}" for t, r in ranks.items())
+        + "\n"
     )
     out = hooks.tokenizer_dir(model)
     assert out != model and (out / "tokenizer.json").is_file()
@@ -143,26 +175,48 @@ def _checkpoint(tmp_path):
     model.mkdir()
     ranks = tiny_ranks()
     (model / "tiktoken.model").write_text(
-        "\n".join(f"{base64.b64encode(t).decode()} {r}" for t, r in ranks.items()) + "\n"
+        "\n".join(f"{base64.b64encode(t).decode()} {r}" for t, r in ranks.items())
+        + "\n"
     )
     (model / "tokenizer_config.json").write_text(
-        json.dumps({"auto_map": {"AutoTokenizer": ["x", None]}, "tokenizer_class": "Qwen4Tokenizer"})
+        json.dumps(
+            {
+                "auto_map": {"AutoTokenizer": ["x", None]},
+                "tokenizer_class": "Qwen4Tokenizer",
+            }
+        )
     )
     (model / "preprocessor_config.json").write_text(
-        json.dumps({"patch_size": 16, "auto_map": {"AutoProcessor": "p.Q"}, "processor_class": "Qwen4VLProcessor"})
+        json.dumps(
+            {
+                "patch_size": 16,
+                "auto_map": {"AutoProcessor": "p.Q"},
+                "processor_class": "Qwen4VLProcessor",
+            }
+        )
     )
     return model
 
 
 def test_frontend_dir_serves_tokenizer_and_processor_without_remote_code(tmp_path):
     model = _checkpoint(tmp_path)
-    loader_cfg = {"model_type": "qwen4_exp", "vision_config": {"model_type": "qwen4_exp_vision"}}
+    loader_cfg = {
+        "model_type": "qwen4_exp",
+        "vision_config": {"model_type": "qwen4_exp_vision"},
+    }
     cache = tmp_path / "cache"
     out = tc.ensure_frontend_dir(model, loader_cfg, cache)
     assert json.loads((out / "config.json").read_text()) == loader_cfg
-    assert json.loads((out / "preprocessor_config.json").read_text()) == {"patch_size": 16}
-    assert json.loads((out / "tokenizer_config.json").read_text())["tokenizer_class"] == "PreTrainedTokenizerFast"
-    assert (out / "tokenizer.json").exists() and (out / "processor_config.json").read_text() == "{}"
+    assert json.loads((out / "preprocessor_config.json").read_text()) == {
+        "patch_size": 16
+    }
+    assert (
+        json.loads((out / "tokenizer_config.json").read_text())["tokenizer_class"]
+        == "PreTrainedTokenizerFast"
+    )
+    assert (out / "tokenizer.json").exists() and (
+        out / "processor_config.json"
+    ).read_text() == "{}"
     stamp = (out / "config.json").stat().st_mtime_ns
     assert tc.ensure_frontend_dir(model, loader_cfg, cache) == out
     assert (out / "config.json").stat().st_mtime_ns == stamp
@@ -176,7 +230,9 @@ def test_hooks_build_the_frontend_dir_for_the_release_only(tmp_path, monkeypatch
     monkeypatch.setattr("yunshu_engine.paths.home", lambda: tmp_path / "home")
     model = _checkpoint(tmp_path)
     hooks = Qwen4Hooks()
-    hooks.before_load({"model_type": "qwen4_moe", "text_config": {"model_type": "qwen4_moe_text"}})
+    hooks.before_load(
+        {"model_type": "qwen4_moe", "text_config": {"model_type": "qwen4_moe_text"}}
+    )
     out = hooks.tokenizer_dir(model)
     assert json.loads((out / "config.json").read_text())["model_type"] == "qwen4_exp"
     preview = Qwen4Hooks()

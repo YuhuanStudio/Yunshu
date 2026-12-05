@@ -46,7 +46,9 @@ def test_scan_reads_directory_names_and_dist_info(tmp_path):
     got = iv.scan([root, root / "venvs", root / "absent"])
     assert [i["version"] for i in got["splash"]] == ["1.5.0", "1.8.0"]
     assert [i["version"] for i in got["llama.cpp"]] == ["12651", "12999"]
-    assert got["mlx-vlm"][0]["version"] == "0.9.1" and got["mlx"][0]["version"] == "0.32.4"
+    assert (
+        got["mlx-vlm"][0]["version"] == "0.9.1" and got["mlx"][0]["version"] == "0.32.4"
+    )
     assert "notes" not in json.dumps(got)
 
 

@@ -699,7 +699,8 @@ def test_a_window_row_beside_plain_rows_gives_every_row_its_solo_logits():
         expected.extend(lm(mx.array([[t]]), cache=cache).logits[0, 0] for t in window)
     assert got.shape[0] == 5
     assert mx.allclose(got, mx.stack(expected), atol=1e-5).item()
-    assert not [k for k in fallbacks.counts() if k.startswith("generic_rows_serial")]  # the window row shares too
+    # the window row shares too
+    assert not [k for k in fallbacks.counts() if k.startswith("generic_rows_serial")]
 
 
 @pytest.mark.parametrize("boundary", ["stop", "arm", "fault"])

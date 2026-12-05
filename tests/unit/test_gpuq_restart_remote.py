@@ -15,7 +15,9 @@ DEV = Path(__file__).resolve().parents[2] / "scripts/dev"
 @pytest.fixture
 def q(tmp_path, monkeypatch):
     sys.path.insert(0, str(DEV))
-    spec = importlib.util.spec_from_file_location("gpuq_restart_remote_test", DEV / "gpuq.py")
+    spec = importlib.util.spec_from_file_location(
+        "gpuq_restart_remote_test", DEV / "gpuq.py"
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.time = types.SimpleNamespace(**vars(time))
@@ -32,9 +34,19 @@ def q(tmp_path, monkeypatch):
 def _job(q, jid, device, pid, priority=0, **extra):
     q._write(
         q.paths.jobs / f"{jid}.json",
-        {"id": jid, "label": jid, "state": "running", "device": device, "pid": pid,
-         "priority": priority, "started": time.time() - 90, "submitted": 1,
-         "cwd": str(q.paths.root), "cmd": ["true"], **extra},
+        {
+            "id": jid,
+            "label": jid,
+            "state": "running",
+            "device": device,
+            "pid": pid,
+            "priority": priority,
+            "started": time.time() - 90,
+            "submitted": 1,
+            "cwd": str(q.paths.root),
+            "cmd": ["true"],
+            **extra,
+        },
     )
 
 
@@ -51,7 +63,8 @@ def fake_worker():
 def test_restart_refuses_while_a_laptop_job_runs(q, fake_worker, priority):
     _job(q, "lap", "m3", fake_worker, priority)
     assert q.restart(max_wait_s=0.2) == 2
-    assert not (q.paths.root / "drain").exists()  # never drained for a job that cannot end sooner
+    # never drained for a job that cannot end sooner
+    assert not (q.paths.root / "drain").exists()
 
 
 def test_refusal_message_names_the_job(q, fake_worker, capsys):
@@ -64,7 +77,8 @@ def test_refusal_message_names_the_job(q, fake_worker, capsys):
 @pytest.mark.parametrize("priority", [-1, 0, 4])
 def test_abandon_remote_waits_for_local_only(q, fake_worker, priority):
     _job(q, "lap", "m3", fake_worker, priority)
-    assert q.restart(max_wait_s=0.2, abandon_remote=True) == 0  # no local job: no wait at all
+    # no local job: no wait at all
+    assert q.restart(max_wait_s=0.2, abandon_remote=True) == 0
 
 
 @pytest.mark.parametrize("priority", [-1, 0, 4])
@@ -74,7 +88,9 @@ def test_abandon_remote_still_waits_for_a_local_job(q, fake_worker, priority):
     assert q.restart(max_wait_s=0.2, abandon_remote=True) == 1
 
 
-def test_remote_job_does_not_extend_the_drain_when_daemon_is_down(q, fake_worker, monkeypatch):
+def test_remote_job_does_not_extend_the_drain_when_daemon_is_down(
+    q, fake_worker, monkeypatch
+):
     monkeypatch.setattr(q, "_daemon_running", lambda: False)
     _job(q, "lap", "m3", fake_worker)  # stale record of a dead daemon
     assert q.restart(max_wait_s=0.2) == 0
@@ -82,7 +98,9 @@ def test_remote_job_does_not_extend_the_drain_when_daemon_is_down(q, fake_worker
 
 def test_status_names_the_job_the_drain_waits_on(q, fake_worker, capsys):
     _job(q, "loc", "m5", fake_worker, label="speed-27b")
-    (q.paths.root / "drain").write_text(f"{__import__('os').getpid()} {time.time() - 120}")
+    (q.paths.root / "drain").write_text(
+        f"{__import__('os').getpid()} {time.time() - 120}"
+    )
     q.status()
     out = capsys.readouterr().out
     assert "draining for 2.0 min" in out

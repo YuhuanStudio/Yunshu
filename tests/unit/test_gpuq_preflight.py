@@ -103,7 +103,8 @@ def test_reap_kills_only_this_jobs_leftovers(tmp_path):
             assert ready and p.stdout.readline().strip() == b"ready"
         assert pf.reap(rc, grace_s=5) == [mine.pid]
         mine.wait(5)
-        time.sleep(0.1)  # negative window only: a wrongly killed `theirs` would fail below
+        # negative window only: a wrongly killed `theirs` would fail below
+        time.sleep(0.1)
         assert theirs.poll() is None
     finally:
         for p in (mine, theirs):
@@ -236,13 +237,48 @@ def test_pytest_exit_4_and_5_are_nothing_ran():
 def test_learned_timeout_ignores_a_job_of_another_program_with_the_same_label_words():
     """A 57 min `yunshu_verify session` raised every 9 min refequiv of the same model to 86 min (it sat in the long lane)."""
     now = 1_000_000.0
-    session = ["env", "PYTHONPATH=/x", "/v/bin/python3", "-m", "yunshu_verify", "session", "--model", "m"]
-    refeq = ["env", "PYTHONPATH=/x", "/v/bin/python3", "-m", "yunshu_verify.refequiv.runner", "--base-tree", "t"]
-    hist = [dict(id="s", label="verify-m1-27b-oq4e-893-m1-27b-oq4e", state="done", started=now - 4000, ended=now - 100, cmd=session)]
+    session = [
+        "env",
+        "PYTHONPATH=/x",
+        "/v/bin/python3",
+        "-m",
+        "yunshu_verify",
+        "session",
+        "--model",
+        "m",
+    ]
+    refeq = [
+        "env",
+        "PYTHONPATH=/x",
+        "/v/bin/python3",
+        "-m",
+        "yunshu_verify.refequiv.runner",
+        "--base-tree",
+        "t",
+    ]
+    hist = [
+        dict(
+            id="s",
+            label="verify-m1-27b-oq4e-893-m1-27b-oq4e",
+            state="done",
+            started=now - 4000,
+            ended=now - 100,
+            cmd=session,
+        )
+    ]
     new = "verify2-refequiv-m1-27b-oq4e-697b1b1-0b2d770"
-    assert pf.program(session) == "yunshu_verify session" and pf.program(refeq) == "yunshu_verify.refequiv.runner"
-    assert pf.program(["python", "scripts/research/probe.py", "a"]) == "probe.py" and pf.program([]) is None
+    assert (
+        pf.program(session) == "yunshu_verify session"
+        and pf.program(refeq) == "yunshu_verify.refequiv.runner"
+    )
+    assert (
+        pf.program(["python", "scripts/research/probe.py", "a"]) == "probe.py"
+        and pf.program([]) is None
+    )
     assert pf.learned_timeout(new, 22 * 60, hist, now, cmd=refeq) == (22 * 60, None)
     # the same program is still learned from, and a caller without a command keeps the old behaviour
-    assert pf.learned_timeout(new, 22 * 60, [{**hist[0], "cmd": refeq}], now, cmd=refeq)[0] > 22 * 60
+    assert (
+        pf.learned_timeout(new, 22 * 60, [{**hist[0], "cmd": refeq}], now, cmd=refeq)[0]
+        > 22 * 60
+    )
     assert pf.learned_timeout(new, 22 * 60, hist, now)[0] > 22 * 60

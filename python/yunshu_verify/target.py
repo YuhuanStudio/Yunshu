@@ -57,7 +57,8 @@ def inproc() -> Iterator[httpx.Client]:
         finally:
             from yunshu_engine import settings
 
-            settings.clear_overrides()  # live setting writes of a cell must not outlive the app
+            # live setting writes of a cell must not outlive the app
+            settings.clear_overrides()
             for k, v in saved.items():
                 if v is None:
                     os.environ.pop(k, None)
@@ -76,7 +77,10 @@ def listener_pids(port: int, pids: set[int]) -> set[int]:
             conns = psutil.Process(pid).net_connections(kind="tcp")
         except (psutil.NoSuchProcess, psutil.ZombieProcess):
             continue
-        if any(c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port for c in conns):
+        if any(
+            c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port
+            for c in conns
+        ):
             found.add(pid)
     return found
 
@@ -325,7 +329,8 @@ class Server:
         # the readiness probes are the session's own: with a token served, /v1/models needs it too
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         t0 = time.monotonic()
-        last = "no answer from /health/ready yet"  # what the wait was waiting on, named when it gives up
+        # what the wait was waiting on, named when it gives up
+        last = "no answer from /health/ready yet"
         while time.monotonic() - t0 < timeout:
             if self.proc.poll() is not None:
                 if len(self._lost) < 3 and "address already in use" in self.tail(20):

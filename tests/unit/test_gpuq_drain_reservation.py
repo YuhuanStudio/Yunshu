@@ -27,7 +27,13 @@ def q(tmp_path, monkeypatch):
     monkeypatch.setattr(pol, "RESERVE_MAX_S", 3 * H)
     monkeypatch.setattr(pol, "RESERVE_WINDOW_S", 12 * H)
     real = pol._blocker
-    monkeypatch.setattr(pol, "_blocker", lambda j, g, *a, **k: "mem" if j["id"].startswith("big") else real(j, g, *a, **k))
+    monkeypatch.setattr(
+        pol,
+        "_blocker",
+        lambda j, g, *a, **k: (
+            "mem" if j["id"].startswith("big") else real(j, g, *a, **k)
+        ),
+    )
     module.clock = clock
     return module
 
@@ -56,7 +62,11 @@ def test_reservation_blocks_every_priority(q, prio):
 
 
 def test_a_starved_backlog_job_and_a_gate_job_are_drained_too(q):
-    jobs = [mk("big", 1, wait=3 * H, mem_gb=100), mk("bk", -1, wait=9 * H), mk("g", 2, wait=30, gate=True)]
+    jobs = [
+        mk("big", 1, wait=3 * H, mem_gb=100),
+        mk("bk", -1, wait=9 * H),
+        mk("g", 2, wait=30, gate=True),
+    ]
     assert admit(q, jobs) is None
 
 
@@ -64,7 +74,8 @@ def test_the_reserved_job_starts_when_it_fits(q):
     jobs = [mk("big", 1, wait=3 * H, mem_gb=100), mk("small", 3, wait=30)]
     assert admit(q, jobs) is None
     q.gpuq_policy._blocker = lambda j, g, *a, **k: None  # memory freed
-    assert admit(q, jobs)["id"] == "big"  # the reservation hands it the lane ahead of the p3 job
+    # the reservation hands it the lane ahead of the p3 job
+    assert admit(q, jobs)["id"] == "big"
 
 
 def test_an_outranked_whole_machine_job_gets_the_lane_not_only_a_mem_blocked_one(q):
@@ -73,7 +84,11 @@ def test_an_outranked_whole_machine_job_gets_the_lane_not_only_a_mem_blocked_one
     jobs = [mk("bigx", 1, wait=3 * H, mem_gb=110), mk("small", 3, wait=30)]
     assert admit(q, jobs)["id"] == "bigx" and jobs[0]["reserve_started"] == NOW
     small_only = [mk("mid", 1, wait=3 * H, mem_gb=20), mk("small", 3, wait=30)]
-    assert admit(q, small_only)["id"] == "mid" and small_only[0].get("reserve_started") is None  # a job under RESERVE_MIN_GB never reserves (plain aging order)
+    # a job under RESERVE_MIN_GB never reserves (plain aging order)
+    assert (
+        admit(q, small_only)["id"] == "mid"
+        and small_only[0].get("reserve_started") is None
+    )
 
 
 def test_the_reservation_expires_and_is_not_renewed_in_the_window(q):
@@ -83,13 +98,18 @@ def test_the_reservation_expires_and_is_not_renewed_in_the_window(q):
     assert admit(q, jobs)["id"] == "small"  # expired: smaller work flows again
     assert jobs[0]["reserve_ended"] > 0
     q.clock[0] = NOW + 8 * H
-    assert admit(q, jobs)["id"] == "small"  # still inside the 12 h window: no second reservation
+    # still inside the 12 h window: no second reservation
+    assert admit(q, jobs)["id"] == "small"
     q.clock[0] = NOW + 12 * H + 1
-    assert admit(q, jobs) is None  # a new window: the job (still waiting) may reserve again
+    # a new window: the job (still waiting) may reserve again
+    assert admit(q, jobs) is None
 
 
 def test_restart_keeps_an_active_reservation(q):
-    jobs = [mk("big", 1, wait=3 * H, mem_gb=100, reserve_started=NOW - H), mk("small", 3, wait=30)]
+    jobs = [
+        mk("big", 1, wait=3 * H, mem_gb=100, reserve_started=NOW - H),
+        mk("small", 3, wait=30),
+    ]
     assert admit(q, jobs) is None
     jobs[0]["reserve_started"] = NOW - 4 * H  # expired by the stamp on the job
     assert admit(q, jobs)["id"] == "small"
@@ -107,6 +127,12 @@ def test_preemption_is_not_affected(q):
 
 
 def test_the_oldest_blocked_job_gets_the_one_reservation(q):
-    jobs = [mk("big1", 1, wait=5 * H, mem_gb=100), mk("big2", 3, wait=3 * H, mem_gb=100), mk("small", 3, wait=30)]
+    jobs = [
+        mk("big1", 1, wait=5 * H, mem_gb=100),
+        mk("big2", 3, wait=3 * H, mem_gb=100),
+        mk("small", 3, wait=30),
+    ]
     assert admit(q, jobs) is None
-    assert jobs[0].get("reserve_started") == NOW and jobs[1].get("reserve_started") is None
+    assert (
+        jobs[0].get("reserve_started") == NOW and jobs[1].get("reserve_started") is None
+    )

@@ -131,7 +131,7 @@ ALLOW = {
     # --ctx targets are fitted with yunshu_verify.tokensize.fit against the served tokenizer (/tokenize count) and every
     # row records the served usage.prompt_tokens, so the length label is the measured one
     "fn_copy_ab.py": "--ctx targets are fitted to the served tokenizer count by tokensize.fit and each row records the served prompt_tokens",
-    "warm_repeat_probe.py":"--words sizes a fixed filler prompt repeated for warm-cache TTFT; no length label is claimed, the rows record the served prompt_tokens and cached_tokens are asserted",
+    "warm_repeat_probe.py": "--words sizes a fixed filler prompt repeated for warm-cache TTFT; no length label is claimed, the rows record the served prompt_tokens and cached_tokens are asserted",
 }
 
 

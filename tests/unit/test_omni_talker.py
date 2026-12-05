@@ -400,7 +400,8 @@ def test_a_gone_consumer_stops_the_thinker_row_and_closes_the_talker(monkeypatch
                     n += 1
                     await asyncio.sleep(0.01)
                     yield 40
-            finally:  # the row is told to stop (event) or the consumer task is cancelled: either ends the stream
+            # the row is told to stop (event) or the consumer task is cancelled: either ends the stream
+            finally:
                 seen["stopped_after"] = n
 
     eng = _engine(_FakeModel(codes=2), _Runner(), monkeypatch)
@@ -459,6 +460,7 @@ def test_aclose_stops_the_engine_it_started():
 def test_per_frame_talker_yields_between_chunks_and_keeps_the_audio():
     """One ``next`` is one codec frame (idle ``None``) or one finished chunk: the MLX thread is held one Talker
     step at a time, and the audio is the same as the chunk-only stream."""
+
     def collect(per_frame):
         model = _FakeModel(codes=6)
         ids = [IM_START, USER, 9, IM_START, ASSIST]
@@ -483,6 +485,7 @@ def test_per_frame_talker_yields_between_chunks_and_keeps_the_audio():
     assert all(x is not None for x in plain)
     audio = [x for x in framed if x is not None]
     assert len(audio) == len(plain) and all(
-        np.array_equal(np.array(a), np.array(b)) for a, b in zip(audio, plain, strict=False)
+        np.array_equal(np.array(a), np.array(b))
+        for a, b in zip(audio, plain, strict=False)
     )
     assert any(x is None for x in framed) and len(framed) > len(plain)

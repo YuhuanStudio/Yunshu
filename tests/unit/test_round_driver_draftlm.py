@@ -42,7 +42,12 @@ from yunshu_engine.round_driver.draftlm import (  # noqa: E402
 class Handle:
     def __init__(self):
         self.stats = SimpleNamespace(
-            spec_drafted=0, spec_accepted=0, spec_rounds=0, spec_copy_rounds=0, spec_copy_tokens=0, spec_mode=None
+            spec_drafted=0,
+            spec_accepted=0,
+            spec_rounds=0,
+            spec_copy_rounds=0,
+            spec_copy_tokens=0,
+            spec_mode=None,
         )
 
 
@@ -286,7 +291,9 @@ def test_draft_lm_loads_a_checkpoint_through_the_vision_library_loader(tmp_path)
 
     model = tiny_model(seed=3)
     (tmp_path / "config.json").write_text(json.dumps(ARGS))
-    mx.save_safetensors(str(tmp_path / "model.safetensors"), dict(tree_flatten(model.parameters())))
+    mx.save_safetensors(
+        str(tmp_path / "model.safetensors"), dict(tree_flatten(model.parameters()))
+    )
     draft = DraftLM.load(str(tmp_path), target_vocab=VOCAB)
     ids = mx.array([[1, 5, 9, 2, 7]])
     want = model.language_model(ids)

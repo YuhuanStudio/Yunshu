@@ -656,7 +656,8 @@ class JsonSchemaConstraint:
             _repair_json_schema(schema) if schema is not None else cast(dict, None)
         )
         self._state = JsonState.START
-        self._text_buffer: Any = ""  # decoded text so far (a str; an _AppendOverlay during a token replay)
+        # decoded text so far (a str; an _AppendOverlay during a token replay)
+        self._text_buffer: Any = ""
         self._schema_stack: list[tuple[JsonState, dict]] = []
         # Stack of (return_state, sub_schema) for nested structures
         # When we enter an object/array, we push where to return when done

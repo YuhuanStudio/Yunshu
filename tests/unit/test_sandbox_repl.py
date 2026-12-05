@@ -15,11 +15,7 @@ from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.srt import find_srt
 from yunshu_verify import paths as host
 
-_DEV = Path(
-    os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
-    )
-)
+_DEV = Path(os.environ.get("YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)))
 
 
 @pytest.fixture(autouse=True)

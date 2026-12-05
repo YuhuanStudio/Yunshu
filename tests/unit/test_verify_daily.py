@@ -163,38 +163,67 @@ def test_run_takes_a_lock_and_writes_the_table_of_a_settled_day(tmp_path, monkey
     _run_dir(tmp_path, "20261124", "27b", verdict_overall="PASS", name="x")
     for key in daily.MODELS:  # both models are blocked today so nothing is submitted
         _run_dir(tmp_path, "20261125", key, state={"pid": os.getpid()}, name="live")
-    monkeypatch.setattr(daily.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("submitted")))
+    monkeypatch.setattr(
+        daily.subprocess,
+        "run",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("submitted")),
+    )
     out = daily.run(tmp_path, "20261125")
     assert any("table written" in o for o in out)
     assert "| decode:prose |" in (tmp_path / "daily" / "20261124.md").read_text()
-    assert not any("table written" in o for o in daily.run(tmp_path, "20261125"))  # written once
+    # written once
+    assert not any("table written" in o for o in daily.run(tmp_path, "20261125"))
 
 
 def test_the_launchd_agent_renders_and_runs_the_idempotent_command():
     import subprocess
 
     root = Path(__file__).resolve().parents[2]
-    out = subprocess.run([str(root / "scripts/dev/verify-daily-install")], capture_output=True, text=True, check=True).stdout
-    assert "com.yunshu.verify-daily" in out and "yunshu_verify.daily" in out and "<integer>3600</integer>" in out
+    out = subprocess.run(
+        [str(root / "scripts/dev/verify-daily-install")],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert (
+        "com.yunshu.verify-daily" in out
+        and "yunshu_verify.daily" in out
+        and "<integer>3600</integer>" in out
+    )
     assert "@REPO@" not in out and "(dry run" in out
 
 
-def test_upstream_look_runs_refsync_then_vendor_check_once_a_week(tmp_path, monkeypatch):
+def test_upstream_look_runs_refsync_then_vendor_check_once_a_week(
+    tmp_path, monkeypatch
+):
     calls = []
 
     class R:
-        returncode = 1  # vendor-check exits 1 when upstream moved: a report, not a failure
+        # vendor-check exits 1 when upstream moved: a report, not a failure
+        returncode = 1
         stdout = "behind: omlx 3 commits"
         stderr = ""
 
-    monkeypatch.setattr(daily.subprocess, "run", lambda cmd, **k: calls.append(cmd) or R())
+    monkeypatch.setattr(
+        daily.subprocess, "run", lambda cmd, **k: calls.append(cmd) or R()
+    )
     now = 1_000_000.0
-    assert daily.run_upstream(tmp_path, "20261125", dry=True, now=now) == ["upstream: would run refsync, vendor-check"]
+    assert daily.run_upstream(tmp_path, "20261125", dry=True, now=now) == [
+        "upstream: would run refsync, vendor-check"
+    ]
     out = daily.run_upstream(tmp_path, "20261125", now=now)
-    assert [c[-1].rsplit("/", 1)[-1] for c in calls] == ["refsync.sh", "check_upstream.py"]
+    assert [c[-1].rsplit("/", 1)[-1] for c in calls] == [
+        "refsync.sh",
+        "check_upstream.py",
+    ]
     assert out == ["upstream refsync: exit 1", "upstream vendor-check: exit 1"]
-    assert "behind: omlx 3 commits" in (tmp_path / "daily" / "upstream-20261125.md").read_text()
-    assert daily.run_upstream(tmp_path, "20261126", now=now + 6 * 86400) == ["upstream: checked within the last 7 days"]
+    assert (
+        "behind: omlx 3 commits"
+        in (tmp_path / "daily" / "upstream-20261125.md").read_text()
+    )
+    assert daily.run_upstream(tmp_path, "20261126", now=now + 6 * 86400) == [
+        "upstream: checked within the last 7 days"
+    ]
     assert len(calls) == 2
     daily.run_upstream(tmp_path, "20261202", now=now + 8 * 86400)
     assert len(calls) == 4
@@ -202,7 +231,9 @@ def test_upstream_look_runs_refsync_then_vendor_check_once_a_week(tmp_path, monk
 
 def test_only_the_scheduled_tick_does_the_upstream_look(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(daily, "run_upstream", lambda *a, **k: seen.append(1) or ["upstream: x"])
+    monkeypatch.setattr(
+        daily, "run_upstream", lambda *a, **k: seen.append(1) or ["upstream: x"]
+    )
     for key in daily.MODELS:
         _run_dir(tmp_path, "20261125", key, state={"pid": os.getpid()}, name="live")
     daily.run(tmp_path, "20261125")

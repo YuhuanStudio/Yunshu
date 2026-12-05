@@ -261,9 +261,7 @@ class TestMetricClassification:
         pm.set_counter("kv_prefix_cache_hits", 42)
         text = pm.generate()
         assert "yunshu_kv_prefix_cache_hits_total" in text
-        assert (
-            "# TYPE yunshu_kv_prefix_cache_hits_total counter" in text
-        )
+        assert "# TYPE yunshu_kv_prefix_cache_hits_total counter" in text
 
 
 # ---------------------------------------------------------------------------

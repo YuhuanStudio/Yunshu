@@ -52,7 +52,9 @@ def pinned_harness(rd: Path) -> Path:
     return t
 
 
-def enter_harness(cmd: str, no_snapshot: bool, argv: list[str], *, skip_under_pytest: bool = True) -> None:
+def enter_harness(
+    cmd: str, no_snapshot: bool, argv: list[str], *, skip_under_pytest: bool = True
+) -> None:
     """Planner == harness: re-exec from the frozen tree (see the module doc). ``skip_under_pytest``: a unit test calling ``main`` must not replace
     the test process (the tests of this function pass False and patch ``os.execve``)."""
     if cmd in NO_HARNESS or queue.TREE is not None or no_snapshot:
@@ -62,7 +64,8 @@ def enter_harness(cmd: str, no_snapshot: bool, argv: list[str], *, skip_under_py
     pinned = os.environ.get(HARNESS_ENV)
     try:
         tree = Path(pinned) if pinned else queue.snapshot_tree()
-    except (subprocess.CalledProcessError, OSError):  # not a git checkout (an installed copy): plan where we are
+    # not a git checkout (an installed copy): plan where we are
+    except (subprocess.CalledProcessError, OSError):
         return
     if code_tree() != tree.resolve():
         env = dict(os.environ, **{HARNESS_ENV: str(tree)})
@@ -99,6 +102,11 @@ def job_refusal(argv: list[str]) -> str | None:
         i = argv.index("-m")
     except ValueError:
         return None
-    if tree is None or argv[i + 1 : i + 2] != ["yunshu_verify"] or len(argv) <= i + 2 or not (tree / "python" / "yunshu_verify").is_dir():
+    if (
+        tree is None
+        or argv[i + 1 : i + 2] != ["yunshu_verify"]
+        or len(argv) <= i + 2
+        or not (tree / "python" / "yunshu_verify").is_dir()
+    ):
         return None
     return check_argv(tree, argv[i + 2 :])

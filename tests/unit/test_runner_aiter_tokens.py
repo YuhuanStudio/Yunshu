@@ -12,7 +12,10 @@ from yunshu_engine import batch_runner as vbr
 
 
 async def _collect(rn, n, **kw):
-    return [t async for t in rn.aiter_tokens([1, 2, 3], max_tokens=n, prompt_kwargs={}, **kw)]
+    return [
+        t
+        async for t in rn.aiter_tokens([1, 2, 3], max_tokens=n, prompt_kwargs={}, **kw)
+    ]
 
 
 @pytest.mark.asyncio
@@ -22,7 +25,9 @@ async def test_same_tokens_as_the_thread_consumer_inline(runner):
 
 
 @pytest.mark.asyncio
-async def test_tokens_arrive_from_the_executor_without_a_consumer_thread(runner, monkeypatch):
+async def test_tokens_arrive_from_the_executor_without_a_consumer_thread(
+    runner, monkeypatch
+):
     runner._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-fake")
     loop = asyncio.get_running_loop()
 
@@ -56,7 +61,9 @@ async def test_failed_row_raises_in_the_coroutine(runner):
 async def test_closing_the_stream_abandons_the_row(runner):
     ev = threading.Event()
     stats = vbr.RunStats()
-    it = runner.aiter_tokens([1], max_tokens=50, prompt_kwargs={}, cancel_event=ev, stats=stats)
+    it = runner.aiter_tokens(
+        [1], max_tokens=50, prompt_kwargs={}, cancel_event=ev, stats=stats
+    )
     assert await it.__anext__() == 1
     await it.aclose()  # consumer stops early
     runner._drive_slice(resubmit=False)
@@ -67,7 +74,9 @@ async def test_closing_the_stream_abandons_the_row(runner):
 async def test_cancel_event_finishes_with_cancel(runner):
     ev = threading.Event()
     stats = vbr.RunStats()
-    it = runner.aiter_tokens([1], max_tokens=50, prompt_kwargs={}, cancel_event=ev, stats=stats)
+    it = runner.aiter_tokens(
+        [1], max_tokens=50, prompt_kwargs={}, cancel_event=ev, stats=stats
+    )
     assert await it.__anext__() == 1
     ev.set()
     assert [t async for t in it] == []

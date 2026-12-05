@@ -27,7 +27,8 @@ class TinyModel(nn.Module):
         super().__init__()
         mx.random.seed(seed)
         self.layers = [Layer() for _ in range(layers)]
-        self.eval()  # serving runs in eval mode (the window path is skipped while training)
+        # serving runs in eval mode (the window path is skipped while training)
+        self.eval()
 
 
 class Layer(nn.Module):
@@ -38,7 +39,8 @@ class Layer(nn.Module):
         self.attn_hc.base = mx.random.normal(self.attn_hc.base.shape) * 0.1
 
 
-norm = nn.RMSNorm(4096, eps=1e-6)  # a module with a bf16 weight: upstream's fused window path reads norm.weight
+# a module with a bf16 weight: upstream's fused window path reads norm.weight
+norm = nn.RMSNorm(4096, eps=1e-6)
 norm.weight = norm.weight.astype(mx.bfloat16)
 
 
@@ -101,7 +103,8 @@ def test_two_models_in_one_process_each_behave_as_if_alone(order):
     path bit for bit, A runs the decode path's per-position arithmetic, in either load order."""
     a, b = TinyModel(0), TinyModel(0)
     x, branch = window(), make_branch(1)
-    alone_b = b.layers[0].attn_hc.apply_branch(x, norm, branch)  # upstream's window path, nothing owned yet
+    # upstream's window path, nothing owned yet
+    alone_b = b.layers[0].attn_hc.apply_branch(x, norm, branch)
     mx.eval(alone_b)
     rows_a = stock_rows(a.layers[0].attn_hc, x, branch)
     mx.eval(rows_a)

@@ -27,10 +27,17 @@ def test_an_8_bit_affine_head_installs_a_reduced_readout():
     """Flash-Next's lm_head is 8-bit: before, install() only took 4-bit heads, so its drafts always read the full head."""
     head = _head(8)
     drafter = SimpleNamespace()  # no _greedy_token (Qwen4ExpMTPDraftModel has none)
+
     def full(h):
         return mx.argmax(
             mx.quantized_matmul(
-                h, head.weight, head.scales, head.biases, transpose=True, group_size=64, bits=8
+                h,
+                head.weight,
+                head.scales,
+                head.biases,
+                transpose=True,
+                group_size=64,
+                bits=8,
             ),
             axis=-1,
         )

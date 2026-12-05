@@ -23,14 +23,32 @@ D, H, HKV, HD = 32, 4, 2, 16
 def _randomize(module):
     """Norm weights are ones by default: a skipped norm or gate must be visible in the output."""
     keys = iter(mx.random.split(mx.random.key(7), 400))
-    module.update(tree_map(lambda p: p + 0.4 * mx.random.normal(p.shape, key=next(keys)).astype(p.dtype) if p.dtype != mx.uint8 else p, module.parameters()))
+    module.update(
+        tree_map(
+            lambda p: (
+                p + 0.4 * mx.random.normal(p.shape, key=next(keys)).astype(p.dtype)
+                if p.dtype != mx.uint8
+                else p
+            ),
+            module.parameters(),
+        )
+    )
     return module
 
 
 def _afmoe(local):
     from mlx_lm.models.afmoe import Attention
 
-    args = SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, rms_norm_eps=1e-5, rope_theta=1e4, rope_scaling=None, max_position_embeddings=512)
+    args = SimpleNamespace(
+        hidden_size=D,
+        num_attention_heads=H,
+        num_key_value_heads=HKV,
+        head_dim=HD,
+        rms_norm_eps=1e-5,
+        rope_theta=1e4,
+        rope_scaling=None,
+        max_position_embeddings=512,
+    )
     return Attention(args, is_local_attention=local)
 
 
@@ -58,32 +76,71 @@ def _step3p5():
 def _bitnet():
     from mlx_lm.models.bitnet import Attention
 
-    args = SimpleNamespace(hidden_size=H * HD, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, attention_bias=False, rope_theta=1e4, rope_traditional=False, rope_scaling=None, max_position_embeddings=512, rms_norm_eps=1e-5)
+    args = SimpleNamespace(
+        hidden_size=H * HD,
+        num_attention_heads=H,
+        num_key_value_heads=HKV,
+        head_dim=HD,
+        attention_bias=False,
+        rope_theta=1e4,
+        rope_traditional=False,
+        rope_scaling=None,
+        max_position_embeddings=512,
+        rms_norm_eps=1e-5,
+    )
     m = Attention(args)
-    m.q_proj.weight = mx.random.randint(0, 255, m.q_proj.weight.shape, key=mx.random.key(3)).astype(mx.uint8)
+    m.q_proj.weight = mx.random.randint(
+        0, 255, m.q_proj.weight.shape, key=mx.random.key(3)
+    ).astype(mx.uint8)
     for p in (m.k_proj, m.v_proj, m.o_proj):
-        p.weight = mx.random.randint(0, 255, p.weight.shape, key=mx.random.key(4)).astype(mx.uint8)
+        p.weight = mx.random.randint(
+            0, 255, p.weight.shape, key=mx.random.key(4)
+        ).astype(mx.uint8)
     return m
 
 
 def _hunyuan():
     from mlx_lm.models.hunyuan_v1_dense import Attention
 
-    args = SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, attention_bias=False, use_qk_norm=True, rms_norm_eps=1e-5, rope_theta=1e4, rope_scaling=None)
+    args = SimpleNamespace(
+        hidden_size=D,
+        num_attention_heads=H,
+        num_key_value_heads=HKV,
+        head_dim=HD,
+        attention_bias=False,
+        use_qk_norm=True,
+        rms_norm_eps=1e-5,
+        rope_theta=1e4,
+        rope_scaling=None,
+    )
     return Attention(args)
 
 
 def _hrm():
     from mlx_vlm.models.hrm_text.language import HrmTextAttention
 
-    cfg = SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, attention_bias=False, rope_theta=1e4)
+    cfg = SimpleNamespace(
+        hidden_size=D,
+        num_attention_heads=H,
+        num_key_value_heads=HKV,
+        head_dim=HD,
+        attention_bias=False,
+        rope_theta=1e4,
+    )
     return HrmTextAttention(cfg)
 
 
 def _lfm3():
     from mlx_vlm.models.lfm3.language import Attention
 
-    cfg = SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, norm_eps=1e-5, rope_parameters={"full_attention": {"rope_theta": 1e4}})
+    cfg = SimpleNamespace(
+        hidden_size=D,
+        num_attention_heads=H,
+        num_key_value_heads=HKV,
+        head_dim=HD,
+        norm_eps=1e-5,
+        rope_parameters={"full_attention": {"rope_theta": 1e4}},
+    )
     return Attention(cfg, "full_attention")
 
 
@@ -125,7 +182,9 @@ def test_native_equals_the_module_on_a_prompt_then_a_decoded_token(name):
     module = _build(name)
     block = registry.bind("attention", "staged_gqa", module, {}, 0)
     width = registry.projection_input(module.q_proj)[0]
-    x = mx.random.normal((1, 6, width), key=mx.random.key(2)).astype(registry.projection_input(module.q_proj)[1])
+    x = mx.random.normal((1, 6, width), key=mx.random.key(2)).astype(
+        registry.projection_input(module.q_proj)[1]
+    )
     ref, got = KVCache(), KVCache()
     for step in (x[:, :5], x[:, 5:]):
         mask = "causal" if step.shape[1] > 1 else None
@@ -142,9 +201,19 @@ def test_a_stage_the_block_skips_is_refused_and_a_stage_it_does_not_know_keeps_t
         def __call__(self, x, mask=None, cache=None):
             return super().__call__(x, mask, cache) * 1.5  # a scale no stage declares
 
-    skipped = _Skipping(SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, attention_bias=False, rope_theta=1e4))
+    skipped = _Skipping(
+        SimpleNamespace(
+            hidden_size=D,
+            num_attention_heads=H,
+            num_key_value_heads=HKV,
+            head_dim=HD,
+            attention_bias=False,
+            rope_theta=1e4,
+        )
+    )
     skipped.update(m.parameters())
-    with pytest.raises((registry.BindRefusedError, ValueError)):  # no gate activation reproduces it, or the self-check refuses
+    # no gate activation reproduces it, or the self-check refuses
+    with pytest.raises((registry.BindRefusedError, ValueError)):
         registry.bind("attention", "staged_gqa", skipped, {}, 0)
     m.temperature = mx.ones((H,))  # an own parameter no block computes
     choice = probe.attention_kind(m, {}, 0)
@@ -180,7 +249,9 @@ def _gemma4(layer_idx, *, k_eq_v=False, shared=False):
 
 
 @pytest.mark.parametrize("k_eq_v", [False, True])
-def test_gemma4_global_attention_with_value_norm_and_the_shared_layer_that_reads_its_keys(k_eq_v):
+def test_gemma4_global_attention_with_value_norm_and_the_shared_layer_that_reads_its_keys(
+    k_eq_v,
+):
     from mlx_lm.models.cache import KVCache
 
     owner, reader = _gemma4(0, k_eq_v=k_eq_v), _gemma4(3, k_eq_v=k_eq_v, shared=True)
@@ -193,25 +264,40 @@ def test_gemma4_global_attention_with_value_norm_and_the_shared_layer_that_reads
     ref, got = KVCache(), KVCache()
     want, have = owner(x, "causal", ref), own_block.native(x, "causal", got)
     mx.eval(want[0], have[0])
-    assert float(mx.max(mx.abs(want[0] - have[0])).item()) <= 1e-3 * float(mx.max(mx.abs(want[0])).item())
+    assert float(mx.max(mx.abs(want[0] - have[0])).item()) <= 1e-3 * float(
+        mx.max(mx.abs(want[0])).item()
+    )
     assert len(have) == 3 and tuple(have[1][0].shape) == tuple(want[1][0].shape)
     y = mx.random.normal((1, 5, D), key=mx.random.key(3))
     w2 = reader(y, "causal", None, shared_kv=want[1], offset=want[2])
     h2 = read_block.native(y, "causal", None, shared_kv=have[1], offset=have[2])
     mx.eval(w2[0], h2[0])
-    assert float(mx.max(mx.abs(w2[0] - h2[0])).item()) <= 1e-3 * float(mx.max(mx.abs(w2[0])).item())
+    assert float(mx.max(mx.abs(w2[0] - h2[0])).item()) <= 1e-3 * float(
+        mx.max(mx.abs(w2[0])).item()
+    )
 
 
 def test_qk_norm_gqa_has_a_native_call_that_passes_the_self_check():
     from mlx_lm.models.qwen3 import Attention
 
-    args = SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, rms_norm_eps=1e-6, rope_theta=1e4, rope_scaling=None, max_position_embeddings=512)
+    args = SimpleNamespace(
+        hidden_size=D,
+        num_attention_heads=H,
+        num_key_value_heads=HKV,
+        head_dim=HD,
+        rms_norm_eps=1e-6,
+        rope_theta=1e4,
+        rope_scaling=None,
+        max_position_embeddings=512,
+    )
     module = _randomize(Attention(args))
     assert probe.attention_kind(module, {}, 0).kind == "qk_norm_gqa"
     block = registry.bind("attention", "qk_norm_gqa", module, {}, 0)
     x = mx.random.normal((1, 5, D), key=mx.random.key(2))
     want, have = module(x, "causal", None), block.native(x, "causal", None)
-    assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())
+    assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(
+        mx.max(mx.abs(want)).item()
+    )
 
 
 def test_a_layer_that_passes_position_ids_after_the_cache_reaches_the_block():
@@ -224,22 +310,37 @@ def test_a_layer_that_passes_position_ids_after_the_cache_reaches_the_block():
     bound = NS(attention=lambda i: block)
     wrapped = BlockedAttention(module, bound, 0)
     x = mx.random.normal((1, 5, D), key=mx.random.key(2))
-    want, have = module(x, "causal", None, None), wrapped(x, "causal", None, None)  # (x, mask, cache, position_ids)
-    assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())
+    # (x, mask, cache, position_ids)
+    want, have = module(x, "causal", None, None), wrapped(x, "causal", None, None)
+    assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(
+        mx.max(mx.abs(want)).item()
+    )
 
 
 def test_the_kv_probe_knows_the_staged_kind():
     from yunshu_engine.arch.plan_probes import kv
 
     module = _build("hrm_text")
-    assert kv.kv_kind(probe.attention_kind(module, {}, 0), module, {}, 0).kind == "slot_ragged"
+    assert (
+        kv.kv_kind(probe.attention_kind(module, {}, 0), module, {}, 0).kind
+        == "slot_ragged"
+    )
 
 
 def test_a_qk_norm_block_bound_on_a_module_with_a_value_norm_is_refused():
     """v_norm is parameterless (no tensor in the module's parameters), so only a structural check sees that the block would skip it."""
     from mlx_lm.models.qwen3 import Attention
 
-    args = SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, rms_norm_eps=1e-6, rope_theta=1e4, rope_scaling=None, max_position_embeddings=512)
+    args = SimpleNamespace(
+        hidden_size=D,
+        num_attention_heads=H,
+        num_key_value_heads=HKV,
+        head_dim=HD,
+        rms_norm_eps=1e-6,
+        rope_theta=1e4,
+        rope_scaling=None,
+        max_position_embeddings=512,
+    )
     module = _randomize(Attention(args))
     module.v_norm = nn.RMSNorm(HD, eps=1e-6)
     module.v_norm.weight = mx.ones((HD,))
@@ -249,7 +350,9 @@ def test_a_qk_norm_block_bound_on_a_module_with_a_value_norm_is_refused():
     scale_free = _gemma4(0)  # Gemma-4's own value norm has no weight at all
     with pytest.raises(registry.BindRefusedError, match="v_norm"):
         registry.bind("attention", "qk_norm_gqa", scale_free, {}, 0)
-    assert registry.bind("attention", "staged_gqa", scale_free, {}, 0).kind == "staged_gqa"
+    assert (
+        registry.bind("attention", "staged_gqa", scale_free, {}, 0).kind == "staged_gqa"
+    )
 
 
 def test_phi3_fused_qkv_and_phi_dense_output_projections_bind():
@@ -264,7 +367,9 @@ def test_phi3_fused_qkv_and_phi_dense_output_projections_bind():
     block = registry.bind("attention", "staged_gqa", module, {}, 0)
     x = mx.random.normal((1, 5, D), key=mx.random.key(2))
     want, have = module(x, "causal", None), block.native(x, "causal", None)
-    assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())
+    assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(
+        mx.max(mx.abs(want)).item()
+    )
     # Phi: separate q / k / v and an output projection named dense
     plain = nn.Module()
     for n in ("q_proj", "k_proj", "v_proj", "dense"):
@@ -293,7 +398,18 @@ def test_lfm2_out_proj_with_q_layernorm_before_rope_and_spark_fused_q_k_v_proj_b
 
     from mlx_lm.models.lfm2 import Attention as Lfm2
 
-    lfm2 = _randomize(Lfm2(NS(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, norm_eps=1e-5, rope_theta=1e4, rope_parameters={"rope_theta": 1e4})))
+    lfm2 = _randomize(
+        Lfm2(
+            NS(
+                hidden_size=D,
+                num_attention_heads=H,
+                num_key_value_heads=HKV,
+                norm_eps=1e-5,
+                rope_theta=1e4,
+                rope_parameters={"rope_theta": 1e4},
+            )
+        )
+    )
     assert probe.attention_kind(lfm2, {}, 0).kind == "staged_gqa"
     cases = [lfm2]
     try:
@@ -312,7 +428,9 @@ def test_lfm2_out_proj_with_q_layernorm_before_rope_and_spark_fused_q_k_v_proj_b
         block = registry.bind("attention", "staged_gqa", module, {}, 0)
         x = mx.random.normal((1, 5, D), key=mx.random.key(2))
         want, have = module(x, "causal", None), block.native(x, "causal", None)
-        assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())
+        assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(
+            mx.max(mx.abs(want)).item()
+        )
 
 
 def test_a_layer_whose_attention_is_named_attn_binds_gpt_bigcode_c_attn_no_rope_and_openelm_fused_qkv():
@@ -325,19 +443,45 @@ def test_a_layer_whose_attention_is_named_attn_binds_gpt_bigcode_c_attn_no_rope_
     from yunshu_engine.blocks.bind import bind_plan
     from yunshu_engine.blocks.native import install
 
-    big = _randomize(gpt_bigcode.Attention(NS(n_embd=D, n_head=H, multi_query=True, attention_bias=True)))
-    elm = _randomize(openelm.Attention(NS(head_dim=HD, model_dim=D, num_query_heads=[H], num_kv_heads=[HKV], normalize_qk_projections=True, rms_norm_eps=1e-6, rope_freq_constant=1e4), 0))
+    big = _randomize(
+        gpt_bigcode.Attention(
+            NS(n_embd=D, n_head=H, multi_query=True, attention_bias=True)
+        )
+    )
+    elm = _randomize(
+        openelm.Attention(
+            NS(
+                head_dim=HD,
+                model_dim=D,
+                num_query_heads=[H],
+                num_kv_heads=[HKV],
+                normalize_qk_projections=True,
+                rms_norm_eps=1e-6,
+                rope_freq_constant=1e4,
+            ),
+            0,
+        )
+    )
     for module in (big, elm):
         registry.reset_self_check_cache()
         assert probe.attention_kind(module, {}, 0).kind == "staged_gqa"
         block = registry.bind("attention", "staged_gqa", module, {}, 0)
         x = mx.random.normal((1, 5, D), key=mx.random.key(2))
         want, have = module(x, "causal", None), block.native(x, "causal", None)
-        assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())
+        assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(
+            mx.max(mx.abs(want)).item()
+        )
         layer = nn.Module()
         layer.attn = module  # the attention sits under ``attn``, not ``self_attn``
-        spec = LayerSpec(0, BlockChoice("staged_gqa"), BlockChoice("other", unsupported="x"), BlockChoice("slot_ragged"))
-        bound = bind_plan([layer], LayerPlan((spec,)), {}, frozenset({("attention", "staged_gqa")}))
+        spec = LayerSpec(
+            0,
+            BlockChoice("staged_gqa"),
+            BlockChoice("other", unsupported="x"),
+            BlockChoice("slot_ragged"),
+        )
+        bound = bind_plan(
+            [layer], LayerPlan((spec,)), {}, frozenset({("attention", "staged_gqa")})
+        )
         assert bound.attention(0) is not None
         handle = install([layer], bound)
         assert type(layer.attn).__name__ == "BlockedAttention" and handle.count == 1
@@ -349,7 +493,8 @@ def test_an_attn_child_that_is_not_an_attention_with_projections_is_not_taken():
     from yunshu_engine.blocks.stage_names import attention_attr
 
     layer = nn.Module()
-    layer.attn = nn.Module()  # a compressed / mixer attention without the projections the blocks read
+    # a compressed / mixer attention without the projections the blocks read
+    layer.attn = nn.Module()
     assert attention_attr(layer) is None
 
 
@@ -358,7 +503,16 @@ def test_a_module_called_with_arguments_the_block_does_not_take_keeps_its_own_fo
     server did not load; the staged block refuses the bind, the qk_norm block runs the module itself."""
     from mlx_lm.models.qwen3 import Attention
 
-    args = SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, rms_norm_eps=1e-6, rope_theta=1e4, rope_scaling=None, max_position_embeddings=512)
+    args = SimpleNamespace(
+        hidden_size=D,
+        num_attention_heads=H,
+        num_key_value_heads=HKV,
+        head_dim=HD,
+        rms_norm_eps=1e-6,
+        rope_theta=1e4,
+        rope_scaling=None,
+        max_position_embeddings=512,
+    )
 
     class WithPositions(Attention):
         def __call__(self, x, mask=None, cache=None, position_embeddings=None):
@@ -376,4 +530,9 @@ def test_a_module_called_with_arguments_the_block_does_not_take_keeps_its_own_fo
     wrapped = BlockedAttention(module, NS(attention=lambda i: block), 0)
     x = mx.random.normal((1, 5, D), key=mx.random.key(2))
     # the layer's keyword is not in the native signature: the module runs itself
-    assert bool(mx.array_equal(wrapped(x, "causal", None, position_embeddings=1), Attention.__call__(module, x, "causal", None)))
+    assert bool(
+        mx.array_equal(
+            wrapped(x, "causal", None, position_embeddings=1),
+            Attention.__call__(module, x, "causal", None),
+        )
+    )

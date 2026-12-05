@@ -76,8 +76,9 @@ def test_prewarm_returns_at_once_and_builds_only_the_tokenizer_width(
     monkeypatch.setattr(
         engagement,
         "count",
-        lambda name, n=1: (done.set() if name == "grammar_prewarm" else None)
-        or real_count(name, n),
+        lambda name, n=1: (
+            (done.set() if name == "grammar_prewarm" else None) or real_count(name, n)
+        ),
     )
     tok = _Hf()
     slow_build.gate.clear()  # the build stays open until released below
@@ -104,7 +105,8 @@ def test_a_request_during_the_prewarm_waits_for_it_instead_of_building_again(
     slow_build.gate.clear()
     assert tcg.prewarm_llg_tokenizer(tok) is True
     end = time.monotonic() + 30
-    while not slow_build and time.monotonic() < end:  # prewarm is inside from_tokenizer now
+    # prewarm is inside from_tokenizer now
+    while not slow_build and time.monotonic() < end:
         time.sleep(0.005)
     assert slow_build
     got = []

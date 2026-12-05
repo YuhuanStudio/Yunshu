@@ -30,8 +30,10 @@ from .basecache import BaseCache
 
 DYLIB = str(paths.METALRT / "libmetalrt_trace6.dylib")
 WORKER = Path(__file__).with_name("worker.py")
-MIN_REPS = 8  # the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
-PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
+# the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
+MIN_REPS = 8
+# measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
+PROCESS_SPREAD = 0.10
 
 
 def _library_root(model: str) -> Path:
@@ -55,11 +57,13 @@ class Worker:
         prefill_nth: int = 1,
     ):
         env, self.home = (
-            hermetic.scrub(  # never the caller's HOME / YUNSHU_* (a stale APC disk key made workers hit each other's checkpoints)
+            # never the caller's HOME / YUNSHU_* (a stale APC disk key made workers hit each other's checkpoints)
+            hermetic.scrub(
                 {
                     "PYTHONPATH": f"{tree}/python",
                     "DYLD_INSERT_LIBRARIES": DYLIB,
-                    **hermetic.APC_DISK_OFF,  # the measurement is about the engine, not the disk tier (both spellings: the setting is being renamed)
+                    # the measurement is about the engine, not the disk tier (both spellings: the setting is being renamed)
+                    **hermetic.APC_DISK_OFF,
                     "YUNSHU_MODELS_DIR": str(
                         _library_root(model)
                     ),  # the drafter auto-detect searches it; the empty HOME has none
@@ -90,7 +94,8 @@ class Worker:
         )
         self.ready = self._read()["ready"]
         bad = hermetic.undeclared(self.ready.get("settings_rows", []), self.declared)
-        if bad:  # fail closed: a setting the user's file or environment brought in would be measured as if it were the engine
+        # fail closed: a setting the user's file or environment brought in would be measured as if it were the engine
+        if bad:
             self.quit()
             raise RuntimeError(
                 f"worker has undeclared settings from the user file or environment: {bad}"
@@ -174,7 +179,9 @@ def compare(
                 td.parse_dump(control_ready["prefill_trace"]) if control_ready else None
             )
             traces[what] = td.diff_streamed(
-                *args, misses=None if None in m else cast(tuple[int, int], m), control=ctl
+                *args,
+                misses=None if None in m else cast(tuple[int, int], m),
+                control=ctl,
             )  # type: ignore[arg-type]
         else:
             traces[what] = diff(*args)
@@ -197,17 +204,25 @@ def compare(
     spread = None
     if (
         proc_runs is not None
-    ):  # a second process of the BASE tree timed against the first: what two processes of one tree differ by
+        # a second process of the BASE tree timed against the first: what two processes of one tree differ by
+    ):
         pa, pb = rep_medians(proc_runs[0]), rep_medians(proc_runs[1])
         k = min(len(pa), len(pb))
         if k >= MIN_REPS:
             spread = td.median_diff_ci(pa[:k], pb[:k])
             thr = max(
-                thr, abs(spread["lo"]), abs(spread["hi"])
-            )  # two engine processes of one tree differed by 30 % (11-20, 27B), far over PROCESS_SPREAD
+                thr,
+                abs(spread["lo"]),
+                abs(spread["hi"]),
+                # two engine processes of one tree differed by 30 % (11-20, 27B), far over PROCESS_SPREAD
+            )
     # a CI beyond the floor is a host change; with no second process of the base to tell a per-process offset from a change, the floor is
     # the measured process spread of one tree (PROCESS_SPREAD) instead
-    host_floor = floor_us if spread is not None else max(floor_us, PROCESS_SPREAD * statistics.median(b))
+    host_floor = (
+        floor_us
+        if spread is not None
+        else max(floor_us, PROCESS_SPREAD * statistics.median(b))
+    )
     verdict_host = td.host_verdict(ci, thr, host_floor, spread)
     costs = cost_of(traces, base_ready, cand_ready)
     equal = all(t["equal"] for t in traces.values())
@@ -253,7 +268,8 @@ def compare(
     }
 
 
-RESIDENT_PAIR_MAX_GB = 96.0  # two resident workers must fit the M5's gpuq budget (about 101 GiB); a model above half of it runs serially
+# two resident workers must fit the M5's gpuq budget (about 101 GiB); a model above half of it runs serially
+RESIDENT_PAIR_MAX_GB = 96.0
 
 
 def control_check(
@@ -277,7 +293,8 @@ def control_check(
         )
         if (
             streamed and what == "prefill"
-        ):  # the same judgment the candidate gets (slot-fill copies explained by arena loads)
+            # the same judgment the candidate gets (slot-fill copies explained by arena loads)
+        ):
             m = tuple(r.get("prefill_misses") for r in (base_ready, base2_ready))
             d = td.diff_streamed(a, b, misses=None if None in m else m)  # type: ignore[arg-type]
         else:
@@ -495,11 +512,13 @@ def _measure_live(spawn, kw, serial, base_tree, cand_tree, model, mode, ctx, rep
         base_runs, cand_runs = [], []
         for _ in range(
             reps
-        ):  # ABAB: one rep each, alternating, so a drifting machine hits both arms alike
+            # ABAB: one rep each, alternating, so a drifting machine hits both arms alike
+        ):
             base_runs.append(base.timing(steps))
             cand_runs.append(cand.timing(steps))
             print(f"refequiv {mode} rep {len(base_runs)}/{reps}", flush=True)
-        cand.quit()  # the control process takes its memory: two resident workers at a time, as before
+        # the control process takes its memory: two resident workers at a time, as before
+        cand.quit()
         base2 = spawn(
             base_tree, model, mode, ctx, outdir / f"{mode}-base2.log", **kw(base_env)
         )
@@ -614,8 +633,10 @@ def describe(res: dict) -> str:
     lines = [f"[{res['mode']}] {res['status']}"]
     for what, d in res["dispatch_trace"].items():
         if not isinstance(
-            d, dict
-        ):  # gpuq stamps device / execution_device into every nested dict of a job's output
+            d,
+            dict,
+            # gpuq stamps device / execution_device into every nested dict of a job's output
+        ):
             continue
         lines.append(td.describe(d, f"  {what} dispatch trace"))
     cc = res["call_counts"]
@@ -644,7 +665,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cand-tree", required=True)
     ap.add_argument("--model", required=True, help="checkpoint directory")
     ap.add_argument(
-        "--mode", action="append", choices=("mtp", "dflash", "default", "plain"), required=True
+        "--mode",
+        action="append",
+        choices=("mtp", "dflash", "default", "plain"),
+        required=True,
     )
     ap.add_argument("--ctx", type=int, default=1024)
     ap.add_argument("--reps", type=int, default=12)

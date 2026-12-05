@@ -198,7 +198,9 @@ def test_housekeeping_runs_tree_gc_and_branch_sweep(monkeypatch, tmp_path):
     monkeypatch.setattr(
         perf_trend_log,
         "candidates",
-        lambda *a, **k: pytest.fail("housekeeping read a results store from a unit test"),
+        lambda *a, **k: pytest.fail(
+            "housekeeping read a results store from a unit test"
+        ),
     )
     seen = []
     monkeypatch.setattr(
@@ -211,7 +213,8 @@ def test_housekeeping_runs_tree_gc_and_branch_sweep(monkeypatch, tmp_path):
         "sweep_branches",
         lambda repo, apply: seen.append(("sweep", apply)) or [],
     )
-    housekeeping.run(apply=True, repo=tmp_path, main_checkout=tmp_path / "main")  # never the real checkout or results store
+    # never the real checkout or results store
+    housekeeping.run(apply=True, repo=tmp_path, main_checkout=tmp_path / "main")
     assert (
         str(tmp_path / "scripts/dev/yv_tree_gc.py") in seen[0] and "--apply" in seen[0]
     )

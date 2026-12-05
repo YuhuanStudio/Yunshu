@@ -28,7 +28,8 @@ def test_stock_decay_is_fp32_and_a_bf16_decay_would_lose_it():
     assert float(g.astype(mx.bfloat16)[0, 0, 0]) == 1.0
 
 
-def test_prework_decay_outputs_and_scratch_are_float32():  # source-scan: guards the float32 decay in the generated MSL text and the output dtype order
+# source-scan: guards the float32 decay in the generated MSL text and the output dtype order
+def test_prework_decay_outputs_and_scratch_are_float32():
     src = prework_q4._QWEN4_DECODE_SOURCE
     assert "g_out[head] = metal::precise::exp(-(ea * float(sp)))" in src
     text = (ROOT / "kernels" / "omlx_q4" / "gdn_prework.py").read_text()
@@ -37,7 +38,10 @@ def test_prework_decay_outputs_and_scratch_are_float32():  # source-scan: guards
     from yunshu_engine.kernels import gdn_msl
 
     shared = (ROOT / "kernels" / "gdn_msl.py").read_text()
-    assert "threadgroup float tg_g[1];" in shared and "threadgroup float tg_g[S];" in shared
+    assert (
+        "threadgroup float tg_g[1];" in shared
+        and "threadgroup float tg_g[S];" in shared
+    )
     assert "T tg_g" not in text + shared and "threadgroup T tg_g" not in text + shared
     assert "tg_g[0] =" in gdn_msl.decode_step_source()
 

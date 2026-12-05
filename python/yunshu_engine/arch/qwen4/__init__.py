@@ -11,20 +11,23 @@ from .ple_residency import ple_lookup_stats as RESIDENCY_STATS  # noqa: F401, N8
 
 # Flash-Next prefill is not split-invariant: its spans are the grid the APC checkpoints sit on; drafts block - 1 per round
 TRAITS: dict[str, Traits] = {
-    t: Traits(prefill_step=2048, draft_block_offset=1)
-    for t in QWEN4_MODEL_TYPES
+    t: Traits(prefill_step=2048, draft_block_offset=1) for t in QWEN4_MODEL_TYPES
 }
 # every Qwen4 checkpoint (the preview and the official release) is first tier: the Flash-Next layer, kernels and drafters are tuned for the architecture
 FAMILY = Family(name="Qwen4", first_tier=((),))
 
 # the official release renders its chat protocol in Python (qwen4_chat); the preview checkpoints ship a Jinja template
-TRAITS["qwen4_moe"] = dataclasses.replace(TRAITS["qwen4_moe"], chat_encoder="qwen4_chat")
+TRAITS["qwen4_moe"] = dataclasses.replace(
+    TRAITS["qwen4_moe"], chat_encoder="qwen4_chat"
+)
 
 MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("hyper-state head"),
     F.SPEC_DFLASH: yes("FlashNextDFlash"),
     F.SPEC_NGRAM: no("spec runs through the head / DFlash batch, not row drafters"),
-    F.COPY_DRAFT: yes("MTP head rows and DFlash rows, chains of at most COPY_DEPTH (the width the chain verify is certified for)"),
+    F.COPY_DRAFT: yes(
+        "MTP head rows and DFlash rows, chains of at most COPY_DEPTH (the width the chain verify is certified for)"
+    ),
     F.KV_INT8: no(
         "Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)"
     ),

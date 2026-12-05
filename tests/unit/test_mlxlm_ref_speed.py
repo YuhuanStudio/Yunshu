@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
-_PATH = Path(__file__).resolve().parents[2] / "scripts" / "research" / "mlxlm_ref_speed.py"
+_PATH = (
+    Path(__file__).resolve().parents[2] / "scripts" / "research" / "mlxlm_ref_speed.py"
+)
 _spec = importlib.util.spec_from_file_location("mlxlm_ref_speed", _PATH)
 assert _spec is not None and _spec.loader is not None
 ref = importlib.util.module_from_spec(_spec)

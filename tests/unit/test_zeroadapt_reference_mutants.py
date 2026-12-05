@@ -59,31 +59,72 @@ def metal_numbers() -> str:
 
 
 def test_marker_tokens_only_in_the_text_pass():
-    assert ref.compare("<think> ok", TOPS, "ok", TOPS, ref_tokens=["<think>", "ok"], eng_tokens=["", "ok"]) is None
-    assert ref.compare("a b", TOPS, "a  b", TOPS, ref_tokens=["a", "b"], eng_tokens=["a", "b"]) is None
+    assert (
+        ref.compare(
+            "<think> ok",
+            TOPS,
+            "ok",
+            TOPS,
+            ref_tokens=["<think>", "ok"],
+            eng_tokens=["", "ok"],
+        )
+        is None
+    )
+    assert (
+        ref.compare(
+            "a b", TOPS, "a  b", TOPS, ref_tokens=["a", "b"], eng_tokens=["a", "b"]
+        )
+        is None
+    )
 
 
 def test_a_different_token_fails_even_when_the_log_probabilities_agree():
-    why = ref.compare("a b", TOPS, "a c", TOPS, ref_tokens=["a", "b"], eng_tokens=["a", "c"])
+    why = ref.compare(
+        "a b", TOPS, "a c", TOPS, ref_tokens=["a", "b"], eng_tokens=["a", "c"]
+    )
     assert why and "different token" in why
 
 
 def test_a_different_token_at_a_declared_near_tie_passes():
     tie = [[-1.0, -1.0005, -3.0, -4.0, -5.0], TOPS[1]]
-    assert ref.compare("a b", tie, "c b", tie, ref_tokens=["a", "b"], eng_tokens=["c", "b"]) is None
+    assert (
+        ref.compare(
+            "a b", tie, "c b", tie, ref_tokens=["a", "b"], eng_tokens=["c", "b"]
+        )
+        is None
+    )
 
 
 def test_log_probabilities_outside_the_tolerance_fail_inside_pass():
     inside = [[v + 0.0008 for v in TOPS[0]], TOPS[1]]
     outside = [[v + 0.02 for v in TOPS[0]], TOPS[1]]
-    assert ref.compare("a", TOPS, "a", inside, ref_tokens=["a"], eng_tokens=["a"]) is None
+    assert (
+        ref.compare("a", TOPS, "a", inside, ref_tokens=["a"], eng_tokens=["a"]) is None
+    )
     assert ref.compare("a", TOPS, "a", outside, ref_tokens=["a"], eng_tokens=["a"])
 
 
 def test_relative_part_of_the_tolerance():
     big = [[-10.0, -11.0, -12.0, -13.0, -14.0]]
-    assert ref.compare("a", big, "a", [[-10.0015, -11.0, -12.0, -13.0, -14.0]], ref_tokens=["a"], eng_tokens=["a"]) is None
-    assert ref.compare("a", big, "a", [[-10.0035, -11.0, -12.0, -13.0, -14.0]], ref_tokens=["a"], eng_tokens=["a"])
+    assert (
+        ref.compare(
+            "a",
+            big,
+            "a",
+            [[-10.0015, -11.0, -12.0, -13.0, -14.0]],
+            ref_tokens=["a"],
+            eng_tokens=["a"],
+        )
+        is None
+    )
+    assert ref.compare(
+        "a",
+        big,
+        "a",
+        [[-10.0035, -11.0, -12.0, -13.0, -14.0]],
+        ref_tokens=["a"],
+        eng_tokens=["a"],
+    )
 
 
 # --- engine mutants ---------------------------------------------------------------------------------------------------------------------
@@ -91,7 +132,11 @@ def test_relative_part_of_the_tolerance():
 
 from tests.support import zeroadapt_mutants as mutants  # noqa: E402
 
-_damage_scale, _damage_rope, _damage_norm = mutants.damage_scale, mutants.damage_rope, mutants.damage_norm
+_damage_scale, _damage_rope, _damage_norm = (
+    mutants.damage_scale,
+    mutants.damage_rope,
+    mutants.damage_norm,
+)
 
 
 def _run(damage):
@@ -119,9 +164,11 @@ def _run(damage):
 def test_the_cleanup_releases_memory_left_by_an_earlier_case():
     import mlx.core as mx
 
-    _LEFTOVER.append(mx.ones((1024, 1024, 16)))  # 64 MiB float32, kept alive by this module
+    # 64 MiB float32, kept alive by this module
+    _LEFTOVER.append(mx.ones((1024, 1024, 16)))
     mx.eval(_LEFTOVER[-1])
-    _LEFTOVER.clear()  # freed, but MLX keeps the buffer in its cache once the stream has finished with it
+    # freed, but MLX keeps the buffer in its cache once the stream has finished with it
+    _LEFTOVER.clear()
     mx.synchronize()
     cached = mx.get_cache_memory()
     assert cached >= 32 << 20, metal_numbers()
@@ -135,14 +182,20 @@ def test_the_clean_engine_passes_the_cell():
     print("clean engine:", why)
 
 
-@pytest.mark.parametrize("damage", [_damage_scale, _damage_rope, _damage_norm], ids=["scale-1pct", "rope-base", "dropped-norm"])
+@pytest.mark.parametrize(
+    "damage",
+    [_damage_scale, _damage_rope, _damage_norm],
+    ids=["scale-1pct", "rope-base", "dropped-norm"],
+)
 def test_each_mutant_fails_the_cell(damage):
     status, why = _run(damage)
     print("mutant:", status, why)
     assert status == "fail", (status, why)
 
 
-def test_a_half_precision_checkpoint_is_compared_in_a_float32_copy_with_the_tight_tolerance(tmp_path):
+def test_a_half_precision_checkpoint_is_compared_in_a_float32_copy_with_the_tight_tolerance(
+    tmp_path,
+):
     import json
 
     import mlx.core as mx
@@ -151,8 +204,16 @@ def test_a_half_precision_checkpoint_is_compared_in_a_float32_copy_with_the_tigh
 
     src = tmp_path / "m"
     src.mkdir()
-    (src / "config.json").write_text(json.dumps({"torch_dtype": "bfloat16", "text_config": {"dtype": "bfloat16"}}))
-    mx.save_safetensors(str(src / "model.safetensors"), {"a.weight": mx.ones((4, 4), dtype=mx.bfloat16), "n.weight": mx.ones((4,), dtype=mx.bfloat16)})
+    (src / "config.json").write_text(
+        json.dumps({"torch_dtype": "bfloat16", "text_config": {"dtype": "bfloat16"}})
+    )
+    mx.save_safetensors(
+        str(src / "model.safetensors"),
+        {
+            "a.weight": mx.ones((4, 4), dtype=mx.bfloat16),
+            "n.weight": mx.ones((4,), dtype=mx.bfloat16),
+        },
+    )
     copy = mutants.fp32_copy(src)
     assert copy is not None
     loaded = mx.load(str(copy / "model.safetensors"))
@@ -163,5 +224,7 @@ def test_a_half_precision_checkpoint_is_compared_in_a_float32_copy_with_the_tigh
     q = tmp_path / "q"
     q.mkdir()
     (q / "config.json").write_text("{}")
-    mx.save_safetensors(str(q / "model.safetensors"), {"a.weight": mx.zeros((4, 4), dtype=mx.uint32)})
+    mx.save_safetensors(
+        str(q / "model.safetensors"), {"a.weight": mx.zeros((4, 4), dtype=mx.uint32)}
+    )
     assert mutants.fp32_copy(q) is None

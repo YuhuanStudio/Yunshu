@@ -18,7 +18,9 @@ def _smoke(base, cand):
         stage_result=lambda name, fail, infra, nums: {"fail": fail, **nums},
     )
     stage = next(
-        c for c in vars(abstages).values() if isinstance(c, type) and hasattr(c, "stage_smoke")
+        c
+        for c in vars(abstages).values()
+        if isinstance(c, type) and hasattr(c, "stage_smoke")
     )
     return stage.stage_smoke(me)
 

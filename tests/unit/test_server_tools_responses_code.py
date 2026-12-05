@@ -38,11 +38,7 @@ from yunshu_gateway.server_tools.responses_loop import (
 from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 from yunshu_verify import paths as host
 
-_DEV = Path(
-    os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
-    )
-)
+_DEV = Path(os.environ.get("YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)))
 EVENT = TypeAdapter(ResponseStreamEvent)
 CI = {"type": "code_interpreter", "container": {"type": "auto"}}
 SH = {"type": "shell", "environment": {"type": "container_auto"}}

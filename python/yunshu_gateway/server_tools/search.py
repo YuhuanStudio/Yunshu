@@ -584,7 +584,12 @@ _SEARCH_CACHE_MAX = 128
 
 
 def _search_cache_probe() -> dict:
-    return {"entries": len(_search_cache), "max_entries": _SEARCH_CACHE_MAX, "bytes": None, "max_bytes": None}
+    return {
+        "entries": len(_search_cache),
+        "max_entries": _SEARCH_CACHE_MAX,
+        "bytes": None,
+        "max_bytes": None,
+    }
 
 
 register_host_structure("web_search_cache", _search_cache_probe)

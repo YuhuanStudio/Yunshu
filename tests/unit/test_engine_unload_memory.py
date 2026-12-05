@@ -34,7 +34,10 @@ def _active() -> int:
     return int(mx.get_active_memory())
 
 
-@pytest.mark.skipif(qwen_vocab_gguf() is None, reason="Qwen vocab GGUF absent: run `python -m tests.unit.cpu_models`")
+@pytest.mark.skipif(
+    qwen_vocab_gguf() is None,
+    reason="Qwen vocab GGUF absent: run `python -m tests.unit.cpu_models`",
+)
 def test_stop_returns_the_weights():
     from yunshu_engine.batch_runner import RunStats
     from yunshu_engine.engine import Engine
@@ -47,19 +50,30 @@ def test_stop_returns_the_weights():
         eng = Engine(str(path))
         await eng.start()
         ids = eng._tokenizer.encode("hello there, how are you today?")
-        list(eng._batch_runner.iter_tokens(ids, max_tokens=4, stats=RunStats(), allow_draft=False))
+        list(
+            eng._batch_runner.iter_tokens(
+                ids, max_tokens=4, stats=RunStats(), allow_draft=False
+            )
+        )
         loaded = _active()
         await eng.stop()
         del eng, ids
-        await asyncio.sleep(0.2)  # callbacks the loop still holds from the last request run on its next turns
+        # callbacks the loop still holds from the last request run on its next turns
+        await asyncio.sleep(0.2)
         return before, loaded, _active()
 
     results = [asyncio.run(cycle()) for _ in range(2)]
     for before, loaded, _after in results:
-        assert loaded - before > 20 << 20, "the tiny model did not show in active memory: the check measures nothing"
+        assert loaded - before > 20 << 20, (
+            "the tiny model did not show in active memory: the check measures nothing"
+        )
     first, second = results
     held = second[2] - second[0]
     if held > ALLOWANCE:
         report = census(min_mib=1)
-        pytest.fail(f"stop() left {held / 1e6:.1f} MB resident (loaded {(second[1] - second[0]) / 1e6:.1f} MB): {report}")
-    assert second[2] <= first[2] + ALLOWANCE, "a second load/unload cycle grew the resident memory"
+        pytest.fail(
+            f"stop() left {held / 1e6:.1f} MB resident (loaded {(second[1] - second[0]) / 1e6:.1f} MB): {report}"
+        )
+    assert second[2] <= first[2] + ALLOWANCE, (
+        "a second load/unload cycle grew the resident memory"
+    )

@@ -38,7 +38,9 @@ def test_available_bytes_matches_vm_stat():
         if min(before, after) - slack <= fast <= max(before, after) + slack:
             return
         misses.append((before, fast, after))
-    raise AssertionError(f"available_bytes never fell between two vm_stat reads: {misses}")
+    raise AssertionError(
+        f"available_bytes never fell between two vm_stat reads: {misses}"
+    )
 
 
 def test_read_host_does_not_spawn_a_process(monkeypatch):

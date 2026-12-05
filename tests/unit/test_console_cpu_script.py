@@ -45,11 +45,16 @@ def test_the_sampler_measures_a_busy_process_and_an_idle_one():
         stdout=subprocess.PIPE,
     )
     idle = subprocess.Popen(
-        [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(30)"],
+        [
+            sys.executable,
+            "-c",
+            "import time; print('ready', flush=True); time.sleep(30)",
+        ],
         stdout=subprocess.PIPE,
     )
     try:
-        for p in (busy, idle):  # readiness, bounded: both interpreters are up before sampling
+        # readiness, bounded: both interpreters are up before sampling
+        for p in (busy, idle):
             ready, _, _ = select.select([p.stdout], [], [], 60)
             assert ready and p.stdout.readline().strip() == b"ready"
         b = mod.sampler(busy.pid, 2 / 60, every=0.5)

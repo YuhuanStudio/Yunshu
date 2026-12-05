@@ -27,7 +27,9 @@ class _Exec:
 
 
 def _runner():
-    return BatchRunner(model=nn.Sequential(nn.Linear(8, 8)), processor=None, executor=_Exec())
+    return BatchRunner(
+        model=nn.Sequential(nn.Linear(8, 8)), processor=None, executor=_Exec()
+    )
 
 
 def _job(name):
@@ -43,20 +45,36 @@ def test_no_class_level_mutable_state_on_the_runner_or_the_driver():
             for k, v in vars(klass).items()
             if isinstance(v, list | dict | set) and not k.startswith("__")
         }
-        assert not shared, f"{cls.__name__}: class-level mutable state is shared by every instance: {shared}"
+        assert not shared, (
+            f"{cls.__name__}: class-level mutable state is shared by every instance: {shared}"
+        )
 
 
 def test_two_runners_share_no_loop_state():
     a, b = _runner(), _runner()
-    for attr in ("_lock", "_pending", "_driver_jobs", "_prefix_producers", "busy_meter", "driver_busy_meter", "_ledger_owners"):
+    for attr in (
+        "_lock",
+        "_pending",
+        "_driver_jobs",
+        "_prefix_producers",
+        "busy_meter",
+        "driver_busy_meter",
+        "_ledger_owners",
+    ):
         assert getattr(a, attr) is not getattr(b, attr), attr
-    assert a._executor is not b._executor and a._busy_token != b._busy_token and a._idle_owner != b._idle_owner
+    assert (
+        a._executor is not b._executor
+        and a._busy_token != b._busy_token
+        and a._idle_owner != b._idle_owner
+    )
 
 
 def test_work_failure_and_crash_on_one_runner_leave_the_other_alone():
     a, b = _runner(), _runner()
     emitted = []
-    a._emit = lambda job, item: emitted.append((job.name, item)) or setattr(job, "terminal", True)
+    a._emit = lambda job, item: (
+        emitted.append((job.name, item)) or setattr(job, "terminal", True)
+    )
     b._emit = lambda job, item: pytest.fail("runner b emitted for a's job")
     jb = _job("b")
     b._driver_jobs = {1: jb}
@@ -69,7 +87,12 @@ def test_work_failure_and_crash_on_one_runner_leave_the_other_alone():
     a.driver = SimpleNamespace(remove=lambda j: None)
     a._fail_all(RuntimeError("a is gone"))
     assert emitted == [("a", emitted[0][1])] and not a.busy()
-    assert b.busy() and b._driving is True and b._driver_jobs == {1: jb} and len(b._pending) == 1
+    assert (
+        b.busy()
+        and b._driving is True
+        and b._driver_jobs == {1: jb}
+        and len(b._pending) == 1
+    )
     # a slice that crashes outside its handler on a ends a's requests, not b's
     a._driver_jobs = {2: _job("a2")}
     a._driving = True
@@ -82,12 +105,23 @@ def test_work_failure_and_crash_on_one_runner_leave_the_other_alone():
 def test_each_runner_queues_its_own_slice_on_its_own_executor():
     a, b = _runner(), _runner()
     a._submit(_new_job())
-    assert len(a._executor.queue) == 1 and b._executor.queue == [] and b._driving is False and not b.busy()
+    assert (
+        len(a._executor.queue) == 1
+        and b._executor.queue == []
+        and b._driving is False
+        and not b.busy()
+    )
     b._submit(_new_job())
     assert len(b._executor.queue) == 1 and len(a._executor.queue) == 1
 
 
 def _new_job():
     return SimpleNamespace(
-        name="j", driver=None, terminal=False, priority=0, queued=0.0, last_service=0.0, stats=SimpleNamespace()
+        name="j",
+        driver=None,
+        terminal=False,
+        priority=0,
+        queued=0.0,
+        last_service=0.0,
+        stats=SimpleNamespace(),
     )

@@ -20,15 +20,30 @@ CELLS, PER_CELL = 4, 5
 def _fill(root, n):
     store = ResultStore(root)
     db = store.db
-    db.executemany("INSERT INTO runs (run_id, tier, started) VALUES (?,?,?)", [(f"r{i:05d}", "ab", float(i)) for i in range(n)])
-    db.executemany("INSERT INTO sessions (session_id, run_id) VALUES (?,?)", [(f"s{i:05d}", f"r{i:05d}") for i in range(n)])
+    db.executemany(
+        "INSERT INTO runs (run_id, tier, started) VALUES (?,?,?)",
+        [(f"r{i:05d}", "ab", float(i)) for i in range(n)],
+    )
+    db.executemany(
+        "INSERT INTO sessions (session_id, run_id) VALUES (?,?)",
+        [(f"s{i:05d}", f"r{i:05d}") for i in range(n)],
+    )
     db.executemany(
         "INSERT INTO cells (run_id, cell_id, model, variant, status) VALUES (?,?,?,?,?)",
-        [(f"r{i:05d}", f"c{c}", "m", "v", "PASS") for i in range(n) for c in range(CELLS)],
+        [
+            (f"r{i:05d}", f"c{c}", "m", "v", "PASS")
+            for i in range(n)
+            for c in range(CELLS)
+        ],
     )
     db.executemany(
         "INSERT INTO metrics (run_id, cell_id, name, value, kind) VALUES (?,?,?,?,?)",
-        [(f"r{i:05d}", f"c{c}", f"x{k}", float(i), "speed") for i in range(n) for c in range(CELLS) for k in range(PER_CELL)],
+        [
+            (f"r{i:05d}", f"c{c}", f"x{k}", float(i), "speed")
+            for i in range(n)
+            for c in range(CELLS)
+            for k in range(PER_CELL)
+        ],
     )
     db.commit()
     store.close()
@@ -47,10 +62,13 @@ def test_lookups_do_not_scan_every_metric(tmp_path, n):
     _fill(tmp_path, n)
     db = sqlite3.connect(tmp_path / "index.sqlite")
     mid = f"r{n // 2:05d}"
-    by_run = _steps(db, "SELECT * FROM metrics WHERE run_id=? AND cell_id LIKE 'c%'", mid)
+    by_run = _steps(
+        db, "SELECT * FROM metrics WHERE run_id=? AND cell_id LIKE 'c%'", mid
+    )
     by_cell = _steps(db, "SELECT * FROM metrics WHERE cell_id=? AND name=?", "c1", "x1")
     sessions = _steps(db, "SELECT * FROM sessions WHERE run_id=?", mid)
-    assert by_run <= 20 * CELLS * PER_CELL + 200  # old: one step per stored metric row, n * 20 and up
+    # old: one step per stored metric row, n * 20 and up
+    assert by_run <= 20 * CELLS * PER_CELL + 200
     assert by_cell <= 20 * n + 200 and sessions <= 200  # the cell's own rows (n) only
 
 
@@ -72,5 +90,7 @@ def test_trends_loads_only_the_newest_points_of_each_series(tmp_path, monkeypatc
     monkeypatch.setattr(admin_qa, "_rows", counting)
     data = TestClient(app).get("/v1/yunshu/qa/trends?limit=10").json()["data"]
     assert len(data) == CELLS * PER_CELL and all(len(s["points"]) == 10 for s in data)
-    assert data[0]["points"][-1]["run_id"] == f"r{n - 1:05d}"  # oldest first, the newest last
-    assert loaded[0] <= CELLS * PER_CELL * 10  # old: every metric row of every run (n * 20)
+    # oldest first, the newest last
+    assert data[0]["points"][-1]["run_id"] == f"r{n - 1:05d}"
+    # old: every metric row of every run (n * 20)
+    assert loaded[0] <= CELLS * PER_CELL * 10

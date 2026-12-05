@@ -292,7 +292,8 @@ def test_another_hosts_busy_flag_defers_the_idle_return():
 
 def test_a_host_with_its_own_estimator_reports_committed_bytes_to_every_other_host():
     ledger = _ledger(avail_gib=20.0, free_gib=20.0)
-    ledger.admission().reserve = int(6.4 * GIB)  # the default reserve depends on the machine
+    # the default reserve depends on the machine
+    ledger.admission().reserve = int(6.4 * GIB)
     live = {"n": 14 * GIB}
     ledger.register_committed_source("llm:m", lambda: live["n"])
     assert ledger.committed_bytes() == 14 * GIB
@@ -318,7 +319,8 @@ def test_judge_counts_a_refusal_for_the_llm_gate_and_for_the_ledger_alike():
     ledger = _ledger(free_gib=4.0)
     assert ledger.judge(20 * GIB, 0, False).refuse
     assert ledger.refusals == 1
-    gate = ledger.admission()  # any HostAdmission-shaped host goes through the same call
+    # any HostAdmission-shaped host goes through the same call
+    gate = ledger.admission()
     assert ledger.judge(20 * GIB, 0, False, host=gate).refuse
     assert ledger.refusals == 2
     assert ledger.judge(1 * GIB, 0, False).admit and ledger.refusals == 2
@@ -329,7 +331,9 @@ def test_pressure_refusal_only_with_running_requests_and_over_threshold(monkeypa
 
     ledger = _ledger(active=96 * GIB)  # 96% of the 100 GiB working set
     monkeypatch.setattr(
-        settings, "get", lambda k, *a, **kw: 0.95 if k == "YUNSHU_MEMORY_PRESSURE_REJECT" else None
+        settings,
+        "get",
+        lambda k, *a, **kw: 0.95 if k == "YUNSHU_MEMORY_PRESSURE_REJECT" else None,
     )
     assert ledger.pressure_refusal(0) is None  # an idle server never refuses
     assert ledger.pressure_refusal(2) == pytest.approx(0.96)
@@ -377,7 +381,9 @@ def test_driver_jobs_snapshot_survives_a_mutating_mlx_thread():
         i = 0
         while not stop.is_set():
             r._driver_jobs[i] = SimpleNamespace(
-                terminal=False, mem_est=0, stats=SimpleNamespace(cached_tokens=0, prefill_done=0, generated=0)
+                terminal=False,
+                mem_est=0,
+                stats=SimpleNamespace(cached_tokens=0, prefill_done=0, generated=0),
             )
             r._driver_jobs.pop(i - 50, None)
             i += 1
@@ -410,8 +416,10 @@ async def test_a_non_llm_hold_ends_in_a_retryable_refusal_and_is_counted_once():
     ledger = _ledger(avail_gib=20.0, free_gib=20.0)
     ledger.admission().reserve = int(6.4 * GIB)
     ledger.HOLD_MAX_S = 0.2
-    ledger.register_committed_source("llm:m", lambda: 14 * GIB)  # running rows still growing into the room
-    ledger.add_busy_source(lambda: True)  # something is running, so a hold, never an idle refusal
+    # running rows still growing into the room
+    ledger.register_committed_source("llm:m", lambda: 14 * GIB)
+    # something is running, so a hold, never an idle refusal
+    ledger.add_busy_source(lambda: True)
     with pytest.raises(MemoryBusyError) as e:
         async with ledger.request("img", 6 * GIB):
             raise AssertionError("must not run")
@@ -443,4 +451,3 @@ def test_a_busy_refusal_is_a_503_with_retry_after():
     assert r.json()["error"]["code"] == "memory_busy"
     info = classify(MemoryBusyError("held", 5))
     assert (info.status, info.retryable, info.kind) == (503, True, "memory_busy")
-

@@ -157,7 +157,9 @@ def test_a_failing_prompt_size_guard_is_counted_not_silent(monkeypatch):
         raise RuntimeError("tokenizer broke")
 
     monkeypatch.setattr(token_budget, "count_prompt_tokens_async", boom)
-    before = fallbacks.counts().get("prompt_size_validation_skipped", {}).get("count", 0)
+    before = (
+        fallbacks.counts().get("prompt_size_validation_skipped", {}).get("count", 0)
+    )
     req = SimpleNamespace(tools=None, truncation="disabled", model="m")
     asyncio.run(fit_prompt(req, [{"role": "user", "content": "x"}], SimpleNamespace()))
     assert fallbacks.counts()["prompt_size_validation_skipped"]["count"] == before + 1

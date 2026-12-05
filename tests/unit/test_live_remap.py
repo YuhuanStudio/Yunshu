@@ -14,7 +14,8 @@ def test_a_type_only_mlx_vlm_renames_resolves_to_its_package():
 
     assert engine_kind.remap("cohere2_vision") == "aya_vision"
     importlib.import_module(f"mlx_vlm.models.{engine_kind.remap('cohere2_vision')}")
-    assert "cohere2_vision" not in engine_kind.MODEL_TYPE_REMAP  # the copy never knew it
+    # the copy never knew it
+    assert "cohere2_vision" not in engine_kind.MODEL_TYPE_REMAP
 
 
 def test_the_copied_table_still_answers_and_unknown_types_pass_through():

@@ -70,6 +70,8 @@ def test_routed_cost_scales_only_the_expert_dispatches():
     assert f == pytest.approx(20 / 512)
     r = cost.routed_cost(names, ls, f)
     assert r["expert_bytes"] == 1_000_000_000 and r["routed_bytes"] == int(1e9 * f)
-    assert r["bytes"] == int(1e9 * f) + 100_000_000  # the dense dispatch keeps its bytes
+    # the dense dispatch keeps its bytes
+    assert r["bytes"] == int(1e9 * f) + 100_000_000
     assert r["predicted_us"] < cost.round_cost(names, ls)["predicted_us"]
-    assert cost.routed_fraction(8, 2, 8) == 1.0 and cost.routed_fraction(0, 2, 1) == 1.0  # capped at all; unknown shape = no scaling
+    # capped at all; unknown shape = no scaling
+    assert cost.routed_fraction(8, 2, 8) == 1.0 and cost.routed_fraction(0, 2, 1) == 1.0

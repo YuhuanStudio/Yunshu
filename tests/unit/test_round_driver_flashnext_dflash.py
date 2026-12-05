@@ -226,7 +226,9 @@ def test_a_sampled_or_guided_row_never_takes_a_copy_chain():
     )
 
 
-def test_every_flash_next_dflash_round_reaches_the_gpu_window_and_the_stage_profile(tiny, dflash, monkeypatch):
+def test_every_flash_next_dflash_round_reaches_the_gpu_window_and_the_stage_profile(
+    tiny, dflash, monkeypatch
+):
     """The round_profile suite reads the GPU window timeline and the stage census from the decode rounds; the Flash-Next DFlash batch overrode
     ``_step_rows`` without the hooks the Qwen3.5 batch has, so its profile runs found no evidence."""
     from yunshu_engine import gpu_window
@@ -236,9 +238,18 @@ def test_every_flash_next_dflash_round_reaches_the_gpu_window_and_the_stage_prof
     monkeypatch.setattr(gpu_window, "tick", lambda **kw: ticks.append(1))
     monkeypatch.setattr(gpu_window, "mark", marks.append)
     real_begin = RoundProfile.begin
-    monkeypatch.setattr(RoundProfile, "begin", lambda self: begins.append(1) or real_begin(self))
+    monkeypatch.setattr(
+        RoundProfile, "begin", lambda self: begins.append(1) or real_begin(self)
+    )
     lm, _ = tiny
     _, driver = run_dflash(lm, dflash, [PROMPTS[0]], max_tokens=12)
     assert driver.steps > 0 and len(ticks) >= 5 and len(begins) >= 5
     # the suite accepts a timeline only when idle time is charged to a "dflash." segment: ticks alone name only "tick"
-    assert {"dflash.plan", "dflash.prebuild", "dflash.verify", "dflash.readback", "dflash.tree_commit", "dflash.return"} <= set(marks)
+    assert {
+        "dflash.plan",
+        "dflash.prebuild",
+        "dflash.verify",
+        "dflash.readback",
+        "dflash.tree_commit",
+        "dflash.return",
+    } <= set(marks)

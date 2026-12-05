@@ -70,7 +70,8 @@ def test_unsupported_equals_the_plan_reason_when_the_plan_is_unsupported():
     assert dense.unsupported(lm) is None
     assert build_plan(lm).unsupported == ""
     layer = lm.model.layers[0]
-    del layer.mlp.gate_proj  # not SwiGLU any more (and without up_proj, not a plain up / down MLP either)
+    # not SwiGLU any more (and without up_proj, not a plain up / down MLP either)
+    del layer.mlp.gate_proj
     del layer.mlp.up_proj
     reason = build_plan(lm).unsupported
     assert reason

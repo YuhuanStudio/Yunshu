@@ -19,7 +19,8 @@ from typing import Any
 
 from .allocate import WindowCost, window_depth
 
-LAST_HIDDEN = -1  # a ``taps`` entry: the target's last-layer output after its final norm (not a layer index)
+# a ``taps`` entry: the target's last-layer output after its final norm (not a layer index)
+LAST_HIDDEN = -1
 MAX_DRAFT = 5  # drafts per window (the text engine's k)
 MAX_COOL = 8
 WARM_STEPS = 3  # plain steps first: they measure what one token costs on this row
@@ -76,12 +77,15 @@ class NgramDrafter:
 
     name = "n-gram"  # log label of the row
     mode = "ngram"  # spec_mode of the row
-    needs_hidden = False  # True: the driver hands this drafter the target's hidden state (``carry``)
+    # True: the driver hands this drafter the target's hidden state (``carry``)
+    needs_hidden = False
     needs_target_cache = False
-    lone_only = False  # True: drafts only while its row decodes alone (reads the whole batch's state)
+    # True: drafts only while its row decodes alone (reads the whole batch's state)
+    lone_only = False
     taps: tuple[
         int, ...
-    ] = ()  # target layers whose hiddens the drafter reads (``absorb`` of kept positions); ``(LAST_HIDDEN,)``: the final normed hidden
+        # target layers whose hiddens the drafter reads (``absorb`` of kept positions); ``(LAST_HIDDEN,)``: the final normed hidden
+    ] = ()
     window = 128  # prompt positions of context a block drafter keeps (its ring size)
 
     def absorb(self, hidden: Any) -> None:
@@ -104,7 +108,8 @@ class NgramDrafter:
             RATE_PRIOR
         ] * 16  # chance a draft at depth j lands given every earlier one did
         self.depth: int | None = None  # drafts of the last window (hysteresis anchor)
-        self.probe = False  # the last verdict was "no depth pays": one depth-1 window after the cool-down
+        # the last verdict was "no depth pays": one depth-1 window after the cool-down
+        self.probe = False
 
     def propose(self, context: list[int], room: int) -> list[int]:
         """Up to ``room`` draft tokens after ``context[-1]``, cut to the depth that pays; empty while cooling."""
@@ -148,7 +153,9 @@ class NgramDrafter:
 
     def cost_report(self) -> str:
         """This row's measured ms of a whole decode step (proposal + verify) by window length: ``1:28.1 2:47.0``."""
-        return " ".join(f"{k}:{v:.1f}" for k, v in sorted(self.cost.points.items())) or "-"
+        return (
+            " ".join(f"{k}:{v:.1f}" for k, v in sorted(self.cost.points.items())) or "-"
+        )
 
     def observe(self, drafted: int, landed: int) -> None:
         if not drafted:

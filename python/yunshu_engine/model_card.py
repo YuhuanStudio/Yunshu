@@ -214,8 +214,10 @@ def normalize_effort(effort: str, levels: list[str]) -> str:
 
 # How a template reads an absent ``enable_thinking``: each spelling decides what the default is.
 _ON_BY_DEFAULT = (
-    r"enable_thinking\s+is\s+undefined\s+or\s+enable_thinking\s+is\s+true",  # Qwen3.8: unless disabled
-    r"enable_thinking\s+is\s+defined\s+and\s+enable_thinking\s+is\s+false",  # Qwen3.5-9B: closed only when asked
+    # Qwen3.8: unless disabled
+    r"enable_thinking\s+is\s+undefined\s+or\s+enable_thinking\s+is\s+true",
+    # Qwen3.5-9B: closed only when asked
+    r"enable_thinking\s+is\s+defined\s+and\s+enable_thinking\s+is\s+false",
 )
 
 
@@ -238,7 +240,8 @@ def _reasoning(template: str, text_cfg: dict, config: dict) -> dict:
     elif thinks and re.search(
         r"add_generation_prompt\s*-?%\}.{0,200}?['\"]<think>['\"]", template, re.S
     ):
-        default_on = True  # no toggle: the generation prompt itself opens the thinking (GLM), so it is always on
+        # no toggle: the generation prompt itself opens the thinking (GLM), so it is always on
+        default_on = True
     if not thinks and not levels:
         return {"supported": False}
     out: dict[str, Any] = {
@@ -377,9 +380,11 @@ def quantization_info(config: dict, model_path: Path | None = None) -> dict | No
 class ModelCard:
     id: str
     display_name: str
-    kind: str  # chat | vlm | omni | embedding | reranker | asr | tts | sts | image | ocr | video
+    # chat | vlm | omni | embedding | reranker | asr | tts | sts | image | ocr | video
+    kind: str
     family: str | None = None  # config model_type (text model_type for nested configs)
-    developer: str | None = None  # "Google" (model_identity: config model_type table, catalog override)
+    # "Google" (model_identity: config model_type table, catalog override)
+    developer: str | None = None
     family_name: str | None = None  # "Gemma"
     architecture: str | None = None
     parameters: int | None = None
@@ -477,7 +482,8 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
     if kind in ("chat", "vlm") and engine_kind.is_omni_config(config):
         kind = "omni"
     if kind == "vlm" and not _has_vision(config):
-        kind = "chat"  # served by the VLM engine, but the checkpoint has no vision tower: no image input to claim
+        # served by the VLM engine, but the checkpoint has no vision tower: no image input to claim
+        kind = "chat"
     return kind
 
 
@@ -576,7 +582,7 @@ def _context(kind: str, config: dict, text_cfg: dict) -> dict:
     from . import context_limit
 
     hit = context_limit.from_config(config)
-    length, source = (hit if hit else (None, None))
+    length, source = hit if hit else (None, None)
     rope = text_cfg.get("rope_scaling") or text_cfg.get("rope_parameters") or {}
     native = length
     if isinstance(rope, dict):
@@ -659,9 +665,17 @@ def _support(kind: str, model_path: Path, config: dict) -> dict:
     except Exception:
         family, text = None, {}
     if family is not None and family.is_first_tier(text):
-        return {"tier": "first_tier", "family": family.name, "label": "First tier: tuned and measured"}
+        return {
+            "tier": "first_tier",
+            "family": family.name,
+            "label": "First tier: tuned and measured",
+        }
     if family is not None:
-        return {"tier": "tuned_family", "family": family.name, "label": f"Tuned {family.name} family"}
+        return {
+            "tier": "tuned_family",
+            "family": family.name,
+            "label": f"Tuned {family.name} family",
+        }
     if kind == "chat":
         return {"tier": "generic_text", "label": "Generic text (mlx-lm)"}
     return {"tier": "generic_vision", "label": "Generic vision-language (mlx-vlm)"}
@@ -671,13 +685,17 @@ def _serving(engine: Any) -> dict:
     """What a loaded engine really runs: the round-driver layer, whether a drafter is attached (the runner's
     ``draft_kind`` alone names a default even with none), and the expert-streaming share when the experts stream."""
     runner = getattr(engine, "_batch_runner", None)
-    layer = getattr(getattr(getattr(runner, "driver", None), "layer", None), "name", None)
+    layer = getattr(
+        getattr(getattr(runner, "driver", None), "layer", None), "name", None
+    )
     drafter = getattr(runner, "drafter", None)
     out: dict = {
         "layer": layer,
         "drafter": {
             "in_use": drafter is not None,
-            "kind": getattr(runner, "draft_kind", None) if drafter is not None else None,
+            "kind": getattr(runner, "draft_kind", None)
+            if drafter is not None
+            else None,
         },
     }
     arenas = getattr(engine, "_estream_arenas", None)
@@ -796,7 +814,9 @@ def _identity(model_id: str, family: str | None, model_path: Path | str | None) 
     return identity(model_id, family, model_path)
 
 
-def _identity_fields(model_id: str, family: str | None, model_path: Path | str | None) -> dict:
+def _identity_fields(
+    model_id: str, family: str | None, model_path: Path | str | None
+) -> dict:
     ident = _identity(model_id, family, model_path)
     return {
         "display_name": ident["display_name"],
@@ -900,10 +920,20 @@ def _apply_chat_profile(card: ModelCard, engine: Any) -> None:
             effort_field="reasoning_effort",
             budget_field="thinking_budget",
             output_field="reasoning_content",
-            effort_aliases={a: normalize_effort(a, levels) for a in ("minimal", "high") if normalize_effort(a, levels) in levels},
+            effort_aliases={
+                a: normalize_effort(a, levels)
+                for a in ("minimal", "high")
+                if normalize_effort(a, levels) in levels
+            },
         )
     if profile.reasoning_open and not reasoning.get("supported"):
-        reasoning.update(supported=True, toggle=profile.thinking_switch, default_enabled=profile.thinking_default, budget_field="thinking_budget", output_field="reasoning_content")
+        reasoning.update(
+            supported=True,
+            toggle=profile.thinking_switch,
+            default_enabled=profile.thinking_default,
+            budget_field="thinking_budget",
+            output_field="reasoning_content",
+        )
     _claim_default_reasoning(reasoning, profile)
 
 
@@ -913,12 +943,22 @@ _EFFORT_OFF = ("", "none", "off", "false", "disabled")
 def _claim_default_reasoning(reasoning: dict, profile: Any) -> None:
     """A template with no enable flag whose generation prompt reasons by itself (it pre-opens the block, or it states a reasoning effort and
     the model opens its own block: Inkling-2) reasons on an empty request; the card says so instead of leaving ``default_enabled`` unclaimed."""
-    if not reasoning.get("supported") or reasoning.get("default_enabled") is not None or reasoning.get("toggle"):
+    if (
+        not reasoning.get("supported")
+        or reasoning.get("default_enabled") is not None
+        or reasoning.get("toggle")
+    ):
         return
     if profile.thinking_switch:
         return
-    effort = str(reasoning.get("default_effort") or profile.effort_default or "").lower()
-    if profile.prompt_preopens or (profile.reasoning_open and reasoning.get("effort_levels") and effort not in _EFFORT_OFF):
+    effort = str(
+        reasoning.get("default_effort") or profile.effort_default or ""
+    ).lower()
+    if profile.prompt_preopens or (
+        profile.reasoning_open
+        and reasoning.get("effort_levels")
+        and effort not in _EFFORT_OFF
+    ):
         reasoning["default_enabled"] = True
 
 
@@ -1037,7 +1077,9 @@ def _hub_snapshot(repo: str, hub_cache: Path | None) -> Path | None:
             if (os.environ.get("HF_HUB_CACHE") or home)
             else Path.home() / ".cache" / "huggingface" / "hub"
         )
-    snaps = sorted((hub_cache / ("models--" + repo.replace("/", "--")) / "snapshots").glob("*"))
+    snaps = sorted(
+        (hub_cache / ("models--" + repo.replace("/", "--")) / "snapshots").glob("*")
+    )
     return snaps[-1] if snaps else None
 
 
@@ -1059,7 +1101,11 @@ def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | Non
             snap = _hub_snapshot(repo, hub_cache)
             upstream = _read_readme(snap) if snap else None
             if upstream:
-                candidates = [p for p in _readme_paragraphs(upstream)[1] if not _is_conversion_note(p)]
+                candidates = [
+                    p
+                    for p in _readme_paragraphs(upstream)[1]
+                    if not _is_conversion_note(p)
+                ]
                 if candidates:
                     break
     if not candidates:

@@ -237,7 +237,10 @@ def test_a_missing_cache_hit_fails_when_the_card_claims_a_cache():
 
 def test_kv_quant_is_a_separate_labelled_cell():
     out = run(
-        env={"YUNSHU_KV_PRECISION": "int8"}, mode="chains", depths=[2], chains_per_depth=1
+        env={"YUNSHU_KV_PRECISION": "int8"},
+        mode="chains",
+        depths=[2],
+        chains_per_depth=1,
     )
     assert out.evidence["kv_quant"] == "8" and all(
         "@kv8" in m["name"] for m in out.metrics

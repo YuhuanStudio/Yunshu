@@ -14,14 +14,18 @@ def _embedding(group_size: int):
     emb = nn.QuantizedEmbedding(256, 256, group_size=group_size, bits=4)
     w = (mx.random.normal((256, 256)) * 0.2).astype(mx.bfloat16)
     emb.weight, emb.scales, emb.biases = mx.quantize(w, group_size=group_size, bits=4)
-    emb.scales, emb.biases = emb.scales.astype(mx.bfloat16), emb.biases.astype(mx.bfloat16)
+    emb.scales, emb.biases = (
+        emb.scales.astype(mx.bfloat16),
+        emb.biases.astype(mx.bfloat16),
+    )
     mx.eval(emb.parameters())
     return emb
 
 
 @pytest.mark.parametrize("group_size", [64, 128])
 def test_lane_head_equals_the_converted_linear(monkeypatch, group_size):
-    monkeypatch.setattr(linear, "eligible", lambda module: True)  # the kernel self-test is a GPU fact, not this test's subject
+    # the kernel self-test is a GPU fact, not this test's subject
+    monkeypatch.setattr(linear, "eligible", lambda module: True)
     emb = _embedding(group_size)
     head = linear.lane_head(emb)
     ref = linear.LaneLinear.from_quantized(linear.embedding_as_linear(emb))

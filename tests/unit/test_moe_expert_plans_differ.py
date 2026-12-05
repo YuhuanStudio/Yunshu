@@ -15,8 +15,11 @@ def test_qwen35_gather_reads_given_indices_and_never_picks():
     for path in GATHERS:
         text = path.read_text()
         assert "simd_topk" not in text, path
-        assert "def fused_switch" not in text, path  # deleted: no caller; the verify experts are gather_qmv's callers only
-        assert '"rhs"' in text and "def gather_qmv(linear, x: mx.array, rhs" in text, path
+        # deleted: no caller; the verify experts are gather_qmv's callers only
+        assert "def fused_switch" not in text, path
+        assert '"rhs"' in text and "def gather_qmv(linear, x: mx.array, rhs" in text, (
+            path
+        )
 
 
 def _fn_source(name: str) -> str:

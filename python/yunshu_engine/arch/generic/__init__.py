@@ -10,7 +10,9 @@ MANIFEST: dict[F, Support] = {
     F.SPEC_NGRAM: yes(
         "n-gram, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters"
     ),
-    F.COPY_DRAFT: yes("model-free n-gram rows (opt-in speculation), one upstream window"),
+    F.COPY_DRAFT: yes(
+        "model-free n-gram rows (opt-in speculation), one upstream window"
+    ),
     F.KV_INT8: yes(
         "int8 rows dequantize through DequantKVCache for the upstream forward"
     ),

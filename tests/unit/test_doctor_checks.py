@@ -117,7 +117,9 @@ def test_cache_integrity_check_points_at_gc(tmp_path, monkeypatch):
     bad = tmp_path / "ns" / ("shard_" + "a" * 32 + ".safetensors")
     bad.parent.mkdir()
     bad.write_bytes(b"\x01")
-    monkeypatch.setattr(cache_report, "cache_targets", lambda: [("apc", tmp_path, None)])
+    monkeypatch.setattr(
+        cache_report, "cache_targets", lambda: [("apc", tmp_path, None)]
+    )
     (c,) = doctor.check_cache_integrity()
     assert c.status == "warn" and "yunshu cache gc --apply" in c.fix
     bad.unlink()

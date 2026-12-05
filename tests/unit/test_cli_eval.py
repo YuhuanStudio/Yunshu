@@ -114,11 +114,7 @@ def test_humaneval_runs_the_items_tests_in_the_sandbox(served, monkeypatch):
     import os
     from pathlib import Path
 
-    dev = Path(
-        os.environ.get(
-            "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
-        )
-    )
+    dev = Path(os.environ.get("YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)))
     if (dev / "srt").exists():
         monkeypatch.setenv("PATH", f"{dev}:/opt/homebrew/bin:" + os.environ["PATH"])
     from yunshu_gateway.sandbox.srt import find_srt

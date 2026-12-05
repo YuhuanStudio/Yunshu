@@ -11,9 +11,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-BW_GBPS = 540.0  # sustained device bandwidth of an M5 Max class machine (the roofline slope; only ratios of rounds are used)
+# sustained device bandwidth of an M5 Max class machine (the roofline slope; only ratios of rounds are used)
+BW_GBPS = 540.0
 FLOOR_US = 3.0  # a dispatch is never faster than its launch / tail
-MOVES_PCT = 1.0  # a predicted change of the round at or over this moves the decision to wall-clock pairs
+# a predicted change of the round at or over this moves the decision to wall-clock pairs
+MOVES_PCT = 1.0
 
 
 @dataclass(frozen=True)
@@ -75,7 +77,13 @@ def round_cost(
 
 # Kernels that read the stacked expert weights of a MoE layer: their bound range is the whole [n_experts, ...] tensor, while a round reads only
 # the experts its rows route to. (Report only: the A/B delta in ``round_cost`` is unchanged, both trees bind the same ranges.)
-EXPERT_KERNELS = ("expert_gateup", "expert_down", "moe_verify_gather", "gather_qmm", "gather_mm")
+EXPERT_KERNELS = (
+    "expert_gateup",
+    "expert_down",
+    "moe_verify_gather",
+    "gather_qmm",
+    "gather_mm",
+)
 
 
 def routed_fraction(n_experts: int, top_k: int, rows: int) -> float:
@@ -85,11 +93,19 @@ def routed_fraction(n_experts: int, top_k: int, rows: int) -> float:
     return min(1.0, rows * top_k / n_experts)
 
 
-def routed_cost(names: list[str], lines: list[Line], fraction: float, bw_gbps: float = BW_GBPS, floor_us: float = FLOOR_US) -> dict:
+def routed_cost(
+    names: list[str],
+    lines: list[Line],
+    fraction: float,
+    bw_gbps: float = BW_GBPS,
+    floor_us: float = FLOOR_US,
+) -> dict:
     """{expert_bytes, routed_bytes, bytes, predicted_us}: ``round_cost`` with the bound bytes of every expert-weight dispatch scaled to the
     routed ``fraction`` (``bytes`` and ``predicted_us`` are the routed totals; ``expert_bytes`` is what the unscaled bound range counted)."""
     if len(names) != len(lines):
-        raise ValueError(f"{len(names)} dispatches but {len(lines)} byte lines: the two dumps are not of the same capture")
+        raise ValueError(
+            f"{len(names)} dispatches but {len(lines)} byte lines: the two dumps are not of the same capture"
+        )
     expert = 0
     total = 0
     us_total = 0.0
@@ -100,7 +116,12 @@ def routed_cost(names: list[str], lines: list[Line], fraction: float, bw_gbps: f
             b = int(b * fraction)
         total += b
         us_total += max(b / (bw_gbps * 1e3), floor_us)
-    return {"expert_bytes": expert, "routed_bytes": int(expert * fraction), "bytes": total, "predicted_us": round(us_total, 1)}
+    return {
+        "expert_bytes": expert,
+        "routed_bytes": int(expert * fraction),
+        "bytes": total,
+        "predicted_us": round(us_total, 1),
+    }
 
 
 def compare_costs(base: dict, cand: dict, names_changed: bool) -> dict:

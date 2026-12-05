@@ -17,14 +17,24 @@ from tests.support import zeroadapt_census as census  # noqa: E402
 
 PASSING = [
     line.strip()
-    for line in (Path(__file__).resolve().parents[1] / "fixtures" / "zeroadapt_census_pass.txt").read_text().splitlines()
+    for line in (
+        Path(__file__).resolve().parents[1] / "fixtures" / "zeroadapt_census_pass.txt"
+    )
+    .read_text()
+    .splitlines()
     if line.strip() and not line.startswith("#")
 ]
 
 
 REFERENCE_OPEN = [
     line.strip()
-    for line in (Path(__file__).resolve().parents[1] / "fixtures" / "zeroadapt_census_reference_open.txt").read_text().splitlines()
+    for line in (
+        Path(__file__).resolve().parents[1]
+        / "fixtures"
+        / "zeroadapt_census_reference_open.txt"
+    )
+    .read_text()
+    .splitlines()
     if line.strip() and not line.startswith("#")
 ]
 
@@ -36,7 +46,19 @@ def test_the_passing_list_names_installed_architectures():
 
 
 def test_the_cells_are_the_documented_ones():
-    assert census.CELLS == ("load", "chat", "stream", "tool", "apc", "validator", "concurrent", "reference", "no_dropped", "speed_vs_stock", "no5xx")
+    assert census.CELLS == (
+        "load",
+        "chat",
+        "stream",
+        "tool",
+        "apc",
+        "validator",
+        "concurrent",
+        "reference",
+        "no_dropped",
+        "speed_vs_stock",
+        "no5xx",
+    )
 
 
 @pytest.mark.skipif(
@@ -52,7 +74,9 @@ def test_every_listed_architecture_passes_every_cell_with_no_family_entry():
         if verdict.get("status") != "pass":
             failed[model_type] = {
                 "status": verdict.get("status"),
-                "cells": {k: v for k, v in verdict.get("cells", {}).items() if v[0] == "fail"},
+                "cells": {
+                    k: v for k, v in verdict.get("cells", {}).items() if v[0] == "fail"
+                },
                 "msg": verdict.get("msg"),
             }
     assert not failed, failed
@@ -71,12 +95,23 @@ def test_open_reference_findings_fail_only_the_reference_cell():
         verdict = census.isolated(model_type)
         failed = {k for k, v in verdict.get("cells", {}).items() if v[0] == "fail"}
         if failed != {"reference"}:
-            wrong[model_type] = {"status": verdict.get("status"), "failed": sorted(failed), "msg": verdict.get("msg")}
+            wrong[model_type] = {
+                "status": verdict.get("status"),
+                "failed": sorted(failed),
+                "msg": verdict.get("msg"),
+            }
     assert not wrong, wrong
 
 
 # packages that are not autoregressive language models: refused at load with a reason (or routed to the modality engine that owns them)
-NON_LANGUAGE = ["diffusion_gemma", "llada2_moe", "embedding_gemma2", "rfdetr", "rt_detr_v2", "sam3d_body"]
+NON_LANGUAGE = [
+    "diffusion_gemma",
+    "llada2_moe",
+    "embedding_gemma2",
+    "rfdetr",
+    "rt_detr_v2",
+    "sam3d_body",
+]
 
 
 @pytest.mark.skipif(
@@ -94,7 +129,11 @@ def test_non_language_packages_refuse_at_load_or_route():
         [sys.executable, "-m", "tests.support.zeroadapt_census", "--nonlm", *NON_LANGUAGE],
         capture_output=True, text=True, timeout=1500, cwd=repo,
     )  # fmt: skip
-    verdicts = {line.split(" ", 2)[1]: json.loads(line.split(" ", 2)[2]) for line in run.stdout.splitlines() if line.startswith("NONLM ")}
+    verdicts = {
+        line.split(" ", 2)[1]: json.loads(line.split(" ", 2)[2])
+        for line in run.stdout.splitlines()
+        if line.startswith("NONLM ")
+    }
     bad = {t: v for t, v in verdicts.items() if v["status"] != "pass"}
     assert set(verdicts) == set(NON_LANGUAGE) and not bad, (verdicts, run.stderr[-300:])
 
@@ -125,7 +164,11 @@ def test_every_image_family_passes_every_image_cell():
         [sys.executable, "-m", "tests.support.zeroadapt_image_census", *IMAGE_FAMILIES],
         capture_output=True, text=True, timeout=2800, cwd=repo,
     )  # fmt: skip
-    verdicts = {line.split(" ", 2)[1]: json.loads(line.split(" ", 2)[2]) for line in run.stdout.splitlines() if line.startswith("IMAGE ")}
+    verdicts = {
+        line.split(" ", 2)[1]: json.loads(line.split(" ", 2)[2])
+        for line in run.stdout.splitlines()
+        if line.startswith("IMAGE ")
+    }
     bad = {t: v for t, v in verdicts.items() if v["status"] != "pass"}
     assert set(verdicts) == set(IMAGE_FAMILIES) and not bad, (bad, run.stderr[-300:])
 
@@ -135,6 +178,23 @@ def test_a_fused_switch_gate_up_is_saved_in_the_text_librarys_layout():
     from tests.support.zeroadapt_census import unfuse_switch_gate_up
 
     fused = mx.arange(2 * 6 * 3, dtype=mx.float32).reshape(2, 6, 3)
-    out = unfuse_switch_gate_up({"model.layers.1.mlp.switch_mlp.gate_up_proj.weight": fused, "model.embed.weight": mx.ones((2,))})
-    assert sorted(out) == ["model.embed.weight", "model.layers.1.mlp.switch_mlp.gate_proj.weight", "model.layers.1.mlp.switch_mlp.up_proj.weight"]
-    assert bool(mx.array_equal(out["model.layers.1.mlp.switch_mlp.gate_proj.weight"], fused[:, :3])) and bool(mx.array_equal(out["model.layers.1.mlp.switch_mlp.up_proj.weight"], fused[:, 3:]))
+    out = unfuse_switch_gate_up(
+        {
+            "model.layers.1.mlp.switch_mlp.gate_up_proj.weight": fused,
+            "model.embed.weight": mx.ones((2,)),
+        }
+    )
+    assert sorted(out) == [
+        "model.embed.weight",
+        "model.layers.1.mlp.switch_mlp.gate_proj.weight",
+        "model.layers.1.mlp.switch_mlp.up_proj.weight",
+    ]
+    assert bool(
+        mx.array_equal(
+            out["model.layers.1.mlp.switch_mlp.gate_proj.weight"], fused[:, :3]
+        )
+    ) and bool(
+        mx.array_equal(
+            out["model.layers.1.mlp.switch_mlp.up_proj.weight"], fused[:, 3:]
+        )
+    )

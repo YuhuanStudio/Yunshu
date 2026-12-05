@@ -125,6 +125,15 @@ def test_cache_store_header_reaches_the_engine_stream(monkeypatch):
 
     monkeypatch.setattr(omni, "_get_omni_engine", lambda registry: Spy())
     client = TestClient(_app())
-    for headers in ({}, {"X-Yunshu-Cache-Store": "off"}, {"X-Yunshu-Cache-Store": "on"}):
-        assert client.post("/v1/omni/speech/stream", json={"text": "hi"}, headers=headers).status_code == 200
+    for headers in (
+        {},
+        {"X-Yunshu-Cache-Store": "off"},
+        {"X-Yunshu-Cache-Store": "on"},
+    ):
+        assert (
+            client.post(
+                "/v1/omni/speech/stream", json={"text": "hi"}, headers=headers
+            ).status_code
+            == 200
+        )
     assert seen == [True, False, True]

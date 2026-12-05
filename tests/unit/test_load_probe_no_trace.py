@@ -16,7 +16,10 @@ from tests.support.cpu_serve import serve  # noqa: E402
 
 pytestmark = [
     pytest.mark.slow,
-    pytest.mark.skipif(qwen_vocab_gguf() is None, reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`"),
+    pytest.mark.skipif(
+        qwen_vocab_gguf() is None,
+        reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
+    ),
 ]
 
 
@@ -42,7 +45,15 @@ def _trace(engine):
         "engagement": engagement.snapshot(),
         "itl": len(get_server_metrics()._itl_samples),
         "requests": engine._num_requests_processed,
-        "apc": json.dumps({k: v for k, v in apc.items() if k in ("entries", "exact_entries", "hits", "misses", "stores", "lookups")}, sort_keys=True),
+        "apc": json.dumps(
+            {
+                k: v
+                for k, v in apc.items()
+                if k
+                in ("entries", "exact_entries", "hits", "misses", "stores", "lookups")
+            },
+            sort_keys=True,
+        ),
     }
 
 
@@ -67,7 +78,10 @@ def test_a_failing_step_refuses_the_load_with_its_own_error(model_dir, monkeypat
         monkeypatch.setattr(Engine, "_generate_vlm_runner_text", boom)
         loop = asyncio.new_event_loop()
         try:
-            with pytest.raises(RuntimeError, match="load probe: ValueError: block X cannot read this layer"):
+            with pytest.raises(
+                RuntimeError,
+                match="load probe: ValueError: block X cannot read this layer",
+            ):
                 loop.run_until_complete(engine._load_probe())
         finally:
             loop.close()

@@ -58,7 +58,8 @@ def test_the_owned_gdn_reads_the_segment_bit_once_and_counts_the_head_dim_fallba
 
     owned_cls = type("G", (gdn_split.SplitPrefillGDN, _Base), {})
     fallbacks.reset()
-    assert owned_cls()(object()) == "model-own"  # not split: super().__call__ (inputs never inspected)
+    # not split: super().__call__ (inputs never inspected)
+    assert owned_cls()(object()) == "model-own"
     assert "gdn_norm_scale_head_dim" not in fallbacks.counts()
     gdn_split.normalize_qk(_Fake(), _Q(), _Q())
     assert "gdn_norm_scale_head_dim" in fallbacks.counts()

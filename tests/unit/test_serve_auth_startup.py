@@ -55,14 +55,32 @@ def test_serve_refuses_an_open_network_bind_unless_allowed(monkeypatch):
     monkeypatch.setattr(key_store.get_store(), "has_keys", lambda: False)
     reached = []
     monkeypatch.setattr(
-        serve_module, "_check_bind_address", lambda *a: reached.append(a) or (_ for _ in ()).throw(OSError("stop"))
+        serve_module,
+        "_check_bind_address",
+        lambda *a: reached.append(a) or (_ for _ in ()).throw(OSError("stop")),
     )
     try:
-        r = CliRunner().invoke(app, ["serve", "--model", "/m", "--host", "0.0.0.0", "--port", "0"])
-        assert r.exit_code == 2 and "without authentication" in r.output and "--allow-unauthenticated" in r.output
+        r = CliRunner().invoke(
+            app, ["serve", "--model", "/m", "--host", "0.0.0.0", "--port", "0"]
+        )
+        assert (
+            r.exit_code == 2
+            and "without authentication" in r.output
+            and "--allow-unauthenticated" in r.output
+        )
         assert reached == []
         r = CliRunner().invoke(
-            app, ["serve", "--model", "/m", "--host", "0.0.0.0", "--port", "0", "--allow-unauthenticated"]
+            app,
+            [
+                "serve",
+                "--model",
+                "/m",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "0",
+                "--allow-unauthenticated",
+            ],
         )
         assert reached, r.output  # went on to the bind check
     finally:

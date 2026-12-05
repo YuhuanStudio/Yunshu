@@ -60,11 +60,15 @@ def _read_saliency(path: Path) -> dict[int, np.ndarray] | None:
     if not path.exists():
         return None
     with np.load(path) as z:
-        out = {int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("r/")}
+        out = {
+            int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("r/")
+        }
     return out or None
 
 
-def load_saliency(model_dir: str | Path, home: str | Path | None = None) -> dict[int, np.ndarray] | None:
+def load_saliency(
+    model_dir: str | Path, home: str | Path | None = None
+) -> dict[int, np.ndarray] | None:
     """Per-layer mean expert saliency ``{layer: float64 [E]}`` (REAP: the mean over the calibration picks of an expert of
     router weight x norm of the expert's output) stored beside the counts of the profile the engine uses (the learned
     one when there is one, else the shipped one), or None when that profile carries none."""
@@ -86,7 +90,10 @@ def load_profile(
 
 
 def _write(
-    path: Path, counts: dict[int, np.ndarray], source: str, saliency: dict[int, np.ndarray] | None = None
+    path: Path,
+    counts: dict[int, np.ndarray],
+    source: str,
+    saliency: dict[int, np.ndarray] | None = None,
 ) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp.npz")
@@ -139,11 +146,14 @@ def merge_counts(
     return out
 
 
-PROFILE_HORIZON = 1_000_000.0  # picks per layer the learned profile remembers; older use fades past it
+# picks per layer the learned profile remembers; older use fades past it
+PROFILE_HORIZON = 1_000_000.0
 
 
 def accumulate_counts(
-    old: dict[int, np.ndarray] | None, delta: dict[int, np.ndarray], horizon: float = PROFILE_HORIZON
+    old: dict[int, np.ndarray] | None,
+    delta: dict[int, np.ndarray],
+    horizon: float = PROFILE_HORIZON,
 ) -> dict[int, np.ndarray]:
     """The profile after one more periodic fold: ``old + delta`` per layer (a small delta barely moves a large history,
     ``merge_counts`` would give it half the weight), the whole layer scaled down to ``horizon`` picks once it is larger
@@ -192,21 +202,27 @@ def cover_k(counts: np.ndarray, lo: int, hi: int) -> int:
 PRUNE_CRITERIA = ("frequency", "reap", "contribution")
 
 
-def prune_scores(counts: np.ndarray, saliency: np.ndarray | None, criterion: str) -> np.ndarray | None:
+def prune_scores(
+    counts: np.ndarray, saliency: np.ndarray | None, criterion: str
+) -> np.ndarray | None:
     """What ranks a layer's experts for pruning: None = by pick count (``frequency``); ``reap`` = mean saliency
     (router weight x output norm per pick, Cerebras REAP); ``contribution`` = mean saliency x picks (the total output
     mass the expert adds). A never-picked expert scores 0 in every criterion."""
     if criterion == "frequency":
         return None
     if criterion not in PRUNE_CRITERIA:
-        raise ValueError(f"prune criterion must be one of {PRUNE_CRITERIA}, not {criterion!r}")
+        raise ValueError(
+            f"prune criterion must be one of {PRUNE_CRITERIA}, not {criterion!r}"
+        )
     if saliency is None:
         raise ValueError(f"criterion {criterion} needs the profile's saliency")
     s = np.where(counts > 0, saliency, 0.0)
     return s * counts if criterion == "contribution" else s
 
 
-def prune_keep(counts: np.ndarray, coverage: float, floor: int, score: np.ndarray | None = None) -> list[int]:
+def prune_keep(
+    counts: np.ndarray, coverage: float, floor: int, score: np.ndarray | None = None
+) -> list[int]:
     """Experts a pruned layer keeps (lossy, ``YUNSHU_ESTREAM_PRUNE_COVERAGE``): how many is set by traffic, the
     smallest number of most-used experts that together cover ``coverage`` of the layer's profiled picks, at least
     ``floor`` (one row's top-k must exist); which ones is set by ``score`` when given (``prune_scores``: the same count
@@ -217,7 +233,12 @@ def prune_keep(counts: np.ndarray, coverage: float, floor: int, score: np.ndarra
     if total <= 0 or not 0.0 < coverage < 1.0:
         return list(range(n))
     order = np.argsort(-counts, kind="stable")
-    k = min(max(int(np.searchsorted(np.cumsum(counts[order]), coverage * total)) + 1, floor), n)
+    k = min(
+        max(
+            int(np.searchsorted(np.cumsum(counts[order]), coverage * total)) + 1, floor
+        ),
+        n,
+    )
     if score is not None:
         order = np.lexsort((-counts, -score))  # score first, picks break ties
     return sorted(int(e) for e in order[:k])

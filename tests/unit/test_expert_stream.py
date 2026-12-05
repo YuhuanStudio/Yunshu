@@ -41,7 +41,8 @@ def test_streamed_equals_resident(tmp_path, slots, tokens):
         got = es.StreamedSwitch(streamed, arenas[0])(x, inds)
         mx.eval(want, got)
         assert mx.array_equal(want, got), f"slots={slots} tokens={tokens} step={step}"
-    assert (arenas[0].misses > 0) == (slots < E)  # a full arena was filled at attach: no traffic misses
+    # a full arena was filled at attach: no traffic misses
+    assert (arenas[0].misses > 0) == (slots < E)
 
 
 def test_short_read_raises(tmp_path):
@@ -208,7 +209,8 @@ def test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off():
     )
 
 
-GLM_LIKE = {  # GLM-5.3-Flash geometry (config.json): 45 layers, 64 heads, 4096 hidden, small MLA KV
+# GLM-5.3-Flash geometry (config.json): 45 layers, 64 heads, 4096 hidden, small MLA KV
+GLM_LIKE = {
     "text_config": {
         "num_hidden_layers": 45,
         "num_attention_heads": 64,
@@ -573,7 +575,11 @@ def _fake_driver(layers, streamed=True):
     from yunshu_engine.round_driver.driver import RoundDriver
 
     drv = SimpleNamespace(
-        layer=SimpleNamespace(name="generic", caps=SimpleNamespace(upstream_rows=True), apc_view=lambda c: c),
+        layer=SimpleNamespace(
+            name="generic",
+            caps=SimpleNamespace(upstream_rows=True),
+            apc_view=lambda c: c,
+        ),
         dflash=None,
         _streamed=streamed,
         lm=SimpleNamespace(model=SimpleNamespace(layers=[None] * layers)),
@@ -822,8 +828,10 @@ def test_expert_reads_do_not_grow_the_process_footprint(tmp_path, capsys):
     )  # MiB for 48 experts
     picks = list(range(48))
     files.read_rows(
-        0, picks
-    )  # the one reader (Metal IO into fresh rows); warm-up so its queue and buffers exist
+        0,
+        picks,
+        # the one reader (Metal IO into fresh rows); warm-up so its queue and buffers exist
+    )
     base = _footprint_mib()
     grown = []
     for i in range(30):
@@ -892,7 +900,10 @@ def test_attach_with_a_profile_seeds_the_arena_and_the_session_updates_it(tmp_pa
     x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
     inds = mx.array(np.array([[[9, 4, 1, 9]]], dtype=np.uint32))
     got = es.StreamedSwitch(streamed, arena)(x, inds)
-    assert mx.array_equal(resident(x, inds), got) and arena.misses == 0 and arena.hits == 3  # all hits
+    # all hits
+    assert (
+        mx.array_equal(resident(x, inds), got) and arena.misses == 0 and arena.hits == 3
+    )
     path = es.save_profile([arena], model)
     assert path is not None and ep.load_profile(model, tmp_path / "home")[0][9] > 0
 
@@ -1125,7 +1136,8 @@ def test_plan_resident_reserves_the_outside_term_only_when_it_streams():
     )  # the reserve costs resident share, never below the floor
     assert (
         plan.used <= plan.limit
-    )  # weights + context + working + reserve + outside fit the limit (outside is in used)
+        # weights + context + working + reserve + outside fit the limit (outside is in used)
+    )
     assert "outside Metal" in plan.describe()
     # a model that fits resident is untouched: the outside gap is not measured for resident loads
     small = dict(args, weights_bytes=int(40 * gib), experts_bytes=int(30 * gib))
@@ -1156,7 +1168,8 @@ def test_the_load_time_plan_runs_for_a_streaming_sized_model(tmp_path, monkeypat
     share = engine.Engine._resolve_estream_resident(fake, tmp_path)
     assert (
         0.1 <= share <= 0.95
-    )  # the weights do not fit the tiny working set: it streams, with the outside term in the plan
+        # the weights do not fit the tiny working set: it streams, with the outside term in the plan
+    )
 
 
 @pytest.mark.parametrize("slots", [4, 6])

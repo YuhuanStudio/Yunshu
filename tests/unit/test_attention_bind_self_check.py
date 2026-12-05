@@ -32,7 +32,9 @@ class _Attn(nn.Module):
         k = self.k_proj(x).reshape(b, n, 2, -1).transpose(0, 2, 1, 3)
         v = self.v_proj(x).reshape(b, n, 2, -1).transpose(0, 2, 1, 3)
         q, k = self.rope(q), self.rope(k)
-        out = scaled_dot_product_attention(q, k, v, cache=cache, scale=self.scale, mask=mask)
+        out = scaled_dot_product_attention(
+            q, k, v, cache=cache, scale=self.scale, mask=mask
+        )
         out = out.transpose(0, 2, 1, 3).reshape(b, n, -1)
         if self._gate:
             out = out * mx.sigmoid(self.g_proj(x))
@@ -59,7 +61,9 @@ class _NormedAttn(_Attn):
         k = self.k_proj(x).reshape(b, n, 2, -1).transpose(0, 2, 1, 3)
         v = self.v_proj(x).reshape(b, n, 2, -1).transpose(0, 2, 1, 3)
         q, k = self.rope(q), self.rope(k)
-        out = scaled_dot_product_attention(q, k, v, cache=cache, scale=self.scale, mask=mask)
+        out = scaled_dot_product_attention(
+            q, k, v, cache=cache, scale=self.scale, mask=mask
+        )
         out = self.out_norm(out.transpose(0, 2, 1, 3)).reshape(b, n, -1)
         return self.o_proj(out)
 
@@ -107,10 +111,13 @@ def test_the_probe_runs_once_per_distinct_structure(monkeypatch):
 def _lora_wrapped(attn):
     from yunshu_engine.round_driver.lora import RowLoRABank, RowLoRALinear
 
-    bank = RowLoRABank.__new__(RowLoRABank)  # no adapter selected: the wrapper runs its base path
+    # no adapter selected: the wrapper runs its base path
+    bank = RowLoRABank.__new__(RowLoRABank)
     bank.current = None
     for name in ("q_proj", "k_proj", "v_proj", "o_proj"):
-        setattr(attn, name, RowLoRALinear(getattr(attn, name), bank, f"layers.0.{name}"))
+        setattr(
+            attn, name, RowLoRALinear(getattr(attn, name), bank, f"layers.0.{name}")
+        )
     return attn
 
 

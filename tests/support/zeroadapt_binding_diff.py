@@ -15,7 +15,10 @@ from pathlib import Path
 
 
 def kinds(layers, cfg, probe):
-    return [probe.attention_kind(getattr(layer, "self_attn", None), cfg, i) for i, layer in enumerate(layers)]
+    return [
+        probe.attention_kind(getattr(layer, "self_attn", None), cfg, i)
+        for i, layer in enumerate(layers)
+    ]
 
 
 def main() -> int:
@@ -33,7 +36,9 @@ def main() -> int:
     types = sys.argv[1:] or census.vlm_types()
     real_extra = probe._extra_stages
     for t in types:
-        out = Path(tempfile.mkdtemp(prefix="zeroadapt-bind-")) / t.replace(":", "_").replace("/", "_")
+        out = Path(tempfile.mkdtemp(prefix="zeroadapt-bind-")) / t.replace(
+            ":", "_"
+        ).replace("/", "_")
         try:
             if t.startswith("dir:"):
                 out = Path(t[4:])
@@ -65,13 +70,19 @@ def main() -> int:
             continue
         finally:
             probe._extra_stages = real_extra
-        moved = [(b.kind, a.kind, a.unsupported) for b, a in zip(before, after, strict=True) if b.kind != a.kind]
+        moved = [
+            (b.kind, a.kind, a.unsupported)
+            for b, a in zip(before, after, strict=True)
+            if b.kind != a.kind
+        ]
         if moved:
             c = Counter((b, a, r) for b, a, r in moved)
             for (b, a, r), n in c.items():
                 print(f"CHANGED {t} {n}/{len(layers)} layers {b}->{a} {r}", flush=True)
         else:
-            print(f"SAME {t} {Counter(k.kind for k in after).most_common(3)}", flush=True)
+            print(
+                f"SAME {t} {Counter(k.kind for k in after).most_common(3)}", flush=True
+            )
     return 0
 
 

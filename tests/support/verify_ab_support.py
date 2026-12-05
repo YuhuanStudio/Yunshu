@@ -117,17 +117,25 @@ class FakeGq:
         self.flags[jid] = (n in self.contended, n in self.paused)
         res = self.script.get("pairs") or {"verdict": "PASS", "why": [], "rows": []}
         rows = [{"t": "result", "resident": spec["resident"], **res}]
-        if spec.get("canary"):  # M6: a quiet machine unless the script says otherwise (own tests: test_verify_canary.py)
+        # M6: a quiet machine unless the script says otherwise (own tests: test_verify_canary.py)
+        if spec.get("canary"):
             quiet = {"matmul_ms": 2.5, "copy_gbps": 480.0}
             pre, post = self.script.get("canary", (quiet, quiet))
-            rows = [{"t": "canary", "phase": "pre", **pre}, *rows, {"t": "canary", "phase": "post", **post}]
+            rows = [
+                {"t": "canary", "phase": "pre", **pre},
+                *rows,
+                {"t": "canary", "phase": "post", **post},
+            ]
         if n not in self.incomplete:
             rows.append({"t": "complete", "complete": True, "run_id": spec["run_id"]})
         Path(kw["out"]).write_text("".join(json.dumps(r) + "\n" for r in rows))
-        if self.script.get("stage_log") is not None and spec.get("log_stage"):  # the candidate server's own log of this stage (the real worker writes one per start)
+        # the candidate server's own log of this stage (the real worker writes one per start)
+        if self.script.get("stage_log") is not None and spec.get("log_stage"):
             log_dir = Path(spec["log_dir"])
             log_dir.mkdir(parents=True, exist_ok=True)
-            (log_dir / f"{spec['run_id']}_{spec['log_stage']}_cand_1.log").write_text(self.script["stage_log"])
+            (log_dir / f"{spec['run_id']}_{spec['log_stage']}_cand_1.log").write_text(
+                self.script["stage_log"]
+            )
         return jid
 
     def submit_raw(self, label, argv, **kw):
@@ -188,7 +196,11 @@ GSPEC_PROMPTS = {
     "ab_gspec_concurrent_identity": ("copy_code", "copy_zh", "copy_list", "facts_1k"),
 }
 for _n in (2, 8, 16, 32):  # the row-count cells: one prompt per row (the shipped names)
-    _cell = next(c for c in __import__("yunshu_verify.spec", fromlist=["x"]).load_cells() if c.id == f"ab_gspec_rows_{_n}")
+    _cell = next(
+        c
+        for c in __import__("yunshu_verify.spec", fromlist=["x"]).load_cells()
+        if c.id == f"ab_gspec_rows_{_n}"
+    )
     GSPEC_PROMPTS[_cell.id] = tuple(p["name"] for p in _cell.params["prompt"])
 
 
@@ -345,8 +357,11 @@ def run_ab(tmp_path, repo, monkeypatch, script, gq_kw=None, **kw):
     )  # both arms the same checkout: the fake decides what each arm "measured"
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
     monkeypatch.setattr(
-        queue, "resolve_model_dir", lambda entry, dirs: tmp_path
-    )  # the gpuq memory reservation of an entry with no catalog mem_gb weighs its checkpoint: a host without the 7B must not fail the test
+        queue,
+        "resolve_model_dir",
+        lambda entry, dirs: tmp_path,
+        # the gpuq memory reservation of an entry with no catalog mem_gb weighs its checkpoint: a host without the 7B must not fail the test
+    )
     gq = FakeGq(script, **(gq_kw or {}))
     rn = abrun.Runner(a, gq=gq, log=lambda m: None, results=Path(a.results))
     code = rn.run()

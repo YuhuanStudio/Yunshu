@@ -53,7 +53,8 @@ def test_128k_token_post_is_read_from_the_wire_once_through_the_chain():
     seen = {}
 
     async def app(scope, rcv, send):
-        got, rcv2 = await read_body(scope, rcv)  # a router-side read replays, never rereads
+        # a router-side read replays, never rereads
+        got, rcv2 = await read_body(scope, rcv)
         seen["body"] = got
         seen["scope_body"] = scope[BODY_KEY]
 
@@ -68,7 +69,11 @@ def test_downstream_receive_replays_the_body_once_then_defers_to_the_wire():
         receive, _, _ = _wire(b'{"a": 1}', 1)
         _, rcv = await read_body(_scope(), receive)
         first = await rcv()
-        assert first == {"type": "http.request", "body": b'{"a": 1}', "more_body": False}
+        assert first == {
+            "type": "http.request",
+            "body": b'{"a": 1}',
+            "more_body": False,
+        }
         pending = asyncio.ensure_future(rcv())
         await asyncio.sleep(0.01)
         assert not pending.done()  # waits for the client like the real receive

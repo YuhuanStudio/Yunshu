@@ -243,9 +243,13 @@ def test_every_default_has_a_source():
                 f"{settings.DEFAULT_SOURCE_KINDS}"
             )
             assert "\n" not in s.default_source and "|" not in s.default_source, s.name
-            assert s.name not in NO_DEFAULT_SOURCE, f"{s.name} has a source: drop it from NO_DEFAULT_SOURCE"
+            assert s.name not in NO_DEFAULT_SOURCE, (
+                f"{s.name} has a source: drop it from NO_DEFAULT_SOURCE"
+            )
         else:
-            assert s.name in NO_DEFAULT_SOURCE, f"{s.name}: new setting needs default_source="
+            assert s.name in NO_DEFAULT_SOURCE, (
+                f"{s.name}: new setting needs default_source="
+            )
 
 
 def test_docs_in_sync():
@@ -321,7 +325,9 @@ def test_cli_config_all_table():
 
     r = CliRunner().invoke(app, ["config", "--all", "--json"])
     assert r.exit_code == 0, r.output
-    assert "YUNSHU_DEFAULT_MAX_TOKENS" in {row["name"] for row in json.loads(r.output)["settings"]}
+    assert "YUNSHU_DEFAULT_MAX_TOKENS" in {
+        row["name"] for row in json.loads(r.output)["settings"]
+    }
 
 
 def test_cli_serve_set_rejects_unknown_key():

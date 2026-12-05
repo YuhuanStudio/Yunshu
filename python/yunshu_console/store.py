@@ -50,7 +50,8 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 1
 TIERS = (("m1", 1, 3600), ("m10", 10, 86400), ("m60", 60, None))
 TIER_RES = {name: res for name, res, _ in TIERS}
-MODEL_FIELDS = ("requests", "active", "mem_gb")  # per loaded model: window requests, in flight, memory GB
+# per loaded model: window requests, in flight, memory GB
+MODEL_FIELDS = ("requests", "active", "mem_gb")
 MAX_FIELDS = frozenset({"peak_gb"})  # rolled up with MAX, every other field with AVG
 
 REQUEST_COLUMNS = (
@@ -271,13 +272,19 @@ class HistoryStore:
                     db.executemany(
                         "INSERT OR REPLACE INTO mm (res, t, model, requests, active, mem_gb) VALUES (1, ?, ?, ?, ?, ?)",
                         [
-                            (int(t), mid, *[finite_number(v.get(f)) for f in MODEL_FIELDS])
+                            (
+                                int(t),
+                                mid,
+                                *[finite_number(v.get(f)) for f in MODEL_FIELDS],
+                            )
                             for t, per in model_samples
                             for mid, v in per.items()
                         ],
                     )
                     for dst, dres, dsrc in ((10, 10, 1), (60, 60, 10)):
-                        for b in sorted({int(t) // dres * dres for t, _ in model_samples}):
+                        for b in sorted(
+                            {int(t) // dres * dres for t, _ in model_samples}
+                        ):
                             db.execute(
                                 f"INSERT OR REPLACE INTO mm (res, t, model, requests, active, mem_gb) "
                                 f"SELECT {dst}, {int(b)}, model, AVG(requests), AVG(active), AVG(mem_gb) "
@@ -325,7 +332,10 @@ class HistoryStore:
             db.execute(f"DELETE FROM {name} WHERE t < ?", (int(now - horizon),))
         for res, keep in ((1, 3600), (10, 86400)):
             db.execute("DELETE FROM mm WHERE res = ? AND t < ?", (res, int(now - keep)))
-        db.execute("DELETE FROM mm WHERE res = 60 AND t < ?", (int(now - self.retention_days * 86400),))
+        db.execute(
+            "DELETE FROM mm WHERE res = 60 AND t < ?",
+            (int(now - self.retention_days * 86400),),
+        )
         cutoff = now - self.retention_days * 86400
         db.execute("DELETE FROM requests WHERE t < ?", (cutoff,))
         db.execute("DELETE FROM events WHERE t < ?", (cutoff,))
@@ -437,16 +447,22 @@ class HistoryStore:
         width = step if step and step > res else res
         buckets: dict[int, dict[str, list[tuple]]] = {}
         for t, model, *vals in rows:
-            buckets.setdefault(int(t // width), {}).setdefault(model, []).append(tuple(vals))
+            buckets.setdefault(int(t // width), {}).setdefault(model, []).append(
+                tuple(vals)
+            )
         ts = sorted(buckets)
         ids = sorted({m for b in buckets.values() for m in b})
-        series: dict[str, dict[str, list[float | None]]] = {m: {f: [] for f in MODEL_FIELDS} for m in ids}
+        series: dict[str, dict[str, list[float | None]]] = {
+            m: {f: [] for f in MODEL_FIELDS} for m in ids
+        }
         for b in ts:
             for m in ids:
                 got = buckets[b].get(m)
                 for i, f in enumerate(MODEL_FIELDS):
                     vals = [v[i] for v in got if v[i] is not None] if got else []
-                    series[m][f].append(round(sum(vals) / len(vals), 3) if vals else None)
+                    series[m][f].append(
+                        round(sum(vals) / len(vals), 3) if vals else None
+                    )
         return {"t": [float(b * width) for b in ts], "series": series}
 
     def events_between(

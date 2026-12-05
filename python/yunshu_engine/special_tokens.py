@@ -174,5 +174,6 @@ def neutralize_special_text(messages: list[dict], tokenizer: Any) -> list[dict]:
         return messages
     from . import engagement
 
-    engagement.count("special_token_text")  # a special-token string in message text was defused
+    # a special-token string in message text was defused
+    engagement.count("special_token_text")
     return out

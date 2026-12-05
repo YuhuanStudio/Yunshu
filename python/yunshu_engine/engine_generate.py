@@ -101,7 +101,8 @@ class _ThreadSafeQueue:
     async def put_bounded(self, item, cancel) -> bool:
         """Bound the runner's producer by the async consumer, including slow clients (event-loop thread):
         False when ``cancel`` is set while the queue stays full."""
-        if not self._q.full():  # room: no Task / waiter / timer per token (single loop thread, order kept)
+        # room: no Task / waiter / timer per token (single loop thread, order kept)
+        if not self._q.full():
             self._q.put_nowait(item)
             return True
         put = asyncio.ensure_future(self._q.put(item))

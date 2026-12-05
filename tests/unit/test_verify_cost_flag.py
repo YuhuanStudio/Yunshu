@@ -59,9 +59,18 @@ def test_a_model_may_declare_its_own_bringup_cap_and_nothing_else_moves():
     """Inkling-2-Mini's first bringup timed out at the global 25 min inside memory_ladder after a 20 GB load: the cap is per model (catalog bringup_timeout_min), never a global raise."""
     from yunshu_verify import queue
 
-    assert queue.tier_cap_min(None, "bringup") == 25 and queue.tier_cap_min({}, "bringup") == 25
+    assert (
+        queue.tier_cap_min(None, "bringup") == 25
+        and queue.tier_cap_min({}, "bringup") == 25
+    )
     assert queue.tier_cap_min({"bringup_timeout_min": 60}, "bringup") == 60
-    assert queue.tier_cap_min({"bringup_timeout_min": 60}, "merge") == 45, "only the bringup tier reads it"
-    assert queue.tier_cap_min({"bringup_timeout_min": 10}, "bringup") == 25, "a value below the tier cap does not lower it"
-    assert not queue.over_budget(40 * 60, "bringup", {"bringup_timeout_min": 60}) and queue.over_budget(40 * 60, "bringup", {})
+    assert queue.tier_cap_min({"bringup_timeout_min": 60}, "merge") == 45, (
+        "only the bringup tier reads it"
+    )
+    assert queue.tier_cap_min({"bringup_timeout_min": 10}, "bringup") == 25, (
+        "a value below the tier cap does not lower it"
+    )
+    assert not queue.over_budget(
+        40 * 60, "bringup", {"bringup_timeout_min": 60}
+    ) and queue.over_budget(40 * 60, "bringup", {})
     assert queue.over_budget(40 * 60, "bringup")  # the old call shape keeps its meaning

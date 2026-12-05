@@ -30,7 +30,9 @@ def _count(monkeypatch, native: bool, thinking: dict | None) -> int:
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     from yunshu_gateway.wire import anthropic_dialect
 
-    monkeypatch.setattr(anthropic_dialect, "model_reasons_natively", lambda _r, m: native)
+    monkeypatch.setattr(
+        anthropic_dialect, "model_reasons_natively", lambda _r, m: native
+    )
     engine = loaded_engine("claude-3")
     engine._tokenizer = _Tok()
     set_engine(engine)

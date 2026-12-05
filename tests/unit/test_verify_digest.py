@@ -107,20 +107,40 @@ def _pair(delta, mde, verdict_="inconclusive"):
 
 def _noise_findings(tmp_path, pair):
     st = ResultStore(tmp_path)
-    stage = [{"name": "speed", "status": "PASS", "reasons": [], "numbers": {"pairs": [pair], "resident": True}}]
+    stage = [
+        {
+            "name": "speed",
+            "status": "PASS",
+            "reasons": [],
+            "numbers": {"pairs": [pair], "resident": True},
+        }
+    ]
     runs.ingest_ab(st.db, verdict("r", 1.0, 76.0, stages=stage))
     return digest.build(st.db, "r")["findings"]
 
 
-def test_a_narrow_interval_straddling_the_tolerance_is_a_real_effect_not_noise(tmp_path):
+def test_a_narrow_interval_straddling_the_tolerance_is_a_real_effect_not_noise(
+    tmp_path,
+):
     """fv2-negctrl2-4pct-27b decode:prose: -2.67% with +-0.8% against a 2% tolerance was reported as 'interval wider than the tolerance allows'."""
     f = _noise_findings(tmp_path, _pair(-2.67, 0.8))
     assert [x["kind"] for x in f] == ["inconclusive"]
-    assert "real but near the tolerance 2.0%" in f[0]["what"] and "exceeds 2.8%" in f[0]["detail"]
+    assert (
+        "real but near the tolerance 2.0%" in f[0]["what"]
+        and "exceeds 2.8%" in f[0]["detail"]
+    )
 
 
-def test_a_wide_interval_is_noise_and_a_narrow_one_around_zero_is_not_called_wider_than_the_tolerance(tmp_path):
+def test_a_wide_interval_is_noise_and_a_narrow_one_around_zero_is_not_called_wider_than_the_tolerance(
+    tmp_path,
+):
     wide = _noise_findings(tmp_path / "a", _pair(0.5, 3.0))
-    assert wide[0]["kind"] == "noise" and wide[0]["detail"] == "interval wider than the tolerance allows"
+    assert (
+        wide[0]["kind"] == "noise"
+        and wide[0]["detail"] == "interval wider than the tolerance allows"
+    )
     flat = _noise_findings(tmp_path / "b", _pair(0.2, 0.8))
-    assert flat[0]["kind"] == "noise" and "indistinguishable from zero" in flat[0]["detail"]
+    assert (
+        flat[0]["kind"] == "noise"
+        and "indistinguishable from zero" in flat[0]["detail"]
+    )

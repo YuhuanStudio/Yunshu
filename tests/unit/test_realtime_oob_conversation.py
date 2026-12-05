@@ -34,7 +34,10 @@ def test_out_of_band_still_emits_response_output_events(monkeypatch):
         events = sock.respond(modalities=["text"], conversation="none")
     types = [e["type"] for e in events]
     assert "response.output_item.done" in types
-    assert "".join(e["delta"] for e in events if e["type"] == "response.output_text.delta") == "SIDE"
+    assert (
+        "".join(e["delta"] for e in events if e["type"] == "response.output_text.delta")
+        == "SIDE"
+    )
     assert events[-1]["response"]["status"] == "completed"
     # but the assistant item is never announced as a conversation item
     assert not [e for e in events if e["type"].startswith("conversation.item.")]

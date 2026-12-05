@@ -10,9 +10,7 @@ from yunshu_gateway.routers import _chat_shared
 from yunshu_gateway.wire import chat_dialect
 
 
-@pytest.mark.parametrize(
-    "parse", [_chat_shared.parse_response_format_or_400]
-)
+@pytest.mark.parametrize("parse", [_chat_shared.parse_response_format_or_400])
 @pytest.mark.parametrize(
     "response_format,grammar,needle",
     [
@@ -44,7 +42,10 @@ def test_unsupported_constraint_is_400(parse, response_format, grammar, needle):
 
 
 def test_supported_constraints_pass_through():
-    assert _chat_shared.parse_response_format_or_400({"type": "json_object"}) == "json_object"
+    assert (
+        _chat_shared.parse_response_format_or_400({"type": "json_object"})
+        == "json_object"
+    )
     assert _chat_shared.parse_response_format_or_400(
         None, {"type": "regex", "pattern": r"\d{3}-\d{4}"}
     ) == {"type": "regex", "pattern": r"\d{3}-\d{4}"}

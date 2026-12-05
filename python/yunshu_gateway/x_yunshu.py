@@ -951,7 +951,8 @@ def record_done(info: RequestInfo, stats: dict) -> None:
                 info.registry, getattr(info.gen, "model", None) or info.model
             ),
             "model_alias": (getattr(info.gen, "model", None) or info.model),
-            "actor": info.actor,  # whose request it was: the requests view shows a key only its own
+            # whose request it was: the requests view shows a key only its own
+            "actor": info.actor,
             "speculative": stats.get("speculative"),
             "turn_stages_ms": stats.get("turn_stages_ms"),
             "itl_ms": stats.get("itl_ms"),
@@ -1045,7 +1046,8 @@ def _stamp_usage(info: RequestInfo, kind: str, obj: dict, usage: dict) -> dict:
     the usage), inside the usage object for Messages / Responses (extra fields there are
     tolerated by the SDK models). Returns the stats."""
     if "x_yunshu" in (obj if kind == "chat" else usage):
-        return cast(dict, (obj if kind == "chat" else usage)["x_yunshu"])  # stamped upstream
+        # stamped upstream
+        return cast(dict, (obj if kind == "chat" else usage)["x_yunshu"])
     if kind == "chat":
         info.usage = usage
         info.t_done = time.perf_counter()
@@ -1113,7 +1115,9 @@ def stats_comment() -> str:
     info.t_done = time.perf_counter()
     info.stats_sent = True
     return (
-        ": yunshu-stats " + json.dumps(build_stats(info), separators=(",", ":")) + "\n\n"
+        ": yunshu-stats "
+        + json.dumps(build_stats(info), separators=(",", ":"))
+        + "\n\n"
     )
 
 
@@ -1160,7 +1164,9 @@ class YunshuExtensionsMiddleware:
         if modality is not None:
             call = modality_metrics.Call(request_id, modality, path)
             modality_metrics.ledger.begin(call)
-            tokens.append((modality_metrics.current_call, modality_metrics.current_call.set(call)))
+            tokens.append(
+                (modality_metrics.current_call, modality_metrics.current_call.set(call))
+            )
             tokens.append((busy_sink, busy_sink.set(call.add_engine_s)))
         if tracked:
             info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)

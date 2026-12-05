@@ -36,7 +36,11 @@ def _gen_owner(row: dict) -> str | None:
     from yunshu_engine.request_tracker import get_request_tracker
 
     tracker = get_request_tracker()
-    return tracker.get_owner(row.get("request_id") or "") if hasattr(tracker, "get_owner") else None
+    return (
+        tracker.get_owner(row.get("request_id") or "")
+        if hasattr(tracker, "get_owner")
+        else None
+    )
 
 
 @router.get("/yunshu/status")
@@ -83,7 +87,9 @@ async def status(request: Request) -> dict:
             "items": [
                 r
                 for r in reqs
-                if admin or r.get("request_id") in own_ids or r.get("request_id") not in live_ids
+                if admin
+                or r.get("request_id") in own_ids
+                or r.get("request_id") not in live_ids
                 and may_access(_gen_owner(r), caller, admin)
             ],
             "finished_dropped": registry.dropped,
@@ -91,7 +97,8 @@ async def status(request: Request) -> dict:
         "last": last if last and may_access(last.get("actor"), caller, admin) else None,
         "orphans": _orphans(),
         "gpu": _gpu_busy(engine_registry),
-        "optimizations": engagement.snapshot(),  # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
+        # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
+        "optimizations": engagement.snapshot(),
         "throughput": {
             "window_s": 60,
             "requests": len(window),

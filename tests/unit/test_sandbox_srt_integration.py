@@ -13,11 +13,7 @@ from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.srt import find_srt
 from yunshu_verify import paths as host
 
-_DEV = Path(
-    os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
-    )
-)
+_DEV = Path(os.environ.get("YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)))
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +76,10 @@ def test_shared_temp_and_opt_are_not_readable_but_the_interpreter_works(env):
     with tempfile.NamedTemporaryFile("w", suffix=".secret", delete=False) as f:
         f.write("leaked")
     try:
-        r = bash(env, f"cat {f.name} 2>&1; ls /opt 2>&1; python3 -c 'import json, os; print(json.dumps([1]))'")
+        r = bash(
+            env,
+            f"cat {f.name} 2>&1; ls /opt 2>&1; python3 -c 'import json, os; print(json.dumps([1]))'",
+        )
         assert "leaked" not in r.stdout
         assert "not permitted" in r.stdout.lower()
         assert "[1]" in r.stdout  # stdlib and the interpreter stay readable

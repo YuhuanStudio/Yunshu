@@ -129,7 +129,17 @@ def _train_m3(a) -> int:
     outs = Path(f"{wt}-out")
     outs.mkdir(parents=True, exist_ok=True)
     subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "worktree", "add", "-q", "--detach", str(wt), a.base],
+        [
+            "git",
+            "-C",
+            str(REPO_ROOT),
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            str(wt),
+            a.base,
+        ],
         check=True,
     )
     n = [0]
@@ -141,20 +151,29 @@ def _train_m3(a) -> int:
         v = train.m3_suite(wt, out)
         flaky = train.flaky_tests(out.read_text(errors="replace"))
         note = f"  flaky (failed, passed on rerun): {', '.join(flaky)}" if flaky else ""
-        print(f"train m3: run {n[0]}: {len(merged)} branches -> {v}  [{out}]{note}", flush=True)
+        print(
+            f"train m3: run {n[0]}: {len(merged)} branches -> {v}  [{out}]{note}",
+            flush=True,
+        )
         return v
 
     try:
-        rep = train.m3_train(a.branch, lambda bs: train.restack(wt, a.base, bs), run_suite)
+        rep = train.m3_train(
+            a.branch, lambda bs: train.restack(wt, a.base, bs), run_suite
+        )
     except train.InfraError as e:
         print(f"train m3: INFRA: {e}; no branch is blamed", file=sys.stderr)
         return 3
-    print(f"train m3: {rep.runs} m3 run(s); PASS stack, merge in this order: {' '.join(rep.passed) or '(none)'}")
+    print(
+        f"train m3: {rep.runs} m3 run(s); PASS stack, merge in this order: {' '.join(rep.passed) or '(none)'}"
+    )
     for b, why in rep.dropped.items():
         print(f"train m3: DROPPED {b}: {why}")
     if rep.passed:
         train.restack(wt, a.base, rep.passed)
-        print(f"train m3: PASS tree {train._git(wt, 'rev-parse', 'HEAD^{tree}').stdout.strip()} (worktree {wt})")
+        print(
+            f"train m3: PASS tree {train._git(wt, 'rev-parse', 'HEAD^{tree}').stdout.strip()} (worktree {wt})"
+        )
     return 0 if rep.passed and not rep.dropped else 1
 
 
@@ -198,14 +217,17 @@ def _refactor_gate(a) -> int | None:
             commits = refactorgate.range_commits(base.commit, cand.commit, abrun.git)
         except abrun.InfraError:
             commits = []
-        if not commits:  # the arms share a commit or the candidate is an ancestor of the base: the tip decides, whatever it touches
+        # the arms share a commit or the candidate is an ancestor of the base: the tip decides, whatever it touches
+        if not commits:
             tip = abrun.git("log", "-1", "--format=%B", cand.commit)
             commits = [(tip, ["python/yunshu_engine/"])]
     except (ValueError, abrun.InfraError):
         return None
     declared, why_declared = refactorgate.range_declares_lossless(commits)
     if not (getattr(a, "refactor", False) or declared):
-        print(f"yunshu-verify ab: refequiv is not the default gate here ({why_declared}); declare 'Lossless: yes' in the commit or pass --refactor")
+        print(
+            f"yunshu-verify ab: refequiv is not the default gate here ({why_declared}); declare 'Lossless: yes' in the commit or pass --refactor"
+        )
         return None
     if a.env or a.cand_env or a.base_env:
         print(
@@ -227,7 +249,11 @@ def _refactor_gate(a) -> int | None:
         return None
     skip = _impact_skip(a)
     if skip is not None:
-        return _no_verdict("impact says the change cannot affect this model") if skip != -1 else None
+        return (
+            _no_verdict("impact says the change cannot affect this model")
+            if skip != -1
+            else None
+        )
     ns = argparse.Namespace(
         base=a.base,
         cand=a.cand,
@@ -252,12 +278,15 @@ def _refactor_gate(a) -> int | None:
     print(f"yunshu-verify ab: {why}")
     if kept != stages:
         if not kept:
-            return _no_verdict("the refequiv result replaced every stage of the suite (read the refequiv verdict above)")
+            return _no_verdict(
+                "the refequiv result replaced every stage of the suite (read the refequiv verdict above)"
+            )
         a.suite = ",".join(kept)
     return None
 
 
-PROXY_CTX = 8192  # the prefill probe: several 2048-token steps, the second one runs on a non-empty KV (the long-prompt path)
+# the prefill probe: several 2048-token steps, the second one runs on a non-empty KV (the long-prompt path)
+PROXY_CTX = 8192
 
 
 def _prefill_proxy_gate(a) -> None:
@@ -341,27 +370,59 @@ def _underpowered_cells(a) -> int | None:
         if not {"speed", *scoreboard.LONG_STAGES} & set(stages):
             return None
         entry = session.catalog_entry(a.model)
-        if entry.get("streamed_giant") and "speed" in stages:  # the streamed profile states its own MDE; the generic history rule does not apply
+        # the streamed profile states its own MDE; the generic history rule does not apply
+        if entry.get("streamed_giant") and "speed" in stages:
             tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
-            ssizes = [s for s in ps.ctx_sizes(a.ctx, True) if s < ps.LONG_TOKENS] if a.ctx else [1024]
-            hist = ps.history_costs(Path(a.results or default_root()) / "ab", str(entry["id"]))
-            plan = ps.streamed_plan(hist, tol, ssizes or [1024], allow_underpowered=bool(getattr(a, "allow_underpowered", False)))
-            print(f"yunshu-verify ab: {plan['line']}", file=sys.stderr if plan["refused"] else sys.stdout)
-            if plan["refused"]:
-                print("yunshu-verify ab: REFUSED: the tolerance is not reachable within the budget cap; --allow-underpowered runs it and states that MDE", file=sys.stderr)
-                return 2
-            return None
-        if entry.get("speed_profile") == "residencies" and "speed" in stages:  # the many-residencies profile states its own MDE
-            tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
-            rsizes = [s for s in ps.ctx_sizes(a.ctx, True) if s < ps.LONG_TOKENS] if a.ctx else [8192]
-            rdir = Path(a.results or default_root()) / "ab"
-            plan = ps.residency_plan(
-                ps.history_costs(rdir, str(entry["id"])), ps.history_residency_sigma(rdir, str(entry["id"])), tol, sizes=rsizes or [8192],
+            ssizes = (
+                [s for s in ps.ctx_sizes(a.ctx, True) if s < ps.LONG_TOKENS]
+                if a.ctx
+                else [1024]
+            )
+            hist = ps.history_costs(
+                Path(a.results or default_root()) / "ab", str(entry["id"])
+            )
+            plan = ps.streamed_plan(
+                hist,
+                tol,
+                ssizes or [1024],
                 allow_underpowered=bool(getattr(a, "allow_underpowered", False)),
             )
-            print(f"yunshu-verify ab: {plan['line']}", file=sys.stderr if plan["refused"] else sys.stdout)
+            print(
+                f"yunshu-verify ab: {plan['line']}",
+                file=sys.stderr if plan["refused"] else sys.stdout,
+            )
             if plan["refused"]:
-                print("yunshu-verify ab: REFUSED: the tolerance is not reachable within the budget cap; --allow-underpowered runs it and states that MDE", file=sys.stderr)
+                print(
+                    "yunshu-verify ab: REFUSED: the tolerance is not reachable within the budget cap; --allow-underpowered runs it and states that MDE",
+                    file=sys.stderr,
+                )
+                return 2
+            return None
+        # the many-residencies profile states its own MDE
+        if entry.get("speed_profile") == "residencies" and "speed" in stages:
+            tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
+            rsizes = (
+                [s for s in ps.ctx_sizes(a.ctx, True) if s < ps.LONG_TOKENS]
+                if a.ctx
+                else [8192]
+            )
+            rdir = Path(a.results or default_root()) / "ab"
+            plan = ps.residency_plan(
+                ps.history_costs(rdir, str(entry["id"])),
+                ps.history_residency_sigma(rdir, str(entry["id"])),
+                tol,
+                sizes=rsizes or [8192],
+                allow_underpowered=bool(getattr(a, "allow_underpowered", False)),
+            )
+            print(
+                f"yunshu-verify ab: {plan['line']}",
+                file=sys.stderr if plan["refused"] else sys.stdout,
+            )
+            if plan["refused"]:
+                print(
+                    "yunshu-verify ab: REFUSED: the tolerance is not reachable within the budget cap; --allow-underpowered runs it and states that MDE",
+                    file=sys.stderr,
+                )
                 return 2
             return None
         sizes = ps.ctx_sizes(a.ctx, getattr(a, "short", False))
@@ -374,22 +435,28 @@ def _underpowered_cells(a) -> int | None:
         tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
         runs = scoreboard.load_runs(scoreboard.DEFAULT_RESULTS)
         mde_hist = scoreboard.cell_mde_history(runs, entry["id"])
-        under = scoreboard.underpowered(mde_hist, names, tol) if "speed" in stages else {}
+        under = (
+            scoreboard.underpowered(mde_hist, names, tol) if "speed" in stages else {}
+        )
         long_under = {
             st: u
             for st in scoreboard.LONG_STAGES
-            if st in stages and (u := scoreboard.undecidable_long_stage(mde_hist, st, tol))
+            if st in stages
+            and (u := scoreboard.undecidable_long_stage(mde_hist, st, tol))
         }
     except (ValueError, KeyError, OSError):
         return None
-    if long_under:  # a whole round-based long stage whose every recorded metric is noisier than the tolerance
+    # a whole round-based long stage whose every recorded metric is noisier than the tolerance
+    if long_under:
         for st, u in long_under.items():
             under.update({f"{st}:{m}": v for m, v in u.items()})
         if getattr(a, "drop_underpowered", False):
             left = [st for st in stages if st not in long_under]
             a.suite = ",".join(left)
             if not left:
-                return _no_verdict("every stage dropped as underpowered: nothing to run")
+                return _no_verdict(
+                    "every stage dropped as underpowered: nothing to run"
+                )
     if not under:
         return None
     print(
@@ -416,7 +483,11 @@ def _spec_split(a) -> tuple[list[str], list[str]] | None:
     except ValueError:
         return None
     gs = [s for s in stages if s in ab.GSPEC_STAGES]
-    return ([s for s in stages if s not in gs], gs) if gs and len(gs) != len(stages) else None
+    return (
+        ([s for s in stages if s not in gs], gs)
+        if gs and len(gs) != len(stages)
+        else None
+    )
 
 
 def _swap_flags(argv: list[str], **new: str) -> list[str]:
@@ -464,9 +535,13 @@ def _engagement_gate(a) -> int | None:
     na = getattr(a, "engaged_na", None)
     if es := getattr(a, "engaged_stage", None):
         if es not in stages:
-            return abrun.reject(f"--engaged-stage {es}: the stage is not in the suite ({', '.join(stages)}): nothing would check the path")
+            return abrun.reject(
+                f"--engaged-stage {es}: the stage is not in the suite ({', '.join(stages)}): nothing would check the path"
+            )
         if not explicit or any(not x.startswith("log:") for x in explicit):
-            return abrun.reject("--engaged-stage needs --engaged log:REGEX items (spec:MODE reads the runner's mode, not a stage log)")
+            return abrun.reject(
+                "--engaged-stage needs --engaged log:REGEX items (spec:MODE reads the runner's mode, not a stage log)"
+            )
     perf = engagement.perf_stages(stages)
     if not perf:
         return None
@@ -478,7 +553,12 @@ def _engagement_gate(a) -> int | None:
             base = a.base
             if base == "merge-base":
                 base = subprocess.run(
-                    ["git", "merge-base", "main", abrun.resolve_arm("cand", a.cand).commit],
+                    [
+                        "git",
+                        "merge-base",
+                        "main",
+                        abrun.resolve_arm("cand", a.cand).commit,
+                    ],
                     cwd=str(REPO_ROOT),
                     capture_output=True,
                     text=True,
@@ -491,10 +571,18 @@ def _engagement_gate(a) -> int | None:
         return abrun.reject("; ".join(bad))
     if derived:
         a.engaged = derived
-        print(f"yunshu-verify ab: engagement derived from the changed files: {', '.join(derived)} (checked by smoke on the candidate's server log)")
-    if (getattr(a, "engaged", None) or []) and "smoke" not in stages and not getattr(a, "engaged_stage", None):
+        print(
+            f"yunshu-verify ab: engagement derived from the changed files: {', '.join(derived)} (checked by smoke on the candidate's server log)"
+        )
+    if (
+        (getattr(a, "engaged", None) or [])
+        and "smoke" not in stages
+        and not getattr(a, "engaged_stage", None)
+    ):
         a.suite = ",".join(["smoke", *stages])
-        print("yunshu-verify ab: smoke added to the suite: it checks the candidate's engagement before any timing stage runs")
+        print(
+            "yunshu-verify ab: smoke added to the suite: it checks the candidate's engagement before any timing stage runs"
+        )
     return None
 
 
@@ -507,7 +595,8 @@ def cmd_ab(a) -> int:
         return abrun.reject("--suite or --quick is required")
     if (parts := _spec_split(a)) is not None:
         return _submit_split(a, *parts)
-    try:  # M30 power gate: a configuration that cannot reach significance is refused before anything is queued
+    # M30 power gate: a configuration that cannot reach significance is refused before anything is queued
+    try:
         power = ab.power_problems(
             int(getattr(a, "reps", None) or ab.DEFAULT_ROUNDS),
             ab.parse_suite(a.suite)[1],
@@ -519,7 +608,8 @@ def cmd_ab(a) -> int:
     if (rc := _engagement_gate(a)) is not None:
         return rc
     if a.detach:
-        try:  # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
+        # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
+        try:
             ab.parse_suite(a.suite)
             session.catalog_entry(a.model)
             for kv in (a.env, a.cand_env, a.base_env):
@@ -527,7 +617,8 @@ def cmd_ab(a) -> int:
             cand = abrun.resolve_arm("cand", a.cand)
             if (
                 a.base == "merge-base"
-            ):  # an explicit choice, never a silent default: the branch point of the candidate and main
+                # an explicit choice, never a silent default: the branch point of the candidate and main
+            ):
                 a.base = subprocess.run(
                     ["git", "merge-base", "main", cand.commit],
                     cwd=str(REPO_ROOT),
@@ -541,8 +632,10 @@ def cmd_ab(a) -> int:
             base = abrun.resolve_arm("base", a.base)
             if not a.base_not_ancestor_ok:
                 abrun.check_base_ancestor(
-                    base, cand
-                )  # refused here, before detaching: a refusal inside ab.log left owners waiting for a run that never existed
+                    base,
+                    cand,
+                    # refused here, before detaching: a refusal inside ab.log left owners waiting for a run that never existed
+                )
         except (
             ValueError,
             KeyError,
@@ -570,7 +663,8 @@ def cmd_ab(a) -> int:
         }
         argv = a.raw_argv if hasattr(a, "raw_argv") else sys.argv[2:]
         args = abrun.pin_args([x for x in argv if x != "--detach"], pins)
-        (rd / "resume.json").write_text(json.dumps(args))  # ab-wait resumes a chunk-paused run with exactly these arguments
+        # ab-wait resumes a chunk-paused run with exactly these arguments
+        (rd / "resume.json").write_text(json.dumps(args))
         p = _spawn_ab(rd, args)
         print(
             f"detached pid {p.pid}; run dir {rd}\nfollow: yunshu-verify ab-status {rd}   yunshu-verify ab-wait {rd}"
@@ -578,7 +672,8 @@ def cmd_ab(a) -> int:
         return 0
     rc = _refactor_gate(
         a
-    )  # in the run itself (a detached submission runs it in its child), never before validation
+        # in the run itself (a detached submission runs it in its child), never before validation
+    )
     if rc is not None:
         return rc
     _prefill_proxy_gate(a)
@@ -600,14 +695,16 @@ def cmd_ab(a) -> int:
 
 def cmd_ab_worker(a) -> int:
     """What the queue job of one A/B round runs: the arm sessions in order, events appended to --events, a closing complete record."""
-    stdout_events = bool(getattr(a, "stdout_events", False))  # the helper lane: events travel as VERIFY-EVENT lines on stdout
+    # the helper lane: events travel as VERIFY-EVENT lines on stdout
+    stdout_events = bool(getattr(a, "stdout_events", False))
     events = Path(a.events) if a.events else None
     if events is None and not stdout_events:
         print("ab-worker: --events is required (or --stdout-events)", flush=True)
         return 2
     not_run: list[
         str
-    ] = []  # a cell that never ran (a broken venv, a model that did not load) must not leave a job that looks done
+        # a cell that never ran (a broken venv, a model that did not load) must not leave a job that looks done
+    ] = []
 
     def emit(ev: dict) -> None:
         if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
@@ -617,7 +714,10 @@ def cmd_ab_worker(a) -> int:
         elif ev["t"] == "session" and ev.get("status") == "INFRA":
             not_run.append(f"session {ev.get('session_id', '?')} INFRA")
         if stdout_events:
-            print("VERIFY-EVENT " + json.dumps(ev, sort_keys=True, default=str), flush=True)
+            print(
+                "VERIFY-EVENT " + json.dumps(ev, sort_keys=True, default=str),
+                flush=True,
+            )
         else:
             assert events is not None
             with events.open("a", encoding="utf-8") as f:
@@ -625,12 +725,19 @@ def cmd_ab_worker(a) -> int:
         if ev["t"] == "cell":
             print(f"cell {ev['cell_id']} {ev['variant']} {ev['status']}", flush=True)
 
-    spec_path = Path(os.environ["M3_MODELS"]) / a.spec_m3 if getattr(a, "spec_m3", None) else Path(a.spec) if a.spec else None
+    spec_path = (
+        Path(os.environ["M3_MODELS"]) / a.spec_m3
+        if getattr(a, "spec_m3", None)
+        else Path(a.spec)
+        if a.spec
+        else None
+    )
     if spec_path is None:
         print("ab-worker: --spec or --spec-m3 is required", flush=True)
         return 2
     spec = json.loads(spec_path.read_text())
-    if getattr(a, "expand_env", False):  # the helper lane: ${M3_TREE_BASE} etc. name paths on this machine
+    # the helper lane: ${M3_TREE_BASE} etc. name paths on this machine
+    if getattr(a, "expand_env", False):
         from .abm3 import expand_env
 
         spec = expand_env(spec)
@@ -657,9 +764,12 @@ def cmd_speed_pairs_worker(a) -> int:
     """The queue job of the paired speed stage: both servers, interleaved blocks, one result event, a closing complete record."""
     from . import pairedspeed
 
-    if getattr(a, "check", False):  # plan time: refuse a spec this harness cannot run, before anything is queued
+    # plan time: refuse a spec this harness cannot run, before anything is queued
+    if getattr(a, "check", False):
         try:
-            pairedspeed.check_workloads(json.loads(Path(a.spec).read_text())["workloads"])
+            pairedspeed.check_workloads(
+                json.loads(Path(a.spec).read_text())["workloads"]
+            )
         except ValueError as exc:
             print(f"speed-pairs-worker --check: {exc}", flush=True)
             return 2
@@ -683,7 +793,8 @@ def cmd_speed_pairs_worker(a) -> int:
 
     spec = json.loads(Path(a.spec).read_text())
 
-    def canary(phase: str) -> None:  # the machine canary of the speed stage, inside this job: it brackets this attempt only
+    # the machine canary of the speed stage, inside this job: it brackets this attempt only
+    def canary(phase: str) -> None:
         if not spec.get("canary"):
             return
         from . import canary as cn
@@ -691,7 +802,9 @@ def cmd_speed_pairs_worker(a) -> int:
         try:
             emit({"t": "canary", "phase": phase, **cn.measure()})
         except Exception as exc:  # noqa: BLE001  (no sample: the stage fails closed on a missing canary)
-            emit({"t": "canary", "phase": phase, "error": f"{type(exc).__name__}: {exc}"})
+            emit(
+                {"t": "canary", "phase": phase, "error": f"{type(exc).__name__}: {exc}"}
+            )
 
     canary("pre")
     try:
@@ -761,7 +874,10 @@ def find_orphans(root: Path) -> list[dict]:
     out = []
     for d in sorted((root / "ab").glob("*/state.json")):
         st = json.loads(d.read_text())
-        if (d.parent / "verdict.json").exists() or st.get("status") in ("done", "chunk_paused"):
+        if (d.parent / "verdict.json").exists() or st.get("status") in (
+            "done",
+            "chunk_paused",
+        ):
             continue
         try:
             os.kill(int(st.get("pid") or 0), 0)
@@ -788,7 +904,11 @@ def cmd_ab_orphans(a) -> int:
     for o in orphans:
         print(
             f"ORPHAN {o['dir']} label {o['label']} unfinished jobs {o['pending']} "
-            + (f"resume: yunshu-verify ab-orphans --resume {o['dir'].name}" if o["resume"] else "NO resume.json: retype the original command")
+            + (
+                f"resume: yunshu-verify ab-orphans --resume {o['dir'].name}"
+                if o["resume"]
+                else "NO resume.json: retype the original command"
+            )
         )
         if a.resume and a.resume in (o["dir"].name, str(o["dir"])) and o["resume"]:
             p = _spawn_ab(o["dir"], json.loads((o["dir"] / "resume.json").read_text()))
@@ -799,21 +919,28 @@ def cmd_ab_orphans(a) -> int:
 
 
 def _spawn_ab(rd: Path, args: list[str]) -> subprocess.Popen:
-    tree = harness.pinned_harness(rd)  # the child plans from the same frozen tree its jobs run from, on a resume too
+    # the child plans from the same frozen tree its jobs run from, on a resume too
+    tree = harness.pinned_harness(rd)
     log = open(rd / "ab.log", "a")  # noqa: SIM115
     return subprocess.Popen(
         [sys.executable, "-m", "yunshu_verify", "ab", *args],
         stdout=log,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,
-        start_new_session=True,  # its own session: the launching shell or agent exiting cannot take the orchestrator down
+        # its own session: the launching shell or agent exiting cannot take the orchestrator down
+        start_new_session=True,
         preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN),  # noqa: PLW1509
-        env=dict(os.environ, PYTHONPATH=f"{tree / 'python'}:{tree}", **{harness.HARNESS_ENV: str(tree)}),
+        env=dict(
+            os.environ,
+            PYTHONPATH=f"{tree / 'python'}:{tree}",
+            **{harness.HARNESS_ENV: str(tree)},
+        ),
         cwd=str(tree),
     )
 
 
-MAX_CHUNK_RESUMES = 60  # ab-wait relaunches a chunk-paused run this many times at most (a run's own budget normally ends it long before)
+# ab-wait relaunches a chunk-paused run this many times at most (a run's own budget normally ends it long before)
+MAX_CHUNK_RESUMES = 60
 
 
 def cmd_ab_wait(a) -> int:
@@ -821,7 +948,8 @@ def cmd_ab_wait(a) -> int:
     why = never_queued(d)
     if (
         why is not None and (d / "ab.log").exists()
-    ):  # a detached run writes its refusal to ab.log within seconds; one that never queued must not be waited on
+        # a detached run writes its refusal to ab.log within seconds; one that never queued must not be waited on
+    ):
         time.sleep(3)
         why = never_queued(d)
         if why is not None and why.startswith(("yunshu-verify ab:", "REJECTED:")):
@@ -840,12 +968,19 @@ def cmd_ab_wait(a) -> int:
         )
         if child is not None:
             if child.poll() is None:
-                time.sleep(10)  # our relaunched chunk is alive: never start a second process on the same run dir
+                # our relaunched chunk is alive: never start a second process on the same run dir
+                time.sleep(10)
                 continue
-            if child.returncode not in (0, abrun.ChunkPauseError.exit_code) and not v.exists():
-                print(f"yunshu-verify ab-wait: the resumed chunk died (rc {child.returncode}) without a verdict; see {d / 'ab.log'}")
+            if (
+                child.returncode not in (0, abrun.ChunkPauseError.exit_code)
+                and not v.exists()
+            ):
+                print(
+                    f"yunshu-verify ab-wait: the resumed chunk died (rc {child.returncode}) without a verdict; see {d / 'ab.log'}"
+                )
                 return 2
-            child = None  # it ended: a verdict, or another chunk pause (the state says which)
+            # it ended: a verdict, or another chunk pause (the state says which)
+            child = None
             continue
         try:
             os.kill(int(st.get("pid") or 0), 0)
@@ -853,11 +988,16 @@ def cmd_ab_wait(a) -> int:
             if st.get("status") == "chunk_paused" and (d / "resume.json").exists():
                 # a --chunk-min chunk ended (exit 75): the run is not over, the next chunk is the same command
                 if resumes >= MAX_CHUNK_RESUMES:
-                    print(f"yunshu-verify ab-wait: {resumes} chunks resumed, stopping; rerun: yunshu-verify ab-wait {d}")
+                    print(
+                        f"yunshu-verify ab-wait: {resumes} chunks resumed, stopping; rerun: yunshu-verify ab-wait {d}"
+                    )
                     return 2
                 resumes += 1
                 child = _spawn_ab(d, json.loads((d / "resume.json").read_text()))
-                print(f"yunshu-verify ab-wait: chunk {resumes} paused ({st.get('chunk_note', '')}); resumed as pid {child.pid}", flush=True)
+                print(
+                    f"yunshu-verify ab-wait: chunk {resumes} paused ({st.get('chunk_note', '')}); resumed as pid {child.pid}",
+                    flush=True,
+                )
                 continue
             if st or time.monotonic() - t0 > 120:
                 print(

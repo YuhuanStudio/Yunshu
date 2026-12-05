@@ -312,7 +312,9 @@ class BatchJobRunner:
                         # forever with the batch stuck in finalizing)
                         from yunshu_engine import fallbacks
 
-                        fallbacks.record("batch_output_refused", lambda exc=exc: str(exc))
+                        fallbacks.record(
+                            "batch_output_refused", lambda exc=exc: str(exc)
+                        )
                         store.update_batch(
                             rec["id"],
                             status="failed",

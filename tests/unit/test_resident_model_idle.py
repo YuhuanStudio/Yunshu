@@ -84,8 +84,7 @@ def test_model_manager_uses_only_the_resident_model_contract():
     from pathlib import Path
 
     src = (
-        Path(__file__).resolve().parents[2]
-        / "python/yunshu_engine/model_manager.py"
+        Path(__file__).resolve().parents[2] / "python/yunshu_engine/model_manager.py"
     ).read_text()
     used = set(re.findall(r"(?<!\w)(?:entry|victim|v)\.engine\.(\w+)", src))
     assert used <= {"start", "stop", "has_active_requests", "is_loaded"}, used

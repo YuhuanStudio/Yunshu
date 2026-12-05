@@ -21,14 +21,18 @@ def test_total_memory_bytes_is_the_hw_memsize_sysctl(monkeypatch):
 def test_omni_speaker_facades():
     assert omni_engine.speaker_names() == ["aiden", "chelsie", "ethan"]
     assert "alloy" in omni_engine.voice_alias_names()
-    assert omni_engine.is_valid_speaker(" Ethan ") and omni_engine.is_valid_speaker("NOVA")
+    assert omni_engine.is_valid_speaker(" Ethan ") and omni_engine.is_valid_speaker(
+        "NOVA"
+    )
     assert not omni_engine.is_valid_speaker("nobody")
 
 
 def test_canonical_model_type_applies_the_remap():
     for k, v in list(_MODEL_TYPE_REMAP.items())[:3]:
         assert canonical_model_type(k) == v
-    assert canonical_model_type("qwen3_5") == _MODEL_TYPE_REMAP.get("qwen3_5", "qwen3_5")
+    assert canonical_model_type("qwen3_5") == _MODEL_TYPE_REMAP.get(
+        "qwen3_5", "qwen3_5"
+    )
 
 
 def test_embedding_checkpoint_is_read_from_the_pooling_config(tmp_path):
@@ -59,7 +63,8 @@ def test_engine_facades_without_a_load():
     e._running = True
     e._model_path = "/nonexistent/none"
     assert e.is_running is True and e.is_embedding_only is False
-    assert e.count_prompt_tokens([{"role": "user", "content": "x"}]) == 0  # no tokenizer yet
+    # no tokenizer yet
+    assert e.count_prompt_tokens([{"role": "user", "content": "x"}]) == 0
     e._tokenizer = SimpleNamespace(encode=lambda s: list(s))
     e._format_prompt = lambda messages, **k: "abc"
     assert e.count_prompt_tokens([]) == 3

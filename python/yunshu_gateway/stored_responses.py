@@ -45,7 +45,11 @@ register_host_structure("stored_responses", _probe)
 
 def _payload_bytes(payload: dict) -> int:
     try:
-        return len(json.dumps(payload, default=str, ensure_ascii=False, separators=(",", ":")).encode())
+        return len(
+            json.dumps(
+                payload, default=str, ensure_ascii=False, separators=(",", ":")
+            ).encode()
+        )
     except (TypeError, ValueError):
         return 0
 
@@ -80,9 +84,16 @@ def store_response(response_id: str, payload: dict) -> None:
         _response_store.move_to_end(response_id)
         _sizes[response_id] = size
         _total_bytes += size
-        while len(_response_store) > RESPONSE_STORE_MAX and _evict_oldest_idle(response_id):
+        while len(_response_store) > RESPONSE_STORE_MAX and _evict_oldest_idle(
+            response_id
+        ):
             pass
-        while cap and _total_bytes > cap and len(_response_store) > 1 and _evict_oldest_idle(response_id):
+        while (
+            cap
+            and _total_bytes > cap
+            and len(_response_store) > 1
+            and _evict_oldest_idle(response_id)
+        ):
             _evicted_by_bytes += 1
 
 

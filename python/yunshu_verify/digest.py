@@ -126,8 +126,14 @@ def build(db, run_id: str) -> dict[str, Any] | None:
                 }
             )
         if protocol == "paired" and verdict == "inconclusive" and mde is not None:
-            if tol is not None and mde <= tol and delta is not None and abs(delta) > mde:
-                findings.append(  # a real effect (its interval excludes zero) that is not provably beyond the tolerance: not noise
+            if (
+                tol is not None
+                and mde <= tol
+                and delta is not None
+                and abs(delta) > mde
+            ):
+                # a real effect (its interval excludes zero) that is not provably beyond the tolerance: not noise
+                findings.append(
                     {
                         "kind": "inconclusive",
                         "what": f"{metric} {delta:+.1f}% is real but near the tolerance {tol}% (interval +-{mde:.1f}% after {n} pairs)",
@@ -223,7 +229,11 @@ def queue_roots(root: Path) -> list[Path]:
     or another directory publishes its digest next to its own store, so the queue of the default root alone showed nothing for such a run)."""
     out = [root] if (root / QUEUE_DIR / "UNREAD.jsonl").exists() else []
     if root.is_dir():
-        out += [d for d in sorted(root.iterdir()) if d.is_dir() and (d / QUEUE_DIR / "UNREAD.jsonl").exists()]
+        out += [
+            d
+            for d in sorted(root.iterdir())
+            if d.is_dir() and (d / QUEUE_DIR / "UNREAD.jsonl").exists()
+        ]
     return out
 
 
@@ -239,13 +249,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root")
     a = ap.parse_args(argv)
     st = ResultStore(a.root)
-    roots = [st.root] if a.root else (queue_roots(st.root) or [st.root])  # without --root: the default root and every queue under it
+    # without --root: the default root and every queue under it
+    roots = [st.root] if a.root else (queue_roots(st.root) or [st.root])
     if a.cmd == "unread":
         n = 0
         for r in roots:
             for e in unread(r):
                 n += 1
-                print(f"[sev {e['severity']}] {e['id']}  {e['title']}\n    {e['path']}" + (f"\n    queue: {r}" if r != st.root else ""))
+                print(
+                    f"[sev {e['severity']}] {e['id']}  {e['title']}\n    {e['path']}"
+                    + (f"\n    queue: {r}" if r != st.root else "")
+                )
         if not n:
             print(f"no unread digest (searched: {', '.join(str(r) for r in roots)})")
     elif a.cmd == "read" and a.run_id:
@@ -254,7 +268,9 @@ def main(argv: list[str] | None = None) -> int:
                 mark_read(r, a.run_id)
                 break
         else:
-            print(f"{a.run_id}: not in any unread queue (searched: {', '.join(str(r) for r in roots)})")
+            print(
+                f"{a.run_id}: not in any unread queue (searched: {', '.join(str(r) for r in roots)})"
+            )
             return 1
     elif a.cmd == "backfill":
         n = 0

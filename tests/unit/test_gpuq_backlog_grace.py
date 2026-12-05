@@ -92,20 +92,33 @@ def test_long_backlog_starts_once_lines_are_quiet(q):
     assert q._admit(jobs, q.ServingGate())["id"] == "bk"
 
 
-def test_a_cpu_heavy_timing_pass_takes_a_turn_between_two_timing_jobs_and_never_overlaps_one(q):
+def test_a_cpu_heavy_timing_pass_takes_a_turn_between_two_timing_jobs_and_never_overlaps_one(
+    q,
+):
     """11-29: polling for a gap starved (a console pass waited 47+ min, the M5 runs timing jobs back to back). The timing pass is a quiet 1 GB gpuq job at the
     caller's priority with a 30 min timeout: the scheduler slots it between timing jobs in submit order like any other quiet job, and because it is not a
     short job (over 10 min) it is never interleaved beside a running one; the daemon runs one job per lane at a time."""
     b = mk("timing-b", 5, quiet=True, submitted=NOW - 90, mem_gb=46, timeout_s=3600)
-    c = mk("cpu-heavy-timing-console", 5, quiet=True, submitted=NOW - 80, mem_gb=1, timeout_s=1800, label="cpu-heavy-timing-console")
+    c = mk(
+        "cpu-heavy-timing-console",
+        5,
+        quiet=True,
+        submitted=NOW - 80,
+        mem_gb=1,
+        timeout_s=1800,
+        label="cpu-heavy-timing-console",
+    )
     d = mk("timing-d", 5, quiet=True, submitted=NOW - 70, mem_gb=46, timeout_s=3600)
     jobs = [b, c, d]
-    assert not q.gpuq_policy._is_short(c), "a 30 min job is not interleaved beside a running timing job"
+    assert not q.gpuq_policy._is_short(c), (
+        "a 30 min job is not interleaved beside a running timing job"
+    )
     order = []
     while any(j["state"] == "pending" for j in jobs):
         w = q._admit(jobs, q.ServingGate())
         assert w is not None
         order.append(w["id"])
-        w["state"] = "done"  # one lane occupant at a time: the next is admitted only after this one ended
+        # one lane occupant at a time: the next is admitted only after this one ended
+        w["state"] = "done"
         w["started"] = q.clock[0]
     assert order == ["timing-b", "cpu-heavy-timing-console", "timing-d"], order

@@ -115,8 +115,12 @@ def op_quant_kv() -> list[Case]:
         kd, vd = ours.update_and_fetch(k[..., 100:, :], v[..., 100:, :])
         stock = QuantizedKVCache(group_size=qk.GROUP_SIZE, bits=bits)
         sk, sv = stock.update_and_fetch(k, v)
-        skd = mx.dequantize(*cast(tuple[Any, Any, Any], sk), group_size=qk.GROUP_SIZE, bits=bits)
-        svd = mx.dequantize(*cast(tuple[Any, Any, Any], sv), group_size=qk.GROUP_SIZE, bits=bits)
+        skd = mx.dequantize(
+            *cast(tuple[Any, Any, Any], sk), group_size=qk.GROUP_SIZE, bits=bits
+        )
+        svd = mx.dequantize(
+            *cast(tuple[Any, Any, Any], sv), group_size=qk.GROUP_SIZE, bits=bits
+        )
         mx.eval(kd, vd, skd, svd)
         out.append(Case(f"bits{bits}_k_vs_mlxlm", _np(skd), _np(kd), bit=True))
         out.append(Case(f"bits{bits}_v_vs_mlxlm", _np(svd), _np(vd), bit=True))
@@ -204,7 +208,8 @@ def op_sdpa_chunk() -> list[Case]:
                 _np(ref),
                 _np(got),
                 bit=mask_kind
-                == "array",  # a causal string mask is built differently inside stock MLX: ulp-level, 2e-8 NMSE measured on M3
+                # a causal string mask is built differently inside stock MLX: ulp-level, 2e-8 NMSE measured on M3
+                == "array",
                 max_nmse=1e-6,
                 info={
                     "peak_stock_mb": round(peak_stock / 1e6),

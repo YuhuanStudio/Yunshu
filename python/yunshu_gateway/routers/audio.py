@@ -351,7 +351,8 @@ class TTSRequest(BaseModel):
     input: str
     voice: str | dict[str, str] = "alloy"
     speed: float = Field(default=1.0, ge=0.25, le=4.0)
-    response_format: str = "wav"  # mp3 / opus / aac / flac / wav / pcm (_OPENAI_FORMATS); validated below
+    # mp3 / opus / aac / flac / wav / pcm (_OPENAI_FORMATS); validated below
+    response_format: str = "wav"
     # temperature was unbounded → NaN/Inf accepted, downstream
     # sampler produced garbage tokens / crashed. Match chat.py bounds.
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
@@ -522,7 +523,8 @@ async def create_speech(request: Request) -> Response:
     check_model_access(request, req.model)
     from ..x_yunshu import account_tokens, approx_tokens
 
-    account_tokens(prompt=approx_tokens(req.input))  # speech counts against the key's tokens_per_day
+    # speech counts against the key's tokens_per_day
+    account_tokens(prompt=approx_tokens(req.input))
     from ..modality_metrics import note, wav_seconds
 
     note(model=req.model, chars=len(req.input or ""))

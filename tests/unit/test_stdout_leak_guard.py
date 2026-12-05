@@ -18,13 +18,21 @@ def test_tfbench_main_stops_its_heartbeat_thread(monkeypatch, capsys):
     monkeypatch.setattr(tfbench, "_main", lambda: 7)
     started = []
     real = tfbench._start_heartbeat
-    monkeypatch.setattr(tfbench, "_start_heartbeat", lambda *a, **k: started.append(real(0.01, 600.0)) or started[-1])
+    monkeypatch.setattr(
+        tfbench,
+        "_start_heartbeat",
+        lambda *a, **k: started.append(real(0.01, 600.0)) or started[-1],
+    )
     assert tfbench.main() == 7
     assert started and started[0].is_set()
     for t in threading.enumerate():
         if t.name == "tfbench-heartbeat":
             t.join(timeout=2)
-    assert not [t for t in threading.enumerate() if t.name == "tfbench-heartbeat" and t.is_alive()]
+    assert not [
+        t
+        for t in threading.enumerate()
+        if t.name == "tfbench-heartbeat" and t.is_alive()
+    ]
     capsys.readouterr()
 
 
@@ -37,7 +45,11 @@ def test_tfbench_main_stops_its_heartbeat_when_the_run_raises(monkeypatch):
     monkeypatch.setattr(tfbench, "_main", boom)
     stops = []
     real = tfbench._start_heartbeat
-    monkeypatch.setattr(tfbench, "_start_heartbeat", lambda *a, **k: stops.append(real(0.01, 600.0)) or stops[-1])
+    monkeypatch.setattr(
+        tfbench,
+        "_start_heartbeat",
+        lambda *a, **k: stops.append(real(0.01, 600.0)) or stops[-1],
+    )
     with contextlib.suppress(RuntimeError):
         tfbench.main()
     assert stops[0].is_set()

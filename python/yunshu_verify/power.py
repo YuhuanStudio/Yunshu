@@ -121,7 +121,9 @@ def summarize(samples: list[dict]) -> dict[str, dict]:
             "gpu_w_max": peak("gpu_w"),
             "soc_energy_j": round(joules, 2),
             "gpu_active_mean": mean("gpu_active"),
-            "gpu_state_share": {n: v / tot for n, v in sorted(states.items())} if tot else {},
+            "gpu_state_share": {n: v / tot for n, v in sorted(states.items())}
+            if tot
+            else {},
         }
     return out
 

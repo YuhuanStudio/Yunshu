@@ -199,7 +199,9 @@ class IdentityStages(StageHost):
 
             cfg = json.loads((Path(self.model_dir) / "config.json").read_text())
             md = getattr(self.a, "models_dir", None)
-            if mtp_checkpoint.ships_mtp_tensors(str(self.model_dir)) or spec_select.find_dflash_drafter(cfg, Path(md) if md else None):
+            if mtp_checkpoint.ships_mtp_tensors(
+                str(self.model_dir)
+            ) or spec_select.find_dflash_drafter(cfg, Path(md) if md else None):
                 return None
         except Exception:  # noqa: BLE001 - unreadable evidence fails closed
             return None
@@ -214,7 +216,7 @@ class IdentityStages(StageHost):
                 spec_on=spec_on,
                 expect=ab.prompt_names(self.cells[c].params),
                 tiny=self.is_tiny(),
-                    na_reason=self.no_draft_reason(),
+                na_reason=self.no_draft_reason(),
             )
             fail += [f"{c}: {x}" if len(cells) > 1 else x for x in f]
         return out

@@ -32,7 +32,8 @@ RUN: dict[str, Any] = {
     "ctx": "1024,8192,32768,131072",
     "conc_streams": "1,8",
     "priority": -1,
-    "long_pairs": 10,  # the public bar's pair count on the 32K / 128K cells (a developer run takes 4-5)
+    # the public bar's pair count on the 32K / 128K cells (a developer run takes 4-5)
+    "long_pairs": 10,
 }  # one A/A run per model
 # GPU minutes of one run: the A/A speed runs on record took 8-17 min (27B) and 21-35 min (Flash-Next) at 1K / 8K; the 32K / 128K cells add
 # the long cells at 10 pairs (``--long-pairs``): 27B cold prefill 1.5 ms/token, 10 x 2 arms x (131072 + 32768) tokens = about 82 min plus the cheap
@@ -68,8 +69,10 @@ def estimate(results: Path, key: str) -> tuple[float, str]:
     return float(EST_GPU_MIN[key]), "estimate from the A/A runs on record"
 
 
-MAX_ATTEMPTS = 2  # INFRA_ERROR / dead runs per model and day; a third try would only re-fail the same way until a person looks
-FRESH_S = 600  # a run dir with no state.json yet (the child is still starting) counts as running for this long
+# INFRA_ERROR / dead runs per model and day; a third try would only re-fail the same way until a person looks
+MAX_ATTEMPTS = 2
+# a run dir with no state.json yet (the child is still starting) counts as running for this long
+FRESH_S = 600
 
 
 def _alive(pid) -> bool:
@@ -88,7 +91,11 @@ def run_state(d: Path, now: float) -> str:
     v = d / "verdict.json"
     if v.exists():
         try:
-            return "failed" if json.loads(v.read_text()).get("overall") == "INFRA_ERROR" else "done"
+            return (
+                "failed"
+                if json.loads(v.read_text()).get("overall") == "INFRA_ERROR"
+                else "done"
+            )
         except (OSError, ValueError):
             return "done"
     try:
@@ -97,15 +104,24 @@ def run_state(d: Path, now: float) -> str:
         st = None
     if st is not None:
         return "running" if _alive(st.get("pid")) else "dead"
-    fresh = max((p.stat().st_mtime for p in d.rglob("*") if p.is_file()), default=d.stat().st_mtime)
+    fresh = max(
+        (p.stat().st_mtime for p in d.rglob("*") if p.is_file()),
+        default=d.stat().st_mtime,
+    )
     return "running" if now - fresh < FRESH_S else "dead"
 
 
-def verdict_for(results: Path, day: str, key: str, now: float | None = None) -> tuple[bool, str]:
+def verdict_for(
+    results: Path, day: str, key: str, now: float | None = None
+) -> tuple[bool, str]:
     """(submit?, why). Never stacks: a model with ANY live daily run (a still-queued one from an earlier day included) or a decided run for the
     day is skipped; a dead or failed run is resubmitted up to MAX_ATTEMPTS times a day (the same commit resumes its own directory)."""
     now = now or time.time()
-    states = {d: run_state(d, now) for d in sorted((results / "ab").glob(f"daily-*-{key}-*")) if d.is_dir()}
+    states = {
+        d: run_state(d, now)
+        for d in sorted((results / "ab").glob(f"daily-*-{key}-*"))
+        if d.is_dir()
+    }
     live = [d.name for d, s in states.items() if s == "running"]
     if live:
         return False, f"already running ({live[0]})"
@@ -121,7 +137,8 @@ def pending(results: Path, day: str, key: str, now: float | None = None) -> bool
     return verdict_for(results, day, key, now)[0]
 
 
-UPSTREAM_EVERY_S = 7 * 86400  # the weekly upstream look: reference clones (refsync) and the vendored / patched / pinned check
+# the weekly upstream look: reference clones (refsync) and the vendored / patched / pinned check
+UPSTREAM_EVERY_S = 7 * 86400
 UPSTREAM_STEPS = (
     ("refsync", ["bash", str(REPO_ROOT / "scripts/dev/refsync.sh")]),
     ("vendor-check", [sys.executable, str(REPO_ROOT / "scripts/vendor/check_upstream.py")]),
@@ -133,7 +150,13 @@ def upstream_due(results: Path, now: float) -> bool:
     return not stamp.exists() or now - stamp.stat().st_mtime >= UPSTREAM_EVERY_S
 
 
-def run_upstream(results: Path, day: str, dry: bool = False, now: float | None = None, timeout_s: int = 3600) -> list[str]:
+def run_upstream(
+    results: Path,
+    day: str,
+    dry: bool = False,
+    now: float | None = None,
+    timeout_s: int = 3600,
+) -> list[str]:
     """Once a week: sync the reference clones, then run vendor-check; both outputs go to <results>/daily/upstream-<day>.md.
     CPU and network only (no GPU, no gpuq). vendor-check exits 1 when something upstream moved: that is the report, not a failure."""
     now = now or time.time()
@@ -144,7 +167,9 @@ def run_upstream(results: Path, day: str, dry: bool = False, now: float | None =
     parts, out = [f"# Upstream check {day}\n"], []
     for name, cmd in UPSTREAM_STEPS:
         try:
-            r = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=timeout_s)
+            r = subprocess.run(
+                cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=timeout_s
+            )
             rc, text = r.returncode, (r.stdout + r.stderr)[-200_000:]
         except subprocess.TimeoutExpired:
             rc, text = -1, f"timed out after {timeout_s} s"
@@ -157,7 +182,9 @@ def run_upstream(results: Path, day: str, dry: bool = False, now: float | None =
     return out
 
 
-def run(results: Path, day: str, dry: bool = False, upstream: bool = False) -> list[str]:
+def run(
+    results: Path, day: str, dry: bool = False, upstream: bool = False
+) -> list[str]:
     """Submit what is due. One flock across callers (a launchd tick and a person at once); the checks run under it.
     ``upstream`` also does the weekly upstream look (the launchd tick passes it; plain callers and tests do not)."""
     import fcntl
@@ -195,7 +222,11 @@ def settle(results: Path) -> list[str]:
             days.setdefault(parts[1], []).append(run_state(d, time.time()))
     out = []
     for day, sts in sorted(days.items()):
-        if (results / "daily" / f"{day}.md").exists() or "running" in sts or "done" not in sts:
+        if (
+            (results / "daily" / f"{day}.md").exists()
+            or "running" in sts
+            or "done" not in sts
+        ):
             continue
         rs = rows(results, day)
         if rs:
@@ -210,7 +241,11 @@ def write_table(results: Path, day: str, rs: list[dict]) -> str:
     text = render(rs, day)
     (out / f"{day}.md").write_text(text)
     (out / f"{day}.json").write_text(
-        json.dumps([{k: v for k, v in r.items() if k != "fingerprint"} for r in rs], indent=1, default=str)
+        json.dumps(
+            [{k: v for k, v in r.items() if k != "fingerprint"} for r in rs],
+            indent=1,
+            default=str,
+        )
     )
     return text
 

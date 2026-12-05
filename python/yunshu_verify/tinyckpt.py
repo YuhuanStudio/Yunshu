@@ -62,7 +62,8 @@ PROFILES: dict[str, dict] = {
     },
     # Qwen3.8-27B: dense, 3 GDN : 1 full attention, real hidden width 5120 (the packed kernels gate on the real head dims). 8 layers keep two
     # full-attention layers; the MTP head is one decoder layer stored as ``language_model.mtp.*``.
-    "generic": {  # the generic dense text path (mlx-lm Qwen2 class, tied head); 4 layers are enough, the head is the final norm's gain
+    # the generic dense text path (mlx-lm Qwen2 class, tied head); 4 layers are enough, the head is the final norm's gain
+    "generic": {
         "source": str(paths.MODELS_PRIMARY) + "/Qwen2.5-3B-Instruct-4bit",
         "builder": "text",
         "logit_gain": 40.0,
@@ -78,7 +79,8 @@ PROFILES: dict[str, dict] = {
             "init": 0.05,
         },
     },
-    "qwen3dense": {  # the generic dense text path with QK-norm (mlx-lm Qwen3 class: q_norm / k_norm, no qkv bias): the Qwen2.5-3B shapes under the qwen3 model type
+    # the generic dense text path with QK-norm (mlx-lm Qwen3 class: q_norm / k_norm, no qkv bias): the Qwen2.5-3B shapes under the qwen3 model type
+    "qwen3dense": {
         "source": str(paths.MODELS_PRIMARY) + "/Qwen2.5-3B-Instruct-4bit",
         "builder": "text",
         "logit_gain": 40.0,
@@ -91,7 +93,8 @@ PROFILES: dict[str, dict] = {
             "head_dim": 128,
         },
     },
-    "gemma4": {  # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
+    # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
+    "gemma4": {
         "source": str(paths.MODELS_PRIMARY) + "/gemma-4-e4b-it-bf16",
         "vision": {"num_hidden_layers": 2},
         "audio": {"num_hidden_layers": 2},
@@ -332,7 +335,10 @@ def _make_model(cfg: dict):
     mc = model_class.ModelConfig.from_dict(copy.deepcopy(built))
     if "text_config" in built:
         mc = update_module_configs(
-            mc, model_class, built, ["text", "vision", "perceiver", "projector", "audio"]
+            mc,
+            model_class,
+            built,
+            ["text", "vision", "perceiver", "projector", "audio"],
         )
     return model_class.Model(mc)
 
@@ -509,7 +515,8 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     drafter = None
     if profile.get(
         "drafter"
-    ):  # built before any quantization: the random draws keep the order the first generator used
+        # built before any quantization: the random draws keep the order the first generator used
+    ):
         Q, DQ = drafter_classes(profile["drafter"])
         drafter = DQ(Q.from_dict({"text_config": copy.deepcopy(cfg["text_config"])}))
         drafter.set_dtype(mx.bfloat16)
@@ -559,7 +566,8 @@ def build_text_lm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     return report
 
 
-_SAFE_BYTE = 0x78  # every byte below this is a finite fp8 (e4m3) and a valid packed 2/4/8-bit group
+# every byte below this is a finite fp8 (e4m3) and a valid packed 2/4/8-bit group
+_SAFE_BYTE = 0x78
 
 
 def synth_tensor(key: str, dtype: str, shape: list[int], n_experts: int, seed: int):

@@ -268,7 +268,8 @@ class TextScoringEngine(ModalityEngine):
                         scoring_max_length(self._config),
                     )
                     out = self._model(mx.array([ids]))
-                    logits = getattr(out, "logits", out)[0, -1].astype(mx.float32)  # mlx-vlm's language model returns an output object
+                    # mlx-vlm's language model returns an output object
+                    logits = getattr(out, "logits", out)[0, -1].astype(mx.float32)
                     fam = scoring_family(self.kind)
                     yes = self._tokenizer.convert_tokens_to_ids(fam["positive_token"])
                     no = self._tokenizer.convert_tokens_to_ids(fam["negative_token"])

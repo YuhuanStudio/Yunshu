@@ -50,7 +50,9 @@ def _attention():
 
 def _lm(attn):
     layer = SimpleNamespace(self_attn=attn)
-    return SimpleNamespace(model=SimpleNamespace(layers=[layer, SimpleNamespace(linear_attn=object())]))
+    return SimpleNamespace(
+        model=SimpleNamespace(layers=[layer, SimpleNamespace(linear_attn=object())])
+    )
 
 
 def _bits(a):
@@ -67,7 +69,8 @@ def calls(monkeypatch):
         return real(*args, **kw)
 
     monkeypatch.setattr(attn_prefill, "sdpa", spy)
-    monkeypatch.setitem(attn_prefill._STATE, "enabled", False)  # the stock function (no kernel) on both sides
+    # the stock function (no kernel) on both sides
+    monkeypatch.setitem(attn_prefill._STATE, "enabled", False)
     monkeypatch.setitem(attn_prefill._STATE, "stock_fn", None)
     monkeypatch.setitem(attn_prefill._STATE, "installed", False)
     attn_prefill._install()
@@ -88,7 +91,12 @@ def test_owned_split_body_is_bit_identical_and_gets_its_bits_passed(calls):
     mx.eval(ref)
     got_attn = _attention()
     got_attn.update(ref_attn.parameters())
-    assert attn_split.install(_lm(got_attn), lambda cls: cls.__name__ == "Qwen3_5Attention") == 1
+    assert (
+        attn_split.install(
+            _lm(got_attn), lambda cls: cls.__name__ == "Qwen3_5Attention"
+        )
+        == 1
+    )
     assert owned.is_owned(got_attn) and type(got_attn).__name__ == "Qwen3_5Attention"
     for tail in (False, True):
         scope = gdn_prefill.tail_scope if tail else gdn_prefill.prefill_scope
@@ -96,7 +104,8 @@ def test_owned_split_body_is_bit_identical_and_gets_its_bits_passed(calls):
         with scope(True):
             out = _run(got_attn, x)
         mx.eval(out)
-        assert calls == [(True, tail)]  # the block read split / tail once and passed them
+        # the block read split / tail once and passed them
+        assert calls == [(True, tail)]
         assert np.array_equal(_bits(out), _bits(ref))
     owned.release_all()
     assert not owned.is_owned(got_attn)
@@ -106,7 +115,8 @@ def test_everything_outside_a_split_segment_is_the_models_own_call(calls):
     attn = _attention()
     attn_split.install(_lm(attn), lambda cls: cls.__name__ == "Qwen3_5Attention")
     x = mx.ones((1, 4, 64), dtype=mx.bfloat16)
-    ref = _run(attn, x)  # not split: super().__call__, the module function's own read (tail None, split False)
+    # not split: super().__call__, the module function's own read (tail None, split False)
+    ref = _run(attn, x)
     mx.eval(ref)
     assert calls == [(False, None)]
     calls.clear()
@@ -117,7 +127,8 @@ def test_everything_outside_a_split_segment_is_the_models_own_call(calls):
         finally:
             kv.set_dense_lane(False)
         mx.eval(out)
-    assert [c[1] for c in calls] == [None]  # dense lane: the model's own call (module function reads tail itself), not the block's bits
+    # dense lane: the model's own call (module function reads tail itself), not the block's bits
+    assert [c[1] for c in calls] == [None]
     owned.release_all()
 
 

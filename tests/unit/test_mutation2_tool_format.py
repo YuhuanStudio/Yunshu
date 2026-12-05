@@ -11,7 +11,10 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "Read",
-            "parameters": {"type": "object", "properties": {"file_path": {"type": "string"}}},
+            "parameters": {
+                "type": "object",
+                "properties": {"file_path": {"type": "string"}},
+            },
         },
     }
 ]
@@ -28,7 +31,8 @@ def test_loose_tag_is_read_only_for_a_tool_the_request_declared():
 def test_json_fence_needs_both_fences_and_only_skips_a_json_tag():
     assert tf._json_fence('```json {"a": 1}') is None  # no closing fence
     assert tf._json_fence('{"a": 1}```') is None  # no opening fence
-    assert tf._json_fence('```{"a": 1}```') == '{"a": 1}'  # long enough, but no json tag: nothing skipped
+    # long enough, but no json tag: nothing skipped
+    assert tf._json_fence('```{"a": 1}```') == '{"a": 1}'
     assert tf._json_fence('```json{"a": 1}```') == '{"a": 1}'
 
 
@@ -49,7 +53,9 @@ def test_tidy_collapses_only_runs_of_three_or_more_newlines():
 
 def test_call_markup_that_is_prose_stays_visible_and_the_scan_moves_on():
     formats = tf.tool_formats(None)
-    assert tf.parse_tool_output("Use <tool_call>hello world</tool_call> now", formats, TOOLS, record=False) == (
+    assert tf.parse_tool_output(
+        "Use <tool_call>hello world</tool_call> now", formats, TOOLS, record=False
+    ) == (
         [],
         "Use <tool_call>hello world</tool_call> now",
     )
@@ -61,7 +67,8 @@ def test_call_markup_that_is_prose_stays_visible_and_the_scan_moves_on():
 
 def test_template_with_function_tags_is_not_taken_for_a_json_tool_call_template():
     json_style = SimpleNamespace(
-        chat_template='<tool_call>{"name": n, "arguments": a}</tool_call>', name_or_path="x"
+        chat_template='<tool_call>{"name": n, "arguments": a}</tool_call>',
+        name_or_path="x",
     )
     xml_style = SimpleNamespace(
         chat_template="<tool_call><function=n><parameter=a>v</parameter></function></tool_call> arguments",

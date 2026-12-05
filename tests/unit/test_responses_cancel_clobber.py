@@ -29,9 +29,7 @@ def test_clobber_guard_rereads_store_before_terminal_write():
     src = inspect.getsource(responses.create_response)
     store_block = src.index("if req.store:")
     # the terminal persist call inside the store block
-    persist = src.index(
-        "rd.with_storage_keys(", store_block
-    )
+    persist = src.index("rd.with_storage_keys(", store_block)
     guard = src.index('_prior.get("status") == "cancelled"', store_block)
     # the guard must come BEFORE the terminal store (so it can skip the clobber)
     assert store_block < guard < persist, (

@@ -256,7 +256,8 @@ def test_other_requests_pool_aging_never_drops_a_standing_reply_cache(restore):
     for _ in range(buffer_cache.MAX_IDLE_OFFERS + 2):
         buffer_cache.offer_restore_buffers([_finished(64)])
     assert "_standing" in conv.__dict__  # survived the pool's aging
-    assert buffer_cache.restore_buffer_bytes() <= _finished(64).keys.nbytes * 2  # the big pooled set is gone
+    # the big pooled set is gone
+    assert buffer_cache.restore_buffer_bytes() <= _finished(64).keys.nbytes * 2
 
 
 def test_the_idle_trim_drops_standing_slots_and_counts_them(restore):

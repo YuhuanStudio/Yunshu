@@ -84,7 +84,9 @@ def test_gate_default_policy(monkeypatch):
     assert response_omni._omni_realtime_enabled(registry()) is True
     # Reuse: the served model itself can speak (no env) → on by default.
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (object(), object()))
+    monkeypatch.setattr(
+        omni, "_shared_speakable_model", lambda _r: (object(), object())
+    )
     assert response_omni._omni_realtime_enabled(registry()) is True
 
 

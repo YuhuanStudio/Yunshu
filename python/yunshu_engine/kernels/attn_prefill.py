@@ -186,10 +186,14 @@ def eligible(
 ) -> bool:
     """Pure shape/dtype test; the caller has already checked mask/sinks/cache kind. ``split``: the call is a split-invariant
     prompt segment (the entry reads ``gdn_prefill.split_math()`` once and passes it down): even one query row takes the kernel."""
-    return select.accepts("attn.prefill", "tile", (q_shape, k_shape), dtype, scale, split=split)
+    return select.accepts(
+        "attn.prefill", "tile", (q_shape, k_shape), dtype, scale, split=split
+    )
 
 
-def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, *, split: bool = False) -> str | None:
+def _rule(
+    shape: tuple, dtype: Any, quant: Any, device: frozenset, *, split: bool = False
+) -> str | None:
     q_shape, k_shape = shape
     if len(q_shape) != 4 or len(k_shape) != 4:
         return "rank"

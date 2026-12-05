@@ -77,7 +77,9 @@ class IntCodeLinear(nn.Module):
         self.scales = linear.scales
         self.biases = linear.biases
         # Group-major (scale, bias) bf16 pairs: (K/64, N, 2).
-        self.lane_sbt = lane_qmm.pack_scales(linear.scales, cast(mx.array, linear.biases))
+        self.lane_sbt = lane_qmm.pack_scales(
+            linear.scales, cast(mx.array, linear.biases)
+        )
         self.freeze()
 
     def _extra_repr(self) -> str:

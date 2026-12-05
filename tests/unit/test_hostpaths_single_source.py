@@ -10,7 +10,14 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT_DIRS = ("scripts/dev", "scripts/release", "scripts/verify", "scripts/kldcap", "scripts/vendor")  # scripts/research is one-off history
+# scripts/research is one-off history
+SCRIPT_DIRS = (
+    "scripts/dev",
+    "scripts/release",
+    "scripts/verify",
+    "scripts/kldcap",
+    "scripts/vendor",
+)
 LITERAL = re.compile(r"/Users/[a-z]|/Volumes/|192\.168\.")
 
 
@@ -42,7 +49,10 @@ def test_no_machine_path_literals_in_dev_and_release_scripts():
 
 def test_no_machine_path_literals_in_the_shipped_python_packages():
     """python/ (the engine, gateway, verify tool, console) names no volume, home or helper address either: only paths.py does (MS-152)."""
-    this_machine = re.compile(r"/Users/yuhuan|/Volumes/(?:P5Plus|Micron)|192\.168\.50\.")  # generic examples (/Volumes/NAME, private IP ranges) are fine
+    # generic examples (/Volumes/NAME, private IP ranges) are fine
+    this_machine = re.compile(
+        r"/Users/yuhuan|/Volumes/(?:P5Plus|Micron)|192\.168\.50\."
+    )
     bad = []
     for p in sorted((REPO / "python").rglob("*.py")):
         if p.name == "paths.py" and p.parent.name == "yunshu_verify":
@@ -50,7 +60,9 @@ def test_no_machine_path_literals_in_the_shipped_python_packages():
         for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
             if this_machine.search(line):
                 bad.append(f"{p.relative_to(REPO)}:{n}: {line.strip()[:100]}")
-    assert not bad, "machine path outside python/yunshu_verify/paths.py:\n" + "\n".join(bad)
+    assert not bad, "machine path outside python/yunshu_verify/paths.py:\n" + "\n".join(
+        bad
+    )
 
 
 def test_paths_sh_exports_every_value_shell_scripts_read():
@@ -100,14 +112,28 @@ def _research_files_with_literals() -> set[str]:
     # a gitignored local file (scripts/research/local.env holds this machine's paths by design) is not committed code
     ignored = set(
         subprocess.run(
-            ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "scripts/research"],
-            cwd=REPO, capture_output=True, text=True, check=False,
+            [
+                "git",
+                "ls-files",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "scripts/research",
+            ],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
         ).stdout.split()
     )
     for p in sorted((REPO / "scripts/research").rglob("*")):
         if str(p.relative_to(REPO)) in ignored:
             continue
-        if not p.is_file() or p.suffix in {".pyc", ".json", ".md", ".txt"} or "__pycache__" in p.parts:
+        if (
+            not p.is_file()
+            or p.suffix in {".pyc", ".json", ".md", ".txt"}
+            or "__pycache__" in p.parts
+        ):
             continue
         try:
             text = p.read_text()
@@ -123,9 +149,18 @@ def test_research_scripts_the_verify_tool_and_dev_scripts_invoke_name_no_machine
     flow (quality evals, fullcmp, m3sweep jobs) and takes machine paths from paths.py. No research script names one at all (next test)."""
     ref = re.compile(r"scripts/research/[A-Za-z0-9_./-]+")
     used = set()
-    for d in ("python/yunshu_verify", "scripts/dev", "scripts/verify", "scripts/release"):
+    for d in (
+        "python/yunshu_verify",
+        "scripts/dev",
+        "scripts/verify",
+        "scripts/release",
+    ):
         for p in (REPO / d).rglob("*"):
-            if p.is_file() and p.suffix in {".py", ".sh", ".toml", ""} and "__pycache__" not in p.parts:
+            if (
+                p.is_file()
+                and p.suffix in {".py", ".sh", ".toml", ""}
+                and "__pycache__" not in p.parts
+            ):
                 with contextlib.suppress(UnicodeDecodeError):
                     used |= {m.rstrip(".,)") for m in ref.findall(p.read_text())}
     dirty = _research_files_with_literals()

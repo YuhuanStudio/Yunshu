@@ -128,9 +128,7 @@ def test_row_cap_matches_the_installed_upstream_switch_modules():
     from mlx_vlm.models.mistral_large4.language import Experts
 
     def block(cls, k):
-        return SimpleNamespace(
-            top_k=k, gate=object(), switch_mlp=cls.__new__(cls)
-        )
+        return SimpleNamespace(top_k=k, gate=object(), switch_mlp=cls.__new__(cls))
 
     assert moe_rows.sort_threshold(block(SwitchGLU, 8)) == 64
     assert moe_rows.row_cap(block(SwitchGLU, 8)) == 7
@@ -153,8 +151,12 @@ def test_a_streamed_switch_takes_the_sort_threshold_of_the_switch_it_wraps():
         def __call__(self, x, indices):
             return self.inner(x, indices)
 
-    moe = SimpleNamespace(top_k=8, gate=SimpleNamespace(), switch_mlp=Streamed(Resident()))
+    moe = SimpleNamespace(
+        top_k=8, gate=SimpleNamespace(), switch_mlp=Streamed(Resident())
+    )
     assert moe_rows.row_cap(moe) == 7
+
+
 def test_the_sort_threshold_is_read_from_source_once_per_class(monkeypatch):
     """row_cap runs at every park (per layer, per row, per step): the source of a class is read once, not per call."""
     import inspect
@@ -173,7 +175,9 @@ def test_the_sort_threshold_is_read_from_source_once_per_class(monkeypatch):
     assert len(reads) == 1, "inspect.getsource ran again for a class already read"
 
 
-def test_per_instance_subclasses_share_one_threshold_entry_and_a_patched_call_is_read_again(monkeypatch):
+def test_per_instance_subclasses_share_one_threshold_entry_and_a_patched_call_is_read_again(
+    monkeypatch,
+):
     """``blocks.owned`` swaps every module to its own subclass: the cache is per upstream ``__call__``, not per instance class."""
     import inspect
 
@@ -197,5 +201,7 @@ def test_per_instance_subclasses_share_one_threshold_entry_and_a_patched_call_is
         return do_sort
 
     Experts.__call__ = patched
-    moe = SimpleNamespace(top_k=8, gate=object(), switch_mlp=type("Owned", (Experts,), {})())
+    moe = SimpleNamespace(
+        top_k=8, gate=object(), switch_mlp=type("Owned", (Experts,), {})()
+    )
     assert moe_rows.row_cap(moe) == 3  # the patched constant, not the stale 64

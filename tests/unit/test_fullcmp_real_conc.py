@@ -190,9 +190,7 @@ def test_yunshu_sequential_wire_1105b_kapitsa_path_still_engages():
     jls = [
         j
         for j in sorted(
-            glob.glob(
-                f"{host.FULLCMP_ROOT}/wire-1105b/kapitsa-0.2.26/*-r0.jsonl"
-            )
+            glob.glob(f"{host.FULLCMP_ROOT}/wire-1105b/kapitsa-0.2.26/*-r0.jsonl")
         )
         if "telemetry" not in j
     ]

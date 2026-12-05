@@ -14,7 +14,9 @@ from yunshu_engine.engine import Engine
 
 def _model_dir(tmp_path, value):
     if value is not None:
-        (tmp_path / "model_settings.json").write_text(json.dumps({"kv_precision": value}))
+        (tmp_path / "model_settings.json").write_text(
+            json.dumps({"kv_precision": value})
+        )
     return tmp_path
 
 
@@ -49,20 +51,33 @@ def test_there_is_one_kv_setting():
     from yunshu_engine import settings
 
     assert "YUNSHU_KV_QUANT_BITS" not in settings.REGISTRY
-    assert settings.REGISTRY["YUNSHU_KV_PRECISION"].choices == ("bf16", "int8", "auto", "q2", "q3", "q4")
+    assert settings.REGISTRY["YUNSHU_KV_PRECISION"].choices == (
+        "bf16",
+        "int8",
+        "auto",
+        "q2",
+        "q3",
+        "q4",
+    )
 
 
 def test_model_settings_apply_overrides_and_export():
     from yunshu_engine.model_settings import ModelSettings
 
     s = ModelSettings()
-    assert s.apply_overrides({"moe_top_k": "4", "enable_thinking": 0, "kv_precision": "q4"}) == [
+    assert s.apply_overrides(
+        {"moe_top_k": "4", "enable_thinking": 0, "kv_precision": "q4"}
+    ) == [
         "moe_top_k",
         "enable_thinking",
         "kv_precision",
     ]
     assert s.moe_top_k == 4 and s.enable_thinking is False and s.kv_precision == "q4"
-    assert s.to_dict() == {"moe_top_k": 4, "kv_precision": "q4", "enable_thinking": False}
+    assert s.to_dict() == {
+        "moe_top_k": 4,
+        "kv_precision": "q4",
+        "enable_thinking": False,
+    }
 
 
 def test_model_settings_carries_only_fields_the_engine_reads(tmp_path, caplog):

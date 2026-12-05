@@ -45,13 +45,22 @@ def test_settings_default_is_closed(tmp_path):
     assert fs["allowWrite"] == [str(tmp_path / "c")]
     assert (
         fs["denyRead"] == [*DENY_READ_ROOTS, str(tmp_path), *private_media_paths()]
-        and DENY_READ_ROOTS == ["/"]  # reads are an allowlist: everything denied, the roots below carved back in
+        # reads are an allowlist: everything denied, the roots below carved back in
+        and DENY_READ_ROOTS == ["/"]
     )
     assert str(tmp_path / "c") in fs["allowRead"]
     assert sys.base_prefix in fs["allowRead"]
     assert {"/usr", "/System", "/Library", "/dev"} <= set(fs["allowRead"])
     # shared temp dirs, /opt and the user areas are not on the allowlist
-    for path in ("/private/tmp", "/private/var/folders", "/tmp", "/opt", "/Users", "/Volumes", "/home"):
+    for path in (
+        "/private/tmp",
+        "/private/var/folders",
+        "/tmp",
+        "/opt",
+        "/Users",
+        "/Volumes",
+        "/home",
+    ):
         assert path not in fs["allowRead"]
 
 
@@ -146,7 +155,8 @@ def test_container_gc_orphans_and_capacity(mgr):
     (a.work / "big").write_bytes(b"x" * 5000)
     (b.work / "big").write_bytes(b"x" * 5000)
     mgr.get(b.id)  # b is now the most recently used
-    mgr.rescan()  # direct writes (a running process) reach the counters by the periodic walk
+    # direct writes (a running process) reach the counters by the periodic walk
+    mgr.rescan()
     mgr.max_total_bytes = 6000
     assert mgr.gc() == 1
     assert not a.path.exists() and b.path.exists()
@@ -334,7 +344,14 @@ def test_editor_refuses_a_file_over_the_read_cap(ex, monkeypatch):
 
 @pytest.mark.parametrize(
     "entry",
-    ["example.com", "*.example.com", "api.example.com:443", "*.example.com:8080", "localhost", "a-b.example.org"],
+    [
+        "example.com",
+        "*.example.com",
+        "api.example.com:443",
+        "*.example.com:8080",
+        "localhost",
+        "a-b.example.org",
+    ],
 )
 def test_network_allow_accepts_hostnames_with_optional_port(entry):
     from yunshu_gateway.sandbox.srt import valid_host_pattern
@@ -368,5 +385,8 @@ def test_network_allow_rejects_anything_but_a_hostname(entry):
 
 
 def test_malformed_entries_never_reach_the_srt_settings(tmp_path):
-    s = build_settings(tmp_path / "c", network_allow=["ok.com", "evil.com/.example.com", "https://x.org"])
+    s = build_settings(
+        tmp_path / "c",
+        network_allow=["ok.com", "evil.com/.example.com", "https://x.org"],
+    )
     assert s["network"]["allowedDomains"] == ["ok.com"]

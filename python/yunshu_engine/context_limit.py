@@ -24,12 +24,27 @@ KEYS = (
     "seq_length",
     "max_len",
 )
-_SKIP_PART = ("vision", "audio", "image", "mtp", "draft", "speech", "talker", "code2wav", "encoder", "video")
+_SKIP_PART = (
+    "vision",
+    "audio",
+    "image",
+    "mtp",
+    "draft",
+    "speech",
+    "talker",
+    "code2wav",
+    "encoder",
+    "video",
+)
 _UNSET = 2**40  # transformers' "no limit" sentinel is int(1e30)
 
 
 def _positive(v: Any) -> int | None:
-    return int(v) if isinstance(v, int) and not isinstance(v, bool) and 0 < v < _UNSET else None
+    return (
+        int(v)
+        if isinstance(v, int) and not isinstance(v, bool) and 0 < v < _UNSET
+        else None
+    )
 
 
 def _sub_configs(config: dict, depth: int = 2):
@@ -38,7 +53,11 @@ def _sub_configs(config: dict, depth: int = 2):
     if depth <= 0:
         return
     for name, part in config.items():
-        if isinstance(part, dict) and name.endswith("config") and not any(s in name for s in _SKIP_PART):
+        if (
+            isinstance(part, dict)
+            and name.endswith("config")
+            and not any(s in name for s in _SKIP_PART)
+        ):
             for label, sub in _sub_configs(part, depth - 1):
                 yield (f"{name}.{label}" if label else name), sub
 
@@ -49,7 +68,15 @@ def from_config(config: Any) -> tuple[int, str] | None:
         return None
     parts = list(_sub_configs(config))
     # the text part first: a wrapper config's own window can be a vision / processor default
-    parts.sort(key=lambda lp: 0 if "text" in lp[0] or "llm" in lp[0] or "language" in lp[0] else 1 if lp[0] == "" else 2)
+    parts.sort(
+        key=lambda lp: (
+            0
+            if "text" in lp[0] or "llm" in lp[0] or "language" in lp[0]
+            else 1
+            if lp[0] == ""
+            else 2
+        )
+    )
     for key in KEYS:
         for label, part in parts:
             v = _positive(part.get(key))
@@ -81,7 +108,11 @@ def from_object(obj: Any) -> tuple[int, str] | None:
 
 
 def resolve(
-    *, model: Any = None, config: Any = None, tokenizer: Any = None, trusted_only: bool = False
+    *,
+    model: Any = None,
+    config: Any = None,
+    tokenizer: Any = None,
+    trusted_only: bool = False,
 ) -> tuple[int, str] | None:
     """(window, source) or None when nothing says."""
     if model is not None:

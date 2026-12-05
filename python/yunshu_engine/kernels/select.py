@@ -23,7 +23,8 @@ from .. import engagement, fallbacks
 Rule = Callable[..., "str | None"]
 
 _RULES: dict[str, list[tuple[str, Rule]]] = {}
-_INDEX: dict[tuple[str, str], Rule] = {}  # (op, impl) -> rule: ``accepts`` runs per projection per step, so no list scan
+# (op, impl) -> rule: ``accepts`` runs per projection per step, so no list scan
+_INDEX: dict[tuple[str, str], Rule] = {}
 _CELLS: dict[tuple[str, str, str], list[int]] = {}
 
 
@@ -46,11 +47,20 @@ def impls(op: str) -> tuple[str, ...]:
 def _decline(op: str, impl: str, reason: str) -> None:
     cell = _CELLS.get((op, impl, reason))
     if cell is None:
-        cell = _CELLS[(op, impl, reason)] = engagement.cheap(f"select.decline.{op}.{impl}.{reason}")
+        cell = _CELLS[(op, impl, reason)] = engagement.cheap(
+            f"select.decline.{op}.{impl}.{reason}"
+        )
     cell[0] += 1
 
 
-def select(op: str, shape: tuple, dtype: Any, quant: Any, device: frozenset = frozenset(), **extra: Any) -> tuple[str, str]:
+def select(
+    op: str,
+    shape: tuple,
+    dtype: Any,
+    quant: Any,
+    device: frozenset = frozenset(),
+    **extra: Any,
+) -> tuple[str, str]:
     """The impl of ``op`` for this call and why: ``(impl, "")`` when one accepts, else ``("stock", <last decline reason>)``."""
     reason = "no-impl"
     for impl, rule in _RULES.get(op, ()):
@@ -59,15 +69,26 @@ def select(op: str, shape: tuple, dtype: Any, quant: Any, device: frozenset = fr
             return impl, ""
         _decline(op, impl, why)
         reason = why
-    fallbacks.record(f"select_{op}", lambda: f"shape={shape} dtype={dtype} quant={quant}: {reason}")
+    fallbacks.record(
+        f"select_{op}", lambda: f"shape={shape} dtype={dtype} quant={quant}: {reason}"
+    )
     return "stock", reason
 
 
-def accepts(op: str, impl: str, shape: tuple, dtype: Any, quant: Any, device: frozenset = frozenset(), **extra: Any) -> bool:
+def accepts(
+    op: str,
+    impl: str,
+    shape: tuple,
+    dtype: Any,
+    quant: Any,
+    device: frozenset = frozenset(),
+    **extra: Any,
+) -> bool:
     """Whether ``impl`` of ``op`` takes this call: the boolean the old private ``eligible`` returned. A decline is counted; it is not a fallback (the
     caller orders several impls and routes on)."""
     rule = _INDEX.get((op, impl))
-    if rule is None:  # a rule registers when its module imports: an unregistered question is a counted decline, never a silent one
+    # a rule registers when its module imports: an unregistered question is a counted decline, never a silent one
+    if rule is None:
         _decline(op, impl, "unregistered")
         return False
     why = rule(shape, dtype, quant, device, **extra)

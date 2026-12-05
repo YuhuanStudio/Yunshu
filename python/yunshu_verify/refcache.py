@@ -51,7 +51,13 @@ def device_exact() -> str:
 
     def sysctl(name: str) -> str:
         try:
-            out = subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, timeout=10, check=False).stdout
+            out = subprocess.run(
+                ["sysctl", "-n", name],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            ).stdout
         except Exception:
             return "?"
         return out.strip() if isinstance(out, str) and out.strip() else "?"

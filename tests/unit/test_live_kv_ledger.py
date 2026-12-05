@@ -22,7 +22,8 @@ def tiny():
 def _active() -> int:
     import gc
 
-    gc.collect()  # a previous test's driver is cyclic garbage: freed inside the window it would shrink the delta
+    # a previous test's driver is cyclic garbage: freed inside the window it would shrink the delta
+    gc.collect()
     mx.clear_cache()
     return int(mx.get_active_memory())
 
@@ -77,11 +78,27 @@ def _uncounted(d, before: set[int]) -> str:
 
     for o in gc.get_objects():
         if type(o).__name__ in ("KVCache", "ArraysCache"):
-            held = (getattr(o, "keys", None), getattr(o, "values", None), *(getattr(o, "cache", None) or ()))
-            nb = sum(int(a.nbytes) for a in held if isinstance(a, mx.array) and id(a) not in counted and id(a) not in before)
+            held = (
+                getattr(o, "keys", None),
+                getattr(o, "values", None),
+                *(getattr(o, "cache", None) or ()),
+            )
+            nb = sum(
+                int(a.nbytes)
+                for a in held
+                if isinstance(a, mx.array)
+                and id(a) not in counted
+                and id(a) not in before
+            )
             if nb >= (64 << 10):
-                big.append(f"{type(o).__name__} {nb} B uncounted held by " + " | ".join(holders(o)))
-    lines = big + [f"{k}: {n} arrays, {nb} B" for k, (n, nb) in sorted(seen.items(), key=lambda kv: -kv[1][1])[:12]]
+                big.append(
+                    f"{type(o).__name__} {nb} B uncounted held by "
+                    + " | ".join(holders(o))
+                )
+    lines = big + [
+        f"{k}: {n} arrays, {nb} B"
+        for k, (n, nb) in sorted(seen.items(), key=lambda kv: -kv[1][1])[:12]
+    ]
     return "\n".join(lines)
 
 
@@ -156,7 +173,9 @@ def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
         assert got is not None and got[0] == 0, got  # an idle batch holds no KV
 
 
-def test_the_ledger_attributes_live_kv_and_reports_unknown_without_a_source(monkeypatch):
+def test_the_ledger_attributes_live_kv_and_reports_unknown_without_a_source(
+    monkeypatch,
+):
     from yunshu_gateway import memory_ledger
 
     class Eng:

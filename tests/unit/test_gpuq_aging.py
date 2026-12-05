@@ -52,22 +52,30 @@ def test_waiting_never_lifts_a_declared_priority():
     age = gpuq.gpuq_policy.AGE_S
     assert gpuq._eff_priority(job("gate0", 3000, 0, "c")) == 0
     assert gpuq._eff_priority(job("old", 50 * age, 1, "a"), None, 5) == 1
-    assert gpuq._eff_priority(job("capped", 50 * age, 1, "a", priority_cap=1), None, 3) == 1
+    assert (
+        gpuq._eff_priority(job("capped", 50 * age, 1, "a", priority_cap=1), None, 3)
+        == 1
+    )
 
 
 def test_aged_p4_never_ties_or_beats_a_fresh_p6():
     """2026-11-28: a p4 that waited 60 min reached eff p6, tied a fresh p6 and won by age; also not a fresh p5."""
     age = gpuq.gpuq_policy.AGE_S
-    for waited in (age + 1, 2 * age, 3 * age):  # inside AGE_STARVE_S; the bounded share is tested below
+    # inside AGE_STARVE_S; the bounded share is tested below
+    for waited in (age + 1, 2 * age, 3 * age):
         old4 = job("old4", waited, 4, "a")
         assert gpuq._pick([old4, job("p6", 5, 6, "b")])["id"] == "p6"
         assert gpuq._pick([old4, job("p5", 5, 5, "b")])["id"] == "p5"
-        assert gpuq._pick([old4, job("p6", 5, 6, "b"), job("p5", 5, 5, "c")])["id"] == "p6"
+        assert (
+            gpuq._pick([old4, job("p6", 5, 6, "b"), job("p5", 5, 5, "c")])["id"] == "p6"
+        )
 
 
 def test_same_priority_old_job_still_wins_by_age():
     age = gpuq.gpuq_policy.AGE_S
-    assert gpuq._pick([job("old", 3 * age, 3, "a"), job("new", 5, 3, "b")])["id"] == "old"
+    assert (
+        gpuq._pick([job("old", 3 * age, 3, "a"), job("new", 5, 3, "b")])["id"] == "old"
+    )
 
 
 def test_1127_saturated_p1_queue_does_not_park_later_p4_gates():
@@ -104,5 +112,6 @@ def test_status_shows_effective_priority():
     j = job("aged", 3 * gpuq.gpuq_policy.AGE_S, 1, "a")
     top = job("top", 1, 3, "b")
     wt = gpuq.gpuq_policy._waiting_top([j, top])
-    assert gpuq_views.prio_note(j, time.time(), wt) == ""  # waiting never lifts a priority
+    # waiting never lifts a priority
+    assert gpuq_views.prio_note(j, time.time(), wt) == ""
     assert gpuq_views.prio_note(top, time.time(), wt) == ""

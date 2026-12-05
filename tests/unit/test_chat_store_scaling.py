@@ -14,8 +14,12 @@ def test_operations_per_call_are_constant(tmp_path, monkeypatch, n):
     store = ChatCompletionStore(tmp_path / str(n), max_items=10_000)
     scans, loads = [0], [0]
     real_scan, real_load = store._scan, store._load
-    monkeypatch.setattr(store, "_scan", lambda: (scans.__setitem__(0, scans[0] + 1), real_scan())[1])
-    monkeypatch.setattr(store, "_load", lambda p: (loads.__setitem__(0, loads[0] + 1), real_load(p))[1])
+    monkeypatch.setattr(
+        store, "_scan", lambda: (scans.__setitem__(0, scans[0] + 1), real_scan())[1]
+    )
+    monkeypatch.setattr(
+        store, "_load", lambda p: (loads.__setitem__(0, loads[0] + 1), real_load(p))[1]
+    )
     for i in range(n):
         store.save(_comp(i), [{"role": "user", "content": "q"}], None)
     assert scans[0] <= 1  # old: one glob + sort per save
@@ -34,8 +38,18 @@ def test_external_change_and_retention_are_seen(tmp_path):
     store = ChatCompletionStore(tmp_path, max_items=3)
     for i in range(5):
         store.save(_comp(i), [], None)
-    assert [c["id"] for c in store.list(limit=10)["data"]] == ["chatcmpl-000002", "chatcmpl-000003", "chatcmpl-000004"]
-    next(tmp_path.glob("*chatcmpl-000003.json")).unlink()  # removed behind the store's back
-    assert [c["id"] for c in store.list(limit=10)["data"]] == ["chatcmpl-000002", "chatcmpl-000004"]
+    assert [c["id"] for c in store.list(limit=10)["data"]] == [
+        "chatcmpl-000002",
+        "chatcmpl-000003",
+        "chatcmpl-000004",
+    ]
+    # removed behind the store's back
+    next(tmp_path.glob("*chatcmpl-000003.json")).unlink()
+    assert [c["id"] for c in store.list(limit=10)["data"]] == [
+        "chatcmpl-000002",
+        "chatcmpl-000004",
+    ]
     store.delete("chatcmpl-000002")
-    assert [c["id"] for c in store.list(limit=10, after=None)["data"]] == ["chatcmpl-000004"]
+    assert [c["id"] for c in store.list(limit=10, after=None)["data"]] == [
+        "chatcmpl-000004"
+    ]

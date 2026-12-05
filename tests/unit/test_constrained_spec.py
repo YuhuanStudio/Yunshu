@@ -194,7 +194,8 @@ def test_native_mask_with_tokenizer_wider_than_model_head(toy):
     import numpy as np
 
     c = ConstraintFactory.create("cfg", 'start: "abc"', toy)
-    model_vocab = ((len(toy) + 31) // 32 - 1) * 32  # one bitmask word narrower than the tokenizer
+    # one bitmask word narrower than the tokenizer
+    model_vocab = ((len(toy) + 31) // 32 - 1) * 32
     assert ids_of(toy, "a")[0] < model_vocab < len(toy)
     guide = ConstraintGuide(ConstraintProcessor(c, toy), model_vocab)
     mask = guide.mask()

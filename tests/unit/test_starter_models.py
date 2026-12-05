@@ -9,7 +9,9 @@ from typer.testing import CliRunner
 from yunshu_cli import model as model_cli
 from yunshu_cli import starters
 
-SUPPORT = (Path(__file__).resolve().parents[2] / "docs/guides/MODEL_SUPPORT.md").read_text()
+SUPPORT = (
+    Path(__file__).resolve().parents[2] / "docs/guides/MODEL_SUPPORT.md"
+).read_text()
 
 
 def _receipt(name: str) -> list[str]:
@@ -28,7 +30,10 @@ def test_fit_follows_memory():
     by_repo = lambda ram: {r["repo"]: r["fits"] for r in starters.starters_for(ram)}  # noqa: E731
     assert not any(by_repo(4).values())
     small = by_repo(8)
-    assert small["mlx-community/Qwen3.5-0.8B-MLX-bf16"] and not small["mlx-community/Qwen3.5-9B-MLX-4bit"]
+    assert (
+        small["mlx-community/Qwen3.5-0.8B-MLX-bf16"]
+        and not small["mlx-community/Qwen3.5-9B-MLX-4bit"]
+    )
     assert all(by_repo(128).values())
     assert all(v is None for v in by_repo(None).values())
 

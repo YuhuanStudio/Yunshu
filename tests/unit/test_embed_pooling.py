@@ -67,9 +67,15 @@ def test_repo_id_resolves_to_its_local_snapshot_before_the_pooling_lookup(monkey
 
     snapshot = _pooling_dir("pooling_mode_cls_token")
     asked = []
-    monkeypatch.setattr(checkpoint_kind, "hf_repo_to_path", lambda repo: asked.append(repo) or snapshot)
-    assert _engine_with_model("BAAI/bge-base-en-v1.5")._resolve_embedding_pooling() == "CLS"
+    monkeypatch.setattr(
+        checkpoint_kind, "hf_repo_to_path", lambda repo: asked.append(repo) or snapshot
+    )
+    assert (
+        _engine_with_model("BAAI/bge-base-en-v1.5")._resolve_embedding_pooling()
+        == "CLS"
+    )
     assert asked == ["BAAI/bge-base-en-v1.5"]
     asked.clear()
-    assert _engine_with_model(snapshot)._resolve_embedding_pooling() == "CLS"  # a real directory is used as is
+    # a real directory is used as is
+    assert _engine_with_model(snapshot)._resolve_embedding_pooling() == "CLS"
     assert asked == []

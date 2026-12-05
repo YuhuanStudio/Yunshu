@@ -52,7 +52,8 @@ def repo(tmp_path, monkeypatch):
         ),
     )
     monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": m})
-    monkeypatch.setattr(queue, "snapshot_tree", lambda *a, **k: r)  # the detached child is pinned to a frozen tree; this repo stands in for it
+    # the detached child is pinned to a frozen tree; this repo stands in for it
+    monkeypatch.setattr(queue, "snapshot_tree", lambda *a, **k: r)
     popen = []
     real = subprocess.Popen
     mine = threading.get_ident()
@@ -60,7 +61,8 @@ def repo(tmp_path, monkeypatch):
     def guarded(*a, **k):
         if (
             threading.get_ident() != mine or (a and a[0] and a[0][0] == "git")
-        ):  # git is how the check works, and another thread's process (a leaked memory sampler's `ps`) is not this submit's; any other process of this thread is the detached run
+            # git is how the check works, and another thread's process (a leaked memory sampler's `ps`) is not this submit's; any other process of this thread is the detached run
+        ):
             return real(*a, **k)
         popen.append(a)
         raise AssertionError("a process was started")

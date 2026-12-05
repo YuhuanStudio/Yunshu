@@ -37,7 +37,9 @@ def _classes():
     ]
 
 
-@pytest.mark.parametrize("cls,mtype", _classes(), ids=lambda v: getattr(v, "__name__", str(v)))
+@pytest.mark.parametrize(
+    "cls,mtype", _classes(), ids=lambda v: getattr(v, "__name__", str(v))
+)
 def test_engine_conforms_and_needs_kv_matches_the_model_type(cls, mtype):
     for name in ("is_loaded", "start", "stop", "has_active_requests", "needs_kv"):
         assert hasattr(cls, name), f"{cls.__name__}.{name}"

@@ -4,7 +4,8 @@ from pathlib import Path
 
 def _load():
     spec = importlib.util.spec_from_file_location(
-        "qwen4_counters", Path(__file__).parents[2] / "scripts" / "research" / "qwen4_counters.py"
+        "qwen4_counters",
+        Path(__file__).parents[2] / "scripts" / "research" / "qwen4_counters.py",
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -19,7 +20,11 @@ def test_idle_lines_are_read_from_the_driver_log():
         "round driver idle: 10 decode steps (10 pipelined), 9.0 ms in a step, 0.2 ms between steps; not pipelined by blocker: none; lane one-row plan hits: 4400\n"
     )
     rows = _load().idle_lines(log)
-    assert rows[0]["decode_steps"] == 120 and rows[0]["pipelined"] == 3 and rows[0]["blockers"] == "{'head': 117}"
+    assert (
+        rows[0]["decode_steps"] == 120
+        and rows[0]["pipelined"] == 3
+        and rows[0]["blockers"] == "{'head': 117}"
+    )
     assert rows[1]["blockers"] == "none" and rows[1]["lane_one_row_plan_hits"] == 4400
 
 

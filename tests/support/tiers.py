@@ -17,7 +17,9 @@ REPO = Path(__file__).resolve().parents[2]
 PYTHON = REPO / "python"
 TIERS = ("cpu", "mlx", "e2e", "gpu")
 _MLX_ROOTS = ("mlx", "mlx_lm", "mlx_vlm", "mlx_audio")
-_GPU_MARK = re.compile(r"pytest\.mark\.(gpu|m5_gpu|integration)\b|pytestmark\s*=.*\b(gpu|m5_gpu|integration)\b")
+_GPU_MARK = re.compile(
+    r"pytest\.mark\.(gpu|m5_gpu|integration)\b|pytestmark\s*=.*\b(gpu|m5_gpu|integration)\b"
+)
 _E2E_TEXT = re.compile(r"fullcmp_e2e|ASGITransport|\bTestClient\b|AsyncClient\(\s*app=")
 
 
@@ -44,7 +46,11 @@ def _top_level_imports(tree: ast.AST, pkg: str) -> set[str]:
             elif isinstance(child, ast.ImportFrom):
                 if child.level:
                     base = pkg.split(".")
-                    base = base[: len(base) - (child.level - 1)] if child.level > 1 else base
+                    base = (
+                        base[: len(base) - (child.level - 1)]
+                        if child.level > 1
+                        else base
+                    )
                     mod = ".".join([*base, child.module] if child.module else base)
                 else:
                     mod = child.module or ""
@@ -102,7 +108,12 @@ def tier_of(path: str) -> str:
     except SyntaxError:
         return "cpu"
     # an import anywhere in the file counts (function-local imports and importorskip run inside the test), module-level is not enough
-    names = {n.name for node in ast.walk(tree) if isinstance(node, ast.Import) for n in node.names}
+    names = {
+        n.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for n in node.names
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module and not node.level:
             names.add(node.module)

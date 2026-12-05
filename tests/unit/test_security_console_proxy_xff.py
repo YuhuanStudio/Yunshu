@@ -90,7 +90,9 @@ async def test_a_proxy_in_front_of_the_console_keeps_the_real_client_visible():
         (None, True),
     ],
 )
-def test_console_websocket_proxy_refuses_cross_site_origins(monkeypatch, origin, reached):
+def test_console_websocket_proxy_refuses_cross_site_origins(
+    monkeypatch, origin, reached
+):
     """The proxy drops Origin before the engine sees the upgrade, so the engine's own WebSocket Origin
     check cannot protect it: a page on another site could open the Realtime / stream socket of a
     credential-less local engine through the console port."""

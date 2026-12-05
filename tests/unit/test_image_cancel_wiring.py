@@ -88,7 +88,10 @@ def _serve(monkeypatch):
 
 ROUTES = {
     "variations": ("/v1/images/variations", {"image": PNG, "n": 3, "size": "256x256"}),
-    "edits": ("/v1/images/edits", {"image": PNG, "prompt": "p", "n": 3, "size": "256x256"}),
+    "edits": (
+        "/v1/images/edits",
+        {"image": PNG, "prompt": "p", "n": 3, "size": "256x256"},
+    ),
     "generations_control": (
         "/v1/images/generations",
         {"prompt": "p", "control_image": PNG, "n": 3, "size": "256x256"},

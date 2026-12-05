@@ -35,7 +35,9 @@ def test_moe_receipt_cell_selects_on_the_real_moe_row_only():
     assert {"layer_packed", "qwen35_moe"} <= set(row["traits"])
     cell = next(c for c in cells if c.id == "moe_layer_packed")
     assert "Round driver layer: packed" in json.dumps(cell.params, default=str)
-    plan = runner.select(cells, target="server", traits=set(row["traits"]), tier="release")
+    plan = runner.select(
+        cells, target="server", traits=set(row["traits"]), tier="release"
+    )
     ran = {c.id for c in plan.run}
     assert "moe_layer_packed" in ran
     assert "tiny_layer_packed" not in ran  # that one needs the tiny trait

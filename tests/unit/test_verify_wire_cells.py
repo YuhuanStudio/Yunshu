@@ -20,7 +20,8 @@ SERVER_CELLS = [c for c in load_cells() if "server" in c.target]
 # A whitespace tokenizer and no chat template cannot answer these; a model session does.
 MODEL_ONLY = {
     "tokenizer_wire",
-    "gemini_wire",  # countTokens renders the real chat template (generate / stream / error legs: tests/unit/test_gemini_api.py)
+    # countTokens renders the real chat template (generate / stream / error legs: tests/unit/test_gemini_api.py)
+    "gemini_wire",
     "responses_input_tokens",
     # model behaviour: needs real template/tokenizer/reasoning, judged by a model session (executors: test_verify_behaviour.py)
     "vision_colour",
@@ -40,7 +41,8 @@ MODEL_ONLY = {
     "grammar_choice_regex",
     # timing and golden comparisons need a real stream and a model's scores (executors: test_verify_speed_golden.py)
     "forced_tool_uncompilable",  # needs the grammar compiler of a real text engine
-    "ollama_native_routes",  # the scripted engine has no embeddings route behind /api/embed
+    # the scripted engine has no embeddings route behind /api/embed
+    "ollama_native_routes",
     "speed_ttft",
     "speed_decode",
     "speed_decode_ctx",
@@ -59,9 +61,13 @@ MODEL_ONLY = {
 # the A/B cells run once per arm inside `yunshu-verify ab` (tests/unit/test_verify_ab.py); a model's timing and scores are not a scripted engine's
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.tiers == ("ab",)}
 MODEL_ONLY |= {
-    c.id for c in SERVER_CELLS if c.cost == 1
-}  # T1 cells run on a tiny checkpoint of a real architecture, never on the scripted engine
-MODEL_ONLY |= {"moe_layer_packed"}  # the engine's layer log line of the real Qwen3.5-MoE checkpoint (MS-143)
+    c.id
+    for c in SERVER_CELLS
+    if c.cost == 1
+    # T1 cells run on a tiny checkpoint of a real architecture, never on the scripted engine
+}
+# the engine's layer log line of the real Qwen3.5-MoE checkpoint (MS-143)
+MODEL_ONLY |= {"moe_layer_packed"}
 MODEL_ONLY |= {
     "apc_media_hit",
     "cache_optout_text",

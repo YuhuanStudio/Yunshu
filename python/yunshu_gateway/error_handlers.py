@@ -184,7 +184,10 @@ def install_error_handlers(app: FastAPI) -> None:
                     "type": "server_error",
                     "param": None,
                     "code": "memory_busy",
-                    "x_yunshu": {"reason": "memory_busy", "retry_after_s": exc.retry_after_s},
+                    "x_yunshu": {
+                        "reason": "memory_busy",
+                        "retry_after_s": exc.retry_after_s,
+                    },
                 }
             }
         return JSONResponse(status_code=503, content=content, headers=headers)

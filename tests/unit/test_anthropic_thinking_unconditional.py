@@ -24,10 +24,16 @@ def test_nonstream_reasoning_split_not_gated_on_enable_thinking(monkeypatch):
     # never by the request's thinking switch
     from tests.support.wire_harness import Script, install
 
-    client, _ = install(monkeypatch, Script(pieces=[("why", "reasoning"), ("answer", "normal")]))
+    client, _ = install(
+        monkeypatch, Script(pieces=[("why", "reasoning"), ("answer", "normal")])
+    )
     r = client.post(
         "/v1/messages",
-        json={"model": "m", "max_tokens": 50, "messages": [{"role": "user", "content": "hi"}]},
+        json={
+            "model": "m",
+            "max_tokens": 50,
+            "messages": [{"role": "user", "content": "hi"}],
+        },
     )
     blocks = r.json()["content"]
     assert [b["type"] for b in blocks] == ["thinking", "text"], blocks

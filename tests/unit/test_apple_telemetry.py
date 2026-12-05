@@ -357,7 +357,12 @@ def test_m5_reserved_zero_residency_states_do_not_hide_known_clocks():
 def test_top_power_line_shows_the_measured_values():
     from yunshu_cli import top_data, top_view
 
-    host = {"telemetry": {"watts": {"cpu": 3.24, "gpu": 12.5}, "gpu": {"frequency_mhz": 1296, "active_ratio": 0.85},
-                          "temperature": {"die_max_c": 61.2}}}
+    host = {
+        "telemetry": {
+            "watts": {"cpu": 3.24, "gpu": 12.5},
+            "gpu": {"frequency_mhz": 1296, "active_ratio": 0.85},
+            "temperature": {"die_max_c": 61.2},
+        }
+    }
     (line,) = top_view._power(top_data.Snapshot(t=0.0, host=host), 120)
     assert line.plain == "Power   CPU 3.2W GPU 12.5W  gpu 1296 MHz 85%  die 61.2C"

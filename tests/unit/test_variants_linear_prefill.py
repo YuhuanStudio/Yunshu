@@ -8,7 +8,8 @@ def test_the_27b_key_engages_it():
 
 
 def test_flash_next_engages_it_through_its_split_label():
-    assert linear_prefill_engaged({}, "split64-fn-v1") is True  # failed before: only the 27B key was read
+    # failed before: only the 27B key was read
+    assert linear_prefill_engaged({}, "split64-fn-v1") is True
 
 
 def test_neither_is_a_fallback():

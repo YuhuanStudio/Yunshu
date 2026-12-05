@@ -50,5 +50,8 @@ def test_image_estimate_is_added_per_image(monkeypatch):
 
 def test_list_content_counts_instead_of_failing(monkeypatch):
     client, _ = install(monkeypatch, Script())
-    n = _count(client, [{"type": "text", "text": "alpha beta"}, {"type": "text", "text": "gamma"}])
+    n = _count(
+        client,
+        [{"type": "text", "text": "alpha beta"}, {"type": "text", "text": "gamma"}],
+    )
     assert n >= 3

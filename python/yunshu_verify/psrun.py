@@ -12,7 +12,9 @@ from typing import cast
 
 def ps_run(args: list[str], **kwargs) -> subprocess.CompletedProcess:
     """``subprocess.run(args)`` with captured text output; undecodable bytes become U+FFFD."""
-    return subprocess.run(args, capture_output=True, text=True, errors="replace", **kwargs)
+    return subprocess.run(
+        args, capture_output=True, text=True, errors="replace", **kwargs
+    )
 
 
 def ps_stdout(args: list[str], **kwargs) -> str:

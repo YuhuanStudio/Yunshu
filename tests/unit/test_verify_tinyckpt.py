@@ -481,5 +481,8 @@ def test_glm5_mtp_profile_keeps_the_checkpoints_own_head_and_glm5_still_leaves_i
     layers = prof["text"]["num_hidden_layers"]
     assert t.check_against_real(real, real, layers, ignore=prof.get("ignore", ())) == []
     headless = {k: v for k, v in real.items() if ".mtp." not in k}
-    assert len(t.check_against_real(headless, real, layers, ignore=prof.get("ignore", ()))) == 2
+    assert (
+        len(t.check_against_real(headless, real, layers, ignore=prof.get("ignore", ())))
+        == 2
+    )
     assert t.check_against_real(headless, real, layers, ignore=plain["ignore"]) == []

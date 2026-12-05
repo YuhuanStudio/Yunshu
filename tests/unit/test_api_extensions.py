@@ -76,7 +76,11 @@ def _make_app() -> FastAPI:
                 stats.turn_stages = {"lookup": 1.5, "wait_first": 30.0, "total": 41.0}
                 for gap in (0.010, 0.012, 0.011, 0.250):
                     stats.note_gap(gap)
-                stats.spec_mode, stats.spec_block, stats.spec_reason = "dflash", 16, "drafting"
+                stats.spec_mode, stats.spec_block, stats.spec_reason = (
+                    "dflash",
+                    16,
+                    "drafting",
+                )
                 stats.spec_copy_rounds, stats.spec_copy_tokens = 2, 9
                 stats.spec_rounds, stats.spec_drafted = 6, 20
                 return JSONResponse(
@@ -194,12 +198,18 @@ async def test_non_stream_response_gets_x_yunshu_and_headers():
 async def test_x_yunshu_turn_stages_itl_and_spec_details_reach_response_and_ring():
     async with _client(_make_app()) as c:
         r = await c.post(
-            "/v1/chat/completions", json={"model": "m"}, headers={"X-Request-Id": "tel-1"}
+            "/v1/chat/completions",
+            json={"model": "m"},
+            headers={"X-Request-Id": "tel-1"},
         )
         ring = (await c.get("/v1/yunshu/requests/recent")).json()["data"][0]
     xy = r.json()["x_yunshu"]
     for out in (xy, ring):
-        assert out["turn_stages_ms"] == {"lookup": 1.5, "wait_first": 30.0, "total": 41.0}
+        assert out["turn_stages_ms"] == {
+            "lookup": 1.5,
+            "wait_first": 30.0,
+            "total": 41.0,
+        }
         assert out["itl_ms"]["n"] == 4 and out["itl_ms"]["max"] == 250.0
         assert 11.0 <= out["itl_ms"]["p95"] <= 250.0
     assert xy["reasons"]["spec"] == "drafting"
@@ -239,7 +249,14 @@ def test_hit_stages_finish_returns_every_stage_generically():
     out = hit_stages.finish(10, 4, 0.0005)
     assert out["lookup"] == 2.0 and out["brand_new_stage"] == 1.0
     assert {"wait_first", "emit", "other", "total"} <= set(out)
-    assert set(out) == {"lookup", "brand_new_stage", "wait_first", "emit", "other", "total"}
+    assert set(out) == {
+        "lookup",
+        "brand_new_stage",
+        "wait_first",
+        "emit",
+        "other",
+        "total",
+    }
 
 
 def test_copy_rounds_are_counted_per_request():
@@ -254,12 +271,15 @@ def test_copy_rounds_are_counted_per_request():
         force=False,
         keyed=None,
         generic=False,
-        req=SimpleNamespace(max_tokens=100, guide=None, handle=SimpleNamespace(stats=st)),
+        req=SimpleNamespace(
+            max_tokens=100, guide=None, handle=SimpleNamespace(stats=st)
+        ),
     )
     rows = CopyRows(7, min_match=12)
     run = rows.propose(row)
     assert run
-    row.context += run[:2] + [7]  # the round commits two copied tokens and the target's own
+    # the round commits two copied tokens and the target's own
+    row.context += run[:2] + [7]
     rows.propose(row)
     assert (st.spec_copy_rounds, st.spec_copy_tokens) == (1, 3)
     row.context += [8]  # a model round counts nothing
@@ -533,12 +553,23 @@ def test_note_ignored_records_only_the_fields_the_request_set():
     info = x_yunshu.RequestInfo("r", "POST", "/v1/chat/completions")
     tok = current_request_info.set(info)
     try:
-        x_yunshu.note_ignored(SimpleNamespace(prediction=None, verbosity="low", web_search_options={}), ("web_search_options", "prediction", "verbosity"))
+        x_yunshu.note_ignored(
+            SimpleNamespace(prediction=None, verbosity="low", web_search_options={}),
+            ("web_search_options", "prediction", "verbosity"),
+        )
     finally:
         current_request_info.reset(tok)
     assert info.ignored_fields == ["web_search_options", "verbosity"]
-    assert x_yunshu.build_stats(info, {})["ignored_fields"] == ["web_search_options", "verbosity"]
-    assert dict(x_yunshu.stats_headers({"ignored_fields": info.ignored_fields}, info))[b"x-yunshu-ignored-fields"] == b"web_search_options,verbosity"
+    assert x_yunshu.build_stats(info, {})["ignored_fields"] == [
+        "web_search_options",
+        "verbosity",
+    ]
+    assert (
+        dict(x_yunshu.stats_headers({"ignored_fields": info.ignored_fields}, info))[
+            b"x-yunshu-ignored-fields"
+        ]
+        == b"web_search_options,verbosity"
+    )
 
 
 def test_hit_stages_owner_matches_by_value_not_identity():
@@ -556,7 +587,8 @@ def test_hit_stages_owner_matches_by_value_not_identity():
     ("verdict", "rounds", "drafted", "want"),
     [
         ("drafting", 6, 20, "drafting"),
-        ("drafting", 6, 0, "depth_zero"),  # eligible, rounds ran, the allocator chose 0 drafts each time
+        # eligible, rounds ran, the allocator chose 0 drafts each time
+        ("drafting", 6, 0, "depth_zero"),
         ("drafting", 0, 0, "no_rounds"),
         ("request_ineligible", 0, 0, "request_ineligible"),
         ("no_drafter", 0, 0, "no_drafter"),

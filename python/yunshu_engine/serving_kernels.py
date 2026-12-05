@@ -26,8 +26,10 @@ logger = logging.getLogger("yunshu_engine.engine")
 class ServingPlan(enum.Enum):
     """Which serving kernel setup ``install`` runs (``serving_plan``)."""
 
-    OWN_FORWARD = "own_forward"  # the family has its own forward and configures itself through its hooks
-    VERIFY_STACK = "verify_stack"  # the shared row-invariant verify kernels (a drafter, or a spec-family model)
+    # the family has its own forward and configures itself through its hooks
+    OWN_FORWARD = "own_forward"
+    # the shared row-invariant verify kernels (a drafter, or a spec-family model)
+    VERIFY_STACK = "verify_stack"
     NONE = "none"  # nothing to install
 
 
@@ -269,7 +271,9 @@ def _route_verify_stack(c: _Setup) -> None:
         if runtime and settings.get("YUNSHU_ANE_FFN_TRACE"):
             runtime.trace = True
             runtime.split.profile(True)
-        kernels["ane_ffn_split"] = ane_ffn_runtime.kernel_suffix(lm) if runtime else None
+        kernels["ane_ffn_split"] = (
+            ane_ffn_runtime.kernel_suffix(lm) if runtime else None
+        )
     # Serving decode and verify run the row-invariant lane / window kernels of the round driver; batch_invariant
     # keeps ``installed`` + the providers (guided rows' serial scope, the tree-verify gate).
     if draft_kind in ("mtp", "dflash") and drafter is not None:
@@ -341,12 +345,17 @@ def install(
     # Spec off on a spec family still runs the lane's plain-decode arithmetic
     # (invariant kernels), so spec on == spec off token-for-token.
     ROUTES[plan](setup)
-    if plan is ServingPlan.NONE:  # the generic layer; the packed Qwen3.5 stack and Flash-Next's own forward keep their expert paths
+    # the generic layer; the packed Qwen3.5 stack and Flash-Next's own forward keep their expert paths
+    if plan is ServingPlan.NONE:
         from .blocks import mlp_experts
 
         found = mlp_experts.install(lm)
         if found["fused_experts"] or found["refused"]:
-            logger.info("Fused experts: %d switch modules on the tuned kernels, refused %s", found["fused_experts"], found["refused"])
+            logger.info(
+                "Fused experts: %d switch modules on the tuned kernels, refused %s",
+                found["fused_experts"],
+                found["refused"],
+            )
     kernels, block = setup.kernels, setup.block
     hooks.split_label = setup.split_label
 

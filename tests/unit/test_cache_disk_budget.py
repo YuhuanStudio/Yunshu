@@ -274,7 +274,9 @@ def test_budget_status_lists_namespaces(tmp_path, n):
     assert st.namespaces == {"nsa": 100, "nsb": 100} and st.used == 200
 
 
-def test_a_store_that_is_gone_is_not_kept_alive_by_the_budget_and_its_files_are_removed(tmp_path):
+def test_a_store_that_is_gone_is_not_kept_alive_by_the_budget_and_its_files_are_removed(
+    tmp_path,
+):
     """The budget is a per-root singleton: a strong owner callback pinned the unloaded model's cache store (and the model)."""
     import gc
     import weakref

@@ -275,7 +275,8 @@ def test_a_layer_bound_twice_wraps_the_model_module_not_the_first_wrapper():
     assert native.unwrap(outer) is attn and unwrapped(outer) is attn
     assert _modules(layers[0])["attention"] is attn  # a bind reads the model's module
     second.restore()
-    assert layers[0].self_attn is attn  # whatever order handles restore in, the model's own module comes back
+    # whatever order handles restore in, the model's own module comes back
+    assert layers[0].self_attn is attn
 
 
 def test_a_child_written_after_the_wrap_reaches_the_wrapped_module():
@@ -347,7 +348,8 @@ def test_geglu_block_is_registered_and_the_dense_layer_still_refuses_it():
     from yunshu_engine.round_driver import dense
 
     assert registry.get("mlp", "geglu_dense").kind == "geglu_dense"
-    assert not dense._executable("mlp", "geglu_dense")  # unproven there: gemma stays on the generic layer
+    # unproven there: gemma stays on the generic layer
+    assert not dense._executable("mlp", "geglu_dense")
 
 
 def test_a_removed_child_is_removed_from_the_wrapped_module_too():
@@ -368,10 +370,14 @@ def test_every_attention_block_native_names_its_keywords():
 
     for mod in (attn_plain, attn_qk_norm, attn_stages, attn_window):
         for name, cls in inspect.getmembers(mod, inspect.isclass):
-            if cls.__module__ != mod.__name__ or not callable(getattr(cls, "native", None)):
+            if cls.__module__ != mod.__name__ or not callable(
+                getattr(cls, "native", None)
+            ):
                 continue
             params = inspect.signature(cls.native).parameters.values()
-            assert not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params), f"{mod.__name__}.{name}.native takes **kwargs"
+            assert not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params), (
+                f"{mod.__name__}.{name}.native takes **kwargs"
+            )
 
 
 def test_a_keyword_the_block_does_not_take_runs_the_modules_own_forward():

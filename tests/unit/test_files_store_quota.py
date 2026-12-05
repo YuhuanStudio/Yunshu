@@ -20,18 +20,24 @@ def _settings():
 def _disk(monkeypatch, total_gb, free_gb):
     gib = 1 << 30
     monkeypatch.setattr(
-        "shutil.disk_usage", lambda p: _Usage(total_gb * gib, (total_gb - free_gb) * gib, free_gb * gib)
+        "shutil.disk_usage",
+        lambda p: _Usage(total_gb * gib, (total_gb - free_gb) * gib, free_gb * gib),
     )
 
 
-def test_put_is_refused_when_it_would_take_the_volume_under_the_reserve(tmp_path, monkeypatch):
-    _disk(monkeypatch, total_gb=1000, free_gb=100)  # reserve = max(10% = 100 GiB, 20 GiB)
+def test_put_is_refused_when_it_would_take_the_volume_under_the_reserve(
+    tmp_path, monkeypatch
+):
+    # reserve = max(10% = 100 GiB, 20 GiB)
+    _disk(monkeypatch, total_gb=1000, free_gb=100)
     store = FileStore(tmp_path, 512 << 20)
     with pytest.raises(FileStoreError) as ei:
         store.put(b"x" * 10, "a.txt", "assistants")
     assert ei.value.status == 507 and ei.value.code == "insufficient_storage"
     # 100 GiB free, 100 GiB reserve, 10 bytes incoming: 10 bytes short, reported as at least 1 byte (MiB in the text)
-    assert ei.value.needed_bytes == 10 and "more free space is needed" in ei.value.message
+    assert (
+        ei.value.needed_bytes == 10 and "more free space is needed" in ei.value.message
+    )
     assert list(tmp_path.glob("**/*.bin")) == []
 
 

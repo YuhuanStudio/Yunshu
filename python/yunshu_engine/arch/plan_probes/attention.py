@@ -40,7 +40,19 @@ def _gated_query(module: Any) -> bool:
 
 
 # the sparse-attention indexer is reported by the kv probe (see (a) in attention_kind), not a skipped stage
-_KNOWN_CHILDREN = frozenset((*_PROJECTIONS, *FUSED_QKV, "dense", "out_proj", "c_proj", *_ROPE_NAMES, "q_norm", "k_norm", "indexer"))
+_KNOWN_CHILDREN = frozenset(
+    (
+        *_PROJECTIONS,
+        *FUSED_QKV,
+        "dense",
+        "out_proj",
+        "c_proj",
+        *_ROPE_NAMES,
+        "q_norm",
+        "k_norm",
+        "indexer",
+    )
+)
 
 
 def _is_stage(value: Any) -> bool:
@@ -60,12 +72,24 @@ def _extra_stages(module: Any) -> list[str]:
     if not callable(children) or not callable(parameters):
         return []
     try:
-        names = [k for k, v in children().items() if k not in _KNOWN_CHILDREN and _is_stage(v)]
-        names += [k for k, v in parameters().items() if hasattr(v, "shape") and k not in _KNOWN_CHILDREN]
+        names = [
+            k
+            for k, v in children().items()
+            if k not in _KNOWN_CHILDREN and _is_stage(v)
+        ]
+        names += [
+            k
+            for k, v in parameters().items()
+            if hasattr(v, "shape") and k not in _KNOWN_CHILDREN
+        ]
         # a module with no parameters (a scale-free norm) is in neither tree: the module's own items hold it
         items = getattr(module, "items", None)
         if callable(items):
-            names += [k for k, v in items() if k not in _KNOWN_CHILDREN and callable(getattr(v, "parameters", None))]
+            names += [
+                k
+                for k, v in items()
+                if k not in _KNOWN_CHILDREN and callable(getattr(v, "parameters", None))
+            ]
     except Exception:  # noqa: BLE001 - a module that cannot be walked is not classified by this rule
         return []
     return sorted(set(names))
@@ -113,17 +137,32 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     # (d) no attention module at all, or one missing a projection / rope (names as dense.unsupported spells them).
     if module is None:
         return BlockChoice("other", unsupported="no attention module")
-    k_eq_v = bool(getattr(module, "use_k_eq_v", False))  # full-attention layers whose values are the raw keys have no v_proj
-    fused = first_of(module, FUSED_QKV) is not None  # one projection of queries, keys and values
-    out_name = next((n for n in OUT_PROJ if getattr(module, n, None) is not None), "o_proj")  # o_proj, Phi's dense, LFM2's out_proj
+    # full-attention layers whose values are the raw keys have no v_proj
+    k_eq_v = bool(getattr(module, "use_k_eq_v", False))
+    # one projection of queries, keys and values
+    fused = first_of(module, FUSED_QKV) is not None
+    # o_proj, Phi's dense, LFM2's out_proj
+    out_name = next(
+        (n for n in OUT_PROJ if getattr(module, n, None) is not None), "o_proj"
+    )
     dense_out = out_name != "o_proj"
     wanted = (out_name,) if fused else ("q_proj", "k_proj", "v_proj", out_name)
-    missing = [name for name in wanted if not hasattr(module, name) and not (name == "v_proj" and k_eq_v)]
-    no_rope = not any(getattr(module, name, None) is not None for name in _ROPE_NAMES)  # absent, or None (global layers without rope)
+    missing = [
+        name
+        for name in wanted
+        if not hasattr(module, name) and not (name == "v_proj" and k_eq_v)
+    ]
+    # absent, or None (global layers without rope)
+    no_rope = not any(getattr(module, name, None) is not None for name in _ROPE_NAMES)
     if missing:
-        return BlockChoice("other", unsupported=f"attention lacks {', '.join([*missing, *(['rope'] if no_rope else [])])}")
+        return BlockChoice(
+            "other",
+            unsupported=f"attention lacks {', '.join([*missing, *(['rope'] if no_rope else [])])}",
+        )
     # (e) attention sinks: the plain and QK-norm blocks do not pass them, the staged block does (its ``sinks`` stage, the scale named scale or sm_scale)
-    if hasattr(module, "sinks") and not any(getattr(module, n, None) is not None for n in ("scale", "sm_scale")):
+    if hasattr(module, "sinks") and not any(
+        getattr(module, n, None) is not None for n in ("scale", "sm_scale")
+    ):
         return BlockChoice("other", unsupported="attention has sinks")
     if hasattr(module, "sinks"):
         return BlockChoice("staged_gqa", unsupported="")
@@ -133,8 +172,16 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     extra = _extra_stages(module)
     unknown = [name for name in extra if name not in STAGE_NAMES]
     if unknown:
-        return BlockChoice("other", unsupported=f"attention has {', '.join(unknown)} which no block computes")
-    if no_rope or fused or dense_out or any(name not in _KNOWN_CHILDREN for name in extra):
+        return BlockChoice(
+            "other",
+            unsupported=f"attention has {', '.join(unknown)} which no block computes",
+        )
+    if (
+        no_rope
+        or fused
+        or dense_out
+        or any(name not in _KNOWN_CHILDREN for name in extra)
+    ):
         return BlockChoice("staged_gqa", unsupported="")
     if hasattr(module, "q_norm") and hasattr(module, "k_norm"):
         if _gated_query(module):

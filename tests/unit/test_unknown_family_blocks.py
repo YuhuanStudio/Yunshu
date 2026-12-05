@@ -26,7 +26,9 @@ def cpu_device():
 
 
 def test_head_counts_reads_every_upstream_spelling_and_the_projection_widths():
-    assert attn_plain.head_counts(SimpleNamespace(num_heads=8, num_key_value_heads=2)) == (8, 2)
+    assert attn_plain.head_counts(
+        SimpleNamespace(num_heads=8, num_key_value_heads=2)
+    ) == (8, 2)
     assert attn_plain.head_counts(SimpleNamespace(n_heads=4, n_kv_heads=1)) == (4, 1)
     widths = SimpleNamespace(
         head_dim=16,
@@ -65,15 +67,28 @@ def test_a_layer_that_passes_more_than_mask_and_cache_runs_the_models_own_module
 
 
 def test_rows_unexact_names_a_family_without_plain_projections_instead_of_raising():
-    attn = SimpleNamespace(k_proj=nn.Linear(4, 4), v_proj=nn.Linear(4, 4), o_proj=nn.Linear(4, 4))  # latent q: no q_proj
-    layer = SimpleNamespace(self_attn=attn, mlp=SimpleNamespace(gate_proj=nn.Linear(4, 4), up_proj=nn.Linear(4, 4), down_proj=nn.Linear(4, 4)))
-    lm = SimpleNamespace(model=SimpleNamespace(layers=[layer], embed_tokens=nn.Embedding(8, 4)))
+    # latent q: no q_proj
+    attn = SimpleNamespace(
+        k_proj=nn.Linear(4, 4), v_proj=nn.Linear(4, 4), o_proj=nn.Linear(4, 4)
+    )
+    layer = SimpleNamespace(
+        self_attn=attn,
+        mlp=SimpleNamespace(
+            gate_proj=nn.Linear(4, 4),
+            up_proj=nn.Linear(4, 4),
+            down_proj=nn.Linear(4, 4),
+        ),
+    )
+    lm = SimpleNamespace(
+        model=SimpleNamespace(layers=[layer], embed_tokens=nn.Embedding(8, 4))
+    )
     why = dense.rows_unexact(lm)
     assert why is not None and "no plain q/k/v/o" in why
 
 
 class _KwModule(nn.Module):
-    def __call__(self, x, mask=None, cache=None, position_ids=None):  # Qwen2-VL's layer passes position_ids by keyword
+    # Qwen2-VL's layer passes position_ids by keyword
+    def __call__(self, x, mask=None, cache=None, position_ids=None):
         return x + 2
 
 
@@ -81,7 +96,9 @@ class _StrictBlock:
     kind = "sliding_window_attention"
 
     def native(self, x, mask=None, cache=None):
-        raise AssertionError("the block takes no position_ids: the model's own module must run")
+        raise AssertionError(
+            "the block takes no position_ids: the model's own module must run"
+        )
 
 
 def test_a_layer_that_passes_keywords_the_block_does_not_take_runs_the_models_own_module():
@@ -103,6 +120,8 @@ def test_mask_and_cache_by_keyword_still_reach_the_block():
             seen.update(mask=mask, cache=cache)
             return x
 
-    wrapped = BlockedAttention(_KwModule(), SimpleNamespace(attention=lambda i: Block()), 0)
+    wrapped = BlockedAttention(
+        _KwModule(), SimpleNamespace(attention=lambda i: Block()), 0
+    )
     wrapped(mx.zeros((1, 2)), mask="m", cache="c")
     assert seen == {"mask": "m", "cache": "c"}

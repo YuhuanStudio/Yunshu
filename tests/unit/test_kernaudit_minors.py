@@ -53,7 +53,8 @@ def test_quantize_kv_pair_non_finite_group_is_nan(bad):
     mx.eval(kq, ks, rq, rs)
     ks_f, rs_f = ks.astype(mx.float32), rs.astype(mx.float32)
     bad_group = mx.isnan(ks_f)
-    assert int(bad_group.sum()) == 1 and bool(bad_group[0, 1, 2, 0])  # the group of element 5, no other
+    # the group of element 5, no other
+    assert int(bad_group.sum()) == 1 and bool(bad_group[0, 1, 2, 0])
     assert bool(mx.all(kq[0, 1, 2, :32] == 0))
     assert bool(mx.all(mx.isnan(rs_f) == bad_group)) and bool(mx.array_equal(kq, rq))
     deq = kq.astype(mx.float32)[0, 1, 2, :32] * ks_f[0, 1, 2, 0]

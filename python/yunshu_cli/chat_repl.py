@@ -58,7 +58,8 @@ COMMANDS = tuple(c.split()[0] for c, _ in HELP) + ("/quit",)
 class Outcome:
     quit: bool = False
     resend: bool = False  # /retry, /result: run the conversation again
-    refill: str = ""  # text to put back in the input line (a question the server could not answer)
+    # text to put back in the input line (a question the server could not answer)
+    refill: str = ""
 
 
 def is_command(line: str) -> bool:
@@ -303,7 +304,10 @@ def run_turn(session: Session, console: Console, *, plain: bool = False) -> Outc
             renderer.tool_calls(turn.tool_calls)
     except KeyboardInterrupt:
         # a second ^C while cancelling must not skip the cancel (the server would keep generating)
-        for step in (renderer.finish, lambda: cancel_request(session.url, turn.request_id)):
+        for step in (
+            renderer.finish,
+            lambda: cancel_request(session.url, turn.request_id),
+        ):
             for _ in range(3):
                 try:
                     step()

@@ -164,7 +164,10 @@ def _mp4(
     with tempfile.TemporaryDirectory(prefix="verify-mp4-") as d:
         out = Path(d) / "c.mp4"
         w = cv2.VideoWriter(
-            str(out), cast(Any, cv2).VideoWriter_fourcc(*"mp4v"), float(fps), (width, height)
+            str(out),
+            cast(Any, cv2).VideoWriter_fourcc(*"mp4v"),
+            float(fps),
+            (width, height),
         )
         if not w.isOpened():
             raise RuntimeError("OpenCV cannot write an mp4v video here")

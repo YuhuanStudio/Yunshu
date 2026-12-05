@@ -37,7 +37,8 @@ WINDOW_DEPTH = 7
 @dataclass
 class _Track:
     copier: CopyDrafter
-    proposed: list[int] = field(default_factory=list)  # the copy run of the open round (empty: a model round)
+    # the copy run of the open round (empty: a model round)
+    proposed: list[int] = field(default_factory=list)
     engaged: bool = False  # a copy run was proposed for this request (counted once)
     rounds: int = 0
     drafted: int = 0
@@ -72,7 +73,9 @@ class CopyRows:
         chosen the rows (the model-free n-gram rows of the generic and dense layers).
         ``tentative``: a first-round or short-match run is cut to this many tokens."""
         self.depth = int(depth)
-        self.config = CopyConfig() if min_match is None else CopyConfig(min_match=min_match)
+        self.config = (
+            CopyConfig() if min_match is None else CopyConfig(min_match=min_match)
+        )
         self.sampled = sampled
         self.guided = guided
         self.needs_head = needs_head
@@ -98,7 +101,9 @@ class CopyRows:
             return []
         track = self.rows.get(id(row))
         if track is None or len(track.copier.ctx) > len(row.context):
-            track = self.rows[id(row)] = _Track(CopyDrafter(self.config, max_draft=self.depth))
+            track = self.rows[id(row)] = _Track(
+                CopyDrafter(self.config, max_draft=self.depth)
+            )
             track.copier.extend(row.context)
         else:
             self._settle(track, row)
@@ -108,8 +113,13 @@ class CopyRows:
         if width < 2 or not self.copyable(row):
             return []
         run = track.copier.draft(width)
-        if run and self.tentative and (
-            row.generated == 1 or track.copier.last_match < track.copier.cfg.confident_match
+        if (
+            run
+            and self.tentative
+            and (
+                row.generated == 1
+                or track.copier.last_match < track.copier.cfg.confident_match
+            )
         ):
             run = run[: self.tentative]
         track.proposed = run
