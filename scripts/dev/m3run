@@ -306,6 +306,9 @@ run() {
   [ ! -e "\$gonemark" ] || exit 76   # the client went away during the checkout or sync: do not start the command
   export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=\$jtmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
   export GPUQ_DEVICE=m3 PYTHONUNBUFFERED=1
+  # the helper is the user's laptop (its data volume runs ~94% full): the stores' 10% free-space reserve answered every
+  # file / batch / document test with 507. Tests write megabytes, so a 3% / 20 GiB reserve keeps the laptop safe.
+  export YUNSHU_CACHE_RESERVE_PCT=3 YUNSHU_CACHE_RESERVE_GB=20
   [ ! -x $(q1 "$REPO")/.m3-home/srt/node_modules/.bin/srt ] || export YUNSHU_TEST_SRT_BIN=$(q1 "$REPO")/.m3-home/srt/node_modules/.bin PATH=$(q1 "$REPO")/.m3-home/srt/node_modules/.bin:\$PATH   # scripts/dev/m3_provision_srt.sh: srt + a standalone node
   [ ! -f $(q1 "$REPO")/.m3-home/vocab/ggml-vocab-qwen2.gguf ] || export QWEN_VOCAB_GGUF=$(q1 "$REPO")/.m3-home/vocab/ggml-vocab-qwen2.gguf   # scripts/dev/m3_provision_srt.sh: the vocab the CPU-lane tests build their tokenizer from
   export PATH=$(q1 "$REPO")/.venv/bin:\$PATH PYTHONPATH=\$PWD/python
