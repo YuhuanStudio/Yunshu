@@ -337,8 +337,7 @@ def _url_key(url: str) -> str:
 @dataclass
 class ServerToolDef:
     fname: str  # the function name the model sees
-    # "web_search" | "web_fetch" | "mcp" | "code_execution" | "code_interpreter" | "shell"
-    kind: str
+    kind: str  # "web_search" | "web_fetch" | "mcp" | "code_execution" | "code_interpreter" | "shell"
     description: str
     schema: dict
     server_name: str | None = None  # mcp: server label / name
