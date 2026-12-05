@@ -15,6 +15,7 @@
   "yunshu_common/keys.py:SECRET_PREFIX": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/cli.py:DEFAULT_ENGINE": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/discovery.py:DEFAULT_PORTS": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_console/discovery.py:GPUQ_JOB_ENV": "name of the environment variable gpuq exports to its jobs; discovery skips engines that carry it (not a tuning knob)",
   "yunshu_console/discovery.py:MISS_LIMIT": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/discovery.py:NON_ENGINE_RECHECK_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/discovery.py:PORT_REFRESH_S": "unreviewed: PM-SWEEP-411 baseline",
