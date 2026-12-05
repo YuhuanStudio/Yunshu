@@ -1358,4 +1358,7 @@ def test_steady_pre_start_load_is_baseline_not_run_mean_load(q, monkeypatch):
     job["cpu_admission_sample"] = dict(foreign_cpu_pct=250.0, time=100.0)
     _noise_run(q, monkeypatch, series, job)
     assert not job.get("contended"), job.get("contention_reasons")
-    assert job["foreign_cpu_baseline_pct"] == 225
+    # the baseline is capped at half the measure bound (25% of the cores): 225 on an 18-core M5, 175 on the 14-core M3
+    assert job["foreign_cpu_baseline_pct"] == min(
+        250.0, 25.0 * (os.cpu_count() or 8) / 2
+    )
