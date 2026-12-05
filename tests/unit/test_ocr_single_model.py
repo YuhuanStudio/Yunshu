@@ -44,6 +44,28 @@ def test_text_model_gets_a_503_that_names_the_fix(make_client):
     assert "Qwen2.5-3B-Instruct-4bit" in msg and "cannot read text from images" in msg
 
 
+def test_text_only_engine_gets_the_503_not_a_500(make_client):
+    """m3sweep 12-05: a text-only mlx-lm load is an Engine too; picked as the OCR fallback, its image check raised
+    and the route answered a bare 500 ("OCR extraction failed")."""
+    from yunshu_engine.engine import Engine
+
+    class T(Engine):
+        def __init__(self):
+            self._has_vision = False
+
+        model_name = "/m/Qwen2.5-3B-Instruct-4bit"
+        is_loaded = True
+
+        async def generate(self, **kw):
+            raise AssertionError(
+                "a text-only engine must not be asked to read an image"
+            )
+
+    r = make_client(T()).post("/v1/ocr", files={"file": ("a.png", PNG, "image/png")})
+    assert r.status_code == 503, r.text
+    assert "Qwen2.5-3B-Instruct-4bit" in r.json()["error"]["message"]
+
+
 def test_vision_model_serves_the_ocr_fallback(make_client, monkeypatch, tmp_path):
     monkeypatch.setenv("YUNSHU_MEDIA_DIR", str(tmp_path / "media"))
     from yunshu_engine.engine import Engine

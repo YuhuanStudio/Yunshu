@@ -126,6 +126,7 @@ def test_vlm_fallback_path_rechecks_the_resolved_model(monkeypatch):
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     try:
         engine = loaded_engine("vlm-1")
+        engine._has_vision = True  # a text-only load is not an OCR fallback
 
         async def generate(**kw):
             return result("from-vlm", prompt_tokens=5, completion_tokens=2)

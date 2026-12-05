@@ -184,13 +184,18 @@ async def extract_text_from_image(
         from yunshu_engine.engine import Engine
         from yunshu_engine.model_manager import ModelType
 
+        def _sees(engine) -> bool:
+            # a text-only load (no vision encoder) cannot read the image: it is not an OCR fallback, so the
+            # request gets the no-OCR-engine answer instead of a 500 from the engine's image check
+            return bool(getattr(engine, "has_vision", True))
+
         ocr_vlm = None
         vlm_model_id = None
         # single-model mode has no manager: the served engine answers when it is a VLM
         _fallback_entries = manager.list_entries() if manager is not None else ()
         if manager is None:
             _served = registry.get_engine()
-            if isinstance(_served, Engine):
+            if isinstance(_served, Engine) and _sees(_served):
                 ocr_vlm = _served
                 vlm_model_id = model or getattr(_served, "model_name", "") or "vlm"
         if model and ocr_vlm is None:
@@ -201,6 +206,7 @@ async def extract_text_from_image(
                     and entry.is_loaded
                     and entry.model_type == ModelType.VLM
                     and isinstance(getattr(entry, "engine", None), Engine)
+                    and _sees(entry.engine)
                 ):
                     ocr_vlm = entry.engine
                     vlm_model_id = entry.model_id
@@ -212,6 +218,7 @@ async def extract_text_from_image(
                     entry.is_loaded
                     and entry.model_type == ModelType.VLM
                     and isinstance(getattr(entry, "engine", None), Engine)
+                    and _sees(entry.engine)
                 ):
                     ocr_vlm = entry.engine
                     vlm_model_id = entry.model_id
