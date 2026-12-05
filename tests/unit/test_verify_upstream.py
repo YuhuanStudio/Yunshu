@@ -524,16 +524,22 @@ def test_an_unknown_upstream_variable_fails_the_step():
 
 
 def test_a_fixed_port_is_the_url_a_server_setting_names():
+    import socket
+
+    # a fixed port the cell names; picked free at run time so parallel workers (m3run -n 12) never collide on it
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
     cell = upcell(
         [
             {
                 "method": "POST",
                 "path": "/fetch",
-                "json": {"url": "http://127.0.0.1:18994/page"},
+                "json": {"url": f"http://127.0.0.1:{port}/page"},
                 "expect": [{"status": 200}],
                 "upstream_saw": [{"name": "page", "path": "/page", "min": 1}],
             }
         ],
-        [page_upstream(port=18994)],
+        [page_upstream(port=port)],
     )
     assert run_cell(cell, Gateway()).status == "PASS"
