@@ -963,7 +963,7 @@ export function Requests({
                 <TooltipProvider delayDuration={200}>
                   <Table
                     // py-2: an entity row (name + id chip) must stay inside the fixed live lane height (styles.css .live-request-slot).
-                    className="table-auto [&_th]:px-2! [&_td]:px-2! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1!"
+                    className="table-auto [&_th]:px-3! [&_td]:px-3! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1!"
                     scrollLabel={t("requests.list.tableLabel")}
                   >
                     <Thead>
@@ -1015,7 +1015,7 @@ export function Requests({
                         >
                           tok/s
                         </SortTh>
-                        <Th className="hidden w-[1%] whitespace-nowrap text-center min-[1800px]:table-cell">
+                        <Th className="hidden w-[1%] whitespace-nowrap text-right min-[1800px]:table-cell">
                           {t("requests.list.colSpec")}
                         </Th>
                         <Th className="w-[1%]">
@@ -1203,12 +1203,10 @@ export function Requests({
                                     id={
                                       <span
                                         title={row.id}
-                                        className="flex min-w-0 max-w-full"
+                                        className="flex min-w-0 max-w-[7.5rem]"
                                       >
-                                        <IDBadge
-                                          text={shortId(row.id)}
-                                          truncate
-                                        />
+                                        {/* The full id is copied on click; the chip shows only its head. */}
+                                        <IDBadge text={row.id} truncate />
                                       </span>
                                     }
                                   />
@@ -1337,8 +1335,19 @@ export function Requests({
                                   fixed(speedValue)
                                 )}
                               </Td>
-                              <Td className="hidden text-center min-[1800px]:table-cell">
-                                {speculativeText(row) ?? (
+                              <Td className="hidden whitespace-nowrap text-right min-[1800px]:table-cell">
+                                {row.speculative ? (
+                                  <span
+                                    className="tabular-nums"
+                                    title={speculativeText(row) ?? undefined}
+                                  >
+                                    <span className="text-muted-foreground">
+                                      {row.speculative.mode ?? "spec" /* i18n-ignore */}
+                                    </span>
+                                    {row.speculative.acceptance_rate != null &&
+                                      ` ${number(row.speculative.acceptance_rate * 100, 0)}%`}
+                                  </span>
+                                ) : (
                                   <span className="text-muted-foreground">
                                     —
                                   </span>
