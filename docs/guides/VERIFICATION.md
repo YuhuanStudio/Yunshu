@@ -800,22 +800,92 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
 
 ## Quality gate: `yunshu-verify quality`
 
-Bit identity (spec on == off, solo == concurrent, APC hit == cold) is no longer a gate; quality is. One command scores a candidate
-against the base on a fixed small corpus (`scripts/data/quality_corpus.jsonl`: 50 windows x 512 tokens of English prose, code, math
-(GSM8K) and Chinese, plus 6 long-context windows of 17,000 tokens (past the 16K keys where the decode attention kernel changes); `scripts/data/build_quality_corpus.py` rebuilds it):
+Bit identity (spec on == off, solo == concurrent, APC hit == cold) is no longer a gate; quality is. A change ships when it lowers quality on
+**no** serving path, and a change that only reorders arithmetic (another reduction split, another chunking, another kernel of the same math) must
+not fail. One command decides:
 
 ```bash
-yunshu-verify quality <model-dir> --base <git ref> --cand <git ref or checkout>   # about 5 minutes per model, gpuq priority 1
+yunshu-verify quality <model-dir> --base <git ref> --cand <git ref or checkout>   # PASS 0 / FAIL 1 / INCONCLUSIVE 2 / jobs still pending 3 (--no-wait)
+yunshu-verify quality <model-dir> --base <ref> --calibrate                         # the neutral arms and the critical value for (model, corpus), once
+yunshu-verify quality <model-dir> --base <ref> --controls                          # positive / negative controls: the detection power
 ```
 
-- Each arm runs the served engine with draft off; the last 128 tokens of every window go through the decode path one token at a time
-  (the decode kernels), the rest is prefill. Arms: base, candidate, and the reference (the base tree's engine with dense fp32 attention
-  and an exact fp32 GatedDeltaNet recurrence; no bf16 checkpoint is needed). Captures are cached per (source key, checkpoint, corpus).
-- Reported: mean KLD(ref||arm), top-1 agreement with the reference, perplexity, the paired candidate-minus-base difference with a 95 %
-  interval per window, the p99 KLD, the worst window, and a verdict per category.
-- PASS needs every metric inside its margin in every category (KLD 0.03 x base + 0.0005, NLL 0.01 nats, top-1 0.003, tails as the
-  means). FAIL when a lower bound lies beyond a margin. INCONCLUSIVE otherwise, on a missing window, a reference that did not engage,
-  a failed or contended job, or too few windows: INCONCLUSIVE does not ship.
-- Limits: it covers single-row plain decode and prefill. Multi-row and T > 1 verify arithmetic are not scored, and a candidate whose
-  numbers are bit-equal to the base's reports `windows whose KLD differs from base: 0/50` (state it as lossless, not as a gate PASS).
-  Positive control: scaling the logits by 0.9 gives FAIL (KLD +0.0124 against a margin of 0.001).
+### Why this method (design note)
+
+The first gate scored 56 windows x 128 decode tokens and failed a change when the WORST single window rose by more than a fixed margin. An
+equal-quality reorder moves every window by noise, so the worst of 56 rises about as often as it falls: the one-row `lane_qmv` kernel improved every
+mean (27B: KLD 0.00055 -> 0.00057, top-1 0.9916 -> 0.9922, PPL 4.121 -> 4.120) and still FAILed on one code window (0.00225 against 0.00134 + 0.00063), and
+a control with another K split failed too, while a real loss (`mx.fast` SDPA for one-row attention, KLD +8 %) was caught only because it was large. The method
+therefore changes four things at the root.
+
+1. **The unit is a token, the cluster is a block.** Every scored position carries KLD(ref || arm), the regret `nll_arm - nll_ref` of the true
+   next token and whether the top-1 equals the reference's. Candidate and base are compared on the SAME tokens (a paired difference). Tokens of one window are
+   correlated, so the bootstrap resamples blocks of 256 consecutive positions, stratified by text domain (the measured autocorrelation of the per-token KLD
+   is measured per run in the report); a window or a single token is never the unit.
+2. **Cells are means, not worst cases.** Per path: the mean KLD difference, the mean regret difference (the per-token NLL delta), the top-1 agreement,
+   and the paired difference of the EXCEEDANCE RATE above the base's own p99 and p99.9 of KLD and of regret (a mean of indicators: it bootstraps like a
+   mean and a few windows cannot own it the way they own a raw upper quantile; the quantiles themselves are reported). Per-domain means of KLD and regret
+   too. A cell exists only when the tokens behind it can decide it (means 1,500 tokens, p99 8,000, p99.9 50,000, at least 6 blocks); a path without a
+   testable cell is INCONCLUSIVE, never PASS.
+3. **The threshold is calibrated, not chosen.** Each cell is standardized, `t = difference / bootstrap SE` (worse direction positive, so an improvement is negative
+   and passes). Arithmetic-only variants of the base (lane K splits, the ragged attention chunk, the prefill attention and matmul kernels, dense QSA prefill) are equal quality by construction; every ordered pair among them and the base is a draw of
+   "a change that only reorders arithmetic", and the critical value `c` is the largest family-wide maximum of `t` (over all cells of all paths) among those pairs,
+   inflated by the factor that lets each neutral arm, left out in turn and compared with the base, pass at the remaining pairs' maximum. A family-wide maximum
+   is calibrated, not a per-cell level, so adding cells does not add false FAILs. A candidate passes a path when the maximum `t` of its cells is at most `c`.
+4. **Power is measured, not assumed.** `--controls` runs the positive controls (they must FAIL) and negative controls (they must PASS, each judged by the
+   critical value of the OTHER arms, so the check is not circular) and prints, per control, the paths it fails on. The detection power table below is the
+   last measurement.
+
+A path whose records are bit-identical to the base's passes as such (no NaN from a zero variance).
+
+### Paths (each is a category; every one must pass)
+
+| path | what is scored | tokens (per arm) |
+|---|---|---|
+| `prefill` | cold single-row prefill of 28 windows x 1,919 positions (7 per domain: prose, code, math, zh) | 53,732 |
+| `decode` | the same requests' forced decode steps through the one-row decode kernels | 3,584 |
+| `rows` | four rows (one window of each domain) decoding in one batch | 8,192 |
+| `chunk` | cold prefill with 512-token chunks instead of 2,048 | 24,564 |
+| `long_prefill`, `long_decode` | a 17K and a 65K window: cold prefill, then 768 forced steps each past the 16K keys where the decode attention kernel changes | about 82,000 prefill + 1,536 decode |
+| `spec` | verify windows of T = 2, 3, 4, 6, 8 (the tile verify's window is at most 8) with an ORACLE draft: the true continuation is fed as the draft, so every position is conditioned on the true prefix, the verify forward is the real one, and the drafter (MTP or DFlash) is not needed: only the target's logits are scored | 4,608 |
+| `apc_prefill`, `apc_decode` | after a prefix-cache restore (APC on, a seed request then the full prompt): the prefill of the uncached suffix and the decode behind it, scored against the COLD reference at the same positions | about 11,000 prefill + 1,536 decode |
+
+The reference is the base tree's own engine with dense fp32 attention and an exact fp32 per-token GatedDeltaNet recurrence (independent of both trees),
+every window cold and in one piece, scored at every position; every path joins it by `(window, absolute position)` and the input token must equal the
+reference's (a retokenized prompt is an error, not a silent mismatch). The capture hooks (`scripts/kldcap/qhooks.py`) force the true continuation as every
+draw, so rows and verify windows are teacher-forced; engagement counters (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
+show the path ran or it is INCONCLUSIVE.
+
+### Calibration, power, cost
+
+Measured on Qwen4-35B-A3B oQ4e (base 2802ed91c; the first model calibrated; other models need their own `--calibrate`). Neutral arms that
+move this model: lane K splits 2 / 4 / 8 and the dense-QSA prefill (the ragged-attention chunk, lane split 1, stock prefill attention and the lane prefill
+matmul are bit-identical to the base on Flash-Next and are reported as not engaging; at least four arms must differ from the base or the calibration is
+INCONCLUSIVE). Critical value **c = 2.77** (largest family-wide max t among 90 null pairs, leave-one-arm-out inflation 1.00).
+
+| negative control (neutral variant vs base, c from the other arms) | max t | c without it | verdict |
+|---|---|---|---|
+| n-lanesk2 / n-lanesk4 / n-lanesk8 | 1.60 / 1.26 / 1.48 | 2.77 / 2.77 / 3.30 | PASS |
+| n-qsa-dense | 2.14 | 2.34 | PASS |
+| ragged 64 / 256, lane split 1, stock prefill attention, lane prefill matmul | 0 (identical) | 2.77 | PASS |
+
+| positive control | max t (x c) | paths FAILed |
+|---|---|---|
+| logits x 0.97 | 18.0 (6.5) | 7 of 9 |
+| logits x 0.985 | 5.7 (2.1) | 4 of 9 (prefill, chunk, long_prefill, long_decode) |
+| logits x 0.995 | 0.6 (0.2) | 0: below the detection floor (reported, not enlarged) |
+| tie order reversed on equal top logits | 7.6 (2.7) | 6 of 9 |
+| logits rounded to a 0.25 grid (ties) | 34.0 (12.2) | 9 of 9 |
+| every norm eps 1e-3 | 3031 (1092) | 9 of 9 |
+| one middle layer's scales / biases rounded to 3 mantissa bits | 27.8 (10.0) | 9 of 9 |
+
+Detection floor: a logit scale of about 0.985 (1.5 %) is seen on the prefill-type paths and 0.97 on nearly all; 0.995 is not. The decode-type paths hold only 1.5K to 8K tokens each, so their tail cells are not tested (p99 needs 8,000 tokens, p99.9 50,000) and their power is lower than prefill's. The calibration rests on six engaged neutral arms: a synthetic Monte Carlo of this pipeline (`scripts/kldcap/qmontecarlo.py`) gives a false-FAIL rate of a neutral candidate of about 9 % on average (up to 37 % for an unlucky calibration) with five arms, so more neutral arms tighten it. Cost on a 35B-A3B: three capture jobs per arm of about 125 s, 83 s and 36 s (about 4 minutes), so a warm candidate is under 5 minutes.
+
+### Rules
+
+* PASS needs every path PASS. FAIL when any path's maximum `t` exceeds `c`. INCONCLUSIVE (does not ship) on a missing or contended or failed job, a missing
+  calibration, a path that did not engage, too few tokens, or a reference that is missing. Exit codes 0 / 1 / 2 (3: jobs still pending with `--no-wait`).
+* Cost: three capture jobs per arm (A: plain / rows / chunk, B: long / spec, C: apc), each under 20 minutes; the reference (5 shards) and the base are cached
+  per (source key, checkpoint, runtime, corpus) and the calibration per (model, corpus), so a warm candidate pays only its own three jobs.
+* A candidate that is a patch of the base (a probe) is passed as `--cand base-ref --cand-mode MODE` (`scripts/kldcap/qhooks.py`).
+* The corpus is `scripts/data/quality_corpus.jsonl` (`scripts/data/build_quality_corpus.py`): 28 windows of 2,048 tokens and two long windows.

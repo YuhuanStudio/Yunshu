@@ -1,4 +1,4 @@
-"""The paired verdict of ``yunshu-verify quality`` (scripts/kldcap/quality.py): PASS / FAIL / INCONCLUSIVE and the checked-in corpus."""
+"""The orchestration of ``yunshu-verify quality`` (python/yunshu_verify/quality.py): engagement checks, calibration file, verdict assembly, fail-closed."""
 
 import json
 import sys
@@ -9,87 +9,143 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kldcap import quality  # noqa: E402
+from kldcap import qmontecarlo as mc  # noqa: E402
+from kldcap import qstats  # noqa: E402
+
+from yunshu_verify import quality  # noqa: E402
 
 
-def arm(kld, top1=0.9, nll=2.0, n=50, seed=0):
-    r = np.random.default_rng(seed)
-    return dict(
-        kld=kld + r.normal(0, 0.0005, n),
-        top1=top1 + r.normal(0, 0.002, n),
-        nll=nll + r.normal(0, 0.003, n),
-        p99=kld * 4 + r.normal(0, 0.002, n),
-        ids=[f"{'prose' if i % 2 else 'code'}-{i}" for i in range(n)],
+def test_engagement_merges_servers_and_ignores_the_stamps_gpuq_adds(tmp_path):
+    (tmp_path / "A").mkdir()
+    (tmp_path / "C").mkdir()
+    stamp = {"device": "m5", "execution_device": "m5", "remote_host": None}
+    (tmp_path / "A" / "_engage.json").write_text(
+        json.dumps({"rows_shared_steps": 300, "spec_windows": 90, **stamp})
     )
-
-
-def test_same_arm_passes():
-    b = arm(0.05, seed=1)
+    (tmp_path / "C" / "_engage.json").write_text(
+        json.dumps({"restored": {"w1": 832, "w2": 704, **stamp}, **stamp})
+    )
+    eng = quality.engagement(tmp_path)
     assert (
-        quality.judge(b, {k: v.copy() for k, v in b.items()}, 0.002, 0.001)["verdict"]
-        == "PASS"
+        eng["rows_shared_steps"] == 300
+        and eng["restored"] == {"w1": 832, "w2": 704}
+        and "device" not in eng
     )
-
-
-def test_clearly_worse_fails():
     assert (
-        quality.judge(arm(0.05, seed=1), arm(0.12, seed=2), 0.002, 0.001)["verdict"]
-        == "FAIL"
+        quality.engaged("rows", eng) is None
+        and quality.engaged("apc_prefill", eng) is None
     )
+    assert quality.engaged("prefill", {}) is None
 
 
-def test_top1_drop_fails():
-    assert (
-        quality.judge(arm(0.05, seed=1), arm(0.05, top1=0.85, seed=2), 0.002, 0.001)[
-            "verdict"
-        ]
-        == "FAIL"
+def test_a_path_that_did_not_engage_is_named():
+    assert "rows shared a decode batch" in quality.engaged(
+        "rows", {"rows_shared_steps": 3}
     )
+    assert "verify windows" in quality.engaged("spec", {"spec_windows": 0})
+    assert "restored" in quality.engaged("apc_decode", {"restored": {"w": 0}})
+    assert "restored" in quality.engaged("apc_prefill", {})
 
 
-def test_noisy_is_inconclusive():
-    b = arm(0.05, seed=1)
-    b["kld"] = b["kld"] + np.random.default_rng(3).normal(0, 0.02, 50)
-    c = {k: (v.copy() if k != "ids" else v) for k, v in b.items()}
-    c["kld"] = np.random.default_rng(4).permutation(
-        b["kld"]
-    )  # same mean and worst window, other pairing: the interval is wide
-    assert quality.judge(b, c, 0.0005, 0.001)["verdict"] == "INCONCLUSIVE"
-
-
-def test_too_few_windows_inconclusive():
-    b = arm(0.05, n=3)
-    assert quality.judge(b, b, 0.002, 0.001)["verdict"] == "INCONCLUSIVE"
-
-
-def test_corpus_shape():
-    rows = [
-        json.loads(x)
-        for x in (ROOT / "scripts/data/quality_corpus.jsonl").read_text().splitlines()
-    ]
-    assert len(rows) == 56
-    assert {r["group"] for r in rows} == {"prose", "code", "math", "zh", "long"}
-    assert all(500 <= r["tokens"] <= 530 for r in rows if r["group"] != "long")
-    assert all(16900 <= r["tokens"] <= 17100 for r in rows if r["group"] == "long")
-
-
-def test_worst_window_rising_fails():
-    b = arm(0.05, seed=1)
-    c = {
-        k: (v.copy() if hasattr(v, "copy") and k != "ids" else v) for k, v in b.items()
+def test_the_family_maximum_ignores_identical_paths_and_nan():
+    per = {
+        "a": dict(identical=True, tmax=0.0),
+        "b": dict(identical=False, tmax=2.5),
+        "c": dict(identical=False, tmax=float("nan")),
     }
-    c["kld"][3] += (
-        0.2  # one broken document the mean (+0.004) and the other windows hide
+    assert quality.family_max(per) == 2.5 and quality.family_max({"a": per["a"]}) == 0.0
+
+
+def test_the_arm_key_names_the_source_the_mode_and_the_settings():
+    class Arm:
+        key = "abc123"
+        python = None
+
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 10.0)
+    a = quality.ArmSpec("n", Arm(), "base", {})
+    assert a.key(ctx) == quality.ArmSpec("n", Arm(), "base", {}).key(ctx)
+    assert a.key(ctx) != quality.ArmSpec("n", Arm(), "n-lanesk=4", {}).key(ctx)
+    assert a.key(ctx) != quality.ArmSpec(
+        "n", Arm(), "base", {"YUNSHU_PREFILL_MATMUL": "lane"}
+    ).key(ctx)
+    assert a.key(ctx) == quality.ArmSpec("other-name", Arm(), "base", {}).key(
+        ctx
+    )  # the name is a label, not part of the capture
+
+
+def test_a_neutral_set_of_the_documented_kinds_and_controls_exist():
+    names = {n[0] for n in quality.NEUTRAL}
+    assert {"n-ragged64", "n-lanesk1", "n-prefill-stock"} <= names and len(names) >= 5
+    assert {"scale0985", "tiesrev"} <= set(
+        quality.OUTPUT_CONTROLS
+    ) and quality.CONTROL_HOST in names
+
+
+def test_calibrated_pipeline_on_synthetic_arms_gives_pass_for_neutral_and_fail_for_a_regression():
+    rng = np.random.default_rng(11)
+    raw = mc.make_base(rng, 16)
+    base = qstats.ArmScores(
+        raw["kld"], raw["reg"], raw["top1"], raw["block"], raw["stratum"]
     )
-    out = quality.judge(b, c, 0.0005, 0.001)
-    assert out["verdict"] == "FAIL" and any("worst" in r for r in out["reasons"])
+    arms = {"base": base} | {f"n{i}": mc.make_arm(rng, raw, 0.15) for i in range(5)}
+    per = {
+        (a, b): {"p": qstats.compare(arms[a], arms[b], mc.DOMAINS, boot=120)}
+        for a in arms
+        for b in arms
+        if a != b
+    }
+    pairs = {k: quality.family_max(v) for k, v in per.items()}
+    cal = qstats.calibrate(pairs, list(arms), "base")
+    ok = {"p": qstats.compare(base, mc.make_arm(rng, raw, 0.15), mc.DOMAINS, boot=120)}
+    bad = {
+        "p": qstats.compare(
+            base, mc.make_arm(rng, raw, 0.15, shift=0.1), mc.DOMAINS, boot=120
+        )
+    }
+    assert (
+        qstats.verdict_path(ok["p"], cal["c"]) == "PASS"
+        and qstats.verdict_path(bad["p"], cal["c"]) == "FAIL"
+    )
 
 
-def test_one_bad_category_fails_the_gate():
-    b = arm(0.05, n=40, seed=1)
-    c = {k: (v.copy() if k != "ids" else v) for k, v in b.items()}
-    for i, w in enumerate(b["ids"]):
-        if w.startswith("code"):
-            c["kld"][i] += 0.05
-    out = quality.judge_all(b, c, 0.0005, 0.001)
-    assert out["categories"]["code"]["verdict"] == "FAIL" and out["verdict"] == "FAIL"
+def test_a_capture_that_ran_contended_or_has_no_job_record_is_not_trusted(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    good, noisy, orphan = (
+        tmp_path / "cache" / n / "A" for n in ("good", "noisy", "orphan")
+    )
+    for d in (good, noisy, orphan):
+        d.mkdir(parents=True)
+        (d / "_done.A.0of1.json").write_text("{}")
+    for name, out, contended in (
+        ("1-quality-a", good, False),
+        ("2-quality-b", noisy, True),
+    ):
+        (jobs / f"{name}.json").write_text(
+            json.dumps(
+                {
+                    "id": name,
+                    "state": "done",
+                    "cmd": ["python", "-m", "kldcap.qrun", "--out", str(out)],
+                    "contended": contended,
+                    "job_swap_mb": 12.0,
+                    "contention_reasons": ["foreign process"],
+                }
+            )
+        )
+    gq = quality.Gpuq(jobs_dir=jobs)
+    bad, stats = quality.capture_health(gq, [good.parent, noisy.parent, orphan.parent])
+    assert (
+        stats["jobs"] == 2
+        and stats["contended"] == 1
+        and stats["max_job_swap_mb"] == 12.0
+    )
+    assert (
+        len(bad) == 2
+        and any("contended" in b for b in bad)
+        and any("no finished gpuq job record" in b for b in bad)
+    )
+    assert quality.capture_health(gq, [good.parent])[0] == []

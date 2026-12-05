@@ -1,0 +1,140 @@
+"""The capture hooks of the quality gate (scripts/kldcap/qhooks.py): record variants, request matching, prefill records from an offset."""
+
+import json
+import sys
+from pathlib import Path
+
+import mlx.core as mx
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from kldcap import qhooks  # noqa: E402
+
+
+def _logits(seed=0, rows=4, vocab=300):
+    return mx.array(
+        np.random.default_rng(seed).normal(size=(rows, vocab)) * 3, mx.float32
+    )
+
+
+def test_identity_variant_is_the_top_k_and_the_logprob_of_the_next_token():
+    lg = _logits()
+    nxt = mx.array([5, 6, 7, -1], dtype=mx.int32)
+    ids, lp, ch = qhooks.topk_rows(lg, nxt, ("id",))["id"]
+    ref = np.array(lg)
+    order = np.argsort(-ref, axis=1, kind="stable")[:, : qhooks.K]
+    assert (ids == order).all()
+    lse = np.log(np.exp(ref - ref.max(1, keepdims=True)).sum(1)) + ref.max(1)
+    assert np.allclose(
+        ch[:3], ref[[0, 1, 2], [5, 6, 7]] - lse[:3], atol=1e-5
+    ) and np.isnan(ch[3])
+    assert np.allclose(lp, np.take_along_axis(ref, order, 1) - lse[:, None], atol=1e-5)
+
+
+def test_scale_variant_moves_the_distribution_and_ties_variant_only_the_order_of_equal_logits():
+    lg = np.array(_logits(rows=2))
+    lg[0, 10] = lg[0, 20] = lg[0].max() + 1.0  # an exact top-2 tie
+    x = mx.array(lg)
+    nxt = mx.array([1, 1], dtype=mx.int32)
+    out = qhooks.topk_rows(x, nxt, ("id", "scale0985", "tiesrev", "tiesgrid"))
+    assert not np.allclose(out["id"][1], out["scale0985"][1])
+    assert (
+        out["id"][0][0, 0] == 10 and out["tiesrev"][0][0, 0] == 20
+    )  # lower id first, and reversed
+    assert np.allclose(out["id"][1], out["tiesrev"][1])  # the probabilities do not move
+    assert out["tiesgrid"][0].shape == out["id"][0].shape and not np.allclose(
+        out["id"][1], out["tiesgrid"][1]
+    )
+
+
+def _plan(tmp_path, reqs, group="plain"):
+    (tmp_path / "_plan.json").write_text(json.dumps(dict(group=group, reqs=reqs)))
+    return qhooks.Plan(tmp_path / "_plan.json")
+
+
+def test_a_request_is_matched_by_the_tail_of_its_prompt(tmp_path):
+    ids = list(range(100, 140))
+    plan = _plan(
+        tmp_path,
+        [
+            dict(
+                wid="w",
+                tail=ids[-qhooks.TAIL :],
+                prompt_len=40,
+                forced=[1],
+                record_prefill=True,
+            )
+        ],
+    )
+    assert plan.match(ids)["wid"] == "w"
+    assert plan.match([7, *ids])["wid"] == "w"  # the engine may add a token in front
+    assert plan.match(list(range(40))) is None
+    assert plan.recording()["wid"] == "w" and plan.group() == "plain"
+
+
+def test_prefill_segments_are_recorded_from_the_restored_offset_and_written_when_the_prompt_ends(
+    tmp_path,
+):
+    ids = list(range(10, 210))
+    req = dict(
+        wid="w",
+        ids=ids,
+        prompt_len=200,
+        tail=ids[-qhooks.TAIL :],
+        forced=[77],
+        record_prefill=True,
+    )
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    rec.plan = _plan(tmp_path, [req])
+    vocab = 300
+    head = lambda h: (
+        mx.zeros((1, h.shape[1], vocab)) + mx.arange(vocab)[None, None, :] * 0.01
+    )  # noqa: E731
+    hidden = mx.zeros((1, 72, 4))
+    rec.prefill_segment(ids[64:136], 64, hidden, head)  # a restore starts at 64
+    assert not list((tmp_path / "id").glob("*/*.npz"))
+    rec.prefill_segment(ids[136:200], 136, mx.zeros((1, 64, 4)), head)
+    z = np.load(tmp_path / "id" / "prefill" / "w.npz")
+    assert z["pos"][0] == 64 and z["pos"][-1] == 199 and len(z["pos"]) == 136
+    assert z["tokens"].tolist() == ids[64:200]
+    assert (
+        z["next_lp"][0] != 0 and not np.isnan(z["next_lp"]).any()
+    )  # the last position's next token is forced[0]
+    assert json.loads((tmp_path / "_engage.json").read_text())["restored"]["w"] == 64
+
+
+def test_a_segment_of_another_request_is_not_recorded(tmp_path):
+    ids = list(range(10, 60))
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    rec.plan = _plan(
+        tmp_path,
+        [
+            dict(
+                wid="w",
+                ids=ids,
+                prompt_len=50,
+                tail=ids,
+                forced=[],
+                record_prefill=True,
+            )
+        ],
+    )
+    rec.prefill_segment(
+        [1, 2, 3], 0, mx.zeros((1, 3, 4)), lambda h: mx.zeros((1, 3, 9))
+    )
+    assert (
+        not rec.pre
+        and json.loads((tmp_path / "_engage.json").read_text())[
+            "prefill_foreign_segments"
+        ]
+        == 1
+    )
+
+
+def test_round_mantissa_keeps_dtype_and_bounds_the_relative_error():
+    x = mx.array(np.random.default_rng(0).normal(size=(64,)) + 3, mx.bfloat16)
+    y = qhooks.round_mantissa(x, 3)
+    xf, yf = np.array(x.astype(mx.float32)), np.array(y.astype(mx.float32))
+    rel = np.abs(yf - xf) / np.abs(xf)
+    assert y.dtype == mx.bfloat16 and rel.max() <= 2.0**-3 + 1e-3 and rel.max() > 0

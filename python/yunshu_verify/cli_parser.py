@@ -365,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     cw.set_defaults(fn=C.cmd_cold_ab_worker)
     qu_ = sub.add_parser(
         "quality",
-        help="the quality gate: teacher-forced KLD / top-1 / PPL of base and candidate against a high-precision reference, paired test, PASS / FAIL / INCONCLUSIVE",
+        help="the quality gate: per-token KLD / regret / top-1 against a high-precision reference on every serving path, paired block bootstrap against the base, calibrated on arithmetic-only variants; PASS / FAIL / INCONCLUSIVE",
     )
     qu_.add_argument(
         "model", help="checkpoint directory (or its name under the model roots)"
@@ -375,16 +375,45 @@ def main(argv: list[str] | None = None) -> int:
     )
     qu_.add_argument("--cand", default="HEAD", help="git ref or checkout directory")
     qu_.add_argument(
-        "--steps", type=int, default=128, help="decode-path tokens per 512-token window"
+        "--cand-mode",
+        default="base",
+        help="an engine patch applied to the candidate's server (scripts/kldcap/qhooks.py MODES), for a candidate that is a patch of the base",
     )
+    qu_.add_argument(
+        "--cand-env",
+        action="append",
+        default=[],
+        help="K=V server setting of the candidate (repeatable)",
+    )
+    qu_.add_argument(
+        "--calibrate",
+        action="store_true",
+        help="capture the neutral arithmetic variants of the base and derive the critical value for this model and corpus",
+    )
+    qu_.add_argument(
+        "--controls",
+        action="store_true",
+        help="positive and negative controls (calibrates first): the detection power of the gate",
+    )
+    qu_.add_argument(
+        "--paths",
+        default="",
+        help="capture only these paths (pilots; a verdict then is INCONCLUSIVE for the others)",
+    )
+    qu_.add_argument(
+        "--no-wait",
+        action="store_true",
+        help="submit the missing capture jobs and exit 3 (rerun the same command when they are done)",
+    )
+    qu_.add_argument("--boot", type=int, default=1000, help="bootstrap resamples")
     qu_.add_argument(
         "--mem-gb",
         type=float,
         default=0.0,
-        help="gpuq memory reservation (default: weights x 1.2 + 8)",
+        help="gpuq memory reservation (default: weights x 1.2 + 14)",
     )
     qu_.add_argument(
-        "--timeout", type=float, default=15.0, help="minutes per capture job"
+        "--timeout", type=float, default=20.0, help="minutes per capture job"
     )
     qu_.add_argument("--priority", type=int, default=1)
     qu_.set_defaults(fn=C.cmd_quality)

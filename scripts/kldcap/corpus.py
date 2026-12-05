@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import random
 from pathlib import Path
 
@@ -143,26 +142,7 @@ def write(
     return doc
 
 
-QUALITY_FILE = Path(__file__).resolve().parents[1] / "data" / "quality_corpus.jsonl"
-
-
-def quality_windows() -> list[dict]:
-    """The checked-in small corpus of ``yunshu-verify quality`` (scripts/data/build_quality_corpus.py): id, group, tokens, text, sha256."""
-    out = []
-    for line in QUALITY_FILE.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            w = json.loads(line)
-            out.append({**w, "sha256": sha256_text(w["text"])})
-    if not out:
-        raise RuntimeError(f"{QUALITY_FILE} is empty")
-    return out
-
-
 def load_manifest(manifest: Path = MANIFEST) -> dict:
-    if os.environ.get("KLD_CORPUS") == "quality":
-        ws = quality_windows()
-        entries = [{k: w[k] for k in ("id", "group", "tokens", "sha256")} for w in ws]
-        return dict(version="quality", tokenizer="", total_tokens=sum(e["tokens"] for e in entries), corpus_sha=corpus_sha(entries), windows=entries)
     doc = json.loads(manifest.read_text())
     if doc["corpus_sha"] != corpus_sha(doc["windows"]):
         raise RuntimeError("manifest corpus_sha does not match its window list")
@@ -171,8 +151,6 @@ def load_manifest(manifest: Path = MANIFEST) -> dict:
 
 def load_texts(root: Path = CORPUS_ROOT, manifest: Path = MANIFEST) -> list[dict]:
     """The manifest's windows with their text; fails closed when a file is missing or its sha differs."""
-    if os.environ.get("KLD_CORPUS") == "quality":
-        return quality_windows()
     doc = load_manifest(manifest)
     out = []
     for entry in doc["windows"]:
