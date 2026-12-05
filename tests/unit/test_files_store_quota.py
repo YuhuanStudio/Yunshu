@@ -28,7 +28,9 @@ def _disk(monkeypatch, total_gb, free_gb):
 def test_put_is_refused_when_it_would_take_the_volume_under_the_reserve(
     tmp_path, monkeypatch
 ):
-    # reserve = max(10% = 100 GiB, 20 GiB)
+    # reserve = max(10% = 100 GiB, 20 GiB); pinned, so a host-level override (m3run sets 3%) does not change the case
+    monkeypatch.setenv("YUNSHU_CACHE_RESERVE_PCT", "10")
+    monkeypatch.setenv("YUNSHU_CACHE_RESERVE_GB", "20")
     _disk(monkeypatch, total_gb=1000, free_gb=100)
     store = FileStore(tmp_path, 512 << 20)
     with pytest.raises(FileStoreError) as ei:

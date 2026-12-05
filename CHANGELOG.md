@@ -12,10 +12,6 @@ patch release collects them.
 
 ### Highlights
 
-- `yunshu-verify quality <model> --base REF --cand REF` is the quality gate that replaces bit identity: teacher-forced KLD, top-1 agreement and
-  perplexity of base and candidate against an fp32 reference on a fixed 56-window corpus (English prose, code, math, Chinese, long context),
-  paired per window, per category and in the tails; PASS / FAIL / INCONCLUSIVE, fail-closed. About 2 minutes per candidate once the base
-  and reference are cached (11 minutes cold on Qwen4-35B-A3B).
 - Multi-turn follow-ups resume the previous reply's cache in place instead of copying it back
   (Qwen3.8-27B, 32K: follow-up TTFT 0.192 → 0.14 s), and an exact retry of a turn hits that turn's
   starting point (2.95 → 0.05 s). Output is bit-identical to a cold run; peak memory +0.35 GiB.
@@ -117,6 +113,10 @@ patch release collects them.
 
 ### Added
 
+- `yunshu-verify quality <model> --base REF --cand REF` is the quality gate that replaces bit identity: teacher-forced KLD, top-1 agreement and
+  perplexity of base and candidate against an fp32 reference on a fixed 56-window corpus (English prose, code, math, Chinese, long context),
+  paired per window, per category and in the tails; PASS / FAIL / INCONCLUSIVE, fail-closed. About 2 minutes per candidate once the base
+  and reference are cached (11 minutes cold on Qwen4-35B-A3B).
 - The official Qwen4-35B-A3B (`qwen4_moe`, mlx-community oQ4e-mtp) is served as a first-tier model on the Flash-Next layer: its
   kernels, MTP speculation, exact prefix cache and image input. The tokenizer (built from `tiktoken.model`) and the official Python
   chat protocol (effort rungs, tools, reasoning) run without remote code; the QSA sparse-prefill kernel now takes 16 heads as well as
