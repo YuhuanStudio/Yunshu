@@ -63,6 +63,8 @@ MOE_PROBE_CODE = (
     "sys.argv = ['yunshu_cli'] + sys.argv[2:]\n"
     "runpy.run_module('yunshu_cli', run_name='__main__')\n"
 )
+# DRAW_PROBE: the HC state and top logits of every decoded position (scripts/research/draw_probe.py)
+DRAW_PROBE_CODE = MOE_PROBE_CODE.replace("moe_overlap_probe", "draw_probe")
 
 
 def parse_log(text: str) -> dict:
@@ -276,6 +278,11 @@ def main() -> int:
         help="log the distinct routed experts per verify forward (a counting run: the forward is serialised, tok/s is not a speed)",
     )
     ap.add_argument(
+        "--draw-probe",
+        action="store_true",
+        help="log the HC-state and logits hash of every decoded position (one row; serialised, not a speed)",
+    )
+    ap.add_argument(
         "--full-chain",
         choices=("selector", "argmax"),
         help="pin the DFlash depth budget to the full chain; selector = the served chain readout, argmax = the head's bare argmax",
@@ -323,6 +330,8 @@ def main() -> int:
             *(
                 ["-c", FULL_CHAIN_CODE, a.full_chain]
                 if a.full_chain
+                else ["-c", DRAW_PROBE_CODE, str(here.parent)]
+                if a.draw_probe
                 else ["-c", MOE_PROBE_CODE, str(here.parent)]
                 if a.moe_probe
                 else ["-m", "yunshu_cli"]

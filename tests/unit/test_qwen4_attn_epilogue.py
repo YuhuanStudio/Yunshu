@@ -1,3 +1,4 @@
+# ruff: noqa: F821
 """Flash-Next attention epilogue (transpose + sigmoid gate in one launch) equals upstream's final line bit for bit on both
 attention paths of the Qwen4 forward (dense ``_attention``, sparse ``_qsa_attention``), and replaces 3 dispatches with 1
 (the dispatch count needs the metalrt interposer: skipped without it)."""
@@ -170,3 +171,37 @@ def test_install_sees_through_the_ragged_kv_wrapper():
         epi._upstream(wrapped, sv.Qwen3_5BatchInvariantForward, "_attention")
         is original
     )
+
+
+def _dense_like(with_pair):
+    """A function whose source has the gate line and, when asked, upstream's two-position single-call branch."""
+    if with_pair:
+
+        def dense(self, attention, x):
+            output = None
+            length = 2
+            if output is None and length == 2:
+                output = "pair"
+            output = output.transpose(0, 2, 1, 3).reshape(batch, length, -1)
+            return self._linear(attention.o_proj, output * mx.sigmoid(gate))
+
+        return dense
+
+    def dense(self, attention, x):
+        output = None
+        output = output.transpose(0, 2, 1, 3).reshape(batch, length, -1)
+        return self._linear(attention.o_proj, output * mx.sigmoid(gate))
+
+    return dense
+
+
+def test_a_two_position_window_no_longer_takes_the_single_masked_call():
+    """Upstream attends a pair in one call over prefix + 2 keys with a mask; the plain step attends over prefix + 1 keys without one, and
+    the two are not bit-equal (sdpa_pair_bits.py), which flipped a near-tie after a spec-on pair at key 1023. The dense method is rebuilt
+    without that branch (a pair takes the per-position one), and a changed upstream raises."""
+    new = epi.rebuilt(_dense_like(True), "q", "dense")
+    assert new._yunshu_epilogue
+    with pytest.raises(RuntimeError, match="two-position"):
+        epi.rebuilt(_dense_like(False), "q", "dense")
+    # the sparse method has no such branch to replace
+    assert epi.rebuilt(_dense_like(False), "q", "sparse")._yunshu_epilogue

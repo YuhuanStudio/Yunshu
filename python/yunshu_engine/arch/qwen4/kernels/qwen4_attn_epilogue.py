@@ -37,6 +37,12 @@ _OLD = (
     "    return self._linear(attention.o_proj, output * mx.sigmoid(gate))"
 )
 _NEW = "return self._linear(attention.o_proj, _yunshu_gated(output, {q}, attention, {branch!r}))"
+# Upstream attends a two-position window in ONE call over prefix + 2 keys with an explicit mask; the plain step attends over prefix + 1 keys
+# with none. MLX's vector SDPA splits a 1024+ key axis into blocks whose size follows the key count, so the two calls sum the same keys in a
+# different order (position 1023 of a window starting there, 1 of 32 positions past 1024, differs in the last bits and can flip a near-tie).
+# Wider windows already take one call per position over exactly the keys the plain step sees; a pair takes that branch too.
+_PAIR_OLD = "if output is None and length == 2:"
+_PAIR_NEW = "if False:  # a pair is one call per position (see arch/qwen4/kernels/qwen4_attn_epilogue.py)"
 
 
 MAX_ROWS = 8  # decode / verify windows; longer windows (replayed prefill tails) keep upstream's three ops
@@ -64,7 +70,8 @@ def gated(output: mx.array, q_proj: mx.array, attention: Any, branch: str) -> mx
 
 
 def rebuilt(func: Any, q_name: str, branch: str) -> Any:
-    """``func`` with its final gate line replaced by ``gated``; raises if that line is not in its source exactly once."""
+    """``func`` with its final gate line replaced by ``gated`` (and, for the dense method, the two-position single call by the per-position
+    branch); raises if a replaced line is not in its source exactly once."""
     source = textwrap.dedent(inspect.getsource(func))
     if source.count(_OLD) != 1:
         raise RuntimeError(
@@ -72,6 +79,13 @@ def rebuilt(func: Any, q_name: str, branch: str) -> Any:
             "arch/qwen4/kernels/qwen4_attn_epilogue.py: review it against the new upstream source (just vendor-check)"
         )
     source = source.replace(_OLD, _NEW.format(q=q_name, branch=branch))
+    if branch == "dense":
+        if source.count(_PAIR_OLD) != 1:
+            raise RuntimeError(
+                f"{func.__qualname__} no longer has the two-position single-call branch replaced by "
+                "arch/qwen4/kernels/qwen4_attn_epilogue.py: review it against the new upstream source (just vendor-check)"
+            )
+        source = source.replace(_PAIR_OLD, _PAIR_NEW)
     namespace = dict(func.__globals__)
     namespace["_yunshu_gated"] = gated
     exec(

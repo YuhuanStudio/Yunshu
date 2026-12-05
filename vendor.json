@@ -3382,7 +3382,7 @@
       "signature": "(self, attention, x, mask, cache, position_ids, position_embeddings)",
       "license": "MIT",
       "commit": "633757c84b48b736fb1c259683aeca80e1384834",
-      "why": "Flash-Next dense attention: the final transpose + sigmoid gate + multiply as one launch (installed on the Qwen4 forward class only)",
+      "why": "Flash-Next dense attention: the final transpose + sigmoid gate + multiply as one launch, and a two-position window attends one call per position over the keys the plain step sees (the single masked call over prefix + 2 keys is not bit-equal to the plain step; installed on the Qwen4 forward class only)",
       "source_sha256": "aa071b9629c8591c14f938c3cd2438a48ed4ec27cf435b96eeef4a0d88ce7e1a",
       "installed_version": "0.8.1"
     },
