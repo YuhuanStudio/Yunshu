@@ -3607,7 +3607,7 @@
       "module": "mlx_vlm.models.gemma4.processing_gemma4",
       "symbol": "Gemma4Processor.apply_chat_template",
       "signature": "(self, messages, **kwargs)",
-      "why": "a sourceless {type: video} part is counted but dropped from the rendered prompt; pass one empty source per counted video when rendering text only",
+      "why": "a sourceless {type: video} part is dropped from the rendered prompt (a video= source would add every video to every user turn); render each as a unique marker and swap in the video token",
       "source_sha256": "a9eac7075a1e82559d7539b0b3288e2779e9f5103697238a24836fabd309f47e",
       "installed_version": "0.8.1"
     },

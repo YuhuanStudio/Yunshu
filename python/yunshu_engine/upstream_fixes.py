@@ -329,29 +329,55 @@ def install_indexer_topk() -> bool:
 
 def install_gemma4_video_placeholders() -> bool:
     """mlx-vlm's ``Gemma4Processor.apply_chat_template`` rebuilds each message through prompt_utils, which keeps a video item only
-    when a ``video=`` source is passed; it counts sourceless ``{"type": "video"}`` parts but never uses the count. The engine renders
-    the prompt text from placeholders (the frames go to the processor separately), so every video was dropped from the prompt: the
-    model never saw it (m3sweep 12-05, omni_video_in on gemma-4-e2b: an 18-token prompt, "please provide the video"). The fix
-    passes one empty source per counted video when the call renders text only and names no videos."""
+    when a ``video=`` source is passed (and then adds every video to EVERY user turn); a sourceless ``{"type": "video"}`` part is
+    dropped. The engine renders the prompt text from placeholders (the frames go to the processor separately), so every video was
+    dropped from the prompt: the model never saw it (m3sweep 12-05, omni_video_in on gemma-4-e2b: an 18-token prompt, "please
+    provide the video"). The fix, on a text-only render: each sourceless video part becomes a unique text marker, the original
+    renders, and each marker is replaced by the processor's video token, so every video part yields exactly one token where it stood
+    (earlier turns included)."""
     if "gemma4.video" in _installed:
         return False
     try:
         from mlx_vlm.models.gemma4 import processing_gemma4
     except ImportError:
         return False
+    import uuid
+
     cls = processing_gemma4.Gemma4Processor
     orig = cls.__dict__["apply_chat_template"]
 
+    def _sourceless_video(part) -> bool:
+        return (
+            isinstance(part, dict)
+            and part.get("type") == "video"
+            and not any(part.get(k) for k in ("video", "url", "path"))
+        )
+
     def apply_chat_template(self, messages, **kwargs):
-        if (
-            not kwargs.get("tokenize", False)
-            and kwargs.get("videos") is None
-            and kwargs.get("video") is None
-        ):
-            _, _, sources, counts = self._extract_media_from_messages(messages)
-            if counts["videos"] and not sources:
-                kwargs["videos"] = [""] * counts["videos"]
-        return orig(self, messages, **kwargs)
+        if kwargs.get("tokenize", False) or not isinstance(messages, list):
+            return orig(self, messages, **kwargs)
+        marker = f"<yunshu-video-{uuid.uuid4().hex}>"
+        swapped, n = [], 0
+        for msg in messages:
+            content = msg.get("content") if isinstance(msg, dict) else None
+            if isinstance(content, list) and any(_sourceless_video(p) for p in content):
+                parts = []
+                for part in content:
+                    if _sourceless_video(part):
+                        parts.append({"type": "text", "text": marker})
+                        n += 1
+                    else:
+                        parts.append(part)
+                msg = {**msg, "content": parts}
+            swapped.append(msg)
+        if not n:
+            return orig(self, messages, **kwargs)
+        out = orig(self, swapped, **kwargs)
+        if not isinstance(out, str) or out.count(marker) != n:
+            raise ValueError(
+                f"gemma4 chat template kept {out.count(marker) if isinstance(out, str) else 0} of {n} video placeholders"
+            )
+        return out.replace(marker, getattr(self, "video_token", "<|video|>"))
 
     _PATCHES.setattr(cls, "apply_chat_template", apply_chat_template)
     _installed.add("gemma4.video")

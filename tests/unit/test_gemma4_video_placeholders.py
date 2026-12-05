@@ -3,28 +3,35 @@
 import sys
 import types
 
+import pytest
+
 from yunshu_engine import upstream_fixes
 
 
-def _fake_processing(monkeypatch):
+def _fake_processing(monkeypatch, drop_text=False):
     calls = []
 
     class Gemma4Processor:
-        def _extract_media_from_messages(self, messages):
-            n = sum(
-                1
-                for m in messages
-                for p in m["content"]
-                if isinstance(p, dict) and p.get("type") == "video"
-            )
-            srcs = [
-                p["video"] for m in messages for p in m["content"] if p.get("video")
-            ]
-            return [], [], srcs, {"images": 0, "audio": 0, "videos": n}
+        video_token = "<|video|>"
 
         def apply_chat_template(self, messages, **kwargs):
-            calls.append(kwargs)
-            return "ok"
+            # like upstream: text parts render in order, sourceless video parts vanish
+            calls.append((messages, kwargs))
+            out = []
+            for m in messages:
+                out.append(f"<{m['role']}>")
+                for p in (
+                    m["content"] if isinstance(m["content"], list) else [m["content"]]
+                ):
+                    if (
+                        isinstance(p, dict)
+                        and p.get("type") == "text"
+                        and not drop_text
+                    ):
+                        out.append(p["text"])
+                    elif isinstance(p, str):
+                        out.append(p)
+            return "".join(out)
 
     mod = types.SimpleNamespace(Gemma4Processor=Gemma4Processor)
     pkg = types.ModuleType("mlx_vlm.models.gemma4")
@@ -35,29 +42,43 @@ def _fake_processing(monkeypatch):
     return Gemma4Processor, calls
 
 
-def test_sourceless_video_parts_get_placeholder_sources(monkeypatch):
+def test_each_video_part_renders_one_token_in_place_across_turns(monkeypatch):
     cls, calls = _fake_processing(monkeypatch)
     try:
         assert upstream_fixes.install_for("gemma4") == ["gemma4.video"]
-        proc = cls()
         msgs = [
             {
                 "role": "user",
-                "content": [{"type": "text", "text": "x"}, {"type": "video"}],
-            }
+                "content": [
+                    {"type": "video"},
+                    {"type": "text", "text": "what colour?"},
+                ],
+            },
+            {"role": "assistant", "content": "red"},
+            {"role": "user", "content": [{"type": "text", "text": "and now?"}]},
         ]
-        proc.apply_chat_template(msgs, tokenize=False)
-        assert calls[-1]["videos"] == [""]
-        # a tokenizing call or one naming its videos is left alone
-        proc.apply_chat_template(msgs, tokenize=True)
-        assert "videos" not in calls[-1]
-        proc.apply_chat_template(msgs, tokenize=False, videos=["a.mp4"])
-        assert calls[-1]["videos"] == ["a.mp4"]
-        # no video part: nothing added
-        proc.apply_chat_template(
-            [{"role": "user", "content": [{"type": "text", "text": "x"}]}]
+        out = cls().apply_chat_template(msgs, tokenize=False)
+        assert out == "<user><|video|>what colour?<assistant>red<user>and now?"
+        assert out.count("<|video|>") == 1
+        # no video part, or a tokenizing call: the original runs untouched
+        assert (
+            cls().apply_chat_template(msgs[1:], tokenize=False)
+            == "<assistant>red<user>and now?"
         )
-        assert "videos" not in calls[-1]
+        cls().apply_chat_template(msgs, tokenize=True)
+        assert calls[-1][0] is msgs
         assert upstream_fixes.install_for("qwen3_5") == []
+    finally:
+        upstream_fixes.uninstall()
+
+
+def test_a_template_that_drops_the_marker_fails_loudly(monkeypatch):
+    cls, _ = _fake_processing(monkeypatch, drop_text=True)
+    try:
+        upstream_fixes.install_for("gemma4")
+        with pytest.raises(ValueError, match="video placeholders"):
+            cls().apply_chat_template(
+                [{"role": "user", "content": [{"type": "video"}]}], tokenize=False
+            )
     finally:
         upstream_fixes.uninstall()
