@@ -1203,7 +1203,7 @@ export function Requests({
                                     id={
                                       <span
                                         title={row.id}
-                                        className="flex min-w-0 max-w-[7.5rem]"
+                                        className="flex w-[6rem] min-w-0 shrink-0"
                                       >
                                         {/* The full id is copied on click; the chip shows only its head. */}
                                         <IDBadge text={row.id} truncate />
