@@ -352,6 +352,11 @@ class LoadMixin:
     _memory_total_bytes: Callable[[], int]
     _memory_plan: Callable[..., Any]
     is_spec_model_type: Callable[[object], bool]
+    # Set by the load path below.
+    _tokenizer: Any
+    _is_vlm: bool
+    _model_default_thinking: Any
+    _batch_runner: Any
 
     def load(self) -> None:
         """Load under this checkpoint's family scope (kernels/scope.py), then ``_load_impl``."""

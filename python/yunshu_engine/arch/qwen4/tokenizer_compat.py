@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,7 @@ def vocab_and_merges(
 
 def special_tokens(tokenizer_config: dict, num_base: int) -> dict[str, int]:
     """name -> id for the 276 slots after the base vocabulary (named ones from ``added_tokens_decoder``)."""
-    known = {
+    known: dict[int, Any] = {
         int(i): (v.get("content") if isinstance(v, dict) else str(v))
         for i, v in (tokenizer_config.get("added_tokens_decoder") or {}).items()
     }

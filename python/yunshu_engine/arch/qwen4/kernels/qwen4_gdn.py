@@ -75,6 +75,8 @@ def _build_plan(module: Any) -> Any:
     )
     # the layer's own geometry (preview 16 / 48 / 128, official release 16 / 32 / 128)
     dims = prework._gdn_dims(module)
+    if dims is None:
+        return None
     nk, nv, dk, hidden = dims.hk, dims.hv, dims.dk, dims.hidden
     sizes = (2 * nk * dk + nv * dk, nv * dk, nv, nv)
     out = module.out_proj

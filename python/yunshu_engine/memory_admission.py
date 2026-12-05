@@ -607,6 +607,8 @@ class MemoryGate(HostAdmission):
         # (all layers; GLM-5.3: 11 DSA layers x 64 KiB): kept slots are real memory, not the one-layer transient of expand_per_token
         self.retained_per_token = 0
         self.prefill_span = PREFILL_STEP
+        # bytes of recurrent / conv state a cache holds at any length (set by the engine from the measured cache)
+        self.cache_fixed = 0
         # a float (unquantized) vocabulary head costs a transient copy of its matrix in the logits step (measured on the
         # 2B bf16: ~1 GiB over the estimate at 8K/16K); 0 for a quantized head (27B / Flash-Next stayed covered)
         self.head_bytes = 0

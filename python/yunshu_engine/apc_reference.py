@@ -79,7 +79,8 @@ def snapshot(cache: Any, n: int) -> Any | None:
     buffers alive but does not slice them, so appends to the live cache still update them in place until ``seal``."""
     if not support_of(cache).ready:
         return None
-    out = type(cache).__new__(type(cache))
+    cls: Any = type(cache)
+    out = cls.__new__(cls)
     out.__dict__.update(
         {k: (list(v) if isinstance(v, list) else v) for k, v in cache.__dict__.items()}
     )

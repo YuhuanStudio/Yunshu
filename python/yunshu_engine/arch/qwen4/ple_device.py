@@ -125,6 +125,7 @@ def lookup(table: Any, indices: Any) -> Any:
         )
         part = mx.where(inside[:, None], part, mx.zeros((), part.dtype))
         out = part if out is None else out + part
+    assert out is not None  # the table has at least one group
     out = out + mx.zeros(
         (), out.dtype
     )  # upstream adds each row into zeros: -0.0 becomes +0.0
@@ -141,7 +142,7 @@ def install() -> bool:
     except Exception:  # noqa: BLE001 - mlx_vlm without a Qwen4 module
         return False
     if language is None or _STATE["installed"]:
-        return _STATE["installed"]
+        return bool(_STATE["installed"])
     cls = language.ShardedEmbedding
     original = cls.__call__
 
