@@ -116,9 +116,10 @@ class _QuantizedLinearRows:
     OWNED_BY = "kernels.window_rows"
 
     def __call__(self, x: mx.array) -> mx.array:
+        weight = self.weight  # type: ignore[attr-defined]
         shared = row_lockstep.intercept(
-            self, self.weight, x, lambda: _routed(self, x, False)
-        )  # type: ignore[attr-defined]
+            self, weight, x, lambda: _routed(self, x, False)
+        )
         if shared is not None:
             return shared
         if _routed(self, x, False):
@@ -132,9 +133,10 @@ class _LinearRows:
     OWNED_BY = "kernels.window_rows"
 
     def __call__(self, x: mx.array) -> mx.array:
+        weight = self.weight  # type: ignore[attr-defined]
         shared = row_lockstep.intercept(
-            self, self.weight, x, lambda: _routed(self, x, False)
-        )  # type: ignore[attr-defined]
+            self, weight, x, lambda: _routed(self, x, False)
+        )
         if shared is not None:
             return shared
         if _routed(self, x, False):
@@ -161,9 +163,8 @@ class _EmbeddingRows:
     OWNED_BY = "kernels.window_rows"
 
     def as_linear(self, x: mx.array) -> mx.array:
-        shared = row_lockstep.intercept(
-            self, self.weight, x, lambda: _routed(self, x, True)
-        )  # type: ignore[attr-defined]
+        weight = self.weight  # type: ignore[attr-defined]
+        shared = row_lockstep.intercept(self, weight, x, lambda: _routed(self, x, True))
         if shared is not None:
             return shared
         if _routed(self, x, True):
