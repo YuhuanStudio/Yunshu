@@ -97,6 +97,22 @@ def prepared_manifest(model_path: Path) -> Path | None:
     return target
 
 
+# What the host holds without paging other apps out. Measured 2026-12-05 on Flash-Next oQ2.5e (77 GiB checkpoint, M5 Max 128 GiB,
+# macOS footprint sampled once a second): the resident table peaks at 88 GiB (69 % of RAM: the load-time prefill workspace probe
+# adds about 8 GiB over the 81 GiB steady set) and the host pages 26-38 GiB out; the table read from SSD peaks near 51 GiB, and
+# oMLX at 80 GiB (63 %) pages nothing. Speed: SSD rows -1.3 % (3 interleaved rounds).
+class Tune:
+    RESIDENT_PEAK_SHARE = 0.65
+    PROBE_PEAK_BYTES = (
+        8 << 30
+    )  # the load-time prefill workspace probe's transient above the steady set
+
+
+def paging_free(weights: int, total: int) -> bool:
+    """Whether a resident set of ``weights`` bytes (the table included) peaks at no more than ``Tune.RESIDENT_PEAK_SHARE`` of ``total``."""
+    return weights + Tune.PROBE_PEAK_BYTES <= Tune.RESIDENT_PEAK_SHARE * total
+
+
 def resident_fit(model_path: Path, config: dict | None) -> tuple[bool, str]:
     """Whether the n-gram table can load resident with room to spare: the checkpoint's weights (the table included), the
     stacked-table load peak, one prompt of the planned context, the working set and the OS reserve fit the memory gate's limit
@@ -128,7 +144,14 @@ def resident_fit(model_path: Path, config: dict | None) -> tuple[bool, str]:
         peak = (
             table // GROUPS
         )  # the stacked table's load peak: one group above its own size
-        weights = weights_bytes_on_disk(model_path)
+        # the table is external while the choice is still open (registry.external_bytes_read asks for the SSD choice), so the
+        # resident set is the rest of the weights plus the table
+        weights = weights_bytes_on_disk(model_path) + table
+        if not paging_free(weights, total):
+            return False, (
+                f"the resident set would peak at {(weights + Tune.PROBE_PEAK_BYTES) / GIB:.1f} GiB of {total / GIB:.0f} GiB RAM "
+                f"(above {Tune.RESIDENT_PEAK_SHARE:.0%}: the host pages other apps out)"
+            )
         reserve_gb = settings.get("YUNSHU_MEMORY_RESERVE_GB")
         reserve = (
             int(float(reserve_gb) * GIB)

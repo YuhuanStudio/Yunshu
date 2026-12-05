@@ -41,6 +41,15 @@ logger = logging.getLogger(__name__)
 MAX_CHAIN = (
     2  # default positions per row in one packed step: the pending token and one draft
 )
+
+
+class Tune:
+    # Drafts per round of a lone MTP row (the cost-aware allocator still picks the depth by measured rates). Measured 2026-12-05 on
+    # Flash-Next oQ2.5e (M5 Max, solo, greedy): block 4 vs 2 code1k 90 -> 105 tok/s, math 93 -> 112; the head's depth-2/3 acceptance
+    # is 85-89 % there. With 4 rows the packed window cost more than it landed (block 4: 146 -> 121 aggregate), so a lone row only.
+    SOLO_DRAFT = 3
+
+
 HEAD_ROWS = 8  # rows per LM-head call on a 5/8-bit head (head_logits)
 PACK_ROWS = 16  # rows of one fused-kernel pack (kernels/tf_flash_next MAX_ROWS)
 # Deepest copied run: the verify width the Flash-Next chain verify is certified bit-equal to plain decode for (a 15-wide

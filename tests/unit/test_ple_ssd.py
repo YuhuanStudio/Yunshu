@@ -222,3 +222,10 @@ def _ssd_by_default(monkeypatch):
     from yunshu_engine.arch.qwen4 import ple_ssd as _ple_ssd
 
     monkeypatch.setattr(_ple_ssd, "resident_fit", lambda path, config: (False, "test"))
+
+
+def test_paging_guard_keeps_a_77_gib_checkpoint_off_a_128_gib_host():
+    gib = 1 << 30
+    assert not ple_ssd.paging_free(77 * gib, 128 * gib)
+    assert ple_ssd.paging_free(50 * gib, 128 * gib)
+    assert ple_ssd.paging_free(77 * gib, 256 * gib)

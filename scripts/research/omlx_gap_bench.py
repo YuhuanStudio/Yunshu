@@ -46,6 +46,18 @@ CELLS = [
         1,
     ),  # solo reference for the c4 rows' text hashes (solo == concurrent)
     ("code_c4", "code", 384, 4),
+    (
+        "mix_c4",
+        "mix",
+        384,
+        4,
+    ),  # four DIFFERENT prompts: experts overlap little, unlike the identical c4 rows
+]
+MIX = [
+    PROSE,
+    CODE,
+    MATH,
+    "Explain in detail how a transformer language model is trained and served. Do not stop early.",
 ]
 
 
@@ -89,7 +101,9 @@ def omlx_settings(model_name: str, mode: str, drafter: str | None) -> dict:
     return {"version": 1, "models": {model_name: s}}
 
 
-def prompt_text(kind: str) -> str:
+def prompt_text(kind: str, row: int = 0) -> str:
+    if kind == "mix":
+        return MIX[row % len(MIX)]
     return {"prose": PROSE, "code": CODE, "math": MATH}[kind]
 
 
@@ -243,20 +257,24 @@ def run(args) -> dict:
         warm = stream_cell(url, name, PROSE, 64, 600)  # compile / warm up
         print(f"warm: {warm['tokens']} tokens", flush=True)
         for cell, kind, max_tokens, conc in CELLS:
+            if args.cells and cell not in args.cells.split(","):
+                continue
             reps = []
             for rep in range(args.reps + 1):  # the first rep of a cell is discarded
                 results: list[dict] = []
                 errs: list[BaseException] = []
 
-                def one() -> None:
+                def one(row: int = 0) -> None:
                     try:
                         results.append(
-                            stream_cell(url, name, prompt_text(kind), max_tokens, 900)
+                            stream_cell(
+                                url, name, prompt_text(kind, row), max_tokens, 900
+                            )
                         )
                     except BaseException as e:  # noqa: BLE001
                         errs.append(e)
 
-                threads = [threading.Thread(target=one) for _ in range(conc)]
+                threads = [threading.Thread(target=one, args=(i,)) for i in range(conc)]
                 for t in threads:
                     t.start()
                 for t in threads:
@@ -306,13 +324,15 @@ def main() -> int:
         "--env", action="append", help="KEY=VALUE added to the server environment"
     )
     ap.add_argument("--reps", type=int, default=3)
+    ap.add_argument("--cells", help="comma-separated cell names (default: all)")
     ap.add_argument("--port", type=int, default=18991)
     ap.add_argument("--out", required=True)
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
     from yunshu_verify import paths as host
 
     ap.add_argument(
-        "--yunshu-bin", default=str(host.MAIN_CHECKOUT / ".venv" / "bin" / "yunshu")
+        "--yunshu-bin",
+        default=str(Path(host.MAIN_CHECKOUT) / ".venv" / "bin" / "yunshu"),
     )
     ap.add_argument(
         "--omlx-bin", default=str(host.BUILD_ROOT / "venvs/omlx-dev/bin/omlx")

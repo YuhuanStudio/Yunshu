@@ -43,7 +43,11 @@ def drafters(
     if head is not None and dflash is not None:
         dflash.head = head  # dmtp: the lane's non-DFlash step is the head's MTP round
     return Drafters(
-        head, dflash, flashnext.MAX_CHAIN - 1, copy_depth=flashnext.COPY_DEPTH
+        head,
+        dflash,
+        flashnext.MAX_CHAIN - 1,
+        copy_depth=flashnext.COPY_DEPTH,
+        solo_draft=flashnext.Tune.SOLO_DRAFT,
     )
 
 

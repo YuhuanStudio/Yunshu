@@ -544,6 +544,10 @@ class RoundDriver:
         # drafts per round: the Qwen3.5 window is up to MAX_WINDOW - 1 positions, a Flash-Next window is the
         # pending token plus one draft (the packed verify's chain length; block 2 decodes fastest there)
         self.max_draft = int(max_draft if max_draft is not None else drafters.max_draft)
+        # a lone row's wider default (the layer's declaration); an explicit block size is the user's own width
+        self.solo_draft = (
+            0 if settings.get("YUNSHU_MTP_BLOCK_SIZE") else int(drafters.solo_draft)
+        )
         self.kv_format = kv_format
         # prompt-copy windows (blocks/copy_draft.py): the layer declares the widest chain its verify is certified for;
         # a head's rounds take a copied run through ``_draft``, a drafter batch asks the same block for its own rows
@@ -592,7 +596,9 @@ class RoundDriver:
             int, bool
         ] = {}  # row id -> its head prefill was left queued
         self._deferred_apcs: list = []  # coordinators holding captured, unflushed checkpoints
-        self.cost = CostCurve()
+        # step cost by packed rows: a lone row's wide window and several rows' narrow windows pack the same rows but cost
+        # differently (the mixers run per row), so a lone row keeps its own curve and the rest share one
+        self._costs: dict[int, CostCurve] = {}
         self._ngram_untrimmable_logged = False
         self.steps = 0
         self.drafted = 0
@@ -1434,7 +1440,10 @@ class RoundDriver:
             logger.info(
                 "Round driver draft cost: chain %.2f ms/depth, steps %s, rates %s",
                 self.chain_ms,
-                {k: round(v, 1) for k, v in sorted(self.cost.points.items())},
+                {
+                    n: {k: round(v, 1) for k, v in sorted(c.points.items())}
+                    for n, c in sorted(self._costs.items())
+                },
                 [round(x, 2) for x in gone[0].rates[: self.max_draft]],
             )
         for r in gone:
@@ -2869,7 +2878,7 @@ class RoundDriver:
         # kernel shapes): recorded, they priced a one-token window above a seven-token one and the
         # allocator then drafted deep for the whole reply (fndepth-b7 prose 8K -40%)
         if not plain and ms > 0 and all(r.generated >= COST_WARM_STEPS for r in rows):
-            self.cost.observe(at, ms)
+            self._cost_curve(len(rows)).observe(at, ms)
         self._chain_deep = 0
 
         events: list[Event] = []
@@ -3160,6 +3169,10 @@ class RoundDriver:
             hit = 1.0 if j < landed else 0.0
             row.rates[j] += ACCEPT_EMA * (hit - row.rates[j])
 
+    def _cost_curve(self, rows: int) -> CostCurve:
+        """The step-cost curve of a step with ``rows`` decoding rows: the lone-row curve, or the shared one."""
+        return self._costs.setdefault(min(rows, 2), CostCurve())
+
     def _depths(self, ready: list[_Row]) -> list[int]:
         """Next step's drafts per ready row (cost-aware allocation over the
         packed rows of the step)."""
@@ -3167,11 +3180,21 @@ class RoundDriver:
             return []
         fixed = len(self.batch.rows)
         probs = []
+        cap = self.max_draft
+        if len(self.batch.rows) == 1:
+            cap = max(cap, self.solo_draft)
         for r in ready:
-            room = min(self.max_draft, r.req.max_tokens - r.generated - 1)
+            room = min(cap, r.req.max_tokens - r.generated - 1)
             probs.append(chain(r.rates, room) if room > 0 else [])
         engagement.count("cost_aware_depth")  # once per round
-        return allocate(fixed, probs, self.cost, LANE_ROWS, self.chain_ms, padded=True)
+        return allocate(
+            fixed,
+            probs,
+            self._cost_curve(fixed),
+            LANE_ROWS,
+            self.chain_ms,
+            padded=True,
+        )
 
 
 __all__ = ["CHUNK", "Event", "Request", "RoundDriver", "cache_buffers"]

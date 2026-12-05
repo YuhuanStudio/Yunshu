@@ -162,6 +162,13 @@ tokens per `(forward ms at that many packed rows + chain ms x deepest chain)`, b
 Alone, a row drafts as deep as it pays; at 8 rows, drafts stop where a wider forward costs more than
 it lands — no row-count thresholds.
 
+A layer may declare a wider window for a lone row (`Drafters.solo_draft`; Flash-Next and Qwen4 declare 3 drafts, the
+default window is 1): the packed window of several rows grows with the row count while one row's chain is the cheap case
+(Flash-Next oQ2.5e, one row, code / math 91.9 / 94.5 -> 104.7 / 109.0 tok/s, prose unchanged; four rows unchanged).
+The allocator still picks the depth from measured rates. A lone row prices steps on its own cost curve and the rest on a
+shared one, because a lone row's four-position window and four rows' one-position windows pack four rows alike but cost
+differently, so the lone row's cheap wide steps stay out of the estimate for several rows (four identical rows, aggregate: 144 / 144 / 139 against 138-144 tok/s without the rule).
+
 ## Step pipeline
 
 A decode step is one host read: the window's tokens are built on the device from the previous step's

@@ -55,6 +55,10 @@ class Drafters:
     max_draft: int
     # widest prompt-copy run the layer's verify is certified bit-equal to plain decode for (0: no copy windows)
     copy_depth: int = 0
+    # drafts per round a lone decoding row may take beyond ``max_draft`` (0: none). The layer declares the widest window whose
+    # extra rows cost less than they land when one row decodes; with several rows the packed window grows with the row count,
+    # so the default width stays. An explicit YUNSHU_MTP_BLOCK_SIZE overrides it.
+    solo_draft: int = 0
 
 
 class ModelLayer(Protocol):
