@@ -42,6 +42,7 @@ GATED: dict[str, str] = {
     "kernels/omlx/gdn_verify_fused.py::_commit_replay": "cache instance state",
     "kernels/omlx/gdn_verify_fused.py::record_block": "cache instance state",
     "upstream_fixes.py::install_indexer_topk": "replaces a module-level function only the hy_v4 indexer calls, installed when a hy_v4 checkpoint loads; the same arithmetic without the stale compiled partition position (test_hy_v4_indexer_topk)",
+    "upstream_fixes.py::install_gemma4_video_placeholders": "Gemma4Processor.apply_chat_template only (gemma4 checkpoints): a text-only render of a message with sourceless video parts gets one empty source per video so the template keeps <|video|>; no arithmetic, every other call falls through unchanged (test_gemma4_video_placeholders)",
     "expert_stream.py::__init__": "expert-stream instance weights",
     "expert_stream.py::_on_stack": "expert-stream instance weights",
     "expert_stream.py::attach": "expert-stream instance weights",
@@ -249,6 +250,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     "upstream_fixes.py::install_indexer_topk": (
         STATELESS,
         "a pure function of its arguments that only the hy_v4 indexer calls; no state, nothing another family reaches",
+    ),
+    "upstream_fixes.py::install_gemma4_video_placeholders": (
+        STATELESS,
+        "a wrapper on the gemma4 processor class only: adds placeholder video sources on text-only renders, otherwise calls the original; no state",
     ),
     "expert_stream.py::__init__": (INSTANCE, "expert-stream instance weights"),
     "expert_stream.py::_on_stack": (INSTANCE, "expert-stream instance weights"),
