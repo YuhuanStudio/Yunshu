@@ -2824,6 +2824,7 @@
     "YUNSHU_VIDEO_MAX_FRAMES": "media_input",
     "YUNSHU_VIDEO_DECODE_MB": "media_input",
     "YUNSHU_MLX_MAX_OPS_PER_BUFFER": "text-only: Metal command-buffer cap, read by MLX once before the first GPU op",
+    "YUNSHU_MLX_MAX_MB_PER_BUFFER": "text-only: Metal command-buffer size cap, read by MLX once before the first GPU op",
     "YUNSHU_DECODE_ATTN_QUANT": "family-only: inkling2: decode-only 8 / 6-bit side copies of the Inkling-2 attention projections (lossy opt-in, off by default); no other family has dense bf16 attention under this option, and Inkling-2 is served by the generic layer",
     "YUNSHU_APC_REFERENCE_MIN_GB": "apc_prefix_cache"
   },

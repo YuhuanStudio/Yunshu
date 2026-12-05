@@ -581,6 +581,7 @@ class LoadMixin:
         upstream_fixes.install_for(config.get("model_type"))
 
         mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
+        mlx_env.apply_mb_cap()
         hooks.before_load(config)
         self._extend_context(hooks, config)
 

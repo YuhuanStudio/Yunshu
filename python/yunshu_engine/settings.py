@@ -231,6 +231,7 @@ _add("YUNSHU_VIDEO_FPS", "float", 0.0, "Frames per second sampled from a video i
 _add("YUNSHU_VIDEO_MAX_FRAMES", "int", 0, "Most frames sampled from one video (native video input). 0 = the processor's own limit (Qwen3-VL: 768), still capped by YUNSHU_VIDEO_DECODE_MB. More frames = more prompt tokens and a longer prefill.", "engine", minimum=0, stability="stable", default_source="card: 0 = the video processor's own limit (Qwen3-VL: 768)")
 _add("YUNSHU_VIDEO_DECODE_MB", "int", 512, "Memory bound of one decoded video, in MiB of 8-bit RGB frames: the sampled frame count is cut so the clip fits (1080p: about 85 frames). The processor's default of up to 768 frames would hold several GiB before the processor resizes them.", "engine", minimum=16, stability="stable", default_source="design: 512 MiB bound because processor default 768 frames would hold several GiB (description)")
 _add("YUNSHU_MLX_MAX_OPS_PER_BUFFER", "int", None, "Metal command-buffer op cap (MLX_MAX_OPS_PER_BUFFER, 4-400). Unset: the loading family's declared value (Flash-Next: 200, fewer command-buffer commits per decode step; other families: MLX's own), or the MLX_MAX_OPS_PER_BUFFER of the environment. MLX reads it once before the first GPU op, so it holds for the first model a process loads; a later load asking for another value is logged.", "engine", minimum=4, stability="stable", default_source="card: unset = family-declared value or MLX's own default (Flash-Next 200)")
+_add("YUNSHU_MLX_MAX_MB_PER_BUFFER", "int", None, "Metal command-buffer size cap in MB (MLX_MAX_MB_PER_BUFFER): MLX commits a command buffer once the inputs bound to it pass this size, counting each array whole, and a decode step binds stacked expert weights of hundreds of MB, so each MoE layer ended a buffer. Unset: the MLX_MAX_MB_PER_BUFFER of the environment, else 65536 (no commits for size; the op cap still bounds a buffer). MLX reads it once before the first GPU op, so it holds for the first model a process loads; a later load asking for another value is logged. Scheduling only: the same arithmetic.", "engine", minimum=1, stability="stable", default_source="measured: 65536 on Qwen4-35B-A3B oQ4e (M5 Max, 2026-12-05 omlx-gap): plain decode +4.8 %, MTP +0..4 %, DFlash2 +4..9 %, 4-row batch +4..7 %; Qwen3.8-27B +1.5 % solo, +10 % 4-row batch")
 _add("YUNSHU_MEDIA_INSECURE_SSL", "bool", False, "Retry image downloads without TLS verification when verification fails.", "engine", default_source="off: off by default (TLS verification kept)")
 
 # ── speculative decoding ───────────────────────────────────────────────
@@ -560,6 +561,7 @@ _RELOAD = frozenset(
 _RESTART = frozenset(
     {
         "YUNSHU_MLX_MAX_OPS_PER_BUFFER",
+        "YUNSHU_MLX_MAX_MB_PER_BUFFER",
         "YUNSHU_ANE_FFN_SPLIT",
         "YUNSHU_GENERIC_HEAD",
         "YUNSHU_ANE_FFN_SHARE",

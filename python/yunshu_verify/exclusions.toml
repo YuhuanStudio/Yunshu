@@ -4868,6 +4868,20 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
+id = "setting:YUNSHU_MLX_MAX_MB_PER_BUFFER=default"
+kind = "unimplemented-gap"
+reason = "new 2026-12-05: the settings tests cover the registry entry only; the A/B (omlx-gap study) set the env var, no served verify cell sets the setting"
+owner = "line-spec-suffix"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_MLX_MAX_MB_PER_BUFFER=min"
+kind = "unimplemented-gap"
+reason = "new 2026-12-05: the settings tests cover the registry entry only; the A/B (omlx-gap study) set the env var, no served verify cell sets the setting"
+owner = "line-spec-suffix"
+expires = 2027-01-31
+
+[[exclude]]
 id = "setting:YUNSHU_VIDEO_FPS=default"
 kind = "unimplemented-gap"
 reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"

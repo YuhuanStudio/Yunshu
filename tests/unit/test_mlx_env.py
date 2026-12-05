@@ -46,3 +46,18 @@ def test_a_later_load_asking_for_another_value_is_told_not_silently_given_the_fi
 def test_no_family_value_and_nothing_set_leaves_mlx_alone(monkeypatch):
     monkeypatch.setattr(settings, "get", lambda k, *a: None)
     assert mlx_env.apply_ops_cap(None) is None
+
+
+def test_mb_cap_defaults_to_the_large_value_and_the_operator_env_wins(monkeypatch):
+    import os
+
+    monkeypatch.delenv("MLX_MAX_MB_PER_BUFFER", raising=False)
+    monkeypatch.setattr(mlx_env, "_mb_applied", [])
+    monkeypatch.setattr(settings, "get", lambda k, *a: None)
+    assert mlx_env.apply_mb_cap() == str(mlx_env.DEFAULT_MB_CAP)
+    monkeypatch.setattr(mlx_env, "_mb_applied", [])
+    monkeypatch.setenv("MLX_MAX_MB_PER_BUFFER", "100")
+    assert mlx_env.apply_mb_cap() == "100"
+    monkeypatch.setattr(settings, "get", lambda k, *a: 200)
+    assert mlx_env.apply_mb_cap() == "200"
+    assert os.environ["MLX_MAX_MB_PER_BUFFER"] == "200"
