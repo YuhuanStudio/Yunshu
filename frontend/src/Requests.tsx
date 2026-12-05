@@ -1352,7 +1352,13 @@ export function Requests({
                               </Td>
                               <Td className="whitespace-nowrap pl-1 text-right">
                                 <div className="flex items-center justify-end gap-0.5">
-                                  {row.phase !== "complete" && (
+                                  {/* The menu slot is always 28 px wide (a placeholder once a row completes), so the column never changes width as live rows come and go. */}
+                                  {row.phase === "complete" ? (
+                                    <span
+                                      aria-hidden="true"
+                                      className="inline-block h-7 w-7"
+                                    />
+                                  ) : (
                                     <Suspense
                                       fallback={
                                         <span
