@@ -220,7 +220,7 @@ async def run(args) -> int:
     lib = gpu_window._lib()
     if lib is None or not hasattr(lib, "metalrt_profile"):
         raise SystemExit("start with DYLD_INSERT_LIBRARIES=libmetalrt_trace2.dylib")
-    settings.set_override("YUNSHU_DRAFT", "mtp")
+    settings.set_override("YUNSHU_DRAFT", args.draft)
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=2048))
     await engine.start()
@@ -286,6 +286,7 @@ def main() -> int:
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--ctx", type=int, default=1024)
     ap.add_argument("--rounds", type=int, default=24)
+    ap.add_argument("--draft", default="mtp", help="YUNSHU_DRAFT of the census (off: plain decode steps)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     t = time.time()

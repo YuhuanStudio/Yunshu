@@ -67,6 +67,7 @@ from .cli_run import (
     cmd_run,
     cmd_session,
 )
+from .quality import run as cmd_quality
 
 __all__ = [
     "PROXY_CTX",
@@ -84,6 +85,7 @@ __all__ = [
     "_table",
     "_underpowered_cells",
     "a_root",
+    "cmd_quality",
     "cmd_ab",
     "cmd_ab_reprioritize",
     "cmd_ab_orphans",

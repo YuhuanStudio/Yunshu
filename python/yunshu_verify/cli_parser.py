@@ -363,6 +363,31 @@ def main(argv: list[str] | None = None) -> int:
     cw.add_argument("--reps", type=int, default=3)
     cw.add_argument("--models-dir")
     cw.set_defaults(fn=C.cmd_cold_ab_worker)
+    qu_ = sub.add_parser(
+        "quality",
+        help="the quality gate: teacher-forced KLD / top-1 / PPL of base and candidate against a high-precision reference, paired test, PASS / FAIL / INCONCLUSIVE",
+    )
+    qu_.add_argument(
+        "model", help="checkpoint directory (or its name under the model roots)"
+    )
+    qu_.add_argument(
+        "--base", default="main", help="git ref or checkout (default main)"
+    )
+    qu_.add_argument("--cand", default="HEAD", help="git ref or checkout directory")
+    qu_.add_argument(
+        "--steps", type=int, default=128, help="decode-path tokens per 512-token window"
+    )
+    qu_.add_argument(
+        "--mem-gb",
+        type=float,
+        default=0.0,
+        help="gpuq memory reservation (default: weights x 1.2 + 8)",
+    )
+    qu_.add_argument(
+        "--timeout", type=float, default=15.0, help="minutes per capture job"
+    )
+    qu_.add_argument("--priority", type=int, default=1)
+    qu_.set_defaults(fn=C.cmd_quality)
     ab_ = sub.add_parser(
         "ab",
         help="candidate against base: paired rounds, one load per arm per round, one verdict (replaces `yv ab`)",

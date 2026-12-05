@@ -21,7 +21,12 @@ def main(argv=None) -> int:
     p.add_argument("--top1-noise", type=float)
     p.add_argument("--decode-steps", type=int, default=0)
     p.add_argument("--any-tokenizer", action="store_true", help="the model tokenizes the corpus differently from the manifest tokenizer")
+    p.add_argument("--corpus", choices=["quality"], help="the small quality corpus instead of the 8K/32K windows")
     a = p.parse_args(argv)
+    if a.corpus:
+        import os
+
+        os.environ["KLD_CORPUS"] = a.corpus
     manifest = corpus.load_manifest()
     from pathlib import Path
 

@@ -797,3 +797,25 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   peak and the Metal active bytes during the request (`mem_peak_gib`, `mem_active_gib`) and (b) the idle-release end state (`mem_idle_active_gib`, `mem_idle_other_gib`, every owner, and `mem_idle_footprint_gib` with a flat 0.5 GiB limit);
   `mem_footprint_gib` and `mem_cache_gib` (per rung) are reported under `numbers.not_gated`, never gated. The failed `fixmodm7-g4-dense` memory_long (footprint@32768 +1.04 GiB against a 1.03 limit) re-decides PASS from its recorded events
   (peak +0.15 GiB against 1.44, idle active, other and every owner equal); that run predates `mem_active_gib` and `mem_idle_footprint_gib`, so those two gates were not available to it.
+
+## Quality gate: `yunshu-verify quality`
+
+Bit identity (spec on == off, solo == concurrent, APC hit == cold) is no longer a gate; quality is. One command scores a candidate
+against the base on a fixed small corpus (`scripts/data/quality_corpus.jsonl`: 50 windows x 512 tokens of English prose, code, math
+(GSM8K) and Chinese, plus 6 long-context windows of 17,000 tokens (past the 16K keys where the decode attention kernel changes); `scripts/data/build_quality_corpus.py` rebuilds it):
+
+```bash
+yunshu-verify quality <model-dir> --base <git ref> --cand <git ref or checkout>   # about 5 minutes per model, gpuq priority 1
+```
+
+- Each arm runs the served engine with draft off; the last 128 tokens of every window go through the decode path one token at a time
+  (the decode kernels), the rest is prefill. Arms: base, candidate, and the reference (the base tree's engine with dense fp32 attention
+  and an exact fp32 GatedDeltaNet recurrence; no bf16 checkpoint is needed). Captures are cached per (source key, checkpoint, corpus).
+- Reported: mean KLD(ref||arm), top-1 agreement with the reference, perplexity, the paired candidate-minus-base difference with a 95 %
+  interval per window, the p99 KLD, the worst window, and a verdict per category.
+- PASS needs every metric inside its margin in every category (KLD 0.03 x base + 0.0005, NLL 0.01 nats, top-1 0.003, tails as the
+  means). FAIL when a lower bound lies beyond a margin. INCONCLUSIVE otherwise, on a missing window, a reference that did not engage,
+  a failed or contended job, or too few windows: INCONCLUSIVE does not ship.
+- Limits: it covers single-row plain decode and prefill. Multi-row and T > 1 verify arithmetic are not scored, and a candidate whose
+  numbers are bit-equal to the base's reports `windows whose KLD differs from base: 0/50` (state it as lossless, not as a gate PASS).
+  Positive control: scaling the logits by 0.9 gives FAIL (KLD +0.0124 against a margin of 0.001).

@@ -849,8 +849,11 @@ def main(argv=None) -> int:
     )
     r.add_argument("--tree", required=True, help="the source tree of the arm's server (its python/ is its PYTHONPATH)")
     r.add_argument("--python", help="the arm's own interpreter (a dependency-upgrade arm); default: this one")
+    r.add_argument("--corpus", choices=["quality"], help="the small quality corpus instead of the 8K/32K windows")
     r.add_argument("--out", required=True)
     a = p.parse_args(argv)
+    if a.corpus:
+        os.environ["KLD_CORPUS"] = a.corpus
     run(a)
     return 0
 
