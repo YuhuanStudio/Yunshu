@@ -85,8 +85,22 @@ def apply_checkpoint_aliases(
     return out
 
 
+_BACKBONE_ROOTS = ("embed_tokens.", "layers.", "norm.")
+
+
+def bare_backbone(weights: Mapping[str, Any]) -> dict | None:
+    """A checkpoint exported from the bare decoder backbone (sentence-transformers embedders such as Qwen3-Embedding:
+    ``embed_tokens.weight`` / ``layers.N...`` / ``norm.weight``, no ``model.`` prefix) renamed to the causal-LM layout
+    the model classes load; None when some tensor sits outside the backbone (an ordinary checkpoint)."""
+    if not weights or not all(k.startswith(_BACKBONE_ROOTS) for k in weights):
+        return None
+    return {"model." + k: v for k, v in weights.items()}
+
+
 def checkpoint_key_remaps(config: Mapping[str, Any] | None, weights: dict) -> dict:
-    """Apply the declared checkpoint aliases for the config's model_type (identity when none)."""
+    """Apply the declared checkpoint aliases for the config's model_type (identity when none), after renaming a
+    bare-backbone checkpoint to the causal-LM layout (the strict load otherwise misses every tensor)."""
+    weights = bare_backbone(weights) or weights
     if not config:
         return weights
     model_type = config.get("model_type")

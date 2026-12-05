@@ -916,6 +916,9 @@ def cmd_routes(a):
                     f"YUNSHU_SERVE_LOG_DIR={home / 'history'}",
                     f"YUNSHU_SEARXNG_URL={fake.url}",
                     "YUNSHU_WEB_SEARCH_PROVIDER=searxng",
+                    # every web_search check counts the fake's searches; the checks share one prompt, so the
+                    # query cache answered the Responses check without reaching the fake (12-05)
+                    "YUNSHU_WEB_SEARCH_CACHE_TTL=0",
                     # mcp_connector names the fake backend's /mcp on 127.0.0.1: request-named MCP
                     # servers are blocked from private addresses unless this is set
                     "YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE=1",

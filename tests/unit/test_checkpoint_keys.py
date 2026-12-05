@@ -166,3 +166,25 @@ def test_glm_vision_tower_is_renamed_to_upstream_prefix():
         "vision_tower.blocks.0.attn.qkv.weight": 1,
         "vision_tower.merger.proj.weight": 2,
     }
+
+
+def test_bare_backbone_checkpoint_gets_the_model_prefix():
+    """m3sweep 12-05: Qwen3-Embedding-0.6B (310 bare tensors) failed the strict load ("Missing 310 parameters")
+    after the text path moved to the shared loader, which dropped the old rename."""
+    from yunshu_engine.checkpoint_keys import bare_backbone, checkpoint_key_remaps
+
+    bare = {
+        "embed_tokens.weight": 1,
+        "layers.0.mlp.up_proj.weight": 2,
+        "norm.weight": 3,
+    }
+    out = checkpoint_key_remaps({"model_type": "qwen3"}, dict(bare))
+    assert out == {
+        "model.embed_tokens.weight": 1,
+        "model.layers.0.mlp.up_proj.weight": 2,
+        "model.norm.weight": 3,
+    }
+    # an ordinary checkpoint (or one with any tensor outside the backbone) is left alone
+    assert bare_backbone({"model.embed_tokens.weight": 1}) is None
+    assert bare_backbone({**bare, "lm_head.weight": 4}) is None
+    assert bare_backbone({}) is None
