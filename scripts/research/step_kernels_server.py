@@ -65,7 +65,10 @@ def per_token(names: collections.Counter, profile: dict, tokens: float) -> dict:
 def descendants(root: int) -> list[int]:
     """``root`` and every process below it (the server may run its engine in a child)."""
     table = subprocess.run(
-        ["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True
+        ["ps", "-A", "-o", "pid=,ppid="],
+        capture_output=True,
+        text=True,
+        errors="replace",
     ).stdout.split()
     kids: dict[int, list[int]] = {}
     for pid, ppid in zip(table[::2], table[1::2], strict=True):
