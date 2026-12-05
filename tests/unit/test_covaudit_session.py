@@ -462,9 +462,13 @@ def test_readiness_excludes_gpuq_preemption(
         srv.wait_ready(timeout=5)
         assert srv.model_id == "loaded" and len(calls) == 4
     else:
+        killed = []
+        srv.kill = lambda: killed.append(True)
         with pytest.raises(RuntimeError, match="not ready"):
             srv.wait_ready(timeout=5)
         assert len(calls) == 6 and now[0] == 306
+        # m3sweep 12-05: a server that never became ready held a port of the sweep's lane after its job ended
+        assert killed == [True]
 
 
 def test_readiness_rejects_unreadable_pause_history(monkeypatch):

@@ -39,9 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 from gpuq_pause import total_paused  # noqa: E402
 
-MAIN = Path(
-    os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT)
-)
+MAIN = Path(os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT))
 WORDS = [
     "amber",
     "birch",
@@ -451,7 +449,19 @@ class Srv:
     def wait_ready(self, timeout: float | None = None):
         """Block until the model is loaded and served. Fails at once, with the server's last 50
         log lines, when the process exits or logs a load failure; the timeout defaults to
-        90 s + 6 s per GiB of weights; progress lines are printed every 30 s."""
+        90 s + 6 s per GiB of weights; progress lines are printed every 30 s. A server that never
+        became ready is killed before the error propagates: callers get no handle to it, and a
+        left-over listener used to hold the sweep's three-port lane (m3sweep 12-05)."""
+        try:
+            self._wait_ready(timeout)
+        except BaseException:
+            with contextlib.suppress(
+                Exception
+            ):  # best effort: the readiness error is the one to report
+                self.kill()
+            raise
+
+    def _wait_ready(self, timeout: float | None):
         timeout = timeout or load_timeout(self.model_path)
 
         def paused_seconds():
