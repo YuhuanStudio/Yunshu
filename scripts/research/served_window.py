@@ -45,6 +45,13 @@ def serve_with_capture() -> None:
     captured and its kernels named (the replay mutates live buffers: this server's output after that point is meaningless)."""
     from yunshu_engine import gpu_window
 
+    pin = int(os.environ.get("CAPTURE_PIN_NODES") or 0)
+    if pin:  # the DFlash lane's width budget pinned: the captured round has exactly this many drafts
+        from yunshu_engine import spec_schedule
+
+        spec_schedule.NodeBudget.choose = lambda self, room, ctx=None: min(
+            self.size, pin, max(0, room)
+        )
     original = gpu_window.tick
     calls = [0]
 
@@ -81,6 +88,16 @@ def main() -> int:
     ap.add_argument("model")
     ap.add_argument("--out", required=True)
     ap.add_argument("--draft", choices=("off", "default"), default="off")
+    ap.add_argument(
+        "--drafter",
+        help="a DFlash drafter directory: serve with YUNSHU_DRAFT set to it",
+    )
+    ap.add_argument(
+        "--pin-nodes",
+        type=int,
+        default=0,
+        help="pin the DFlash width budget (with --capture)",
+    )
     ap.add_argument("--port", type=int, default=18995)
     ap.add_argument("--tree")
     ap.add_argument(
@@ -116,6 +133,10 @@ def main() -> int:
     )
     if a.draft == "off":
         env["YUNSHU_DRAFT"] = "off"
+    elif a.drafter:
+        env["YUNSHU_DRAFT"] = a.drafter
+    if a.pin_nodes:
+        env["CAPTURE_PIN_NODES"] = str(a.pin_nodes)
     log = open(log_path, "w")  # noqa: SIM115
     proc = subprocess.Popen(
         [

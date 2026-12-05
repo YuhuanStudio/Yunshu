@@ -45,12 +45,24 @@ def test_flash_next_overrides_only_what_differs():
         "_chain",
         "_budget",
         "_queue_next",
+        # the plain-or-lane mode and the drafter ring's deferred catch-up (a plain step drafts nothing)
+        "wants_plain",
+        "forward",
+        "drop_open",
+        "_plain_mode",
+        "_burst",
+        "_defer_head",
+        "sync_head",
+        "_explore_interval",
+        "_defer_ring",
+        "_flush_ring",
     }  # new in Flash-Next
     assert over & base == {
         "abort_window",
         "commit_window",
         "__init__",
         "join",
+        "leave",
         "step",
         "_step_rows",
     }

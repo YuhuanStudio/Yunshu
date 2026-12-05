@@ -514,6 +514,11 @@ cells = ["console_prepare_status", "console_prepare_idempotent"]
 note = "the prepare status and, on the Flash-Next checkpoint (trait ple_prepare), a prepare that runs, is idempotent and is refused for removal while loaded"
 
 [[map]]
+legacy = "route_checks.console_tune_spec"
+cells = ["console_tune_spec"]
+note = "the tune view, a cancel with no job, and (on a model with a second speculative mode) a start and its cancel"
+
+[[map]]
 legacy = "route_checks.console_registration_cancel"
 cells = ["console_registration_cancel_multi", "console_registration_hf_snapshot"]
 note = "registration of a local path, of a hub-cache snapshot directory (generated fixture), unregistering, and cancel of a load"

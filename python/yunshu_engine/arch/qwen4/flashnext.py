@@ -61,6 +61,11 @@ def decode_caches(driver: Any, row: Any) -> list | None:
     caches = getattr(head, "caches", {}).get(id(row)) if head is not None else None
     if caches is None:
         return None
+    lane = getattr(driver, "dflash", None)
+    if lane is not None and getattr(lane, "head", None) is not None:
+        lane.sync_head(
+            [row]
+        )  # dmtp: positions a lane round committed are still pending
     if int(caches[0].offset) < row.n:
         return None  # the head did not absorb every kept position (it lags the target)
     # the head absorbed the last window before its length was known: positions past the kept ones go

@@ -868,8 +868,8 @@ class RoundDriver:
         from .. import arithmetic_id
         from ..kernels import nax_prefill
 
-        if self.dflash is not None:
-            # DFlash rings are request-local proposal state, not target APC KV.
+        if self.dflash is not None and self.head is None:
+            # DFlash rings are request-local proposal state, not target APC KV (a dmtp lane also keeps the head's KV)
             drafting = False
         arith = arithmetic_id.gdn_id(self.plan) + (
             nax_prefill.arithmetic_id() if nax_prefill.enabled() else "lane"
@@ -2582,7 +2582,8 @@ class RoundDriver:
         name is a key of ``PIPELINE_BLOCKERS`` (the reason it blocks)."""
         rows = self.rows
         checks = {
-            "dflash": self.dflash is not None,
+            "dflash": self.dflash is not None
+            and not getattr(self.dflash, "plain_now", False),
             "head": self.head is not None,
             "batch": len(self.batch.rows) != len(rows),
             "ngram": any(r.ngram is not None for r in rows),
@@ -2709,8 +2710,21 @@ class RoundDriver:
     def _decode_step(self) -> list[Event]:
         # Pipelining is decided HERE, once, for every layer kind and batch type, before any layer-specific step (a DFlash
         # batch included): a step that does not pipeline logs and counts its blocker (``_pipeline_ok``), never silently.
+        if self.dflash is not None and hasattr(self.dflash, "wants_plain"):
+            # a lane that can take the plain step for this round (every row's source is plain) hands it to the driver's pipelined path
+            self.dflash.plain_now = False
+            # a dmtp lane's other step is the head's MTP round, which the head blocks from pipelining by design
+            ignored = {"dflash"} | (
+                {"head"} if getattr(self.dflash, "head", None) else set()
+            )
+            if not set(self._pipeline_blockers()) - ignored:
+                self.dflash.plain_now = self.dflash.wants_plain(self)
         plain = self._pipeline_ok()
-        if self.dflash is not None:
+        if self.dflash is not None and not getattr(self.dflash, "plain_now", False):
+            if any(r.ahead is not None for r in self.rows):
+                return (
+                    self._settle_ahead()
+                )  # a queued plain step is finished before the lane's round
             return cast(list[Event], self.dflash.step(self))
         queued = [r.ahead is not None for r in self.rows]
         if any(queued) and not (plain and all(queued)):

@@ -669,5 +669,17 @@
   "yunshu_verify/tokensize.py:KIB": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/trend.py:K_MAD": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/trend.py:MIN_HISTORY": "unreviewed: PM-SWEEP-411 baseline",
-  "yunshu_verify/trend.py:TOL_PCT": "unreviewed: PM-SWEEP-411 baseline"
+  "yunshu_verify/trend.py:TOL_PCT": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_cli/tune.py:READY_TIMEOUT_S": "the longest a measuring server may take to load a model before the tune run gives up (a wait bound, not a tuning knob)",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:PLAIN_BURST": "plain steps in a row that measure the plain step's period; sized by the pipeline depth (the first step has no queue behind it), not by a model",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:LANE_BURST": "lane rounds in a row that measure the lane's rate; sized so a rate averages several accepted lengths",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:EXPLORE_EVERY": "steps between bursts of the mode that is not running; the cost of a wrong incumbent against the cost of a burst (grows with the rate ratio)",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:SWITCH_MARGIN": "hysteresis between the two measured rates; measurement noise floor, not a per-checkpoint value",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:LANE_DECAY": "weight of earlier lane rounds in the lane's rate (about the last seven rounds count)",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:LANE_SAMPLES": "lane periods read before the lane's rate may decide",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:FIRST_ROUNDS": "tokens a row has generated before its lane rounds count (the prefill-to-decode switch and warm-up)",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:RING_CHUNK": "rows one drafter ring append takes beside a full window (ring capacity minus the kept window)",
+  "yunshu_engine/spec_schedule.py:REPROBE_EVERY_AWARE": "rounds between cost re-probes of a context-aware budget; a probe round leaves the pipelined path, so it runs rarely (a cost of the scheme, not a model value)",
+  "yunshu_gateway/tune_job.py:LOG_TAIL_LINES": "lines of a tune job's output the status view returns (display window)",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:HEAD_FEED": "positions one MTP-head catch-up forward takes (a memory bound on the head's activations after a long lane stretch)"
 }

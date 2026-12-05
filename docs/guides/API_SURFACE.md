@@ -247,6 +247,9 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/yunshu/models/{model_id:path}/fit` | Console | extension | Console backend, read-only; access: infer |
 | DELETE | `/v1/yunshu/models/{model_id:path}/prepare` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/models/{model_id:path}/prepare` | Console | extension | Console backend, read-only; access: infer |
+| DELETE | `/v1/yunshu/models/{model_id:path}/tune/spec` | Console | extension | Console backend; access: admin |
+| GET | `/v1/yunshu/models/{model_id:path}/tune/spec` | Console | extension | Console backend, read-only; access: infer |
+| POST | `/v1/yunshu/models/{model_id:path}/tune/spec` | Console | extension | Console backend; access: admin |
 | POST | `/v1/yunshu/models/{model_id:path}/prepare` | Console | extension | Console backend; access: admin |
 | POST | `/v1/yunshu/models/{model_id:path}/reload` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/qa/ab/{run_id}` | Console | extension | Console backend; access: admin |

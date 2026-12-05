@@ -182,7 +182,7 @@ const settingdesc = {
   YUNSHU_MTP:
     "Qwen3.5 系列 VLM：使用檢查點的 MTP 頭進行草稿（批次不變；開啟與關閉推測解碼結果相同）。",
   YUNSHU_DRAFT:
-    "Qwen3.5 系列 VLM：推測解碼草稿覆寫。可填 DFlash 草稿模型目錄；`mtp` 強制使用檢查點的 MTP 頭；`off` 停用草稿。未設定時，若模型目錄或 Hugging Face 快取中有相符的 DFlash2 草稿模型則自動使用，否則使用 MTP 頭。",
+    "Qwen3.5 系列 VLM：推測解碼草稿覆寫。可填 DFlash 草稿模型目錄；`mtp` 強制使用檢查點的 MTP 頭；`dmtp` 同時使用 MTP 頭與相符的 DFlash2 草稿模型（每一輪採用量測較快者；免訓練，不是論文中訓練的轉接器）；`off` 停用草稿。未設定時，若模型目錄或 Hugging Face 快取中有相符的 DFlash2 草稿模型則自動使用，否則使用 MTP 頭。",
   YUNSHU_SPEC_CALIBRATE:
     "Qwen3.5 系列 VLM：自動選擇會用檢查點 MTP 頭時，首次暖機以一段短的貪婪請求分別在有頭與無頭下解碼（在本行程內，不再載入第二份模型），採用較快者並依裝置與檢查點記住。推測解碼開啟與關閉輸出相同，因此此選擇不影響輸出。關閉時改由靜態的各規格表決定。",
   YUNSHU_MTP_BLOCK_SIZE:

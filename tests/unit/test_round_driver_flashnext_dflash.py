@@ -21,6 +21,7 @@ from tests.support.round_driver_flashnext_support import (  # noqa: E402,F401
     run_requests,
     tiny,
 )
+from yunshu_engine.arch.qwen4 import flashnext_dflash as fd  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
 
 
@@ -226,6 +227,29 @@ def test_a_sampled_or_guided_row_never_takes_a_copy_chain():
     )
 
 
+def pin_mode(monkeypatch, plain_of, width=2):
+    """Pin each step's mode: ``plain_of(steps)``, ``steps`` the plain steps plus lane rounds run so far (it does not move while the driver
+    settles a queued plain step, so a mode asked for stands until it has run), and the draft width of a lane round. The measured-rate
+    choice (``_plain_mode``) and the budget's width are replaced."""
+    from yunshu_engine.spec_schedule import NodeBudget
+
+    lane_rounds = {"n": 0}
+    real_step = fd.FlashNextDFlash.step
+
+    def step(self, driver):
+        out = real_step(self, driver)
+        lane_rounds["n"] += 1
+        return out
+
+    monkeypatch.setattr(fd.FlashNextDFlash, "step", step)
+    monkeypatch.setattr(
+        fd.FlashNextDFlash,
+        "_plain_mode",
+        lambda self: plain_of(lane_rounds["n"] + self.plain_steps),
+    )
+    monkeypatch.setattr(NodeBudget, "choose", lambda self, room, ctx=None: width)
+
+
 def test_every_flash_next_dflash_round_reaches_the_gpu_window_and_the_stage_profile(
     tiny, dflash, monkeypatch
 ):
@@ -241,6 +265,8 @@ def test_every_flash_next_dflash_round_reaches_the_gpu_window_and_the_stage_prof
     monkeypatch.setattr(
         RoundProfile, "begin", lambda self: begins.append(1) or real_begin(self)
     )
+    # every round is a lane round here (a plain round runs on the driver's own path and reaches the plain hooks instead)
+    pin_mode(monkeypatch, lambda steps: False)
     lm, _ = tiny
     _, driver = run_dflash(lm, dflash, [PROMPTS[0]], max_tokens=12)
     assert driver.steps > 0 and len(ticks) >= 5 and len(begins) >= 5
@@ -253,3 +279,168 @@ def test_every_flash_next_dflash_round_reaches_the_gpu_window_and_the_stage_prof
         "dflash.tree_commit",
         "dflash.return",
     } <= set(marks)
+
+
+def test_plain_rounds_defer_the_drafter_ring_and_the_stream_stays_plain(
+    tiny, dflash, monkeypatch
+):
+    """A round that drafted nothing appends no context to the drafter ring: its features wait and are appended, in order, before the
+    row next drafts. Modes alternate plain / plain / plain / lane here, so the stash fills and drains; the tokens are the plain stream's."""
+    lm, _ = tiny
+    plain = [run(lm, [ids], max_tokens=12)[0][0] for ids in PROMPTS]
+    pin_mode(monkeypatch, lambda steps: steps % 4 != 3)
+    flushed = {"rows": 0, "deferred": 0}
+    real_flush, real_defer = (
+        fd.FlashNextDFlash._flush_ring,
+        fd.FlashNextDFlash._defer_ring,
+    )
+
+    def flush(self, row):
+        flushed["rows"] += int(bool(self._stash.get(id(row))))
+        return real_flush(self, row)
+
+    def defer(self, row, feats):
+        flushed["deferred"] += int(feats.shape[1])
+        return real_defer(self, row, feats)
+
+    monkeypatch.setattr(fd.FlashNextDFlash, "_flush_ring", flush)
+    monkeypatch.setattr(fd.FlashNextDFlash, "_defer_ring", defer)
+    for ids, want in zip(PROMPTS, plain, strict=True):
+        got, driver = run_dflash(lm, dflash, [ids], max_tokens=12)
+        assert got[0] == want
+        assert not driver.dflash._stash  # the stash drains with the row
+    assert flushed["deferred"] > 0 and flushed["rows"] > 0
+
+
+@pytest.mark.parametrize("pattern", ["plain", "mixed"])
+def test_rounds_every_row_takes_plain_run_on_the_drivers_pipelined_path(
+    tiny, dflash, monkeypatch, pattern
+):
+    """When every row's source is the plain step the driver runs it (the next step queued before this one is read), the lane's drafter
+    ring catches up from the stashed features when a row drafts again, and the stream is the plain stream."""
+    lm, _ = tiny
+    plain = [run(lm, [ids], max_tokens=14)[0][0] for ids in PROMPTS]
+    pin_mode(
+        monkeypatch,
+        lambda steps: True if pattern == "plain" else (steps // 5) % 2 == 0,
+    )
+    queued = {"n": 0}
+    real_queue = RoundDriver._queue_ahead
+
+    def queue_ahead(self, rows, draws):
+        real_queue(self, rows, draws)
+        queued["n"] += sum(r.ahead is not None for r in rows)
+
+    monkeypatch.setattr(RoundDriver, "_queue_ahead", queue_ahead)
+    for ids, want in zip(PROMPTS, plain, strict=True):
+        got, driver = run_dflash(lm, dflash, [ids], max_tokens=14)
+        assert got[0] == want
+        assert driver.dflash.plain_steps > 0
+        assert queued["n"] > 0  # plain steps queued the next before reading
+        assert not driver.dflash._stash and not driver.dflash._held
+    together, driver = run_dflash(lm, dflash, PROMPTS, max_tokens=14)
+    assert [together[i] for i in range(len(PROMPTS))] == plain
+
+
+def test_several_rows_queue_their_next_chains_before_the_readback(
+    tiny, dflash, monkeypatch
+):
+    """Rows of one pack take their accepted prefix on the device and share one batched drafter forward for the next round before the host
+    reads the verify back; the streams stay the plain streams."""
+    lm, _ = tiny
+    plain = [run(lm, [ids], max_tokens=12)[0][0] for ids in PROMPTS]
+    pin_mode(monkeypatch, lambda steps: False)
+    queued = []
+    real = fd.FlashNextDFlash._queue_next
+
+    def queue_next(self, rows, windows, results, draws, nodes):
+        out = real(self, rows, windows, results, draws, nodes)
+        queued.append((len(rows), len(out)))
+        return out
+
+    monkeypatch.setattr(fd.FlashNextDFlash, "_queue_next", queue_next)
+    got, _ = run_dflash(lm, dflash, PROMPTS, max_tokens=12)
+    assert [got[i] for i in range(len(PROMPTS))] == plain
+    assert any(
+        rows > 1 and n > 1 for rows, n in queued
+    )  # more than one row queued in one round
+
+
+def _lane():
+    lane = object.__new__(fd.FlashNextDFlash)
+    lane._burst_left, lane._burst_plain, lane._steps_in_mode = 0, True, 0
+    lane._rate_plain = lane._rate_lane = None
+    lane._lane_samples = 0
+    lane._incumbent_plain = False
+    return lane
+
+
+def test_the_mode_is_the_measured_faster_one_and_the_other_is_tried_in_bursts():
+    """Plain or lane is not modelled: each mode's tokens per ms a row is measured (a plain burst, then a lane burst), the faster is the
+    incumbent, a rate only moves the incumbent by SWITCH_MARGIN, and every EXPLORE_EVERY steps the other mode runs a burst."""
+    lane = _lane()
+    assert (
+        lane._plain_mode() is True and lane._burst_left == fd.PLAIN_BURST
+    )  # nothing is known: a plain burst first
+    lane._burst_left = 0
+    lane._rate_plain = 0.10
+    assert (
+        lane._plain_mode() is False and lane._burst_left == fd.LANE_BURST
+    )  # then a lane burst
+    lane._burst_left, lane._rate_lane, lane._lane_samples = 0, 0.05, fd.LANE_SAMPLES
+    assert lane._plain_mode() is True  # the lane earns less: plain is the incumbent
+    lane._rate_lane = 0.103
+    assert lane._plain_mode() is True  # within the margin: the incumbent stays
+    lane._rate_lane = 0.20
+    assert lane._plain_mode() is False  # the lane is clearly faster
+    assert (
+        lane._explore_interval() == 4 * fd.EXPLORE_EVERY
+    )  # a mode at half the rate is tried a quarter as often
+    for _ in range(4 * fd.EXPLORE_EVERY):
+        mode = lane._plain_mode()
+    assert (
+        mode is True and lane._burst_left == fd.PLAIN_BURST
+    )  # the incumbent lane steps for a while, then the other mode's burst
+
+
+def test_the_dmtp_lane_keeps_committed_positions_for_the_head_and_the_head_catches_up_in_order():
+    """A lane round commits positions the MTP head has not seen: their next tokens and HC states wait in ``_pending`` (and the round's own
+    drafts are dropped); ``sync_head`` feeds them to the head cache in order, advances ``hn`` and leaves the head state at the last one."""
+    import mlx.core as mx
+
+    seen = []
+
+    class Head:
+        caches = {1: ["cache"]}
+
+        def _sync(self, cache, keep):
+            seen.append(("sync", keep))
+
+        def _step(self, cache, tokens, hidden, delta):
+            seen.append(("step", tokens.tolist(), hidden.shape))
+            state = hidden * 10
+            return hidden, state
+
+    lane = object.__new__(fd.FlashNextDFlash)
+    lane.head, lane._pending = Head(), {}
+    row = SimpleNamespace(
+        hslot=1,
+        hn=5,
+        req=SimpleNamespace(rope_delta=0),
+        draft_dev="x",
+        nd=3,
+        drafts=[1],
+    )
+    row_key = id(row)
+    lane.head.caches = {row_key: ["cache"]}
+    lane._defer_head(row, [7, 8], mx.ones((2, 4)))
+    lane._defer_head(row, [9], 2 * mx.ones((1, 4)))
+    assert row.draft_dev is None and row.nd == 0 and row.drafts == []
+    lane.sync_head([row])
+    assert seen[0] == ("sync", 5)
+    assert seen[1][1] == [[7, 8, 9]]
+    assert row.hn == 8
+    assert row.head_state.tolist() == [20.0] * 4
+    assert lane._pending == {}
+    lane.sync_head([row])  # nothing pending: nothing happens
+    assert len(seen) == 2

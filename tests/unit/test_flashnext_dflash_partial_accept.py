@@ -187,7 +187,10 @@ def _drive(lm, dflash, prompts, accepts, monkeypatch):
                 )
                 compared[h] += 1
             ring = driver.dflash.rings[id(row)]
-            pos = int(ring.pos.item())
+            # positions a plain step left in the stash (the ring catches up before it is next read) are committed ones too
+            pos = int(ring.pos.item()) + sum(
+                int(c.shape[1]) for c in driver.dflash._stash.get(id(row), [])
+            )
             # (b) the drafter context holds only committed positions: its position is the committed count plus a constant
             ring_gap.setdefault(h, pos - g)
             assert pos - g == ring_gap[h], (h, "ring", pos, g)

@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 router = APIRouter(tags=["yunshu"])
 
 
-def _resolve(engine_registry: EngineRegistry, model_id: str) -> Path:
+def resolve_model_path(engine_registry: EngineRegistry, model_id: str) -> Path:
     manager = engine_registry.model_manager
     if manager is not None:
         entry = manager.get_entry(manager.resolve_model_id(model_id) or model_id)
@@ -56,7 +56,7 @@ def _view(path: Path) -> dict[str, Any]:
 async def prepare_status(model_id: str, request: Request) -> dict[str, Any]:
     engine_registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    path = _resolve(engine_registry, model_id)
+    path = resolve_model_path(engine_registry, model_id)
     return await asyncio.to_thread(_view, path)
 
 
@@ -64,7 +64,7 @@ async def prepare_status(model_id: str, request: Request) -> dict[str, Any]:
 async def prepare_start(model_id: str, request: Request) -> dict[str, Any]:
     engine_registry = request.app.state.registry
     _check_permission(request, "admin")
-    path = _resolve(engine_registry, model_id)
+    path = resolve_model_path(engine_registry, model_id)
     mod = registry.prepare_module(path)
     info = (
         await asyncio.to_thread(mod.status, path)
@@ -95,7 +95,7 @@ async def prepare_start(model_id: str, request: Request) -> dict[str, Any]:
 async def prepare_cancel_or_remove(model_id: str, request: Request) -> dict[str, Any]:
     engine_registry = request.app.state.registry
     _check_permission(request, "admin")
-    path = _resolve(engine_registry, model_id)
+    path = resolve_model_path(engine_registry, model_id)
     mod = registry.prepare_module(path)
     job = mod.job_for(path) if mod is not None else None
     if job is not None and job.state() == "running":

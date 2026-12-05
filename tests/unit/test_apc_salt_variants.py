@@ -12,6 +12,7 @@ from yunshu_engine.round_driver.driver import RoundDriver
 def _salt(*, dflash=None, suffix="", extra=0, drafting=False, ngram=False):
     me = SimpleNamespace(
         dflash=dflash,
+        head=None,
         plan=SimpleNamespace(gdn_kernel_id=lambda **_: "gdn"),
         layer=SimpleNamespace(apc_suffix=lambda: suffix),
     )
@@ -31,3 +32,14 @@ def test_a_dflash_row_keeps_the_plain_namespace():
 def test_ngram_model_identity_and_layer_suffix_each_separate_the_key():
     base = _salt()
     assert len({base, _salt(ngram=True), _salt(extra=7), _salt(suffix=":x")}) == 4
+
+
+def test_a_dflash_lane_with_a_head_keeps_the_drafting_namespace():
+    """dmtp: the head's KV rides in the entries, so a drafting row has its own key (a DFlash-only lane keeps the plain one)."""
+    me = SimpleNamespace(
+        dflash=object(),
+        head=object(),
+        plan=SimpleNamespace(gdn_kernel_id=lambda **_: "gdn"),
+        layer=SimpleNamespace(apc_suffix=lambda: ""),
+    )
+    assert RoundDriver.apc_salt(me, 0, True) != RoundDriver.apc_salt(me, 0, False)

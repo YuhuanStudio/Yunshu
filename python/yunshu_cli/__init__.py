@@ -125,6 +125,7 @@ from .setup import setup
 from .status import status_app
 from .statusline import statusline_app
 from .top import top
+from .tune import tune_app
 
 _START = "Get started"
 _SERVER = "Server and models"
@@ -150,6 +151,7 @@ app.add_typer(launch_app, name="launch", rich_help_panel=_SERVER)
 app.add_typer(statusline_app, name="statusline", rich_help_panel=_TOOLS)
 app.add_typer(eval_app, name="eval", rich_help_panel=_TOOLS)
 app.add_typer(bench_app, name="bench", rich_help_panel=_TOOLS)
+app.add_typer(tune_app, name="tune", rich_help_panel=_TOOLS)
 app.add_typer(diagnose_app, name="diagnose", rich_help_panel=_TOOLS)
 app.add_typer(cache_app, name="cache", rich_help_panel=_SERVER)
 

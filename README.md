@@ -467,6 +467,7 @@ it actually supports.
 | `yunshu config` | effective settings and where each came from |
 | `yunshu cache status` / `gc` | inspect and clean the SSD prefix caches |
 | `yunshu bench`, `eval`, `diagnose` | benchmarks, accuracy evals, system diagnostics |
+| `yunshu tune spec MODEL` | measures spec off, the MTP head and a DFlash2 drafter on your model (prose, code, math and your own prompts, one and several rows, short and long replies) and shows which is fastest; `--write` saves it as `YUNSHU_DRAFT`; `--drafters` also compares every matching DFlash2 drafter and its precisions (bf16 / 8 / 4 bit; the output is the same, the fastest may be saved), `--targets` measures other quantizations of the same model on disk with their cached quality number (their output differs: reported, never written) |
 
 Every command has `--help`.
 
@@ -478,7 +479,7 @@ values and their sources. Common ones:
 
 | Setting | Purpose |
 |---|---|
-| `YUNSHU_DRAFT` | drafter choice: `mtp`, `off`, or a drafter path |
+| `YUNSHU_DRAFT` | drafter choice: `mtp`, `dmtp` (MTP head + DFlash2 drafter together), `off`, or a drafter path |
 | `YUNSHU_SPEC_COPY_ROWS` | prompt-copy drafting width (`0` = off) |
 | `YUNSHU_APC_MEMORY_GB`, `YUNSHU_APC_DISK_GB`, `YUNSHU_APC_DISK_DIR` | prefix-cache RAM and SSD budgets and location |
 | `YUNSHU_APC_DISK_TIERS` | extra storage tiers, e.g. `/Volumes/Ext/apc@200,/Volumes/NAS/apc` |

@@ -624,6 +624,28 @@ def _console_prepare(c: Ctx):
 
 
 @check(
+    "console_tune_spec",
+    "GET /v1/yunshu/models/{model_id:path}/tune/spec",
+    "POST /v1/yunshu/models/{model_id:path}/tune/spec",
+    "DELETE /v1/yunshu/models/{model_id:path}/tune/spec",
+    served=True,
+)
+def _console_tune_spec(c: Ctx):
+    base = f"/v1/yunshu/models/{c.model}/tune/spec"
+    r = c.req("GET", base)
+    expect(r.status_code == 200, f"tune view {r.status_code} {r.text[:100]}")
+    j = r.json()
+    expect(isinstance(j.get("modes"), list), f"tune modes {j}")
+    d = c.req("DELETE", base)  # a cancel with no job running answers the same view
+    expect(d.status_code == 200, f"tune cancel {d.status_code} {d.text[:100]}")
+    if not j.get("tunable"):
+        skip("the loaded model offers no second speculative mode: nothing to start")
+    p = c.req("POST", base, json={})
+    expect(p.status_code == 202, f"tune start {p.status_code} {p.text[:100]}")
+    c.req("DELETE", base)  # a measurement is minutes of GPU: stop it at once
+
+
+@check(
     "console_fit",
     "GET /v1/yunshu/models/{model_id:path}/fit",
     needs="multi",

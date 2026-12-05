@@ -120,3 +120,18 @@ step = [
   {method = "DELETE", path = "/v1/yunshu/models/${model}/prepare", expect = [{status = 409}]},
   {method = "GET", path = "/v1/yunshu/models/${model}/prepare", expect = [{status = 200}, {json = "prepared", eq = true}]},
 ]
+
+[cell.console_tune_spec]
+tiers = ["release", "bringup"]
+covers = ["route:GET /v1/yunshu/models/{model_id:path}/tune/spec", "route:POST /v1/yunshu/models/{model_id:path}/tune/spec", "route:DELETE /v1/yunshu/models/{model_id:path}/tune/spec"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+# the view lists the modes the model offers; a start is accepted (202) or refused for a model with no second mode (400), and a cancel answers the same view whether a job ran or not
+step = [
+  {method = "GET", path = "/v1/yunshu/models/${model}/tune/spec", expect = [{status = 200}, {json = "modes", type = "list"}, {json = "tunable", type = "bool"}]},
+  {method = "POST", path = "/v1/yunshu/models/${model}/tune/spec", timeout = 60, json = {}, expect = [{status = [202, 400]}]},
+  {method = "DELETE", path = "/v1/yunshu/models/${model}/tune/spec", timeout = 60, expect = [{status = 200}, {json = "modes", type = "list"}]},
+]

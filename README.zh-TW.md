@@ -429,6 +429,7 @@ TensorFold 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一�
 | `yunshu config` | 實際生效的設定與來源 |
 | `yunshu cache status` / `gc` | 檢視與清理 SSD 前綴快取 |
 | `yunshu bench`、`eval`、`diagnose` | 效能測試、準確度評測、系統診斷 |
+| `yunshu tune spec MODEL` | 在你的模型上量測關閉推測、MTP 頭與 DFlash2 草稿（散文、程式碼、數學與你自己的提示，一列與多列，短回覆與長回覆），並顯示最快的一種；`--write` 將其存為 `YUNSHU_DRAFT`；`--drafters` 另比較每個相符的 DFlash2 草稿及其精度（bf16 / 8 / 4 位元；輸出相同，可存最快的），`--targets` 量測磁碟上同一模型的其他量化及其快取的品質數字（輸出不同：只回報，從不寫入） |
 
 每個指令都有 `--help`。
 
@@ -439,7 +440,7 @@ TensorFold 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一�
 
 | 設定 | 用途 |
 |---|---|
-| `YUNSHU_DRAFT` | 草稿選擇：`mtp`、`off` 或草稿模型路徑 |
+| `YUNSHU_DRAFT` | 草稿選擇：`mtp`、`dmtp`（MTP 頭與 DFlash2 草稿一起用）、`off` 或草稿模型路徑 |
 | `YUNSHU_SPEC_COPY_ROWS` | prompt-copy 草稿寬度（`0` = 關閉） |
 | `YUNSHU_APC_MEMORY_GB`、`YUNSHU_APC_DISK_GB`、`YUNSHU_APC_DISK_DIR` | 前綴快取的 RAM、SSD 預算與位置 |
 | `YUNSHU_APC_DISK_TIERS` | 額外的儲存層，例如 `/Volumes/Ext/apc@200,/Volumes/NAS/apc` |

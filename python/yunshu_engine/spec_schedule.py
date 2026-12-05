@@ -27,6 +27,7 @@ PRIOR_WEIGHT = (
 SAMPLES = 8  # cycle-time samples kept per budget
 PROBE = 6  # rounds spent alternating the full and half budget to read the row cost
 REPROBE_EVERY = 64  # rounds between probes once settled
+REPROBE_EVERY_AWARE = 256  # the context-aware table re-probes less often: a probe round leaves the pipelined plain step
 WARMUP = 3  # rounds at the full budget before any probing
 MIN_GAIN = 1.03  # a smaller budget must beat the full one by this factor
 
@@ -40,8 +41,11 @@ class NodeBudget:
         row_ms: float = 0.5,
         draft_ms: float = 10.0,
         widths: tuple[int, ...] | None = None,
+        floor: int = 0,
     ):
         self.size = int(size)
+        # narrowest budget the choice and its probes may use (1: a caller that decides plain-vs-draft elsewhere never gets a plain step here)
+        self.floor = max(0, min(int(floor), self.size))
         # budgets the choice may land on (None: any): a verify's cost steps with its rows
         # (the fast tree: 8-token attention groups, 16-row projection blocks), so a
         # budget between two steps pays the upper one's cost for fewer nodes
@@ -59,6 +63,11 @@ class NodeBudget:
         self.rounds = 0
         self.last = self.size
         self._half = max(1, self.size // 2)
+        self.bucket: int | None = (
+            None  # context-length bucket the cost samples belong to (None: not context aware)
+        )
+        self._best_n = 0
+        self._epoch = 0  # rounds already spent before the current bucket's probe began
 
     # -- cost model ------------------------------------------------------------------
     @staticmethod
@@ -121,28 +130,80 @@ class NodeBudget:
             return self.expected_tokens(n) / self.cycle_ms(n)
 
         top = max(
-            self.widths if self.widths is not None else range(self.size + 1), key=rate
+            self.widths
+            if self.widths is not None
+            else range(self.floor, self.size + 1),
+            key=rate,
         )
         return top if rate(top) > MIN_GAIN * rate(self.size) else self.size
 
     # -- per round -------------------------------------------------------------------
-    def choose(self, room: int) -> int:
-        """Nodes to verify this round (``room``: most tokens the request can still use)."""
+    @staticmethod
+    def context_bucket(ctx: int) -> int:
+        """Doubling buckets from 1K tokens: the verify's attention cost per drafted node grows with the KV length."""
+        return max(0, int(ctx) >> 10).bit_length()
+
+    def choose(self, room: int, ctx: int | None = None) -> int:
+        """Nodes to verify this round (``room``: most tokens the request can still use).
+
+        ``ctx``, the row's context length, makes the cost table context aware: the measured cycle times belong to the
+        length they were taken at, so when the length moves to another bucket they are dropped and the probe runs again
+        (the full budget, the half budget and a plain step), and the plain step is part of every probe so the choice
+        is made against the plain cost at THIS length. Landing probabilities carry over."""
         cap = min(self.size, max(0, room))
-        r = self.rounds - WARMUP
+        aware = ctx is not None
+        if aware:
+            bucket = self.context_bucket(ctx)
+            if self.bucket is not None and bucket != self.bucket:
+                self.samples = {}
+                self._epoch = (
+                    self.rounds
+                )  # probe at once at a length the table was not measured at
+            self.bucket = bucket
+        r = (
+            self.rounds - self._epoch - (0 if aware else WARMUP)
+        )  # a context-aware table probes from its first round
+        every = REPROBE_EVERY_AWARE if aware else REPROBE_EVERY
+        reprobe = r >= every and (r % every) < PROBE
         if r < 0:
             n = cap
-        elif r < PROBE or (r % REPROBE_EVERY) < PROBE and r >= REPROBE_EVERY:
-            n = cap if r % 2 == 0 else min(self._half, cap)  # read the row cost
+        elif r < PROBE or reprobe:
+            if aware:
+                # cheap probe: a wide one only as far as the choice is currently using (cost slope needs two widths >= 2 apart)
+                hi = min(cap, max(4, self._best_n + 2))
+                n = (hi, min(2, hi), self.floor)[r % 3]
+            else:
+                n = cap if r % 2 == 0 else min(self._half, cap)  # read the row cost
         else:
-            n = min(self.best(), cap)
+            self._best_n = self.best()
+            n = min(self._best_n, cap)
         self.last = n
         return n
 
+    def summary(self) -> str:
+        """One line for a log: the cycle samples (count x median ms) per width, the smoothed landing probabilities and the choice."""
+        cost = " ".join(
+            f"{n}:{len(v)}x{self._median(v):.1f}"
+            for n, v in sorted(self.samples.items())
+        )
+        land = ",".join(f"{x:.2f}" for x in self.smoothed()[:7])
+        return f"cost ms [{cost}] landing [{land}] best {self._best_n} bucket {self.bucket} rounds {self.rounds}"
+
     def observe(
-        self, n: int, landed_nodes, cycle_ms: float, *, first: bool = False
+        self,
+        n: int,
+        landed_nodes,
+        cycle_ms: float,
+        *,
+        first: bool = False,
+        cost_key: int | None = None,
     ) -> None:
-        """``landed_nodes``: indices (in topology order) of the drafted nodes on the accepted path."""
+        """``landed_nodes``: indices (in topology order) of the drafted nodes on the accepted path.
+
+        ``cost_key``: the width the cycle time is filed under when it is not this row's own. In a batch the round's time is
+        the pack's (every row's window), so a row that drafted ``n`` while the others drafted more was not a width-``n``
+        round; the lane files it under the pack's mean width, which is also what a row choosing its width assumes of the
+        others."""
         self.rounds += 1
         landed = set(landed_nodes)
         for i in range(min(n, self.size)):
@@ -151,7 +212,7 @@ class NodeBudget:
             self.p[i] += weight * ((1.0 if i in landed else 0.0) - self.p[i])
         if first:
             return  # the first round carries the prefill-to-decode switch
-        bucket = self.samples.setdefault(n, [])
+        bucket = self.samples.setdefault(n if cost_key is None else cost_key, [])
         bucket.append(cycle_ms)
         del bucket[:-SAMPLES]
 

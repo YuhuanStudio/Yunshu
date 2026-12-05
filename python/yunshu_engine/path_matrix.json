@@ -2751,7 +2751,8 @@
     "python/yunshu_engine/kernels/swiglu_xsum.py": "SwiGLU + down-projection group sums in one launch on the batch verify MLP (dflash_fast.Verifier._feed_forward -> _swiglu_down; the lane_linear down projection's sums); see lane_linear",
     "python/yunshu_engine/kernels/_variant.py": "loads one vendored kernel source as a second module with its own state (PU-2 merge of the oMLX and oMLX-q4 trees)",
     "python/yunshu_engine/blocks/copy_draft.py": "shared prompt-copy block: CopyRows (copy_rounds on every layer kind that declares COPY_DRAFT)",
-    "python/yunshu_engine/apc_reference.py": "declaration registry of which prefix-cache entry types can be stored as a reference snapshot (a move of the row's own buffers instead of a copy), with the reason for each type that cannot; the arithmetic is unchanged (the entry holds the same bytes), the decision is YUNSHU_APC_REFERENCE_MIN_GB of the prefix cache feature."
+    "python/yunshu_engine/apc_reference.py": "declaration registry of which prefix-cache entry types can be stored as a reference snapshot (a move of the row's own buffers instead of a copy), with the reason for each type that cannot; the arithmetic is unchanged (the entry holds the same bytes), the decision is YUNSHU_APC_REFERENCE_MIN_GB of the prefix cache feature.",
+    "python/yunshu_engine/spec_tune.py": "measures the speculation modes (off, MTP head, DFlash2 drafter) on the user's own model through served runs and names the fastest (yunshu tune spec); no arithmetic, every mode is token-identical to spec off."
   },
   "settings": {
     "YUNSHU_MTP": "draft_family_coverage",

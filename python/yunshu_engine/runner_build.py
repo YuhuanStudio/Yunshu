@@ -229,6 +229,7 @@ def build_batch_runner(eng: Any, model_path: str):
             len(lanes["skipped"]),
         )
     drafter = None
+    head = None  # dmtp: the MTP head beside the DFlash drafter
     draft_kind = "mtp"
     from . import spec_select
     from .mtp_checkpoint import (
@@ -290,6 +291,12 @@ def build_batch_runner(eng: Any, model_path: str):
             hooks.prepare_dflash_drafter(
                 drafter, lm, int(settings.get("YUNSHU_DRAFT_BITS"))
             )
+        if drafter is not None and choice.kind == "dmtp":
+            # dmtp: the lane also carries the checkpoint's MTP head (its non-DFlash step)
+            from mlx_vlm.speculative.drafters import validate_drafter_compatibility
+
+            head = hooks.load_draft_head(eng._config, model_path)
+            validate_drafter_compatibility(eng._model, head, "mtp")
     if drafter is None and choice.kind in ("mtp", "dflash"):
         # "dflash" here means the automatic drafter failed to load.
         from mlx_vlm.speculative.drafters import validate_drafter_compatibility
@@ -442,6 +449,10 @@ def build_batch_runner(eng: Any, model_path: str):
     if drafter is not None and draft_kind == "dflash":
         if kernels is not None:
             hooks.configure_dflash_serving(lm, drafter, kernels)
+            if head is not None:
+                hooks.configure_mtp_lane(
+                    lm, head, kernels, getattr(eng, "_tokenizer", None)
+                )
     runner = BatchRunner(
         eng._model,
         eng._processor,
@@ -453,6 +464,7 @@ def build_batch_runner(eng: Any, model_path: str):
         draft_kind=draft_kind,
         executor=eng._executor,
         prefix_invariant=eng._prefix_invariant_dispatch,
+        head_drafter=head,
     )
     runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
     runner.stop_tokens = set(eng._get_eos_ids())
@@ -616,7 +628,7 @@ def build_batch_runner(eng: Any, model_path: str):
             eng._model,
             layer=build_layer(eng._model),
             plan=eng._key_plan(),
-            drafter=drafter if draft_kind == "mtp" else None,
+            drafter=drafter if draft_kind == "mtp" else head,
             dflash_drafter=drafter if draft_kind == "dflash" else None,
             plain_verify=drafter is None,
             stop_tokens=runner.stop_tokens,

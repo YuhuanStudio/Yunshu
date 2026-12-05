@@ -76,6 +76,12 @@ def install_selector_readout(drafter: Any) -> bool:
 
     Its inherited DFlashDraftModel.draft_block_greedy reads unary argmax and
     bypasses the subclass's pairwise selector. Target verification is unchanged.
+
+    For research callers that drive upstream's own proposal loop (bench_dflash_precision, profile_dflash_draft, the spec-parity
+    oracle); no served path calls it, because every served DFlash2 draft already goes through the selector: the Qwen3.5 batch and fast
+    lane build ``dflash_tree.lattice_from_hidden`` (unary + pairwise edges, at every node budget, keyed rows excepted on purpose), the
+    round-driver head row calls ``draft_block`` (the selector with an argmax sampler), and the Flash-Next chain walks
+    ``flashnext_dflash.selector_chain``.
     """
     if getattr(drafter, "_yunshu_selector_readout", False):
         return True

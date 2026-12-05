@@ -186,7 +186,7 @@ def test_cancel_kills_the_child_and_clears_its_temp_file(pack, monkeypatch):
 def test_admin_endpoint_status_start_and_remove(pack, monkeypatch):
     from yunshu_gateway.routers import admin_prepare
 
-    monkeypatch.setattr(admin_prepare, "_resolve", lambda _r, model_id: pack)
+    monkeypatch.setattr(admin_prepare, "resolve_model_path", lambda _r, model_id: pack)
     monkeypatch.setattr(admin_prepare, "_check_permission", lambda r, p: None)
     monkeypatch.setattr(admin_prepare, "loaded_paths", lambda _r: {})
     app = FastAPI()

@@ -23,12 +23,16 @@ logger = logging.getLogger(__name__)
 # the arch package, read through ``arch.registry.declaration``). A drafter on disk is used automatically only where an entry says "dflash".
 # Add an entry only with a same-commit A/B (``yunshu-verify ab --cand-env YUNSHU_DRAFT=mtp`` with both arms on one commit) and cite its run id.
 FORCE_MTP = ("mtp", "force-mtp")
+FORCE_DMTP = (
+    "dmtp",
+    "mtp+dflash",
+)  # the checkpoint head and a DFlash2 drafter together
 FORCE_OFF = ("off", "none")
 
 
 @dataclass(frozen=True)
 class SpecChoice:
-    kind: str  # "dflash" | "mtp" | "none"
+    kind: str  # "dflash" | "mtp" | "dmtp" (head and drafter together) | "none"
     drafter: str | None  # drafter directory for dflash
     reason: str
     automatic: bool = False
@@ -215,6 +219,17 @@ def _candidate_dirs(roots: list[Path]) -> list[Path]:
     return found
 
 
+def find_dflash_drafters(
+    target_config: dict,
+    models_dir: Path | None = None,
+    model_path: str | Path | None = None,
+) -> list[str]:
+    """Every DFlash2 drafter on disk or in the Hugging Face cache that matches the target (a quantized derivative of a drafter is a
+    drafter of its own: its directory matches the same target)."""
+    roots = search_roots(models_dir, model_path)
+    return [str(c) for c in _candidate_dirs(roots) if drafter_matches(c, target_config)]
+
+
 def find_dflash_drafter(
     target_config: dict,
     models_dir: Path | None = None,
@@ -276,6 +291,15 @@ def choose(
         low = str(override).lower()
         if low in FORCE_OFF:
             return SpecChoice("none", None, "YUNSHU_DRAFT=off")
+        if low in FORCE_DMTP:
+            found = find_dflash_drafter(target_config, models_dir, model_path)
+            if mtp_capable and settings.get_bool("YUNSHU_MTP") and found:
+                return SpecChoice("dmtp", found, "YUNSHU_DRAFT=dmtp")
+            return SpecChoice(
+                "none",
+                None,
+                "dmtp forced but the model needs both the MTP head and a matching DFlash2 drafter",
+            )
         if low in FORCE_MTP:
             if mtp_capable and settings.get_bool("YUNSHU_MTP"):
                 return SpecChoice("mtp", None, "YUNSHU_DRAFT=mtp")

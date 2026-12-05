@@ -191,7 +191,7 @@ const settingdesc = {
   YUNSHU_MTP:
     "Qwen3.5-family VLMs: draft with the checkpoint’s MTP head (batch-invariant; speculative on equals off).",
   YUNSHU_DRAFT:
-    "Qwen3.5-family VLMs: speculative draft override. A DFlash drafter directory; `mtp` forces the checkpoint MTP head; `off` (default) disables drafting. Unset: a matching DFlash2 drafter in the models dir or Hugging Face cache is used automatically, else the MTP head.",
+    "Qwen3.5-family VLMs: speculative draft override. A DFlash drafter directory; `mtp` forces the checkpoint MTP head; `dmtp` runs the MTP head and a matching DFlash2 drafter together (each round takes whichever measures faster; training-free, not the paper's trained adapter); `off` (default) disables drafting. Unset: a matching DFlash2 drafter in the models dir or Hugging Face cache is used automatically, else the MTP head.",
   YUNSHU_SPEC_CALIBRATE:
     "Qwen3.5-family VLMs: when the automatic choice would be the checkpoint MTP head, decode a short greedy request with and without the head at the first warm-up (in this process, no second model load), keep the faster one and remember it per device and checkpoint. Speculative on equals off, so the choice is lossless. Off: a static per-shape table decides.",
   YUNSHU_MTP_BLOCK_SIZE:

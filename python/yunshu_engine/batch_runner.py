@@ -431,6 +431,7 @@ class BatchRunner(SliceHost):
         draft_kind: str = "mtp",
         executor: Any = None,
         prefix_invariant: bool = False,
+        head_drafter: Any = None,
     ):
         super().__init__(executor, model=model)
         from .media_ids import media_token_ids
@@ -450,6 +451,9 @@ class BatchRunner(SliceHost):
         self.apc_manager = apc_manager
         self.apc_semantic_hash = apc_semantic_hash
         self.drafter = drafter
+        self.head_drafter = (
+            head_drafter  # dmtp: the MTP head that rides with a DFlash drafter
+        )
         # the drafter actually attached: "none" without one (the constructor default "mtp" named a drafter that was not there)
         self.draft_kind = draft_kind if drafter is not None else "none"
         self.finish_cleanup_failures: dict[
@@ -1139,7 +1143,7 @@ class BatchRunner(SliceHost):
             self.model,
             layer=aux_layer,
             plan=main.plan,
-            drafter=self.drafter if self.draft_kind == "mtp" else None,
+            drafter=self.drafter if self.draft_kind == "mtp" else self.head_drafter,
             dflash_drafter=self.drafter if self.draft_kind == "dflash" else None,
             plain_verify=self.drafter is None,
             stop_tokens=self.stop_tokens,

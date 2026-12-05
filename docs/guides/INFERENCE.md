@@ -31,7 +31,15 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
   judges every token, so the output is the plain one.
 - **Batch-invariant kernels** make verification arithmetic identical to ordinary decode, so greedy
   output with speculation on is token-identical to speculation off.
-- Override with `YUNSHU_DRAFT=mtp|off|<drafter path>`.
+- Override with `YUNSHU_DRAFT=mtp|dmtp|off|<drafter path>`.
+- **`YUNSHU_DRAFT=dmtp`** (Flash-Next, needs the MTP head and a matching DFlash2 drafter): the DFlash lane's other step is the
+  head's MTP round instead of a plain step. Each step runs whichever of the two has the higher measured tokens per millisecond
+  (decayed sums over recent rounds, a short burst of the other mode every so often, no tables), so a text where the drafter lands
+  long blocks keeps the DFlash win and a text where it does not falls back to the MTP head, not to plain decode. The head's cache
+  catches up on the positions the DFlash rounds committed (their next tokens and hyper-connection states are kept until an MTP round
+  needs them), the drafter's ring on the MTP rounds' (as for plain steps). Output is token-identical to spec off. This is a
+  training-free combination; the paper "DMTP: A Better First Token for Block Drafting via MTP" (arXiv 2611.37561) trains an adapter and
+  fine-tunes the drafter on the MTP token, which is not done here. `yunshu tune spec` measures it beside the other modes.
 - Text models: `YUNSHU_NGRAM_DEFAULT=1` enables n-gram speculation on greedy requests
   (the proposer is the same longest-match lookup the prompt-copy rounds use); a request can also ask for it with `spec_decode`.
   Gemma 4 text models can use an assistant drafter directory via `YUNSHU_GEMMA4_ASSISTANT`.
