@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 
 from tests.support.harness_path import load_script
@@ -29,8 +30,6 @@ def test_load_script_restores_a_previous_entry(tmp_path, monkeypatch):
 def test_load_script_cleans_up_when_the_script_raises(tmp_path):
     p = tmp_path / "boom.py"
     p.write_text("raise RuntimeError('x')\n")
-    try:
+    with contextlib.suppress(RuntimeError):
         load_script("leaky_probe_boom", p)
-    except RuntimeError:
-        pass
     assert "leaky_probe_boom" not in sys.modules

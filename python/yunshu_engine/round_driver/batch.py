@@ -81,10 +81,8 @@ class Slots:
             if self.cap > 4096:
                 extra = max(1, self.S // 4)
                 per = self.slot_bytes()
-                if per:
-                    extra = max(1, min(extra, IDLE_GROWTH_BYTES // per + 1))  # one of them is taken now
-                else:
-                    extra = 1
+                # one of them is taken now
+                extra = max(1, min(extra, IDLE_GROWTH_BYTES // per + 1)) if per else 1
                 S2 = self.S + extra
             else:
                 S2 = max(1, self.S * 2)

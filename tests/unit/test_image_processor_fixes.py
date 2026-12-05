@@ -64,11 +64,11 @@ def test_install_is_idempotent():
 
 def test_embedding_gemma2_processor_call_merges_kwargs_without_class():
     # transformers 5.x calls _merge_kwargs(tokenizer_init_kwargs=..., **kw); mlx-vlm 0.8.1 required the class positionally
+    from types import SimpleNamespace
+
     from mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2 import (
         EmbeddingGemma2Processor,
     )
-
-    from types import SimpleNamespace
 
     proc = object.__new__(EmbeddingGemma2Processor)
     proc.tokenizer = SimpleNamespace(init_kwargs={}, model_input_names=[])
@@ -103,7 +103,9 @@ def test_embedding_gemma2_validate_inputs_sees_audio_and_video(token):
 def _bare_processor():
     from types import SimpleNamespace
 
-    from mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2 import EmbeddingGemma2Processor
+    from mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2 import (
+        EmbeddingGemma2Processor,
+    )
 
     proc = object.__new__(EmbeddingGemma2Processor)
     for name, value in dict(

@@ -3,6 +3,7 @@ captured stdout of later tests (scripts/research/tfbench.py ``_start_heartbeat``
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
 from pathlib import Path
@@ -37,8 +38,6 @@ def test_tfbench_main_stops_its_heartbeat_when_the_run_raises(monkeypatch):
     stops = []
     real = tfbench._start_heartbeat
     monkeypatch.setattr(tfbench, "_start_heartbeat", lambda *a, **k: stops.append(real(0.01, 600.0)) or stops[-1])
-    try:
+    with contextlib.suppress(RuntimeError):
         tfbench.main()
-    except RuntimeError:
-        pass
     assert stops[0].is_set()

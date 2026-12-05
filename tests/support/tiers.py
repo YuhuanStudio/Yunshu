@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import ast
 import re
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -57,7 +57,7 @@ def _top_level_imports(tree: ast.AST, pkg: str) -> set[str]:
     return out
 
 
-@lru_cache(maxsize=None)
+@cache
 def touches_mlx(module: str) -> bool:
     """True when importing ``module`` (a name under python/) imports MLX at import time."""
     stack, seen = [module], set()
@@ -88,7 +88,7 @@ def touches_mlx(module: str) -> bool:
     return False
 
 
-@lru_cache(maxsize=None)
+@cache
 def tier_of(path: str) -> str:
     """The tier of one test file (absolute or repo-relative path)."""
     p = Path(path)

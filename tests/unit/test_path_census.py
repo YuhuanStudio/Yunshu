@@ -671,7 +671,7 @@ def _copy_pairs(files: dict[str, str]) -> dict[tuple[str, str], int]:
         for t in s:
             inv.setdefault(t, []).append(k)
     shared: dict[tuple[str, str], int] = {}
-    for t, ks in inv.items():
+    for ks in inv.values():
         if 1 < len(ks) <= 6:
             for i, a in enumerate(sorted(ks)):
                 for b in sorted(ks)[i + 1 :]:

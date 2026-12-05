@@ -31,7 +31,7 @@ class _CacheEntry:
     size_bytes: int = 0
 
 
-def _register_probe(cache: "ResponseCache") -> None:
+def _register_probe(cache: ResponseCache) -> None:
     import weakref
 
     from .memory_ledger import register_host_structure

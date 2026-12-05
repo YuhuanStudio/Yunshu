@@ -6,7 +6,7 @@ import pytest
 
 from yunshu_engine import fallbacks
 from yunshu_gateway import files_store
-from yunshu_gateway.files_store import FileStore, StoreFull
+from yunshu_gateway.files_store import FileStore, StoreFullError
 from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.result import ExecResult, model_text, note_refused
 
@@ -45,7 +45,7 @@ def test_the_result_the_model_and_client_read_names_the_unsaved_file_and_it_is_c
 
 def test_a_files_api_upload_is_507_not_500(reserve_forced_on):
     store = files_store.get_store()
-    with pytest.raises(StoreFull) as ei:
+    with pytest.raises(StoreFullError) as ei:
         store.put(b"x", "a.txt", "assistants")
     assert ei.value.status == 507 and ei.value.code == "insufficient_storage" and ei.value.needed_bytes == 7 * MIB
 

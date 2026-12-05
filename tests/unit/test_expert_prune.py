@@ -7,7 +7,8 @@ import pytest
 from mlx_lm.models.switch_layers import SwitchGLU
 
 from tests.support.expert_stream_support import D, E, H, K
-from yunshu_engine import expert_policy, expert_stream as es
+from yunshu_engine import expert_policy
+from yunshu_engine import expert_stream as es
 
 
 class Gate(nn.Module):
@@ -287,7 +288,7 @@ def test_calibration_tap_sees_a_gate_that_calls_itself_per_token(tmp_path):
         def __call__(self, x):
             if 1 < x.shape[1] <= 8:
                 parts = [self(x[:, i : i + 1]) for i in range(x.shape[1])]
-                return tuple(mx.concatenate(p, axis=1) for p in zip(*parts))
+                return tuple(mx.concatenate(p, axis=1) for p in zip(*parts, strict=False))
             return super().__call__(x)
 
     _checkpoint(tmp_path)

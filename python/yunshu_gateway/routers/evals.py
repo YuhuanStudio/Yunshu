@@ -22,7 +22,12 @@ from ..evals_answer_match import validate as validate_answer_match
 from ..evals_grading import METRICS
 from ..evals_store import get_store, new_id, page, public
 from ..files_store import FileStoreError
-from .conversations import json_object_body, conversation_error_response, conversation_int_param, run_store_io
+from .conversations import (
+    conversation_error_response,
+    conversation_int_param,
+    json_object_body,
+    run_store_io,
+)
 
 router = APIRouter(tags=["evals"])
 

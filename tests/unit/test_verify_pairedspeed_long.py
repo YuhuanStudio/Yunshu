@@ -286,7 +286,7 @@ def test_a_warm_cache_both_alternating_arms_missed_is_not_applicable_and_the_can
 
         def sample(self, w, nonce):
             if self.miss:
-                raise ps.CacheMiss(f"{w.name}: a warm prompt reported cached_tokens=0")
+                raise ps.CacheMissError(f"{w.name}: a warm prompt reported cached_tokens=0")
             return {"ttft_ms": 10.0, "decode_tps": 50.0, "wall_ms": 11.0, "completion_tokens": 1, "prompt_tokens": 100, "cached": 5}
 
     for base_miss, cand_miss, key in ((True, True, "na"), (False, True, "cache_lost"), (True, False, "na")):
@@ -327,13 +327,13 @@ def _warm_sampler(cached):
 
 def test_a_partial_warm_hit_fails_closed_and_a_full_replay_records_its_cached_tokens():
     """fv2-omni-ctx-1204 and the 1202 A/As (C24: a 32768-token prompt planned no prompt-end checkpoint): the warm request hit the 30720 grid checkpoint instead of the exact entry, 1.35 s against
-    0.09 s. That is a cache finding, not noise: the sample raises CacheMiss (both arms: N/A, the candidate alone: a lost cache) and every warm sample records its cached_tokens."""
+    0.09 s. That is a cache finding, not noise: the sample raises CacheMissError (both arms: N/A, the candidate alone: a lost cache) and every warm sample records its cached_tokens."""
     w = ps.Workload("ttft_warm", 32768, 5)
     r = _warm_sampler([32767, 32767]).sample(w, "n")
     assert r["cached"] == 32767
-    with pytest.raises(ps.CacheMiss, match="partial prefix .cached_tokens 30720 of 32768"):
+    with pytest.raises(ps.CacheMissError, match="partial prefix .cached_tokens 30720 of 32768"):
         _warm_sampler([30720, 30720]).sample(w, "n")
-    with pytest.raises(ps.CacheMiss, match="cached_tokens=0"):
+    with pytest.raises(ps.CacheMissError, match="cached_tokens=0"):
         _warm_sampler([0]).sample(w, "n")
 
 
@@ -347,7 +347,7 @@ def test_the_partial_hit_decision_per_arm_and_the_cached_tokens_in_the_pair_even
 
         def sample(self, w, nonce):
             if 32768 - self.cached > ps.WARM_TAIL_MAX:
-                raise ps.CacheMiss(f"{w.name}: a repeated prompt was served a partial prefix (cached_tokens {self.cached} of 32768)")
+                raise ps.CacheMissError(f"{w.name}: a repeated prompt was served a partial prefix (cached_tokens {self.cached} of 32768)")
             return {"ttft_ms": 90.0, "decode_tps": 50.0, "wall_ms": 91.0, "completion_tokens": 1, "prompt_tokens": 32768, "cached": self.cached}
 
     for base_c, cand_c, key in ((30720, 30720, "na"), (32767, 30720, "cache_lost"), (30720, 32767, "na")):

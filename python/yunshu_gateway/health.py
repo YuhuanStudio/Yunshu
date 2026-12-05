@@ -99,10 +99,10 @@ def _may_see_detail(request: Request) -> bool:
     token = auth[7:] if auth.startswith("Bearer ") else h.get("x-api-key", "")
     if not token:
         return False
+    from yunshu_common.token_compare import tokens_equal
     from yunshu_engine import settings
 
     from .security import key_store
-    from yunshu_common.token_compare import tokens_equal
 
     static = settings.get("YUNSHU_AUTH_TOKEN") or ""
     if static and tokens_equal(token, static):

@@ -321,9 +321,9 @@ def test_a_layer_whose_attention_is_named_attn_binds_gpt_bigcode_c_attn_no_rope_
 
     from mlx_lm.models import gpt_bigcode, openelm
 
+    from yunshu_engine.arch.plan import BlockChoice, LayerPlan, LayerSpec
     from yunshu_engine.blocks.bind import bind_plan
     from yunshu_engine.blocks.native import install
-    from yunshu_engine.arch.plan import BlockChoice, LayerPlan, LayerSpec
 
     big = _randomize(gpt_bigcode.Attention(NS(n_embd=D, n_head=H, multi_query=True, attention_bias=True)))
     elm = _randomize(openelm.Attention(NS(head_dim=HD, model_dim=D, num_query_heads=[H], num_kv_heads=[HKV], normalize_qk_projections=True, rms_norm_eps=1e-6, rope_freq_constant=1e4), 0))

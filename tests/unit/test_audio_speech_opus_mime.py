@@ -9,8 +9,8 @@ the Ogg bytes. Fixed the single _AUDIO_MIME["opus"] mapping to audio/ogg.
 
 from __future__ import annotations
 
-from yunshu_gateway.routers.audio import _AUDIO_MIME
 from yunshu_engine import audio_codec
+from yunshu_gateway.routers.audio import _AUDIO_MIME
 
 
 def test_opus_mime_matches_its_ogg_container():

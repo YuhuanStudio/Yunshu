@@ -32,7 +32,7 @@ def status(
 ):
     """Show Yunshu server status."""
     from ._client import Gateway, GatewayError, unreachable
-    from ._output import emit, fail, is_json
+    from ._output import emit, is_json
 
     gw = Gateway(url)
 

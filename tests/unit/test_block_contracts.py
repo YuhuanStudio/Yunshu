@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from yunshu_verify.sources.models import load_catalog
 from yunshu_verify.refequiv import contracts as ct
+from yunshu_verify.sources.models import load_catalog
 
 TRACE = "qmv\t1,1,1\t1,1,1\tG\t1\t2\t0\nsdpa\t1,1,1\t1,1,1\tG\t1\t2\t0\nqmv\t1,1,1\t1,1,1\tG\t1\t2\t0\n"
 BYTES = "540000\t0\t2\t1:540000\n1080000\t0\t2\t2:1080000\n540000\t0\t2\t1:540000\n"  # 1 us, 2 us, 1 us at 540 GB/s, floored to 3 us each

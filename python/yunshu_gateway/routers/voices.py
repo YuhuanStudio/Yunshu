@@ -17,7 +17,6 @@ from starlette.datastructures import UploadFile
 from ..auth_guard import check_permission as _check_permission
 from ..auth_guard import resolve_owner
 from ..files_store import FileStoreError, get_store
-
 from ._api_common import file_access_for
 
 router = APIRouter(tags=["audio"])

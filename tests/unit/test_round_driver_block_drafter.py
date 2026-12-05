@@ -12,7 +12,12 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.round_driver_block_drafter_support import Handle, TapLM, _driver, _req  # noqa: F401,F811
+from tests.support.round_driver_block_drafter_support import (  # noqa: F401,F811
+    Handle,
+    TapLM,
+    _driver,
+    _req,
+)
 from tests.support.round_driver_generic_support import (  # noqa: F401,F811
     TinyLM,
     cpu_and_clear_log,

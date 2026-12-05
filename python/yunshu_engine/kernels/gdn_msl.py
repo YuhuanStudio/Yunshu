@@ -555,7 +555,8 @@ def prework_source(fixed_eps: bool) -> str:
     """The fused prework (conv + SiLU + q/k/v split + q/k norm). ``fixed_eps`` False: the stock SiLU and the q/k RMS epsilon left
     as ``__QK_RMS_EPS__`` for ``gdn_qk_eps.render`` (the oMLX tree). True: the precise-exp SiLU and the fixed 1e-6 / DK epsilon
     (the Flash-Next tree)."""
-    pick = (lambda slot, fixed: fixed if fixed_eps else slot)
+    def pick(slot, fixed):
+        return (fixed if fixed_eps else slot)
     return render(
         _PREWORK,
         SILU=pick(_PREWORK_SILU_SLOT, _PREWORK_SILU_FIXED),

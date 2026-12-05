@@ -22,7 +22,8 @@ from yunshu_gateway.routers import omni
 )
 def test_suffix_follows_content_type(monkeypatch, url, ctype, kind, suffix):
     async def fake(u, path, *, info=None, **kw):
-        open(path, "wb").write(b"x")
+        with open(path, "wb") as fh:
+            fh.write(b"x")
         info["content_type"] = ctype
         return 1
 

@@ -28,8 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from yunshu_engine.arch import registry
 from yunshu_engine.active_tracking import tracks_active
+from yunshu_engine.arch import registry
 from yunshu_engine.modality_engine import ModalityEngine
 
 SYSTEM_PROMPT = (

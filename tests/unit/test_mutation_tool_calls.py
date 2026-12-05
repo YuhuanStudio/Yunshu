@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 
-from yunshu_engine.tool_arguments import arguments_json, coerce_tool_arguments, tool_schemas
+from yunshu_engine.tool_arguments import (
+    arguments_json,
+    coerce_tool_arguments,
+    tool_schemas,
+)
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import ToolFormat, fallback_formats, next_start
 

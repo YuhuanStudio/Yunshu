@@ -17,7 +17,12 @@ from tests.support.round_driver_generic_support import cpu_and_clear_log  # noqa
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from tests.support.round_driver_block_drafter_support import Handle, TapLM, _driver, _req  # noqa: E402
+from tests.support.round_driver_block_drafter_support import (  # noqa: E402
+    Handle,
+    TapLM,
+    _driver,
+    _req,
+)
 from tests.support.round_driver_generic_support import (  # noqa: E402
     VOCAB,
     prompt,

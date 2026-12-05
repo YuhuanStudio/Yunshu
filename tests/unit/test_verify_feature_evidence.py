@@ -6,7 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_verify import coverage, feature_evidence as fe, manifest  # noqa: E402
+from yunshu_verify import coverage, manifest  # noqa: E402
+from yunshu_verify import feature_evidence as fe
 
 
 def test_table_matches_the_manifest():

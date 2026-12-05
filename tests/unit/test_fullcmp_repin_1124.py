@@ -102,9 +102,10 @@ def test_tensorfold_134_turns_the_disk_prompt_cache_on_and_121_does_not():
     assert new[0] == be.TF_134_BIN and _arg(new, "--parallel") == "2"
     assert _arg(new, "--drafter") == be.DRAFTER
     # everything else is the predecessor's launch
-    strip = lambda c: [
-        x for x in c if x not in ("--prompt-cache-disk",) and "tf-prompt-cache" not in x
-    ]  # noqa: E731
+    def strip(c):
+        return [
+            x for x in c if x not in ("--prompt-cache-disk",) and "tf-prompt-cache" not in x
+        ]  # noqa: E731
     assert strip(new)[1:] == old[1:]
 
 

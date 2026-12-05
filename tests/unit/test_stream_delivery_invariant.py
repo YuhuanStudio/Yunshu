@@ -13,8 +13,8 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.batch_runner import RunStats
 from tests.support.async_events import agen, drain
+from yunshu_engine.batch_runner import RunStats
 from yunshu_engine.engine import Engine
 
 EOS = 2

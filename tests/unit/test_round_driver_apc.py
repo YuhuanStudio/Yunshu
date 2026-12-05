@@ -6,16 +6,16 @@ generates the tokens it would without the cache."""
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.round_driver_support import (
-    N,
-    _tiny,  # noqa: F401,F811
-)
 from tests.support.round_driver_apc_support import (  # noqa: F401,F811
     _manager,
     _run,
     a_prompt_without_media_tokens_skips_the_media_scans,
     mx,
     tiny,
+)
+from tests.support.round_driver_support import (
+    N,
+    _tiny,  # noqa: F401,F811
 )
 
 DOC = [(7 * i + 11) % 500 for i in range(700)]

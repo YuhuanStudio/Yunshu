@@ -142,9 +142,9 @@ def test_chunk_cap_stops_between_jobs_and_the_same_command_resumes(tmp_path, rep
         rn = raw_runner(tmp_path, repo, monkeypatch, gq, chunk_min=1.5, no_base_reuse=True)
         code = rn.run()
         chunks.append(code)
-        if code != abrun.ChunkPause.exit_code:
+        if code != abrun.ChunkPauseError.exit_code:
             break
-    assert chunks[0] == abrun.ChunkPause.exit_code and chunks[-1] == 0, chunks
+    assert chunks[0] == abrun.ChunkPauseError.exit_code and chunks[-1] == 0, chunks
     assert not (rn.dir / "verdict.json").exists() or json.loads((rn.dir / "verdict.json").read_text())["overall"] == "PASS"
     assert len(gq.submits) == 3, "no job ran twice across the chunks"
     st = json.loads((rn.dir / "state.json").read_text())
@@ -156,7 +156,7 @@ def test_chunk_state_is_visible_in_status(tmp_path, repo, monkeypatch, capsys): 
 
     sc = {**tv.BASE_SCRIPT, "metrics": tv.metrics()}
     rn = raw_runner(tmp_path, repo, monkeypatch, tv.FakeGq(sc), chunk_min=0.5, no_base_reuse=True)
-    assert rn.run() == abrun.ChunkPause.exit_code
+    assert rn.run() == abrun.ChunkPauseError.exit_code
     cli_ab.cmd_ab_status(type("A", (), {"run": str(rn.dir)})())
     assert "CHUNK PAUSED" in capsys.readouterr().out
 

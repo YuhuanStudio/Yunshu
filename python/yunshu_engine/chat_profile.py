@@ -14,6 +14,7 @@ counts the miss). The result is cached by tokenizer + template identity.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -87,14 +88,10 @@ def _template_text(tokenizer: Any) -> str:
 def _special_tokens(tokenizer: Any) -> list[str]:
     """Added / special token strings (the markers a model is trained on are always among them)."""
     out: set[str] = set()
-    try:
+    with contextlib.suppress(Exception):
         out.update(tokenizer.get_added_vocab())
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):
         out.update(str(t) for t in tokenizer.all_special_tokens)
-    except Exception:
-        pass
     return sorted(out)
 
 
@@ -316,8 +313,6 @@ def for_tokenizer(tokenizer: Any) -> ChatProfile:
     if isinstance(cached, ChatProfile):
         return cached
     profile = derive(tokenizer)
-    try:
+    with contextlib.suppress(Exception):  # a slotted / frozen tokenizer
         tokenizer._yunshu_chat_profile = profile
-    except Exception:  # a slotted / frozen tokenizer
-        pass
     return profile

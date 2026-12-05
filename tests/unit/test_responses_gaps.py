@@ -7,13 +7,13 @@ import json
 
 import pytest
 
-from yunshu_gateway.wire.responses_dialect import auto_truncate, config_echo
 from yunshu_gateway.wire.encoders.responses import (
     RESPONSES_ECHO,
     format_responses_completed,
     format_responses_created,
 )
 from yunshu_gateway.wire.parsers.responses import ResponsesRequest
+from yunshu_gateway.wire.responses_dialect import auto_truncate, config_echo
 
 
 def _req(**kw):

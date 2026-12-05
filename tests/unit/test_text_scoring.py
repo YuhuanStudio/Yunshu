@@ -542,10 +542,9 @@ def test_qwen3_reranker_loads_through_the_vision_library_and_scores_the_yes_no_g
     import asyncio
 
     mx = pytest.importorskip("mlx.core")
+    import transformers
     from mlx.utils import tree_flatten
     from mlx_vlm.models import qwen3
-
-    import transformers
 
     cfg = dict(
         model_type="qwen3",

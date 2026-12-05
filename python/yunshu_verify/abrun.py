@@ -597,7 +597,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                 )
 
 
-class ChunkPause(Exception):
+class ChunkPauseError(Exception):
     """The run used its per-invocation GPU-minute cap (``--chunk-min``): the finished jobs stay in state.json and the same command resumes.
     The run then exits 75 (EX_TEMPFAIL), no verdict."""
 
@@ -1162,7 +1162,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             key = f"{tag}{rnd}.a{attempt}"
             fresh = not self.state["jobs"].get(key, {}).get("final")
             if fresh and self.chunk_used_up():
-                raise ChunkPause(
+                raise ChunkPauseError(
                     f"{self.gpu_s / 60:.1f} GPU min used (--chunk-min {self.a.chunk_min}) before {key}"
                 )
             rec = self.submit(key, arms, rnd, timing)
@@ -1423,13 +1423,13 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         )
         try:
             stages = self.execute()
-        except ChunkPause as e:
+        except ChunkPauseError as e:
             self.state.update(status="chunk_paused", chunk_note=str(e))
             save_state(self.dir, self.state)
             self.log(
                 f"chunk paused: {e}; finished jobs are kept, rerun the same command to continue (no verdict yet)"
             )
-            return ChunkPause.exit_code
+            return ChunkPauseError.exit_code
         except CancelledError as e:
             cancelled = str(e)
         except InfraError as e:

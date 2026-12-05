@@ -51,9 +51,9 @@ from typing import TYPE_CHECKING, Any, cast
 from yunshu_engine import settings
 from yunshu_engine.engine_clock import busy_sink
 from yunshu_engine.request_tracker import current_request_id, current_request_info
+from yunshu_engine.serving.work_scheduler import POLICY
 
 from . import modality_metrics
-from yunshu_engine.serving.work_scheduler import POLICY
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry

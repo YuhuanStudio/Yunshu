@@ -1387,7 +1387,7 @@ def test_cold_decode_store_enforces_the_anchor_budget():
         pending.append((tuple(ids[:n]), snap, 0, [], m._generation))
     views = share_prefix_rows(pending)
     mx.eval(views)
-    for tokens, snap, extra, _t, gen in pending:
+    for tokens, snap, extra, _t, _gen in pending:
         assert m.store_exact_cache(tokens, snap, extra_hash=extra, _owned=True)
     m.memory_max_bytes = 2 << 20  # budget 300 KiB: one checkpoint's rows are 900 KiB
     m.begin_request()
@@ -1408,7 +1408,7 @@ def test_budget_eviction_keeps_the_anchor_registered_for_its_ssd_copy():
     m.begin_request()
     pending = [(tuple(ids[:n]), _cache(n), 0, [], m._generation) for n in (a, b)]
     mx.eval(share_prefix_rows(pending))
-    for tokens, snap, extra, _t, gen in pending:
+    for tokens, snap, extra, _t, _gen in pending:
         m.store_exact_cache(tokens, snap, extra_hash=extra, _owned=True)
     m.memory_max_bytes = 2 << 20
     m.begin_request()

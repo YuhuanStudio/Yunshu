@@ -71,5 +71,5 @@ def test_heap_scan_survives_torch_classes_namespace_modules():
     torch = pytest.importorskip("torch")
     ns = torch.classes._PATCHES  # a namespace module the heap now holds
     with pytest.raises(RuntimeError):
-        getattr(ns, "__file__")
+        _ = ns.__file__
     assert isinstance(_gc_scan(), list)

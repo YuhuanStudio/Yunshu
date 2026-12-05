@@ -1,12 +1,10 @@
 """Eval run progress costs O(1) per row (bytes written / read per save do not grow with the run)."""
 
-import pytest
+
+import inspect
 
 from yunshu_gateway import evals_store
 from yunshu_gateway.evals_store import EvalStore
-
-
-import inspect
 
 _NEW = len(inspect.signature(EvalStore.save_progress).parameters) > 2
 

@@ -137,10 +137,8 @@ def put_terminal(q, item) -> None:
             q.put_nowait(item)
             return
         except queue.Full:
-            try:
+            with contextlib.suppress(queue.Empty):
                 q.get_nowait()
-            except queue.Empty:
-                pass
 
 
 @dataclass

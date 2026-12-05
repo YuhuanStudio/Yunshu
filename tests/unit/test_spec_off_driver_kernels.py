@@ -34,9 +34,9 @@ def test_kernels_install_for_spec_family_even_without_a_drafter():
 def test_spec_off_driver_decodes_on_the_shared_decode_step_without_a_drafter():
     """Speculation off builds no drafting batch: plain rows run the shared decode step (pipelined), whose forward is
     the verify forward's bits (tests/unit/test_round_driver_one_forward.py, test_round_driver_dflash.py)."""
-    from yunshu_engine.arch.qwen35 import adapter
-
     from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen35 import adapter
 
     drafters = adapter._drafters(
         SimpleNamespace(lm=SimpleNamespace(model=SimpleNamespace(layers=[]))),

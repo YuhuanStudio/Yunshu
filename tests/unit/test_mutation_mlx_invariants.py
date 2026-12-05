@@ -7,7 +7,6 @@ import json
 from types import SimpleNamespace
 
 import mlx.core as mx
-import numpy as np
 
 from yunshu_engine.constraint_eos import GrammarDeadEndError
 from yunshu_engine.json_schema import JsonSchemaConstraint

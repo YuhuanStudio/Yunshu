@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import session as rt
 from yunshu_gateway.realtime.session import RealtimeSession
 
 
-class _Stop(Exception):
+class _StopError(Exception):
     pass
 
 
@@ -32,12 +33,10 @@ def test_sampling_is_read_before_the_opening_sends(monkeypatch):
 
     def parse(session, config, **kw):
         seen["temperature"] = session.temperature
-        raise _Stop
+        raise _StopError
 
     monkeypatch.setattr(rt.realtime_parser, "parse", parse)
     monkeypatch.setattr(rt.response_omni, "_omni_realtime_active", lambda reg: False)
-    try:
+    with contextlib.suppress(_StopError):
         asyncio.run(s._generate_response("r", "i", ["text"], {}))
-    except _Stop:
-        pass
     assert seen["temperature"] == 0.1

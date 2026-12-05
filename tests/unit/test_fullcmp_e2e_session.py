@@ -34,7 +34,6 @@ import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 import fullcmp_stub_session as sess  # noqa: E402
 
-from tests.support.fullcmp_e2e_support import FAKE_JOB_ID, _run_audit  # noqa: E402
 from tests.support.fullcmp_e2e_coverage_support import cell_type_key  # noqa: E402
 from tests.support.fullcmp_e2e_session_support import (  # noqa: E402, F401, F811
     ENGINES_UNDER_TEST,
@@ -45,6 +44,7 @@ from tests.support.fullcmp_e2e_session_support import (  # noqa: E402, F401, F81
     assert_unsupported_restart,
     engine,
 )
+from tests.support.fullcmp_e2e_support import FAKE_JOB_ID, _run_audit  # noqa: E402
 
 
 def _real_spec(pairs, sweep, **match):

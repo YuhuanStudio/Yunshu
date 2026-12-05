@@ -132,6 +132,7 @@ def test_part_refuses_when_the_prefill_cache_does_not_take(monkeypatch, tmp_path
 
 
 def test_conc_decode_is_a_supported_part():
-    src = open(tb.__file__).read()
+    with open(tb.__file__) as fh:
+        src = fh.read()
     assert '"conc_decode": part_conc_decode' in src
     json.dumps({"part": "conc_decode"})

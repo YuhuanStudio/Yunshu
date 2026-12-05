@@ -55,7 +55,7 @@ def test_stop_returns_the_weights():
         return before, loaded, _active()
 
     results = [asyncio.run(cycle()) for _ in range(2)]
-    for before, loaded, after in results:
+    for before, loaded, _after in results:
         assert loaded - before > 20 << 20, "the tiny model did not show in active memory: the check measures nothing"
     first, second = results
     held = second[2] - second[0]

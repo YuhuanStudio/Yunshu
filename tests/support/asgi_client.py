@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 
 
@@ -38,8 +39,7 @@ async def post_then_drop(
         "client": ("127.0.0.1", 1),
         "server": ("testserver", 80),
     }
-    try:
+    # a disconnect may surface as an error response or a cancelled task; only the engine side matters
+    with contextlib.suppress(Exception):
         await asyncio.wait_for(app(scope, receive, send), timeout=6)
-    except Exception:
-        pass  # a disconnect may surface as an error response or a cancelled task; only the engine side matters
     return asyncio.get_running_loop().time() - started

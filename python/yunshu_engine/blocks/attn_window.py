@@ -81,7 +81,9 @@ class SlidingWindowAttention:
             sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
         )
         if scaled_dot_product_attention is None:
-            from mlx_vlm.models.base import scaled_dot_product_attention as fallback_sdpa
+            from mlx_vlm.models.base import (
+                scaled_dot_product_attention as fallback_sdpa,
+            )
 
             scaled_dot_product_attention = fallback_sdpa
 
@@ -159,7 +161,9 @@ class SlidingWindowAttention:
             sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
         )
         if sdpa is None:
-            from mlx_vlm.models.base import scaled_dot_product_attention as fallback_sdpa
+            from mlx_vlm.models.base import (
+                scaled_dot_product_attention as fallback_sdpa,
+            )
 
             sdpa = fallback_sdpa
 

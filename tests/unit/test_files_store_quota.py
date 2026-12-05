@@ -5,7 +5,6 @@ from collections import namedtuple
 import pytest
 
 from yunshu_engine import settings
-from yunshu_gateway import files_store
 from yunshu_gateway.files_store import FileStore, FileStoreError
 
 _Usage = namedtuple("_Usage", "total used free")

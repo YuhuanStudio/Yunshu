@@ -5,9 +5,9 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from tests.support.gateway_registry import registry
+from yunshu_gateway.auth_guard import check_permission as _check_permission
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import admin_keys
-from yunshu_gateway.auth_guard import check_permission as _check_permission
 
 
 def make_app():

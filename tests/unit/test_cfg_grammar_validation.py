@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
-from yunshu_gateway.routers import _chat_shared, chat
+from yunshu_gateway.routers import _chat_shared
 from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 _BAD_LARK = 'start: ("a"'

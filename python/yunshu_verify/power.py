@@ -8,6 +8,7 @@ unprivileged interface for it."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 import time
@@ -78,10 +79,8 @@ class PowerSampler:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=5)
-        try:
+        with contextlib.suppress(Exception):
             self._sampler.close()
-        except Exception:  # noqa: BLE001
-            pass
         return self.samples
 
 

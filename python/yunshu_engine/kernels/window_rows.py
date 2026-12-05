@@ -92,7 +92,9 @@ def window_if(rows: int) -> contextlib.AbstractContextManager[None]:
 
 
 def _routed(module: Any, x: mx.array, head: bool) -> bool:
-    from ..blocks import linear as route_table  # the router is read off the module at call time
+    from ..blocks import (
+        linear as route_table,  # the router is read off the module at call time
+    )
 
     return (
         route_table.window_route(

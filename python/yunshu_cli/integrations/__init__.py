@@ -497,9 +497,9 @@ def launch_tool(
         raise typer.Exit(1)
 
     # Check server
-    import httpx
-
     from urllib.parse import urlsplit
+
+    import httpx
 
     from .._client import check_url
 

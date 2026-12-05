@@ -2,8 +2,8 @@
 
 from yunshu_cli.serve import (
     auth_startup_warnings,
-    exposed_without_auth,
     expand_auto_token,
+    exposed_without_auth,
 )
 
 

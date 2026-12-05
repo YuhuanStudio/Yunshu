@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
 
+from ..wire import responses_dialect as rd
 from ..wire.errors import openai_error, public_failure
 from ..wire.parsers.responses import (
     ResponseInputText,
@@ -32,10 +33,9 @@ from ..wire.parsers.responses import (
 )
 from ..wire.parsers.responses import parse as _parse_responses
 from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_schema
-from ..wire import responses_dialect as rd
-from ..wire.responses_bg import BgStream, DetachedRequest, account_background_usage
 from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs
+from ..wire.responses_bg import BgStream, DetachedRequest, account_background_usage
 from ..wire.rounds import Round, RoundMeta
 
 logger = logging.getLogger(__name__)

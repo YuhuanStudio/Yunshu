@@ -17,7 +17,6 @@ import inspect
 
 def test_cancel_persists_and_runner_bails():
     from yunshu_gateway.routers import responses
-
     from yunshu_gateway.wire import responses_dialect
 
     src = inspect.getsource(responses)

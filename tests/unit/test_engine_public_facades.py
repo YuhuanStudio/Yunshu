@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from yunshu_engine import memory_admission, omni_engine
 from yunshu_engine.checkpoint_kind import is_embedding_checkpoint
 from yunshu_engine.engine import Engine
-from yunshu_engine.model_manager import _MODEL_TYPE_REMAP, canonical_model_type
 from yunshu_engine.modality_engine import ModalityEngine
+from yunshu_engine.model_manager import _MODEL_TYPE_REMAP, canonical_model_type
 
 
 def test_total_memory_bytes_is_the_hw_memsize_sysctl(monkeypatch):

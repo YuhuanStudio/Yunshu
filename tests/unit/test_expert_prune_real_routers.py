@@ -7,11 +7,11 @@ import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
 import pytest
-from mlx_lm.models.switch_layers import SwitchGLU
 
-from tests.support.expert_stream_support import D, E, H, K
-from yunshu_engine import expert_policy, expert_stream as es
+from tests.support.expert_stream_support import D, E, K
 from tests.unit.test_expert_prune import _checkpoint, _switches
+from yunshu_engine import expert_policy
+from yunshu_engine import expert_stream as es
 
 
 def _glm_gate():

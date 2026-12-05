@@ -1,4 +1,6 @@
 from yunshu_verify import mixed
+
+
 def _r(**k):
     d={"chat_errors":[],"rerank_errors":[],"ttft_s":0.1}; d.update(k); return d
 def test_failures_fail_closed():

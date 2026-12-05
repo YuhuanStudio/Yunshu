@@ -1,6 +1,5 @@
 """tool_choice "none": no call is surfaced and the reply carries no call markup (chat and Responses, stream and not)."""
 
-import json
 
 import pytest
 from fastapi.testclient import TestClient

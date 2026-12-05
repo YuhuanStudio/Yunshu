@@ -683,7 +683,7 @@ class Missing:
 
     def sample(self, w, nonce):
         if self.miss and w.kind in ps.WARM_KINDS:
-            raise ps.CacheMiss(f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)")
+            raise ps.CacheMissError(f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)")
         return self.inner.sample(w, nonce)
 
 

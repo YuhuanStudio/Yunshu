@@ -161,7 +161,9 @@ def build(profile: dict, out: Path) -> dict:
         w.write(blob)
         handles: dict[Path, object] = {}
         for _off, shard, base, info, key, shape in chunks:
-            f = handles.setdefault(shard, open(shard, "rb"))
+            if shard not in handles:
+                handles[shard] = open(shard, "rb")  # noqa: SIM115 - closed below, after the write loop
+            f = handles[shard]
             w.write(_slice(f, base, info, key, shape, real_experts))
         for f in handles.values():
             f.close()  # type: ignore[attr-defined]

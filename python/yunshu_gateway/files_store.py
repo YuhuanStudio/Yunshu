@@ -61,7 +61,7 @@ class FileStoreError(StoreError):
     """Store-level error carrying an HTTP status."""
 
 
-class StoreFull(FileStoreError):
+class StoreFullError(FileStoreError):
     """The disk under the store has no room above the cache free-space reserve: 507, never a 500."""
 
     reason = "disk free-space reserve"
@@ -339,7 +339,7 @@ class FileStore:
             if self._below_reserve(len(data)):
                 self.gc()  # reap expired files before refusing
                 if self._below_reserve(len(data)):
-                    raise StoreFull(max(1, self._reserve_shortfall(len(data))))
+                    raise StoreFullError(max(1, self._reserve_shortfall(len(data))))
             atomic_write(self._blob(fid), data)
             if self._total is not None:
                 self._total += len(data)

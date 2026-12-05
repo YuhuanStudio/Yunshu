@@ -6,7 +6,6 @@ fail explicitly instead of silently using an embedding or an untrained head.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import math
 from pathlib import Path

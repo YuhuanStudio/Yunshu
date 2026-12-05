@@ -675,10 +675,9 @@ def probe_format(tokenizer: Any) -> ToolFormat | None:
     if cached is not None:  # False: probed, nothing readable
         return cached or None
     found = _probe_format(tokenizer)
-    try:
+    # a tokenizer that refuses attributes is probed again next time
+    with contextlib.suppress(Exception):
         tokenizer._yunshu_tool_probe = found if found is not None else False
-    except Exception:  # noqa: BLE001 - a tokenizer that refuses attributes is probed again next time
-        pass
     return found
 
 

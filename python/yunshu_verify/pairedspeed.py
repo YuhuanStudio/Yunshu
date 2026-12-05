@@ -604,13 +604,13 @@ def count_tokens(client, model: str, text: str) -> int:
     return int(r.json()["input_tokens"])
 
 
-class CacheMiss(RuntimeError):
+class CacheMissError(RuntimeError):
     """A cell's warm-cache precondition failed (the repeated prompt reported cached_tokens=0, the prefix plus a fresh tail hit nothing). Decided per
     arm: both arms miss = the cell is not applicable to this model (a protocol limit; the other cells decide the verdict), only the candidate misses =
     a regression (the cache stopped holding prompts), only the base misses = a note. 576 GPU-min in 3 days ended INCONCLUSIVE on this."""
 
 
-class NotApplicable(RuntimeError):
+class NotApplicableError(RuntimeError):
     """A cell the model cannot measure by its own design, not a failed measurement (a prefix cell on a family whose prefix cache restores only
     at coarse checkpoints: the fresh tail is thousands of tokens, never one 64-token piece). The cell is listed in the verdict as not applicable
     and does not make the run INCONCLUSIVE."""
@@ -1338,7 +1338,7 @@ class Sampler:
         texts = [self.conc[(w.size, i)] for i in range(int(w.tag or 1))]
         for t in texts:  # an unmeasured repeat: the prompt is the newest in the cache (the same reason as ttft_warm) and a hit is checked
             if not ask(self.client, self.model, t, 1)["cached"]:
-                raise CacheMiss(f"{w.name}: a warm prompt reported cached_tokens=0")
+                raise CacheMissError(f"{w.name}: a warm prompt reported cached_tokens=0")
         spans: list[tuple[float, float]] = []
 
         def one(t: str) -> dict:
@@ -1418,13 +1418,13 @@ class Sampler:
             ask(self.client, self.model, self.warm[w.size], 1)
             r = ask(self.client, self.model, self.warm[w.size], 1)
             if not r["cached"]:
-                raise CacheMiss(
+                raise CacheMissError(
                     f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)"
                 )
             # FAIL CLOSED on a partial replay: when the exact entry is missing the engine serves the last grid checkpoint (a 32768-token prompt: 30720 cached, TTFT 1.35 s against 0.09 s, C24) and
             # that is a cache finding, not noise to ask away. A partial hit on both arms is N/A with the reason, on the candidate alone a lost cache (FAIL when the base fully hits): _decide_cache_miss.
             if r["prompt_tokens"] - r["cached"] > WARM_TAIL_MAX:
-                raise CacheMiss(
+                raise CacheMissError(
                     f"{w.name}: a repeated prompt was served a partial prefix (cached_tokens {r['cached']} of {r['prompt_tokens']}: a {r['prompt_tokens'] - r['cached']}-token tail was prefilled again)"
                 )
             return r
@@ -1436,11 +1436,11 @@ class Sampler:
                 1,
             )
             if not r["cached"]:
-                raise CacheMiss(
+                raise CacheMissError(
                     f"{w.name}: a cached prefix plus a fresh tail reported cached_tokens=0"
                 )
             if r["prompt_tokens"] - r["cached"] > PIECE_TOKENS:
-                raise NotApplicable(
+                raise NotApplicableError(
                     f"{w.name}: the fresh tail was {r['prompt_tokens'] - r['cached']} tokens, over one {PIECE_TOKENS}-token piece (a second weight pass would be timed): "
                     "this family's prefix cache restores only at coarse checkpoints, so the cell is not applicable"
                 )
@@ -1459,7 +1459,7 @@ class Run:
     stopped: dict[str, str] = field(default_factory=dict)
     na: set[str] = field(
         default_factory=set
-    )  # workloads that cannot be measured on this model by design (NotApplicable): a subset of ``failed``
+    )  # workloads that cannot be measured on this model by design (NotApplicableError): a subset of ``failed``
     infra: set[str] = field(
         default_factory=set
     )  # NotPipelined: the engaged path was not the one users get (a subset of ``failed``)
@@ -1629,11 +1629,11 @@ def run_chunk(
                     got.setdefault((b, w.name), {})[arm] = arms[arm].sample(
                         w, nonces[(b, w.name)]
                     )
-                except CacheMiss as exc:
+                except CacheMissError as exc:
                     missed.setdefault(w.name, {})[arm] = exc
                 except RuntimeError as exc:
                     run.failed[w.name] = str(exc)[:300]
-                    if isinstance(exc, NotApplicable):
+                    if isinstance(exc, NotApplicableError):
                         run.na.add(w.name)
                     elif isinstance(exc, InfraSample):
                         run.infra.add(w.name)
@@ -1736,11 +1736,11 @@ def run_pairs(
                     RuntimeError
                 ) as exc:  # this workload cannot be measured; the others go on
                     run.failed[w.name] = str(exc)[:300]
-                    if isinstance(exc, NotApplicable):
+                    if isinstance(exc, NotApplicableError):
                         run.na.add(w.name)
                     elif isinstance(exc, InfraSample):
                         run.infra.add(w.name)
-                    elif isinstance(exc, CacheMiss):
+                    elif isinstance(exc, CacheMissError):
                         _decide_cache_miss(arms, w, nonce, arm, exc, run)
                     live.remove(w)
                     break
@@ -1853,7 +1853,7 @@ def _decide_cache_miss(
     try:
         arms[other].sample(w, nonce)
         both = False
-    except CacheMiss:
+    except CacheMissError:
         both = True
     except (
         RuntimeError

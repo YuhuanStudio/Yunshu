@@ -21,7 +21,6 @@ from fastapi.testclient import TestClient
 from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import realtime as rt
 
-
 # the fields the output pipeline reads from every engine chunk
 _PIPELINE_FIELDS = dict(
     error=None,

@@ -20,9 +20,6 @@ from tests.support.gateway_registry import registry
 from yunshu_engine import (
     model_manager as MM,  # noqa: N812  # intentional short module alias
 )
-from yunshu_gateway.routers import (
-    models as MODELS,  # noqa: N812  # intentional short module alias
-)
 
 
 def _app(monkeypatch, manager):

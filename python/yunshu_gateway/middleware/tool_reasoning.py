@@ -211,7 +211,7 @@ class StreamFold:
         if t == "content_block_start":
             self.blocks[event["index"]] = event["content_block"]
         elif t == "content_block_delta":
-            b = self.blocks[event["index"]]
+            self.blocks[event["index"]]  # KeyError on a delta before its block start
             d = event["delta"]
             for src, dst in (("thinking", "thinking"), ("text", "text"), ("partial_json", "_json")):
                 if src in d:

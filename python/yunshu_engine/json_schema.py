@@ -613,7 +613,7 @@ class _AppendOverlay:
     def __len__(self) -> int:
         return self.n
 
-    def __iadd__(self, text: str) -> "_AppendOverlay":
+    def __iadd__(self, text: str) -> _AppendOverlay:
         self.extra.append(text)
         self.n += len(text)
         return self

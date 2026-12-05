@@ -8,7 +8,6 @@ import asyncio
 import pytest
 
 from tests.support.memory_ledger import charge
-
 from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType, idle_state
 
 GB = 1 << 30

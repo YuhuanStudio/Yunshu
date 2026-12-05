@@ -10,9 +10,9 @@ import time
 import openai
 import pytest
 
+from tests.support.evals_api_support import env  # noqa: F401,F811
 from tests.support.gateway_registry import registry
 from tests.support.harness_path import harness_path
-from tests.support.evals_api_support import env  # noqa: F401,F811
 from yunshu_gateway import evals_runner
 from yunshu_gateway.evals_grading import similarity
 from yunshu_gateway.evals_store import EvalStore, get_store

@@ -155,7 +155,10 @@ class TestStreamingLoRACleanup:
     @pytest.mark.asyncio
     async def test_lora_cleanup_on_stream_exception(self):
         """When stream_generate raises mid-stream, release_lora_adapter is still called."""
-        from yunshu_gateway.routers._chat_shared import apply_lora_adapter, release_lora_adapter
+        from yunshu_gateway.routers._chat_shared import (
+            apply_lora_adapter,
+            release_lora_adapter,
+        )
 
         # Build a mock engine with a LoRA manager. _self_manages_lora=False simulates a
         # VLM/legacy engine where the gateway still applies/releases (BatchedEngine
@@ -241,7 +244,10 @@ class TestStreamingLoRACleanup:
         must NOT acquire/apply on the event loop — it returns the id and the engine applies
         it inside its executor closure (serialized with generation). For a non-self-managing
         engine (VLM/legacy) the gateway still applies."""
-        from yunshu_gateway.routers._chat_shared import apply_lora_adapter, release_lora_adapter
+        from yunshu_gateway.routers._chat_shared import (
+            apply_lora_adapter,
+            release_lora_adapter,
+        )
 
         # Self-managing engine → gateway defers (no acquire/release here).
         self_mgr = MagicMock()

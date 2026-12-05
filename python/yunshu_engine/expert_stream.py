@@ -327,7 +327,7 @@ def _arena_addresses(arrays: dict) -> dict[tuple[str, str], int]:
     return out
 
 
-def _lru_victims(slot_of: "OrderedDict[int, int]", pin: set[int], count: int) -> list[int]:
+def _lru_victims(slot_of: OrderedDict[int, int], pin: set[int], count: int) -> list[int]:
     """The ``count`` least recently used experts that are not pinned, in LRU order (one pass over the arena)."""
     out: list[int] = []
     if count <= 0:

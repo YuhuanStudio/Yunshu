@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from tests.support.gateway_registry import registry
 from yunshu_gateway import stored_responses
 from yunshu_gateway.audit import resolve_actor
-from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.auth_guard import is_admin as _is_admin
+from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.security import key_store
 
 

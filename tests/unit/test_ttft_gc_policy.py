@@ -93,7 +93,6 @@ def _load_json(path):
 
 
 def test_probe_process_installs_requested_policy_without_loading_mlx(tmp_path):
-    import json
     import os
     import subprocess
     import sys

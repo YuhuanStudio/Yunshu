@@ -13,10 +13,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from tests.support.agent_client_compat_support import fake_body  # noqa: F401,F811
 from tests.support.engine_stub import stream_of_generate
 from tests.support.gateway_registry import fake_request, registry
 from tests.support.harness_path import use_harness
-from tests.support.agent_client_compat_support import fake_body  # noqa: F401,F811
 from yunshu_gateway import stored_responses
 from yunshu_gateway.responses_client_tools import (
     call_item,

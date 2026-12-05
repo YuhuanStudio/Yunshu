@@ -85,7 +85,7 @@ def _write_jobs(q, n_final, n_active=3):
         q._write(q.paths.jobs / f"a{i}.json", {**_job(10**6 + i, "l", f"a{i}", 100, prio=1), "id": f"a{i}"})
 
 
-class _Stop(Exception):
+class _StopError(Exception):
     pass
 
 
@@ -101,13 +101,13 @@ def _run_ticks(q, monkeypatch, n_ticks, on_tick=None, draining=False):
         if on_tick:
             on_tick(len(ends))
         if len(ends) == n_ticks:
-            raise _Stop
+            raise _StopError
         return seen_mtime
 
     monkeypatch.setattr(q, "_wake_wait", wait)
     monkeypatch.setattr(q, "_draining", lambda: draining)
     monkeypatch.setattr(q, "ServingGate", q.ServingGate)
-    with pytest.raises(_Stop):
+    with pytest.raises(_StopError):
         q.daemon()
     return ends
 
@@ -119,7 +119,7 @@ def test_daemon_tick_takes_one_job_snapshot(q, monkeypatch):
     q._write(q.paths.jobs / "c.json", {**_job(900, "l", "c", 100, prio=1), "id": "c", "cancel": True})
     monkeypatch.setattr(q, "_m3_owner_idle", lambda: False)
     ends = _run_ticks(q, monkeypatch, 4)
-    per_tick = [b - a for a, b in zip(ends, ends[1:])]
+    per_tick = [b - a for a, b in zip(ends, ends[1:], strict=False)]
     assert per_tick and all(n <= 1 for n in per_tick), ends
     assert q._read(q.paths.jobs / "c.json")["state"] == "cancelled"  # the sweep ran on the snapshot
 
@@ -131,8 +131,8 @@ def test_idle_exit_rereads_jobs_so_a_late_submit_is_not_stranded(q, monkeypatch)
     monkeypatch.setattr(q, "_admit", lambda *a, **k: q._write(q.paths.jobs / "late.json", {**_job(901, "l", "late", 5, prio=1), "id": "late"}) or None)
     monkeypatch.setattr(q, "_m3_owner_idle", lambda: False)
     ends = []
-    monkeypatch.setattr(q, "_wake_wait", lambda t, s: (ends.append(1), (_ for _ in ()).throw(_Stop()) if len(ends) > 2 else s)[1])
-    with pytest.raises(_Stop):  # the daemon did not return at the first idle check: it saw the late pending job
+    monkeypatch.setattr(q, "_wake_wait", lambda t, s: (ends.append(1), (_ for _ in ()).throw(_StopError()) if len(ends) > 2 else s)[1])
+    with pytest.raises(_StopError):  # the daemon did not return at the first idle check: it saw the late pending job
         q.daemon()
     assert len(ends) >= 1
 

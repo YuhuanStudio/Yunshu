@@ -842,7 +842,7 @@ def cmd_ab_wait(a) -> int:
             if child.poll() is None:
                 time.sleep(10)  # our relaunched chunk is alive: never start a second process on the same run dir
                 continue
-            if child.returncode not in (0, abrun.ChunkPause.exit_code) and not v.exists():
+            if child.returncode not in (0, abrun.ChunkPauseError.exit_code) and not v.exists():
                 print(f"yunshu-verify ab-wait: the resumed chunk died (rc {child.returncode}) without a verdict; see {d / 'ab.log'}")
                 return 2
             child = None  # it ended: a verdict, or another chunk pause (the state says which)

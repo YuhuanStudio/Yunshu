@@ -346,11 +346,7 @@ def test_new_features_work_on_the_real_traffic_paths():
 # (scripts/dev/path_matrix_evidence.py rebuilds the field). An engaged cell without `run` must be listed here with the reason it has none;
 # the list may only shrink, and a NEW engaged cell without evidence fails.
 UNPROVEN_ENGAGED = frozenset(
-    """
-ple_ssd_rows@generic qwen4_fused_hc@generic sdpa_chunk_pre_nax@generic pil_channels_last@generic
-qwen4_gdn_fused@generic
-wired_limit_generation@batch generation_suppress_default@batch generation_suppress_default@generic grammar_dead_end_isolation@batch grammar_dead_end_isolation@generic
-""".split()
+    ["ple_ssd_rows@generic", "qwen4_fused_hc@generic", "sdpa_chunk_pre_nax@generic", "pil_channels_last@generic", "qwen4_gdn_fused@generic", "wired_limit_generation@batch", "generation_suppress_default@batch", "generation_suppress_default@generic", "grammar_dead_end_isolation@batch", "grammar_dead_end_isolation@generic"]
 )
 # pil_channels_last@generic (modm13): the installed mlx-vlm (>= 0.7.9) fixes PIL layout itself, so the wrapped helper is never reached
 # with a PIL image and no real run can raise the counter (job 1125-091217: +0 on gemma-4-e4b); the unit test covers the old-pin patch.

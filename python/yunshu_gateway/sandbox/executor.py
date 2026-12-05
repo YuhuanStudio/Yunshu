@@ -41,9 +41,9 @@ INSTALL_HINT = (
 
 def _refusal(name: str, size: int, err: Exception) -> dict:
     """What the result says about an output file the Files store did not take."""
-    from ..files_store import StoreFull
+    from ..files_store import StoreFullError
 
-    if isinstance(err, StoreFull):
+    if isinstance(err, StoreFullError):
         return {"filename": name, "bytes": size, "reason": err.reason, "needed_bytes": err.needed_bytes}
     return {"filename": name, "bytes": size, "reason": str(err), "needed_bytes": 0}
 

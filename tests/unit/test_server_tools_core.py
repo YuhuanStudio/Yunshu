@@ -572,7 +572,6 @@ async def test_a_tool_call_past_its_deadline_ends_with_a_typed_error(monkeypatch
 
 async def test_a_tools_own_timeout_is_not_labelled_a_deadline(monkeypatch):
     """A TimeoutError raised inside the tool (its own wait_for / DNS) is reported as that error, not as our backstop."""
-    import asyncio
 
     monkeypatch.setenv("YUNSHU_SERVER_TOOL_DEADLINE", "30")
 

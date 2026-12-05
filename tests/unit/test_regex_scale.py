@@ -7,6 +7,7 @@ compare the new code with the old patterns, copied here, on random strings built
 
 from __future__ import annotations
 
+import contextlib
 import random
 import re
 import time
@@ -70,10 +71,8 @@ def test_deepseek_fence_is_linear_in_the_body_whitespace():
     call = "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>f\n```json\n{body}<｜tool▁call▁end｜>"
 
     def parse(text):
-        try:
+        with contextlib.suppress(ValueError):
             tf._parse_deepseek(text, None)
-        except ValueError:
-            pass
 
     _grows_linearly(parse, lambda n: call.format(body="{" + " " * n + "}"), 400)
 

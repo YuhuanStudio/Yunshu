@@ -103,7 +103,7 @@ def _decoder_patch(monkeypatch, prompt):
 
 def _code_prompt(braces: int) -> str:
     # a template that does not render tools as JSON: every '{' is code, not a definition
-    return "".join("def f%d(): { x: %d }\n" % (i, i) for i in range(braces))
+    return "".join(f"def f{i}(): {{ x: {i} }}\n" for i in range(braces))
 
 
 @pytest.mark.parametrize("tools", [5, 20])

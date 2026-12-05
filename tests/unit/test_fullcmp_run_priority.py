@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -40,10 +41,9 @@ def test_the_priority_option_sets_the_priority_of_every_submitted_job(
     monkeypatch.setattr(fr, "refuse_real_queue", lambda env: None)
     m = tmp_path / "m.jsonl"
     m.write_text("")
-    try:
+    # an empty manifest may stop later; the priority is set before planning
+    with contextlib.suppress(Exception):
         fr.main(
             ["--batch", "B1", "--manifest", str(m), "--dry-run", "--priority", "-1"]
         )
-    except Exception:  # noqa: BLE001  an empty manifest may stop later; the priority is set before planning
-        pass
     assert fr.PRIORITY == "-1"

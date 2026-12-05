@@ -1021,7 +1021,7 @@ class LoadMixin:
         profile = self._chat_profile()
         if open_id is None and profile.reasoning_open and profile.reasoning_close:
             o, c = _single(profile.reasoning_open), _single(profile.reasoning_close)
-            if o is not None and c is not None and "<think>" != profile.reasoning_open:
+            if o is not None and c is not None and profile.reasoning_open != "<think>":
                 self._reasoning_channel_ids = (o, c)
                 self._reasoning_channel_names = (
                     profile.reasoning_open,

@@ -70,6 +70,6 @@ def test_report_which_accumulation_equals_the_stock_combine():
         for name, got in zip(names, outs, strict=True):
             bad[name] += int((got != want).sum().item())
     print(
-        "COMBINE-ORDER mismatches of %d: " % total
+        f"COMBINE-ORDER mismatches of {total}: "
         + " ".join(f"{k}:{v}" for k, v in bad.items())
     )

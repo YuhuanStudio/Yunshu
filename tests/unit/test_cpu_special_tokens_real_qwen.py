@@ -14,8 +14,8 @@ import pytest
 pytest.importorskip("transformers")
 pytest.importorskip("gguf")
 
-from tests.support.cpu_models import build_tokenizer, qwen_vocab_gguf, session_dir
 from tests.support.control_token_injection_support import _vlm
+from tests.support.cpu_models import build_tokenizer, qwen_vocab_gguf, session_dir
 from yunshu_engine import special_tokens
 
 pytestmark = [

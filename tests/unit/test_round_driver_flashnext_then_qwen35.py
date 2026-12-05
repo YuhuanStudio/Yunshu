@@ -24,8 +24,8 @@ from tests.support.round_driver_apc_support import (  # noqa: E402
     a_prompt_without_media_tokens_skips_the_media_scans as _apc_hit_equals_cold,  # noqa: F401
 )
 from tests.support.round_driver_apc_support import tiny  # noqa: E402,F401
-from tests.support.round_driver_flashnext_support import CHUNK, PROMPTS, make_tiny  # noqa: E402
 from tests.support.round_driver_flashnext_dflash_support import make_dflash  # noqa: E402
+from tests.support.round_driver_flashnext_support import CHUNK, PROMPTS, make_tiny  # noqa: E402
 from yunshu_engine.kernels import gpu_probe  # noqa: E402
 from yunshu_engine.kernels.tensorfold import lane_qmm  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402

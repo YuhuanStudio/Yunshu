@@ -10,8 +10,8 @@ import random
 
 import pytest
 
-from tests.support.driver_runner import driver_runner  # noqa: E402
 from tests.support.apc_manager_e2e_support import _processor, _run, model  # noqa: F401,F811
+from tests.support.driver_runner import driver_runner  # noqa: E402
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
 
 IM_START, USER = 900, 901

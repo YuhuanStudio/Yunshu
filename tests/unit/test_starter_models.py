@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from typer.testing import CliRunner
 
-from yunshu_cli import starters
 from yunshu_cli import model as model_cli
+from yunshu_cli import starters
 
 SUPPORT = (Path(__file__).resolve().parents[2] / "docs/guides/MODEL_SUPPORT.md").read_text()
 

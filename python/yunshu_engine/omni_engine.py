@@ -519,6 +519,7 @@ class OmniEngine:
     ) -> str:
         """The words spoken in ``audio_path``, from the Thinker that already hears audio (a driver row, no speech tap, no Talker)."""
         import mlx.core as mx
+
         from .mlx_executor import generation_stream
 
         await self.aload()
@@ -569,9 +570,9 @@ class OmniEngine:
     ):
         """The Thinker as a round-driver row, then the Talker + code2wav on the MLX thread (``omni_talker``)."""
         import mlx.core as mx
-        from .mlx_executor import generation_stream
 
         from . import engagement
+        from .mlx_executor import generation_stream
         from .omni_talker import scatter_hidden, talker_audio_stream, thinker_ids
 
         loop = asyncio.get_running_loop()

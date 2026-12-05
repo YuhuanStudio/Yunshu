@@ -88,9 +88,8 @@ def test_an_interrupted_job_runs_again_and_state_is_per_tree(tmp_path):
 
 
 def test_cli_dry_run_prints_the_plan_and_runs_nothing(capsys, monkeypatch):
-    from yunshu_verify import cli_parser, release as rel
-
-    from yunshu_verify import queue
+    from yunshu_verify import cli_parser, queue
+    from yunshu_verify import release as rel
 
     monkeypatch.setattr(queue, "_load_estimate", lambda e, d: 60.0)  # no checkpoint needed on the machine
     monkeypatch.setattr(queue, "mem_gb", lambda e, d, long=False, rung=0: 30.0)

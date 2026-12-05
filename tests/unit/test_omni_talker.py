@@ -483,6 +483,6 @@ def test_per_frame_talker_yields_between_chunks_and_keeps_the_audio():
     assert all(x is not None for x in plain)
     audio = [x for x in framed if x is not None]
     assert len(audio) == len(plain) and all(
-        np.array_equal(np.array(a), np.array(b)) for a, b in zip(audio, plain)
+        np.array_equal(np.array(a), np.array(b)) for a, b in zip(audio, plain, strict=False)
     )
     assert any(x is None for x in framed) and len(framed) > len(plain)

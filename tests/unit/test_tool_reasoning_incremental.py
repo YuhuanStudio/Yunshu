@@ -14,7 +14,7 @@ def _chat_stream(n):
         return b"data: " + json.dumps({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}).encode() + b"\n\n"
 
     yield ev({"reasoning_content": "think ", "tool_calls": [{"index": 0, "id": "c1", "function": {"name": "f", "arguments": ""}}]})
-    for i in range(n):
+    for _i in range(n):
         yield ev({"tool_calls": [{"index": 0, "function": {"arguments": "1"}}]})
     yield ev({}, "tool_calls")
     yield b"data: [DONE]\n\n"

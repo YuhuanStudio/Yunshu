@@ -93,7 +93,7 @@ class GatewayError(Exception):
         self.connect = connect
 
 
-def _detail(resp: "httpx.Response") -> str:
+def _detail(resp: httpx.Response) -> str:
     try:
         body = resp.json()
     except ValueError:
@@ -114,7 +114,7 @@ class Gateway:
 
     def send(
         self, method: str, path: str, *, timeout: float | None = None, **kw: Any
-    ) -> "httpx.Response":
+    ) -> httpx.Response:
         """The raw response of a 2xx answer; GatewayError for an unreachable gateway or any status >= 300.
 
         ``kw`` is what httpx takes for that verb (``json``, ``files``, ``data``)."""

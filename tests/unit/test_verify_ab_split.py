@@ -11,7 +11,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from tests.support.verify_ab_support import repo  # noqa: F401,E402
 from yunshu_verify import abrun, cli_ab  # noqa: E402
 
 
