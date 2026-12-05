@@ -41,9 +41,24 @@ SERVER_PORTS: set[int] = (
     set()
 )  # ports a `yunshu serve` process itself listens on (last refresh)
 
+# Set in the environment of every gpuq job (scripts/dev/gpuq.py). An engine started by a job is a
+# timing subject: the console must not probe, poll or follow it (a /v1/yunshu poll during decode
+# moved a measured row by 24%, 2026-12-05). Discovery reads it from the engine process itself.
+GPUQ_JOB_ENV = "GPUQ_JOB_ID"
+
+
+def _is_gpuq_job(proc) -> bool:
+    """True when the process runs under a gpuq job, or when its environment cannot be read: an
+    engine the console cannot inspect is skipped rather than polled (fails closed)."""
+    try:
+        return GPUQ_JOB_ENV in proc.environ()
+    except Exception:  # psutil.Error, OSError, or a platform without environ()
+        return True
+
 
 def listeners() -> list[tuple[int, int, str]]:
-    """(port, pid, command line) of every TCP socket the current user's processes listen on."""
+    """(port, pid, command line) of every TCP socket the current user's processes listen on,
+    except sockets of gpuq job processes (see ``GPUQ_JOB_ENV``)."""
     import os
 
     import psutil
@@ -60,6 +75,8 @@ def listeners() -> list[tuple[int, int, str]]:
                 if c.status == psutil.CONN_LISTEN and c.laddr
             ]
             if not ports:
+                continue
+            if _is_gpuq_job(proc):
                 continue
             command = " ".join(proc.cmdline())
         except (psutil.Error, OSError):

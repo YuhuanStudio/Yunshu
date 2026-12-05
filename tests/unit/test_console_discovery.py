@@ -455,3 +455,51 @@ def test_listeners_sees_a_real_listening_socket():
         sock.listen()
         port = sock.getsockname()[1]
         assert port in disc.listening_ports()
+
+
+def test_listeners_skip_gpuq_job_engines_and_unreadable_processes(monkeypatch):
+    """A gpuq job's engine (GPUQ_JOB_ID in its environment) is never a candidate, so the console does
+    not probe, poll or follow it; an engine whose environment cannot be read is skipped too (fail closed)."""
+    import os
+    import types
+
+    import psutil
+
+    from yunshu_console import discovery as disc
+
+    class FakeProc:
+        def __init__(self, pid, port, env=None, env_error=None):
+            self.pid, self.port, self.env, self.env_error = (
+                pid,
+                port,
+                env or {},
+                env_error,
+            )
+
+        def uids(self):
+            return types.SimpleNamespace(real=os.getuid())
+
+        def net_connections(self, kind):
+            return [
+                types.SimpleNamespace(
+                    status=psutil.CONN_LISTEN,
+                    laddr=types.SimpleNamespace(port=self.port),
+                )
+            ]
+
+        def cmdline(self):
+            return ["/x/bin/yunshu", "serve", "--port", str(self.port)]
+
+        def environ(self):
+            if self.env_error is not None:
+                raise self.env_error
+            return self.env
+
+    procs = [
+        FakeProc(1, 18990, env={"GPUQ_JOB_ID": "1205-131852-00-patchab"}),
+        FakeProc(2, 8000, env={"HOME": "/Users/x"}),
+        FakeProc(3, 18991, env_error=psutil.AccessDenied(3)),
+    ]
+    monkeypatch.setattr(psutil, "process_iter", lambda: procs)
+    assert [port for port, _, _ in disc.listeners()] == [8000]
+    assert disc.listening_ports() == [8000]
