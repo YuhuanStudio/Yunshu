@@ -56,8 +56,9 @@ FAMILY_OWNED: dict[str, str] = {
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/upstream_fixes.py": (
-        20,
-        "PATCH: five mlx-vlm text classes (gemma3, qwen3_next, kimi_linear, lfm2_moe, minicpm3) patched to the text-library arithmetic; the file exists to name them",
+        29,
+        "PATCH: five mlx-vlm text classes (gemma3, qwen3_next, kimi_linear, lfm2_moe, minicpm3) patched to the text-library arithmetic, "
+        "plus the gemma4 processor's dropped video placeholder (12-06); the file exists to name them",
     ),
 }
 
