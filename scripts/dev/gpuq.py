@@ -69,6 +69,7 @@ import gpuq_preflight  # noqa: E402
 import gpuq_process  # noqa: E402,F401
 import gpuq_views  # noqa: E402,F401
 from gpuq_contention import (  # noqa: E402
+    CPU_TICK_S,
     ENV,
     MAX_POLL_GAP_S,
     ContentionMonitor,
@@ -548,7 +549,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     last_size, last_growth = -1, clock.now()
     while rc is None:
         try:
-            rc = proc.wait(timeout=min(POLL_S, gate.poll_s) if gate.enabled else POLL_S)
+            rc = proc.wait(timeout=min(POLL_S, CPU_TICK_S, gate.poll_s) if gate.enabled else min(POLL_S, CPU_TICK_S))
         except subprocess.TimeoutExpired:
             now = clock.now()
             if gate.enabled:
@@ -777,7 +778,7 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
             # Same escalation as _run_one: a job that ignores SIGINT must not hold the lane.
             sigint_at = now + 10**9
             _signal_tree(pid, signal.SIGKILL)
-        time.sleep(min(POLL_S, gate.poll_s) if gate.enabled else POLL_S)
+        time.sleep(min(POLL_S, CPU_TICK_S, gate.poll_s) if gate.enabled else min(POLL_S, CPU_TICK_S))
     rc_file = paths.logs / f"{job['id']}.rc"
     try:
         rc = int(rc_file.read_text().strip())

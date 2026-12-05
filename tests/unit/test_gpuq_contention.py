@@ -161,6 +161,9 @@ def test_submit_quiet_cli_and_configuration(q, monkeypatch, capsys):
         sample_s=30,
         foreign_model_cpu_pct=15,
         swap_mb=64,
+        foreign_mean_pct=150.0,
+        proc_pct=100.0,
+        proc_window_s=10.0,
     )
 
 
@@ -1208,3 +1211,151 @@ def test_a_niced_burner_makes_a_timing_job_contended_and_is_recorded(q, monkeypa
     # a status line's worth of niced work is recorded, not contention
     light = _feed(q, [100] * 120, 100, niced=40.0)
     assert not light.get("contended") and light["niced_cpu_max_pct"] == 40.0
+
+
+def _noise_snap(procs):
+    """ps rows for the sampler: procs maps pid -> (command name, cumulative CPU seconds)."""
+    return "".join(
+        f"{pid} 1 {pid} 0 0 {int(sec // 60)}:{sec % 60:05.2f} {name}\n"
+        for pid, (name, sec) in procs.items()
+    )
+
+
+def _noise_run(q, monkeypatch, series, job, start=100.0):
+    """Drive a monitor one tick per second. series: list of {pid: (name, cumulative CPU s)}; pid 10 is the job."""
+    h = helper()
+    snaps = [_noise_snap({10: ("python", 0.0), **tick}) for tick in series]
+    _fake_ps(monkeypatch, h, snaps, {})
+    path = q.paths.jobs / (job["id"] + ".json")
+    q._write(path, job)
+    m = h.ContentionMonitor(job, path, q.paths.logs, q._write, q._read)
+    for k in range(len(series)):
+        m.record("poll", now=start + k)
+    return m
+
+
+def _cum(pct, n):
+    """Cumulative CPU seconds of a process running at pct percent of one core for n one-second ticks."""
+    return [round(pct / 100 * (k + 1), 3) for k in range(n)]
+
+
+def test_sampler_window_average_needs_a_full_window(monkeypatch, q):
+    h = helper()
+    snaps = [_noise_snap({10: ("python", 0.0), 40: ("bfs", s)}) for s in _cum(150, 12)]
+    _fake_ps(monkeypatch, h, snaps, {})
+    sampler = h.CpuSampler(window_s=10.0)
+    rows = [sampler.sample(pid=10, now=100.0 + k) for k in range(12)]
+    assert all(
+        not r["proc_avg"] for r in rows[:10]
+    )  # the first full window closes at +10 s
+    assert rows[10]["proc_avg"][0]["name"] == "bfs"
+    assert rows[10]["proc_avg"][0]["avg_pct"] == pytest.approx(150, abs=1)
+    assert rows[11]["by_name"] == {"bfs": 150.0}
+
+
+def test_one_spike_is_not_a_sustained_process(q, monkeypatch):
+    # 10 quiet ticks, one 300% tick, then quiet: the 10 s window averages 30%, below proc_pct
+    series = [{40: ("bfs", 0.0 if k < 10 else 3.0)} for k in range(25)]
+    job = dict(
+        id="spike",
+        pid=10,
+        quiet=True,
+        env={},
+        started=100.0,
+        contention_config={"threshold_pct": 1000},
+    )
+    m = _noise_run(q, monkeypatch, series, job)
+    assert not job.get("contended"), job.get("contention_reasons")
+    assert m.job["cpu_summary"]["offenders"][0]["name"] == "bfs"
+
+
+def test_sustained_foreign_process_latches_and_names_it(q, monkeypatch):
+    series = [{40: ("bfs", s)} for s in _cum(150, 25)]
+    job = dict(
+        id="proc",
+        pid=10,
+        quiet=True,
+        env={},
+        started=100.0,
+        contention_config={"threshold_pct": 1000},
+    )
+    m = _noise_run(q, monkeypatch, series, job)
+    assert job["contended"]
+    assert any(
+        r.startswith("foreign_process_sustained bfs pid 40")
+        for r in job["contention_reasons"]
+    )
+    assert job["cpu_summary"]["offenders"][0]["name"] == "bfs"
+    assert job["cpu_summary"]["ticks"] == 25
+    lines = (q.paths.logs / "proc.cpu.jsonl").read_text().splitlines()
+    assert (
+        len(lines) == 25 and '"bfs"' in lines[-1]
+    )  # every tick is traced, not 30 s samples
+    assert len(job["cpu_samples"]) == 1  # the periodic list keeps its sample_s cadence
+    # the verify tool reads the latched flag as a contended timing job (INCONCLUSIVE timing)
+    from yunshu_verify.gpuq import Job
+    from yunshu_verify.queue import judge_timing
+
+    assert Job(job).contended is True
+    assert judge_timing({"cell": "PASS"}, {"cell"}, Job(job).contended) == {
+        "cell": "INCONCLUSIVE"
+    }
+    assert "foreign CPU" in m.summary() and "bfs" in m.summary()
+
+
+def test_run_mean_over_150_latches_without_any_single_process(q, monkeypatch):
+    # three processes at 97% each: the run mean is 291% (a 290% foreign run) and no process passes 100%
+    series = [{41: ("a", s), 42: ("b", s), 43: ("c", s)} for s in _cum(97, 70)]
+    job = dict(
+        id="mean",
+        pid=10,
+        quiet=True,
+        env={},
+        started=100.0,
+        contention_config={"threshold_pct": 1000},
+    )
+    _noise_run(q, monkeypatch, series, job)
+    assert job["contended"]
+    assert [r.split()[0] for r in job["contention_reasons"]] == [
+        "foreign_cpu_sustained"
+    ]
+    # the first tick has no CPU history (0%), so the mean over 70 ticks is 291 * 69 / 70
+    assert job["cpu_summary"]["mean_foreign_pct"] == pytest.approx(291 * 69 / 70, abs=1)
+
+
+def test_quiet_run_and_non_timing_job_do_not_latch(q, monkeypatch):
+    quiet = [{40: ("bfs", s)} for s in _cum(20, 30)]
+    job = dict(id="quiet", pid=10, quiet=True, env={}, started=100.0)
+    _noise_run(q, monkeypatch, quiet, job)
+    assert not job.get("contended")
+    busy = [{40: ("bfs", s)} for s in _cum(150, 25)]
+    plain = dict(
+        id="plain",
+        pid=10,
+        quiet=False,
+        env={},
+        started=100.0,
+        contention_config={"threshold_pct": 1000},
+    )
+    _noise_run(q, monkeypatch, busy, plain)
+    assert not plain.get(
+        "contended"
+    )  # the sustained rules are for timing (--quiet) jobs only
+
+
+def test_steady_pre_start_load_is_baseline_not_run_mean_load(q, monkeypatch):
+    # 250% in three steady processes from before the start (admission saw it): each stays under
+    # proc_pct, and the run-mean rule judges the excess over the 225% cap (25%), not the raw 250%
+    series = [{41: ("u1", s), 42: ("u2", s), 43: ("u3", s)} for s in _cum(83.3, 70)]
+    job = dict(
+        id="steady",
+        pid=10,
+        quiet=True,
+        env={},
+        started=100.0,
+        contention_config={"threshold_pct": 1000},
+    )
+    job["cpu_admission_sample"] = dict(foreign_cpu_pct=250.0, time=100.0)
+    _noise_run(q, monkeypatch, series, job)
+    assert not job.get("contended"), job.get("contention_reasons")
+    assert job["foreign_cpu_baseline_pct"] == 225

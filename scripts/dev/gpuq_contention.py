@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 from gpuq_swap import host_available_bytes, memory_verdict, process_memory
@@ -29,6 +30,14 @@ from yunshu_verify.psrun import ps_run, ps_stdout  # noqa: E402
 
 MAX_POLL_GAP_S = 5.0
 STALE_FLAG_S = 10.0
+# Foreign CPU is sampled every CPU_TICK_S for the whole job (one ps snapshot per tick); the swap and
+# footprint reads cost far more, so they run at MEM_POLL_S. Every tick lands one compact row in
+# <job>.cpu.jsonl; the job JSON keeps the periodic samples (sample_s) and a summary.
+CPU_TICK_S = 1.0
+MEM_POLL_S = 2.0
+# The run-mean rule waits one minute of 1 Hz ticks before it may latch: a job's first minute carries
+# its start-up load (model load, compile), which made the mean look sustained at tick 10 in the GLM fixture.
+MEAN_MIN_TICKS = 60
 
 # Foreign CPU (percent of one core) at which a timing run counts as contended: only a
 # machine that is nearly saturated, 90% of all cores (1620% on an 18-core M5 Max). Lower
@@ -49,6 +58,14 @@ DEFAULTS = dict(
     max_wait_s=300.0,
     sample_s=30.0,
     foreign_model_cpu_pct=15.0,
+    # Timing (--quiet) runs only. A run whose mean foreign CPU above the pre-start baseline exceeds
+    # foreign_mean_pct is contended; so is any one foreign process whose CPU averages above proc_pct
+    # over a trailing window of proc_window_s or longer. (2026-12-05 study: a 290% foreign mean and one
+    # bfs at 65-352% cost a decode row 24% with contended=False.) The baseline keeps the GLM-5.3 rerun
+    # fixture clean: its raw mean is 161% but 17% above its 225% capped admission baseline.
+    foreign_mean_pct=150.0,
+    proc_pct=100.0,
+    proc_window_s=10.0,
     swap_mb=64.0,
     host_swap_mb=1073.741824,  # 1 GiB, decimal MB like the existing job JSON
     memory_floor_mb=4096.0,  # 4 GB free+inactive; independent of old swap stock
@@ -60,6 +77,9 @@ ENV = dict(
     max_wait_s="GPUQ_QUIET_MAX_WAIT_S",
     sample_s="GPUQ_CPU_SAMPLE_S",
     foreign_model_cpu_pct="GPUQ_FOREIGN_MODEL_CPU",
+    foreign_mean_pct="GPUQ_FOREIGN_MEAN_PCT",
+    proc_pct="GPUQ_PROC_PCT",
+    proc_window_s="GPUQ_PROC_WINDOW_S",
     swap_mb="GPUQ_SWAP_MB",
     host_swap_mb="GPUQ_HOST_SWAP_MB",
     memory_floor_mb="GPUQ_MEMORY_FLOOR_MB",
@@ -143,7 +163,11 @@ def contention_config(job=None):
     cfg = {k: float(env.get(ENV[k], v)) for k, v in DEFAULTS.items()}
     cfg.update(job.get("contention_config", {}))
     for k, v in cfg.items():
-        if not math.isfinite(v) or v < 0 or (k == "sample_s" and v == 0):
+        if (
+            not math.isfinite(v)
+            or v < 0
+            or (k in ("sample_s", "proc_window_s") and v == 0)
+        ):
             raise ValueError(f"invalid CPU contention setting: {k}")
     return cfg
 
@@ -197,11 +221,13 @@ def job_lock(path):
 
 
 class CpuSampler:
-    def __init__(self, env=None):
+    def __init__(self, env=None, window_s=10.0):
         self.previous = {}
         self.previous_time = None
         self.owned = set()
         self.env = env
+        self.window_s = window_s
+        self.history = {}  # foreign pid -> deque of (time, cumulative CPU seconds), trimmed to the window
 
     def sample(self, pid=None, now=None):
         now = time.time() if now is None else now
@@ -216,6 +242,8 @@ class CpuSampler:
             load_5m=None,
             top_cpu=[],
             foreign_models=[],
+            proc_avg=[],
+            by_name={},
         )
         with contextlib.suppress(OSError):
             row["load_1m"], row["load_5m"], _ = os.getloadavg()
@@ -259,17 +287,47 @@ class CpuSampler:
                     pct = seconds * 100 / dt
                 pcts[p] = pct
                 if p not in self.owned and p != os.getpid():
-                    (consumers if nice < 10 else niced_consumers).append(dict(pid=p, name=name, cpu_pct=round(pct, 2)))
+                    (consumers if nice < 10 else niced_consumers).append(
+                        dict(pid=p, name=name, cpu_pct=round(pct, 2))
+                    )
             row["foreign_cpu_pct"] = round(sum(p["cpu_pct"] for p in consumers), 2)
             row["top_cpu"] = sorted(consumers, key=lambda p: -p["cpu_pct"])[:8]
             row["niced_cpu_pct"] = round(sum(p["cpu_pct"] for p in niced_consumers), 2)
             row["top_niced"] = sorted(niced_consumers, key=lambda p: -p["cpu_pct"])[:5]
             row["foreign_models"] = self._foreign_models(processes, pcts)
+            row["proc_avg"] = self._window_averages(consumers, processes, now)
+            by_name = {}
+            for c in consumers:
+                by_name[c["name"]] = round(
+                    by_name.get(c["name"], 0.0) + c["cpu_pct"], 2
+                )
+            row["by_name"] = by_name
             self.previous = {p: v[3] for p, v in processes.items()}
             self.previous_time = now
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             row["error"] = f"{type(e).__name__}: {e}"
         return row
+
+    def _window_averages(self, consumers, processes, now):
+        """Top foreign processes by their CPU averaged over the trailing ``window_s`` (cumulative ps
+        CPU-time deltas, so a 1 s spike does not count as a 10 s average). A process needs a window
+        of at least ``window_s`` of observed history before it has an average."""
+        kept = {}
+        averages = []
+        for c in consumers:
+            pid = c["pid"]
+            seconds = processes[pid][3]
+            hist = self.history.get(pid) or deque()
+            hist.append((now, seconds))
+            while len(hist) >= 2 and now - hist[1][0] >= self.window_s:
+                hist.popleft()
+            kept[pid] = hist
+            t0, s0 = hist[0]
+            if now - t0 >= self.window_s:
+                avg = max(0.0, seconds - s0) * 100 / (now - t0)
+                averages.append(dict(pid=pid, name=c["name"], avg_pct=round(avg, 2)))
+        self.history = kept  # exited processes drop out here
+        return sorted(averages, key=lambda a: -a["avg_pct"])[:3]
 
     def _foreign_models(self, processes, pcts):
         try:
@@ -424,7 +482,14 @@ class ContentionMonitor:
         self.job, self.path, self.write, self.read = job, path, write, read
         self.flag = logs / (job["id"] + ".contention.json")
         self.cfg = contention_config(job)
-        self.sampler = CpuSampler(env=job.get("env"))
+        self.sampler = CpuSampler(
+            env=job.get("env"), window_s=self.cfg["proc_window_s"]
+        )
+        self.trace = logs / (job["id"] + ".cpu.jsonl")
+        self.name_sum = dict(job.get("cpu_name_sum_pct", {}))
+        self.name_max = dict(job.get("cpu_name_max_pct", {}))
+        self.last_mem = None
+        self.excess_sum = float(job.get("foreign_excess_run_sum_pct", 0.0))
         self.models = {m["pid"]: m for m in job.get("foreign_model_processes", [])}
         self.samples = list(job.get("cpu_samples", []))
         self.events = list(job.get("contention_events", []))
@@ -449,26 +514,42 @@ class ContentionMonitor:
         the polls whose excess is at or above ``measure_pct`` cover at least ``SUSTAINED_FRAC`` of the elapsed window, or the mean excess stays at or above
         ``SUSTAINED_MEAN`` x ``measure_pct``. The peak stays a note (``foreign_cpu_max_pct``); the instantaneous saturation bound still applies."""
         measure = self.cfg.get("measure_pct", self.cfg["threshold_pct"])
-        if self.job.get("foreign_cpu_baseline_pct") is None:
-            adm = (self.job.get("cpu_admission_sample") or {}).get("foreign_cpu_pct")
-            self.job["foreign_cpu_baseline_pct"] = min(adm if adm is not None else 0.0, measure / 2)
-        base = self.job["foreign_cpu_baseline_pct"]
-        dt = max(0.0, row["time"] - row["since"]) if row.get("since") is not None and row.get("time") is not None else 0.0
+        base = self._baseline()
+        dt = (
+            max(0.0, row["time"] - row["since"])
+            if row.get("since") is not None and row.get("time") is not None
+            else 0.0
+        )
         excess = max(0.0, cpu - base)
-        self.job["foreign_cpu_excess_sum_pct"] = self.job.get("foreign_cpu_excess_sum_pct", 0.0) + excess
+        self.job["foreign_cpu_excess_sum_pct"] = (
+            self.job.get("foreign_cpu_excess_sum_pct", 0.0) + excess
+        )
         if excess >= measure:
-            self.job["foreign_cpu_above_s"] = self.job.get("foreign_cpu_above_s", 0.0) + dt
+            self.job["foreign_cpu_above_s"] = (
+                self.job.get("foreign_cpu_above_s", 0.0) + dt
+            )
         elapsed = now - float(self.job.get("started") or now)
         n = max(1, self.count)
         mean_excess = self.job["foreign_cpu_excess_sum_pct"] / n
         above = self.job.get("foreign_cpu_above_s", 0.0)
-        if elapsed >= SUSTAINED_MIN_S and (above >= SUSTAINED_FRAC * elapsed or (elapsed >= SUSTAINED_MEAN_MIN_S and mean_excess >= SUSTAINED_MEAN * measure)):
+        if elapsed >= SUSTAINED_MIN_S and (
+            above >= SUSTAINED_FRAC * elapsed
+            or (
+                elapsed >= SUSTAINED_MEAN_MIN_S
+                and mean_excess >= SUSTAINED_MEAN * measure
+            )
+        ):
             self.job["contended"] = True
             reasons = self.job.setdefault("contention_reasons", [])
             if "foreign_cpu_sustained" not in reasons:
                 reasons.append("foreign_cpu_sustained")
-            if self.job.get("niced_cpu_max_pct", 0.0) >= measure and "niced_cpu_present" not in reasons:
-                reasons.append("niced_cpu_present")  # background-QoS work (cpu-heavy) was part of it
+            if (
+                self.job.get("niced_cpu_max_pct", 0.0) >= measure
+                and "niced_cpu_present" not in reasons
+            ):
+                reasons.append(
+                    "niced_cpu_present"
+                )  # background-QoS work (cpu-heavy) was part of it
             self.events.append([row["since"], row["time"]])
 
     def record(self, phase, now=None):
@@ -479,7 +560,13 @@ class ContentionMonitor:
             # a verified quiet start with ps's historical first-sample estimate.
             row.update(self.job["cpu_admission_sample"])
         row["phase"] = phase
-        self._check_swap(phase, row["since"], now)
+        if (
+            phase != "poll"
+            or self.last_mem is None
+            or now - self.last_mem >= MEM_POLL_S
+        ):
+            self._check_swap(phase, row["since"], now)
+            self.last_mem = now
         cpu = row["foreign_cpu_pct"]
         if cpu is not None:
             self.count += 1
@@ -487,9 +574,21 @@ class ContentionMonitor:
             self.maximum = max(self.maximum, cpu)
         niced = row.get("niced_cpu_pct") or 0.0
         self.job["niced_cpu_sum_pct"] = self.job.get("niced_cpu_sum_pct", 0.0) + niced
-        self.job["niced_cpu_max_pct"] = max(self.job.get("niced_cpu_max_pct", 0.0), niced)
-        if requires_quiet(self.job) and cpu is not None and cpu < self.cfg["threshold_pct"]:
-            self._sustained(row, cpu + niced, now)  # a timed job feels niced CPU too (the admission baseline stays the un-niced foreign load)
+        self.job["niced_cpu_max_pct"] = max(
+            self.job.get("niced_cpu_max_pct", 0.0), niced
+        )
+        if (
+            requires_quiet(self.job)
+            and cpu is not None
+            and cpu < self.cfg["threshold_pct"]
+        ):
+            self._sustained(
+                row, cpu + niced, now
+            )  # a timed job feels niced CPU too (the admission baseline stays the un-niced foreign load)
+        if cpu is not None:
+            self._sustained_rules(row, now)
+            self._names(row)
+        self._trace(row)
         if cpu is None or cpu >= self.cfg["threshold_pct"]:
             self.job["contended"] = True
             reason = "sampling_error" if cpu is None else "foreign_cpu"
@@ -532,9 +631,15 @@ class ContentionMonitor:
             foreign_cpu_excess_sum_pct=self.job.get("foreign_cpu_excess_sum_pct", 0.0),
             foreign_cpu_sample_count=self.count,
             niced_cpu_max_pct=self.job.get("niced_cpu_max_pct", 0.0),
-            niced_cpu_mean_pct=(self.job.get("niced_cpu_sum_pct", 0.0) / self.count) if self.count else None,
+            niced_cpu_mean_pct=(self.job.get("niced_cpu_sum_pct", 0.0) / self.count)
+            if self.count
+            else None,
             niced_cpu_sum_pct=self.job.get("niced_cpu_sum_pct", 0.0),
             contention_config=self.cfg,
+            cpu_summary=self._cpu_summary(),
+            foreign_excess_run_sum_pct=self.excess_sum,
+            cpu_name_sum_pct=self.name_sum,
+            cpu_name_max_pct=self.name_max,
             foreign_model_processes=list(self.models.values()),
             swapouts_start=self.job.get("swapouts_start"),
             swap_mb=self.job.get("swap_mb", 0.0),
@@ -559,6 +664,103 @@ class ContentionMonitor:
             ),
         )
         self.last_poll = now
+
+    def _baseline(self):
+        """Pre-start foreign CPU, capped at half the measure bound: a steady process present at admission
+        (a status line, a 250% user process) is the baseline, not load (see ``_sustained``)."""
+        measure = self.cfg.get("measure_pct", self.cfg["threshold_pct"])
+        if self.job.get("foreign_cpu_baseline_pct") is None:
+            adm = (self.job.get("cpu_admission_sample") or {}).get("foreign_cpu_pct")
+            self.job["foreign_cpu_baseline_pct"] = min(
+                adm if adm is not None else 0.0, measure / 2
+            )
+        return self.job["foreign_cpu_baseline_pct"]
+
+    def _sustained_rules(self, row, now):
+        """Timing runs only. Latches when the run's mean foreign CPU above the pre-start baseline exceeds
+        foreign_mean_pct, or when one foreign process averages above proc_pct over a trailing window of
+        proc_window_s (the sampler's window). The mean is taken over every tick of the run so far."""
+        if not requires_quiet(self.job):
+            return
+        cpu = row["foreign_cpu_pct"]
+        if cpu is not None:
+            self.excess_sum += max(0.0, cpu - self._baseline())
+        if (
+            self.count >= MEAN_MIN_TICKS
+            and self.excess_sum / self.count > self.cfg["foreign_mean_pct"]
+        ):
+            self._latch(
+                "foreign_cpu_sustained",
+                f"foreign_cpu_sustained mean excess {self.excess_sum / self.count:.0f}% over {self.count} ticks "
+                f"above the {self._baseline():.0f}% baseline (limit {self.cfg['foreign_mean_pct']:.0f}%)",
+                row,
+                now,
+            )
+        for a in row.get("proc_avg") or []:
+            if a["avg_pct"] > self.cfg["proc_pct"]:
+                self._latch(
+                    f"foreign_process_sustained {a['name']} pid {a['pid']}",
+                    f"foreign_process_sustained {a['name']} pid {a['pid']} averaged {a['avg_pct']:.0f}% "
+                    f"over {self.cfg['proc_window_s']:g}s (limit {self.cfg['proc_pct']:.0f}%)",
+                    row,
+                    now,
+                )
+
+    def _latch(self, prefix, text, row, now):
+        self.job["contended"] = True
+        reasons = self.job.setdefault("contention_reasons", [])
+        if not any(r.startswith(prefix) for r in reasons):
+            reasons.append(text)
+        # one interval per contended run: extend the last event while the rule keeps firing
+        since = row["since"] if row.get("since") is not None else now
+        if self.events and self.events[-1][1] >= since - MAX_POLL_GAP_S:
+            self.events[-1][1] = now
+        else:
+            self.events.append([since, now])
+
+    def _names(self, row):
+        for name, pct in (row.get("by_name") or {}).items():
+            self.name_sum[name] = self.name_sum.get(name, 0.0) + pct
+            self.name_max[name] = max(self.name_max.get(name, 0.0), pct)
+
+    def _trace(self, row):
+        """One compact line per tick in <job>.cpu.jsonl: the whole run's foreign CPU, not a 30 s sample."""
+        line = dict(
+            t=round(row["time"], 2),
+            phase=row.get("phase"),
+            fg=row.get("foreign_cpu_pct"),
+            ni=row.get("niced_cpu_pct"),
+            top=[
+                [c["name"], c["pid"], c["cpu_pct"]]
+                for c in (row.get("top_cpu") or [])[:3]
+            ],
+            avg=[
+                [a["name"], a["pid"], a["avg_pct"]]
+                for a in (row.get("proc_avg") or [])[:1]
+            ],
+        )
+        if row.get("error"):
+            line["error"] = row["error"]
+        with open(self.trace, "a") as f:
+            f.write(json.dumps(line) + "\n")
+
+    def _cpu_summary(self):
+        n = self.count or 1
+        top = sorted(self.name_sum, key=lambda k: -self.name_sum[k])[:5]
+        return dict(
+            ticks=self.count,
+            mean_foreign_pct=round(self.total / self.count, 1) if self.count else None,
+            max_foreign_pct=round(self.maximum, 1),
+            offenders=[
+                dict(
+                    name=k,
+                    mean_pct=round(self.name_sum[k] / n, 1),
+                    max_pct=round(self.name_max[k], 1),
+                )
+                for k in top
+            ],
+            trace=self.trace.name,
+        )
 
     def _check_swap(self, phase, since, now):
         cur = swapout_bytes()
@@ -630,9 +832,7 @@ class ContentionMonitor:
             self.events.append([since, now])
 
     def poll(self, now):
-        if self.last_poll is None or now - self.last_poll >= min(
-            2.0, self.cfg["sample_s"]
-        ):
+        if self.last_poll is None or now - self.last_poll >= 0.95 * CPU_TICK_S:
             self.record("poll", now)
 
     def summary(self):
@@ -645,7 +845,8 @@ class ContentionMonitor:
             f"samples={self.count} host_swap={self.job.get('swap_mb', 0.0):g}MB "
             f"job_swap={self.job.get('job_swap_mb')}MB "
             f"available_min={self.job.get('available_min_mb')}MB "
-            f"reasons={self.job.get('contention_reasons', [])}"
+            f"reasons={self.job.get('contention_reasons', [])} "
+            f"top={[o['name'] for o in self._cpu_summary()['offenders'][:3]]}"
         )
 
 
