@@ -1,3 +1,4 @@
+# Patches upstream (MIT): mlx-vlm gemma4 Gemma4Processor.apply_chat_template (Blaizzy/mlx-vlm 0.8.1; tracked in vendor.json).
 # Patches upstream (MIT): mlx-vlm hy_v4/indexer.py _partition_scores (Blaizzy/mlx-vlm 0.8.1; tracked in vendor.json).
 # Patches upstream (MIT): mlx-vlm gemma3 LanguageModel.sanitize, qwen3_next Qwen3NextGatedDeltaNet.__call__ and minicpm3
 # MiniCPM3Model.__call__ differ from the text library (mlx-lm) and from the reference models; tracked in vendor.json.
@@ -326,9 +327,46 @@ def install_indexer_topk() -> bool:
     return True
 
 
+def install_gemma4_video_placeholders() -> bool:
+    """mlx-vlm's ``Gemma4Processor.apply_chat_template`` rebuilds each message through prompt_utils, which keeps a video item only
+    when a ``video=`` source is passed; it counts sourceless ``{"type": "video"}`` parts but never uses the count. The engine renders
+    the prompt text from placeholders (the frames go to the processor separately), so every video was dropped from the prompt: the
+    model never saw it (m3sweep 12-05, omni_video_in on gemma-4-e2b: an 18-token prompt, "please provide the video"). The fix
+    passes one empty source per counted video when the call renders text only and names no videos."""
+    if "gemma4.video" in _installed:
+        return False
+    try:
+        from mlx_vlm.models.gemma4 import processing_gemma4
+    except ImportError:
+        return False
+    cls = processing_gemma4.Gemma4Processor
+    orig = cls.__dict__["apply_chat_template"]
+
+    def apply_chat_template(self, messages, **kwargs):
+        if (
+            not kwargs.get("tokenize", False)
+            and kwargs.get("videos") is None
+            and kwargs.get("video") is None
+        ):
+            _, _, sources, counts = self._extract_media_from_messages(messages)
+            if counts["videos"] and not sources:
+                kwargs["videos"] = [""] * counts["videos"]
+        return orig(self, messages, **kwargs)
+
+    _PATCHES.setattr(cls, "apply_chat_template", apply_chat_template)
+    _installed.add("gemma4.video")
+    return True
+
+
 def install_for(model_type: object) -> list[str]:
     """Install the fixes the architecture ``model_type`` needs (before its classes run)."""
     done = []
     if model_type == "hy_v4" and install_indexer_topk():
         done.append("hy_v4.indexer")
+    if (
+        isinstance(model_type, str)
+        and model_type.startswith("gemma4")
+        and install_gemma4_video_placeholders()
+    ):
+        done.append("gemma4.video")
     return done
