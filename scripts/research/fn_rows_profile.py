@@ -70,6 +70,8 @@ async def run(args) -> int:
         "ae": [],
         "prof": cProfile.Profile(),
         "toks": 0,
+        "starts": [],
+        "sleep": 0.0,
     }
     ofwd, ostep, oae = (
         fn.FlashNextBatch.forward,
@@ -81,6 +83,10 @@ async def run(args) -> int:
         if S["mode"] == "off":
             return ofwd(self, lens, tokens)
         t = time.perf_counter()
+        if S.get("sleep"):
+            time.sleep(
+                S["sleep"] / 1e3
+            )  # host-critical-path probe: extra host time per step
         out = ofwd(self, lens, tokens)
         S["fwd"].append((time.perf_counter() - t) * 1e3)
         return out
@@ -89,6 +95,7 @@ async def run(args) -> int:
         if S["mode"] == "off":
             return ostep(self)
         t = time.perf_counter()
+        S["starts"].append(t)
         if S["mode"] == "prof":
             S["prof"].enable()
         try:
@@ -149,6 +156,7 @@ async def run(args) -> int:
                 for k in ("fwd", "step", "ae"):
                     S[k].clear()
                 S["seg"].clear()
+                S["starts"].clear()
                 S["toks"] = 0
             if S["mode"] != "off":
                 S["toks"] += 1
@@ -165,6 +173,19 @@ async def run(args) -> int:
     del tok
     await go(1, "off", 0)
     for rows in args.rows:
+        for sl in args.sleep_ms:
+            S["sleep"] = sl
+            await go(rows, "time", 150)
+            st = S["starts"]
+            wall = (st[-1] - st[0]) / max(len(st) - 1, 1) * 1e3 if len(st) > 1 else 0
+            tps = S["toks"] / max(len(S["step"]), 1)
+            print(
+                f"SLEEP rows={rows} sleep_ms={sl} wall_ms_per_step={wall:.3f} "
+                f"tok_s={tps / wall * 1e3 if wall else 0:.1f} step_ms={mean(S['step']):.3f}",
+                flush=True,
+            )
+            out[f"sleep_{rows}_{sl}"] = {"wall_ms": wall, "step_ms": mean(S["step"])}
+        S["sleep"] = 0.0
         await go(rows, "time", 150)
         steps = max(len(S["step"]), 1)
         out[str(rows)] = {
@@ -202,6 +223,7 @@ def main() -> int:
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--rows", type=int, nargs="+", default=[1, 4])
     ap.add_argument("--draft", default="off")
+    ap.add_argument("--sleep-ms", type=float, nargs="*", default=[0.0, 1.0, 2.0])
     ap.add_argument("--tokens", type=int, default=400)
     ap.add_argument("--out", type=Path, required=True)
     return asyncio.run(run(ap.parse_args()))
