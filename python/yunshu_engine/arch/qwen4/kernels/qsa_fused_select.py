@@ -236,6 +236,7 @@ def select_tiled(
     complete: mx.array,
     top_k: int,
     divisor: float,
+    keys_f32: mx.array | None = None,
 ) -> mx.array:
     """``select_blocks`` of ``query @ pooled_keys^T`` (fp32, ``[B, heads, T, blocks]``) for T rows, scoring ``row_tile`` rows at a time (all rows while their scores fit ``TILE_BYTES``: short contexts pay nothing).
 
@@ -245,7 +246,9 @@ def select_tiled(
     head dimension and its selection reads only its own row), so tiles give the same picks; the tile loop bounds the scores and the
     scratch to ``TILE_BYTES``."""
     rows = int(query.shape[2])
-    keys = pooled_keys.astype(mx.float32).transpose(0, 1, 3, 2)
+    keys = (pooled_keys.astype(mx.float32) if keys_f32 is None else keys_f32).transpose(
+        0, 1, 3, 2
+    )
     tile = row_tile(int(query.shape[1]), int(keys.shape[-1]))
     if rows <= tile:
         return select_blocks(query.astype(mx.float32) @ keys, complete, top_k, divisor)
@@ -275,6 +278,23 @@ def _language() -> Any:
     if language is None:
         raise RuntimeError("the installed mlx-vlm has no Qwen4 language module")
     return language
+
+
+def _blocks_f32(cache: Any, pooled_keys: mx.array) -> mx.array | None:
+    """The fp32 copy of the pooled block keys, kept on the cache while the bf16 bank is the same array: a decode step that
+    completes no block scores the same bank again, and its cast (a copy kernel per layer per token) is the identical value
+    (derived state: any assignment of ``index_block_keys`` replaces the array, so the identity check drops it)."""
+    if cache is None or int(pooled_keys.shape[2]) == 0:
+        return None
+    held = getattr(cache, "_yunshu_blocks_f32", None)
+    if held is not None and held[0] is pooled_keys:
+        return held[1]
+    converted = pooled_keys.astype(mx.float32)
+    try:
+        cache._yunshu_blocks_f32 = (pooled_keys, converted)
+    except AttributeError:  # a cache with slots: score without keeping the copy
+        return converted
+    return converted
 
 
 # --- upstream's method, with the selection after the score matmul replaced ---
@@ -409,6 +429,7 @@ def select_from_projected(self, qk, cache, position_ids):
         complete_counts,
         self.block_topk,
         math.sqrt(self.head_dim),
+        keys_f32=_blocks_f32(cache, pooled_keys),
     )
 
     return SimpleNamespace(

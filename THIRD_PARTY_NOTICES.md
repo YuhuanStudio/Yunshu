@@ -237,6 +237,14 @@ and `row_exact_qmv.py` (Yunshu names: `gdn_prework.py`, `gdn_verify_fused.py`, `
 kernels credit mlx-serve and the mlxfast-challenge in their headers). Yunshu calls the Qwen4 fused GDN verify plan and
 deferred rollback from `python/yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py`.
 
+## oMLX QSA indexer storage — `python/yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py`
+
+The capacity-backed raw indexer key / position buffers of `QSAKVCache` (stepped growth, in-place append, `[:offset]` views,
+setters that adopt an external array, completed pooled blocks kept across a trim) are derived from `_QSAIndexerCache` in
+`omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/language.py` of https://github.com/jundot/omlx at
+commit `f7a8136f5166d33813c5a663e4cd8fbfc7806c01`, licensed under the Apache License, Version 2.0. Rewritten for Yunshu
+(monkeypatch of mlx-vlm's `QSAKVCache`; tracked in `vendor.json` as a `patches` entry).
+
 ## Licenses of model and data sources in `vendor.json` (MS-160)
 
 Inventory as of 2026-12-04. Model-card licenses were read from the Hugging Face pages; a model card is not a

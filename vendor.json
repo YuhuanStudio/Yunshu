@@ -607,6 +607,27 @@
   "derived": [
     {
       "kind": "derived",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py",
+      "repo": "https://github.com/jundot/omlx",
+      "clone": "reference/omlx",
+      "upstream_paths": [
+        "omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/language.py"
+      ],
+      "commit": "f7a8136f5166d33813c5a663e4cd8fbfc7806c01",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "only the raw keys / positions storage of _QSAIndexerCache (stepped capacity, in-place append, [:offset] views, adopting setters) installed on mlx-vlm's QSAKVCache by monkeypatch; pure stepped growth (no doubling), an _index_managed flag so an adopted array is never written into, trim re-slices adopted arrays",
+        "oMLX's pooled-bank buffer is not ported: Yunshu keeps upstream's persisted bf16 index_block_keys and caches its fp32 cast in qsa_fused_select._blocks_f32"
+      ],
+      "why": "decode at 128K copied the whole indexer key history per layer per token",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_qsa_index_capacity.py"
+      ]
+    },
+    {
+      "kind": "derived",
       "path": "python/yunshu_engine/arch/qwen35/dflash_fast.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
@@ -3294,6 +3315,39 @@
       "commit": "633757c84b48b736fb1c259683aeca80e1384834",
       "why": "Flash-Next indexer block selection after the score matmul as one kernel (relu / head sum / divide / mask / top-k with the GPU argpartition's higher-index tie rule / sorted output) instead of ~20 eager ops plus argpartition and the sparse kernel's second sort",
       "source_sha256": "c548dcf5da6c370892ffa31c855ef47d2cde9c3b33a48bc90b4977466f82dc92",
+      "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.language",
+      "symbol": "QSAKVCache.update_indexer",
+      "signature": "(self, keys: mx.array, position_ids: mx.array)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "QSAKVCache keeps its raw indexer keys / positions in capacity-backed buffers (in-place append, [:offset] views, setters adopt, trim lowers in place and keeps whole pooled blocks) instead of an mx.concatenate of the whole history per layer per token (about 14 ms per token at 128K); storage design derived from jundot/omlx (Apache-2.0) omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/language.py _QSAIndexerCache at f7a8136f5166d33813c5a663e4cd8fbfc7806c01",
+      "source_sha256": "713fe503cb7f8ffc636f9308753ffc9a033fbc24a4a358cb03cf66a88c9ff83a",
+      "installed_version": "0.8.1",
+      "tests": [
+        "tests/unit/test_qsa_index_capacity.py"
+      ]
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.language",
+      "symbol": "QSAKVCache.trim",
+      "signature": "(self, n)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "trim lowers the capacity-backed indexer in place (an adopted array is re-sliced, never written into) and keeps the whole pooled blocks instead of clearing them",
+      "source_sha256": "9b5d675d3b624435d1d045880f541013927ef555c6188f1fc87c8595eeb586d3",
       "installed_version": "0.8.1"
     },
     {

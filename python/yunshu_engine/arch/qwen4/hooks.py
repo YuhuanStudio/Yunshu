@@ -157,6 +157,9 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         # explicit replacements of two upstream QSA functions: raise if upstream changed (vendor.json pins them)
         qsa_decode_strided.install()
         qsa_fused_select.install()
+        from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity
+
+        qsa_index_capacity.install()
         from yunshu_engine.arch.qwen4.kernels import qwen4_attn_prologue
 
         qwen4_attn_prologue.install()
