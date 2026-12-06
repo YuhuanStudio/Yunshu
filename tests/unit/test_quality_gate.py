@@ -38,6 +38,24 @@ def test_engagement_merges_servers_and_ignores_the_stamps_gpuq_adds(tmp_path):
     assert quality.engaged("prefill", {}) is None
 
 
+def test_apc_engagement_is_judged_on_the_arm_that_restored_not_the_zero_arms(tmp_path):
+    for name, restored in (
+        ("A", {"prose-0": 0, "prose-3": 0}),
+        ("B", {"long-0": 0}),
+        ("C", {"prose-0": 832, "code-0": 832}),
+    ):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "_engage.json").write_text(
+            json.dumps({"restored": restored})
+        )
+    eng = quality.engagement(tmp_path)
+    assert quality.engaged("apc_decode", eng) is None
+    (tmp_path / "C" / "_engage.json").write_text(
+        json.dumps({"restored": {"prose-0": 832, "code-0": 0}})
+    )
+    assert "restored" in quality.engaged("apc_decode", quality.engagement(tmp_path))
+
+
 def test_a_path_that_did_not_engage_is_named():
     assert "rows shared a decode batch" in quality.engaged(
         "rows", {"rows_shared_steps": 3}

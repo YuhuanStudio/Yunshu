@@ -332,8 +332,17 @@ def calibration_file(ctx: Ctx) -> Path:
 def engagement(arm_dir: Path) -> dict:
     """The capture hooks' counters of an arm (``<dir>/<server>/_engage.json``), merged."""
     out: dict = {}
-    for f in arm_dir.glob("*/_engage.json"):
-        for k, v in json.loads(f.read_text()).items():
+    arms: list = []
+    for f in sorted(arm_dir.glob("*/_engage.json")):
+        data = json.loads(f.read_text())
+        restored = {
+            a: b
+            for a, b in (data.get("restored") or {}).items()
+            if a not in ANNOTATIONS and isinstance(b, int)
+        }
+        if restored:
+            arms.append(restored)
+        for k, v in data.items():
             if k in ANNOTATIONS:
                 continue
             if isinstance(v, dict):
@@ -342,6 +351,9 @@ def engagement(arm_dir: Path) -> dict:
                 )
             else:
                 out[k] = out.get(k, 0) + v
+    if arms:
+        # The arms that ran decode / long paths restore nothing by design; the apc arm is judged on its own entries.
+        out["restored_arms"] = arms
     return out
 
 
@@ -353,8 +365,14 @@ def engaged(path: str, eng: dict) -> str | None:
     if path == "spec" and eng.get("spec_windows", 0) < 100:
         return f"only {eng.get('spec_windows', 0)} verify windows of T > 1 ran"
     if path.startswith("apc"):
-        rest = {k: v for k, v in eng.get("restored", {}).items() if isinstance(v, int)}
-        if not rest or min(rest.values()) <= 0:
+        if "restored_arms" in eng:
+            ok = any(arm and min(arm.values()) > 0 for arm in eng["restored_arms"])
+        else:
+            rest = {
+                k: v for k, v in eng.get("restored", {}).items() if isinstance(v, int)
+            }
+            ok = bool(rest) and min(rest.values()) > 0
+        if not ok:
             return "a prefix was not restored from the cache"
     return None
 
