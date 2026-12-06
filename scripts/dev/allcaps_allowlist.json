@@ -691,5 +691,6 @@
   "yunshu_verify/tokensize.py:KIB": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/trend.py:K_MAD": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/trend.py:MIN_HISTORY": "unreviewed: PM-SWEEP-411 baseline",
-  "yunshu_verify/trend.py:TOL_PCT": "unreviewed: PM-SWEEP-411 baseline"
+  "yunshu_verify/trend.py:TOL_PCT": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/kernels/prefill_window.py:MIN_ROWS": "token rows (batch x length) of one decoder-layer call from which it is a prompt span and joins the two-layers-in-flight window; decode and speculative verify windows (at most ~128 packed rows) are below it, a chunk of 512 above"
 }

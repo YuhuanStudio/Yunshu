@@ -207,6 +207,18 @@ drafts the host accepts.
 
 A lone row that is blocked logs its blockers once (`round driver: row not pipelined: ...`).
 
+## Bounded prompt-span window (every family)
+
+A prompt span evaluated once at the end of the model call submits every layer's graph together, and all layers' intermediates are
+alive at once. `kernels/prefill_window.py` swaps each decoder layer so that, for a call of 256 or more token rows, the layer's hidden
+output is submitted with `mx.async_eval` and the previous layer's is waited on: at most two layers in flight. Qwen4's fused
+hyper-connection prefill uses the same `Window`. Decode steps and verify windows pass straight through.
+
+Two outputs are never forced, because a span that asks for no logits never computes them in the stock path and forcing them turns dead
+work into live work: the last covered layer (its output feeds only the logits; 1 of 64 layers on Qwen3.8-27B, about 1.6% of TTFT),
+and the KV-shared layers of Gemma-4 / Gemma-3n (`LoadHooks.prefill_window_layers`: the window covers the layers before them; forcing
+them cost +75-90% TTFT on gemma-4-e4b). Output is unchanged: the window only moves evaluation boundaries.
+
 ## Not yet
 
 - Phase B performance/identity qualification on 27B, including 32K concurrency.

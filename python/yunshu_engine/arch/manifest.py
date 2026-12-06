@@ -274,6 +274,12 @@ class LoadHooks:
         """An own-forward family's served-kernel setup: ``(kernels, block)`` (the shared Qwen3.5 installs skip it)."""
         return None, block
 
+    def prefill_window_layers(self, lm) -> int | None:
+        """How many leading decoder layers the bounded prompt-span window (kernels/prefill_window.py) covers; None = all.  A family
+        whose last layers feed only the logits (KV-shared layers: no cache of their own) declares the layers before them, because a
+        prompt span that returns no logits never computes those, and forcing their outputs would make that dead work live."""
+        return None
+
     def install_split_prefill(self, lm) -> str | None:
         """The family's side of split-invariant prefill (a prompt row never runs on the decode forward, so a
         cache-on prompt tail equals a cold prefill): install it on ``lm`` and return its label for the kernel

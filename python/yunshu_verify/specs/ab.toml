@@ -237,7 +237,7 @@ lengths = [48, 512, 4096]  # M32 + the profile versus position (a gap growing wi
 prompt = "Write a very long, detailed story about a lighthouse keeper and the ships he guided over forty years. Do not stop early."
 
 [cell.ab_memory]
-covers = ["route:POST /v1/chat/completions"]
+covers = ["route:POST /v1/chat/completions", "kernel:prefill_window"]
 level = "L2"
 kind = "memory_ladder"
 target = ["server"]

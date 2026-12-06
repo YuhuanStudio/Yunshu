@@ -24,6 +24,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from yunshu_engine import engagement
+from yunshu_engine.kernels import prefill_window
 
 MIN_ROWS = 65  # MLX's quantized matmul is the unsplit NAX kernel only above 64 rows (hc_prefill_nax.plain_qmm_nax)
 _BITS = (4, 5, 6, 8)
@@ -253,7 +254,7 @@ def _prefill(self, inputs, hidden, mask, cache, position_ids, hidden_sink):
         ssm_mask = mask
     active = qwen4_dflash._PREFILL_CAPTURE.get()
     write = None  # the pending (branch, gate) residual write onto ``hidden``
-    inflight: tuple = ()
+    window = prefill_window.Window()
     for layer, layer_cache in zip(self.layers, cache, strict=True):
         layer_mask = ssm_mask if layer.is_linear else fa_mask
         if "ple" in layer:
@@ -283,14 +284,9 @@ def _prefill(self, inputs, hidden, mask, cache, position_ids, hidden_sink):
                 if following is None
                 else qwen4_dflash.next_layer_mix(following, hidden)
             )
-        # Two layers in flight at most: MLX holds a submitted op's buffers until its command buffer completes, and the GPU is
-        # slower than the host encodes, so submitting all 40 layers at once held every layer's intermediates (22 GiB per
-        # 2048-token span; one layer's are about 0.5 GiB). Waiting for the previous layer while this one runs costs no GPU time.
-        current = (hidden, *(write or ()))
-        mx.async_eval(*current)
-        if inflight:
-            mx.eval(*inflight)
-        inflight = current
+        window.push(
+            hidden, *(write or ())
+        )  # at most two layers in flight (kernels.prefill_window)
     if write is not None:
         hidden = _hc_write(hidden, *write)
     if hidden_sink is not None:

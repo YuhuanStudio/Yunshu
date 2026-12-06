@@ -855,6 +855,12 @@ class LoadMixin:
         """Common post-load initialization."""
 
         self._quantize_language_model()
+        from .kernels import prefill_window
+        from .round_driver import layer as round_layer
+
+        # at most two decoder layers of a prompt span in flight on the GPU, for every family (kernels/prefill_window.py)
+        lm = round_layer.language_model(self._model)
+        prefill_window.install(lm, self._family_hooks().prefill_window_layers(lm))
         from .arch import plan_build
 
         plan_build.register_checkpoint_config(
