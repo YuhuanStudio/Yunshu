@@ -1570,6 +1570,48 @@
         "tests/unit/test_qwen4_chat.py"
       ],
       "status": "active"
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/kernels/omlx_q4/hc_prefill_nax.py",
+      "repo": "https://github.com/jundot/omlx",
+      "clone": "reference/omlx",
+      "upstream_paths": [
+        "omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/hc_prefill_nax.py",
+        "omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/hc_projection.py"
+      ],
+      "commit": "f7a8136f5166d33813c5a663e4cd8fbfc7806c01",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "copy of hc_prefill_nax.py with the quantized-dot Metal header of hc_projection.py (_HEADER) inlined as _QDOT_HEADER so no other oMLX module is needed; kernels unchanged"
+      ],
+      "why": "Qwen4 hyper-connection prefill on the tensor units: norm (with the deferred residual write) + inject partials, down projection + SiLU, up projection + tail in three dispatches instead of a chain of elementwise kernels",
+      "status": "rewritten",
+      "status_reason": "derived: copied with one inlined header, no 1:1 file; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_hc_prefill.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/hc_prefill.py",
+      "repo": "https://github.com/jundot/omlx",
+      "clone": "reference/omlx",
+      "upstream_paths": [
+        "omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/hc_fused.py",
+        "omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/language.py"
+      ],
+      "commit": "f7a8136f5166d33813c5a663e4cd8fbfc7806c01",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "only the NAX prefill route of hc_fused.prefill_forward / _nax_prefill and the deferred residual write across layers (Qwen4ExpDecoderLayer / Qwen4ExpModel defer_write); the MLX-matmul prefill, decode and dense routes are not ported; first call checked against upstream's chain to 2% of the maximum instead of bit for bit"
+      ],
+      "why": "Qwen4 cold prefill: hyper-connections were 157 ms per 2048-token span against oMLX's 69",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_hc_prefill.py"
+      ]
     }
   ],
   "inspired": [
@@ -3756,6 +3798,24 @@
       "installed_version": "0.8.1",
       "tests": [
         "tests/unit/test_hy_v4_indexer_topk.py"
+      ]
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/hc_prefill.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.language",
+      "symbol": "Qwen4ExpModel.__call__",
+      "signature": "(self, inputs: mx.array, inputs_embeds: Optional[mx.array] = None, mask: Optional[mx.array] = None, cache=None, position_ids: Optional[mx.array] = None, capture_layer_ids=None, hidden_sink=None, **kwargs)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "single-row prompt spans above 64 rows run the layer loop on the three-dispatch hyper-connection kernels with the residual write deferred into the next norm; every other call goes to the original",
+      "source_sha256": "1ca5c0a11570feee2294f5768aa6f9426fdbda517d21f8315c711fa8009db776",
+      "installed_version": "0.8.1",
+      "tests": [
+        "tests/unit/test_hc_prefill.py"
       ]
     }
   ],

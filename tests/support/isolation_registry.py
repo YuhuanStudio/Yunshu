@@ -67,6 +67,8 @@ GATED: dict[str, str] = {
     "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/qwen4_attn_prologue.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/tf_hc_forward.py::install": "Qwen4-only class",
+    "arch/qwen4/kernels/hc_prefill.py::install": "Qwen4-only class; falls through to the original for every call it does not take",
+    "arch/qwen4/kernels/hc_prefill.py::uninstall": "puts the original back",
     "arch/qwen4/kernels/tf_hc_forward.py::_point_gated_delta": "Qwen4-only class, falls through via super()",
     "arch/qwen4/kernels/tf_hc_forward.py::uninstall": "restores the Qwen4-only class",
     "arch/qwen4/ple_parallel.py::install": "Qwen4 storage class only",
@@ -186,6 +188,14 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/qwen4_attn_prologue.py::install": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/tf_hc_forward.py::install": (GLOBAL, _QWEN4),
+    "arch/qwen4/kernels/hc_prefill.py::install": (
+        STATELESS,
+        "Qwen4ExpModel (Qwen4 family only): per-call routing from the arguments and the model's own layers; the install is idempotent, so a second Qwen4 load adds nothing",
+    ),
+    "arch/qwen4/kernels/hc_prefill.py::uninstall": (
+        STATELESS,
+        "puts the original Qwen4ExpModel.__call__ back",
+    ),
     "arch/qwen4/kernels/tf_hc_forward.py::_point_gated_delta": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/tf_hc_forward.py::uninstall": (GLOBAL, _QWEN4),
     "arch/qwen4/ple_parallel.py::install": (

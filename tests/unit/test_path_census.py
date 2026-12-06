@@ -385,6 +385,8 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/omlx/verify_sdpa_split.py": "1 attention",
     "yunshu_engine/kernels/omlx/row_exact_qmv.py": "4 linear",
     "yunshu_engine/kernels/omlx_q4/module_cache.py": "other",
+    "yunshu_engine/kernels/omlx_q4/hc_prefill_nax.py": "other",
+    "yunshu_engine/arch/qwen4/kernels/hc_prefill.py": "other",
     "yunshu_engine/kernels/omlx_q4/moe_verify_gather.py": "3 moe",
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py": "2 gdn",
     "yunshu_engine/kernels/omlx_q4/gdn_verify_fused.py": "2 gdn",

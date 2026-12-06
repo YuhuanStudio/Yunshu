@@ -237,6 +237,15 @@ and `row_exact_qmv.py` (Yunshu names: `gdn_prework.py`, `gdn_verify_fused.py`, `
 kernels credit mlx-serve and the mlxfast-challenge in their headers). Yunshu calls the Qwen4 fused GDN verify plan and
 deferred rollback from `python/yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py`.
 
+## oMLX Qwen4 hyper-connection prefill — `python/yunshu_engine/kernels/omlx_q4/hc_prefill_nax.py`, `python/yunshu_engine/arch/qwen4/kernels/hc_prefill.py`
+
+`hc_prefill_nax.py` is a copy of `hc_prefill_nax.py` from `omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/` of
+https://github.com/jundot/omlx at commit `f7a8136f5166d33813c5a663e4cd8fbfc7806c01` (Apache License, Version 2.0), with the
+quantized-dot Metal header of `hc_projection.py` inlined. It transcribes MLX's NAX fragment / quantized-matmul helpers (MIT, Apple
+Inc.; notice kept in the file header). `hc_prefill.py` takes the NAX prefill route of `hc_fused.prefill_forward` and the deferred
+residual write of `Qwen4ExpDecoderLayer` / `Qwen4ExpModel` from the same tree, rewritten for Yunshu (a monkeypatch of mlx-vlm's
+`Qwen4ExpModel.__call__`; tracked in `vendor.json` as `derived` and `patches` entries).
+
 ## oMLX QSA indexer storage — `python/yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py`
 
 The capacity-backed raw indexer key / position buffers of `QSAKVCache` (stepped growth, in-place append, `[:offset]` views,

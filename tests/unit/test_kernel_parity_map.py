@@ -39,6 +39,7 @@ PARITY = {
         "test_int_code_linear.py",
     ],
     "kernels/omlx_q4/gdn_prework.py": ["test_gdn_qk_eps.py"],
+    "kernels/omlx_q4/hc_prefill_nax.py": ["test_hc_prefill.py"],
     "kernels/tensorfold/lane_qmm.py": [
         "test_lane_linear.py",
         "test_int_code_linear.py",

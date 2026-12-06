@@ -151,8 +151,26 @@ class Recorder:
             tmp.write_text(json.dumps(self.engage))
             tmp.rename(self.outdir / "_engage.json")
 
+    def note_counters(self) -> None:
+        """The server's engagement counters of optimizations a candidate swaps in (``yunshu_counters`` in ``_engage.json``): the
+        proof that e.g. the fused Qwen4 prefill ran in the arm, not only that the arm differs."""
+        from yunshu_engine import engagement
+
+        got = {
+            k: v["count"]
+            for k, v in engagement.snapshot().items()
+            if k.startswith("qwen4_hc_prefill")
+        }
+        with self.lock:
+            if got and self.engage.get("yunshu_counters") != got:
+                self.engage["yunshu_counters"] = got
+                tmp = self.outdir / "_engage.json.tmp"
+                tmp.write_text(json.dumps(self.engage))
+                tmp.rename(self.outdir / "_engage.json")
+
     def write(self, path: str, wid: str, parts: dict) -> None:
         """``parts[variant]``: dict of lists (pos, ids, lp, next, tokens, width)."""
+        self.note_counters()
         for v, p in parts.items():
             d = self.outdir / v / path
             d.mkdir(parents=True, exist_ok=True)

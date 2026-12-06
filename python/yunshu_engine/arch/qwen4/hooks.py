@@ -145,6 +145,9 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
 
         register_fused_moe(tf_hc_forward._moe)
         installed = {"fused_hc": tf_hc_forward.install()}
+        from yunshu_engine.arch.qwen4.kernels import hc_prefill
+
+        installed["hc_prefill"] = hc_prefill.install()
         if settings.get_bool("YUNSHU_QSA_SPARSE_PREFILL"):
             from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill
 

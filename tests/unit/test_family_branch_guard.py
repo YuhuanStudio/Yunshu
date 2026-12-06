@@ -228,6 +228,10 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         4,
         "PATCH: Qwen3.5 left-padded attention it splits; +1 its install_registry.register row names the qwen35 uninstall",
     ),
+    "yunshu_engine/kernels/omlx_q4/hc_prefill_nax.py": (
+        4,
+        "OWN: the Metal kernel names of the Qwen4 hyper-connection prefill (omlx_qwen4_hc_prefill_*), copied from oMLX",
+    ),
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py": (
         188,
         "PATCH+OWN: the Flash-Next tree of the fused GDN prework (its Metal source shares kernels/gdn_msl with the Qwen3.5 tree); +1 its install_registry.register row names the qwen35 uninstall",

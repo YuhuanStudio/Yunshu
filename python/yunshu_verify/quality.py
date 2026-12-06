@@ -695,3 +695,5 @@ def report(a, ctx: Ctx, cal: dict, per: dict, overall: str, eng: dict) -> None:
     print(
         f"engagement: rows sharing a batch in {eng.get('rows_shared_steps', 0)} steps, {eng.get('spec_windows', 0)} verify windows T>1, restored prefixes {sorted(v for v in (eng.get('restored') or {}).values() if isinstance(v, int))[:4]}..."
     )
+    if eng.get("yunshu_counters"):
+        print(f"candidate counters: {eng['yunshu_counters']}")

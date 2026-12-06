@@ -191,6 +191,7 @@ _PREDICATE = re.compile(r"(^|_)(eligible|supported|ready|usable)(_|$)")
 
 # Predicates under kernels/ and arch/*/kernels that are NOT shape / dtype / quant rules over (op, shape, dtype, quant, device). Each states why.
 UNROUTED = {
+    "arch/qwen4/kernels/hc_prefill.py:_eligible": "per-model layout check of the hyper-connection projections (cached by module id) plus DeviceCaps; fused-prefill family kernel, other owner",
     "arch/qwen4/kernels/qsa_sparse_prefill.py:eligible": "Flash-Next kernel (PERF-FN / MODM-A files): array-object predicate; migrates with that line's block rows",
     "arch/qwen4/kernels/qsa_sparse_prefill.py:ready": "reads DeviceCaps.m5_fragments (the hardware answer is already derived once in gpu_probe)",
     "arch/qwen4/kernels/qwen4_attn_prologue.py:usable": "Flash-Next kernel: attention-module object predicate (rope / position-id objects); other owner",
