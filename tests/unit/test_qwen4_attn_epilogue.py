@@ -203,5 +203,33 @@ def test_a_two_position_window_no_longer_takes_the_single_masked_call():
     assert new._yunshu_epilogue
     with pytest.raises(RuntimeError, match="two-position"):
         epi.rebuilt(_dense_like(False), "q", "dense")
-    # the sparse method has no such branch to replace
-    assert epi.rebuilt(_dense_like(False), "q", "sparse")._yunshu_epilogue
+    # the sparse method has no such branch to replace, but must project the indexer once (the dense-window shortcut follows that line)
+    with pytest.raises(RuntimeError, match="project"):
+        epi.rebuilt(_dense_like(False), "q", "sparse")
+
+
+def test_dense_window_records_keys_only_while_the_prefix_fits_the_budget():
+    from types import SimpleNamespace
+
+    idx = SimpleNamespace(
+        compress_ratio=4,
+        block_topk=2,
+        n_heads=2,
+        kv_heads=1,
+        head_dim=3,
+        _default_position_ids=lambda b, past, n: ("pos", past, n),
+    )
+    attention = SimpleNamespace(indexer=idx)
+    seen = []
+    cache = SimpleNamespace(
+        index_offset=4, offset=4, update_indexer=lambda k, p: seen.append((k.shape, p))
+    )
+    projected = mx.zeros((1, 3, 9))
+    assert epi.dense_window(attention, cache, projected, None, True)
+    assert seen == [((1, 3, 3), ("pos", 4, 3))]
+    assert not epi.dense_window(attention, cache, projected, None, False)
+    cache.index_offset = 6  # 9 // 4 = 2 blocks still fit, 4 more tokens do not
+    assert epi.dense_window(attention, cache, projected, None, True)
+    cache.index_offset = 12
+    assert not epi.dense_window(attention, cache, projected, None, True)
+    assert len(seen) == 2

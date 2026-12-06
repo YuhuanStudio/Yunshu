@@ -69,6 +69,7 @@ def chain(rates: Sequence[float], count: int) -> list[float]:
     return out
 
 
+trusted_samples = 4  # samples of a width before the allocator stops probing it
 SLOPE_PRIOR = 0.03  # extra cost per row, as a fraction of a lone measured step
 
 
@@ -79,8 +80,19 @@ class CostCurve:
 
     def __init__(self, points: dict[int, float] | None = None):
         self.points: dict[int, float] = dict(points or {})
+        self.counts: dict[int, int] = {}
+
+    def probe_width(self, widths: Sequence[int]) -> int | None:
+        """The least-measured of ``widths`` when it has fewer than ``trusted_samples`` samples, else None. A width the
+        allocator never picks keeps its first (compile-inflated) sample forever, so it is priced out for good; the
+        caller runs it for one round now and then, which replaces the guess with a measurement."""
+        least = min(widths, key=lambda w: (self.counts.get(w, 0), w), default=None)
+        if least is None or self.counts.get(least, 0) >= trusted_samples:
+            return None
+        return least
 
     def observe(self, rows: int, ms: float, weight: float = 0.2) -> None:
+        self.counts[rows] = self.counts.get(rows, 0) + 1
         old = self.points.get(rows)
         if old is None:
             # a first sample at a new width often carries one-time costs

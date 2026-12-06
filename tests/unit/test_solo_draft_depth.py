@@ -14,6 +14,7 @@ def _driver(rows: int, solo: int):
         solo_draft=solo,
         _cost_curve=lambda n: curve,
         chain_ms=0.0,
+        _probe_depth=lambda *a: None,
     )
 
 

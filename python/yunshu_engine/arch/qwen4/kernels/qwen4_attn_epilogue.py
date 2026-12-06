@@ -42,7 +42,57 @@ _NEW = "return self._linear(attention.o_proj, _yunshu_gated(output, {q}, attenti
 # different order (position 1023 of a window starting there, 1 of 32 positions past 1024, differs in the last bits and can flip a near-tie).
 # Wider windows already take one call per position over exactly the keys the plain step sees; a pair takes that branch too.
 _PAIR_OLD = "if output is None and length == 2:"
-_PAIR_NEW = "if False:  # a pair is one call per position (see arch/qwen4/kernels/qwen4_attn_epilogue.py)"
+_PAIR_NEW = "if output is None and length > 1 and _yunshu_one_call():  # one call only for a dense-phase window (see qwen4_attn_epilogue.py)"
+_ONE_CALL = {"on": False}
+
+
+def one_call() -> bool:
+    return _ONE_CALL["on"]
+
+
+def window_attention(forward: Any, *args: Any) -> Any:
+    """The dense attention of a dense-phase window: ONE causal SDPA over prefix + window keys (not one call per position)."""
+    _ONE_CALL["on"] = True
+    try:
+        return forward._attention(*args)
+    finally:
+        _ONE_CALL["on"] = False
+
+
+_DENSE_OLD = (
+    "projected = self._linear(attention.indexer.index_qk_proj, hidden_states)\n"
+)
+_DENSE_NEW = (
+    _DENSE_OLD
+    + "    if hidden_states.shape[1] > 1 and _yunshu_dense_window(attention, cache, projected, position_ids, standard_causal):\n"
+    + "        return _yunshu_window_attention(self, attention, hidden_states, 'causal', cache, position_ids, None)\n"
+)
+
+
+def dense_window(
+    attention: Any,
+    cache: Any,
+    projected: mx.array,
+    position_ids: Any,
+    standard_causal: bool,
+) -> bool:
+    """True when a multi-position window's whole prefix fits the indexer budget (the dense phase): the window is attended
+    densely and the indexer only records its keys. Upstream scores every pooled block, selects the top-k and builds the
+    full QSA mask for such a window first, then discards the selection (it keeps every block)."""
+    if not standard_causal or cache is None:
+        return False
+    idx = attention.indexer
+    past = getattr(cache, "index_offset", getattr(cache, "offset", 0))
+    if isinstance(past, mx.array):
+        return False
+    batch, length, _ = projected.shape
+    if (int(past) + length) // idx.compress_ratio > idx.block_topk:
+        return False
+    if position_ids is None:
+        position_ids = idx._default_position_ids(batch, cache.offset, length)
+    qk = projected.reshape(batch, length, idx.n_heads + idx.kv_heads, idx.head_dim)
+    cache.update_indexer(qk[:, :, idx.n_heads :].squeeze(2), position_ids)
+    return True
 
 
 MAX_ROWS = 8  # decode / verify windows; longer windows (replayed prefill tails) keep upstream's three ops
@@ -79,6 +129,13 @@ def rebuilt(func: Any, q_name: str, branch: str) -> Any:
             "arch/qwen4/kernels/qwen4_attn_epilogue.py: review it against the new upstream source (just vendor-check)"
         )
     source = source.replace(_OLD, _NEW.format(q=q_name, branch=branch))
+    if branch == "sparse":
+        if source.count(_DENSE_OLD) != 1:
+            raise RuntimeError(
+                f"{func.__qualname__} no longer projects the indexer once as patched by "
+                "arch/qwen4/kernels/qwen4_attn_epilogue.py: review it against the new upstream source (just vendor-check)"
+            )
+        source = source.replace(_DENSE_OLD, _DENSE_NEW)
     if branch == "dense":
         if source.count(_PAIR_OLD) != 1:
             raise RuntimeError(
@@ -88,6 +145,9 @@ def rebuilt(func: Any, q_name: str, branch: str) -> Any:
         source = source.replace(_PAIR_OLD, _PAIR_NEW)
     namespace = dict(func.__globals__)
     namespace["_yunshu_gated"] = gated
+    namespace["_yunshu_dense_window"] = dense_window
+    namespace["_yunshu_window_attention"] = window_attention
+    namespace["_yunshu_one_call"] = one_call
     exec(
         compile(source, f"<yunshu epilogue of {func.__qualname__}>", "exec"), namespace
     )  # noqa: S102

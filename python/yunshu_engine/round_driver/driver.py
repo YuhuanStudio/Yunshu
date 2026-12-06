@@ -104,6 +104,10 @@ SHORT_STREAK_MAX = (
 IDLE_BUDGET = 2048  # prefill tokens per prefill step when no row decodes
 ACCEPT_PRIOR = 0.7  # per-depth draft acceptance before a row has history
 ACCEPT_EMA = 0.15
+probe_every = 8  # rounds between probes of an under-measured window width (lone row)
+probe_min_rate = (
+    0.6  # first-draft acceptance below which a deeper window is not worth probing
+)
 COST_WARM_STEPS = 3  # decode steps a row runs before its step times feed the cost curve
 LANE_ROWS = 128  # rows one lane-matmul call keeps row-invariant
 # MLX's freed-buffer cache: long prompts allocate transient buffers of ever
@@ -606,6 +610,7 @@ class RoundDriver:
         self._prefilled_last = False
         self._decode_credit = 0.0
         self.chain_ms = 0.0  # measured drafting cost per chain depth
+        self._probe_calls = 0
         self._chain_t = 0.0  # when the last chain was submitted
         self._chain_deep = 0  # its depth while it may still be running
         self._calls = 0
@@ -3193,14 +3198,28 @@ class RoundDriver:
             room = min(cap, r.req.max_tokens - r.generated - 1)
             probs.append(chain(r.rates, room) if room > 0 else [])
         engagement.count("cost_aware_depth")  # once per round
-        return allocate(
-            fixed,
-            probs,
-            self._cost_curve(fixed),
-            LANE_ROWS,
-            self.chain_ms,
-            padded=True,
-        )
+        curve = self._cost_curve(fixed)
+        picked = allocate(fixed, probs, curve, LANE_ROWS, self.chain_ms, padded=True)
+        probe = self._probe_depth(fixed, ready, probs, curve, picked)
+        return picked if probe is None else [probe]
+
+    def _probe_depth(
+        self, fixed: int, ready: list, probs: list, curve, picked
+    ) -> int | None:
+        """A lone row's window width the cost curve has too few samples of, run for one round every ``probe_every``
+        rounds: a width priced from its first (compile-inflated) sample would otherwise never be tried again, and the
+        row would draft one token a round on a head that lands them. Only while the row's first draft lands often
+        enough that a deeper window could pay."""
+        if fixed != 1 or len(ready) != 1 or not probs[0]:
+            return None
+        self._probe_calls += 1
+        if self._probe_calls % probe_every or ready[0].rates[0] < probe_min_rate:
+            return None
+        widths = [1 + d for d in range(1, len(probs[0]) + 1)]
+        width = curve.probe_width(widths)
+        if width is None or width - 1 == picked[0]:
+            return None
+        return width - 1
 
 
 __all__ = ["CHUNK", "Event", "Request", "RoundDriver", "cache_buffers"]
