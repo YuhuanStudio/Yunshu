@@ -150,8 +150,10 @@ def take_restore_buffer(a, capacity):
 
 
 def auto_limit_gib(total_bytes: int) -> float:
-    """A reusable allocator pool scales with RAM (128 GiB: 6, 8 GiB: 0.4)."""
-    return min(6.0, max(0.0, total_bytes / (1 << 30) * 0.05))
+    """A reusable allocator pool scales with RAM, at most 1 GiB (128 GiB: 1, 8 GiB: 0.4). Memory first: on
+    Qwen4-35B-A3B 1 GiB instead of 6 cut the 1K cold peak 43.7 -> 38.0 GB and the 32K peak 47.8 -> 42.9 GB for
+    +1.8% (8K) / +2.5% (32K) cold TTFT."""
+    return min(1.0, max(0.0, total_bytes / (1 << 30) * 0.05))
 
 
 def auto_limit_gib_for_weights(

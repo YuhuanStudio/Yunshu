@@ -26,3 +26,18 @@ def test_summarize_and_counts():
     want = ps.expected_counts(1, 1, 0)
     assert ps.check_counts(s["counts_first_span"], want) == []
     assert ps.check_counts({"gdn": 0}, want)
+
+
+def test_summarize_sub_sums_gdn_inner_ops_per_span():
+    rec = ps.Recorder()
+    rec.span = 0
+    rec.sub += [
+        (0, "conv", 1.0),
+        (0, "conv", 2.0),
+        (0, "qk_norm", 0.5),
+        (1, "conv", 4.0),
+    ]
+    assert ps.summarize_sub(rec) == {
+        "0": {"conv": 3.0, "qk_norm": 0.5},
+        "1": {"conv": 4.0},
+    }

@@ -37,6 +37,9 @@ class Recorder:
         self.span = -1
         self.layer = 0
         self.span_tokens: list[int] = []
+        self.sub: list[
+            tuple[int, str, float]
+        ] = []  # (span, GDN sub-op, ms), only with --gdn-sub
 
     def new_span(self, tokens: int) -> None:
         self.span += 1
@@ -90,6 +93,15 @@ def summarize(rec: Recorder, layer_types: list[bool] | None = None) -> dict:
         "max_op_peak_gib": {c: round(v, 3) for c, v in peak.items()},
         "layers": {str(s): v for s, v in layers.items()},
     }
+
+
+def summarize_sub(rec: Recorder) -> dict[str, dict[str, float]]:
+    """GDN sub-op ms per span: ``{span: {name: ms}}`` (summed over layers)."""
+    out: dict[str, dict[str, float]] = {}
+    for s, name, ms in rec.sub:
+        d = out.setdefault(str(s), {})
+        d[name] = round(d.get(name, 0.0) + ms, 1)
+    return out
 
 
 def expected_counts(n_linear: int, n_full: int, n_ple: int) -> dict[str, int]:
@@ -163,6 +175,35 @@ def tokens_for(tok, words: list[str], n_tokens: int, seed: int) -> str:
         if got >= n_tokens - 40:
             return text
         k = int(k * n_tokens / max(got, 1)) + 8
+
+
+def install_gdn_sub(rec: Recorder, state: dict) -> None:
+    """Time the GDN layer's inner ops (fused conv, q/k norm, gated-delta update) separately; the projections and output norm are the
+    remainder of the ``gdn`` category. Only inside a wrapped span."""
+    from mlx_vlm.models.qwen3_5 import language as q35
+
+    from yunshu_engine.blocks import gdn_split
+    from yunshu_engine.kernels import gdn_prefill
+
+    def wrap(owner, attr, name):
+        orig = getattr(owner, attr)
+
+        def call(*a, **k):
+            if not state["on"]:
+                return orig(*a, **k)
+
+            class _R:
+                @staticmethod
+                def op(_cat, ms, _pk):
+                    rec.sub.append((rec.span, name, ms))
+
+            return timed(orig, name, _R)(*a, **k)
+
+        setattr(owner, attr, call)
+
+    wrap(gdn_prefill, "fused_conv_silu", "conv")
+    wrap(gdn_split, "normalize_qk", "qk_norm")
+    wrap(q35, "gated_delta_update", "gate+recurrence")
 
 
 def install_wrappers(lang, moe_cls, rec: Recorder, state: dict) -> None:
@@ -270,6 +311,8 @@ async def run_ours(args) -> dict:
         "engine": "ours",
     }
     install_wrappers(lang, lang.Qwen4ExpSparseMoeBlock, rec, state)
+    if args.gdn_sub:
+        install_gdn_sub(rec, state)
     results: dict = {"want_counts": want, "module": lang.__name__, "sizes": {}}
     # GDN recurrence engagement: the setting as read, and how many prompt calls reached the chunked MLX kernel
     from yunshu_engine.kernels import gdn_prefill as _gp
@@ -336,6 +379,9 @@ async def run_ours(args) -> dict:
         )  # a changed head keeps this run off the prefix-cache entry the unwrapped one left
         state["on"] = False
         summ = summarize(rec)
+        if args.gdn_sub:
+            summ["gdn_sub_ms"] = summarize_sub(rec)
+            rec.sub.clear()
         bad = check_counts(summ["counts_first_span"], want)
         results["sizes"][str(n)] = {
             "prompt_tokens": len(state["ids"]),
@@ -484,6 +530,11 @@ def main() -> int:
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--tokens", type=int, nargs="+", default=[8192, 32768])
+    ap.add_argument(
+        "--gdn-sub",
+        action="store_true",
+        help="ours: split the gdn category into conv / qk_norm / gate+recurrence",
+    )
     ap.add_argument("--omlx-src", type=Path)
     ap.add_argument("--ids-file", type=Path)
     args = ap.parse_args()

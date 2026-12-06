@@ -22,11 +22,11 @@ from yunshu_engine.apc_manager import (  # noqa: E402
 
 def test_auto_memory_scales_with_machine_and_model():
     gib = 1 << 30
-    assert auto_memory_gb(128 * gib, 16 * gib) == 32.0
-    assert auto_memory_gb(64 * gib, 16 * gib) == 16.0
-    assert auto_memory_gb(32 * gib, 16 * gib) == 4.0
+    assert auto_memory_gb(128 * gib, 16 * gib) == 1.0
+    assert auto_memory_gb(64 * gib, 16 * gib) == 1.0
+    assert auto_memory_gb(32 * gib, 16 * gib) == 1.0
     assert auto_memory_gb(16 * gib, 16 * gib) == 0.0
-    assert auto_memory_gb(512 * gib, 16 * gib) == 32.0
+    assert auto_memory_gb(512 * gib, 16 * gib) == 1.0
 
 
 def test_head_boundary_is_the_start_of_the_first_user_turn():

@@ -21,7 +21,7 @@ def test_apc_ram_budget_never_eats_the_model_or_the_os(ram, weights):
     gb = auto_memory_gb(ram * GIB, int(weights * GIB))
     assert gb == 0 or gb >= 1.0  # off, or big enough to matter
     assert gb <= 0.25 * ram  # never more than a quarter of the machine
-    assert gb <= 32
+    assert gb <= 1.0
     # weights + cache leave at least 4 GiB (a quarter of the machine, up to 16) to the OS,
     # activations and live KV
     assert ram - weights - gb >= min(16.0, max(4.0, 0.25 * ram)) - 1e-9
@@ -45,7 +45,7 @@ def test_sixteen_gb_machine_keeps_a_modest_cache_for_a_small_model():
 def test_budget_grows_with_memory_and_shrinks_with_weights():
     sizes = [auto_memory_gb(r * GIB, 17 * GIB) for r in (8, 16, 32, 64, 128, 256)]
     assert sizes == sorted(sizes)
-    assert sizes[-2:] == [32.0, 32.0]  # 128 GB and up: the tuned 27B default
+    assert sizes[-2:] == [1.0, 1.0]  # memory first: the RAM tier is capped at 1 GiB
     assert auto_memory_gb(64 * GIB, 8 * GIB) >= auto_memory_gb(64 * GIB, 40 * GIB)
 
 

@@ -9,8 +9,8 @@ from yunshu_engine.kernels import buffer_cache  # noqa: E402
 
 def test_default_pool_scales_with_physical_ram():
     gib = 1 << 30
-    assert buffer_cache.auto_limit_gib(128 * gib) == 6.0
-    assert buffer_cache.auto_limit_gib(32 * gib) == pytest.approx(1.6)
+    assert buffer_cache.auto_limit_gib(128 * gib) == 1.0
+    assert buffer_cache.auto_limit_gib(32 * gib) == pytest.approx(1.0)
     assert buffer_cache.auto_limit_gib(8 * gib) == pytest.approx(0.4)
     assert buffer_cache.auto_limit_gib(0) == 0.0
 
@@ -87,8 +87,8 @@ def test_tight_weights_get_small_pool():
     gib = 1 << 30
     total = 128 * gib
     assert buffer_cache.auto_limit_gib_for_weights(total, 70 * gib) == 0.5
-    assert buffer_cache.auto_limit_gib_for_weights(total, 16 * gib) == 6.0
-    assert buffer_cache.auto_limit_gib_for_weights(total, None) == 6.0
+    assert buffer_cache.auto_limit_gib_for_weights(total, 16 * gib) == 1.0
+    assert buffer_cache.auto_limit_gib_for_weights(total, None) == 1.0
     assert buffer_cache.auto_limit_gib_for_weights(8 * gib, 7 * gib) == pytest.approx(
         0.4
     )
@@ -98,7 +98,7 @@ def test_ceiling_decides_when_set():
     gib = 1 << 30
     total = 128 * gib
     assert buffer_cache.auto_limit_gib_for_weights(total, 69 * gib, 74 * gib) == 0.5
-    assert buffer_cache.auto_limit_gib_for_weights(total, 69 * gib, 110 * gib) == 6.0
+    assert buffer_cache.auto_limit_gib_for_weights(total, 69 * gib, 110 * gib) == 1.0
 
 
 @pytest.mark.parametrize("batched", [False, True])

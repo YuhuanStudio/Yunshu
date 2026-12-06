@@ -274,14 +274,16 @@ _RESERVE_MAX_GIB = 16.0
 _MAX_SHARE = 0.25
 # Under this the cache is not worth its footprint (about 8K tokens of a 27B checkpoint).
 _MIN_GIB = 1.0
-_MAX_GIB = 32.0
+# Memory first (user gate, measured on Qwen4-35B-A3B: 32K cold peak 54.4 -> 40.9 GB with 1 GiB, warm 32K TTFT +23 ms
+# from the SSD tier): the RAM tier is a hot cache over the SSD tier, not the store.
+_MAX_GIB = 1.0
 
 
 def auto_memory_gb(total_bytes: int, weights_bytes: int) -> float:
     """Default APC RAM budget in GiB: half of what is left after the weights and the OS /
-    activation reserve, at most a quarter of the machine and 32 GiB; 0 (cache off) when less
+    activation reserve, at most a quarter of the machine and 1 GiB; 0 (cache off) when less
     than 1 GiB would be left to it, so a small machine never gives away memory the model
-    needs (128 GB + 16 GB model: 32; 64 GB: 16; 32 GB: 4; 16 GB with 16 GB of weights or an
+    needs (128 GB + 16 GB model: 1; 64 GB: 1; 32 GB: 1; 16 GB with 16 GB of weights or an
     8 GB machine with a 4 GB model: 0)."""
     total = total_bytes / GIB
     reserve = min(_RESERVE_MAX_GIB, max(_RESERVE_MIN_GIB, _RESERVE_SHARE * total))

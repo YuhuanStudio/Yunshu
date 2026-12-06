@@ -619,6 +619,15 @@ def run(args) -> dict:
                 )
         sampler.phase = "idle"
         time.sleep(10)
+        if args.census and args.engine == "yunshu":
+            import urllib.request
+
+            req = urllib.request.Request(
+                f"{url}/debug/memory-census?min_mib=64",
+                headers={"Authorization": "Bearer census-token"},
+            )
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                out["census"] = json.loads(resp.read())
         for cell, kind, max_tokens, conc in CELLS:
             if wanted is not None and cell not in wanted:
                 continue
@@ -703,6 +712,9 @@ def main() -> int:
     ap.add_argument("--set", action="append", help="yunshu: KEY=VALUE passed as --set")
     ap.add_argument(
         "--env", action="append", help="KEY=VALUE added to the server environment"
+    )
+    ap.add_argument(
+        "--census", action="store_true", help="record /debug/memory-census after idle"
     )
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--cells", help="comma-separated cell names (default: all)")
