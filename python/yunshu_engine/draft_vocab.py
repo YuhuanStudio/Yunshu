@@ -314,7 +314,7 @@ class DraftVocab:
 
 
 # affine head widths the reduced readout reads (a draft only proposes: no invariance needed)
-HEAD_BITS = (4, 8)
+HEAD_BITS = (4, 5, 6, 8)
 
 
 def install(

@@ -60,8 +60,17 @@ def test_an_8_bit_affine_head_installs_a_reduced_readout():
     assert sub.tolist() == mx.argmax(logits, axis=-1).tolist()
 
 
-def test_a_6_bit_head_keeps_the_full_readout():
+def test_a_6_bit_head_installs_a_reduced_readout():
+    """Qwen4-35B-A3B's lm_head is 6-bit: its drafts read 380 MB per step (1 ms) instead of the base rows."""
     head = _head(6)
+    vocab = install(
+        SimpleNamespace(), SimpleNamespace(lm_head=head), KEEP, None, lambda h: h
+    )
+    assert isinstance(vocab, DraftVocab) and vocab.bits == 6
+
+
+def test_a_3_bit_head_keeps_the_full_readout():
+    head = _head(3)
     assert (
         install(
             SimpleNamespace(), SimpleNamespace(lm_head=head), KEEP, None, lambda h: h

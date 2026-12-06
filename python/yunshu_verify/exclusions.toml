@@ -691,7 +691,7 @@ kind = "unit-tested"
 reason = "The named unit tests run the shared Flash-Next draft-vocab install on a tiny Flash-Next model; the real-checkpoint A/B fixmodm7-fn-draftvocab (identity + speed, PASS, decode:prose dropped as underpowered) is the serving evidence, not a coverage cell yet."
 owner = "line-modm"
 expires = 2027-01-31
-tests = ["tests/unit/test_draft_vocab_flashnext.py::test_an_8_bit_affine_head_installs_a_reduced_readout", "tests/unit/test_draft_vocab_flashnext.py::test_a_6_bit_head_keeps_the_full_readout"]
+tests = ["tests/unit/test_draft_vocab_flashnext.py::test_an_8_bit_affine_head_installs_a_reduced_readout", "tests/unit/test_draft_vocab_flashnext.py::test_a_3_bit_head_keeps_the_full_readout"]
 
 [[exclude]]
 id = "feature:fused_experts@batch"

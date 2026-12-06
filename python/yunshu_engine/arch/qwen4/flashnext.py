@@ -1084,9 +1084,10 @@ class FlashNextHead:
                 caches, tokens, hidden, [row.req.rope_delta for row in rows]
             )
             width = int(tokens.shape[1])
-            greedy = mx.argmax(
-                self._mix_logits(mixed.reshape(len(rows) * width, -1)), axis=-1
-            ).astype(mx.int32)
+            greedy = self._greedy(
+                mixed.reshape(len(rows) * width, -1),
+                len(rows) == 1 and len(self.rows) == 1,
+            )
             return state, greedy.reshape(len(rows), width)
         states, mixes = [], []
         for b, row in enumerate(rows):
