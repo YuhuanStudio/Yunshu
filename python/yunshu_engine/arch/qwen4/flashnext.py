@@ -102,8 +102,9 @@ def cache_arrays(cache: list) -> list:
     """Every array a row's Flash-Next cache keeps between steps (KV, QSA indexer, GDN / PLE state)."""
     out: list = []
     for c in cache:
-        if getattr(c, "keys", None) is not None:
-            out += [c.keys, c.values]
+        kv = contracts.kv_arrays(c)
+        if kv:
+            out += kv
             for name in INDEXER_ARRAYS:
                 a = getattr(c, name, None)
                 if isinstance(a, mx.array):
@@ -311,7 +312,7 @@ def _prepare(lm: Any, tokens: list, caches: list, media: list | None = None):
     try:
         for b, (t, cache) in enumerate(zip(tokens, caches, strict=True)):
             # queue any lazy prefix-cache writes before the verifier appends to the same buffers
-            mx.async_eval([entry.state for entry in cache])
+            mx.async_eval([a for entry in cache for a in contracts.state_arrays(entry)])
             offset = int(cache[model.fa_idx].offset)
             delta, multimodal = media[b] if media else (0, False)
             pos = (offset + int(delta) + mx.arange(t.shape[1], dtype=mx.int64))[None]

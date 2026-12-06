@@ -56,12 +56,36 @@ def register_cache_buffers(*names: str) -> None:
             _EXTRA_BUFFER_ATTRS.append(name)
 
 
+def kv_arrays(c) -> list:
+    """The K / V arrays of one cache layer: a segmented cache lists its prefix and tail buffers without merging them
+    (reading ``keys`` would copy the whole history); empty when the layer holds none."""
+    listed = getattr(c, "kv_buffers", None)
+    if listed is not None:
+        return listed()
+    return [c.keys, c.values] if getattr(c, "keys", None) is not None else []
+
+
+def state_arrays(entry) -> list:
+    """What evaluating ``entry.state`` queues, without reading a segmented cache's ``state`` (which merges its tail into
+    the prefix buffer, a full copy per step): its K / V buffers and indexer arrays; other caches' own state."""
+    listed = getattr(entry, "kv_buffers", None)
+    if listed is None:
+        return [entry.state]
+    out = listed()
+    for name in _EXTRA_BUFFER_ATTRS:
+        a = getattr(entry, name, None)
+        if isinstance(a, mx.array):
+            out.append(a)
+    return out
+
+
 def cache_buffers(cache: list) -> list:
     """A row's cache arrays (KV buffers, GDN conv / recurrent state)."""
     out = []
     for c in cache:
-        if getattr(c, "keys", None) is not None:
-            out += [c.keys, c.values]
+        kv = kv_arrays(c)
+        if kv:
+            out += kv
             if getattr(c, "k_scales", None) is not None:  # int8 row cache
                 out += [c.k_scales, c.v_scales]
             for name in _EXTRA_BUFFER_ATTRS:

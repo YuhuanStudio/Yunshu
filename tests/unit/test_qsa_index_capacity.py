@@ -221,3 +221,89 @@ def test_tiny_model_prefill_decode_trim_decode_matches_the_concatenating_class()
     for group in range(3):
         for a, b in zip(patched[group], plain[group], strict=True):
             assert a.shape == b.shape and mx.array_equal(a, b)
+
+
+def _kv(n, start, dtype=mx.float32):
+    base = mx.arange(start, start + n, dtype=mx.float32).reshape(1, 1, n, 1)
+    return mx.broadcast_to(base, (1, 2, n, 4)).astype(dtype)
+
+
+def _fill(c, n):
+    c.update_and_fetch(_kv(n, 0), _kv(n, 1000))
+
+
+def _logical(c):
+    return c.keys[..., : c.offset, :], c.values[..., : c.offset, :]
+
+
+@pytest.fixture
+def small_segments(monkeypatch):
+    monkeypatch.setattr(cap, "seg_min", 16)
+    monkeypatch.setattr(cap, "seg_tail", 8)
+    monkeypatch.setattr(cap, "seg_rows_max", 2)
+
+
+def test_short_cache_does_not_segment(small_segments):
+    c = _cache()
+    _fill(c, 10)
+    assert c.update_segments(_kv(1, 10), _kv(1, 1010)) is None
+    assert c.offset == 10 and c._seg_t == 0
+
+
+def test_segments_equal_contiguous_through_merges_and_trims(small_segments):
+    c = _cache()
+    _fill(c, 20)
+    want = [i for i in range(20)]
+    nxt = 20
+    for step in range(30):
+        n = 1 + step % 2
+        got = c.update_segments(_kv(n, nxt), _kv(n, 1000 + nxt))
+        assert got is not None
+        ks, vs = got
+        want += list(range(nxt, nxt + n))
+        nxt += n
+        assert ks.shape[2] == len(want) == c.offset
+        assert [int(x) for x in ks.dense()[0, 0, :, 0]] == want
+        assert [int(x) for x in vs.dense()[0, 0, :, 0]] == [1000 + i for i in want]
+        assert c._seg_t <= 8
+        if step % 7 == 3:  # a rollback of the last window, inside the tail
+            c.trim(1)
+            want.pop()
+            nxt -= 1
+        if (
+            step == 15
+        ):  # a deep trim reaches into the prefix: one contiguous buffer again
+            c.trim(12)
+            del want[-12:]
+            nxt -= 12
+            assert c._seg_t == 0 or c.offset == len(want)
+    k, v = _logical(c)
+    assert [int(x) for x in k[0, 0, :, 0]] == want
+    assert [int(x) for x in v[0, 0, :, 0]] == [1000 + i for i in want]
+    assert c.offset == len(want)
+
+
+def test_state_and_update_and_fetch_see_logical_rows(small_segments):
+    c = _cache()
+    _fill(c, 20)
+    c.update_segments(_kv(2, 20), _kv(2, 1020))
+    assert c._seg_t == 2
+    assert [a.shape[0] for a in c.kv_buffers()] == [1, 1, 1, 1]
+    state_k = c.state[0]
+    assert state_k.shape[2] == 22 and int(state_k[0, 0, 21, 0]) == 21
+    assert c._seg_t == 0  # reading merged
+    c.update_segments(_kv(1, 22), _kv(1, 1022))
+    k, v = c.update_and_fetch(_kv(1, 23), _kv(1, 1023))
+    assert k.shape[2] == 24 and [int(x) for x in k[0, 0, :, 0]] == list(range(24))
+    assert c.offset == 24 and c.kv_buffers()[0].shape[2] >= 24
+
+
+def test_setting_keys_drops_the_tail(small_segments):
+    c = _cache()
+    _fill(c, 20)
+    c.update_segments(_kv(1, 20), _kv(1, 1020))
+    keys, values = c.keys, c.values
+    c.keys, c.values = None, None
+    assert c._seg_t == 0 and c.kv_buffers() == []
+    c.keys, c.values, c.offset = keys, values, 21
+    assert c.keys.shape[2] >= 21

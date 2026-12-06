@@ -291,7 +291,10 @@ def prepare_projected_qkv(
         mask = mask[..., : int(kv_seq_len)]
 
     if cache is not None:
-        keys, values = cache.update_and_fetch(keys, values)
+        # a long context's decode-sized update goes to the cache's tail segment (qsa_index_capacity): no full-buffer copy
+        segments = getattr(cache, "update_segments", None)
+        got = segments(keys, values) if segments is not None else None
+        keys, values = got if got is not None else cache.update_and_fetch(keys, values)
     return queries, keys, values, gate, mask
 
 

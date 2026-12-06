@@ -60,3 +60,33 @@ def test_install_replaces_the_module_function_once():
         tuple(inspect.signature(qsa_kernel.qsa_sparse_attention).parameters)
         == qds.EXPECTED_PARAMETERS
     )
+
+
+@pytest.mark.parametrize(
+    "rows,keys,tail", [(1, 4100, 1), (2, 4099, 7), (2, 6000, 1024), (1, 3000, 3)]
+)
+def test_segmented_kernel_bit_identical_to_one_buffer(rows, keys, tail):
+    from yunshu_engine.arch.qwen4.kernels.qsa_index_capacity import SegmentedKV
+
+    q, k, v, blocks, ends = make(rows, keys, rows + keys + tail)
+    scale = D**-0.5
+    want = qds.attend(q, k, v, blocks, ends, scale=scale, block_size=BLOCK)
+    split = keys - tail  # a block of BLOCK tokens may straddle the split
+    # prefix and tail live in different buffers with their own capacity
+    kp = mx.contiguous(k[:, :, :split, :])
+    vp = mx.contiguous(v[:, :, :split, :])
+    kt = mx.zeros((1, KV, tail + 50, D), dtype=k.dtype)
+    vt = mx.zeros((1, KV, tail + 50, D), dtype=k.dtype)
+    kt[:, :, :tail, :] = k[:, :, split:, :]
+    vt[:, :, :tail, :] = v[:, :, split:, :]
+    got = qds.attend_segments(
+        q,
+        SegmentedKV(kp, kt[:, :, :tail, :]),
+        SegmentedKV(vp, vt[:, :, :tail, :]),
+        blocks,
+        ends,
+        scale=scale,
+        block_size=BLOCK,
+    )
+    mx.eval(want, got)
+    assert mx.array_equal(want, got).item()

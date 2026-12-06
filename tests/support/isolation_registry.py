@@ -62,6 +62,7 @@ GATED: dict[str, str] = {
     "kernels/omlx/verify_qmm.py::_patch_verify_layer_flush": "Qwen4 overrides both; thread-local armed flag, dormant",
     "kernels/omlx_q4/gdn_prework.py::apply_qwen35_gdn_prework_patch": "first line: non-Qwen4 module/layer -> previously installed implementation (test_q4_gdn_patch_leaves_qwen35_alone)",
     "arch/qwen4/dflash.py::install": "Qwen4-only classes",
+    "arch/qwen4/kernels/qsa_decode_strided.py::install": "Qwen4-only qsa_kernel module and language dispatcher",
     "arch/qwen4/kernels/qsa_fused_select.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/qsa_index_capacity.py::install": "Qwen4-only QSAKVCache class",
     "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": "Qwen4-only class",
@@ -180,6 +181,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
         "per-instance mark on Qwen4 GDN modules",
     ),
     "arch/qwen4/dflash.py::install": (GLOBAL, _QWEN4),
+    "arch/qwen4/kernels/qsa_decode_strided.py::install": (
+        STATELESS,
+        "replaces Qwen4 qsa_kernel / language functions that act on Qwen4 arrays only; idempotent, so a second Qwen4 load adds nothing",
+    ),
     "arch/qwen4/kernels/qsa_fused_select.py::install": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/qsa_index_capacity.py::install": (
         STATELESS,

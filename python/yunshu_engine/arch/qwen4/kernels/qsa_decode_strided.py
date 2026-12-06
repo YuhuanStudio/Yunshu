@@ -22,7 +22,11 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import install_registry
+from yunshu_engine.kernels.patching import PatchSet
+
 logger = logging.getLogger(__name__)
+_PATCHES = PatchSet()
 COUNTS = {"calls": 0}
 EXPECTED_PARAMETERS = (
     "queries",
@@ -173,6 +177,177 @@ _SOURCE = r"""
         }
     }
 """
+
+
+def _segmented_source() -> str:
+    """``_SOURCE`` with each K / V row address picking the prefix or the tail pointer by token position: the same loads in
+    the same order, so the output is bit-identical to the one-buffer kernel's."""
+    import re
+
+    out, count = re.subn(
+        r"(keys|values) \+ \(int64_t\(batch_idx\) \* \1_strides\[0\] \+ int64_t\(kv_head_idx\) \* \1_strides\[1\] "
+        r"\+ int64_t\((\w+)\) \* \1_strides\[2\]\)",
+        lambda m: f"SEG_{m.group(1)}({m.group(2)})",
+        _SOURCE,
+    )
+    if count != 4:
+        raise RuntimeError(
+            f"the strided QSA source has {count} K / V row addresses, expected 4"
+        )
+    out = out.replace(
+        "int key_length = int(k_size[0]);",
+        "int key_length = int(k_size[0]);\n    int split_at = int(k_size[1]);",
+    )
+    macros = (
+        "#define SEG_keys(pos) ((pos) < split_at ? keys + (int64_t(batch_idx) * keys_strides[0] + int64_t(kv_head_idx) * keys_strides[1] + int64_t(pos) * keys_strides[2]) "
+        ": keys_t + (int64_t(batch_idx) * keys_t_strides[0] + int64_t(kv_head_idx) * keys_t_strides[1] + int64_t((pos) - split_at) * keys_t_strides[2]))\n"
+        "#define SEG_values(pos) ((pos) < split_at ? values + (int64_t(batch_idx) * values_strides[0] + int64_t(kv_head_idx) * values_strides[1] + int64_t(pos) * values_strides[2]) "
+        ": values_t + (int64_t(batch_idx) * values_t_strides[0] + int64_t(kv_head_idx) * values_t_strides[1] + int64_t((pos) - split_at) * values_t_strides[2]))\n"
+    )
+    return macros + out
+
+
+@cache
+def _segmented_kernel(
+    dtype: Any,
+    d_size: int,
+    selected_length: int,
+    block_size: int,
+    topk: int,
+    q_heads: int,
+    kv_heads: int,
+):
+    name = {mx.bfloat16: "bf16", mx.float16: "fp16"}.get(dtype, "unk")
+    return mx.fast.metal_kernel(
+        name=f"yunshu_qsa_seg_{name}_d{d_size}_s{selected_length}_b{block_size}_k{topk}_qh{q_heads}_kh{kv_heads}",
+        input_names=[
+            "queries",
+            "keys",
+            "values",
+            "keys_t",
+            "values_t",
+            "block_indices",
+            "query_ends",
+            "scale",
+            "k_size",
+        ],
+        output_names=["out"],
+        header="#include <metal_simdgroup>\nusing namespace metal;\n",
+        source=_segmented_source(),
+        ensure_row_contiguous=False,
+    )
+
+
+def attend_segments(
+    queries: mx.array,
+    keys: Any,
+    values: Any,
+    block_indices: mx.array,
+    query_ends: mx.array,
+    *,
+    scale: float,
+    block_size: int,
+) -> mx.array:
+    """``attend`` over K / V held as a prefix and a tail (``SegmentedKV``): no concatenation."""
+    from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import is_sorted
+
+    batch, q_heads, query_length, d_size = queries.shape
+    kv_heads = keys.prefix.shape[1]
+    topk = block_indices.shape[-1]
+    queries = mx.contiguous(queries)
+    if not is_sorted(block_indices):
+        block_indices = mx.sort(block_indices.astype(mx.int32), axis=-1)
+    block_indices = mx.contiguous(block_indices)
+    query_ends = mx.contiguous(query_ends.astype(mx.int32))
+    split = int(keys.prefix.shape[2])
+    scale_array = _scale_array(float(scale))
+    sizes = mx.array([split + int(keys.tail.shape[2]), split], dtype=mx.int32)
+    kernel = _segmented_kernel(
+        queries.dtype,
+        int(d_size),
+        int(topk * block_size),
+        int(block_size),
+        int(topk),
+        int(q_heads),
+        int(kv_heads),
+    )
+    COUNTS["calls"] += 1
+    COUNTS["segmented"] = COUNTS.get("segmented", 0) + 1
+    if COUNTS["segmented"] == 1:
+        logger.info(
+            "QSA sparse attention reads the two-segment KV cache (prefix + tail)"
+        )
+    out: mx.array = kernel(
+        inputs=[
+            queries,
+            keys.prefix,
+            values.prefix,
+            keys.tail,
+            values.tail,
+            block_indices,
+            query_ends,
+            scale_array,
+            sizes,
+        ],
+        template=[
+            ("T", queries.dtype),
+            ("D_SIZE", int(d_size)),
+            ("Q_LEN", int(query_length)),
+            ("NUM_Q_HEADS", int(q_heads)),
+            ("NUM_KV_HEADS", int(kv_heads)),
+            ("GQA_FACTOR", int(q_heads // kv_heads)),
+            ("BLOCK_SIZE", int(block_size)),
+            ("TOPK_BLOCKS", int(topk)),
+            ("SELECTED_LENGTH", int(topk * block_size)),
+        ],
+        grid=(1024, batch * q_heads * query_length, 1),
+        threadgroup=(1024, 1, 1),
+        output_shapes=[queries.shape],
+        output_dtypes=[queries.dtype],
+    )[0]
+    return out
+
+
+@cache
+def _scale_array(scale: float) -> mx.array:
+    return mx.array([scale], dtype=mx.float32)
+
+
+def dispatch_qsa_attention(queries, keys, values, block_indices, query_ends, **kwargs):
+    """Upstream's dispatcher; ``SegmentedKV`` K / V go to the two-segment kernel when the plan is the indexed sparse one
+    and are concatenated for any other plan."""
+    from yunshu_engine.arch.qwen4.kernels.qsa_index_capacity import SegmentedKV
+
+    original = _ORIGINAL_DISPATCH[0]
+    if not isinstance(keys, SegmentedKV):
+        return original(queries, keys, values, block_indices, query_ends, **kwargs)
+    upstream = _upstream()
+    plan = upstream.select_qsa_execution_plan(
+        queries,
+        keys.prefix,
+        values.prefix,
+        block_indices,
+        query_ends,
+        block_size=kwargs["block_size"],
+        causal=kwargs["causal"],
+        allow_sparse_decode=kwargs.get("allow_sparse_decode", False),
+    )
+    if plan is upstream.QSAExecutionPlan.INDEXED_SPARSE_PREFILL:
+        return attend_segments(
+            queries,
+            keys,
+            values,
+            block_indices,
+            query_ends,
+            scale=kwargs["scale"],
+            block_size=kwargs["block_size"],
+        )
+    return original(
+        queries, keys.dense(), values.dense(), block_indices, query_ends, **kwargs
+    )
+
+
+_ORIGINAL_DISPATCH: list = [None]
 
 
 def _upstream() -> Any:
@@ -336,4 +511,26 @@ def install() -> None:
             "review kernels/qsa_decode_strided.py against the new upstream source (just vendor-check)"
         )
     qsa_sparse_attention._yunshu_strided = True  # type: ignore[attr-defined]
-    module.__dict__["qsa_sparse_attention"] = qsa_sparse_attention
+    _PATCHES.setattr(module, "qsa_sparse_attention", qsa_sparse_attention)
+    # the two-segment cache hands SegmentedKV K / V to the dispatcher (language.py imports it by name)
+    language = _language_module()
+    if not getattr(language.dispatch_qsa_attention, "_yunshu_segments", False):
+        _ORIGINAL_DISPATCH[0] = language.dispatch_qsa_attention
+        dispatch_qsa_attention._yunshu_segments = True  # type: ignore[attr-defined]
+        _PATCHES.setattr(language, "dispatch_qsa_attention", dispatch_qsa_attention)
+
+
+def _language_module() -> Any:
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+
+    return qwen4_first_module("language")
+
+
+def uninstall() -> None:
+    """Put back upstream's ``qsa_sparse_attention`` and dispatcher."""
+    _PATCHES.restore()
+
+
+install_registry.register(
+    "arch.qwen4.kernels.qsa_decode_strided", uninstall, patches=_PATCHES
+)

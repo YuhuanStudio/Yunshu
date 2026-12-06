@@ -15,6 +15,15 @@ K/V cache already works), so the values every reader sees are bit-equal to the c
   append would copy) and keeps the completed pooled blocks that are still whole: block ``j`` pools tokens
   ``ratio * j .. ratio * j + ratio - 1`` of unchanged rows, so the retained prefix is exact.
 * Snapshots (``state``, APC clone) read the properties, so they hold logical lengths only, never the capacity.
+
+Two-segment K / V (decode at long context). MLX cannot donate a buffer that an in-flight step still reads, so with
+cross-step pipelining every decode step's ``slice_update`` of the K / V buffers copied them whole (about 3.5 GB per token
+across ten layers at 128K). Past ``seg_min`` tokens a decode-sized update (``update_segments``, at most ``seg_rows_max``
+rows) therefore writes into a small ``seg_tail``-row tail buffer and leaves the prefix buffer untouched; the tail merges
+into a new prefix buffer once it fills (one full copy per ``seg_tail`` tokens). ``update_segments`` returns
+``SegmentedKV`` pairs that the strided sparse kernel reads through both pointers; every other reader (``keys`` /
+``values``, ``state``, ``update_and_fetch``, ``trim``) sees the logical contiguous rows: reading ``keys`` merges first.
+``kv_buffers`` lists the arrays to evaluate without merging.
 """
 
 from __future__ import annotations
@@ -30,6 +39,9 @@ from yunshu_engine.kernels.patching import PatchSet
 logger = logging.getLogger(__name__)
 
 index_step = 8192
+seg_min = 4096  # offsets below this keep the one-buffer cache (dense attention is still possible there)
+seg_tail = 1024
+seg_rows_max = 8
 EXPECTED_SIGNATURE = ("self", "keys", "position_ids")
 _PATCHES = PatchSet()
 
@@ -126,9 +138,124 @@ def update_indexer(self, keys, position_ids):
     return self.index_keys, self.index_position_ids
 
 
+class SegmentedKV:
+    """A prefix and a tail of one cache's K (or V) rows, logically their concatenation along the sequence axis."""
+
+    __slots__ = ("prefix", "tail")
+    ndim = 4
+
+    def __init__(self, prefix, tail):
+        self.prefix = prefix
+        self.tail = tail
+
+    @property
+    def shape(self):
+        return (
+            *self.tail.shape[:2],
+            self.prefix.shape[2] + self.tail.shape[2],
+            self.tail.shape[3],
+        )
+
+    @property
+    def dtype(self):
+        return self.tail.dtype
+
+    def dense(self):
+        return mx.concatenate([self.prefix, self.tail], axis=2)
+
+
+def _kv_get(self):
+    if self._seg_t:
+        _seg_merge(self)
+    return self._k
+
+
+def _kv_set(self, value):
+    self._k = value
+    self._seg_t = 0
+
+
+def _vv_get(self):
+    if self._seg_t:
+        _seg_merge(self)
+    return self._v
+
+
+def _vv_set(self, value):
+    self._v = value
+    self._seg_t = 0
+
+
+def _seg_merge(self) -> None:
+    """Fold the tail into a new prefix buffer: the logical rows become one contiguous buffer."""
+    t = self._seg_t
+    prefix = self.offset - t
+    self._k = mx.concatenate([self._k[..., :prefix, :], self._tk[..., :t, :]], axis=2)
+    self._v = mx.concatenate([self._v[..., :prefix, :], self._tv[..., :t, :]], axis=2)
+    self._seg_t = 0
+
+
+def update_segments(self, keys, values):
+    """Append a decode-sized update to the tail; ``(SegmentedKV, SegmentedKV)``, or None when the cache must be used whole."""
+    k = self._k
+    n = int(keys.shape[2])
+    if (
+        k is None
+        or self._v is None
+        or isinstance(self.offset, mx.array)
+        or n > seg_rows_max
+        or int(self.offset) < seg_min
+        or k.shape[0] != 1
+        or getattr(self, "left_padding", None) is not None
+    ):
+        return None
+    if self._seg_t + n > seg_tail and self._seg_t:
+        _seg_merge(self)
+    tail = self._tk
+    if tail is None or tail.shape[:2] != k.shape[:2] or tail.dtype != k.dtype:
+        self._tk = mx.zeros((*k.shape[:2], seg_tail, k.shape[3]), dtype=k.dtype)
+        self._tv = mx.zeros(
+            (*k.shape[:2], seg_tail, self._v.shape[3]), dtype=self._v.dtype
+        )
+    t = self._seg_t
+    self._tk[..., t : t + n, :] = keys
+    self._tv[..., t : t + n, :] = values
+    self._seg_t = t + n
+    self.offset = int(self.offset) + n
+    prefix = self.offset - self._seg_t
+    return (
+        SegmentedKV(self._k[..., :prefix, :], self._tk[..., : self._seg_t, :]),
+        SegmentedKV(self._v[..., :prefix, :], self._tv[..., : self._seg_t, :]),
+    )
+
+
+def kv_buffers(self) -> list:
+    """The K / V arrays a step must evaluate, tail included, without merging (empty for an empty cache)."""
+    if self._k is None or self._v is None:
+        return []
+    out = [self._k, self._v]
+    if self._seg_t:
+        out += [self._tk, self._tv]
+    return out
+
+
+def update_and_fetch(self, keys, values):
+    if self._seg_t:
+        _seg_merge(self)
+    return _BASE_UPDATE[0](self, keys, values)
+
+
+_BASE_UPDATE: list = [None]
+
+
 def trim(self, n):
     """Upstream's trim with the raw indexer lowered in place and whole pooled blocks kept."""
     n = min(self.offset, n)
+    if self._seg_t:
+        if n <= self._seg_t:
+            self._seg_t -= n
+        else:
+            _seg_merge(self)
     _language().KVCache.trim(self, n)
     if self._index_keys is not None:
         self._index_offset = min(self._index_offset, self.offset)
@@ -164,6 +291,7 @@ def install() -> None:
             "review kernels/qsa_index_capacity.py against the new upstream source (just vendor-check)"
         )
     update_indexer._yunshu_index_capacity = True  # type: ignore[attr-defined]
+    _BASE_UPDATE[0] = cls.update_and_fetch
     for name, value in (
         ("_index_keys", None),
         ("_index_position_ids", None),
@@ -173,6 +301,16 @@ def install() -> None:
         ("index_position_ids", property(_index_positions_get, _index_positions_set)),
         ("update_indexer", update_indexer),
         ("trim", trim),
+        ("_k", None),
+        ("_v", None),
+        ("_tk", None),
+        ("_tv", None),
+        ("_seg_t", 0),
+        ("keys", property(_kv_get, _kv_set)),
+        ("values", property(_vv_get, _vv_set)),
+        ("update_segments", update_segments),
+        ("kv_buffers", kv_buffers),
+        ("update_and_fetch", update_and_fetch),
     ):
         _PATCHES.setattr(cls, name, value)
 

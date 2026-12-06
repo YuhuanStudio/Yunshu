@@ -6,6 +6,7 @@ from __future__ import annotations
 import mlx.core as mx
 
 from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, check_rows, window_spans
+from yunshu_engine.round_driver import contracts
 
 
 def native_chain_forward(lm, tokens, caches, *, native):
@@ -61,7 +62,7 @@ def native_chain_forward(lm, tokens, caches, *, native):
     try:
         positions = []
         for t, cache in zip(tokens, caches, strict=True):
-            mx.async_eval([entry.state for entry in cache])
+            mx.async_eval([a for entry in cache for a in contracts.state_arrays(entry)])
             offset = int(cache[model.fa_idx].offset)
             delta = getattr(lm, "_rope_deltas", None)
             if delta is not None:
