@@ -396,6 +396,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/omlx_q4/row_exact_qmv.py": "4 linear",
     "yunshu_engine/arch/qwen4/kernels/qsa_decode_strided.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py": "1 attention",
+    "yunshu_engine/arch/qwen4/kernels/qsa_split_select.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py": "other",
     "yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py": "1 attention",

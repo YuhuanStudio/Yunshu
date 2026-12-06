@@ -49,6 +49,7 @@ PARITY = {
     "arch/qwen35/dflash_fast.py": ["test_dflash_partial_accept.py"],
     "arch/qwen35/dflash_plan.py": ["test_plan_tree.py"],
     "arch/qwen4/kernels/qsa_fused_select.py": ["test_qsa_fused_select.py"],
+    "arch/qwen4/kernels/qsa_split_select.py": ["test_qsa_fused_select.py"],
     "arch/qwen4/kernels/qsa_decode_strided.py": ["test_qsa_decode_strided.py"],
     "arch/qwen4/kernels/qsa_sparse_prefill.py": ["test_qsa_sparse_prefill.py"],
     "arch/qwen4/kernels/omlx_decode.py": ["test_qwen4_omlx_decode.py"],

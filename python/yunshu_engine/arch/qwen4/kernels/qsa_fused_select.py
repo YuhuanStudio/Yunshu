@@ -15,7 +15,8 @@ one kernel with the same result for every call (decode, verify and prefill rows;
 * picks at or past the complete count become ``-1``; the output is sorted ascending (``-1`` first), the order the
   sparse kernel sorts into, so ``qsa_decode_strided`` skips that sort for these arrays.
 
-One threadgroup of 1024 threads per query row: a 4-pass 8-bit radix select finds the cut key, equal keys at the cut
+Few rows (decode, verify windows) on a long context use ``qsa_split_select`` (many threadgroups per row, same result).
+Otherwise one threadgroup of 1024 threads per query row: a 4-pass 8-bit radix select finds the cut key, equal keys at the cut
 are taken from the highest index down, and the picks are written in index order through a prefix sum.
 
 ``install`` replaces the upstream method and raises if the class or its signature is not the one patched; the
@@ -31,6 +32,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import mlx.core as mx
+
+from yunshu_engine.arch.qwen4.kernels import qsa_split_select
 
 logger = logging.getLogger(__name__)
 COUNTS: dict = {
@@ -204,6 +207,10 @@ def select_blocks(
         scale = _SCALES.get(divisor)
         if scale is None:
             scale = _SCALES[divisor] = mx.array([divisor], dtype=mx.float32)
+        if qsa_split_select.few_rows(batch * rows, blocks):
+            picked = qsa_split_select.select_blocks_split(raw, complete, scale, top_k)
+            _SORTED[0] = picked
+            return picked
         picked = _kernel(top_k)(
             inputs=[raw, mx.contiguous(complete.astype(mx.int32).reshape(-1)), scale],
             grid=(1024 * batch * rows, 1, 1),

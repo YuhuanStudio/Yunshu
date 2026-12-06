@@ -163,3 +163,28 @@ def test_tiled_scoring_picks_what_one_matmul_picks(rows, monkeypatch):
     mx.eval(want, got)
     assert np.array_equal(np.array(want), np.array(got))
     assert qfs.is_sorted(got)
+
+
+@pytest.mark.parametrize("rows", [1, 3])
+@pytest.mark.parametrize("blocks", [4096, 4099, 9000, 33000])
+def test_split_kernel_equals_one_threadgroup_kernel(rows, blocks):
+    from yunshu_engine.arch.qwen4.kernels import qsa_split_select as ss
+
+    rng = np.random.default_rng(rows * 7 + blocks)
+    scale = mx.array([DIVISOR], dtype=mx.float32)
+    for complete in (
+        [blocks] * rows,
+        [blocks - 1] * rows,
+        [max(blocks - 5 * r, 1) for r in range(rows)],
+        [min(blocks, 300)] * rows,
+        [min(blocks, 512)] * rows,
+    ):
+        comp = mx.array(np.array(complete, dtype=np.int32)[None])
+        for name, raw_np in patterns(rng, rows, blocks):
+            raw = mx.array(raw_np)
+            want = qfs.select_blocks(raw, comp, TOPK, DIVISOR)
+            got = ss.select_blocks_split(raw, comp, scale, TOPK)
+            mx.eval(want, got)
+            assert np.array_equal(np.array(want), np.array(got)), (
+                f"{name} rows={rows} blocks={blocks} complete={complete}"
+            )
