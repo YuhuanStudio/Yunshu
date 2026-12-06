@@ -126,6 +126,7 @@
   "yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py:MIN_TILE_ROWS": "floor of the indexer score tile (rows): a kernel-geometry bound tied to TILE_BYTES, measured 2026-12-05 (prefill_peak_by_ctx.py)",
   "yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py:MAX_ROWS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py:RSQRT": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py:MAX_BATCH_ROWS": "the batched GDN kernel's row bound (rows beyond it take the per-row path); a structural limit, not a tuning value",
   "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py:MAX_ROWS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py:AFFINE_HEADER": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py:AFFINE_MMA_HEADER": "unreviewed: PM-SWEEP-411 baseline",

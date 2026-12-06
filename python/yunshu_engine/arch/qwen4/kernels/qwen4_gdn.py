@@ -181,6 +181,88 @@ def _row_ok(layer: Any, inputs: Any, mask: Any, cache: Any) -> bool:
     )
 
 
+MAX_BATCH_ROWS = 16
+# layer id -> {slot: (per-row slices handed to the row caches, the stacked array they slice)}
+_STACKS: dict[int, dict[int, tuple[list, Any]]] = {}
+
+
+def _stacked(layer: Any, slot: int, caches: list) -> Any:
+    """The rows' ``cache[slot]`` as one [B, ...] array. Rows whose entries are exactly the slices this layer handed out
+    after the previous step get that step's output back as is (no copy); any other row set (join, leave, abort,
+    commit that replaced an entry) is stacked afresh."""
+    parts = [c[slot] for c in caches]
+    memo = _STACKS.get(id(layer), {}).get(slot)
+    if (
+        memo is not None
+        and len(memo[0]) == len(parts)
+        and all(a is b for a, b in zip(memo[0], parts, strict=True))
+    ):
+        return memo[1]
+    return mx.concatenate(parts, axis=0)
+
+
+def _batched_decode(
+    verifier: Any, layer: Any, plan: Any, proj: Any, spans: list, caches: list
+) -> Any:
+    """One fused decode step for every one-token row ([B, 1] windows) in a single launch.
+
+    The rows' conv windows and recurrent states are read as one stacked [B, ...] array (the previous step's output
+    when the rows are unchanged) and the step's outputs go back to the row caches as slices of the new stack, so the
+    steady state costs no copies. Each entry is recorded as a one-token final state, so a commit keeps the slice itself. Returns the gated output [1, B, hv * dv], or None when a state is not canonical."""
+    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
+
+    hk, hv, dk, dv = plan[8], plan[9], plan[10], plan[11]
+    rows = len(spans)
+    c_dim = 2 * hk * dk + hv * dv
+    for cache in caches:
+        conv, state = cache[0], cache[1]
+        if not (
+            isinstance(conv, mx.array)
+            and isinstance(state, mx.array)
+            and conv.shape == (1, 3, c_dim)
+            and state.shape == (1, hv, dv, dk)
+            and state.dtype == mx.float32
+        ):
+            return None
+    conv = _stacked(layer, 0, caches)
+    state = _stacked(layer, 1, caches)
+    split = [c_dim, c_dim + hv * dv, c_dim + hv * dv + hv]
+    qkv, z, b, a = mx.split(proj.reshape(rows, 1, -1), split, axis=-1)
+    conv_out, state_out, gated = prework.qwen4_batch_decode_step_fused(
+        qkv,
+        z,
+        b,
+        a,
+        conv,
+        plan[2],
+        plan[3],
+        plan[4],
+        plan[5],
+        state,
+        plan[6],
+        plan[7],
+        hk,
+        hv,
+        dk,
+        dv,
+    )
+    memo = _STACKS.setdefault(id(layer), {})
+    for slot, stacked in ((0, conv_out), (1, state_out)):
+        parts = [stacked[i : i + 1] for i in range(rows)]
+        memo[slot] = (parts, stacked)
+        for cache, part in zip(caches, parts, strict=True):
+            # a one-token "state" record: commit(1) hands back this very slice (no copy), abort restores the old entry
+            cache.record_speculative_states(slot, None, part)
+            cache[slot] = part
+    for cache in caches:
+        if hasattr(cache, "advance"):
+            cache.advance(1)
+            verifier._helpers()._qwen3_5_advance_lengths_info(cache, 1)
+    _STATE["engaged"] += rows
+    _STATE["batched"] = _STATE.get("batched", 0) + 1
+    return gated.reshape(1, rows, -1)
+
+
 def gated_delta_rows(
     verifier: Any,
     layer: Any,
@@ -220,6 +302,10 @@ def gated_delta_rows(
         return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
     in_rows, out_rows = plan[0], plan[1]
     proj = in_rows(mixed)
+    if all(e - s == 1 for s, e in spans) and len(spans) <= MAX_BATCH_ROWS:
+        got = _batched_decode(verifier, layer, plan, proj, spans, caches)
+        if got is not None:
+            return out_rows(got)
     gated = []
     for (s, e), cache in zip(spans, caches, strict=True):
         gated.append(prework._qwen4_verify_step(plan, proj[:, s:e], cache))

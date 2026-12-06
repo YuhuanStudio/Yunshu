@@ -310,9 +310,16 @@ def _prepare(lm: Any, tokens: list, caches: list, media: list | None = None):
     model = lm.model
     positions, transactions = [], []
     try:
+        # queue any lazy prefix-cache writes before the verifier appends to the same buffers (one call for every row)
+        mx.async_eval(
+            [
+                a
+                for cache in caches
+                for entry in cache
+                for a in contracts.state_arrays(entry)
+            ]
+        )
         for b, (t, cache) in enumerate(zip(tokens, caches, strict=True)):
-            # queue any lazy prefix-cache writes before the verifier appends to the same buffers
-            mx.async_eval([a for entry in cache for a in contracts.state_arrays(entry)])
             offset = int(cache[model.fa_idx].offset)
             delta, multimodal = media[b] if media else (0, False)
             pos = (offset + int(delta) + mx.arange(t.shape[1], dtype=mx.int64))[None]
@@ -347,7 +354,7 @@ def qsa_rows(
     per-row projection."""
     windows = [mixed[:, s:e] for s, e in spans]
     widths = {e - s for s, e in spans}
-    if len(spans) < 2 or len(widths) != 1 or min(widths) < 2:
+    if len(spans) < 2 or len(widths) != 1:
         return [
             fwd._qsa_attention(attention, w, c, p, m)
             for w, c, p, m in zip(windows, caches, positions, masks, strict=True)
@@ -387,6 +394,65 @@ def qsa_rows(
     finally:
         del fwd._linear, fwd._linears
     return out
+
+
+class _RowsCache:
+    """The per-layer PLE states (``[2]`` short-conv window, ``[3]`` token history) of several rows seen as one batch cache:
+    reads stack the rows' one-row states, ``update_window`` hands each row its own slice of the batched source."""
+
+    def __init__(self, caches: list):
+        self.caches = caches
+
+    def __getitem__(self, index: int):
+        got = [c[index] for c in self.caches]
+        if any(g is None for g in got):
+            return None
+        return mx.concatenate(got, axis=0)
+
+    def update_window(self, index: int, source: mx.array, width: int):
+        for b, cache in enumerate(self.caches):
+            cache.update_window(index, source[b : b + 1], width)
+
+
+def ple_rows(
+    fwd: Any,
+    module: Any,
+    stream: mx.array,
+    tokens: list,
+    caches: list,
+    spans: list,
+    masks: list,
+) -> mx.array:
+    """``fwd._ple`` of every row's window in ``stream`` [1, N, D]; returns [1, N, D].
+
+    Rows of one token each (plain decode) run the layer once with the rows as the batch axis ([B, 1, D]): the
+    n-gram hashing, table lookup, projections, gate and short conv are row-wise, so one launch set serves every row
+    where the per-row call cost ~135 dispatches each. Each row's states are read and written on its own cache.
+    Windows wider than one token, masked rows, or rows whose states are not all present take the per-row call."""
+    per_row = (
+        len(spans) < 2
+        or any(e - s != 1 for s, e in spans)
+        or any(m is not None for m in masks)
+        or len({c[2] is None for c in caches}) != 1
+        or len({c[3] is None for c in caches}) != 1
+    )
+    if per_row:
+        return mx.concatenate(
+            [
+                fwd._ple(module, stream[:, s:e], tokens[b], caches[b], masks[b])
+                for b, (s, e) in enumerate(spans)
+            ],
+            axis=1,
+        )
+    rows = len(spans)
+    out = fwd._ple(
+        module,
+        stream.reshape(rows, 1, stream.shape[-1]),
+        mx.concatenate(tokens, axis=0),
+        _RowsCache(caches),
+        None,
+    )
+    return out.reshape(1, rows, stream.shape[-1])
 
 
 def fused_chain_forward(
@@ -461,18 +527,14 @@ def fused_chain_forward(
             if "ple" in layer:
                 stream = hn.reshape(1, total, width)
                 masks = ssm_masks if layer.is_linear else fa_masks
-                add = mx.concatenate(
-                    [
-                        fwd._ple(
-                            layer.ple,
-                            stream[:, s:e],
-                            tokens[b],
-                            caches[b][index],
-                            masks[b],
-                        )
-                        for b, (s, e) in enumerate(spans)
-                    ],
-                    axis=1,
+                add = ple_rows(
+                    fwd,
+                    layer.ple,
+                    stream,
+                    tokens,
+                    [caches[b][index] for b in range(len(caches))],
+                    spans,
+                    masks,
                 )
                 hn = (stream + add).reshape(total, width)
                 _, ssp = norm(hn)
@@ -542,6 +604,48 @@ def fused_chain_forward(
         for transaction in transactions:
             transaction.abort()
         raise
+
+
+def commit_whole_window(transaction: Any) -> bool:
+    """Keep every position of an open speculative transaction without the generic checks; False (nothing changed) when
+    the transaction holds anything but plain temporal caches.
+
+    ``SpeculativeCacheTransaction.commit`` validates every cache's records, rebuilds the length list and re-selects each
+    state per cache per row; a plain decode step keeps the whole one-token window, where the selection is the record's
+    final state (or the window's last slice) and the append-only caches trim nothing. This does exactly that and no
+    more, so a row's commit costs a few dict reads per recurrent layer instead of ~25 Python calls."""
+    if not transaction.active or transaction._rotating:
+        return False
+    total = int(transaction.length)
+    entries = transaction._entries
+    for cache, generation in entries:
+        spec = getattr(cache, "_speculation", None)
+        if (
+            not isinstance(spec, dict)
+            or spec.get("generation") != generation
+            or "records" not in spec
+            or spec.get("length") != total
+            or not hasattr(cache, "_restore_speculative_metadata")
+            or any(
+                record[0] not in ("states", "window")
+                for record in spec["records"].values()
+            )
+        ):
+            return False
+    lengths = [total]
+    for cache, _ in entries:
+        spec = cache._speculation
+        for index, record in spec["records"].items():
+            if record[0] == "states":
+                cache.cache[index] = record[2]
+            else:
+                cache.cache[index] = mx.contiguous(
+                    record[1][:, total : total + record[2]]
+                )
+        cache._restore_speculative_metadata(lengths, spec["initial_metadata"])
+        cache._speculation = None
+    transaction._active = False
+    return True
 
 
 def _abort_all(transactions: list) -> None:
@@ -722,7 +826,8 @@ class FlashNextBatch(DecodeSet):
     def commit_window(self, row: Any, path: Any) -> None:
         """Keep the first ``len(path)`` window positions of the row (the other caches advance optimistically)."""
         b, transaction = self._open_for(row)
-        transaction.commit(len(path))
+        if len(path) != transaction.length or not commit_whole_window(transaction):
+            transaction.commit(len(path))
         self._last[b] = None  # type: ignore[index]
         row.n += len(path)
 
