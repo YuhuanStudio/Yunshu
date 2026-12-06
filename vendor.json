@@ -628,6 +628,38 @@
     },
     {
       "kind": "derived",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py",
+      "repo": "https://github.com/jundot/omlx",
+      "clone": "reference/omlx",
+      "upstream_paths": [
+        "omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/hc_fused.py",
+        "omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/hc_projection.py",
+        "omlx/patches/qwen35_moe_routed_decode.py",
+        "omlx/patches/qwen35_moe_router.py",
+        "omlx/patches/moe_verify_gather.py"
+      ],
+      "commit": "8b153658",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "Metal sources and wrappers copied verbatim from the listed upstream files at 8b153658 (HC v2 two-launch decode, router gemv and top-k header, routed one-token gate+up/down launches, qmv header and qmv_fast_layout); the qmv header keeps the 2/3-bit branches upstream added, with the gate still (4, 5, 6, 8); NAX, prefill, the non-v2 HC kernels and os.environ reads are not copied; the verify-window pieces (_GATE_UP_WINDOW_HEAD, _DOWN_WINDOW_HEAD, _gate_up_window_kernel, _down_window_kernel, _window_down, routed_window) are copied at 8b153658 (routed_verify_window itself is not), with the router's softmax top-k for windows replaced by composed MLX ops (_window_routing), gated on quality",
+        "qmv header and qmv_fast_layout are the oMLX copies (gathered kwarg, 0.32.4 rule), NOT imported from kernels/omlx/moe_verify_gather.py, whose header and layout rule differ (stock_load_vector, FLOAT_SUMS, no gathered kwarg)",
+        "imports rewritten to yunshu_engine (settings, engagement, fallbacks, kernels/omlx/module_cache); no oMLX install-time patch hooks",
+        "no restack: the gate+up launches bind the model's split gate_proj and up_proj tensors directly (second weight/scales/biases triple, same row offset), so no fused copy of the expert weights; the affine-only _mlx_format and _build_plan (upstream mxfp8/dense formats not copied); _Format gains mode='affine' (upstream field, unused here)",
+        "decode_hc (hc_fused.fused_forward v2 branch only) and decode_moe (routed decode with the shared expert folded, rows == 1) are Yunshu wrappers; enabled() reads settings YUNSHU_QWEN4_OMLX_DECODE",
+        "dense bf16 HC v2 path (_dense_decode_v2, _kernel_dense_down, _kernel_dense_up_mix, dense_compatible, their Metal sources) copied from hc_fused.py at 8b153658 but UNUSED unless the HC projections are dense nn.Linear; dense_forward (prefill and write path) not copied"
+      ],
+      "why": "Qwen4 plain decode: oMLX's two-launch hyper-connection decode and one-token routed MoE decode, behind the experimental YUNSHU_QWEN4_OMLX_DECODE (not yet wired into flashnext.py / tf_hc_forward.py)",
+      "reviewed_commit": "8b153658c0452a7d0115ce3b8667b24337dd5386",
+      "reviewed_date": "2026-12-06",
+      "review_reason": "synced to oMLX 8b153658 (per-file: qwen35_moe_routed_decode.py 8b153658, qwen35_moe_router.py 09d7e2d9, qwen35_moe_gate_up.py e3d241c7, hc_fused.py 8b153658, hc_projection.py e3d241c7, moe_verify_gather.py 07437222); previous review 1c94c39d. Upstream changes taken: qmv header 2/3-bit branches (gate unchanged), _mlx_format scale-shape guard, _Format.mode field, dense HC v2 path. Not taken: mxfp8/dense expert formats and their _build_plan/_shared_formats wiring.",
+      "status": "rewritten",
+      "status_reason": "derived: Metal sources copied from six oMLX files with rewritten imports and wrappers; no 1:1 file to re-import; review upstream by dry-run only",
+      "tests": [
+        "tests/unit/test_qwen4_omlx_decode.py"
+      ]
+    },
+    {
+      "kind": "derived",
       "path": "python/yunshu_engine/arch/qwen35/dflash_fast.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
@@ -3834,7 +3866,8 @@
       "clone": "reference/omlx",
       "globs": [
         "omlx/patches/qwen35_*.py",
-        "omlx/patches/mlx_vlm_mtp/*.py"
+        "omlx/patches/mlx_vlm_mtp/*.py",
+        "omlx/patches/mlx_vlm_qwen4_exp_compat/**"
       ],
       "why": "new or changed Qwen3.5-family kernels we may want",
       "commit": "25aebb3ee0bb052a264241953bef6820f102dd0b",

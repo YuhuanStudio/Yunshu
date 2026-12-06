@@ -1128,3 +1128,17 @@ def _files_store_ignores_the_host_disk_reserve(request, monkeypatch):
     monkeypatch.setattr(
         files_store.FileStore, "_below_reserve", lambda self, incoming: False
     )
+
+
+@pytest.fixture(autouse=True)
+def _omlx_decode_flag_latch_reset():
+    """omlx_decode.refresh_enabled() latches the flag per forward pass; a test must not see another's."""
+    import sys
+
+    module = sys.modules.get("yunshu_engine.arch.qwen4.kernels.omlx_decode")
+    if module is not None:
+        module._ENABLED = None
+    yield
+    module = sys.modules.get("yunshu_engine.arch.qwen4.kernels.omlx_decode")
+    if module is not None:
+        module._ENABLED = None

@@ -455,6 +455,61 @@ def ple_rows(
     return out.reshape(1, rows, stream.shape[-1])
 
 
+# One packed row's HC + MoE kernels of a layer are a fixed graph: after one eager call (which validates the kernels) the
+# layer's segment runs under mx.compile, so a step replays it instead of rebuilding ~10 graph nodes per kernel in Python.
+_SEGMENTS: dict = {}
+
+
+def _segment(key, factory, args, counts):
+    """``factory()(*args)`` -> tuple of arrays or None (declined): eager on the first call, ``mx.compile``d from the second,
+    eager for good when the body declines or cannot be traced. ``counts`` = (hc calls, moe calls) the body makes."""
+    entry = _SEGMENTS.get(key)
+    if entry is None:
+        body = factory()
+        out = body(*args)
+        _SEGMENTS[key] = ["warm", body]
+        if out is None:
+            _SEGMENTS[key][0] = "eager"
+        return out
+    state, fn = entry
+    if state == "eager":
+        return fn(*args)
+    if state == "warm":
+        try:
+            compiled = mx.compile(fn)
+            out = compiled(*args)  # traces: the body's own counters ran once
+        except Exception as exc:  # noqa: BLE001 - an untraceable body keeps the eager path
+            logger.info(
+                "qwen4 oMLX segment stays eager (%s: %s)", type(exc).__name__, exc
+            )
+            entry[0] = "eager"
+            return fn(*args)
+        entry[0], entry[1] = "compiled", compiled
+        return out
+    from yunshu_engine import engagement
+    from yunshu_engine.arch.qwen4.kernels import omlx_decode
+
+    for _ in range(counts[0]):
+        engagement.count("qwen4_omlx_hc")
+        omlx_decode.COUNTERS.hc(1)
+    for _ in range(counts[1]):
+        engagement.count("qwen4_omlx_moe")
+        omlx_decode.COUNTERS.moe_one_row()
+    return fn(*args)
+
+
+def _mlp_segment(omlx_hc, layer, block, hn, branch, inject):
+    """(hn2, inject2, routed output) of one layer's MLP hyper-connection and MoE on the oMLX kernels, or None."""
+    got = omlx_hc(layer.mlp_hyper_connection, hn, ("plain", (branch,), inject))
+    if got is None:
+        return None
+    mixed, hn2, inject2 = got
+    fused = block.fused(mixed)
+    if fused is None or fused[0] != "plain" or len(fused[1]) != 1:
+        return None
+    return hn2, inject2, fused[1][0]
+
+
 def fused_chain_forward(
     lm: Any, tokens: list, caches: list, capture_ids=(), media: list | None = None
 ):
@@ -516,6 +571,37 @@ def fused_chain_forward(
         h = hidden.reshape(total, width)
         pending = None
         capture = set(capture_ids)
+        # packed decode/verify rows on the oMLX HC (decode_hc: 2 launches per hyper-connection) for 1..6 rows
+        # (the kernel's row cap); 7..8 rows and prefill keep the current three-launch HC.
+        from yunshu_engine.arch.qwen4.kernels import omlx_decode
+
+        omlx_decode.refresh_enabled()
+        use_omlx = omlx_decode.hc_rows_eligible(total) and omlx_decode.enabled()
+
+        def omlx_hc(module, rows_h, write):
+            """decode_hc on the single row, or None (declined and counted in decode_hc). ``write`` is the pending
+            (kind, (branch,), inject) of a plain write, or None. Returns (mixed, written, inject) shaped per row."""
+            if write is None:
+                got = omlx_decode.decode_hc(module, rows_h.reshape(1, total, width))
+            else:
+                _, (branch,), gate = write
+                got = omlx_decode.decode_hc(
+                    module,
+                    rows_h.reshape(1, total, width),
+                    write=(
+                        branch.reshape(1, total, dims),
+                        gate[:total].reshape(1, total, streams),
+                    ),
+                )
+            if not isinstance(got, tuple) or len(got) != 3:
+                return None  # no inject gates on this module: keep the current path
+            mixed, written, inject = got
+            return (
+                mixed.reshape(total, dims),
+                written.reshape(total, width),
+                inject.reshape(total, streams),
+            )
+
         from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
 
         next_mix = qwen4_dflash.reduction_of(model) == "next_layer_mix"
@@ -523,23 +609,48 @@ def fused_chain_forward(
         features: list = []
         blocks = layer_mlps(lm).current(model.layers)
         for index, (layer, block) in enumerate(zip(model.layers, blocks, strict=True)):
-            hn, ssp = norm(h, pending)
-            if "ple" in layer:
-                stream = hn.reshape(1, total, width)
-                masks = ssm_masks if layer.is_linear else fa_masks
-                add = ple_rows(
-                    fwd,
-                    layer.ple,
-                    stream,
-                    tokens,
-                    [caches[b][index] for b in range(len(caches))],
-                    spans,
-                    masks,
-                )
-                hn = (stream + add).reshape(total, width)
-                _, ssp = norm(hn)
-            mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
-            mixed = mixed.reshape(1, total, dims)
+            got = None
+            if (
+                use_omlx
+                and "ple" not in layer
+                and (pending is None or pending[0] == "plain")
+            ):
+                if total == 1:
+                    got = _segment(
+                        ("a", id(layer), pending is None),
+                        lambda layer=layer, first=pending is None: (
+                            lambda *a: omlx_hc(
+                                layer.attn_hyper_connection,
+                                a[0],
+                                None if first else ("plain", (a[1],), a[2]),
+                            )
+                        ),
+                        (h,) if pending is None else (h, pending[1][0], pending[2]),
+                        (1, 0),
+                    )
+                else:
+                    got = omlx_hc(layer.attn_hyper_connection, h, pending)
+            if got is not None:
+                mixed, hn, inject = got
+                mixed = mixed.reshape(1, total, dims)
+            else:
+                hn, ssp = norm(h, pending)
+                if "ple" in layer:
+                    stream = hn.reshape(1, total, width)
+                    masks = ssm_masks if layer.is_linear else fa_masks
+                    add = ple_rows(
+                        fwd,
+                        layer.ple,
+                        stream,
+                        tokens,
+                        [caches[b][index] for b in range(len(caches))],
+                        spans,
+                        masks,
+                    )
+                    hn = (stream + add).reshape(total, width)
+                    _, ssp = norm(hn)
+                mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
+                mixed = mixed.reshape(1, total, dims)
             if next_mix and (index - 1) in capture:
                 # the mix this layer's mixer reads from the previous layer's output
                 features.append(mixed)
@@ -574,12 +685,36 @@ def fused_chain_forward(
                         fa_masks,
                     )
                 branch = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
-            hn2, ssp2 = norm(hn, ("plain", (branch.reshape(total, dims),), inject))
-            mixed, inject2 = project(hn2, ssp2, layer.mlp_hyper_connection)
-            fused = block.fused(mixed)
-            if fused is None:
-                branch2 = block.verified(fwd, mixed.reshape(1, total, dims))
-                fused = ("plain", (branch2.reshape(total, dims),))
+            attn_write = ("plain", (branch.reshape(total, dims),), inject)
+            both = None
+            if use_omlx and total == 1 and "ple" not in layer:
+                # the layer's MLP hyper-connection and routed MoE: one compiled segment (None: a path declined)
+                both = _segment(
+                    ("b", id(layer)),
+                    lambda layer=layer, block=block: (
+                        lambda *a: _mlp_segment(omlx_hc, layer, block, *a)
+                    ),
+                    (hn, attn_write[1][0], inject),
+                    (1, 1),
+                )
+            if both is not None:
+                hn2, inject2, y = both
+                fused = ("plain", (y,))
+            else:
+                got = (
+                    omlx_hc(layer.mlp_hyper_connection, hn, attn_write)
+                    if use_omlx
+                    else None
+                )
+                if got is not None:
+                    mixed, hn2, inject2 = got
+                else:
+                    hn2, ssp2 = norm(hn, attn_write)
+                    mixed, inject2 = project(hn2, ssp2, layer.mlp_hyper_connection)
+                fused = block.fused(mixed)
+                if fused is None:
+                    branch2 = block.verified(fwd, mixed.reshape(1, total, dims))
+                    fused = ("plain", (branch2.reshape(total, dims),))
             h = hn2
             pending = (fused[0], fused[1], inject2)
             if not next_mix and index in capture:
@@ -960,6 +1095,7 @@ class FlashNextHead:
         on its own cache. Returns (mixed [B, T, D], next HC state [B, T, hc * D]). The draft numerics
         differ from the upstream layer in the last bf16 bits; drafts only decide how much a step
         commits, so emitted tokens do not change."""
+        from yunshu_engine.arch.qwen4.kernels import omlx_decode
         from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as tfh
         from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
 
@@ -998,8 +1134,39 @@ class FlashNextHead:
             masks.append(
                 ql._create_qwen3_5_attention_mask(fused_in[b : b + 1], cache[0])
             )
-        hn, ssp = tf_hc.hc_norm(h, streams=streams, write_back="none")
-        mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
+        # one draft token (the chain's step): the oMLX two-launch HC for the three hyper-connections of the head
+        # (``hc_one``: None when declined, counted inside decode_hc; the engine's own HC runs then)
+        omlx_decode.refresh_enabled()
+        one = total == 1 and omlx_decode.enabled()
+
+        def hc_one(module, hidden_in, write):
+            if not one:
+                return None
+            if write is None:
+                got = omlx_decode.decode_hc(
+                    module, hidden_in.reshape(1, 1, -1), draft=True
+                )
+            else:
+                branch_in, gate = write
+                got = omlx_decode.decode_hc(
+                    module,
+                    hidden_in.reshape(1, 1, -1),
+                    write=(
+                        branch_in.reshape(1, 1, dims),
+                        gate[:1].reshape(1, 1, streams),
+                    ),
+                    draft=True,
+                )
+            return got if isinstance(got, tuple) else None
+
+        got = hc_one(layer.attn_hyper_connection, h, None)
+        if got is not None and len(got) == 3:
+            mixed, hn, inject = got
+            mixed = mixed.reshape(1, dims)
+            hn = hn.reshape(total, wide)
+        else:
+            hn, ssp = tf_hc.hc_norm(h, streams=streams, write_back="none")
+            mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
         parts = qsa_rows(
             fwd,
             layer.self_attn,
@@ -1010,23 +1177,39 @@ class FlashNextHead:
             masks,
         )
         branch = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
-        hn2, ssp2 = tf_hc.hc_norm(
-            hn,
-            streams=streams,
-            write_back="plain",
-            branch=(branch.reshape(total, dims),),
-            inject=inject,
-        )
-        mixed2, inject2 = project(hn2, ssp2, layer.mlp_hyper_connection)
+        got = hc_one(layer.mlp_hyper_connection, hn, (branch, inject))
+        if got is not None and len(got) == 3:
+            mixed2, hn2, inject2 = got
+            mixed2 = mixed2.reshape(total, dims)
+            hn2 = hn2.reshape(total, wide)
+        else:
+            hn2, ssp2 = tf_hc.hc_norm(
+                hn,
+                streams=streams,
+                write_back="plain",
+                branch=(branch.reshape(total, dims),),
+                inject=inject,
+            )
+            mixed2, inject2 = project(hn2, ssp2, layer.mlp_hyper_connection)
         moe = tfh._moe(layer.mlp, mixed2)
         if moe is None:
             out = fwd._feed_forward(layer.mlp, mixed2.reshape(1, total, dims))
             moe = ("plain", (out.reshape(total, dims),))
-        state, _ = tf_hc.hc_norm(
-            hn2, streams=streams, write_back=moe[0], branch=moe[1], inject=inject2
+        # the output mixer reads the written state: with the block's branch written inside its norm launch
+        got = (
+            hc_one(d.hyper_connection_mixer, hn2, (moe[1][0], inject2))
+            if moe[0] == "plain"
+            else None
         )
-        hn3, ssp3 = tf_hc.hc_norm(state, streams=streams, write_back="none")
-        out_mixed, _ = project(hn3, ssp3, d.hyper_connection_mixer)
+        if got is not None and len(got) == 2:
+            out_mixed, state = got
+            state = state.reshape(total, wide)
+        else:
+            state, _ = tf_hc.hc_norm(
+                hn2, streams=streams, write_back=moe[0], branch=moe[1], inject=inject2
+            )
+            hn3, ssp3 = tf_hc.hc_norm(state, streams=streams, write_back="none")
+            out_mixed, _ = project(hn3, ssp3, d.hyper_connection_mixer)
         return (
             out_mixed.reshape(rows, width, dims),
             state.reshape(rows, width, wide),

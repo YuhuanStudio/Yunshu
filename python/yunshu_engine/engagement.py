@@ -17,6 +17,21 @@ _lock = threading.Lock()
 _counts: dict[str, int] = {}
 _last: dict[str, float] = {}
 
+# Family counters the round driver feeds without importing a family: a family module appends its callback when it
+# is imported. step: (rows,) once per decode step; request_end: (mtp, tokens) when rows finish.
+STEP_HOOKS: list = []
+REQUEST_END_HOOKS: list = []
+
+
+def step(rows: int) -> None:
+    for hook in STEP_HOOKS:
+        hook(rows)
+
+
+def request_end(*, mtp: bool, tokens: int) -> None:
+    for hook in REQUEST_END_HOOKS:
+        hook(mtp=mtp, tokens=tokens)
+
 
 def count(name: str, n: int = 1) -> None:
     with _lock:

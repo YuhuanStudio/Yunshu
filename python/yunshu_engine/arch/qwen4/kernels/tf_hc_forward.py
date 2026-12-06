@@ -190,6 +190,19 @@ def _moe(mlp: Any, x2d: Any) -> Any:
                 "tf_moe_rows", lambda: f"{x2d.shape[0]} rows > MAX_ROWS {MAX_ROWS}"
             )
         return None
+    # one decode token (decode_moe) on the oMLX routed kernels (windows only when MOE_WINDOW_MAX_ROWS allows);
+    # a decline (None, counted inside) keeps the current path below
+    from yunshu_engine.arch.qwen4.kernels import omlx_decode
+
+    if omlx_decode.enabled():
+        if x2d.shape[0] == 1:
+            y = omlx_decode.decode_moe(mlp, x2d.reshape(1, 1, -1))
+            if y is not None:
+                return "plain", (y.reshape(1, x2d.shape[-1]),)
+        elif x2d.shape[0] <= omlx_decode.MOE_WINDOW_MAX_ROWS:
+            y = omlx_decode.verify_moe(mlp, x2d)
+            if y is not None:
+                return "plain", (y.reshape(x2d.shape),)
     logits = experts.router(x2d, plan["router"])
     sw, se = plan["sw"], plan["se"]
     arena = getattr(mlp.switch_mlp, "arena", None)

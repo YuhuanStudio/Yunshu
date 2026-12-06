@@ -226,6 +226,8 @@ const settingdesc = {
     "前綴快取：K/V 至少達此 GiB 的提示，其最後一個規劃檢查點改以「參照檢查點」保存：已結束的列把自己的緩衝區移入快取，檢查點不需第二份複製（1M token 的 Qwen4 對話否則要複製 25 GiB 並使用 swap）。內容與複製版逐位元組相同。0 一律複製；尚未支援的快取型別（27B）照舊複製。",
   YUNSHU_QSA_SPARSE_PREFILL:
     "Qwen3.8-Flash-Next（qwen4_exp），M5 級 GPU：在張量單元上執行提示列的索引稀疏 QSA 注意力，每個（列，key 頭）一個執行緒群組，共用同一 key 頭的 12 個 query 頭作為一個矩陣乘運算元，選中的 key 只讀一次，取代上游對每個 query 頭重複讀取選中 key 的純量核心。每一列的結果只取決於該列，因此預填與分塊方式無關；算術與上游不同（fp32 累加順序不同，並非品質變化）。解碼與推測驗證不受影響。預設開啟：Flash-Next oQ2.5e 的 8K/32K/128K 冷 TTFT 分別降低 25/24/20%，推測開關一致與快取命中一致仍成立，輸出比原生核心更接近 fp32 注意力參考（KLD 0.0685 對 0.0731）。關閉：使用上游純量核心。",
+  YUNSHU_QWEN4_OMLX_DECODE:
+    "Qwen3.8-Flash-Next / Qwen4：單列（one packed row）的純解碼改用 oMLX 的 hyper-connection 與路由 MoE 解碼 kernel，取代引擎自己的 kernel。多列並行、驗證視窗與預填仍使用引擎自己的 kernel。算術為 oMLX 的，品質由 yunshu-verify quality 判定。關閉：使用引擎自己的 kernel（僅供 A/B）。",
   YUNSHU_DRAFT_MODEL:
     "外部 mlx-lm 草稿檢查點（一般語言模型草稿，而非訓練過的 EAGLE 頭）。",
   YUNSHU_REALTIME_OMNI:

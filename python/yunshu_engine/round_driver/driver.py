@@ -1434,6 +1434,11 @@ class RoundDriver:
             from .. import gpu_window
 
             gpu_window.boundary("request_end")
+        if gone:
+            engagement.request_end(
+                mtp=self.head is not None and any(r.generated for r in gone),
+                tokens=max((r.generated for r in gone), default=0),
+            )
         if gone and self.head is not None and any(r.generated for r in gone):
             # what the draft-depth allocator believed when this reply ended: per-width step cost,
             # per-depth chain cost and the rows' acceptance (compare with the measured tok/s)
@@ -2880,6 +2885,7 @@ class RoundDriver:
         if not plain and ms > 0 and all(r.generated >= COST_WARM_STEPS for r in rows):
             self._cost_curve(len(rows)).observe(at, ms)
         self._chain_deep = 0
+        engagement.step(sum(lens))
 
         events: list[Event] = []
         used_all: list[int] = []

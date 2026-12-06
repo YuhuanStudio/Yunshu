@@ -8,7 +8,7 @@ comment. Summary of upstreams and licenses:
 
 | Upstream | License | Used as |
 |---|---|---|
-| jundot/omlx | Apache-2.0 | vendored `kernels/omlx/`; derived `ragged_attention.py` tile kernel; inspired `spec_prefill.py`, `routers/decisions.py` (route design only), `model_settings.py`, `mrope.py`, `mlx_executor.py`, `prefill_progress.py`, `yunshu_kv/mlx_cache.py` |
+| jundot/omlx | Apache-2.0 | vendored `kernels/omlx/`; derived `arch/qwen4/kernels/omlx_decode.py` (Qwen4 HC v2 and routed MoE decode kernels); derived `ragged_attention.py` tile kernel; inspired `spec_prefill.py`, `routers/decisions.py` (route design only), `model_settings.py`, `mrope.py`, `mlx_executor.py`, `prefill_progress.py`, `yunshu_kv/mlx_cache.py` |
 | ashhart/TensorFold | MIT | vendored `kernels/tensorfold/`; derived `lane_linear.py`, `int_code_linear.py`, `kernels/qsa_sparse_prefill.py` (Flash-Next tensor-unit sparse prefill attention, Apache-2.0), `copy_drafter.py`; inspired draft vocabulary, DFlash/tree drafting, tree verify, ordered chunk merge |
 | Blaizzy/mlx-vlm | MIT | patched (speculative verifier, Qwen4 sampled-verify logit stash and row QSA, DFlash/MTP rounds, batch generator, audio patches, APC checkpoint policy and lookup provenance); inspired `round_driver/generic.py` (single-row prefill / decode call recipe); derived `kernels/qwen4_qsa/source.py`, `dflash_context.py`, patched `penalty_context.py`, `dflash_apc_window.py`, `dflash_copy.py`, `mtp_tree.py`; tool-format registry, DFlash chain depth, structured-output wiring |
 | ml-explore/mlx-lm | MIT | tool parsers |
@@ -39,6 +39,14 @@ Only intra-package imports were changed, except
 projections to the TensorFold integer-code matmul (the default when projections are packed); its 4-bit
 kernels are unchanged. The files
 carry their own upstream credits (MTPLX, dflash-mlx, Splash — Apache-2.0).
+
+`python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py` is derived from oMLX's Qwen4 decode stack
+(Apache-2.0; `omlx/patches/qwen35_moe_routed_decode.py`, `qwen35_moe_router.py`,
+`moe_verify_gather.py` and `mlx_vlm_qwen4_exp_compat/.../qwen4_exp/hc_fused.py` and `hc_projection.py`):
+the Metal sources and wrappers for the HC v2 decode and the one-token routed MoE decode are copied at oMLX
+8b153658, with NAX and prefill left out (affine formats only; the dense bf16 HC decode is copied but unused unless
+the projections are dense). The verify-window MoE pieces (window gate+up/down heads and kernels, routed_window)
+are copied from the same oMLX file at 8b153658; the window top-k routing is composed MLX ops, not oMLX's kernel. Its header carries the upstream commits.
 
 The token-tile partial kernel in `python/yunshu_engine/kernels/ragged_attention.py` (`_TILE`) is
 adapted from oMLX's tensor-op verify attention (`_GQA_PARTIAL` in `qwen35_verify_sdpa_split.py`,

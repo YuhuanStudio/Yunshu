@@ -362,6 +362,8 @@ BUDGET_BY_MECHANISM: dict[str, int] = {}
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/mlp_experts.py": "3 moe",
+    "yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "3 moe",  # oMLX routed-decode + HC v2 decode (Qwen4 plain decode, YUNSHU_QWEN4_OMLX_DECODE); shares its MoE Metal header with kernels/omlx/moe_verify_gather.py (COPIES)
+    "yunshu_engine/arch/qwen4/kernels/omlx_counters.py": "other",  # engagement counters of the oMLX decode path (infrastructure, no kernel)
     "yunshu_engine/kernels/group_sums.py": "other",  # clear_group_sums: verify-kernel scratch reset (no arithmetic)
     "yunshu_engine/kernels/select.py": "other",  # kernel selector: eligibility predicates behind one door with counted decline reasons (MODM B1, no arithmetic)
     "yunshu_engine/kernels/gdn_flavor.py": "other",  # registry the arch fills with its GDN class names (infrastructure; kernels name no family class)
@@ -639,6 +641,14 @@ def test_variant_pairs_match_the_variant_table_exist_and_are_not_duplicates() ->
 COPY_MIN = 40
 COPY_MIN_SMALL = 20
 COPIES: dict[tuple[str, str], tuple[int, str]] = {
+    ("arch/qwen4/kernels/omlx_decode.py", "kernels/omlx/moe_verify_gather.py"): (
+        89,
+        "TRACKED: arch/qwen4/kernels/omlx_decode.py is the verbatim oMLX routed-decode header (_QMV-style Metal source) copied for the stage-1 Flash-Next wire (flag YUNSHU_QWEN4_OMLX_DECODE, experimental); unify behind one module if the flag wins, delete both copies if it loses",
+    ),
+    ("arch/qwen4/kernels/omlx_decode.py", "kernels/omlx_q4/hc_prefill_nax.py"): (
+        60,
+        "TRACKED: both are verbatim oMLX hc_fused Metal sources (the decode v2 kernels and the NAX prefill kernels share the HC header and rinv helpers); unify behind one header module once the decode stack is the default",
+    ),
     ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"): (
         78,
         "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the fused launcher and the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",

@@ -229,6 +229,10 @@ name = "YUNSHU_QSA_SPARSE_PREFILL"
 reason = "Flash-Next kernel option: judged by FN ab stages when changed, no standing cell"
 
 [[allow]]
+name = "YUNSHU_QWEN4_OMLX_DECODE"
+reason = "Qwen4 / Flash-Next 1-row decode kernel option: judged by served A/B and yunshu-verify quality when changed, no standing cell"
+
+[[allow]]
 name = "YUNSHU_QUANT_CONFIG"
 reason = "in-memory affine quantization config: quant-mode cells cover the mode, not the config value"
 

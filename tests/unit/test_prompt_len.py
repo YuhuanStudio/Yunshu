@@ -130,6 +130,7 @@ ALLOW = {
     "bigmoe_serve_probe.py": "the 1K..32K rungs are character-sized targets (about 3.6 characters per token); every row records the served prompt_tokens next to its rung, and the report quotes those, not the rung label",
     # --ctx targets are fitted with yunshu_verify.tokensize.fit against the served tokenizer (/tokenize count) and every
     # row records the served usage.prompt_tokens, so the length label is the measured one
+    "host_split_plain.py": "--ctx sizes the filler with the engine tokenizer (worker.prompt_of); the probe times decode steps and labels no served length",
     "fn_copy_ab.py": "--ctx targets are fitted to the served tokenizer count by tokensize.fit and each row records the served prompt_tokens",
     "warm_repeat_probe.py": "--words sizes a fixed filler prompt repeated for warm-cache TTFT; no length label is claimed, the rows record the served prompt_tokens and cached_tokens are asserted",
 }
