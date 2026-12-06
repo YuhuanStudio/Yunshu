@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 
 import pytest
 
@@ -277,8 +278,15 @@ def test_batched_row_equals_the_row_alone_and_a_dead_end_fails_only_its_row(
         widest = [0]
         step = RoundDriver._decode_step
 
+        gate = {"open": False, "slept": 0.0}
+
         def watching(self):
             widest[0] = max(widest[0], len(self.rows))
+            # Concurrent phase only: while a lone row decodes, give the other requests time to be admitted. On a
+            # loaded xdist worker they arrive late and the first row used to finish its 24 tokens alone.
+            if gate["open"] and widest[0] < 2 and gate["slept"] < 20.0:
+                time.sleep(0.05)
+                gate["slept"] += 0.05
             return step(self)
 
         mp = pytest.MonkeyPatch()
@@ -304,6 +312,7 @@ def test_batched_row_equals_the_row_alone_and_a_dead_end_fails_only_its_row(
                 threading.Thread(target=post, args=(n, m), kwargs=kw)
                 for n, (m, kw) in jobs.items()
             ]
+            gate["open"] = True
             [t.start() for t in threads]
             [t.join(120) for t in threads]
             assert widest[0] >= 2, "the requests really shared a decode batch"
@@ -421,7 +430,14 @@ def test_mtp_lane_runs_on_cpu_and_spec_on_equals_off(head):
         mtp=True,
         repeater=head == "repeater",
     )
-    on, off = _spec_on_off(path, {"YUNSHU_MTP": 1}, {"YUNSHU_MTP": 0})
+    # Forced, not auto-selected: with YUNSHU_DRAFT unset the engine also searches the model's parent directory for a
+    # matching "*dflash*" drafter, and ``session_dir`` gives every test of this process one shared root, so whichever
+    # xdist worker had already run the DFlash test below served MTP's checkpoint with that drafter (mode "dflash").
+    on, off = _spec_on_off(
+        path,
+        {"YUNSHU_MTP": 1, "YUNSHU_DRAFT": "mtp"},
+        {"YUNSHU_MTP": 0, "YUNSHU_DRAFT": "off"},
+    )
     spec = _speculative(on)
     assert spec["mode"] == "mtp" and spec["drafted"] > 0
     assert _telemetry(on, 40)["reasons"]["spec"] == "drafting"
