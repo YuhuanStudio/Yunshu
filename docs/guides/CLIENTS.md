@@ -181,7 +181,7 @@ or `http://127.0.0.1:8000/v1` when it runs natively.
 
 ## Yunmo
 
-Yunmo (a separate consumer project)'s `llm_adapter` is OpenAI-compatible: set its `base_url` to
+Yunmo is a separate project that talks to OpenAI-compatible servers. Set the `base_url` of its `llm_adapter` to
 `http://127.0.0.1:8000/v1`.
 
 ## Checking the server
@@ -202,4 +202,4 @@ Yunmo (a separate consumer project)'s `llm_adapter` is OpenAI-compatible: set it
 [Tavily-compatible clients](TAVILY.md) have dedicated guides. Stored chat completions
 use `store=True` with the regular OpenAI SDK; list/retrieve/update/delete and input
 message listing are documented in [API surface](API_SURFACE.md). Realtime client secrets
-authenticate the WebSocket; they do not add WebRTC or a transcription-only engine.
+only authenticate the WebSocket.

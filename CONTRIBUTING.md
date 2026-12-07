@@ -1,12 +1,12 @@
 # Contributing to Yunshu
 
-Thank you for your interest in contributing to Yunshu! This guide covers the minimum you need to get a
-working dev loop. Read [AGENTS.md](AGENTS.md) for the architectural scope and settings rules. By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+Thank you for contributing to Yunshu. This guide covers what you need for a working development loop.
+Read [AGENTS.md](AGENTS.md) for the project scope and the rules for settings. By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Prerequisites
 
-- macOS with Apple Silicon (M-series) — Yunshu requires macOS and a native arm64 Python.
-- Python 3.13+ (the dev environment uses 3.14: `just setup` runs `uv sync --python 3.14`, and CI tests both 3.13 and 3.14)
+- An Apple Silicon Mac running macOS, with a native arm64 Python.
+- Python 3.13 or later. `just setup` uses 3.14, and CI tests both 3.13 and 3.14.
 - [uv](https://github.com/astral-sh/uv) package manager
 - [just](https://github.com/casey/just) command runner (`brew install just`)
 
@@ -42,12 +42,12 @@ just test-tier cpu     # one tier of tests/unit: cpu (any host, no MLX), mlx, e2
 python3 scripts/dev/test_tiers.py          # how many test files each tier holds (--list cpu names them)
 ```
 
-Every unit test carries one tier marker (`cpu`, `mlx`, `e2e`, `gpu`), decided per file by `tests/support/tiers.py` (an import of MLX, direct or through a
-module that imports it at import time, makes a file `mlx`). The full suite (`just test-unit`, the M3 command) runs all tiers and keeps the skip budget.
+Every unit test file has one tier marker (`cpu`, `mlx`, `e2e` or `gpu`), set by `tests/support/tiers.py`. A file that imports MLX, directly or through another module, is `mlx`.
+The full suite (`just test-unit`) runs all tiers and keeps the skip budget.
 
-Run `just dev` to start the gateway on `:8000` against a local model. CI runs lint, type, frontend and package checks on pushes/PRs; the macOS unit suite runs on
-release/manual triggers. Run the full unit suite locally before handoff. See
-[the hardware validation plan](docs/guides/HARDWARE_VALIDATION.md) for planned coverage.
+Run `just dev` to start the gateway on `:8000` against a local model.
+CI runs lint, type, frontend and package checks on every push and pull request. The macOS unit suite runs on releases and manual triggers, so run the full unit suite locally before you open a pull request.
+The [hardware validation plan](docs/guides/HARDWARE_VALIDATION.md) describes the planned coverage.
 
 ## Where things live
 
@@ -62,24 +62,20 @@ Yunshu is a flat monorepo (no `yunshu/` subdir):
 | Client | `python/yunshu_client/` | Minimal Python client for the text WebSocket (`/v1/stream`) |
 | Console UI | `frontend/` | Web console and its docs section (`frontend/docs/`, MDX in en, zh-TW and zh-CN) |
 
-> **Note:** `python/yunshu_engine/` is being actively refactored by the owner. If your change is
-> engine-side, coordinate before opening a large PR.
+> **Note:** the maintainers are actively refactoring `python/yunshu_engine/`. For a large engine change, open an issue first.
 
-Yunshu builds on MLX and includes custom and vendored Metal kernels. They compile at runtime;
-there is no separate kernel build step. Adopt a kernel only with a same-checkpoint end-to-end
-A/B and output checks. Performance priorities are decode, cold/cached TTFT and prefix reuse.
+Yunshu builds on MLX and includes custom and vendored Metal kernels. They compile at runtime, so there is no kernel build step.
+Adopt a new kernel only with a same-checkpoint end-to-end A/B and output checks.
+The performance priorities are decode speed, cold and cached TTFT, and prefix reuse.
 
-Whether a fast kernel may take a call (shape, dtype, quantization, device capability) is one registry,
-`python/yunshu_engine/kernels/select.py`. A kernel module registers a rule once with
-`select.register(op, impl, rule)`; a rule is a pure function returning `None` to accept or a short constant
-reason to decline, and call sites ask `select.accepts(op, impl, shape, dtype, quant, ...)` or
-`select.select(op, ...)` instead of keeping a private `eligible()` / `supported()` predicate. Every decline is
-counted as the engagement counter `select.decline.<op>.<impl>.<reason>` (`select.declines()` returns them); a
-call that no impl of an op takes also records a `select_<op>` fallback, shown by `GET /debug/kernel-fallbacks` (with `YUNSHU_DEBUG_ROUTES=1`);
-asking for an unregistered `(op, impl)` counts an `unregistered` decline. Reasons are constants because they
-become counter names. `tests/unit/test_eligibility_registry.py` replays recorded decision tables
-(`tests/fixtures/eligibility/`, written by `scripts/research/elig_oracle.py record`) and checks that every
-call site queries a registered rule, so a new gate belongs in the registry, not in a private function.
+**Kernel selection.** One registry, `python/yunshu_engine/kernels/select.py`, decides whether a fast kernel may take a call
+(shape, dtype, quantization, device capability).
+
+- A kernel module registers a rule once with `select.register(op, impl, rule)`. A rule is a pure function that returns `None` to accept, or a short constant reason to decline.
+- Call sites ask `select.accepts(op, impl, shape, dtype, quant, ...)` or `select.select(op, ...)`. Do not keep a private `eligible()` or `supported()` check.
+- Every decline is counted as `select.decline.<op>.<impl>.<reason>`; `select.declines()` returns the counts. Reasons are constants because they become counter names.
+- A call that no implementation of an op accepts also records a `select_<op>` fallback. `GET /debug/kernel-fallbacks` shows it when `YUNSHU_DEBUG_ROUTES=1`.
+- `tests/unit/test_eligibility_registry.py` replays recorded decision tables (`tests/fixtures/eligibility/`, written by `scripts/research/elig_oracle.py record`) and checks that every call site queries a registered rule. A new gate belongs in the registry.
 
 ## Commit & PR conventions
 
@@ -136,7 +132,7 @@ Triage uses the [label vocabulary](.github/LABELS.md).
 | Machine paths live in one module | `tests/unit/test_hostpaths_single_source.py` |
 | Gateway code does not reach into engine private names | `tests/unit/test_gateway_engine_private_names.py` (known list only shrinks) |
 | A fast kernel's eligibility is a rule in `kernels/select.py`, never a private predicate; every decline is counted | `tests/unit/test_eligibility_registry.py` |
-| Every shipped feature is indexed and linked from the READMEs | `tests/unit/test_feature_index.py` |
+| Every shipped feature is indexed and its guide is linked from a README or docs/README.md | `tests/unit/test_feature_index.py` |
 | Upstream copies, patches and pins are registered and checked | `vendor.json`, `just vendor-check`, run weekly by the daily verification tick ([guide](docs/guides/VENDOR_SYNC.md#weekly-check)) |
 | Lossless optimizations are never deleted for being small, and a lossy option never becomes the default | review rule; the settings registry carries `decide=` / `added=` for experimental flags |
 | Look at prior work (guides, `ORIGINAL_IDEAS`, git log) before starting a direction; improve Yunshu before measuring others | review rule |

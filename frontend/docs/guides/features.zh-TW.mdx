@@ -15,16 +15,21 @@ description: 依領域列出 Yunshu 的每一項功能，附上狀態與涵蓋�
 
 | 功能 | 說明 | 狀態 | 文件 |
 |---|---|---|---|
-| 無損推測解碼 | DFlash2、MTP 與 prompt 複製式草稿，搭配 batch-invariant kernel；貪婪輸出與關閉推測時相同 | 穩定 | [推測解碼](/docs/internals/speculative-decoding) |
+| 推測解碼 | DFlash2、MTP 與 prompt 複製式草稿；由目標模型驗證每個 token，在發行驗證項目上貪婪輸出與關閉推測時相同 | 穩定 | [推測解碼](/docs/internals/speculative-decoding) |
 | 文字模型推測 | 針對 mlx-lm 模型的 n-gram / suffix 與 Gemma 4 assistant 草稿（外部 draft 模型是另一個輸出不相同的選項） | 穩定 | [推測解碼](/docs/internals/speculative-decoding), [選項](/docs/guides/options) |
 | 前綴快取（APC） | 位於 RAM、SSD 與選用儲存層的精確混合 checkpoint；含圖片與音訊的快取鍵 | 穩定 | [前綴快取](/docs/internals/prefix-cache), [提示詞快取](/docs/guides/prompt-caching) |
 | 結構化輸出 | 在解碼期間強制 JSON schema、regex、選項與 grammar，包含工具參數 | 穩定 | [結構化輸出](/docs/guides/structured-output), [約束解碼](/docs/internals/constrained-decoding) |
 | 有損記憶體選項 | int8 KV、壓縮的 WARM 層與載入時量化；預設關閉 | 穩定 | [選項](/docs/guides/options), [記憶體管理](/docs/internals/memory), [設定](/docs/guides/configuration) |
 | 大型 MoE 載入（部分支援） | 從張量形狀推導社群版 DeepSeek-V4-Flash 的位元數與 group size；載入前先做容量檢查 | 部分支援 | [模型支援](/docs/guides/model-support) |
-| Round driver（實驗性） | Yunshu 自有、針對 dense Qwen3.5 系列模型的推測 round driver | 實驗性 | [Round driver](/docs/developers/round-driver) |
 | 模型支援 | 依系列說明哪些已調校、哪些走通用路徑、哪些已驗證 | 穩定 | [模型支援](/docs/guides/model-support) |
 | 下一回合預演 | 符合條件的文字回覆之後，以標準 stride 做 APC 預演；boundary/exact 是會改變數值、須明確啟用的選項 | 穩定 | [預填與預演](/docs/internals/prefill-and-rehearsal) |
-| 多列推測 | 每個請求都是 round driver 的一個 row；並行 row 也會一起起草（MTP 鏈、共用驗證預算的 DFlash2 草稿） | 穩定 | [推測解碼](/docs/internals/speculative-decoding) |
+| 通用層推測 | 針對 Qwen 系列以外的模型，提供 n-gram、草稿模型與檢查點內建 head 的起草；GLM-5.3 與 DeepSeek-V4 的內建 head 須明確啟用 | 部分支援 | [Round driver](/docs/developers/round-driver) |
+| MoE 專家串流 | 只把每個 MoE 層的一部分專家留在記憶體，其餘在需要時才從檢查點讀取；用速度換記憶體 | 實驗性 | [模型支援](/docs/guides/model-support) |
+| 以 YaRN 延長上下文 | `YUNSHU_YARN_FACTOR` 會在載入時延長 Qwen3.5 系列檢查點的上下文視窗；屬於品質選項，預設關閉 | 穩定 | [選項](/docs/guides/options) |
+| 記憶體准入 | Mac 沒有足夠餘裕放快取與預填時，請求會等待；放不下的請求會附上原因直接拒絕，而不是使用 swap | 穩定 | [記憶體管理](/docs/internals/memory) |
+| Round driver | 唯一的服務路徑：每個請求都是共用解碼批次中的一個 row；Qwen3.5 系列與 Flash-Next 模型支援多 row 推測解碼 | 穩定 | [Round driver](/docs/developers/round-driver) |
+| 孤兒請求接手 | 用戶端逾時的生成會保留 120 秒；內容相同的重試會直接接上，不必重算 | 穩定 | [請求生命週期](/docs/internals/request-lifecycle) |
+| Neural Engine FFN 拆分 | 選用功能：在 27B 預填時，把每個 dense FFN 層的一部分以 W8A8 交給 Apple Neural Engine；有損 | 實驗性 | [模型支援](/docs/guides/model-support) |
 
 ## API
 
@@ -41,6 +46,7 @@ description: 依領域列出 Yunshu 的每一項功能，附上狀態與涵蓋�
 | 傳輸方式 | SSE、WebSocket 串流、Unix socket、HTTP/2、選用的 WebRTC | 穩定 | [傳輸方式](/docs/guides/transports) |
 | Yunshu 擴充 | 請求 id、即時階段、prefill 進度、取消、期限、x_yunshu 統計、暖機、記憶體單位 | 穩定 | [擴充](/docs/api/extensions) |
 | Prompt 快取 API | 三種方言中的 cache_control 與快取 token 計量 | 穩定 | [提示詞快取](/docs/guides/prompt-caching) |
+| Gemini API | generateContent、streamGenerateContent、countTokens 與模型清單；可搭配 google-genai SDK | 穩定 | [Gemini API](/docs/api/gemini) |
 
 ## Agent 與工具
 
@@ -82,3 +88,8 @@ description: 依領域列出 Yunshu 的每一項功能，附上狀態與涵蓋�
 | 首次執行與疑難排解 | 安裝、選擇模型、就緒檢查、修復方式 | 穩定 | [安裝](/docs/getting-started/install), [快速開始](/docs/getting-started/quickstart), [疑難排解](/docs/guides/troubleshooting) |
 | 效能基準與精確度 | 每個數字的來源、如何重現，以及精確度關卡 | 穩定 | [效能實測](/docs/guides/benchmarks) |
 | 模型生命週期控制 | 需驗證的載入 / 下載取消、本機與 Hugging Face 快照註冊，以及卸載影響 | 穩定 | [主控台](/docs/getting-started/console) |
+| 加快冷啟動的預先準備 | `yunshu prepare <model>` 會把 Flash-Next 的 n-gram 表重新封裝一次；伺服器之後會自動使用，模型頁面也有對應按鈕 | 穩定 | [CLI](/docs/guides/cli) |
+| 推測模式調校 | `yunshu tune spec <model>` 會比較不推測、MTP 頭與 DFlash2 草稿模型，並可把最快的存成 `YUNSHU_DRAFT` | 穩定 | [CLI](/docs/guides/cli) |
+| 品質關卡 | `yunshu-verify quality` 以 fp32 參考比較每個 token 的 KLD、regret 與 top-1；變更必須通過（PASS）才能發行 | 穩定 | [驗證](/docs/developers/verification) |
+| 主控台驗證頁 | 唯讀檢視驗證執行結果、未通過的項目與涵蓋範圍（`#/qa`） | 穩定 | [主控台](/docs/getting-started/console) |
+| 在本機詢問文件 | 以三種語言搜尋文件，並由你已載入的模型串流回答，附上來源連結；不使用雲端模型 | 穩定 | [主控台](/docs/getting-started/console) |

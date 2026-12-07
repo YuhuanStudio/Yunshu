@@ -2,8 +2,8 @@
 
 
 > Console docs: the maintained, translated version of this page is `/docs/api/extensions` (source `frontend/docs/api/extensions.mdx`). This file stays as the repository-side reference read by tooling.
-What Yunshu adds on top of the OpenAI / Anthropic / Ollama APIs, why, and how it stays out of the way.
-The rule: every extension is additive and namespaced, so the official SDKs keep working unchanged.
+This page lists what Yunshu adds on top of the OpenAI, Anthropic and Ollama APIs, and why.
+Every extension is additive and namespaced, so the official SDKs keep working unchanged.
 
 - JSON: a top-level `x_yunshu` object (responses) or `error.x_yunshu` (errors). The OpenAI SDKs keep
   unknown fields in `model_extra`; the Anthropic and Ollama SDKs ignore them.
@@ -13,12 +13,10 @@ The rule: every extension is additive and namespaced, so the official SDKs keep 
 
 The Gemini API under `/v1beta` ([GEMINI_OLLAMA.md](GEMINI_OLLAMA.md#gemini-api)) has its own error shape and its routes add no `x_yunshu` body field; this page describes the OpenAI, Anthropic and Ollama routes.
 
-Route and field list: [API_SURFACE.md](API_SURFACE.md#yunshu-extensions). Tests:
-`tests/unit/test_api_extensions.py` (fake engine, real `RunStats` / tracker / middleware) and
-`scripts/realmodel/smoke_api_extensions.py` (OpenAI + Anthropic + Ollama SDKs against a real server,
-Qwen3.5-0.8B and Qwen3.8-27B-oQ4e-mtp, 23/23 and 24/24 checks).
+The route and field list is in [API_SURFACE.md](API_SURFACE.md#yunshu-extensions).
+The extensions are tested with a fake engine in `tests/unit/test_api_extensions.py`, and against a real server with the OpenAI, Anthropic and Ollama SDKs in `scripts/realmodel/smoke_api_extensions.py`.
 
-## What other servers expose, and what we took
+## What other servers expose, and what Yunshu took
 
 | Server | What it exposes | Taken | Left out, and why |
 |---|---|---|---|
@@ -27,7 +25,6 @@ Qwen3.5-0.8B and Qwen3.8-27B-oQ4e-mtp, 23/23 and 24/24 checks).
 | vLLM | `/metrics` (Prometheus), `/health`, `X-Request-Id` support (`--enable-request-id-headers`), `/tokenize`, `/detokenize`, abort-on-disconnect | Request ids on by default; `/metrics`, `/tokenize` already exist; disconnect aborts already exist | Continuous-batching scheduler stats (waiting / running per step): not a goal of a single-node engine. |
 | LM Studio | `stats` block per response (`tokens_per_second`, `time_to_first_token`, `generation_time`, `stop_reason`); `/api/v0/*` REST with model state | The same numbers in `x_yunshu` (`ttft_ms`, `decode_tps`, ...) | A separate `/api/v0` namespace: the additive fields on the standard routes reach existing clients with no code change. |
 | OpenRouter | `GET /generation?id=` (cost, tokens, latency by generation id); provider error metadata (`error.metadata.provider_name`, raw upstream error); `X-Request-Id`-style ids | `GET /v1/requests/{id}` by the id the client chose; `error.x_yunshu` next to the OpenAI error object, with the id and the fix | Cost accounting and a persistent generation log: no billing on a local engine. |
-| Yunxin (the user's gateway, read-only) | Its provider adapters (`lmstudio`, `moonshot`, ...) read `usage.prompt_tokens_details.cached_tokens` and `completion_tokens_details.reasoning_tokens`, force `stream_options.include_usage` (else 0-token billing), map `Retry-After`, and send `Connection: keep-alive` SSE | Nothing in those fields changed: usage keeps the spec shape; `x_yunshu` sits beside it. 429 / 503 keep `Retry-After`; error `type` / `code` are unchanged, so an error mapper keyed on them is unaffected. `X-Request-Id` lets a gateway correlate its log line with ours and cancel upstream by id when its own client disconnects | |
 
 ## What was built
 

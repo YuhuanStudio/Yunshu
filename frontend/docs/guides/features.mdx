@@ -15,16 +15,21 @@ This index lists every shipped feature by area. Each row names the feature, what
 
 | Feature | What it does | Status | Docs |
 |---|---|---|---|
-| Lossless speculative decoding | DFlash2, MTP and prompt-copy drafting with batch-invariant kernels; greedy output equals speculation off | Stable | [Speculative decoding](/docs/internals/speculative-decoding) |
+| Speculative decoding | DFlash2, MTP and prompt-copy drafting; the target model verifies every token, and greedy output matched speculation off on the release verification cells | Stable | [Speculative decoding](/docs/internals/speculative-decoding) |
 | Text-model speculation | n-gram / suffix and Gemma 4 assistant drafting for mlx-lm models (an external draft model is a separate non-identical option) | Stable | [Speculative decoding](/docs/internals/speculative-decoding), [Options](/docs/guides/options) |
 | Prefix cache (APC) | exact hybrid checkpoints in RAM, SSD and optional storage tiers; image and audio keys | Stable | [Prefix cache internals](/docs/internals/prefix-cache), [Prompt caching](/docs/guides/prompt-caching) |
 | Structured output | JSON schema, regex, choice and grammar enforced during decoding, including tool arguments | Stable | [Structured output](/docs/guides/structured-output), [Constrained decoding internals](/docs/internals/constrained-decoding) |
 | Lossy memory options | int8 KV, compressed WARM tier and load-time quantization; off by default | Stable | [Options](/docs/guides/options), [Memory accounting](/docs/internals/memory), [Configuration](/docs/guides/configuration) |
 | Large MoE loading (partial) | bits and group size derived from tensor shapes for community DeepSeek-V4-Flash packs; fit check before loading | Partial | [Model support](/docs/guides/model-support) |
-| Round driver (experimental) | own speculative round driver for dense Qwen3.5-family models | Experimental | [Round driver](/docs/developers/round-driver) |
 | Model support | what is tuned, generic and validated, per family | Stable | [Model support](/docs/guides/model-support) |
 | Next-turn rehearsal | Canonical stride APC rehearsal after eligible text replies; boundary/exact are explicit numeric-changing opt-ins | Stable | [Prefill and rehearsal](/docs/internals/prefill-and-rehearsal) |
-| Multi-row speculation | Every request is a round-driver row; concurrent rows draft together (MTP chains, DFlash2 drafts sharing a verify budget) | Stable | [Speculative decoding](/docs/internals/speculative-decoding) |
+| Generic-layer speculation | n-gram, draft-model and checkpoint-head drafting for models outside the Qwen families; the checkpoint heads of GLM-5.3 and DeepSeek-V4 are opt-in | Partial | [Round driver](/docs/developers/round-driver) |
+| MoE expert streaming | keep part of each MoE layer's experts in memory and read the rest from the checkpoint on demand; trades speed for memory | Experimental | [Model support](/docs/guides/model-support) |
+| Long context with YaRN | `YUNSHU_YARN_FACTOR` extends a Qwen3.5-family checkpoint's context window at load; a quality option, off by default | Stable | [Options](/docs/guides/options) |
+| Memory admission | a request waits while the Mac has no headroom for its cache and prefill; a request that cannot fit is refused with the reason instead of swapping | Stable | [Memory accounting](/docs/internals/memory) |
+| Round driver | the one serving path: every request is a row in a shared decode batch; multi-row speculative decoding for Qwen3.5-family and Flash-Next models | Stable | [Round driver](/docs/developers/round-driver) |
+| Orphan adoption | a generation whose client timed out is kept for 120 s; the identical retry attaches to it instead of recomputing | Stable | [Request lifecycle](/docs/internals/request-lifecycle) |
+| Neural Engine FFN split | opt-in W8A8 share of each dense FFN layer on the Apple Neural Engine during 27B prefill; lossy | Experimental | [Model support](/docs/guides/model-support) |
 
 ## APIs
 
@@ -41,6 +46,7 @@ This index lists every shipped feature by area. Each row names the feature, what
 | Transports | SSE, WebSocket streams, Unix socket, HTTP/2, optional WebRTC | Stable | [Transports](/docs/guides/transports) |
 | Yunshu extensions | request ids, live phases, prefill progress, cancel, deadlines, x_yunshu stats, warmup, memory units | Stable | [Extensions](/docs/api/extensions) |
 | Prompt-caching APIs | cache_control and cached-token accounting across the three dialects | Stable | [Prompt caching](/docs/guides/prompt-caching) |
+| Gemini API | generateContent, streamGenerateContent, countTokens and models; works with the google-genai SDK | Stable | [Gemini API](/docs/api/gemini) |
 
 ## Agents & tools
 
@@ -82,3 +88,8 @@ This index lists every shipped feature by area. Each row names the feature, what
 | First run and troubleshooting | install, choose a model, readiness checks, fixes | Stable | [Install](/docs/getting-started/install), [Quickstart](/docs/getting-started/quickstart), [Troubleshooting](/docs/guides/troubleshooting) |
 | Benchmarks and accuracy | where each number comes from, how to reproduce it, accuracy gates | Stable | [Benchmarks](/docs/guides/benchmarks) |
 | Model lifecycle controls | Authenticated load/download cancellation, local and Hugging Face snapshot registration, and unload impact | Stable | [Console](/docs/getting-started/console) |
+| Prepare for faster cold starts | `yunshu prepare <model>` repacks Flash-Next's n-gram table once; the server then uses it automatically, and the model page has a button for it | Stable | [CLI](/docs/guides/cli) |
+| Speculation mode tuning | `yunshu tune spec <model>` times no speculation, the MTP head and a DFlash2 drafter, and can save the fastest as `YUNSHU_DRAFT` | Stable | [CLI](/docs/guides/cli) |
+| Quality gate | `yunshu-verify quality` compares per-token KLD, regret and top-1 against an fp32 reference; a change ships only on PASS | Stable | [Verification](/docs/developers/verification) |
+| Console verification page | read-only view of verification runs, non-green cells and coverage (`#/qa`) | Stable | [Console](/docs/getting-started/console) |
+| Ask the docs locally | search the docs in three languages and get a streamed answer from your loaded model, with source links; no cloud model | Stable | [Console](/docs/getting-started/console) |

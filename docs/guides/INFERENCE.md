@@ -2,16 +2,17 @@
 
 
 > Console docs: the maintained, translated version of this page is `/docs/internals/speculative-decoding` (source `frontend/docs/internals/speculative-decoding.mdx`). This file stays as the repository-side reference read by tooling.
-What the engine does between the API and the GPU, and the settings that control it. Every
-`YUNSHU_*` setting below is listed with its default in [Configuration](../CONFIGURATION.md); run
-`yunshu config` to see the effective values. Measured results are in [Benchmarks](../BENCHMARKS.md) and
-[PERF_TREND](../reports/PERF_TREND.md); the few figures below name where they were measured.
+This guide covers what the engine does between the API and the GPU, and the settings that control it.
+Every `YUNSHU_*` setting below is listed with its default in [Configuration](../CONFIGURATION.md).
+Run `yunshu config` to see the effective values. Measured results are in [Benchmarks](../BENCHMARKS.md) and
+[PERF_TREND](../reports/PERF_TREND.md); the few figures below say where they were measured.
 
-Exactness wording: a change ships when `yunshu-verify quality` passes (per-token KLD, regret and top-1 against an fp32
-reference, paired with the base; see the [Quality gate](VERIFICATION.md#quality-gate-yunshu-verify-quality)), not on bit identity. Where this page says two runs
-are "equal" or "token-identical", a unit test on a tiny model asserts it (named where it is stated); on real checkpoints
-the claim is the quality gate's. Row-invariant kernels (each row's arithmetic does not depend on the other rows) are
-kept where they cost nothing.
+**What "equal" means here.** A change ships when `yunshu-verify quality` passes. That check compares per-token KLD,
+regret and top-1 against an fp32 reference, paired with the base build; see the
+[quality gate](VERIFICATION.md#quality-gate-yunshu-verify-quality). Bit identity is not required.
+Where this page says two runs are "equal" or "token-identical", a unit test on a tiny model checks it (the test is named
+there). On real checkpoints, the quality gate is the claim.
+Row-invariant kernels, where each row's arithmetic does not depend on the other rows, are kept where they cost nothing.
 
 ## Which path serves a model
 
@@ -48,14 +49,13 @@ that every family binds by structure; see [Architectures](../ARCHITECTURES.md).
 - **Lone-row depth** (Flash-Next / Qwen4): a layer may declare a wider window for a single row (3 drafts there); the
   allocator still sets the depth from measured acceptance and step cost ([Round driver](ROUND_DRIVER.md#drafting-the-mtp-head-for-every-greedy-or-keyed-sampled-row-cost-aware-depth)).
 - Override with `YUNSHU_DRAFT=mtp|dmtp|off|<drafter path>`.
-- **`YUNSHU_DRAFT=dmtp`** (Flash-Next, needs the MTP head and a matching DFlash2 drafter): the DFlash lane's other step is the
-  head's MTP round instead of a plain step. Each step runs whichever of the two has the higher measured tokens per millisecond
-  (decayed sums over recent rounds, a short burst of the other mode every so often, no tables), so a text where the drafter lands
-  long blocks keeps the DFlash win and a text where it does not falls back to the MTP head, not to plain decode. The head's cache
-  catches up on the positions the DFlash rounds committed (their next tokens and hyper-connection states are kept until an MTP round
-  needs them), the drafter's ring on the MTP rounds' (as for plain steps). The target's verify decides every token. This is a
-  training-free combination; the paper "DMTP: A Better First Token for Block Drafting via MTP" (arXiv 2611.37561) trains an adapter and
-  fine-tunes the drafter on the MTP token, which is not done here. `yunshu tune spec` measures it beside the other modes.
+- **`YUNSHU_DRAFT=dmtp`** (Flash-Next; needs the MTP head and a matching DFlash2 drafter) alternates between the two.
+  Instead of a plain step between DFlash rounds, it runs an MTP round. Each step uses whichever mode has the higher
+  measured tokens per millisecond over recent rounds, and now and then tries the other mode.
+  On text where the drafter lands long blocks, DFlash keeps its win. On text where it does not, decoding falls back to the MTP head, not to plain decode.
+  The target model's verify step still decides every token.
+  This is a training-free combination. The paper "DMTP: A Better First Token for Block Drafting via MTP" (arXiv 2611.37561)
+  also trains an adapter and fine-tunes the drafter; Yunshu does neither. `yunshu tune spec` measures it beside the other modes.
 - Text models: `YUNSHU_NGRAM_DEFAULT=1` enables n-gram speculation on greedy requests
   (the proposer is the same longest-match lookup the prompt-copy rounds use); a request can also ask for it with `spec_decode`.
   Gemma 4 text models can use an assistant drafter directory via `YUNSHU_GEMMA4_ASSISTANT`.
@@ -183,21 +183,22 @@ to 4 GiB and the buffer cache to 1 GiB then took the peak from 37.2 to 31.5 GiB)
 
 ## Next-turn rehearsal
 
-Since 0.1.7, `YUNSHU_NEXT_TURN_PREFILL=decode` is the default for VLM chats: the cache the reply was
-decoded into is stored when the reply ends, so a follow-up that repeats the conversation prefills only its
-new message. The reused reply KV comes from decode kernels, so a follow-up may differ numerically from a cold
-re-prefill; `exact` re-prefills the reply so a hit equals a cold run (slower follow-up TTFT). In 0.1.8 a follow-up resumes the
-previous reply's cache in place instead of copying it back, and an exact retry of a turn hits that turn's starting point
-(Qwen3.8-27B, 32K: follow-up TTFT 0.192 -> 0.14 s, retry 2.95 -> 0.05 s; [CHANGELOG](../../CHANGELOG.md)).
-`stride` (the 0.1.5 and 0.1.6 default) is the rehearsal mode: after a reply, idle work prefills full canonical
-atoms of the assistant reply and stores APC checkpoints; the next request still computes the remainder and its new suffix.
-Stride rehearsal skips boundaries at or before the completed prompt checkpoint: a short
-reply that adds no full atom does not trigger a replay of an older prefix.
-It costs idle GPU time and another cached prefix. A matching request can adopt work
-already in progress (since 0.1.6 rehearsal starts 0.3 s after a reply and stops at the last 64-aligned position at or before the assistant end); a diverging request can wait for the current atom.
-`off` disables it. `boundary` adds assistant-end splits and can change multi-turn floating-point rounding;
-it is an explicit opt-in. This does not eliminate
-the measured [immediate follow-up latency gap](../BENCHMARKS.md#where-yunshu-stands).
+`YUNSHU_NEXT_TURN_PREFILL` controls how a follow-up turn reuses the previous reply.
+
+- `decode` (the default since 0.1.7, for VLM chats) stores the cache the reply was decoded into when the reply ends.
+  A follow-up that repeats the conversation then prefills only its new message.
+  The reused cache comes from decode kernels, so the follow-up may differ numerically from a cold re-prefill.
+  In 0.1.8 the follow-up resumes the previous reply's cache in place instead of copying it back, and an exact retry of a turn hits that turn's starting point.
+  On Qwen3.8-27B at 32K, follow-up TTFT went from 0.192 s to 0.14 s and a retry from 2.95 s to 0.05 s ([CHANGELOG](../../CHANGELOG.md)).
+- `exact` re-prefills the reply, so a cache hit equals a cold run. Follow-up TTFT is slower.
+- `stride` (the default in 0.1.5 and 0.1.6) rehearses the reply: when the GPU is idle, it prefills the assistant reply in full
+  blocks and stores prefix-cache checkpoints. The next request still computes the remainder and its new suffix.
+  Rehearsal starts 0.3 s after a reply and stops at the last 64-aligned position at or before the end of the reply.
+  A matching request can adopt work already in progress; a diverging one can wait for the current block.
+  It costs idle GPU time and one more cached prefix. A short reply that adds no full block does not replay an older prefix.
+- `off` disables it. `boundary` adds splits at the end of the assistant reply and can change multi-turn floating-point rounding; use it only on purpose.
+
+None of these removes the measured [immediate follow-up latency gap](../BENCHMARKS.md#where-yunshu-stands).
 
 Every request is a round-driver row from admission; on Qwen3.5-family and Flash-Next models concurrent rows
 draft together, and no batch has to drain first.

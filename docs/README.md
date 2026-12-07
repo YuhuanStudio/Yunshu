@@ -1,21 +1,22 @@
 # docs/ layout
 
-Yunshu is a home AI workstation for Apple Silicon: one local process serving chat, vision, speech,
-embeddings and images through OpenAI, Anthropic, Gemini, Ollama, MCP and Realtime APIs, with a local web
-console. Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B (new in 0.1.8) are the three first-tier tuned models; every other model runs on
-the generic paths ([model support](guides/MODEL_SUPPORT.md)).
-Latest release: v0.1.8 (2026-12-07; [CHANGELOG](../CHANGELOG.md)); main contains the next development cycle.
-Benchmark pages pin their measured source independently of release status. Start at the top-level [README](../README.md).
+Yunshu is a local LLM and VLM inference server for Apple Silicon, compatible with the OpenAI and Anthropic APIs.
+It also serves Gemini and Ollama clients, speech, embeddings and images, and has a local web console.
+Start at the top-level [README](../README.md).
+
+The latest release is 0.1.8 (2026-12-07; see the [CHANGELOG](../CHANGELOG.md)). `main` holds the next development cycle.
+Benchmark pages state which source they were measured on, independent of the release.
+Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B are the tuned first-tier models; every other model runs on the generic path ([model support](guides/MODEL_SUPPORT.md)).
 
 ## Start here
 
-- [Installation and quickstart](../README.md#quickstart)
+- [Installation and quick start](../README.md#install)
 - [Model support and validation](guides/MODEL_SUPPORT.md)
 
 ## Use and configure
 
 - [guides/CLI.md](guides/CLI.md): first run, models, monitoring, JSON and shell completion
-- [guides/ROUND_DRIVER.md](guides/ROUND_DRIVER.md): the one serving path: rows, scheduling, memory admission
+- [guides/ROUND_DRIVER.md](guides/ROUND_DRIVER.md): how every request is served: scheduling, batching and memory admission
 - [guides/MODEL_BRINGUP.md](guides/MODEL_BRINGUP.md): bringing up a new model family
 - [guides/EXPERT_STREAMING.md](guides/EXPERT_STREAMING.md): MoE expert streaming (experimental)
 - [guides/CODE_EXECUTION.md](guides/CODE_EXECUTION.md): sandboxed code execution tools
@@ -24,8 +25,7 @@ Benchmark pages pin their measured source independently of release status. Start
 - [PRIOR_ART_FORMATS.md](PRIOR_ART_FORMATS.md): published retrieval and embedding formats Yunshu reads
 
 - [guides/FIRST_RUN.md](guides/FIRST_RUN.md): install, choose a cached or small model, readiness, first chat/API request and upgrades
-- [guides/CLIENTS.md](guides/CLIENTS.md): connecting OpenAI / Anthropic SDKs, coding agents, Open
-  WebUI
+- [guides/CLIENTS.md](guides/CLIENTS.md): connecting OpenAI / Anthropic SDKs, coding agents and Open WebUI
 - [guides/GEMINI_OLLAMA.md](guides/GEMINI_OLLAMA.md): Gemini API (`/v1beta`, google-genai, Gemini CLI) and Ollama API (`/api`) clients
 - [guides/SERVICE.md](guides/SERVICE.md): running in the background (launchd), uninstalling
 - [guides/TROUBLESHOOTING.md](guides/TROUBLESHOOTING.md)
@@ -46,6 +46,7 @@ Benchmark pages pin their measured source independently of release status. Start
 - [CONFIGURATION.md](CONFIGURATION.md): every `YUNSHU_*` setting (generated)
 - [ARCHITECTURES.md](ARCHITECTURES.md): what each model architecture supports, which shared blocks it uses and why not (generated from the arch manifests)
 - [guides/ACCURACY.md](guides/ACCURACY.md): distribution, greedy and paired task evidence
+- [guides/PROMPT_CACHING_APIS.md](guides/PROMPT_CACHING_APIS.md): cache_control and cached-token accounting
 - [guides/KV_CACHE_MATRIX.md](guides/KV_CACHE_MATRIX.md): current APC tiers and measured tradeoffs
 - [guides/AGENT_COMPAT.md](guides/AGENT_COMPAT.md): coding-agent feature evidence
 - [BENCHMARKS.md](BENCHMARKS.md): where each published number comes from and how to reproduce it

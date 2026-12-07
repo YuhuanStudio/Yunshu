@@ -68,25 +68,29 @@ directory or the Hugging Face cache. `YUNSHU_DRAFT=mtp` forces the checkpoint's 
 automatic drafter cannot be loaded, the server logs a warning and falls back to MTP.
 
 **A request returns 400 about the prompt or `max_tokens`.** The prompt is longer than the model's
-context window, or `max_tokens` is above the request validation cap (1,048,576); the model context and output budget can impose a lower limit. Shorten the prompt or lower
-`max_tokens`; the message states both numbers.
+context window, or `max_tokens` is above the validation cap (1,048,576). The model's own context and output limits can be lower still.
+Shorten the prompt or lower `max_tokens`; the message states both numbers.
 
 **Stopping the server.** Ctrl-C or `kill` (SIGINT / SIGTERM) stops accepting new requests and lets
-running ones finish for `YUNSHU_DRAIN_TIMEOUT` seconds (default 30); after that the remaining
-connections are cut, their generation stops and the server exits. A client that disconnects
-mid-request, streaming or not, cancels its generation at the next chunk: during prefill the next
-request waited 0.8 s on a 0.8B model and 1.9 s on Qwen3.8-27B (one 2048-token chunk).
+running ones finish for up to `YUNSHU_DRAIN_TIMEOUT` seconds (default 30). After that the remaining
+connections are cut and the server exits.
+
+A client that disconnects mid-request cancels its generation at the next chunk, streaming or not.
+During prefill the cancel takes effect after the current 2048-token chunk, so the next request
+waited 0.8 s on a 0.8B model and 1.9 s on Qwen3.8-27B.
 
 **429 `Rate limit exceeded`.** Rate limiting is off by default. It is on only if
 `YUNSHU_RATE_LIMIT_RPM` is set above 0.
 
 **429 `queue_full`, or 503 under memory pressure.** The server keeps at most `YUNSHU_QUEUE_LIMIT` generation
-requests in flight (default 64; 0 turns it off) and answers the next with 429 and a `Retry-After` header. While other
-requests run, a new request that would push the Metal working set past `YUNSHU_MEMORY_PRESSURE_REJECT` (default 0.95)
-gets 503 and `Retry-After`; an idle server never refuses. Retry after the header, or lower `max_tokens` or the prompt.
+requests in flight (default 64; 0 turns the limit off). It answers the next one with 429 and a `Retry-After` header.
 
-**`context_length_exceeded` for a prompt that is shorter than the model's window.** Memory admission measures the cache
-cost per token and the prefill workspace at load and refuses a prompt that would not fit beside the weights instead of
+While other requests are running, a new request that would push the Metal working set past
+`YUNSHU_MEMORY_PRESSURE_REJECT` (default 0.95) gets 503 and `Retry-After`. An idle server never refuses.
+Retry after the header, or lower `max_tokens` or shorten the prompt.
+
+**`context_length_exceeded` for a prompt that is shorter than the model's window.** At load, Yunshu measures how much
+memory the cache and the prefill need per token. It refuses a prompt that would not fit beside the weights instead of
 swapping (for example GLM-5.3-Flash at 64K on a 128 GB Mac). The error carries `yunshu.reason: "memory_limit"` and
 `fits_tokens`, the longest prompt that fits with the same `max_tokens`. Shorten the prompt, lower `max_tokens`, or use a
 smaller or more quantized build.
@@ -127,9 +131,9 @@ engine cannot enforce (`uniqueItems`, `not`, `if / then / else`, `contains` are 
 ignored), or a feature the model lacks (tools, images, audio, logprobs). `GET /v1/models` lists
 what each model supports.
 
-**The SSD cache fills the disk or `yunshu doctor` warns about it.** The prefix-cache SSD tier
-(`~/.yunshu/cache/apc`) has one global budget per cache root and keeps a free-space reserve (the
-larger of 10% and 20 GiB); when a write fails it pauses spilling with one warning. `yunshu cache
+**The SSD cache fills the disk or `yunshu doctor` warns about it.** The prefix cache stores checkpoints on SSD in
+`~/.yunshu/cache/apc`, within one size budget, and keeps a free-space reserve (the larger of 10% and 20 GiB).
+When a write fails, it stops writing to SSD and logs one warning. `yunshu cache
 status` lists entries per namespace, `yunshu cache gc` removes truncated, corrupt and old-format
 entries and trims to the cap, and `YUNSHU_APC_DISK=0` turns the tier off.
 

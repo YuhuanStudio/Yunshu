@@ -16,13 +16,13 @@ The focus is large language models and vision-language models: decode speed, tim
 
 ## How serving works
 
-Yunshu picks a serving path from the model that you load. All GPU work runs on one MLX thread.
+Yunshu serves every model the same way: each request is a row that joins a shared decode batch, so concurrent requests do not queue behind each other. All GPU work runs on one MLX thread. The model decides which extras apply.
 
 | Model | Serving path |
 |---|---|
-| Any `mlx-vlm` model (vision-language, and the Qwen3.5 / 3.6 / 3.8 family) | The Batch runner: continuous batching with per-request sampling, an automatic prefix cache, and image, audio and video input. |
-| Qwen3.5-family models | The same round driver, plus speculative decoding (MTP or a matching drafter) on its packed rows. |
-| Text-only `mlx-lm` models | The same batch runner: rows of the round driver (generic or dense layer), with the prefix cache. |
+| Any `mlx-vlm` model (vision-language, and the Qwen3.5 / 3.6 / 3.8 family) | Per-request sampling, an automatic prefix cache, and image, audio and video input. |
+| Qwen3.5-family models | The same path, plus speculative decoding (MTP head or a matching drafter). |
+| Text-only `mlx-lm` models | The same path with the prefix cache, constrained decoding, tools and logprobs. |
 
 See [Model support](/docs/guides/model-support) for the details of each path.
 

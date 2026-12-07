@@ -22,7 +22,7 @@ built from `main` never claims an unreleased number. Prepare the release version
 `.devN` suffix) and the dated CHANGELOG entry, then commit them; after the tag, set `main` to the next `.dev0`.
 All verification must refer to that final commit; changes afterward need another check.
 
-Every push to `main` is a release (user decision 2026-11-10):
+Every push to `main` is a release (decided 2026-11-10):
 
 - **Dev release** (`vX.Y.Z.devN`, every push between patch releases): bump `.devN` in `pyproject.toml`
   and `uv.lock`, run ci-local only, tag, push. PyPI publishes a pre-release (`pip install --pre`), the

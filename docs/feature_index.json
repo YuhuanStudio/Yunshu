@@ -10,8 +10,8 @@
     {
       "id": "speculative-decoding",
       "group": "inference",
-      "title": "Lossless speculative decoding",
-      "summary": "DFlash2, MTP and prompt-copy drafting with batch-invariant kernels; greedy output equals speculation off",
+      "title": "Speculative decoding",
+      "summary": "DFlash2, MTP and prompt-copy drafting; the target model verifies every token, and greedy output matched speculation off on the release verification cells",
       "doc": "docs/guides/INFERENCE.md",
       "status": "stable"
     },
@@ -91,7 +91,7 @@
       "id": "round-driver",
       "group": "inference",
       "title": "Round driver",
-      "summary": "multi-row speculative decoding for dense Qwen3.5-family models",
+      "summary": "the one serving path: every request is a row in a shared decode batch; multi-row speculative decoding for Qwen3.5-family and Flash-Next models",
       "doc": "docs/guides/ROUND_DRIVER.md",
       "status": "stable"
     },
@@ -396,14 +396,6 @@
       "group": "inference",
       "title": "Next-turn rehearsal",
       "summary": "Canonical stride APC rehearsal after eligible text replies; boundary/exact are explicit numeric-changing opt-ins",
-      "doc": "docs/guides/INFERENCE.md",
-      "status": "stable"
-    },
-    {
-      "id": "batch-lane-promotion",
-      "group": "inference",
-      "title": "Batch-to-lane promotion",
-      "summary": "An eligible greedy request moves to speculation when the shared batch drains to one row; multi-row speculation is not implemented",
       "doc": "docs/guides/INFERENCE.md",
       "status": "stable"
     },

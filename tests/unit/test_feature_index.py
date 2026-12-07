@@ -1,4 +1,4 @@
-"""Every shipped feature is indexed, documented and visible in all three READMEs."""
+"""Every shipped feature is indexed, documented and reachable from the README or the docs index."""
 
 from __future__ import annotations
 
@@ -27,21 +27,25 @@ def test_index_shape():
         assert any(f["group"] == group for f in INDEX["features"]), group
 
 
+DOCS_INDEX = ROOT / "docs/README.md"
+
+
 @pytest.mark.parametrize("feature", INDEX["features"], ids=lambda f: f["id"])
-def test_feature_doc_exists_and_is_linked_from_every_readme(feature):
+def test_feature_doc_exists_and_is_reachable_from_the_docs(feature):
+    """Each feature's guide exists and is linked from a README or the docs index."""
     doc = ROOT / feature["doc"]
     assert doc.is_file(), f"{feature['id']}: missing {feature['doc']}"
-    for readme in READMES:
-        assert f"]({feature['doc']})" in readme.read_text(), (
-            f"{readme.name} does not link {feature['doc']} for {feature['id']}"
-        )
+    target = feature["doc"]
+    in_readme = any(f"]({target})" in r.read_text() for r in READMES)
+    in_docs_index = f"]({target.removeprefix('docs/')})" in DOCS_INDEX.read_text()
+    assert in_readme or in_docs_index, (
+        f"{feature['id']}: {target} is not linked from a README or docs/README.md"
+    )
 
 
-def test_every_feature_group_has_a_readme_table():
+def test_readmes_link_the_docs_index():
     for readme in READMES:
-        text = readme.read_text()
-        for feature in INDEX["features"]:
-            assert "| [" in text and f"]({feature['doc']}) |" in text, readme.name
+        assert "](docs/README.md)" in readme.read_text(), readme.name
 
 
 def test_markdown_images_exist():

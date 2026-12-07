@@ -4,15 +4,12 @@
 > Console docs: the maintained, translated version of this page is `/docs/guides/cli` (source `frontend/docs/guides/cli.mdx`). This file stays as the repository-side reference read by tooling.
 > The console's Docs section carries this guide in English, 繁體中文 and 简体中文 ([`frontend/docs/guides/cli.mdx`](../../frontend/docs/guides/cli.mdx)); this file is its GitHub-facing counterpart.
 
-Install on an Apple Silicon Mac (Python 3.13+, macOS 14+; an M5-class Mac needs macOS 26.2+ for its NAX kernels, see the startup log line `NAX disabled`):
+Install on an Apple Silicon Mac with Python 3.13 or later and macOS 14 or later. An M5-class Mac needs macOS 26.2 or later for its NAX kernels; without it the startup log says `NAX disabled`.
 
 ```sh
 uv tool install 'yunshu[vision]'
 # Or: brew install yuhuanstudio/tap/yunshu
 ```
-
-Every command and flag in a block marked `runnable` in this guide is checked against the installed
-command tree by `tests/unit/test_runnable_doc_snippets.py`.
 
 ## First run
 
@@ -22,10 +19,9 @@ yunshu setup                  # select a complete local model or enter an MLX HF
 yunshu serve                  # same selection when no model/directory is configured
 ```
 
-Selection does not silently download a recommended checkpoint. Enter a repository
-whose MLX weights fit your memory. `setup` prints a serve command; it does not start
-inference or install a service. A missing model in a noninteractive `serve` returns
-an error and next steps. For scripts, supply the model explicitly:
+Yunshu never downloads a recommended checkpoint on its own. Enter a repository whose MLX weights fit your memory.
+`setup` prints a serve command; it does not start the server or install a service.
+In a script, `serve` without a model fails with an error and next steps, so name the model explicitly:
 
 ```sh runnable
 yunshu pull Jundot/Qwen3.8-27B-oQ4e-mtp          # same as: yunshu model pull
@@ -48,9 +44,9 @@ another version is already downloaded. An interrupted pull resumes on retry.
 | `yunshu model rm org/name --yes` | Remove exactly this name from the configured models directory |
 | `yunshu model load <model>` / `unload <id>` | Load/unload on the running server |
 
-`model` remains available. Removal prompts without `--yes`; JSON mode requires
-`--yes`. External paths, symlinked models and HF cache entries are not removed.
-Stop/unload a model before removing its files.
+`rm` asks for confirmation unless you pass `--yes`, and JSON mode requires `--yes`.
+It does not remove external paths, symlinked models or Hugging Face cache entries.
+Unload a model before removing its files.
 
 ## Server and service
 
@@ -146,11 +142,11 @@ prompt tokens).
 
 ## Prepare and tune
 
-`yunshu prepare <model>` repacks a Qwen3.8-Flash-Next model's n-gram (PLE) table once so cold first tokens start
-faster; it checks free disk, shows progress, skips a model that is already prepared, and the server uses the repack
-automatically. `--remove` deletes it again. A model without that table exits 1.
+`yunshu prepare <model>` repacks a Qwen3.8-Flash-Next model's n-gram (PLE) table once, so the first tokens after a cold start arrive sooner.
+It checks free disk, shows progress and skips a model that is already prepared. The server uses the repack automatically.
+`--remove` deletes it. A model without that table exits 1.
 
-`yunshu tune spec <model>` measures spec off, the checkpoint's MTP head and a matching DFlash2 drafter on one and several
+`yunshu tune spec <model>` measures no speculation, the checkpoint's MTP head and a matching DFlash2 drafter on one and several
 concurrent rows (`--rows`, `--tokens`, `--prompts FILE`) and shows which is fastest; output does not change with the mode.
 `--drafters` and `--targets` also compare drafter precisions and other quantizations on disk, `--list` only lists the
 modes, and `--write` saves the winner as `YUNSHU_DRAFT` / `YUNSHU_DRAFT_BITS` in the user config file.

@@ -2,11 +2,13 @@
 
 
 > Console docs: the maintained, translated version of this page is `/docs/getting-started/console` (source `frontend/docs/getting-started/console.mdx`). This file stays as the repository-side reference read by tooling.
-A local web console for the engine: see what every request is doing, manage models, the prefix cache, keys
-and settings, and try a model, without leaving the browser. It is a YunUI-based single-page app served by
-its own light process (`yunshu console`, see [The console process](#the-console-process)), so it stays usable
-and keeps recording while the engine restarts or crashes. It is an operator tool for one machine, not a chat
-product. It does not own the engine process; Settings can request a restart when the engine runs under launchd.
+The console is a local web page for the engine. In the browser you can see what every request is doing, manage models, the
+prefix cache, API keys and settings, and try a model in a playground.
+
+It is a single-page app served by its own light process (`yunshu console`, see [The console process](#the-console-process)).
+That process keeps running and recording while the engine restarts or crashes.
+The console is a tool for operating one machine, not a chat product. It does not own the engine process; Settings can
+ask for an engine restart only when the engine runs under launchd.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/overview-dark.webp">
@@ -20,35 +22,33 @@ yunshu serve -m <model>        # the engine on :8000, the console process next t
 open http://127.0.0.1:8100/console/
 ```
 
-The console ships inside the `yunshu` wheel (`yunshu_gateway/console_static/`), so a pip, uv tool or
-Homebrew install serves it with no build step. `http://127.0.0.1:8000/console/` (the engine) still works for
-one release as a redirect to the console process, and says how to start it when nothing answers there.
+The console ships inside the `yunshu` package, so a pip, uv tool or Homebrew install serves it with no build step.
+`http://127.0.0.1:8000/console/` (the engine's port) still works for one more release. It redirects to the console
+process, or tells you how to start it when nothing answers on port 8100.
 
-The static shell is public so you can enter a token; inference, model operations, keys and settings keep
-their normal authorization ([Authentication](guides/AUTH_AND_KEYS.md)). If `YUNSHU_AUTH_TOKEN` is set, enter
-it in Settings: it stays in page memory unless you choose to remember it on this device.
+The page itself is public, so you can enter a token. Inference, model operations, keys and settings still need
+normal authorization ([Authentication](guides/AUTH_AND_KEYS.md)). If `YUNSHU_AUTH_TOKEN` is set, enter
+it in Settings. It stays in page memory unless you choose to remember it on this device.
 
 ## The console process
 
-`yunshu console` is a separate, light process. It never imports MLX, mlx-lm or mlx-vlm (a unit test asserts
-that in a fresh interpreter) and idles at about 70 MiB of resident memory, so it starts instantly and an
-engine crash cannot reach it. It does four things:
+`yunshu console` is a separate, light process. It never imports MLX, mlx-lm or mlx-vlm (a unit test checks this) and uses about
+70 MiB of memory when idle. It starts instantly, and an engine crash cannot take it down. It does four things:
 
 - **Serves** the web console and the docs (`/console/`).
 - **Proxies** the engine API on one origin: every request the console makes goes to this process, which
   forwards it unchanged (methods, bodies, `Authorization` and `x-api-key`, SSE streams, WebSockets). When the
   engine is not reachable it answers `502` with `engine_unreachable` at once instead of hanging.
-- **Records** the history. Once a second it reads the engine's cheap endpoints (`/v1/yunshu/status`, finished
-  requests by cursor `/v1/yunshu/requests/recent?after_seq=`, and every five seconds the host telemetry), the
-  same reads the console page makes, and writes them to `~/.yunshu/console-history.sqlite` (WAL, batched every
-  ten seconds): 1 s resolution for the last hour, 10 s for 24 hours, 1 minute for 30 days
-  (`YUNSHU_CONSOLE_RETENTION_DAYS`), plus the request log (id, model, route, status, timestamps, token counts,
-  cached tokens, TTFT, decode speed, finish reason; metadata only, never prompts or outputs). The file is
-  capped (`YUNSHU_CONSOLE_DB_MAX_MB`, 64 MiB) and keeps the newest rows. The request cursor is
-  `(boot_id, seq)`: none is skipped or repeated across polls, an engine restart or a console restart.
-- **Remembers outages.** While the engine does not answer, no rows are written: that span *is* the gap, and
-  it is reported as a gap, never interpolated. Events say why: engine unreachable / reachable again (and for
-  how long), engine restarted, a model loaded or unloaded, a model that failed to load (with its message).
+- **Records** the history. Once a second it reads the engine's status endpoint (`/v1/yunshu/status`), the finished
+  requests (`/v1/yunshu/requests/recent?after_seq=`) and, every five seconds, the host telemetry. These are the same reads the
+  console page makes. It writes them to `~/.yunshu/console-history.sqlite`, batched every ten seconds.
+  Metrics keep 1 s resolution for the last hour, 10 s for 24 hours and 1 minute for 30 days (`YUNSHU_CONSOLE_RETENTION_DAYS`).
+  The request log keeps the id, model, route, status, timestamps, token counts, cached tokens, TTFT, decode speed and finish reason.
+  It never stores prompts or outputs. The file is capped at 64 MiB (`YUNSHU_CONSOLE_DB_MAX_MB`) and keeps the newest rows.
+  The request cursor is `(boot_id, seq)`, so no request is skipped or repeated across polls, an engine restart or a console restart.
+- **Remembers outages.** While the engine does not answer, no rows are written. That span is shown as a gap and is never
+  interpolated. Events say what happened: the engine became unreachable or reachable again (and for how long), the engine restarted,
+  a model was loaded or unloaded, or a model failed to load (with the message).
 
 The history is served by the console process itself, so it works while the engine is down:
 `GET /v1/yunshu/metrics/history?since=&until=&step=` (columnar rows, `gaps` and `events`; the finest table that
@@ -57,9 +57,8 @@ cursor) and `GET /v1/yunshu/console` (the process's own view of the engine). Acc
 open on a default local setup, otherwise the token or an API key (the console process shares the engine's
 settings and key file).
 
-**Ports.** The engine stays on 8000. The console defaults to **8100**: next to the engine's number but clear
-of it and of the usual dev servers (3000, 5173, 8080, 8888) and the 18990-18999 range agents use. Change it with
-`--console-port` or `YUNSHU_CONSOLE_PORT`.
+**Ports.** The engine stays on 8000. The console uses **8100** by default, which does not clash with the engine or with
+common dev servers (3000, 5173, 8080, 8888). Change it with `--console-port` or `YUNSHU_CONSOLE_PORT`.
 
 **Starting it.**
 

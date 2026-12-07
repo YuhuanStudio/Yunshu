@@ -53,7 +53,7 @@ The sections below group the release by area; the later `Added` / `Changed` / `F
   attention / MLP / GDN / KV pieces live in `python/yunshu_engine/blocks/`. `docs/ARCHITECTURES.md` is generated from the
   manifests, and CI checks that manifest and load hooks agree, that a shared block serves two or more families, and that
   kernel and block code carries no family-name branches.
-- **A quality gate instead of bit identity (user decision 2026-12-05).** A change ships when
+- **A quality gate instead of bit identity (decided 2026-12-05).** A change ships when
   `yunshu-verify quality` is PASS: per-token KLD, regret and top-1 against an fp32 reference, paired against the base with a
   block bootstrap on every serving path, judged against the envelope of arithmetic-only variants of the base.
   Row-invariant kernels stay where they cost nothing; bit identity is no longer a ship gate
@@ -65,6 +65,8 @@ The sections below group the release by area; the later `Added` / `Changed` / `F
   and MoE expert streaming from SSD.
 - **A verification system.** `yunshu-verify` replaces the old `yv` tool: one manifest, one result store, A/B runs in
   separate commit trees, tiny-checkpoint tiers that run on a second Mac, release gate and nightly runs.
+
+Measured changes and fixes since 0.1.7:
 
 - Qwen4-35B-A3B (the official `qwen4_moe` checkpoint, oQ4e) is served first-class, including 1M-token conversations
   with a cached turn in about 2.5 s. Since 0.1.7 the Qwen4 path gained: a two-segment QSA KV cache (frozen prefix + a
@@ -533,7 +535,7 @@ TTFT and peak memory are lower too. These gaps go to the next version.
 - The generic-layer split-prefill stack and `YUNSHU_SPLIT_WINDOWED` (measured slower warm TTFT: Gemma 4 E4B +35.6 % at 8K), ragged-KV and chain-KV caches, `LayerRegistry` adapters, `YUNSHU_ESTREAM_READER` and the host-buffer / pread expert readers, `YUNSHU_PLE_PREFETCH` (prefetch is the default), `YUNSHU_GENERIC_LANE`, `YUNSHU_QWEN4_PREFILL_STEP`.
 - Unused modules: `yunshu_control` (token counter and audit log moved into `yunshu_engine` / `yunshu_gateway`), 15 test-only `yunshu_kv` modules, `lora_manager.py` (per-request LoRA lives in `round_driver/lora.py`), `auto_tuner`, `memory_monitor`, `mamba_cache`, `encoder_cache`, `roofline`, `turbo_quant`, 32 `sys.modules` alias shims.
 - About 230 superseded one-off scripts under `scripts/` (research probes, old per-framework benchmarks, duplicate smokes), and the `yv` tool and its stage modules.
-- Settings renames are clean breaks with no alias (user decision 2026-11-20); see the breaking-changes list.
+- Settings renames are clean breaks with no alias (decided 2026-11-20); see the breaking-changes list.
 
 ### Fixed
 

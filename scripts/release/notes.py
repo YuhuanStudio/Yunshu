@@ -200,7 +200,7 @@ yunshu doctor
 ```
 
 {brew_note}For other modalities,
-choose the extras listed in [the installation guide]({REPOSITORY}/blob/v{version}/README.md#quickstart).
+choose the extras listed in [the installation guide]({REPOSITORY}/blob/v{version}/README.md#install).
 """
     compare = (
         f"{REPOSITORY}/compare/v{older}...v{version}"
