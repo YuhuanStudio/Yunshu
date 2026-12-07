@@ -22,8 +22,9 @@ Collects the `0.1.8.devN` pre-releases made on main after 0.1.7.
   last 64-aligned checkpoint captured inside the final prefill span; MTP with the reduced draft vocabulary for 5/6-bit
   heads, a lone row drafting up to 3 tokens on its own step-cost curve, and one causal SDPA for a dense-phase verify
   window; DFlash2 lane fixes and `yunshu tune spec`.
-- Qwen4-35B-A3B oQ4e against oMLX and Splash on the same M5 Max (below). Ours is behind oMLX on every decode and cold
-  TTFT cell and ahead on warm TTFT; Splash is ahead of both on decode.
+- Qwen4-35B-A3B oQ4e against oMLX and Splash on the same M5 Max (below). Ours is within single-digit percent of oMLX on
+  most cells, ahead on warm TTFT and decode after a 128K prompt, and behind on decode after 8K and cold TTFT at 128K;
+  Splash is ahead of both on decode and memory.
 - Multi-turn follow-ups resume the previous reply's cache in place instead of copying it back
   (Qwen3.8-27B, 32K: follow-up TTFT 0.192 → 0.14 s), and an exact retry of a turn hits that turn's
   starting point (2.95 → 0.05 s). Output is bit-identical to a cold run; peak memory +0.35 GiB.
@@ -46,39 +47,39 @@ Collects the `0.1.8.devN` pre-releases made on main after 0.1.7.
 
 ### Qwen4-35B-A3B oQ4e: Yunshu, oMLX and Splash (M5 Max)
 
-Checkpoint `Qwen4-35B-A3B-oQ4e-mtp` for Yunshu and oMLX. Yunshu is `e42118d65`; oMLX is main `3cd3ec7c` (v0.8.6rc1 plus
+Checkpoint `Qwen4-35B-A3B-oQ4e-mtp` for Yunshu and oMLX. Yunshu is `e42118d65` (`0.1.8` adds typing fixes only); oMLX is main `3cd3ec7c` (v0.8.6rc1 plus
 one commit); Splash is 1.7.7, run with its defaults, which include its DFlash2 drafter (it has no switch to turn
 speculation off), on the same weights with the official `tokenizer.json` and chat template (token ids identical to the
 checkpoint's own tokenizer on 42 test texts). Plain rows: Yunshu `YUNSHU_DRAFT=off`, oMLX speculation off. MTP rows:
-each engine's MTP. Median of 3 reps, mean of 2 interleaved rounds, one server per job, one job at a time. The gap
+each engine's MTP. Median of 3 reps, mean of 2 rounds (Yunshu plain and MTP: 1 round, the other round ran beside a CPU-heavy process and was discarded), one server per job, one job at a time. The gap
 columns are positive where Yunshu is better (higher tok/s, lower TTFT or memory).
 
 | cell | ours | oMLX | Splash | ours vs oMLX | ours vs Splash |
 |---|---|---|---|---|---|
-| prose1k tok/s, plain (Splash: spec on) | 118.9 | 129.2 | 170.7 | -8.0% | -30.3% |
-| code1k tok/s, plain (Splash: spec on) | 118.9 | 130.4 | 304.5 | -8.8% | -60.9% |
-| code_c4 tok/s, plain (Splash: spec on) | 315.0 | 326.4 | 716.7 | -3.5% | -56.1% |
-| code_c8 tok/s, plain (Splash: spec on) | 406.5 | 447.6 | 983.9 | -9.2% | -58.7% |
-| prose1k tok/s, MTP (Splash: spec on) | 140.5 | 150.8 | 170.7 | -6.9% | -17.7% |
-| code1k tok/s, MTP (Splash: spec on) | 182.6 | 190.0 | 304.5 | -3.9% | -40.0% |
-| code_c4 tok/s, MTP (Splash: spec on) | 283.8 | 320.9 | 716.7 | -11.5% | -60.4% |
-| cold TTFT 1k s | 0.27 | 0.25 | 0.24 | -5.1% | -9.6% |
-| cold TTFT 8k s | 1.80 | 1.67 | 1.65 | -7.9% | -9.1% |
-| cold TTFT 32k s | 7.23 | 6.59 | 7.03 | -9.7% | -2.9% |
-| cold TTFT 128k s | 37.17 | 29.93 | 31.17 | -24.2% | -19.3% |
-| warm TTFT 8k s | 0.084 | 0.249 | 0.037 | +66.3% | -126.2% |
-| warm TTFT 32k s | 0.188 | 0.602 | 0.034 | +68.7% | -455.0% |
-| decode tok/s after 8k (ours/oMLX plain; Splash spec) | 87.9 | 118.5 | 173.0 | -25.8% | -49.2% |
-| decode tok/s after 32k (ours/oMLX plain; Splash spec) | 85.4 | 111.1 | 157.7 | -23.2% | -45.9% |
-| decode tok/s after 128k (ours/oMLX plain; Splash spec) | 83.5 | 93.8 | 150.4 | -11.0% | -44.5% |
-| peak memory GiB @1k | 38.2 | 34.9 | 24.1 | -9.5% | -58.5% |
-| peak memory GiB @32k | 40.4 | 36.8 | 24.8 | -9.8% | -63.1% |
+| prose1k tok/s, plain (Splash: spec on) | 124.4 | 129.2 | 170.7 | -3.8% | -27.1% |
+| code1k tok/s, plain (Splash: spec on) | 124.5 | 130.4 | 304.5 | -4.5% | -59.1% |
+| code_c4 tok/s, plain (Splash: spec on) | 316.0 | 326.4 | 716.7 | -3.2% | -55.9% |
+| code_c8 tok/s, plain (Splash: spec on) | 411.8 | 447.6 | 983.9 | -8.0% | -58.1% |
+| prose1k tok/s, MTP (Splash: spec on) | 145.1 | 150.8 | 170.7 | -3.8% | -15.0% |
+| code1k tok/s, MTP (Splash: spec on) | 186.3 | 190.0 | 304.5 | -2.0% | -38.8% |
+| code_c4 tok/s, MTP (Splash: spec on) | 314.0 | 320.9 | 716.7 | -2.1% | -56.2% |
+| cold TTFT 1k s | 0.26 | 0.25 | 0.24 | -3.3% | -7.7% |
+| cold TTFT 8k s | 1.77 | 1.67 | 1.65 | -6.2% | -7.4% |
+| cold TTFT 32k s | 7.07 | 6.59 | 7.03 | -7.3% | -0.6% |
+| cold TTFT 128k s | 36.31 | 29.93 | 31.17 | -21.3% | -16.5% |
+| warm TTFT 8k s | 0.079 | 0.249 | 0.037 | +68.1% | -114.3% |
+| warm TTFT 32k s | 0.174 | 0.602 | 0.034 | +71.1% | -412.0% |
+| decode tok/s after 8k (ours/oMLX plain; Splash spec) | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
+| decode tok/s after 32k (ours/oMLX plain; Splash spec) | 101.5 | 111.1 | 157.7 | -8.7% | -35.7% |
+| decode tok/s after 128k (ours/oMLX plain; Splash spec) | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
+| peak memory GiB @1k | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
+| peak memory GiB @32k | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
 
-Outside single-digit percent of oMLX (not yet there): MTP at 4 concurrent rows (-11.5 %), decode after a long prompt
-(8K -25.8 %, 32K -23.2 %, 128K -11.0 %) and cold TTFT at 128K (-24.2 %). Behind oMLX by 3 to 10 %: plain and MTP
-decode on the other rows, cold TTFT up to 32K, and peak memory (9.5 % higher at 1K, 9.8 % higher at 32K). Against Splash, which
-decodes with DFlash2 speculation on in every row, Yunshu is behind on decode in all cells, and Splash's warm TTFT and
-peak memory are lower too. These gaps go to the next version.
+Outside single-digit percent of oMLX (not yet there): decode after an 8K prompt (-12.0 %) and cold TTFT at 128K
+(-21.3 %). Behind oMLX by 2 to 10 %: plain and MTP decode, concurrent rows, decode after 32K, cold TTFT up to 32K, and
+peak memory (9.6 % higher at 1K, 9.9 % higher at 32K). Ahead of oMLX: warm TTFT (about 3x) and decode after 128K. Against
+Splash, which decodes with DFlash2 speculation on in every row, Yunshu is behind on decode in all cells, and Splash's warm
+TTFT and peak memory are lower too. These gaps go to the next version.
 
 ### Upgrade notes / breaking changes
 
