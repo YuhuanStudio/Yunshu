@@ -91,26 +91,32 @@ def test_moe_not_taken_when_flag_off(monkeypatch):
 
 
 @pytest.mark.parametrize("rows", range(2, 9))
-def test_moe_multi_row_never_takes_omlx_path(monkeypatch, flag_on, rows):
-    # only one packed row takes the oMLX path (MOE_WINDOW_MAX_ROWS == 1): no decode_moe, no verify_moe
+def test_moe_multi_row_takes_the_window_kernels(monkeypatch, flag_on, rows):
+    # 2..8 packed rows run the one-token arithmetic per row in the window kernels: verify_moe, never decode_moe
     _patch_plan(monkeypatch)
     monkeypatch.setattr(
         omlx_decode,
         "decode_moe",
-        lambda block, x: pytest.fail("multi-row MoE must not call decode_moe"),
+        lambda block, x: pytest.fail("a window must not call decode_moe"),
     )
+    seen = []
     monkeypatch.setattr(
-        omlx_decode,
-        "verify_moe",
-        lambda block, x: pytest.fail("multi-row MoE must not call verify_moe"),
+        omlx_decode, "verify_moe", lambda block, x: seen.append(x.shape[0]) or x
     )
-    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts
+    got = tf_hc_forward._moe(_Mlp(), mx.zeros((rows, 2048), dtype=mx.bfloat16))
+    assert seen == [rows]
+    assert got[0] == "plain"
 
+
+def test_moe_wider_than_the_window_runs_in_chunks_of_eight(monkeypatch, flag_on):
+    _patch_plan(monkeypatch)
+    seen = []
     monkeypatch.setattr(
-        experts, "router", lambda x2d, rows: (_ for _ in ()).throw(StopIteration)
+        omlx_decode, "verify_moe", lambda block, x: seen.append(x.shape[0]) or x
     )
-    with pytest.raises(StopIteration):
-        tf_hc_forward._moe(_Mlp(), mx.zeros((rows, 2048), dtype=mx.bfloat16))
+    monkeypatch.setattr(omlx_decode, "decode_moe", lambda block, x: seen.append(1) or x)
+    tf_hc_forward._moe(_Mlp(), mx.zeros((9, 2048), dtype=mx.bfloat16))
+    assert seen == [8, 1]
 
 
 def test_flag_is_on_by_default():
@@ -196,10 +202,10 @@ def test_expert_layout_check_accepts_exactly_the_class():
 
 @pytest.mark.parametrize(
     ("total", "expected"),
-    [(0, False), (1, True), (2, False), (6, False), (7, False), (8, False)],
+    [(0, False), (1, True), (2, True), (8, True), (16, True), (17, False)],
 )
-def test_hc_rows_eligible_is_one_row_only(total, expected):
-    # only one packed row takes the oMLX two-launch HC (HC_MAX_ROWS == 1); every other row count keeps ours
+def test_hc_rows_eligible_up_to_sixteen(total, expected):
+    # 1..16 packed rows take the oMLX two-launch HC; prefill-sized packs keep the engine's own kernels
     assert omlx_decode.hc_rows_eligible(total) is expected
 
 
@@ -220,10 +226,12 @@ def test_segment_runs_eager_then_compiled_and_stays_eager_when_declined():
 
     x, y = mx.array([1.0, 2.0]), mx.array([3.0, 4.0])
     for _ in range(4):
-        out = flashnext._segment(("t", 1), factory, (x, y), (0, 0))
+        out = flashnext._segment(("t", 1), factory, (x, y), (0, 0, 1))
         assert out[0].tolist() == [4.0, 6.0] and out[1].tolist() == [3.0, 8.0]
     assert flashnext._SEGMENTS[("t", 1)][0] == "compiled"
     assert len(calls) <= 3  # eager once, traced once, then replayed without the body
-    assert flashnext._segment(("t", 2), lambda: lambda *a: None, (x,), (0, 0)) is None
+    assert (
+        flashnext._segment(("t", 2), lambda: lambda *a: None, (x,), (0, 0, 1)) is None
+    )
     assert flashnext._SEGMENTS[("t", 2)][0] == "eager"
     flashnext._SEGMENTS.clear()

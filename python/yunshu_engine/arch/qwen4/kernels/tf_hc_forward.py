@@ -199,9 +199,22 @@ def _moe(mlp: Any, x2d: Any) -> Any:
             y = omlx_decode.decode_moe(mlp, x2d.reshape(1, 1, -1))
             if y is not None:
                 return "plain", (y.reshape(1, x2d.shape[-1]),)
-        elif x2d.shape[0] <= omlx_decode.MOE_WINDOW_MAX_ROWS:
-            y = omlx_decode.verify_moe(mlp, x2d)
-            if y is not None:
+        elif x2d.shape[0] <= omlx_decode.HC_MAX_ROWS:
+            # the window kernels take 8 rows; rows are independent, so wider packs run in chunks of 8 (a lone
+            # trailing row is a one-token decode)
+            parts = []
+            for lo in range(0, x2d.shape[0], 8):
+                part = x2d[lo : lo + 8]
+                if part.shape[0] == 1:
+                    got = omlx_decode.decode_moe(mlp, part.reshape(1, 1, -1))
+                else:
+                    got = omlx_decode.verify_moe(mlp, part)
+                if got is None:
+                    parts = None
+                    break
+                parts.append(got.reshape(part.shape))
+            if parts:
+                y = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
                 return "plain", (y.reshape(x2d.shape),)
     logits = experts.router(x2d, plan["router"])
     sw, se = plan["sw"], plan["se"]

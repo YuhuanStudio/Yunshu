@@ -56,7 +56,7 @@ def _expected_eligible(rows, hc, lowrank, bits, inject, gpu_class):
     pack = 8 if bits == 5 else (4 if bits == 6 else 32 // bits)
     chunks = lowrank // (2 * pack)
     return (
-        rows <= 6
+        rows <= 16
         and hc == 4
         and lowrank % (8 * rps) == 0
         and -(-hidden // 256) <= lowrank // (8 * rps) + int(inject)
@@ -88,14 +88,14 @@ def test_decode_hc_eligible_threadgroup_memory_bound(monkeypatch):
 
 
 def test_decode_hc_eligible_rejects_wide_rows_and_non_four_streams():
-    assert od.decode_hc_eligible(6, 4, 2560, 320, 4, False)
-    assert not od.decode_hc_eligible(7, 4, 2560, 320, 4, False)
+    assert od.decode_hc_eligible(16, 4, 2560, 320, 4, False)
+    assert not od.decode_hc_eligible(17, 4, 2560, 320, 4, False)
     assert not od.decode_hc_eligible(1, 2, 2560, 320, 4, False)
     assert not od.decode_hc_eligible(1, 8, 2560, 320, 4, False)
 
 
 def test_decode_v2_constants_match_upstream():
-    assert od._V2_MAX_ROWS == 6
+    assert od._V2_MAX_ROWS == 16
     assert od._V2_UP_THREADS == 320
     assert od._TG_MEMORY_BYTES == 32768
     assert od._DECODE_V2 is True
@@ -156,20 +156,25 @@ def test_window_routing_is_topk_renormalized_and_sorted():
     import numpy as np
 
     rng = np.random.default_rng(0)
-    logits = mx.array(rng.standard_normal((3, 32)).astype("float32"))
+    logits = mx.array(rng.standard_normal((3, 32)).astype("float32")).astype(
+        mx.bfloat16
+    )
     picks, scores = od._window_routing(logits, 8)
-    probs = np.exp(np.array(logits) - np.array(logits).max(-1, keepdims=True))
+    lg = np.array(logits.astype(mx.float32))
+    probs = np.exp(lg - lg.max(-1, keepdims=True))
     probs /= probs.sum(-1, keepdims=True)
     for r in range(3):
         want = set(np.argsort(-probs[r])[:8].tolist())
         assert set(np.array(picks[r]).tolist()) == want
-        assert np.isclose(float(np.array(scores[r]).sum()), 1.0, atol=1e-5)
-        order = np.array(scores[r])
+        assert np.isclose(
+            float(np.array(scores[r].astype(mx.float32)).sum()), 1.0, atol=2e-2
+        )
+        order = np.array(scores[r].astype(mx.float32))
         assert all(order[i] >= order[i + 1] for i in range(len(order) - 1))
 
 
-def test_verify_window_rows_are_none_with_cap_one(monkeypatch):
-    # the plan builder is not reached for shapes outside 2..MOE_WINDOW_MAX_ROWS (empty with the cap at 1)
+def test_verify_window_rows_outside_the_window_are_none(monkeypatch):
+    # the plan builder is not reached for shapes outside 2..MOE_WINDOW_MAX_ROWS
     monkeypatch.setattr(od, "cached_per_module", lambda *a, **k: None)
 
     class _Block:
@@ -180,7 +185,7 @@ def test_verify_window_rows_are_none_with_cap_one(monkeypatch):
         assert od.verify_window_plan(_Block(), x) is None
     assert od.verify_window_plan(_Block(), mx.zeros((2, 64), dtype=mx.float32)) is None
     assert od.verify_window_plan(_Block(), mx.zeros((2, 64), dtype=mx.bfloat16)) is None
-    assert od.MOE_WINDOW_MAX_ROWS == 1  # only one packed row takes the oMLX path
+    assert od.MOE_WINDOW_MAX_ROWS == 8
 
 
 def test_hc_plan_is_built_once_per_module(monkeypatch):
@@ -211,3 +216,12 @@ def test_draft_hc_calls_are_counted_apart_from_the_main_path():
     counters.hc_draft_call()
     assert counters.hc_1row == 1
     assert "hc_draft=2" in counters.line()
+
+
+def test_window_routing_ties_resolve_to_the_highest_expert_like_the_fused_router():
+    import numpy as np
+
+    logits = mx.zeros((2, 128), dtype=mx.bfloat16)  # every probability equal
+    picks, scores = od._window_routing(logits, 8)
+    assert np.array(picks[0]).tolist() == list(range(127, 119, -1))
+    assert np.allclose(np.array(scores.astype(mx.float32)), 1 / 8, atol=1e-3)

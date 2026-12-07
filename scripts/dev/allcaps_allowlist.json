@@ -1,7 +1,6 @@
 {
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:LOG_EVERY": "log cadence of the engagement counter line (observability, not an engine tunable)",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:MIN_TOKENS": "shortest request judged by the engagement check (warm-ups are shorter); a measurement rule, not an engine tunable",
-  "yunshu_engine/arch/qwen4/kernels/omlx_decode.py:HC_MAX_ROWS": "packed rows the oMLX HC decode takes: 1, the only measured served win (4 rows -1.8%); the setting YUNSHU_QWEN4_OMLX_DECODE turns the path off",
   "yunshu_engine/arch/qwen4/kernels/omlx_decode.py:MOE_WINDOW_MAX_ROWS": "no verify window takes the oMLX MoE path; kept for a later measured win",
   "yunshu_cli/__init__.py:DEFAULT_GATEWAY_URL": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_cli/console_cmd.py:DEFAULT_ENGINE": "unreviewed: PM-SWEEP-411 baseline",

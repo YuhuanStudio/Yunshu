@@ -462,7 +462,7 @@ _SEGMENTS: dict = {}
 
 def _segment(key, factory, args, counts):
     """``factory()(*args)`` -> tuple of arrays or None (declined): eager on the first call, ``mx.compile``d from the second,
-    eager for good when the body declines or cannot be traced. ``counts`` = (hc calls, moe calls) the body makes."""
+    eager for good when the body declines or cannot be traced. ``counts`` = (hc calls, moe calls, packed rows) the body makes."""
     entry = _SEGMENTS.get(key)
     if entry is None:
         body = factory()
@@ -489,12 +489,17 @@ def _segment(key, factory, args, counts):
     from yunshu_engine import engagement
     from yunshu_engine.arch.qwen4.kernels import omlx_decode
 
+    rows = counts[2]
     for _ in range(counts[0]):
         engagement.count("qwen4_omlx_hc")
-        omlx_decode.COUNTERS.hc(1)
+        omlx_decode.COUNTERS.hc(rows)
     for _ in range(counts[1]):
-        engagement.count("qwen4_omlx_moe")
-        omlx_decode.COUNTERS.moe_one_row()
+        if rows == 1:
+            engagement.count("qwen4_omlx_moe")
+            omlx_decode.COUNTERS.moe_one_row()
+        else:
+            engagement.count("qwen4_omlx_moe_window")
+            omlx_decode.COUNTERS.window_moe(rows)
     return fn(*args)
 
 
@@ -615,9 +620,9 @@ def fused_chain_forward(
                 and "ple" not in layer
                 and (pending is None or pending[0] == "plain")
             ):
-                if total == 1:
+                if True:
                     got = _segment(
-                        ("a", id(layer), pending is None),
+                        ("a", id(layer), pending is None, total),
                         lambda layer=layer, first=pending is None: (
                             lambda *a: omlx_hc(
                                 layer.attn_hyper_connection,
@@ -626,10 +631,8 @@ def fused_chain_forward(
                             )
                         ),
                         (h,) if pending is None else (h, pending[1][0], pending[2]),
-                        (1, 0),
+                        (1, 0, total),
                     )
-                else:
-                    got = omlx_hc(layer.attn_hyper_connection, h, pending)
             if got is not None:
                 mixed, hn, inject = got
                 mixed = mixed.reshape(1, total, dims)
@@ -687,15 +690,15 @@ def fused_chain_forward(
                 branch = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
             attn_write = ("plain", (branch.reshape(total, dims),), inject)
             both = None
-            if use_omlx and total == 1 and "ple" not in layer:
+            if use_omlx and "ple" not in layer:
                 # the layer's MLP hyper-connection and routed MoE: one compiled segment (None: a path declined)
                 both = _segment(
-                    ("b", id(layer)),
+                    ("b", id(layer), total),
                     lambda layer=layer, block=block: (
                         lambda *a: _mlp_segment(omlx_hc, layer, block, *a)
                     ),
                     (hn, attn_write[1][0], inject),
-                    (1, 1),
+                    (1, 1, total),
                 )
             if both is not None:
                 hn2, inject2, y = both

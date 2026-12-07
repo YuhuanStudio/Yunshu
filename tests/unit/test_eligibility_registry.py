@@ -192,7 +192,7 @@ _PREDICATE = re.compile(r"(^|_)(eligible|supported|ready|usable)(_|$)")
 # Predicates under kernels/ and arch/*/kernels that are NOT shape / dtype / quant rules over (op, shape, dtype, quant, device). Each states why.
 UNROUTED = {
     "arch/qwen4/kernels/omlx_decode.py:decode_hc_eligible": "pure shape and bit-width check of the oMLX HC decode kernels (rows, streams, lowrank, bits); ported verbatim, other owner",
-    "arch/qwen4/kernels/omlx_decode.py:hc_rows_eligible": "row-count cap of the oMLX HC decode (HC_MAX_ROWS); a shape check, not a device rule",
+    "arch/qwen4/kernels/omlx_decode.py:hc_rows_eligible": "row-count cap of the oMLX HC kernels (HC_MAX_ROWS); a shape check, not a device rule",
     "arch/qwen4/kernels/omlx_decode.py:softmax_topk_eligible": "array-object predicate of the oMLX router top-k kernel (logits shape and dtype)",
     "arch/qwen4/kernels/hc_prefill.py:_eligible": "per-model layout check of the hyper-connection projections (cached by module id) plus DeviceCaps; fused-prefill family kernel, other owner",
     "arch/qwen4/kernels/qsa_sparse_prefill.py:eligible": "Flash-Next kernel (PERF-FN / MODM-A files): array-object predicate; migrates with that line's block rows",

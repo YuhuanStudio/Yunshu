@@ -57,12 +57,13 @@ _DISABLED = (
 _DECODE_V2 = (
     True  # hc_fused.py: the two-launch decode is on (gated by decode_hc_eligible)
 )
-_V2_MAX_ROWS = 6
-# Packed rows the oMLX decode takes (HC and routed MoE): ONE. The kernels run up to _V2_MAX_ROWS (HC) and 8 (MoE verify
-# window), but the only measured served win is plain 1-row decode (+4-5% with the async_eval stride); 4 concurrent rows
-# measured -1.8% (served A/B, code_c4) and the solo MTP verify windows are unmeasured, so multi-row and windows keep the
-# engine's own kernels.
-HC_MAX_ROWS = 1
+_V2_MAX_ROWS = 16
+
+
+# Packed rows one forward may hand the oMLX HC and routed-MoE kernels (decode rows or verify-window positions); more
+# keep the engine's own kernels. The window MoE kernels take 8 rows, wider packs run in chunks of 8.
+HC_MAX_ROWS = _V2_MAX_ROWS
+MOE_WINDOW_MAX_ROWS = 8
 
 
 def hc_rows_eligible(total: int) -> bool:
@@ -2577,20 +2578,23 @@ def routed_window(plan: _Plan, x, indices, scores):
     return _window_down(plan, h, indices, scores)
 
 
-MOE_WINDOW_MAX_ROWS = 1  # no verify window takes this path (see HC_MAX_ROWS); verify_moe is kept for a later measured win
-
-
 def _window_routing(logits, top_k: int):
-    """Top-k experts and renormalized scores of each row's router ``logits`` ([M, NE]): the composed
-    softmax (fp32) then a sort of the top-k. Selection ties and the fp32 sum order differ from the one-token
-    fused router, so the window is gated on quality (KLD / top-1), not on bit identity with decode."""
-    probs = mx.softmax(logits.astype(mx.float32), axis=-1, precise=True)
-    picks = mx.argpartition(-probs, kth=top_k - 1, axis=-1)[..., :top_k]
-    vals = mx.take_along_axis(probs, picks, axis=-1)
-    order = mx.argsort(-vals, axis=-1)
-    picks = mx.take_along_axis(picks, order, axis=-1).astype(mx.uint32)
-    vals = mx.take_along_axis(vals, order, axis=-1)
-    scores = vals / mx.sum(vals, axis=-1, keepdims=True)
+    """Top-k experts and renormalized scores of each row's router ``logits`` ([M, NE], bf16/fp16), with the
+    one-token fused router's arithmetic (``omlx_router_topk``): MLX's precise softmax rounded to the logits dtype,
+    the selection ordered by (rounded probability, expert index) so equal probabilities resolve to the highest
+    index, and the selected probabilities summed in selection order in fp32 and renormalized."""
+    ne = logits.shape[-1]
+    probs = mx.softmax(logits, axis=-1, precise=True).astype(mx.float32)
+    # a bf16/fp16 probability in [0, 1] orders like its fp32 bits shifted right by 13 (the low bits are zero);
+    # (bits, expert) packed in one uint32 key is unique, so the sort is the per-row launch's selection order
+    key = (mx.view(probs, mx.uint32) >> 13) * ne + mx.arange(ne, dtype=mx.uint32)
+    order = mx.argsort(key, axis=-1)[..., ::-1][..., :top_k]
+    picks = order.astype(mx.uint32)
+    vals = mx.take_along_axis(probs, order, axis=-1)
+    total = vals[..., 0]
+    for j in range(1, top_k):
+        total = total + vals[..., j]
+    scores = vals * (1.0 / total)[..., None]
     return picks, scores.astype(logits.dtype)
 
 
@@ -2627,8 +2631,14 @@ def verify_moe(block, x):
                 "block or window outside the routed-window layout: " + _LAST_BLOCKER,
             )
         logits = plan.router_logits(x)
-        indices, scores = _window_routing(logits, plan.top_k)
-        y = routed_window(plan, x, indices, scores)
+        if plan.topk_kernel is not None and softmax_topk_eligible(logits):
+            # routing inside the gate+up launch: each row gets the one-token decode's routing arithmetic, so a row's
+            # output does not depend on how many rows share the launch
+            h, indices, scores = _gate_up_topk(plan, x, logits)
+            y = _window_down(plan, h, indices, scores)
+        else:
+            indices, scores = _window_routing(logits, plan.top_k)
+            y = routed_window(plan, x, indices, scores)
         engagement.count("qwen4_omlx_moe_window")
         COUNTERS.window_moe(int(x.size // x.shape[-1]))
         return y
