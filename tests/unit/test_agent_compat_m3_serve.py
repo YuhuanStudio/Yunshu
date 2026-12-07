@@ -100,7 +100,8 @@ def test_served_model_searches_only_the_local_stub(tmp_path, monkeypatch):
             return 1
 
     def popen(cmd, env=None, **kw):
-        if "yunshu_cli" in cmd:  # the served engine, not a helper process the stub may start
+        # the served engine, not a helper process the stub may start
+        if "yunshu_cli" in cmd:
             seen["env"] = env
         return Dead()
 
