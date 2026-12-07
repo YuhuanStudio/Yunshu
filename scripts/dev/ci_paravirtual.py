@@ -65,7 +65,10 @@ def force_paravirtual_metal(monkeypatch, request):
     # emulation gap: MLX's own C++ picks the reference SDPA kernel from the real device, while the emulated device info and
     # failing self-tests move Yunshu's row-exact path; the mix compares two kernels no real machine pairs. These pass natively
     # here and on the real runner (v0.1.8 release run), so the emulated run skips them.
-    if request.node.fspath.basename == "test_omlx_row_exact.py":
+    if (
+        getattr(getattr(request.node, "fspath", None), "basename", "")
+        == "test_omlx_row_exact.py"
+    ):
         pytest.skip(
             "runner emulation cannot pair MLX's real-device SDPA with the emulated device (passes natively)"
         )
