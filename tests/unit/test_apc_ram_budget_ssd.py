@@ -46,5 +46,5 @@ def test_ssd_room_check_follows_the_reserve(monkeypatch, tmp_path):
     assert Engine._apc_ssd_room_ok(probe) is True
     monkeypatch.setattr(paths, "apc_dir", lambda: None)
     assert Engine._apc_ssd_room_ok(probe) is False
-    assert apc_manager.SSD_MIN_ROOM_GIB == 8.0
+    assert apc_manager._SSD_MIN_ROOM_GIB == 8.0
     assert isinstance(tmp_path, Path)

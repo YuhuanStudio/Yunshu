@@ -284,7 +284,7 @@ _MAX_GIB = 1.0
 # token checkpoint is ~5 GiB), so the budget returns to the pre-memory-first ceiling.
 _MAX_GIB_NO_SSD = 32.0
 # an SSD tier with less room than this left under its reserve cannot hold a long-session checkpoint
-SSD_MIN_ROOM_GIB = 8.0
+_SSD_MIN_ROOM_GIB = 8.0
 
 
 def auto_memory_gb(

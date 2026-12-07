@@ -64,8 +64,12 @@ def test_engine_uses_the_auto_budget_and_zero_is_honoured(
     monkeypatch.setattr(
         apc_manager,
         "auto_memory_gb",
-        lambda total, w: auto_memory_gb(total, int(weights * GIB)),
+        lambda total, w, ssd_tier=True: auto_memory_gb(
+            total, int(weights * GIB), ssd_tier=ssd_tier
+        ),
     )
+    # with a usable SSD tier (the RAM-only ceiling is test_apc_ram_budget_ssd's)
+    monkeypatch.setattr(Engine, "_apc_ssd_room_ok", lambda self: True)
     eng = Engine.__new__(Engine)
     eng._model_path = str(tmp_path)
     monkeypatch.delenv("YUNSHU_APC_MEMORY_GB", raising=False)

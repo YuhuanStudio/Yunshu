@@ -1248,10 +1248,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     def _apc_ssd_room_ok(self) -> bool:
         """Whether the APC SSD tier can take a long-session checkpoint: it is switched on and its volume has at
-        least ``SSD_MIN_ROOM_GIB`` above the free-space reserve (a fuller disk skips every spill)."""
+        least ``_SSD_MIN_ROOM_GIB`` above the free-space reserve (a fuller disk skips every spill)."""
         from . import paths
         from .apc.disk_budget import _probe, disk_usage, reserve_bytes
-        from .apc_manager import SSD_MIN_ROOM_GIB
+        from .apc_manager import _SSD_MIN_ROOM_GIB
 
         path = paths.apc_dir()
         if path is None:
@@ -1261,7 +1261,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             room = int(disk_usage(probe).free) - reserve_bytes(probe, 10.0, 20 << 30)
         except OSError:
             return False
-        return room >= SSD_MIN_ROOM_GIB * (1 << 30)
+        return room >= _SSD_MIN_ROOM_GIB * (1 << 30)
 
     def _chatml_head_marker(self) -> tuple[int, int] | None:
         """Token ids of ``<|im_start|>`` and ``user`` when the chat template is ChatML: the
