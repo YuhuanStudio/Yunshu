@@ -8,6 +8,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from packaging.version import InvalidVersion, Version
+
 
 @dataclass
 class Check:
@@ -41,14 +43,19 @@ def _dir_bytes(d: Path) -> int:
     return total
 
 
-def _vkey(v: str) -> tuple[int, ...]:
-    out = []
-    for part in v.split("."):
-        digits = "".join(ch for ch in part if ch.isdigit())
-        if not digits:
-            break
-        out.append(int(digits))
-    return tuple(out)
+def _vkey(v: str) -> Version:
+    """A comparable PEP 440 version (a final release sorts above its own .devN pre-release); an unparseable
+    string falls back to its leading numeric parts."""
+    try:
+        return Version(v)
+    except InvalidVersion:
+        out = []
+        for part in v.split("."):
+            digits = "".join(ch for ch in part if ch.isdigit())
+            if not digits:
+                break
+            out.append(int(digits))
+        return Version(".".join(map(str, out)) or "0")
 
 
 def _gib(n: float) -> str:
