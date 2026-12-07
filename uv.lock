@@ -4870,7 +4870,7 @@ wheels = [
 
 [[package]]
 name = "yunshu"
-version = "0.1.8.dev4"
+version = "0.1.8"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
