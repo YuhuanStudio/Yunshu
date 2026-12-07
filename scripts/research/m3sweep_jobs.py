@@ -286,7 +286,11 @@ def cmd_wire(a):
                             "tools": len(o.tools),
                         }
                     except Exception as e:  # noqa: BLE001  fail closed, keep going
-                        bad = [f"{type(e).__name__}: {str(e)[:200]}"]
+                        body = getattr(getattr(e, "response", None), "text", "") or ""
+                        bad = [
+                            f"{type(e).__name__}: {str(e)[:200]}"
+                            + (f" body={body[:200]!r}" if body else "")
+                        ]
                         row = {"case": tag}
                     row["problems"] = bad
                     res["rows"].append(row)
@@ -1217,7 +1221,18 @@ def build_parser():
     return ap
 
 
+def bypass_proxy_for_loopback():
+    """The helper is a laptop with a system proxy (127.0.0.1:1082): httpx and the SDKs read it from the macOS
+    settings, so a job's loopback requests could go through the proxy app and answer an empty 503 while it was
+    down (wire-q35-08b, 12-07). Loopback never goes through a proxy."""
+    keep = ["127.0.0.1", "localhost", "::1"]
+    for var in ("NO_PROXY", "no_proxy"):
+        have = [h for h in os.environ.get(var, "").split(",") if h.strip()]
+        os.environ[var] = ",".join(have + [h for h in keep if h not in have])
+
+
 def main(argv=None):
+    bypass_proxy_for_loopback()
     a = build_parser().parse_args(argv)
     return {
         "wire": cmd_wire,

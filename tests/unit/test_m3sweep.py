@@ -295,3 +295,32 @@ def test_route_registry_initializes_multi_only_helpers_in_fresh_process():
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_loopback_bypasses_any_proxy(monkeypatch):
+    monkeypatch.setenv("NO_PROXY", "example.org")
+    monkeypatch.delenv("no_proxy", raising=False)
+    jobs.bypass_proxy_for_loopback()
+    jobs.bypass_proxy_for_loopback()  # idempotent
+    import os
+
+    assert os.environ["NO_PROXY"] == "example.org,127.0.0.1,localhost,::1"
+    assert os.environ["no_proxy"] == "127.0.0.1,localhost,::1"
+
+
+def test_video_host_reserved_address_detection(monkeypatch):
+    import route_checks_agent_compat as ac
+
+    def fake(ip):
+        return lambda *a, **k: [(2, 1, 6, "", (ip, 443))]
+
+    monkeypatch.setattr(ac.socket, "getaddrinfo", fake("198.18.0.27"))
+    assert ac._resolves_reserved("h")
+    monkeypatch.setattr(ac.socket, "getaddrinfo", fake("93.184.216.34"))
+    assert not ac._resolves_reserved("h")
+
+    def boom(*a, **k):
+        raise OSError("no dns")
+
+    monkeypatch.setattr(ac.socket, "getaddrinfo", boom)
+    assert not ac._resolves_reserved("h")

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import base64
 import io
+import ipaddress
 import json
 import re
-from pathlib import Path
+import socket
 
 from route_checks import Ctx, check, expect, skip
 
@@ -468,6 +469,18 @@ def template_props(c: Ctx):
         )
 
 
+VIDEO_HOST = "interactive-examples.mdn.mozilla.net"
+
+
+def _resolves_reserved(host: str) -> bool:
+    """Whether this machine's DNS answers a non-global address for ``host`` (the engine resolves it the same way)."""
+    try:
+        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    return any(not ipaddress.ip_address(i[4][0]).is_global for i in infos)
+
+
 @check("agent-http-video", "POST /v1/chat/completions", served=True)
 def video(c: Ctx):
     if c.kind != "vlm":
@@ -496,11 +509,19 @@ def video(c: Ctx):
         },
         timeout=240,
     )
-    expect(
-        result.status_code == 200
-        and result.json()["choices"][0]["message"].get("content"),
-        result.text[:500],
-    )
+    if _resolves_reserved(VIDEO_HOST):
+        # a proxy / fake-ip DNS (the M3 helper answers 198.18.0.0/15) puts a public host on a reserved address, which the
+        # SSRF guard must refuse: that refusal is the served result here, not a download
+        expect(
+            result.status_code == 400 and "ssrf" in result.text.lower(),
+            f"{VIDEO_HOST} resolves to a reserved address and must be refused: {result.text[:300]}",
+        )
+    else:
+        expect(
+            result.status_code == 200
+            and result.json()["choices"][0]["message"].get("content"),
+            result.text[:500],
+        )
     blocked = c.req(
         "POST",
         "/v1/chat/completions",

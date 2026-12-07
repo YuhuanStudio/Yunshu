@@ -582,11 +582,17 @@ def _console_downloads(c: Ctx):
     )
     expect(ls["free_bytes"], "list: no free-space figure")
     found = c.req("GET", "/v1/yunshu/downloads/search", params={"q": "qwen3 4b"})
-    expect(found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}")
-    hits = found.json()["data"]
-    expect(hits and all("/" in h["repo"] for h in hits), f"hub search found nothing: {hits}")
     expect(
-        [h["downloads"] for h in hits] == sorted((h["downloads"] for h in hits), reverse=True),
+        found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}"
+    )
+    hits = found.json()["data"]
+    expect(
+        hits and all("/" in h["repo"] for h in hits),
+        f"hub search found nothing: {hits}",
+    )
+    expect(
+        [h["downloads"] for h in hits]
+        == sorted((h["downloads"] for h in hits), reverse=True),
         "hub search is not most downloaded first",
     )
     d = c.req("DELETE", f"/v1/yunshu/downloads/{job['id']}")
@@ -607,7 +613,14 @@ def _console_prepare(c: Ctx):
     expect(r.status_code == 200, f"prepare status {r.status_code} {r.text[:100]}")
     j = r.json()
     if not j.get("applicable"):
-        skip("the loaded model has no PLE table (Flash-Next only)")
+        # a model with no PLE table (every small model): the view says so and a start is refused, both served
+        expect(set(j) >= {"applicable", "job"}, f"prepare view shape {j}")
+        p = c.req("POST", f"/v1/yunshu/models/{c.model}/prepare")
+        expect(
+            p.status_code == 400 and "no PLE table" in p.text,
+            f"prepare start without a PLE table {p.status_code} {p.text[:100]}",
+        )
+        return
     expect(isinstance(j.get("prepared"), bool), f"prepare prepared {j}")
     expect(j.get("storage") in ("ssd", "ssd-rows", "memory"), f"prepare storage {j}")
     expect(
@@ -901,7 +914,10 @@ def _cancel_live(c: Ctx):
             time.sleep(0.5)
             g = c.req("GET", f"/v1/requests/{rid}")
             seen = g.status_code == 200
-        expect(seen, f"request {rid} never visible in /v1/requests/{{id}}")
+        expect(
+            seen,
+            f"request {rid} never visible in /v1/requests/{{id}} (stream: {res})",
+        )
         if how == "cancel":
             r = c.req("POST", "/v1/cancel", json={"request_id": rid})
         else:
