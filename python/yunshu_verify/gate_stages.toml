@@ -28,7 +28,7 @@ stall_min = 20
 runner = "both"
 prefix = "families."  # flashnext + gemma4-e2b add in-process and stock speed rows
 timeout_min = 90
-mem_gb = 65
+mem_gb = 90  # Flash-Next is 77 GB resident; its in-process and stock reference runs go before the server loads, never beside it
 stall_min = 20
 
 [stage.soak-mmlu]

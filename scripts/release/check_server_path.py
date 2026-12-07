@@ -115,6 +115,20 @@ def judge(
     return "PASS" if ok else "FAIL"
 
 
+def texts_sane(texts: list[str], ref: str) -> bool:
+    """Non-exact text check for engines whose arithmetic is not bit-reproducible across APC hit / miss
+    (quality gate, not bit identity): every text is non-empty, shares a prefix with the reference and has a
+    comparable length. Garbage, truncation or an empty stream still fails."""
+    if not ref.strip():
+        return False
+    for t in texts:
+        if not t.strip() or not (0.5 <= len(t) / len(ref) <= 2.0):
+            return False
+        if t[:16] != ref[:16]:
+            return False
+    return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -132,10 +146,28 @@ def main() -> int:
     ap.add_argument("--min-geomean", type=float, default=0.965)
     ap.add_argument("--output", type=Path)
     ap.add_argument(
+        "--text-check",
+        choices=("exact", "sane"),
+        default="exact",
+        help="exact: server and in-process texts must be identical; sane: for checkpoints whose prefill is "
+        "not split-invariant (quality gate, not bit identity) the texts only need to be non-empty, "
+        "similar in length and share their opening; the exact result stays in same_text",
+    )
+    ap.add_argument(
         "--server-log",
         type=Path,
         help="server log; its 'Speculative decoding: <kind>' line must match "
         "the in-process selection (same env => same path)",
+    )
+    ap.add_argument(
+        "--record",
+        type=Path,
+        help="measure the in-process engine alone (no server needed) and write its texts / rates here",
+    )
+    ap.add_argument(
+        "--replay",
+        type=Path,
+        help="measure the server alone against a --record file (no engine loaded)",
     )
     ap.add_argument(
         "--retry-contended",
@@ -143,7 +175,9 @@ def main() -> int:
         help="retry once after a bounded quiet CPU wait",
     )
     a = ap.parse_args()
-    if a.retry_contended:
+    if a.record and a.replay:
+        ap.error("--record and --replay are exclusive")
+    if a.retry_contended and not a.record:
         summary = server_path_attempts(
             lambda: measure(a), before_retry=lambda: wait_for_quiet(os.getpgrp())
         )
@@ -156,23 +190,44 @@ def main() -> int:
     return {"PASS": 0, "FAIL": 1, "CONTENDED": 3}.get(summary["status"], 2)
 
 
+def _diff(who: str, t: str, ref: str) -> dict:
+    k = next(
+        (i for i, (x, y) in enumerate(zip(t, ref, strict=False)) if x != y),
+        min(len(t), len(ref)),
+    )
+    return {
+        "side": who,
+        "first_diff_char": k,
+        "len": [len(t), len(ref)],
+        "got": t[max(0, k - 20) : k + 40],
+        "ref": ref[max(0, k - 20) : k + 40],
+    }
+
+
 def measure(a):
+    """Three modes. Default: engine and server side by side (alternating, as calibrated). ``--record``: the
+    in-process engine alone (no server running: a 77 GB checkpoint must not be resident twice) writes its
+    texts and rates to a file. ``--replay``: the server alone is measured against such a file."""
     from probe_server_path import messages_for, run_http
 
     started = time.time()
-    from yunshu_engine.engine import Engine
+    replay = json.loads(a.replay.read_text()) if a.replay else None
+    engine, loop = None, None
+    if not replay:
+        from yunshu_engine.engine import Engine
 
-    engine = Engine(a.model)
-    loop = asyncio.new_event_loop()
-    loop.run_until_complete(engine.start())
+        engine = Engine(a.model)
+        loop = asyncio.new_event_loop()
+        loop.run_until_complete(engine.start())
     cases = []
+    recorded: dict = {}
     spec, spec_ok = None, True
+    loc = replay["spec_kind"] if replay else _inprocess_spec_kind(engine)
     if a.server_log:
         import re
 
         m = re.findall(r"Speculative decoding: (\w+)", a.server_log.read_text())
         srv = m[-1] if m else "none"
-        loc = _inprocess_spec_kind(engine)
         spec = f"server={srv} inprocess={loc}"
         spec_ok = srv == loc
     # a context > 0 fits the served prompt length with the checkpoint's own tokenizer (messages_for needs it)
@@ -183,39 +238,68 @@ def measure(a):
         for ctx in a.contexts:
             for task in a.tasks:
                 msgs = messages_for(task, ctx, tok)
-                inproc_text = inprocess_run(engine, msgs, a.max_tokens)[1]  # warm-up
-                run_http(a.url, a.served_name, msgs, a.max_tokens)  # warm-up
+                key = f"{task}@{ctx}"
                 ip, sv, same, diffs = [], [], True, []
-                for rep in range(a.repeats):
-                    # alternate which side goes first so drift (thermal, cache) hits both
-                    if rep % 2 == 0:
-                        rate, text = inprocess_run(engine, msgs, a.max_tokens)
+                texts_ok = True
+                if replay:
+                    rec = replay["cases"][key]
+                    inproc_text = rec["warm_text"]
+                    run_http(a.url, a.served_name, msgs, a.max_tokens)  # warm-up
+                    for rep in range(a.repeats):
                         r = run_http(a.url, a.served_name, msgs, a.max_tokens)
-                    else:
-                        r = run_http(a.url, a.served_name, msgs, a.max_tokens)
+                        sv.append(r["decode_tps"] or 0.0)
+                        ip.append(rec["rates"][rep])
+                        for who, t in (
+                            ("inprocess", rec["texts"][rep]),
+                            ("server", r["text"]),
+                        ):
+                            if t != inproc_text:
+                                diffs.append(_diff(who, t, inproc_text))
+                        same = (
+                            same
+                            and rec["texts"][rep] == inproc_text
+                            and r["text"] == inproc_text
+                        )
+                        texts_ok = texts_ok and texts_sane(
+                            [rec["texts"][rep], r["text"]], inproc_text
+                        )
+                elif a.record:
+                    inproc_text = inprocess_run(engine, msgs, a.max_tokens)[
+                        1
+                    ]  # warm-up
+                    rates, texts = [], []
+                    for _rep in range(a.repeats):
                         rate, text = inprocess_run(engine, msgs, a.max_tokens)
-                    ip.append(rate or 0.0)
-                    sv.append(r["decode_tps"] or 0.0)
-                    for who, t in (("inprocess", text), ("server", r["text"])):
-                        if t != inproc_text:
-                            k = next(
-                                (
-                                    i
-                                    for i, (x, y) in enumerate(zip(t, inproc_text))  # noqa: B905 - Python 3.9
-                                    if x != y
-                                ),
-                                min(len(t), len(inproc_text)),
-                            )
-                            diffs.append(
-                                {
-                                    "side": who,
-                                    "first_diff_char": k,
-                                    "len": [len(t), len(inproc_text)],
-                                    "got": t[max(0, k - 20) : k + 40],
-                                    "ref": inproc_text[max(0, k - 20) : k + 40],
-                                }
-                            )
-                    same = same and text == inproc_text and r["text"] == inproc_text
+                        rates.append(rate or 0.0)
+                        texts.append(text)
+                    recorded[key] = {
+                        "warm_text": inproc_text,
+                        "rates": rates,
+                        "texts": texts,
+                    }
+                    continue
+                else:
+                    inproc_text = inprocess_run(engine, msgs, a.max_tokens)[
+                        1
+                    ]  # warm-up
+                    run_http(a.url, a.served_name, msgs, a.max_tokens)  # warm-up
+                    for rep in range(a.repeats):
+                        # alternate which side goes first so drift (thermal, cache) hits both
+                        if rep % 2 == 0:
+                            rate, text = inprocess_run(engine, msgs, a.max_tokens)
+                            r = run_http(a.url, a.served_name, msgs, a.max_tokens)
+                        else:
+                            r = run_http(a.url, a.served_name, msgs, a.max_tokens)
+                            rate, text = inprocess_run(engine, msgs, a.max_tokens)
+                        ip.append(rate or 0.0)
+                        sv.append(r["decode_tps"] or 0.0)
+                        for who, t in (("inprocess", text), ("server", r["text"])):
+                            if t != inproc_text:
+                                diffs.append(_diff(who, t, inproc_text))
+                        same = same and text == inproc_text and r["text"] == inproc_text
+                        texts_ok = texts_ok and texts_sane(
+                            [text, r["text"]], inproc_text
+                        )
                 ip_m, sv_m = statistics.median(ip), statistics.median(sv)
                 cases.append(
                     {
@@ -225,16 +309,29 @@ def measure(a):
                         "server_tps": round(sv_m, 2),
                         "ratio": round(sv_m / ip_m, 3) if ip_m else None,
                         "same_text": same,
+                        "text_sane": texts_ok,
                         "diffs": diffs,
                     }
                 )
     finally:
-        loop.run_until_complete(engine.stop())
+        if engine is not None:
+            loop.run_until_complete(engine.stop())
+    if a.record:
+        a.record.parent.mkdir(parents=True, exist_ok=True)
+        a.record.write_text(json.dumps({"spec_kind": loc, "cases": recorded}))
+        return {"status": "PASS", "recorded": str(a.record), "cases": list(recorded)}
     ratios = [c["ratio"] for c in cases if c["ratio"] is not None]
     worst = min(ratios) if ratios else None
     geomean = geometric_mean(ratios)
     all_same = all(c["same_text"] for c in cases)
-    status = judge(ratios, all_same, spec_ok, a.min_ratio, a.min_geomean)
+    all_sane = all(c["text_sane"] for c in cases)
+    status = judge(
+        ratios,
+        all_same or (a.text_check == "sane" and all_sane),
+        spec_ok,
+        a.min_ratio,
+        a.min_geomean,
+    )
     summary = {
         "status": status,
         "contended": was_contended(started, time.time()),
@@ -245,6 +342,8 @@ def measure(a):
         "geomean_ratio": None if geomean is None else round(geomean, 4),
         "min_geomean": a.min_geomean,
         "same_text": all_same,
+        "text_check": a.text_check,
+        "text_sane": all_sane,
         "spec": spec,
         "spec_match": spec_ok,
         "cases": cases,

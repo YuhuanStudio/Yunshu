@@ -901,7 +901,13 @@ def server_path_attempts(run, before_retry=None):
     for n in range(2):
         row = run()
         attempts.append(dict(row))
-        correctness_ok = row.get("same_text") is True and row.get("spec_match", True)
+        text_ok = (
+            row.get("same_text") is True
+            or row.get("text_check")
+            == "recorded"  # stock speed floor: text agreement is recorded, not required
+            or (row.get("text_check") == "sane" and row.get("text_sane") is True)
+        )  # sane: the checkpoint's prefill is quality-gated, not bit-identical (check_server_path --text-check)
+        correctness_ok = text_ok and row.get("spec_match", True)
         if row.get("status") not in ("PASS", "FAIL") or not correctness_ok:
             result = dict(row, status="FAIL")
             break

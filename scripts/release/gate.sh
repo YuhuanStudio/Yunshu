@@ -85,6 +85,17 @@ log_clean(){  # $1 check name, $2 server log
   if [ $n = 0 ]; then rec $1 PASS "no Traceback in $(basename $2)"
   else rec $1 FAIL "$n Traceback(s) in $(basename $2): $(grep -m1 -E '^[A-Za-z_.]+(Error|Exception)' $2 | cut -c1-160)"; fi
 }
+record_refs(){  # $1 label, $2 model dir: the in-process engine and the stock server measured ALONE, before the Yunshu server loads
+  # (Flash-Next is a 77 GB checkpoint: server + in-process engine + stock server together peaked at 138 GB and swapped)
+  local label=$1 mpath=$2
+  ${YENV[@]} $GATE_ROOT/tool-all/yunshu/bin/python scripts/release/check_server_path.py --url $URL --model $mpath \
+    --record $OUT/family-$label-inproc.json > /dev/null 2> $OUT/family-$label-record-inproc.log \
+    || rec families.$label.record_inprocess FAIL "in-process reference run failed (family-$label-record-inproc.log)"
+  ${YENV[@]} $PY scripts/release/check_stock_speed.py --url $URL --model $mpath --served-name x \
+    --stock-log $OUT/family-$label-stock-server.log --record $OUT/family-$label-stock-rec.json > /dev/null \
+    2> $OUT/family-$label-record-stock.log \
+    || rec families.$label.record_stock FAIL "stock reference run failed (family-$label-record-stock.log)"
+}
 family_speed(){  # $1 label, $2 model dir, then: identity (server vs in-process text + speed) and/or stock (floor vs mlx-vlm)
   local label=$1 mpath=$2; shift 2
   local sname=$(curl -s -m 5 $URL/v1/models | $PY -c "import json,sys; print(json.load(sys.stdin)['data'][0]['id'])" 2>/dev/null)
@@ -93,15 +104,15 @@ family_speed(){  # $1 label, $2 model dir, then: identity (server vs in-process 
     out=$OUT/family-$label-$kind.json
     if [ $kind = identity ]; then
       sj=$(${YENV[@]} $GATE_ROOT/tool-all/yunshu/bin/python scripts/release/check_server_path.py --url $URL \
-        --retry-contended --model $mpath --served-name "$sname" --server-log $OUT/family-$label-server.log \
+        --retry-contended --text-check ${TEXT_CHECK:-exact} ${REPLAY_INPROC:+--replay} ${REPLAY_INPROC:-} --model $mpath --served-name "$sname" --server-log $OUT/family-$label-server.log \
         --output $out 2> $OUT/family-$label-$kind.log | tail -1)
     else
       sj=$(${YENV[@]} $PY scripts/release/check_stock_speed.py --url $URL --retry-contended --model $mpath \
-        --served-name "$sname" --stock-log $OUT/family-$label-stock-server.log --output $out 2> $OUT/family-$label-$kind.log | tail -1)
+        --served-name "$sname" --stock-log $OUT/family-$label-stock-server.log ${REPLAY_STOCK:+--replay} ${REPLAY_STOCK:-} --output $out 2> $OUT/family-$label-$kind.log | tail -1)
     fi
     sps=$($PY -c 'import json,sys; print(json.loads(sys.argv[1])["status"])' "$sj" 2>/dev/null)
     spc=$($PY -c 'import json,sys; print(str(json.loads(sys.argv[1]).get("contended", False)).lower())' "$sj" 2>/dev/null)
-    detail=$($PY -c "import json,sys; d=json.loads(sys.argv[1]); print(f\"geomean {d['geomean_ratio']} (min {d['min_geomean']}), worst {d['worst_ratio']} (floor {d['min_ratio']}), same text {d['same_text']}\")" "$sj" 2>/dev/null)
+    detail=$($PY -c "import json,sys; d=json.loads(sys.argv[1]); print(f\"geomean {d['geomean_ratio']} (min {d['min_geomean']}), worst {d['worst_ratio']} (floor {d['min_ratio']}), same text {d['same_text']}, text sane {d.get('text_sane')}\")" "$sj" 2>/dev/null)
     case $sps in
       PASS|CONTENDED) rec families.$label.$kind $sps "${detail:-CPU contention; rerun}" --contended "${spc:-true}" ;;
       *) rec families.$label.$kind FAIL "${detail:-could not measure ($label-$kind.log)}" --contended "${spc:-false}" ;;
@@ -220,11 +231,18 @@ if has families; then
         rec families.$label SKIP "$var not set or missing (scripts/research/local.env)"; continue
       fi
       log "family $label"
+      unset REPLAY_INPROC REPLAY_STOCK
+      rm -f $OUT/family-$label-inproc.json $OUT/family-$label-stock-rec.json
+      if [ $label = flashnext ]; then
+        record_refs $label $mpath
+        [ -s $OUT/family-$label-inproc.json ] && REPLAY_INPROC=$OUT/family-$label-inproc.json
+        [ -s $OUT/family-$label-stock-rec.json ] && REPLAY_STOCK=$OUT/family-$label-stock-rec.json
+      fi
       if serve $BA $mpath $OUT/family-$label-server.log; then
         rec families.$label.boot PASS "$(basename $mpath)"
         client families.$label. family --url $URL --kinds $kinds --audio $OUT/asr.wav
         case $label in
-          flashnext) family_speed $label $mpath identity stock ;;  # server == in-process text + speed, then the stock floor
+          flashnext) TEXT_CHECK=sane family_speed $label $mpath identity stock ;;  # Qwen4 prefill = stock quantized matmul (quality gate, not bit identity): sane text + speed, then the stock floor
           gemma4-e2b) family_speed $label $mpath stock ;;          # generic layer: speed floor against stock mlx-vlm
         esac
       else rec families.$label.boot FAIL "not ready (family-$label-server.log)"; fi

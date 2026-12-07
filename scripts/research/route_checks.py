@@ -893,6 +893,7 @@ def _cancel_live(c: Ctx):
                             }
                         ],
                         "max_tokens": 3000,
+                        "temperature": 0,
                         "stream": True,
                     },
                     timeout=120,
@@ -910,13 +911,44 @@ def _cancel_live(c: Ctx):
         t.start()
         deadline = time.time() + 60
         seen = False
+        polls: list = []  # (seconds since start, GET status, stream chunks so far): evidence when the request is never seen
+        t_start = time.time()
         while time.time() < deadline and not seen:
-            time.sleep(0.5)
             g = c.req("GET", f"/v1/requests/{rid}")
+            polls.append(
+                (round(time.time() - t_start, 1), g.status_code, res.get("chunks", 0))
+            )
             seen = g.status_code == 200
+            if not seen:
+                if not t.is_alive():
+                    break  # the stream finished before it was ever seen: a short generation, not a registry gap
+                time.sleep(0.1)
+        if not seen and not t.is_alive() and res.get("chunks", 0) < 2900:
+            # A sampled 0.8B reply can end after a few dozen tokens, before any cancel could land: that says
+            # nothing about the registry. Run the request once more (greedy) before judging.
+            rid = f"{rid}-retry"
+            res.clear()
+            t = threading.Thread(target=run)
+            t.start()
+            t_start = time.time()
+            while time.time() < deadline and not seen:
+                g = c.req("GET", f"/v1/requests/{rid}")
+                polls.append(
+                    (
+                        round(time.time() - t_start, 1),
+                        g.status_code,
+                        res.get("chunks", 0),
+                    )
+                )
+                seen = g.status_code == 200
+                if not seen:
+                    if not t.is_alive():
+                        break
+                    time.sleep(0.1)
         expect(
             seen,
-            f"request {rid} never visible in /v1/requests/{{id}} (stream: {res})",
+            f"request {rid} never visible in /v1/requests/{{id}} (stream: {res}, "
+            f"thread alive: {t.is_alive()}, first polls {polls[:4]}, last {polls[-2:]})",
         )
         if how == "cancel":
             r = c.req("POST", "/v1/cancel", json={"request_id": rid})

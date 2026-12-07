@@ -309,6 +309,41 @@ def test_tfbench_and_gate_rows_include_contention(tmp_path, monkeypatch):
         ),
         ([dict(status="FAIL", same_text=True, contended=True)] * 2, "CONTENDED"),
         ([dict(status="FAIL", same_text=False, contended=True)], "FAIL"),
+        (
+            [
+                dict(
+                    status="PASS",
+                    same_text=False,
+                    text_check="sane",
+                    text_sane=True,
+                    contended=False,
+                )
+            ],
+            "PASS",
+        ),
+        (
+            [
+                dict(
+                    status="PASS",
+                    same_text=False,
+                    text_check="recorded",
+                    contended=False,
+                )
+            ],
+            "PASS",
+        ),
+        (
+            [
+                dict(
+                    status="PASS",
+                    same_text=False,
+                    text_check="sane",
+                    text_sane=False,
+                    contended=False,
+                )
+            ],
+            "FAIL",
+        ),
         ([dict(status="ERROR", contended=True)], "FAIL"),
     ],
 )

@@ -71,7 +71,12 @@ def test_gate_has_flashnext_and_generic_speed_rows():
     # source-scan: release gate wiring is shell text (scripts/release/gate.sh needs the M5 GPU to run)
     gate = (REPO / "scripts/release/gate.sh").read_text()
     assert '"flashnext|M_FLASHNEXT|' in gate and '"gemma4-e2b|M_GEMMA_E2B|' in gate
-    assert re.search(r"flashnext\) family_speed \$label \$mpath identity stock", gate)
+    assert re.search(
+        r"flashnext\) TEXT_CHECK=sane family_speed \$label \$mpath identity stock", gate
+    )
+    # the 77 GB checkpoint is never resident twice: the in-process and stock references run before the server boots
+    assert gate.index("record_refs $label $mpath") < gate.index("if serve $BA $mpath")
+    assert "--record $OUT/family-$label-inproc.json" in gate and "--replay" in gate
     assert re.search(r"gemma4-e2b\) family_speed \$label \$mpath stock", gate)
     paths = (REPO / "python/yunshu_verify/paths.py").read_text()
     assert "$YVP_M_FLASHNEXT" in gate and "$YVP_M_GEMMA_E2B" in gate

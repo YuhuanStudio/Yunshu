@@ -173,6 +173,16 @@ def test_server_path_judge_noise_vs_real_gap():
     assert m.judge([], True, True, 0.90, 0.965) == "ERROR"
 
 
+def test_server_path_sane_text_check():
+    m = _load_server_path()
+    ref = "Here is a Least Recently Used (LRU) Cache implementation.\n" * 4
+    assert m.texts_sane([ref[:-10] + "different!", ref.replace("Cache", "cache")], ref)
+    assert not m.texts_sane([""], ref)  # empty stream
+    assert not m.texts_sane([ref[:20]], ref)  # truncated
+    assert not m.texts_sane(["garbage " * 30], ref)  # different opening
+    assert not m.texts_sane([ref], "")
+
+
 def test_gate_install_root_is_external_and_infra_is_exit_2(monkeypatch, capsys):
     import types
 
@@ -199,3 +209,131 @@ def test_gate_install_root_is_external_and_infra_is_exit_2(monkeypatch, capsys):
     assert (
         cli.cmd_gate(ns) == 2 and "infra error: queue down" in capsys.readouterr().out
     )
+
+
+def test_record_replay_measure_without_a_second_resident_model(tmp_path, monkeypatch):
+    """Flash-Next (77 GB) measures the reference side alone (--record) and the server alone (--replay):
+    replay loads no engine and no stock server, and judges from the file."""
+    import argparse
+    import json
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts/research"))
+    sys.path.insert(0, str(ROOT / "scripts/release"))
+    import probe_server_path
+
+    calls = []
+
+    def fake_http(url, model, msgs, max_tokens):
+        calls.append(url)
+        return {
+            "decode_tps": 98.0,
+            "text": "Hello there, this is the same opening text.",
+        }
+
+    monkeypatch.setattr(probe_server_path, "run_http", fake_http)
+    m = _load_server_path()
+    rec = tmp_path / "inproc.json"
+    rec.write_text(
+        json.dumps(
+            {
+                "spec_kind": "mtp",
+                "cases": {
+                    "code@0": {
+                        "warm_text": "Hello there, this is the same opening text.",
+                        "rates": [100.0] * 3,
+                        "texts": ["Hello there, this is the same opening text."] * 3,
+                    }
+                },
+            }
+        )
+    )
+    a = argparse.Namespace(
+        replay=rec,
+        record=None,
+        model="m",
+        url="http://x",
+        served_name="n",
+        tasks=["code"],
+        contexts=[0],
+        max_tokens=8,
+        repeats=3,
+        server_log=None,
+        text_check="exact",
+        min_ratio=0.9,
+        min_geomean=0.965,
+    )
+    out = m.measure(a)
+    assert out["status"] == "PASS" and out["cases"][0]["ratio"] == 0.98
+    assert len(calls) == 4  # one warm-up + three reps; no engine was constructed
+
+
+def test_stock_speed_record_then_replay(tmp_path, monkeypatch):
+    import argparse
+    import importlib.util
+    import json
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts/research"))
+    sys.path.insert(0, str(ROOT / "scripts/release"))
+    import probe_server_path
+
+    spec = importlib.util.spec_from_file_location(
+        "check_stock_speed", ROOT / "scripts/release/check_stock_speed.py"
+    )
+    st = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(st)
+    monkeypatch.setattr(
+        probe_server_path,
+        "run_http",
+        lambda url, model, msgs, n: {
+            "decode_tps": 100.0 if "stock" in url else 98.0,
+            "text": "t",
+        },
+    )
+    started = []
+    monkeypatch.setattr(
+        st,
+        "start_stock",
+        lambda *a, **k: (
+            started.append(1) or type("P", (), {"poll": lambda s: None, "pid": 1})()
+        ),
+    )
+    monkeypatch.setattr(st, "wait_ready", lambda *a, **k: None)
+    monkeypatch.setattr(st, "stop", lambda p: None)
+    monkeypatch.setattr(st, "was_contended", lambda *a: False)
+    base = dict(
+        stock_port=18999,
+        stock_log=tmp_path / "l",
+        model="m",
+        url="http://yunshu",
+        served_name="n",
+        tasks=["code"],
+        contexts=[0],
+        max_tokens=8,
+        repeats=3,
+        min_ratio=0.9,
+        min_geomean=0.97,
+        replay=None,
+        record=None,
+    )
+    f = tmp_path / "stock.json"
+    monkeypatch.setattr(st, "STOCK_PY", "x")
+    # stock is reached at http://127.0.0.1:<port>: tag that url "stock" through the port number
+    st_port_url = "http://127.0.0.1:18999"
+    monkeypatch.setattr(
+        probe_server_path,
+        "run_http",
+        lambda url, model, msgs, n: {
+            "decode_tps": 100.0 if url == st_port_url else 98.0,
+            "text": "t",
+        },
+    )
+    rec = st.measure(argparse.Namespace(**{**base, "record": f}))
+    assert (
+        rec["status"] == "PASS"
+        and json.loads(f.read_text())["cases"]["code@0"]["tps"] == [100.0] * 3
+    )
+    out = st.measure(argparse.Namespace(**{**base, "replay": f}))
+    assert out["status"] == "PASS" and out["cases"][0]["ratio"] == 0.98
+    assert len(started) == 1  # the replay phase started no stock server

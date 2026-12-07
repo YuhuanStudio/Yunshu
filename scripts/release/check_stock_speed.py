@@ -39,6 +39,7 @@ from gpuq_contention import (  # noqa: E402
     wait_for_quiet,
     was_contended,
 )
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
@@ -102,13 +103,55 @@ def measure(a) -> dict:
     started = time.time()
     port = a.stock_port
     surl = f"http://127.0.0.1:{port}"
-    proc = start_stock(a.model, port, a.stock_log)
+    # --record: the stock server alone (no Yunshu server resident: a 77 GB checkpoint must not be loaded twice);
+    # --replay: the Yunshu server alone against that file. Default: both at once, alternating.
+    replay = json.loads(a.replay.read_text()) if a.replay else None
+    proc = None if replay else start_stock(a.model, port, a.stock_log)
+    recorded: dict = {}
     cases = []
+    import prompt_len
+
+    # a context > 0 fits the served prompt length with the checkpoint's own tokenizer (messages_for needs it)
+    tok = prompt_len.load_tokenizer(a.model) if any(c > 0 for c in a.contexts) else None
     try:
-        wait_ready(surl, proc)
+        if proc:
+            wait_ready(surl, proc)
         for ctx in a.contexts:
             for task in a.tasks:
-                msgs = messages_for(task, ctx)
+                msgs = messages_for(task, ctx, tok)
+                key = f"{task}@{ctx}"
+                if a.record:
+                    warm_s = run_http(surl, a.model, msgs, a.max_tokens)
+                    recorded[key] = {
+                        "text": warm_s["text"],
+                        "tps": [
+                            run_http(surl, a.model, msgs, a.max_tokens)["decode_tps"]
+                            or 0.0
+                            for _ in range(a.repeats)
+                        ],
+                    }
+                    continue
+                if replay:
+                    rec = replay["cases"][key]
+                    warm_y = run_http(a.url, a.served_name, msgs, a.max_tokens)
+                    yr = [
+                        run_http(a.url, a.served_name, msgs, a.max_tokens)["decode_tps"]
+                        or 0.0
+                        for _ in range(a.repeats)
+                    ]
+                    sr = rec["tps"]
+                    ratio = case_ratio(yr, sr)
+                    cases.append(
+                        {
+                            "task": task,
+                            "context": ctx,
+                            "yunshu_tps": round(statistics.median(yr), 2),
+                            "stock_tps": round(statistics.median(sr), 2),
+                            "ratio": None if ratio is None else round(ratio, 3),
+                            "same_text": warm_y["text"] == rec["text"],
+                        }
+                    )
+                    continue
                 warm_y = run_http(a.url, a.served_name, msgs, a.max_tokens)
                 warm_s = run_http(surl, a.model, msgs, a.max_tokens)
                 yr, sr = [], []
@@ -133,7 +176,12 @@ def measure(a) -> dict:
                     }
                 )
     finally:
-        stop(proc)
+        if proc:
+            stop(proc)
+    if a.record:
+        a.record.parent.mkdir(parents=True, exist_ok=True)
+        a.record.write_text(json.dumps({"cases": recorded}))
+        return {"status": "PASS", "recorded": str(a.record), "cases": list(recorded)}
     ratios = [c["ratio"] for c in cases if c["ratio"] is not None]
     g = geometric_mean(ratios)
     return {
@@ -148,6 +196,7 @@ def measure(a) -> dict:
         "geomean_ratio": None if g is None else round(g, 4),
         "min_geomean": a.min_geomean,
         "same_text": all(c["same_text"] for c in cases),
+        "text_check": "recorded",
         "cases": cases,
     }
 
@@ -169,9 +218,19 @@ def main(argv=None) -> int:
     ap.add_argument("--min-geomean", type=float, default=0.97)
     ap.add_argument("--output", type=Path)
     ap.add_argument("--retry-contended", action="store_true")
+    ap.add_argument(
+        "--record",
+        type=Path,
+        help="measure stock alone (no Yunshu server needed) into this file",
+    )
+    ap.add_argument(
+        "--replay",
+        type=Path,
+        help="measure the Yunshu server alone against a --record file",
+    )
     a = ap.parse_args(argv)
     try:
-        if a.retry_contended:
+        if a.retry_contended and not a.record:
             summary = server_path_attempts(
                 lambda: measure(a),
                 before_retry=lambda: wait_for_quiet(os.getpgrp()),
