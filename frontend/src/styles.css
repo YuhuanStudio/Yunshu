@@ -685,3 +685,21 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The status band floats over the page bottom: a veil of the window colour (blurred, fading upward) sits behind the capsules so page
+   text never shows through the gaps between them. Pages clear the same height with --island-clear. */
+[data-testid="status-band"]::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: calc(var(--island-clear, 3.75rem) + 0.75rem);
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(
+    to top,
+    var(--bg-window) 62%,
+    color-mix(in srgb, var(--bg-window) 0%, transparent)
+  );
+  backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to top, #000 70%, transparent);
+}

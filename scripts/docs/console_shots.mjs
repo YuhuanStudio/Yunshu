@@ -23,6 +23,7 @@ for (const scheme of ["light", "dark"]) {
     await pg.goto(`${base}/console/#/${name}`);
     await pg.waitForTimeout(name === "overview" ? (process.env.FAST ? 6000 : 40000) : 3500);
     if (name === "playground") {
+      await pg.getByText(/^(Thinking mode|思考模式)$/).first().locator("xpath=following::button[3]").click();
       await pg.locator('[data-testid="playground"] textarea').first().fill("Explain prefix reuse in one sentence.");
       await pg.keyboard.press("Meta+Enter");
       await pg.waitForTimeout(8000);
