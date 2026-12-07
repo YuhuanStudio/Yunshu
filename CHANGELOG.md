@@ -752,6 +752,9 @@ These are in progress; what exists today is stated for each. None of them is a r
 - **Gemma 4 E2B on the generic layer is about 3 % slower than stock mlx-vlm 0.7.11** (single-stream decode 210 vs 218 tok/s at an
   empty context, 155 vs 159 at 8K; release-gate floor 0.97x, measured 0.9675x on a quiet machine, twice). Shipped as a known gap by
   the maintainer's decision; the root cause is the first item for the next version.
+- **HTTP video on Qwen3.5-0.8B can return an empty reply.** The M3 sweep fetched and encoded the MDN sample video (2608 prompt
+  tokens) and the 0.8B model ended on its first token. Whether this is the small model or the video path is not yet known; it is
+  shipped as a known gap by the maintainer's decision and is checked against larger vision models in the next version.
 - **DFlash on DeepSeek-V4 / GLM-5.3** has unit tests only; real-checkpoint acceptance and speed are not measured, and the DSpark
   head stays opt-in.
 - **Combined image + audio cache reuse** on Qwen3-Omni is unverified; the audio cache cell fails (`cached_tokens` 0).
