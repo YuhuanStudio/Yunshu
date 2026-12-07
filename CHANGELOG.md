@@ -738,13 +738,17 @@ These are in progress; what exists today is stated for each. None of them is a r
   cold TTFT at 128K (-21.3 %); 2 to 10 % behind on plain and MTP decode, concurrent rows, decode after 32K, cold TTFT up to 32K and
   peak memory. Splash, which decodes with DFlash2 speculation on in every row, is ahead of both on decode and memory. Work exists
   for each (fused HC / MoE decode kernels, split-invariant prefill, QSA kernels); the numbers stay as measured until the next gate.
-- **Flash-Next split-invariant prefill** is installed only on NAX devices behind lane projections; the generic layer has none
-  (measured and removed).
+- **Flash-Next / Qwen4 prefill is no longer bit-split-invariant.** It keeps the 64-aligned split prefill with stock quantized
+  matmul and captures a prompt's last checkpoint inside its final span; APC hit and cold runs agree within the quality gate, not
+  token for token. The Qwen3.5 packed layer stays split-invariant; the generic layer has none (measured and removed).
+- **Gemma 4 E2B on the generic layer is about 3 % slower than stock mlx-vlm 0.7.11** (single-stream decode 210 vs 218 tok/s at an
+  empty context, 155 vs 159 at 8K; release-gate floor 0.97x, measured 0.9675x on a quiet machine, twice). Shipped as a known gap by
+  the maintainer's decision; the root cause is the first item for the next version.
 - **DFlash on DeepSeek-V4 / GLM-5.3** has unit tests only; real-checkpoint acceptance and speed are not measured, and the DSpark
   head stays opt-in.
 - **Combined image + audio cache reuse** on Qwen3-Omni is unverified; the audio cache cell fails (`cached_tokens` 0).
-- **Serve-and-develop loop** (a local model proposes work in idle time, evaluated under the quality gate) is designed and waits for
-  Qwen4 parity (`docs/guides/SERVE_AND_DEVELOP.md`).
+- **Serve-and-develop loop** (a local model proposes work in idle time, evaluated under the quality gate) is designed
+  (`docs/guides/SERVE_AND_DEVELOP.md`) and starts after this release.
 - **Multi-device** serving is not current work; nothing in 0.1.8 rules it out.
 - **Next version.** 0.2.0 is planned for when the Qwen4 gaps close, the remaining per-family forks are folded into shared
   blocks (the structure checks list what is left) and the real-checkpoint cells above are measured.
