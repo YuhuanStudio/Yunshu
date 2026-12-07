@@ -236,6 +236,12 @@ TTFT and peak memory are lower too. These gaps go to the next version.
 
 ### Upgrade notes / breaking changes
 
+- **Memory-first cache defaults.** MLX's freed-buffer cache keeps at most 1 GiB across prefill steps (was up to 6 GiB) and the
+  APC RAM tier holds at most 1 GiB as a hot tier over the SSD tier (was up to half of the free memory, 32 GiB). Qwen4-35B-A3B
+  peak 43.7 -> 39.0 GB at 1K and 47.1 -> 41.2 GB at 32K; Qwen3.8-27B peak 50.7 -> 26.4 GB. A follow-up larger than 1 GiB is
+  read back from the SSD tier (27B warm 32K 0.234 -> 0.549 s). When the SSD tier is off or its volume has under 8 GiB above the
+  free-space reserve, the RAM tier returns to the 32 GiB ceiling, so a long agent session's checkpoint is kept rather than
+  dropped. `YUNSHU_PREFILL_BUFFER_CACHE_GB` and `YUNSHU_APC_MEMORY_GB` restore the old sizes.
 - Seeded sampled outputs change from the previous release: every sampled draw (plain step, verify window, DFlash tree,
   constrained lane) now normalizes its log-probabilities in float32 (`blocks.head.draw_logits`), where the DFlash and
   spec-off paths used bf16 and the MTP paths float32. One rule for every layer and draft mode keeps spec on == spec off

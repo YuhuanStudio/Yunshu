@@ -1226,8 +1226,15 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if budget is not None:
             gb = float(budget)
         else:
-            gb = auto_memory_gb(self._memory_total_bytes(), weights)
-            logger.info("APC RAM budget: %.0f GiB (auto)", gb)
+            ssd = self._apc_ssd_room_ok()
+            gb = auto_memory_gb(self._memory_total_bytes(), weights, ssd_tier=ssd)
+            logger.info(
+                "APC RAM budget: %.0f GiB (auto%s)",
+                gb,
+                ""
+                if ssd
+                else "; no usable SSD tier, so the RAM tier holds long checkpoints",
+            )
         if gb > 0 and settings.get("YUNSHU_MEMORY_ADMISSION"):
             import mlx.core as mx
 
@@ -1238,6 +1245,23 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 logger.warning("Memory plan: %s", note)
             gb = plan.apc_gb
         return gb
+
+    def _apc_ssd_room_ok(self) -> bool:
+        """Whether the APC SSD tier can take a long-session checkpoint: it is switched on and its volume has at
+        least ``SSD_MIN_ROOM_GIB`` above the free-space reserve (a fuller disk skips every spill)."""
+        from . import paths
+        from .apc.disk_budget import _probe, disk_usage, reserve_bytes
+        from .apc_manager import SSD_MIN_ROOM_GIB
+
+        path = paths.apc_dir()
+        if path is None:
+            return False
+        try:
+            probe = _probe(Path(path))
+            room = int(disk_usage(probe).free) - reserve_bytes(probe, 10.0, 20 << 30)
+        except OSError:
+            return False
+        return room >= SSD_MIN_ROOM_GIB * (1 << 30)
 
     def _chatml_head_marker(self) -> tuple[int, int] | None:
         """Token ids of ``<|im_start|>`` and ``user`` when the chat template is ChatML: the

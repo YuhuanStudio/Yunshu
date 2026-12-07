@@ -279,7 +279,17 @@ _MIN_GIB = 1.0
 _MAX_GIB = 1.0
 
 
-def auto_memory_gb(total_bytes: int, weights_bytes: int) -> float:
+# Without a usable SSD tier (switched off, or the volume under its free-space reserve) the RAM tier is
+# the only place a checkpoint can live: a 1 GiB hot tier would drop every long agent session (a 27B 40K-
+# token checkpoint is ~5 GiB), so the budget returns to the pre-memory-first ceiling.
+_MAX_GIB_NO_SSD = 32.0
+# an SSD tier with less room than this left under its reserve cannot hold a long-session checkpoint
+SSD_MIN_ROOM_GIB = 8.0
+
+
+def auto_memory_gb(
+    total_bytes: int, weights_bytes: int, ssd_tier: bool = True
+) -> float:
     """Default APC RAM budget in GiB: half of what is left after the weights and the OS /
     activation reserve, at most a quarter of the machine and 1 GiB; 0 (cache off) when less
     than 1 GiB would be left to it, so a small machine never gives away memory the model
@@ -288,7 +298,9 @@ def auto_memory_gb(total_bytes: int, weights_bytes: int) -> float:
     total = total_bytes / GIB
     reserve = min(_RESERVE_MAX_GIB, max(_RESERVE_MIN_GIB, _RESERVE_SHARE * total))
     free = total - weights_bytes / GIB - reserve
-    budget = min(_MAX_GIB, _MAX_SHARE * total, 0.5 * free)
+    budget = min(
+        _MAX_GIB if ssd_tier else _MAX_GIB_NO_SSD, _MAX_SHARE * total, 0.5 * free
+    )
     return float(budget) if budget >= _MIN_GIB else 0.0
 
 
