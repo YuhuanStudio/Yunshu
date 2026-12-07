@@ -16,6 +16,7 @@ setopt NULL_GLOB
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
 [ -f scripts/research/local.env ] && source scripts/research/local.env
+eval "$(python3 python/yunshu_verify/paths.py --sh)"   # YVP_* machine paths: one source (release snapshots have no local.env)
 
 GATE_ROOT=${GATE_ROOT:-$HOME/.cache/yunshu/gate}
 OUT=${OUT:-docs/research/runs/$(date +%Y-%m-%d)-release-gate}

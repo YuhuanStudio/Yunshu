@@ -246,6 +246,8 @@ def main(argv=None):
             os.environ,
             GPUQ_OWNER=os.environ.get("GPUQ_OWNER", a.label_prefix),
             VERIFY_LABEL_PREFIX=a.label_prefix,
+            # the stage tree is a plain clone with no venv: machine paths (YVP_PYTHON) resolve to the main checkout
+            VERIFY_MAIN_CHECKOUT=os.environ.get("VERIFY_MAIN_CHECKOUT", str(host.MAIN_CHECKOUT)),
             GPUQ_DIR=os.environ.get("GPUQ_DIR", host.GPUQ_DIR_DEFAULT),
             YV_GPUQ=str(Path(host.MAIN_CHECKOUT) / "scripts/dev/gpuq"),
             YV_ROOT=str(out / "verify"),
