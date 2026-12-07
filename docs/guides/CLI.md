@@ -144,6 +144,24 @@ prompt tokens).
   `/help`, `/exit`.
 - `echo "question" | yunshu chat` answers once in plain text and exits.
 
+## Prepare and tune
+
+`yunshu prepare <model>` repacks a Qwen3.8-Flash-Next model's n-gram (PLE) table once so cold first tokens start
+faster; it checks free disk, shows progress, skips a model that is already prepared, and the server uses the repack
+automatically. `--remove` deletes it again. A model without that table exits 1.
+
+`yunshu tune spec <model>` measures spec off, the checkpoint's MTP head and a matching DFlash2 drafter on one and several
+concurrent rows (`--rows`, `--tokens`, `--prompts FILE`) and shows which is fastest; output does not change with the mode.
+`--drafters` and `--targets` also compare drafter precisions and other quantizations on disk, `--list` only lists the
+modes, and `--write` saves the winner as `YUNSHU_DRAFT` / `YUNSHU_DRAFT_BITS` in the user config file.
+
+## Local requests and connection errors
+
+Requests from the CLI to a loopback address (`127.0.0.0/8`, `::1`, `localhost`) never go through `HTTP_PROXY` / `ALL_PROXY`
+from the environment; other hosts keep the httpx defaults. When nothing listens at the URL, server-facing commands (`status`,
+`top`, `chat`, the inference commands, `launch`, `diagnose server`) exit 1 with one message naming what failed and what to
+do, and `kind: "unreachable"` under `--json`.
+
 ## Shell completion
 
 ```sh runnable

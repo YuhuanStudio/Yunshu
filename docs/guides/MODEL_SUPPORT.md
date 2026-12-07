@@ -12,7 +12,7 @@ before using tools, structured output, logprobs or media. See
 
 | Tier | Models | What it means | Evidence / limits |
 |---|---|---|---|
-| First tier | Qwen3.8-27B (oQ4e-mtp), Qwen3.8-Flash-Next (`qwen4_exp`, default checkpoint oQ2.5e-mtp) and the official Qwen4-35B-A3B (`qwen4_moe`, oQ4e-mtp) | Fully tuned: own packed layer, MTP and DFlash2 drafting, split-invariant prefill, exact prefix cache, every lossless optimization engaged | Dated decode, TTFT and correctness evidence in BENCHMARKS; do not transfer numbers to other quantizations |
+| First tier | Qwen3.8-27B (oQ4e-mtp), Qwen3.8-Flash-Next (`qwen4_exp`, default checkpoint oQ2.5e-mtp) and the official Qwen4-35B-A3B (`qwen4_moe`, oQ4e-mtp) | Fully tuned: own packed layer, MTP and DFlash2 drafting, split-invariant prefill, exact prefix cache; a change to any of these ships only through the [quality gate](VERIFICATION.md#quality-gate-yunshu-verify-quality) | Dated decode, TTFT and correctness evidence in BENCHMARKS; do not transfer numbers to other quantizations |
 | Tier 1 | The rest of the Qwen3.5 family (`qwen3_5`, `qwen3_6`, `qwen3_5_moe`: dense and MoE, any size) | Same packed layer, drafting and prefix cache as the first tier; exact feature support depends on checkpoint and backend | Per-checkpoint receipts below |
 | Generic | Every other mlx-vlm model (Gemma 4, Qwen3-Omni, DeepSeek-V4, GLM-5.3, Inkling-2-Mini, ...) and every text-only mlx-lm model | The model's own upstream forward, one call per row, on the round driver: prefix cache, sampling, constrained decoding, tools, concurrency; no packed kernels, no MTP / DFlash | Upstream support alone is not an endpoint certification; model-specific media, template and capability restrictions apply |
 | Decisions | Clef / Clef-flash MLX joint schema head | Separate forward-only engine; [guide](DECISIONS.md); other decision heads are rejected | |
@@ -28,7 +28,7 @@ the per-architecture feature manifests are generated in [architectures](../ARCHI
 |---|---|---|---|
 | `qwen3_5`, `qwen3_6`, `qwen3_5_moe` | `qwen35` | Packed Qwen3.5 layer (`arch/qwen35/forward.py`): row-invariant lane projections, ragged slot KV, tree verify | Checkpoint MTP head or DFlash2 drafter |
 | `qwen4_exp` (Flash-Next), `qwen4_moe` (Qwen4-35B-A3B) | `qwen4` | Flash-Next layer (`arch/qwen4/flashnext.py`, `flashnext_dflash.py`): hyper-connection, QSA attention, GDN and routed-MoE kernels, own row caches | Checkpoint MTP head or DFlash2 drafter |
-| `glm5_next` (GLM-5.3) | `generic` (declared alias) | Generic layer | Optional checkpoint MTP head (`YUNSHU_GENERIC_HEAD`) |
+| `glm5_next` (GLM-5.3, GLM-5.3-Flash) | `generic` (declared alias) | Generic layer | Optional checkpoint MTP head (`YUNSHU_GENERIC_HEAD`) |
 | `inkling2_loop` (Inkling-2-Mini, Thinking Machines) | `generic` (fallback; output framing and tool format declared in `arch/generic` Traits) | Generic layer: the loop (middle 12 of 24 layers, three passes) and the windowed / global attention run as upstream's own forward; one cache per layer application | None by default (the DSpark head in `mtp.safetensors` is not wired); n-gram / suffix opt-in |
 | Any other vision-language `model_type` | `generic` (fallback) | Generic layer: the model's upstream forward per row | n-gram / suffix, draft LM, Gemma-4 assistant, DeepSeek-V4 DSpark head: all opt-in |
 | Text-only mlx-lm model | `dense` (chosen by structure) when its probe accepts the model and the KV is bf16 or int8, else `generic` | Dense layer (shared slot-buffer decode) or generic layer | n-gram / suffix, draft LM: opt-in |
@@ -50,11 +50,12 @@ target's hidden size and layer count), else plain decode. Today the measured cho
 - `qwen4_moe` (Qwen4-35B-A3B): the checkpoint's MTP head (no measured choice yet). The RadixArk DFlash2 drafter is not supported yet.
 - `qwen4_exp` (Flash-Next): the MTP head (it measured faster than DFlash2 with the current per-row verify cost; the entry
   says to re-measure it).
-- `qwen3_6`, `qwen3_5_moe`: no measured entry, so the MTP head when the checkpoint has one, else a matching DFlash2 drafter.
+- `qwen3_6`, `qwen3_5_moe`: no measured entry, so the MTP head when the checkpoint has one, else a matching DFlash2 drafter. A Qwen3.5-35B MoE checkpoint with a native MTP head measured 8K code decode 84.3 to 133.3 tok/s and 32K code 68.2 to 124.5 with cold TTFT unchanged (CHANGELOG, verify runs `moe35-graft-sm-ok`, `mtpdefer-35b2`); the catalog's `Qwen3.5-35B-A3B-4bit` carries no `mtp.*` tensors, so it has no drafter.
+
+To pick the mode by measurement, run `yunshu tune spec <model>` (`python/yunshu_cli/tune.py`): it times spec off, the MTP head and a DFlash2 drafter (those the checkpoint offers) on the same short workload through a normal `yunshu serve` server, and `--write` saves the winner as `YUNSHU_DRAFT`. On Flash-Next `YUNSHU_DRAFT=dmtp` runs the MTP head and a matching DFlash2 drafter together.
 
 Draft block size: unset `YUNSHU_MTP_BLOCK_SIZE` means 2 for Flash-Next MTP (one draft per row, the packed verify takes
-two positions), 6 for other MTP, the drafter's trained block for DFlash. Spec on equals spec off (batch-invariant verify
-kernels), alone or beside other rows. The generic layer takes no MTP / DFlash drafter; its opt-in drafters are listed in
+two positions), 6 for other MTP, the drafter's trained block for DFlash. Verify uses row-invariant kernels, so a row's verify window does not depend on the other rows in the step; whether a drafting change lowers quality is decided by the [quality gate](VERIFICATION.md#quality-gate-yunshu-verify-quality), not by bit identity. The generic layer takes no MTP / DFlash drafter; its opt-in drafters are listed in
 the matrix below.
 
 ### Split-invariant prefill
@@ -84,6 +85,10 @@ Models whose routed experts do not fit resident (Flash-Next, DeepSeek-V4-Flash, 
 checkpoint. The default decides at load from the memory budget: [expert streaming](EXPERT_STREAMING.md). Roughly 40 tok/s
 on DeepSeek-V4-Flash and GLM-5.3 without swap is a comfort reference for what a home machine should feel like, not a
 pass/fail gate and not a published result.
+
+### Long context by YaRN
+
+`YUNSHU_YARN_FACTOR` (default 1, the checkpoint's native rope) extends the window of Qwen3.5 / Qwen3.5-MoE checkpoints by YaRN at load time (`python/yunshu_engine/arch/qwen35/yarn.py`; factor 4 takes Qwen3.8-27B from 262144 to 1048576 tokens). It is a lossy quality option, never a default; see [YaRN](YARN.md).
 
 ### Family x feature matrix
 
@@ -146,7 +151,7 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 | Checkpoint | Family and path | Load | Chat | Stream | Tools | Vision | Notes |
 |---|---|---|---|---|---|---|---|
 | `Qwen3.8-27B oQ4e-mtp` | qwen3_5 (batch runner, tuned) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
-| `Qwen3.8-27B MLX-4bit (TensorFold)` | qwen3_5 (batch runner) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
+| `Qwen3.8-27B MLX-4bit (third-party build)` | qwen3_5 (batch runner) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
 | `qwen3.8-27b-4bit (kapitsa)` | qwen3_5 (batch runner) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
 | `openjev-MLX-4bit` | qwen3_5 (batch runner) | pass | pass | pass | pass | untested | vision: the model card does not advertise image input |
 | `Qwen3.5-9B-MLX-4bit` | qwen3_5 (batch runner, tuned family) | pass | pass | pass | pass | pass |  |
@@ -179,7 +184,7 @@ A looped mixture-of-experts model: 24 layers whose middle 12 (layers 6 to 17) ru
 
 ## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
 
-Concurrent Flash-Next decode rows keep the sparse QSA attention a solo request uses: each row selects its own key blocks and the batch runs one padded attention launch, so a request returns the same tokens and logprobs alone or next to others. Rows the padded kernel does not cover fall back to the per-row path.
+Concurrent Flash-Next decode rows keep the sparse QSA attention a solo request uses: each row selects its own key blocks and the batch runs one padded attention launch, so a row's attention does not depend on the other rows (judged by the quality gate on the concurrent-rows path). Rows the padded kernel does not cover fall back to the per-row path.
 
 Routed experts can be streamed from disk to lower resident memory (`YUNSHU_ESTREAM_RESIDENT`, automatic by default): [expert streaming](EXPERT_STREAMING.md).
 
@@ -189,7 +194,7 @@ Default Flash-Next checkpoint (2026-11-09): `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mt
 
 1. Serve the pack as it is: `yunshu serve -m <pack>`. Since 2026-10-28 the PLE table is read from the pack's own files by default (`YUNSHU_PLE_STORAGE=ssd`): the first load builds a small row manifest under `~/.yunshu/cache/ple/`, nothing is copied and the pack is untouched. Measured on Jundot oQ2.5e-mtp: peak memory 82.9 → 54.5 GB, identical text, speed unchanged (DFlash2 81.6, MTP 84.3 tok/s against 82.4 / 85.4 with a hand-built view, 3 interleaved reps). `YUNSHU_PLE_STORAGE=memory` loads the table like any weight.
 
-   **Faster cold starts (optional, one time):** `yunshu prepare <model>` repacks the table into one 100-byte record per row (`YUNSHU_PLE_STORAGE=ssd-rows`), so a cold row costs one disk read instead of three. Lossless; cold TTFT -22..-26% at 1K and -5..-9% at 8K (Qwen3.8-Flash-Next oQ2.5e). It costs about 32 GB of disk and a few minutes, written under `~/.yunshu/cache/ple` (`YUNSHU_PLE_ROWS_DIR` moves it, e.g. to an external disk). The command checks free space first (table plus a margin of the larger of 10 GiB and 5%) and refuses with the numbers when short, shows progress with an ETA, skips a model that is already prepared and rebuilds a partial one. Undo with `yunshu prepare <model> --remove`. No setting is needed afterwards: `YUNSHU_PLE_STORAGE` defaults to `auto`, which uses the repack when it matches the checkpoint (same path, index size and mtime; a torn or foreign file is never used) and `ssd` otherwise; `ssd` forces it off. The load log says which storage is in use and why, and suggests `yunshu prepare` once per load when the model is not prepared. The console's model page has the same action ("Prepare (faster cold start)") with a prepared / not-prepared badge, the storage in use, progress, cancel and remove, over `GET|POST|DELETE /v1/yunshu/models/{id}/prepare`.
+   **Faster cold starts (optional, one time):** `yunshu prepare <model>` repacks the table into one 100-byte record per row (`YUNSHU_PLE_STORAGE=ssd-rows`), so a cold row costs one disk read instead of three. Cold TTFT -22..-26% at 1K and -5..-9% at 8K (Qwen3.8-Flash-Next oQ2.5e). It costs about 32 GB of disk and a few minutes, written under `~/.yunshu/cache/ple` (`YUNSHU_PLE_ROWS_DIR` moves it, e.g. to an external disk). The command checks free space first (table plus a margin of the larger of 10 GiB and 5%) and refuses with the numbers when short, shows progress with an ETA, skips a model that is already prepared and rebuilds a partial one. Undo with `yunshu prepare <model> --remove`. No setting is needed afterwards: `YUNSHU_PLE_STORAGE` defaults to `auto`, which uses the repack when it matches the checkpoint (same path, index size and mtime; a torn or foreign file is never used) and `ssd` otherwise; `ssd` forces it off. The load log says which storage is in use and why, and suggests `yunshu prepare` once per load when the model is not prepared. The console's model page has the same action ("Prepare (faster cold start)") with a prepared / not-prepared badge, the storage in use, progress, cancel and remove, over `GET|POST|DELETE /v1/yunshu/models/{id}/prepare`.
 2. A hand-built external-PLE view (`python scripts/research/flashnext80_prepare_view.py <pack> <pack>-ple-ssd`, hard links on the same volume) still works and is used as it is. The MTP head is used automatically (one draft per round); the APC SSD tier is on by default.
 
 With a memory ceiling set, Yunshu keeps the freed-buffer pool at 0.5 GiB and leaves the vision tower unloaded until the first image request. Both are lossless; set `YUNSHU_PREFILL_BUFFER_CACHE_GB` to override the pool.
@@ -204,7 +209,7 @@ Historical external-PLE prototype measurements (including pre-fused-kernel runs)
 | about 169K, SSD APC hit (second request) | 75 GB | 81 GB | 22 tok/s, first token in 1.2 s |
 | about 169K, cold | 75 GB | 84-85 GB | 21 tok/s |
 
-A cold prefill beyond roughly 32K needs about 83-85 GB at its peak (the extra is prefill working memory); the same prompt served from the SSD prompt cache stays near 81 GB. Output is identical with speculation on and off and with a prompt-cache hit or miss. Decode uses fused hyper-connection and router/expert Metal kernels (derived from TensorFold, Apache-2.0), 65 tok/s without speculation at 1K and 55 at 8K; MTP adds 8% at 1K and 20% at 8K because every extra verify row reads more experts. Thinking-mode MMLU-Pro (300 questions, greedy): 261/300 = 0.870 (0 parse failures; the 27B oQ4e gate protocol gives 0.833).
+A cold prefill beyond roughly 32K needs about 83-85 GB at its peak (the extra is prefill working memory); the same prompt served from the SSD prompt cache stays near 81 GB. Decode uses fused hyper-connection and router/expert Metal kernels (vendored lane matmul kernel, MIT; see THIRD_PARTY_NOTICES.md), 65 tok/s without speculation at 1K and 55 at 8K; MTP adds 8% at 1K and 20% at 8K because every extra verify row reads more experts. Thinking-mode MMLU-Pro (300 questions, greedy): 261/300 = 0.870 (0 parse failures; the 27B oQ4e gate protocol gives 0.833).
 
 ## Omni (audio, image, video in; speech out)
 

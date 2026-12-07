@@ -1,17 +1,28 @@
-# Round driver (every mlx-vlm model): packed rows, per-row invariant, multi-row drafting
+# Round driver (every mlx-vlm model): packed rows, row invariance, multi-row drafting
 
 
 > Console docs: the maintained, translated version of this page is `/docs/developers/round-driver` (source `frontend/docs/developers/round-driver.mdx`). This file stays as the repository-side reference read by tooling.
 Status: the round driver serves every request of every mlx-vlm model, through four model layers: the packed
 Qwen3.5 layer (dense and MoE Qwen3.5-family, `arch/qwen35/`: `forward.py`, `decode_batch.py`), the packed Flash-Next layer (Qwen4, `arch/qwen4/flashnext.py`),
 the dense text layer (`dense.py`, text checkpoints), and the generic layer (`generic.py`, the model's own upstream forward, one call per decoding row; no drafter unless opted in, see below) for every other family
-and for Apple Paravirtual Metal. Speculation (checkpoint MTP head or DFlash2 drafter) runs on the packed layers;
-with `YUNSHU_DRAFT=off` the driver still serves every request, without drafting, and that is the identity
-reference (spec on == spec off, token for token). DFlash rows share a fair 32-node verify budget
+and for Apple Paravirtual Metal. Speculation (checkpoint MTP head or DFlash2 drafter) runs on the packed layers; the
+generic and dense layers draft only with per-request opt-in drafters (below). With `YUNSHU_DRAFT=off` the driver still
+serves every request, without drafting, and that is the reference the speculative rows are compared with (unit tests on
+tiny models assert spec on == spec off for greedy rows). DFlash rows share a fair 32-node verify budget
 (`allocate.fair_nodes`) and verify through `arch/qwen35/packed_verify.py` (packed windows; every matmul through the lane projections of `blocks/linear.py`);
 scheduling uses `serving.work_scheduler.decode_quantum`.
 
-The motivation numbers below describe earlier prototype runs, not the release 0.1.5 cross-engine snapshot. See [current measured comparisons](../BENCHMARKS.md#where-yunshu-stands).
+Each family is an architecture package under `python/yunshu_engine/arch/<family>/` that declares its capabilities as a
+manifest (`arch/manifest.py`: a `Feature` is supported or refused with a reason, e.g. `SPEC_MTP`, `COPY_DRAFT`, `KV_INT8`,
+`SPLIT_INVARIANT_PREFILL`, `ROW_ADAPTERS`, `UPSTREAM_ROWS`) and binds the shared optimized blocks of
+`python/yunshu_engine/blocks/` (lane projections, MLP, prompt-copy drafting, attention stages) by structure. The driver
+reads those capabilities from the manifest instead of comparing layer names (`tests/unit/test_arch_round_driver_boundary.py`,
+`test_round_driver_imports_no_family.py`); see [Architectures](../ARCHITECTURES.md).
+
+Exactness wording: a change ships when `yunshu-verify quality` passes (per-token KLD, regret and top-1 against an fp32
+reference, paired with the base; see the [Quality gate](VERIFICATION.md#quality-gate-yunshu-verify-quality)), not on bit identity. Row-invariant
+kernels are kept where they cost nothing. A sentence below that says two runs are equal names the unit test that asserts it
+(tiny models); a measurement quotes its source. See [current measured comparisons](../BENCHMARKS.md#where-yunshu-stands).
 
 ## Why
 
@@ -73,20 +84,29 @@ alone: `chunk`-token atoms on the grid from position 0, cut at the prompt's own 
 end. A row restored at a checkpoint on the grid continues with the atoms a cold prefill runs, and a
 repeated prompt has the same plan both times, so hit == miss token for token
 (`tests/unit/test_round_driver_apc.py`). A checkpoint from a prompt with a different plan (a prefix
-that ends off the grid) is still valid state; the continuation just follows this prompt's own plan.
+that ends off the grid) is still valid state; the continuation just follows this prompt's own plan. On the Qwen3.5 packed
+layer and Flash-Next (NAX devices) split-invariant prefill also cuts checkpoints at 64-aligned positions
+([Inference](INFERENCE.md#split-invariant-prefill-and-idle-keep-warm)); the generic layer keeps the 2048 grid.
 How many full atoms one step runs together (512 while decoding rows wait, 4096 idle) never changes a
 token's bits: stock quantized matmul rows do not depend on a multiple-of-512 row count, prefill
 attention runs in `chunk`-token query blocks on the absolute grid, and the narrow GDN
 `in_proj_a/b` take the lane kernel (their stock kernel follows the row count). Measured on 27B: the
 same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden states and caches over all
-64 layers (a probe over the retired packed forward; the invariant is now held by `tests/unit/test_round_driver_apc.py` and the split-prefill identity gates).
+64 layers (a probe over the retired packed forward; the invariant is now held by `tests/unit/test_round_driver_apc.py` and the split-prefill tests).
 
 ### Memory admission, checkpoint flush and restart restore
 
-- Admission measures the cache cost per token and the prefill workspace for each layer kind at load. The packed
+- Admission measures the cache cost per token and the prefill workspace for each layer kind at load (GLM-5.3 and
+  DeepSeek-V4-Flash included: it refuses a request that would not fit, e.g. GLM-5.3-Flash at 64K on a 128 GB Mac, instead
+  of swapping; [CHANGELOG](../../CHANGELOG.md) 0.1.8). The packed
   Qwen3.5 and Flash-Next layers are probed through their own prefill path (`round_driver/probe.py`: two spans, at
   context 2048 and at a 32768-token zero-grown context, so the per-context attention cost shows). The generic layer
   keeps its upstream-forward probe.
+- The RAM tier of the prefix cache stores a checkpoint only when the conversation's next turn still fits beside it (the
+  measured prefill workspace on the generic layer; `YUNSHU_APC_RESERVE_GB` overrides), and its default is at most 1 GiB
+  (memory first; larger checkpoints go to the SSD tier). Models whose caches are windowed, compressed-pooling or composite
+  (Gemma 4, DeepSeek-V4-Flash) are admitted to the prefix cache by `apc_manager.prefix_cache_refusal`, which asks each cache
+  component to snapshot and restore, not by model name.
 - With APC on, the estimate also counts the end-of-prefill checkpoint flush: 1.15 x the prompt's KV bytes (measured
   1.10-1.15x on Qwen3.8-27B at 54K and 113K). Before this, the 27B estimate was 23-40% short of the measured peak at
   8K, 32K and 64K. Qwen3.8-27B `memory_ladder` now passes with zero swap.
@@ -115,13 +135,13 @@ same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden state
 - The idle trim (`idle_memory.IDLE_TRIM_S`, 30 s) returns the allocator pool and replay blocks. Read memory in the
   idle state only after it.
 
-## Lossless: what holds per row
+## Row invariance: what holds per row
 
-A row's arithmetic does not depend on which rows share the step, how many drafts the others
+By design a row's arithmetic does not depend on which rows share the step, how many drafts the others
 verify, or whether it drafts at all:
 
-- **Projections** (every target linear and the LM head): TensorFold's lane matmul
-  (`kernels/tensorfold/lane_qmm.py`, MIT) — per-row bits follow the weight shape, not the row
+- **Projections** (every target linear and the LM head): a vendored lane matmul kernel (MIT; see
+  [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md); `kernels/tensorfold/lane_qmm.py`) — per-row bits follow the weight shape, not the row
   count, for 1..128 rows; wider calls are cut into 128-row pieces (`LaneLinear` in `blocks/linear.py`;
   tested 1..300 rows, 4/5/8-bit, including the narrow GDN `in_proj_a/b`).
 - **Decode / verify attention** (`T <= 8` tokens): the ragged token-tile kernel over the row's slot,
@@ -138,10 +158,12 @@ verify, or whether it drafts at all:
   32K document's first token comes ~100 ms sooner.
 - Norms, activations, embedding: per token.
 
-For greedy rows: **spec on == spec off, and a row alone == the same row in any batch or join
+For greedy rows the unit tests assert **spec on == spec off, and a row alone == the same row in any batch or join
 order**, with drafts all accepted or all rejected, and with the thinking budget's forced tokens
-(`tests/unit/test_round_driver.py` on a random 4-bit Qwen3.5; `scripts/research/
-sweep_round_driver.py` on a real checkpoint). Sampled rows draw with `keyed_sampling.KeyedSampler` (seed, generation index): the token at index `g` is a pure
+(`tests/unit/test_round_driver.py` on a random 4-bit Qwen3.5, `test_round_driver_mtp_wrong_drafts.py`;
+`scripts/research/sweep_round_driver.py` runs the same comparison on a real checkpoint). On checkpoints the ship decision
+is the quality gate, which judges prefill, decode, concurrent rows, spec verify windows, chunked prefill, APC restore and
+long context against the fp32 reference. Sampled rows draw with `keyed_sampling.KeyedSampler` (seed, generation index): the token at index `g` is a pure
 function of the row's logits, seed and `g`, so a draft is kept exactly when serial sampling would have drawn it
 and a sampled row's stream is the same alone, batched, drafting or not. XTC rows never draft. Other processors
 draft when they are windowable (pure token masks, at most one frequency / presence penalty, repetition penalty),
@@ -155,7 +177,8 @@ position with the *target's* hidden state (prompt chunks as they prefill, then e
 window), so the head's cache is the same whether or not the row drafted, and any row can start
 drafting at any step. Chain entries from drafting are temporary and trimmed before the next absorb.
 
-Draft depth per row comes from TensorFold's allocation rule (`round_driver/allocate.py`, MIT): the
+Draft depth per row comes from a cost-aware allocation rule (`round_driver/allocate.py`, derived code, MIT; see
+[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)): the
 `j`-th draft lands with probability `prod(per-depth acceptance EMA)`, rows get drafts greedily by
 marginal expected tokens, and the step keeps the allocation that maximizes expected committed
 tokens per `(forward ms at that many packed rows + chain ms x deepest chain)`, both measured online.
@@ -178,9 +201,7 @@ decides which); the host then walks acceptance and queues the next chain with `a
 building the next step's graph, so the chain runs on the GPU while the host builds. Cost samples
 subtract the queued chain (measured every 16th chain synchronously). A lone drafting row reads out
 through the lane's reduced draft vocabulary (`draft_vocab.py`); with several rows the full head reads
-out. Single request, Qwen3.8-27B: 75.5 -> 87.3 tok/s against 93 for the default lane (docs/reports/PERF_TREND.md:358). The remaining
-~6% is not the verify forward (the lane matmul is faster than the packed kernels there) and not host
-time between steps; it has not been isolated.
+out.
 
 Plain rows (greedy, one token per row and step, no drafter, guide, processor, budget, penalty, logprobs or
 sampling on any row) pipeline across steps in the same `_decode_step`, on every layer and for any row count:
@@ -217,11 +238,7 @@ hyper-connection prefill uses the same `Window`. Decode steps and verify windows
 Two outputs are never forced, because a span that asks for no logits never computes them in the stock path and forcing them turns dead
 work into live work: the last covered layer (its output feeds only the logits; 1 of 64 layers on Qwen3.8-27B, about 1.6% of TTFT),
 and the KV-shared layers of Gemma-4 / Gemma-3n (`LoadHooks.prefill_window_layers`: the window covers the layers before them; forcing
-them cost +75-90% TTFT on gemma-4-e4b). Output is unchanged: the window only moves evaluation boundaries.
-
-## Not yet
-
-- Phase B performance/identity qualification on 27B, including 32K concurrency.
+them cost +75-90% TTFT on gemma-4-e4b). The window only moves evaluation boundaries; it does not change the arithmetic.
 
 ## Flash-Next (Qwen4) rows
 
@@ -231,12 +248,15 @@ cancel and events; the model side differs:
 
 - every row keeps its own caches (`QSAKVCache` with the QSA indexer keys and block summaries, `ArraysCache` with the GDN state,
   the conv window and the PLE token history), so per-row state is isolated by construction;
-- a decode step packs the rows' windows (the pending token and at most one draft) into one forward: the fused HC and router /
+- a decode step packs the rows' windows (the pending token and the row's drafts: one by default, up to three for a lone row, `Drafters.solo_draft`) into one forward (`flashnext.chain_forward` picks the plan: the fused-kernel loop, each row on the upstream verifier when it captures features or carries media, or the shared-projection loop of `arch/qwen4/native_chain.py`): the fused HC and router /
   expert kernels run once over the pack (at most 16 positions, then the next pack), PLE / GDN / QSA run per row on the row's cache,
-  and each row commits through upstream's speculative cache transactions. Each row gets the bits of the same window verified alone,
-  so solo == concurrent and spec on == spec off; the MTP head's HC and MoE steps run the same fused kernels over all rows at once;
-- prefill is the model's own forward per span; spans are the absolute 2048 grid plus the row's checkpoints (Flash-Next prefill is not
-  split-invariant), so an APC hit runs the spans a cold prompt did. The prompt-tail replay carries the QSA indexer rows and block summaries and the PLE / GDN state with the KV rows;
+  and each row commits through upstream's speculative cache transactions. The unit tests assert that rows beside each other
+  equal their solo runs and that spec on equals spec off (`tests/unit/test_round_driver_flashnext.py`); the MTP head's HC and MoE steps run the same fused kernels over all rows at once;
+- prefill is the model's own forward per span; spans are the absolute 2048 grid plus the row's checkpoints, so an APC hit runs the spans a
+  cold prompt did. On NAX devices the split-invariant prefill is installed (stock quantized matmul with the step GDN kernel, 64-aligned
+  checkpoints, the last checkpoint captured inside the final span); without NAX the spans keep the stock prefill.
+  The KV of a full-attention layer is a `QSAKVCache` of two segments (a frozen prefix and a 1024-row tail), so a decode step does not
+  copy the whole history; The prompt-tail replay carries the QSA indexer rows and block summaries and the PLE / GDN state with the KV rows;
 - DFlash2 rows (the default when a matching drafter is on disk) keep the Qwen3.5 batch's per-row context rings and batched drafter forward, draft a chain of the drafter's best candidates per round (fair share of a 16-position pack) and verify it through the same packed step with the five-layer feature capture;
 - image prompts ride as prompt embeddings + mRoPE positions with a per-row decode offset; explicit cache plans (cache seams) steer the
   row's own APC coordinator (every family); a finished MTP-head row stores its head KV beside the target's for the next turn;
@@ -245,9 +265,11 @@ cancel and events; the model side differs:
   `arch/qwen4/kernels/qsa_decode_strided.py`; both tracked in `vendor.json` with the upstream source hash, install raises if upstream changed):
   the indexer's block selection after the score matmul is one radix-select kernel (relu / head sum / divide / mask / top-k, ties at
   the cut to the higher block index as the GPU `argpartition` does, picks written sorted), and the sparse kernel reads K / V through
-  the cache slice's strides instead of copying the whole history per layer per round. Same picks and same bits as before; 128K decode
-  33.0 -> 48.0 tok/s, 32K +10 %, 8K flat (`fnfuse-5-speed`), identity 18 cells 0 mismatches (`fnfuse-5-ident`);
-- not on the driver yet: int8 KV (stays bf16), deeper MTP chains.
+  the cache slice's strides instead of copying the whole history per layer per round. Same picks as before; 128K decode
+  33.0 -> 48.0 tok/s, 32K +10 %, 8K flat (`fnfuse-5-speed`), 18 identity cells with 0 mismatches at the time (`fnfuse-5-ident`). Since then block
+  selection for up to 8 query rows with at least 4096 blocks splits each row over 32 threadgroups, and a dense-phase verify window runs one
+  causal SDPA ([CHANGELOG](../../CHANGELOG.md) 0.1.8);
+- int8 KV is refused at load (Flash-Next keeps a bf16 KV).
 
 ## Qwen3.5-MoE (`qwen3_5_moe`) rows
 
@@ -255,27 +277,30 @@ The sparse variant of the Qwen3.5 layer set takes the same packed layer, MTP and
 lane projections and the drafters are the dense model's; the feed-forward is the upstream verifier's `_feed_forward`, which for a
 sparse block runs the router, the routed experts (one `gather_qmm` call per token and expert, so a token's rows do not depend on
 the other tokens of the call) and the shared expert. Prefill spans use the model's own block call. The packed `forward._mlp`
-(research / tests) runs a sparse block once per segment. Arithmetic gates on a real MoE checkpoint (solo == concurrent, spec on ==
-off) are GPU checks, not CPU-test claims. No receipt for them is recorded in this file yet, so the MoE path counts as unvalidated until a probe or A/B run cites one.
+(research / tests) runs a sparse block once per segment. `tests/unit/test_round_driver_moe.py` covers the layer's admission and per-segment routing on tiny models; a solo == concurrent or
+spec on == off check on a real MoE checkpoint has no receipt in this file, so that path is not claimed here beyond the quality gate's verdict for the
+model in question.
 
 ## Generic layer (every other mlx-vlm family)
 
-A model that has no packed layer (Gemma, the Qwen-VL / Omni families, ...) is served by the same driver through
+A model that has no packed layer (Gemma, the Qwen-VL / Omni families, DeepSeek-V4, GLM-5.3, ...) is served by the same driver through
 `round_driver/generic.py`, on the model's own upstream forward and the stock arithmetic: prefill runs per row on the row's own cache;
 every decoding row makes the same upstream call a lone request makes, on its own cache, one call per row per round
-(`GenericBatch.forward`). A Qwen3.5-family checkpoint whose attention computes in a dtype other than bf16 (an fp32 model, for
+(`GenericBatch._forward_rows`) or, where the model's blocks are row-exact, in lockstep (below). A Qwen3.5-family checkpoint whose attention computes in a dtype other than bf16 (an fp32 model, for
 example) takes this layer too: the packed layer's attention kernels (`tree_verify` tile, ragged) only compile for bf16, and an
 fp32 checkpoint failed with a Metal compile error. `Qwen35Hooks.wants_round_driver` logs "packed layer needs bf16 attention (<dtype>)"
 and records the `packed_layer_dtype` fallback (`GET /debug/kernel-fallbacks`, needs `YUNSHU_DEBUG_ROUTES=1`; no speculative
 decode on that model because the generic layer has no drafter). Batched stock kernels (projections at M=rows, attention over left padding) are not row-invariant, so batching
-them changed a row's output beside other rows; per-row calls keep solo == concurrent, greedy and seeded.
+them changed a row's output beside other rows; per-row calls keep solo == concurrent, greedy and seeded
+(`tests/unit/test_round_driver_generic.py`).
 
-- known gap: concurrent throughput of small generic families is below the old (non-identical) batched path
-  (Gemma-4 E2B 4-bit burst4 about 196 vs 268 tok/s, E4B bf16 about 50 vs 98; solo is unchanged). Batching decode rows through one
-  upstream forward is not row-invariant (the first difference is the projection at M=rows, then attention over left padding), and
-  MLX's own batch-axis call is bit-exact against the single-row kernel only for quantized layers, not dense bf16 (measured; the
-  coordination overhead then cost more than the shared launch saved). The fix direction is a row-invariant multi-row kernel
-  bitwise equal to MLX's M=1 gemv / qmv (so a lone row keeps the stock path).
+- row lockstep: each row runs as its own coroutine over its own cache; when every live row has reached the same eligible dense projection,
+  one multi-row GEMV reads the weight once for all of them (`kernels/row_lockstep.py`, repeating the one-row GEMV accumulation order per row, so a
+  row's bits equal its one-row call; a row alone takes the stock path, and quantized, biased or multi-position projections stay stock). Sparse MoE
+  blocks park the same way and run their own call once on the stacked rows (`kernels/moe_rows.py`), with a float32 router gate run per row. mRoPE
+  models (Qwen3-Omni, Qwen3-VL family, GLM-OCR) swap each row's rope state in around its step. Earlier per-row-only decode measured
+  below the old batched path on small families (Gemma-4 E2B 4-bit burst4 about 196 vs 268 tok/s, E4B bf16 about 50 vs 98) before the lockstep;
+  current concurrent numbers are in [Benchmarks](../BENCHMARKS.md).
 - prefill is the stock single-row recipe: chunks with `n_to_process`, then the last prompt token alone with `logits_to_keep=1`; the
   inputs are the runner's prompt features (`get_input_embeddings` of the prompt, or `prepare_media`'s), sequence-aligned kwargs cut
   with the span, so images, audio and video ride as they do upstream (mRoPE models keep their per-row state: `_rope_deltas`, `_position_ids`);
@@ -283,16 +308,17 @@ them changed a row's output beside other rows; per-row calls keep solo == concur
 - rows keep their own caches (no batch cache, no `extract`);
 - no drafter by default (the opt-in drafters are described below); a drafted row verifies its window with the row-invariant kernels in [Row-invariant decode windows](#row-invariant-decode-windows-on-the-generic-layer), and a row without a drafter decodes one token a round through its own processors, guide and sampler; APC, cancel,
   memory admission, telemetry and the next-turn store are the driver's and the runner's;
-- KV stays bf16 (`YUNSHU_KV_PRECISION` is the Qwen3.5 layer's option) and the prompt-tail replay is not kept;
+- KV is bf16 by default; `YUNSHU_KV_PRECISION=int8` stores int8 codes per row but hands the model's own attention bf16 (memory only), and the
+  prompt-tail replay is not kept (`REPLAY_SLOTS` is refused in the manifest);
 - hosts whose lane arithmetic self-test fails (older chips) and the paravirtual-Metal VM also run this layer (plain decode).
 
-## Phase B adapter (WIP, still opt-in)
+## DFlash rows and tool-call guides
 
-With a bounded-context DFlash2 drafter, the existing driver captures target layer taps during prefill, retains the drafter's trailing window, and keeps each row's target KV/GDN caches as lane transactions. Every decode step reserves each row's root and fairly splits a shared 32-node budget; the remainder rotates between rows. DFlash proposals share one batched drafter forward, while rings, RoPE positions and convolution sequences remain independent. CopyDrafter chains reuse the same budget. Target projections, MLP and the output head run over packed nodes; attention and GDN keep per-sequence state. Each row accepts using argmax or position-keyed Gumbel, then commits its own path through the existing tree replay.
+DFlash2 rows capture target layer taps during prefill, retain the drafter's trailing window, and keep each row's target KV / GDN caches as lane transactions. Every decode step reserves each row's root and fairly splits a shared 32-node budget (`allocate.fair_nodes`); the remainder rotates between rows. DFlash proposals share one batched drafter forward, while rings, RoPE positions and convolution sequences stay independent, and prompt-copy chains reuse the same budget. Target projections, MLP and the output head run over packed nodes; attention and GDN keep per-sequence state. Each row accepts using argmax or position-keyed Gumbel, then commits its own path through the tree replay. DFlash target APC checkpoints share the driver's target-only layout; proposal rings are rebuilt from the available suffix after a cache hit.
 
-Invariant tool-call guides draft in free text, cut a round at grammar entry, and use masked one-token steps in a constrained body. Logprob reporting uses float32 readout. Other processors, media and int8 KV keep the driver's existing handling for them. Flash-Next native MTP admission is unfinished: `arch/qwen4/native_chain.py::native_chain_forward` (the third plan of `flashnext.chain_forward`) packs HC, target projections, router and routed/shared experts, with native per-row QSA/GDN/PLE transactions. Its small-array parity checks include QSA boundaries, PLE history and partial commit/abort; these are not a real-checkpoint or serving verdict. DFlash target APC checkpoints share the driver's target-only layout; proposal rings are reconstructed from the available suffix after a cache hit. The experiment remains off by default. No 27B speed or merge verdict is claimed here.
+Invariant tool-call guides draft in free text, cut a round at grammar entry, and use masked one-token steps in a constrained body. Logprob reporting uses float32 readout. Other processors, media and int8 KV keep the driver's existing handling for them. Flash-Next DFlash rows are described in the Flash-Next section (`arch/qwen4/flashnext_dflash.py`).
 
-Verification: `scripts/research/phaseb_conc.py` in identity mode (4K/32K matched solo, burst2/4, stagger, greedy/seeded, spec on/off) and speed mode (three interleaved quiet repetitions, also agent defaults), one gpuq job per cell ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)). Standard long, APC and serve-27b gates remain required.
+Verification: `scripts/research/phaseb_conc.py` runs an identity mode (4K/32K matched solo, burst2/4, stagger, greedy/seeded, spec on/off) and a speed mode (three interleaved quiet repetitions, also agent defaults), one gpuq job per cell ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)); the ship decision for a change is the quality gate.
 
 `YUNSHU_JUMP_FORWARD=1` batches a guide's singleton token continuation into one
 target window on packed Qwen3.5, Flash-Next and generic rows. Planning restores
@@ -306,8 +332,8 @@ rows and processors without a window contract retain single-token decoding.
 JSON-schema family workload with three interleaved option-off/option-on pairs,
 requiring output digest/token-count equality and schema validation. A second
 long-literal schema requires forced-window engagement; the ordinary schema may
-have no singleton runs. It reports client decode tok/s; it is separate from the unconstrained
-`identity` suite and the GPU bit-equality tests.
+have no singleton runs. It reports client decode tok/s and is separate from the unconstrained
+speculation checks.
 
 ## Text-only models (the default text path)
 
@@ -340,22 +366,21 @@ rounds of head and DFlash rows use), the driver feeds `[pending, *drafts]` as on
 top-1 equals the draft (`round_driver/ngram.py`). Rejected positions are cut by `cache.trim` or a cache
 transaction (below); a row that keeps missing backs off for up to 8 steps.
 
-Guarantee (the old text path's): every kept token is the model's own top-1 over that T>1 window. It is
-not bitwise equal to one-token decode on stock kernels, which is why it is a documented opt-in and its
-reply checkpoints use their own APC namespace. Scope: greedy rows without guide, thinking budget,
+Guarantee (the old text path's): every kept token is the model's own top-1 over that T>1 window. On stock kernels a T>1 window is not
+bitwise equal to one-token decode; the row-invariant window kernels below close that for the families measured, and the drafter stays a
+documented opt-in whose reply checkpoints use their own APC namespace. Scope: greedy rows without guide, thinking budget,
 logprobs or prompt logprobs; windowable processors only. A rejected tail is cut by `cache.trim` for plain
 KV, and by an mlx-vlm `start_speculative_cache` transaction for caches `trim` cannot cut: a sliding window
 that has wrapped (the kept positions are replayed on the unwrapped snapshot), pooled / compressed KV and
 recurrent state (`generic.rolls_back`), so DeepSeek-V4 and GLM-5.3 caches roll back too. The model-free
 n-gram drafter still drafts one decoding row at a time; a drafter with per-row state (`lone_only` False,
 the DSpark head below) drafts on every row of a round. Packed Qwen3.5 and Flash-Next rows never take this
-drafter: their windows are batch-invariant verifies (MTP, DFlash copy drafts), so spec on equals spec off
-there and a `spec_decode` request changes nothing.
+drafter: their windows are row-invariant verifies (MTP, DFlash copy drafts), where the unit tests assert spec on equals spec off,
+so a `spec_decode` request changes nothing there.
 
 `scripts/research/probe_ngram.py --src CAND --model <generic model> --expect engaged` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)) runs spec off against on on the
 candidate tree (repetitive 1.5K and 32K-token prompts, one prose prompt), requiring engagement on the
-repetitive cases and reporting decode tok/s and whether the text was exactly equal; the old `yv` `ngram-plain` suite
-(drafter off, arms identical on packed layers) has no entry in the probe table.
+repetitive cases and reporting decode tok/s and whether the text was exactly equal.
 
 ## Draft LM and Gemma-4 assistant on the generic layer
 
@@ -400,12 +425,12 @@ Measured, teacher-forced, window logits against one-token decode logits, bitwise
 - on M3: Gemma-4 E2B 0/48 to 48/48, Qwen2.5-7B 0/48 to 48/48, and a tiny random-weight Nemotron-H-style model 0/48 to 48/48 (the real Nemotron checkpoint is pending);
 - DeepSeek-V4-Flash, code prompts: 0/96 to 96/96 with `hc_rows`.
 
-These are identity measurements. No speed change is claimed for these kernels, and other generic families are not measured here.
+These are teacher-forced logit comparisons, not a quality-gate verdict. No speed change is claimed for these kernels, and other generic families are not measured here. The unit tests (`test_window_rows.py`, `test_hc_rows.py`, `test_window_ssm.py`) assert the same equality on tiny models.
 
 ## Checkpoint MTP head on the generic layer (GLM-5.3)
 
 GLM-5.3 checkpoints with `num_nextn_predict_layers=1` ship one MTP layer (`mtp.0.*`), which the stock loader drops. With `YUNSHU_GENERIC_HEAD=request` (or `default` for every greedy row) the generic layer loads that head (`round_driver/mtp_head.py`) into the upstream mlx-vlm drafter the family declares (`Traits.mtp_head` in `arch/generic/__init__.py`: the `glm5_next_mtp` package and its tensor renames; the engine itself names no family). A checkpoint that has `mtp.*` tensors and no declared drafter raises; it never runs without the head.
 
-Per row the drafter keeps its own cache over the target's last normed hidden (the `LAST_HIDDEN` tap, captured with `return_hidden`). It catches up on committed positions and drafts by chaining one-token steps. `YUNSHU_MTP_BLOCK_SIZE` sets the window length including the pending token; the default is 2 drafts, at most 4. The chained positions are rolled back after the proposal (by `trim`, or by a cache transaction for a sub-cache that cannot trim). The target verifies every draft, so a draft changes how many tokens a window can commit, not which tokens are output.
+Per row the drafter keeps its own cache over the target's last normed hidden (the `LAST_HIDDEN` tap, captured with `return_hidden`). It catches up on committed positions and drafts by chaining one-token steps. `YUNSHU_MTP_BLOCK_SIZE` sets the window length including the pending token; the default is 2 drafts, at most 4. The chained positions are rolled back after the proposal (by `trim`, or by a cache transaction for a sub-cache that cannot trim). The target verifies every draft, so a draft changes how many tokens a window can commit; the target's verify decides which tokens are kept.
 
-The head's resident bytes must fit under the memory reserve; if they do not, the load raises and names `YUNSHU_GENERIC_HEAD=off`, which is why the head is memory-blocked on 128 GB machines. The setting is off by default, and this guide records no identity or speed measurement for the GLM head.
+The head's resident bytes must fit under the memory reserve; if they do not, the load raises and names `YUNSHU_GENERIC_HEAD=off`, which is why the head is memory-blocked on 128 GB machines. The setting is off by default, and this guide records no quality or speed measurement for the GLM head.

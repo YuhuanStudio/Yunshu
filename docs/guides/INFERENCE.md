@@ -4,20 +4,30 @@
 > Console docs: the maintained, translated version of this page is `/docs/internals/speculative-decoding` (source `frontend/docs/internals/speculative-decoding.mdx`). This file stays as the repository-side reference read by tooling.
 What the engine does between the API and the GPU, and the settings that control it. Every
 `YUNSHU_*` setting below is listed with its default in [Configuration](../CONFIGURATION.md); run
-`yunshu config` to see the effective values. No performance number is given here: measured results
-are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md).
+`yunshu config` to see the effective values. Measured results are in [Benchmarks](../BENCHMARKS.md) and
+[PERF_TREND](../reports/PERF_TREND.md); the few figures below name where they were measured.
+
+Exactness wording: a change ships when `yunshu-verify quality` passes (per-token KLD, regret and top-1 against an fp32
+reference, paired with the base; see the [Quality gate](VERIFICATION.md#quality-gate-yunshu-verify-quality)), not on bit identity. Where this page says two runs
+are "equal" or "token-identical", a unit test on a tiny model asserts it (named where it is stated); on real checkpoints
+the claim is the quality gate's. Row-invariant kernels (each row's arithmetic does not depend on the other rows) are
+kept where they cost nothing.
 
 ## Which path serves a model
 
 | Model | Path | Speculation | Prefix cache |
 |---|---|---|---|
-| Qwen3.5 / 3.6 / 3.8 family (mlx-vlm) | Round driver, packed Qwen3.5 layer | DFlash2, MTP, prompt-copy (Flash-Next: MTP and DFlash rows) | exact hybrid checkpoints (APC) |
+| Qwen3.5 / 3.6 / 3.8 family (mlx-vlm) | Round driver, packed Qwen3.5 layer | DFlash2, MTP, prompt-copy | exact hybrid checkpoints (APC) |
+| Qwen4 (Flash-Next, `qwen4_moe`) | Round driver, packed Flash-Next layer | MTP head, DFlash2, prompt-copy | exact checkpoints (APC), including the QSA indexer keys and block summaries |
 | Other mlx-vlm models | round driver, generic layer | opt-in only (`spec_decode`: n-gram, draft LM, Gemma 4 assistant, DeepSeek-V4 DSpark head) | APC where the cache layout allows it (including checkpoint-specific exact-window support; see model support) |
 | Text-only mlx-lm models | round driver, dense or generic layer | n-gram, Gemma 4 assistant, external draft (`YUNSHU_DRAFT_MODEL`) | APC (exact hybrid checkpoints) |
 
-`/v1/models` reports what the loaded model supports.
+`/v1/models` reports what the loaded model supports. What each architecture supports is declared as data in its
+package under `python/yunshu_engine/arch/<family>/` (a manifest of features, each supported or refused with a reason;
+schema in `arch/manifest.py`), and the optimized kernels and layers are shared blocks (`python/yunshu_engine/blocks/`)
+that every family binds by structure; see [Architectures](../ARCHITECTURES.md).
 
-## Lossless speculative decoding
+## Speculative decoding
 
 - **DFlash2** block drafter: used automatically when a drafter matching the model is installed.
   The round driver builds the draft tree for every DFlash row itself; `YUNSHU_SPEC_TREE` (`auto` by default) only decides whether the fast-tree verify kernels are pre-compiled at load.
@@ -27,17 +37,23 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
   (`YUNSHU_SPEC_COPY_ROWS`, default 32 verify rows; `0` disables). One shared block serves every layer kind:
   Qwen3.5-family MTP rows (a window of at most 7 copied tokens) and DFlash rows, Flash-Next MTP and DFlash rows
   (at most 7 tokens, the width its chain verify is certified for), and the n-gram rows of the dense and generic
-  layers when speculation is on. A copied run replaces the model's draft for that round; the target's exact verify
-  judges every token, so the output is the plain one.
-- **Batch-invariant kernels** make verification arithmetic identical to ordinary decode, so greedy
-  output with speculation on is token-identical to speculation off.
+  layers when speculation is on. A copied run replaces the model's draft for that round; the target's verify
+  judges every token.
+- **Row-invariant verify kernels** give a verify window the arithmetic of one-token decode. Unit tests on tiny models
+  assert greedy speculation on equal to off (`tests/unit/test_round_driver.py`, `test_round_driver_flashnext.py`,
+  `test_round_driver_ngram.py`); on checkpoints the judge is the quality gate.
+- **Sampled rows** draw with a keyed sampler (seed, generation index): the token at index `g` is a function of the row's
+  logits, seed and `g`, so a draft is kept exactly when serial sampling would have drawn it
+  (`tests/unit/test_keyed_sampling.py`). Each request carries its own sampler, stop-string holdback and reasoning parser.
+- **Lone-row depth** (Flash-Next / Qwen4): a layer may declare a wider window for a single row (3 drafts there); the
+  allocator still sets the depth from measured acceptance and step cost ([Round driver](ROUND_DRIVER.md#drafting-the-mtp-head-for-every-greedy-or-keyed-sampled-row-cost-aware-depth)).
 - Override with `YUNSHU_DRAFT=mtp|dmtp|off|<drafter path>`.
 - **`YUNSHU_DRAFT=dmtp`** (Flash-Next, needs the MTP head and a matching DFlash2 drafter): the DFlash lane's other step is the
   head's MTP round instead of a plain step. Each step runs whichever of the two has the higher measured tokens per millisecond
   (decayed sums over recent rounds, a short burst of the other mode every so often, no tables), so a text where the drafter lands
   long blocks keeps the DFlash win and a text where it does not falls back to the MTP head, not to plain decode. The head's cache
   catches up on the positions the DFlash rounds committed (their next tokens and hyper-connection states are kept until an MTP round
-  needs them), the drafter's ring on the MTP rounds' (as for plain steps). Output is token-identical to spec off. This is a
+  needs them), the drafter's ring on the MTP rounds' (as for plain steps). The target's verify decides every token. This is a
   training-free combination; the paper "DMTP: A Better First Token for Block Drafting via MTP" (arXiv 2611.37561) trains an adapter and
   fine-tunes the drafter on the MTP token, which is not done here. `yunshu tune spec` measures it beside the other modes.
 - Text models: `YUNSHU_NGRAM_DEFAULT=1` enables n-gram speculation on greedy requests
@@ -74,17 +90,28 @@ The console Cache page and `GET /v1/yunshu/cache` show entries, tiers, hits and 
 details: [KV cache matrix](KV_CACHE_MATRIX.md). Responses report cached tokens in `usage`.
 WARM int8/int4 encodings and KV precision are lossy and off by default.
 
+Which models get a prefix cache is decided by their caches, not by name: a family is admitted when every cache
+component snapshots and restores (`apc_manager.prefix_cache_refusal`). Sliding-window, compressed-pooling and composite
+caches qualify, so Gemma 4 and DeepSeek-V4-Flash have one; a cache class that does not clone refuses the model at load.
+The RAM tier is sized memory-first: unset `YUNSHU_APC_MEMORY_GB` is half of the memory left after weights and an
+OS / activation reserve, at most a quarter of the machine and 1 GiB (0 = off when under 1 GiB would be left), with the SSD
+tier below it. A checkpoint is stored in RAM only when the conversation's next turn still fits next to it (the measured
+KV and prefill workspace; `YUNSHU_APC_RESERVE_GB` overrides). On GLM-5.3 oQ2e this keeps the cache on a 128 GB machine:
+32K follow-up TTFT 80.3 -> 2.9 s ([CHANGELOG](../../CHANGELOG.md) 0.1.8).
+
 A request whose prompt is exactly a prompt the cache already holds to its end (a client re-sending the same
 request, an agent retry) skips the last prefill position too: the cache keeps that prompt end's logits and
-recurrent state and hands them out (prompt-end replay). The reply is the same as a cold run's. Measured on
+recurrent state and hands them out (prompt-end replay; `tests/unit/test_round_driver_apc.py` asserts the replayed
+run equals the cold one). Measured on
 Qwen3.8-27B oQ4e-mtp + DFlash2: warm TTFT 1K 0.093 -> 0.011 s, 32K 0.166 -> 0.044 s, 128K 0.570 -> 0.275 s
 (at 128K the remaining time is the cache restore). The stored entries are dropped by the idle memory trim.
 
 ## Structured output and constrained decoding
 
 `response_format` (`json_object`, strict `json_schema`), `regex`, `choice` and Lark `grammar` are
-enforced while decoding, including tool-call arguments. By default an in-house allowlist sampler is
-used, with llguidance for schemas outside its subset. Option: `YUNSHU_JUMP_FORWARD=1` (emit grammar-forced tokens without a
+enforced while decoding, including tool-call arguments. JSON-schema and `json_object` masks come from llguidance by default
+(`YUNSHU_JSON_SCHEMA_ENGINE=inhouse` selects the Python state machine; a schema llguidance cannot compile falls back to it
+when it supports the schema); regex and choice use the in-house engine and CFG grammars need llguidance. Option: `YUNSHU_JUMP_FORWARD=1` (emit grammar-forced tokens without a
 forward pass). Unsupported constructs are an error,
 not silently ignored. Responses report `x_yunshu.structured_output` (`requested`, `enforced`, engine).
 Limit: enforcement guarantees the grammar, not that a `max_tokens` cut-off output is complete.
@@ -117,7 +144,7 @@ default. Qwen3.8-27B: thinking 1.0 / 0.95 / 20 / presence 0, non-thinking 0.7 / 
 |---|---|
 | `YUNSHU_KV_PRECISION=int8` | int8 KV for decode rows (packed Qwen3.5 layer, dense text layer; generic layer: memory only); Flash-Next refuses at load; smaller memory and bandwidth, small attention error |
 | `YUNSHU_YARN_FACTOR=4` | Qwen3.5-family context extension by YaRN (262144 -> 1048576 window on Qwen3.8-27B): declares `rope_parameters` type `yarn` at load, so every rotary module scales and the fused MRoPE prologue is off (counted as `attn_prologue_scaled_rope`); every request runs the YaRN arithmetic, so short-text quality can drop slightly; a checkpoint that already declares scaling is refused; the APC namespace changes with the factor |
-| `YUNSHU_KV_PRECISION=auto\|q2\|q3\|q4` | KV quantization (auto: 8-bit past ~2 GiB; q2-q4: that many bits) for text-only models on the round driver; VLM rows carry bf16 or int8 |
+| `YUNSHU_KV_PRECISION=auto\|q2\|q3\|q4` | KV quantization (auto: 8-bit past ~2 GiB; q2-q4: that many bits) for text-only models on the round driver; VLM rows carry bf16 or int8; 2/3/4-bit is refused at load for `qwen2` (a measured KLD / top-1 loss is in the error) |
 | `YUNSHU_APC_WARM=int8\|int4` | compressed WARM prefix tier (`lossless` is exact) |
 | `YUNSHU_QUANT_MODE` | quantize weights at load (mxfp4, nvfp4, mxfp8, affine) |
 
@@ -138,7 +165,9 @@ On the qualified Qwen3.8-27B / M5 Max / MLX 0.32.3-or-newer path (0.1.6 default)
 family for every piece length: NAX GEMM padded to 64 rows, BQ32 attention for any query length,
 the GDN recurrence per piece (`YUNSHU_PREFILL_GDN`: `step`, mlx-vlm's per-token kernel, is the default; `chunked` pads to 64 with identity updates). Prompt pieces and APC checkpoints are cut at
 absolute 64-token boundaries (a new APC arithmetic namespace, so 0.1.5 checkpoints are not reused).
-Cold, cached and rehearsed prefixes therefore yield the same tokens. Cold outputs may differ from
+On the Qwen3.5 packed layer and on Flash-Next (NAX devices only; stock prefill without NAX) cold, cached and rehearsed
+prefixes therefore yield the same tokens; the generic layer does not install it, so its checkpoints sit on the 2048-token
+grid and a hit equals a cold run at those cuts. Cold outputs may differ from
 0.1.5 within the accuracy gate (n=240: 132 vs 131 correct). Related settings:
 `YUNSHU_PREFILL_MATMUL`, `YUNSHU_PREFILL_GDN`, `YUNSHU_PREFILL_ATTENTION`.
 
@@ -147,17 +176,19 @@ Idle keep-warm: after a request the engine holds the wired-memory limit with a 1
 it Metal stops keeping the 27B weights resident after about 2 s and the next request re-pins them
 (~200 ms). SSD restore reads checkpoints with MLX's native safetensors reader.
 
-Deployment sizing (27B, 60-minute soak, 766 requests, 0 errors, peak 38.8 GiB, 0 pageouts): keep
-the defaults on 128 GB hosts. On tight hosts set `YUNSHU_APC_MEMORY_GB=4` and
-`YUNSHU_PREFILL_BUFFER_CACHE_GB=1` (peak 37.2 -> 31.5 GiB). `YUNSHU_MAX_MEMORY_GB` is only needed
-for multi-model hosts.
+Deployment sizing: the defaults keep the APC RAM tier and the prefill freed-buffer cache at most 1 GiB each (memory
+first; larger checkpoints go to the SSD tier), so no tuning is needed on a 128 GB host. The 27B soak figures here were measured
+with the earlier, larger defaults (60 minutes, 766 requests, 0 errors, peak 38.8 GiB, 0 pageouts; setting the APC RAM tier
+to 4 GiB and the buffer cache to 1 GiB then took the peak from 37.2 to 31.5 GiB). `YUNSHU_MAX_MEMORY_GB` is only needed for multi-model hosts.
 
 ## Next-turn rehearsal
 
 Since 0.1.7, `YUNSHU_NEXT_TURN_PREFILL=decode` is the default for VLM chats: the cache the reply was
 decoded into is stored when the reply ends, so a follow-up that repeats the conversation prefills only its
 new message. The reused reply KV comes from decode kernels, so a follow-up may differ numerically from a cold
-re-prefill; `exact` gives the bit-identical re-prefill (slower follow-up TTFT).
+re-prefill; `exact` re-prefills the reply so a hit equals a cold run (slower follow-up TTFT). In 0.1.8 a follow-up resumes the
+previous reply's cache in place instead of copying it back, and an exact retry of a turn hits that turn's starting point
+(Qwen3.8-27B, 32K: follow-up TTFT 0.192 -> 0.14 s, retry 2.95 -> 0.05 s; [CHANGELOG](../../CHANGELOG.md)).
 `stride` (the 0.1.5 and 0.1.6 default) is the rehearsal mode: after a reply, idle work prefills full canonical
 atoms of the assistant reply and stores APC checkpoints; the next request still computes the remainder and its new suffix.
 Stride rehearsal skips boundaries at or before the completed prompt checkpoint: a short

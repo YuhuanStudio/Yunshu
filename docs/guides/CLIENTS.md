@@ -167,6 +167,12 @@ print(r["message"]["content"])
 The Ollama command line reads `OLLAMA_HOST=http://127.0.0.1:8000`. Routes, limits and the `curl` form are in
 [GEMINI_OLLAMA.md](GEMINI_OLLAMA.md#ollama-api); Gemini clients are on the same page.
 
+## Gemini clients
+
+Yunshu answers the Gemini API under `/v1beta` (`generateContent`, `streamGenerateContent`, `countTokens`, model listing)
+with the server root as base URL. For the google-genai SDK use `http_options={"base_url": "http://127.0.0.1:8000", "api_version": "v1beta"}`;
+Gemini CLI reads `GOOGLE_GEMINI_BASE_URL`. Examples and limits are in [GEMINI_OLLAMA.md](GEMINI_OLLAMA.md#gemini-api).
+
 ## Open WebUI
 
 Settings → Connections → OpenAI API: URL `http://host.docker.internal:8000/v1` when Open WebUI runs

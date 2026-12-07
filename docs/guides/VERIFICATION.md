@@ -57,6 +57,9 @@ scripts/dev/yunshu-verify ab-reprioritize RUN PRIORITY   # move the run's queued
 scripts/dev/yunshu-verify ab-orphans [--resume NAME]   # runs whose orchestrator died with no verdict; --resume relaunches one from its resume.json
 scripts/dev/yunshu-verify blocks [--model ID] [--tree REF] [--priority 3] [--check | --write] [--commit HEX]   # per-block performance contracts (see Per-block contracts)
 
+# the quality gate (replaces bit identity as the ship gate; see Quality gate)
+scripts/dev/yunshu-verify quality MODEL_DIR --base REF --cand REF [--no-wait | --calibrate | --controls]   # PASS 0 / FAIL 1 / INCONCLUSIVE 2 / pending 3
+
 # other gates and probes
 scripts/dev/yunshu-verify preflight --base REF --cand REF   # CPU only: changed python/ modules with no unit test (runs nothing)
 scripts/dev/yunshu-verify gate [--fresh] [--stages LIST] [--priority 0] [--ref REF]   # release gate through gpuq, one job per stage
@@ -93,6 +96,14 @@ has run to its `complete` record; its verdict is the ingester's, read from the e
 verdict's code (see [A/B runs](#ab-runs)). `probe` exits 0 for PASS, 1 for FAIL and 2 for INFRA. `preflight` exits 1 when
 a changed module has no test and is not allowed by the allowlist. `coverage` exits 1 on any problem. Usage and tool errors
 exit 2.
+
+## Verification tiers
+
+A cell's `cost` field (`python/yunshu_verify/spec.py`) names the cheapest tier that can catch its bug: **T0** a CPU proof, in process, no model
+(`cost = 0`); **T1** a tiny architecture checkpoint, a few layers built from the family's own config, run on the CPU or the helper Mac
+(`cost = 1`); **T2** the real model on the GPU through gpuq (`cost = 2`, the default for any cell that needs a server). Run the cheapest tier
+that can see the bug first; only a T2 result is a statement about a real checkpoint. The ship decision for a change that can move output
+is the quality gate below; the refequiv gate (below) covers refactors that claim an identical dispatch trace.
 
 ## Item ids and statuses
 

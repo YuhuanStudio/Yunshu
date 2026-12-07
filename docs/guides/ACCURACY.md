@@ -6,6 +6,8 @@ How Yunshu shows that its serving path computes what stock MLX / mlx-vlm compute
 the same checkpoint. A 300-question MMLU-Pro run carries about +-13 questions of 95%
 noise, so it cannot see small numeric drift. Three tiers, cheapest and most sensitive first.
 
+> **Ship gate (since 2026-12-05):** bit identity is no longer a gate. A change ships only when `yunshu-verify quality <model> --base <ref> --cand <ref>` is PASS: per-token KLD, regret and top-1 against one fp32 reference, paired with the base and judged against the envelope of arithmetic-only variants of the base, on every serving path (see [Quality gate](VERIFICATION.md#quality-gate-yunshu-verify-quality)). The tiers below are the older stock-reference harness, kept as measurement tools; where this page says "hard gate" or "bit-identical", it records what that harness required when it was written, not the current ship rule.
+
 | Tier | What it compares | Sensitivity | Cost | Status |
 |---|---|---|---|---|
 | 1 | next-token distributions on fixed text (teacher forcing) | about 1e-4 nats of KLD | about 10 min per condition | implemented, `scripts/research/accuracy/kld.py` |
@@ -64,7 +66,7 @@ Tier 1 pass criteria (decode / prefill), each slice of type and position:
 * median <= 2x floor median, p99 <= 2x floor p99 (3e-2);
 * top-1 agreement >= 98.4%;
 * |perplexity change| <= 0.5%;
-* hard gates: Yunshu prefill and `dec6` vs `dec1` are bit-identical (KLD exactly 0, spec
+* harness hard gates (historical, superseded by the quality gate): Yunshu prefill and `dec6` vs `dec1` bit-identical (KLD exactly 0, spec
   on == spec off through the verify kernels).
 
 Scale check: the 4-bit vs 8-bit checkpoint (a real quantization gap) sits at mean KLD 0.089
@@ -73,7 +75,7 @@ gate resolves it easily.
 
 Tier 2 pass criteria:
 
-* spec on == spec off, 50/50 identical (hard gate);
+* spec on == spec off, 50/50 identical (harness hard gate, historical; the quality gate does not require it);
 * exact match against the reference and median first divergence must not fall below the
   recorded baseline for the same checkpoint (the stock chunk-1024 floor is 43/50 identical,
   median first divergence 23; a batched stock decode floor still has to be measured, see
@@ -179,13 +181,12 @@ catch failures that distribution metrics miss (format, tool calls, long-context 
 
 ## Release gate use
 
-* Every change to a kernel, cache layout or scheduler runs Tier 1 (about 40 min for all
-  parts) and Tier 2 on Qwen3.8-27B; a failed criterion blocks the merge. The reference
+* Every change to a kernel, cache layout or scheduler runs `yunshu-verify quality` (three capture jobs per arm, each under 20 minutes; the reference and base are cached per checkpoint and corpus); a FAIL or INCONCLUSIVE blocks the merge. Tier 1 and Tier 2 remain available for investigation on Qwen3.8-27B. The reference
   files are stored once per checkpoint and corpus version and reused, so a Tier 1 check
   costs only the candidate side.
 * Tier 3 runs before each release and after any lossy option changes. Lossy options (int8
-  KV, weight quantization) are judged against their own published gap, not against the
-  lossless limits.
+  KV, weight quantization, `YUNSHU_YARN_FACTOR`) are user settings with a lossless default and are judged against their own published gap, not against the
+  quality gate's neutral envelope.
 * A checkpoint change rebuilds the reference (`kld.py run --config stock` without `--ref`).
 * Commands: `kld.py corpus`, `kld.py run --config stock|serve --part ...`, `kld.py report`,
   `greedy_div.py build|run|compare`.

@@ -30,9 +30,41 @@ Changes on main after 0.1.8; not part of a published package yet.
 
 ## [0.1.8] - 2026-12-07
 
-Collects the `0.1.8.devN` pre-releases made on main after 0.1.7.
+Collects the `0.1.8.devN` pre-releases made on main after 0.1.7: 1717 commits (1526 non-merge) touching 4908 files, among
+them 943 files under `python/` (about +166k / -99k lines) and a unit-test tree that grew from 1322 to 2137 files.
+
+**Scope of this release.** On the surface this is a model-support release (Qwen4 on day one). Underneath it carries
+changes of the size a minor version normally carries: every served request now runs on one serving path, the
+per-family code moved into declared architecture packages built from shared blocks, and the ship gate changed from bit
+identity to a measured quality gate. Not all of it is finished, and the Qwen4 numbers below say where it is still behind
+oMLX. The version stays 0.1.8; a formal 0.2.0 follows when the remaining work in "Known gaps and next version" lands.
+The sections below group the release by area; the later `Added` / `Changed` / `Fixed` sections keep the full item list.
 
 ### Highlights
+
+- **One serving path.** Every model (mlx-vlm and text-only mlx-lm) is a set of rows on the round driver. The
+  single-request text engine, `BatchedEngine`, the stock BatchGenerator runner, the single-request speculative lane and the
+  EngineCore loop are deleted. Concurrent rows share a decode batch with per-row sampling, APC prefix cache, speculation
+  and media input; the generic layer runs each row on the model's own upstream forward, so a request's output does not
+  depend on its neighbours (`docs/guides/ROUND_DRIVER.md`).
+- **Declared architecture packages and shared blocks.** `python/yunshu_engine/arch/` holds one package per family
+  (Qwen3.5, Qwen4 / Flash-Next, dense, Gemma, GLM, DeepSeek, Cohere, Inkling-2, InternVL, generic). Each declares its
+  feature manifest, checkpoint aliases, cache slots, tool formats, drafters and traits as data; shared kernels and
+  attention / MLP / GDN / KV pieces live in `python/yunshu_engine/blocks/`. `docs/ARCHITECTURES.md` is generated from the
+  manifests, and CI checks that manifest and load hooks agree, that a shared block serves two or more families, and that
+  kernel and block code carries no family-name branches.
+- **A quality gate instead of bit identity (user decision 2026-12-05).** A change ships when
+  `yunshu-verify quality` is PASS: per-token KLD, regret and top-1 against an fp32 reference, paired against the base with a
+  block bootstrap on every serving path, judged against the envelope of arithmetic-only variants of the base.
+  Row-invariant kernels stay where they cost nothing; bit identity is no longer a ship gate
+  (`docs/guides/VERIFICATION.md`).
+- **Qwen4-35B-A3B on day one, first-class.** The official `qwen4_moe` checkpoint (Flash-Next architecture) is served
+  with APC, MTP and DFlash2 speculation, 1M-token conversations and the oMLX / Splash comparison below.
+- **More families on the same path.** GLM-5.3 and GLM-5.3-Flash, DeepSeek-V4-Flash (prefix cache, measured memory
+  admission, optional DSpark head), Gemma 4 (row lockstep, assistant drafter, tool grammar), Qwen3.5-35B MoE native MTP,
+  and MoE expert streaming from SSD.
+- **A verification system.** `yunshu-verify` replaces the old `yv` tool: one manifest, one result store, A/B runs in
+  separate commit trees, tiny-checkpoint tiers that run on a second Mac, release gate and nightly runs.
 
 - Qwen4-35B-A3B (the official `qwen4_moe` checkpoint, oQ4e) is served first-class, including 1M-token conversations
   with a cached turn in about 2.5 s. Since 0.1.7 the Qwen4 path gained: a two-segment QSA KV cache (frozen prefix + a
@@ -50,13 +82,13 @@ Collects the `0.1.8.devN` pre-releases made on main after 0.1.7.
   (Qwen3.8-27B, 32K: follow-up TTFT 0.192 → 0.14 s), and an exact retry of a turn hits that turn's
   starting point (2.95 → 0.05 s). Output is bit-identical to a cold run; peak memory +0.35 GiB.
 - Dependencies move to the mlx dev pin (0.32.5.dev0 floor), mlx-vlm 0.8.1, mlx-audio 0.6.8 and transformers 5.24.1, with in-house
-  fixes for two upstream changes (below). Speculation on and off stay token-identical.
+  fixes for two upstream changes (below). Speculation on versus off was token-identical on the release verification cells; the ship gate is the quality gate (above).
 - Gemma and other non-Qwen models on the round driver decode each concurrent row on its own, so a
   concurrent request returns exactly what it would return alone.
 - GLM-5.3 oQ2e (97.7 GiB loaded, 128 GB machine) keeps its prefix cache: a checkpoint is stored whenever the
   conversation's next turn still fits (measured prefill workspace), instead of a fixed ~10.75 GiB reserve that
   skipped every store. 32K follow-up TTFT 80.3 -> 2.9 s, 8K 19.3 -> 2.4 s; output identical to cold, peak 106.7 GiB
-  of 107.5. `YUNSHU_VLM_APC_RESERVE_GB` overrides. GLM-5.3-Flash (oQ2e) loads and serves 32K on a 128 GB Mac:
+  of 107.5. `YUNSHU_APC_RESERVE_GB` overrides. GLM-5.3-Flash (oQ2e) loads and serves 32K on a 128 GB Mac:
   checkpoint layout differences are declared as data on the architecture package; the expanded MLA keys / values
   used only during prefill are released when the prompt ends (8K peak 109.1 -> 104.0 GiB); admission measures the
   real cache and prefill workspace per token and refuses a request that would not fit (64K) instead of swapping.
@@ -101,6 +133,106 @@ Outside single-digit percent of oMLX (not yet there): decode after an 8K prompt 
 peak memory (9.6 % higher at 1K, 9.9 % higher at 32K). Ahead of oMLX: warm TTFT (about 3x) and decode after 128K. Against
 Splash, which decodes with DFlash2 speculation on in every row, Yunshu is behind on decode in all cells, and Splash's warm
 TTFT and peak memory are lower too. These gaps go to the next version.
+
+### Architecture and modularization
+
+- **Round driver as the only path.** Text-only checkpoints moved onto it (dense or generic layer); the old text fast
+  path and the modules only it used were deleted (see Removed). Plain decode rows pipeline across steps on every layer and
+  for any number of rows. One accept rule and one window commit (`blocks/speculative.accept`, `commit_rows`) serve the
+  dense, generic, decode and Flash-Next batches; one per-row log-softmax (`blocks.head.row_logprobs`) serves the driver and
+  constrained speculation.
+- **Architecture packages (`python/yunshu_engine/arch/`).** A package declares a feature manifest (each unsupported entry
+  carries its reason), the shared blocks it uses, the model types it serves, regex checkpoint-alias rules applied by one
+  generic applier, prefill-only cache slots, traits, tool-format shapes and drafter loaders. Qwen3.5 code (DFlash, MTP, tree
+  verify, packed forward) moved to `arch/qwen35`; GLM-OCR, DeepSeek-OCR, InternVL and Cohere preprocessors to their own
+  packages; the DSpark head to `arch/deepseek/dspark.py` and the Gemma 4 assistant to `arch/gemma/assistant.py`.
+  `docs/ARCHITECTURES.md` is generated from these declarations (`scripts/gen_arch_docs.py`).
+- **Shared blocks (`python/yunshu_engine/blocks/`).** Attention (plain, QK-norm, windowed, MLA, chained draft), MLP
+  (dense, routed, fused experts), GDN window and split, KV (plain, compressed, indexed), head, linear (`LaneLinear`),
+  rewind and window store. A family binds a block through a declared plan instead of branching on its own name; a shared
+  block must be used by two or more families.
+- **Per-model patches.** Process-global class patches became per-model where an instance owns the module (for example
+  `hc_rows` on the loaded model's hyper-connection modules); a `PatchSet` records and restores load-time patches. Engines
+  and model management are owned by an `EngineRegistry` built in `create_app` (`app.state.registry`).
+- **Row lockstep on the generic layer.** Gemma 4 decodes concurrent rows in lockstep (decode-only, 4 concurrent
+  66.0 → 126.5 tok/s, 8 concurrent 53.0 → 172.8 tok/s); mRoPE models (Qwen3-Omni, Qwen3-VL family, GLM-OCR) decode
+  concurrent rows in lockstep with per-row mRoPE state.
+- **Fused routed-expert kernels** are the default on the generic serving plan (bit-equal to SwitchGLU on 2 to 8 bit);
+  GLM-5.3 / DeepSeek-V4 2-bit streamed experts and Inkling-2-Mini's soft-capped activation are declared exclusions.
+- **Structure checks in CI.** A shared-kernel inventory with a shrink-only budget, a family-branch guard, a per-path
+  optimization matrix (`python/yunshu_engine/path_matrix.json`: every optimization is engaged or excluded with a reason on
+  each layer) and a refactor-equivalence run (`yunshu-verify refequiv`) keep duplicates and half-wired paths visible.
+
+### Models and families
+
+| Family | What changed in 0.1.8 |
+|---|---|
+| Qwen4-35B-A3B (Flash-Next) | official `qwen4_moe` checkpoint, first-class (see Highlights and the oMLX / Splash table); two-segment QSA cache, strided QSA reads, one-kernel indexer selection (128K decode 33.0 → 47.95 tok/s, +46 %); fused attention prologue / output gate; PLE prefetch default, 64 read threads, `ssd-rows` storage (`yunshu prepare`); FP8 n-gram tables read exactly; MTP, DFlash2 and prompt-copy chains; `YUNSHU_MTP_BLOCK_SIZE` default 2 |
+| Qwen3.8-27B / Qwen3.5 family | multi-turn follow-ups resume the reply's cache in place; `YUNSHU_YARN_FACTOR` YaRN load option (factor 4: needle found at 96K and 262K); Qwen3.5-35B MoE native MTP head (8K code decode 84.3 → 133.3 tok/s, 32K 68.2 → 124.5); small-checkpoint MTP head files `mtp-weights*.safetensors` are read; `YUNSHU_SPEC_CALIBRATE` runs plain where the head is slower |
+| GLM-5.3 / GLM-5.3-Flash | loads on a 128 GB Mac (declared checkpoint aliases); prefix cache kept by measured admission (32K follow-up 80.3 → 2.9 s); MLA keys released after prefill; checkpoint MTP head declared; expert streaming with a Metal IO reader; tool-call end-marker rule |
+| DeepSeek-V4-Flash | prefix cache for windowed, compressed and pooled caches (32K follow-up 104.7 → 2.1 s); template-less prompts rendered by the family encoder; generic-layer windows equal one-token decode (96/96 bitwise at k=2 and k=4); DSpark head opt-in (`YUNSHU_GENERIC_HEAD`); DFlash speculator row drafter (unit-tested on a synthetic speculator) |
+| Gemma 4 | row lockstep, assistant drafter for concurrent rows (`YUNSHU_GEMMA4_ASSISTANT`), forced `tool_choice` with a native call grammar (anyOf / oneOf compile), sliding-window cache writes row by row, global layers with head_dim 512 on pre-NAX GPUs |
+| Qwen3-Omni and audio | video input to `/v1/omni/speech/stream`; image plus spoken clip in one turn; background transcription of the user turn in Realtime; golden text ids and wav hashes equal on the recorded run; whisper translate trait |
+| Other | Z-Image transformer stays 4-bit (resident 15.3 → 6.5 GB, 4.3 → 3.25 s per image); Phi-4-mini tool calls; Cohere action blocks; Gemini API surface; `YUNSHU_DRAFT_MODEL` small-LM speculation for generic models |
+
+### Serving, APC and memory
+
+- **Memory admission** measures cache bytes per token and prefill workspace per layer kind at load (packed layers are
+  probed through their own prefill path, at 2048 and 32768 tokens) and counts the end-of-prefill checkpoint flush
+  (`APC_FLUSH_KV_FACTOR` 1.7 for Qwen3.8-27B; the 27B memory ladder passes with zero swap). A request that cannot fit is
+  refused, not swapped. Prompts over the budget answer OpenAI `400 context_length_exceeded` / Anthropic `400 prompt is too long`.
+- **APC.** Checkpoint below the final one is kept so a follow-up that keeps the document restores (9B: cached tokens 0 →
+  4928); an SSD checkpoint larger than the write queue is written alone, so a crash keeps it (27B, 32K, after SIGKILL: cached
+  0 / 35 s → 32768 / 0.71 s); SSD-tier warm TTFT no longer grows with each stored checkpoint; QSA caches restore only whole
+  prefixes; media prefix cache keys.
+- **Scheduling.** Short-first prefill (`SHORT_JUMP_RATIO` 8 → 3, `SHORT_JUMP_MAX` 8K → 16K): 27B `soak_mixed` late 8K p99
+  TTFT 56.5 → 9.0 s, 32K 63.6 → 67.2 s (one run each).
+- **Expert streaming** is zero-config (`YUNSHU_ESTREAM_RESIDENT` automatic, `YUNSHU_ESTREAM_CONTEXT_TOKENS` 32768) and
+  no longer experimental; the Metal IO reader is the only reader (GLM-5.3: 4.0 to 6.7 tok/s against 2.5 to 4.3 for the host-buffer reader on a Thunderbolt 5 SSD, identical replies).
+- **Web search** results are cached for 5 minutes (`YUNSHU_WEB_SEARCH_CACHE_TTL`, `0` disables).
+- **Orphaned generations** (client timed out) keep a compact replay buffer (token logprobs 5.5 → 0.94 KB per token).
+
+### API compatibility
+
+- **Gemini API** (`/v1beta` `generateContent`, `streamGenerateContent`, `countTokens`, models; `x-goog-api-key` or `?key=`) and the
+  Ollama `/api/chat`, `/api/generate`, `/api/embed`, `/api/blobs` routes, checked on a real server with google-genai and Gemini CLI.
+- **Sampling.** Per-request typical-p, DRY and mirostat v2 on chat, completions, Responses, Messages, Ollama options,
+  Gemini `generationConfig` and Realtime `session.update` (defaults off). Requesting logprobs no longer changes sampled tokens;
+  logprobs return one entry per completion token. Accepted-but-unused fields are reported in `x_yunshu.ignored_fields`
+  and `X-Yunshu-Ignored-Fields`.
+- **Tools.** Forced `tool_choice` works on Gemma; `tool_choice: none` strips call markup; a call cut by the length limit is not parsed
+  as a call; structured output together with tools answers 400 on Responses and Messages; `/v1/responses` call-only replies
+  start with `function_call`.
+- **Stops and lengths.** `matched_stop` reaches Anthropic and Responses; `/v1/completions` string prompts reach VLM engines as raw
+  text; `chat_template_kwargs` is forwarded; `/v1/tokenize`, `/v1/apply-template` and `count_tokens` render like the chat route.
+- **Disconnects.** Client disconnects stop the engine on streaming and non-streaming Ollama / Gemini routes, embeddings and MCP `tools/call`.
+- **Auth.** With no `YUNSHU_AUTH_TOKEN` the local operator can write settings, CORS, keys and clear caches; `/metrics` shares the
+  per-client failure backoff; `web_fetch` only opens URLs that appeared in the conversation.
+
+### Console
+
+- New `#/qa` page (A/B runs, receipts, trend and coverage views; en, zh-TW, zh-CN) over read-only `/v1/yunshu/qa/*` routes.
+- Multi-model overview: one card per loaded model, a "Models over time" chart, per-model history at 1 s / 10 s / 1 min kept across restarts, an Activity column.
+- Model page: a Prepare card (badge, storage, progress, cancel, remove) over `/v1/yunshu/models/{id}/prepare`.
+- Settings are writable again from the console (restart-required ones prompt); model status rows carry `kind` instead of an engine class name.
+- Front-end dependency advisories patched (dompurify, katex, vite, mermaid).
+
+### CLI
+
+- `yunshu prepare <model> [--remove] [--json]` repacks Flash-Next's n-gram table (resumable, free-disk check).
+- `yunshu tune spec <model>` measures spec off, the MTP head and DFlash2 drafters on prose, code, math and your prompts, 1 and several rows; `--write` saves the winner as `YUNSHU_DRAFT`.
+- `yunshu chat` is a REPL (line editor, Markdown streamed in place, collapsible reasoning, tool calls shown, TTFT / tok/s footer).
+- Loopback engine requests never use the environment proxy; one "cannot connect" message with exit 1 and JSON `kind=unreachable`.
+- `yunshu eval` is a client of `/v1/evals`; `yunshu config` and `yunshu doctor` name old `YUNSHU_VLM_*` keys; `doctor` mlx / mlx-audio floors follow `pyproject.toml`.
+
+### Verification tooling
+
+- `yunshu-verify` (one manifest, one result store): `ab` (probe, smoke, identity, apc, kld with fp32 reference, speed with follow-up
+  turns, round profile, long-context speed; each arm in its own commit tree), `quality`, `compare`, `optmatrix`, `refequiv`,
+  `blocks`, `tiers`, `nightly`, `train`, release-gate and M3-sweep tiers. Cell kinds include `quality_eval`, `long_ladder` (64K-1M), `soak`, `agent_session`.
+- Tiny checkpoints for each family (Qwen3.5-like, Flash-Next with 8-head indexer / PLE variants, generic, Gemma 4, GLM-5.3, DeepSeek-V4, Qwen3 dense) let non-timing cells run on a second Mac (`ab --device auto`).
+- `gpuq` stall detection, priority preemption, `m3run --cancel`, `cpu-heavy` (pauses CPU-heavy work while a timing job measures).
+- ci-local on 0.1.8: 25709 passed, 0 failed (plain and paravirtual each); KLD capture for the Flash-Next reference cell 2600 → 316 s.
 
 ### Upgrade notes / breaking changes
 
@@ -177,7 +309,7 @@ TTFT and peak memory are lower too. These gaps go to the next version.
 | M5 Max | Flash-Next oQ2.5e, PLE reads (64 threads, first span read at admission) | cold TTFT | code 1K 1.373 → 1.11 s (−20.6 %), 32K within noise; identity 18 cells | verify run `pleadm-thr` |
 | M5 Max | Qwen3.8-Flash-Next oQ2.5e, MTP | decode, fused MTP head over all rows | code 8K 73.5 → 75.1 tok/s, follow-up decode +1..+6 %; identity and KLD unchanged | verify run `fncomp-postmerge2` |
 | M5 Max | Qwen3.8-Flash-Next oQ2.5e, MTP, sparse attention (strided KV read, one-kernel QSA block selection) | 128K / 32K / 8K decode, 128K cold TTFT | decode 33.0 → 48.0 tok/s (+46 %) at 128K, 56.0 → 61.6 (+10 %, noisy) at 32K, 8K flat (-1.2 %, inside noise); 128K cold TTFT 87.5 → 78.9 s (-9.6 %); identity 18 cells (8K/32K/128K, code + prose), 0 mismatches | verify runs `fnfuse-5-ident`, `fnfuse-5-speed` |
-| M5 Max | Qwen3.5-35B MoE, native MTP head (`YUNSHU_VLM_DRAFT=mtp`) | decode, spec off → on | 8K code 84.3 → 133.3 tok/s, 32K code 68.2 → 124.5; cold TTFT unchanged (32K 6.769 → 6.777 s) | verify runs `moe35-graft-sm-ok`, `mtpdefer-35b2` |
+| M5 Max | Qwen3.5-35B MoE, native MTP head (`YUNSHU_DRAFT=mtp`) | decode, spec off → on | 8K code 84.3 → 133.3 tok/s, 32K code 68.2 → 124.5; cold TTFT unchanged (32K 6.769 → 6.777 s) | verify runs `moe35-graft-sm-ok`, `mtpdefer-35b2` |
 | M5 Max | Qwen3.8-27B oQ4e MTP; Qwen3.5-9B | decode, fused dispatch chains (tree plan, MLP act + row-sum, attention prologue / epilogue as shared blocks) | 27B: code 1K 136.9 → 138.1, 8K 100.0 → 100.7, prose 8K 68.7 → 69.5 tok/s; TTFT unchanged; 9B 1K +1.5 %; identity and APC 0 mismatches (27B, Flash-Next, 9B) | verify runs `chain-final-27b`, `chain-final-flashnext`, `chain-q35-9b` |
 | M3 (identity runs) | Generic-layer decode windows (see Changed) | decode speed | no speed claim; identity only | commits `ff78c6b11`, `9042355eb`, `bafd83dbc` |
 | M5 Max | Qwen3.8-27B oQ4e MTP, KV join (one attention layer written and its prompt cache dropped at a time) | decode peak memory above idle at 41K context | bf16 4.55 → 3.32 GiB, `YUNSHU_KV_PRECISION=int8` 5.35 → 3.45 GiB (int8 was above bf16 and grew with context); text and all 96 logprobs bit-identical to the previous head at 20K and 41K (bf16 and int8) | `kvq` line, mem_27b_{bf16,int8}.json |
@@ -266,7 +398,7 @@ TTFT and peak memory are lower too. These gaps go to the next version.
 - `gpuq ledger --days N [--causes]` (also `yunshu-verify costs --ledger N`, `--causes N`) classifies each GPU minute from the run records: useful, control (the base arm a comparison needs), re-measure, discarded timing, verdict FAIL, failed (by cause), cancelled, with the ten largest causes by label stem. A timing job whose quiet wait times out now yields to the next runnable job and reopens its quiet window, at most `GPUQ_QUIET_DEFERRALS` times (default 3), and never leaves the GPU idle; `gpuq status` names the interfering process. A requeued verify session resumes with `--skip-done`.
 - The PERF_TREND appender (nightly housekeeping, once per merged A/B run, 14 days) writes only runs that have a measured speed or concurrency verdict: base and candidate numbers per cell, the cells that moved beyond noise (the three largest moves for a flat run) and a count of the rest. Harness errors, not-run / inconclusive / underpowered stages, drift and identity-only failures are skipped. See [Verification](docs/guides/VERIFICATION.md).
 - Unit tests carry a tier marker (`cpu`, `mlx`, `e2e`, `gpu`; `tests/support/tiers.py`): `just test-tier cpu` runs one tier and `python3 scripts/dev/test_tiers.py` counts them; the full suite still runs every tier. Mutation testing of the core invariants (about 190 one-line mutants, 77 survived) added tests that kill 72 of them: memory-admission boundaries, samplers, JSON-schema rollback, SSE framing, reasoning gate, APC match arithmetic, stop holdback, tool-call parsing.
-- Comparison harness (`scripts/research`, local only): `fullcmp_run.py --direction-only --raw-root DIR` runs a one-rep ranking run on a host that fails the quiet gate (the gate records each CPU holder with its command, parent chain and agent session instead of refusing; every cell carries `direction_only=true`, and the audit and the results store reject it); `tfbench.py --part conc_decode` measures decode-only concurrency after a warm prefill and rejects runs whose cache hit is under 90 %, whose first token takes over 25 % of the run or whose streams do not overlap; Flash-Next recipes for TensorFold and Splash are marked as different weights; `fullcmp_installed_versions.py` lists the installed competitor versions. See [Full comparison](docs/guides/FULLCOMPARE.md).
+- Comparison harness (`scripts/research`, local only): `fullcmp_run.py --direction-only --raw-root DIR` runs a one-rep ranking run on a host that fails the quiet gate (the gate records each CPU holder with its command, parent chain and agent session instead of refusing; every cell carries `direction_only=true`, and the audit and the results store reject it); `tfbench.py --part conc_decode` measures decode-only concurrency after a warm prefill and rejects runs whose cache hit is under 90 %, whose first token takes over 25 % of the run or whose streams do not overlap; Flash-Next recipes for a competitor and Splash are marked as different weights; `fullcmp_installed_versions.py` lists the installed competitor versions. See [Full comparison](docs/guides/FULLCOMPARE.md).
 - `yunshu top` is a live terminal dashboard (it was a one-shot status table on a timer): models, every request in
   flight (stage, tokens, tokens/s, TTFT), engine tokens/s sparkline, memory owners and admission verdicts, APC hit
   rate, speculative acceptance and recent errors; sort, filter, pause, select a request for its detail; fits 80
@@ -389,6 +521,14 @@ TTFT and peak memory are lower too. These gaps go to the next version.
 - The Omni Thinker turn and `transcribe()` wait for their driver row on the event loop instead of holding a gateway thread per turn, and the Talker yields between frames, so concurrent speech requests and cancels interleave with driver decode; Omni golden text ids, wav hashes and chunk sizes are unchanged on Qwen3-Omni-30B-A3B. The ASR voice-activity gate decodes with mlx-audio's own reader: MP3 and FLAC now pass it, and streamed or truncated WAV headers are repaired first.
 - Qwen3.5's `qwen35_yarn_rope` and `qwen35_dual_chunk` patches no longer claim to be applied: they only set flags nothing read. Long-context YaRN is a separate line; do not rely on either name.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
+### Removed
+
+- The single-request text engine (`engine_fast`, `engine_stream`, `engine_ngram`, speculative and prefix-cache modules only it used), `BatchedEngine`, the stock BatchGenerator runner, the single-request DFlash / MTP lanes and the EngineCore loop.
+- The generic-layer split-prefill stack and `YUNSHU_SPLIT_WINDOWED` (measured slower warm TTFT: Gemma 4 E4B +35.6 % at 8K), ragged-KV and chain-KV caches, `LayerRegistry` adapters, `YUNSHU_ESTREAM_READER` and the host-buffer / pread expert readers, `YUNSHU_PLE_PREFETCH` (prefetch is the default), `YUNSHU_GENERIC_LANE`, `YUNSHU_QWEN4_PREFILL_STEP`.
+- Unused modules: `yunshu_control` (token counter and audit log moved into `yunshu_engine` / `yunshu_gateway`), 15 test-only `yunshu_kv` modules, `lora_manager.py` (per-request LoRA lives in `round_driver/lora.py`), `auto_tuner`, `memory_monitor`, `mamba_cache`, `encoder_cache`, `roofline`, `turbo_quant`, 32 `sys.modules` alias shims.
+- About 230 superseded one-off scripts under `scripts/` (research probes, old per-framework benchmarks, duplicate smokes), and the `yv` tool and its stage modules.
+- Settings renames are clean breaks with no alias (user decision 2026-11-20); see the breaking-changes list.
+
 ### Fixed
 
 - The anchor byte budget no longer drops a retained checkpoint that has no written SSD copy: with the disk below the cache reserve (the SSD tier skips every write) a Flash-Next 8K repeat prompt restored 0 tokens ("APC anchors: dropped 2 over the 1024 MiB budget"), because the budget evicts an anchor on the premise that its SSD copy restores it. Without a copy an anchor stays in RAM up to a quarter of the cache byte budget, then memory wins.
@@ -589,6 +729,25 @@ TTFT and peak memory are lower too. These gaps go to the next version.
 - Frontend dependencies patched against open Dependabot advisories: dompurify 3.4.17 (GHSA-c6gr-qvv4-5v3f, GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr), katex 0.19.1 (GHSA-238p-pmpm-9mq7), vite 8.3.8 (GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-9jrq-w75r-8gcw, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22); mermaid 11.17.2.
 
 [Full changelog: v0.1.7...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.7...main)
+
+### Known gaps and next version
+
+These are in progress; what exists today is stated for each. None of them is a regression against 0.1.7.
+
+- **Qwen4 parity with oMLX.** Outside single-digit percent of oMLX in the table above: decode after an 8K prompt (-12.0 %) and
+  cold TTFT at 128K (-21.3 %); 2 to 10 % behind on plain and MTP decode, concurrent rows, decode after 32K, cold TTFT up to 32K and
+  peak memory. Splash, which decodes with DFlash2 speculation on in every row, is ahead of both on decode and memory. Work exists
+  for each (fused HC / MoE decode kernels, split-invariant prefill, QSA kernels); the numbers stay as measured until the next gate.
+- **Flash-Next split-invariant prefill** is installed only on NAX devices behind lane projections; the generic layer has none
+  (measured and removed).
+- **DFlash on DeepSeek-V4 / GLM-5.3** has unit tests only; real-checkpoint acceptance and speed are not measured, and the DSpark
+  head stays opt-in.
+- **Combined image + audio cache reuse** on Qwen3-Omni is unverified; the audio cache cell fails (`cached_tokens` 0).
+- **Serve-and-develop loop** (a local model proposes work in idle time, evaluated under the quality gate) is designed and waits for
+  Qwen4 parity (`docs/guides/SERVE_AND_DEVELOP.md`).
+- **Multi-device** serving is not current work; nothing in 0.1.8 rules it out.
+- **Next version.** 0.2.0 is planned for when the Qwen4 gaps close, the remaining per-family forks are folded into shared
+  blocks (the structure checks list what is left) and the real-checkpoint cells above are measured.
 
 ## [0.1.7] - 2026-11-10
 
@@ -824,7 +983,7 @@ Each row is its own experiment; do not add them.
 Regressions and limits: the 32K code warm TTFT +10.5% in the 1020o ladder (34634a71) was removed in the
 1021a screen; prose decode is neutral. Quality (yv, n=240): 132 vs 131, within one question (70d24961).
 Open gaps versus the latest local competitors (1 rep, direction only, 2026-10-22/23, main 176c7086) are
-in [PERF_TREND](docs/reports/PERF_TREND.md): warm and turn-2 TTFT at 32K, TensorFold 1.1.0 decode at 1K-32K
+in [PERF_TREND](docs/reports/PERF_TREND.md): warm and turn-2 TTFT at 32K, a competitor's decode at 1K-32K
 and cold 32K TTFT versus Splash 1.3.2.
 
 ### Added
@@ -1561,7 +1720,7 @@ match.
 - `YUNSHU_KV_PRECISION=bf16|int8` (default bf16): int8 K/V with one fp16 scale per 32 dims for the
   shared batch — about half the KV memory and bandwidth, lossy (MMLU-Pro 251/300, peak 28.1 GiB).
 - Experimental own round driver for the Qwen3.5 family (`YUNSHU_ROUND_DRIVER`, off by default):
-  multi-row MTP drafting with a cost-aware draft depth (TensorFold's allocation rule, MIT) and
+  multi-row MTP drafting with a cost-aware draft depth (a vendored allocation rule, MIT; see THIRD_PARTY_NOTICES.md) and
   multi-prompt prefill; being measured.
 - `YUNSHU_LOG_LEVEL`; `scripts/research/` benchmark matrix, realistic soak and MMLU-Pro soak.
 
@@ -1615,7 +1774,7 @@ match.
   continuous batch with per-row sampling settings, and a request that is alone uses speculative
   decoding (Qwen3.5 family). The older per-request VLM loop was deleted; how it worked is recorded
   in `docs/archive/legacy_vlm_loop/`.
-- 5/6/8-bit projections run on TensorFold's integer-code tensor-unit matmul when packed (M5).
+- 5/6/8-bit projections run on a vendored integer-code tensor-unit matmul (MIT; see THIRD_PARTY_NOTICES.md) when packed (M5).
 - Lossy optimizations are options with a lossless default. Text engine: KV cache quantization
   (`YUNSHU_KV_QUANT_BITS`, was `auto`) and the 4-bit warm prefix tier (`YUNSHU_PREFIX_HOT_LIMIT`)
   are off by default, and the SSD prefix cache stores KV and recurrent state bit-exact

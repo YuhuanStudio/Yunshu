@@ -6,8 +6,9 @@
 
 Mac 上的一個本地進程，透過 MLX 在裝置端執行：對話與視覺模型、語音、embeddings 與圖像，
 經由 OpenAI、Anthropic、Gemini、Ollama、MCP 與 Realtime API 提供，另有本地網頁 console。
-為低延遲而設計：首字快、無損推測解碼，並重用已經算過的前綴。**Qwen3.8-27B** 與
-**Qwen3.8-Flash-Next** 與官方 **Qwen4-35B-A3B** 是第一梯隊的調校模型；優先在 128 GB 的 M5 Max 上開發與量測。
+為低延遲而設計：首字快、推測解碼，並重用已經算過的前綴。每個請求都走同一條服務路徑，也就是 round driver，
+因此並行請求共用一個 decode 批次，不必排隊。**Qwen3.8-27B**、**Qwen3.8-Flash-Next** 與官方
+**Qwen4-35B-A3B** 是第一梯隊的調校模型；優先在 128 GB 的 M5 Max 上開發與量測。
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
@@ -27,27 +28,34 @@ Mac 上的一個本地進程，透過 MLX 在裝置端執行：對話與視覺�
 
 ## 亮點
 
-- **無損推測解碼**：DFlash2 或 MTP 草稿，搭配不隨批次改變的 kernel，開啟推測解碼時的貪婪輸出
-  與關閉時逐 token 相同。
-- **混合模型的前綴快取**：為 attention + GatedDeltaNet 模型保存精確 checkpoint，放在 RAM 與 SSD，
-  重開後仍在；可再加儲存層。
-- **快速路徑上的完整 API**：工具呼叫、JSON schema、停止序列、logprobs、推理、取消，涵蓋 OpenAI
-  Chat / Responses、Anthropic Messages、Gemini 與 Ollama；MCP 與 Realtime 在同一個伺服器上。
+- **單一服務路徑。** 每個模型，無論視覺或純文字，都是 round driver 上的一組 row：每個請求先在自己的快取上 prefill，
+  再加入共用的 decode 批次，具備逐 row 取樣、前綴快取、推測解碼與媒體輸入。各模型家族的程式碼放在宣告式的架構套件中，
+  由共用區塊組成，[ARCHITECTURES](docs/ARCHITECTURES.md) 即由這些宣告生成。[Round driver 說明](docs/guides/ROUND_DRIVER.md)。
+- **Qwen4-35B-A3B，第一級支援。** 官方 `qwen4_moe` checkpoint 從發布當天就能服務，包含 1M token 的對話；
+  [0.1.8 變更紀錄](CHANGELOG.md)在同一台機器上與 oMLX、Splash 比較，並列出雲樞仍落後的格子。
+- **推測解碼由使用者選擇。** MTP 頭、DFlash2 草稿模型或關閉（`YUNSHU_DRAFT`）；`yunshu tune spec` 會在你的模型與 prompt 上
+  量測各選項，並可儲存最快的一個。並行的 row 也能草稿。在不增加成本的地方，驗證 kernel 具備列不變性。
+- **品質門檻，而非逐位元相同。** 當 `yunshu-verify quality` 通過時，變更才會發布：逐 token 的 KLD、regret 與 top-1，
+  對照 fp32 參考，並在每條服務路徑上與基準配對比較。有損選項（KV 精度、權重量化）是明確的設定，預設為無損。
+  [驗證](docs/guides/VERIFICATION.md)。
+- **混合與視窗模型的前綴快取。** 為 attention + GatedDeltaNet 模型，以及視窗／壓縮快取（Gemma 4、DeepSeek-V4）
+  保存精確 checkpoint，放在 RAM 與 SSD，重開後仍在；可再加儲存層。後續輪次從上一則回覆的快取續跑。
+- **快速路徑上的完整 API。** 工具呼叫、JSON schema、停止序列、logprobs、推理、取消，涵蓋 OpenAI Chat / Responses、
+  Anthropic Messages、Gemini 與 Ollama；MCP 與 Realtime 在同一個伺服器上。
+- **記憶體有帳可查。** 主機沒有餘裕容納請求的 KV 與 prefill 工作區時，請求會等待；放不下的模型或 prompt 會附上原因直接拒絕，
+  而不是進入 swap。MoE expert 串流把大型模型的一部分留在 SSD。
 - **型別化決策**：`/v1/decisions` 用決策 checkpoint 一次前向傳遞回答是非、選擇與分級問題，
   附校準過的機率，不生成文字。
 - **原生支援程式碼 agent**：Claude Code、Codex、opencode 透過各自的 API 運作，含伺服器端網頁
   搜尋／抓取與 MCP。
-- **預設無損**：開推測解碼時的輸出與關閉時逐 token 相同。唯一會改變數值的預設是後續輪次重用上一則回覆的 decode 快取（`YUNSHU_NEXT_TURN_PREFILL=decode`；`exact` 為逐位元相同的重新預填）；其他會改變輸出的選項都要自己開。
 - **本地且私密**：不傳送使用統計；診斷資料不含 prompt。
 - **完整的 console**：本地網頁 console，有即時請求階段（排隊、含快取命中區段的 prefill、decode）、請求歷史、
-  日誌、模型、快取、推理測試、含每把金鑰配額的 API 金鑰、設定（含 CORS 編輯器）與主機功耗／時脈／溫度，
+  日誌、模型（每個已載入的模型一張卡）、快取、推理測試、含每把金鑰配額的 API 金鑰、設定（含 CORS 編輯器）、驗證（`#/qa`）頁面與主機功耗／時脈／溫度，
   另有浮動的狀態島。[Console 說明](docs/CONSOLE.md)。
-- **帶引用的網頁搜尋**：伺服器端 `web_search` / `web_fetch`，供 Claude Code、Codex 與各 API 使用；六個來源
-  （DuckDuckGo、Wikipedia、SearXNG、Tavily、Serper、Perplexity）、Tavily 相容 API 與可選的研究加強。[說明](docs/guides/WEB_SEARCH.md)。
-- **Evals 與已儲存的 completions**：`store: true` 在本機保存 chat completions，OpenAI Evals API 以本機評分器評分。[說明](docs/guides/EVALS.md)。
-- **主機遙測**：功耗、GPU 時脈、溫度、散熱與記憶體壓力，以及每個請求的能耗估計，免特權且只在本機。[說明](docs/guides/TELEMETRY.md)。
-- **多把 API 金鑰**：每把有權限、到期與每日配額。[說明](docs/guides/AUTH_AND_KEYS.md)。
-- **MoE expert 串流（實驗性）**：把 MoE 模型的一部分 routed experts 留在磁碟上，需要時再讀入，以速度換取常駐記憶體。[說明](docs/guides/EXPERT_STREAMING.md)。
+- **帶引用的網頁搜尋**、**Evals 與已儲存的 completions**、**主機遙測**與**多把 API 金鑰**：見
+  [網頁搜尋](docs/guides/WEB_SEARCH.md)、[Evals](docs/guides/EVALS.md)、[遙測](docs/guides/TELEMETRY.md)與
+  [金鑰](docs/guides/AUTH_AND_KEYS.md)說明。
+- **MoE expert 串流**：把 MoE 模型的一部分 routed experts 留在磁碟上，需要時再讀入，以速度換取常駐記憶體（免設定的常駐配置）。[說明](docs/guides/EXPERT_STREAMING.md)。
 
 ## 能力總覽
 
@@ -57,7 +65,7 @@ Yunshu 提供的所有能力，分組列出。每一列連到有範例與限制�
 
 | 能力 | 內容 |
 |---|---|
-| [無損推測解碼](docs/guides/INFERENCE.md) | DFlash2、MTP 與 prompt-copy 草稿，搭配批次不變 kernel；貪婪輸出與關閉推測時相同 |
+| [推測解碼](docs/guides/INFERENCE.md) | DFlash2、MTP 與 prompt-copy 草稿，搭配 row-invariant 的驗證 kernel；草稿方式由使用者設定（`YUNSHU_DRAFT`、`yunshu tune spec`）；貪婪輸出在發版驗證 cell 上與關閉推測時相同 |
 | [文字模型推測](docs/guides/INFERENCE.md) | n-gram / suffix 草稿，用於 mlx-lm 模型與 round driver 的通用層，逐請求（`spec_decode`）或預設（`YUNSHU_NGRAM_DEFAULT`）啟用；Gemma 4 assistant 與 draft LM 草稿需明確開啟（`YUNSHU_GEMMA4_ASSISTANT`、`YUNSHU_DRAFT_MODEL`） |
 | [通用層推測](docs/guides/ROUND_DRIVER.md) | 通用層解碼視窗的列不變 kernel（`hc_rows`、`window_rows`、`window_ssm`）：視窗的 logits 在已測模型上與單 token 解碼逐位元相同（DeepSeek-V4-Flash 程式碼、Gemma 4 E2B、Qwen2.5-7B，以及小型隨機權重 Nemotron-H 類模型）；GLM-5.3 MTP 頭與 DeepSeek-V4 DSpark 頭需 `YUNSHU_GENERIC_HEAD` 明確開啟（實驗性） |
 | [前綴快取（APC）](docs/guides/KV_CACHE_MATRIX.md) | 混合模型的精確 checkpoint，位於 RAM、SSD 與可選儲存層；圖片與音訊鍵 |
@@ -281,6 +289,18 @@ uv run yunshu serve -m <model>
 
 所有 GPU 工作都在同一條 MLX 執行緒上，請求之間不會互搶 GPU。每個回應在自己的生成結束時就回傳。
 
+**Round driver。** 每個請求都是一個 row。row 先在自己的單 row 快取上 prefill，再加入 decode 批次（共用的 slot 緩衝區）；
+一個步驟就是一種前向傳遞，不是對所有解碼中 row 的視窗做 decode 步驟，就是對等待中 prompt 的區塊做 prefill 步驟，
+當有 row 在解碼且有 prompt 在等待時，兩者交替進行。底下有四個模型層：packed Qwen3.5 層、packed Flash-Next（Qwen4）層、
+稠密文字層，以及通用層（每個解碼中的 row 各自呼叫一次模型自己的上游 forward，因此請求的輸出不受其他請求影響）。
+`python/yunshu_engine/arch/` 下的每個架構套件以資料宣告其功能、別名與草稿模型；與其他家族共用的部分（attention、MLP、
+GatedDeltaNet、KV、heads）則是 `python/yunshu_engine/blocks/` 中的區塊。詳見：[Round driver](docs/guides/ROUND_DRIVER.md)、
+[Architectures](docs/ARCHITECTURES.md)。
+
+**品質門檻。** 自 0.1.8 起，變更是在 `yunshu-verify quality` 為 PASS 時發布（逐 token 的 KLD、regret 與 top-1，
+對照 fp32 參考，與基準做 block bootstrap 配對，並以基準的純算術變體之包絡線判定），而不是看輸出是否逐位元相同。
+在不增加成本的地方保留列不變 kernel。[驗證](docs/guides/VERIFICATION.md)。
+
 ### 推測解碼
 
 Qwen3.5 家族與 Flash-Next 的每個請求都是 round driver 的一個 row，row 可以單獨或與其他請求一起起草：
@@ -290,9 +310,10 @@ Qwen3.5 家族與 Flash-Next 的每個請求都是 round driver 的一個 row，
 - **Prompt-copy 草稿**：當輸出開始重複 prompt 裡的文字（改程式碼、引用工具結果、多輪 agent），
   草稿會提出那段文字的後續，並在同一次驗證中檢查（`YUNSHU_SPEC_COPY_ROWS`，設 `0` 關閉）。同一個共用區塊服務每種層：Qwen3.5 的 MTP／DFlash 列、Flash-Next 的 MTP／DFlash 列（複製片段最多 7 個 token），以及稠密層與通用層在開啟推測時的 n-gram 列。
 
-所有解碼與驗證的矩陣乘法都走**不隨批次改變的 kernel**：一個 token 不論單獨驗證或和其他列一起驗證，
-算術都相同。這讓開關推測解碼時的貪婪輸出完全一致，取樣輸出在依位置決定的取樣下也精確一致。
-用 `YUNSHU_DRAFT` 選擇草稿（`mtp`、`off` 或草稿模型路徑）。
+packed 層上的解碼與驗證矩陣乘法使用**列不變 kernel**：一個 token 的算術不取決於同一步驟中還有哪些其他 row，
+因此在發布驗證的格子上，開啟推測解碼的貪婪輸出與關閉時一致。發布門檻是上述的品質門檻。
+用 `YUNSHU_DRAFT` 選擇草稿（`mtp`、`off` 或草稿模型路徑）；`yunshu tune spec <model>` 會在你的硬體上量測各選項，
+`--write` 會儲存最快的一個。
 
 ### 前綴快取（APC）
 
@@ -379,27 +400,53 @@ Claude Code 只取得環境變數（不會寫入 `~/.claude` 下任何檔案）�
 
 ## 效能
 
-有日期的基準，不代表目前排名：完整比較 2026-11-04 至 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · 程式碼 prompt，輸出 512 token · greedy · 2–3 次中位數。雲樞 0.1.7.dev0（round driver）。對手：TensorFold 1.1.8／1.2.1、Splash 1.5.0、llama.cpp b12061、oMLX 0.7.3、mlx-lm／mlx-vlm server、mlx-serve。
+**Qwen4-35B-A3B oQ4e，0.1.8 版**（所有引擎使用同一台 M5 Max 128 GB；checkpoint 為 `Qwen4-35B-A3B-oQ4e-mtp`；Yunshu
+`e42118d65`、oMLX main `3cd3ec7c`、Splash 1.7.7 以預設值執行，預設包含其 DFlash2 草稿模型；3 次中位數，每個工作一個 server；
+plain 列為 Yunshu `YUNSHU_DRAFT=off` 與關閉推測的 oMLX；最後兩欄為正值時代表 Yunshu 較好）：
+
+| 項目 | Yunshu | oMLX | Splash | 對 oMLX | 對 Splash |
+|---|---|---|---|---|---|
+| code1k decode tok/s，plain（Splash：推測開） | 124.5 | 130.4 | 304.5 | -4.5% | -59.1% |
+| code1k decode tok/s，MTP（Splash：推測開） | 186.3 | 190.0 | 304.5 | -2.0% | -38.8% |
+| code，8 並行 row tok/s，plain | 411.8 | 447.6 | 983.9 | -8.0% | -58.1% |
+| 冷 TTFT 8k 秒 | 1.77 | 1.67 | 1.65 | -6.2% | -7.4% |
+| 冷 TTFT 128k 秒 | 36.31 | 29.93 | 31.17 | -21.3% | -16.5% |
+| 暖 TTFT 32k 秒 | 0.174 | 0.602 | 0.034 | +71.1% | -412.0% |
+| 8k 之後的 decode tok/s | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
+| 128k 之後的 decode tok/s | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
+| 32k 峰值記憶體 GiB | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
+
+尚未進入 oMLX 個位數百分比以內的項目：8K prompt 之後的 decode（-12.0 %）與 128K 冷 TTFT（-21.3 %）。落後 oMLX 2 至 10 % 的項目：
+plain 與 MTP decode、並行 row、32K 之後的 decode、32K 以內的冷 TTFT 與峰值記憶體。領先 oMLX 的項目：暖 TTFT（約 3 倍）與 128K 之後的 decode。
+Splash 在每一格的 decode 與記憶體都領先兩者。完整表格（18 格）與方法見 [0.1.8 變更紀錄](CHANGELOG.md)；這些差距留待下一版處理。
+
+**Qwen3.8-27B，有日期的基準**（0.1.7 版資料，不代表目前排名）：完整比較 2026-11-04 至 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · 程式碼 prompt，輸出 512 token · greedy · 2–3 次中位數。雲樞 0.1.7.dev0（round driver）。對手：Splash 1.5.0、llama.cpp b12061、oMLX 0.7.3、mlx-lm／mlx-vlm server、mlx-serve，以及另一個引擎的兩個版本（對手 A 1.1.8／1.2.1）。
 
 | Context | Yunshu decode tok/s | Best competitor decode tok/s | Yunshu cold / warm / follow-up TTFT s | Best competitor follow-up TTFT s |
 |---|---|---|---|---|
-| 32K | 191.2 | 238.7 (TensorFold 1.1.8) | 32.85 / 0.044 / 1.022 | 0.433 (llama.cpp b12061) |
-| 64K | 107.5 | 122.7 (TensorFold 1.1.8) | 74.67 / 0.140 / 0.473 | 0.182 (TensorFold 1.1.8) |
-| 128K | 80.9 | 96.5 (TensorFold 1.1.8) | 186.82 / 0.273 / 0.583 | 0.318 (TensorFold 1.1.8) |
+| 32K | 191.2 | 238.7 (competitor A 1.1.8) | 32.85 / 0.044 / 1.022 | 0.433 (llama.cpp b12061) |
+| 64K | 107.5 | 122.7 (competitor A 1.1.8) | 74.67 / 0.140 / 0.473 | 0.182 (competitor A 1.1.8) |
+| 128K | 80.9 | 96.5 (competitor A 1.1.8) | 186.82 / 0.273 / 0.583 | 0.318 (competitor A 1.1.8) |
 
-TensorFold 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一般文字 prompt −15 至 −16 %）。Splash 在 32K、64K 冷 TTFT 較低（30.6／73.1 秒），128K 則雲樞較低。32K 暖快取 TTFT 雲樞最低；64K、128K Splash 較低（0.108／0.148 秒）。接續 TTFT 在所有深度落後。對手版本在這次之後已更新。之後只量雲樞自己的結果在 [PERF_TREND](docs/reports/PERF_TREND.md)；例如 2026-11-02，接續回合改為從回覆的 decode 快取續跑後，8K 接續 TTFT 由 0.386 秒降到 0.145 秒（程式碼 prompt，配對執行，不屬於本比較）。不少雲樞格多跑了一次未規劃的第三輪，只在這一項稽核檢查失敗；Kapitsa 因執行中自行更換二進位檔而排除。每個深度僅一個 prompt，不代表一般排名。
+對手 A 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一般文字 prompt −15 至 −16 %）。Splash 在 32K、64K 冷 TTFT 較低（30.6／73.1 秒），128K 則雲樞較低。32K 暖快取 TTFT 雲樞最低；64K、128K Splash 較低（0.108／0.148 秒）。接續 TTFT 在所有深度落後。對手版本在這次之後已更新。之後只量雲樞自己的結果在 [PERF_TREND](docs/reports/PERF_TREND.md)；在 0.1.8 中，接續回合改為就地從回覆的快取續跑後，Qwen3.8-27B 的 32K 接續 TTFT 由 0.192 秒降到 0.14 秒，完全相同的重試由 2.95 秒降到 0.05 秒（配對執行，不屬於本比較）。不少雲樞格多跑了一次未規劃的第三輪，只在這一項稽核檢查失敗；Kapitsa 因執行中自行更換二進位檔而排除。每個深度僅一個 prompt，不代表一般排名。
+
+0.1.8 其他實測的變化（細節見變更紀錄）：Qwen4 在 128K 的 decode 33.0 → 47.95 tok/s；GLM-5.3 32K 接續 TTFT 80.3 → 2.9 秒；
+DeepSeek-V4-Flash 32K 接續 104.7 → 2.1 秒；Gemma 4 E4B 8 並行 row 53.0 → 172.8 tok/s；Qwen3.5-35B MoE 搭配其 MTP 頭的 8K 程式碼
+84.3 → 133.3 tok/s。
 
 [Evidence and limits](docs/BENCHMARKS.md#where-yunshu-stands); [0.1.5 history](docs/reports/RELEASE_015_BENCHMARKS.md).
 
 ## 模型
 
-第一梯隊（調校、完整比較）：**Qwen3.8-27B** 與 **Qwen3.8-Flash-Next**。其餘模型走下列通用路徑。
+第一梯隊（調校、完整比較）：**Qwen3.8-27B**、**Qwen3.8-Flash-Next** 與官方 **Qwen4-35B-A3B**。其餘模型走下列通用路徑；各家族的狀態見[模型支援](docs/guides/MODEL_SUPPORT.md)。
 
 | 模型 | 服務路徑 |
 |---|---|
-| Qwen3.5 / 3.6 / 3.8 家族（優先調校 Qwen3.8-27B） | Round driver（packed Qwen3.5 layer；Qwen3.8-Flash-Next 用 packed Flash-Next layer），含前綴快取與 MTP / DFlash2 推測解碼 |
-| 其他 mlx-vlm 模型（Gemma、GLM、Qwen-VL、Qwen-Omni…） | 同一個 round driver（通用層：每個解碼中的 row 各自呼叫一次上游模型，因此輸出不受其他請求影響）；預設不草稿：n-gram / suffix 草稿對帶 `spec_decode` 的請求或 `YUNSHU_NGRAM_DEFAULT=1` 啟用；Gemma 4 assistant 或 draft LM 僅限帶 `spec_decode` 的請求；checkpoint 的 MTP 或 DSpark 頭需 `YUNSHU_GENERIC_HEAD` 明確開啟（實驗性）；模型支援時可輸入圖片、音訊、影片；快取版面允許時使用前綴快取 |
-| 純文字 mlx-lm 模型 | 同一個 round driver（`text_mode`），含約束、工具與 logprobs |
+| Qwen3.5 / 3.6 / 3.8 家族（優先調校 Qwen3.8-27B） | Round driver（packed Qwen3.5 layer），含前綴快取與 MTP / DFlash2 推測解碼；Qwen3.5-35B MoE 以其原生 MTP 頭草稿 |
+| Qwen3.8-Flash-Next 與 Qwen4-35B-A3B | Round driver（packed Flash-Next layer），含前綴快取、MTP、DFlash2 草稿與 QSA 稀疏注意力快取；`yunshu prepare` 重新打包 n-gram 表以加快冷啟動 |
+| GLM-5.3 / GLM-5.3-Flash、DeepSeek-V4-Flash | 大記憶體 Mac 上的通用層：實測的記憶體准入、視窗／壓縮／池化快取的前綴快取、可選的 MoE expert 串流，以及需明確開啟的 checkpoint 頭（`YUNSHU_GENERIC_HEAD`，實驗性） |
+| 其他 mlx-vlm 模型（Gemma、Qwen-VL、Qwen-Omni、Inkling-2-Mini…） | 同一個 round driver（通用層：每個解碼中的 row 各自呼叫一次上游模型，家族允許時並行 row 同步前進，因此輸出不受其他請求影響）；預設不草稿：n-gram / suffix 草稿對帶 `spec_decode` 的請求或 `YUNSHU_NGRAM_DEFAULT=1` 啟用；Gemma 4 assistant 或 draft LM（`YUNSHU_GEMMA4_ASSISTANT`、`YUNSHU_DRAFT_MODEL`）；模型支援時可輸入圖片、音訊、影片；快取版面允許時使用前綴快取 |
+| 純文字模型 | 同一個 round driver（稠密或通用文字層），含約束、工具與 logprobs |
 
 `/v1/models` 會回傳每個模型的資訊卡：上下文長度、輸出上限，以及實際支援哪些輸入與功能。
 
@@ -453,14 +500,15 @@ TensorFold 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一�
 ## 文件
 
 - [Console](docs/CONSOLE.md)：每個頁面與截圖；[CLI](docs/guides/CLI.md)：首次啟動、模型、launchd、JSON 與 shell completion
-- [推論功能](docs/guides/INFERENCE.md)、[多模態端點](docs/guides/MULTIMODAL.md)、[模型支援](docs/guides/MODEL_SUPPORT.md)
+- [推論功能](docs/guides/INFERENCE.md)、[Round driver](docs/guides/ROUND_DRIVER.md)、[Architectures](docs/ARCHITECTURES.md)、[多模態端點](docs/guides/MULTIMODAL.md)、[模型支援](docs/guides/MODEL_SUPPORT.md)、[模型接入](docs/guides/MODEL_BRINGUP.md)
 - [客戶端](docs/guides/CLIENTS.md)：curl、OpenAI / Anthropic SDK、Open WebUI、agent
 - [API surface](docs/guides/API_SURFACE.md)、[API 延伸](docs/guides/API_EXTENSIONS.md)、[API 參考](docs/API.md)、[傳輸方式](docs/guides/TRANSPORTS.md)
 - [決策](docs/guides/DECISIONS.md)、[Evals](docs/guides/EVALS.md)、[網頁搜尋](docs/guides/WEB_SEARCH.md)、[Tavily API](docs/guides/TAVILY.md)
 - [Agent 相容性](docs/guides/AGENT_COMPAT.md)
 - [驗證、金鑰、設定與 CORS](docs/guides/AUTH_AND_KEYS.md)、[遙測](docs/guides/TELEMETRY.md)
 - [KV 快取分層](docs/guides/KV_CACHE_MATRIX.md) 與 [prompt caching API](docs/guides/PROMPT_CACHING_APIS.md)
-- [效能測試](docs/BENCHMARKS.md) 與 [準確度](docs/guides/ACCURACY.md)
+- [效能測試](docs/BENCHMARKS.md)、[準確度](docs/guides/ACCURACY.md)與[驗證](docs/guides/VERIFICATION.md)（品質門檻）
+- [路線圖](docs/ROADMAP.md)
 - [首次執行](docs/guides/FIRST_RUN.md)、[背景服務](docs/guides/SERVICE.md)、[疑難排解](docs/guides/TROUBLESHOOTING.md)、[設定](docs/CONFIGURATION.md)、[變更紀錄](CHANGELOG.md)
 
 ## 隱私
@@ -472,6 +520,5 @@ TensorFold 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一�
 
 [MLX](https://github.com/ml-explore/mlx)、[mlx-lm](https://github.com/ml-explore/mlx-lm)、
 [mlx-vlm](https://github.com/Blaizzy/mlx-vlm)、[mlx-audio](https://github.com/Blaizzy/mlx-audio)。
-來自 [oMLX](https://github.com/jundot/omlx) 與 [TensorFold](https://github.com/ashhart/TensorFold)
-的 kernel 保留其授權聲明，見 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)。Yunshu 採用
+移植與衍生自 [oMLX](https://github.com/jundot/omlx) 及其他專案的 kernel 保留其授權聲明，見 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)。Yunshu 採用
 Apache 2.0：[LICENSE](LICENSE)。

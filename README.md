@@ -6,8 +6,9 @@
 
 One local process on your Mac, running on-device via MLX: chat and vision models, speech, embeddings
 and images behind OpenAI, Anthropic, Gemini, Ollama, MCP and Realtime APIs, plus a local web console.
-Built for low latency: fast first token, lossless speculative decode, and prefix reuse that skips work
-you already paid for. **Qwen3.8-27B**, **Qwen3.8-Flash-Next** and the official **Qwen4-35B-A3B** are the first-tier tuned models;
+Built for low latency: fast first token, speculative decode, and prefix reuse that skips work
+you already paid for. Every request runs on one serving path, the round driver, so concurrent requests share a decode
+batch instead of queueing. **Qwen3.8-27B**, **Qwen3.8-Flash-Next** and the official **Qwen4-35B-A3B** are the first-tier tuned models;
 developed and measured first on an M5 Max with 128 GB.
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
@@ -28,33 +29,39 @@ developed and measured first on an M5 Max with 128 GB.
 
 ## Highlights
 
-- **Lossless speculative decoding** — DFlash2 or MTP drafting with batch-invariant kernels: greedy
-  output with speculation on is token-identical to speculation off.
-- **Prefix cache for hybrid models** — exact checkpoints for attention + GatedDeltaNet models, in RAM
-  and on SSD, surviving restarts; optional extra storage tiers.
-- **The full API on the fast path** — tools, JSON schema, stop, logprobs, reasoning, cancellation,
-  across OpenAI Chat / Responses, Anthropic Messages, Gemini and Ollama; MCP and Realtime on the same server.
+- **One serving path.** Every model, vision or text-only, is a set of rows on the round driver: each request prefills on
+  its own caches, then joins a shared decode batch with per-row sampling, prefix cache, speculation and media input.
+  Per-family code lives in declared architecture packages built from shared blocks, and
+  [ARCHITECTURES](docs/ARCHITECTURES.md) is generated from those declarations. [Round driver guide](docs/guides/ROUND_DRIVER.md).
+- **Qwen4-35B-A3B, first-class.** The official `qwen4_moe` checkpoint is served from day one, including 1M-token
+  conversations; the [0.1.8 changelog](CHANGELOG.md) compares it with oMLX and Splash on the same machine and lists the cells
+  where Yunshu is still behind.
+- **Speculative decoding as a user choice.** MTP head, DFlash2 drafter or off (`YUNSHU_DRAFT`); `yunshu tune spec` measures
+  them on your model and prompts and can save the fastest. Drafting works for concurrent rows. Verify kernels are row-invariant
+  where that costs nothing.
+- **A quality gate, not bit identity.** A change ships when `yunshu-verify quality` passes: per-token KLD, regret and top-1
+  against an fp32 reference, paired with the base on every serving path. Lossy options (KV precision, weight quantization)
+  are explicit settings with a lossless default. [Verification](docs/guides/VERIFICATION.md).
+- **Prefix cache for hybrid and windowed models.** Exact checkpoints for attention + GatedDeltaNet models and for
+  windowed / compressed caches (Gemma 4, DeepSeek-V4), in RAM and on SSD, surviving restarts; optional extra storage tiers.
+  Follow-up turns resume from the previous reply's cache.
+- **The full API on the fast path.** Tools, JSON schema, stop, logprobs, reasoning, cancellation, across OpenAI Chat /
+  Responses, Anthropic Messages, Gemini and Ollama; MCP and Realtime on the same server.
+- **Memory is accounted for.** A request waits while the host has no headroom for its KV and prefill workspace; a model or
+  prompt that cannot fit is refused with the reason instead of swapping. MoE expert streaming keeps part of a large model on SSD.
 - **Typed decisions** — `/v1/decisions` answers yes/no, choice and score questions with calibrated
   probabilities in one forward pass of a decision checkpoint, without generating text.
 - **Native coding-agent support** — Claude Code, Codex and opencode work through their own APIs,
   including server-side web search / fetch and MCP.
-- **Lossless by default** — speculation is token-identical to plain decode. One default can change
-  numerics: a follow-up turn reuses its reply's decode cache (`YUNSHU_NEXT_TURN_PREFILL=decode`; `exact` gives the
-  bit-identical re-prefill). Other output-changing options are explicit settings.
 - **Local and private** — no usage analytics; diagnostics never contain prompts.
 - **A real console** — a local web console with live request phases (queued, prefill with cache-hit
-  segments, decode), request history, logs, models, cache, a playground, API keys with per-key quotas,
-  settings (including a CORS editor) and host power / clock / temperature, plus a floating status
+  segments, decode), request history, logs, models (one card per loaded model), cache, a playground, API keys with per-key quotas,
+  settings (including a CORS editor), a verification (`#/qa`) page and host power / clock / temperature, plus a floating status
   island. [Console guide](docs/CONSOLE.md).
-- **Web search with citations** — server-side `web_search` / `web_fetch` for Claude Code, Codex and the
-  APIs, six providers (DuckDuckGo, Wikipedia, SearXNG, Tavily, Serper, Perplexity), a Tavily-compatible
-  API and optional research enrichment. [Guide](docs/guides/WEB_SEARCH.md).
-- **Evals and stored completions** — `store: true` keeps chat completions locally and the OpenAI Evals
-  API grades them with local graders. [Guide](docs/guides/EVALS.md).
-- **Host telemetry** — power, GPU clock, temperatures, thermal and memory pressure, and a per-request
-  energy estimate, unprivileged and local. [Guide](docs/guides/TELEMETRY.md).
-- **Multiple API keys** — scopes, expiry and daily quotas per key. [Guide](docs/guides/AUTH_AND_KEYS.md).
-- **MoE expert streaming (experimental)** — keep part of a MoE model's routed experts on disk and read them on demand, trading speed for resident memory. [Guide](docs/guides/EXPERT_STREAMING.md).
+- **Web search with citations**, **evals and stored completions**, **host telemetry** and **multiple API keys** — see the
+  [web search](docs/guides/WEB_SEARCH.md), [evals](docs/guides/EVALS.md), [telemetry](docs/guides/TELEMETRY.md) and
+  [keys](docs/guides/AUTH_AND_KEYS.md) guides.
+- **MoE expert streaming** — keep part of a MoE model's routed experts on disk and read them on demand, trading speed for resident memory (zero-config residency). [Guide](docs/guides/EXPERT_STREAMING.md).
 
 ## Capabilities
 
@@ -64,7 +71,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 
 | Capability | What it does |
 |---|---|
-| [Lossless speculative decoding](docs/guides/INFERENCE.md) | DFlash2, MTP and prompt-copy drafting with batch-invariant kernels; greedy output equals speculation off |
+| [Speculative decoding](docs/guides/INFERENCE.md) | DFlash2, MTP and prompt-copy drafting with row-invariant verify kernels; the drafter is a user setting (`YUNSHU_DRAFT`, `yunshu tune spec`); greedy output matched speculation off on the release verification cells |
 | [Text-model speculation](docs/guides/INFERENCE.md) | n-gram / suffix drafting for mlx-lm models and the round driver's generic layer, per request (`spec_decode`) or by default (`YUNSHU_NGRAM_DEFAULT`); Gemma 4 assistant and draft-LM drafters are opt-in (`YUNSHU_GEMMA4_ASSISTANT`, `YUNSHU_DRAFT_MODEL`) |
 | [Generic-layer speculation](docs/guides/ROUND_DRIVER.md) | row-invariant decode windows on the generic layer (`hc_rows`, `window_rows`, `window_ssm`): a window's logits equal one-token decode bit for bit where measured (DeepSeek-V4-Flash code, Gemma 4 E2B, Qwen2.5-7B, a tiny random-weight Nemotron-H-style model); the GLM-5.3 MTP head and DeepSeek-V4 DSpark head are opt-in (`YUNSHU_GENERIC_HEAD`, experimental) |
 | [Prefix cache (APC)](docs/guides/KV_CACHE_MATRIX.md) | exact hybrid checkpoints in RAM, SSD and optional storage tiers; image and audio keys |
@@ -301,6 +308,20 @@ To work on the console itself, run `pnpm install && pnpm dev` in `frontend/` (se
 All GPU work runs on a single MLX thread, so requests never fight over the GPU. Each response
 returns as soon as its own generation ends.
 
+**The round driver.** Every request is a row. A row prefills on its own single-row caches, then joins the decode batch
+(shared slot buffers); one step is one forward of one kind, either a decode step over every decoding row's window or a
+prefill step over waiting prompts' chunks, and the two alternate while rows decode and prompts wait. Four model layers
+sit under it: the packed Qwen3.5 layer, the packed Flash-Next (Qwen4) layer, a dense text layer, and a generic layer
+that calls the model's own upstream forward once per decoding row, so a request's output does not depend on its
+neighbours. Each architecture package under `python/yunshu_engine/arch/` declares its features, aliases and
+drafters as data, and the pieces it shares with other families (attention, MLP, GatedDeltaNet, KV, heads) are blocks in
+`python/yunshu_engine/blocks/`. Details: [Round driver](docs/guides/ROUND_DRIVER.md), [Architectures](docs/ARCHITECTURES.md).
+
+**The quality gate.** Since 0.1.8 a change ships when `yunshu-verify quality` is PASS (per-token KLD, regret and top-1
+against an fp32 reference, paired against the base with a block bootstrap, judged against the envelope of arithmetic-only
+variants of the base), not when outputs are bit-identical. Row-invariant kernels are kept where they cost nothing.
+[Verification](docs/guides/VERIFICATION.md).
+
 ### Speculative decoding
 
 For Qwen3.5-family and Flash-Next models every request is a row of the round driver, and rows draft
@@ -315,10 +336,10 @@ together, alone or among others:
   serves Qwen3.5 MTP / DFlash rows, Flash-Next MTP / DFlash rows (copy runs of up to 7 tokens) and the n-gram rows of
   the dense and generic layers.
 
-Every decode and verify matmul goes through **batch-invariant kernels**: a token's arithmetic is the
-same whether it is verified alone or among other rows. That is what makes greedy output identical
-with speculation on and off, and sampled output exact under position-keyed sampling. Choose the
-drafter with `YUNSHU_DRAFT` (`mtp`, `off`, or a drafter path).
+Decode and verify matmuls on the packed layers use **row-invariant kernels**: a token's arithmetic does not
+depend on which other rows share the step, so greedy output with speculation on matched speculation off on the release
+verification cells. The ship gate is the quality gate above. Choose the drafter with `YUNSHU_DRAFT` (`mtp`, `off`, or a
+drafter path); `yunshu tune spec <model>` measures the options on your hardware and `--write` saves the fastest.
 
 ### Prefix cache (APC)
 
@@ -416,27 +437,54 @@ SearXNG is optional. MCP servers named in a request are connected by the gateway
 
 ## Performance
 
-A dated baseline, not current standings: full comparison 2026-11-04 to 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · code prompt, 512 output tokens · greedy · medians of 2-3 reps. Yunshu 0.1.7.dev0 (round driver). Competitors: TensorFold 1.1.8 / 1.2.1, Splash 1.5.0, llama.cpp b12061, oMLX 0.7.3, mlx-lm / mlx-vlm servers, mlx-serve.
+**Qwen4-35B-A3B oQ4e, release 0.1.8** (same M5 Max 128 GB for all engines; checkpoint `Qwen4-35B-A3B-oQ4e-mtp`; Yunshu
+`e42118d65`, oMLX main `3cd3ec7c`, Splash 1.7.7 run with its defaults, which include its DFlash2 drafter; median of 3 reps, one server per job; plain rows
+are Yunshu `YUNSHU_DRAFT=off` and oMLX with speculation off; the last two columns are positive where Yunshu is better):
+
+| cell | Yunshu | oMLX | Splash | vs oMLX | vs Splash |
+|---|---|---|---|---|---|
+| code1k decode tok/s, plain (Splash: spec on) | 124.5 | 130.4 | 304.5 | -4.5% | -59.1% |
+| code1k decode tok/s, MTP (Splash: spec on) | 186.3 | 190.0 | 304.5 | -2.0% | -38.8% |
+| code, 8 concurrent rows tok/s, plain | 411.8 | 447.6 | 983.9 | -8.0% | -58.1% |
+| cold TTFT 8k s | 1.77 | 1.67 | 1.65 | -6.2% | -7.4% |
+| cold TTFT 128k s | 36.31 | 29.93 | 31.17 | -21.3% | -16.5% |
+| warm TTFT 32k s | 0.174 | 0.602 | 0.034 | +71.1% | -412.0% |
+| decode tok/s after 8k | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
+| decode tok/s after 128k | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
+| peak memory GiB @32k | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
+
+Not yet within single-digit percent of oMLX: decode after an 8K prompt (-12.0 %) and cold TTFT at 128K (-21.3 %). Behind oMLX
+by 2 to 10 %: plain and MTP decode, concurrent rows, decode after 32K, cold TTFT up to 32K and peak memory. Ahead of oMLX:
+warm TTFT (about 3x) and decode after 128K. Splash is ahead of both on decode and memory in every cell. The full table (18 cells)
+and the method are in the [0.1.8 changelog](CHANGELOG.md); these gaps go to the next version.
+
+**Qwen3.8-27B, dated baseline** (release 0.1.7 data, not current standings): full comparison 2026-11-04 to 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · code prompt, 512 output tokens · greedy · medians of 2-3 reps. Yunshu 0.1.7.dev0 (round driver). Competitors: Splash 1.5.0, llama.cpp b12061, oMLX 0.7.3, mlx-lm / mlx-vlm servers, mlx-serve, and two versions of one other engine (competitor A 1.1.8 / 1.2.1).
 
 | Context | Yunshu decode tok/s | Best competitor decode tok/s | Yunshu cold / warm / follow-up TTFT s | Best competitor follow-up TTFT s |
 |---|---|---|---|---|
-| 32K | 191.2 | 238.7 (TensorFold 1.1.8) | 32.85 / 0.044 / 1.022 | 0.433 (llama.cpp b12061) |
-| 64K | 107.5 | 122.7 (TensorFold 1.1.8) | 74.67 / 0.140 / 0.473 | 0.182 (TensorFold 1.1.8) |
-| 128K | 80.9 | 96.5 (TensorFold 1.1.8) | 186.82 / 0.273 / 0.583 | 0.318 (TensorFold 1.1.8) |
+| 32K | 191.2 | 238.7 (competitor A 1.1.8) | 32.85 / 0.044 / 1.022 | 0.433 (llama.cpp b12061) |
+| 64K | 107.5 | 122.7 (competitor A 1.1.8) | 74.67 / 0.140 / 0.473 | 0.182 (competitor A 1.1.8) |
+| 128K | 80.9 | 96.5 (competitor A 1.1.8) | 186.82 / 0.273 / 0.583 | 0.318 (competitor A 1.1.8) |
 
-TensorFold leads 27B decode at every depth (Yunshu −12 to −20 %; prose prompts −15 to −16 %). Splash has lower cold TTFT at 32K and 64K (30.6 / 73.1 s); Yunshu is lower at 128K. Yunshu has the lowest warm TTFT at 32K; Splash is lower at 64K and 128K (0.108 / 0.148 s). Follow-up TTFT loses at every depth. Competitor versions have moved since this run. Later Yunshu-only measurements are in [PERF_TREND](docs/reports/PERF_TREND.md); for example on 2026-11-02, with follow-up turns resuming from the reply's decode cache, an 8K follow-up TTFT went from 0.386 s to 0.145 s (code prompt, paired run, not part of this comparison). Many Yunshu cells ran an unplanned third rep and fail that audit check only; Kapitsa is excluded (its binary changed during the run). One prompt per depth; no general ranking.
+Competitor A leads 27B decode at every depth (Yunshu −12 to −20 %; prose prompts −15 to −16 %). Splash has lower cold TTFT at 32K and 64K (30.6 / 73.1 s); Yunshu is lower at 128K. Yunshu has the lowest warm TTFT at 32K; Splash is lower at 64K and 128K (0.108 / 0.148 s). Follow-up TTFT loses at every depth. Competitor versions have moved since this run. Later Yunshu-only measurements are in [PERF_TREND](docs/reports/PERF_TREND.md); in 0.1.8, with follow-up turns resuming in place from the reply's cache, a 32K follow-up TTFT on Qwen3.8-27B went from 0.192 s to 0.14 s and an exact retry from 2.95 s to 0.05 s (paired runs, not part of the comparison). Many Yunshu cells ran an unplanned third rep and fail that audit check only; Kapitsa is excluded (its binary changed during the run). One prompt per depth; no general ranking.
+
+Other measured 0.1.8 changes (details in the changelog): Qwen4 decode at 128K 33.0 → 47.95 tok/s; GLM-5.3 32K follow-up TTFT 80.3 → 2.9 s;
+DeepSeek-V4-Flash 32K follow-up 104.7 → 2.1 s; Gemma 4 E4B 8 concurrent rows 53.0 → 172.8 tok/s; Qwen3.5-35B MoE with its MTP head 8K code
+84.3 → 133.3 tok/s.
 
 [Evidence and limits](docs/BENCHMARKS.md#where-yunshu-stands); [0.1.5 history](docs/reports/RELEASE_015_BENCHMARKS.md).
 
 ## Models
 
-First-tier (tuned, full comparisons): **Qwen3.8-27B** and **Qwen3.8-Flash-Next**. Everything else runs on the generic paths below.
+First-tier (tuned, full comparisons): **Qwen3.8-27B**, **Qwen3.8-Flash-Next** and the official **Qwen4-35B-A3B**. Everything else runs on the generic paths below; per-family status is in [Model support](docs/guides/MODEL_SUPPORT.md).
 
 | Models | Serving path |
 |---|---|
-| Qwen3.5 / 3.6 / 3.8 family (Qwen3.8-27B tuned first) | Round driver (packed Qwen3.5 layer; packed Flash-Next layer for Qwen3.8-Flash-Next) with prefix cache and MTP / DFlash2 speculation |
-| Other mlx-vlm models (Gemma, GLM, Qwen-VL, Qwen-Omni, Inkling-2-Mini, …) | Same round driver (generic layer: one upstream call per decoding row, so a request's output does not depend on other requests); no drafter by default: n-gram / suffix drafting for requests with `spec_decode` or with `YUNSHU_NGRAM_DEFAULT=1`, a Gemma 4 assistant or draft LM for requests with `spec_decode`, and the checkpoint MTP or DSpark head (`YUNSHU_GENERIC_HEAD`, experimental); images, audio and video input where the model supports them; prefix cache where the cache layout allows |
-| Text-only models | Same round driver (loaded through mlx-vlm's text classes), with constraints, tools and logprobs |
+| Qwen3.5 / 3.6 / 3.8 family (Qwen3.8-27B tuned first) | Round driver (packed Qwen3.5 layer) with prefix cache and MTP / DFlash2 speculation; Qwen3.5-35B MoE drafts with its native MTP head |
+| Qwen3.8-Flash-Next and Qwen4-35B-A3B | Round driver (packed Flash-Next layer) with prefix cache, MTP, DFlash2 drafting and the QSA sparse-attention cache; `yunshu prepare` repacks the n-gram table for faster cold starts |
+| GLM-5.3 / GLM-5.3-Flash, DeepSeek-V4-Flash | Generic layer on large-memory Macs: measured memory admission, prefix cache for windowed / compressed / pooled caches, optional MoE expert streaming and opt-in checkpoint heads (`YUNSHU_GENERIC_HEAD`, experimental) |
+| Other mlx-vlm models (Gemma, Qwen-VL, Qwen-Omni, Inkling-2-Mini, …) | Same round driver (generic layer: one upstream call per decoding row, concurrent rows in lockstep where the family allows, so a request's output does not depend on other requests); no drafter by default: n-gram / suffix drafting for requests with `spec_decode` or with `YUNSHU_NGRAM_DEFAULT=1`, a Gemma 4 assistant or draft LM (`YUNSHU_GEMMA4_ASSISTANT`, `YUNSHU_DRAFT_MODEL`); images, audio and video input where the model supports them; prefix cache where the cache layout allows |
+| Text-only models | Same round driver (dense or generic text layer), with constraints, tools and logprobs |
 
 `/v1/models` returns each model's card: context length, output limit, and which inputs and features
 it actually supports.
@@ -492,14 +540,15 @@ All settings: [Configuration](docs/CONFIGURATION.md).
 ## Docs
 
 - [Console](docs/CONSOLE.md) — every page, with screenshots; [CLI](docs/guides/CLI.md) — first run, models, launchd, JSON and shell completion
-- [Inference features](docs/guides/INFERENCE.md), [Multimodal endpoints](docs/guides/MULTIMODAL.md), [Model support](docs/guides/MODEL_SUPPORT.md)
+- [Inference features](docs/guides/INFERENCE.md), [Round driver](docs/guides/ROUND_DRIVER.md), [Architectures](docs/ARCHITECTURES.md), [Multimodal endpoints](docs/guides/MULTIMODAL.md), [Model support](docs/guides/MODEL_SUPPORT.md), [Model bring-up](docs/guides/MODEL_BRINGUP.md)
 - [Clients](docs/guides/CLIENTS.md) — curl, OpenAI / Anthropic SDKs, Open WebUI, agents
 - [API surface](docs/guides/API_SURFACE.md), [API extensions](docs/guides/API_EXTENSIONS.md), [API reference](docs/API.md), [Transports](docs/guides/TRANSPORTS.md)
 - [Decisions](docs/guides/DECISIONS.md), [Evals](docs/guides/EVALS.md), [Web search](docs/guides/WEB_SEARCH.md), [Tavily API](docs/guides/TAVILY.md)
 - [Agent compatibility](docs/guides/AGENT_COMPAT.md)
 - [Authentication, keys, settings and CORS](docs/guides/AUTH_AND_KEYS.md), [Telemetry](docs/guides/TELEMETRY.md)
 - [KV cache tiers](docs/guides/KV_CACHE_MATRIX.md) and [prompt-caching APIs](docs/guides/PROMPT_CACHING_APIS.md)
-- [Benchmarks](docs/BENCHMARKS.md) and [Accuracy](docs/guides/ACCURACY.md)
+- [Benchmarks](docs/BENCHMARKS.md), [Accuracy](docs/guides/ACCURACY.md) and [Verification](docs/guides/VERIFICATION.md) (the quality gate)
+- [Roadmap](docs/ROADMAP.md)
 - [First run](docs/guides/FIRST_RUN.md), [Service](docs/guides/SERVICE.md), [Troubleshooting](docs/guides/TROUBLESHOOTING.md), [Configuration](docs/CONFIGURATION.md), [Changelog](CHANGELOG.md)
 
 ## Privacy
@@ -511,6 +560,5 @@ web-search / MCP providers you configure, and for web fetches a request asks for
 
 [MLX](https://github.com/ml-explore/mlx), [mlx-lm](https://github.com/ml-explore/mlx-lm),
 [mlx-vlm](https://github.com/Blaizzy/mlx-vlm), [mlx-audio](https://github.com/Blaizzy/mlx-audio).
-Vendored kernels from [oMLX](https://github.com/jundot/omlx) and
-[TensorFold](https://github.com/ashhart/TensorFold) keep their notices in
+Vendored and derived kernels from [oMLX](https://github.com/jundot/omlx) and other projects keep their notices in
 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). Yunshu is Apache 2.0: [LICENSE](LICENSE).

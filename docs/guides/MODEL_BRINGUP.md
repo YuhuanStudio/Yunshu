@@ -1,7 +1,7 @@
 # Model family bring-up
 
 This guide is the step-by-step path for bringing a new model family onto the round driver, as the code stands on
-main at `81c73c0f2` (2026-11-27). Every claim names a file and a symbol; line numbers are given only where stable. Where the code does not do what a principle says,
+main at `8f9b2c48c` (release 0.1.8, 2026-12-07; line numbers below were last checked at `81c73c0f2` and may have moved). Every claim names a file and a symbol; line numbers are given only where stable. Where the code does not do what a principle says,
 the gap is listed in section 5. Record results in [MODEL_SUPPORT](MODEL_SUPPORT.md), which also holds the tier definitions (first tier, tier 1, generic)
 and the family x feature matrix generated from `path_matrix.json`; this page holds no receipts. A family brought up here
 is generic-tier until it has its own packed layer and measured drafter choice.
@@ -44,7 +44,7 @@ declares all eight `Block` values (`validate_blocks`). A block engaged by one ar
 (`manifest.outliers`). Choose a block only when the layer has the structure that block assumes; a `no` needs a reason.
 
 **Lossless default, lossy is an option.** A change that alters output quality is a user setting with a lossless
-default (for example `YUNSHU_KV_PRECISION`). A lossless optimization may become the default. Experimental flags are
+default (for example `YUNSHU_KV_PRECISION`). A lossless optimization (layouts, kernels, schedulers; accuracy unchanged) may become the default once `yunshu-verify quality` is PASS against the base; bit identity is not the gate (user decision 2026-12-05). Experimental flags are
 temporary (`CLAUDE.md`).
 
 **Prior art first.** Read the upstream source before writing code. Local reference clones are under
@@ -294,8 +294,8 @@ Replace `<model>`, `<sha>`, `<label>`.
 | 2 | Verification session | `scripts/dev/yunshu-verify gpu --model <id> --tier bringup` (queues one gpuq job, stores results); `yunshu-verify runs` shows the verdicts | every cell in section 2(h) passes or is N/A with a named trait; INCONCLUSIVE is not a pass |
 | 3 | Memory ladder 1K / 8K / 32K | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite memory --label <label>` | the `memory` stage reports peak per size with no regression beyond its limit; a request beyond what fits is refused (`memory_limit`), and swap did not grow |
 | 4 | APC hit equals cold, token ids | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite apc --label <label>` | the `apc` stage reports 0 token mismatches and `cached_tokens > 0` on the warm request |
-| 5 | Identity: solo equals concurrent; spec on equals spec off where a drafter exists | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite identity,apc --label <label>` (add `--cand-env YUNSHU_DRAFT_MODEL=<path>` or the assistant to test a drafter) | the `identity` stage passes per spec mode; `conc` passes |
-| 6 | Quality against a reference (KL divergence) | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite kld --label <label>` | the `kld` suite passes its threshold against the base arm |
+| 5 | Identity probe: solo vs concurrent, spec on vs spec off where a drafter exists (a regression probe, not the ship gate; rule 6 is) | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite identity,apc --label <label>` (add `--cand-env YUNSHU_DRAFT_MODEL=<path>` or the assistant to test a drafter) | the `identity` stage passes per spec mode; `conc` passes |
+| 6 | Quality gate | `scripts/dev/yunshu-verify quality <model-dir> --base <ref> --cand <ref>` (once per model and corpus: `--calibrate`); the older `ab --suite kld` stage stays as a cheaper check | PASS on every serving path (per-token KLD / regret / top-1 against an fp32 reference, paired with the base; see [VERIFICATION](VERIFICATION.md#quality-gate-yunshu-verify-quality)); INCONCLUSIVE does not ship |
 | 7 | Speed | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite quick --label <label>` | numbers appended to `docs/reports/PERF_TREND.md` (append-only) |
 | 8 | Model support row | edit `docs/guides/MODEL_SUPPORT.md` | one row per checkpoint with the cells from gate 1; `not run` where nothing ran |
 | 9 | Path matrix decided | edit `python/yunshu_engine/path_matrix.json`; `scripts/dev/m3run -- uv run pytest tests/unit/test_path_parity.py -q` | every feature's `generic` cell is `engaged`, `na`, `partial` or `missing`, with a reason |
@@ -304,7 +304,15 @@ Replace `<model>`, `<sha>`, `<label>`.
 Every engine commit also runs `scripts/dev/yunshu-verify ab --base <parent> --cand <commit> --model <id> --suite probe` before merge
 (`docs/guides/VERIFICATION.md`, A/B runs, probe).
 
-## 4. Worked example: GLM-5.3-Flash and DeepSeek-V4-Flash
+## 4. Worked examples
+
+A family that needs no packed layer is the generic case below (GLM-5.3-Flash, DeepSeek-V4-Flash). The official Qwen4-35B-A3B (`qwen4_moe`) is
+the other way: it shares the `qwen4` arch with Flash-Next (`arch/registry.py`, layer `arch/qwen4/flashnext.py`), has its own catalog row
+(`qwen4-35b-a3b-oq4e-mtp`, family `qwen4_moe`) and serves as a first-tier model with the checkpoint's MTP head (`spec_select.MEASURED_DRAFT`
+has no measured entry for it yet). Verification tiers for a new family: a T0 CPU proof and a T1 tiny architecture checkpoint first, the real
+model (T2) last; see [VERIFICATION](VERIFICATION.md#verification-tiers).
+
+### Generic family: GLM-5.3-Flash and DeepSeek-V4-Flash
 
 Both were added in `da8a08b68`. The numbers below are what that commit message and `CHANGELOG.md` record. They were
 not re-run for this guide. The CHANGELOG labels the 8K DeepSeek figure as TTFT; check the 32K figure against a receipt

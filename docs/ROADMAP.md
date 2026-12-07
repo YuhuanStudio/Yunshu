@@ -4,9 +4,19 @@
 > Console docs: the maintained, translated version of this page is `/docs/developers/roadmap` (source `frontend/docs/developers/roadmap.mdx`). This file stays as the repository-side reference read by tooling.
 Yunshu prioritizes fast local LLM/VLM inference on Apple Silicon: decode speed,
 cold and cached first-token latency, prefix reuse, and complete client behavior.
-Qwen3.8-27B is the first tuned model. This page records direction, not dates or
+Qwen3.8-27B is the first tuned model; Qwen4-35B-A3B and Qwen3.8-Flash-Next are the other first-tier models. This page records direction, not dates or
 claims that work has shipped. Released behavior belongs in CHANGELOG; measured
 results belong in BENCHMARKS and PERF_TREND.
+
+## Where 0.1.8 stands relative to 0.2.0
+
+Release 0.1.8 carries internal changes of the size a 0.2.0 would announce: the round driver is the single serving
+path for text and vision models, model families are packages of shared blocks with declared manifests
+([ARCHITECTURES](ARCHITECTURES.md)), the quality gate (per-token KLD, regret and top-1 against an fp32 reference)
+replaces bit identity as the ship criterion, and Qwen4-35B-A3B is supported first-class. The formal 0.2.0 follows when
+the remaining work lands: the cells where Yunshu is still behind oMLX on the same M5 Max (decode after 8K, cold TTFT at 128K and
+the other negative rows in the CHANGELOG `[0.1.8]` table "Qwen4-35B-A3B oQ4e"), the Flash-Next qualified paths, and the
+serve-and-develop loop ([guide](guides/SERVE_AND_DEVELOP.md)), which is still waiting. This is direction, not a date.
 
 ## Priorities
 

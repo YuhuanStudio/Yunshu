@@ -2,9 +2,9 @@
 
 Yunshu is a home AI workstation for Apple Silicon: one local process serving chat, vision, speech,
 embeddings and images through OpenAI, Anthropic, Gemini, Ollama, MCP and Realtime APIs, with a local web
-console. Qwen3.8-27B and Qwen3.8-Flash-Next are the two first-tier tuned models; every other model runs on
+console. Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B (new in 0.1.8) are the three first-tier tuned models; every other model runs on
 the generic paths ([model support](guides/MODEL_SUPPORT.md)).
-Latest release: v0.1.7 (2026-11-10); main contains the next development cycle (pre-releases `0.1.8.devN`).
+Latest release: v0.1.8 (2026-12-07; [CHANGELOG](../CHANGELOG.md)); main contains the next development cycle.
 Benchmark pages pin their measured source independently of release status. Start at the top-level [README](../README.md).
 
 ## Start here

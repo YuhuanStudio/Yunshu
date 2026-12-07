@@ -2,7 +2,7 @@
 
 
 > Console docs: the maintained, translated version of this page is `/docs/internals/prefix-cache` (source `frontend/docs/internals/prefix-cache.mdx`). This file stays as the repository-side reference read by tooling.
-Current architecture on main in the **0.1.6 development cycle**. The tier measurements below are historical:
+Current architecture as of **release 0.1.8**. The tier measurements below are historical:
 2026-10-02, M5 Max / 128 GB, Qwen3.8-27B oQ4e-mtp; measurement record `d00f61d7`,
 identity record `63b00e16`, merge `57272ed7`. Results are replay summaries, not confidence
 intervals from repeated sessions. The old M3 Max pre-runner VLM tables are historical;
@@ -17,7 +17,7 @@ One prefix cache (the APC) serves every model, text-only models included.
 
 | Serving path | Serves | RAM, full precision (HOT) | RAM, compact (WARM) | SSD | Nothing cached (COLD) |
 |---|---|---|---|---|---|
-| **Every mlx-vlm model** (`Engine` + `batch_runner.py`, mlx-vlm APC) | every mlx-vlm model whose cache plan restores exact checkpoints (`apc_manager.prefix_cache_refusal`: sliding-window, pooled and composite caches snapshot their native state, so Gemma 4 and DeepSeek-V4 are served with it; a family whose plan cannot restore, or whose cache class does not clone, runs without it), Qwen3.8-27B and Flash-Next included; all `/v1/chat/completions`, `/v1/messages`, `/v1/responses` traffic for them | yes: exact checkpoints (KV + recurrent state), byte budget `YUNSHU_APC_MEMORY_GB` | **opt-in, off by default** (`YUNSHU_APC_WARM`): `lossless` (zstd, bit-exact) or lossy `int8` / `int4` K/V; takes `YUNSHU_APC_WARM_SHARE` of the APC RAM budget | **yes, on by default**, lossless (bit-exact states), `~/.yunshu/cache/apc`, up to 64 GiB default cap for the whole directory (all models together): `YUNSHU_APC_DISK=0` opts out, `YUNSHU_APC_DISK_DIR` / `YUNSHU_APC_DISK_GB`; further storage tiers below it (external SSD, HDD, NAS): `YUNSHU_APC_DISK_TIERS` | full prefill |
+| **Every mlx-vlm model** (`Engine` + `batch_runner.py`, mlx-vlm APC) | every mlx-vlm model whose cache plan restores exact checkpoints (`apc_manager.prefix_cache_refusal`: sliding-window, pooled and composite caches snapshot their native state, so Gemma 4 and DeepSeek-V4 are served with it; a family whose plan cannot restore, or whose cache class does not clone, runs without it), Qwen3.8-27B and Flash-Next included; all `/v1/chat/completions`, `/v1/messages`, `/v1/responses` traffic for them | yes: exact checkpoints (KV + recurrent state), byte budget `YUNSHU_APC_MEMORY_GB` | **opt-in, off by default** (`YUNSHU_APC_WARM`): `lossless` (zstd, bit-exact) or lossy `int8` / `int4` K/V; takes `YUNSHU_APC_WARM_SHARE` of the APC RAM budget | **yes, on by default**, lossless (bit-exact states), `~/.yunshu/cache/apc`, default cap a quarter of the volume and at most 64 GiB for the whole directory (all models together): `YUNSHU_APC_DISK=0` opts out, `YUNSHU_APC_DISK_DIR` / `YUNSHU_APC_DISK_GB`; further storage tiers below it (external SSD, HDD, NAS): `YUNSHU_APC_DISK_TIERS` | full prefill |
 | **Text-only models on the round driver** (loaded through mlx-vlm's text classes; the former single-request fast path is removed) | text-only models (e.g. Qwen2.5-3B) | yes: APC (exact checkpoints) | yes: APC SSD tier (`YUNSHU_APC_DISK`) | see the batch runner row |
 
 ### Family x cache feature matrix
@@ -40,6 +40,24 @@ cuts.
 | per-request cache-store opt-out (`cache_store_opt_out`) | engaged | engaged | engaged |
 <!-- END model-table:kv -->
 
+### Caches that are not plain attention KV
+
+The prefix cache admits a family by asking each cache component to snapshot and restore
+(`apc_manager.prefix_cache_refusal`), not by model name. Windowed (`RotatingKVCache`), compressed-pooling (`PoolingCache`) and
+composite caches snapshot their native state, so Gemma 4 and DeepSeek-V4-Flash have a prefix cache; a cache class that does not
+clone refuses the model at load with the reason. Release 0.1.8 measurements (from the [CHANGELOG](../../CHANGELOG.md)):
+
+| Model | Change | Measured |
+|---|---|---|
+| DeepSeek-V4-Flash | windowed, compressed and pooled caches admitted by their snapshot / restore contract | 8K follow-up TTFT 25.5 -> 2.1 s, 32K 104.7 -> 2.1 s; token ids identical to cold |
+| GLM-5.3 oQ2e (97.7 GiB loaded, 128 GB machine) | a checkpoint is stored whenever the next turn still fits (measured prefill workspace), not behind a fixed ~10.75 GiB reserve | 32K follow-up TTFT 80.3 -> 2.9 s, 8K 19.3 -> 2.4 s; peak 106.7 GiB of 107.5 |
+| GLM-5.3-Flash oQ2e | expanded MLA keys / values used only during prefill are released when the prompt ends; admission refuses a request that does not fit | 8K peak 109.1 -> 104.0 GiB; 32K serves, 64K is refused instead of swapping |
+
+Flash-Next (Qwen4) keeps a `QSAKVCache` per full-attention layer: the K / V rows plus the QSA indexer keys, positions and block
+summaries, stored in two segments (a frozen prefix and a 1024-row tail) so a decode step does not copy the history. A checkpoint
+carries all of it; the prompt-tail replay of the round driver carries the indexer rows and block summaries with the KV rows
+([Round driver](ROUND_DRIVER.md#flash-next-qwen4-rows)). Its KV stays bf16 (`YUNSHU_KV_PRECISION` other than `bf16` is refused at load).
+
 ### KV precision options
 
 The default is lossless bf16 on every family. Lossy precision is a user setting (a benchmark never makes it the default):
@@ -60,7 +78,7 @@ The default is lossless bf16 on every family. Lossy precision is a user setting 
   only, no bandwidth saving); the dense text layer reads int8 slots with its own kernel. **Flash-Next refuses at load**
   (an error naming the setting: its QSA attention has no quantized layout), never a quiet bf16.
 - `YUNSHU_KV_PRECISION=auto|q2|q3|q4`: text-only mlx-lm checkpoints, also from `kv_precision` in
-  model_settings.json (an explicit `bf16` wins). `auto` is 8-bit once a row's KV reaches 2 GiB; q2-q4 is mlx-lm's affine
+  model_settings.json (an explicit `bf16` wins); 2/3/4-bit is refused at load for `qwen2`, with the measured loss in the error. `auto` is 8-bit once a row's KV reaches 2 GiB; q2-q4 is mlx-lm's affine
   group-64 quantizer on the generic layer, applied once at join; a quantized row's reply cache is never stored.
 
 `x_yunshu.cache` on every response says which tier served the request (additive; the SDK fields are
@@ -109,8 +127,12 @@ recurrent state at one token position, reusable only by a prompt that starts wit
 (a hit restores the stored checkpoint exactly; cold/hit parity also depends on the prefill plan):
 
 - the byte budget (not a two-entry cap) limits RAM; the default budget is half of the memory left after weights and an OS/activation
-  reserve (a quarter of RAM, clamped to 4–16 GiB), capped at a quarter of RAM and
-  32 GiB; it disables caching if less than 1 GiB remains (a 27B checkpoint costs about 130 KiB per cached token);
+  reserve (a quarter of RAM, clamped to 4–16 GiB), capped at a quarter of RAM and 1 GiB (memory first: the RAM tier is a hot
+  layer over the SSD tier, and larger checkpoints go to the SSD); it disables caching if less than 1 GiB remains (a 27B checkpoint
+  costs about 130 KiB per cached token); `YUNSHU_APC_MEMORY_GB` overrides it;
+- a checkpoint is stored in RAM only when the conversation's next turn still fits beside it: the gate estimates the next request at the
+  checkpoint's own context (its KV, expansion and the prefill workspace measured at load on the generic layer), and
+  `YUNSHU_APC_RESERVE_GB` overrides the reserve it keeps free;
 - a request's checkpoints supersede earlier-request checkpoints that are prefixes of it (the conversation
   grew), so a long session holds one copy, not one per turn;
 - the end of the system turn (system prompt + tool list) is a checkpoint of its own, kept per distinct
@@ -213,7 +235,7 @@ and what it costs. Reading the table:
   session's newest checkpoint is 2.1 GB, plus its interval checkpoint) match the single big SSD (5.6 s against 6.0 s) because the mover demotes the least
   recently used checkpoints instead of deleting them and the cost model picks the cheapest tier per lookup.
 
-**Output identity.** Every replay sends the same 27 greedy requests (8 new tokens each). Against the all-RAM
+**Output equality (2026-10-02 replay).** Every replay sends the same 27 greedy requests (8 new tokens each). Against the all-RAM
 replay, every request served with the same cached length returned the same text: 24 HOT, 131 SSD hits (internal,
 TB4 and the simulated HDD, raw and zstd files), 21 WARM-lossless hits, 7 cold requests; none differed.
 
@@ -229,7 +251,7 @@ hits. Heads and anything this process neither stored nor restored are kept.
 1. The tier that pays is the SSD (and the storage tiers below it): without it the 4 GiB RAM budget on this 128-GB
    machine served 31.7 % of prompt tokens from cache with 21.2 s mean TTFT (44.7 s max);
    with SSD and disk supersede it served 86.3 % with 6.3 s mean TTFT (13.9 s max).
-2. **WARM lossless** is bit-exact (tested token-identical, restores from WARM, SSD and HOT give the same greedy
+2. **WARM lossless** is bit-exact (`tests/unit/test_apc_warm.py` asserts that restores from WARM, SSD and HOT give the same greedy
    tokens) but compresses 1.4x, and on 27B traffic it is not a win: off by default
    (`YUNSHU_APC_WARM=off`), as the lossless-default rule demands a measured end-to-end win. Keep it for
    machines without a usable SSD tier.
