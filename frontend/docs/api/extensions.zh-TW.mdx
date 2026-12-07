@@ -9,6 +9,8 @@ Yunshu 的擴充一律是附加且有命名空間的，所以官方 SDK 不需�
 - SSE：以註解行呈現，例如 `: yunshu-progress {...}`。所有 SSE 解析器都會略過註解。
 - 標頭：`X-Request-Id` 與 `X-Yunshu-*`。
 
+`/v1beta` 下的 Gemini API（見 [Gemini API](/docs/api/gemini)）有自己的錯誤格式，其路由不會加入 `x_yunshu` 本文欄位；本頁描述的是 OpenAI、Anthropic 與 Ollama 路由。
+
 驗證規則和其他路由相同：只有在設定了 `YUNSHU_AUTH_TOKEN` 時才會強制驗證。
 
 <Endpoint method="GET" path="/v1/yunshu/status" />

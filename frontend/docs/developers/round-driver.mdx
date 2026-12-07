@@ -5,6 +5,8 @@ description: "The packed-row engine that serves every mlx-vlm model: one forward
 
 The round driver (`python/yunshu_engine/round_driver/`) is the serving path for every model loaded through `mlx-vlm`. Each request is a row, and the driver serves rows through one of three model layers: the packed Qwen3.5 layer (dense and MoE Qwen3.5-family models), the packed Flash-Next layer (Qwen4), and the generic layer (the model's own upstream forward per row, no drafter by default) for every other family and for Apple Paravirtual Metal. Speculative decoding runs on the packed layers: concurrent requests draft too (MTP chains, or DFlash2 drafts sharing a fair 32-node verify budget). With `YUNSHU_DRAFT=off` the driver still serves every request, without drafting, and speculation on equals speculation off, token for token. This page is a maintainer reference; for the other serving paths see [Architecture](/docs/developers/architecture).
 
+Each model family is an architecture package under `python/yunshu_engine/arch/<family>/` that declares its capabilities in a manifest (a feature is supported or refused with a reason: MTP, prompt-copy drafting, int8 KV, split-invariant prefill, row adapters, upstream rows) and binds the shared optimized blocks of `python/yunshu_engine/blocks/`. The driver reads those capabilities from the manifest instead of comparing layer names.
+
 ## What it does
 
 Every request is a **row**. A row prefills on its own single-row caches (a `KVCache` per attention layer, an `ArraysCache` per GatedDeltaNet layer, a `KVCache` for its MTP head). When its prompt is done it joins the decode batch (`round_driver/batch.py`, `DecodeBatch`), where all decoding rows share slot buffers:
@@ -49,25 +51,25 @@ Every request, text or media, is a row of the same driver. A media prompt carrie
 
 Upstream `mlx-vlm`'s `BatchGenerator` runs one `_prompt_batch` at a time, speculative batches that cannot take joins, and MTP drafter state for one batch. Measured on 27B (M5 Max):
 
-- MMLU-Pro 300 b8 (long reasoning, 8 in flight): Yunshu 139 tok/s (drafts only while a request is alone), TensorFold MTP parallel-8 159, Splash 223.
+- MMLU-Pro 300 b8 (long reasoning, 8 in flight): Yunshu 139 tok/s (drafts only while a request is alone); two other engines measured 159 and 223.
 - 8 concurrent 1K prompts: the last TTFT is ~10 s (prefill one request at a time).
 
 These are the numbers of the earlier stock shared-batch path, kept as the motivation for the driver.
 
-The driver is Yunshu's own loop (inspired by TensorFold's lane engine, MIT; see [Upstream tracking](/docs/developers/upstream-tracking)) so that several rows can share a forward, join at any step and still produce the tokens they would produce alone. Earlier prototype runs measured the earlier stock path behind competitors on concurrent long-reasoning load; the current cross-engine comparison of this driver (Yunshu 0.1.7.dev0, 2026-11-04 to 2026-11-08) is on [Benchmarks](/docs/guides/benchmarks), and the figures above are from the earlier stock path.
+The driver is Yunshu's own loop (its lane matmul kernel and draft allocation rule are vendored or derived under MIT; see [Upstream tracking](/docs/developers/upstream-tracking)) so that several rows can share a forward, join at any step and still produce the tokens they would produce alone. Earlier prototype runs measured the earlier stock path behind competitors on concurrent long-reasoning load; the current cross-engine comparison of this driver (Yunshu 0.1.7.dev0, 2026-11-04 to 2026-11-08) is on [Benchmarks](/docs/guides/benchmarks), and the figures above are from the earlier stock path.
 
 ## Guarantees
 
-A row's arithmetic does not depend on which rows share the step, how many drafts the others verify, or whether it drafts at all.
+By design a row's arithmetic does not depend on which rows share the step, how many drafts the others verify, or whether it drafts at all. The ship decision for a change is not bit identity but the quality gate (`yunshu-verify quality`: per-token KLD, regret and top-1 against an fp32 reference, paired with the base; see [Verification](/docs/developers/verification)). Row-invariant kernels are kept where they cost nothing, and a statement below that two runs are equal names a unit test on tiny models.
 
-- **Projections** (every target linear and the LM head) use a lane matmul (`kernels/tensorfold/lane_qmm.py`, MIT): per-row bits follow the weight shape, not the row count, for 1 to 128 rows; wider calls are cut into 128-row pieces (`kernels/lane_linear.py`).
+- **Projections** (every target linear and the LM head) use a vendored lane matmul kernel (`kernels/tensorfold/lane_qmm.py`, MIT; see THIRD_PARTY_NOTICES.md): per-row bits follow the weight shape, not the row count, for 1 to 128 rows; wider calls are cut into 128-row pieces (`kernels/lane_linear.py`).
 - **Decode and verify attention** (`T <= 8` tokens) uses the ragged token-tile kernel: per-token bits do not depend on `T` or on other rows.
 - **GDN** runs as one launch over the rows' states; a row that keeps part of its window continues from the saved intermediate state (`DecodeBatch.commit`).
 - **Prefill** follows an atom plan that is a function of the prompt alone, so a repeated prompt, or a row restored from a checkpoint on the grid, prefills with the same atoms as a cold run: APC hit equals miss token for token.
 - **Greedy rows**: speculation on equals speculation off, and a row alone equals the same row in any batch or join order. **Sampled rows** draw with `keyed_sampling.KeyedSampler` (seed and generation index), so the token at index `g` is a pure function of the row's logits, seed and `g`.
 - **Generic layer**: every decoding row makes one upstream call per round on its own cache, so a row's output does not depend on the other rows: solo equals concurrent, greedy and seeded.
 
-On the packed layers, drafting uses the checkpoint's MTP head, or the DFlash2 drafter when one is selected, for every draftable row. The head's KV is kept current every step, so any row can start drafting at any step. Draft depth per row comes from `round_driver/allocate.py` (TensorFold allocation rule, MIT): per-depth acceptance is tracked as an EMA, rows receive drafts greedily by marginal expected tokens, and the step keeps the allocation that maximizes expected committed tokens per millisecond using forward cost measured online. There are no row-count thresholds.
+On the packed layers, drafting uses the checkpoint's MTP head, or the DFlash2 drafter when one is selected, for every draftable row. The head's KV is kept current every step, so any row can start drafting at any step. Draft depth per row comes from `round_driver/allocate.py` (derived code, MIT; see THIRD_PARTY_NOTICES.md): per-depth acceptance is tracked as an EMA, rows receive drafts greedily by marginal expected tokens, and the step keeps the allocation that maximizes expected committed tokens per millisecond using forward cost measured online. There are no row-count thresholds.
 
 Every row uses the model's `APCManager` prefix cache through `APCCoordinator` (checkpoint strategy) on every family without a sliding-window cache, and on Gemma 4 (its exact-window snapshot). Entries are salted by the model and processor identity (`BatchRunner._driver_extra_hash`), so a prefix cached under one identity is cold under another.
 

@@ -3,7 +3,11 @@ title: 路线图与提案
 description: Yunshu 的优先事项、不在范围内的项目，以及重大变更使用的轻量 RFC 流程。
 ---
 
-Yunshu 优先处理 Apple Silicon 上快速的本机 LLM 与 VLM 推理：解码速度、冷启动与命中缓存时的首 token 延迟、前缀复用，以及完整的客户端行为。Qwen3.8-27B 是第一个调优完成的模型。本页记录的是方向，不含日期，也不代表相关工作已经上线。已发行的行为属于 changelog；实测结果属于[性能基准](/docs/guides/benchmarks)。
+Yunshu 优先处理 Apple Silicon 上快速的本机 LLM 与 VLM 推理：解码速度、冷启动与命中缓存时的首 token 延迟、前缀复用，以及完整的客户端行为。Qwen3.8-27B 是第一个调优完成的模型；Qwen4-35B-A3B 与 Qwen3.8-Flash-Next 是另外的第一级模型。本页记录的是方向，不含日期，也不代表相关工作已经上线。已发行的行为属于 changelog；实测结果属于[性能基准](/docs/guides/benchmarks)。
+
+## 0.1.8 与 0.2.0 的关系
+
+0.1.8 带有的内部变动，规模相当于一个 0.2.0 会宣布的内容：round driver 是文本与视觉模型唯一的服务路径、模型家族是带有声明式 manifest 的共用块包、质量闸门（以 fp32 参考比较逐 token 的 KLD、regret 与 top-1）取代逐位相同成为上线准则，并且第一级支持 Qwen4-35B-A3B。正式的 0.2.0 在其余工作完成后发布：在同一台 M5 Max 上云枢仍落后 oMLX 的格子（8K 提示后的 decode、128K 冷 TTFT，以及 [0.1.8 Qwen4 表](/docs/guides/benchmarks)中其他为负的行）、Flash-Next 的合格路径，以及 serve-and-develop 循环。这是方向，不是日期。
 
 ## 优先事项
 

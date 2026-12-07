@@ -112,6 +112,10 @@ Add a model entry with `provider: openai`, `apiBase: http://127.0.0.1:8000/v1` a
 
 Agents send long, repeated prompts. The prefix cache reuses the shared part, so after the first turn only the new tokens are prefilled ([Prompt caching](/docs/guides/prompt-caching)).
 
+## Gemini clients
+
+Yunshu answers the Gemini API under `/v1beta` (`generateContent`, `streamGenerateContent`, `countTokens`, model listing) with the server root as the base URL. For the google-genai SDK use `http_options={"base_url": "http://127.0.0.1:8000", "api_version": "v1beta"}`; Gemini CLI reads `GOOGLE_GEMINI_BASE_URL`. Examples and limits are in [Gemini API](/docs/api/gemini).
+
 ## Open WebUI
 
 <Steps>

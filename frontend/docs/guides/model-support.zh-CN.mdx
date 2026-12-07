@@ -9,13 +9,17 @@ Yunshu 加载 MLX 检查点。它会根据文件夹中的文件和 `config.json`
 
 | 层级 | 模型 | 含义 |
 |---|---|---|
-| 完整调优 | Qwen3.8-27B（第一个完整调优的检查点） | 推测式解码、前缀复用和批次不变（batch-invariant）解码路径都是针对它开发和测量的。 |
+| 完整调优 | Qwen3.8-27B（第一个完整调优的检查点）、Qwen3.8-Flash-Next 与官方 Qwen4-35B-A3B | 自己的 packed 层、MTP 与 DFlash2 草稿、split-invariant prefill 与精确的前缀缓存；这些项目的任何改动只能通过[质量闸门](/docs/developers/verification)才能上线。 |
 | 第一级 | Qwen3.5 系列（`qwen3_5`、`qwen3_6`、`qwen3_5_moe` 模型类型） | 推测式解码（MTP 或匹配的 drafter）和前缀缓存。 |
 | 通用文本 | 其他 `mlx-lm` 模型 | 由 batch runner 服务（通用层或 dense 层）。上限取决于上游支持。 |
 | 通用视觉语言 | 其他 `mlx-vlm` 模型 | 由 batch runner 服务。适用各模型特有的媒体、模板和能力限制。 |
 | 其他模态 | 语音、嵌入、排序、OCR、图像生成 | 通过各自的引擎和可选额外依赖提供；见下文。 |
 
 在加载时就拒绝（不加载任何权重），并在模型卡的 `error` 字段与服务器启动原因中给出明确的 `ModelLoadError`：扩散语言模型（`model_type` 为 `diffusion_gemma`、`llada2_moe`、`nemotron_labs_diffusion`、`sdar`），因为 Yunshu 以自回归方式解码，会输出乱码；以及没有 `transformer/` 目录的平面布局图像 checkpoint（Lance / Wan），因为图像引擎只加载 Z-Image 的管线布局。
+
+## 选择推测模式与长上下文
+
+`yunshu tune spec <model>` 经由一般的 `yunshu serve` 服务器，在同一个短工作负载上测量关闭推测、MTP head 与 DFlash2 草稿模型（检查点有提供的那些），`--write` 把胜者存为 `YUNSHU_DRAFT`。`YUNSHU_YARN_FACTOR`（默认 1，即检查点原生的 rope）在加载时以 YaRN 延伸 Qwen3.5 与 Qwen3.5-MoE 检查点的窗口（系数 4 让 Qwen3.8-27B 从 262144 扩到 1048576 个 token）。这是有损的质量选项，绝不是默认。
 
 ## 服务路径
 

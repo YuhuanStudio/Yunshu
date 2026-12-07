@@ -454,6 +454,30 @@
       "summary": "generateContent / streamGenerateContent / countTokens / models on the shared chat route, google-genai SDK compatible",
       "doc": "docs/guides/GEMINI_OLLAMA.md",
       "status": "stable"
+    },
+    {
+      "id": "quality-gate",
+      "group": "ops",
+      "title": "Quality gate",
+      "summary": "yunshu-verify quality compares per-token KLD, regret and top-1 against an fp32 reference, paired with the base on every serving path; PASS / FAIL / INCONCLUSIVE replaces bit identity as the ship gate",
+      "doc": "docs/guides/VERIFICATION.md",
+      "status": "stable"
+    },
+    {
+      "id": "console-verification",
+      "group": "ops",
+      "title": "Console verification page",
+      "summary": "read-only view of verification runs, non-green cells and per-kind coverage (#/qa), read from the result store",
+      "doc": "docs/CONSOLE.md",
+      "status": "stable"
+    },
+    {
+      "id": "spec-tune",
+      "group": "inference",
+      "title": "Speculation mode tuning",
+      "summary": "yunshu tune spec measures spec off, the MTP head and a DFlash2 drafter on one and several rows and can save the fastest as YUNSHU_DRAFT",
+      "doc": "docs/guides/CLI.md",
+      "status": "stable"
     }
   ]
 }

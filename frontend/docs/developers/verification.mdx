@@ -9,13 +9,21 @@ Yunshu accepts an optimization only with evidence: the output must match (or sta
 
 | Requirement | Meaning |
 |---|---|
-| **Token-identical** | A lossless change leaves greedy output unchanged: the candidate produces the same tokens as the base commit on the same checkpoint. For speculative decoding, output with drafting on must equal output with drafting off |
+| **No quality loss** | A change that can move output ships only when the quality gate passes: per-token KLD, regret and top-1 against an fp32 reference, paired with the base, on every serving path. Bit identity is no longer the gate (since 2026-12-05); a change that only reorders arithmetic must not fail |
 | **Engaged** | A new path must be proven to run (a counter, a log line or a response field), not assumed. A comparison of two runs that both used the old path proves nothing |
 | **Cache-exact** | A request served from the prefix cache must equal the same request served cold, and must report `cached_tokens > 0` |
 | **No regression** | Decode speed, time to first token and memory must not get worse beyond measured noise |
 | **Fail closed** | No evidence means no pass. An incomplete run, a missing result or a job that ended early is a failure, never a skipped check |
 
 Lossy options (KV int8, weight quantization, anything that changes output quality) are user settings with a lossless default and are not adopted by a benchmark. See [Contributing](/docs/developers/contributing).
+
+## The quality gate
+
+`scripts/dev/yunshu-verify quality <model-dir> --base <ref> --cand <ref>` decides whether a change lowers quality. It captures, for the base and the candidate, the next-token distribution at every scored position and compares both with one fp32 reference (dense fp32 attention and an exact fp32 recurrence). The unit is a token; the bootstrap resamples blocks of 256 consecutive positions stratified by text domain; each cell is a paired mean difference standardized by its bootstrap standard error. The critical value is calibrated once per model and corpus from arithmetic-only variants of the base (different reduction splits, chunking or kernels of the same math), which are equal quality by construction, so a reorder alone does not fail.
+
+The paths scored are cold prefill, decode, four rows decoding together, chunked prefill, long-context prefill and decode, speculative verify windows (an oracle draft feeds the true continuation, so no drafter is needed) and the prefill and decode after a prefix-cache restore. PASS needs every path to pass. A path that cannot be tested (a missing job, too few tokens, a path that did not engage, a missing calibration) is INCONCLUSIVE and does not ship. Exit codes: 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 jobs still pending with `--no-wait`; `--calibrate` and `--controls` run the calibration and the positive and negative controls that measure detection power. A candidate costs three capture jobs, each under 20 minutes; the reference and the base are cached per checkpoint and corpus. The numbers go in the commit message. The full method and the calibration on Qwen4-35B-A3B are in the repository guide `docs/guides/VERIFICATION.md`.
+
+Each verification cell also names the cheapest tier that can catch its bug: T0 a CPU proof with no model, T1 a tiny architecture checkpoint on the CPU or the helper Mac, T2 the real model on the GPU through the job queue. Only a T2 result is a statement about a real checkpoint.
 
 ## The verification tool
 
@@ -89,7 +97,7 @@ Tier 1 pass criteria:
 - mean KL divergence at most twice the stock-versus-stock floor, and the median and the 99th percentile likewise;
 - top-1 agreement of at least 98.4%;
 - perplexity change of at most 0.5%;
-- hard gates: with speculative decoding, the multi-token verify block must be bit-identical to single-token decode, so drafting on equals drafting off.
+- harness hard gate (historical; the quality gate above is the ship rule): with speculative decoding, the multi-token verify block must be bit-identical to single-token decode, so drafting on equals drafting off.
 
 Tier 2: with drafting on and off the 50 prompts must be identical, and the match against the reference must not fall below the recorded baseline for the same checkpoint.
 

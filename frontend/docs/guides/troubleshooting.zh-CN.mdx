@@ -133,6 +133,26 @@ Ctrl-C 或 `kill`（SIGINT 或 SIGTERM）会停止接受新请求，并让运行
 速率限制默认是关闭的。只有在 `YUNSHU_RATE_LIMIT_RPM` 设为大于 0 时才会启用。
 
 </Accordion>
+<Accordion title="429 queue_full，或内存压力下的 503">
+
+服务器同时最多处理 `YUNSHU_QUEUE_LIMIT` 个生成请求（默认 64；0 表示关闭），下一个请求立刻得到 429 与 `Retry-After` 标头。其他请求运行中时，若新请求会让 Metal 工作集超过 `YUNSHU_MEMORY_PRESSURE_REJECT`（默认 0.95），会得到 503 与 `Retry-After`；空闲的服务器不会拒绝。按标头等待后重试，或降低 `max_tokens` 或缩短提示。
+
+</Accordion>
+<Accordion title="比模型窗口短的提示却出现 context_length_exceeded">
+
+内存准入在加载时测量每个 token 的缓存成本与 prefill 工作区，对放不进权重旁边的提示直接拒绝，而不是换页。错误带有 `yunshu.reason: "memory_limit"` 与 `fits_tokens`（相同 `max_tokens` 下放得进去的最长提示）。请缩短提示、降低 `max_tokens`，或改用较小或量化更多的版本。
+
+</Accordion>
+<Accordion title="设置了系统代理时，CLI 连不到本机服务器">
+
+CLI 对回环地址（`localhost`、`127.0.0.0/8`、`::1`）的请求不使用 `HTTP_PROXY` / `ALL_PROXY`，因此本机代理程序不会拦截；其他主机使用代理设置。
+
+</Accordion>
+<Accordion title="Qwen3.8-Flash-Next 冷启动的第一个 token 很慢">
+
+执行一次 `yunshu prepare <model>`：它会重新打包 n-gram 表（约 32 GB 磁盘、数分钟；`--remove` 可还原），之后服务器自动使用。
+
+</Accordion>
 </Accordions>
 
 ## 磁盘与缓存

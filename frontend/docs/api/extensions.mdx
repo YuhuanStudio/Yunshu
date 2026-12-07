@@ -9,6 +9,8 @@ Yunshu's extensions are additive and namespaced, so the official SDKs keep worki
 - SSE: comment lines such as `: yunshu-progress {...}`. Every SSE parser skips comments.
 - Headers: `X-Request-Id` and `X-Yunshu-*`.
 
+The Gemini API under `/v1beta` (see [Gemini API](/docs/api/gemini)) has its own error shape and its routes add no `x_yunshu` body field; this page describes the OpenAI, Anthropic and Ollama routes.
+
 Authentication follows the normal rule: only enforced when `YUNSHU_AUTH_TOKEN` is set.
 
 <Endpoint method="GET" path="/v1/yunshu/status" />

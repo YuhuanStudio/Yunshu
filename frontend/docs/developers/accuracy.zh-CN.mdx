@@ -5,6 +5,8 @@ description: Yunshu 如何通过三个层级（logit 分歧、贪婪分歧、成
 
 一次 300 题的基准测试带有约 13 题的 95% 噪声，因此看不出细微的数值漂移。Yunshu 因此用三个层级检查准确度，由最便宜、最敏感的开始。本页写给修改 kernel、缓存布局或调度器的维护者。日常的候选检查见[验证](/docs/developers/verification)；各层级如何作为发布关卡见[发布关卡](/docs/developers/release-gate)。
 
+> **上线闸门（自 2026-12-05 起）：** 逐位相同不再是闸门。改动只有在 `yunshu-verify quality` 通过时才能上线（以同一份 fp32 参考比较逐 token 的 KLD、regret 与 top-1，与基准配对，涵盖每一条服务路径；见[验证](/docs/developers/verification)）。以下各层级是较早的原生参考工具，保留作为测量工具；本页出现“硬性关卡”或“逐位相同”之处，记录的是该工具当时的要求，不是现行的上线规则。有损选项（int8 KV、权重量化、`YUNSHU_YARN_FACTOR`）是用户设置，以各自公布的差距评判。
+
 ## 它做什么
 
 | 层级 | 比较对象 | 脚本 |

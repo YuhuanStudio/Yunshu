@@ -9,7 +9,7 @@ Yunshu loads MLX checkpoints. It detects what kind of model a folder holds from 
 
 | Tier | Models | What it means |
 |---|---|---|
-| Tuned | Qwen3.8-27B (the first fully tuned checkpoint) | Speculative decoding, prefix reuse and the batch-invariant decode path are developed and measured on it. |
+| Tuned | Qwen3.8-27B (the first fully tuned checkpoint), Qwen3.8-Flash-Next and the official Qwen4-35B-A3B | Own packed layer, MTP and DFlash2 drafting, split-invariant prefill and an exact prefix cache; a change to any of these ships only through the [quality gate](/docs/developers/verification). |
 | Tier 1 | The Qwen3.5 family (`qwen3_5`, `qwen3_6`, `qwen3_5_moe` model types) | Speculative decoding (MTP or a matching drafter) and prefix caching. |
 | Generic text | Other `mlx-lm` models | Served by the batch runner (generic or dense layer). Upstream support is the limit. |
 | Generic vision-language | Other `mlx-vlm` models | Served by the batch runner. Model-specific media, template and capability limits apply. |
@@ -76,6 +76,10 @@ A looped mixture-of-experts model: the middle 12 of its 24 layers run three time
 - **Reasoning:** on by default. `reasoning_effort` accepts `none` to `max`; `none` renders the template's lowest rung, which the vendor says does not fully disable reasoning. Set `max_tokens`: the model can loop in long reasoning.
 - **Prefix cache:** RAM and SSD tiers. **Speculation:** none by default.
 - **Memory:** about 27.6 GB peak on an M5 Max. Real-server receipt (2026-11-30): load, chat, stream, tools, reasoning and vision pass.
+
+## Choosing the speculation mode and long context
+
+`yunshu tune spec <model>` times spec off, the MTP head and a DFlash2 drafter (those the checkpoint offers) on the same short workload through a normal `yunshu serve` server, and `--write` saves the winner as `YUNSHU_DRAFT`. `YUNSHU_YARN_FACTOR` (default 1, the checkpoint's native rope) extends the window of Qwen3.5 and Qwen3.5-MoE checkpoints by YaRN at load time (factor 4 takes Qwen3.8-27B from 262144 to 1048576 tokens). It is a lossy quality option, never a default.
 
 ## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
 

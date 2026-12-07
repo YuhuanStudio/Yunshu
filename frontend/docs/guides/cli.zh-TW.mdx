@@ -29,7 +29,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | 分組 | 指令 |
 |---|---|
 | 開始使用 | `setup`、`doctor`、`pull`、`serve`、`service`、`chat`、`completion` |
-| 伺服器與模型 | `model`（別名 `models`）、`config`、`status`、`top`、`launch`、`cache` |
+| 伺服器與模型 | `model`（別名 `models`）、`config`、`status`、`top`、`launch`、`cache`、`prepare`、`tune` |
 | 評估與診斷 | `statusline`、`eval`、`bench`、`diagnose` |
 | 推論（呼叫執行中的伺服器） | `complete`、`embed`、`tokenize`、`detokenize`、`rerank`、`classify`、`score`、`transcribe`、`speak`、`ocr`、`image`、`image-edit`、`image-variations`、`voices`、`cancel` |
 
@@ -246,6 +246,16 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 ### `yunshu statusline`
 
 為程式碼代理的狀態列印出單行引擎狀態：進行中請求的 prefill 進度、解碼速度與前綴快取命中，資料來自 `GET /v1/yunshu/status`。以管線輸入時，會從 stdin 讀取 Claude Code 的 session JSON。伺服器無法連線時會印出簡短標記而不是失敗。選項：`--url`/`-u`、`--api-key`/`-k`（或 `YUNSHU_API_KEY`）。
+
+## 準備與調校
+
+`yunshu prepare <model>` 一次性重新打包 Qwen3.8-Flash-Next 模型的 n-gram（PLE）表，讓冷啟動的第一個 token 更快；它會檢查剩餘磁碟、顯示進度、略過已準備好的模型，之後伺服器自動使用該重新打包的內容。`--remove` 可再刪除。沒有該表的模型以結束碼 1 結束。
+
+`yunshu tune spec <model>` 在單一與多個並行 row 上量測關閉推測、檢查點的 MTP head 與相符的 DFlash2 草稿模型（`--rows`、`--tokens`、`--prompts FILE`），並顯示哪個最快。`--drafters` 與 `--targets` 也會比較草稿模型精度與磁碟上其他量化，`--list` 只列出模式，`--write` 把勝者存為使用者設定檔中的 `YUNSHU_DRAFT` / `YUNSHU_DRAFT_BITS`。
+
+## 本機請求與連線錯誤
+
+CLI 對回送位址（`127.0.0.0/8`、`::1`、`localhost`）的請求不會經過環境中的 `HTTP_PROXY` / `ALL_PROXY`；其他主機維持 httpx 預設。當該 URL 沒有任何程式在監聽時，面向伺服器的指令（`status`、`top`、`chat`、推論指令、`launch`、`diagnose server`）以結束碼 1 結束，輸出一則說明失敗原因與處理方式的訊息，`--json` 下則是 `kind: "unreachable"`。
 
 ## 推論指令
 

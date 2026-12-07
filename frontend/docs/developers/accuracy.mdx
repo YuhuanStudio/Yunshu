@@ -5,6 +5,8 @@ description: "How Yunshu shows that its serving path computes what stock MLX and
 
 A 300-question benchmark run carries roughly 13 questions of 95% noise, so it cannot see small numeric drift. Yunshu therefore checks accuracy in three tiers, cheapest and most sensitive first. This page is for maintainers who change kernels, cache layouts or schedulers. For the day-to-day candidate check see [Verification](/docs/developers/verification); for how the tiers gate a release see [Release gate](/docs/developers/release-gate).
 
+> **Ship gate (since 2026-12-05):** bit identity is no longer a gate. A change ships only when `yunshu-verify quality` passes (per-token KLD, regret and top-1 against one fp32 reference, paired with the base, on every serving path; see [Verification](/docs/developers/verification)). The tiers below are the older stock-reference harness, kept as measurement tools; where this page says "hard gate" or "bit-identical", it records what that harness required, not the current ship rule. Lossy options (int8 KV, weight quantization, `YUNSHU_YARN_FACTOR`) are user settings judged against their own published gap.
+
 ## What it does
 
 | Tier | What it compares | Script |

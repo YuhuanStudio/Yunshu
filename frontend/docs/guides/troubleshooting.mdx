@@ -133,6 +133,26 @@ The response body says why. Typical causes:
 Rate limiting is off by default. It is on only if `YUNSHU_RATE_LIMIT_RPM` is set above 0.
 
 </Accordion>
+<Accordion title="429 queue_full, or 503 under memory pressure">
+
+The server keeps at most `YUNSHU_QUEUE_LIMIT` generation requests in flight (default 64; 0 turns it off) and answers the next with 429 and a `Retry-After` header. While other requests run, a new request that would push the Metal working set past `YUNSHU_MEMORY_PRESSURE_REJECT` (default 0.95) gets 503 and `Retry-After`; an idle server never refuses. Retry after the header, or lower `max_tokens` or the prompt.
+
+</Accordion>
+<Accordion title="context_length_exceeded for a prompt shorter than the model's window">
+
+Memory admission measures the cache cost per token and the prefill workspace at load and refuses a prompt that would not fit beside the weights instead of swapping. The error carries `yunshu.reason: "memory_limit"` and `fits_tokens`, the longest prompt that fits with the same `max_tokens`. Shorten the prompt, lower `max_tokens`, or use a smaller or more quantized build.
+
+</Accordion>
+<Accordion title="The CLI cannot reach a local server while a system proxy is set">
+
+The CLI sends requests to a loopback address (`localhost`, `127.0.0.0/8`, `::1`) without `HTTP_PROXY` / `ALL_PROXY`, so a local proxy app does not intercept them; other hosts use the proxy settings.
+
+</Accordion>
+<Accordion title="Cold first tokens are slow on Qwen3.8-Flash-Next">
+
+Run `yunshu prepare <model>` once: it repacks the n-gram table (about 32 GB of disk, a few minutes; `--remove` undoes it) and the server uses the repack automatically.
+
+</Accordion>
 </Accordions>
 
 ## Disk and cache

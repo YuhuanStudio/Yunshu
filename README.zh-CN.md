@@ -134,6 +134,9 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [设置写入与 CORS 编辑](docs/guides/AUTH_AND_KEYS.md) | 从 console 或 API 写入引擎设置（需重启者会提示）并编辑 CORS |
 | [主机遥测](docs/guides/TELEMETRY.md) | 功耗、GPU 时钟、温度、散热与内存压力、每请求能耗估计、Prometheus |
 | [命令行](docs/guides/CLI.md) | setup、doctor、models list/pull/rm/show、top、service、补全与推理命令 |
+| [质量闸门](docs/guides/VERIFICATION.md) | `yunshu-verify quality <model> --base REF --cand REF`：以 fp32 参考比较逐 token 的 KLD、regret 与 top-1，与基准配对，涵盖 prefill、decode、并发行、spec 窗口、分段 prefill、APC 还原与长上下文；PASS / FAIL / INCONCLUSIVE |
+| [Console 验证页](docs/CONSOLE.md) | `#/qa`：近期验证运行、未通过的格子与原因、各类别覆盖，从结果库只读显示 |
+| [推测模式调校](docs/guides/CLI.md) | `yunshu tune spec <model>` 测量关闭推测、MTP head 与 DFlash2 草稿在单行与多行下的速度；`--write` 把最快者存为 `YUNSHU_DRAFT` |
 | [登录服务](docs/guides/SERVICE.md) | launchd agent、重启与日志 |
 | [设置](docs/CONFIGURATION.md) | 单一设置登记表：环境变量、TOML 文件或 `--set` |
 | [安全](docs/guides/AUTH_AND_KEYS.md) | 验证 token、CORS 凭证规则、转址时移除标头、机密遮蔽、SSRF 防护 |

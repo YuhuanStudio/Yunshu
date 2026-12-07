@@ -141,6 +141,9 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [Settings and CORS editor](docs/guides/AUTH_AND_KEYS.md) | write engine settings (restart-required ones prompt) and edit CORS from the console or API |
 | [Host telemetry](docs/guides/TELEMETRY.md) | power, GPU clock, temperatures, thermal and memory pressure, per-request energy estimate, Prometheus |
 | [Command line](docs/guides/CLI.md) | setup, doctor, models list/pull/rm/show, top, service, completions and inference commands |
+| [Quality gate](docs/guides/VERIFICATION.md) | `yunshu-verify quality <model> --base REF --cand REF`: per-token KLD, regret and top-1 against an fp32 reference, paired with the base on prefill, decode, concurrent rows, spec windows, chunked prefill, APC restore and long context; PASS / FAIL / INCONCLUSIVE |
+| [Console verification page](docs/CONSOLE.md) | `#/qa`: recent verification runs, non-green cells with reasons and coverage per kind, read-only from the result store |
+| [Speculation mode tuning](docs/guides/CLI.md) | `yunshu tune spec <model>` times spec off, the MTP head and a DFlash2 drafter on 1 and several rows; `--write` saves the winner as `YUNSHU_DRAFT` |
 | [Login service](docs/guides/SERVICE.md) | launchd agent, restart and logs |
 | [Configuration](docs/CONFIGURATION.md) | one settings registry: environment, TOML file or `--set` |
 | [Security](docs/guides/AUTH_AND_KEYS.md) | auth token, CORS credentials rule, redirect header stripping, secret redaction, SSRF guard |

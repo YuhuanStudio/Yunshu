@@ -30,10 +30,16 @@ yunshu service install -m ~/.yunshu/models/mlx-community/Qwen3.5-9B-MLX-4bit
   place for settings you want to change later.
 - `--set KEY=VALUE`: fixed at install time
 
-Two more options:
+More options:
 
 - `--dry-run` prints the agent and changes nothing.
 - `--no-start` writes the agent without starting it.
+- `--force` replaces an installed agent.
+- `--no-console` installs the engine only; `--console-port` sets the console job's port (default 8100).
+
+`install` runs the same model check as `yunshu doctor -m` first and refuses (exit 2) a model that fails it. `--set` refuses
+secrets such as the auth token (exit 2), because a `--set` value is written into the launchd plist: save them in the user config
+file (`yunshu config set YUNSHU_AUTH_TOKEN <value>`, a 0600 file) or in a `--config` file of your own.
 
 The service runs `python -m yunshu_cli serve ...` with the Python of the installation that ran
 `install`. After upgrading Yunshu in the same environment, run `yunshu service restart`. After
@@ -56,6 +62,7 @@ YUNSHU_DEFAULT_MAX_TOKENS = 4096
 ```bash
 yunshu service status        # installed / running (pid) / healthy, plus paths
 yunshu service logs -f       # follow the log
+yunshu service logs -n 200 --console   # the last 200 lines of the console job's log (default 50 lines of the engine's)
 yunshu service restart       # e.g. after editing the config file
 yunshu service stop          # stop until the next login or `service start`
 yunshu service start

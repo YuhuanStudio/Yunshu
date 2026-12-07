@@ -1,7 +1,36 @@
 ---
 title: 效能實測
-description: 2026-11-04 至 2026-11-08 的 27B 完整比較，Apple M5 Max，審計研究 gaps_full_1109。數字與 docs/BENCHMARKS.md 一致。
+description: 0.1.8 的 Qwen4-35B-A3B 對照表，以及 2026-11-04 至 2026-11-08 的 27B 完整比較，Apple M5 Max，審計研究 gaps_full_1109。數字與 docs/BENCHMARKS.md 一致。
 ---
+
+## 0.1.8：Apple M5 Max 上的 Qwen4-35B-A3B oQ4e
+
+檢查點 `Qwen4-35B-A3B-oQ4e-mtp`，雲樞與 oMLX 使用同一份。雲樞為 `e42118d65`（`0.1.8` 之後只加了型別修正）；oMLX 為 main `3cd3ec7c`（v0.8.6rc1 加一個提交）；Splash 為 1.7.7，使用預設值，其中包含它的 DFlash2 草稿模型（沒有關閉推測的開關），權重相同，並使用官方 `tokenizer.json` 與聊天範本（在 42 段測試文字上，token id 與檢查點自帶的分詞器一致）。Plain 列：雲樞 `YUNSHU_DRAFT=off`，oMLX 關閉推測。MTP 列：各引擎自己的 MTP。取 3 次重複的中位數，再取 2 輪的平均（雲樞 plain 與 MTP：1 輪，另一輪與高 CPU 負載的程序同時執行，已捨棄），每個工作一個伺服器，一次一個工作。差距欄在雲樞較好時為正（tok/s 較高、TTFT 或記憶體較低）。
+
+| cell | ours | oMLX | Splash | ours vs oMLX | ours vs Splash |
+|---|---|---|---|---|---|
+| prose1k tok/s, plain (Splash: spec on) | 124.4 | 129.2 | 170.7 | -3.8% | -27.1% |
+| code1k tok/s, plain (Splash: spec on) | 124.5 | 130.4 | 304.5 | -4.5% | -59.1% |
+| code_c4 tok/s, plain (Splash: spec on) | 316.0 | 326.4 | 716.7 | -3.2% | -55.9% |
+| code_c8 tok/s, plain (Splash: spec on) | 411.8 | 447.6 | 983.9 | -8.0% | -58.1% |
+| prose1k tok/s, MTP (Splash: spec on) | 145.1 | 150.8 | 170.7 | -3.8% | -15.0% |
+| code1k tok/s, MTP (Splash: spec on) | 186.3 | 190.0 | 304.5 | -2.0% | -38.8% |
+| code_c4 tok/s, MTP (Splash: spec on) | 314.0 | 320.9 | 716.7 | -2.1% | -56.2% |
+| cold TTFT 1k s | 0.26 | 0.25 | 0.24 | -3.3% | -7.7% |
+| cold TTFT 8k s | 1.77 | 1.67 | 1.65 | -6.2% | -7.4% |
+| cold TTFT 32k s | 7.07 | 6.59 | 7.03 | -7.3% | -0.6% |
+| cold TTFT 128k s | 36.31 | 29.93 | 31.17 | -21.3% | -16.5% |
+| warm TTFT 8k s | 0.079 | 0.249 | 0.037 | +68.1% | -114.3% |
+| warm TTFT 32k s | 0.174 | 0.602 | 0.034 | +71.1% | -412.0% |
+| decode tok/s after 8k (ours/oMLX plain; Splash spec) | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
+| decode tok/s after 32k (ours/oMLX plain; Splash spec) | 101.5 | 111.1 | 157.7 | -8.7% | -35.7% |
+| decode tok/s after 128k (ours/oMLX plain; Splash spec) | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
+| peak memory GiB @1k | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
+| peak memory GiB @32k | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
+
+未進入 oMLX 個位數百分比（尚未達到）：8K 提示後的 decode（-12.0 %）與 128K 冷 TTFT（-21.3 %）。落後 oMLX 2 到 10 %：plain 與 MTP decode、並行列、32K 後的 decode、32K 以內的冷 TTFT，以及尖峰記憶體（1K 時高 9.6 %，32K 時高 9.9 %）。領先 oMLX：暖 TTFT（約 3x）與 128K 後的 decode。對 Splash（每一列都以開啟 DFlash2 推測的方式解碼），雲樞在所有 decode 格子都落後，Splash 的暖 TTFT 與尖峰記憶體也較低。這些差距留給下一版。以下各表是較早的 Qwen3.8-27B 比較，保留作為歷史。
+
+## Qwen3.8-27B 比較，2026-11（歷史）
 
 Apple M5 Max，128 GB 統一記憶體，Qwen3.8-27B 4-bit。雲樞 0.1.7.dev0（main，round driver）
 及其 Phase B 建置（`yunshu-pb2`）。完整比較執行於 2026-11-04 至 2026-11-08。下列每個數字都來自經審計的研究

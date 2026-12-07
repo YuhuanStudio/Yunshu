@@ -80,6 +80,25 @@ request waited 0.8 s on a 0.8B model and 1.9 s on Qwen3.8-27B (one 2048-token ch
 **429 `Rate limit exceeded`.** Rate limiting is off by default. It is on only if
 `YUNSHU_RATE_LIMIT_RPM` is set above 0.
 
+**429 `queue_full`, or 503 under memory pressure.** The server keeps at most `YUNSHU_QUEUE_LIMIT` generation
+requests in flight (default 64; 0 turns it off) and answers the next with 429 and a `Retry-After` header. While other
+requests run, a new request that would push the Metal working set past `YUNSHU_MEMORY_PRESSURE_REJECT` (default 0.95)
+gets 503 and `Retry-After`; an idle server never refuses. Retry after the header, or lower `max_tokens` or the prompt.
+
+**`context_length_exceeded` for a prompt that is shorter than the model's window.** Memory admission measures the cache
+cost per token and the prefill workspace at load and refuses a prompt that would not fit beside the weights instead of
+swapping (for example GLM-5.3-Flash at 64K on a 128 GB Mac). The error carries `yunshu.reason: "memory_limit"` and
+`fits_tokens`, the longest prompt that fits with the same `max_tokens`. Shorten the prompt, lower `max_tokens`, or use a
+smaller or more quantized build.
+
+**The CLI cannot reach a local server while a system proxy is set.** The CLI sends requests to a loopback address
+(`localhost`, `127.0.0.0/8`, `::1`) without `HTTP_PROXY` / `ALL_PROXY`, so a local proxy app does not intercept them;
+other hosts use the proxy settings.
+
+**Cold first tokens are slow on Qwen3.8-Flash-Next.** `yunshu prepare <model>` repacks the n-gram table once (about
+32 GB of disk, a few minutes; `--remove` undoes it) and the server uses the repack automatically; see
+[model support](MODEL_SUPPORT.md).
+
 **A bad setting stops startup.** `yunshu config` shows every effective value and where it came
 from. A misspelled `YUNSHU_*` name only produces a warning with the closest match.
 

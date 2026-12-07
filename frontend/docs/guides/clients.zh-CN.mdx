@@ -112,6 +112,10 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8000 ANTHROPIC_AUTH_TOKEN=local ANTHROPIC_MO
 
 代理会发送冗长且重复的提示词。前缀缓存会复用共同的部分，所以第一轮之后只需预填新增的 token（[提示词缓存](/docs/guides/prompt-caching)）。
 
+## Gemini 客户端
+
+Yunshu 在 `/v1beta` 下响应 Gemini API（`generateContent`、`streamGenerateContent`、`countTokens`、模型列表），base URL 是服务器根地址。google-genai SDK 使用 `http_options={"base_url": "http://127.0.0.1:8000", "api_version": "v1beta"}`；Gemini CLI 读取 `GOOGLE_GEMINI_BASE_URL`。示例与限制见 [Gemini API](/docs/api/gemini)。
+
 ## Open WebUI
 
 <Steps>

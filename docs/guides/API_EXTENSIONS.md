@@ -11,6 +11,8 @@ The rule: every extension is additive and namespaced, so the official SDKs keep 
   chat stream already sends `: keep-alive` comments the same way.
 - Headers: `X-Request-Id` and `X-Yunshu-*`.
 
+The Gemini API under `/v1beta` ([GEMINI_OLLAMA.md](GEMINI_OLLAMA.md#gemini-api)) has its own error shape and its routes add no `x_yunshu` body field; this page describes the OpenAI, Anthropic and Ollama routes.
+
 Route and field list: [API_SURFACE.md](API_SURFACE.md#yunshu-extensions). Tests:
 `tests/unit/test_api_extensions.py` (fake engine, real `RunStats` / tracker / middleware) and
 `scripts/realmodel/smoke_api_extensions.py` (OpenAI + Anthropic + Ollama SDKs against a real server,

@@ -29,7 +29,7 @@ Commands that call a server send `Authorization: Bearer <token>` when `YUNSHU_AU
 | Group | Commands |
 |---|---|
 | Get started | `setup`, `doctor`, `pull`, `serve`, `service`, `chat`, `completion` |
-| Server and models | `model` (alias `models`), `config`, `status`, `top`, `launch`, `cache` |
+| Server and models | `model` (alias `models`), `config`, `status`, `top`, `launch`, `cache`, `prepare`, `tune` |
 | Evaluate and diagnose | `statusline`, `eval`, `bench`, `diagnose` |
 | Inference (calls a running server) | `complete`, `embed`, `tokenize`, `detokenize`, `rerank`, `classify`, `score`, `transcribe`, `speak`, `ocr`, `image`, `image-edit`, `image-variations`, `voices`, `cancel` |
 
@@ -246,6 +246,16 @@ Run an accuracy benchmark against a running server. `BENCHMARK` is one of `mmlu`
 ### `yunshu statusline`
 
 Print one line of engine status for a coding-agent status line: prefill progress, decode speed and prefix-cache hit of the request in flight, read from `GET /v1/yunshu/status`. When piped it reads Claude Code's session JSON on stdin. An unreachable server prints a short marker rather than failing. Options: `--url`/`-u`, `--api-key`/`-k` (or `YUNSHU_API_KEY`).
+
+## Prepare and tune
+
+`yunshu prepare <model>` repacks a Qwen3.8-Flash-Next model's n-gram (PLE) table once so cold first tokens start faster; it checks free disk, shows progress, skips a model that is already prepared, and the server uses the repack automatically. `--remove` deletes it again. A model without that table exits 1.
+
+`yunshu tune spec <model>` measures spec off, the checkpoint's MTP head and a matching DFlash2 drafter on one and several concurrent rows (`--rows`, `--tokens`, `--prompts FILE`) and shows which is fastest. `--drafters` and `--targets` also compare drafter precisions and other quantizations on disk, `--list` only lists the modes, and `--write` saves the winner as `YUNSHU_DRAFT` / `YUNSHU_DRAFT_BITS` in the user config file.
+
+## Local requests and connection errors
+
+Requests from the CLI to a loopback address (`127.0.0.0/8`, `::1`, `localhost`) never go through `HTTP_PROXY` / `ALL_PROXY` from the environment; other hosts keep the httpx defaults. When nothing listens at the URL, server-facing commands (`status`, `top`, `chat`, the inference commands, `launch`, `diagnose server`) exit 1 with one message naming what failed and what to do, and `kind: "unreachable"` under `--json`.
 
 ## Inference commands
 

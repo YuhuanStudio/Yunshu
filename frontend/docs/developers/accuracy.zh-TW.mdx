@@ -5,6 +5,8 @@ description: Yunshu 如何以三個層級（logit 分歧、貪婪分歧、成對
 
 一次 300 題的基準測試帶有約 13 題的 95% 雜訊，因此看不出細微的數值漂移。Yunshu 因此用三個層級檢查準確度，由最便宜、最敏感的開始。本頁寫給修改 kernel、快取版面配置或排程器的維護者。日常的候選檢查見[驗證](/docs/developers/verification)；各層級如何作為發版關卡見[發版關卡](/docs/developers/release-gate)。
 
+> **上線閘門（自 2026-12-05 起）：** 逐位元相同不再是閘門。改動只有在 `yunshu-verify quality` 通過時才能上線（以同一份 fp32 參考比較逐 token 的 KLD、regret 與 top-1，與基準配對，涵蓋每一條服務路徑；見[驗證](/docs/developers/verification)）。以下各層級是較早的原生參考工具，保留作為量測工具；本頁出現「硬性關卡」或「逐位元相同」之處，記錄的是該工具當時的要求，不是現行的上線規則。有損選項（int8 KV、權重量化、`YUNSHU_YARN_FACTOR`）是使用者設定，以各自公布的差距評判。
+
 ## 它做什麼
 
 | 層級 | 比較對象 | 腳本 |

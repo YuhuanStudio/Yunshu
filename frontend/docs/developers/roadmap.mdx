@@ -3,7 +3,11 @@ title: Roadmap and proposals
 description: What Yunshu prioritizes, what is out of scope, and the lightweight RFC process for substantial changes.
 ---
 
-Yunshu prioritizes fast local LLM and VLM inference on Apple Silicon: decode speed, cold and cached first-token latency, prefix reuse, and complete client behavior. Qwen3.8-27B is the first tuned model. This page records direction, not dates or claims that work has shipped. Released behavior belongs in the changelog; measured results belong in [Benchmarks](/docs/guides/benchmarks).
+Yunshu prioritizes fast local LLM and VLM inference on Apple Silicon: decode speed, cold and cached first-token latency, prefix reuse, and complete client behavior. Qwen3.8-27B is the first tuned model; Qwen4-35B-A3B and Qwen3.8-Flash-Next are the other first-tier models. This page records direction, not dates or claims that work has shipped. Released behavior belongs in the changelog; measured results belong in [Benchmarks](/docs/guides/benchmarks).
+
+## Where 0.1.8 stands relative to 0.2.0
+
+Release 0.1.8 carries internal changes of the size a 0.2.0 would announce: the round driver is the single serving path for text and vision models, model families are packages of shared blocks with declared manifests, the quality gate (per-token KLD, regret and top-1 against an fp32 reference) replaces bit identity as the ship criterion, and Qwen4-35B-A3B is supported first-class. The formal 0.2.0 follows when the remaining work lands: the cells where Yunshu is still behind oMLX on the same M5 Max (decode after an 8K prompt, cold TTFT at 128K and the other negative rows of the [0.1.8 Qwen4 table](/docs/guides/benchmarks)), the Flash-Next qualified paths, and the serve-and-develop loop. This is direction, not a date.
 
 ## Priorities
 
