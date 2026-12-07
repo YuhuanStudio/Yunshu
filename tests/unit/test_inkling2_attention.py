@@ -122,7 +122,26 @@ def test_the_attention_residual_kernel_matches_the_stock_function(n_queries, nor
         )[:, 0]
         mx.eval(got, want)
         assert got.shape == want.shape
-        assert float(mx.abs(got - want).max()) < 2e-5 * float(mx.abs(want).max()) + 1e-6
+        if float(mx.abs(got - want).max()) < 2e-5 * float(mx.abs(want).max()) + 1e-6:
+            continue
+        # The stock function's fp32 matmul is not exact on every device / MLX build (a multi-query ``keys @ query.T`` can run on
+        # reduced-precision tensor units: ~2^-10 relative error). Then the judge is a float64 reference, not the stock output:
+        # the kernel must be at least as close to the truth as the stock function is.
+        import numpy as np
+
+        st = np.array(states.astype(mx.float32), dtype=np.float64)
+        q = np.array(query, dtype=np.float64).reshape(-1, width)
+        keys = st / np.sqrt((st * st).mean(-1, keepdims=True) + 1e-6)
+        sc = (keys @ q.T) * width**-0.5
+        w = np.exp(sc - sc.max(-2, keepdims=True))
+        w = (w / w.sum(-2, keepdims=True)).swapaxes(-1, -2)
+        truth = w @ (keys if normalize else st)
+        err_got = np.abs(np.array(got, dtype=np.float64) - truth).max()
+        err_want = np.abs(np.array(want, dtype=np.float64) - truth).max()
+        assert err_got <= max(err_want, 2e-5 * np.abs(truth).max() + 1e-6), (
+            err_got,
+            err_want,
+        )
 
 
 def test_the_owned_residual_keeps_the_tiny_greedy_tokens():

@@ -473,6 +473,7 @@ def test_presence_penalty_keeps_the_dflash_row_drafting_and_equal_plain_decode(
     params = RowParams(0.7, 0.95, 20, 0.0, seed=1234) if sampled else None
 
     def run(draft, penalty=True, drafter=True):
+        nonlocal params
         d = RoundDriver(
             target,
             layer=layer_for(target),
@@ -494,6 +495,15 @@ def test_presence_penalty_keeps_the_dflash_row_drafting_and_equal_plain_decode(
 
     free, _ = run(False, penalty=False)
     plain, _ = run(False)
+    if sampled:
+        # a penalty only moves a draw when the drawn token is one it lowered (~6% a step on this toy vocabulary), so a seed can
+        # leave all 32 draws alone: take the first seed whose penalized decode differs
+        for seed in (1234, 1, 2, 3, 4, 5, 6, 7):
+            params = RowParams(0.7, 0.95, 20, 0.0, seed=seed)
+            free, _ = run(False, penalty=False)
+            plain, _ = run(False)
+            if plain != free:
+                break
     assert plain != free  # the penalty changes this decode
     drafted, d = run(True)
     assert drafted == plain

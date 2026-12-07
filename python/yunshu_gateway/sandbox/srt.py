@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import re
@@ -86,6 +87,25 @@ def _probe_node(node: str) -> tuple[int, ...] | None:
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
+@functools.lru_cache(maxsize=1)
+def _nested_sandbox() -> bool:
+    """True on macOS when a sandbox profile cannot be applied from here: this process already runs inside one
+    (sandbox-exec is refused with EPERM) and srt, which is built on sandbox-exec, cannot start."""
+    exe = shutil.which("sandbox-exec")
+    if sys.platform != "darwin" or exe is None:
+        return False
+    try:
+        r = subprocess.run(
+            [exe, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode != 0 and b"sandbox_apply" in r.stderr
+
+
 def find_srt() -> SrtInfo | None:
     """The srt CLI on PATH (or under ~/.yunshu/srt), with a Node new enough to run it. None when absent;
     an ``SrtInfo`` with ``problem`` set when srt exists but cannot run."""
@@ -108,6 +128,12 @@ def find_srt() -> SrtInfo | None:
             node,
             cli,
             problem=f"Node {'.'.join(map(str, v)) if v else '?'} is too old (srt needs >= 22.12)",
+        )
+    if _nested_sandbox():
+        return SrtInfo(
+            node,
+            cli,
+            problem="this process already runs inside a macOS sandbox, so srt (sandbox-exec) cannot apply its profile",
         )
     version = ""
     pkg = Path(cli).parent.parent / "package.json"

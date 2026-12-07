@@ -67,7 +67,7 @@ def remote(tmp_path, request):
     return tmp_path, env
 
 
-def wait_for(path: Path, timeout=30.0):
+def wait_for(path: Path, timeout=90.0):
     t0 = time.time()
     while not path.exists():
         assert time.time() - t0 < timeout, f"{path} never appeared"
@@ -88,11 +88,14 @@ def test_a_signal_to_the_wrapper_kills_the_remote_run_and_the_local_pipeline(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        # ci-local starts pytest as a background job of a non-interactive sh, which inherits SIGINT as ignored; the wrapper under test
+        # must see the default disposition (a user's Ctrl-C), or the SIGINT case never ends
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
     wait_for(tmp / "runpid")
     run_pid = int((tmp / "runpid").read_text().split()[0])
     p.send_signal(sig)
-    assert p.wait(timeout=30) == rc
+    assert p.wait(timeout=90) == rc  # 24 pytest workers share the CPU in ci-local
     log = (tmp / "log").read_text()
     assert (
         "signalled; cancelling" in (p.stdout.read() if p.stdout else "")

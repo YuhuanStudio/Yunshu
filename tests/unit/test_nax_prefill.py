@@ -297,7 +297,10 @@ def test_split_nax_dispatch_does_not_change_decode(monkeypatch):
     with gdn_prefill.prefill_scope(True):
         assert layer(x).shape == (1, 1, 256)
     assert layer(x).shape == (1, 1, 256)
-    assert calls == ["decode", "prefill", "decode"]
+    # the first one-row call left a launch plan (7ed0208a3): later one-row calls launch from it and no longer pass through
+    # ``_rows``, so the decode after the scope shows as no further call, not as a second "decode"
+    assert layer._one is not None
+    assert calls == ["decode", "prefill"]
 
 
 @pytest.mark.parametrize("rows", [64, 1024])

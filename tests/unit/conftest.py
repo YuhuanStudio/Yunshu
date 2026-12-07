@@ -1065,6 +1065,8 @@ def pytest_sessionfinish(session, exitstatus):
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is None:
         return
+    if _os.environ.get("CI_LOCAL") == "1":
+        return  # scripts/dev/ci-local hides the machine's volumes and judges its skips against scripts/dev/ci_skip_baseline.json
     stats = reporter.stats
     ran = sum(
         len(stats.get(k, []))

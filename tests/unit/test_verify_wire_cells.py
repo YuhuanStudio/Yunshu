@@ -300,6 +300,15 @@ MODEL_ONLY |= {
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "engagement_case"}
 
 
+# the voice-enrollment cell decodes the recording with soundfile (the yunshu[audio] extra), which ci-local and the release runner do not install
+try:
+    import soundfile  # noqa: F401
+
+    NEEDS_AUDIO: set[str] = set()
+except ImportError:
+    NEEDS_AUDIO = {"voice_enrollment_multipart_wav"}
+
+
 @pytest.fixture
 def served(monkeypatch):
     client, _ = install(monkeypatch, Script(pieces=["Hello", " there", "!"]))
@@ -308,7 +317,18 @@ def served(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "cell", [c for c in SERVER_CELLS if c.id not in MODEL_ONLY], ids=lambda c: c.id
+    "cell",
+    [
+        pytest.param(
+            c,
+            marks=pytest.mark.skipif(
+                c.id in NEEDS_AUDIO, reason="soundfile (yunshu[audio]) not installed"
+            ),
+        )
+        for c in SERVER_CELLS
+        if c.id not in MODEL_ONLY
+    ],
+    ids=lambda c: c.id,
 )
 def test_server_cell_holds_against_the_real_routers(cell, served):
     out, _ = runner.run_cell(cell, Ctx(client=served, vars={"model": "scripted"}))
@@ -329,6 +349,7 @@ def test_every_in_process_cell_passes_on_the_real_app():
         c
         for c in load_cells()
         if c.kind not in ("node_test", "playwright", "op_parity")
+        and c.id not in NEEDS_AUDIO
     ]  # op_parity runs kernels on the device (gpuq / m3run), not on the scripted app
     plan = runner.select(cells, target="inproc")
     events: list[dict] = []

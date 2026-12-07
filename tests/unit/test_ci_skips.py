@@ -34,3 +34,12 @@ def test_judge_fails_above_baseline_and_without_baseline():
 def test_committed_baseline_covers_both_passes():
     data = json.loads((_ROOT / "scripts/dev/ci_skip_baseline.json").read_text())
     assert set(data) >= {"plain", "paravirtual"}
+
+
+def test_skips_that_follow_the_machine_state_are_not_counted_against_the_baseline():
+    from collections import Counter
+
+    reasons = Counter(
+        {"cannot bind port 18990 for the test": 3, "srt is not available": 81}
+    )
+    assert ci_skips.machine_state_skips(reasons) == 3

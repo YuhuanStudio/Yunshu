@@ -131,11 +131,18 @@ def test_relative_part_of_the_tolerance():
 
 
 from tests.support import zeroadapt_mutants as mutants  # noqa: E402
+from tests.support.cpu_models import qwen_vocab_gguf  # noqa: E402
 
 _damage_scale, _damage_rope, _damage_norm = (
     mutants.damage_scale,
     mutants.damage_rope,
     mutants.damage_norm,
+)
+
+
+needs_gguf = pytest.mark.skipif(
+    qwen_vocab_gguf() is None,
+    reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
 )
 
 
@@ -176,12 +183,14 @@ def test_the_cleanup_releases_memory_left_by_an_earlier_case():
     assert mx.get_cache_memory() < cached // 2, metal_numbers()
 
 
+@needs_gguf
 def test_the_clean_engine_passes_the_cell():
     status, why = _run(None)
     assert status == "pass", why
     print("clean engine:", why)
 
 
+@needs_gguf
 @pytest.mark.parametrize(
     "damage",
     [_damage_scale, _damage_rope, _damage_norm],

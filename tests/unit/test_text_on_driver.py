@@ -165,6 +165,10 @@ def test_text_runner_builds_the_prefix_cache_for_a_plain_kv_model(
 
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    # paravirtual Metal builds the generic driver without APC by design (the ci-local paravirtual pass): this test is the physical one
+    monkeypatch.setattr(
+        "yunshu_engine.utils.hardware.is_paravirtual_metal", lambda: False
+    )
     eng = Engine.__new__(Engine)
     eng._text_only = True
     eng._kv_format = "bf16"

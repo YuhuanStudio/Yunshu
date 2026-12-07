@@ -15,12 +15,18 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.cpu_models import qwen_vocab_gguf
+
 pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
 REPO = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.skipif(
+    qwen_vocab_gguf() is None,
+    reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
+)
 def test_native_equals_the_modules_own_forward_on_prefill_and_decode():
     out = ""
     for _ in range(4):

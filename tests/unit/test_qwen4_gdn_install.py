@@ -15,6 +15,11 @@ language = pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 def test_both_loops_reach_the_plan_and_the_fallback_is_the_parent(monkeypatch):
     cls = language.Qwen4ExpBatchInvariantForward
     parent = cls.__mro__[1]
+    # an earlier test in this worker may have installed the always-on hook (xdist order varies run to run), through the cache-replay
+    # block rather than tf_hc_forward's own install: start from the pristine class; monkeypatch puts the earlier state back afterwards
+    for name in ("_gated_delta", "_gated_delta_rows"):
+        if name in cls.__dict__:
+            monkeypatch.delattr(cls, name)
     assert "_gated_delta" not in cls.__dict__
     calls = []
     monkeypatch.setattr(

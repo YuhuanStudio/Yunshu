@@ -72,6 +72,9 @@ cat > "$PROFILE" <<EOF
 (version 1)
 (allow default)
 (deny file-read* file-write* (subpath "$VOLROOT"))
+; The runner has no external volumes at all. With the secondary models volume readable, the real-model unit tests
+; load 20+ GB checkpoints per worker (146 GB peak, a hung suite) instead of skipping.
+(deny file-read* file-write* (subpath "/Volumes"))
 (deny file-read* file-write* (subpath "$SRC"))
 ; setuid binaries (ps) cannot exec inside any sandbox profile; the runner has them, so run them unsandboxed.
 (allow process-exec* (with no-sandbox) (literal "/bin/ps"))
@@ -84,7 +87,7 @@ mkdir -p "$CIHOME/tmp" "$CIHOME/shim"
 # Python 3.13's Path.exists() raises on EPERM. Report ENOENT for the denied roots, as on the runner.
 cat > "$CIHOME/shim/sitecustomize.py" <<PYEOF
 import os, sys
-_deny = ("$VOLROOT", "$SRC")
+_deny = ("$VOLROOT", "/Volumes", "$SRC")
 _stat, _lstat = os.stat, os.lstat
 def _wrap(fn):
     def inner(path, *a, **k):
@@ -112,10 +115,10 @@ PYEOF
 W="${YUNSHU_CI_WORKERS:-12}"
 PVHOME="$WORK/home-pv"
 cp -R "$CIHOME" "$PVHOME"
-plain_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV PYTHONPATH="$CIHOME/shim" TMPDIR="$CIHOME/tmp" HOME="$CIHOME" "$@"; }
-para_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV PYTHONPATH="$PVHOME/shim:$WORK" TMPDIR="$PVHOME/tmp" HOME="$PVHOME" "$@"; }
+plain_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV CI_LOCAL=1 PYTHONPATH="$CIHOME/shim" TMPDIR="$CIHOME/tmp" HOME="$CIHOME" "$@"; }
+para_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV CI_LOCAL=1 PYTHONPATH="$PVHOME/shim:$WORK" TMPDIR="$PVHOME/tmp" HOME="$PVHOME" "$@"; }
 # failed tests are saved one JSON each (scripts/dev/pytest_failsave.py); kept outside the checkout a passing run deletes
-save_failures() { [ -d "$WORK/test-failures" ] && mkdir -p "$YVP_BUILD_ROOT/ci-failures/$SHA" && cp -R "$WORK/test-failures/." "$YVP_BUILD_ROOT/ci-failures/$SHA/" && echo "ci-local: failed-test reports in $YVP_BUILD_ROOT/ci-failures/$SHA"; }
+save_failures() { [ -d "$WORK/test-failures" ] && mkdir -p "$YVP_BUILD_ROOT/ci-failures/$SHA" && cp -R "$WORK/test-failures/." "$YVP_BUILD_ROOT/ci-failures/$SHA/" && echo "ci-local: failed-test reports in $YVP_BUILD_ROOT/ci-failures/$SHA"; return 0; }  # return 0: under set -e a missing dir ended the script before the FAIL line
 set +e
 plain_env YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p no:cacheprovider --timeout=600 --timeout-method=thread ${CI_PYTEST_ARGS:-} -n "$W" --dist loadfile -m "not serial and not fullcmp_e2e" --durations=25 > "$WORK/pytest.log" 2>&1 &
 plain=$!

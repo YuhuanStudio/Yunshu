@@ -38,6 +38,15 @@ def parse(text: str) -> tuple[int, Counter]:
     return total, reasons
 
 
+# Skips that follow what runs on the machine right now, not what the suite contains: a test that binds a fixed port skips
+# when the resident console or an agent server holds it. They vary run to run, so the count the baseline limits leaves them out.
+_MACHINE_STATE = ("cannot bind port",)
+
+
+def machine_state_skips(reasons: Counter) -> int:
+    return sum(n for r, n in reasons.items() if r.startswith(_MACHINE_STATE))
+
+
 def judge(label: str, total: int, baseline: dict) -> tuple[bool, str]:
     limit = baseline.get(label)
     if limit is None:
@@ -64,6 +73,12 @@ def main() -> int:
     print(f"ci-local: {a.label}: {total} skipped tests; reasons:")
     for reason, n in reasons.most_common():
         print(f"  {n:5d}  {reason}")
+    held = machine_state_skips(reasons)
+    if held:
+        print(
+            f"ci-local: {held} of them depend on what runs on this machine (not counted against the baseline)"
+        )
+        total -= held
     baseline = json.loads(a.baseline.read_text()) if a.baseline.exists() else {}
     if a.update:
         baseline[a.label] = total

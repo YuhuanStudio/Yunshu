@@ -129,6 +129,7 @@ def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
     """Warm-up request first (one-time allocations belong to no row), then two identical rounds of two rows: each round's
     held bytes equal the allocator's delta for it (the prompt-end replay blocks are not KV)."""
     from yunshu_engine.kernels import buffer_cache
+    from yunshu_engine.kernels.tensorfold import lane_qmm
     from yunshu_engine.round_driver import replay
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
@@ -154,10 +155,14 @@ def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
     for tag in (1, 2):  # the second round is the steady state
         replay.clear()
         buffer_cache.clear_restore_buffers()
+        # the lane matmul keeps the last prefill pieces' inputs and group sums alive keyed by id (``_xs_cache``, the group-sum reuse):
+        # activations, not row state, so they belong to neither ``held`` nor the replay blocks
+        lane_qmm._xs_cache.clear()
         base = _active()
         before = set(_arrays())
         _rows(d, Request, tag)
         held, idle = d.live_kv_bytes()
+        lane_qmm._xs_cache.clear()
         delta = _active() - base - replay.resident_bytes()
         assert held > 0 and idle >= 0
         # the rows' arrays are what the allocator holds for them, up to small per-row scratch (token buffers, logits)

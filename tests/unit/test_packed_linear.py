@@ -22,10 +22,17 @@ def _linear(K, N, bits, seed=0):
     return lin
 
 
+def _eligible(lin):
+    """The registry decides (kernels/select.py); packed_linear.eligible was folded into it."""
+    from yunshu_engine.kernels import select
+
+    return select.accepts("linear.packed", "q4g64", (), None, None, linear=lin)
+
+
 def _packed(lin):
     from yunshu_engine.kernels.omlx import packed_linear as pl
 
-    assert pl.eligible(lin)
+    assert _eligible(lin)
     (packed,) = pl._pack([lin])
     return packed
 
@@ -61,7 +68,5 @@ def test_packed_rows_2_to_8_are_row_invariant():
 
 
 def test_only_4bit_is_packed():
-    from yunshu_engine.kernels.omlx import packed_linear as pl
-
-    assert pl.eligible(_linear(2048, 1024, 4))
-    assert not pl.eligible(_linear(2048, 1024, 5))
+    assert _eligible(_linear(2048, 1024, 4))
+    assert not _eligible(_linear(2048, 1024, 5))

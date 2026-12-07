@@ -7,6 +7,27 @@ Release steps: [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+Changes on main after 0.1.8; not part of a published package yet.
+
+### Highlights
+
+### Upgrade notes / breaking changes
+
+### Performance
+
+| Machine | Model / mode | Metric / workload | Before → after | Recorded source |
+|---|---|---|---|---|
+
+### Added
+
+### Changed
+
+### Fixed
+
+### Security
+
+[Full changelog: v0.1.8...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.8...main)
+
 ## [0.1.8] - 2026-12-07
 
 Collects the `0.1.8.devN` pre-releases made on main after 0.1.7.

@@ -220,7 +220,7 @@ def test_driver_checkout_paths_are_not_main_checkout_references(monkeypatch, tmp
         fr.script_problems(f"set -e\n{own}/.venv/bin/python {own}/scripts/t.py") == []
     )
     refs = fr.script_problems(
-        f"set -e\n{own}/.venv/bin/python /Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/x.py"
+        f"set -e\n{own}/.venv/bin/python {_vpaths.MAIN_CHECKOUT}/scripts/x.py"
     )
     assert any("main checkout" in p for p in refs)
 

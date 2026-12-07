@@ -147,7 +147,7 @@ def _is_pytest(rest: list[str]) -> bool:
         return False
     if os.path.basename(rest[0]) in ("pytest", "py.test"):
         return True
-    return any(a == "-m" and b == "pytest" for a, b in zip(rest, rest[1:], strict=False))
+    return any(rest[i] == "-m" and rest[i + 1] == "pytest" for i in range(len(rest) - 1))
 
 
 def pytest_problems(rest: list[str], cwd: str) -> list[str]:

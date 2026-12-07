@@ -214,7 +214,7 @@ def main(argv=None):
                 "--timeout",
                 "90",
                 "--mem-gb",
-                "16",
+                "64",  # measured peak 42-56 GB: two pytest suites x 12 workers, each with its own MLX context
                 "--",
                 "nice",
                 "-n",

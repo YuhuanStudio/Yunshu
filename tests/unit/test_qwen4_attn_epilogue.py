@@ -66,7 +66,9 @@ def test_both_paths_equal_upstream(lm, context, width, monkeypatch):
     want = _attend(lm, context, width, True, monkeypatch)
     before = dict(epi.COUNTS)
     got = _attend(lm, context, width, False, monkeypatch)
-    assert mx.array_equal(want, got).item()
+    # bit-identical, NaN included: in the paravirtual ci-local pass this tiny random model's upstream output is NaN at context 90 (both paths),
+    # and a NaN that upstream produces and the epilogue reproduces is equal
+    assert mx.array_equal(want, got, equal_nan=True).item()
     assert sum(epi.COUNTS.values()) > sum(before.values()), (
         "the epilogue did not engage"
     )

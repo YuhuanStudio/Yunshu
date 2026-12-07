@@ -333,7 +333,10 @@ class Server:
         last = "no answer from /health/ready yet"
         while time.monotonic() - t0 < timeout:
             if self.proc.poll() is not None:
-                if len(self._lost) < 3 and "address already in use" in self.tail(20):
+                if (
+                    len(self._lost) < 3
+                    and "address already in use" in self.tail(20).lower()
+                ):
                     self._lost.add(
                         self.port
                     )  # lost a bind race: try the next free port

@@ -69,6 +69,9 @@ def calls(monkeypatch):
         return real(*args, **kw)
 
     monkeypatch.setattr(attn_prefill, "sdpa", spy)
+    # an earlier test in this xdist worker may have left the wrapper installed: _install would then keep the wrapper as the "stock"
+    # function and recurse into itself. Put the module's own function back first.
+    attn_prefill.uninstall()
     # the stock function (no kernel) on both sides
     monkeypatch.setitem(attn_prefill._STATE, "enabled", False)
     monkeypatch.setitem(attn_prefill._STATE, "stock_fn", None)

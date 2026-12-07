@@ -390,3 +390,37 @@ def test_malformed_entries_never_reach_the_srt_settings(tmp_path):
         network_allow=["ok.com", "evil.com/.example.com", "https://x.org"],
     )
     assert s["network"]["allowedDomains"] == ["ok.com"]
+
+
+def test_srt_reports_a_problem_when_this_process_already_runs_in_a_sandbox(
+    monkeypatch,
+):
+    """sandbox-exec refuses a second profile (sandbox_apply EPERM): srt cannot run there, so the real-srt tests skip
+    (ci-local runs the suite inside its own sandbox-exec) and the executor says why."""
+    import subprocess
+    from types import SimpleNamespace
+
+    from yunshu_gateway.sandbox import srt as srt_mod
+
+    monkeypatch.setattr(srt_mod.sys, "platform", "darwin")
+    monkeypatch.setattr(srt_mod.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(srt_mod.Path, "resolve", lambda self: self)
+    monkeypatch.setattr(srt_mod, "_node_version", lambda node: (26, 0))
+    refused = SimpleNamespace(
+        returncode=71, stderr=b"sandbox-exec: sandbox_apply: Operation not permitted\n"
+    )
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: refused)
+    srt_mod._nested_sandbox.cache_clear()
+    try:
+        info = srt_mod.find_srt()
+        assert (
+            info is not None and "already runs inside a macOS sandbox" in info.problem
+        )
+        monkeypatch.setattr(
+            subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stderr=b"")
+        )
+        srt_mod._nested_sandbox.cache_clear()
+        info = srt_mod.find_srt()
+        assert info is not None and not info.problem
+    finally:
+        srt_mod._nested_sandbox.cache_clear()
