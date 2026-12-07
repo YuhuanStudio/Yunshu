@@ -175,10 +175,14 @@ def measure(a):
         loc = _inprocess_spec_kind(engine)
         spec = f"server={srv} inprocess={loc}"
         spec_ok = srv == loc
+    # a context > 0 fits the served prompt length with the checkpoint's own tokenizer (messages_for needs it)
+    import prompt_len
+
+    tok = prompt_len.load_tokenizer(a.model) if any(c > 0 for c in a.contexts) else None
     try:
         for ctx in a.contexts:
             for task in a.tasks:
-                msgs = messages_for(task, ctx)
+                msgs = messages_for(task, ctx, tok)
                 inproc_text = inprocess_run(engine, msgs, a.max_tokens)[1]  # warm-up
                 run_http(a.url, a.served_name, msgs, a.max_tokens)  # warm-up
                 ip, sv, same, diffs = [], [], True, []
