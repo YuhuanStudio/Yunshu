@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 from yunshu_engine.image_engine import ImageGenEngine
 
 
@@ -24,6 +26,7 @@ def _engine(seen):
     return eng
 
 
+@pytest.mark.usefixtures("without_memory_admission")
 def test_unseeded_calls_differ_and_explicit_seeds_are_kept():
     seen: list[int] = []
     eng = _engine(seen)

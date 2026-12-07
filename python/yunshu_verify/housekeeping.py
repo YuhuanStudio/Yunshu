@@ -31,7 +31,10 @@ def merged_branches(
 ) -> list[str]:
     """Local branches merged into main that are safe to delete."""
     now = time.time() if now is None else now
-    main_tip = _git(repo, "rev-parse", "main").strip()
+    try:
+        main_tip = _git(repo, "rev-parse", "--verify", "--quiet", "main").strip()
+    except subprocess.CalledProcessError:
+        return []  # a checkout with no local main (a CI tag checkout, a bare fetch): nothing is "merged into main"
     in_use = set()
     for line in _git(repo, "worktree", "list", "--porcelain").splitlines():
         if line.startswith("branch refs/heads/"):

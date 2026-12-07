@@ -45,6 +45,8 @@ def _adopt_with_clock(q, monkeypatch, *, grow, stall_s, steps=40):
     monkeypatch.setattr(q.clock, "now", lambda: clock[0])
     monkeypatch.setattr(q.time, "sleep", sleep)
     monkeypatch.setattr(q.os, "killpg", lambda pid, sig: sent.append(sig))
+    # the finished job's group sweep looks pid 123 up in the real process table: a hosted runner has a group 123 of its own
+    monkeypatch.setattr(q, "_sweep_group", lambda pgid, grace_s=10.0: [])
     monkeypatch.setattr(
         q,
         "_alive",

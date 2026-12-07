@@ -397,7 +397,9 @@ def test_pull_failure_is_one_readable_line(exc_name, text, expect):
 
 
 def test_models_alias_is_not_listed_twice_in_help():
-    out = runner.invoke(app, ["--help"], terminal_width=120).output
+    from tests.support.cli_text import plain
+
+    out = plain(runner.invoke(app, ["--help"], terminal_width=120).output)
     rows = [
         l.split()[1] for l in out.splitlines() if l.startswith("│ ") and l.split()[1:]
     ]

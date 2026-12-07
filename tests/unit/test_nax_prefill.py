@@ -300,7 +300,11 @@ def test_split_nax_dispatch_does_not_change_decode(monkeypatch):
     # the first one-row call left a launch plan (7ed0208a3): later one-row calls launch from it and no longer pass through
     # ``_rows``, so the decode after the scope shows as no further call, not as a second "decode"
     assert layer._one is not None
-    assert calls == ["decode", "prefill"]
+    # a device whose lane kernels are not certified (the hosted runner's paravirtual GPU) has no launch plan: the decode after
+    # the scope goes through ``_rows`` again, still without a prefill-path call
+    assert calls == ["decode", "prefill"] + (
+        [] if layer._one.plan is not None else ["decode"]
+    )
 
 
 @pytest.mark.parametrize("rows", [64, 1024])

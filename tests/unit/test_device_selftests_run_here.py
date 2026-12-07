@@ -9,6 +9,16 @@ mx = pytest.importorskip("mlx.core")
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 
 
+def _virtual_gpu():
+    from yunshu_engine.kernels import gpu_probe
+
+    return gpu_probe.caps().paravirtual
+
+
+@pytest.mark.skipif(
+    _virtual_gpu(),
+    reason="a VM's paravirtual Metal has no MetalPerformancePrimitives: the tensor-op self-tests cannot certify there",
+)
 def test_lane_matmul_and_tile_attention_certify_on_this_device(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "HOME", str(tmp_path)

@@ -154,6 +154,15 @@ python3 "$guard" check-args -- "$@" || exit 2
 
 top=$(git rev-parse --show-toplevel)
 name=$(basename "$top")
+# --also-tree is refused first, before the stash / tree hash / cache below touch the repository: a bad spec never costs more than three
+# cheap checks (the runner's 60 s timeout of test_m3run_refuses_a_bad_also_tree_before_it_touches_the_helper died inside those steps)
+for spec in "${alsos[@]+"${alsos[@]}"}"; do
+  an=${spec%%=*}; ar=${spec#*=}
+  case "$an" in [A-Z]*) ;; *) echo "m3run: --also-tree NAME must start with an uppercase letter: $spec" >&2; exit 2 ;; esac
+  case "$an" in *[!A-Z0-9_]*) echo "m3run: --also-tree NAME may only hold A-Z 0-9 _: $spec" >&2; exit 2 ;; esac
+  [ "$ar" != "$spec" ] || { echo "m3run: --also-tree wants NAME=REF: $spec" >&2; exit 2; }
+  git -C "$top" rev-parse --verify "$ar^{commit}" >/dev/null 2>&1 || { echo "m3run: --also-tree $an: $ar is not a commit of $top" >&2; exit 2; }
+done
 sha=$(git -C "$top" stash create 2>/dev/null || true)   # HEAD + uncommitted tracked changes, stash list untouched
 [ -n "$sha" ] || sha=$(git -C "$top" rev-parse HEAD)
 [ $committed = 0 ] || sha=$(git -C "$top" rev-parse HEAD)

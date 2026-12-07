@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run chosen unit tests (pytest args) the way the hosted runner does, on this machine, without the full ci-local:
+#   scripts/dev/gpuq submit --label rci -- scripts/dev/ci_emulate_runner tests/unit/test_cli_ux.py -q
+# Same environment as ci-local's suites (see scripts/dev/ci_runner_env.sh) plus the paravirtual runner plugin.
+set -eu
+here="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$here/scripts/dev/ci_runner_env.sh"
+cd "$here"
+exec env $(ci_runner_env_args) PYTHONPATH="$here/python:$here" "${YUNSHU_PY:-python3}" -m pytest -p no:cacheprovider -p scripts.dev.ci_paravirtual "$@"

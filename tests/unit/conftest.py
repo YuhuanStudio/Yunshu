@@ -199,6 +199,13 @@ def _clear_module_caches():
     clear()
 
 
+@pytest.fixture
+def without_memory_admission(monkeypatch):
+    """For tests whose engine runs a stub pipeline: the ledger's estimate for a real image pipeline (5 to 15 GiB) is not what they
+    test, and a small host (the hosted runner's ~3.7 GiB working set) would refuse it before the stub ran."""
+    monkeypatch.setenv("YUNSHU_MEMORY_ADMISSION", "0")
+
+
 @pytest.fixture(autouse=True)
 def _fresh_memory_ledger():
     """The memory ledger is process-wide state (leases, the residency budget, busy sources, the idle timer): every test

@@ -6,6 +6,11 @@
 # --extra compression` into its own venv, ruff/mypy, console checks, the unit suite, uv build, twine and a wheel
 # install smoke. The suite runs under sandbox-exec with this machine's build volume and the main
 # checkout unreadable, as on the CI runner, so tests that depend on local paths fail here first.
+# What else is the runner's (2026-12-07, v0.1.8: 23 tests passed here and failed there): the checkout is a depth-1 fetch of one
+# commit with no `main` / origin refs; CI + GITHUB_ACTIONS are set and TERM / COLUMNS / NO_COLOR are not (scripts/dev/ci_runner_env.sh:
+# typer prints a boxed, coloured help); the paravirtual pass runs on the runner's GPU model (scripts/dev/ci_paravirtual.py: a 7 GiB machine with a
+# 5.25 GiB Metal working set, a VM device name, no NAX, tensor-op self-tests failing as without MetalPerformancePrimitives).
+# scripts/dev/ci_emulate_runner runs chosen tests under the same conditions without the full run.
 set -eu
 # The unit suite runs MLX on the GPU: outside gpuq it overlapped timing jobs and voided them
 # (2026-11-02: a turn-2 probe read 10x slow while ci-local ran beside it). Inside a gpuq job
@@ -42,10 +47,19 @@ WORK="${YUNSHU_CI_ROOT:-/tmp}/ycl-$(echo "$SHA" | cut -c1-8)"
 # A failing run's checkout stays for debugging, but only until the next run: three kept failures filled the system
 # disk (36 GB) on 2026-10-25. Older than 6 h so a concurrent run's checkout is never touched.
 find "${YUNSHU_CI_ROOT:-/tmp}/" -maxdepth 1 -type d -name 'ycl-*' -mmin +360 -exec chmod -R u+w {} + -exec rm -rf {} + 2>/dev/null || echo "ci-local: could not remove every old checkout (continuing)"
-git clone -q --no-hardlinks "$SRC" "$WORK"
-git -C "$WORK" checkout -q "$SHA"
+# actions/checkout of a tag: an empty repo that fetched ONE commit at depth 1 and checked it out detached. No `main`, no
+# origin/main, no other branch, no history: a test or tool that runs `git rev-parse main` / `git rev-list main` / `git log` over
+# older commits failed on the runner (2026-12-07: v0.1.8, 5 tests) and passed in a full clone. The tag ref exists as on the runner.
+TAG="$(git -C "$SRC" describe --tags --exact-match "$SHA" 2>/dev/null || true)"
+mkdir -p "$WORK"
+git -C "$WORK" init -q
+git -C "$WORK" fetch -q --no-tags --depth=1 --upload-pack='git -c uploadpack.allowAnySHA1InWant=true upload-pack' "file://$SRC" "$SHA"
+git -C "$WORK" checkout -q --detach FETCH_HEAD
+[ -z "$TAG" ] || git -C "$WORK" tag "$TAG"
 cd "$WORK"
-TAG="$(git describe --tags --exact-match 2>/dev/null || true)"
+if git rev-parse --verify -q main >/dev/null || git rev-parse --verify -q origin/main >/dev/null; then
+  echo "ci-local: the checkout has a main ref; the runner's has none" >&2; exit 1
+fi
 if [ -n "$TAG" ]; then
   grep -q "^## \[${TAG#v}\]" CHANGELOG.md || { echo "ci-local: CHANGELOG has no [${TAG#v}] section"; exit 1; }
 fi
@@ -115,8 +129,12 @@ PYEOF
 W="${YUNSHU_CI_WORKERS:-12}"
 PVHOME="$WORK/home-pv"
 cp -R "$CIHOME" "$PVHOME"
-plain_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV CI_LOCAL=1 PYTHONPATH="$CIHOME/shim" TMPDIR="$CIHOME/tmp" HOME="$CIHOME" "$@"; }
-para_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV CI_LOCAL=1 PYTHONPATH="$PVHOME/shim:$WORK" TMPDIR="$PVHOME/tmp" HOME="$PVHOME" "$@"; }
+# The runner's step environment (scripts/dev/ci_runner_env.sh: CI / GITHUB_ACTIONS set, no TERM / COLUMNS / NO_COLOR): typer then
+# prints a boxed, ANSI-coloured help even though nothing is a TTY, as on the runner. env wants every -u before the first NAME=VALUE.
+. "$SRC/scripts/dev/ci_runner_env.sh"
+RUNNER_ENV=$(ci_runner_env_args)
+plain_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV $RUNNER_ENV CI_LOCAL=1 PYTHONPATH="$CIHOME/shim" TMPDIR="$CIHOME/tmp" HOME="$CIHOME" "$@"; }
+para_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV $RUNNER_ENV CI_LOCAL=1 PYTHONPATH="$PVHOME/shim:$WORK" TMPDIR="$PVHOME/tmp" HOME="$PVHOME" "$@"; }
 # failed tests are saved one JSON each (scripts/dev/pytest_failsave.py); kept outside the checkout a passing run deletes
 save_failures() { [ -d "$WORK/test-failures" ] && mkdir -p "$YVP_BUILD_ROOT/ci-failures/$SHA" && cp -R "$WORK/test-failures/." "$YVP_BUILD_ROOT/ci-failures/$SHA/" && echo "ci-local: failed-test reports in $YVP_BUILD_ROOT/ci-failures/$SHA"; return 0; }  # return 0: under set -e a missing dir ended the script before the FAIL line
 set +e

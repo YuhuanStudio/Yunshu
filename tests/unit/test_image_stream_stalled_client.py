@@ -14,6 +14,7 @@ from yunshu_engine.image_engine import ImageGenEngine
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("without_memory_admission")
 async def test_never_reading_client_does_not_hold_the_executor(monkeypatch):
     eng = ImageGenEngine.__new__(ImageGenEngine)
     eng._executor = ThreadPoolExecutor(max_workers=1)

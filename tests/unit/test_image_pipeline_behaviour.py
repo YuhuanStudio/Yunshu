@@ -161,6 +161,7 @@ def test_to_png_rounds_to_nearest_instead_of_truncating():
     assert int(out.min()) == 255
 
 
+@pytest.mark.usefixtures("without_memory_admission")
 def test_the_preview_stream_applies_inline_lora_tags_and_unloads_them():
     eng = ImageGenEngine("/models/test-image")
     eng._transformer = _Transformer()

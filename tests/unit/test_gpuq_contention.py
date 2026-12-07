@@ -1256,6 +1256,11 @@ def _noise_snap(procs):
     )
 
 
+# The measure bound is 25% of the cores (gpuq_contention._MEASURE_THRESHOLD). These tests' load figures (97% x 3 processes, 250% steady)
+# were written for an 18-core host: pinned, they judge the same on a 3-core hosted runner, where the real bound is 75%.
+MEASURE_18_CORES = 25.0 * 18
+
+
 def _noise_run(q, monkeypatch, series, job, start=100.0):
     """Drive a monitor one tick per second. series: list of {pid: (name, cumulative CPU s)}; pid 10 is the job."""
     h = helper()
@@ -1347,7 +1352,7 @@ def test_run_mean_over_150_latches_without_any_single_process(q, monkeypatch):
         quiet=True,
         env={},
         started=100.0,
-        contention_config={"threshold_pct": 1000},
+        contention_config={"threshold_pct": 1000, "measure_pct": MEASURE_18_CORES},
     )
     _noise_run(q, monkeypatch, series, job)
     assert job["contended"]
@@ -1388,12 +1393,10 @@ def test_steady_pre_start_load_is_baseline_not_run_mean_load(q, monkeypatch):
         quiet=True,
         env={},
         started=100.0,
-        contention_config={"threshold_pct": 1000},
+        contention_config={"threshold_pct": 1000, "measure_pct": MEASURE_18_CORES},
     )
     job["cpu_admission_sample"] = dict(foreign_cpu_pct=250.0, time=100.0)
     _noise_run(q, monkeypatch, series, job)
     assert not job.get("contended"), job.get("contention_reasons")
-    # the baseline is capped at half the measure bound (25% of the cores): 225 on an 18-core M5, 175 on the 14-core M3
-    assert job["foreign_cpu_baseline_pct"] == min(
-        250.0, 25.0 * (os.cpu_count() or 8) / 2
-    )
+    # the baseline is capped at half the measure bound
+    assert job["foreign_cpu_baseline_pct"] == min(250.0, MEASURE_18_CORES / 2)

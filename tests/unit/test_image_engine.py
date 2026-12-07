@@ -129,6 +129,7 @@ class TestRopeEmbedder:
         assert len(embedder.freqs_cis) == 3
 
 
+@pytest.mark.usefixtures("without_memory_admission")
 class TestGenerateImageErrors:
     @pytest.mark.asyncio
     async def test_generate_without_load_raises(self):

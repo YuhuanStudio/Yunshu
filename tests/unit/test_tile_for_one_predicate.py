@@ -143,6 +143,10 @@ def test_every_caller_of_the_decode_batch_attend_is_a_qwen35_family_gated_attent
 def test_tile_for_refuses_a_non_256_head_and_the_batch_takes_the_auto_kernel(
     monkeypatch, head_dim, want
 ):
+    if want == "tile" and not ra.tile_ready():
+        pytest.skip(
+            "the tile kernel does not build here (no MetalPerformancePrimitives)"
+        )
     monkeypatch.setattr(ra, "tile_ready", lambda: True)
     impls = []
     _spy_decode(monkeypatch, impls)

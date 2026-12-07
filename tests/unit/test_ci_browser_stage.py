@@ -72,7 +72,7 @@ def test_cpu_stage_runs_outside_gpuq_and_the_gpu_stage_runs_only_the_unit_suite(
     in the gpu half without the frontend build: 'console_static/index.html' missing)."""
     script = (ROOT / "scripts/dev/ci-local").read_text()
     guard = script.index('if [ "$STAGE" != cpu ] && [ -z "${GPUQ_RC:-}" ]')
-    assert guard < script.index("git clone")
+    assert guard < script.index('git -C "$WORK" fetch')
     suite = script.index('if [ "$STAGE" != cpu ]; then\nPROFILE=')
     assert (
         script.index("pnpm test:browser") < suite < script.index("-m pytest tests/unit")

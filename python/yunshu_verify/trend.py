@@ -318,6 +318,20 @@ def check_series(rs: list[dict], tol_pct: float = TOL_PCT) -> dict:
     return {**res, "last_commit": rs[-1]["commit"], "last": vals[-1]}
 
 
+def _main_ref(repo: str | Path) -> str:
+    """The ref whose history counts as the baseline: the local main, else origin/main, else the checked-out HEAD (a CI tag checkout
+    has no branch at all)."""
+    for ref in ("main", "origin/main"):
+        found = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", ref + "^{commit}"],
+            capture_output=True,
+            cwd=repo,
+        )
+        if found.returncode == 0:
+            return ref
+    return "HEAD"
+
+
 def refresh(
     results: Path,
     repo: str | Path = ".",
@@ -330,7 +344,7 @@ def refresh(
     if not all_commits:
         on_main = set(
             subprocess.run(
-                ["git", "rev-list", "main"],
+                ["git", "rev-list", _main_ref(repo)],
                 capture_output=True,
                 text=True,
                 check=True,

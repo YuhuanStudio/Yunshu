@@ -351,7 +351,9 @@ def test_hooked_server_argv_is_what_the_yunshu_cli_accepts():
     assert argv[argv.index("serve") + 1 : argv.index("serve") + 3] == ["base", "qwen4"]
     cli_args = argv[argv.index("serve") + 3 :]
     assert cli_args[0] == "serve" and cli_args[-1] == "--port" and "--set" in cli_args
-    out = CliRunner().invoke(app, ["serve", "--help"]).output
+    from tests.support.cli_text import plain
+
+    out = plain(CliRunner().invoke(app, ["serve", "--help"], terminal_width=200).output)
     for flag in ("-m", "--host", "--port", "--set"):
         assert flag in out
 

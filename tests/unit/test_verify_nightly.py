@@ -258,3 +258,32 @@ def test_branch_sweep_skips_fresh_checked_out_and_unmerged(tmp_path):
     assert (
         housekeeping.merged_branches(r, now=time.time()) == []
     )  # its tip commit is minutes old: not swept yet
+
+
+def _tag_checkout(tmp_path):
+    """A repo the way a CI tag checkout looks: one commit, detached HEAD, no branch."""
+    r = tmp_path / "r"
+    r.mkdir()
+    _git(r, "init", "-q", "-b", "main")
+    (r / "f").write_text("1")
+    _git(r, "add", "f")
+    _git(r, "commit", "-q", "-m", "a")
+    _git(r, "checkout", "-q", "--detach")
+    _git(r, "branch", "-D", "main")
+    return r
+
+
+def test_branch_sweep_in_a_checkout_without_main_sweeps_nothing(tmp_path):
+    import time
+
+    r = _tag_checkout(tmp_path)
+    assert housekeeping.merged_branches(r, now=time.time() + 10 * 86400) == []
+
+
+def test_trend_baseline_without_main_is_the_checked_out_history(tmp_path):
+    from yunshu_verify import trend
+
+    r = _tag_checkout(tmp_path)
+    assert trend._main_ref(r) == "HEAD"
+    _git(r, "branch", "main")
+    assert trend._main_ref(r) == "main"
