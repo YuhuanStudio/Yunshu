@@ -208,8 +208,24 @@ def long_base(repo: Path) -> str:
         if tag and git("rev-parse", tag + "^{commit}", cwd=repo) != git(
             "rev-parse", "HEAD", cwd=repo
         ):
-            return tag
+            return _after_mlx_pin(repo, tag)
     return "origin/main"
+
+
+def _after_mlx_pin(repo: Path, ref: str) -> str:
+    """``ref``, or the MLX main pin merge when ``ref`` predates it: such a base cannot compile its own Metal
+    kernels against the shared venv's MLX (yunshu-verify ab refuses it), so the oldest comparable base is the pin."""
+    from .mlxpin import PIN_MERGE
+
+    try:
+        git("cat-file", "-e", PIN_MERGE + "^{commit}", cwd=repo)
+    except Exception:  # noqa: BLE001 - a repo without the pin commit (a test repo, a shallow clone): keep ref
+        return ref
+    try:
+        git("merge-base", "--is-ancestor", PIN_MERGE, ref, cwd=repo)
+    except Exception:  # noqa: BLE001 - not an ancestor: the tag predates the pin
+        return PIN_MERGE
+    return ref
 
 
 def judge_long(verdict: dict | None, planned: list) -> tuple[bool, list]:

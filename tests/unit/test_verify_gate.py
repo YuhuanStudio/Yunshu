@@ -113,6 +113,25 @@ def test_long_base_is_the_newest_release_tag_before_head(tmp_path):
     assert gate.long_base(repo) == "v0.0.1"
 
 
+def test_long_base_skips_a_tag_that_predates_the_mlx_pin(tmp_path, monkeypatch):
+    from yunshu_verify import mlxpin
+
+    repo = _repo(tmp_path)
+    _git(repo, "tag", "v0.0.1")  # an old release before the pin
+    _commit(repo, "pin\n")
+    pin = _git(repo, "rev-parse", "HEAD")
+    monkeypatch.setattr(mlxpin, "PIN_MERGE", pin)
+    _commit(repo, "head\n")
+    assert (
+        gate.long_base(repo) == pin
+    )  # v0.0.1 cannot run its kernels on the pinned MLX
+    _git(repo, "tag", "v0.0.2", pin)
+    _commit(repo, "head2\n")
+    assert (
+        gate.long_base(repo) == "v0.0.2"
+    )  # a release at or after the pin is used as is
+
+
 # -- evidence fingerprint ---------------------------------------------------------------------------------------------------
 def test_stage_fingerprint_reruns_on_any_change_and_reuses_the_same_tree(tmp_path):
     repo = _repo(tmp_path)
