@@ -40,18 +40,6 @@ PROBES = [
         note="lane kernel vs quantized_matmul GB/s at M=1,2 (rolled-tile fallback) on the 27B projection shapes; same_bits_as_default in the jsonl. The script has no 8-bit shapes (prefillk-172 not covered)",
     ),
     Probe(
-        key="kern-nax-gather",
-        rows=("prefillk-429", "vendordocs-vendored-7"),
-        minutes=20,
-        mem_gb=10,
-        argv=("python", "scripts/research/nax_gather_check.py"),
-        engage=(
-            r"(?m)E=512 N=\d+ K=\d+ b=2 .* ok$",
-            r"(?m)E=512 N=\d+ K=\d+ b=3 .* ok$",
-        ),
-        note="NAX expert gather vs stock gather_qmm on the Flash-Next bank shapes (2/3-bit): error, m-independence, TFLOP/s (stands in for w1_moe_nax)",
-    ),
-    Probe(
         key="kern-nax-census",
         rows=("prefillk-429", "vendordocs-vendored-7"),
         minutes=20,

@@ -157,41 +157,6 @@ def test_moe_blocker_names_the_failed_precondition():
     assert "activation" in omlx_decode._LAST_BLOCKER
 
 
-def test_nax_gather_expert_class_has_the_same_layout_and_is_accepted():
-    """kernels/nax_gather.py's NaxGather subclass only overrides __call__; its arrays are the base
-    class's, so the decode layout check accepts it and rejects any other subclass."""
-    from yunshu_engine.kernels import nax_gather
-
-    class QuantizedSwitchLinear(
-        nn.Module
-    ):  # the name nax_gather swaps (its subclass: NaxGather<name>)
-        pass
-
-    Base = QuantizedSwitchLinear
-    layer = Base()
-    layer.weight = mx.zeros((2, 8, 4), dtype=mx.uint32)
-    layer.scales = mx.ones((2, 8, 1), dtype=mx.bfloat16)
-    layer.biases = mx.zeros((2, 8, 1), dtype=mx.bfloat16)
-    layer.bits, layer.group_size, layer.mode = 4, 64, "affine"
-    swapped = nax_gather._swapped_class(Base)
-    nax = swapped()
-    for name in ("weight", "scales", "biases"):
-        nax[name] = layer[name]
-    nax.bits, nax.group_size, nax.mode = 4, 64, "affine"
-    assert type(nax).__name__ == "NaxGatherQuantizedSwitchLinear"
-    assert omlx_decode._quantized_ok(nax, Base)
-    assert omlx_decode._quantized_ok(layer, Base)
-
-    class Other(Base):
-        pass
-
-    other = Other()
-    for name in ("weight", "scales", "biases"):
-        other[name] = layer[name]
-    other.bits, other.group_size, other.mode = 4, 64, "affine"
-    assert not omlx_decode._quantized_ok(other, Base)
-
-
 def test_hc_blocker_duck_types_the_arrays_and_names_the_failure():
     dtype = mx.bfloat16
     good = nn.Module()
@@ -216,20 +181,17 @@ def test_hc_blocker_duck_types_the_arrays_and_names_the_failure():
     assert "bits 2" in omlx_decode._hc_blocker(two_bit, dtype)
 
 
-def test_router_and_shared_gate_nax_subclasses_are_plain_layouts():
-    """kernels/nax_raw.py: DenseBlockLinear (router, nn.Linear subclass) and NaxRawLinear (QuantizedLinear
-    subclass) override only __call__; the decode layout accepts exactly those subclasses."""
-    DenseBlockLinear = type("DenseBlockLinear", (nn.Linear,), {})
-    NaxRawLinear = type("NaxRawLinear", (nn.QuantizedLinear,), {})
-    Impostor = type("DenseBlockLinear", (DenseBlockLinear,), {})  # wrong base: rejected
-    router = DenseBlockLinear.__new__(DenseBlockLinear)
-    assert omlx_decode._is_expert_class(router, nn.Linear)
-    assert not omlx_decode._is_expert_class(Impostor.__new__(Impostor), nn.Linear)
+def test_expert_layout_check_accepts_exactly_the_class():
+    """A subclass may compute differently from the bare class, so the decode layout check rejects it."""
+
+    class Plain(nn.Linear):
+        pass
+
+    assert omlx_decode._is_expert_class(nn.Linear.__new__(nn.Linear), nn.Linear)
+    assert not omlx_decode._is_expert_class(Plain.__new__(Plain), nn.Linear)
     assert not omlx_decode._is_expert_class(
         nn.Linear.__new__(nn.Linear), nn.QuantizedLinear
     )
-    raw = NaxRawLinear.__new__(NaxRawLinear)
-    assert omlx_decode._is_expert_class(raw, nn.QuantizedLinear)
 
 
 @pytest.mark.parametrize(

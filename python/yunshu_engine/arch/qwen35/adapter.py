@@ -120,6 +120,7 @@ ADAPTER = FamilyAdapter(
     ),
     init=None,
     aligned_spans=True,
+    inline_tail_why="measured slower: on Qwen3.8-27B (1485-token prompt, checkpoint 1472) running the whole prompt as one span costs cold TTFT +4% (1.372 s -> 1.426 s, median of 3), because the 21 tail rows leave the lane projections and the split GDN body runs two step-kernel calls; the tail pass stays",
     scoring_span=None,
     exclusive=False,
     serves={

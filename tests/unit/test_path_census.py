@@ -432,6 +432,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/linear.py": "4 linear",
     "yunshu_engine/blocks/mlp.py": "3 moe",
     "yunshu_engine/blocks/span.py": "6 prefill",
+    "yunshu_engine/blocks/rewind.py": "6 prefill",  # ArraysCache.update_window records the window at an interior checkpoint
     "yunshu_engine/blocks/speculative.py": "7 speculative",
     "yunshu_engine/kernels/attn_prefill.py": "1 attention",
     "yunshu_engine/kernels/batch_invariant.py": "4 linear",
@@ -451,8 +452,6 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/int_code_linear.py": "4 linear",
     "yunshu_engine/kernels/lane_virtual.py": "4 linear",
     "yunshu_engine/kernels/nax_prefill.py": "6 prefill",
-    "yunshu_engine/kernels/nax_gather.py": "6 prefill",
-    "yunshu_engine/kernels/nax_raw.py": "6 prefill",
     "yunshu_engine/kernels/preempt.py": "other",
     "yunshu_engine/kernels/qmv_compat.py": "4 linear",
     "yunshu_engine/kernels/quant_kv.py": "5 kv",

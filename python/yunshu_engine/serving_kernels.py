@@ -78,8 +78,8 @@ def split_prefill_ready(
 
 def linear_prefill_engaged(kernels: dict, split_label: str | None) -> bool:
     """The Variants plan's ``linear.prefill``: the NAX prefill matmul is engaged. Qwen3.5 / 27B records its arithmetic id in
-    ``kernels["nax_prefill"]``; Flash-Next installs its fixed-tile NAX projections through the split-prefill hook, which names
-    its arithmetic in ``split_label`` (that key was never read, so the line printed ``fallback`` while NAX was engaged)."""
+    ``kernels["nax_prefill"]``; Flash-Next installs its split prefill (stock quantized projections, step GDN kernel) through the split-prefill hook, which
+    names its arithmetic in ``split_label`` (that key was never read, so the line printed ``fallback`` while the split prefill was engaged)."""
     return bool(kernels.get("nax_prefill")) or bool(split_label)
 
 

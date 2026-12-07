@@ -615,10 +615,6 @@
        97008.2
       ],
       [
-       "custom_kernel_nax_raw_72ec20c5c83cace9_bfloat16_t_uint32_t_bfloat16_t_bfloat16_t_int32_tc_bfloat16_t",
-       78117.2
-      ],
-      [
        "affine_gather_qmm_rhs_nax_bfloat16_t_gs_64_b_3_hgs_0_t_1_bm_32_bn_64_align_N_t_align_K_t",
        47464.2
       ],

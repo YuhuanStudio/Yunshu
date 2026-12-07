@@ -252,6 +252,9 @@ def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
     from ..blocks import gdn_split
 
     gdn_split.own_all(lm, gdn_cls)
+    from ..blocks import rewind
+
+    rewind.install()  # an interior checkpoint inside a one-span prompt records the causal windows (family adapter `inline_tail`)
     original = gdn_cls._causal_conv1d_decode
     if not getattr(original, "_yunshu_split_prefill", False):
 

@@ -55,7 +55,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `spec_ngram`: no, spec runs through the head / DFlash batch, not row drafters
 - `copy_draft`: yes, MTP head rows and DFlash rows, chains of at most COPY_DEPTH (the width the chain verify is certified for)
 - `kv_int8`: no, Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)
-- `split_invariant_prefill`: yes, install_split_prefill: NAX lane atoms, fixed-tile gather and router, step GDN, 64-aligned checkpoints (NAX devices; without NAX the spans keep the stock prefill)
+- `split_invariant_prefill`: yes, install_split_prefill: stock quantized matmul with the step GDN kernel, 64-aligned checkpoints, the last checkpoint captured inside the final span (NAX devices; without NAX the spans keep the stock prefill)
 - `replay_slots`: yes, indexer-aware
 - `slot_decode`: no, rows keep their own caches
 - `identity_logits`: no, the layer returns hidden rows; HC mix + head make logits

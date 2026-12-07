@@ -148,6 +148,7 @@ class _LayerBase:
     # the prompt span plan (``blocks/span.py``): True merges atoms into split-invariant runs; ``scoring_span``
     # caps a span that scores prompt logprobs (None: the layer does not score)
     aligned_spans: ClassVar[bool] = False
+    inline_tail: ClassVar[bool] = False
     scoring_span: ClassVar[int | None] = None
 
     def __init__(self, lm: Any) -> None:

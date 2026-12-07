@@ -28,7 +28,6 @@ def _lm():
 
 
 def _wire(monkeypatch, *, lane: bool, nax: bool):
-    from yunshu_engine.kernels import nax_raw
 
     calls: list = []
     monkeypatch.setattr(
@@ -50,9 +49,6 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
     monkeypatch.setattr(
         gdn_prefill, "install_split_hooks", lambda lm, cls: calls.append("hooks")
     )
-    monkeypatch.setattr(
-        nax_raw, "install", lambda modules: calls.append("nax_raw") or {"nax_raw": 7}
-    )
     return calls
 
 
@@ -64,12 +60,11 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
     hooks = q4hooks.Qwen4Hooks()
     kernels, block = hooks.configure_serving(_lm(), None, None)
     assert calls == [] and "split_prefill" not in kernels and block == 2
-    assert hooks.install_split_prefill(_lm()) == "split64-fn-v1"
+    assert hooks.install_split_prefill(_lm()) == "split64-fn-stockmm"
     assert calls == [
         "nax",
         ("gdn_install", {"chunked": False, "family": "qwen4"}),
         "hooks",
-        "nax_raw",
     ]
 
 
@@ -79,7 +74,7 @@ def test_prefill_gdn_setting_picks_the_flash_next_recurrence(
 ) -> None:
     monkeypatch.setenv("YUNSHU_PREFILL_GDN", mode)
     calls = _wire(monkeypatch, lane=True, nax=True)
-    assert q4hooks.Qwen4Hooks().install_split_prefill(_lm()) == "split64-fn-v1"
+    assert q4hooks.Qwen4Hooks().install_split_prefill(_lm()) == "split64-fn-stockmm"
     assert ("gdn_install", {"chunked": chunked, "family": "qwen4"}) in calls
 
 
@@ -256,7 +251,7 @@ def test_a_family_without_the_hook_gets_no_split_chain(monkeypatch) -> None:
         hooks=_Plain(),
     )
     assert "split_prefill" not in (kernels or {})
-    assert not any(c in ("hooks", "nax_raw") for c in calls)
+    assert "hooks" not in calls
 
 
 def test_shared_span_scope_enters_its_scope_even_without_split() -> None:

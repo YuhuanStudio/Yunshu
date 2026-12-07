@@ -4,11 +4,10 @@ One real prompt (--tokens tokens of text), prefilled twice in one process on the
 (split mode off: every hook inert) and the split configuration (``Qwen4Hooks.install_split_prefill``, every span in its
 prefill scope). Per decoder-layer sub-module the output rows are compared (relative L2 error, max abs) and the logits
 give KL(stock || split) and top-1 agreement. Two controls calibrate what bf16 noise looks like on this model:
-  stock-chunked  the stock path prefilled in two pieces against whole (the engine's own chunking noise),
-  split-noraw    the split chain with the fixed-tile NAX projections swapped back to stock (which piece moves the logits).
+  split plan vs split plan  a repeat control on the split chain (run-to-run noise).
 Prints one line per module family per layer group and the logits summary; exit 0 (a measurement, not a gate).
 
-usage: fn_split_vs_stock.py --model <checkpoint dir> [--tokens 1024] [--noraw]
+usage: fn_split_vs_stock.py --model <checkpoint dir> [--tokens 1024]
 """
 
 from __future__ import annotations
@@ -119,7 +118,6 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--tokens", type=int, default=1024)
-    ap.add_argument("--noraw", action="store_true")
     ap.add_argument(
         "--text-file",
         help="real text (a kld corpus window) instead of the built-in passage",
@@ -130,7 +128,6 @@ def main() -> None:
 
     ids = prompt_ids(a.model, a.tokens, a.text_file)
     n = len(ids)
-    half = (n // 2) // 64 * 64
     limit = (n - 1) // 64 * 64
     main_plan = [e for e in (2048, n) if e <= n]
     split_plan = sorted({e for e in (2048, limit, n) if 0 < e <= n})
@@ -144,15 +141,6 @@ def main() -> None:
     report(f"split plan {split_plan} vs stock whole", stock, split2)
     split3 = run(lm, ids, split_plan, split=True)
     report("split plan vs split plan (control)", split2, split3)
-    if a.noraw:
-        import mlx.nn as nn
-
-        for layer in lm.model.layers:
-            for _, m in layer.named_modules():
-                if type(m).__name__ == "NaxRawLinear":
-                    m.__class__ = nn.QuantizedLinear
-        split4 = run(lm, ids, split_plan, split=True)
-        report("split-noraw plan vs stock whole", stock, split4)
 
 
 if __name__ == "__main__":

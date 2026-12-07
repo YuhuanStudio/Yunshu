@@ -107,7 +107,18 @@ class SplitPrefillGDN:
                 mask = None
             else:
                 mixed_qkv = mx.where(mask[..., None], mixed_qkv, 0)
+        tail = span.rewind_rows() if cache is not None and mask is None else 0
         if cache is not None:
+            if (
+                0 < tail < S
+            ):  # the interior checkpoint: the conv window after row S - tail
+                cut = S - tail
+                window = (
+                    mixed_qkv[:, cut - 3 : cut]
+                    if cut >= 3
+                    else mx.concatenate([state[:, cut:], mixed_qkv[:, :cut]], axis=1)
+                )
+                span.record_rewind(cache, 0, mx.contiguous(window))
             cache.update_window(0, mixed_qkv[:, S - 3 :], 3)
         conv_out = gdn_prefill.fused_conv_silu(state, mixed_qkv, self.conv1d.weight)
         q, k, v = [
@@ -120,18 +131,29 @@ class SplitPrefillGDN:
             )
         ]
         q, k = normalize_qk(self, q, k)
-        out, _ = gated_delta_update(
-            q,
-            k,
-            v,
-            a,
-            b,
-            self.A_log,
-            self.dt_bias,
-            mask=mask,
-            use_kernel=not self.training,
-            cache=cache,
-        )
+
+        def recur(lo: int, hi: int):
+            return gated_delta_update(
+                q[:, lo:hi],
+                k[:, lo:hi],
+                v[:, lo:hi],
+                a[:, lo:hi],
+                b[:, lo:hi],
+                self.A_log,
+                self.dt_bias,
+                mask=mask,
+                use_kernel=not self.training,
+                cache=cache,
+            )[0]
+
+        if 0 < tail < S:
+            # two calls of the sequential step kernel carry the fp32 state between them: the same arithmetic as one call,
+            # with the state after row S - tail readable in between
+            first = recur(0, S - tail)
+            span.record_rewind(cache, 1, cache.cache[1])
+            out = mx.concatenate([first, recur(S - tail, S)], axis=1)
+        else:
+            out = recur(0, S)
         if cache is not None and hasattr(cache, "advance"):
             cache.advance(S)
             _qwen3_5_advance_lengths_info(cache, S)

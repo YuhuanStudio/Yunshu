@@ -38,6 +38,7 @@ the same alone, in any batch, with any draft depth (row-invariant forward).
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import hashlib
 import logging
 import os
@@ -50,6 +51,7 @@ from typing import Any, cast
 import mlx.core as mx
 import numpy as np
 
+from yunshu_engine.blocks import span
 from yunshu_engine.blocks.span import Segment
 from yunshu_engine.round_driver import replay
 
@@ -384,6 +386,9 @@ class _Row:
     # prefill passed it: the recurrent states and the indexer's arrays as they were then, and lazy copies of the head caches. The K/V is not
     # captured: once the row joins the decode batch its prefill buffers are free and move into the checkpoint (_republish_reference), no copy.
     reference_point: Any = None
+    # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
+    # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
+    inline_at: int = 0
     kv_quantized: bool = False  # the row joined the decode batch on lossy quantized KV (auto / 2-4 bit): its reply cache is not stored
 
 
@@ -744,6 +749,7 @@ class RoundDriver:
         with hit_stages.stage("admit"):
             self.layer.admit(row, req)
         self._restore(row)
+        self._plan_inline(row)
         t_tail = time.perf_counter()
         vocab = self.head.vocab if self.head is not None and draft else None
         if vocab is not None:
@@ -917,6 +923,28 @@ class RoundDriver:
             )
             fallbacks.record("apc_plan_failed", lambda exc=exc: repr(exc))
             row.ckpts = []
+
+    def _plan_inline(self, row: _Row) -> None:
+        """Run the prompt's last checkpoint inside its final span when the layer can capture there (``inline_tail``) and nothing
+        else needs the cut: the tail pass after the checkpoint (a second forward of a few rows) is then not run."""
+        row.inline_at = 0
+        n = len(row.req.ids)
+        if (
+            not getattr(self.layer, "inline_tail", False)
+            or not self.plan_split
+            or self.dflash
+            is not None  # the drafter's window ring is stored at the checkpoint (``_store_window``)
+            or not row.ckpts
+            or row.req.prompt_logprobs is not None
+            or getattr(
+                row.req, "reference_only", False
+            )  # its final checkpoint is a reference checkpoint
+            or self._streamed
+        ):
+            return
+        c = max(row.ckpts)
+        if 0 < n - c <= span.TAIL_ALIGN:
+            row.inline_at = int(c)
 
     def _restore(self, row: _Row) -> None:
         """Start ``row`` from the longest stored checkpoint of its prompt and
@@ -1320,7 +1348,12 @@ class RoundDriver:
         logger.debug("APC checkpoint at %d dropped: %s", it.end, reason)
 
     def _store_checkpoint(
-        self, row: _Row, end: int, snap: tuple[list, list] | None = None
+        self,
+        row: _Row,
+        end: int,
+        snap: tuple[list, list] | None = None,
+        *,
+        final: list | None = None,
     ) -> None:
         """Store the APC checkpoint at ``end``: from the row's cache, or from ``snap`` = (per-layer clones, their
         arrays) taken while a layer-major prefill passed ``end`` (the row's cache has moved on by then)."""
@@ -1334,10 +1367,11 @@ class RoundDriver:
             if snap is not None:
                 expert_stream.LAYER_MAJOR["declined"] += 1
             return
-        if snap is None and self._reference_capture(row, end):
+        if snap is None and final is None and self._reference_capture(row, end):
             return
         if (
             snap is None
+            and final is None
             and getattr(row.req, "reference_only", False)
             and end == max(row.ckpts, default=0)
         ):
@@ -1348,9 +1382,16 @@ class RoundDriver:
                 end,
             )
             return
-        caches = list(self.layer.apc_view(row.cache)) if snap is None else list(snap[0])
-        if row.mtp_cache is not None:
-            caches += row.mtp_cache
+        if (
+            final is not None
+        ):  # the target and head entries as they were at ``end`` (``_inline_caches``)
+            caches = list(final)
+        else:
+            caches = (
+                list(self.layer.apc_view(row.cache)) if snap is None else list(snap[0])
+            )
+            if row.mtp_cache is not None:
+                caches += row.mtp_cache
         apc = row.apc
         if snap is not None:
             # stored at once (not deferred): the deferred flush drops a checkpoint near the prompt's end as superseded
@@ -1384,6 +1425,61 @@ class RoundDriver:
         finally:
             if defer:
                 apc.defer_checkpoint_stores = False
+
+    def _inline_caches(self, row: _Row, at: int) -> list | None:
+        """The row's caches as they were at the prompt position ``at``, after a prefill that ran past it in one span: K/V-type
+        entries are copies trimmed to ``at`` (their rows are a prefix of the final ones), sequence-state entries (``ArraysCache``)
+        take the slots the layers recorded passing ``at`` (``span.rewind_scope``). None when any entry cannot be rewound: a
+        partial checkpoint is never stored."""
+        from mlx_vlm.apc_adapters import clone_cache_entry
+
+        assert row.cache is not None
+        n = len(row.req.ids)
+        drop = n - at
+        targets: list = []
+        out: list = []
+        entries = list(self.layer.apc_view(row.cache)) + list(row.mtp_cache or [])
+        for entry in entries:
+            captured = span.take_rewind(entry)
+            copy = clone_cache_entry(
+                entry, min_capacity_tokens=None, eval_targets=targets
+            )
+            if copy is None:
+                return None
+            slots = getattr(copy, "cache", None)
+            if isinstance(slots, list) and getattr(entry, "keys", None) is None:
+                for i, value in enumerate(slots):
+                    if value is None:
+                        continue
+                    if i not in captured:
+                        return None
+                    slots[i] = captured[i]
+            else:
+                trim = getattr(copy, "trim", None)
+                if (
+                    not callable(trim)
+                    or int(getattr(copy, "offset", -1)) != n
+                    or trim(drop) != drop
+                ):
+                    return None
+            out.append(copy)
+        return out
+
+    def _store_inline(self, it: Item) -> None:
+        """The checkpoint at ``row.inline_at`` of a prompt that just finished its one final span (the tail pass is not run)."""
+        row = it.row
+        at = row.inline_at
+        if row.cache is None or row.apc is None or not row.req.cache_store:
+            for entry in row.cache or []:  # nothing was asked of the layers
+                span.take_rewind(entry)
+            return
+        caches = self._inline_caches(row, at)
+        if caches is None:
+            engagement.count("apc_inline_checkpoint_refused")
+            self._store_dropped("inline_missing", it)
+            return
+        engagement.count("apc_inline_checkpoint")
+        self._store_checkpoint(row, at, final=caches)
 
     def planned_checkpoints(self, handle: Any) -> tuple[int, list[int]] | None:
         """``(apc salt, checkpoint lengths this row's prefill will store)`` of the row owned by
@@ -2126,6 +2222,13 @@ class RoundDriver:
     def _record_tail(self, items: list[Item], hidden, captures) -> None:
         """Keep the final block a real forward produced for the next identical prompt."""
         for it in items:
+            at = it.row.inline_at
+            if at and it.seg is not None and it.start < at:
+                # the final block of a prompt that ran as one span is its rows after the checkpoint: a restore at the checkpoint
+                # replays them as it would the tail forward
+                it = dataclasses.replace(
+                    it, start=at, at=it.at + (at - it.start), count=it.end - at
+                )
             key = self._replay_key(it)
             if key is None or it.seg is None:
                 continue
@@ -2352,14 +2455,26 @@ class RoundDriver:
                         if pf is not None:
                             pf.begin(len(it.row.req.ids), it.start, it.end)
                         got: list[mx.array] = []
-                        out = self.layer.prefill(
-                            it.row,
-                            it.seg,
-                            it.start,
-                            it.end,
-                            capture_ids=self.dflash.capture_ids if self.dflash else (),
-                            captured=got if self.dflash else None,
-                        )
+                        at = it.row.inline_at
+                        with (
+                            span.rewind_scope(it.end - at)
+                            if at
+                            and it.start < at
+                            and it.end == len(it.row.req.ids)
+                            and it.row.apc is not None
+                            and it.row.req.cache_store
+                            else contextlib.nullcontext()
+                        ):
+                            out = self.layer.prefill(
+                                it.row,
+                                it.seg,
+                                it.start,
+                                it.end,
+                                capture_ids=self.dflash.capture_ids
+                                if self.dflash
+                                else (),
+                                captured=got if self.dflash else None,
+                            )
                         if out is not None:
                             parts.append(out)
                         if (
@@ -2514,6 +2629,15 @@ class RoundDriver:
             heads = {id(e[0]): o for e, o in zip(live, outs, strict=True)}
         tm.mark("head")
         for it in items:
+            if (
+                it.row.inline_at
+                and it.seg is not None
+                and it.start < it.row.inline_at
+                and it.end == len(it.row.req.ids)
+            ):
+                self._store_inline(
+                    it
+                )  # the checkpoint inside the final span: no tail pass follows
             snap = snaps.get(id(it)) if entry is None else None
             # a snapshot taken inside this layer-major step is stored even if the row ended at its first token (max_tokens 1:
             # _emit has finished it); only a checkpoint read from the live cache needs a row still running

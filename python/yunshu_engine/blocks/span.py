@@ -43,6 +43,37 @@ def split_active() -> bool:
     return _SPLIT.get()
 
 
+# Interior capture ("rewind"): a prompt whose last APC checkpoint lies ``rows`` rows before its end runs as ONE span and the
+# sequence-state layers (recurrent state, causal windows) record their state at the checkpoint while the span passes it, on
+# the cache they update (``record_rewind``); K/V-type caches need no capture (a prefix of the final cache, trimmed).
+_REWIND: ContextVar[int] = ContextVar("segment_rewind_rows", default=0)
+REWIND_ATTR = "_yunshu_rewind"
+
+
+@contextlib.contextmanager
+def rewind_scope(rows: int) -> Iterator[None]:
+    token = _REWIND.set(int(rows))
+    try:
+        yield
+    finally:
+        _REWIND.reset(token)
+
+
+def rewind_rows() -> int:
+    """Rows of the current span after its interior checkpoint (0: no capture requested)."""
+    return _REWIND.get()
+
+
+def record_rewind(cache: Any, index: int, value: Any) -> None:
+    """Keep ``value`` as slot ``index`` of ``cache`` at the interior checkpoint."""
+    cache.__dict__.setdefault(REWIND_ATTR, {})[index] = value
+
+
+def take_rewind(cache: Any) -> dict:
+    """The slots captured on ``cache`` (cleared)."""
+    return cast(dict, cache.__dict__.pop(REWIND_ATTR, None) or {})
+
+
 @dataclass(frozen=True)
 class AtomGrid:
     """The absolute prefill atom grid of a non-split-invariant layer (``RoundDriver.atom``): ``chunk`` tokens per atom below
@@ -106,12 +137,13 @@ def cut(row: Any, start: int, atom: Callable[[int], int], *, tail: bool) -> int:
     a = atom(start)
     n = len(row.req.ids)
     end = min((start // a + 1) * a, n)
-    if tail:
+    inline = getattr(row, "inline_at", 0)
+    if tail and not inline:  # an interior-captured prompt has no separate tail pass
         limit = (n - 1) // TAIL_ALIGN * TAIL_ALIGN
         if start < limit < end:
             end = limit
     for c in row.ckpts:
-        if start < c < end:
+        if start < c < end and c != inline:
             return cast(int, c)
     return end
 
@@ -125,10 +157,14 @@ def span_end(
     if not aligned:
         return cut(row, start, atom, tail=False)
     end = cut(row, start, atom, tail=True)
-    limit = (len(row.req.ids) - 1) // TAIL_ALIGN * TAIL_ALIGN
+    n = len(row.req.ids)
+    limit = n if getattr(row, "inline_at", 0) else (n - 1) // TAIL_ALIGN * TAIL_ALIGN
     while end not in row.ckpts and end < limit:
         nxt = cut(row, end, atom, tail=True)
         if nxt > limit or nxt - start > budget or atom(end) != atom(start):
             break
         end = nxt
+    inline = getattr(row, "inline_at", 0)
+    if inline and start < inline < end < n:
+        end = inline  # the budget ended the run past the checkpoint but before the prompt: cut and store there as usual
     return end

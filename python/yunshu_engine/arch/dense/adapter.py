@@ -38,6 +38,7 @@ ADAPTER = FamilyAdapter(
     stages=STAGES,
     init=generic_adapter.ADAPTER.init,
     aligned_spans=False,
+    inline_tail_why="no tail pass exists: the prefill is not split-invariant, so spans are the absolute atom grid and a checkpoint is a grid point (one span per atom, nothing after it is run apart)",
     scoring_span=SCORING_SPAN,
     exclusive=False,
 )

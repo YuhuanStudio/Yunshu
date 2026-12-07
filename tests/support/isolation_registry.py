@@ -49,7 +49,8 @@ GATED: dict[str, str] = {
     "image_processor_fixes.py::_fix_merge_kwargs": "EmbeddingGemma2Processor._merge_kwargs only: supplies the family's own kwargs class when the caller passes none, no arithmetic",
     "image_processor_fixes.py::install": "gemma4 / embedding_gemma2 image processor modules only, non-arithmetic",
     "kernels/cache_restore.py::install": "exact KV restore, falls through to the original",
-    "blocks/owned.py::swap": "per-instance class swap on the module passed (every in-place swap goes through ClassSwaps: nax_raw, nax_gather, hc_tap, dflash_tree, ple_scale, owned); restore puts it back, registered with install_registry",
+    "blocks/rewind.py::install": "ArraysCache.update_window records the window only inside a rewind scope (an interior prompt checkpoint); otherwise the upstream call, unchanged",
+    "blocks/owned.py::swap": "per-instance class swap on the module passed (every in-place swap goes through ClassSwaps: hc_tap, dflash_tree, ple_scale, owned); restore puts it back, registered with install_registry",
     "blocks/owned.py::restore": "per-instance class restore of the modules this tracker swapped",
     "blocks/owned.py::disown": "per-instance class restore on the module passed",
     "kernels/window_rows.py::mark": "per-instance mark",
@@ -239,6 +240,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     "kernels/cache_restore.py::install": (
         STATELESS,
         "exact KV restore on mlx_vlm.apc_adapters.clone_cache_entry; falls through to the original for every other cache",
+    ),
+    "blocks/rewind.py::install": (
+        STATELESS,
+        "records a window only inside a rewind scope (ContextVar, single MLX thread); the upstream call otherwise",
     ),
     "kernels/preempt.py::install": (
         STATELESS,

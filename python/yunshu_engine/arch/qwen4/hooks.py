@@ -10,8 +10,8 @@ from ..qwen35.spec_install import SpecInstall
 
 logger = logging.getLogger(__name__)
 
-# The split-invariant prefill chain (chunked GDN, fixed-tile NAX projections) stays off on Flash-Next until its chunked
-# recurrence is within the fp32-reference KLD of the stock step kernel (kld_ref must equal base). The one switch point.
+# Split prefill on Flash-Next: stock quantized projections / expert gather (the fixed-tile NAX variants lost on cold TTFT and
+# were deleted) with the step GDN kernel and 64-aligned checkpoints. Not bit-split-invariant; the gate is the quality verdict.
 
 
 class Qwen4Hooks(SpecInstall, LoadHooks):
@@ -197,11 +197,12 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         return kernels, block
 
     def install_split_prefill(self, lm) -> str | None:
-        """Split-invariant prefill for a Flash-Next target (the engine calls it after ``configure_serving``): the NAX
-        prefill kernels, the step-kernel GDN with the Qwen3.5 GatedDeltaNet split hooks, the fixed-tile NAX matmul on
-        the raw-layout projections (``kernels.nax_raw``), the fixed-tile expert gather and the 2048-row router, with
-        64-aligned checkpoints: a cold run and a cache hit are the same arithmetic at every cut (P-1 fix A/B).
-        None (stock prefill) when the device or build has no NAX."""
+        """Split prefill for a Flash-Next target (the engine calls it after ``configure_serving``): the NAX prefill
+        loader, the GDN with the Qwen3.5 GatedDeltaNet split hooks, and 64-aligned checkpoints. The projections and
+        the expert gather run MLX's stock quantized matmul, which picks its kernel by row count, so Flash-Next
+        prefill is no longer bit-identical across cuts. The kernel id ``split64-fn-stockmm`` keeps caches written
+        under the old fixed-tile arithmetic from restoring. None (stock prefill) when the device or build has no
+        NAX."""
         from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
         from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
@@ -218,22 +219,10 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
             return None
         GDNWindowRecurrence.install(chunked=chunked, family=self.family)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
-        from yunshu_engine.kernels import nax_raw
-
-        swapped = nax_raw.install(
-            item for layer in lm.model.layers for item in layer.named_modules()
-        )
-        from yunshu_engine.kernels import nax_gather
-
-        gathered = nax_gather.install(
-            item for layer in lm.model.layers for item in layer.named_modules()
-        )
         logger.info(
-            "Flash-Next split prefill: fixed-tile NAX matmul on %d projections, %d expert banks, chunked GDN, alignment=64",
-            swapped["nax_raw"],
-            gathered["nax_gather"],
+            "Flash-Next split prefill: stock quantized matmul, step GDN, alignment=64"
         )
-        return "split64-fn-v1"
+        return "split64-fn-stockmm"
 
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         from yunshu_engine.arch.formats.model_patches import sanitize_qwen4_checkpoint

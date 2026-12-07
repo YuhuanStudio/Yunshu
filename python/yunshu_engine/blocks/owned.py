@@ -5,7 +5,7 @@ A wrapper (``blocks/native.BlockedAttention``) is a different object with a diff
 subclass with the SAME ``__name__`` and ``__module__`` (name matchers keep passing), inherits every class-level patch
 through the MRO, and keeps the instance (identity, parameters). ``base_class`` maps an owned class back to the model's own
 class: every strict class gate and class registry asks it first. ``disown`` puts the base class back (idempotent). The same
-pattern already serves ``kernels/hc_tap`` and ``kernels/nax_gather``.
+pattern already serves ``kernels/hc_tap``.
 """
 
 from __future__ import annotations

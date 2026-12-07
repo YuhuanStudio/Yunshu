@@ -42,6 +42,11 @@ class FamilyAdapter:
         None  # runs once per layer, builds layer.state
     )
     aligned_spans: bool = False
+    # the prompt's last checkpoint is captured inside the final span (no tail pass): the family's recurrent and window state can be read
+    # at an interior position (``blocks/span.rewind_scope``)
+    inline_tail: bool = False
+    # why a family cannot (empty when ``inline_tail``): every adapter either captures inline or says why not
+    inline_tail_why: str = ""
     scoring_span: int | None = None
     binds: frozenset[tuple[str, str]] = (
         frozenset()

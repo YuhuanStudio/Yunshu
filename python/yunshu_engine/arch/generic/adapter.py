@@ -134,6 +134,7 @@ ADAPTER = FamilyAdapter(
     ),
     init=init,
     aligned_spans=False,
+    inline_tail_why="no tail pass exists: the generic layer runs the model's own stock forward on the absolute atom grid (not split-invariant), checkpoints are grid points; its recurrent caches have no interior capture hook",
     scoring_span=SCORING_SPAN,
     exclusive=False,
 )

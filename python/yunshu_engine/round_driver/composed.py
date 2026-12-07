@@ -28,6 +28,7 @@ class ComposedLayer(_LayerBase):
         self.name = adapter.name
         self.caps = adapter.caps
         self.aligned_spans = adapter.aligned_spans  # type: ignore[misc]
+        self.inline_tail = adapter.inline_tail  # type: ignore[misc]
         self.scoring_span = adapter.scoring_span  # type: ignore[misc]
         self.state = types.SimpleNamespace()
         self.native = None

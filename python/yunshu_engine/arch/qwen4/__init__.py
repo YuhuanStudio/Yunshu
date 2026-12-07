@@ -32,8 +32,8 @@ MANIFEST: dict[F, Support] = {
         "Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)"
     ),
     F.SPLIT_INVARIANT_PREFILL: yes(
-        "install_split_prefill: NAX lane atoms, fixed-tile gather and router, step GDN, 64-aligned checkpoints "
-        "(NAX devices; without NAX the spans keep the stock prefill)"
+        "install_split_prefill: stock quantized matmul with the step GDN kernel, 64-aligned checkpoints, the last "
+        "checkpoint captured inside the final span (NAX devices; without NAX the spans keep the stock prefill)"
     ),
     F.REPLAY_SLOTS: yes("indexer-aware"),
     F.SLOT_DECODE: no("rows keep their own caches"),

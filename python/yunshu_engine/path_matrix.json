@@ -2694,8 +2694,6 @@
     "python/yunshu_engine/blocks/kv.py": "ragged_kv",
     "python/yunshu_engine/kernels/ragged_attention.py": "ragged_kv",
     "python/yunshu_engine/kernels/nax_prefill.py": "prefill_kernels",
-    "python/yunshu_engine/kernels/nax_gather.py": "prefill_kernels",
-    "python/yunshu_engine/kernels/nax_raw.py": "prefill_kernels",
     "python/yunshu_engine/kernels/gdn_prefill.py": "prefill_kernels",
     "python/yunshu_engine/kernels/lane_virtual.py": "virtual-GPU lane variants",
     "python/yunshu_engine/kernels/int_code_linear.py": "packed integer-code linear",
@@ -3359,7 +3357,7 @@
           ]
         ],
         "real_check": "ab modm-g2c-qwen3.8-flas-0ad62b5fa74b and modm-g1-qwen3.8-flas-12e7b26bc42f (real Flash-Next apc_hit_equals_cold PASS, max_logprob_delta 0.0); tiny modm-fnapc-aa-393d40e70ea2",
-        "why": "Flash-Next installs the split-invariant prefill (NAX prefill kernels, step-kernel GDN, fixed-tile projections and expert gather, 64-aligned checkpoints); the 0.12-0.15 hit-vs-cold difference measured before fix B (8a3a22ead) is gone on current main"
+        "why": "Flash-Next installs the split prefill (stock quantized projections and expert gather, step-kernel GDN, 64-aligned checkpoints, the last checkpoint captured inside the final span); it is no longer bit-split-invariant (fixed-tile NAX variants deleted, quality gate instead); the older hit-vs-cold records predate that change"
       },
       "nax_linear": {
         "s": "missing",

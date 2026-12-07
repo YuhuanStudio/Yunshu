@@ -2073,23 +2073,9 @@ def _gate_up_topk_kernel(routed: _Format, shared: _Format | None, gate: _Format 
     )
 
 
-# The stock classes whose subclasses kernels/nax_raw.py and kernels/nax_gather.py swap in: each overrides only
-# __call__ (a fixed-tile prefill kernel in split-invariant prefill math; the stock call otherwise) and keeps the
-# base class's arrays, which is all the decode kernels read.
-_STOCK_SUBCLASSES = {
-    "QuantizedSwitchLinear": ("NaxGatherQuantizedSwitchLinear",),
-    "QuantizedLinear": ("NaxRawLinear",),
-    "Linear": ("DenseBlockLinear",),
-}
-
-
 def _is_expert_class(layer, cls) -> bool:
-    """The class itself, or one of its NAX subclasses (_STOCK_SUBCLASSES) with exactly ``cls`` as its base."""
-    kind = type(layer)
-    if kind is cls:
-        return True
-    names = _STOCK_SUBCLASSES.get(cls.__name__, ())
-    return kind.__name__ in names and kind.__bases__ == (cls,)
+    """Exactly ``cls``: a subclass may compute differently from the bare quantized call, so it is not accepted."""
+    return type(layer) is cls
 
 
 def _quantized_ok(layer, cls) -> bool:

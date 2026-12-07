@@ -100,6 +100,7 @@ ADAPTER = FamilyAdapter(
     ),
     init=None,
     aligned_spans=False,
+    inline_tail=True,
     scoring_span=None,
     exclusive=True,
     serves={
