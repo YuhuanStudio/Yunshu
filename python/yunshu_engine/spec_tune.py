@@ -222,7 +222,8 @@ def table(results: dict[str, dict[str, float]]) -> list[dict[str, Any]]:
 def pick_winner(rows: list[dict[str, Any]]) -> str:
     """The mode with the best geometric-mean speed-up over spec off. A mode that is slower than off in some cell can still win on the
     mean (the table shows its worst cell); spec off wins when nothing beats it."""
-    return max(rows, key=lambda r: (r["geomean"], r["mode"] == "off"))["mode"]
+    winner: str = max(rows, key=lambda r: (r["geomean"], r["mode"] == "off"))["mode"]
+    return winner
 
 
 DRAFT_BITS = (

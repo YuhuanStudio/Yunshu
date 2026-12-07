@@ -445,7 +445,7 @@ def ple_rows(
             axis=1,
         )
     rows = len(spans)
-    out = fwd._ple(
+    out: mx.array = fwd._ple(
         module,
         stream.reshape(rows, 1, stream.shape[-1]),
         mx.concatenate(tokens, axis=0),

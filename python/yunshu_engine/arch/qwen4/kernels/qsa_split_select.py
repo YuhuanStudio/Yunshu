@@ -17,7 +17,7 @@ ascending with -1 first): the picked set is determined by the scores alone, so t
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -371,4 +371,4 @@ def select_blocks_split(
         output_shapes=[(n * top_k,)],
         output_dtypes=[mx.int32],
     )[0]
-    return out.reshape(batch, rows, top_k)
+    return cast(mx.array, out.reshape(batch, rows, top_k))

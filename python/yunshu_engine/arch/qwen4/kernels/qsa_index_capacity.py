@@ -92,6 +92,7 @@ def _ensure_capacity(self, keys, position_ids, needed: int) -> None:
         return  # an adopted array is the caller's: never written into
     capacity = _capacity(needed)
     new_keys = mx.zeros((keys.shape[0], capacity, keys.shape[-1]), dtype=keys.dtype)
+    shape: tuple[int, ...]
     if position_ids.ndim == 3:
         shape = (position_ids.shape[0], position_ids.shape[1], capacity)
     else:

@@ -37,7 +37,8 @@ _CLASSES: dict[type, type] = {}
 
 
 def _arrays(tree: Any) -> list[mx.array]:
-    return [a for _, a in tree_flatten(tree) if isinstance(a, mx.array)]
+    # mlx's stub types tree_flatten's result as ``list | str`` (str-unpack is a false positive)
+    return [a for _, a in tree_flatten(tree) if isinstance(a, mx.array)]  # type: ignore[str-unpack]
 
 
 class Window:

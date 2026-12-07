@@ -3343,7 +3343,7 @@ class RoundDriver:
         width = curve.probe_width(widths)
         if width is None or width - 1 == picked[0]:
             return None
-        return width - 1
+        return int(width - 1)
 
 
 __all__ = ["CHUNK", "Event", "Request", "RoundDriver", "cache_buffers"]

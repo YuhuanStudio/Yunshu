@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import time
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
@@ -116,6 +116,18 @@ def walk_on_device(window: mx.array, target: mx.array):
 class FlashNextDFlash(DFlashBatch):
     """The decoding rows of a Flash-Next target with a DFlash2 drafter."""
 
+    # declared here so the methods above ``__init__`` see the types
+    head: Any
+    plain_steps: int
+    _plain_stamp: float | None
+    _rate_plain: float | None
+    _lane_samples: int
+    _other_tokens: float
+    _other_ms: float
+    _plain_made: int
+    _plain_run: int
+    _lane_prev: tuple[float, int] | None
+
     # ── plain steps the driver runs for the lane's rows ──────────────────
     def forward(self, lens: list[int], tokens: mx.array) -> mx.array:
         """The driver's plain step (one token per row): every row's window through the packed Flash-Next verify, with the
@@ -127,7 +139,7 @@ class FlashNextDFlash(DFlashBatch):
         starts = [s for s, _ in window_spans(lens)]
         results: list = [None] * len(lens)
         try:
-            for pack in flashnext.FlashNextBatch.packs(self, lens):
+            for pack in flashnext.FlashNextBatch.packs(cast(Any, self), lens):
                 out = flashnext.chain_forward(
                     self.lm,
                     [tokens[starts[b] : starts[b] + lens[b]][None] for b in pack],
@@ -277,11 +289,9 @@ class FlashNextDFlash(DFlashBatch):
         self.lm = getattr(model, "language_model", model)
         # row -> target features of plain rounds not yet appended to its drafter ring (see ``_defer_ring``)
         self._stash: dict[int, list] = {}
-        self._plain_stamp: float | None = (
-            None  # when the previous driver-run plain step began (its period is the cycle)
-        )
+        self._plain_stamp = None  # when the previous driver-run plain step began (its period is the cycle)
         self.plain_steps = 0
-        self._rate_plain: float | None = (
+        self._rate_plain = (
             None  # tokens per ms a row, the pipelined plain step as measured
         )
         self._rate_lane: float | None = (
@@ -297,7 +307,7 @@ class FlashNextDFlash(DFlashBatch):
         self._plain_made = 0
         self._lane_ms = 0.0
         self._lane_skip = 0
-        self._lane_prev: tuple[float, int] | None = (
+        self._lane_prev = (
             None  # (start of the previous lane round, tokens it committed in all)
         )
         self._burst_left = 0

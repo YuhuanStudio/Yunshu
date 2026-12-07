@@ -351,6 +351,7 @@ class LoadMixin:
     _text_only: bool
     _memory_total_bytes: Callable[[], int]
     _memory_plan: Callable[..., Any]
+    _family_hooks: Callable[[], Any]
     is_spec_model_type: Callable[[object], bool]
     # Set by the load path below.
     _tokenizer: Any

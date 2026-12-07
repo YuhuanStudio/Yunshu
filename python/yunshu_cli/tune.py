@@ -198,6 +198,13 @@ def tune_spec(
         ]  # the default drafter at the default precision is the "dflash" mode above
     variants = spec_tune.target_variants(model, models_dir) if targets else []
     if modes_only:
+
+        def _human_modes() -> None:
+            for m in [*modes, *extra]:
+                console.print(f"{m.name}: {m.detail}")
+            for v in variants:
+                console.print(f"other quantization: {v}")
+
         emit(
             {
                 "model": str(model),
@@ -205,10 +212,7 @@ def tune_spec(
                 "drafter_variants": [m.__dict__ for m in extra],
                 "target_variants": [str(v) for v in variants],
             },
-            human=lambda: (
-                [console.print(f"{m.name}: {m.detail}") for m in [*modes, *extra]]
-                + [console.print(f"other quantization: {v}") for v in variants]
-            ),
+            human=_human_modes,
         )
         return
     if len(modes) < 2:
@@ -291,6 +295,19 @@ def tune_spec(
             written[key] = value
         for key, value in written.items():
             settings.write_config_value(key, value, None)
+
+    def _human_result() -> None:
+        _render(rows_out, winner)
+        console.print(
+            f"Fastest: [bold]{winner}[/]  (YUNSHU_DRAFT={chosen.setting}{''.join(f' {k}={v}' for k, v in chosen.env)})"
+        )
+        _render_variants(other, model.name)
+        console.print(
+            "Saved to the config file; it applies when the model is next loaded."
+            if written
+            else "Run again with --write to save it."
+        )
+
     emit(
         {
             "model": str(model),
@@ -300,18 +317,7 @@ def tune_spec(
             "target_variants": other,
             "written": written,
         },
-        human=lambda: (
-            _render(rows_out, winner),
-            console.print(
-                f"Fastest: [bold]{winner}[/]  (YUNSHU_DRAFT={chosen.setting}{''.join(f' {k}={v}' for k, v in chosen.env)})"
-            ),
-            _render_variants(other, model.name),
-            console.print(
-                "Saved to the config file; it applies when the model is next loaded."
-                if written
-                else "Run again with --write to save it."
-            ),
-        ),
+        human=_human_result,
     )
 
 

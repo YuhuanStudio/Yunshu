@@ -61,7 +61,8 @@ def kv_arrays(c) -> list:
     (reading ``keys`` would copy the whole history); empty when the layer holds none."""
     listed = getattr(c, "kv_buffers", None)
     if listed is not None:
-        return listed()
+        buffers: list[Any] = listed()
+        return buffers
     return [c.keys, c.values] if getattr(c, "keys", None) is not None else []
 
 
@@ -71,7 +72,7 @@ def state_arrays(entry) -> list:
     listed = getattr(entry, "kv_buffers", None)
     if listed is None:
         return [entry.state]
-    out = listed()
+    out: list[Any] = listed()
     for name in _EXTRA_BUFFER_ATTRS:
         a = getattr(entry, name, None)
         if isinstance(a, mx.array):

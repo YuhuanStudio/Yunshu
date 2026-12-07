@@ -24,6 +24,7 @@ import json
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from . import REPO_ROOT, abkld, paths, refcache
 from .abrun import Arm, resolve_arm
@@ -44,7 +45,7 @@ JOB_TIMEOUT_MIN = 20
 
 # Arithmetic-only variants of the base: (name, arm mode, extra settings, paths it cannot move). Each is equal quality by construction (another
 # split of the same reduction, another chunking, another kernel of the same arithmetic); a path outside ``affects`` is declared equal to the base.
-NEUTRAL = (
+NEUTRAL: tuple[tuple[Any, ...], ...] = (
     (
         "n-ragged64",
         "n-ragged=64",
@@ -65,7 +66,10 @@ NEUTRAL = (
     ("n-lanesk8", "n-lanesk=8", {}, ()),
     ("n-qsa-dense", "base", {"YUNSHU_QSA_SPARSE_PREFILL": "0"}, ()),
 )
-ENGINE_CONTROLS = (("c-eps", "c-eps=1e-3", {}), ("c-layer", "c-layer=3", {}))
+ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
+    ("c-eps", "c-eps=1e-3", {}),
+    ("c-layer", "c-layer=3", {}),
+)
 OUTPUT_CONTROLS = ("scale0985", "scale995", "scale97", "tiesrev", "tiesgrid")
 CONTROL_HOST = "n-lanesk4"  # the neutral arm whose forward also carries the output-side controls (a control with arithmetic noise of its own)
 
@@ -177,7 +181,8 @@ def queued(gq: Gpuq, label: str) -> str | None:
         except (OSError, ValueError):
             continue
         if d.get("label") == label and d.get("state") not in TERMINAL:
-            return d.get("id")
+            found: str | None = d.get("id")
+            return found
     return None
 
 
@@ -637,7 +642,7 @@ def judge_candidate(a, ctx: Ctx, ref, dirs, qjudge, qstats) -> int:
             else None
         )
         per[p] = dict(verdict=v, cmp=cmp, reason=why or "", worst=worst)
-    overall = max((r["verdict"] for r in per.values()), key=RANK.get)
+    overall = max((r["verdict"] for r in per.values()), key=lambda v: RANK[v])
     report(a, ctx, cal, per, overall, eng_c)
     out = ROOT / "results"
     out.mkdir(parents=True, exist_ok=True)

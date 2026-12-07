@@ -152,7 +152,7 @@ class NodeBudget:
         is made against the plain cost at THIS length. Landing probabilities carry over."""
         cap = min(self.size, max(0, room))
         aware = ctx is not None
-        if aware:
+        if aware and ctx is not None:
             bucket = self.context_bucket(ctx)
             if self.bucket is not None and bucket != self.bucket:
                 self.samples = {}

@@ -76,6 +76,10 @@ def normalize_qk(self: Any, q: Any, k: Any):
 
 
 class SplitPrefillGDN:
+    # the module attributes this mixin reads (declared for the type checker only)
+    A_log: Any
+    dt_bias: Any
+    training: bool
     OWNED_BY = "kernels.gdn_prefill"  # the patching module whose uninstall releases the modules owned with this mixin
 
     def __call__(self, inputs, mask=None, cache=None, **kwargs):

@@ -295,7 +295,8 @@ def _blocks_f32(cache: Any, pooled_keys: mx.array) -> mx.array | None:
         return None
     held = getattr(cache, "_yunshu_blocks_f32", None)
     if held is not None and held[0] is pooled_keys:
-        return held[1]
+        cached: mx.array = held[1]
+        return cached
     converted = pooled_keys.astype(mx.float32)
     try:
         cache._yunshu_blocks_f32 = (pooled_keys, converted)

@@ -84,7 +84,7 @@ _LAST_BLOCKER = (
 )
 
 
-def _no(reason: str):
+def _no(reason: str) -> _Plan | None:
     global _LAST_BLOCKER
     _LAST_BLOCKER = reason
     return None
@@ -978,7 +978,7 @@ def dense_compatible(module, hyper_input: mx.array) -> bool:
     dtype = cached_per_module(
         module, "_omlx_hc_dense_layout", _check_dense_static_layout
     )
-    return (
+    return bool(
         hyper_input.dtype == dtype
         and hyper_input.shape[-1] == module.hc_count * module.hidden_size
     )
@@ -2610,7 +2610,9 @@ def verify_window_plan(block, x) -> _Plan | None:
     rows = x.size // hidden
     if not 2 <= rows <= MOE_WINDOW_MAX_ROWS or x.size != rows * hidden:
         return None
-    plan = cached_per_module(block, "_omlx_routed_decode_plan", _build_plan, depth=2)
+    plan: _Plan | None = cached_per_module(
+        block, "_omlx_routed_decode_plan", _build_plan, depth=2
+    )
     if plan is None or plan.hidden != hidden or plan.dtype != x.dtype or not plan.fold:
         return None
     if plan.window_gate_up_kernel is None or plan.router_logits is None:

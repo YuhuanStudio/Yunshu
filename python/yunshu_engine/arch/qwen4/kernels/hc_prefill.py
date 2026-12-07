@@ -72,6 +72,7 @@ def _module_ok(module: Any, dtype: Any) -> bool:
                 and "bias" not in p
                 and p.weight.dtype == mx.uint32
                 and p.scales.dtype == dtype
+                and p.biases is not None
                 and p.biases.dtype == dtype
                 for p in projections
             )
@@ -89,7 +90,7 @@ def _module_ok(module: Any, dtype: Any) -> bool:
 
 def _eps(module: Any) -> mx.array:
     key = id(module)
-    eps = _STATE["eps"].get(key)
+    eps: mx.array | None = _STATE["eps"].get(key)
     if eps is None:
         eps = mx.array([float(module.hc_norm.eps)], dtype=mx.float32)
         mx.eval(eps)

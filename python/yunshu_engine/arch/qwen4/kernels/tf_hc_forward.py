@@ -202,7 +202,7 @@ def _moe(mlp: Any, x2d: Any) -> Any:
         elif x2d.shape[0] <= omlx_decode.HC_MAX_ROWS:
             # the window kernels take 8 rows; rows are independent, so wider packs run in chunks of 8 (a lone
             # trailing row is a one-token decode)
-            parts = []
+            parts: Any = []
             for lo in range(0, x2d.shape[0], 8):
                 part = x2d[lo : lo + 8]
                 if part.shape[0] == 1:
