@@ -300,6 +300,9 @@ class Server:
             "127.0.0.1",
             "--port",
             str(self.port),
+            # a measured server never starts the console sibling: during a production restart window it would
+            # take 127.0.0.1:8100 and shadow the service's console (12-08)
+            "--no-console",
         ]
         for k, v in sorted(self._env.items()):
             cmd += ["--set", f"{k}={v}"]
