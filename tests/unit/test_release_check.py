@@ -263,4 +263,10 @@ def test_dev_release_runs_ci_local_only(monkeypatch, tmp_path):
         ),
     )
     assert rc.main(["--dev", "--out", str(tmp_path)]) == 0
-    assert len(calls) == 1 and "ci-local" in " ".join(map(str, calls[0]))
+    # subprocess.run is patched process-wide: another thread in this xdist worker may call it too, so judge this
+    # script's calls by what they run
+    mine = [" ".join(map(str, c)) for c in calls if isinstance(c, (list, tuple))]
+    assert sum("ci-local" in c for c in mine) == 1
+    assert not any(
+        w in c for c in mine for w in ("yunshu-verify", "agentcompat", "m3sweep")
+    )

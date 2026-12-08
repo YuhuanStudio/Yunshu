@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 
 from tests.support.gateway_registry import registry
+from tests.support.timing import wall_clock
 from yunshu_engine.batch_runner import RunStats
 from yunshu_engine.model_manager import ModelType
 from yunshu_gateway import memory_ledger, modality_metrics, x_yunshu
@@ -133,6 +134,7 @@ async def _drive(client: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+@wall_clock
 async def test_every_loaded_model_reports_memory_and_its_own_rates():
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=_app()), base_url="http://t"

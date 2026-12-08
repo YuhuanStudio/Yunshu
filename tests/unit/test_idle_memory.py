@@ -290,6 +290,7 @@ def test_close_cancels_the_pending_timers_and_later_drains_arm_nothing():
     assert idle._timer is None and idle._beat_timer is None
 
 
+@wall_clock
 def test_a_late_collect_does_not_push_the_trim_back():
     """The trim is due ``trim_after_s`` after the drain, not after the collect that ran late (the MLX thread was
     busy storing a checkpoint): the trim fires right after a collect that overran it."""
