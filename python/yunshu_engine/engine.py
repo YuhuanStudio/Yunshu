@@ -1258,7 +1258,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return False
         try:
             probe = _probe(Path(path))
-            room = int(disk_usage(probe).free) - reserve_bytes(probe, 10.0, 20 << 30)
+            room = int(disk_usage(probe).free) - reserve_bytes(
+                probe,
+                float(settings.get("YUNSHU_CACHE_RESERVE_PCT")),
+                int(float(settings.get("YUNSHU_CACHE_RESERVE_GB")) * (1 << 30)),
+            )
         except OSError:
             return False
         return room >= _SSD_MIN_ROOM_GIB * (1 << 30)
