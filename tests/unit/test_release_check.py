@@ -5,26 +5,11 @@ import importlib.util
 import json
 from pathlib import Path
 
-import pytest
-
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/dev/release_check"
 loader = importlib.machinery.SourceFileLoader("release_check", str(SCRIPT))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 rc = importlib.util.module_from_spec(spec)
 loader.exec_module(rc)
-
-
-@pytest.fixture(autouse=True)
-def _private_subprocess(monkeypatch):
-    """The tests patch rc.subprocess.run / check_output / Popen. rc.subprocess is the process-wide module, so under xdist
-    another thread's subprocess call would land in a test's capture (two hosted-runner failures, 12-08). Each test gets
-    a private copy of the module bound to rc, and patches only that."""
-    import subprocess
-    import types
-
-    proxy = types.ModuleType("subprocess")
-    proxy.__dict__.update(subprocess.__dict__)
-    monkeypatch.setattr(rc, "subprocess", proxy)
 
 
 def test_plan_pins_refs_and_keeps_benchmark_nonblocking(tmp_path):
@@ -202,9 +187,15 @@ def test_ci_local_runs_through_gpuq(monkeypatch, tmp_path):
 
     monkeypatch.setattr(rc.subprocess, "run", run)
     rc.main(["--out", str(tmp_path)])
-    first = calls[0]
-    assert first[0].endswith("scripts/dev/gpuq") and first[1] == "run"
-    assert first[-2].endswith("scripts/dev/ci-local")
+    # subprocess.run is patched process-wide: under xdist another thread's call can land in ``calls`` too, so find
+    # release_check's ci-local call by what it runs
+    ci = [
+        c
+        for c in calls
+        if isinstance(c, (list, tuple)) and str(c[-2]).endswith("scripts/dev/ci-local")
+    ]
+    assert len(ci) == 1
+    assert str(ci[0][0]).endswith("scripts/dev/gpuq") and ci[0][1] == "run"
 
 
 def _git(repo, *args):

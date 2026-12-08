@@ -55,6 +55,7 @@ jobs:
           esac
 
       - name: Lint and unit tests
+        timeout-minutes: 50 # the suite takes ~25 min on the hosted runner; a hang fails here instead of running for hours
         run: |
           uv python install 3.14
           uv sync --dev --extra vision --extra compression
@@ -63,7 +64,7 @@ jobs:
           uv run python scripts/dev/mypy_gate.py
           DESELECT=""
           for t in ${{ inputs.deselect }}; do DESELECT="$DESELECT --deselect $t"; done
-          uv run pytest tests/unit -q --tb=short -n auto --dist loadfile -m "not serial" $DESELECT && uv run pytest tests/unit -q --tb=short -m serial $DESELECT
+          uv run pytest tests/unit -q --tb=short --timeout 600 -n auto --dist loadfile -m "not serial" $DESELECT && uv run pytest tests/unit -q --tb=short --timeout 600 -m serial $DESELECT
 
       - name: Set up Node for the console
         uses: actions/setup-node@v4
