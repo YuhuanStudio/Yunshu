@@ -5,11 +5,26 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/dev/release_check"
 loader = importlib.machinery.SourceFileLoader("release_check", str(SCRIPT))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 rc = importlib.util.module_from_spec(spec)
 loader.exec_module(rc)
+
+
+@pytest.fixture(autouse=True)
+def _private_subprocess(monkeypatch):
+    """The tests patch rc.subprocess.run / check_output / Popen. rc.subprocess is the process-wide module, so under xdist
+    another thread's subprocess call would land in a test's capture (two hosted-runner failures, 12-08). Each test gets
+    a private copy of the module bound to rc, and patches only that."""
+    import subprocess
+    import types
+
+    proxy = types.ModuleType("subprocess")
+    proxy.__dict__.update(subprocess.__dict__)
+    monkeypatch.setattr(rc, "subprocess", proxy)
 
 
 def test_plan_pins_refs_and_keeps_benchmark_nonblocking(tmp_path):
