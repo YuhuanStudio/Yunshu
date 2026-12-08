@@ -109,7 +109,7 @@ The last two columns are positive where Yunshu is better.
 | warm TTFT 32k s | 0.174 | 0.602 | 0.034 | +71.1% | -412.0% |
 | decode tok/s after 8k | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
 | decode tok/s after 128k | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
-| peak memory GiB @32k | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
+| peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
 
 Yunshu is ahead of oMLX on warm TTFT and on decode after a 128K prompt, and behind on most other cells.
 Splash is ahead of both on decode and memory. The full 18-cell table and the method are in the [0.1.8 changelog](CHANGELOG.md).

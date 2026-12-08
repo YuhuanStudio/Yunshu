@@ -25,8 +25,8 @@ description: 0.1.8 的 Qwen4-35B-A3B 对照表，以及 2026-11-04 至 2026-11-0
 | decode tok/s after 8k (ours/oMLX plain; Splash spec) | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
 | decode tok/s after 32k (ours/oMLX plain; Splash spec) | 101.5 | 111.1 | 157.7 | -8.7% | -35.7% |
 | decode tok/s after 128k (ours/oMLX plain; Splash spec) | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
-| peak memory GiB @1k | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
-| peak memory GiB @32k | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
+| peak memory at 1K (GiB) | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
+| peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
 
 未进入 oMLX 个位数百分比（尚未达到）：8K 提示后的 decode（-12.0 %）与 128K 冷 TTFT（-21.3 %）。落后 oMLX 2 到 10 %：plain 与 MTP decode、并发行、32K 后的 decode、32K 以内的冷 TTFT，以及峰值内存（1K 时高 9.6 %，32K 时高 9.9 %）。领先 oMLX：暖 TTFT（约 3x）与 128K 后的 decode。对 Splash（每一行都以开启 DFlash2 推测的方式解码），云枢在所有 decode 格子都落后，Splash 的暖 TTFT 与峰值内存也较低。这些差距留给下一版。以下各表是较早的 Qwen3.8-27B 比较，保留作为历史。
 

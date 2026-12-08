@@ -127,8 +127,8 @@ columns are positive where Yunshu is better (higher tok/s, lower TTFT or memory)
 | decode tok/s after 8k (ours/oMLX plain; Splash spec) | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
 | decode tok/s after 32k (ours/oMLX plain; Splash spec) | 101.5 | 111.1 | 157.7 | -8.7% | -35.7% |
 | decode tok/s after 128k (ours/oMLX plain; Splash spec) | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
-| peak memory GiB @1k | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
-| peak memory GiB @32k | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
+| peak memory at 1K (GiB) | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
+| peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
 
 Outside single-digit percent of oMLX (not yet there): decode after an 8K prompt (-12.0 %) and cold TTFT at 128K
 (-21.3 %). Behind oMLX by 2 to 10 %: plain and MTP decode, concurrent rows, decode after 32K, cold TTFT up to 32K, and
