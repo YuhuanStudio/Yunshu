@@ -9,8 +9,8 @@
 class Yunshu < Formula
   desc "Fast local LLM/VLM inference engine for Apple Silicon (MLX)"
   homepage "https://github.com/YuhuanStudio/Yunshu"
-  url "https://files.pythonhosted.org/packages/54/ed/e863fe4b4673c67ab7d319d9c64c56538fb221abe2aed3c7bedcd27b0238/yunshu-0.1.7.tar.gz"
-  sha256 "ad7c5c07bd6ce8779e57269c37bc079b45d51ea4f6101698c6f355406950b869"
+  url "https://files.pythonhosted.org/packages/c6/81/a916432508e184bb39e6aa9c0d018bcef11bf89ead1f9a0edaf64519a57c/yunshu-0.1.8.tar.gz"
+  sha256 "112685a764f111c1299e0d37361bb611901cb0e7091744c127a76975b4f0bbd0"
   license "Apache-2.0"
   head "https://github.com/YuhuanStudio/Yunshu.git", branch: "main"
 
