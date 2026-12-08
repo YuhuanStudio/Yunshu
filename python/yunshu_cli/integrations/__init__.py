@@ -391,20 +391,32 @@ INTEGRATIONS: dict[str, Integration] = {
 }
 
 
-def _fetch_info(url: str, model: str) -> ModelInfo:
-    """The served model's facts (window, output limit, effort levels, vision, web search)."""
+def _fetch_info(url: str, model: str, api_key: str | None = None) -> ModelInfo:
+    """The served model's facts (window, output limit, effort levels, vision, web search). A server with API keys
+    answers /v1/models only with one, so ``--api-key`` is sent too; without the card the tool would run on
+    defaults (a 131K window instead of the model's own), so that fallback is said out loud."""
     import httpx
 
+    headers = auth_headers()
+    if api_key:
+        headers = {**headers, "Authorization": f"Bearer {api_key}"}
+    status = None
     try:
         resp = httpx.get(
-            f"{url}/v1/models", headers=auth_headers(), timeout=5, **http_kwargs(url)
+            f"{url}/v1/models", headers=headers, timeout=5, **http_kwargs(url)
         )
+        status = resp.status_code
         if resp.status_code == 200:
             for item in resp.json().get("data", []):
                 if item.get("id") == model:
                     return ModelInfo.from_models_item(item)
     except Exception:
         logger.debug("failed to read the model card from the server", exc_info=True)
+    hint = " (pass --api-key)" if status in (401, 403) else ""
+    console.print(
+        f"[yellow]Could not read the model card for {model} from {url}{hint}; "
+        "using default limits (131072-token window).[/]"
+    )
     return ModelInfo(id=model)
 
 
@@ -528,7 +540,7 @@ def launch_tool(
         console.print("[red]No model available.[/]")
         raise typer.Exit(1)
 
-    info = _fetch_info(url, resolved_model)
+    info = _fetch_info(url, resolved_model, api_key)
     if dry_run:
         console.print(
             integration.preview(
