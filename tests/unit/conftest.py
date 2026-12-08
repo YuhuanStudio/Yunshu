@@ -1035,6 +1035,11 @@ _UNIT_DIR = _os.path.dirname(_os.path.abspath(__file__))
 _SKIP_BUDGET_FILE = _os.path.join(
     _os.path.dirname(_os.path.abspath(__file__)), "skip_budget.txt"
 )
+# the hosted macOS runner (a VM: no NAX / lane / tile kernels, ~5 GiB of Metal, wall-clock tests off) skips far more than
+# the M3; v0.1.8's third release run skipped 946 with every test green and failed only on the M3 budget
+_RUNNER_SKIP_BUDGET_FILE = _os.path.join(
+    _os.path.dirname(_os.path.abspath(__file__)), "skip_budget_runner.txt"
+)
 # a run that collected fewer tests is a selection (a file, -k, m3fast), not the gate
 _FULL_SUITE_MIN_TESTS = 15000
 
@@ -1079,7 +1084,12 @@ def pytest_sessionfinish(session, exitstatus):
         len(stats.get(k, []))
         for k in ("passed", "failed", "skipped", "error", "xfailed", "xpassed")
     )
-    with open(_SKIP_BUDGET_FILE) as f:
+    budget_file = (
+        _RUNNER_SKIP_BUDGET_FILE
+        if _os.environ.get("GITHUB_ACTIONS")
+        else _SKIP_BUDGET_FILE
+    )
+    with open(budget_file) as f:
         budget = int(f.read().split()[0])
     message, fail = skip_budget_verdict(
         ran,
