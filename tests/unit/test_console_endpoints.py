@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 
 from tests.support.gateway_registry import registry
+from tests.support.timing import wall_clock
 from yunshu_engine import settings
 from yunshu_engine.batch_runner import RunStats
 from yunshu_gateway import history, memory_ledger, x_yunshu
@@ -498,6 +499,7 @@ async def test_routes_follow_the_token(path):
 
 
 @pytest.mark.asyncio
+@wall_clock
 async def test_poll_cost_is_small(capsys, monkeypatch):
     """Every handler, 500 requests worth of state, full ring; no GPU. Prints the mean."""
     for i in range(500):

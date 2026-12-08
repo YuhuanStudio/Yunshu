@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+from tests.support.timing import wall_clock
+
 SCRIPT = (
     Path(__file__).resolve().parents[2]
     / "scripts"
@@ -101,6 +103,7 @@ def test_main_runs_end_to_end_on_stubs(tmp_path, monkeypatch, capsys):
     assert "VERDICT FAIL" in capsys.readouterr().out
 
 
+@wall_clock
 def test_a_long_request_prints_while_it_waits(capsys):
     """gpuq kills a job silent for 10 minutes; the GLM runs of 2026-11-17 died that way waiting on a streamed prefill."""
     import time

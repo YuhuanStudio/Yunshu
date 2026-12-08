@@ -3,6 +3,7 @@
 import threading
 import time
 
+from tests.support.timing import wall_clock
 from yunshu_engine.idle_memory import IdleMemory
 
 
@@ -197,6 +198,7 @@ def _beating(busy_flag, beats, heartbeat_s=0.02, trim_s=0.1):
     )
 
 
+@wall_clock
 def test_heartbeat_keeps_the_gpu_warm_until_the_trim():
     beats, busy = [], {"busy": False}
     idle = _beating(busy, beats)

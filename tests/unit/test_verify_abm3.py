@@ -16,6 +16,7 @@ from yunshu_verify import paths as _vpaths
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
+from tests.support.timing import wall_clock
 from tests.support.verify_ab_support import repo  # noqa: E402,F401,F811  (the shared ab repo fixture)
 from yunshu_verify import abm3, cli_ab, cli_parser  # noqa: E402
 
@@ -331,6 +332,7 @@ def test_ab_takes_a_device_flag_and_a_tiny_correctness_suite():
     )
 
 
+@wall_clock
 def test_m3run_refuses_a_bad_also_tree_before_it_touches_the_helper():
     def run(spec):
         return subprocess.run(

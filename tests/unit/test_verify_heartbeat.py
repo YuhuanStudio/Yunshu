@@ -8,10 +8,12 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
+from tests.support.timing import wall_clock
 from yunshu_verify import executors, runner  # noqa: E402
 from yunshu_verify.executors import Ctx, Outcome, _heartbeat  # noqa: E402
 
 
+@wall_clock
 def test_a_long_request_prints_progress_while_it_waits(tmp_path):
     """A streamed 128K prefill answers nothing for ~18 minutes; gpuq stops a job whose log is silent for STALL_MIN. The
     waiting side prints a line every interval, with the server log's growth, so a slow request is not read as a hang."""

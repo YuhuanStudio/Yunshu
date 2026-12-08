@@ -4,9 +4,11 @@ import time
 
 import pytest
 
+from tests.support.timing import wall_clock
 from yunshu_verify import pairedspeed as ps
 
 
+@wall_clock
 def test_heartbeat_emits_while_a_request_is_in_flight():
     got = []
     ps.set_heartbeat(got.append)
