@@ -92,6 +92,9 @@ def claude_code_env(
         "ANTHROPIC_DEFAULT_HAIKU_MODEL": info.id,
         "CLAUDE_CODE_SUBAGENT_MODEL": info.id,
         "CLAUDE_CODE_MAX_CONTEXT_TOKENS": str(info.context),
+        # Claude Code 2.1.33x keeps a model id it does not know within an assumed 131K window regardless of the
+        # variable above; this lets the served window apply (/context then shows 1m for Qwen4)
+        "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT": "1",
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(min(info.max_output, 32000)),
         "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
         "DISABLE_TELEMETRY": "1",
