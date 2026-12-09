@@ -149,8 +149,34 @@ def process_args():
 
 
 def busy_foreign_models(sample, cfg):
+    # The serving gate's own engine is not a foreign model: the gate starts a job only after it
+    # has been idle and pauses the job while it serves. Its idle CPU (SSD cache writes, console
+    # polls: ~15% on the production Qwen4 engine with no request in flight) marked every capture
+    # contended, so no quality gate could pass while production was resident (2026-12-10).
     limit = cfg["foreign_model_cpu_pct"]
-    return [m for m in sample.get("foreign_models") or [] if m["cpu_pct"] >= limit]
+    return [
+        m
+        for m in sample.get("foreign_models") or []
+        if m["cpu_pct"] >= limit and not m.get("serving")
+    ]
+
+
+def serving_ports() -> set[int]:
+    """Ports of the serving gate's engines (serving.json / GPUQ_SERVING_URLS)."""
+    try:
+        from gpuq_serving import load_serving_config
+    except ImportError:
+        return set()
+    ports = set()
+    for url in load_serving_config().get("urls") or []:
+        m = re.search(r":(\d+)(/|$)", str(url))
+        if m:
+            ports.add(int(m.group(1)))
+    return ports
+
+
+def is_serving_cmd(cmd: str, ports: set[int]) -> bool:
+    return any(re.search(rf"--port[ =]{p}\b", cmd) for p in ports)
 
 
 def foreign_model_reason(m):
@@ -336,6 +362,7 @@ class CpuSampler:
         except (OSError, ValueError, subprocess.SubprocessError):
             return []
         found = []
+        ports = serving_ports()
         for p, cmd in args.items():
             if p not in processes or p in self.owned or processes[p][5] >= 10:
                 continue
@@ -343,7 +370,12 @@ class CpuSampler:
                 continue
             if is_foreign_model_cmd(cmd, patterns):
                 found.append(
-                    dict(pid=p, cmd=cmd[:120], cpu_pct=round(pcts.get(p, 0.0), 2))
+                    dict(
+                        pid=p,
+                        cmd=cmd[:120],
+                        cpu_pct=round(pcts.get(p, 0.0), 2),
+                        serving=is_serving_cmd(cmd, ports),
+                    )
                 )
         return sorted(found, key=lambda m: -m["cpu_pct"])
 

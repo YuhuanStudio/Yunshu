@@ -1400,3 +1400,23 @@ def test_steady_pre_start_load_is_baseline_not_run_mean_load(q, monkeypatch):
     assert not job.get("contended"), job.get("contention_reasons")
     # the baseline is capped at half the measure bound
     assert job["foreign_cpu_baseline_pct"] == min(250.0, MEASURE_18_CORES / 2)
+
+
+def test_the_serving_gate_engine_is_not_a_busy_foreign_model(q, monkeypatch):
+    # production's idle Qwen4 engine sat at ~15.7% CPU (SSD cache writes, console polls) with no request in
+    # flight and marked every quality capture contended; the serving gate already gates on its activity
+    gc = helper()
+    monkeypatch.setenv("GPUQ_SERVING_URLS", "http://127.0.0.1:8000")
+    ports = gc.serving_ports()
+    assert ports == {8000}
+    prod = "python -m yunshu_cli " + "serve --host 0.0.0.0 --port 8000 --models-dir /m"
+    other = "python -m yunshu_cli " + "serve --port 18990"
+    assert gc.is_serving_cmd(prod, ports) and not gc.is_serving_cmd(other, ports)
+    cfg = gc.contention_config()
+    sample = dict(
+        foreign_models=[
+            dict(pid=1, cmd=prod, cpu_pct=40.0, serving=True),
+            dict(pid=2, cmd=other, cpu_pct=40.0, serving=False),
+        ]
+    )
+    assert [m["pid"] for m in gc.busy_foreign_models(sample, cfg)] == [2]
