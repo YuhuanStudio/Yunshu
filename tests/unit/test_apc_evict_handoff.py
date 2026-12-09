@@ -1,0 +1,203 @@
+"""RSI-T3 item 0: an evicted entry that does not fit the write-behind queue is handed to the
+SSD writer instead of written inline by the evicting (request) thread.
+
+Production shape (12-09, 303 "[make room X ms, of it evicted entries written inline Y ms]"
+events): deep-context checkpoints are several GiB, the queue bound is 1 GiB, so an evicted
+checkpoint that the queue cannot take was written inline before its store's reply ended
+(1.1-5.8 s). The handoff queues it under a thread-local bound raise covering pending+size,
+ONE outstanding at a time (lane busy -> inline fallback, the old behavior), and make-room
+subtracts the outstanding bytes from the headroom so the RAM bound is not exceeded.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import mlx.core as mx
+import pytest
+
+from yunshu_engine.apc_manager import (
+    SpillDiskStore,
+    YunshuAPCManager,
+    _Held,
+)
+
+QUEUE_MAX = 1 << 20  # 1 MiB queue bound
+BLOCK = 16
+
+
+def _cache(n=32, heads=2, dim=4):
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    kv = KVCache()
+    kv.keys = mx.ones((1, heads, n, dim), dtype=mx.bfloat16)
+    kv.values = mx.ones((1, heads, n, dim), dtype=mx.bfloat16) * 2
+    kv.offset = n
+    ac = ArraysCache(2)
+    ac.cache = [mx.ones((1, 3, 4), dtype=mx.bfloat16), mx.ones((1, 2, 2, 2))]
+    return [ac, kv]
+
+
+def _tokens(n):
+    return tuple(range(1, n + 1))
+
+
+def _key(tokens):
+    from mlx_vlm.apc import _sequence_hash
+
+    return _sequence_hash(tokens, 0, BLOCK)
+
+
+def _manager(tmp_path, ns):
+    disk = SpillDiskStore(tmp_path, namespace=ns, num_workers=1, max_bytes=1 << 30)
+    disk.queue_max_bytes = QUEUE_MAX
+    mgr = YunshuAPCManager(
+        num_blocks=64,
+        block_size=BLOCK,
+        disk=disk,
+        overrides={"memory_max_gb": 1},
+    )
+    return mgr, disk
+
+
+def _big(n=4096, heads=8, dim=128):
+    # 2 x (1*8*4096*128*2B) = 16 MiB of KV: far over the 1 MiB queue bound.
+    return _cache(n, heads, dim)
+
+
+@pytest.fixture()
+def gated_writer(monkeypatch):
+    """The single writer thread blocks on a gate inside _write_payload_impl; every write is
+    recorded with its thread name. An INLINE write (the calling/request thread) is not gated --
+    it completes, which is what the lane-busy fallback asserts. Returns (gate, calls)."""
+    gate = threading.Event()
+    calls: list[tuple[str, str]] = []
+    real = SpillDiskStore._write_payload_impl
+
+    def impl(self, shard_id, block_hashes, payload):
+        calls.append((shard_id, threading.current_thread().name))
+        if threading.current_thread().name.startswith("apc-disk-"):
+            assert gate.wait(10), "test never opened the writer gate"
+        return real(self, shard_id, block_hashes, payload)
+
+    monkeypatch.setattr(SpillDiskStore, "_write_payload_impl", impl)
+    return gate, calls
+
+
+def test_oversized_spill_is_handed_to_the_writer(tmp_path, gated_writer):
+    gate, calls = gated_writer
+    mgr, disk = _manager(tmp_path, "handoff")
+    small = _key(_tokens(32))
+    assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
+    time.sleep(
+        0.2
+    )  # the writer took the small item and is blocked on the gate: pending > 0
+    assert disk.pending_bytes > 0
+
+    big_tokens = _tokens(4096)
+    big = _key(big_tokens)
+    held = _Held(big_tokens, 0, _big())
+    t0 = time.perf_counter()
+    mgr._spill(big, held)
+    spill_ms = (time.perf_counter() - t0) * 1e3
+
+    # handed off: fast return, the mark is outstanding, the queue carries the bytes,
+    # nothing was written inline (no file yet, the writer is still gated)
+    assert spill_ms < 100, f"_spill blocked ({spill_ms:.1f} ms) -- inline write?"
+    assert disk.handoff_outstanding_bytes() > 0
+    assert disk._handoff[1][big] == disk.handoff_outstanding_bytes()
+    assert big not in disk._exact_index  # not on disk yet
+    assert all(t != "MainThread" for _, t in calls), calls
+
+    # the writer finishes it: the mark clears and the entry lands (cache hit survives)
+    gate.set()
+    disk.flush()
+    assert disk.handoff_outstanding_bytes() == 0
+    assert big in disk._exact_index
+    tokens, extra, cache = disk.load_exact_cache(big, prefix_len=len(big_tokens))
+    assert tokens == big_tokens and extra == 0 and len(cache) == 2
+    mgr.close()
+
+
+def test_lane_busy_spill_falls_back_inline(tmp_path, gated_writer):
+    gate, calls = gated_writer
+    mgr, disk = _manager(tmp_path, "lanebusy")
+    small = _key(_tokens(32))
+    assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
+    time.sleep(0.2)  # writer gated on the small item: lane semantics need pending > 0
+
+    first, second = _key(_tokens(4096)), _key(_tokens(4095))
+    mgr._spill(first, _Held(_tokens(4096), 0, _big()))
+    assert disk.handoff_outstanding_bytes() > 0  # lane occupied
+
+    calls.clear()
+    mgr._spill(second, _Held(_tokens(4095), 0, _big(4095)))
+    # the second spill wrote INLINE on the calling thread (the old behavior, kept as the
+    # fallback): its write ran on the main thread while the writer was still gated
+    assert any(t == "MainThread" for _, t in calls), calls
+    assert disk.handoff_outstanding_bytes() > 0  # only the first handoff is outstanding
+    gate.set()
+    disk.flush()
+    mgr.close()
+
+
+def test_entry_that_fits_is_queued_not_handed(tmp_path, gated_writer):
+    gate, calls = gated_writer
+    mgr, disk = _manager(tmp_path, "fits")
+    small = _key(_tokens(32))
+    assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
+    time.sleep(0.2)
+
+    mid_tokens = _tokens(3200)  # ~100 KiB: fits the remaining queue room
+    mid = _key(mid_tokens)
+    mgr._spill(mid, _Held(mid_tokens, 0, _cache(3200)))
+    assert disk.handoff_outstanding_bytes() == 0  # no handoff: it fit the queue
+    gate.set()
+    disk.flush()
+    assert mid in disk._exact_index
+    mgr.close()
+
+
+def test_headroom_subtracts_outstanding_handoff(tmp_path, monkeypatch):
+    from mlx_vlm.apc import APCManager
+
+    monkeypatch.setattr(APCManager, "_memory_headroom", lambda self: 1 << 30)
+    mgr, disk = _manager(tmp_path, "headroom")
+    assert mgr._memory_headroom() == 1 << 30
+    disk._mark_handoff(1234, 5 << 20)
+    assert mgr._memory_headroom() == (1 << 30) - (5 << 20)
+    # the memoized path (one _make_room call reuses the snapshot) subtracts too
+    mgr._headroom_memo = 1 << 30
+    assert mgr._memory_headroom() == (1 << 30) - (5 << 20)
+    disk._unmark_finished([1234])
+    assert mgr._memory_headroom() == 1 << 30
+    mgr.close()
+
+
+def test_failed_write_clears_the_mark(tmp_path, monkeypatch):
+    """A handoff the writer cannot land must not leak its mark (the lane would stay busy
+    forever and every later oversize spill would fall back to inline)."""
+    gate = threading.Event()
+
+    def impl(self, shard_id, block_hashes, payload):
+        assert gate.wait(10)
+        return False  # the write failed
+
+    monkeypatch.setattr(SpillDiskStore, "_write_payload_impl", impl)
+    mgr, disk = _manager(tmp_path, "failed")
+    big_tokens = _tokens(4096)
+    mgr._spill(_key(big_tokens), _Held(big_tokens, 0, _big()))
+    assert disk.handoff_outstanding_bytes() > 0
+    gate.set()
+    disk.flush()
+    assert (
+        disk.handoff_outstanding_bytes() == 0
+    )  # cleared by _finish_write despite the failure
+    # the lane is free again: the next oversize spill hands off instead of inline-writing
+    second = _tokens(4095)
+    mgr._spill(_key(second), _Held(second, 0, _big(4095)))
+    assert disk.handoff_outstanding_bytes() > 0
+    gate.set()
+    disk.flush()
+    mgr.close()

@@ -442,6 +442,42 @@ class SpillDiskStore(DiskBlockStore):
         finally:
             local.size = 0
 
+    # --- Eviction handoff ---
+    # An evicted, not-yet-persisted entry that does not fit the write-behind queue used to be
+    # written inline by the evicting (request) thread: multi-GiB deep-context checkpoints
+    # stalled their stores 1.1-5.8 s in production ("[make room X ms, of it evicted entries
+    # written inline Y ms]", 303 events on 12-09). The handoff queues the entry itself instead
+    # (the bound raised for this thread only, covering pending+size), ONE at a time; the writer
+    # writes it after the queue drains. RAM holds the entry until the writer finishes it --
+    # exactly as long as the inline write would have held it -- and make-room subtracts the
+    # outstanding handoff bytes from the headroom (YunshuAPCManager._memory_headroom), so the
+    # bound is not exceeded. A mark is cleared by _finish_write whether the write succeeded,
+    # failed or fell through to inline; a lane-busy eviction falls back to the inline write.
+
+    def handoff_outstanding_bytes(self) -> int:
+        """Bytes of eviction handoffs the writer has not finished yet."""
+        state = self.__dict__.get("_handoff")
+        if state is None:
+            return 0
+        lock, marks = state
+        with lock:
+            return sum(marks.values())
+
+    def _mark_handoff(self, cache_hash: int, size: int) -> None:
+        state = self.__dict__.setdefault("_handoff", (threading.Lock(), {}))
+        lock, marks = state
+        with lock:
+            marks[int(cache_hash)] = int(size)
+
+    def _unmark_finished(self, block_hashes) -> None:
+        state = self.__dict__.get("_handoff")
+        if state is None:
+            return
+        lock, marks = state
+        with lock:
+            for h in block_hashes:
+                marks.pop(int(h), None)
+
     def attach_budget(self, budget) -> None:
         """Put this namespace under the root-wide budget."""
         self.budget = budget
@@ -509,6 +545,8 @@ class SpillDiskStore(DiskBlockStore):
 
     def _finish_write(self, block_hashes, ev) -> None:
         super()._finish_write(block_hashes, ev)
+        # before the idle hook: the drain it triggers must see the lane free
+        self._unmark_finished(block_hashes)
         hook = self.on_writer_idle
         if hook is not None and int(self.pending_bytes) == 0:
             try:
@@ -2427,11 +2465,34 @@ class YunshuAPCManager(APCManager):
         try:
             # An entry larger than the queue is written by this (the evicting) thread: the time is billed to
             # the store that evicted it, so it is counted and shown in that store's log line.
+            # An entry that does not FIT the queue (the multi-GiB deep-context case: the bound is
+            # 1 GiB and the queue is not empty, so the drain's alone-pass cannot take it) is handed
+            # to the writer instead of written inline -- one handoff outstanding at a time, the
+            # bound raised for this thread only to cover pending+size; a lane-busy spill keeps the
+            # inline write (and its billing). The mark is cleared by _finish_write either way.
             t0 = time.perf_counter()
             try:
-                disk.write_now(
-                    key, entry.token_ids, entry.extra_hash, entry.prompt_cache
-                )
+                from mlx_vlm.apc import _cache_nbytes
+
+                size = _cache_nbytes(entry.prompt_cache)
+                room = int(disk.queue_max_bytes) - int(disk.pending_bytes)
+                if size > room and disk.handoff_outstanding_bytes() == 0:
+                    with disk.alone_in_queue(int(disk.pending_bytes) + size):
+                        disk._mark_handoff(key, size)
+                        disk.write_now(
+                            key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                        )
+                    if disk.handoff_outstanding_bytes() > 0:
+                        logger.info(
+                            "APC: evicted %d MiB handed to the SSD writer (queue %d/%d MiB)",
+                            size >> 20,
+                            int(disk.pending_bytes) >> 20,
+                            int(disk.queue_max_bytes) >> 20,
+                        )
+                else:
+                    disk.write_now(
+                        key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                    )
             finally:
                 self._store_spill_ms = (
                     getattr(self, "_store_spill_ms", 0.0)
@@ -3407,7 +3468,14 @@ class YunshuAPCManager(APCManager):
 
     def _memory_headroom(self) -> int:
         memo = getattr(self, "_headroom_memo", None)
-        return int(super()._memory_headroom() if memo is None else memo)
+        room = int(super()._memory_headroom() if memo is None else memo)
+        disk = self.disk
+        if isinstance(disk, SpillDiskStore):
+            # Eviction handoffs: RAM holds the evicted entry until the writer finishes it
+            # (exactly as long as the inline write would have) -- make-room must not count
+            # those bytes as free, or the handoff would exceed the RAM bound it respects.
+            room -= disk.handoff_outstanding_bytes()
+        return room
 
     def _make_room(self, allocation_bytes: int = 0, *, retain_bytes: int = 0) -> bool:
         """Evict anchors before anything else, so they never raise the peak of a big request.
