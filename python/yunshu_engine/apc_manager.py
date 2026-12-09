@@ -2042,20 +2042,32 @@ class _Coordinator(APCCoordinator):
             from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
 
             lengths = []
+            dropped = 0
             for n, _ in policy["points"]:
+                # A breakpoint off the prefill alignment, or one that cuts a media span / the final guard, cannot be a
+                # checkpoint. Skip it instead of failing the whole lookup: one bad breakpoint in a long agent
+                # conversation (an image in the history) used to turn every turn into a cold prefill (12-09: 360K
+                # tokens, 140 s per turn).
                 if mgr.aligned_points and not mgr.on_alignment(n):
-                    raise ValueError(
-                        "checkpoint must sit on the prefill alignment (64 split-invariant, the atom grid otherwise)"
-                    )
+                    dropped += 1
+                    continue
                 safe = adjust_prefix_to_text_suffix_boundary(
                     token_ids, n, media_token_ids, max_prefix_tokens=final
                 )
                 if safe != n:
-                    raise ValueError(
-                        "cache breakpoint cuts a media span or final guard"
-                    )
+                    dropped += 1
+                    continue
                 if n >= mgr.exact_cache_min_tokens:
                     lengths.append(n)
+            if dropped:
+                logger.info(
+                    "APC: %d cache breakpoint(s) skipped (off the alignment or inside a media span)",
+                    dropped,
+                )
+                if not lengths and final >= mgr.exact_cache_min_tokens:
+                    lengths.append(
+                        final
+                    )  # keep the conversation cacheable at its own safe boundary
             if begin:
                 mgr.begin_request()
                 self._request_generation = mgr._generation
