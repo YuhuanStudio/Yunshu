@@ -11,7 +11,11 @@ inline, 3.1-8.7 s), or when the lane is FREE (outstanding == 0, the single-entry
 production deep entries reach 8.7 GiB, over the bound at any realistic tier, and a single
 handoff is RAM-neutral vs the inline write). Only a spill that would pile past the bound on
 top of an outstanding handoff keeps the inline fallback, and make-room subtracts the
-outstanding bytes from the headroom so the RAM bound is not exceeded.
+outstanding bytes from the headroom so the RAM bound is not exceeded. A handoff whose
+entry file is ALREADY on disk is skipped entirely (the mark-leak pre-check: _enqueue_shard's
+exists-dedup returns True without enqueueing, so _finish_write never fires and the mark
+would stick forever -- the production leak that disabled the fix from 20:11:06); a
+write_now-False (empty payload) clears its mark immediately.
 """
 
 from __future__ import annotations
@@ -209,6 +213,60 @@ def test_single_entry_beyond_bound_still_hands_off(tmp_path, gated_writer, monke
     disk.flush()
     assert disk.handoff_outstanding_bytes() == 0
     assert key in disk._exact_index
+    mgr.close()
+
+
+def test_existing_file_skips_handoff_no_mark(tmp_path, gated_writer):
+    """The production mark leak (it disabled the handoff fix from 20:11:06): evicting an entry
+    whose file is ALREADY on disk must not set a mark -- _enqueue_shard's path.exists() dedup
+    returns True without enqueueing, so _finish_write never fires and the mark would stick
+    forever (lane permanently busy -> every later oversize eviction inlines and the
+    outstanding==0 escape never fires again). The pre-check skips handoff AND the write:
+    outstanding stays 0, nothing is enqueued, nothing runs inline."""
+    gate, calls = gated_writer
+    mgr, disk = _manager(tmp_path, "leakfix")
+    tokens = _tokens(4096)
+    key = _key(tokens)
+    cache = _big()
+    # persist first: the file lands on disk (synchronous -> the calling thread, not gated)
+    assert disk.write_now(key, tokens, 0, cache, synchronous=True)
+    assert disk._shard_path(disk._exact_id_for(key)).exists()
+    # busy queue: a small gated write holds pending > 0, so room < the giant's size
+    small = _key(_tokens(32))
+    assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
+    time.sleep(0.2)
+    pending_before = int(disk.pending_bytes)
+    calls.clear()
+    # handoff-eligible (size > room, lane free) -- but the file exists: skip entirely
+    mgr._spill(key, _Held(tokens, 0, cache))
+    assert disk.handoff_outstanding_bytes() == 0  # no mark: the leak cannot start
+    assert int(disk.pending_bytes) == pending_before  # nothing enqueued
+    assert all(t != "MainThread" for _, t in calls), calls  # nothing inline either
+    gate.set()
+    disk.flush()
+    mgr.close()
+
+
+def test_false_write_clears_the_mark(tmp_path, gated_writer):
+    """Belt-and-suspenders: save_exact_cache returns False on an empty payload (nothing
+    enqueued, _finish_write never fires) -- the mark must be cleared immediately or it sticks
+    exactly like the exists-dedup leak."""
+    gate, calls = gated_writer
+    mgr, disk = _manager(tmp_path, "falsewrite")
+    small = _key(_tokens(32))
+    assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
+    time.sleep(0.2)
+    pending_before = int(disk.pending_bytes)
+    calls.clear()
+    # empty token_ids: handoff-eligible (size > room) but save_exact_cache's empty-payload
+    # guard returns False without enqueueing
+    key = _key(_tokens(4096))
+    mgr._spill(key, _Held((), 0, _big()))
+    assert disk.handoff_outstanding_bytes() == 0  # the False guard cleared the mark
+    assert int(disk.pending_bytes) == pending_before  # nothing enqueued
+    assert all(t != "MainThread" for _, t in calls), calls
+    gate.set()
+    disk.flush()
     mgr.close()
 
 

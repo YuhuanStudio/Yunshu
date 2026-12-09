@@ -2513,18 +2513,34 @@ class YunshuAPCManager(APCManager):
                 bound = self._handoff_bound_bytes()
                 outstanding = disk.handoff_outstanding_bytes()
                 if size > room and (outstanding == 0 or outstanding + size <= bound):
-                    with disk.alone_in_queue(int(disk.pending_bytes) + size):
-                        disk._mark_handoff(key, size)
-                        disk.write_now(
-                            key, entry.token_ids, entry.extra_hash, entry.prompt_cache
-                        )
-                    if disk.handoff_outstanding_bytes() > 0:
-                        logger.info(
-                            "APC: evicted %d MiB handed to the SSD writer (queue %d/%d MiB)",
-                            size >> 20,
-                            int(disk.pending_bytes) >> 20,
-                            int(disk.queue_max_bytes) >> 20,
-                        )
+                    # Mark-leak pre-check (production: this disabled the handoff fix from
+                    # 20:11:06 -- 41+ written-inline events per 30 min with zero errors):
+                    # _enqueue_shard returns True via its path.exists() dedup when the entry's
+                    # file is ALREADY on disk -- no enqueue, so _finish_write never fires and
+                    # the mark below would never be cleared: the lane stays busy forever, every
+                    # later oversize eviction inlines, and the outstanding==0 escape never
+                    # fires again. The entry is already persisted -- skip handoff AND the write
+                    # (mirror of _enqueue_shard's check via _exact_id_for/_shard_path).
+                    if not disk._shard_path(disk._exact_id_for(key)).exists():
+                        with disk.alone_in_queue(int(disk.pending_bytes) + size):
+                            # mark-before-write_now stays: the writer could complete between
+                            # enqueue and mark; a late mark would survive _finish_write's pop.
+                            disk._mark_handoff(key, size)
+                            if not disk.write_now(
+                                key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                            ):
+                                # save_exact_cache's empty-payload guard returned False:
+                                # nothing was enqueued, _finish_write will never fire --
+                                # unmark now (belt-and-suspenders; the mark would stick
+                                # exactly like the exists-dedup leak).
+                                disk._unmark_finished([key])
+                        if disk.handoff_outstanding_bytes() > 0:
+                            logger.info(
+                                "APC: evicted %d MiB handed to the SSD writer (queue %d/%d MiB)",
+                                size >> 20,
+                                int(disk.pending_bytes) >> 20,
+                                int(disk.queue_max_bytes) >> 20,
+                            )
                 else:
                     disk.write_now(
                         key, entry.token_ids, entry.extra_hash, entry.prompt_cache
