@@ -318,3 +318,35 @@ def test_arrays_of_finds_a_subclass_extra_arrays():
     c.blocks = [kv.values[..., :4, :] + 1]
     found = _arrays_of(c)
     assert any(x is c.summary for x in found) and any(x is c.blocks[0] for x in found)
+
+
+def test_a_postponed_owned_snapshot_is_drained_by_another_thread(tmp_path):
+    """A full queue postpones an owned snapshot; the writer thread's idle hook queues it later. That hook
+    cannot evaluate the generation stream's graph, so the entry is evaluated when it is stored (production:
+    'draining postponed writes failed', and every eviction then wrote the entry inline)."""
+    import threading
+
+    m = _disk_mgr(tmp_path, persist_on_store=True)
+    m.disk.queue_max_bytes = 1
+    m.disk._pending_bytes = 1  # a full queue: the store postpones the entry
+    m.begin_request()
+    assert m.store_exact_cache(_ids(2000), _owned_cache(96, 256), _owned=True)
+    m.disk.flush()
+    assert _files(tmp_path) == []
+    m.disk._pending_bytes = 0
+    errors: list = []
+
+    def drain():
+        try:
+            with m._persist_lock:
+                m._drain_unpersisted_locked(m.disk)
+        except Exception as e:  # pragma: no cover - the failure this test guards
+            errors.append(e)
+
+    t = threading.Thread(target=drain)
+    t.start()
+    t.join()
+    m.disk.flush()
+    assert not errors
+    assert len(_files(tmp_path)) == 1
+    m.close()

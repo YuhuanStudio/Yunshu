@@ -2510,6 +2510,18 @@ class YunshuAPCManager(APCManager):
             return
         t_start = time.perf_counter()
         queued_before = self.persist_queued
+        # Evaluated here, on the MLX thread: an entry the queue has no room for now is queued later by the
+        # writer thread's idle hook, which cannot evaluate this thread's graph. Left lazy, every postponed
+        # entry failed there ("draining postponed writes failed"), never reached the SSD, and the store that
+        # later evicted it wrote it inline before its reply ended (3.5-9.4 s per store in production).
+        with self.lock:
+            entry = self._exact_cache.get(key)
+        if entry is not None:
+            targets = [a for c in entry.prompt_cache for a in _arrays_of(c)]
+            if targets:
+                import mlx.core as mx
+
+                mx.eval(targets)
         try:
             with self._persist_lock:
                 self._unpersisted[key] = None
