@@ -299,3 +299,22 @@ def test_detach_for_writer_slices_a_view_and_evaluates():
     assert out is not kv and out.offset == 96 and out.keys.shape[-2] == 96
     exact = _owned_cache(96, 96)
     assert detach_for_writer(exact) is exact  # nothing to slice: the same list
+
+
+def test_arrays_of_finds_a_subclass_extra_arrays():
+    # Qwen4's QSAKVCache is a KVCache subclass with block summaries beside keys and values: the first fix
+    # evaluated only exact KVCache entries and production kept failing its SSD writes
+    from mlx_vlm.models.cache import KVCache
+
+    from yunshu_engine.apc_manager import _arrays_of
+
+    class Summaries(KVCache):
+        pass
+
+    (kv,) = _owned_cache(96, 96)
+    c = Summaries()
+    c.keys, c.values, c.offset = kv.keys, kv.values, 96
+    c.summary = kv.keys[..., :8, :] * 2  # a lazy node of this thread
+    c.blocks = [kv.values[..., :4, :] + 1]
+    found = _arrays_of(c)
+    assert any(x is c.summary for x in found) and any(x is c.blocks[0] for x in found)

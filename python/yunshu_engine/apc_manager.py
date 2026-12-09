@@ -912,6 +912,22 @@ class SpillDiskStore(DiskBlockStore):
         )
 
 
+def _arrays_of(obj) -> list:
+    """The MLX arrays an object holds in its attributes, one level into lists, tuples and dicts."""
+    import mlx.core as mx
+
+    found = []
+    for v in getattr(obj, "__dict__", {}).values():
+        if isinstance(v, dict):
+            items = list(v.values())
+        elif isinstance(v, (list, tuple)):
+            items = list(v)
+        else:
+            items = [v]
+        found += [x for x in items if isinstance(x, mx.array)]
+    return found
+
+
 def detach_for_writer(prompt_cache):
     """The cache as the SSD writer thread can serialize it, with no copy of the K/V.
 
@@ -940,6 +956,10 @@ def detach_for_writer(prompt_cache):
         elif isinstance(c, ArraysCache):
             targets += [a for a in c.cache if a is not None]
             targets += [a for a in (c.left_padding, c.lengths) if a is not None]
+        # every other array the entry holds, whatever its class (a KVCache subclass such as Qwen4's
+        # QSAKVCache keeps block summaries next to its keys and values): the exact-type branch above
+        # alone left them lazy, and production kept logging the error after the first fix
+        targets += _arrays_of(c)
         out.append(c)
     if targets:
         import mlx.core as mx
