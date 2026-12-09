@@ -107,6 +107,7 @@ IDLE_BUDGET = 2048  # prefill tokens per prefill step when no row decodes
 ACCEPT_PRIOR = 0.7  # per-depth draft acceptance before a row has history
 ACCEPT_EMA = 0.15
 probe_every = 8  # rounds between probes of an under-measured window width (lone row)
+reprobe_every = 128  # rounds between re-probes of the stalest window width (lone row), trusted or not
 probe_min_rate = (
     0.6  # first-draft acceptance below which a deeper window is not worth probing
 )
@@ -616,6 +617,9 @@ class RoundDriver:
         self._decode_credit = 0.0
         self.chain_ms = 0.0  # measured drafting cost per chain depth
         self._probe_calls = 0
+        self._cost_skip = (
+            0  # decode steps after a prefill step whose times are not recorded
+        )
         self._chain_t = 0.0  # when the last chain was submitted
         self._chain_deep = 0  # its depth while it may still be running
         self._calls = 0
@@ -1948,6 +1952,9 @@ class RoundDriver:
             return []
         self.layer.begin_step(self.model, self.dflash is not None)
         if self._will_decode():
+            if self._prefilled_last:
+                # the prefill step's GPU work may still be queued: the next decode steps' times include it
+                self._cost_skip = 2
             self._prefilled_last = False
             if len(self.rows) > 1 and sum(1 for r in self.rows if r.drafting) > 1:
                 engagement.count(
@@ -3011,7 +3018,12 @@ class RoundDriver:
         # a row's first decode steps carry one-time work (the head's queued prompt absorb, first
         # kernel shapes): recorded, they priced a one-token window above a seven-token one and the
         # allocator then drafted deep for the whole reply (fndepth-b7 prose 8K -40%)
-        if not plain and ms > 0 and all(r.generated >= COST_WARM_STEPS for r in rows):
+        # Steps right after a prefill step are not recorded either: another request's queued prefill span was
+        # billed to them and priced a two-token window at 55.6 ms instead of ~16 (production 12-09: MTP drafted
+        # nothing for 22 minutes)
+        if self._cost_skip:
+            self._cost_skip -= 1
+        elif not plain and ms > 0 and all(r.generated >= COST_WARM_STEPS for r in rows):
             self._cost_curve(len(rows)).observe(at, ms)
         self._chain_deep = 0
         engagement.step(sum(lens))
@@ -3337,10 +3349,15 @@ class RoundDriver:
         if fixed != 1 or len(ready) != 1 or not probs[0]:
             return None
         self._probe_calls += 1
-        if self._probe_calls % probe_every or ready[0].rates[0] < probe_min_rate:
+        if ready[0].rates[0] < probe_min_rate:
             return None
         widths = [1 + d for d in range(1, len(probs[0]) + 1)]
-        width = curve.probe_width(widths)
+        if self._probe_calls % reprobe_every == 0:
+            width = curve.stale_width(widths, picked[0] + 1)
+        elif self._probe_calls % probe_every:
+            return None
+        else:
+            width = curve.probe_width(widths)
         if width is None or width - 1 == picked[0]:
             return None
         return int(width - 1)

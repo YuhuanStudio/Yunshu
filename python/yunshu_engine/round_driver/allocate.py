@@ -81,6 +81,8 @@ class CostCurve:
     def __init__(self, points: dict[int, float] | None = None):
         self.points: dict[int, float] = dict(points or {})
         self.counts: dict[int, int] = {}
+        self.ticks = 0
+        self.last: dict[int, int] = {}  # tick of each width's latest sample
 
     def probe_width(self, widths: Sequence[int]) -> int | None:
         """The least-measured of ``widths`` when it has fewer than ``trusted_samples`` samples, else None. A width the
@@ -91,7 +93,18 @@ class CostCurve:
             return None
         return least
 
+    def stale_width(self, widths: Sequence[int], current: int) -> int | None:
+        """The width other than ``current`` whose latest sample is oldest. A trusted width can still hold a wrong
+        price (samples taken while another request's prefill shared the GPU); once priced out it is never run
+        again, so nothing corrects it. The caller runs it for one round now and then."""
+        others = [w for w in widths if w != current]
+        if not others:
+            return None
+        return min(others, key=lambda w: (self.last.get(w, -1), w))
+
     def observe(self, rows: int, ms: float, weight: float = 0.2) -> None:
+        self.ticks += 1
+        self.last[rows] = self.ticks
         self.counts[rows] = self.counts.get(rows, 0) + 1
         old = self.points.get(rows)
         if old is None:
