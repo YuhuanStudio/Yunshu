@@ -253,3 +253,49 @@ def test_a_postponed_checkpoint_is_written_when_the_writer_goes_idle(tmp_path):
             break
         threading.Event().wait(0.05)
     assert len(_files(tmp_path)) == 2 and not m._unpersisted  # without close()
+
+
+def _owned_cache(n: int, capacity: int, *, lazy: bool = True):
+    """A row's own buffers: capacity past the offset, built on a stream of this thread (the generation
+    stream) and, as in the served path, not necessarily evaluated when the snapshot is queued."""
+    from mlx_vlm.models.cache import KVCache
+
+    kv = KVCache()
+    with mx.stream(_GEN_STREAM):
+        kv.keys = mx.zeros((1, 1, capacity, 4)) + 1
+        kv.values = mx.zeros((1, 1, capacity, 4)) + 2
+    if not lazy:
+        mx.eval(kv.keys, kv.values)
+    kv.offset = n
+    return [kv]
+
+
+_GEN_STREAM = mx.new_thread_local_stream(mx.default_device())
+
+
+@pytest.mark.parametrize("capacity", [256, 96])
+def test_owned_snapshot_reaches_disk(tmp_path, capacity):
+    """An owned snapshot queues the row's own buffers. The writer thread cannot evaluate a graph of the
+    generating thread's stream ('There is no Stream(gpu, N) in current thread'): every store of an owned
+    snapshot failed its SSD write until the queued payload was evaluated on the producer."""
+    m = _disk_mgr(tmp_path, persist_on_store=True)
+    m.begin_request()
+    assert m.store_exact_cache(_ids(2000), _owned_cache(96, capacity), _owned=True)
+    m.disk.flush()
+    assert len(_files(tmp_path)) == 1
+    fresh = _disk_mgr(tmp_path)
+    cache, n = fresh.lookup_exact_cache(_ids(2000) + [9, 9])
+    assert n == 96 and cache is not None
+    assert cache[0].keys[..., :96, :].sum().item() == 96 * 4
+    fresh.close()
+    m.close()
+
+
+def test_detach_for_writer_slices_a_view_and_evaluates():
+    from yunshu_engine.apc_manager import detach_for_writer
+
+    (kv,) = _owned_cache(96, 256)
+    (out,) = detach_for_writer([kv])
+    assert out is not kv and out.offset == 96 and out.keys.shape[-2] == 96
+    exact = _owned_cache(96, 96)
+    assert detach_for_writer(exact) is exact  # nothing to slice: the same list

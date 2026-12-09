@@ -901,11 +901,51 @@ class SpillDiskStore(DiskBlockStore):
     def write_now(
         self, cache_hash, token_ids, extra_hash, prompt_cache, synchronous=False
     ) -> bool:
+        if not synchronous:
+            # the queued payload is serialized on the writer thread, which cannot evaluate a graph
+            # owned by this thread's stream
+            prompt_cache = detach_for_writer(prompt_cache)
         return bool(
             super().save_exact_cache(
                 cache_hash, token_ids, extra_hash, prompt_cache, synchronous=synchronous
             )
         )
+
+
+def detach_for_writer(prompt_cache):
+    """The cache as the SSD writer thread can serialize it, with no copy of the K/V.
+
+    The writer thread cannot evaluate a graph that belongs to the generating thread's stream: MLX raises
+    "There is no Stream(gpu, N) in current thread" and the checkpoint is never written. An owned snapshot
+    (``_install_owned_snapshot_clone``) holds the row's own buffers, which may still be lazy when it is
+    queued (a clone is evaluated by its copy), and upstream's snapshot of a ``KVCache`` slices
+    ``keys[..., :offset, :]`` on the writer thread, a new node over the row's buffer when it has spare
+    capacity. Everything the snapshot will serialize is therefore evaluated here, on the calling (MLX)
+    thread, and the spare-capacity slice is taken here too, as a view of the same buffer: nothing is copied.
+    """
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    out, targets, changed = [], [], False
+    for c in prompt_cache:
+        if type(c) is KVCache and c.keys is not None and c.values is not None:
+            off = int(c.offset)
+            if 0 < off < c.keys.shape[-2]:
+                kv = KVCache()
+                kv.keys, kv.values = c.keys[..., :off, :], c.values[..., :off, :]
+                kv.offset = off
+                if hasattr(c, "step"):
+                    kv.step = c.step
+                c, changed = kv, True
+            targets += [c.keys, c.values]
+        elif isinstance(c, ArraysCache):
+            targets += [a for a in c.cache if a is not None]
+            targets += [a for a in (c.left_padding, c.lengths) if a is not None]
+        out.append(c)
+    if targets:
+        import mlx.core as mx
+
+        mx.eval(targets)
+    return out if changed else prompt_cache
 
 
 @dataclass
@@ -2365,7 +2405,18 @@ class YunshuAPCManager(APCManager):
         if not isinstance(disk, SpillDiskStore):
             return
         try:
-            disk.write_now(key, entry.token_ids, entry.extra_hash, entry.prompt_cache)
+            # An entry larger than the queue is written by this (the evicting) thread: the time is billed to
+            # the store that evicted it, so it is counted and shown in that store's log line.
+            t0 = time.perf_counter()
+            try:
+                disk.write_now(
+                    key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                )
+            finally:
+                self._store_spill_ms = (
+                    getattr(self, "_store_spill_ms", 0.0)
+                    + (time.perf_counter() - t0) * 1e3
+                )
         except Exception as e:
             logger.warning("APC: SSD spill failed (%s)", e)
 
@@ -2991,6 +3042,7 @@ class YunshuAPCManager(APCManager):
         token = _OWNED_SNAPSHOT.set(bool(_owned))
         adm = _ADMISSION.set(True)
         t_store = time.perf_counter()
+        self._store_spill_ms = self._store_room_ms = 0.0
         try:
             ok = super().store_exact_cache(
                 token_ids, prompt_cache, extra_hash=extra_hash
@@ -2998,12 +3050,19 @@ class YunshuAPCManager(APCManager):
         finally:
             _ADMISSION.reset(adm)
             _OWNED_SNAPSHOT.reset(token)
+        store_ms = (time.perf_counter() - t_store) * 1e3
         logger.info(
-            "APC store: %d tokens ok=%s in %.1f ms (owned snapshot %s)",
+            "APC store: %d tokens ok=%s in %.1f ms (owned snapshot %s)%s",
             n,
             bool(ok),
-            (time.perf_counter() - t_store) * 1e3,
+            store_ms,
             bool(_owned),
+            # where a slow store went: making room (evicting, freeing buffers) and the SSD writes of the
+            # entries it evicted that this thread did itself
+            f" [make room {self._store_room_ms:.1f} ms, of it evicted entries written inline"
+            f" {self._store_spill_ms:.1f} ms]"
+            if store_ms >= 100
+            else "",
         )
         if ok:
             # A fresh publication of these tokens supersedes an earlier TTL expiry: the tombstone only
@@ -3328,6 +3387,7 @@ class YunshuAPCManager(APCManager):
         self.observation.reason = "memory_pressure"
         self._headroom_memo = None
         self._storing = retain_bytes > 0
+        t_room = time.perf_counter()
         if retain_bytes > 0 and _NO_ALLOCATION.get():
             allocation_bytes = (
                 0  # the buffers exist already: no new allocation to find room for
@@ -3363,6 +3423,10 @@ class YunshuAPCManager(APCManager):
             self.observation.reason = "superseded"
             self._headroom_memo = None
             self._storing = False
+            self._store_room_ms = (
+                getattr(self, "_store_room_ms", 0.0)
+                + (time.perf_counter() - t_room) * 1e3
+            )
 
     def share_anchor_rows(self, donor_tokens, extra_hash: int = 0) -> int:
         """Share rows with the checkpoint just stored, then bring anchors under their budget."""
