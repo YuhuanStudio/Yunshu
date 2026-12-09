@@ -7,7 +7,10 @@ checkpoint that the queue cannot take was written inline before its store's repl
 (1.1-5.8 s). The handoff queues it under a thread-local bound raise covering pending+size,
 while outstanding + size stays within a tier-derived bound (a quarter of the memory tier --
 production burst: two agents' giants evicted back to back; a lane of ONE wrote the second
-inline, 3.1-8.7 s). Beyond the bound the inline fallback stays, and make-room subtracts the
+inline, 3.1-8.7 s), or when the lane is FREE (outstanding == 0, the single-entry escape:
+production deep entries reach 8.7 GiB, over the bound at any realistic tier, and a single
+handoff is RAM-neutral vs the inline write). Only a spill that would pile past the bound on
+top of an outstanding handoff keeps the inline fallback, and make-room subtracts the
 outstanding bytes from the headroom so the RAM bound is not exceeded.
 """
 
@@ -177,6 +180,35 @@ def test_spill_beyond_bound_falls_back_inline(tmp_path, gated_writer, monkeypatc
     assert disk.handoff_outstanding_bytes() == size1  # unchanged: the inline write marks nothing
     gate.set()
     disk.flush()
+    mgr.close()
+
+
+def test_single_entry_beyond_bound_still_hands_off(tmp_path, gated_writer, monkeypatch):
+    """Lead's pre-review finding: production deep entries reach 8.7 GiB -- over the tier/4
+    bound at any realistic tier. With the lane free (outstanding == 0) a single handoff is
+    RAM-neutral vs the inline write, so the escape hands it off; the v1 lane of one did, and
+    rejecting it would be a regression (the 8333-8891 MiB handoffs since the 19:57:58 restart
+    are the proof those sizes occur in production)."""
+    gate, calls = gated_writer
+    mgr, disk = _manager(tmp_path, "bigsingle")  # tier 1 GiB -> bound 256 MiB
+    small = _key(_tokens(32))
+    assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
+    time.sleep(0.2)
+
+    from mlx_vlm.apc import _cache_nbytes
+
+    giant_cache = _big()
+    size = _cache_nbytes(giant_cache)
+    monkeypatch.setattr(mgr, "_handoff_bound_bytes", lambda: size // 4)  # bound < the entry
+    key = _key(_tokens(4096))
+    mgr._spill(key, _Held(_tokens(4096), 0, giant_cache))
+    # lane free: the escape fires even though size > bound
+    assert disk.handoff_outstanding_bytes() == size
+    assert all(t != "MainThread" for _, t in calls), calls
+    gate.set()
+    disk.flush()
+    assert disk.handoff_outstanding_bytes() == 0
+    assert key in disk._exact_index
     mgr.close()
 
 
