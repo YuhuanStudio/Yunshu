@@ -2387,6 +2387,9 @@ class YunshuAPCManager(APCManager):
         # cache browser reads it. Never consulted by a lookup, so it cannot change a hit.
         self._entry_hits: collections.OrderedDict[int, list] = collections.OrderedDict()
         self.disk_superseded = 0
+        # Evicted entries dropped instead of persisted (handoff-bound overflow, decision
+        # 2026-12-10): exposed in snapshot() so a regression in handoff pressure is visible.
+        self.dropped_unpersisted = 0
         # write-behind: a stored checkpoint is queued to the SSD writer thread right away (see
         # ``_persist_behind``), so a kill or power loss costs at most the requests in flight
         self.persist_on_store = bool(persist_on_store)
@@ -2458,61 +2461,72 @@ class YunshuAPCManager(APCManager):
             mx.clear_cache()
         return freed
 
-    def _handoff_bound_bytes(self) -> int:
-        """The RAM bound on outstanding eviction handoffs: a quarter of the memory tier.
+    def _handoff_bound_bytes(self, size: int = 0) -> int:
+        """The RAM bound on outstanding eviction handoffs, scaled to the evicted entry.
 
-        The writer holds an evicted entry's arrays until it finishes writing them -- exactly as
-        long as the inline write would have held them -- and ``_memory_headroom`` subtracts the
-        outstanding bytes, so make-room stays honest at any bound. The bound caps how much
-        writer-held RAM a BURST can pile up while the single writer thread is behind. Production
-        (12-09, two agents): a lane of ONE handed off the first multi-GiB giant and wrote the
-        second's eviction INLINE (3.1-8.7 s per store); the tier-derived bound (a quarter of the
-        32.0 GiB production tier = 8 GiB) lets concurrent giants pile up to 25% of the tier.
+        ``min(tier // 2, max(tier // 4, 2 * size))`` -- the Claude lead's decision of
+        2026-12-10 (rsi/READY-T3-0.md). The writer holds an evicted entry's arrays until it
+        finishes writing them -- exactly as long as the inline write would have held them --
+        and ``_memory_headroom`` subtracts the outstanding bytes, so make-room stays honest at
+        any bound. The bound caps how much writer-held RAM a BURST can pile up while the
+        single writer thread is behind.
 
-        A single entry can exceed the bound on its own, so ``_spill`` adds a single-entry escape
-        -- hand off when ``outstanding == 0`` regardless of size. Production since the
-        19:57:58 restart handed off 10 entries and FIVE were 8333-8891 MiB (8.1-8.7 GiB, over
-        the 8 GiB bound): a single handoff is RAM-neutral vs the inline write (same arrays, same
-        hold duration, headroom already subtracts outstanding), so the bound's job is to cap how
-        much a burst PILES UP, not to reject a single entry that the v1 lane of one handed off
-        fine -- dropping that would be a regression, and the largest deep-context stores (half of
-        the observed handoffs) would stall inline again at 8.9 GiB, likely longer than the
-        current residual. Only a spill that would pile past the bound ON TOP of an outstanding
-        handoff keeps the inline write (the old behavior, billed as before).
+        The old flat ``tier // 4`` (8 GiB at the 32 GiB production tier) held at most ONE deep
+        handoff with headroom (8192 - 7076 = 1116 MiB left): production deep entries are
+        6.3-8.1 GiB, so a second concurrent deep eviction during a burst always overflowed --
+        and overflow used to mean an inline write on the request thread (3.3-28 s per store,
+        the residual stall class of the 12-09/12-10 era). ``2 * size`` guarantees two
+        same-size deep handoffs fit (outstanding S + size S = 2S <= bound); the ``tier // 2``
+        cap keeps the pile-up from passing half the tier at absurd entry sizes.
 
-        The rejected alternative (wait for the in-flight handoff when the lane is busy, iff the
-        wait is shorter than the inline write) cannot meet the no-store-over-200 ms target:
-        waiting IS blocking, and the remaining write of a multi-GiB giant is seconds, so the
-        wait only helps when it is already under the target -- which the bound hands off
-        without waiting. Measured, not assumed: the byte bound's A/B is in rsi/READY-T3-0.md.
+        Overflow now DROPS instead of writing inline (``_spill``): the request thread never
+        writes a multi-GiB file -- in a linear agent conversation the evicted deep entry is an
+        older prefix and the newer, longer checkpoint covers its reuse. Drops are counted
+        (``dropped_unpersisted``) and logged with size, bound and reason so a regression is
+        visible. The single-entry escape (hand off when ``outstanding == 0`` regardless of
+        size) is unchanged: a lone handoff is RAM-neutral vs the inline write (same arrays,
+        same hold duration, headroom already subtracts outstanding). The rejected alternative
+        (wait for the in-flight handoff when the lane is busy) cannot meet the no-store-over-
+        200 ms target: waiting IS blocking, and the remaining write of a multi-GiB giant is
+        seconds. Measured, not assumed: the A/B history is in rsi/READY-T3-0.md.
         """
-        return max(0, int(self.memory_max_bytes)) // 4
+        tier = max(0, int(self.memory_max_bytes))
+        return min(tier // 2, max(tier // 4, 2 * size))
 
     def _spill(self, key, entry) -> None:
         disk = self.disk
         if not isinstance(disk, SpillDiskStore):
             return
         try:
-            # An entry larger than the queue is written by this (the evicting) thread: the time is billed to
-            # the store that evicted it, so it is counted and shown in that store's log line.
-            # An entry that does not FIT the queue (the multi-GiB deep-context case: the bound is
-            # 1 GiB and the queue is not empty, so the drain's alone-pass cannot take it) is handed
-            # to the writer instead of written inline -- when the lane is FREE (outstanding == 0:
-            # RAM-neutral vs the inline write, so a single entry of any size hands off; production
-            # deep entries reach 8.7 GiB, over even the tier-derived bound), or while outstanding +
-            # size stays within the tier-derived bound (_handoff_bound_bytes), the queue bound
-            # raised for this thread only to cover pending+size. A spill that would pile past the
-            # bound on top of an outstanding handoff keeps the inline write (and its billing).
-            # The mark is cleared by _finish_write either way.
+            # Three outcomes for an evicted entry (the queue is the write-behind lane):
+            #   1. it FITS the queue -> enqueued for the writer (the normal path);
+            #   2. it does NOT fit (the multi-GiB deep-context case: the queue bound is 1 GiB
+            #      and the queue is not empty, so the drain's alone-pass cannot take it) ->
+            #      handed to the writer when the lane is FREE (outstanding == 0: RAM-neutral
+            #      vs the inline write, so a single entry of any size hands off; production
+            #      deep entries reach 8.7 GiB) or while outstanding + size stays within the
+            #      entry-scaled bound (_handoff_bound_bytes(size), which fits two same-size
+            #      deep handoffs), the queue bound raised for this thread only to cover
+            #      pending+size;
+            #   3. past the bound -> DROPPED (Claude lead's decision 2026-12-10): the request
+            #      thread never writes a multi-GiB file inline -- that was the 3.3-28 s stall
+            #      class -- and the evicted deep entry is an older prefix of a linear
+            #      conversation whose reuse the newer, longer checkpoint covers. Drops are
+            #      counted (dropped_unpersisted) and logged with size, bound and reason.
+            # The handoff mark is cleared by _finish_write either way.
             t0 = time.perf_counter()
             try:
                 from mlx_vlm.apc import _cache_nbytes
 
                 size = _cache_nbytes(entry.prompt_cache)
                 room = int(disk.queue_max_bytes) - int(disk.pending_bytes)
-                bound = self._handoff_bound_bytes()
                 outstanding = disk.handoff_outstanding_bytes()
-                if size > room and (outstanding == 0 or outstanding + size <= bound):
+                bound = self._handoff_bound_bytes(size)
+                if size <= room:
+                    disk.write_now(
+                        key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                    )
+                elif outstanding == 0 or outstanding + size <= bound:
                     # Mark-leak pre-check (production: this disabled the handoff fix from
                     # 20:11:06 -- 41+ written-inline events per 30 min with zero errors):
                     # _enqueue_shard returns True via its path.exists() dedup when the entry's
@@ -2527,7 +2541,10 @@ class YunshuAPCManager(APCManager):
                             # enqueue and mark; a late mark would survive _finish_write's pop.
                             disk._mark_handoff(key, size)
                             if not disk.write_now(
-                                key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                                key,
+                                entry.token_ids,
+                                entry.extra_hash,
+                                entry.prompt_cache,
                             ):
                                 # save_exact_cache's empty-payload guard returned False:
                                 # nothing was enqueued, _finish_write will never fire --
@@ -2542,8 +2559,19 @@ class YunshuAPCManager(APCManager):
                                 int(disk.queue_max_bytes) >> 20,
                             )
                 else:
-                    disk.write_now(
-                        key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                    # Past the bound: DROP, do not write. The request thread never writes a
+                    # multi-GiB file inline (the 3.3-28 s stall class); the evicted deep entry
+                    # is an older prefix of a linear conversation and the newer, longer
+                    # checkpoint covers its reuse. Counted so a regression is visible.
+                    self.dropped_unpersisted += 1
+                    logger.info(
+                        "APC: evicted %d MiB dropped instead of handed off or written "
+                        "inline (bound %d MiB, outstanding %d MiB + %d MiB) -- older "
+                        "prefix; the newer checkpoint covers its reuse",
+                        size >> 20,
+                        bound >> 20,
+                        outstanding >> 20,
+                        size >> 20,
                     )
             finally:
                 self._store_spill_ms = (
@@ -4468,6 +4496,7 @@ class YunshuAPCManager(APCManager):
         snap["head_checkpoints"] = len(self._head_keys & set(self._exact_cache))
         snap["tier_hits"] = dict(self.tier_hits)
         snap["disk_superseded"] = self.disk_superseded
+        snap["dropped_unpersisted"] = self.dropped_unpersisted
         snap["anchor_bytes"] = self.anchor_bytes()
         snap["anchor_budget_bytes"] = self.anchor_budget_bytes()
         tiers = getattr(self.disk, "snapshot", None)

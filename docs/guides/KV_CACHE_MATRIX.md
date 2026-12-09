@@ -103,8 +103,11 @@ unchanged and the checkpoint plan is untouched, only the stores are skipped (`_C
 Restore versus eviction (re-checked against Rapid-MLX 66b39f56, which lost a restored hybrid boundary to RAM
 pressure right after the restore): a HOT hit makes its entry the newest, clones it (the restored cache shares
 nothing with the stored one) and only then lets `_make_room` evict, oldest first, so other entries go before the
-one being restored; an evicted HOT entry spills to the SSD tier instead of vanishing, and the request's own
-longer checkpoints supersede the restored boundary by design. One case is left as upstream has it: when the
+one being restored; an evicted HOT entry spills to the SSD tier instead of vanishing -- an entry too large for
+the write-behind queue is handed to the writer while it keeps up, and an eviction that would pile past the
+handoff bound (a fraction of the memory tier, scaled to the entry's size) is dropped instead of written inline
+on the request thread, counted as `dropped_unpersisted`: the request's own longer checkpoints supersede the
+restored boundary and the older prefix by design. One case is left as upstream has it: when the
 clone cannot get room even after every other entry is gone, `_make_room` evicts the source as well (to SSD
 when there is a tier) and the restore is refused (`memory_skips`). A feasibility pre-check would keep the HOT
 entry in that case, but the free-memory reading after `mx.clear_cache()` cannot be predicted off the Mac, so it

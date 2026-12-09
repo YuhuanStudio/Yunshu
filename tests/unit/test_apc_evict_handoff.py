@@ -5,17 +5,20 @@ Production shape (12-09, 378 "[make room X ms, of it evicted entries written inl
 events): deep-context checkpoints are several GiB, the queue bound is 1 GiB, so an evicted
 checkpoint that the queue cannot take was written inline before its store's reply ended
 (1.1-5.8 s). The handoff queues it under a thread-local bound raise covering pending+size,
-while outstanding + size stays within a tier-derived bound (a quarter of the memory tier --
-production burst: two agents' giants evicted back to back; a lane of ONE wrote the second
-inline, 3.1-8.7 s), or when the lane is FREE (outstanding == 0, the single-entry escape:
-production deep entries reach 8.7 GiB, over the bound at any realistic tier, and a single
-handoff is RAM-neutral vs the inline write). Only a spill that would pile past the bound on
-top of an outstanding handoff keeps the inline fallback, and make-room subtracts the
-outstanding bytes from the headroom so the RAM bound is not exceeded. A handoff whose
-entry file is ALREADY on disk is skipped entirely (the mark-leak pre-check: _enqueue_shard's
-exists-dedup returns True without enqueueing, so _finish_write never fires and the mark
-would stick forever -- the production leak that disabled the fix from 20:11:06); a
-write_now-False (empty payload) clears its mark immediately.
+while outstanding + size stays within the entry-scaled handoff bound (min(tier//2,
+max(tier//4, 2*size) -- the Claude lead's decision 2026-12-10: the old flat tier//4 held at
+most ONE deep handoff at the 32 GiB production tier, so a second concurrent deep eviction
+always overflowed), or when the lane is FREE (outstanding == 0, the single-entry escape:
+production deep entries reach 8.7 GiB, and a single handoff is RAM-neutral vs the inline
+write). Past the bound the entry is DROPped instead of written inline -- the request thread
+never writes a multi-GiB file (the 3.3-28 s stall class); an evicted deep entry is an older
+prefix of a linear conversation and the newer, longer checkpoint covers its reuse. Drops are
+counted as dropped_unpersisted. Make-room subtracts the outstanding bytes from the headroom
+so the RAM bound is not exceeded. A handoff whose entry file is ALREADY on disk is skipped
+entirely (the mark-leak pre-check: _enqueue_shard's exists-dedup returns True without
+enqueueing, so _finish_write never fires and the mark would stick forever -- the production
+leak that disabled the fix from 20:11:06); a write_now-False (empty payload) clears its mark
+immediately.
 """
 
 from __future__ import annotations
@@ -153,15 +156,19 @@ def test_second_spill_within_bound_also_hands_off(tmp_path, gated_writer):
     gate.set()
     disk.flush()
     assert disk.handoff_outstanding_bytes() == 0
-    for tokens, key in (( _tokens(4096), first), (_tokens(4095), second)):
+    for tokens, key in ((_tokens(4096), first), (_tokens(4095), second)):
         assert key in disk._exact_index
         got_tokens, _extra, got = disk.load_exact_cache(key, prefix_len=len(tokens))
         assert got_tokens == tokens
     mgr.close()
 
 
-def test_spill_beyond_bound_falls_back_inline(tmp_path, gated_writer, monkeypatch):
-    """Beyond the bound the inline write stays (the old behavior, billed as before)."""
+def test_spill_beyond_bound_is_dropped_not_written(tmp_path, gated_writer, monkeypatch):
+    """Past the handoff bound the evicted entry is DROPPED (Claude lead's decision
+    2026-12-10): no inline write on the request thread -- that was the 3.3-28 s stall class
+    -- no mark, the lane stays as it was, nothing is enqueued, and the drop is counted
+    (dropped_unpersisted, also in snapshot()). An evicted deep entry is an older prefix of a
+    linear conversation; the newer, longer checkpoint covers its reuse."""
     gate, calls = gated_writer
     mgr, disk = _manager(tmp_path, "overbound")
     small = _key(_tokens(32))
@@ -172,18 +179,32 @@ def test_spill_beyond_bound_falls_back_inline(tmp_path, gated_writer, monkeypatc
 
     first_cache = _big()
     size1 = _cache_nbytes(first_cache)
-    monkeypatch.setattr(mgr, "_handoff_bound_bytes", lambda: size1)
+    monkeypatch.setattr(mgr, "_handoff_bound_bytes", lambda size=0: size1)
     first, second = _key(_tokens(4096)), _key(_tokens(4095))
     mgr._spill(first, _Held(_tokens(4096), 0, first_cache))
     assert disk.handoff_outstanding_bytes() == size1  # 0 + size1 <= bound: handed off
 
     calls.clear()
+    pending_before = int(disk.pending_bytes)
+    t0 = time.perf_counter()
     mgr._spill(second, _Held(_tokens(4095), 0, _big(4095)))
-    # the bound is reached: the second spill wrote INLINE on the calling thread
-    assert any(t == "MainThread" for _, t in calls), calls
-    assert disk.handoff_outstanding_bytes() == size1  # unchanged: the inline write marks nothing
+    drop_ms = (time.perf_counter() - t0) * 1e3
+    # the bound is reached: the second spill is DROPPED -- nothing ran on the request
+    # thread, nothing was enqueued, the lane is unchanged, and the drop is counted
+    assert all(t != "MainThread" for _, t in calls), calls
+    assert drop_ms < 100, f"_spill blocked ({drop_ms:.1f} ms) -- a write?"
+    assert int(disk.pending_bytes) == pending_before  # nothing enqueued
+    assert (
+        disk.handoff_outstanding_bytes() == size1
+    )  # lane unchanged: a drop marks nothing
+    assert mgr.dropped_unpersisted == 1
+    assert mgr.snapshot()["dropped_unpersisted"] == 1
     gate.set()
     disk.flush()
+    assert disk.handoff_outstanding_bytes() == 0
+    assert first in disk._exact_index  # the handed-off entry landed
+    assert second not in disk._exact_index  # the dropped entry never persisted
+    assert not disk._shard_path(disk._exact_id_for(second)).exists()
     mgr.close()
 
 
@@ -203,7 +224,9 @@ def test_single_entry_beyond_bound_still_hands_off(tmp_path, gated_writer, monke
 
     giant_cache = _big()
     size = _cache_nbytes(giant_cache)
-    monkeypatch.setattr(mgr, "_handoff_bound_bytes", lambda: size // 4)  # bound < the entry
+    monkeypatch.setattr(
+        mgr, "_handoff_bound_bytes", lambda size=0: size // 4
+    )  # bound < the entry
     key = _key(_tokens(4096))
     mgr._spill(key, _Held(_tokens(4096), 0, giant_cache))
     # lane free: the escape fires even though size > bound
@@ -270,7 +293,10 @@ def test_false_write_clears_the_mark(tmp_path, gated_writer):
     mgr.close()
 
 
-def test_handoff_bound_is_a_quarter_of_the_tier(tmp_path):
+def test_handoff_bound_scales_with_size_capped_at_half_tier(tmp_path):
+    """min(tier//2, max(tier//4, 2*size)) (decision 2026-12-10): small entries keep the old
+    tier//4 bound (the default, size=0), a deep entry scales it so two same-size handoffs
+    fit, and the cap holds the pile-up at tier//2."""
     disk = SpillDiskStore(tmp_path, namespace="bound", num_workers=1, max_bytes=1 << 30)
     mgr = YunshuAPCManager(
         num_blocks=64,
@@ -278,8 +304,63 @@ def test_handoff_bound_is_a_quarter_of_the_tier(tmp_path):
         disk=disk,
         overrides={"memory_max_gb": 4},
     )
-    assert mgr._handoff_bound_bytes() == (4 << 30) // 4
+    tier = 4 << 30
+    assert mgr._handoff_bound_bytes() == tier // 4  # default: the old flat bound
+    assert (
+        mgr._handoff_bound_bytes(64 << 20) == tier // 4
+    )  # 2*64 MiB < tier//4: the floor
+    assert mgr._handoff_bound_bytes(800 << 20) == 1600 << 20  # 2*800 MiB: scales
+    assert (
+        mgr._handoff_bound_bytes(1200 << 20) == tier // 2
+    )  # 2*1200 MiB > tier//2: the cap
     disk.close()
+
+
+def test_two_deep_handoffs_fit_under_the_scaled_bound(tmp_path, gated_writer):
+    """The production burst with the REAL formula (tier 1 GiB, no monkeypatch): two EQUAL-size
+    deep evictions (~160 MiB, the two-agents'-giants shape) back to back while the writer is
+    behind on the first. The old flat tier//4 bound (256 MiB) fit at most one -- outstanding
+    160 + 160 = 320 > 256 would overflow (and used to inline, the 3.3-28 s class); 2*size
+    scales the bound to 320 MiB, so the second handoff fits exactly (2S <= 2S) and nothing is
+    dropped. Note the bound scales with the entry being evicted: a second entry SMALLER than
+    the outstanding one has bound 2*size2 < outstanding + size2 and drops -- the safe cheap
+    outcome the decision chose (the newer checkpoint covers reuse)."""
+    gate, calls = gated_writer
+    mgr, disk = _manager(
+        tmp_path, "twodeep"
+    )  # tier 1 GiB -> floor 256 MiB, cap 512 MiB
+    small = _key(_tokens(32))
+    assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
+    time.sleep(0.2)  # writer gated on the small item: the queue is busy
+
+    from mlx_vlm.apc import _cache_nbytes
+
+    first_tokens = _tokens(40960)
+    second_tokens = tuple(
+        range(1 << 20, (1 << 20) + 40960)
+    )  # same length, different key
+    first_cache, second_cache = _cache(40960, 8, 128), _cache(40960, 8, 128)
+    size = _cache_nbytes(first_cache)
+    assert size == _cache_nbytes(second_cache)
+    assert 2 * size > 256 << 20  # over the tier//4 floor: the scaling must engage
+    assert mgr._handoff_bound_bytes(size) == 2 * size  # min(512, max(256, 2*size))
+    first, second = _key(first_tokens), _key(second_tokens)
+    mgr._spill(first, _Held(first_tokens, 0, first_cache))
+    assert disk.handoff_outstanding_bytes() == size  # lane free: the escape hands off
+    calls.clear()
+    mgr._spill(second, _Held(second_tokens, 0, second_cache))
+    # outstanding + size = 2*size <= bound: the second deep handoff fits, NOT dropped
+    assert disk.handoff_outstanding_bytes() == 2 * size
+    assert mgr.dropped_unpersisted == 0
+    assert all(t != "MainThread" for _, t in calls), calls
+    gate.set()
+    disk.flush()
+    assert disk.handoff_outstanding_bytes() == 0
+    for tokens, key in ((first_tokens, first), (second_tokens, second)):
+        assert key in disk._exact_index
+        got_tokens, _extra, got = disk.load_exact_cache(key, prefix_len=len(tokens))
+        assert got_tokens == tokens
+    mgr.close()
 
 
 def test_entry_that_fits_is_queued_not_handed(tmp_path, gated_writer):
@@ -293,6 +374,7 @@ def test_entry_that_fits_is_queued_not_handed(tmp_path, gated_writer):
     mid = _key(mid_tokens)
     mgr._spill(mid, _Held(mid_tokens, 0, _cache(3200)))
     assert disk.handoff_outstanding_bytes() == 0  # no handoff: it fit the queue
+    assert mgr.dropped_unpersisted == 0  # regression guard: enqueue never drops
     gate.set()
     disk.flush()
     assert mid in disk._exact_index
