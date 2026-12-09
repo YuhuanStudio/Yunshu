@@ -1,12 +1,14 @@
 """RSI-T3 item 0: an evicted entry that does not fit the write-behind queue is handed to the
 SSD writer instead of written inline by the evicting (request) thread.
 
-Production shape (12-09, 303 "[make room X ms, of it evicted entries written inline Y ms]"
+Production shape (12-09, 378 "[make room X ms, of it evicted entries written inline Y ms]"
 events): deep-context checkpoints are several GiB, the queue bound is 1 GiB, so an evicted
 checkpoint that the queue cannot take was written inline before its store's reply ended
 (1.1-5.8 s). The handoff queues it under a thread-local bound raise covering pending+size,
-ONE outstanding at a time (lane busy -> inline fallback, the old behavior), and make-room
-subtracts the outstanding bytes from the headroom so the RAM bound is not exceeded.
+while outstanding + size stays within a tier-derived bound (a quarter of the memory tier --
+production burst: two agents' giants evicted back to back; a lane of ONE wrote the second
+inline, 3.1-8.7 s). Beyond the bound the inline fallback stays, and make-room subtracts the
+outstanding bytes from the headroom so the RAM bound is not exceeded.
 """
 
 from __future__ import annotations
@@ -120,26 +122,74 @@ def test_oversized_spill_is_handed_to_the_writer(tmp_path, gated_writer):
     mgr.close()
 
 
-def test_lane_busy_spill_falls_back_inline(tmp_path, gated_writer):
+def test_second_spill_within_bound_also_hands_off(tmp_path, gated_writer):
+    """The production burst: two agents' giants evicted back to back, the writer still behind
+    on the first -- the second is handed off too while outstanding + size fits the bound."""
     gate, calls = gated_writer
-    mgr, disk = _manager(tmp_path, "lanebusy")
+    mgr, disk = _manager(tmp_path, "twobound")  # tier 1 GiB -> bound 256 MiB
     small = _key(_tokens(32))
     assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
-    time.sleep(0.2)  # writer gated on the small item: lane semantics need pending > 0
+    time.sleep(0.2)  # writer gated on the small item: the queue is busy, pending > 0
 
+    from mlx_vlm.apc import _cache_nbytes
+
+    first_cache, second_cache = _big(), _big(4095)
     first, second = _key(_tokens(4096)), _key(_tokens(4095))
-    mgr._spill(first, _Held(_tokens(4096), 0, _big()))
-    assert disk.handoff_outstanding_bytes() > 0  # lane occupied
+    size1 = _cache_nbytes(first_cache)
+    mgr._spill(first, _Held(_tokens(4096), 0, first_cache))
+    assert disk.handoff_outstanding_bytes() == size1
+    calls.clear()
+    mgr._spill(second, _Held(_tokens(4095), 0, second_cache))
+    # 16 + 16 MiB <= the 256 MiB bound: handed off, NOT inline
+    assert disk.handoff_outstanding_bytes() == size1 + _cache_nbytes(second_cache)
+    assert all(t != "MainThread" for _, t in calls), calls
+    gate.set()
+    disk.flush()
+    assert disk.handoff_outstanding_bytes() == 0
+    for tokens, key in (( _tokens(4096), first), (_tokens(4095), second)):
+        assert key in disk._exact_index
+        got_tokens, _extra, got = disk.load_exact_cache(key, prefix_len=len(tokens))
+        assert got_tokens == tokens
+    mgr.close()
+
+
+def test_spill_beyond_bound_falls_back_inline(tmp_path, gated_writer, monkeypatch):
+    """Beyond the bound the inline write stays (the old behavior, billed as before)."""
+    gate, calls = gated_writer
+    mgr, disk = _manager(tmp_path, "overbound")
+    small = _key(_tokens(32))
+    assert disk.write_now(small, _tokens(32), 0, _cache(32), synchronous=False)
+    time.sleep(0.2)
+
+    from mlx_vlm.apc import _cache_nbytes
+
+    first_cache = _big()
+    size1 = _cache_nbytes(first_cache)
+    monkeypatch.setattr(mgr, "_handoff_bound_bytes", lambda: size1)
+    first, second = _key(_tokens(4096)), _key(_tokens(4095))
+    mgr._spill(first, _Held(_tokens(4096), 0, first_cache))
+    assert disk.handoff_outstanding_bytes() == size1  # 0 + size1 <= bound: handed off
 
     calls.clear()
     mgr._spill(second, _Held(_tokens(4095), 0, _big(4095)))
-    # the second spill wrote INLINE on the calling thread (the old behavior, kept as the
-    # fallback): its write ran on the main thread while the writer was still gated
+    # the bound is reached: the second spill wrote INLINE on the calling thread
     assert any(t == "MainThread" for _, t in calls), calls
-    assert disk.handoff_outstanding_bytes() > 0  # only the first handoff is outstanding
+    assert disk.handoff_outstanding_bytes() == size1  # unchanged: the inline write marks nothing
     gate.set()
     disk.flush()
     mgr.close()
+
+
+def test_handoff_bound_is_a_quarter_of_the_tier(tmp_path):
+    disk = SpillDiskStore(tmp_path, namespace="bound", num_workers=1, max_bytes=1 << 30)
+    mgr = YunshuAPCManager(
+        num_blocks=64,
+        block_size=BLOCK,
+        disk=disk,
+        overrides={"memory_max_gb": 4},
+    )
+    assert mgr._handoff_bound_bytes() == (4 << 30) // 4
+    disk.close()
 
 
 def test_entry_that_fits_is_queued_not_handed(tmp_path, gated_writer):

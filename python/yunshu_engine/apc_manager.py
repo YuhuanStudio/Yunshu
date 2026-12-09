@@ -2458,6 +2458,28 @@ class YunshuAPCManager(APCManager):
             mx.clear_cache()
         return freed
 
+    def _handoff_bound_bytes(self) -> int:
+        """The RAM bound on outstanding eviction handoffs: a quarter of the memory tier.
+
+        The writer holds an evicted entry's arrays until it finishes writing them -- exactly as
+        long as the inline write would have held them -- and ``_memory_headroom`` subtracts the
+        outstanding bytes, so make-room stays honest at any bound. The bound caps how much
+        writer-held RAM a burst can pile up while the single writer thread is behind. Production
+        (12-09, two agents): a lane of ONE handed off the first multi-GiB giant and wrote the
+        second's eviction INLINE (3.1-8.7 s per store); a quarter of the tier covers concurrent
+        giants (2 x ~1.4 GiB at the 333K production size) with room to spare and caps the held
+        RAM at 25% of the tier. A single entry larger than the bound still falls back to the
+        inline write (the old behavior, billed as before) -- it exceeds the quarter-tier limit
+        on its own.
+
+        The rejected alternative (wait for the in-flight handoff when the lane is busy, iff the
+        wait is shorter than the inline write) cannot meet the no-store-over-200 ms target:
+        waiting IS blocking, and the remaining write of a multi-GiB giant is seconds, so the
+        wait only helps when it is already under the target -- which the bound hands off
+        without waiting. Measured, not assumed: the byte bound's A/B is in rsi/READY-T3-0.md.
+        """
+        return max(0, int(self.memory_max_bytes)) // 4
+
     def _spill(self, key, entry) -> None:
         disk = self.disk
         if not isinstance(disk, SpillDiskStore):
@@ -2467,16 +2489,18 @@ class YunshuAPCManager(APCManager):
             # the store that evicted it, so it is counted and shown in that store's log line.
             # An entry that does not FIT the queue (the multi-GiB deep-context case: the bound is
             # 1 GiB and the queue is not empty, so the drain's alone-pass cannot take it) is handed
-            # to the writer instead of written inline -- one handoff outstanding at a time, the
-            # bound raised for this thread only to cover pending+size; a lane-busy spill keeps the
-            # inline write (and its billing). The mark is cleared by _finish_write either way.
+            # to the writer instead of written inline -- allowed while outstanding + size stays
+            # within the tier-derived bound (_handoff_bound_bytes), the queue bound raised for this
+            # thread only to cover pending+size; a spill beyond the bound keeps the inline write
+            # (and its billing). The mark is cleared by _finish_write either way.
             t0 = time.perf_counter()
             try:
                 from mlx_vlm.apc import _cache_nbytes
 
                 size = _cache_nbytes(entry.prompt_cache)
                 room = int(disk.queue_max_bytes) - int(disk.pending_bytes)
-                if size > room and disk.handoff_outstanding_bytes() == 0:
+                bound = self._handoff_bound_bytes()
+                if size > room and disk.handoff_outstanding_bytes() + size <= bound:
                     with disk.alone_in_queue(int(disk.pending_bytes) + size):
                         disk._mark_handoff(key, size)
                         disk.write_now(
