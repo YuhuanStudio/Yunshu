@@ -309,3 +309,20 @@ def test_a_request_with_a_checkpoint_policy_stores_the_fork_points_too(fraction)
     hit = lookup(_coordinator(manager), edited)
     assert hit is not None, f"an edit at {edit} restored nothing: stored {lengths}"
     assert hit["prefix_len"] == max(p for p in lengths if p <= edit), (edit, lengths)
+
+
+def test_a_fork_point_store_through_the_coordinator_publishes_no_policy_ttl():
+    """Production 12-12 04:53: a fork point stored through ``store_checkpoint`` under a served request's policy raised
+    StopIteration in ``_publish_checkpoint_policy`` (the fork length is not one of the policy's breakpoints), so every
+    such store failed. A fork point has no client TTL; the publish skips it and the breakpoints still publish."""
+    manager = _mgr(prefill_stride=2048, prefill_alignment=64)
+    ids = list(range(N))
+    c = _coordinator(manager)
+    policy = {"points": [(896, 0), (57344, 0), (58624, 0)], "written": 0}
+    c.set_request(ids, policy)
+    lengths = c.checkpoint_lengths(ids, set())
+    forks = [n for n in lengths if manager.is_fork_point(ids[:n])]
+    assert forks
+    for n in sorted(lengths):
+        c._publish_checkpoint_policy(tuple(ids[:n]), 7, policy, None)
+    assert policy["written"] == 58624

@@ -2102,8 +2102,17 @@ class _Coordinator(APCCoordinator):
         if policy is None:
             return
         duration = next(
-            ttl for n, ttl in policy.get("writes", policy["points"]) if n == len(tokens)
+            (
+                ttl
+                for n, ttl in policy.get("writes", policy["points"])
+                if n == len(tokens)
+            ),
+            None,
         )
+        if duration is None:
+            # an interior fork point rides along with the policy's lengths but is not one of its breakpoints: it has no
+            # client TTL to protect and is not the prompt-end tail (StopIteration here failed every such store, 12-12 04:53)
+            return
         self.manager.protect_boundary(tokens, extra_hash, duration)
         key = _sequence_hash(tokens, extra_hash, self.manager.block_size)
         self.manager._span_plans[key] = signature
@@ -4438,6 +4447,9 @@ class YunshuAPCManager(APCManager):
                     entry.extra_hash == extra_hash
                     and len(ids) > n
                     and (best is None or len(ids) > len(best.token_ids))
+                    # cheap probes first: a full compare slices n ids (450K on a long agent turn) per entry
+                    and int(ids[n - 1]) == tokens[-1]
+                    and int(ids[n // 2]) == tokens[n // 2]
                     and tuple(ids[:n]) == tokens
                 ):
                     best = entry
