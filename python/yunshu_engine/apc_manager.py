@@ -48,6 +48,7 @@ from mlx_vlm.apc import APCManager, DiskBlockStore
 from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
+from . import apc_chunks
 from . import engagement as _engagement
 from . import hit_stages
 from .exceptions import NonFiniteStateError
@@ -162,6 +163,11 @@ def _install_exact_disk_reader() -> contextvars.ContextVar[tuple | None]:
 
 
 _EXACT_DISK_ARRAYS = _install_exact_disk_reader()
+# Set while a chunked checkpoint (apc_chunks) is restored: (path, parsed header with the full-length entries). The upstream
+# decoder then sees each per-token array at its full length, and the reader above serves the concatenated chunks + tail.
+_LOGICAL_HEADER: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
+    "yunshu_apc_logical_header", default=None
+)
 
 
 def _restore_kv(c, min_capacity_tokens, targets):
@@ -421,6 +427,9 @@ class SpillDiskStore(DiskBlockStore):
     # free-space reserve, pause after a failed write. None keeps upstream's per-namespace cap.
     budget = None
     _disk_bytes: int  # kept by the write and evict paths
+    # apc_chunks.ChunkRefs once enable_chunks() ran: checkpoints of at least two chunk ranges keep their full per-token
+    # ranges in shared, content-addressed chunk files (None: every checkpoint is one file, as upstream writes it)
+    _chunks: Any = None
 
     @property
     def queue_max_bytes(self) -> int:
@@ -495,6 +504,9 @@ class SpillDiskStore(DiskBlockStore):
 
     def _evict_path(self, path) -> bool:
         """Drop one of this namespace's files on the budget's behalf (index and all)."""
+        refs = self._chunks
+        if refs is not None and apc_chunks.is_chunk(path):
+            return self._evict_chunk(path, refs)
         if path in self._in_flight_paths():
             return False
         try:
@@ -508,6 +520,8 @@ class SpillDiskStore(DiskBlockStore):
         path.unlink(missing_ok=True)
         self._disk_bytes = max(0, self._disk_bytes - size)
         self.evictions += 1
+        if refs is not None:
+            self._delete_chunks(refs.drop(path))
         from .cache_observation import disk_event
 
         for key in removed:
@@ -633,6 +647,252 @@ class SpillDiskStore(DiskBlockStore):
             self._tok_cache().pop(cache_hash, None)
         return ok
 
+    # --- Shared chunks (apc_chunks) ---
+
+    def enable_chunks(self) -> None:
+        """Store long checkpoints in shared chunks from now on. The references are rebuilt from the checkpoint files on
+        disk; a checkpoint whose chunk is gone is dropped, and a chunk no checkpoint references is deleted."""
+        refs = apc_chunks.ChunkRefs()
+        with self._index_lock:
+            paths = set(self._exact_index.values())
+        broken = []
+        for path in paths:
+            info = apc_chunks.read_info(_upstream_apc._read_safetensors_metadata(path) or {})
+            if info is None:
+                continue
+            if all(apc_chunks.chunk_path(self.dir, c).exists() for c in info["ids"]):
+                refs.set(path, info["ids"])
+            else:
+                broken.append(path)
+        self._chunks = refs
+        for path in broken:
+            self.quarantine(path, "a shared chunk is missing")
+        orphans = 0
+        for p in self.dir.glob(f"{apc_chunks.PREFIX}*{apc_chunks.SUFFIX}"):
+            if not refs.referenced(p.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]):
+                p.unlink(missing_ok=True)
+                if self.budget is not None:
+                    self.budget.forget(p)
+                orphans += 1
+        logger.info(
+            "APC disk: shared chunks on (%d chunk(s) referenced by %d checkpoint(s); %d orphan(s) removed, %d broken checkpoint(s))",
+            len(refs.counts),
+            len(refs.by_file),
+            orphans,
+            len(broken),
+        )
+
+    def _delete_chunks(self, ids) -> None:
+        """Delete chunks that lost their last reference, unless a write in progress has just claimed one (under the
+        lock, so a write that found the file before this check keeps it)."""
+        refs = self._chunks
+        if refs is None or not ids:
+            return
+        with refs.lock:
+            for cid in ids:
+                if refs.counts.get(cid, 0) > 0 or refs.pending.get(cid, 0) > 0:
+                    continue
+                p = apc_chunks.chunk_path(self.dir, cid)
+                p.unlink(missing_ok=True)
+                if self.budget is not None:
+                    self.budget.forget(p)
+
+    def _evict_chunk(self, path, refs) -> bool:
+        """The budget picked a chunk (least recently used): the checkpoints that need it go with it."""
+        cid = path.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
+        with refs.lock:
+            if refs.pending.get(cid, 0) > 0:
+                return False
+            files = refs.files_of(cid)
+            if any(f in refs.writing for f in files):
+                return False
+        busy = self._in_flight_paths()
+        if any(f in busy for f in files):
+            return False
+        for f in files:
+            if not self._evict_path(f):
+                return False
+            if self.budget is not None:
+                self.budget.forget(f)
+        self._delete_chunks([cid])
+        return True
+
+    def _write_exact_cache_snapshot(self, path, snapshot):
+        refs = self._chunks
+        if refs is not None and len(snapshot.token_ids) >= 2 * apc_chunks.CHUNK_TOKENS:
+            written = self._write_chunked(path, snapshot, refs)
+            if written is not None:
+                return written
+        return super()._write_exact_cache_snapshot(path, snapshot)
+
+    def _write_chunked(self, path, snapshot, refs):
+        """Upstream's exact-cache snapshot (same metadata and arrays), written as shared chunks + this file; None when
+        the checkpoint has no per-token arrays, a dtype or a strided buffer the chunk files cannot hold, or a prefix
+        that trims (its reader seeks file offsets)."""
+        import mlx.core as mx
+
+        if not self._ensure_dir():
+            raise OSError(f"APC disk cache directory unavailable: {self.dir}")
+        t0 = time.perf_counter()
+        n = len(snapshot.token_ids)
+        if _upstream_apc._dense_checkpoint_trimmable(snapshot.prompt_cache, n):
+            return None
+        metadata: dict[str, str] = {
+            "layout": "exact_cache_v1",
+            "cache_hash": str(int(snapshot.cache_hash)),
+            "extra_hash": str(int(snapshot.extra_hash)),
+            "token_ids": ",".join(str(int(t)) for t in snapshot.token_ids),
+            "num_entries": str(len(snapshot.prompt_cache)),
+            "prefix_trimmable": "0",
+            "store_id": self._exact_id_for(snapshot.cache_hash),
+        }
+        arrays: dict[str, Any] = {}
+        for i, c in enumerate(snapshot.prompt_cache):
+            if not self._snapshot_exact_cache_entry(c, f"c{i}", arrays, metadata):
+                raise ValueError(f"unsupported exact-cache entry at index {i}")
+        empty = _upstream_apc._extract_empty_tensor_specs(arrays)
+        if empty:
+            metadata[_upstream_apc._EMPTY_TENSORS_METADATA] = json.dumps(
+                empty, separators=(",", ":"), sort_keys=True
+            )
+        axes = apc_chunks.seq_axes(arrays, n)
+        if not axes:
+            return None
+        # what mx.save_safetensors evaluates; the arrays are detached (detach_for_writer): no graph runs on this thread
+        mx.eval(list(arrays.values()))
+        # a cache with spare capacity serializes keys[..., :offset, :], a strided view: its ranges are copied one at a
+        # time (rows_of), never the whole array at once
+        views, dtypes = {}, {}
+        for name, a in arrays.items():
+            dtype = apc_chunks.st_dtype(a)
+            if dtype is None:
+                return None
+            views[name], dtypes[name] = apc_chunks.byte_view(a), dtype
+
+        def rows_of(name, ax, start, stop):
+            view = views[name]
+            if view is not None:
+                return apc_chunks.rows(view, ax, start, stop)
+            idx = [slice(None)] * arrays[name].ndim
+            idx[ax] = slice(start, stop)
+            # a new op on the CPU stream: nothing of the generating thread's GPU graph runs here
+            part = mx.contiguous(arrays[name][tuple(idx)], stream=mx.cpu)
+            mx.eval(part)
+            out = apc_chunks.byte_view(part)
+            if out is None:
+                raise ValueError(f"{name}: no contiguous buffer")
+            return out
+        S = apc_chunks.CHUNK_TOKENS
+        full = apc_chunks.full_chunks(n)
+        ids: list[str] = []
+        new_bytes = 0
+        freed: list[str] = []
+        with refs.lock:
+            refs.writing.add(path)
+        try:
+            for k in range(full):
+                part = {}
+                for name, ax in axes.items():
+                    shape = [int(d) for d in arrays[name].shape]
+                    shape[ax] = S
+                    part[name] = (dtypes[name], shape, rows_of(name, ax, k * S, (k + 1) * S))
+                cid = apc_chunks.chunk_id(part)
+                with refs.lock:
+                    refs.pending[cid] += 1
+                ids.append(cid)
+                cpath = apc_chunks.chunk_path(self.dir, cid)
+                size = None
+                if cpath.exists():
+                    with contextlib.suppress(OSError):
+                        os.utime(cpath, None)
+                else:
+                    size = apc_chunks.write_safetensors(cpath, part)
+                    new_bytes += size
+                if self.budget is not None:
+                    self.budget.note_written(cpath, size)
+            main = {}
+            for name, a in arrays.items():
+                shape = [int(d) for d in a.shape]
+                if name in axes:
+                    ax = axes[name]
+                    data = rows_of(name, ax, full * S, n)
+                    shape[ax] = n - full * S
+                elif views[name] is not None:
+                    data = views[name]
+                else:
+                    data = rows_of(name, 0, 0, int(a.shape[0])) if a.ndim else None
+                    if data is None:
+                        raise ValueError(f"{name}: strided scalar")
+                main[name] = (dtypes[name], shape, data)
+            metadata[apc_chunks.META_KEY] = json.dumps(
+                {"S": S, "n": n, "axes": axes, "ids": ids}, separators=(",", ":")
+            )
+            size = apc_chunks.write_safetensors(path, main, metadata)
+            new_bytes += size
+            freed = refs.set(path, ids)
+        finally:
+            with refs.lock:
+                refs.writing.discard(path)
+                for cid in ids:
+                    refs.pending[cid] -= 1
+                    if refs.pending[cid] <= 0:
+                        del refs.pending[cid]
+        self._delete_chunks(freed)
+        self._disk_bytes += size
+        with self._index_lock:
+            self._exact_index[int(snapshot.cache_hash)] = path
+        self._maybe_evict()
+        logger.info(
+            "APC disk: %d-token checkpoint as %d shared chunk(s) + a %d-token tail, %.0f MiB written in %.0f ms",
+            n,
+            len(ids),
+            n - full * S,
+            new_bytes / (1 << 20),
+            (time.perf_counter() - t0) * 1000,
+        )
+        return [int(snapshot.cache_hash)]
+
+    def _open_shard_header(self, shard_path):
+        scope = _LOGICAL_HEADER.get()
+        if scope is not None and scope[0] == str(shard_path):
+            return scope[1]
+        return super()._open_shard_header(shard_path)
+
+    def _chunked_arrays(self, path, entries, arrays, info):
+        """The full-length per-token arrays of a chunked checkpoint (chunks + tail, concatenated and evaluated one array
+        at a time) and the header entries that describe them; None when a chunk is missing or does not match."""
+        import mlx.core as mx
+
+        parts = []
+        for cid in info["ids"]:
+            cpath = apc_chunks.chunk_path(self.dir, cid)
+            if not cpath.exists():
+                self.quarantine(path, f"shared chunk {cid[:12]} missing")
+                return None
+            parts.append(mx.load(str(cpath), format="safetensors"))
+            with contextlib.suppress(OSError):
+                os.utime(cpath, None)
+            if self.budget is not None:
+                self.budget.note_written(cpath)
+        logical = dict(entries)
+        virtual = max((int(e["data_offsets"][1]) for e in entries.values()), default=0)
+        for name, ax in info["axes"].items():
+            entry, tail = entries.get(name), arrays.get(name)
+            if entry is None or tail is None or any(name not in p for p in parts):
+                return None
+            full = mx.concatenate([p[name] for p in parts] + [tail], axis=ax)
+            mx.eval(full)
+            if int(full.shape[ax]) != info["n"]:
+                return None
+            shape = [int(d) for d in entry["shape"]]
+            shape[ax] = info["n"]
+            nbytes = full.nbytes
+            # offsets past the file's own data: the bounds check sees a consistent span, and no reader seeks there
+            logical[name] = dict(entry, shape=shape, data_offsets=[virtual, virtual + nbytes])
+            virtual += nbytes
+            arrays[name] = full
+        return logical
+
     def _write_payload_impl(self, shard_id, block_hashes, payload) -> bool:
         budget = self.budget
         if budget is None:
@@ -695,6 +955,11 @@ class SpillDiskStore(DiskBlockStore):
                 self._disk_bytes = max(0, self._disk_bytes - size)
             except OSError:
                 pass
+            refs = self._chunks
+            if refs is not None:
+                self._delete_chunks(refs.drop(path))
+                if self.budget is not None:
+                    self.budget.forget(path)
 
     def _file_complete(self, path) -> bool:
         """The file's tensor payload is all there (a torn write or truncation is not)."""
@@ -870,6 +1135,12 @@ class SpillDiskStore(DiskBlockStore):
             return None
         # format: a decompressed tier file (apc_storage) has no .safetensors suffix
         arrays = cast("dict[str, Any]", mx.load(str(path), format="safetensors"))
+        info = apc_chunks.read_info(metadata)
+        if info is not None:
+            logical = self._chunked_arrays(path, entries, arrays, info)
+            if logical is None:
+                return None
+            entries = logical
         mapped = {}
         for name, entry in entries.items():
             array = arrays.get(name)
@@ -881,9 +1152,16 @@ class SpillDiskStore(DiskBlockStore):
             key = (tuple(entry["data_offsets"]), tuple(entry["shape"]), entry["dtype"])
             mapped[key] = array
         token = _EXACT_DISK_ARRAYS.set((str(path), data_start, mapped))
+        header = (
+            _LOGICAL_HEADER.set((str(path), (entries, metadata, data_start)))
+            if info is not None
+            else None
+        )
         try:
             return super()._load_exact_cache_file(path, **kwargs)
         finally:
+            if header is not None:
+                _LOGICAL_HEADER.reset(header)
             _EXACT_DISK_ARRAYS.reset(token)
 
     def load_exact_cache(self, cache_hash, **kwargs):

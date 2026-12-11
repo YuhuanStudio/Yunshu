@@ -1464,6 +1464,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 label="APC disk",
             )
             disk.attach_budget(budget)
+            if not lower_specs and settings.get_bool("YUNSHU_APC_DISK_CHUNKS"):
+                disk.enable_chunks()
             disk_budget.write_marker(
                 disk.dir,
                 str(self._model_path),

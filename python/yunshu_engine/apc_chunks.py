@@ -1,0 +1,202 @@
+"""Content-addressed chunks for the SSD tier's exact checkpoints.
+
+A checkpoint of a long hybrid-model conversation is almost all attention K/V and indexer keys, arrays with one
+axis per token (Qwen4 at 536K tokens: 13.9 GB, of which 0.06 GB is recurrent state). Each turn of that
+conversation stored the whole of it again, although the previous turn's file already held all but the last few
+thousand rows: production 12-11 wrote 13.9 GB per turn (4-11 s of writer time), and a 48 GiB tier held three
+turns of one conversation, so a second conversation pushed the first one's only useful copy out (four
+250-310 s cold re-prefills of a 450-515K-token agent in two hours).
+
+A checkpoint file now keeps its small arrays and the last ``< CHUNK_TOKENS`` rows of every per-token array. The
+full ``CHUNK_TOKENS``-row ranges before that go to chunk files named by the xxh3-128 hash of their bytes (with
+each array's name, dtype and shape), so a range already on disk is referenced instead of written. Two
+checkpoints share a chunk only when the bytes are identical, never because the tokens are: a range recomputed
+cold (Qwen4's prefill is not split-invariant) is a different chunk. A restore concatenates the same bytes back,
+so a hit is the checkpoint that was stored, bit for bit.
+
+Pure numpy and file I/O: the writer thread never runs an MLX op.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import struct
+import threading
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+CHUNK_TOKENS = 16384
+SUFFIX = ".apcchunk"
+META_KEY = "yunshu_chunks"
+PREFIX = "chunk_"
+
+_ST_DTYPE = {
+    "bfloat16": "BF16",
+    "float16": "F16",
+    "float32": "F32",
+    "float64": "F64",
+    "int8": "I8",
+    "int16": "I16",
+    "int32": "I32",
+    "int64": "I64",
+    "uint8": "U8",
+    "uint16": "U16",
+    "uint32": "U32",
+    "uint64": "U64",
+    "bool": "BOOL",
+}
+
+
+def st_dtype(array: Any) -> str | None:
+    """The safetensors dtype string of an MLX array, or None for one it cannot hold."""
+    return _ST_DTYPE.get(str(array.dtype).rsplit(".", 1)[-1])
+
+
+def byte_view(array: Any) -> np.ndarray | None:
+    """An evaluated, C-contiguous MLX array as uint8 of shape ``(*shape, itemsize)``, without a copy; None when the
+    buffer is strided (the caller then writes the checkpoint whole)."""
+    try:
+        mv = memoryview(array)
+    except (TypeError, ValueError, RuntimeError):
+        return None
+    if not mv.c_contiguous:
+        return None
+    item = mv.itemsize
+    flat = np.frombuffer(mv.cast("B"), dtype=np.uint8)
+    return flat.reshape(*tuple(int(d) for d in array.shape), item)
+
+
+def seq_axes(arrays: dict[str, Any], n_tokens: int) -> dict[str, int]:
+    """Arrays with exactly one axis of ``n_tokens`` entries: the per-token rows a chunk splits."""
+    out = {}
+    for name, a in arrays.items():
+        axes = [i for i, d in enumerate(a.shape) if int(d) == n_tokens]
+        if len(axes) == 1:
+            out[name] = axes[0]
+    return out
+
+
+def full_chunks(n_tokens: int) -> int:
+    """Full chunk ranges of a checkpoint; the tail (1..CHUNK_TOKENS rows) stays in the checkpoint's own file."""
+    return max(0, (n_tokens - 1) // CHUNK_TOKENS)
+
+
+def rows(view: np.ndarray, axis: int, start: int, stop: int) -> np.ndarray:
+    idx: list[Any] = [slice(None)] * view.ndim
+    idx[axis] = slice(start, stop)
+    return np.ascontiguousarray(view[tuple(idx)])
+
+
+def chunk_id(tensors: dict[str, tuple[str, list[int], np.ndarray]]) -> str:
+    import xxhash
+
+    h = xxhash.xxh3_128()
+    for name in sorted(tensors):
+        dtype, shape, data = tensors[name]
+        h.update(json.dumps([name, dtype, shape]).encode())
+        h.update(memoryview(data).cast("B"))
+    return h.hexdigest()
+
+
+def chunk_path(directory: Path, cid: str) -> Path:
+    return directory / f"{PREFIX}{cid}{SUFFIX}"
+
+
+def is_chunk(path: Path) -> bool:
+    return path.name.startswith(PREFIX) and path.name.endswith(SUFFIX)
+
+
+def write_safetensors(
+    path: Path,
+    tensors: dict[str, tuple[str, list[int], np.ndarray]],
+    metadata: dict[str, str] | None = None,
+) -> int:
+    """Write ``{name: (dtype, shape, contiguous bytes)}`` as a safetensors file (temp + rename, fsynced); returns its
+    size. ``mx.load`` reads it back bit for bit."""
+    header: dict[str, Any] = {}
+    offset = 0
+    order = sorted(tensors)
+    for name in order:
+        dtype, shape, data = tensors[name]
+        header[name] = {
+            "dtype": dtype,
+            "shape": list(shape),
+            "data_offsets": [offset, offset + data.nbytes],
+        }
+        offset += data.nbytes
+    if metadata:
+        header["__metadata__"] = metadata
+    raw = json.dumps(header, separators=(",", ":")).encode()
+    raw += b" " * (-len(raw) % 8)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(struct.pack("<Q", len(raw)))
+            f.write(raw)
+            for name in order:
+                f.write(memoryview(tensors[name][2]).cast("B"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return 8 + len(raw) + offset
+
+
+def read_info(metadata: dict) -> dict | None:
+    raw = metadata.get(META_KEY)
+    if not raw:
+        return None
+    try:
+        info = json.loads(raw)
+        info["axes"] = {str(k): int(v) for k, v in info["axes"].items()}
+        info["ids"] = [str(c) for c in info["ids"]]
+        info["n"] = int(info["n"])
+        return info
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+class ChunkRefs:
+    """Which checkpoint file references which chunks; a chunk with no reference is deleted."""
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.by_file: dict[Path, list[str]] = {}
+        self.counts: Counter[str] = Counter()
+        self.writing: set[Path] = set()
+        # chunks a write in progress has found or written but not yet referenced: never deleted
+        self.pending: Counter[str] = Counter()
+
+    def set(self, path: Path, ids: list[str]) -> list[str]:
+        """Point ``path`` at ``ids``; returns the chunks that lost their last reference."""
+        with self.lock:
+            old = self.by_file.get(path, [])
+            self.by_file[path] = list(ids)
+            self.counts.update(ids)
+            return self._release(old)
+
+    def drop(self, path: Path) -> list[str]:
+        with self.lock:
+            return self._release(self.by_file.pop(path, []))
+
+    def _release(self, ids: list[str]) -> list[str]:
+        freed = []
+        for cid in ids:
+            self.counts[cid] -= 1
+            if self.counts[cid] <= 0:
+                del self.counts[cid]
+                freed.append(cid)
+        return freed
+
+    def files_of(self, cid: str) -> list[Path]:
+        with self.lock:
+            return [p for p, ids in self.by_file.items() if cid in ids]
+
+    def referenced(self, cid: str) -> bool:
+        with self.lock:
+            return self.counts.get(cid, 0) > 0

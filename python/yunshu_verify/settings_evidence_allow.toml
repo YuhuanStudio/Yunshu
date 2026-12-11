@@ -272,3 +272,7 @@ reason = "multi-model / loading option: asserted by the multi-model unit tests a
 name = "YUNSHU_YARN_FACTOR"
 reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
 
+
+[[allow]]
+name = "YUNSHU_APC_DISK_CHUNKS"
+reason = "APC SSD storage layout (lossless, byte-identical restore by construction and unit test): judged by tests/unit/test_apc_chunks.py and the production SSD bytes / write time per turn, no standing cell"

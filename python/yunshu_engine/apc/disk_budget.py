@@ -42,8 +42,10 @@ SUFFIX = ".safetensors"
 SUFFIXES = (
     SUFFIX,
     ".yscx",
-)  # raw checkpoint files, and the zstd containers of lower storage tiers
+    ".apcchunk",
+)  # raw checkpoint files, the zstd containers of lower storage tiers, and shared checkpoint chunks (apc_chunks)
 MARKER = "namespace.json"
+_TMP_DIGITS = re.compile(r"\.tmp\d+$")
 ROOT_NS = "."  # files that sit directly under a bucket of the root (no model namespace)
 _BUCKET = re.compile(r"^[0-9a-f]$|^hybrid_snapshots$")
 # Anything a namespace directory may legitimately hold; a directory with other files is
@@ -72,7 +74,9 @@ def reserve_bytes(path: Path, pct: float, min_bytes: int) -> int:
 
 
 def is_tmp(name: str) -> bool:
-    return name.endswith(".tmp") or ".tmp." in name
+    # MLX's own temp names end in ".tmp<digits>" (``x.safetensors.tmp3684687641``): 24 GB of them from killed writers
+    # sat in production's cache on 12-11, never swept
+    return name.endswith(".tmp") or ".tmp." in name or _TMP_DIGITS.search(name) is not None
 
 
 def is_enospc(exc: BaseException) -> bool:
@@ -301,6 +305,11 @@ class DiskBudget:
     def _scan(self, force: bool = False) -> list[_Entry]:
         with self._lock:
             return list(self._ensure(force).values())
+
+    def forget(self, path: Path) -> None:
+        """A file a store removed by itself (a checkpoint that went with its chunk, a chunk nothing references)."""
+        with self._lock:
+            self._forget(path)
 
     def _forget(self, path: Path) -> None:
         e = self._entries.pop(path, None) if self._entries is not None else None
