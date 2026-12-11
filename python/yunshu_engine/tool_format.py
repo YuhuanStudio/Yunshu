@@ -297,6 +297,16 @@ def _known_tools(tools: Any) -> set[str]:
     }
 
 
+def _required_params(tools: Any, name: str) -> list[str]:
+    """The ``required`` parameter names the request's tool ``name`` declares."""
+    for t in tools or []:
+        fn = t.get("function") if isinstance(t, dict) else None
+        if isinstance(fn, dict) and fn.get("name") == name:
+            req = (fn.get("parameters") or {}).get("required")
+            return list(req) if isinstance(req, list) else []
+    return []
+
+
 def _parse_loose_tag(body: str, tools: Any) -> list[Call]:
     """``<Read><parameter=file_path": /x"}`` or ``<parameter=Edit><parameter=...``:
     a tool-named tag with garbled parameter syntax. Read only when the tag names
@@ -332,6 +342,10 @@ def _parse_split_json(body: str, tools: Any) -> list[Call]:
             args, _ = json.JSONDecoder().raw_decode(body, a.end())
         except ValueError:
             return []
+    elif _required_params(tools, n.group("name")):
+        # No arguments at all (a span cut off after the name) for a tool that cannot run without
+        # them: that is truncated markup, never a call with empty arguments.
+        return []
     return [_call(n.group("name"), args)]
 
 
