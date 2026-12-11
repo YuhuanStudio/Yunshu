@@ -174,6 +174,9 @@ _LOGICAL_HEADER: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
 # Here the reserve runs one entry at a time, so the peak is the checkpoint once plus one entry, and after the load only
 # the growth past the loaded bytes is new. Production 12-11: every 660-690K-token Qwen4 turn failed the second check
 # (35.6 GiB asked with 26 free, the checkpoint already loaded) and re-prefilled cold, 400-490 s each.
+# A lookup at least this long waits for pending SSD handoffs before it runs (YunshuAPCManager._lookup_exact_cache): below
+# it a cold prefill is cheaper than a writer wait that holds the MLX thread.
+HANDOFF_WAIT_MIN_TOKENS = 32768
 _DISK_RESTORE: contextvars.ContextVar[list | None] = contextvars.ContextVar(
     "yunshu_apc_disk_restore", default=None
 )
@@ -4528,6 +4531,25 @@ class YunshuAPCManager(APCManager):
         stat_fields = ("hits", "exact_hits", "disk_hits", "matched_tokens")
         stats_before = [getattr(self.stats, f, 0) for f in stat_fields]
         skips_before = self.stats.memory_skips
+        disk = self.disk
+        if (
+            isinstance(disk, SpillDiskStore)
+            and len(token_ids) >= HANDOFF_WAIT_MIN_TOKENS
+            and disk.handoff_outstanding_bytes() > 0
+        ):
+            # A checkpoint handed to the SSD writer (evicted, or over the RAM budget) is in neither the RAM tier nor the
+            # SSD index until its file lands, and its bytes count against the headroom meanwhile. The next turn of the
+            # same conversation arrives in under a second (production 12-12 00:43:47: a 490K-token turn 0.6 s after
+            # its 488K checkpoint was handed off found only an older one, then skipped even that for memory and
+            # prefilled cold). Waiting for the writer costs seconds (shared chunks: only the new ranges are written);
+            # a cold prefill of a long prompt costs minutes.
+            t_wait = time.perf_counter()
+            disk.flush()
+            logger.info(
+                "APC: waited %.0f ms for %d-token lookup's pending SSD handoffs",
+                (time.perf_counter() - t_wait) * 1000,
+                len(token_ids),
+            )
         scope_token = _DISK_RESTORE.set([None])
         try:
             cache, n = super().lookup_exact_cache(token_ids, *args, **kwargs)

@@ -123,3 +123,33 @@ def test_an_eviction_handoff_of_a_checkpoint_already_on_disk_leaves_no_outstandi
     assert disk.write_now(key, tuple(TOKENS), 0, cache, False)
     disk.flush()
     assert disk.handoff_outstanding_bytes() == 0
+
+
+def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(tmp_path, monkeypatch):
+    """The next turn arrives while its checkpoint is still being written: the lookup waits for the writer."""
+    import time as _time
+
+    from mlx_vlm.apc import _cache_nbytes, _sequence_hash
+
+    import yunshu_engine.apc_manager as am
+
+    monkeypatch.setattr(am, "HANDOFF_WAIT_MIN_TOKENS", 1)
+    real = SpillDiskStore._write_payload_impl
+
+    def slow(self, *a, **k):
+        _time.sleep(0.5)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(SpillDiskStore, "_write_payload_impl", slow)
+    m = _mgr()
+    disk = SpillDiskStore(tmp_path, namespace="ns", num_workers=1)
+    m.disk = disk
+    cache = _cache(len(TOKENS))
+    key = _sequence_hash(tuple(TOKENS), 0, m.block_size)
+    disk._mark_handoff(key, int(_cache_nbytes(cache)))
+    assert disk.write_now(key, tuple(TOKENS), 0, cache, False)  # queued: the writer is still on it
+    m.memory_reserve_bytes = 0
+    m._prefill_reserve_bytes = 0
+    _, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
+    assert n == len(TOKENS)
+    assert disk.handoff_outstanding_bytes() == 0
