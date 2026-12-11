@@ -43,9 +43,53 @@ def test_reservation_preserves_prefix_and_subsequent_updates(factory):
 def test_other_cache_types_do_not_reserve():
     class Other:
         def prefix_cache_reserve(self, end):
-            raise AssertionError("only exact native KV cache is supported")
+            raise AssertionError("only the native KV cache and family-declared subclasses reserve")
 
     reserve_prompt_kv([Other()], 32768)
+
+
+def _qsa_cache_class():
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+
+    mod = qwen4_first_module("language")
+    assert mod is not None, "no Qwen4 language module installed"
+    return mod.QSAKVCache
+
+
+def test_qsa_kv_cache_cold_prefill_grows_once_not_per_span():
+    """SPEC-8 Part A: QSAKVCache is a family-declared type (the ``defer_cache_types`` hook), so a
+    cold prefill reserves the prompt end and the spans append in place: one reserve pad after the
+    first span, not one whole-buffer growth concatenate per span. Before the fix the unreserved
+    QSAKVCache grows on every span — the control arm (``base_grew``) proves the assertion has
+    teeth; the fixed arm must show ``grew == 1``."""
+    QSAKVCache = _qsa_cache_class()
+    mx.random.seed(2048)
+    end, span, steps = 8192, 2048, 4
+    cache, base = QSAKVCache(), QSAKVCache()
+    grew = base_grew = 0
+    prev_id = base_id = None
+    for step in range(steps):
+        k = mx.random.normal((1, 2, span, 256)).astype(mx.bfloat16)
+        v = mx.random.normal((1, 2, span, 256)).astype(mx.bfloat16)
+        expected = base.update_and_fetch(k, v)
+        b_id = id(base.keys)
+        if step and b_id != base_id:
+            base_grew += 1
+        base_id = b_id
+        if step:
+            reserve_prompt_kv([cache], end)
+        got = cache.update_and_fetch(k, v)
+        c_id = id(cache.keys)
+        if step and c_id != prev_id:
+            grew += 1
+        prev_id = c_id
+        mx.eval(expected, got)
+        assert cache.offset == base.offset == (step + 1) * span
+        for a, b in zip(expected, got, strict=True):
+            assert mx.array_equal(a.view(mx.uint16), b.view(mx.uint16)).item()
+    assert grew == 1, f"reserved QSAKVCache reallocated {grew} times after the first span"
+    assert base_grew == steps - 1, "the unreserved control must grow per span"
+    assert cache.keys.shape[2] == end
 
 
 @pytest.mark.parametrize("padding", [[1], [0, 0]])
