@@ -47,7 +47,7 @@ checkpoint's MTP head, else a DFlash2 drafter found in the models directory or t
 target's hidden size and layer count), else plain decode. Today the measured choices are:
 
 - `qwen3_5` (Qwen3.8-27B): DFlash2 when a matching drafter is on disk, else MTP.
-- `qwen4_moe` (Qwen4-35B-A3B): the checkpoint's MTP head (no measured choice yet). The RadixArk DFlash2 drafter is not supported yet.
+- `qwen4_moe` (Qwen4-35B-A3B): the checkpoint's MTP head (block 2). Measured 2026-12-11 on an M5 Max against the RadixArk DFlash2 drafter (`YUNSHU_DRAFT=<drafter dir>`): DFlash2 is about 10% faster on math and on 8 concurrent rows, 6-16% slower on prose and code; `dmtp` and MTP blocks 3 and 4 gave no gain.
 - `qwen4_exp` (Flash-Next): the MTP head (it measured faster than DFlash2 with the current per-row verify cost; the entry
   says to re-measure it).
 - `qwen3_6`, `qwen3_5_moe`: no measured entry, so the MTP head when the checkpoint has one, else a matching DFlash2 drafter. A Qwen3.5-35B MoE checkpoint with a native MTP head measured 8K code decode 84.3 to 133.3 tok/s and 32K code 68.2 to 124.5 with cold TTFT unchanged (CHANGELOG, verify runs `moe35-graft-sm-ok`, `mtpdefer-35b2`); the catalog's `Qwen3.5-35B-A3B-4bit` carries no `mtp.*` tensors, so it has no drafter.
