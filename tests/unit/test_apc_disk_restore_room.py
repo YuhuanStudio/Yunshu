@@ -153,3 +153,15 @@ def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(tmp_path, m
     _, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
     assert n == len(TOKENS)
     assert disk.handoff_outstanding_bytes() == 0
+
+
+def test_a_large_prefill_reserve_does_not_refuse_an_ssd_restore(tmp_path, monkeypatch):
+    """Production 12-12 06:03: a 360K-token restore had loaded and needed 1.1 GiB more, but upstream's required counted the
+    whole prompt's prefill reserve (30 GiB, which the batch runner's admission already holds) and the turn prefilled cold."""
+    m = _on_disk_only(tmp_path, 1.5)
+    huge = 10 * m._memory_headroom()
+    monkeypatch.setattr(m.memory_plan, "observe_cache", lambda *a, **k: huge)
+    m._prefill_reserve_bytes = huge
+    cache, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
+    assert n == len(TOKENS) and cache is not None
+    assert m.stats.memory_skips == 0

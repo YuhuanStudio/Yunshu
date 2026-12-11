@@ -4480,9 +4480,22 @@ class YunshuAPCManager(APCManager):
                     dropped += 1
                 if dropped:
                     release_freed_buffers(1 << 40)
-            ok = cast(
-                bool, super()._make_room(allocation_bytes, retain_bytes=retain_bytes)
-            )
+            # An SSD restore replaces the prefill it would otherwise run, and the batch runner's memory admission already
+            # reserved that prefill's working set for this request: upstream's required = reserve + max(prefill reserve,
+            # allocation) counted it a second time (and observe_cache sizes it for the whole prompt), so a 360K-token
+            # turn whose restore needed 1.1 GiB more was refused for a 30 GiB prefill reserve and prefilled cold
+            # (production 12-12 06:03, headroom 17.9 GiB). Inside a restore only the restore's own bytes count.
+            saved_reserve = None
+            if restore is not None and retain_bytes == 0:
+                saved_reserve, self._prefill_reserve_bytes = self._prefill_reserve_bytes, 0
+            try:
+                ok = cast(
+                    bool,
+                    super()._make_room(allocation_bytes, retain_bytes=retain_bytes),
+                )
+            finally:
+                if saved_reserve is not None:
+                    self._prefill_reserve_bytes = saved_reserve
             if not ok and restore is not None:
                 # why an SSD restore was refused, for the lookup's warning: required = reserve + max(prefill reserve,
                 # allocation) against the system headroom, and the resident bytes against the RAM tier's cap
