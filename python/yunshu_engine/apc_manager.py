@@ -4480,9 +4480,20 @@ class YunshuAPCManager(APCManager):
                     dropped += 1
                 if dropped:
                     release_freed_buffers(1 << 40)
-            return cast(
+            ok = cast(
                 bool, super()._make_room(allocation_bytes, retain_bytes=retain_bytes)
             )
+            if not ok and restore is not None:
+                # why an SSD restore was refused, for the lookup's warning: required = reserve + max(prefill reserve,
+                # allocation) against the system headroom, and the resident bytes against the RAM tier's cap
+                with self.lock:
+                    resident = self._resident_bytes_locked()
+                self._room_refusal = (
+                    f"needs {allocation_bytes / (1 << 30):.1f} GiB + reserve {self.memory_reserve_bytes / (1 << 30):.1f}"
+                    f" (prefill reserve {self._prefill_reserve_bytes / (1 << 30):.1f}), resident {resident / (1 << 30):.1f}"
+                    f" of {self.memory_max_bytes / (1 << 30):.1f} GiB"
+                )
+            return ok
         finally:
             self.observation.reason = "superseded"
             self._headroom_memo = None
@@ -4895,9 +4906,10 @@ class YunshuAPCManager(APCManager):
             # what it skipped (production 12-11 19:29 and 19:36: two 660K-token turns cold, ~400 s each, silently)
             logger.warning(
                 "APC: an SSD checkpoint for this %d-token prompt was found but its restore was skipped for memory "
-                "(headroom %.1f GiB); %d tokens restored, the rest prefills",
+                "(headroom %.1f GiB; %s); %d tokens restored, the rest prefills",
                 len(token_ids),
                 self._memory_headroom() / (1 << 30),
+                self.__dict__.pop("_room_refusal", "no room detail"),
                 n,
             )
         extra = self._extra_of(args, kwargs)
