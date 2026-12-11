@@ -76,3 +76,11 @@ def test_prepare_prefill_joins_the_writer_when_that_could_make_room(monkeypatch)
     _, disk, ready = _admit(monkeypatch, held=100, headroom=0)
     assert not ready
     assert disk.flushes == [True, False]
+
+
+def test_prepare_prefill_does_not_join_the_writer_when_only_the_cache_budget_refused(monkeypatch):
+    # free memory already covers the reserve: the refusal is the cache's own byte budget, which the round driver does not
+    # act on, so joining the writer (production 12-11 12:45-13:21: 2.3-2.5 s each) would only freeze the MLX thread
+    _, disk, ready = _admit(monkeypatch, held=100, headroom=100)
+    assert not ready
+    assert disk.flushes == [True]

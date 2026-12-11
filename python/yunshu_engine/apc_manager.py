@@ -3573,13 +3573,17 @@ class YunshuAPCManager(APCManager):
         if ready:
             return True
         # Upstream's retry joins the whole writer queue to release its tensors (production 12-11: 2.4-2.6 s of one MLX-thread
-        # admission). The join frees at most what the writer holds: when even that cannot cover the reserve, the wait buys nothing.
+        # admission, every other row's decode frozen with it). The round driver prefills whatever this returns, so the join
+        # only frees the writer's bytes ~2 s sooner. It is worth that only when the machine itself is short (the free-memory
+        # headroom, not the cache's own byte budget, is below the reserve) and the writer holds enough to close the gap.
         disk = self.disk
         held = int(getattr(disk, "pending_bytes", 0) or 0)
         if isinstance(disk, SpillDiskStore):
             held += disk.handoff_outstanding_bytes()
         required = self.memory_reserve_bytes + self._prefill_reserve_bytes
-        if held <= 0 or self._memory_headroom() + held < required:
+        self._headroom_memo = None
+        room = self._memory_headroom()
+        if held <= 0 or room >= required or room + held < required:
             return False
         return cast(bool, super().prepare_prefill(reserve_bytes))
 
