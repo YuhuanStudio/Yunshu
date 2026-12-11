@@ -1265,7 +1265,13 @@ class SpillDiskStore(DiskBlockStore):
                 queued = self.write_now(
                     cache_hash, token_ids, extra_hash, prompt_cache, False
                 )
-            if not queued:
+            with self._in_flight_lock:
+                in_flight = int(cache_hash) in self._in_flight
+            if not queued or not in_flight:
+                # nothing is being written for it: refused, written already, or deduplicated because the same file is
+                # on disk (upstream returns before any _finish_write, so a mark set here would never clear: production
+                # 12-11 23:22, re-stored head checkpoints leaked their bytes into the outstanding total until the APC
+                # headroom read 18 GiB with 81 GiB free and restores were skipped)
                 self._unmark_finished([cache_hash])
             logger.info(
                 "APC: %d-token checkpoint over the RAM budget handed to the SSD writer (%.0f MiB)",

@@ -91,3 +91,21 @@ def test_an_owned_checkpoint_over_the_ram_budget_goes_to_the_writer(tmp_path, mo
     assert threads and threads[0] != threading.current_thread().name  # written by the writer thread
     assert disk.handoff_outstanding_bytes() == 0
     assert key in disk._exact_index
+
+
+def test_an_owned_checkpoint_already_on_disk_leaves_no_outstanding_bytes(tmp_path):
+    """Storing the same checkpoint again is deduplicated by the writer without a finish callback: no mark may stay."""
+    from mlx_vlm.apc import _sequence_hash
+
+    import yunshu_engine.apc_manager as am
+
+    disk = SpillDiskStore(tmp_path, namespace="ns", num_workers=1)
+    key = _sequence_hash(tuple(TOKENS), 0, 16)
+    token = am._OWNED_SNAPSHOT.set(True)
+    try:
+        for _ in range(3):
+            assert disk.save_exact_cache(key, tuple(TOKENS), 0, _cache(len(TOKENS)), synchronous=True)
+            disk.flush()
+    finally:
+        am._OWNED_SNAPSHOT.reset(token)
+    assert disk.handoff_outstanding_bytes() == 0
