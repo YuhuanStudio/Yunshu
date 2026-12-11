@@ -3072,18 +3072,21 @@ class YunshuAPCManager(APCManager):
             self._retention[key] = (time.monotonic() + duration, duration)
 
     def _expire_boundaries(self):
+        """A client cache TTL (Claude Code's 5 minutes) is a hint on a local engine, not an expiry.
+
+        The deadline only ends the protection against superseding / eviction; the checkpoint stays restorable until the RAM / SSD
+        budgets and LRU evict it (Anthropic's TTL is "at least"). Dropping it at lookup made an agent that paused past the TTL
+        re-prefill 138-300K tokens cold (51-160 s). Each lapsed deadline is counted and logged once."""
         now = time.monotonic()
         expired = [k for k, (deadline, _) in self._retention.items() if deadline <= now]
         for key in expired:
-            self._retention.pop(key, None)
-            self._expired_boundaries.add(key)
-            self._span_plans.pop(key, None)
-            with self.lock:
-                self._exact_cache.pop(key, None)
-            if self.warm is not None:
-                self.warm.take(key)
-            if isinstance(self.disk, SpillDiskStore):
-                self.disk.drop_exact(key)
+            _, duration = self._retention.pop(key)
+            self.ttl_lapsed = getattr(self, "ttl_lapsed", 0) + 1
+            logger.info(
+                "APC: client cache TTL of %s s lapsed for a checkpoint (kept; evicted only by the budgets); %d lapsed so far",
+                int(duration),
+                self.ttl_lapsed,
+            )
 
     def begin_request(self) -> None:
         with self._plock:

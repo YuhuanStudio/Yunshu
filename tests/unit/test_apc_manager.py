@@ -292,19 +292,21 @@ def test_explicit_breakpoint_is_stored_and_survives_growing_turn():
     assert 113 in [len(e.token_ids) for e in m._exact_cache.values()]
 
 
-def test_explicit_ttl_refreshes_only_on_a_read(monkeypatch):
+def test_client_ttl_is_a_hint_a_checkpoint_outlives_it(monkeypatch):
+    """Claude Code's 5 minute TTL: an agent that pauses 10 minutes still restores its checkpoint (it re-prefilled 138-300K tokens cold)."""
     m = _mgr()
     clock = [100.0]
     monkeypatch.setattr("yunshu_engine.apc_manager.time.monotonic", lambda: clock[0])
     ids = list(range(2000, 2200))
     m.protect_boundary(ids[:113], 0, 300)
     m.store_exact_cache(ids[:113], _cache(113))
-    clock[0] = 350.0
+    clock[0] = 100.0 + 600.0
+    cache, n = m.lookup_exact_cache(ids)
+    assert n == 113 and cache is not None
+    assert m.ttl_lapsed == 1
+    clock[0] = 100.0 + 6000.0
     assert m.lookup_exact_cache(ids)[1] == 113
-    clock[0] = 600.0
-    assert m.lookup_exact_cache(ids)[1] == 113
-    clock[0] = 901.0
-    assert m.lookup_exact_cache(ids)[1] == 0
+    assert m.ttl_lapsed == 1  # counted once per lapse
 
 
 def test_failed_explicit_store_reports_no_creation_or_retention(monkeypatch):
@@ -337,26 +339,6 @@ def test_successful_explicit_store_reports_full_rendered_prefix(monkeypatch):
     assert m._retention
 
 
-def test_expired_async_spill_cannot_resurrect_a_breakpoint(monkeypatch):
-    from mlx_vlm.apc import APCManager
-
-    m = _mgr()
-    ids = list(range(2000, 2200))
-    now = [100.0]
-    monkeypatch.setattr("yunshu_engine.apc_manager.time.monotonic", lambda: now[0])
-    m.protect_boundary(ids[:113], 0, 300)
-    # A queued disk publication lands after expiry and returns its old state.
-    monkeypatch.setattr(
-        APCManager,
-        "lookup_exact_cache",
-        lambda self, tokens, *args, **kw: (
-            (["old"], 113) if kw.get("max_prefix_tokens", 200) >= 113 else (None, 0)
-        ),
-    )
-    now[0] = 401.0
-    assert m.lookup_exact_cache(ids)[1] == 0
-
-
 def test_prefix_restored_after_ttl_expiry_is_usable_again(monkeypatch):
     m = _mgr()
     ids = list(range(2000, 2200))
@@ -368,24 +350,6 @@ def test_prefix_restored_after_ttl_expiry_is_usable_again(monkeypatch):
     assert m.store_exact_cache(ids[:96], _cache(96), _any_length=True)
     cache, n = m.lookup_exact_cache(ids)
     assert n == 96 and cache is not None
-
-
-def test_declined_store_keeps_the_ttl_tombstone(monkeypatch):
-    from mlx_vlm.apc import APCManager as _Base
-    from mlx_vlm.apc import _sequence_hash
-
-    m = _mgr()
-    ids = list(range(2000, 2200))
-    now = [100.0]
-    monkeypatch.setattr("yunshu_engine.apc_manager.time.monotonic", lambda: now[0])
-    m.protect_boundary(ids[:96], 0, 300)
-    now[0] = 401.0
-    m.lookup_exact_cache(ids)  # expires the boundary: tombstone
-    key = _sequence_hash(tuple(ids[:96]), 0, m.block_size)
-    assert key in m._expired_boundaries
-    monkeypatch.setattr(_Base, "store_exact_cache", lambda self, *a, **k: False)
-    assert not m.store_exact_cache(ids[:96], _cache(96), _any_length=True)
-    assert key in m._expired_boundaries  # nothing was stored: the veto stays
 
 
 def test_rejected_span_plan_does_not_refresh_retention(monkeypatch):
