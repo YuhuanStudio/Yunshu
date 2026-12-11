@@ -168,6 +168,43 @@ _EXACT_DISK_ARRAYS = _install_exact_disk_reader()
 _LOGICAL_HEADER: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
     "yunshu_apc_logical_header", default=None
 )
+# Set (to ``[loaded bytes or None]``) for the duration of a prefix lookup. Upstream admits an SSD restore with
+# ``_make_room(2 * restore_bytes)`` before loading and ``_make_room(2 * expanded_bytes)`` after: the load plus the
+# reserve copy to the prompt's capacity (KVCache.prefix_cache_reserve concatenates zeros), all entries evaluated at once.
+# Here the reserve runs one entry at a time, so the peak is the checkpoint once plus one entry, and after the load only
+# the growth past the loaded bytes is new. Production 12-11: every 660-690K-token Qwen4 turn failed the second check
+# (35.6 GiB asked with 26 free, the checkpoint already loaded) and re-prefilled cold, 400-490 s each.
+_DISK_RESTORE: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "yunshu_apc_disk_restore", default=None
+)
+
+
+def _reserve_one_entry_at_a_time() -> None:
+    """Inside a prefix lookup, evaluate each entry's reserve copy at once (its loaded buffers are then released before the
+    next entry is copied) instead of collecting every entry's copy for one evaluation. Same values; outside a lookup the
+    upstream function runs unchanged."""
+    original = _upstream_apc.reserve_checkpoint_capacity
+    if getattr(original, "_yunshu_one_at_a_time", False):
+        return
+
+    def reserve(cache, *, min_capacity_tokens, eval_targets=None):
+        if _DISK_RESTORE.get() is None or eval_targets is None:
+            return original(
+                cache, min_capacity_tokens=min_capacity_tokens, eval_targets=eval_targets
+            )
+        import mlx.core as mx
+
+        own: list = []
+        original(cache, min_capacity_tokens=min_capacity_tokens, eval_targets=own)
+        if own:
+            mx.eval(own)
+        return None
+
+    reserve._yunshu_one_at_a_time = True  # type: ignore[attr-defined]
+    _upstream_apc.reserve_checkpoint_capacity = reserve
+
+
+_reserve_one_entry_at_a_time()
 
 
 def _restore_kv(c, min_capacity_tokens, targets):
@@ -1197,6 +1234,9 @@ class SpillDiskStore(DiskBlockStore):
                         ),
                     )
                 return None
+        scope = _DISK_RESTORE.get()
+        if scope is not None:
+            scope[0] = int(_upstream_apc._cache_nbytes(loaded[2]))
         return loaded
 
     def load_layer_major_prefix(self, *args, **kwargs):
@@ -3886,6 +3926,15 @@ class YunshuAPCManager(APCManager):
         self.observation.reason = "memory_pressure"
         self._headroom_memo = None
         self._storing = retain_bytes > 0
+        restore = _DISK_RESTORE.get()
+        if restore is not None and retain_bytes == 0 and allocation_bytes > 0:
+            # upstream's restore checks ask for twice the bytes (see _DISK_RESTORE). The reserve copy runs one cache entry
+            # at a time here (_reserve_one_entry_at_a_time), so the peak is the checkpoint once plus one entry's copy:
+            # before the load the bytes once, after it the growth past the loaded bytes, each with an eighth of slack
+            # (an entry is at most a tenth of a Qwen4 checkpoint: 10 QSA layers + the MTP layer)
+            once = allocation_bytes // 2
+            slack = once // 8
+            allocation_bytes = (once if restore[0] is None else max(0, once - restore[0])) + slack
         t_room = time.perf_counter()
         if retain_bytes > 0 and _NO_ALLOCATION.get():
             allocation_bytes = (
@@ -4263,7 +4312,11 @@ class YunshuAPCManager(APCManager):
         stat_fields = ("hits", "exact_hits", "disk_hits", "matched_tokens")
         stats_before = [getattr(self.stats, f, 0) for f in stat_fields]
         skips_before = self.stats.memory_skips
-        cache, n = super().lookup_exact_cache(token_ids, *args, **kwargs)
+        scope_token = _DISK_RESTORE.set([None])
+        try:
+            cache, n = super().lookup_exact_cache(token_ids, *args, **kwargs)
+        finally:
+            _DISK_RESTORE.reset(scope_token)
         if self.stats.memory_skips > skips_before:
             # upstream refuses an SSD restore that cannot make room for twice its bytes and the request then prefills
             # what it skipped (production 12-11 19:29 and 19:36: two 660K-token turns cold, ~400 s each, silently)

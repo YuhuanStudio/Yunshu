@@ -1,0 +1,64 @@
+"""An SSD restore is admitted at its real cost (production 12-11: every 660-690K-token Qwen4 turn re-prefilled cold).
+
+Upstream asks ``_make_room`` for twice the checkpoint's bytes before loading it and for twice its capacity footprint
+after (load + reserve copy, all entries at once). The reserve copy runs one entry at a time here, so the restore needs
+the bytes once plus an entry, and after the load only the growth past what is resident (``apc_manager._DISK_RESTORE``)."""
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+
+from tests.support.apc_manager_support import _cache, _mgr  # noqa: E402
+
+from yunshu_engine.apc_manager import SpillDiskStore  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def cpu_arrays():
+    device = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    yield
+    mx.set_default_device(device)
+
+
+TOKENS = list(range(100, 612))
+
+
+def _on_disk_only(tmp_path, headroom_times):
+    """A checkpoint written to the SSD tier and gone from RAM; free memory for ``headroom_times`` checkpoints."""
+    from mlx_vlm.apc import _cache_nbytes, _sequence_hash
+
+    m = _mgr()
+    disk = SpillDiskStore(tmp_path, namespace="ns", num_workers=1)
+    m.disk = disk
+    cache = _cache(len(TOKENS))
+    nbytes = _cache_nbytes(cache)
+    key = _sequence_hash(tuple(TOKENS), 0, m.block_size)
+    assert disk.write_now(key, tuple(TOKENS), 0, cache, True)
+    disk.flush()
+    m.memory_reserve_bytes = 0
+    m._prefill_reserve_bytes = 0
+    m._memory_headroom = lambda: int(headroom_times * nbytes)
+    return m
+
+
+def test_an_ssd_restore_with_room_for_its_bytes_once_is_served(tmp_path):
+    m = _on_disk_only(tmp_path, 1.5)  # upstream wanted 2x: skipped, and the prompt prefilled cold
+    cache, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
+    assert n == len(TOKENS) and cache is not None
+    assert m.stats.memory_skips == 0
+
+
+def test_an_ssd_restore_with_no_room_is_still_refused(tmp_path):
+    m = _on_disk_only(tmp_path, 0.5)
+    cache, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
+    assert (cache, n) == (None, 0) and m.stats.memory_skips == 1
+
+
+def test_the_restored_cache_is_the_stored_one_with_capacity(tmp_path):
+    m = _on_disk_only(tmp_path, 10)
+    cache, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
+    assert n == len(TOKENS)
+    kv = cache[1]
+    assert kv.offset == len(TOKENS) and kv.keys.shape[2] >= len(TOKENS)
+    assert mx.array_equal(kv.keys[..., : len(TOKENS), :], mx.ones((1, 1, len(TOKENS), 4)))
