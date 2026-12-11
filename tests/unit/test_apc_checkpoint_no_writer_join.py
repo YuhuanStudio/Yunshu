@@ -1,0 +1,54 @@
+"""An immediate checkpoint store does not wait for queued SSD writes (it stalled first tokens 3-13 s at 100K+ context)."""
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+
+from tests.support.apc_manager_support import _coordinator, _mgr  # noqa: E402
+from yunshu_engine import apc_manager  # noqa: E402
+
+
+class _Disk:
+    def __init__(self):
+        self.flushes = []
+
+    def flush(self):
+        self.flushes.append(apc_manager._ADMISSION.get())
+
+
+def _setup(monkeypatch, room):
+    import mlx_vlm.apc as upstream
+
+    manager = _mgr()
+    coordinator = _coordinator(manager)
+    coordinator.defer_checkpoint_stores = False
+    disk = _Disk()
+    manager.disk = disk
+    monkeypatch.setattr(upstream, "_prompt_cache_is_batch_shaped", lambda _c: True)
+    monkeypatch.setattr(upstream, "snapshot_prompt_cache_row", lambda *a, **k: [])
+    monkeypatch.setattr(manager, "store_exact_cache", lambda *a, **k: True)
+
+    def make_room(*a, **k):
+        if not room(disk):
+            manager.stats.memory_skips += 1
+            return False
+        return True
+
+    monkeypatch.setattr(manager, "_make_room", make_room)
+    monkeypatch.setattr(coordinator, "store_declines", lambda *a, **k: False)
+    monkeypatch.setattr(coordinator, "_request_state", lambda ids: (None, None))
+    return coordinator, disk
+
+
+def test_store_checkpoint_flush_is_fenced_when_memory_fits(monkeypatch):
+    coordinator, disk = _setup(monkeypatch, lambda d: True)
+    assert coordinator.store_checkpoint(list(range(32)), [object()], extra_hash=1)
+    assert disk.flushes == [True]  # under the admission fence SpillDiskStore.flush returns without joining
+
+
+def test_store_checkpoint_joins_the_writer_only_when_memory_refused(monkeypatch):
+    coordinator, disk = _setup(
+        monkeypatch, lambda d: bool(d.flushes) and d.flushes[-1] is False
+    )
+    assert coordinator.store_checkpoint(list(range(32)), [object()], extra_hash=1)
+    assert disk.flushes == [True, False]

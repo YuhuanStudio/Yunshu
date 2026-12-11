@@ -1906,10 +1906,8 @@ class _Coordinator(APCCoordinator):
             not can_defer
             or resident + pending_bytes + size > self.manager.memory_max_bytes
         ):
-            ok = bool(
-                super().store_checkpoint(
-                    token_ids, prompt_cache, extra_hash=extra_hash, batch_idx=batch_idx
-                )
+            ok = self._store_unfenced(
+                token_ids, prompt_cache, extra_hash=extra_hash, batch_idx=batch_idx
             )
             if ok:
                 self._publish_checkpoint_policy(tokens, extra_hash, policy, signature)
@@ -1925,10 +1923,8 @@ class _Coordinator(APCCoordinator):
             for c in prompt_cache
         ]
         if any(c is None for c in snapshot):
-            ok = bool(
-                super().store_checkpoint(
-                    token_ids, prompt_cache, extra_hash=extra_hash, batch_idx=batch_idx
-                )
+            ok = self._store_unfenced(
+                token_ids, prompt_cache, extra_hash=extra_hash, batch_idx=batch_idx
             )
             if ok:
                 self._publish_checkpoint_policy(tokens, extra_hash, policy, signature)
@@ -1961,6 +1957,33 @@ class _Coordinator(APCCoordinator):
         # "stored" means captured here: the runner guarantees a flush after its
         # first emitted token. A cancelled prefill explicitly discards its captures.
         return True
+
+    def _store_unfenced(self, token_ids, prompt_cache, *, extra_hash, batch_idx) -> bool:
+        """Upstream's immediate checkpoint store without its writer-queue join.
+
+        ``APCCoordinator.store_checkpoint`` calls ``disk.flush()`` before it extracts a batch-shaped row, which joins every
+        queued SSD file write on the MLX thread: production 12-11 stalled the first token of 100K-170K turns 3-13 s there
+        (``ckpt`` stage, stall stacks ``_store_inline`` -> ``store_checkpoint`` -> ``flush``) while 100-800 MB checkpoint files
+        were being written. The flush is skipped like ``store_exact_cache`` skips it (the write queue is bounded); only a store
+        that memory refused because the writer still holds tensors joins the queue and retries."""
+        manager = self.manager
+        skips = manager.stats.memory_skips
+        token = _ADMISSION.set(True)
+        try:
+            ok = bool(
+                super().store_checkpoint(
+                    token_ids, prompt_cache, extra_hash=extra_hash, batch_idx=batch_idx
+                )
+            )
+        finally:
+            _ADMISSION.reset(token)
+        if ok or manager.stats.memory_skips == skips:
+            return ok
+        return bool(
+            super().store_checkpoint(
+                token_ids, prompt_cache, extra_hash=extra_hash, batch_idx=batch_idx
+            )
+        )
 
     def defer_reference_checkpoint(self, token_ids, entries, *, extra_hash=0) -> bool:
         """Queue a checkpoint whose ``entries`` are the row's own buffers (a move: nothing to copy, nothing to evaluate), for
