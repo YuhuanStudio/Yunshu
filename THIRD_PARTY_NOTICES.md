@@ -10,6 +10,7 @@ comment. Summary of upstreams and licenses:
 |---|---|---|
 | jundot/omlx | Apache-2.0 | vendored `kernels/omlx/`; derived `arch/qwen4/kernels/omlx_decode.py` (Qwen4 HC v2 and routed MoE decode kernels); derived `ragged_attention.py` tile kernel; inspired `spec_prefill.py`, `routers/decisions.py` (route design only), `model_settings.py`, `mrope.py`, `mlx_executor.py`, `prefill_progress.py`, `yunshu_kv/mlx_cache.py` |
 | ashhart/TensorFold | MIT | vendored `kernels/tensorfold/`; derived `lane_linear.py`, `int_code_linear.py`, `kernels/qsa_sparse_prefill.py` (Flash-Next tensor-unit sparse prefill attention, Apache-2.0), `copy_drafter.py`; inspired draft vocabulary, DFlash/tree drafting, tree verify, ordered chunk merge |
+| ZenCompute/ZenQSA-Metal | Apache-2.0 | derived `arch/qwen4/kernels/qsa_zen_select.py` (Qwen4 QSA indexer prefill: the 64-row shared-key tensor-unit block score and the 2-pass ballot top-k select) |
 | Blaizzy/mlx-vlm | MIT | patched (speculative verifier, Qwen4 sampled-verify logit stash and row QSA, DFlash/MTP rounds, batch generator, audio patches, APC checkpoint policy and lookup provenance, `ArraysCache.update_window` interior-checkpoint capture); inspired `round_driver/generic.py` (single-row prefill / decode call recipe); derived `kernels/qwen4_qsa/source.py`, `dflash_context.py`, patched `penalty_context.py`, `dflash_apc_window.py`, `dflash_copy.py`, `mtp_tree.py`; tool-format registry, DFlash chain depth, structured-output wiring |
 | ml-explore/mlx-lm | MIT | tool parsers |
 | ml-explore/mlx | MIT | patched `nn.QuantizedLinear.__call__` for batch-invariant decode; derived native NAX prefill loader (`nax_prefill.py`) and fixed-tile NAX dense bf16 matmul (`nax_dense.py`); inspired multi-row bf16 GEMV with the one-row accumulation order (`row_lockstep.py`) |
@@ -201,6 +202,21 @@ https://github.com/mflux-community/mflux
 intra-package imports were changed and a credit line was added at the top of each file; the full license
 text is at https://www.apache.org/licenses/LICENSE-2.0 and in TensorFold's `LICENSE`. TensorFold's NOTICE:
 "TensorFold. Copyright 2026 TensorFold contributors. https://github.com/ashhart/TensorFold".
+
+## ZenQSA-Metal QSA block indexer — `python/yunshu_engine/arch/qwen4/kernels/qsa_zen_select.py`
+
+`qsa_zen_select.py` ports `qsa_indexer_score_tiled64` and `qsa_indexer_select_2pass` (with their helpers
+`qsa_load_index_keys`, `qsa_score_tile_matmul`, `qsa_store_scores_vec4`, `qsa_radix_threshold`,
+`qsa_fast_threshold` and `qsa_emit_bitmap_fallback`) from `kernels/qsa_block_indexer.metal` of
+https://github.com/ZenCompute/ZenQSA-Metal at commit `f9e3325`, under the Apache License, Version 2.0. Modified for
+Yunshu: the paged index storage is dropped (our pooled keys are one contiguous array, so a block is an offset and
+the page table goes with it), the query is transposed to `[B, T, heads, D]` contiguous on the host, the select writes
+each row's picked block indices ascending with `-1` left padding instead of a bitmap for a tile-union block list (and
+drops the causal tail bit), and exact ties at the cut are taken from the highest block index down where upstream takes
+them from the lowest up. Upstream's `q8q` sparse attention, its block-list builder and its `verify8` / `verify16`
+score kernels are not ported. The Apache-2.0 license text is at https://www.apache.org/licenses/LICENSE-2.0 and in
+ZenQSA-Metal's `LICENSE`; its notice is "ZenQSA-Metal — Standalone Metal 4 MPP QSA Block Indexer & 2-Pass Ballot
+Select, Copyright (c) 2026 ZenCompute Contributors".
 
 ## Splash native ANE runtime (1.4.0)
 

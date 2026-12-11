@@ -226,6 +226,8 @@ const settingdesc = {
     "前缀缓存：K/V 至少达到此 GiB 的提示，其最后一个规划检查点改以“引用检查点”保存：已结束的行把自己的缓冲区移入缓存，检查点不需要第二份拷贝（1M token 的 Qwen4 对话否则要拷贝 25 GiB 并使用 swap）。内容与拷贝版逐字节相同。0 一律拷贝；尚未支持的缓存类型（27B）照旧拷贝。",
   YUNSHU_QSA_SPARSE_PREFILL:
     "Qwen3.8-Flash-Next（qwen4_exp），M5 级 GPU：在张量单元上执行提示行的索引稀疏 QSA 注意力，每个（行，key 头）一个线程组，共享同一 key 头的 12 个 query 头作为一个矩阵乘操作数，选中的 key 只读一次，取代上游对每个 query 头重复读取选中 key 的标量核心。每一行的结果只取决于该行，因此预填与分块方式无关；算术与上游不同（fp32 累加顺序不同，并非质量变化）。解码与推测验证不受影响。默认开启：Flash-Next oQ2.5e 的 8K/32K/128K 冷 TTFT 分别降低 25/24/20%，推测开关一致与缓存命中一致仍成立，输出比原生核心更接近 fp32 注意力参考（KLD 0.0685 对 0.0731）。关闭：使用上游纯量核心。",
+  YUNSHU_QSA_ZEN_SELECT:
+    "Qwen4 / Qwen3.8-Flash-Next（qwen4_exp）QSA 索引器 prefill（提示行至少 64 token、block 数多于 top-k）：改用移植的 ZenQSA-Metal block indexer 评分并挑选 pooled block，而非 fp32 矩阵乘加每行一个 1024 线程组。评分在 M5 张量单元上执行，每线程组 64 行共用每块 32 个 pooled key，所以一块 key 每 64 行只读一次；挑选是 12-bit 直方图，加上只在线程组内存中细分切割 bin 的 ballot pass。除了末位不同的分数可能翻转切割处的近平手之外，挑选结果相同。解码与投机验证不受影响。默认开启：32K–128K 的 fp32 矩阵乘挑选加速 1.27–1.34 倍、128K 冷 TTFT 减少 7.2% 且输出相同，质量闸门九条路径全部 bit-identical 通过。剩余行与不合规形状（少于 64 行、block 数不多于 top-k、非 bf16）一律走 fp32 矩阵乘路径。关闭时全部行走 fp32 路径。",
   YUNSHU_QWEN4_OMLX_DECODE:
     "Qwen3.8-Flash-Next / Qwen4：单行（one packed row）的纯解码改用 oMLX 的 hyper-connection 与路由 MoE 解码 kernel，取代引擎自己的 kernel。多行并发、验证窗口与预填仍使用引擎自己的 kernel。算术为 oMLX 的，质量由 yunshu-verify quality 判定。关闭：使用引擎自己的 kernel（仅供 A/B）。",
   YUNSHU_DRAFT_MODEL:

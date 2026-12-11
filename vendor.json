@@ -607,6 +607,33 @@
   "derived": [
     {
       "kind": "derived",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_zen_select.py",
+      "repo": "https://github.com/ZenCompute/ZenQSA-Metal",
+      "clone": "reference/zenqsa-metal",
+      "upstream_paths": [
+        "kernels/qsa_block_indexer.metal",
+        "kernels/qsa_types.h"
+      ],
+      "commit": "f9e3325",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "qsa_indexer_score_tiled64 ported as the score kernel (64 query rows per threadgroup, two 32-row mpp::tensor_ops::matmul2d passes sharing each staged tile of 32 pooled keys, M = 32 rows x 4 indexer heads, N = 32 blocks, D = 128, bf16 in / fp32 accumulate, float4 ReLU-sum over the heads then the divide); qsa_indexer_select_2pass ported as the select kernel (12-bit 4096-bin Pass 1 histogram, fused Pass 2 ballot emission plus the <=1920-candidate threadgroup gather, zero-loop 8-bit sub-pass refinement, and the deterministic fallback pass)",
+        "the paged index storage is dropped: qsa_load_index_keys resolves a page-table entry per 8-block KV page, ours is one contiguous [bank, blocks, 128] bf16 array so a block is an offset and the page table, QSA_PAGE_BLOCKS and the per-page uniform lookup go with it",
+        "the query is transposed to [B, T, heads, D] contiguous on the host (ours is [B, heads, T, D], where a row's four heads are T * 128 elements apart, so the ported M = 128 operand cannot be addressed through one stride)",
+        "the select's output is changed: upstream writes a per-row bitmap for qsa_build_block_lists (a tile-union block list plus the causal tail bit); here the tail bit is dropped, a small third kernel writes each row's picked block indices ascending with -1 left padding, and rows whose complete count is at or below the top-k pick their whole causal range",
+        "the tie rule at the cut is flipped: upstream's qsa_emit_bitmap_fallback takes equal keys from the lowest block index up, the QSA indexer contract takes them from the HIGHEST index down, so the equal-count in that pass runs downward (simdgroups above, then words above, then lanes above)",
+        "per-row complete counts replace upstream's one complete per 64-row tile (our rows carry their own causal bound); the score kernel writes a row's scores only below that row's complete count and normalises a zero score to +0.0 so the select's uint order stays the float order",
+        "qsa_sparse_prefill.py's MPP header pattern (includes, namespace) is followed; ZenQSA's q8q sparse attention, its block-list builder and its verify8/verify16 score kernels are not ported"
+      ],
+      "why": "the QSA indexer's prefill is 38-62% of the attention layer at 131K-256K: upstream scores every pooled block with an fp32 matmul that reads each key once per row, then selects with one 1024-thread threadgroup per row",
+      "status": "rewritten",
+      "status_reason": "derived: the Metal kernels are ported from one upstream file with the page table, the bitmap output and the tie direction changed; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_qsa_zen_select.py"
+      ]
+    },
+    {
+      "kind": "derived",
       "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
@@ -3833,6 +3860,16 @@
       ],
       "why": "DFlash trained-block attention mask and lone-path child expansion port",
       "commit": "v1.2.0"
+    },
+    {
+      "repo": "https://github.com/ZenCompute/ZenQSA-Metal",
+      "clone": "reference/zenqsa-metal",
+      "globs": [
+        "kernels/qsa_block_indexer.metal",
+        "kernels/qsa_types.h"
+      ],
+      "why": "Qwen4 QSA indexer prefill: the 64-row shared-key score and the 2-pass ballot select ported into qsa_zen_select.py",
+      "commit": "f9e3325"
     },
     {
       "repo": "https://github.com/jundot/omlx",

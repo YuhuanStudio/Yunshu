@@ -356,7 +356,9 @@ YUNSHU_REALTIME_SILENCE_MS = 400
 
 ## 实验性设置
 
-None.
+| Setting | Type | Default | Default source | Applies | Description | Decided by | Added |
+|---|---|---|---|---|---|---|---|
+| `YUNSHU_QSA_ZEN_SELECT` | bool | on | measured: select 1.271x/1.311x/1.336x at 32K/64K/128K (2048-row chunk, median of 3 interleaved rounds, contended=false); 128K cold TTFT 35.48 -> 32.92 s (-7.2%, identical output sha, 2 interleaved rounds); yunshu-verify quality PASS bit-identical on all nine paths (c=2.68); opt-out kept for A/B and bisecting | reload | Qwen4 / Qwen3.8-Flash-Next (qwen4_exp) QSA indexer prefill (prompt rows of at least 64 tokens, more blocks than the top-k): score the pooled blocks and pick them on the ported ZenQSA-Metal block indexer instead of an fp32 matmul plus one 1024-thread threadgroup per row. The score runs on the M5 tensor units with 64 query rows per threadgroup sharing each staged tile of 32 pooled keys (bf16 operands, fp32 accumulate), so a key tile is read from DRAM once per 64 rows instead of once per row, and the selection is a 12-bit histogram pass plus a ballot pass that refines the cut bin inside threadgroup memory. Same picks as the fp32 path except for scores that differ in their last bits (a bf16 x bf16 product is exact in fp32; only the dot product's summation order changes), which can flip a near tie at the cut -- judged by yunshu-verify quality. Decode and speculative verify are untouched. On by default: the ported indexer measures 1.27-1.34x the fp32-matmul select at 32K/64K/128K (one 2048-row chunk) and cut the 128K cold TTFT 7.2% served with identical output, and the quality gate passed bit-identical on all nine paths. The 0-63 leftover rows and the shapes the port does not take (under 64 rows, no more blocks than the top-k, non-bf16 operands) always run the fp32 matmul path. Off: the fp32 matmul path for every row. |
 
 ## 内部设置
 

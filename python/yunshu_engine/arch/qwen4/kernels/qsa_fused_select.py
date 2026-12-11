@@ -33,7 +33,8 @@ from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine.arch.qwen4.kernels import qsa_split_select
+from yunshu_engine import settings
+from yunshu_engine.arch.qwen4.kernels import qsa_split_select, qsa_zen_select
 
 logger = logging.getLogger(__name__)
 COUNTS: dict = {
@@ -237,6 +238,19 @@ def row_tile(heads: int, blocks: int) -> int:
     return tile
 
 
+def zen_rows(query: mx.array, pooled_keys: mx.array, top_k: int) -> int:
+    """Rows of a ``select_tiled`` call the ZenQSA block indexer takes, 64-aligned (0: every row stays on the path
+    below). On by default (``YUNSHU_QSA_ZEN_SELECT``, opt-out kept for A/B and bisecting): the ported indexer
+    scores 64 rows per threadgroup on the tensor units and selects with a 2-pass histogram, where the path below
+    runs one fp32 matmul and one 1024-thread threadgroup per row."""
+    if not settings.get_bool("YUNSHU_QSA_ZEN_SELECT"):
+        return 0
+    if not qsa_zen_select.eligible(query, pooled_keys, top_k):
+        return 0
+    rows = int(query.shape[2])
+    return (rows // qsa_zen_select.PREFILL_ROWS) * qsa_zen_select.PREFILL_ROWS
+
+
 def select_tiled(
     query: mx.array,
     pooled_keys: mx.array,
@@ -251,8 +265,31 @@ def select_tiled(
     per-row scratch, about 10 KB per context token (the workspace that grew with the context: 3.0 / 4.0 / 7.0 GiB beyond the KV
     at 33K / 131K / 262K tokens with the checkpoint stores off). Rows are independent (a row's scores are dot products over the
     head dimension and its selection reads only its own row), so tiles give the same picks; the tile loop bounds the scores and the
-    scratch to ``TILE_BYTES``."""
+    scratch to ``TILE_BYTES``. With ``YUNSHU_QSA_ZEN_SELECT`` on, the 64-aligned rows go to ``qsa_zen_select`` instead and the
+    0-63 leftover stays here."""
     rows = int(query.shape[2])
+    zen = zen_rows(query, pooled_keys, top_k)
+    if zen:
+        parts = [
+            qsa_zen_select.zen_select(
+                query[:, :, :zen], pooled_keys, complete[:, :zen], top_k, divisor
+            )
+        ]
+        if zen < rows:
+            keys = (
+                pooled_keys.astype(mx.float32) if keys_f32 is None else keys_f32
+            ).transpose(0, 1, 3, 2)
+            parts.append(
+                select_blocks(
+                    query[:, :, zen:].astype(mx.float32) @ keys,
+                    complete[:, zen:],
+                    top_k,
+                    divisor,
+                )
+            )
+        picked = mx.concatenate(parts, axis=1)
+        _SORTED[0] = picked  # ascending per row, -1 first, as each part's picks are
+        return picked
     keys = (pooled_keys.astype(mx.float32) if keys_f32 is None else keys_f32).transpose(
         0, 1, 3, 2
     )

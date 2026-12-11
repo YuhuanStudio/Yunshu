@@ -397,6 +397,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/arch/qwen4/kernels/qsa_decode_strided.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qsa_split_select.py": "1 attention",
+    "yunshu_engine/arch/qwen4/kernels/qsa_zen_select.py": "1 attention",  # ZenQSA-Metal port of the indexer prefill score + select (YUNSHU_QSA_ZEN_SELECT); duplicates "1 attention" against qsa_fused_select.py::select_tiled, the path it replaces behind the flag
     "yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py": "other",
     "yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py": "1 attention",
