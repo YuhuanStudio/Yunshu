@@ -4262,7 +4262,18 @@ class YunshuAPCManager(APCManager):
             self._promote_warm(tokens, int(vals[0]), vals[1], vals[2])
         stat_fields = ("hits", "exact_hits", "disk_hits", "matched_tokens")
         stats_before = [getattr(self.stats, f, 0) for f in stat_fields]
+        skips_before = self.stats.memory_skips
         cache, n = super().lookup_exact_cache(token_ids, *args, **kwargs)
+        if self.stats.memory_skips > skips_before:
+            # upstream refuses an SSD restore that cannot make room for twice its bytes and the request then prefills
+            # what it skipped (production 12-11 19:29 and 19:36: two 660K-token turns cold, ~400 s each, silently)
+            logger.warning(
+                "APC: an SSD checkpoint for this %d-token prompt was found but its restore was skipped for memory "
+                "(headroom %.1f GiB); %d tokens restored, the rest prefills",
+                len(token_ids),
+                self._memory_headroom() / (1 << 30),
+                n,
+            )
         extra = self._extra_of(args, kwargs)
         # A background spill may finish after drop_exact saw a busy writer.
         # Tombstones veto resurrection without touching a request's live state.
