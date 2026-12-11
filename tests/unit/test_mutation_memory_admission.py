@@ -302,3 +302,19 @@ def test_max_prompt_tokens_is_the_longest_prompt_that_fits():
     best = max(t for t in range(0, 1000) if need(t) <= limit)
     assert g.max_prompt_tokens(1000, m, limit) == best == 700
     assert g.max_prompt_tokens(1000, m, limit - 1) == 699
+
+
+def test_old_swap_growth_stops_holding_after_the_window():
+    """An old swap burst that stopped no longer holds concurrent requests (macOS rarely shrinks swap)."""
+    swap = [100]
+    clock = _Clock()
+    a = _adm(lambda: _host(60 * GIB, swap=swap[0]), clock=clock)
+    a.decide(GIB, 0, True)  # floor = 100
+    clock.now += 1
+    swap[0] = 100 + ma.SWAP_GROWTH_BYTES + 1
+    assert a.decide(GIB, 0, True).admit is False  # swapping now
+    clock.now += ma.SWAP_WINDOW_S + 1
+    assert a.decide(GIB, 0, True).admit is True  # flat for a whole window: not swapping
+    clock.now += 1
+    swap[0] += ma.SWAP_GROWTH_BYTES + 1
+    assert a.decide(GIB, 0, True).admit is False  # a new burst holds again

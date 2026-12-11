@@ -20,6 +20,7 @@ import logging
 import subprocess
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,8 +44,12 @@ PREFILL_STEP = 2048
 # 8.03 GiB, peak growth about 8.7 GiB; the workspace line is fitted on 2K-6K contexts and extrapolated), and
 # the prediction misses by a larger share the longer the context. Admission asks for this share on top.
 ESTIMATE_MARGIN = 0.12
-# Swap growth (above the lowest value seen) that counts as "already swapping".
+# Swap growth (above the lowest reading of the last SWAP_WINDOW_S) that counts as "swapping now".
 SWAP_GROWTH_BYTES = 512 << 20
+# macOS rarely shrinks swap, so a floor kept since the engine started held every concurrent request for good
+# after one old burst (production 12-11: 5 GiB swap, 27% RAM free, requests queued up to 357 s behind the
+# running one). Only growth inside this window means the host is swapping now.
+SWAP_WINDOW_S = 60.0
 
 
 @dataclass(frozen=True)
@@ -451,6 +456,7 @@ class HostAdmission:
         self._cached: HostMemory | None = None
         self._cached_at = -1e9
         self._swap_floor: int | None = None
+        self._swap_seen: deque[tuple[float, int]] = deque()
         self.holds = 0  # distinct requests held at least once
         self.hold_checks = 0
         self.sheds = 0
@@ -464,12 +470,11 @@ class HostAdmission:
                 self._cached = self._read()
                 self._cached_at = now
                 if self._cached is not None:
-                    floor = self._swap_floor
-                    self._swap_floor = (
-                        self._cached.swap_used
-                        if floor is None
-                        else min(floor, self._cached.swap_used)
-                    )
+                    seen = self._swap_seen
+                    seen.append((now, self._cached.swap_used))
+                    while seen[0][0] < now - SWAP_WINDOW_S:
+                        seen.popleft()
+                    self._swap_floor = min(v for _, v in seen)
             return self._cached
 
     def hard_free(self) -> int | None:
