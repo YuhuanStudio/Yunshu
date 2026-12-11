@@ -2390,6 +2390,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 tool_controls=plan["tools"],
                 marker_ends=plan.get("marker_ends"),
                 selection=plan,
+                reach_of=lambda text, token_ids: (
+                    self._text_prompt_cache.prefix_tokens.reach(
+                        self._tokenizer, text, token_ids
+                    )
+                ),
             )
         except ValueError as exc:
             # cache_control / prompt_cache_breakpoint is a hint (Anthropic never fails a request over it): a chat

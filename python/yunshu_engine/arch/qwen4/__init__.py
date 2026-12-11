@@ -91,3 +91,12 @@ def defer_cache_types() -> tuple[type, ...]:
         for m in qwen4_model_modules("language")
         if hasattr(m, "QSAKVCache")
     )
+
+
+def tokenizer_fence_classes() -> tuple[type, ...]:
+    """The stock fast tokenizer ``tokenizer_compat`` builds from ``tiktoken.model`` (byte-level BPE, no normalizer, the control
+    tokens non-normalized added tokens): encoding the text after a ``<|im_end|>`` separately is exact (the library splits at
+    added tokens before it pre-tokenizes), so an agent turn tokenizes only what follows the previous turn's last fence."""
+    from transformers.tokenization_utils_tokenizers import TokenizersBackend
+
+    return (TokenizersBackend,)

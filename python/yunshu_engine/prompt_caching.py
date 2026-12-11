@@ -252,13 +252,23 @@ def _tool_boundaries_from(
     return found
 
 
-def token_boundaries(prompt, char_points, tokenizer, ids, *, return_map=False):
+def token_boundaries(
+    prompt, char_points, tokenizer, ids, *, return_map=False, reach_of=None
+):
     """Map rendered character endpoints against the actual full token IDs."""
     # A fast tokenizer's full-prompt offsets handle byte-fallback and non-ASCII
     # token seams. Verify its IDs against the engine's tokenization first.
     raw = getattr(tokenizer, "_tokenizer", tokenizer)
     offsets = None
-    if callable(raw):
+    reach = None
+    if reach_of is not None:
+        # the engine's prefix cache knows the reach of the tokens it kept from the previous turn: only the new tail is encoded
+        reach = reach_of(prompt, ids)
+        if reach is not None and len(reach) != len(ids):
+            reach = None
+    if reach is not None:
+        pass
+    elif callable(raw):
         try:
             enc = raw(prompt, add_special_tokens=False, return_offsets_mapping=True)
             plain = list(enc["input_ids"])
@@ -269,7 +279,6 @@ def token_boundaries(prompt, char_points, tokenizer, ids, *, return_map=False):
             pass
     points = []
     endpoint_map = {}
-    reach = None
     if offsets is not None:
         # Prefix only: a special token with offset (0,0) later in the sequence must never jump
         # over intervening uncached content. The running maximum of (start, end) is monotone, so
@@ -370,6 +379,7 @@ def rendered_boundaries(
     tool_controls=None,
     marker_ends=None,
     selection=None,
+    reach_of=None,
 ):
     chars = []
     write_chars = set()
@@ -420,7 +430,7 @@ def rendered_boundaries(
         )
     )
     points, endpoint_map = token_boundaries(
-        prompt, chars, tokenizer, ids, return_map=True
+        prompt, chars, tokenizer, ids, return_map=True, reach_of=reach_of
     )
     if selection is None:
         return points
