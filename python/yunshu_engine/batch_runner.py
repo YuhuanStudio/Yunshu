@@ -1974,6 +1974,11 @@ class BatchRunner(SliceHost):
                 # nothing is copied), so the flush copy is not part of what this request will need
                 job.mem_est -= gate.flush_bytes(len(job.ids))
                 job.reference_only = True
+                logger.info(
+                    "Memory admission: %d-token prompt admitted at %.2f GiB (its final checkpoint is a reference: no flush copy)",
+                    len(job.ids),
+                    job.mem_est / (1 << 30),
+                )
             if (
                 getattr(job, "cache_store", False)
                 and gate.flush_per_token
