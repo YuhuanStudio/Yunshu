@@ -81,6 +81,12 @@ VLM 路径的限制：视觉语言模型会拒绝 LoRA adapter 和自定义 logi
 - **前缀缓存:**RAM 与 SSD 两层。**推测解码:**默认不启用。
 - **内存:**M5 Max 上峰值约 27.6 GB。真实服务器验收(2026-11-30):加载、对话、流式、工具、推理与视觉均通过。
 
+## Qwen4-35B-A3B
+
+推测解码：缺省使用检查点内置的 MTP head。RadixArk 的 DFlash2 drafter 也能使用：把 `YUNSHU_DRAFT` 指向它的目录。在这个模型上，它在数学题与八个并发请求时约快 10%，在一般文章与代码上慢 6-16%，因此除非你的流量以数学题为主或高度并发，建议保持缺省；`yunshu tune spec <model>` 会在你的机器上量测各种选择。推测解码不会改变输出。
+
+长提示：预填时在 Mac 的张量单元上选择注意力块（`YUNSHU_QSA_ZEN_SELECT`，缺省开启）。128K token 的冷提示约提早 7% 开始输出，内容相同。只有要与之前路径比较时才需要设为 `0`。
+
 ## Qwen3.8-Flash-Next 在 80 GB 内运行(qwen4_exp)
 
 `Jundot/Qwen3.8-Flash-Next-oQ4e-mtp` 磁盘上 106 GB,其中 32 GB 是每层 n-gram 嵌入表(PLE)。Yunshu 从 SSD 逐行读取 PLE,不加载整张表,常驻权重剩 74.3 GB(含 1.5 GB 的 MTP head)。

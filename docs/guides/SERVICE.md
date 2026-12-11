@@ -37,6 +37,12 @@ More options:
 - `--force` replaces an installed agent.
 - `--no-console` installs the engine only; `--console-port` sets the console job's port (default 8100).
 
+When the engine has API keys, `install` also creates an admin key named `console` and saves its secret in
+`~/.yunshu/console-engine-token` (0600, never in a plist) so the console job can read a keyed engine. A working
+credential is kept on reinstall, a revoked one replaced; `YUNSHU_CONSOLE_ENGINE_TOKEN` and `YUNSHU_AUTH_TOKEN` take
+precedence. Keys added after install need `yunshu service install --force`. On stop or restart the console job lets open
+streams finish for `YUNSHU_CONSOLE_DRAIN_TIMEOUT` seconds (default 5, `0` cancels at once).
+
 `install` runs the same model check as `yunshu doctor -m` first and refuses (exit 2) a model that fails it. `--set` refuses
 secrets such as the auth token (exit 2), because a `--set` value is written into the launchd plist: save them in the user config
 file (`yunshu config set YUNSHU_AUTH_TOKEN <value>`, a 0600 file) or in a `--config` file of your own.

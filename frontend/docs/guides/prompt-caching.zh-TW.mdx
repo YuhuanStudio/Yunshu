@@ -131,10 +131,15 @@ Chat Completions 與 Responses 都接受 OpenAI 風格的欄位。
 | `YUNSHU_APC_DISK_GB` | 自動 | 整個目錄的 SSD 層容量上限（未設定：磁碟區的四分之一，最多 64 GiB） |
 | `YUNSHU_APC_DISK_TIERS` | 未設定 | SSD 目錄之下的更多儲存層（外接 SSD、HDD、NAS 掛載），格式為 `PATH[@GiB]`；啟動時會量測各磁碟區並依實測讀取速度排序 |
 | `YUNSHU_APC_WARM` | `off` | 為被淘汰的檢查點多加一層 RAM：`lossless`（壓縮、位元精確）或有損的 `int8` / `int4` |
+| `YUNSHU_APC_DISK_CHUNKS` | 開 | 長對話（32768 個 token 以上）會以共用區塊存到 SSD，下一輪只寫入新增的部分，SSD 層對一段對話只保留一份，而不是每一輪一份。還原後的提示與存入的完全相同。`0` 則每個檢查點存成一個檔案。與 `YUNSHU_APC_DISK_TIERS` 並用時不啟用 |
 | `YUNSHU_CACHE_RESERVE_PCT`、`YUNSHU_CACHE_RESERVE_GB` | `10`、`20` | 磁碟區上任何快取寫入都不得動用的剩餘空間 |
 | `YUNSHU_CACHE_STALE_DAYS` | `7` | 超過此天數未使用、或模型已改變的命名空間會優先被清除 |
 
 SSD 中的狀態以檢查點的權重作為命名空間，所以就地替換模型不會讀到過期的狀態。
+
+### SSD 上的超長提示
+
+數十萬 token 的長對話被移到 SSD 之後，只要可用記憶體讀得下，下一輪會直接讀回，而不是重新預填；32768 個 token 以上的提示在查詢時，也會先等幾秒讓仍在寫入的檢查點完成，所以緊接著的下一輪能找到它。記憶體連這樣都不夠時，才會從頭預填，結果正確但較慢。還原的提示在 `x_yunshu.cache.tier` 顯示為 `ssd`。
 
 ### 管理 SSD 快取
 

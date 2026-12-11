@@ -131,10 +131,15 @@ All settings are in the settings registry; see [Configuration](/docs/guides/conf
 | `YUNSHU_APC_DISK_GB` | auto | size cap of the SSD tier for the whole directory (unset: a quarter of the volume, at most 64 GiB) |
 | `YUNSHU_APC_DISK_TIERS` | unset | further storage tiers below the SSD directory (an external SSD, an HDD, a NAS mount), each `PATH[@GiB]`; volumes are profiled at startup and ordered by measured read speed |
 | `YUNSHU_APC_WARM` | `off` | an extra RAM tier for evicted checkpoints: `lossless` (compressed, bit-exact) or the lossy `int8` / `int4` |
+| `YUNSHU_APC_DISK_CHUNKS` | on | long conversations (32768 tokens or more) are stored on the SSD as shared chunks, so the next turn writes only what is new and the tier keeps one copy of a conversation instead of one per turn. A restored prompt is identical to the stored one. `0` stores one file per checkpoint. Not used with `YUNSHU_APC_DISK_TIERS` |
 | `YUNSHU_CACHE_RESERVE_PCT`, `YUNSHU_CACHE_RESERVE_GB` | `10`, `20` | free space on the volume that no cache write may use |
 | `YUNSHU_CACHE_STALE_DAYS` | `7` | namespaces unused this long, or whose model changed, are removed first |
 
 SSD states are namespaced by the checkpoint's weights, so replacing a model in place never reads stale states.
+
+### Very long prompts on the SSD
+
+When a long conversation (hundreds of thousands of tokens) has been moved to the SSD, the next turn reads it back instead of prefilling it again, as long as the read fits in the memory that is free; a lookup for a prompt of 32768 tokens or more also waits a few seconds for a checkpoint that is still being written, so a fast follow-up turn finds it. When memory is too tight even for that, the prompt is prefilled from scratch, which is correct but slower. `x_yunshu.cache.tier` shows `ssd` for a restored prompt.
 
 ### Manage the SSD caches
 

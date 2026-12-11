@@ -215,6 +215,31 @@ How the tools reach the model depends on its chat template, and `contract.tools.
 
 A `tool_choice` of `required` or a named function needs a non-empty `tools` list, and a named function must be one of the declared tools; otherwise the request is a `400`. The `allowed_tools` form is folded into `tools` plus a mode on the chat and Responses routes. A forced choice is always enforced by constrained decoding, so the call is guaranteed to exist and to name the right tool with arguments matching its schema.  For `auto`, calls are decoded freely and repaired after the fact.
 
+### Tools together with a response format
+
+You can send `tools` and a JSON schema in the same request: `response_format` on chat, `text.format` on Responses, `output_config.format` on Messages, or `responseSchema` / `responseJsonSchema` on the Gemini routes. What the reply is depends on `tool_choice`:
+
+| `tool_choice` | The reply |
+|---|---|
+| `auto` (default) | either a tool call or JSON that matches the schema. The model's first token picks the branch, and both branches are constrained |
+| `required` / `any`, or a named tool | a tool call. The schema does not apply to it |
+| `none` | JSON that matches the schema |
+
+A reply that is a tool call is not checked against the schema, and `finish_reason` is `tool_calls` (`stop_reason` is `tool_use` on Messages). A reply that is not a tool call is schema-valid JSON. Thinking is not constrained, as with a schema alone.
+
+```python
+r = client.chat.completions.create(
+    model="local",
+    messages=[{"role": "user", "content": "Weather in Paris, as a summary."}],
+    tools=tools,  # get_weather, as in the round trip below
+    response_format={"type": "json_schema", "json_schema": {"name": "summary", "schema": {
+        "type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
+)
+# r.choices[0].message.tool_calls is set, or message.content is {"text": "..."}
+```
+
+The request is a `400` only for what one grammar cannot hold: `grammar` of type `regex`, `choice` or `cfg` next to tools under `auto` (use a JSON schema), a `structural_tag` with a forced `tool_choice`, and `YUNSHU_JSON_SCHEMA_ENGINE=inhouse` (set it back to `llguidance`). The message says which one.
+
 ### Parallel tool calls
 
 A model can emit several calls in one turn when its template supports it (`contract.tools.parallel`). Set `parallel_tool_calls: false` (chat and Responses) or `disable_parallel_tool_use: true` inside the Messages `tool_choice` to keep only the first call. On Responses, `max_tool_calls` caps the total.
@@ -331,7 +356,8 @@ Ollama has no `tool_choice` field; tool arguments come back as objects, not stri
 | Constraints on a non-text model | <Support status="unsupported">`400`</Support> |
 | `tool_choice` `auto`, `none`, `required`, a named function | <Support status="supported">supported</Support> |
 | Forced `tool_choice` guarantee | <Support status="supported">constrained decoding</Support> |
-| `auto` decoded with the tool grammar | <Support status="partial">only with the experimental setting, off by default</Support> |
+| Tools together with a JSON schema | <Support status="supported">chat, Responses, Messages and Gemini; `auto` allows a call or a schema reply, a forced choice is a call</Support> |
+| Tools with `regex`, `choice` or `cfg` under `auto` | <Support status="unsupported">`400`</Support> |
 | `parallel_tool_calls: false` | <Support status="supported">keeps the first call</Support> |
 | Chat `functions` / `function_call` (deprecated) | <Support status="unsupported">not supported</Support> |
 | Custom (non-function) tools on chat | <Support status="unsupported">not supported</Support> |

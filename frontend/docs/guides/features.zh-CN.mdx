@@ -18,7 +18,7 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | 推测解码 | DFlash2、MTP 和 prompt 复制式草稿；由目标模型验证每个 token，在发布验证项目上贪婪输出与关闭推测时相同 | 稳定 | [推测解码](/docs/internals/speculative-decoding) |
 | 文本模型推测 | 针对 mlx-lm 模型的 n-gram / suffix 与 Gemma 4 assistant 草稿（外部 draft 模型是另一个输出不相同的选项） | 稳定 | [推测解码](/docs/internals/speculative-decoding), [选项](/docs/guides/options) |
 | 前缀缓存（APC） | 位于 RAM、SSD 与可选存储层的精确混合 checkpoint；含图片与音频的缓存键 | 稳定 | [前缀缓存](/docs/internals/prefix-cache), [提示词缓存](/docs/guides/prompt-caching) |
-| 结构化输出 | 在解码期间强制 JSON schema、regex、选项与 grammar，包含工具参数 | 稳定 | [结构化输出](/docs/guides/structured-output), [约束解码](/docs/internals/constrained-decoding) |
+| 结构化输出 | 在解码期间强制 JSON schema、regex、选项与 grammar，包含工具参数；工具与 schema 可在同一个请求中使用 | 稳定 | [结构化输出](/docs/guides/structured-output), [约束解码](/docs/internals/constrained-decoding) |
 | 有损内存选项 | int8 KV、压缩的 WARM 层与加载时量化；默认关闭 | 稳定 | [选项](/docs/guides/options), [内存管理](/docs/internals/memory), [配置](/docs/guides/configuration) |
 | 大型 MoE 加载（部分支持） | 从张量形状推导社区版 DeepSeek-V4-Flash 的位数与 group size；加载前先做容量检查 | 部分支持 | [模型支持](/docs/guides/model-support) |
 | 模型支持 | 依系列说明哪些已调校、哪些走通用路径、哪些已验证 | 稳定 | [模型支持](/docs/guides/model-support) |

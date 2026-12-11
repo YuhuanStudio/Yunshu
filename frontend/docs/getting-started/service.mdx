@@ -39,6 +39,10 @@ You must say what to serve: pass `--model` or `--models-dir`, or have `YUNSHU_MO
 
 `install` writes two agents: the engine, and the console process as its own job (`com.yuhuanstudio.yunshu.console`, kept alive whenever it stops), so the console keeps serving and recording while the engine restarts or crashes. `--no-console` installs the engine only, `--console-port` moves the console (default 8100), `yunshu service logs --console` reads its log, and `yunshu service restart` restarts the engine only. The engine agent runs `python -m yunshu_cli serve --no-console ...` using the Python of the installation that ran `install`. After you upgrade Yunshu in the same environment, run `yunshu service restart`. After you move to a different environment, run `yunshu service install --force ...` again.
 
+**Console credential.** When the engine has API keys, `install` creates an admin key named `console` for the console job and saves its secret in `~/.yunshu/console-engine-token` (mode 0600; the secret is never written into a launchd plist), so the console can list models and read status from a keyed engine. A credential that still works is kept when you install again; a revoked one is replaced. The console reads it after `YUNSHU_CONSOLE_ENGINE_TOKEN` and `YUNSHU_AUTH_TOKEN`, so setting either of those overrides it. Keys you add after installing do not change this: run `yunshu service install --force` to refresh it. `--dry-run` and `--no-console` skip this step.
+
+When you stop or restart the console job, it lets open streams finish for `YUNSHU_CONSOLE_DRAIN_TIMEOUT` seconds (default 5; `0` cancels them at once) and then exits, so a restart does not hang on a long stream.
+
 ```bash
 yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit --dry-run   # review first
 ```

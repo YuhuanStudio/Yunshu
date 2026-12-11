@@ -81,6 +81,12 @@ VLM 路徑的限制：視覺語言模型會拒絕 LoRA adapter 與自訂 logits 
 - **前綴快取:**RAM 與 SSD 兩層。**推測解碼:**預設不啟用。
 - **記憶體:**M5 Max 上峰值約 27.6 GB。真實伺服器驗收(2026-11-30):載入、對話、串流、工具、推理與視覺皆通過。
 
+## Qwen4-35B-A3B
+
+推測解碼：預設使用檢查點內建的 MTP head。RadixArk 的 DFlash2 drafter 也能使用：把 `YUNSHU_DRAFT` 指向它的目錄。在這個模型上，它在數學題與八個並行請求時約快 10%，在一般文章與程式碼上慢 6-16%，因此除非你的流量以數學題為主或高度並行，建議維持預設；`yunshu tune spec <model>` 會在你的機器上量測各種選擇。推測解碼不會改變輸出。
+
+長提示：預填時在 Mac 的張量單元上選擇注意力區塊（`YUNSHU_QSA_ZEN_SELECT`，預設開啟）。128K token 的冷提示約提早 7% 開始輸出，內容相同。只有要與先前路徑比較時才需要設為 `0`。
+
 ## Qwen3.8-Flash-Next 在 80 GB 內執行(qwen4_exp)
 
 `Jundot/Qwen3.8-Flash-Next-oQ4e-mtp` 磁碟上 106 GB,其中 32 GB 是每層 n-gram 嵌入表(PLE)。Yunshu 從 SSD 逐列讀取 PLE,不載入整張表,常駐權重剩 74.3 GB(含 1.5 GB 的 MTP head)。

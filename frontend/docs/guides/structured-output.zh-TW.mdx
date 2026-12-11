@@ -215,6 +215,31 @@ JSON schema 與 `json_object` 限制由兩個引擎之一強制執行。`YUNSHU_
 
 `tool_choice` 為 `required` 或指定函式時，`tools` 不能是空的，而且指定的函式必須是已宣告的工具之一，否則請求會得到 `400`。`allowed_tools` 形式在 chat 與 Responses 路由中會折疊成 `tools` 加上一個模式。強制的選擇一律由受限解碼來保證，所以呼叫一定存在、一定指向正確的工具，且參數符合它的 schema。`auto` 的呼叫則是自由解碼，事後再修復。
 
+### 工具與回應格式一起使用
+
+同一個請求可以同時帶 `tools` 與 JSON schema：chat 用 `response_format`，Responses 用 `text.format`，Messages 用 `output_config.format`，Gemini 路由用 `responseSchema` / `responseJsonSchema`。回覆是什麼取決於 `tool_choice`：
+
+| `tool_choice` | 回覆 |
+|---|---|
+| `auto`（預設） | 工具呼叫，或符合 schema 的 JSON。由模型的第一個 token 選擇分支，兩個分支都受約束 |
+| `required` / `any`，或指定工具 | 工具呼叫，schema 不適用於它 |
+| `none` | 符合 schema 的 JSON |
+
+屬於工具呼叫的回覆不會依 schema 檢查，`finish_reason` 為 `tool_calls`（Messages 的 `stop_reason` 為 `tool_use`）。不是工具呼叫的回覆一定是符合 schema 的 JSON。思考內容不受約束，與單獨使用 schema 時相同。
+
+```python
+r = client.chat.completions.create(
+    model="local",
+    messages=[{"role": "user", "content": "巴黎的天氣，用摘要回答。"}],
+    tools=tools,  # get_weather，如下方的往返範例
+    response_format={"type": "json_schema", "json_schema": {"name": "summary", "schema": {
+        "type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
+)
+# 不是 r.choices[0].message.tool_calls 有值，就是 message.content 為 {"text": "..."}
+```
+
+只有單一文法無法容納的情況才會得到 `400`：`auto` 下 `tools` 旁邊的 `regex`、`choice` 或 `cfg` 型 `grammar`（請改用 JSON schema）、強制 `tool_choice` 搭配 `structural_tag`，以及 `YUNSHU_JSON_SCHEMA_ENGINE=inhouse`（請改回 `llguidance`）。錯誤訊息會指出是哪一種。
+
 ### 平行工具呼叫
 
 模板支援時（`contract.tools.parallel`），模型可以在一個回合發出多個呼叫。設定 `parallel_tool_calls: false`（chat 與 Responses），或在 Messages 的 `tool_choice` 內設定 `disable_parallel_tool_use: true`，就只保留第一個呼叫。在 Responses 上，`max_tool_calls` 可限制總數。
@@ -331,7 +356,8 @@ Ollama 沒有 `tool_choice` 欄位；工具參數以物件回傳，而不是字�
 | 對非文字模型使用限制 | <Support status="unsupported">`400`</Support> |
 | `tool_choice` 的 `auto`、`none`、`required`、指定函式 | <Support status="supported">支援</Support> |
 | 強制 `tool_choice` 的保證 | <Support status="supported">受限解碼</Support> |
-| 以工具文法解碼 `auto` | <Support status="partial">僅在實驗性設定開啟時，預設關閉</Support> |
+| 工具與 JSON schema 一起使用 | <Support status="supported">chat、Responses、Messages 與 Gemini；`auto` 可回工具呼叫或符合 schema 的內容，強制選擇則為工具呼叫</Support> |
+| `auto` 下 `tools` 搭配 `regex`、`choice`、`cfg` | <Support status="unsupported">`400`</Support> |
 | `parallel_tool_calls: false` | <Support status="supported">只保留第一個呼叫</Support> |
 | chat 的 `functions` / `function_call`（已棄用） | <Support status="unsupported">尚未支援</Support> |
 | chat 中的 custom（非 function）工具 | <Support status="unsupported">尚未支援</Support> |

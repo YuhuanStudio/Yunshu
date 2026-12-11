@@ -39,6 +39,10 @@ yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit
 
 `install` 會寫入兩個 agent：引擎，以及獨立 job 的主控台程序（`com.yuhuanstudio.yunshu.console`，停止時一律重新啟動），所以引擎重新啟動或當機時，主控台仍持續服務與記錄。`--no-console` 只安裝引擎、`--console-port` 更換主控台連接埠（預設 8100），`yunshu service logs --console` 讀取它的記錄檔，`yunshu service restart` 只重新啟動引擎。引擎 agent 使用執行 `install` 的那個安裝環境所用的 Python 來執行 `python -m yunshu_cli serve --no-console ...`。在同一個環境升級 Yunshu 之後，請執行 `yunshu service restart`。若換到不同的環境，請重新執行 `yunshu service install --force ...`。
 
+**Console 憑證。** 引擎有 API key 時，`install` 會為 console 工作建立一把名為 `console` 的 admin key，並把密鑰存到 `~/.yunshu/console-engine-token`（權限 0600；密鑰不會寫進 launchd plist），讓 console 能向有 key 的引擎列出模型、讀取狀態。仍可使用的憑證在重新安裝時會保留，已被撤銷的則會換新。console 讀取的順序在 `YUNSHU_CONSOLE_ENGINE_TOKEN` 與 `YUNSHU_AUTH_TOKEN` 之後，因此設定其中任一個即可覆蓋它。安裝之後才新增的 key 不影響這項設定：執行 `yunshu service install --force` 即可更新。`--dry-run` 與 `--no-console` 會略過這一步。
+
+停止或重新啟動 console 工作時，它會讓開啟中的串流再跑 `YUNSHU_CONSOLE_DRAIN_TIMEOUT` 秒（預設 5；`0` 表示立刻取消）後結束，所以重新啟動不會被長串流卡住。
+
 ```bash
 yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit --dry-run   # 先檢視
 ```

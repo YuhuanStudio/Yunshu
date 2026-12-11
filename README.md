@@ -27,7 +27,7 @@ It is tuned for Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B, and runs othe
 - A prefix cache in RAM and on SSD, so long prompts, follow-up turns and agent loops resume instead of starting over.
 - Concurrent requests share one decode batch and do not queue behind each other.
 - OpenAI (Chat, Responses, Embeddings), Anthropic Messages, Gemini and Ollama APIs on one server.
-- Tools, JSON schema, stop strings, logprobs, reasoning output and request cancellation.
+- Tools, JSON schema, stop strings, logprobs, reasoning output and request cancellation. Tools and a JSON schema work in the same request: the reply is a tool call or schema-valid JSON.
 - Claude Code, Codex and opencode work out of the box with `yunshu launch`.
 - Image, audio and video input; speech to text, text to speech, OCR, image generation and embeddings with optional extras.
 - A local web console with live requests, models, cache, logs and API keys.

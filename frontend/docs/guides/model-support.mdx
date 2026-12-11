@@ -81,6 +81,12 @@ A looped mixture-of-experts model: the middle 12 of its 24 layers run three time
 
 `yunshu tune spec <model>` times spec off, the MTP head and a DFlash2 drafter (those the checkpoint offers) on the same short workload through a normal `yunshu serve` server, and `--write` saves the winner as `YUNSHU_DRAFT`. `YUNSHU_YARN_FACTOR` (default 1, the checkpoint's native rope) extends the window of Qwen3.5 and Qwen3.5-MoE checkpoints by YaRN at load time (factor 4 takes Qwen3.8-27B from 262144 to 1048576 tokens). It is a lossy quality option, never a default.
 
+## Qwen4-35B-A3B
+
+Speculation: the checkpoint's MTP head is the default. The RadixArk DFlash2 drafter also works: point `YUNSHU_DRAFT` at its directory. On this model it is about 10% faster on math and with eight concurrent requests, and 6-16% slower on prose and code, so keep the default unless your traffic is mostly math or heavily concurrent; `yunshu tune spec <model>` times the choices on your machine. Speculation does not change the output.
+
+Long prompts: prefill selects the attention blocks on the Mac's tensor units (`YUNSHU_QSA_ZEN_SELECT`, on by default). A 128K-token cold prompt starts about 7% sooner with the same output. Set it to `0` only to compare against the previous path.
+
 ## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
 
 Default Flash-Next checkpoint (2026-11-09): `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` (77 GB on disk, PLE read from the SSD), chosen for the smaller footprint and more concurrent headroom. `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB) stays a supported higher-precision alternative.
