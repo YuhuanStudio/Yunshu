@@ -539,6 +539,12 @@ TTFT and peak memory are lower too. These gaps go to the next version.
 
 ### Fixed
 
+- A resent image prompt on a generic-layer model (gemma-4) restores all but its last token: the tail cut skipped every prompt holding a media token, and the grid floor of a short prompt is 0, so such a prompt had no checkpoint (0 of 362, 647 and 1692 tokens restored; 2048 of 4067). The cut sits one token before the end when the suffix after it is text only.
+
+- A fork-point checkpoint no longer thins the checkpoints of earlier prompts: resending a shorter prompt after a longer one with interior fork points restored 57344 instead of its tip 58624, because the fork point judged the shorter prompt's tip redundant and dropped it. Only the request's tip store supersedes earlier checkpoints.
+
+- A prompt edited below its tip restores the nearest stored point at or below the edit: a prefill stores up to 8 interior fork checkpoints (multiples of at least 8192 tokens, on the prefill alignment; a view of the tip's K/V rows plus one recurrent state, RAM only) besides its tips. A 60K Flash-Next prompt edited at 25 / 50 / 90 % restored 0 tokens (33.8 s, the cold time) because only the tips (57344, 58624) were stored; agentic edits and compaction rewrite the middle of the context.
+
 - The anchor byte budget no longer drops a retained checkpoint that has no written SSD copy: with the disk below the cache reserve (the SSD tier skips every write) a Flash-Next 8K repeat prompt restored 0 tokens ("APC anchors: dropped 2 over the 1024 MiB budget"), because the budget evicts an anchor on the premise that its SSD copy restores it. Without a copy an anchor stays in RAM up to a quarter of the cache byte budget, then memory wins.
 
 - The prefix cache no longer evicts the checkpoint a request has just stored when the same tokens were registered as an anchor by an earlier request: on Flash-Next a resent 30K prompt restored its grid point 28672 instead of its prompt-end checkpoint 29952 (the paired-speed A/A reported `cached_tokens=0` for the warm 32K cells), because the 1 GiB anchor budget dropped the largest anchor, the new entry, on every store.

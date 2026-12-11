@@ -304,6 +304,16 @@ _BORN_MAX = 20000
 # atoms re-prefill in a few decode steps, so a cold prompt does not pay the extra single-token forward for them.
 TAIL_CUT_MIN_TOKENS = 256
 _TAIL_CUTS_MAX = 256
+# Interior fork points: a prefill also stores up to FORK_MAX_POINTS checkpoints below the prompt's tips (multiples of one spacing, at least
+# FORK_MIN_SPACING tokens apart), so a prompt edited at position p restores the nearest stored point at or below p instead of re-prefilling it all
+# (agentic edits and compaction rewrite the middle of the context). Each is a view of the tip's K/V rows plus one recurrent state; none is spilled to the SSD.
+FORK_MAX_POINTS = 8
+FORK_MIN_SPACING = 8192
+_FORK_CUTS_MAX = 4096
+# One prompt's fork points may cost about this many bytes of recurrent state (a fork point is a view of the tip's K/V rows plus its own state, hundreds of
+# MiB on Flash-Next and 27B): the number of points is capped by it, the spacing growing instead. Until a state size is measured, assume the larger one.
+FORK_STATE_BUDGET = 1 << 30
+FORK_STATE_ASSUMED = 160 << 20
 _BORN_KEEP_GENERATIONS = 5000
 # Entry-count cap: the byte budget decides, this only bounds bookkeeping. 16 evicted a warm 8K checkpoint after a dozen small requests
 # (every decode sample and cold prompt stores one or two), with the 32 GiB budget nearly empty (fv2-aa 27B, Flash-Next: cached_tokens=0).
@@ -1653,7 +1663,65 @@ def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False
         return _fallback()
 
 
-def _share_qsa_rows(mine, theirs, targets: list, views: list) -> bool:
+def _stub_fork_rows(snapshot, targets: list) -> None:
+    """Drop a fork point's K/V captures: its rows are the tip's, taken as views at the flush.
+
+    A deferred capture is lazy, so it pins the live cache's buffer as it was at capture until the flush; a fork point captured
+    mid-prefill of a 120K prompt pinned 5-7 GiB each (27B: peak 76 GB instead of 53). Only the recurrent state is kept."""
+    from mlx_vlm.models.cache import KVCache
+
+    qsa = _extra_defer_types()
+    for c in snapshot:
+        names = None
+        if type(c) is KVCache and c.keys is not None and c.values is not None:
+            names = ("keys", "values")
+        elif qsa and type(c) in qsa and c.keys is not None:
+            names = ("keys", "values", "index_keys", "index_position_ids")
+        if names is None or any(getattr(c, n, None) is None for n in names):
+            continue
+        c._fork_rows = int(c.keys.shape[-2])
+        own = {id(getattr(c, n)) for n in names}
+        targets[:] = [t for t in targets if id(t) not in own]
+        for n in names:
+            setattr(c, n, None)
+
+
+def _fork_unresolved(snapshot) -> bool:
+    return any(getattr(c, "_fork_rows", None) is not None for c in snapshot)
+
+
+def _view_fork_stub(mine, theirs, views: list) -> int | None:
+    """Fill a stubbed fork layer with views of the donor's rows. The bytes viewed, or None when the donor cannot supply them."""
+    rows = getattr(mine, "_fork_rows", None)
+    if rows is None or type(theirs) is not type(mine):
+        return None
+    names = ["keys", "values"]
+    if hasattr(mine, "index_keys"):
+        names += ["index_keys", "index_position_ids"]
+    if any(getattr(theirs, n, None) is None for n in names):
+        return None
+    axis = {"keys": -2, "values": -2, "index_keys": 1, "index_position_ids": -1}
+    if any(getattr(theirs, n).shape[axis[n]] < rows for n in names):
+        return None
+    done = 0
+    for n in names:
+        a = getattr(theirs, n)
+        if axis[n] == -2:
+            v = a[..., :rows, :]
+        elif axis[n] == 1:
+            v = a[:, :rows]
+        else:
+            v = a[..., :rows]
+        setattr(mine, n, v)
+        views.append(v)
+        done += int(v.nbytes)
+    del mine._fork_rows
+    return done
+
+
+def _share_qsa_rows(
+    mine, theirs, targets: list, views: list, acct: list | None = None
+) -> bool:
     """Flash-Next ``QSAKVCache``: the shorter checkpoint's K/V rows AND indexer rows (keys and
     positions, written once per position like K/V) become views of the longer one's, so the prefix
     is copied once. The block summaries stay the shorter checkpoint's own copy. True when handled."""
@@ -1690,10 +1758,23 @@ def _share_qsa_rows(mine, theirs, targets: list, views: list) -> bool:
     mine.index_keys = theirs.index_keys[:, :rows]
     mine.index_position_ids = theirs.index_position_ids[..., :rows]
     views += [mine.keys, mine.values, mine.index_keys, mine.index_position_ids]
+    if acct is not None:  # (bytes now viewed, bytes of the donor's buffers)
+        acct.append(
+            (
+                sum(int(a.nbytes) for a in views[-4:]),
+                sum(int(a.nbytes) for a in arrays[4:]),
+            )
+        )
     return True
 
 
-def share_prefix_rows(pending, max_tail: int = SHARE_MAX_TAIL) -> list:
+def share_prefix_rows(
+    pending,
+    max_tail: int = SHARE_MAX_TAIL,
+    unbounded=None,
+    shared_out: list | None = None,
+    stored_donor=None,
+) -> list:
     """Make a shorter checkpoint's K/V rows views of a longer one's of the same request.
 
     A later checkpoint holds the earlier one's rows unchanged (K/V rows are written once, in
@@ -1702,7 +1783,12 @@ def share_prefix_rows(pending, max_tail: int = SHARE_MAX_TAIL) -> list:
     longer checkpoint's buffer stays alive while a view of it does, so only checkpoints at
     most ``max_tail`` tokens apart share (that bounds what a surviving view can pin beyond
     its own size). Recurrent state differs per position and is never shared. Returns the
-    views to evaluate once the longer checkpoint's arrays exist.
+    views to evaluate once the longer checkpoint's arrays exist. ``unbounded(tokens)``: a checkpoint (an interior fork point) that shares with a
+    longer one however far below it: its rows are the tip's, so it costs only its recurrent state.
+    ``shared_out`` receives ``(short tokens, donor tokens, extra_hash, viewed bytes, donor K/V bytes)`` per
+    checkpoint made of views, for the manager's resident accounting. ``stored_donor(tokens, extra_hash, generation)``:
+    for an unbounded checkpoint with no longer one in this batch, a longer checkpoint of the same prompt that is
+    already stored (the prompt-end tips are stored during prefill, the fork points flush later), as a pending-shaped tuple.
     """
     from mlx_vlm.models.cache import KVCache
 
@@ -1716,14 +1802,29 @@ def share_prefix_rows(pending, max_tail: int = SHARE_MAX_TAIL) -> list:
             if p is not short
             and p[2] == extra_hash
             and p[4] == generation
-            and 0 < len(p[0]) - n <= max_tail
+            and len(p[0]) - n > 0
+            and (
+                len(p[0]) - n <= max_tail
+                or (unbounded is not None and unbounded(tokens))
+            )
             and p[0][:n] == tokens
         ]
+        if not donors and stored_donor is not None and unbounded is not None:
+            if unbounded(tokens):
+                found = stored_donor(tokens, extra_hash, generation)
+                donors = [found] if found is not None else []
         if not donors:
             continue
         donor = max(donors, key=lambda p: len(p[0]))
+        viewed = 0
+        qsa_acct: list = []
         for mine, theirs in zip(snapshot, donor[1], strict=False):
-            if _share_qsa_rows(mine, theirs, targets, views):
+            if getattr(mine, "_fork_rows", None) is not None:
+                got = _view_fork_stub(mine, theirs, views)
+                if got is not None:
+                    viewed += got
+                continue
+            if _share_qsa_rows(mine, theirs, targets, views, qsa_acct):
                 continue
             if type(mine) is not KVCache or type(theirs) is not KVCache:
                 continue
@@ -1743,6 +1844,15 @@ def share_prefix_rows(pending, max_tail: int = SHARE_MAX_TAIL) -> list:
             mine.keys = theirs.keys[..., :rows, :]
             mine.values = theirs.values[..., :rows, :]
             views += [mine.keys, mine.values]
+            viewed += mine.keys.nbytes + mine.values.nbytes
+        viewed += sum(v for v, _ in qsa_acct)
+        if viewed and shared_out is not None:
+            root = sum(r for _, r in qsa_acct) + sum(
+                c.keys.nbytes + c.values.nbytes
+                for c in donor[1]
+                if type(c) is KVCache and c.keys is not None and c.values is not None
+            )
+            shared_out.append((tokens, donor[0], extra_hash, viewed, root))
     return views
 
 
@@ -1859,6 +1969,9 @@ class _Coordinator(APCCoordinator):
         if off:
             return True
         if policy is not None:
+            forks = self.__dict__.get("_policy_forks")
+            if forks is not None and length in forks[1] and (forks[0] is full_ids or forks[0] == full_ids):
+                return False
             return length not in {n for n, _ in policy.get("writes", policy["points"])}
         return (
             bool(getattr(self, "_split_lengths", False))
@@ -2359,6 +2472,11 @@ class _Coordinator(APCCoordinator):
             )
         )
         size = _cache_nbytes(prompt_cache) if can_defer else 0
+        if can_defer and self.manager.is_fork_point(tokens):
+            # the flush stores a fork point as views of the tip's rows: it adds only its recurrent state, and counting its
+            # K/V pushed the tip's capture over the budget into an immediate full-copy store (27B 120K: +15 GiB resident)
+            state = self.manager._state_bytes
+            size = min(size, FORK_STATE_ASSUMED if state is None else state)
         pending_bytes = getattr(self, "_deferred_bytes", 0)
         # Captures are outside the manager's resident accounting until flush.
         # Keep their combined footprint inside the same APC budget; a full
@@ -2389,6 +2507,8 @@ class _Coordinator(APCCoordinator):
             )
             for i, c in enumerate(prompt_cache)
         ]
+        if all(c is not None for c in snapshot) and self.manager.is_fork_point(tokens):
+            _stub_fork_rows(snapshot, targets)
         if any(c is None for c in snapshot):
             ok = self._store_unfenced(
                 token_ids, prompt_cache, extra_hash=extra_hash, batch_idx=batch_idx
@@ -2511,8 +2631,18 @@ class _Coordinator(APCCoordinator):
                 if release is not None:
                     release(tokens, extra_hash, _generation=generation)
             t_release = time.perf_counter()
-            views = share_prefix_rows(pending)
+            shared: list = []
+            views = share_prefix_rows(
+                pending,
+                unbounded=self.manager.is_fork_point,
+                shared_out=shared,
+                stored_donor=getattr(self.manager, "stored_donor", None),
+            )
             t_share = time.perf_counter()
+            # a fork point with no donor (its tip was neither in this batch nor stored) holds no rows: it is not stored
+            pending = [p for p in pending if not _fork_unresolved(p[1])]
+            if not pending:
+                return
             longest = max(pending, key=lambda p: len(p[0]))
             share_lazy = getattr(self.manager, "share_anchor_rows_lazy", None)
             if share_lazy is not None:
@@ -2558,6 +2688,10 @@ class _Coordinator(APCCoordinator):
                 store_ms.append(
                     f"{len(tokens)}t:{(time.perf_counter() - t_store) * 1e3:.1f}"
                 )
+            register = getattr(self.manager, "register_prefix_share", None)
+            if register is not None:
+                for record in shared:
+                    register(*record)
         finally:
             finish = getattr(self.manager, "finish_anchor_sharing", None)
             if finish is not None:
@@ -2618,9 +2752,20 @@ class _Coordinator(APCCoordinator):
         has_media = bool(media_token_ids.intersection(token_ids))
         tail = (
             0
-            if policy or has_media
+            if policy
             else mgr.tail_cut(token_ids, self._hit_len(token_ids) if begin else 0)
         )
+        if tail and has_media:
+            # the cut may not split a media span: the suffix after it must be text only (a prompt that ends inside its image has none)
+            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
+
+            if (
+                adjust_prefix_to_text_suffix_boundary(
+                    token_ids, tail, media_token_ids, max_prefix_tokens=tail
+                )
+                != tail
+            ):
+                tail = 0
         if final <= 0 and not tail:
             return []
         stride = getattr(mgr, "prefill_stride", 0)
@@ -2656,6 +2801,16 @@ class _Coordinator(APCCoordinator):
                     lengths.append(
                         final
                     )  # keep the conversation cacheable at its own safe boundary
+            if not has_media:
+                # a served chat request carries a policy: its interior fork points ride along (a prompt edited below its tip restores one)
+                forks = mgr.fork_points(final)
+                if forks:
+                    lengths.extend(forks)
+                    mgr.register_fork_points(token_ids, forks)
+                    key = getattr(self, "_current_ids", None)
+                    if key is None or len(key) != len(token_ids):
+                        key = tuple(token_ids)
+                    self._policy_forks = (key, frozenset(forks))
             if begin:
                 mgr.begin_request()
                 self._request_generation = mgr._generation
@@ -2717,6 +2872,11 @@ class _Coordinator(APCCoordinator):
                 == div
             ):
                 lengths.add(div)
+        if not has_media:
+            forks = mgr.fork_points(final)
+            if forks:
+                lengths.update(forks)
+                mgr.register_fork_points(token_ids, forks)
         if begin:
             mgr.begin_request()
         self._request_generation = mgr._generation
@@ -2851,6 +3011,9 @@ class YunshuAPCManager(APCManager):
         self._born: dict[int, int] = {}
         self._head_keys: set[int] = set()
         self._last_hit: tuple[tuple, int] | None = None
+        self._state_bytes: int | None = (
+            None  # recurrent-state bytes of one checkpoint, learned from a stored tip (None: not measured yet)
+        )
         self._retry_anchor: int | None = (
             None  # key of the prompt-end checkpoint a reply cache superseded (spared by the anchor byte budget)
         )
@@ -3456,6 +3619,52 @@ class YunshuAPCManager(APCManager):
         n = len(token_ids) if n is None else n
         return cast(bool, cuts.get(self._tail_key(token_ids, n)) == n)
 
+    def _learn_state_bytes(self, prompt_cache) -> None:
+        """The recurrent-state bytes of one checkpoint: the layers that hold no K/V rows (GDN / linear-attention state)."""
+        from mlx_vlm.apc import _cache_nbytes
+
+        with contextlib.suppress(Exception):
+            self._state_bytes = sum(
+                _cache_nbytes([c])
+                for c in prompt_cache
+                if getattr(c, "keys", None) is None
+            )
+
+    def fork_points(self, final: int) -> list[int]:
+        """Interior checkpoint lengths below a prompt's tips: multiples of one spacing (a multiple of the 2048-token prefill atom, at least
+        FORK_MIN_SPACING, large enough for at most FORK_MAX_POINTS points), each on the prefill alignment so a restore there is exact."""
+        if not self.aligned_points or final < 2 * FORK_MIN_SPACING:
+            return []
+        atom = 2048
+        state = FORK_STATE_ASSUMED if self._state_bytes is None else self._state_bytes
+        points = (
+            FORK_MAX_POINTS
+            if state <= 0
+            else max(1, min(FORK_MAX_POINTS, FORK_STATE_BUDGET // state))
+        )
+        spacing = max(FORK_MIN_SPACING, -(-final // (points + 1) // atom) * atom)
+        return [
+            p
+            for p in range(spacing, final - atom + 1, spacing)
+            if self.exact_cache_min_tokens <= p < final and self.on_alignment(p)
+        ]
+
+    def register_fork_points(self, token_ids, points) -> None:
+        """Remember ``token_ids[:p]`` for each point as an interior fork point of a prompt being prefilled (RAM only: not written to the SSD)."""
+        cuts = self.__dict__.setdefault("_fork_cuts", collections.OrderedDict())
+        for p in points:
+            key = self._tail_key(token_ids, p)
+            cuts.pop(key, None)
+            cuts[key] = p
+        while len(cuts) > _FORK_CUTS_MAX:
+            cuts.popitem(last=False)
+
+    def is_fork_point(self, token_ids) -> bool:
+        cuts = self.__dict__.get("_fork_cuts")
+        if not cuts:
+            return False
+        return cuts.get(self._tail_key(token_ids, len(token_ids))) == len(token_ids)
+
     def has_tail_cut_length(self, n: int) -> bool:
         return n in self.__dict__.get("_tail_cuts", {}).values()
 
@@ -3653,6 +3862,16 @@ class YunshuAPCManager(APCManager):
             and not self.is_tail_cut(token_ids)
         ):
             return False
+        # a fork point neither takes evicting room nor thins earlier checkpoints: only the request's tip store supersedes
+        fork_store = not _any_length and self.is_fork_point(token_ids)
+        if fork_store:
+            # an interior fork point only ever takes free room: it never evicts a tip, an anchor or another prompt's checkpoint to fit
+            from mlx_vlm.apc import _cache_nbytes
+
+            with self.lock:
+                free = int(self.memory_max_bytes) - self._resident_bytes_locked()
+            if _cache_nbytes(prompt_cache) > free:
+                return False
         _engagement.count(
             "finite_state_publish"
         )  # the publish gate ran for this checkpoint
@@ -3676,7 +3895,8 @@ class YunshuAPCManager(APCManager):
             # even when another group began prefill before publication.
             gen = self._generation if _generation is None else _generation
             is_head = _prefix_id(token_ids) in self._head_prefixes
-        self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
+        if not fork_store:
+            self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
         # Retained anchors give up their own rows before the copy below is made, the way
         # the superseded checkpoints they replace were freed before it: re-point them at the
         # incoming cache (a view, no copy) and again at the stored copy once it exists.
@@ -3702,6 +3922,7 @@ class YunshuAPCManager(APCManager):
             # largest anchor, this one, before any request can restore it (Flash-Next: 28672 of 29975 restored, then 0)
             self._anchors.pop(key, None)
             self._anchor_sig.pop(key, None)
+            self._kv_share.pop(key, None)  # a re-stored key holds its own rows again
             if is_head:
                 self._head_keys.add(key)
         before_rejects = self.stats.rejects
@@ -3747,7 +3968,14 @@ class YunshuAPCManager(APCManager):
             # vetoes stale async spills, it must not make the prefix cold for good. Cleared once the
             # store is accepted: a declined one leaves the veto in place.
             self._expired_boundaries.discard(key)
-        if ok and self.persist_on_store:
+        if ok and not _any_length and not self.is_fork_point(token_ids):
+            self._learn_state_bytes(prompt_cache)
+        if ok and self.is_fork_point(token_ids):
+            # an interior fork point is the first thing byte pressure takes: it sits at the oldest end of the LRU, before the tips and the anchors
+            with self.lock:
+                if key in self._exact_cache:
+                    self._exact_cache.move_to_end(key, last=False)
+        if ok and self.persist_on_store and not self.is_fork_point(token_ids):
             self._persist_behind(key)
         if not ok and not had:
             with self._plock:
@@ -3838,6 +4066,9 @@ class YunshuAPCManager(APCManager):
         self, token_ids, extra_hash: int = 0, *, _generation=None
     ) -> None:
         """Drop the RAM checkpoints ``token_ids`` supersedes before its copy exists."""
+        # a fork point supersedes nothing (see _store_exact_cache)
+        if self.is_fork_point(token_ids):
+            return
         with self._plock:
             gen = self._generation if _generation is None else _generation
         self._supersede(token_ids, extra_hash, gen)
@@ -4194,6 +4425,41 @@ class YunshuAPCManager(APCManager):
                 getattr(self, "_store_room_ms", 0.0)
                 + (time.perf_counter() - t_room) * 1e3
             )
+
+    def stored_donor(self, tokens, extra_hash: int, generation):
+        """The longest stored checkpoint extending ``tokens`` (same extra hash), shaped like a pending flush entry, or None."""
+        tokens = tuple(map(int, tokens))
+        n = len(tokens)
+        best = None
+        with self.lock:
+            for entry in self._exact_cache.values():
+                ids = entry.token_ids
+                if (
+                    entry.extra_hash == extra_hash
+                    and len(ids) > n
+                    and (best is None or len(ids) > len(best.token_ids))
+                    and tuple(ids[:n]) == tokens
+                ):
+                    best = entry
+        if best is None:
+            return None
+        return (tuple(best.token_ids), best.prompt_cache, extra_hash, [], generation)
+
+    def register_prefix_share(
+        self, tokens, donor_tokens, extra_hash: int, viewed: int, root_bytes: int
+    ) -> None:
+        """Count K/V rows a stored checkpoint holds as views of a longer one's buffer once, not twice."""
+        with self.lock:
+            key = _sequence_hash(tuple(map(int, tokens)), extra_hash, self.block_size)
+            donor_key = _sequence_hash(
+                tuple(map(int, donor_tokens)), extra_hash, self.block_size
+            )
+            if key not in self._exact_cache or donor_key not in self._exact_cache:
+                return
+            root = self._kv_share.get(donor_key, (donor_key, 0))[0]
+            if root == donor_key:
+                self._roots[root] = root_bytes
+            self._kv_share[key] = (root, viewed)
 
     def share_anchor_rows(self, donor_tokens, extra_hash: int = 0) -> int:
         """Share rows with the checkpoint just stored, then bring anchors under their budget."""

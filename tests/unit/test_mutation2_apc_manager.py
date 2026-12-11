@@ -81,6 +81,12 @@ class _StubMgr:
     def tail_cut(self, ids, after=0):
         return 0
 
+    def fork_points(self, final):
+        return []
+
+    def register_fork_points(self, ids, points):
+        pass
+
     def last_turn_start(self, ids):
         return self.turn_value
 

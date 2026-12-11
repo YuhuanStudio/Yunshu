@@ -745,3 +745,19 @@ def test_a_failing_materialize_still_finishes_anchor_sharing(monkeypatch):
     with pytest.raises(RuntimeError):
         coordinator.flush_deferred_checkpoints()
     assert finished == [1]
+
+
+def test_qsa_prefix_share_reports_its_viewed_bytes_for_the_resident_accounting():
+    """Flash-Next's fork points are QSAKVCache views: the share record must carry their bytes (K/V and indexer rows) or the byte budget counts
+    every fork point at full size (60K prompt: 8.8 GiB of 'resident' fork points under a 1.9 GiB tip)."""
+    from yunshu_engine.apc_manager import share_prefix_rows
+
+    short, long_ = _qsa_pending(32), _qsa_pending(48)
+    shared: list = []
+    mx.eval(share_prefix_rows([short, long_], shared_out=shared))
+    ((tokens, donor, extra, viewed, root),) = shared
+    assert len(tokens) == 32 and len(donor) == 48
+    assert (
+        viewed == (32 * 4 * 4) * 2 + 32 * 2 * 4 + 32 * 4
+    )  # keys + values, index keys, positions of 32 rows
+    assert root > viewed
