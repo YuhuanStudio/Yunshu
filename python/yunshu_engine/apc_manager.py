@@ -459,6 +459,10 @@ def _fsync_file_and_dir(path) -> None:
             os.close(fd)
 
 
+class _ChunkSpaceRefused(Exception):
+    """A chunked write's next new file would eat into the disk reserve: the checkpoint is not saved."""
+
+
 class SpillDiskStore(DiskBlockStore):
     """SSD tier that receives a checkpoint when RAM evicts it, not when it is stored.
 
@@ -856,6 +860,8 @@ class SpillDiskStore(DiskBlockStore):
         ids: list[str] = []
         new_bytes = 0
         freed: list[str] = []
+        written_new: list[str] = []
+        refused = False
         with refs.lock:
             refs.writing.add(path)
         lineage = self.__dict__.setdefault("_lineage", apc_chunks.ChunkLineage())
@@ -928,8 +934,13 @@ class SpillDiskStore(DiskBlockStore):
                     with contextlib.suppress(OSError):
                         os.utime(cpath, None)
                 else:
+                    if self.budget is not None and not self.budget.allow_write(
+                        sum(int(d.nbytes) for _, _, d in part.values())
+                    ):
+                        raise _ChunkSpaceRefused(cid)
                     size = apc_chunks.write_safetensors(cpath, part)
                     new_bytes += size
+                    written_new.append(cid)
                 if self.budget is not None:
                     self.budget.note_written(cpath, size)
                 lineage.put(keys[k], cid)
@@ -950,9 +961,15 @@ class SpillDiskStore(DiskBlockStore):
             metadata[apc_chunks.META_KEY] = json.dumps(
                 {"S": S, "n": n, "axes": axes, "ids": ids}, separators=(",", ":")
             )
+            if self.budget is not None and not self.budget.allow_write(
+                sum(int(d.nbytes) for _, _, d in main.values() if d is not None)
+            ):
+                raise _ChunkSpaceRefused(str(path))
             size = apc_chunks.write_safetensors(path, main, metadata)
             new_bytes += size
             freed = refs.set(path, ids)
+        except _ChunkSpaceRefused:
+            refused = True
         finally:
             with refs.lock:
                 refs.writing.discard(path)
@@ -960,6 +977,10 @@ class SpillDiskStore(DiskBlockStore):
                     refs.pending[cid] -= 1
                     if refs.pending[cid] <= 0:
                         del refs.pending[cid]
+        if refused:
+            # the chunks this call wrote belong to no checkpoint: remove them (one shared by another file stays)
+            self._delete_chunks(written_new)
+            raise _ChunkSpaceRefused(str(path))
         self._delete_chunks(freed)
         self._disk_bytes += size
         with self._index_lock:
@@ -1035,6 +1056,16 @@ class SpillDiskStore(DiskBlockStore):
             )
         except Exception:
             size = 0
+        if (
+            exact
+            and self._chunks is not None
+            and len(getattr(payload, "token_ids", ())) >= 2 * apc_chunks.CHUNK_TOKENS
+        ):
+            # shared chunks: the chunks an earlier turn wrote are not written again, so the logical size (20 GB for an
+            # 800K-token Qwen4 checkpoint) is not what lands on the disk; _write_chunked asks the budget for each new
+            # file instead. Production 12-12 06:39-06:50: 36-43 GiB free against a 27.9 GiB reserve refused every
+            # 360-800K-token checkpoint whose new bytes were a few GiB, and the next turns found nothing on the SSD.
+            size = 0
         if not budget.allow_write(size):
             self._notify_write_callback(self._write_failure_callback, len(block_hashes))
             return False
@@ -1051,6 +1082,10 @@ class SpillDiskStore(DiskBlockStore):
             from yunshu_engine.apc.disk_budget import sweep_tmp
 
             sweep_tmp(path.parent, path.stem)
+            if isinstance(e, _ChunkSpaceRefused):
+                # the reserve gate, as allow_write above: the budget already warned and paused spilling
+                self._notify_write_callback(self._write_failure_callback, len(block_hashes))
+                return False
             if isinstance(e, OSError):
                 budget.record_failure(e)
             else:  # this one checkpoint cannot be serialized; the disk is fine

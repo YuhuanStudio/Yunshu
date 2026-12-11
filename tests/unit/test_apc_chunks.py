@@ -271,3 +271,45 @@ def test_evicting_a_chunk_invalidates_its_lineage(tmp_path, monkeypatch):
     key, _ = _put(store, 300, base)
     assert len(calls) == 4  # nothing reused
     _same(store.load_exact_cache(key, prefix_len=300)[2], base, 300)
+
+
+def test_the_disk_reserve_gates_the_new_bytes_not_the_logical_size(tmp_path, monkeypatch):
+    """Production 12-12 06:39-06:50: 36-43 GiB free against a 27.9 GiB reserve refused every 360-800K-token turn for
+    its logical size (up to 20 GB) though shared chunks wrote only a few GiB; the next turns found nothing on the SSD."""
+    store, base = _store(tmp_path), _base()
+    _put(store, 200, base)  # chunks 0-2
+    from mlx_vlm.apc import _cache_nbytes
+
+    k, v, idx = base
+    logical = _cache_nbytes(_cache(k[:, :, :300], v[:, :, :300], idx))
+    asked: list[int] = []
+
+    def allow(size):  # room for a chunk or two, not for the whole checkpoint
+        asked.append(int(size))
+        return int(size) < logical // 2
+
+    monkeypatch.setattr(store.budget, "allow_write", allow)
+    key, tokens = _put(store, 300, base)  # chunk 3 + the tail are new
+    assert max(asked) < logical // 2
+    _same(store.load_exact_cache(key, prefix_len=300)[2], base, 300)
+
+
+def test_a_chunked_write_refused_by_the_reserve_leaves_no_orphan_chunks(tmp_path, monkeypatch):
+    from mlx_vlm.apc import _sequence_hash
+
+    store, base = _store(tmp_path), _base()
+    _put(store, 200, base)
+    before = set(_chunk_files(tmp_path))
+    calls = {"n": 0}
+
+    def allow(size):  # the upfront check and the first new chunk pass, the next file is refused
+        calls["n"] += 1
+        return calls["n"] <= 2
+
+    monkeypatch.setattr(store.budget, "allow_write", allow)
+    k, v, idx = base
+    tokens = tuple(range(1, 301))
+    key = _sequence_hash(tokens, 0, BLOCK)
+    assert not store.write_now(key, tokens, 0, _cache(k[:, :, :300], v[:, :, :300], idx), True)
+    store.flush()
+    assert set(_chunk_files(tmp_path)) == before
