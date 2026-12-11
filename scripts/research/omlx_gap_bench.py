@@ -494,7 +494,9 @@ LONG_CELLS = [
     "ttft128k",
     "warm8k",
     "warm32k",
-]  # ttft*: cold TTFT + decode after that prompt; warm*: TTFT of a second turn on the first turn's prefix
+    "warm128k",
+]  # ttft*: cold TTFT + decode after that prompt; warm*: TTFT of a second turn on the first turn's prefix (with
+# --warm-delta N the second turn first appends about N new tokens of document: an agent turn's tool output)
 
 
 def run_long_cells(args, url, name, sampler, out, wanted) -> None:
@@ -542,9 +544,13 @@ def run_long_cells(args, url, name, sampler, out, wanted) -> None:
                 r1 = stream_cell(url, name, None, 32, 1800, messages=msgs)
                 if not r1["content"].strip():
                     raise RuntimeError(f"{cell}: first turn produced no content")
+                follow = FOLLOW
+                if args.warm_delta > 0:
+                    extra = filler_words(f"{seed}-delta", words_for(args.warm_delta, 0.0, rate))
+                    follow = f"[tool output]\n{extra}\n\n{FOLLOW}"
                 msgs2 = msgs + [
                     {"role": "assistant", "content": r1["content"]},
-                    {"role": "user", "content": FOLLOW},
+                    {"role": "user", "content": follow},
                 ]
                 r2 = stream_cell(url, name, None, 16, 1800, messages=msgs2)
                 rec = {
@@ -733,6 +739,12 @@ def main() -> int:
         help="omlx: required checkout HEAD prefix",
     )
     ap.add_argument("--ttft-reps", type=int, default=2)
+    ap.add_argument(
+        "--warm-delta",
+        type=int,
+        default=0,
+        help="warm* cells: new tokens the second turn appends before its question (0: the reply and a short question)",
+    )
     ap.add_argument("--out", required=True)
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
     from yunshu_verify import paths as host
