@@ -98,6 +98,9 @@ def get_mlx_executor() -> ThreadPoolExecutor:
                     thread_name_prefix="mlx-global",
                     initializer=_init_mlx_thread,
                 )
+                from . import stall_reporter
+
+                stall_reporter.start()
     return _executor
 
 

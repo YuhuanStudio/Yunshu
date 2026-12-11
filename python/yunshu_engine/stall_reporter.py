@@ -1,0 +1,90 @@
+"""Log where the MLX thread is stuck when it stays on one line for seconds.
+
+Production showed first tokens held 4-7 s by an APC checkpoint store with no log line saying why, and macOS needs
+root for an external sampler. This daemon reads the MLX thread's stack twice a second (``sys._current_frames``, no
+signal, no lock the engine takes); when the same stack stays unchanged past ``STALL_S`` and the thread is not idle
+waiting for work, it logs every thread's stack once for that stall. It changes no output and costs one frame
+walk per tick.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+import threading
+import time
+import traceback
+
+logger = logging.getLogger(__name__)
+
+TICK_S = 0.5
+STALL_S = 2.0
+THREAD_PREFIX = "mlx-global"
+DEPTH = 8
+# the executor worker between tasks: not a stall
+_IDLE = ("_worker", "get", "wait")
+
+_started = False
+_lock = threading.Lock()
+
+
+def _key(frame) -> tuple:
+    out = []
+    while frame is not None and len(out) < DEPTH:
+        out.append((frame.f_code.co_filename, frame.f_lineno))
+        frame = frame.f_back
+    return tuple(out)
+
+
+def _idle(frame) -> bool:
+    names = []
+    while frame is not None and len(names) < 4:
+        names.append(frame.f_code.co_name)
+        frame = frame.f_back
+    return any(n == "_worker" for n in names) and names[0] in _IDLE
+
+
+def _dump(stuck_for: float, name: str) -> str:
+    threads = {t.ident: t.name for t in threading.enumerate()}
+    parts = [
+        f"stall: thread {name} on the same stack for {stuck_for:.1f} s; all threads:"
+    ]
+    for ident, frame in sys._current_frames().items():
+        parts.append(f"--- {threads.get(ident, ident)}")
+        parts.append("".join(traceback.format_stack(frame, limit=25)).rstrip())
+    return "\n".join(parts)
+
+
+def watch(
+    stop: threading.Event | None = None, *, tick: float = TICK_S, stall: float = STALL_S
+) -> None:
+    last: dict[int, tuple] = {}
+    since: dict[int, float] = {}
+    reported: set[int] = set()
+    while not (stop and stop.is_set()):
+        time.sleep(tick)
+        now = time.monotonic()
+        frames = sys._current_frames()
+        for t in threading.enumerate():
+            if not t.name.startswith(THREAD_PREFIX) or t.ident not in frames:
+                continue
+            frame = frames[t.ident]
+            key = _key(frame)
+            if key != last.get(t.ident) or _idle(frame):
+                last[t.ident], since[t.ident] = key, now
+                reported.discard(t.ident)
+                continue
+            stuck = now - since[t.ident]
+            if stuck >= stall and t.ident not in reported:
+                reported.add(t.ident)
+                logger.warning(_dump(stuck, t.name))
+
+
+def start() -> None:
+    """Start the reporter once per process."""
+    global _started
+    with _lock:
+        if _started:
+            return
+        _started = True
+    threading.Thread(target=watch, name="stall-reporter", daemon=True).start()
