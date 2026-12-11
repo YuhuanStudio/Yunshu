@@ -520,10 +520,13 @@ def prefill(
     return _logits_of(out)[:, -1, :]
 
 
+KV_SIDE_ARRAYS = ("index_keys", "index_position_ids", "index_block_keys")
+
+
 def cache_arrays(cache: list) -> list:
     """The buffers a row's cache keeps between steps: KV buffers (the raw backing, not the sliced
-    ``state`` views, which an evaluation would copy), recurrent / conv state, and the sub-caches of a
-    ``CacheList``."""
+    ``state`` views, which an evaluation would copy), the per-token side arrays a KV cache keeps
+    (``KV_SIDE_ARRAYS``), recurrent / conv state, and the sub-caches of a ``CacheList``."""
     out: list = []
     for c in cache:
         if getattr(c, "keys", None) is not None:
@@ -532,6 +535,12 @@ def cache_arrays(cache: list) -> list:
                 out += [c.k_scales, c.v_scales]
             if getattr(c, "k_biases", None) is not None:
                 out += [c.k_biases, c.v_biases]
+            # Qwen4 / Flash-Next QSA indexer: raw keys, positions, block keys. Left out, the admission probe measured
+            # Qwen4 at 20480 B/token where its checkpoints hold ~23 KB (12-11)
+            for name in KV_SIDE_ARRAYS:
+                side = getattr(c, name, None)
+                if isinstance(side, mx.array):
+                    out.append(side)
         elif getattr(c, "caches", None) is not None:
             out += cache_arrays(list(c.caches))
         else:

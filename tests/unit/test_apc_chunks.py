@@ -198,3 +198,16 @@ def test_a_qwen4_qsa_checkpoint_restores_bit_for_bit(tmp_path):
     assert type(cache[1]) is QSAKVCache and len(got) == len(want)
     for a, b in zip(got, want):
         assert a.dtype == b.dtype and mx.array_equal(a, b)
+
+
+def test_the_admission_probe_counts_the_qsa_indexer():
+    """generic.cache_arrays (what measure_cache_cost sums) includes a QSA cache's indexer arrays."""
+    from mlx_vlm.models.qwen4_exp.language import QSAKVCache
+
+    from yunshu_engine.round_driver.generic import cache_arrays
+
+    qsa = QSAKVCache()
+    qsa.update_and_fetch(mx.zeros((1, 2, 8, 4), mx.bfloat16), mx.zeros((1, 2, 8, 4), mx.bfloat16))
+    qsa.update_indexer(mx.zeros((1, 8, 16), mx.bfloat16), mx.arange(8, dtype=mx.int32)[None, :])
+    got = cache_arrays([qsa])
+    assert any(a is qsa.index_keys for a in got) and any(a is qsa.index_position_ids for a in got)
