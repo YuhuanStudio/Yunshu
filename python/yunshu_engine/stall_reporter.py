@@ -26,6 +26,14 @@ _IDLE = ("_worker", "get", "wait")
 
 _started = False
 _lock = threading.Lock()
+# bumped by the round driver at every step: a decode loop samples as the same stack (each step waits on the GPU at
+# the same line), so only a stack that stays the same WITHIN one step is a stall
+_beats = 0
+
+
+def beat() -> None:
+    global _beats
+    _beats += 1
 
 
 def _key(frame) -> tuple:
@@ -69,7 +77,7 @@ def watch(
             if not t.name.startswith(THREAD_PREFIX) or t.ident not in frames:
                 continue
             frame = frames[t.ident]
-            key = _key(frame)
+            key = (_beats, _key(frame))
             if key != last.get(t.ident) or _idle(frame):
                 last[t.ident], since[t.ident] = key, now
                 reported.discard(t.ident)

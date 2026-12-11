@@ -64,6 +64,7 @@ from .. import (
     hit_stages,
     keyed_sampling,
     settings,
+    stall_reporter,
 )
 from ..blocks.head import draw_logits, row_logprobs, top_logprobs_device
 from ..blocks.linear import ONE_ROW_HITS
@@ -1929,6 +1930,7 @@ class RoundDriver:
         )
 
     def step(self) -> list[Event]:
+        stall_reporter.beat()
         try:
             return self._step_impl()
         finally:

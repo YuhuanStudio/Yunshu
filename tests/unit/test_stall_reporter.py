@@ -45,3 +45,27 @@ def test_other_threads_are_not_watched(caplog):
         stop.set()
         w.join()
     assert not caplog.records
+
+
+def test_a_loop_that_keeps_stepping_through_the_same_line_is_not_a_stall(caplog):
+    stop = threading.Event()
+    done = threading.Event()
+
+    def stepping():
+        while not done.is_set():
+            stall_reporter.beat()
+            time.sleep(0.01)  # every step waits at this same line
+
+    t = threading.Thread(target=stepping, name="mlx-global_0")
+    t.start()
+    w = threading.Thread(
+        target=stall_reporter.watch, args=(stop,), kwargs={"tick": 0.02, "stall": 0.15}
+    )
+    with caplog.at_level(logging.WARNING, logger="yunshu_engine.stall_reporter"):
+        w.start()
+        time.sleep(0.5)
+        done.set()
+        t.join()
+        stop.set()
+        w.join()
+    assert not caplog.records
