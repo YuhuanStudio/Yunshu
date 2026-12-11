@@ -52,3 +52,27 @@ def test_store_checkpoint_joins_the_writer_only_when_memory_refused(monkeypatch)
     )
     assert coordinator.store_checkpoint(list(range(32)), [object()], extra_hash=1)
     assert disk.flushes == [True, False]
+
+
+def _admit(monkeypatch, *, held, headroom, reserve=100):
+    manager = _mgr()
+    disk = _Disk()
+    disk.pending_bytes = held
+    manager.disk = disk
+    manager.memory_reserve_bytes = 0
+    monkeypatch.setattr(manager, "_make_room", lambda *a, **k: False)
+    monkeypatch.setattr(manager, "_memory_headroom", lambda: headroom)
+    return manager, disk, manager.prepare_prefill(reserve)
+
+
+def test_prepare_prefill_does_not_join_the_writer_when_the_join_cannot_make_room(monkeypatch):
+    # the writer holds 10 bytes; the reserve is 100 and 0 are free: joining frees at most 10
+    _, disk, ready = _admit(monkeypatch, held=10, headroom=0)
+    assert not ready
+    assert disk.flushes == [True]  # only the fenced first attempt
+
+
+def test_prepare_prefill_joins_the_writer_when_that_could_make_room(monkeypatch):
+    _, disk, ready = _admit(monkeypatch, held=100, headroom=0)
+    assert not ready
+    assert disk.flushes == [True, False]

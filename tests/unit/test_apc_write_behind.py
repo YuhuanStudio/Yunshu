@@ -210,6 +210,8 @@ def test_prefill_only_waits_for_writer_when_memory_admission_needs_it(
     with monkeypatch.context() as patch:
         patch.setattr(DiskBlockStore, "flush", flush)
         patch.setattr(m, "_make_room", make_room)
+        # the writer holds queued tensors: only then can the retry's join make room
+        patch.setattr(type(m.disk), "pending_bytes", property(lambda _d: 1 << 30))
         assert m.prepare_prefill(123)
         expected = [("admit", 123)]
         if not room:
