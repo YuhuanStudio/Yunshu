@@ -486,6 +486,9 @@ def build_batch_runner(eng: Any, model_path: str):
     )
     if runner.memory_gate is not None:
         runner.memory_gate.held_release = runner.held_decode_bytes
+    # The RAM budget is sized once at load; re-probe the APC volume's room on the decode-step
+    # pressure path so a disk that frees after load drops the stale no-SSD tier (engine-side).
+    runner._apc_budget_recheck = None if plan_only else eng._recheck_apc_budget
     if (
         eng._apc_backend is not None
         and registry.apc_capacity(eng._config) is None

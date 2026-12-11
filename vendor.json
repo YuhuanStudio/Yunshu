@@ -3378,6 +3378,24 @@
     },
     {
       "kind": "patches",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/fused_rms_norm.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.language",
+      "symbol": "Qwen4ExpRMSNorm.__call__",
+      "signature": "(self, x: mx.array)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "the plain centered-weight RMSNorm as one mx.fast.rms_norm kernel over a cached fp32 1+weight scale instead of the decomposed @mx.compile graph (input cast, materialised square, row reduction, fused epilogue); same fp32 math and single final rounding, design derived from jundot/omlx (Apache-2.0) omlx/patches/mlx_vlm_qwen4_exp_compat/vendor/mlx_vlm/models/qwen4_exp/language.py Qwen4ExpRMSNorm at b9387541586d790ea154e1dd25d7b9d80028e85c",
+      "source_sha256": "25daa99842b615ffd2e75efd9c8403eed07538451ea27299148c7e886d40ffbe",
+      "installed_version": "0.8.1",
+      "tests": [
+        "tests/unit/test_fused_rms_norm.py"
+      ]
+    },
+    {
+      "kind": "patches",
       "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",

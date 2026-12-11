@@ -11,6 +11,10 @@ rotation (the lines of ``rope_utils._mrope_apply_kernel``), reading the projecti
 ``prepare_projected_qkv`` is upstream's method with that one step replaced; every other line (positions, mask
 slicing, cache update) is upstream's. ``install`` swaps it onto the Qwen4 attention class and raises if the
 upstream class or signature is not the one patched (vendor.json pins the upstream source hash).
+
+The batched decode rows take ``qk_norm_rope_rows`` instead (flashnext.qsa_rows hoists it out of the per-row
+calls): one ``mx.fast.rms_norm`` per operand over the stacked rows -- row-invariant, unlike the mean this
+path replaces -- and one launch of _SOURCE's rope slot loop over the normed rows.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from typing import Any
 import mlx.core as mx
 
 logger = logging.getLogger(__name__)
-COUNTS = {"calls": 0}
+COUNTS = {"calls": 0, "rows_calls": 0}
 EXPECTED_SIGNATURE = (
     "self",
     "q_proj_output",
@@ -89,6 +93,58 @@ _SOURCE = """
     }
 """
 
+# The rope-only sibling of _SOURCE for the batched decode rows (qk_norm_rope_rows): the norm already
+# happened (mx.fast.rms_norm, bit-equal to the mean + in-kernel tail -- gap26), so the kernel copies
+# the normed rows from global memory and runs _SOURCE's slot loop verbatim. The q input is contiguous
+# [B, L, H, D] (the gate half was split off by the projection layout), so its row stride is D, not
+# the projection's 2 * D; everything from the threadgroup barrier on is the base kernel's own text.
+_ROPE_SOURCE = """
+    const uint lid = thread_position_in_threadgroup.x;
+    const uint lsize = threads_per_threadgroup.x;
+    const int g = int(threadgroup_position_in_grid.x);
+    const int Bn = qn_shape[0];
+    const int Ln = qn_shape[1];
+    const int qrows = Bn * Ln * H;
+    const bool is_q = g < qrows;
+    const int idx = is_q ? g : g - qrows;
+    const int heads = is_q ? H : HKV;
+    const int h = idx % heads;
+    const int bl = idx / heads;
+    const int l = bl % Ln;
+    const int b = bl / Ln;
+    const device T* xp = is_q ? (qn + long(bl * H + h) * D) : (kn + long(bl * HKV + h) * D);
+
+    threadgroup T normed[D];
+    for (int e = int(lid); e < D; e += int(lsize)) {
+        normed[e] = xp[e];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    const int half_dim = ROT / 2;
+    const int slots = half_dim + D - ROT;
+    device T* op = is_q ? (q_out + long((b * H + h) * Ln + l) * D)
+                        : (k_out + long((b * HKV + h) * Ln + l) * D);
+    for (int slot = int(lid); slot < slots; slot += int(lsize)) {
+        if (slot >= half_dim) {
+            int pass_d = ROT + slot - half_dim;
+            op[pass_d] = normed[pass_d];
+            continue;
+        }
+        int freq_idx = slot;
+        int axis = int(position_selector[freq_idx]);
+        float pos = static_cast<float>(POS3 == 1 ? position_ids[(axis * Bn + b) * Ln + l] : position_ids[b * Ln + l]);
+        float angle = pos * static_cast<float>(inv_freq[freq_idx]);
+        float c = metal::cos(angle);
+        float s = metal::sin(angle);
+        int d = PAIRING == 1 ? freq_idx * 2 : freq_idx;
+        int pair_d = PAIRING == 1 ? d + 1 : d + half_dim;
+        float a = static_cast<float>(normed[d]);
+        float p = static_cast<float>(normed[pair_d]);
+        op[d] = static_cast<T>(a * c - p * s);
+        op[pair_d] = static_cast<T>(p * c + a * s);
+    }
+"""
+
 # the rsqrt of the compiled normalize tail: "precise" equals upstream's bit for bit (fnfuse-utest4: 0 of 20 arrays differ),
 # "fast" and "recip_sqrt" do not (1 and 2 of 20); the variants stay for the probe in the test log
 RSQRT_VARIANTS = {
@@ -117,6 +173,22 @@ def _kernel(rsqrt: str):
         ],
         output_names=["q_out", "k_out"],
         source=_SOURCE.replace("RSQRT", RSQRT_VARIANTS[rsqrt]),
+    )
+
+
+@cache
+def _rope_kernel():
+    return mx.fast.metal_kernel(
+        name="yunshu_q4_attn_rope_rows",
+        input_names=[
+            "qn",
+            "kn",
+            "position_ids",
+            "inv_freq",
+            "position_selector",
+        ],
+        output_names=["q_out", "k_out"],
+        source=_ROPE_SOURCE,
     )
 
 
@@ -174,6 +246,64 @@ def qk_norm_rope(
         output_shapes=[(b, heads, length, dim), (b, kv, length, dim)],
         output_dtypes=[mx.bfloat16, mx.bfloat16],
     )
+    return q_out, k_out
+
+
+def qk_norm_rope_rows(
+    at: Any,
+    q_stack: mx.array,
+    k_stack: mx.array,
+    position_ids: mx.array,
+) -> tuple[mx.array, mx.array]:
+    """``qk_norm_rope`` over several rows at once: the same ``(queries [B, H, L, D], keys [B, Hkv, L, D])``
+    as B per-row calls, with the mean-of-squares tail replaced by one ``mx.fast.rms_norm`` per operand.
+
+    The batched decode rows of a step share this call: ``mx.fast.rms_norm`` is row-invariant (one call on
+    the stack gives every row its per-row bits -- gap26) where MLX's own mean changes reduction plan with
+    the row count, and it runs the norm as one kernel over the fp32 ``1 + weight`` scale cached per weight
+    identity (the fused_rms_norm port's cache, the same bits item-3 gated). The rope is _SOURCE's slot
+    loop over the normed rows in one launch. The per-row mean kernels (square + row_reduce + scale) and
+    the per-row prologue launches this replaces are the c8 decode's tail tax."""
+    from yunshu_engine.arch.qwen4.kernels.fused_rms_norm import _scale
+
+    rope = at.rotary_emb
+    b, length, _ = q_stack.shape
+    heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
+    dim = int(k_stack.shape[-1]) // kv
+    q_view = q_stack.reshape(b, length, heads, 2 * dim)[..., :dim]
+    k_view = k_stack.reshape(b, length, kv, dim)
+    qn = mx.fast.rms_norm(q_view, _scale(at.q_norm), at.q_norm.eps).astype(mx.bfloat16)
+    kn = mx.fast.rms_norm(k_view, _scale(at.k_norm), at.k_norm.eps).astype(mx.bfloat16)
+    tg = 32 * min(8, -(-dim // 32))
+    pairing = 1 if getattr(rope, "pairing", HALF_SPLIT) == EVEN_ODD else 0
+    q_out, k_out = _rope_kernel()(
+        inputs=[
+            qn,
+            kn,
+            position_ids,
+            rope.inv_freq,
+            rope.position_selector,
+        ],
+        template=[
+            ("T", mx.bfloat16),
+            ("D", dim),
+            ("H", heads),
+            ("HKV", kv),
+            ("ROT", int(rope.dim)),
+            ("PAIRING", pairing),
+            ("POS3", 1 if position_ids.ndim == 3 else 0),
+        ],
+        grid=(tg * b * length * (heads + kv), 1, 1),
+        threadgroup=(tg, 1, 1),
+        output_shapes=[(b, heads, length, dim), (b, kv, length, dim)],
+        output_dtypes=[mx.bfloat16, mx.bfloat16],
+    )
+    COUNTS["rows_calls"] += 1
+    if COUNTS["rows_calls"] == 1:
+        logger.info(
+            "Qwen4 QSA rows: batched q / k tail (one rms_norm per operand + one rope kernel "
+            "over the stacked rows)"
+        )
     return q_out, k_out
 
 

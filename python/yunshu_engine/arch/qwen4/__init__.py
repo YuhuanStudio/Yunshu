@@ -93,6 +93,15 @@ def defer_cache_types() -> tuple[type, ...]:
     )
 
 
+def defer_alias_seg_min() -> tuple[int, ...]:
+    """The QSA two-segment threshold for the APC deferred-checkpoint alias decision (``apc_manager``): at or above
+    this offset a decode append goes into the separate ``seg_tail`` buffer, so the prefix K/V buffer a lazy capture
+    view pins is never written in place and aliasing the deferred copy is safe. A ``collect`` hook: one value."""
+    from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity
+
+    return (int(qsa_index_capacity.seg_min),)
+
+
 def tokenizer_fence_classes() -> tuple[type, ...]:
     """The stock fast tokenizer ``tokenizer_compat`` builds from ``tiktoken.model`` (byte-level BPE, no normalizer, the control
     tokens non-normalized added tokens): encoding the text after a ``<|im_end|>`` separately is exact (the library splits at

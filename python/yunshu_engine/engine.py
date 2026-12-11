@@ -1223,10 +1223,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             weights = sum(
                 p.stat().st_size for p in Path(self._model_path).glob("*.safetensors")
             )
+        self._apc_weights_bytes = weights
         if budget is not None:
             gb = float(budget)
         else:
             ssd = self._apc_ssd_room_ok()
+            self._apc_ssd_at_load = ssd
             gb = auto_memory_gb(self._memory_total_bytes(), weights, ssd_tier=ssd)
             logger.info(
                 "APC RAM budget: %.0f GiB (auto%s)",
@@ -1266,6 +1268,58 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         except OSError:
             return False
         return room >= _SSD_MIN_ROOM_GIB * (1 << 30)
+
+    def _recheck_apc_budget(self) -> int:
+        """Re-derive the APC RAM budget from the CURRENT disk state and shed down to it.
+
+        ``_apc_memory_gb`` sizes the tier once at load (``auto_memory_gb`` with the SSD-room
+        probe). The APC volume can free after load -- production 12-10: the volume had <8 GiB
+        above reserve at load, so the budget took the ``_MAX_GIB_NO_SSD`` = 32 GiB ceiling; the
+        volume later freed to 36 GiB of room and stayed usable. The stale 32 GiB RAM tier and its
+        eviction handoff bound (``tier // 2`` = 16 GiB) then held a 13-17 GiB writer backlog
+        (peak 95.7 GiB, swap 11.7 GB). When the SSD tier is usable and the load-time decision was
+        the no-SSD ceiling, this drops ``memory_max_bytes`` to the SSD-tier budget the load formula
+        would have produced (``_MAX_GIB`` = 1 GiB here -- the normal memory-first tier, where deep
+        checkpoints live on SSD and only the hot tier is RAM-resident), and sheds the excess:
+        entries leave through the spilling dictionary (written to SSD, not lost). An explicit
+        ``YUNSHU_APC_MEMORY_GB`` is the user's choice and is never overridden. Only the LOWER
+        direction runs at runtime -- raising the tier mid-run would admit more RAM exactly when the
+        disk (and often memory) is tight, so that direction stays a restart. Called from the decode
+        step's pressure path at most once a second; best-effort, never fails a step. Returns bytes
+        freed (0 when the budget is unchanged).
+        """
+        manager = getattr(self, "_apc_backend", None)
+        if manager is None or getattr(self, "_apc_budget_lowered", False):
+            return 0
+        if settings.get("YUNSHU_APC_MEMORY_GB") is not None:
+            return 0  # an explicit user budget is never overridden
+        if getattr(self, "_apc_ssd_at_load", True) or not self._apc_ssd_room_ok():
+            return 0  # SSD was usable at load, or the disk is still unavailable: budget is correct
+        from .apc_manager import auto_memory_gb
+
+        target_gb = auto_memory_gb(
+            self._memory_total_bytes(),
+            getattr(self, "_apc_weights_bytes", 0),
+            ssd_tier=True,
+        )
+        current_bytes = int(getattr(manager, "memory_max_bytes", 0))
+        target_bytes = int(target_gb * (1 << 30))
+        if target_gb <= 0 or target_bytes >= current_bytes:
+            return 0
+        manager.memory_max_bytes = target_bytes
+        self._apc_budget_lowered = True
+        freed = int(manager.shed_ram(current_bytes - target_bytes))
+        from . import engagement
+
+        engagement.count("apc_budget_rechecked")
+        logger.info(
+            "APC RAM budget recheck: SSD tier usable, RAM tier %.0f -> %.0f GiB, "
+            "shed %.2f GiB to disk",
+            current_bytes / (1 << 30),
+            target_gb,
+            freed / (1 << 30),
+        )
+        return freed
 
     def _chatml_head_marker(self) -> tuple[int, int] | None:
         """Token ids of ``<|im_start|>`` and ``user`` when the chat template is ChatML: the

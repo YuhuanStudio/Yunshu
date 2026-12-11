@@ -25,6 +25,20 @@ logger = logging.getLogger(__name__)
 MAX_ROWS = 8
 _STATE: dict[str, Any] = {"engaged": 0, "fallback": 0, "packed": 0}
 
+_PREWORK: Any = None
+
+
+def _prework():
+    """gdn_prework resolved once (a fixed module -- NOT a runtime variant like row_exact_qmv, whose
+    per-call import stays): the import fired 3-4x per layer per step (~30 layers); first-use
+    loading is unchanged."""
+    global _PREWORK
+    if _PREWORK is None:
+        from yunshu_engine.kernels.omlx_q4 import gdn_prework as _m
+
+        _PREWORK = _m
+    return _PREWORK
+
 
 def counters() -> dict[str, int]:
     return dict(_STATE)
@@ -60,7 +74,7 @@ def _split_in_rows(prework: Any, projections: Any) -> Any:
 
 
 def _build_plan(module: Any) -> Any:
-    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
+    prework = _prework()
 
     plan = prework._build_qwen4_verify_plan(module)
     if plan is not None:
@@ -120,7 +134,7 @@ def _build_plan(module: Any) -> Any:
 
 def plan_for(layer: Any) -> Any:
     """Cached verify plan of one GDN layer (uniform-format layers use oMLX's stacked plan)."""
-    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
+    prework = _prework()
 
     if not prework._is_qwen4_gdn(layer):
         return None
@@ -130,7 +144,7 @@ def plan_for(layer: Any) -> Any:
 def gated_delta(
     verifier: Any, layer: Any, inputs: Any, mask: Any, cache: Any, original: Any
 ) -> Any:
-    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
+    prework = _prework()
 
     length = int(inputs.shape[1]) if getattr(inputs, "ndim", 0) == 3 else 0
     row_ok = _row_ok(layer, inputs, mask, cache)
@@ -167,7 +181,7 @@ def gated_delta(
 
 def _row_ok(layer: Any, inputs: Any, mask: Any, cache: Any) -> bool:
     """The window of one row may take the fused verify plan (``gated_delta``'s gate); per call: it reads the row count, mask and cache state."""
-    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
+    prework = _prework()
 
     length = int(inputs.shape[1]) if getattr(inputs, "ndim", 0) == 3 else 0
     dims = prework._gdn_dims(layer)
@@ -209,7 +223,7 @@ def _batched_decode(
     The rows' conv windows and recurrent states are read as one stacked [B, ...] array (the previous step's output
     when the rows are unchanged) and the step's outputs go back to the row caches as slices of the new stack, so the
     steady state costs no copies. Each entry is recorded as a one-token final state, so a commit keeps the slice itself. Returns the gated output [1, B, hv * dv], or None when a state is not canonical."""
-    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
+    prework = _prework()
 
     hk, hv, dk, dv = plan[8], plan[9], plan[10], plan[11]
     rows = len(spans)
@@ -280,7 +294,7 @@ def gated_delta_rows(
     weights are read once per step instead of once per row; the fused step runs per row on its state.
     Rows the plan does not admit, or a pack wider than the projection tile, take ``gated_delta`` per row.
     """
-    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
+    prework = _prework()
     from yunshu_engine.kernels.omlx_q4.row_exact_qmv import (  # type: ignore[attr-defined]  # variant module is loaded at runtime
         MAX_ROWS as QMV_ROWS,
     )

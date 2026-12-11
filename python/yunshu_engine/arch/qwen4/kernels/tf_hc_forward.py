@@ -28,6 +28,10 @@ import mlx.core as mx
 from yunshu_engine import engagement
 from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import MAX_ROWS
 
+# Per-call telemetry of the GDN fused wrappers (~31/step on the packed decode path): engagement's
+# unlocked cell pattern (the name is a path_matrix feature; snapshot semantics identical to count()).
+_GDN_FUSED_CELL = engagement.cheap("qwen4_gdn_fused")
+
 # qwen4_exp had no _gated_delta of its own before GDNWindowRecurrence.install(cache_replay=True)
 _INHERITED = object()
 
@@ -288,7 +292,7 @@ def _point_gated_delta() -> bool:
             return super(cls, v)._gated_delta(lyr, x, m, c)
 
         def _gated_delta(self, layer, mixed, mask, cache):
-            engagement.count("qwen4_gdn_fused")
+            _GDN_FUSED_CELL[0] += 1
             return qwen4_gdn.gated_delta(
                 self,
                 layer,
@@ -299,7 +303,7 @@ def _point_gated_delta() -> bool:
             )
 
         def _gated_delta_rows(self, layer, mixed, spans, masks, caches):
-            engagement.count("qwen4_gdn_fused")
+            _GDN_FUSED_CELL[0] += 1
             return qwen4_gdn.gated_delta_rows(
                 self, layer, mixed, spans, masks, caches, original
             )

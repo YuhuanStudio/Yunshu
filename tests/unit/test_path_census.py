@@ -402,6 +402,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py": "1 attention",
+    "yunshu_engine/arch/qwen4/kernels/fused_rms_norm.py": "other",  # Qwen4ExpRMSNorm.__call__: the family's general centered-weight norm (attention q/k, indexer q/k, hc_norm, PLE norms) as ONE mx.fast.rms_norm over a cached fp32 1+weight scale -- the same math as upstream's decomposed graph, bit-identical (quality gate, 765fb4d88); it spans census mechanisms, so "other"
     "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py": "2 gdn",
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py": "other",
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py": "3 moe",

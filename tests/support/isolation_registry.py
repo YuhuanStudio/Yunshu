@@ -68,6 +68,7 @@ GATED: dict[str, str] = {
     "arch/qwen4/kernels/qsa_index_capacity.py::install": "Qwen4-only QSAKVCache class",
     "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/qwen4_attn_prologue.py::install": "Qwen4-only class",
+    "arch/qwen4/kernels/fused_rms_norm.py::install": "Qwen4-only class; upstream's decomposed norm graph as ONE mx.fast.rms_norm over a cached fp32 1+weight scale -- the same math (fp32 accumulate, one final rounding), bit-identical on the quality gate's nine paths (765fb4d88); EXPECTED_SIGNATURE guard, uninstall puts upstream back",
     "arch/qwen4/kernels/tf_hc_forward.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/hc_prefill.py::install": "Qwen4-only class; falls through to the original for every call it does not take",
     "arch/qwen4/kernels/hc_prefill.py::uninstall": "puts the original back",
@@ -193,6 +194,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     ),
     "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/qwen4_attn_prologue.py::install": (GLOBAL, _QWEN4),
+    "arch/qwen4/kernels/fused_rms_norm.py::install": (
+        STATELESS,
+        "Qwen4ExpRMSNorm (Qwen4 family only): the fp32 scale cache lives on each norm module (per weight identity; a reload assigns a new array and rebuilds), the install is idempotent, so a second Qwen4 load adds nothing; vendor.json pins the patched method",
+    ),
     "arch/qwen4/kernels/tf_hc_forward.py::install": (GLOBAL, _QWEN4),
     "arch/qwen4/kernels/hc_prefill.py::install": (
         STATELESS,

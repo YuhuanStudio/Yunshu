@@ -1538,6 +1538,102 @@ def _extra_defer_types() -> tuple:
     return tuple(registry.collect("defer_cache_types"))
 
 
+def _qsa_alias_seg_min() -> int:
+    """The family-declared QSA two-segment threshold: the arch packages' ``defer_alias_seg_min`` hooks via
+    ``registry.collect`` (the Qwen4 declaration reads ``qsa_index_capacity.seg_min``), at or above which a
+    decode append goes into the separate ``seg_tail`` buffer, so the prefix K/V buffer a capture view pins
+    is never written in place. The most conservative (largest) declaration wins; no family declaring the hook
+    falls back to the constant."""
+    try:
+        from .arch import registry
+
+        values = registry.collect("defer_alias_seg_min")
+        return max(int(v) for v in values) if values else 4096
+    except Exception:
+        return 4096
+
+
+def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False):
+    """Capture one deferred-checkpoint component, aliasing the append-frozen K/V buffers instead of
+    copying them (READY-T3 item 4: the APC prefill clone/store transient).
+
+    The deferred copy path deep-copies the whole state tree (``clone_cache_entry`` -> ``_snapshot_tree``
+    -> ``_copy_array``): at a 195K context that is ~3.9 GiB of K/V copies materialized at flush while
+    the row's own caches are still alive, so the APC side of the process holds source AND copy for the
+    whole reply (production 12-10: ``arrays copied 4977 MiB`` per follow-up turn, peak 95.7 GiB at
+    200K+ with two conversations). For a ``QSAKVCache`` at a segmented offset the K/V buffers are
+    append-frozen once the prefill-end capture is taken: decode appends write the separate tail buffer
+    (``update_segments``), every merge and every growth rebinds to a fresh buffer (``_seg_merge``,
+    ``KVCache.update_and_fetch``), and the base in-place append only ever writes rows at or beyond the
+    offset the view was taken at -- so the checkpoint can hold views of the K/V buffers. The entry pins
+    the same bytes a copy would pin, but ``materialize`` allocates nothing extra (peak-active drops by
+    the K/V copy size) and no copy kernels run.
+
+    The indexer arrays are COPIED, not aliased: their managed backing buffers are written in place on
+    every decoded token, and a retained view would make MLX copy-on-write duplicate the whole buffer
+    per step. Block summaries and positions ride along with the indexer copy. Everything else -- any
+    other cache family, an offset below the segment threshold, a multi-row or left-padded cache, an
+    empty state, or any surprise in the state tree -- falls back to the upstream clone, so the stored
+    bits are identical either way; aliasing only changes when and how the bytes are captured.
+    """
+    from mlx_vlm.apc_adapters import (
+        _copy_array,
+        clone_cache_entry,
+        reserve_checkpoint_capacity,
+    )
+
+    def _fallback():
+        return clone_cache_entry(
+            c, min_capacity_tokens=min_capacity_tokens, eval_targets=eval_targets
+        )
+
+    if not alias:
+        # the MTP head caches ride at the tail of a checkpoint and ARE trimmed during decode
+        # (flashnext._sync / mtp_head._rollback), and a trim lowers the offset without rebinding
+        # the buffer -- a later append would write in place inside a captured view's rows. Only
+        # the row's own caches (never trimmed in decode) are flagged aliasable by the caller.
+        return _fallback()
+    try:
+        if type(c) not in _extra_defer_types():
+            return _fallback()
+        state = c.state
+        if not isinstance(state, tuple) or len(state) < 2:
+            return _fallback()
+        keys, values = state[0], state[1]
+        if keys is None or values is None:
+            return _fallback()
+        offset = int(getattr(c, "offset", 0) or 0)
+        if (
+            getattr(keys, "ndim", 0) != 4
+            or int(keys.shape[0]) != 1
+            or offset < _qsa_alias_seg_min()
+            or getattr(c, "left_padding", None) is not None
+        ):
+            return _fallback()
+        import mlx.core as mx
+
+        detached: list = [keys, values]
+        local_targets: list = [keys, values]
+        for extra in state[2:]:
+            if isinstance(extra, mx.array):
+                copied = _copy_array(extra)
+                detached.append(copied)
+                local_targets.append(copied)
+            else:
+                detached.append(extra)
+        out = type(c).__new__(type(c))
+        out.state = tuple(detached)
+        out.meta_state = c.meta_state
+        reserve_checkpoint_capacity(
+            out, min_capacity_tokens=min_capacity_tokens, eval_targets=local_targets
+        )
+        eval_targets.extend(local_targets)
+        _engagement.count("apc_checkpoint_component_aliased")
+        return out
+    except Exception:
+        return _fallback()
+
+
 def _share_qsa_rows(mine, theirs, targets: list, views: list) -> bool:
     """Flash-Next ``QSAKVCache``: the shorter checkpoint's K/V rows AND indexer rows (keys and
     positions, written once per position like K/V) become views of the longer one's, so the prefix
@@ -2191,8 +2287,11 @@ class _Coordinator(APCCoordinator):
         return super().merge_rows(picks, prefix_lens, kv_quant_config=kv_quant_config)
 
     def store_checkpoint(
-        self, token_ids, prompt_cache, *, extra_hash=0, batch_idx=None
+        self, token_ids, prompt_cache, *, extra_hash=0, batch_idx=None, alias_leading=0
     ) -> bool:
+        # alias_leading: the number of LEADING prompt_cache components whose K/V may be aliased
+        # instead of copied (the row's own caches). The MTP head caches the driver appends after
+        # them are trimmed during decode and stay on the copying path (see _alias_or_clone).
         if hasattr(self.manager, "observation"):
             self.manager.observation.request_id = self.manager.__dict__.get(
                 "_console_generations", {}
@@ -2213,7 +2312,6 @@ class _Coordinator(APCCoordinator):
             points = self.checkpoint_lengths(full_ids, set(), begin=False)
             signature = tuple(p for p in points if p < len(tokens) and p % 2048)
         from mlx_vlm.apc import _cache_nbytes
-        from mlx_vlm.apc_adapters import clone_cache_entry
         from mlx_vlm.models.cache import (
             ArraysCache,
             BatchKVCache,
@@ -2264,8 +2362,13 @@ class _Coordinator(APCCoordinator):
             return ok
         targets: list[Any] = []
         snapshot = [
-            clone_cache_entry(c, min_capacity_tokens=None, eval_targets=targets)
-            for c in prompt_cache
+            _alias_or_clone(
+                c,
+                min_capacity_tokens=None,
+                eval_targets=targets,
+                alias=i < alias_leading,
+            )
+            for i, c in enumerate(prompt_cache)
         ]
         if any(c is None for c in snapshot):
             ok = self._store_unfenced(
@@ -3583,6 +3686,18 @@ class YunshuAPCManager(APCManager):
             if is_head:
                 self._head_keys.add(key)
         before_rejects = self.stats.rejects
+        # A checkpoint bigger than the RAM ceiling would live only on the SSD tier — or
+        # nowhere when the tier's reserve gate blocks the spill. The ceiling is load-time
+        # policy (a 1 GiB hot tier while the tier's volume looked healthy); re-check the
+        # tier's real health here and hold the entry in RAM the way the engine's own
+        # no-tier budget does ("so long checkpoints are not dropped"). The system-headroom
+        # check inside _make_room remains the binding gate; the write-behind persist still
+        # queues the disk copy when the tier can take it.
+        from mlx_vlm.apc import _cache_nbytes
+
+        size = int(_cache_nbytes(prompt_cache))
+        if size > self.memory_max_bytes and self._tier_unreliable(size):
+            self._raise_ram_ceiling(size)
         token = _OWNED_SNAPSHOT.set(bool(_owned))
         adm = _ADMISSION.set(True)
         t_store = time.perf_counter()
@@ -3641,6 +3756,64 @@ class YunshuAPCManager(APCManager):
             "stored" if ok else reject_reason,
         )
         return bool(ok)
+
+    def _tier_unreliable(self, size):
+        """Whether the SSD tier cannot be relied on to take a ``size``-byte write right now.
+
+        The engine picks the RAM tier's budget once, at load: a 1 GiB hot tier while the
+        tier's volume looks healthy (``_apc_ssd_room_ok``: free space above the reserve by
+        ``_SSD_MIN_ROOM_GIB``), else up to 32 GiB so long checkpoints are not dropped.
+        Free space hovers at the reserve all day on a full volume, so a tier that looked
+        healthy at load can gate every spill by store time — and a checkpoint the ceiling
+        refuses and the gate refuses exists nowhere: every follow-up turn re-prefills from
+        cold (2026-12-08 production: ~55 s per 174K-token turn; one lookup read 4.6 GB back
+        off a cold page cache in 71.5 s). Mirror the load-time check and the per-write gate
+        (``DiskBudget.allow_write``) here, read-only."""
+        disk = self.disk
+        if disk is None:
+            return True
+        budget = getattr(disk, "budget", None)
+        if budget is None:
+            return False  # cannot query: keep the historical behaviour
+        try:
+            free = budget.free()
+            reserve = budget.reserve()
+        except OSError:
+            return True
+        return bool(
+            getattr(budget, "paused", False)
+            or free - reserve < _SSD_MIN_ROOM_GIB * GIB
+            or free - size < reserve
+        )
+
+    def _raise_ram_ceiling(self, size):
+        """Raise the RAM ceiling so a checkpoint bigger than it can be retained.
+
+        The same policy as the engine's no-tier budget branch: the ceiling is policy, and
+        the system-headroom check inside ``_make_room`` stays the binding gate — when memory
+        is truly tight the store still fails and the spill path (or the drop) proceeds as
+        before. Bounded at a quarter of the machine (``_MAX_SHARE``), like the auto budget.
+        Once raised it stays: entries are bounded by LRU and headroom, and a ceiling that
+        dropped again would evict the very checkpoints this keeps."""
+        need = (
+            size
+            + self.memory_reserve_bytes
+            + max(self._prefill_reserve_bytes, size)
+            + GIB
+        )
+        cap = int(_MAX_SHARE * total_memory_bytes())
+        new = min(max(self.memory_max_bytes, need), cap)
+        if new > self.memory_max_bytes:
+            old = self.memory_max_bytes
+            self.memory_max_bytes = new
+            logger.info(
+                "APC: RAM ceiling raised %.2f -> %.2f GiB to hold a %.2f GiB checkpoint "
+                "(SSD tier unreliable: reserve gate, paused, or below the load-time room); "
+                "system headroom still gates retention",
+                old / GIB,
+                new / GIB,
+                size / GIB,
+            )
 
     def release_superseded(
         self, token_ids, extra_hash: int = 0, *, _generation=None

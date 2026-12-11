@@ -169,6 +169,11 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.arch.qwen4.kernels import qwen4_attn_epilogue
 
         qwen4_attn_epilogue.install()
+        from yunshu_engine.arch.qwen4.kernels import fused_rms_norm
+
+        # the plain centered-weight norm as one fused kernel (oMLX's port): upstream's decomposed
+        # @mx.compile graph materialises a square and a row reduction per call
+        installed["fused_rms_norm"] = fused_rms_norm.install()
         from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
         from yunshu_engine.blocks.gdn_window import (
             GDNWindowRecurrence,

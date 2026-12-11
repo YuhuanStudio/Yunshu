@@ -28,7 +28,9 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from yunshu_engine import engagement
 from yunshu_engine.arch.qwen4.family import is_qwen4_module_name, qwen4_first_module
+from yunshu_engine.arch.qwen4.kernels.omlx_counters import COUNTERS
 from yunshu_engine.blocks import span
 from yunshu_engine.blocks.draft_chain import draft_chain
 from yunshu_engine.blocks.mlp import layer_mlps
@@ -37,6 +39,33 @@ from yunshu_engine.round_driver import contracts
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
 logger = logging.getLogger(__name__)
+
+# Per-call telemetry of the Qwen4 decode path: engagement's unlocked cell pattern (engagement.cheap
+# -- "a call site too hot for the lock in count (every projection of every decode step)"), which
+# these sites are: the compiled-segment replay path re-counts every call (78+/step) because the
+# replay skips the body's own counters. The names are the same engagement counters omlx_decode
+# counts on its eager path; snapshot()/reset()/untraced() treat a cell exactly like a counted name.
+_HC_CELL = engagement.cheap("qwen4_omlx_hc")
+_MOE_CELL = engagement.cheap("qwen4_omlx_moe")
+_MOE_WINDOW_CELL = engagement.cheap("qwen4_omlx_moe_window")
+# the batched q/k tail of the uniform width-1 decode rows (qwen4_attn_prologue.qk_norm_rope_rows):
+# plans built vs declined (a declined row runs the base per-row flow, bits unchanged)
+_TAIL_ON = engagement.cheap("qwen4_qsa_tail_rows")
+_TAIL_OFF = engagement.cheap("qwen4_qsa_tail_declined")
+
+_OMLX_DECODE: Any = None
+
+
+def _omlx():
+    """omlx_decode resolved once (it is not a runtime-variant module -- row_exact_qmv and friends
+    are): the per-call import cost ~0.5-1 µs x 78+ calls/step; first-use loading is unchanged."""
+    global _OMLX_DECODE
+    if _OMLX_DECODE is None:
+        from yunshu_engine.arch.qwen4.kernels import omlx_decode as _m
+
+        _OMLX_DECODE = _m
+    return _OMLX_DECODE
+
 
 MAX_CHAIN = (
     2  # default positions per row in one packed step: the pending token and one draft
@@ -334,6 +363,105 @@ def _prepare(lm: Any, tokens: list, caches: list, media: list | None = None):
     return positions, transactions
 
 
+def _plan_rows_tail(
+    attention: Any,
+    packed_qkv: tuple,
+    positions: list,
+    masks: list,
+    caches: list,
+    current: dict,
+):
+    """The batched q/k tail of uniform width-1 rows, or None (the base per-row flow takes them).
+
+    Every row must be a plain dense QSA decode row: an exact ``QSAKVCache`` (the prologue's own
+    ``update_and_fetch`` path), no mask, 2-D positions, the prologue's usable shape / rope / weight
+    contract on the stacked projections, and the indexer's dense early-return predicted from the
+    cache state -- ``(index_len + 1) // compress_ratio <= block_topk`` is exactly the ``selection is
+    None`` branch the row's ``select_from_projected`` takes after it appends this token's key. A row
+    whose selection would be sparse keeps the base flow (the sparse mask path is the base's).
+
+    The plan hoists the q/k norm + MRoPE out of the per-row ``_prepare_projected_qkv`` calls: one
+    ``mx.fast.rms_norm`` per operand over the stacked rows (row-invariant and bit-equal to the
+    per-row mean tail -- gap26) plus one rope kernel over the normed rows, and shadows
+    ``attention._prepare_projected_qkv`` with a closure that hands each row its precomputed slice and
+    otherwise runs the base method's own lines (gate split, values transpose, cache update). The
+    indexer replay, sdpa, gate and o_proj stay the base per-row calls, so each row's output is the
+    bits of the same window run alone. Anything unexpected at call time (a mask, position
+    embeddings, a wider window) falls the row back to the captured base method."""
+    ql = qwen4_first_module("language")
+    if ql is None:
+        return None
+    indexer = attention.indexer
+    topk = int(indexer.block_topk)
+    ratio = int(indexer.compress_ratio)
+    for cache, mask in zip(caches, masks, strict=True):
+        if type(cache) is not ql.QSAKVCache or mask is not None:
+            return None
+        index_keys = cache.index_keys
+        index_len = int(index_keys.shape[1]) if index_keys is not None else 0
+        if (index_len + 1) // ratio > topk:
+            return None
+    for p in positions:
+        if p.ndim != 2:
+            return None
+    q_stack, k_stack = packed_qkv[0], packed_qkv[1]
+    pos_stack = mx.concatenate(positions, axis=0)
+    from yunshu_engine.arch.qwen4.kernels import qwen4_attn_prologue as prologue
+
+    if not prologue.usable(attention, q_stack, k_stack, pos_stack, None):
+        return None
+    q_out, k_out = prologue.qk_norm_rope_rows(attention, q_stack, k_stack, pos_stack)
+    heads = int(attention.num_attention_heads)
+    kv = int(attention.num_key_value_heads)
+    # the class's method, not the instance's: the fallback must reach the base flow even if a
+    # shadow were somehow live at capture time (an instance capture would recurse into itself)
+    base_prep = type(attention)._prepare_projected_qkv
+
+    def prep(q_proj, keys, values, cache, position_ids, position_embeddings, mask):
+        if mask is not None or position_embeddings is not None or q_proj.shape[1] != 1:
+            return base_prep(
+                attention,
+                q_proj,
+                keys,
+                values,
+                cache,
+                position_ids,
+                position_embeddings,
+                mask,
+            )
+        batch, length, _ = q_proj.shape
+        b = current["row"][1]
+        values = values.reshape(batch, length, kv, -1).transpose(0, 2, 1, 3)
+        _, gate = mx.split(q_proj.reshape(batch, length, heads, -1), 2, axis=-1)
+        gate = gate.reshape(batch, length, -1)
+        segments = getattr(cache, "update_segments", None)
+        got = segments(k_out[b : b + 1], values) if segments is not None else None
+        keys, values = (
+            got if got is not None else cache.update_and_fetch(k_out[b : b + 1], values)
+        )
+        return q_out[b : b + 1], keys, values, gate, mask
+
+    return prep
+
+
+def _rows_tail(
+    attention: Any,
+    packed_qkv: tuple,
+    positions: list,
+    masks: list,
+    caches: list,
+    width: int,
+    current: dict,
+):
+    """``_plan_rows_tail`` for the packed rows, counted: the structural declines (a verify width,
+    a lone row) keep the base flow uncounted -- they were never tail rows."""
+    if width != 1 or len(caches) < 2:
+        return None
+    tail = _plan_rows_tail(attention, packed_qkv, positions, masks, caches, current)
+    (_TAIL_ON if tail is not None else _TAIL_OFF)[0] += 1
+    return tail
+
+
 def qsa_rows(
     fwd: Any,
     attention: Any,
@@ -351,7 +479,12 @@ def qsa_rows(
     rows), so each row's slice holds its solo bits, and each row's call takes its slice instead of
     projecting its window again; attention and the output projection stay per row. Rows of mixed
     widths, and a narrower slice the verifier projects itself (an ordered-pair split), keep the
-    per-row projection."""
+    per-row projection.
+
+    Uniform width-1 rows (the decode step) additionally hoist the q/k norm + MRoPE tail out of the
+    per-row ``_prepare_projected_qkv`` calls into one batched plan per layer
+    (``_rows_tail``: rms_norm over the stacked rows + one rope kernel), shadowing the method with a
+    per-row closure while the loop runs; every other line of the row stays the base call."""
     windows = [mixed[:, s:e] for s, e in spans]
     widths = {e - s for s, e in spans}
     if len(spans) < 2 or len(widths) != 1:
@@ -359,7 +492,8 @@ def qsa_rows(
             fwd._qsa_attention(attention, w, c, p, m)
             for w, c, p, m in zip(windows, caches, positions, masks, strict=True)
         ]
-    batched = mixed.reshape(len(spans), widths.pop(), mixed.shape[-1])
+    width = widths.pop()
+    batched = mixed.reshape(len(spans), width, mixed.shape[-1])
     index_proj = attention.indexer.index_qk_proj
     qkv = (attention.q_proj, attention.k_proj, attention.v_proj)
     packed_index = fwd._linear(index_proj, batched)
@@ -385,7 +519,14 @@ def qsa_rows(
 
     out = []
     fwd._linear, fwd._linears = linear, linears
+    tail = None
     try:
+        # inside the try: a plan that raises must not leave the projections shadowed
+        tail = _rows_tail(
+            attention, packed_qkv, positions, masks, caches, width, current
+        )
+        if tail is not None:
+            attention._prepare_projected_qkv = tail
         for b, (w, c, p, m) in enumerate(
             zip(windows, caches, positions, masks, strict=True)
         ):
@@ -393,6 +534,8 @@ def qsa_rows(
             out.append(fwd._qsa_attention(attention, w, c, p, m))
     finally:
         del fwd._linear, fwd._linears
+        if tail is not None:
+            del attention._prepare_projected_qkv
     return out
 
 
@@ -486,20 +629,17 @@ def _segment(key, factory, args, counts):
             return fn(*args)
         entry[0], entry[1] = "compiled", compiled
         return out
-    from yunshu_engine import engagement
-    from yunshu_engine.arch.qwen4.kernels import omlx_decode
-
     rows = counts[2]
     for _ in range(counts[0]):
-        engagement.count("qwen4_omlx_hc")
-        omlx_decode.COUNTERS.hc(rows)
+        _HC_CELL[0] += 1
+        COUNTERS.hc(rows)
     for _ in range(counts[1]):
         if rows == 1:
-            engagement.count("qwen4_omlx_moe")
-            omlx_decode.COUNTERS.moe_one_row()
+            _MOE_CELL[0] += 1
+            COUNTERS.moe_one_row()
         else:
-            engagement.count("qwen4_omlx_moe_window")
-            omlx_decode.COUNTERS.window_moe(rows)
+            _MOE_WINDOW_CELL[0] += 1
+            COUNTERS.window_moe(rows)
     return fn(*args)
 
 
@@ -524,7 +664,6 @@ def fused_chain_forward(
     independent, bit-equal at any row count); the sequence mixers and PLE run per row on that row's
     cache with the row's own mask and positions. A one-row call is ``_tf_model`` itself, so a row's
     window gives the bits of ``speculative_verify_hidden`` alone."""
-    from yunshu_engine import engagement
     from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as tfh
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
 
@@ -578,7 +717,7 @@ def fused_chain_forward(
         capture = set(capture_ids)
         # packed decode/verify rows on the oMLX HC (decode_hc: 2 launches per hyper-connection) for 1..6 rows
         # (the kernel's row cap); 7..8 rows and prefill keep the current three-launch HC.
-        from yunshu_engine.arch.qwen4.kernels import omlx_decode
+        omlx_decode = _omlx()
 
         omlx_decode.refresh_enabled()
         use_omlx = omlx_decode.hc_rows_eligible(total) and omlx_decode.enabled()
@@ -1098,10 +1237,10 @@ class FlashNextHead:
         on its own cache. Returns (mixed [B, T, D], next HC state [B, T, hc * D]). The draft numerics
         differ from the upstream layer in the last bf16 bits; drafts only decide how much a step
         commits, so emitted tokens do not change."""
-        from yunshu_engine.arch.qwen4.kernels import omlx_decode
         from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as tfh
         from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
 
+        omlx_decode = _omlx()
         ql = qwen4_first_module("language")
         assert ql is not None
         fwd = ql._QWEN4_BATCH_INVARIANT_FORWARD

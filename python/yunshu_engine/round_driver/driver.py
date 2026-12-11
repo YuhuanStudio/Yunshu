@@ -1417,10 +1417,33 @@ class RoundDriver:
         # evaluated by flush_checkpoints after its first token is out (the runner's
         # single-job protocol): the copy no longer sits on the first-token path.
         defer = len(self.rows) == 1 and hasattr(apc, "flush_deferred_checkpoints")
+        # The row's own caches lead the checkpoint and are never trimmed during decode, so their
+        # K/V may be aliased instead of copied (_alias_or_clone). The MTP head caches the driver
+        # appends after them ARE trimmed during decode and stay on the copying path. Exact for both
+        # the live and the inline (pre-cloned) cache list.
+        alias_leading = len(caches) - len(row.mtp_cache or ())
+        # Only Yunshu's _Coordinator aliases the leading K/V: its store_checkpoint takes
+        # alias_leading. The stock upstream coordinator _new_coordinator falls back to for a stock
+        # manager does not and would refuse the whole call -- ask the callee and cache the answer
+        # on it (a slots class cannot hold the marker: recompute next time).
+        takes_alias = getattr(apc, "_takes_alias_leading", None)
+        if takes_alias is None:
+            import inspect
+
+            takes_alias = "alias_leading" in inspect.signature(
+                apc.store_checkpoint
+            ).parameters
+            with contextlib.suppress(Exception):
+                apc._takes_alias_leading = takes_alias
         try:
             if defer:
                 apc.defer_checkpoint_stores = True
-            apc.store_checkpoint(row.req.ids[:end], caches, extra_hash=row.salt)
+            apc.store_checkpoint(
+                row.req.ids[:end],
+                caches,
+                extra_hash=row.salt,
+                **({"alias_leading": alias_leading} if takes_alias else {}),
+            )
             if defer and apc not in self._deferred_apcs:
                 self._deferred_apcs.append(apc)
         except Exception as exc:

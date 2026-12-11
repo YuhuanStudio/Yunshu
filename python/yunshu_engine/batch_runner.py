@@ -447,6 +447,9 @@ class BatchRunner(SliceHost):
         self.processor = processor
         # MemoryGate, set by the engine (None = no memory admission)
         self.memory_gate: Any = None
+        # Engine-side APC RAM budget recheck, set by the engine (None = no recheck): the RAM
+        # tier is sized once at load, so a disk that frees afterwards leaves a stale no-SSD tier.
+        self._apc_budget_recheck: Any = None
         self._last_shed = 0.0
         self.apc_manager = apc_manager
         self.apc_semantic_hash = apc_semantic_hash
@@ -2055,6 +2058,16 @@ class BatchRunner(SliceHost):
         if gate is None or shed is None or now - self._last_shed < 1.0:
             return
         self._last_shed = now
+        # Track the disk state: the APC RAM budget is sized once at load, so a volume that
+        # frees afterwards leaves a stale no-SSD tier (and a tier//2 handoff bound). Re-probe
+        # here, at most once a second; best-effort -- never fails the decode step over it.
+        recheck = getattr(self, "_apc_budget_recheck", None)
+        if recheck is not None:
+            try:
+                recheck()
+            except Exception as exc:
+                engagement.count("apc_budget_recheck_failed")
+                logger.warning("APC budget recheck failed (%s)", type(exc).__name__)
         want = gate.pressure_shortfall()
         if want <= 0:
             return
