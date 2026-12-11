@@ -444,6 +444,9 @@ class PromptMixin:
                     "structural_tag cannot be combined with forced tool_choice"
                 )
             if is_forced(choice):
+                if not lazy:
+                    # a forced call is the whole reply: the response format does not apply to it
+                    kwargs["json_schema"] = kwargs["grammar"] = None
                 choice = normalize_tool_choice(choice)
                 if choice != "none":
                     kwargs["_tool_spec"] = {
@@ -451,7 +454,22 @@ class PromptMixin:
                         "tool_choice": choice,
                         "parallel": parallel is not False,
                     }
+            elif normalize_tool_choice(choice) != "none" and not lazy:
+                self._join_tools_and_schema(kwargs, tools, parallel)
         return extra or None
+
+    def _join_tools_and_schema(self, kwargs: dict, tools: Any, parallel: Any) -> None:
+        """tool_choice auto with a response format: the reply is a tool call or follows the schema, as one grammar."""
+        key = "json_schema" if kwargs.get("json_schema") is not None else "grammar"
+        spec = kwargs.get(key)
+        if spec is None:
+            return
+        from . import tool_schema_union as union
+
+        reason = union.unsupported_reason(spec)
+        if reason:
+            raise ValueError(f"tool calls and response_format / grammar: {reason}")
+        kwargs[key] = union.union_spec(self, tools, spec, parallel is not False)
 
     def _template_effort_extra(self, kwargs: dict) -> dict | None:
         """Move ``reasoning_effort`` into the chat template when it supports it.

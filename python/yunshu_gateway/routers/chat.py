@@ -351,14 +351,12 @@ async def _prepare_vlm_chat(
     registry = request.app.state.registry
     from yunshu_engine.engine import Engine
 
-    # The current VLM constrained sampler masks the entire response. A JSON
-    # schema therefore makes <tool_call> impossible even when the model would
-    # choose a tool under tool_choice=auto. Until a union constraint can express
-    # both branches, reject this combination before loading/generating.
+    # Tools and a response format hold together (engine: one `tool_calls | schema_reply` grammar); what the
+    # union cannot express is refused here, before loading/generating.
     if tool_schema_conflict(req, json_schema):
         raise HTTPException(
             status_code=400,
-            detail=f"VLM {conflict_message()}",
+            detail=conflict_message(req.tools, req.tool_choice, json_schema),
         )
 
     if isinstance(json_schema, dict) and json_schema.get("type") not in (
@@ -624,7 +622,11 @@ async def _fold_choice(
                 body.add(chunk)
         st = events.state
         enc.sync(st)
-        if json_schema is not None and st.finish_reason == "stop":
+        if (
+            json_schema is not None
+            and st.finish_reason == "stop"
+            and not enc.has_tool_calls
+        ):
             err = json_output_error_logged(st.text, json_schema)
             if err:
                 raise InvalidStructuredOutputError(err)
@@ -934,7 +936,11 @@ async def _stream_vlm_response_multi(
                     await queue.put((i, d))
             st = events.state
             enc.sync(st)
-            if json_schema is not None and st.finish_reason == "stop":
+            if (
+                json_schema is not None
+                and st.finish_reason == "stop"
+                and not enc.has_tool_calls
+            ):
                 err = json_output_error_logged(st.text, json_schema)
                 if err:
                     await queue.put((i, invalid_output_sse(err).encode()))
@@ -1037,7 +1043,11 @@ async def _stream_vlm_response(
                 yield to_sse(d)
         st = events.state
         enc.sync(st)
-        if json_schema is not None and st.finish_reason == "stop":
+        if (
+            json_schema is not None
+            and st.finish_reason == "stop"
+            and not enc.has_tool_calls
+        ):
             validation_error = json_output_error_logged(st.text, json_schema)
             if validation_error:
                 yield invalid_output_sse(validation_error)

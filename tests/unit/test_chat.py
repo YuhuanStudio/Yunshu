@@ -446,7 +446,11 @@ class TestGuidedAliasesW736:
 class TestVLMStructuredOutputValidation:
     @pytest.mark.parametrize(
         ("tool_choice", "expected"),
-        [("auto", True), ("required", True), ("none", False)],
+        [
+            ("auto", False),
+            ("required", False),
+            ("none", False),
+        ],  # SPEC-11: a union / the call
     )
     def test_tool_and_schema_admission(self, tool_choice, expected):
         from yunshu_gateway.wire.chat_dialect import tool_schema_conflict
@@ -467,6 +471,10 @@ class TestVLMStructuredOutputValidation:
         )
         assert tool_schema_conflict(req, {"type": "object"}) is expected
         assert not tool_schema_conflict(req, None)
+        # a grammar the union cannot express stays refused next to auto tools
+        assert tool_schema_conflict(req, {"type": "regex", "pattern": "x+"}) is (
+            tool_choice == "auto"
+        )
 
     def test_valid_and_invalid_schema_outputs(self):
         from yunshu_gateway.wire.chat_dialect import json_output_error_logged

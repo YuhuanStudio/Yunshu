@@ -5,8 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 
-def conflict_message() -> str:
-    return "tool calls and response_format / grammar cannot be combined yet"
+def conflict_message(
+    tools: Any = None, tool_choice: Any = None, json_schema: Any = None
+) -> str:
+    reason = conflict_reason(tools, tool_choice, json_schema)
+    return f"tool calls and response_format / grammar cannot be combined: {reason}"
 
 
 def _choice_kind(tool_choice: Any) -> str:
@@ -31,15 +34,35 @@ def _choice_kind(tool_choice: Any) -> str:
 def tools_conflict_with_schema(
     tools: Any, tool_choice: Any, json_schema: dict | str | None
 ) -> bool:
-    """Whether the tool and output-format contracts cannot both hold: a whole-response schema mask makes
-    a tool call impossible even when the model would choose one (lazy structural tags excepted unless forced)."""
+    """Whether the engine cannot hold the tool and output-format contracts together.
+
+    Both are allowed (OpenAI and Anthropic references): a forced tool_choice makes the reply a tool call
+    and the format does not apply to it; ``auto`` makes the reply a tool call OR a schema reply, one
+    grammar (``yunshu_engine.tool_schema_union``). What is left: a forced choice next to a lazy
+    structural tag, and ``auto`` with a format the union cannot express (a regex / choice / cfg grammar,
+    or the in-house JSON schema engine); see :func:`conflict_reason`.
+    """
+    return conflict_reason(tools, tool_choice, json_schema) is not None
+
+
+def conflict_reason(
+    tools: Any, tool_choice: Any, json_schema: dict | str | None
+) -> str | None:
     if json_schema is None or not tools:
-        return False
+        return None
     kind = _choice_kind(tool_choice)
     if kind == "none":
-        return False
+        return None
     from yunshu_engine.structural_tag import is_lazy_constraint
 
     if is_lazy_constraint(json_schema):
-        return kind == "forced"
-    return True
+        return (
+            "structural_tag cannot be combined with forced tool_choice"
+            if kind == "forced"
+            else None
+        )
+    if kind == "forced":
+        return None  # the reply is the tool call; the format does not apply to it
+    from yunshu_engine.tool_schema_union import unsupported_reason
+
+    return unsupported_reason(json_schema)

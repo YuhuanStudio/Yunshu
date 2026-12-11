@@ -89,8 +89,12 @@ router = APIRouter(tags=["anthropic"])
 @router.post("/messages", response_model=None)
 async def create_message(req: AnthropicMessagesRequest, request: Request):
     """Run the Messages endpoint; unlink staged images unless a stream owns them."""
-    if tools_conflict_with_schema(req.tools, req.tool_choice, resolve_json_schema(req)):
-        raise HTTPException(status_code=400, detail=conflict_message())
+    schema = resolve_json_schema(req)
+    if tools_conflict_with_schema(req.tools, req.tool_choice, schema):
+        raise HTTPException(
+            status_code=400,
+            detail=conflict_message(req.tools, req.tool_choice, schema),
+        )
     early, applied_edits, compaction = await ad.begin(req, request)
     if early is not None:
         return early

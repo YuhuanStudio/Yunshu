@@ -429,7 +429,10 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     json_schema = parse_response_format_or_400(req.response_format, req.grammar)
     if tools_conflict_with_schema(req.tools, req.tool_choice, json_schema):
-        raise HTTPException(status_code=400, detail=conflict_message())
+        raise HTTPException(
+            status_code=400,
+            detail=conflict_message(req.tools, req.tool_choice, json_schema),
+        )
 
     _logit_bias = normalized_logit_bias_or_400(req)
 

@@ -236,7 +236,8 @@ def test_vlm_auto_tools_can_use_lazy_tags_but_forced_contract_is_preserved():
     assert not tool_schema_conflict(req, parsed)
     forced = req.model_copy(update={"tool_choice": "required"})
     assert tool_schema_conflict(forced, parsed)
-    assert tool_schema_conflict(req, {"type": "object"})
+    assert not tool_schema_conflict(req, {"type": "object"})  # SPEC-11: the union
+    assert tool_schema_conflict(req, {"type": "regex", "pattern": "x+"})
 
 
 def test_lazy_defaults_and_native_auto_guide_do_not_conflict(monkeypatch):
