@@ -109,3 +109,17 @@ def test_an_owned_checkpoint_already_on_disk_leaves_no_outstanding_bytes(tmp_pat
     finally:
         am._OWNED_SNAPSHOT.reset(token)
     assert disk.handoff_outstanding_bytes() == 0
+
+
+def test_an_eviction_handoff_of_a_checkpoint_already_on_disk_leaves_no_outstanding_bytes(tmp_path):
+    """RAM evicts a checkpoint that was written at store time: the writer deduplicates it without a finish callback."""
+    from mlx_vlm.apc import _cache_nbytes, _sequence_hash
+
+    disk = SpillDiskStore(tmp_path, namespace="ns", num_workers=1)
+    key = _sequence_hash(tuple(TOKENS), 0, 16)
+    cache = _cache(len(TOKENS))
+    assert disk.write_now(key, tuple(TOKENS), 0, cache, True)  # on disk already
+    disk._mark_handoff(key, int(_cache_nbytes(cache)))  # what the eviction handoff does
+    assert disk.write_now(key, tuple(TOKENS), 0, cache, False)
+    disk.flush()
+    assert disk.handoff_outstanding_bytes() == 0

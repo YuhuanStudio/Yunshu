@@ -524,6 +524,22 @@ class SpillDiskStore(DiskBlockStore):
             for h in block_hashes:
                 marks.pop(int(h), None)
 
+    def _enqueue_shard(self, shard_id, block_hashes, payload, **kw):
+        """Upstream's enqueue, then a handoff mark is cleared when nothing is being written for the entry.
+
+        Upstream returns early, with no ``_finish_write``, when the same file is already on disk (or the hash is already
+        in flight), so a mark set before the enqueue (an eviction handoff, an over-budget store) would never clear and
+        its bytes would stay outstanding, subtracted from the APC headroom for good. Production 12-12 00:15-00:37: the
+        headroom fell 23 -> 6 GiB with 80 GiB free under the working set, and every 246K / 480K-token restore was
+        skipped (107-286 s cold each): checkpoints written at store time (ea34cfdc9) were deduplicated when RAM evicted
+        them later."""
+        ok = super()._enqueue_shard(shard_id, block_hashes, payload, **kw)
+        with self._in_flight_lock:
+            writing = any(int(h) in self._in_flight for h in block_hashes)
+        if not writing:
+            self._unmark_finished(block_hashes)
+        return ok
+
     def attach_budget(self, budget) -> None:
         """Put this namespace under the root-wide budget."""
         self.budget = budget
