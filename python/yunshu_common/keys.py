@@ -28,6 +28,22 @@ def default_path() -> Path:
     return Path.home() / ".yunshu" / "keys.json"
 
 
+def console_token_path(keys_path: Path | None = None) -> Path:
+    """Where ``yunshu service install`` leaves the console's own engine credential (0600, beside the key file)."""
+    return (Path(keys_path) if keys_path else default_path()).with_name(
+        "console-engine-token"
+    )
+
+
+def read_console_token(keys_path: Path | None = None) -> str | None:
+    """The secret in the console credential file, or None when there is none."""
+    try:
+        text = console_token_path(keys_path).read_text().strip()
+    except OSError:
+        return None
+    return text or None
+
+
 @dataclass
 class KeyRecord:
     id: str

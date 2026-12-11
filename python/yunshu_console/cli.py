@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import socket
 import sys
@@ -88,7 +89,16 @@ def run(args: argparse.Namespace) -> None:
         file=sys.stderr,
         flush=True,
     )
-    uvicorn.run(app, host=bind_host, port=bind_port, log_level=args.log_level)
+    # SIGTERM: open proxied streams get this long, then they are cancelled and the process exits
+    # (uvicorn alone waits for them without limit, until launchd kills the job).
+    drain = max(0, math.ceil(float(settings.get("YUNSHU_CONSOLE_DRAIN_TIMEOUT"))))
+    uvicorn.run(
+        app,
+        host=bind_host,
+        port=bind_port,
+        log_level=args.log_level,
+        timeout_graceful_shutdown=drain,
+    )
 
 
 def main(argv: list[str] | None = None) -> None:

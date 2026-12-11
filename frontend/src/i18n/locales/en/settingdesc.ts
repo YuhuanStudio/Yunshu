@@ -401,6 +401,8 @@ const settingdesc = {
     "Path of a JSON pause file (pause, until, reason). While it exists and is not stale the console sends no request to any engine (no polling, no discovery probes), so a timing A/B is not perturbed. gpuq writes it for timing jobs.",
   YUNSHU_CONSOLE_POLL_S:
     "Seconds between the console process's reads of the engine; 1 s gives the 1 s history resolution.",
+  YUNSHU_CONSOLE_DRAIN_TIMEOUT:
+    "Seconds open proxied streams get to finish after SIGTERM before the console cancels them and exits.",
   YUNSHU_CONSOLE_HISTORY:
     "Record metrics history and the request log (metadata only) to ~/.yunshu/console-history.sqlite, with engine outages kept as gaps and events.",
   YUNSHU_CONSOLE_RETENTION_DAYS:

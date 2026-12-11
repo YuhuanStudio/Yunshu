@@ -159,6 +159,35 @@ def write_private(path: Path, data: bytes) -> None:
         os.close(fd)
 
 
+def ensure_console_token() -> Path | None:
+    """Give the console a credential for a keyed engine, without the user copying a secret.
+
+    The key file holds only hashes, so a new admin-scope key named ``console`` is created and its secret is written
+    to a 0600 file beside the key file (never into a plist), which the console reads at start. Returns the file when
+    one was written; None when the engine has no keys or the file's key still works."""
+    from yunshu_common.keys import (
+        KeyFileReader,
+        console_token_path,
+        default_path,
+        read_console_token,
+    )
+
+    path = default_path()
+    reader = KeyFileReader(path)
+    if not reader.has_keys():
+        return None
+    existing = read_console_token(path)
+    if existing and reader.has_scope(existing, "admin"):
+        return None
+    from yunshu_gateway.security.key_store import KeyStore
+
+    _, secret = KeyStore(path).create("console", scopes=["admin"])
+    dest = console_token_path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    write_private(dest, (secret + "\n").encode())
+    return dest
+
+
 def build_plist(
     program: list[str],
     *,
@@ -307,6 +336,9 @@ def install(
         _launchctl("bootout", _console_target())
     dest.parent.mkdir(parents=True, exist_ok=True)
     log_file().parent.mkdir(parents=True, exist_ok=True)
+    token_file = None if no_console else ensure_console_token()
+    if token_file and not is_json():
+        console.print(f"Console credential written to {token_file} (0600).")
     write_private(dest, plistlib.dumps(plist))
     if not no_console:
         write_private(console_dest, plistlib.dumps(console_plist))

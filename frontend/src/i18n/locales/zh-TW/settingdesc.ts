@@ -381,6 +381,8 @@ const settingdesc = {
     "暫停檔路徑（JSON：pause/until/reason）。檔案存在且未過期時，主控台不向任何引擎送出請求，避免干擾計時量測。",
   YUNSHU_CONSOLE_POLL_S:
     "主控台程序讀取引擎的間隔（秒）；1 秒對應 1 秒的歷史解析度。",
+  YUNSHU_CONSOLE_DRAIN_TIMEOUT:
+    "收到 SIGTERM 後，開啟中的代理串流有多少秒可以完成，逾時主控台會取消並結束。",
   YUNSHU_CONSOLE_HISTORY:
     "把指標歷史與請求紀錄（僅中繼資料）寫入 ~/.yunshu/console-history.sqlite，引擎離線期間保留為缺口與事件。",
   YUNSHU_CONSOLE_RETENTION_DAYS:

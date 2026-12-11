@@ -381,6 +381,8 @@ const settingdesc = {
     "暂停文件路径（JSON：pause/until/reason）。文件存在且未过期时，控制台不向任何引擎发送请求，避免干扰计时测量。",
   YUNSHU_CONSOLE_POLL_S:
     "主控台进程读取引擎的间隔（秒）；1 秒对应 1 秒的历史分辨率。",
+  YUNSHU_CONSOLE_DRAIN_TIMEOUT:
+    "收到 SIGTERM 后，打开中的代理流有多少秒可以完成，超时主控台会取消并退出。",
   YUNSHU_CONSOLE_HISTORY:
     "把指标历史与请求记录（仅元数据）写入 ~/.yunshu/console-history.sqlite，引擎离线期间保留为缺口与事件。",
   YUNSHU_CONSOLE_RETENTION_DAYS:
