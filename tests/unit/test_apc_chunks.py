@@ -211,3 +211,63 @@ def test_the_admission_probe_counts_the_qsa_indexer():
     qsa.update_indexer(mx.zeros((1, 8, 16), mx.bfloat16), mx.arange(8, dtype=mx.int32)[None, :])
     got = cache_arrays([qsa])
     assert any(a is qsa.index_keys for a in got) and any(a is qsa.index_position_ids for a in got)
+
+
+# --- chunk lineage (SPEC-16): a later turn reuses chunk ids without hashing their bytes ---
+
+
+def _count_ids(monkeypatch):
+    calls = []
+    real = apc_chunks.chunk_id
+
+    def counting(tensors):
+        calls.append(1)
+        return real(tensors)
+
+    monkeypatch.setattr(apc_chunks, "chunk_id", counting)
+    return calls
+
+
+def test_lineage_reuse_hashes_only_the_new_chunks(tmp_path, monkeypatch):
+    store, base = _store(tmp_path), _base()
+    _put(store, 200, base)  # chunks 0-2
+    calls = _count_ids(monkeypatch)
+    _put(
+        store, 300, base
+    )  # chunks 0-3: 0-2 from lineage, one safety hash of chunk 2, chunk 3 hashed
+    assert len(calls) == 2  # on main: 4
+
+
+def test_a_lineage_reused_store_restores_bit_for_bit(tmp_path):
+    store, base = _store(tmp_path), _base()
+    _put(store, 200, base)
+    key, _ = _put(store, 400, base)
+    _same(store.load_exact_cache(key, prefix_len=400)[2], base, 400)
+
+
+def test_lineage_does_not_reuse_a_prefix_whose_bytes_differ(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    a, b = _base(seed=0), _base(seed=7)
+    _put(store, 200, a)
+    calls = _count_ids(monkeypatch)
+    key, _ = _put(
+        store, 300, b
+    )  # same token prefix, other bytes: the safety hash catches it, all 4 hashed
+    assert len(calls) == 1 + 4
+    _same(store.load_exact_cache(key, prefix_len=300)[2], b, 300)
+
+
+def test_evicting_a_chunk_invalidates_its_lineage(tmp_path, monkeypatch):
+    store, base = _store(tmp_path), _base()
+    _put(store, 200, base)
+    store._evict_path(
+        _chunk_files(tmp_path)[0]
+    )  # takes the checkpoint with it and forgets the chunk
+    assert not store._lineage.by_key or all(
+        apc_chunks.chunk_path(tmp_path, c).exists()
+        for c in store._lineage.by_key.values()
+    )
+    calls = _count_ids(monkeypatch)
+    key, _ = _put(store, 300, base)
+    assert len(calls) == 4  # nothing reused
+    _same(store.load_exact_cache(key, prefix_len=300)[2], base, 300)

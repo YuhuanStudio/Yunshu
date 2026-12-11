@@ -161,6 +161,65 @@ def read_info(metadata: dict) -> dict | None:
         return None
 
 
+class ChunkLineage:
+    """Chunk ids by the token prefix they cover (RAM only, bounded).
+
+    K/V rows below a checkpoint's length never change, so a later checkpoint of the same conversation holds
+    byte-identical rows in the chunks its prefix covers: the id of chunk ``k`` is remembered under a key that hashes
+    ``token_ids[:(k+1)*CHUNK_TOKENS]`` with the extra hash and the chunked arrays' layout, and the next store reuses
+    it without hashing the bytes. The caller verifies the last reused chunk against its bytes."""
+
+    def __init__(self, max_entries: int = 8192) -> None:
+        self.lock = threading.Lock()
+        self.max_entries = max_entries
+        self.by_key: dict[bytes, str] = {}
+        self.keys_of: dict[str, set[bytes]] = {}
+
+    @staticmethod
+    def keys(token_ids, extra_hash: int, layout: Any, n_chunks: int) -> list[bytes]:
+        """Key of chunk ``k`` for ``k < n_chunks``: a running hash over the tokens up to its end."""
+        import hashlib
+
+        h = hashlib.blake2b(digest_size=16)
+        h.update(json.dumps([int(extra_hash), layout, CHUNK_TOKENS]).encode())
+        out = []
+        for k in range(n_chunks):
+            h.update(np.asarray(token_ids[k * CHUNK_TOKENS : (k + 1) * CHUNK_TOKENS], dtype=np.int64).tobytes())
+            out.append(h.copy().digest())
+        return out
+
+    def get(self, key: bytes) -> str | None:
+        with self.lock:
+            cid = self.by_key.pop(key, None)
+            if cid is not None:
+                self.by_key[key] = cid  # most recently used last
+            return cid
+
+    def put(self, key: bytes, cid: str) -> None:
+        with self.lock:
+            old = self.by_key.pop(key, None)
+            if old is not None and old != cid:
+                self.keys_of.get(old, set()).discard(key)
+            self.by_key[key] = cid
+            self.keys_of.setdefault(cid, set()).add(key)
+            while len(self.by_key) > self.max_entries:
+                k = next(iter(self.by_key))
+                c = self.by_key.pop(k)
+                self.keys_of.get(c, set()).discard(k)
+
+    def forget_chunk(self, cid: str) -> None:
+        """The chunk file is gone (evicted, quarantined, unreferenced): no key may point at it."""
+        with self.lock:
+            for k in self.keys_of.pop(cid, set()):
+                self.by_key.pop(k, None)
+
+    def forget_key(self, key: bytes) -> None:
+        with self.lock:
+            cid = self.by_key.pop(key, None)
+            if cid is not None:
+                self.keys_of.get(cid, set()).discard(key)
+
+
 class ChunkRefs:
     """Which checkpoint file references which chunks; a chunk with no reference is deleted."""
 

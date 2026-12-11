@@ -760,6 +760,9 @@ class SpillDiskStore(DiskBlockStore):
                     continue
                 p = apc_chunks.chunk_path(self.dir, cid)
                 p.unlink(missing_ok=True)
+                lineage = self.__dict__.get("_lineage")
+                if lineage is not None:
+                    lineage.forget_chunk(cid)
                 if self.budget is not None:
                     self.budget.forget(p)
 
@@ -855,13 +858,66 @@ class SpillDiskStore(DiskBlockStore):
         freed: list[str] = []
         with refs.lock:
             refs.writing.add(path)
+        lineage = self.__dict__.setdefault("_lineage", apc_chunks.ChunkLineage())
+
+        def chunk_part(k):
+            part = {}
+            for name, ax in axes.items():
+                shape = [int(d) for d in arrays[name].shape]
+                shape[ax] = S
+                part[name] = (dtypes[name], shape, rows_of(name, ax, k * S, (k + 1) * S))
+            return part
+
+        # chunk lineage: the K/V rows below a checkpoint's length never change, so a chunk whose token prefix (with the
+        # extra hash and the chunked layout) an earlier store already covered keeps its id without hashing its bytes
+        layout = sorted(
+            (name, dtypes[name], [-1 if i == axes[name] else int(d) for i, d in enumerate(arrays[name].shape)])
+            for name in axes
+        )
+        keys = apc_chunks.ChunkLineage.keys(snapshot.token_ids, int(snapshot.extra_hash), layout, full)
+        reused = 0
         try:
             for k in range(full):
-                part = {}
-                for name, ax in axes.items():
-                    shape = [int(d) for d in arrays[name].shape]
-                    shape[ax] = S
-                    part[name] = (dtypes[name], shape, rows_of(name, ax, k * S, (k + 1) * S))
+                cid = lineage.get(keys[k])
+                if cid is None:
+                    break
+                with refs.lock:
+                    refs.pending[cid] += 1
+                    ok = apc_chunks.chunk_path(self.dir, cid).exists()
+                    if not ok:
+                        refs.pending[cid] -= 1
+                        if refs.pending[cid] <= 0:
+                            del refs.pending[cid]
+                if not ok:
+                    lineage.forget_chunk(cid)
+                    break
+                ids.append(cid)
+                reused += 1
+            if reused:
+                # the safety check: hash the last reused chunk's real bytes; any difference and the whole lineage
+                # is distrusted (this store takes the full path)
+                last = apc_chunks.chunk_id(chunk_part(reused - 1))
+                if last != ids[-1]:
+                    logger.warning("APC disk: chunk lineage mismatch at chunk %d; hashing every chunk", reused - 1)
+                    for k in range(reused):
+                        lineage.forget_key(keys[k])
+                    with refs.lock:
+                        for c in ids:
+                            refs.pending[c] -= 1
+                            if refs.pending[c] <= 0:
+                                del refs.pending[c]
+                    ids.clear()
+                    reused = 0
+            for k in range(full):
+                if k < reused:
+                    cid = ids[k]
+                    cpath = apc_chunks.chunk_path(self.dir, cid)
+                    with contextlib.suppress(OSError):
+                        os.utime(cpath, None)
+                    if self.budget is not None:
+                        self.budget.note_written(cpath, None)
+                    continue
+                part = chunk_part(k)
                 cid = apc_chunks.chunk_id(part)
                 with refs.lock:
                     refs.pending[cid] += 1
@@ -876,6 +932,7 @@ class SpillDiskStore(DiskBlockStore):
                     new_bytes += size
                 if self.budget is not None:
                     self.budget.note_written(cpath, size)
+                lineage.put(keys[k], cid)
             main = {}
             for name, a in arrays.items():
                 shape = [int(d) for d in a.shape]
