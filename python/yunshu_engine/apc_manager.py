@@ -1251,7 +1251,28 @@ class SpillDiskStore(DiskBlockStore):
     ) -> bool:
         if not synchronous:
             return True  # kept in RAM for now; written on eviction
-        # synchronous: too large to retain in RAM, so this is the only copy
+        # synchronous: too large to retain in RAM, so this is the only copy. Upstream serializes it on the calling (MLX)
+        # thread because generation would mutate a live cache after the call. An owned snapshot (a reference checkpoint:
+        # the finished row's own buffers) is never mutated again, so it goes to the writer the way an eviction handoff
+        # does (the bound raised for this entry, its bytes counted as outstanding until written). Production 12-11: a
+        # 680-700K-token Qwen4 checkpoint over the 16 GiB RAM tier held the MLX thread 3.8-4.9 s at every turn end.
+        if _OWNED_SNAPSHOT.get():
+            from mlx_vlm.apc import _cache_nbytes
+
+            size = int(_cache_nbytes(prompt_cache))
+            self._mark_handoff(cache_hash, size)
+            with self.alone_in_queue(int(self.pending_bytes) + size):
+                queued = self.write_now(
+                    cache_hash, token_ids, extra_hash, prompt_cache, False
+                )
+            if not queued:
+                self._unmark_finished([cache_hash])
+            logger.info(
+                "APC: %d-token checkpoint over the RAM budget handed to the SSD writer (%.0f MiB)",
+                len(token_ids),
+                size / (1 << 20),
+            )
+            return queued
         return self.write_now(cache_hash, token_ids, extra_hash, prompt_cache, True)
 
     def write_now(

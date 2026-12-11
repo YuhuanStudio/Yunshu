@@ -62,3 +62,32 @@ def test_the_restored_cache_is_the_stored_one_with_capacity(tmp_path):
     kv = cache[1]
     assert kv.offset == len(TOKENS) and kv.keys.shape[2] >= len(TOKENS)
     assert mx.array_equal(kv.keys[..., : len(TOKENS), :], mx.ones((1, 1, len(TOKENS), 4)))
+
+
+def test_an_owned_checkpoint_over_the_ram_budget_goes_to_the_writer(tmp_path, monkeypatch):
+    """A reference checkpoint too large for RAM is no longer serialized on the calling (MLX) thread."""
+    import threading
+
+    from mlx_vlm.apc import _sequence_hash
+
+    import yunshu_engine.apc_manager as am
+
+    disk = SpillDiskStore(tmp_path, namespace="ns", num_workers=1)
+    threads = []
+    real = SpillDiskStore._write_exact_cache_snapshot
+
+    def spy(self, path, snapshot):
+        threads.append(threading.current_thread().name)
+        return real(self, path, snapshot)
+
+    monkeypatch.setattr(SpillDiskStore, "_write_exact_cache_snapshot", spy)
+    key = _sequence_hash(tuple(TOKENS), 0, 16)
+    token = am._OWNED_SNAPSHOT.set(True)
+    try:
+        assert disk.save_exact_cache(key, tuple(TOKENS), 0, _cache(len(TOKENS)), synchronous=True)
+    finally:
+        am._OWNED_SNAPSHOT.reset(token)
+    disk.flush()
+    assert threads and threads[0] != threading.current_thread().name  # written by the writer thread
+    assert disk.handoff_outstanding_bytes() == 0
+    assert key in disk._exact_index
