@@ -14,7 +14,7 @@ restore). Reference: the BASE tree's engine with dense fp32 attention and an exa
     yunshu-verify quality MODEL --base REF --controls            positive and negative controls: the detection power
 
 Captures are cached per (source key, checkpoint, runtime, corpus, arm mode), so a warm candidate costs only its own jobs. Fail closed: a
-missing record, a contended or failed job, a path that did not engage, or a missing calibration is INCONCLUSIVE, never PASS.
+missing record, a failed job, a path that did not engage, or a missing calibration is INCONCLUSIVE, never PASS.
 """
 
 from __future__ import annotations
@@ -201,6 +201,9 @@ def submit_once(
             stall_min=10,
             priority=ctx.priority,
             cwd=REPO_ROOT,
+            # teacher-forced logits do not depend on timing: captures run beside production (user 2026-12-11:
+            # only speed measurements wait for an idle server)
+            serving_ok=True,
         )
         print(f"{what}: submitted {jid}", flush=True)
     ctx.jobs[jid] = what
@@ -295,11 +298,8 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
             stats["jobs"] += 1
             swap = float(job.get("job_swap_mb") or 0.0)
             stats["max_job_swap_mb"] = max(stats["max_job_swap_mb"], swap)
-            if job.get("contended"):
+            if job.get("contended"):  # reported, not voiding: contention changes timing, not logits
                 stats["contended"] += 1
-                bad.append(
-                    f"{marker.parent.relative_to(ROOT)}: job {job['id']} ran contended ({'; '.join(job.get('contention_reasons') or [])[:160]})"
-                )
     return bad, stats
 
 
@@ -312,8 +312,6 @@ def collect(ctx: Ctx) -> list[str]:
             bad.append(
                 f"{what}: job {jid} {j.state} rc={j.rc}: {ctx.gq.log_tail(jid, 4)[-300:]}"
             )
-        elif j.contended:
-            bad.append(f"{what}: job {jid} was contended")
     ctx.jobs.clear()
     return bad
 

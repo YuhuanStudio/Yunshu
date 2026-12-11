@@ -126,7 +126,7 @@ def test_calibrated_pipeline_on_synthetic_arms_gives_pass_for_neutral_and_fail_f
     )
 
 
-def test_a_capture_that_ran_contended_or_has_no_job_record_is_not_trusted(
+def test_a_capture_with_no_job_record_is_not_trusted_and_contention_is_only_counted(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
@@ -161,9 +161,6 @@ def test_a_capture_that_ran_contended_or_has_no_job_record_is_not_trusted(
         and stats["contended"] == 1
         and stats["max_job_swap_mb"] == 12.0
     )
-    assert (
-        len(bad) == 2
-        and any("contended" in b for b in bad)
-        and any("no finished gpuq job record" in b for b in bad)
-    )
+    # contention changes timing, not teacher-forced logits: counted, not voiding (captures run beside production)
+    assert len(bad) == 1 and "no finished gpuq job record" in bad[0]
     assert quality.capture_health(gq, [good.parent])[0] == []

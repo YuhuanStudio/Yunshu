@@ -117,8 +117,10 @@ class Gpuq:
         device: str = "",
         supersede: bool = False,
         workload: str = "",
+        serving_ok: bool = False,
     ) -> str:
-        """Queue one job. ``supersede``: a newer head replaces its own older gate, so after this job is queued every job
+        """Queue one job. ``serving_ok``: runs beside production traffic (no idle gate, no serving pause); only for
+        jobs whose result does not depend on timing. ``supersede``: a newer head replaces its own older gate, so after this job is queued every job
         of the same line (cwd) and the same label up to the commit shas that has not started is cancelled."""
         from . import harness
 
@@ -146,6 +148,8 @@ class Gpuq:
             cmd.append("--short")
         if quiet:
             cmd.append("--quiet")
+        if serving_ok:
+            cmd.append("--serving-ok")
         if getattr(self, "gate", False):
             # a release-gate verdict job: no short job is interleaved ahead of it and it leads
             # its priority (2026-11-10: release 0.1.7's p2 gate stages waited 1-36 min each behind

@@ -821,6 +821,10 @@ yunshu-verify quality <model-dir> --base <ref> --calibrate                      
 yunshu-verify quality <model-dir> --base <ref> --controls                          # positive / negative controls: the detection power
 ```
 
+Captures are queued with `--serving-ok`: teacher-forced logits do not depend on timing, so they run beside production
+traffic (memory is still admitted by `--mem-gb`). A capture gpuq marked contended is counted in the verdict's totals but
+does not make it INCONCLUSIVE; only speed measurements (`--quiet`) wait for an idle server.
+
 ### Why this method (design note)
 
 The first gate scored 56 windows x 128 decode tokens and failed a change when the WORST single window rose by more than a fixed margin. An
