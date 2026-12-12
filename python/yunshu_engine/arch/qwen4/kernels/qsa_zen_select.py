@@ -10,9 +10,13 @@
 runs ``select_blocks``, one 1024-thread threadgroup per row that re-reads the scores four times. Here the score runs on
 the M5 tensor units with 64 query rows per threadgroup sharing each staged tile of 32 pooled keys (two 32-row
 ``matmul2d`` passes, M = 32 rows x 4 indexer heads = 128, N = 32 blocks, D = 128, bf16 in and fp32 accumulate), so a
-key tile is read from DRAM once per 64 rows instead of once per row, and the selection is ZenQSA's 12-bit (4096-bin)
-Pass 1 histogram plus a fused Pass 2 that emits the strictly-above blocks and gathers the cut bin's candidates into
-threadgroup memory, refined by zero-loop 8-bit sub-passes over those candidates.
+key tile is read from DRAM once per 64 rows instead of once per row. SPEC-20 removed the fp32 score workspace
+entirely: the score kernel writes only each block's 12-bit bin (u16, ``score >> 19``); the select's 12-bit (4096-bin)
+Pass 1 histogram and Pass 2 word scan read the bins, emitting the provisional strictly-above bitmap plus the cut
+bin's candidate block ids; a refine kernel recomputes the candidates' fp32 values through the same MPP
+``matmul2d`` path (bitwise-equal to what the score kernel computed -- measured), runs the zero-loop 8-bit sub-passes
+and the descending tie walk, and writes the final bitmap. The workspace is the bins plus small per-row lists -- no
+944 MB fp32 buffer at 450K -- and its allocation cost with it.
 
 Same contract and result as ``qsa_fused_select.select_blocks`` (the score of a block is the sum over the 4 heads of
 ``max(score, 0)`` in head order divided by ``sqrt(head_dim)``, blocks at or past the row's complete count excluded, the
@@ -40,7 +44,8 @@ logger = logging.getLogger(__name__)
 COUNTS: dict = {"calls": 0, "rows": 0}
 
 PREFILL_ROWS = 64  # query rows one score threadgroup owns (ZenQSA's QSA_PREFILL_ROWS)
-# The fp32 score workspace budget per indexer call (MiB), from YUNSHU_QSA_SCORE_BUDGET_MB.
+# The score-workspace budget per indexer call (MiB), from YUNSHU_QSA_SCORE_BUDGET_MB. SPEC-20: the workspace
+# is now the u16 bins + candidate lists + bitmaps (2 B/block + ~7.7 KB/row + the bitmaps), not the fp32 scores.
 # ZenQSA's own bound is 32 MiB (its SLC residency); on this machine that bound forces 64-row
 # batches at 115200 blocks -- 320 per-chunk evals (host syncs draining the lazy graph) per
 # 2048-row span and 64-threadgroup select launches (rsi/READY-S13 step 1, job 1212-040023).
@@ -49,9 +54,9 @@ PREFILL_ROWS = 64  # query rows one score threadgroup owns (ZenQSA's QSA_PREFILL
 # 1212-080825: a 944 MB buffer call costs 32.2 ms in-engine vs 15.0 ms bare; a 267 MB buffer
 # call 23.1 vs 15.7), so 256 MiB is the measured sweet spot -- the sync/occupancy win with a
 # buffer the engine handles (the 128K served arm: 268 MB buffers, indexer_kernel 43.32 ->
-# 34.24 us/token). The workspace stays bounded by one batch's scores (cache_rows x blocks x 4
-# bytes <= budget); the picks do not depend on the batch split (a row's scores are the same
-# either way).
+# 34.24 us/token). The workspace stays bounded by one batch's bins + candidate lists + bitmaps
+# (cache_rows x (2*blocks + ZEN_MAX_CAND*4 + 16 + 2*mask_words*4) bytes <= budget); the picks do not
+# depend on the batch split (a row's scores are the same either way).
 DEFAULT_SCORE_BUDGET_MB = 256
 
 
@@ -69,6 +74,9 @@ MAX_STEPS = 8  # most 32-block tiles one score threadgroup walks
 DIM = 128  # QSA_INDEXER_DIM
 HEADS = 4  # QSA_INDEXER_HEADS
 SCORE_BLOCKS = 32  # QSA_SCORE_BLOCKS: pooled keys staged per matmul pass
+# The per-row candidate list length (MSL ZEN_MAX_CAND): a cut bin larger than this takes the refine
+# kernel's dense path (SPEC-20). The host sizes the candidate-list workspace from it.
+ZEN_MAX_CAND = 1920
 SCORE_THREADS = 256  # QSA_SCORE_THREADS
 SELECT_THREADS = 256  # QSA_SELECT_THREADS
 
@@ -135,8 +143,13 @@ inline void zen_load_keys(threadgroup bfloat* tile_k, device const bfloat* keys,
 
 // The float4 ReLU-sum over the 4 indexer heads and the divide, for the blocks below this row's complete count.
 // products[m * 32 + n] holds row m / 4 head m % 4 against block n, so the four heads of one float4 are 32 apart.
-inline void zen_store_scores(threadgroup const float* products, device float* scores, uint row0, uint nrows,
-                             uint stride, uint block0, uint blocks, device const int* comp, float inv, uint tid) {
+// SPEC-20: the fp32 score workspace is gone. This writes each block's 12-bit bin (u16, `score >> 19` -- the key
+// the select's histogram used to derive from the fp32) and nothing else. The acc arithmetic below is unchanged
+// (head-order relu-sum, divide, -0.0 normalization), and the refine kernel reproduces the same fp32 value
+// bitwise through the same MPP matmul2d path (measured: 0 mismatches of 524288, job 1212-141906), so the bin
+// written here is the number main's select derived from the fp32.
+inline void zen_store_bins(threadgroup const float* products, device ushort* BINS, uint row0, uint nrows,
+                           uint stride, uint block0, uint blocks, device const int* comp, float inv, uint tid) {
   const uint r = tid / ZEN_GROUPS_PER_ROW, g = tid % ZEN_GROUPS_PER_ROW;
   const uint row = row0 + r;
   if (row >= nrows) return;
@@ -155,15 +168,62 @@ inline void zen_store_scores(threadgroup const float* products, device float* sc
   if (acc.y == 0.0f) acc.y = 0.0f;
   if (acc.z == 0.0f) acc.z = 0.0f;
   if (acc.w == 0.0f) acc.w = 0.0f;
-  device float* dst = scores + uint(row) * stride + b;
-  if ((stride & 3u) == 0u && b + 4u <= lim) {
-    *reinterpret_cast<device float4*>(dst) = acc;
-  } else {
-    dst[0] = acc.x;
-    if (b + 1u < lim) dst[1] = acc.y;
-    if (b + 2u < lim) dst[2] = acc.z;
-    if (b + 3u < lim) dst[3] = acc.w;
+  device ushort* db = BINS + uint(row) * stride + b;
+  db[0] = ushort(as_type<uint>(acc.x) >> 19u);
+  if (b + 1u < lim) db[1] = ushort(as_type<uint>(acc.y) >> 19u);
+  if (b + 2u < lim) db[2] = ushort(as_type<uint>(acc.z) >> 19u);
+  if (b + 3u < lim) db[3] = ushort(as_type<uint>(acc.w) >> 19u);
+}
+
+// SPEC-20: the refine kernel's tile -- 32 gathered-or-dense keys plus one row's worth of matmul products
+// (M=16: this row's 4 head columns + 12 dummy columns reading the host's zero padding; columns are
+// independent in matmul2d and the real columns are bitwise the score kernel's -- measured 0 mismatches of
+// 524288, job 1212-141906). 10 KiB of threadgroup.
+struct ZenRefineTile {
+  alignas(16) bfloat k[32u * ZEN_DIM];
+  alignas(16) float products[16u * 32u];
+};
+
+// The score kernel's matmul + zen_store_bins arithmetic, on a threadgroup tile that is already staged:
+// MPP matmul2d (M=16, N=32, D=128, the score kernel's descriptor flags), then the head-order relu-sum as a
+// float4 view, the divide and the -0.0 normalization. Writes 32 fp32 values; barriers leave the tile ready
+// for the next staging. `vals` may point past a 32-slot region (the fast path's last tile writes unused
+// slots inside its region).
+inline void zen_refine_values(device bfloat* Qm, threadgroup ZenRefineTile* tile, threadgroup float* vals,
+                              float inv, uint tid) {
+  using namespace mpp::tensor_ops;
+  constexpr ushort M = 16u, N = 32u, D = ZEN_DIM;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  auto kt = tensor(tile->k, dextents<int, 2>{D, N}, array<int, 2>{1, D});
+  auto pt = tensor(tile->products, dextents<int, 2>{N, M}, array<int, 2>{1, N});
+  auto qt = tensor(Qm, dextents<int, 2>{D, M}, array<int, 2>{1, D});
+  auto q0 = qt.template slice<D, M>(0, 0);
+  auto k0 = kt.template slice<D, N>(0, 0);
+  constexpr auto desc =
+      matmul2d_descriptor(M, N, D, false, true, false, matmul2d_descriptor::mode::multiply);
+  matmul2d<desc, execution_simdgroups<ZEN_SELECT_THREADS / 32u>> matmul;
+  auto dots = matmul.template get_destination_cooperative_tensor<decltype(q0), decltype(k0), float>();
+  matmul.run(q0, k0, dots);
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  dots.store(pt.template slice<N, M>(0, 0));
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  threadgroup const float4* p4 = reinterpret_cast<threadgroup const float4*>(tile->products);
+  for (uint idx = tid; idx < 8u; idx += ZEN_SELECT_THREADS) {
+    float4 acc = max(p4[(0u * ZEN_HEADS + 0u) * 8u + idx], 0.0f) +
+                 max(p4[(0u * ZEN_HEADS + 1u) * 8u + idx], 0.0f) +
+                 max(p4[(0u * ZEN_HEADS + 2u) * 8u + idx], 0.0f) +
+                 max(p4[(0u * ZEN_HEADS + 3u) * 8u + idx], 0.0f);
+    acc /= inv;
+    if (acc.x == 0.0f) acc.x = 0.0f;
+    if (acc.y == 0.0f) acc.y = 0.0f;
+    if (acc.z == 0.0f) acc.z = 0.0f;
+    if (acc.w == 0.0f) acc.w = 0.0f;
+    vals[idx * 4u + 0u] = acc.x;
+    vals[idx * 4u + 1u] = acc.y;
+    vals[idx * 4u + 2u] = acc.z;
+    vals[idx * 4u + 3u] = acc.w;
   }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
 }
 
 // The cut bin of a histogram scanned from the top: the bin holding the `wanted`-th largest key.
@@ -307,10 +367,10 @@ _SCORE_SOURCE = r"""
     const uint block0 = uint(s) * ZEN_BLOCKS_PER_TILE;
     zen_load_keys(tile.k, keys, block0, uint(BLOCKS), tid);
     zen_score_half(q, tile.k, tile.products);
-    zen_store_scores(tile.products, S, row0, uint(nrows), uint(BLOCKS), block0, uint(BLOCKS), comp, inv, tid);
+    zen_store_bins(tile.products, BINS, row0, uint(nrows), uint(BLOCKS), block0, uint(BLOCKS), comp, inv, tid);
     zen_score_half(q + ZEN_HALF_ROWS * (ZEN_HEADS * ZEN_DIM), tile.k, tile.products);
-    zen_store_scores(
-        tile.products, S, row0 + ZEN_HALF_ROWS, uint(nrows), uint(BLOCKS), block0, uint(BLOCKS), comp, inv, tid);
+    zen_store_bins(
+        tile.products, BINS, row0 + ZEN_HALF_ROWS, uint(nrows), uint(BLOCKS), block0, uint(BLOCKS), comp, inv, tid);
     if (s + 1 < step_end)
       threadgroup_barrier(mem_flags::mem_threadgroup);
   }
@@ -323,18 +383,16 @@ _SELECT_SOURCE = r"""
   const uint tid = thread_position_in_threadgroup.x;
   const uint lane = tid % 32u, sg = tid / 32u;
   const uint row = threadgroup_position_in_grid.x;
-  const int ROWS = int(S_shape[0]);
+  const int ROWS = int(BINS_shape[0]);
   if (int(row) >= ROWS) return;
-  const int BLOCKS = int(S_shape[1]);
+  const int BLOCKS = int(BINS_shape[1]);
   const int roff = int(OFF[0]);  // this chunk's first row in the flattened complete array
   const int comp = min(int(COMP[roff + row]), BLOCKS);
   const int words = (comp + 31) / 32;
-  const device const float* s = S + long(row) * long(BLOCKS);
+  const device const ushort* bn = BINS + long(row) * long(BLOCKS);
   device uint* bits = BITS + long(row) * long((BLOCKS + 31) / 32);
 
   threadgroup atomic_uint hist[4096];
-  threadgroup uint cand[ZEN_MAX_CAND];
-  threadgroup uint cand_blk[ZEN_MAX_CAND];
   threadgroup uint simd_counts[ZEN_SIMDGROUPS];
   threadgroup uint threshold[4];
   threadgroup atomic_uint cand_count;
@@ -345,53 +403,170 @@ _SELECT_SOURCE = r"""
       const int n = comp - w * 32;
       bits[w] = (n >= 32) ? 0xFFFFFFFFu : ((1u << n) - 1u);
     }
+    if (tid == 0u) COUNT[row] = 0;  // nothing to refine: the refine kernel copies the provisional words
     return;
   }
 
-  // Pass 1: a 12-bit histogram of the top of the scores. They are >= 0 after the ReLU sum, so the uint order is
-  // the float order and the highest bin holds the largest scores.
+  // Pass 1: a 12-bit histogram of the bin sidecar -- the same key (score >> 19) the histogram used to
+  // derive from the fp32, at half the bytes. Scores are >= 0 after the ReLU sum, so the highest bin holds
+  // the largest scores.
   for (uint i = tid; i < 4096u; i += ZEN_SELECT_THREADS)
     atomic_store_explicit(&hist[i], 0u, memory_order_relaxed);
   threadgroup_barrier(mem_flags::mem_threadgroup);
   for (int b = int(tid); b < comp; b += ZEN_SELECT_THREADS)
-    atomic_fetch_add_explicit(&hist[as_type<uint>(s[b]) >> 19u], 1u, memory_order_relaxed);
+    atomic_fetch_add_explicit(&hist[bn[b]], 1u, memory_order_relaxed);
   threadgroup_barrier(mem_flags::mem_threadgroup);
 
   zen_threshold(hist, simd_counts, threshold, 4096u, uint(TOPK), tid, lane, sg);
   const uint bin0 = threshold[0];
-  uint prefix = bin0 << 19u;
-  uint prefix_mask = 4095u << 19u;
-  uint wanted = threshold[1];
-  bool all = threshold[2] != 0u;
-  const uint bin0_count = threshold[3];
+  const bool all = threshold[2] != 0u;
 
-  if (all || bin0_count <= ZEN_MAX_CAND) {
-    if (!all && tid == 0u)
-      atomic_store_explicit(&cand_count, 0u, memory_order_relaxed);
+  // The cut state the refine kernel continues from: {bin0, wanted, all}. SPEC-20 moved the sub-passes, the
+  // overflow radix and the tie walk into the refine kernel -- the fp32 score buffer they refined on is gone,
+  // and the candidate blocks are recomputed through the same MPP path (bitwise, measured).
+  if (tid == 0u) {
+    TSTATE[row * 3u + 0u] = int(bin0);
+    TSTATE[row * 3u + 1u] = int(threshold[1]);
+    TSTATE[row * 3u + 2u] = all ? 1 : 0;
+    atomic_store_explicit(&cand_count, 0u, memory_order_relaxed);
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+
+  // Pass 2: the word scan from the sidecar. Strictly-above blocks land in the provisional bitmap; the cut
+  // bin's blocks land in this row's candidate list as block ids. A count above the list length is kept
+  // true -- the refine kernel's dense path re-derives those rows from the keys.
+  const uint per = (uint(words) + ZEN_SIMDGROUPS - 1u) / ZEN_SIMDGROUPS;
+  const uint w0 = min(sg * per, uint(words));
+  const uint w1 = min(w0 + per, uint(words));
+  for (uint w = w0; w < w1; ++w) {
+    const uint b = w * 32u + lane;
+    const uint top = (b < uint(comp)) ? uint(bn[b]) : 0u;
+    const bool take = (b < uint(comp)) && (all ? (top >= bin0) : (top > bin0));
+    // the ballot must run in EVERY lane of the simdgroup (inside `if (lane == 0)` it would
+    // return only lane 0's bit); only the store is lane-0's.
+    const uint takes = uint(static_cast<simd_vote::vote_t>(simd_ballot(take)));
+    if (lane == 0u) bits[w] = takes;
+    if (!all && b < uint(comp) && top == bin0) {
+      const uint idx = atomic_fetch_add_explicit(&cand_count, 1u, memory_order_relaxed);
+      if (idx < ZEN_MAX_CAND) CAND[row * ZEN_MAX_CAND + idx] = int(b);
+    }
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  if (tid == 0u)
+    COUNT[row] = all ? -1 : int(atomic_load_explicit(&cand_count, memory_order_relaxed));
+"""
+
+# The refine kernel (SPEC-20): the cut-bin resolution main's select did inline over the fp32 score buffer,
+# now fed by values recomputed through the same MPP matmul2d path -- bitwise (measured: 0 mismatches of
+# 524288, job 1212-141906). One 256-thread threadgroup per row; three cases:
+#   count <= 0            the row has no cut to resolve (comp <= TOPK, or the whole cut bin was taken):
+#                         copy the provisional bitmap.
+#   count <= ZEN_MAX_CAND the fast path: load the row's candidate ids, bitonic-sort them by block (the
+#                         collection order is racy, the tie walk is not), recompute their values in 32-slot
+#                         gathered tiles, run the 8-bit sub-passes over the values, then one descending walk
+#                         applies the tie budget -- equal keys from the highest index down, the rule
+#                         zen_emit_picks implemented.
+#   count > ZEN_MAX_CAND  the dense path (adversarial: a cut bin larger than the list): main's overflow
+#                         structure over recomputed values -- 12-bit radix rounds sweeping every block tile,
+#                         then the per-simdgroup eq counts and descending word walk. Nothing is stored
+#                         between sweeps; every sweep recomputes the same bits.
+_REFINE_SOURCE = r"""
+  const uint tid = thread_position_in_threadgroup.x;
+  const uint lane = tid % 32u, sg = tid / 32u;
+  const uint row = threadgroup_position_in_grid.x;
+  const int ROWS = int(CAND_shape[0]);
+  if (int(row) >= ROWS) return;
+  const int BLOCKS = int(K_shape[1]);
+  const int roff = int(OFF[0]);
+  const int comp = min(int(COMP[roff + row]), BLOCKS);
+  const int words = (comp + 31) / 32;
+  const int count = COUNT[row];
+  device const uint* prov = BITS + long(row) * long((BLOCKS + 31) / 32);
+  device uint* out = OUT + long(row) * long((BLOCKS + 31) / 32);
+
+  // scratch[4096] is two exclusive views: the fast path splits it into ids (int x 1920), vals (float x
+  // 1920) and a 256-bin sub-pass histogram; the dense path uses it whole as a 4096-bin radix histogram.
+  threadgroup uint scratch[4096];
+  threadgroup ZenRefineTile tile;
+  threadgroup float tile_vals[32];
+  threadgroup uint simd_counts[ZEN_SIMDGROUPS];
+  threadgroup uint threshold[4];
+
+  if (count <= 0) {
+    for (int w = int(tid); w < words; w += ZEN_SELECT_THREADS) out[w] = prov[w];
+    return;
+  }
+
+  device bfloat* Qm = const_cast<device bfloat*>(Q) + long(roff + int(row)) * (ZEN_HEADS * ZEN_DIM);
+  device const bfloat* keys = K + long(int(OFF[2])) * long(BLOCKS) * ZEN_DIM;
+  uint prefix = uint(TSTATE[row * 3u]) << 19u;
+  uint prefix_mask = 4095u << 19u;
+  uint wanted = uint(TSTATE[row * 3u + 1u]);
+  bool all = TSTATE[row * 3u + 2u] != 0u;
+
+  if (count <= int(ZEN_MAX_CAND)) {
+    threadgroup int* ids = reinterpret_cast<threadgroup int*>(scratch);
+    threadgroup float* vals =
+        reinterpret_cast<threadgroup float*>(scratch + ZEN_MAX_CAND);
+    threadgroup atomic_uint* hist = reinterpret_cast<threadgroup atomic_uint*>(scratch + 2 * ZEN_MAX_CAND);
+
+    for (uint i = tid; i < uint(count); i += ZEN_SELECT_THREADS) ids[i] = CAND[row * ZEN_MAX_CAND + i];
+    // The network size follows the row's candidate count: the smallest power of two >= count, floored at
+    // 32 so the 32-slot recompute tiles always read sorted slots (slots past count hold sentinels). A
+    // uniform 2048-slot sort was a fixed ~2.3 ms/call at every depth while the cut bin holds ~8 blocks
+    // at 128K and ~28 at 450K -- 66 rounds for 8 keys.
+    uint sort_n = 32u;
+    while (sort_n < uint(count)) sort_n <<= 1u;
+    for (uint i = uint(count) + tid; i < sort_n; i += ZEN_SELECT_THREADS) ids[i] = int(0x7FFFFFFF);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    const uint per = (uint(words) + ZEN_SIMDGROUPS - 1u) / ZEN_SIMDGROUPS;
-    const uint w0 = min(sg * per, uint(words));
-    const uint w1 = min(w0 + per, uint(words));
-    for (uint w = w0; w < w1; ++w) {
-      const uint b = w * 32u + lane;
-      const uint v = (b < uint(comp)) ? as_type<uint>(s[b]) : 0u;
-      const uint top = v >> 19u;
-      const bool take = (b < uint(comp)) && (all ? (top >= bin0) : (top > bin0));
-      // the ballot must run in EVERY lane of the simdgroup (inside `if (lane == 0)` it would
-      // return only lane 0's bit); only the store is lane-0's.
-      const uint takes = uint(static_cast<simd_vote::vote_t>(simd_ballot(take)));
-      if (lane == 0u) bits[w] = takes;
-      if (!all && b < uint(comp) && top == bin0) {
-        const uint idx = atomic_fetch_add_explicit(&cand_count, 1u, memory_order_relaxed);
-        cand[idx] = v;
-        cand_blk[idx] = b;
+
+    // Bitonic sort of the sort_n padded slots ascending by block id (sentinels last). Read phase, barrier,
+    // write phase: each pair is owned by its lower-index thread, so the writes are disjoint.
+    for (uint k = 2u; k <= sort_n; k <<= 1u) {
+      for (uint j = k >> 1u; j > 0u; j >>= 1u) {
+        int myA[8], myB[8];
+        uint myI[8];
+        bool mySwap[8];
+        uint cnt = 0u;
+        for (uint i = tid; i < sort_n; i += ZEN_SELECT_THREADS) {
+          const uint partner = i ^ j;
+          if (partner > i) {
+            myA[cnt] = int(ids[i]);
+            myB[cnt] = int(ids[partner]);
+            myI[cnt] = i;
+            mySwap[cnt] = ((i & k) == 0u) ? (myA[cnt] > myB[cnt]) : (myA[cnt] < myB[cnt]);
+            cnt++;
+          }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint c = 0u; c < cnt; ++c) {
+          if (mySwap[c]) {
+            ids[myI[c]] = myB[c];
+            ids[myI[c] ^ j] = myA[c];
+          }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
       }
     }
-    if (all) return;
 
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    const uint count = atomic_load_explicit(&cand_count, memory_order_relaxed);
-    // 19 bits are still open below bin0: zero-loop 1-bin-per-thread 8-bit sub-passes over the candidates only.
+    // Recompute the sorted candidates' values: 32-slot tiles, keys gathered by block id, the same MPP
+    // matmul2d and relu-sum as the score kernel. Slots past count hold sentinels (zero keys); their values
+    // land in unused room inside the vals region and are never read.
+    for (uint t0 = 0u; t0 < uint(count); t0 += 32u) {
+      for (uint c = tid; c < 32u * (ZEN_DIM / 8u); c += ZEN_SELECT_THREADS) {
+        const uint slot = t0 + c / (ZEN_DIM / 8u);
+        const int blk = ids[slot];
+        uint4 data = uint4(0);
+        if (blk >= 0 && uint(blk) < uint(BLOCKS)) {
+          data = reinterpret_cast<device const uint4*>(keys + long(blk) * ZEN_DIM)[c % (ZEN_DIM / 8u)];
+        }
+        reinterpret_cast<threadgroup uint4*>(tile.k)[c] = data;
+      }
+      zen_refine_values(Qm, &tile, vals + t0, DIV[0], tid);
+    }
+
+    // The 8-bit sub-passes over the recomputed values -- the same rounds, thresholds and budget updates
+    // main's select ran over the gathered fp32 candidates.
     for (int high = 18; high >= 0 && !all; high -= 8) {
       const uint width = min(8u, uint(high) + 1u);
       const uint shift = uint(high) + 1u - width;
@@ -399,8 +574,8 @@ _SELECT_SOURCE = r"""
       if (tid < bins)
         atomic_store_explicit(&hist[tid], 0u, memory_order_relaxed);
       threadgroup_barrier(mem_flags::mem_threadgroup);
-      for (uint i = tid; i < count; i += ZEN_SELECT_THREADS) {
-        const uint v = cand[i];
+      for (uint i = tid; i < uint(count); i += ZEN_SELECT_THREADS) {
+        const uint v = as_type<uint>(vals[i]);
         if ((v & prefix_mask) == prefix)
           atomic_fetch_add_explicit(&hist[(v >> shift) & (bins - 1u)], 1u, memory_order_relaxed);
       }
@@ -411,36 +586,125 @@ _SELECT_SOURCE = r"""
       wanted = threshold[1];
       all = threshold[2] != 0u;
     }
-    // A cut bin whose count equals the remaining wanted (all) falls through to zen_emit_picks,
-    // which with all=true takes every key >= the final prefix -- exactly the pick set. The
-    // upstream-style OR-in fast path (adding only the prefix-matching candidates to Pass 2's
-    // strictly-above words) silently dropped the candidates strictly above that bin: measured
-    // shortfalls of 1/12/62 picks on random data 2026-12-11 (reproduced in rsi/s1_sim.py).
-  } else {
-    // more candidates in the cut bin than threadgroup memory holds: finish the radix over device memory
-    for (int high = 18; high >= 0 && !all; high -= 12) {
-      const uint width = min(12u, uint(high) + 1u);
-      const uint shift = uint(high) + 1u - width;
-      const uint bins = 1u << width;
-      for (uint i = tid; i < bins; i += ZEN_SELECT_THREADS)
-        atomic_store_explicit(&hist[i], 0u, memory_order_relaxed);
-      threadgroup_barrier(mem_flags::mem_threadgroup);
-      for (int b = int(tid); b < comp; b += ZEN_SELECT_THREADS) {
-        const uint v = as_type<uint>(s[b]);
-        if ((v & prefix_mask) == prefix)
-          atomic_fetch_add_explicit(&hist[(v >> shift) & (bins - 1u)], 1u, memory_order_relaxed);
+
+    // The tie walk: the provisional words first, then one descending pass over the sorted candidates with
+    // the same rule zen_emit_picks applied -- strictly above the cut key takes unconditionally, equal keys
+    // take from the highest index down while the budget lasts.
+    for (int w = int(tid); w < words; w += ZEN_SELECT_THREADS) out[w] = prov[w];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid == 0u) {
+      uint eq_seen = 0u;
+      for (int i = int(count) - 1; i >= 0; --i) {
+        const uint v = as_type<uint>(vals[i]);
+        bool take = false;
+        if (v > prefix) {
+          take = true;
+        } else if ((v & prefix_mask) == prefix) {
+          if (all || eq_seen < wanted) take = true;
+          eq_seen++;
+        }
+        if (take) {
+          const uint b = uint(ids[i]);
+          out[b / 32u] |= 1u << (b % 32u);
+        }
       }
-      threadgroup_barrier(mem_flags::mem_threadgroup);
-      zen_threshold(hist, simd_counts, threshold, bins, wanted, tid, lane, sg);
-      prefix |= threshold[0] << shift;
-      prefix_mask |= (bins - 1u) << shift;
-      wanted = threshold[1];
-      all = threshold[2] != 0u;
     }
+    return;
   }
 
-  // exact ties straddle the cut (or the overflow path): one deterministic pass, equal keys from the top down
-  zen_emit_picks(s, uint(comp), uint(words), bits, prefix, prefix_mask, wanted, all, simd_counts, lane, sg);
+  // ---- the dense path ----
+  threadgroup atomic_uint* hist = reinterpret_cast<threadgroup atomic_uint*>(scratch);
+  for (int high = 18; high >= 0 && !all; high -= 12) {
+    const uint width = min(12u, uint(high) + 1u);
+    const uint shift = uint(high) + 1u - width;
+    const uint bins = 1u << width;
+    for (uint i = tid; i < bins; i += ZEN_SELECT_THREADS)
+      atomic_store_explicit(&hist[i], 0u, memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (int t0 = 0; t0 < comp; t0 += 32) {
+      for (uint c = tid; c < 32u * (ZEN_DIM / 8u); c += ZEN_SELECT_THREADS) {
+        const uint b = uint(t0) + c / (ZEN_DIM / 8u);
+        uint4 data = uint4(0);
+        if (b < uint(comp)) {
+          data = reinterpret_cast<device const uint4*>(keys + long(b) * ZEN_DIM)[c % (ZEN_DIM / 8u)];
+        }
+        reinterpret_cast<threadgroup uint4*>(tile.k)[c] = data;
+      }
+      zen_refine_values(Qm, &tile, tile_vals, DIV[0], tid);
+      for (uint i = tid; i < 32u; i += ZEN_SELECT_THREADS) {
+        const int b = t0 + int(i);
+        if (b < comp) {
+          const uint v = as_type<uint>(tile_vals[i]);
+          if ((v & prefix_mask) == prefix)
+            atomic_fetch_add_explicit(&hist[(v >> shift) & (bins - 1u)], 1u, memory_order_relaxed);
+        }
+      }
+      threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    zen_threshold(hist, simd_counts, threshold, bins, wanted, tid, lane, sg);
+    prefix |= threshold[0] << shift;
+    prefix_mask |= (bins - 1u) << shift;
+    wanted = threshold[1];
+    all = threshold[2] != 0u;
+  }
+
+  // The emit (zen_emit_picks' structure over recomputed values). The value sweeps are COLLECTIVE --
+  // every word is staged and computed by all 256 threads in lockstep -- because the tile and the value
+  // array are threadgroup-wide; only the cheap budget logic runs in the owning simdgroup (the word's
+  // sg), between the sweeps' collective barriers. An earlier version partitioned the words across
+  // simdgroups and let each recompute its own: eight simdgroups staged different words into the same
+  // tile at the same time and the values came out scrambled (the all-equal structure hid it -- every
+  // key equal makes every scrambled value equal too). Every word under [0, words) is rewritten by its
+  // owner, so the provisional bitmap does not need to merge in.
+  const uint per = (uint(words) + ZEN_SIMDGROUPS - 1u) / ZEN_SIMDGROUPS;
+  uint equal = 0u;
+  for (uint w = 0; w < uint(words); ++w) {
+    for (uint c = tid; c < 32u * (ZEN_DIM / 8u); c += ZEN_SELECT_THREADS) {
+      const uint b = w * 32u + c / (ZEN_DIM / 8u);
+      uint4 data = uint4(0);
+      if (b < uint(comp)) {
+        data = reinterpret_cast<device const uint4*>(keys + long(b) * ZEN_DIM)[c % (ZEN_DIM / 8u)];
+      }
+      reinterpret_cast<threadgroup uint4*>(tile.k)[c] = data;
+    }
+    zen_refine_values(Qm, &tile, tile_vals, DIV[0], tid);
+    // the owner simdgroup of this word counts its eq keys (collective values, local tally)
+    if (sg == w / per) {
+      const int b = int(w * 32u) + int(lane);
+      if (b < comp && ((as_type<uint>(tile_vals[lane]) & prefix_mask) == prefix)) equal++;
+    }
+  }
+  equal = simd_sum(equal);
+  if (lane == 0u) simd_counts[sg] = equal;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  uint above = 0u;
+  for (uint g = sg + 1u; g < ZEN_SIMDGROUPS; ++g) above += simd_counts[g];
+  uint run = 0u;  // equal keys at higher indices, in the words this simdgroup has already passed
+  for (int w = int(words) - 1; w >= 0; --w) {
+    for (uint c = tid; c < 32u * (ZEN_DIM / 8u); c += ZEN_SELECT_THREADS) {
+      const uint b = w * 32u + c / (ZEN_DIM / 8u);
+      uint4 data = uint4(0);
+      if (b < uint(comp)) {
+        data = reinterpret_cast<device const uint4*>(keys + long(b) * ZEN_DIM)[c % (ZEN_DIM / 8u)];
+      }
+      reinterpret_cast<threadgroup uint4*>(tile.k)[c] = data;
+    }
+    zen_refine_values(Qm, &tile, tile_vals, DIV[0], tid);
+    // the owner simdgroup applies the walk to this word; the descending global order visits every
+    // owner's words in its own descending order, so `run` stays the eq count at higher indices
+    if (sg == uint(w) / per) {
+      const uint b = w * 32u + lane;
+      const uint v = (b < uint(comp)) ? as_type<uint>(tile_vals[lane]) : 0u;
+      const bool eq = (b < uint(comp)) && ((v & prefix_mask) == prefix);
+      const uint equals = uint(static_cast<simd_vote::vote_t>(simd_ballot(eq)));
+      const uint at_or_below = (lane >= 31u) ? 0xFFFFFFFFu : ((1u << (lane + 1u)) - 1u);
+      const uint hi = popcount(equals) - popcount(equals & at_or_below);  // equal lanes above this one
+      const bool take = (b < uint(comp) && v > prefix) || (eq && (all || above + run + hi < wanted));
+      const uint takes = uint(static_cast<simd_vote::vote_t>(simd_ballot(take)));  // every lane votes
+      if (lane == 0u) out[w] = takes;
+      run += popcount(equals);
+    }
+  }
 """
 
 # The row's picks in ascending block order (a word's bit order is its block order), -1 left padding.
@@ -486,11 +750,16 @@ def _kernel(kind: str, top_k: int) -> Any:
     kernel = _KERNELS.get(key)
     if kernel is None:
         source, inputs, outputs = {
-            "score": (_SCORE_SOURCE, ["Q", "K", "COMP", "DIV", "OFF"], ["S"]),
+            "score": (_SCORE_SOURCE, ["Q", "K", "COMP", "DIV", "OFF"], ["BINS"]),
             "select": (
                 _SELECT_SOURCE.replace("TOPK", str(int(top_k))),
-                ["S", "COMP", "OFF"],
-                ["BITS"],
+                ["BINS", "COMP", "OFF"],
+                ["BITS", "CAND", "COUNT", "TSTATE"],
+            ),
+            "refine": (
+                _REFINE_SOURCE,
+                ["CAND", "COUNT", "TSTATE", "BITS", "Q", "K", "DIV", "COMP", "OFF"],
+                ["OUT"],
             ),
             "expand": (
                 _EXPAND_SOURCE.replace("TOPK", str(int(top_k))),
@@ -543,9 +812,10 @@ def zen_select(
     ``PREFILL_ROWS``: ``[B, T, top_k]`` int32, ascending with ``-1`` first.
 
     ``query`` is ``[B, heads, T, D]`` bf16 and ``pooled_keys`` ``[B, 1, blocks, D]`` bf16 (one contiguous bank per
-    batch row), ``complete`` the per-row complete-block count ``[B, T]``. Rows are processed in batches whose fp32
-    scores stay inside the score-workspace budget (``YUNSHU_QSA_SCORE_BUDGET_MB``), each evaluated before the next
-    is built, so the workspace does not grow with the context.
+    batch row), ``complete`` the per-row complete-block count ``[B, T]``. Rows are processed in batches whose
+    score workspace (u16 bins + candidate lists + bitmaps) stays inside the budget
+    (``YUNSHU_QSA_SCORE_BUDGET_MB``), each evaluated before the next is built, so the workspace does not grow
+    with the context.
     """
     batch, heads, rows, dim = (int(n) for n in query.shape)
     blocks = int(pooled_keys.shape[2])
@@ -569,14 +839,21 @@ def zen_select(
     # [B, T, heads, D] contiguous: a row's 4 heads are then one 512-element run the matmul2d reads directly
     # (ours is [B, heads, T, D], where the heads of a row are T * 128 elements apart).
     q = mx.contiguous(query.transpose(0, 2, 1, 3)).reshape(batch * rows, heads, dim)
+    # The refine kernel's matmul reads M=16 columns per row (its 4 head columns + 12 dummy columns), so the
+    # last rows would read past the array: four zero rows of padding make every row's read in bounds. The
+    # dummy columns are independent of the real ones (measured bitwise, job 1212-141906).
+    q_pad = mx.concatenate([q, mx.zeros((4, heads, dim), dtype=q.dtype)])
     keys = mx.contiguous(pooled_keys.reshape(batch, blocks, dim))
     comp = mx.contiguous(complete.astype(mx.int32).reshape(-1))
     div = _divisor(divisor)
     mask_words = (blocks + 31) // 32
     block_tiles = (blocks + SCORE_BLOCKS - 1) // SCORE_BLOCKS
+    # The workspace per row (SPEC-20): u16 bins (2 B/block) + the candidate list (ZEN_MAX_CAND ids) +
+    # count + cut state + the provisional and final bitmaps. The budget bounds their sum.
+    per_row = 2 * blocks + ZEN_MAX_CAND * 4 + 4 + 12 + 2 * mask_words * 4
     cache_rows = max(
         PREFILL_ROWS,
-        (_cache_bytes() // 4 // blocks // PREFILL_ROWS) * PREFILL_ROWS,
+        (_cache_bytes() // per_row // PREFILL_ROWS) * PREFILL_ROWS,
     )
 
     per_batch: list[mx.array] = []
@@ -593,7 +870,7 @@ def zen_select(
             off = mx.array(
                 [bank * rows + lo, n, bank, steps, mask_words], dtype=mx.int32
             )
-            scores = _kernel("score", top_k)(
+            bins = _kernel("score", top_k)(
                 inputs=[q, keys, comp, div, off],
                 grid=(
                     -(-block_tiles // steps) * SCORE_THREADS,
@@ -602,21 +879,29 @@ def zen_select(
                 ),
                 threadgroup=(SCORE_THREADS, 1, 1),
                 output_shapes=[(n, blocks)],
-                output_dtypes=[mx.float32],
+                output_dtypes=[mx.uint16],
             )[0]
-            bits = _kernel("select", top_k)(
-                inputs=[scores, comp, off],
+            prov, cand, count, tstate = _kernel("select", top_k)(
+                inputs=[bins, comp, off],
                 grid=(n * SELECT_THREADS, 1, 1),
                 threadgroup=(SELECT_THREADS, 1, 1),
-                # 2-D so the expand kernel's BITS_shape[1] is the words-per-row count (the layout is
-                # unchanged: row-major, row stride (blocks+31)//32 as the select kernel writes it)
+                # 2-D so the refine/expand kernels' shape builtins read the words-per-row count (the layout
+                # is unchanged: row-major, row stride (blocks+31)//32 as the select kernel writes it)
+                output_shapes=[(n, mask_words), (n, ZEN_MAX_CAND), (n,), (n * 3,)],
+                output_dtypes=[mx.uint32, mx.int32, mx.int32, mx.int32],
+            )
+            final_bits = _kernel("refine", top_k)(
+                inputs=[cand, count, tstate, prov, q_pad, keys, div, comp, off],
+                grid=(n * SELECT_THREADS, 1, 1),
+                threadgroup=(SELECT_THREADS, 1, 1),
                 output_shapes=[(n, mask_words)],
                 output_dtypes=[mx.uint32],
             )[0]
-            # evaluate the chunk before the next one is built: a lazy graph keeps every chunk's scores allocated
-            # until its command buffer completes, which is the workspace growth the batching exists to bound
+            # evaluate the chunk before the next one is built: a lazy graph keeps every chunk's bins,
+            # candidate lists and bitmaps allocated until its command buffer completes, which is the
+            # workspace growth the batching exists to bound
             picked = _kernel("expand", top_k)(
-                inputs=[bits, comp, off],
+                inputs=[final_bits, comp, off],
                 grid=(n * SELECT_THREADS, 1, 1),
                 threadgroup=(SELECT_THREADS, 1, 1),
                 output_shapes=[(n * top_k,)],

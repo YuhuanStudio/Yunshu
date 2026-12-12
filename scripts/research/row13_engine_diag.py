@@ -79,9 +79,13 @@ async def main(args) -> int:
             return orig(query, pooled_keys, complete, top_k, divisor)
         rows = int(query.shape[2])
         blocks = int(pooled_keys.shape[2])
+        # the formula zen_select itself uses (SPEC-20: the workspace is bins + candidate lists +
+        # bitmaps, not the old fp32 scores; keep the reported label honest)
+        mask_words = (blocks + 31) // 32
+        per_row = 2 * blocks + qzs.ZEN_MAX_CAND * 4 + 4 + 12 + 2 * mask_words * 4
         cache_rows = max(
             qzs.PREFILL_ROWS,
-            (qzs._cache_bytes() // 4 // blocks // qzs.PREFILL_ROWS) * qzs.PREFILL_ROWS,
+            (qzs._cache_bytes() // per_row // qzs.PREFILL_ROWS) * qzs.PREFILL_ROWS,
         )
         # flush the backlog BEFORE the window (the category probe's bracket pattern): the call's
         # own work is then isolated from the earlier layers' queued compute
