@@ -603,6 +603,18 @@ def ple_rows(
 _SEGMENTS: dict = {}
 
 
+def forget_segments(model) -> int:
+    """Drop the segment bodies of one model's modules. Each entry closes over its layer and block (their weights) and the
+    compiled body holds them as constants, and the key is ``id(layer)``: left in place after the engine stops, they kept the whole
+    language model in memory (46 GiB) and could alias a later model's layer at the same address. Returns the entries dropped."""
+    ids = {id(model)}
+    ids.update(id(m) for m in model.modules())
+    keys = [k for k in _SEGMENTS if k[1] in ids]
+    for k in keys:
+        del _SEGMENTS[k]
+    return len(keys)
+
+
 def _segment(key, factory, args, counts):
     """``factory()(*args)`` -> tuple of arrays or None (declined): eager on the first call, ``mx.compile``d from the second,
     eager for good when the body declines or cannot be traced. ``counts`` = (hc calls, moe calls, packed rows) the body makes."""

@@ -86,6 +86,8 @@ def watch(
             if stuck >= stall and t.ident not in reported:
                 reported.add(t.ident)
                 logger.warning(_dump(stuck, t.name))
+        # the sample holds the MLX thread's live frames (every local, the model included) across the next sleep
+        frames = frame = None
 
 
 def start() -> None:
