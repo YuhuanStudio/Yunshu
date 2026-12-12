@@ -128,9 +128,13 @@ def test_dispatches_drop():
     assert fused <= base - 5, (base, fused)
 
 
-def test_unsupported_layout_without_positions_falls_back_to_upstream():
-    """No explicit position ids and a layout the kernel does not take (fp32): upstream's method runs, no error."""
+def test_unsupported_layout_without_positions_falls_back_to_upstream(monkeypatch):
+    """No explicit position ids and a layout the kernel does not take (fp32): upstream's method runs, no error.
+
+    The fallback calls ``_BASE[0]``, which only ``install()`` fills: called directly (as here), the test sets it itself,
+    so it passes alone and in any order (it used to depend on an earlier test having installed the patch)."""
     at = attention()
+    monkeypatch.setattr(pro, "_BASE", [upstream(at)])
     q, k, v, _ = inputs(3, 0, 5)
     q, k, v = q.astype(mx.float32), k.astype(mx.float32), v.astype(mx.float32)
     from mlx_lm.models.cache import KVCache
