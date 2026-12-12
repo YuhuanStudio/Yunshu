@@ -165,3 +165,36 @@ def test_a_large_prefill_reserve_does_not_refuse_an_ssd_restore(tmp_path, monkey
     cache, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
     assert n == len(TOKENS) and cache is not None
     assert m.stats.memory_skips == 0
+
+
+def test_an_ssd_restore_reserve_leaves_out_the_prompt_inputs(tmp_path):
+    """Production 12-12 10:15: a 906K-token restore needed 2.8 GiB with 18.7 free and was refused for a 16.5 GiB reserve
+    that counted the input embeddings of every prompt token, which the restore does not prefill."""
+    m = _on_disk_only(tmp_path, 1.5)
+    huge = 10 * m._memory_headroom()
+    calls = []
+
+    def policy(ctx, storing, uncached_tokens=None):
+        calls.append(uncached_tokens)
+        return huge if uncached_tokens is None else 0
+
+    m.reserve_policy = policy
+    m.reserve_context = len(TOKENS) + 2
+    cache, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
+    assert n == len(TOKENS) and cache is not None
+    assert m.stats.memory_skips == 0
+    assert 0 in calls
+    # outside a restore the whole prompt's reserve still applies
+    assert m.memory_reserve_bytes == huge
+
+
+def test_admission_reserve_drops_the_inputs_only_when_asked():
+    from yunshu_engine.memory_admission import MemoryGate
+
+    gate = MemoryGate.__new__(MemoryGate)
+    gate.workspace = (1 << 20, 100)
+    gate.workspace_bound = None
+    gate.act_per_token = 24 * 1000
+    full = gate.apc_reserve_bytes(1000, storing=False)
+    tail = gate.apc_reserve_bytes(1000, storing=False, uncached_tokens=0)
+    assert full - tail == 1000 * 1000

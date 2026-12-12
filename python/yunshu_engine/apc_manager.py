@@ -3040,7 +3040,15 @@ class YunshuAPCManager(APCManager):
         policy = self.reserve_policy
         if policy is None or self.reserve_context <= 0:
             return static
-        derived = policy(self.reserve_context, self._storing)
+        if _DISK_RESTORE.get() is not None and not self._storing:
+            # inside an SSD restore the prompt's input embeddings are not part of what the cache must leave free: the
+            # restore replaces the prefill of everything it loads, and the batch runner's admission already holds the
+            # whole prompt's estimate for this request. Production 12-12 10:15: a 906K-token turn's restore needed 2.8 GiB
+            # with 18.7 free and was refused for a 16.5 GiB reserve, about 10 GiB of it the inputs of 906K tokens; the
+            # turn prefilled cold.
+            derived = policy(self.reserve_context, False, uncached_tokens=0)
+        else:
+            derived = policy(self.reserve_context, self._storing)
         return static if derived is None else int(derived)
 
     @memory_reserve_bytes.setter

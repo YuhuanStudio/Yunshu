@@ -684,14 +684,15 @@ class MemoryGate(HostAdmission):
         return max(0, prompt_tokens) * self.flush_per_token
 
     def apc_reserve_bytes(
-        self, context_tokens: int, storing: bool = True
+        self, context_tokens: int, storing: bool = True, uncached_tokens: int | None = None
     ) -> int | None:
         """What the prefix cache must leave free under the working set at ``context_tokens``. Storing a
         checkpoint: the estimate of the conversation's next request at that context (less its prefix KV, the
         checkpoint itself; the re-expanded slots and the measured prefill workspace), so a store never costs the next turn its
         room. Checking room for a prefill: that prefill's measured workspace (the cache growth is counted
         by the cache itself). None unless the prefill workspace was measured: elsewhere the cache keeps
-        its default reserve."""
+        its default reserve. ``uncached_tokens``: the prompt tokens that will still be embedded (default: all of
+        ``context_tokens``); an SSD restore passes 0, its prefill is the short tail past the loaded checkpoint."""
         if self.workspace is None or context_tokens <= 0:
             return None
         if storing:
@@ -705,7 +706,7 @@ class MemoryGate(HostAdmission):
                 - context_tokens * self.draft_kv_per_token,
             )
         return self.chunk_workspace(PREFILL_STEP, context_tokens) + self.prompt_inputs(
-            context_tokens
+            context_tokens if uncached_tokens is None else uncached_tokens
         )
 
     def prompt_inputs(self, prompt_tokens: int) -> int:
