@@ -233,6 +233,10 @@ name = "YUNSHU_QSA_ZEN_SELECT"
 reason = "Qwen4 / Flash-Next QSA indexer prefill kernel option: judged by the indexer microbench, the 128K cold TTFT served A/B and yunshu-verify quality when changed, no standing cell"
 
 [[allow]]
+name = "YUNSHU_QSA_SCORE_BUDGET_MB"
+reason = "Qwen4 QSA indexer prefill score-workspace budget (row batching only; picks do not depend on the split, exact-equality unit test): judged by the indexer microbench and the 128K / 450K served A/B when changed, no standing cell"
+
+[[allow]]
 name = "YUNSHU_QWEN4_OMLX_DECODE"
 reason = "Qwen4 / Flash-Next 1-row decode kernel option: judged by served A/B and yunshu-verify quality when changed, no standing cell"
 
