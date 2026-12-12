@@ -102,6 +102,18 @@ class CostCurve:
             return None
         return min(others, key=lambda w: (self.last.get(w, -1), w))
 
+    def stale_key(self, current: int) -> int | None:
+        """The held key other than ``current`` whose latest sample is oldest — the multi-row curve's analogue of
+        ``stale_width``. The shared curve (rows >= 2) is keyed by packed totals (every batch row right-padded to
+        the deepest window), not per-row widths, and it never had a re-probe: a total priced while another
+        request's prefill shared the GPU keeps the allocator away from that depth forever, and nothing corrects
+        it. None when the curve holds no other key (the vocabulary is the curve's own points, so an unmeasured
+        key is not stale — that is ``probe_width``'s lone-row job)."""
+        others = [k for k in self.points if k != current]
+        if not others:
+            return None
+        return min(others, key=lambda k: (self.last.get(k, -1), k))
+
     def observe(self, rows: int, ms: float, weight: float = 0.2) -> None:
         self.ticks += 1
         self.last[rows] = self.ticks

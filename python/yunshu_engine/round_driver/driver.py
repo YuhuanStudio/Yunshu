@@ -1430,9 +1430,9 @@ class RoundDriver:
         if takes_alias is None:
             import inspect
 
-            takes_alias = "alias_leading" in inspect.signature(
-                apc.store_checkpoint
-            ).parameters
+            takes_alias = (
+                "alias_leading" in inspect.signature(apc.store_checkpoint).parameters
+            )
             with contextlib.suppress(Exception):
                 apc._takes_alias_leading = takes_alias
         try:
@@ -3362,30 +3362,70 @@ class RoundDriver:
         curve = self._cost_curve(fixed)
         picked = allocate(fixed, probs, curve, LANE_ROWS, self.chain_ms, padded=True)
         probe = self._probe_depth(fixed, ready, probs, curve, picked)
-        return picked if probe is None else [probe]
+        return probe if probe is not None else picked
 
     def _probe_depth(
         self, fixed: int, ready: list, probs: list, curve, picked
-    ) -> int | None:
-        """A lone row's window width the cost curve has too few samples of, run for one round every ``probe_every``
-        rounds: a width priced from its first (compile-inflated) sample would otherwise never be tried again, and the
-        row would draft one token a round on a head that lands them. Only while the row's first draft lands often
-        enough that a deeper window could pay."""
-        if fixed != 1 or len(ready) != 1 or not probs[0]:
+    ) -> list[int] | None:
+        """A window width the cost curve cannot price correctly, run for one round.
+
+        A lone row (``fixed == 1``, one ready row): every ``probe_every`` rounds the least-measured width
+        (``probe_width``) — a width priced from its first (compile-inflated) sample would otherwise never be
+        tried again, and the row would draft one token a round on a head that lands them — and every
+        ``reprobe_every`` rounds the stalest other width (``stale_width``): a trusted width can still hold a
+        wrong price (samples taken while another request's prefill shared the GPU), and once priced out it is
+        never run again, so nothing corrects it. Only while the row's first draft lands often enough
+        (``probe_min_rate``) that a deeper window could pay.
+
+        Several rows (SPEC-25 Part B): the shared curve's keys are packed totals (every batch row
+        right-padded to the deepest window, ``fixed x (1 + deepest)``), and the re-probe never reached this
+        curve — a total priced during a prefill overlap keeps every row drafting shallow forever. Every
+        ``reprobe_every`` rounds the stalest key the curve holds (``stale_key``) is re-run at a uniform
+        depth — all rows drafting that width for one round — but only when the step's packed sum can
+        actually land on it: every batch row ready (a row not drafting contributes one position and the sum
+        would miss the key), the key divisible by the row count, the depth within ``max_draft`` and within
+        every ready row's room. The under-measured-width probe stays a lone-row mechanism. A row carrying a
+        forced or ngram window runs its own length whatever the pick says; the round still records whatever
+        sum it packed (best-effort, like the lone-row probe's one round).
+        """
+        if not probs or not probs[0]:
+            return None
+        solo = fixed == 1 and len(ready) == 1
+        multi = fixed >= 2 and len(ready) == fixed
+        if not solo and not multi:
             return None
         self._probe_calls += 1
-        if ready[0].rates[0] < probe_min_rate:
+        if any(r.rates[0] < probe_min_rate for r in ready):
+            return None
+        if self._probe_calls % reprobe_every == 0:
+            if solo:
+                widths = [1 + d for d in range(1, len(probs[0]) + 1)]
+                width = curve.stale_width(widths, picked[0] + 1)
+                if width is None or width - 1 == picked[0]:
+                    return None
+                return [int(width - 1)]
+            deepest = max(picked)
+            stale = curve.stale_key(fixed * (1 + deepest))
+            if stale is None or stale % fixed:
+                return None
+            depth = stale // fixed - 1
+            if depth < 0 or depth > self.max_draft:
+                return None
+            if any(
+                min(self.max_draft, r.req.max_tokens - r.generated - 1) < depth
+                for r in ready
+            ):
+                return None
+            return [depth] * len(ready)
+        if not solo:
+            return None
+        if self._probe_calls % probe_every:
             return None
         widths = [1 + d for d in range(1, len(probs[0]) + 1)]
-        if self._probe_calls % reprobe_every == 0:
-            width = curve.stale_width(widths, picked[0] + 1)
-        elif self._probe_calls % probe_every:
-            return None
-        else:
-            width = curve.probe_width(widths)
+        width = curve.probe_width(widths)
         if width is None or width - 1 == picked[0]:
             return None
-        return int(width - 1)
+        return [int(width - 1)]
 
 
 __all__ = ["CHUNK", "Event", "Request", "RoundDriver", "cache_buffers"]
