@@ -236,11 +236,19 @@ def test_zen_select_picks_what_select_tiled_picks():
 
 
 @needs_metal
-def test_zen_select_spans_chunks_and_banks():
+def test_zen_select_spans_chunks_and_banks(monkeypatch):
     """The batching boundaries: at 256K blocks the 32 MiB score bound leaves 128-row chunks, so 256 rows per bank
     run as two chunks, and two banks make every chunk read its own rows' complete counts (offset by bank and by
     chunk). The boundary rows sit either side of the chunk split. Compared against select_tiled over the whole
-    call, so a chunk or bank that reads another's complete counts fails loudly."""
+    call, so a chunk or bank that reads another's complete counts fails loudly.
+
+    The budget is pinned to the old 32 MiB bound: at the 1 GiB default this shape is ONE chunk and the
+    two-chunk boundary coverage below would be lost (the new default's own batching is judged by
+    test_score_budget_sizes_the_row_batches)."""
+    from yunshu_engine import settings
+
+    monkeypatch.setenv("YUNSHU_QSA_SCORE_BUDGET_MB", "32")
+    assert settings.get_int("YUNSHU_QSA_SCORE_BUDGET_MB") == 32
     rng = np.random.default_rng(23)
     rows, blocks = 256, 65536  # cache_rows = 128 at 65536 blocks: two chunks per bank
     step = max(blocks // (rows * 2), 1)
@@ -285,6 +293,60 @@ def test_zen_select_spans_chunks_and_banks():
             f"bank {b} row {r} differs in {swap} blocks, more than a near-tie flip"
         )
     assert n_diff <= 8, f"{n_diff} rows differ: more than near ties at the cut explain"
+
+
+@needs_metal
+def test_score_budget_sizes_the_row_batches(monkeypatch):
+    """SPEC-13: YUNSHU_QSA_SCORE_BUDGET_MB is the per-call score workspace budget that sizes the row
+    batches. At 65536 blocks -- the block count where ZenQSA's old 32 MiB bound split a 256-row prompt
+    into 128-row chunks -- the 256 MiB default keeps the whole prompt in ONE batch while the old
+    bound splits it in two. A row's scores do not depend on the batch split, so both must pick exactly the
+    same blocks (equality, not closeness), and both must match select_tiled within the near-tie bound.
+    An unusable (0) budget falls back to the default."""
+    from yunshu_engine import settings
+
+    setting = settings.REGISTRY["YUNSHU_QSA_SCORE_BUDGET_MB"]
+    assert setting.default == 256
+    assert setting.stability == "stable"
+    assert not setting.decide and not setting.added  # measured and decided: a stable knob
+    assert setting.default_source.startswith("measured:")
+    assert setting.applies == "reload"
+
+    rows, blocks = 256, 65536  # 32 MiB -> cache_rows 128 (two chunks); 256 MiB -> 1024 (one chunk)
+    assert qzs._cache_bytes() == 256 << 20
+    monkeypatch.setenv("YUNSHU_QSA_SCORE_BUDGET_MB", "32")
+    assert qzs._cache_bytes() == 32 << 20
+    monkeypatch.setenv("YUNSHU_QSA_SCORE_BUDGET_MB", "0")
+    assert qzs._cache_bytes() == 256 << 20, "an unusable budget falls back to the default"
+
+    rng = np.random.default_rng(31)
+    q = mx.array(rng.normal(size=(1, HI, rows, DIM)).astype(np.float32)).astype(mx.bfloat16)
+    k = mx.array(rng.normal(size=(1, 1, blocks, DIM)).astype(np.float32)).astype(mx.bfloat16)
+    comp = np.array([blocks] * (rows - 1) + [blocks - 500], np.int32)
+    complete = mx.array(comp)[None]
+
+    want = qfs.select_tiled(
+        q.astype(mx.float32), k.astype(mx.float32), complete, TOPK, DIVISOR
+    )
+    monkeypatch.setenv("YUNSHU_QSA_SCORE_BUDGET_MB", "256")
+    got_new = qzs.zen_select(q, k, complete, TOPK, DIVISOR)
+    monkeypatch.setenv("YUNSHU_QSA_SCORE_BUDGET_MB", "32")
+    got_old = qzs.zen_select(q, k, complete, TOPK, DIVISOR)
+    mx.eval(want, got_new, got_old)
+    want_np, new_np, old_np = np.array(want), np.array(got_new), np.array(got_old)
+
+    assert_contract(new_np[0], comp)
+    assert_contract(old_np[0], comp)
+    assert (new_np == old_np).all(), (
+        "picks differ between the one-chunk (256 MiB) and two-chunk (32 MiB) splits"
+    )
+    for name, got_np in (("256MiB", new_np), ("32MiB", old_np)):
+        differ = (want_np != got_np).any(axis=-1)
+        n_diff = int(differ.sum())
+        assert n_diff <= 8, f"{name}: {n_diff} rows differ: more than near ties at the cut explain"
+        for b, r in zip(*np.nonzero(differ), strict=True):
+            swap = len(set(want_np[b, r].tolist()) ^ set(got_np[b, r].tolist()))
+            assert swap <= 2, f"{name} row {r} differs in {swap} blocks, more than a near-tie flip"
 
 
 def test_the_zen_path_is_on_by_default_and_gated_by_shape(monkeypatch):

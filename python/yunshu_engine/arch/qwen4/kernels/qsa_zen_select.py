@@ -33,13 +33,35 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from yunshu_engine import settings
+
 logger = logging.getLogger(__name__)
 
 COUNTS: dict = {"calls": 0, "rows": 0}
 
 PREFILL_ROWS = 64  # query rows one score threadgroup owns (ZenQSA's QSA_PREFILL_ROWS)
-# one score -> select batch's fp32 scores stay inside this (ZenQSA's 32 MiB SLC bound)
-CACHE_BYTES = 32 << 20
+# The fp32 score workspace budget per indexer call (MiB), from YUNSHU_QSA_SCORE_BUDGET_MB.
+# ZenQSA's own bound is 32 MiB (its SLC residency); on this machine that bound forces 64-row
+# batches at 115200 blocks -- 320 per-chunk evals (host syncs draining the lazy graph) per
+# 2048-row span and 64-threadgroup select launches (rsi/READY-S13 step 1, job 1212-040023).
+# A bigger budget is not monotonically better in the engine: the score buffer's allocation
+# costs time proportional to its size under the engine's allocator state (diag2, job
+# 1212-080825: a 944 MB buffer call costs 32.2 ms in-engine vs 15.0 ms bare; a 267 MB buffer
+# call 23.1 vs 15.7), so 256 MiB is the measured sweet spot -- the sync/occupancy win with a
+# buffer the engine handles (the 128K served arm: 268 MB buffers, indexer_kernel 43.32 ->
+# 34.24 us/token). The workspace stays bounded by one batch's scores (cache_rows x blocks x 4
+# bytes <= budget); the picks do not depend on the batch split (a row's scores are the same
+# either way).
+DEFAULT_SCORE_BUDGET_MB = 256
+
+
+def _cache_bytes() -> int:
+    mb = settings.get_int("YUNSHU_QSA_SCORE_BUDGET_MB")
+    if not mb or mb <= 0:
+        mb = DEFAULT_SCORE_BUDGET_MB
+    return int(mb) << 20
+
+
 # threadgroups a score dispatch targets, so a large GPU stays saturated at 32K history
 MIN_SCORE_GROUPS = 256
 MAX_STEPS = 8  # most 32-block tiles one score threadgroup walks
@@ -522,8 +544,8 @@ def zen_select(
 
     ``query`` is ``[B, heads, T, D]`` bf16 and ``pooled_keys`` ``[B, 1, blocks, D]`` bf16 (one contiguous bank per
     batch row), ``complete`` the per-row complete-block count ``[B, T]``. Rows are processed in batches whose fp32
-    scores stay inside ``CACHE_BYTES``, each evaluated before the next is built, so the workspace does not grow with
-    the context.
+    scores stay inside the score-workspace budget (``YUNSHU_QSA_SCORE_BUDGET_MB``), each evaluated before the next
+    is built, so the workspace does not grow with the context.
     """
     batch, heads, rows, dim = (int(n) for n in query.shape)
     blocks = int(pooled_keys.shape[2])
@@ -553,7 +575,8 @@ def zen_select(
     mask_words = (blocks + 31) // 32
     block_tiles = (blocks + SCORE_BLOCKS - 1) // SCORE_BLOCKS
     cache_rows = max(
-        PREFILL_ROWS, (CACHE_BYTES // 4 // blocks // PREFILL_ROWS) * PREFILL_ROWS
+        PREFILL_ROWS,
+        (_cache_bytes() // 4 // blocks // PREFILL_ROWS) * PREFILL_ROWS,
     )
 
     per_batch: list[mx.array] = []
