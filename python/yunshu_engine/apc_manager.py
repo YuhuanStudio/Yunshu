@@ -3076,7 +3076,7 @@ class YunshuAPCManager(APCManager):
             # inside an SSD restore the prompt's input embeddings are not part of what the cache must leave free: the
             # restore replaces the prefill of everything it loads, and the batch runner's admission already holds the
             # whole prompt's estimate for this request. Production 12-12 10:15: a 906K-token turn's restore needed 2.8 GiB
-            # with 18.7 free and was refused for a 16.5 GiB reserve, about 10 GiB of it the inputs of 906K tokens; the
+            # with 18.7 free and was refused for a 16.5 GiB reserve, about 3.5 GiB of it the inputs of 906K tokens; the
             # turn prefilled cold.
             derived = policy(self.reserve_context, False, uncached_tokens=0)
         else:
