@@ -28,3 +28,21 @@ def test_aggregate_span_and_overlap():
     agg = m.aggregate(streams)
     assert agg["aggregate_tok_s"] == round(202 / 14.0, 2)
     assert agg["overlap_s"] == 6.0
+
+
+def test_gap_stats_window_and_percentiles():
+    t = [0.0, 0.1, 0.2, 1.2, 1.3, 1.4]
+    g = m.gap_stats(t)
+    assert g["tokens"] == 6 and g["gap_max_s"] == 1.0 and g["gap_p50_s"] == 0.1
+    d = m.gap_stats(t, 0.0, 0.2)
+    assert d["tokens"] == 3 and d["gap_max_s"] == 0.1
+    assert m.gap_stats(t, 5.0, 6.0) == {"tokens": 0}
+
+
+def test_contended_gaps_side_windows():
+    run = {"first": 0.0, "times": [0.0, 0.1, 0.2, 1.5, 1.6, 1.7]}
+    side = {"t_start": 0.25, "first": 1.4, "times": [1.4, 1.5]}
+    g = m.contended_gaps([run, side], side=True)[0]
+    assert g["before"]["tokens"] == 3
+    assert g["during"]["tokens"] == 0
+    assert g["after"]["tokens"] == 3
