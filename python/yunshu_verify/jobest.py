@@ -281,7 +281,8 @@ def measured_mem_gb(
     arm_cells: list[list[str]], peaks: dict[str, list[float]], declared_gb: float
 ) -> tuple[float, str]:
     """(GB to declare, why): the larger of ``declared_gb`` and the highest measured peak of the same job shape x 1.05 (rounded up,
-    capped at the queue budget); ``declared_gb`` unchanged with no history."""
+    capped at the queue budget); ``declared_gb`` unchanged with no history. With at least ``MIN_SAMPLES`` peaks the measured peak x 1.05
+    decides even below ``declared_gb``: a catalog reservation is a guess for a shape that never ran."""
     xs = peaks.get(signature(arm_cells)) or []
     if not xs:
         # a job of another shape that ran the same memory ladder held what this one will
@@ -301,6 +302,14 @@ def measured_mem_gb(
             return (
                 declared_gb,
                 f"measured peak {max(xs):.1f} GB is above the {declared_gb:.0f} GB declared and the queue budget ({len(xs)} jobs): swap risk",
+            )
+        if len(xs) >= MIN_SAMPLES and want < declared_gb:
+            # enough history of this shape: the measured peak decides, not a catalog reservation sized before any run (s26-fn-moe2 12-13:
+            # 101 GB catalog vs 66.3 GB peak over 16 jobs; free memory minus the 16 GB production reserve never reached 101 GB, so every
+            # round waited for memory for 100 min with production stopped)
+            return (
+                float(want),
+                f"measured peak {max(xs):.1f} GB x {PEAK_MARGIN} over {len(xs)} jobs (catalog {declared_gb:.0f} not needed)",
             )
         return (
             declared_gb,

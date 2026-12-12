@@ -248,3 +248,14 @@ def test_a_job_with_a_memory_cell_is_declared_from_the_peaks_of_any_job_that_ran
     shaped = json.dumps([[["ab_memory"]], {"rounds": 2}])
     # a timing shape's base cell list counts too
     assert jobest.measured_mem_gb(mine, {shaped: [80.0]}, 70.0)[0] == 84.0
+
+
+def test_enough_peak_history_overrides_a_larger_catalog_reservation():
+    # s26-fn-moe2 12-13: catalog 101 GB, 16 jobs peaked at most 66.3 GB; 101 GB never fit beside the 16 GB production reserve
+    sig = jobest.signature(ARMS)
+    mem, why = jobest.measured_mem_gb(ARMS, {sig: [60.5, 62.0, 66.3]}, 101.0)
+    assert (
+        mem == 70.0 and "66.3" in why and "catalog 101 not needed" in why
+    )  # ceil(66.3 x 1.05)
+    # thinner history keeps the catalog reservation
+    assert jobest.measured_mem_gb(ARMS, {sig: [60.5, 66.3]}, 101.0)[0] == 101.0
