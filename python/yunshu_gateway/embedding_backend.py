@@ -36,12 +36,12 @@ async def get_embeddings(
         return vecs
 
     if hasattr(engine, "embed"):
-        import functools
+        from yunshu_engine.engine_work import run_sliced
 
         return cast(
             list[list[float]],
-            await engine_run_on_mlx(
-                engine, functools.partial(engine.embed, texts, normalize=normalize)
+            await run_sliced(
+                engine, lambda part: engine.embed(part, normalize=normalize), texts
             ),
         )
 

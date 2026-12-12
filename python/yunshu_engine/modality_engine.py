@@ -15,7 +15,15 @@ import gc
 import logging
 import threading
 
+from . import settings
 from .active_tracking import ActiveRequestMixin
+from .aux_executor import (
+    Placement,
+    executor_for,
+    log_placement,
+    parse_placement,
+    resolve,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +43,22 @@ class ModalityEngine(ActiveRequestMixin):
     #: a forward-only / denoiser model keeps no KV next to its weights (OCREngine, which wraps a VLM, overrides)
     needs_kv: bool = False
 
-    def __init__(self, model_path: str) -> None:
-        from .mlx_executor import get_mlx_executor
+    #: the placement key of this engine (one of ``aux_executor.MODALITIES``); "" = not placeable, always GPU
+    modality: str = ""
+    #: the devices this engine has a backend for. ``gpu`` (MLX) always; add ``ane`` / ``cpu`` only for a
+    #: backend that is not MLX (Vision, Core ML, Accelerate): MLX never runs on a second thread.
+    supported_devices: tuple[str, ...] = ("gpu",)
 
+    def __init__(self, model_path: str) -> None:
         self._model_path = model_path
         self._running = False
-        self._executor = get_mlx_executor()
+        requested = parse_placement(settings.get("YUNSHU_AUX_PLACEMENT"))
+        self.placement: Placement = resolve(
+            self.modality, self.supported_devices, requested if self.modality else {}
+        )
+        if self.modality:
+            log_placement(self.placement)
+        self._executor = executor_for(self.placement.device)
 
     @property
     def is_running(self) -> bool:
@@ -149,7 +167,8 @@ class ModalityEngine(ActiveRequestMixin):
         get_ledger().unregister_idle_releaser(self._idle_owner)
         await self._release_async()
         gc.collect()
-        from .mlx_executor import sync_and_clear_cache
+        from .mlx_executor import get_mlx_executor, sync_and_clear_cache
 
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(self._executor, sync_and_clear_cache)
+        # The cache clear is MLX work: always the MLX thread, whatever device the engine's own work runs on.
+        await loop.run_in_executor(get_mlx_executor(), sync_and_clear_cache)

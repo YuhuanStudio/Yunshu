@@ -280,3 +280,11 @@ reason = "multi-model / loading option: asserted by the multi-model unit tests a
 [[allow]]
 name = "YUNSHU_APC_DISK_CHUNKS"
 reason = "APC SSD storage layout (lossless, byte-identical restore by construction and unit test): judged by tests/unit/test_apc_chunks.py and the production SSD bytes / write time per turn, no standing cell"
+
+[[allow]]
+name = "YUNSHU_AUX_PLACEMENT"
+reason = "experimental (SPEC-28): non-LLM engine placement; judged by the SPEC-28 coexistence window cells (rsi/results/s28) and tests/unit/test_aux_executor.py, no standing cell"
+
+[[allow]]
+name = "YUNSHU_AUX_SLICE_MS"
+reason = "experimental (SPEC-28): embedding/rerank slicing between decode rounds; judged by the SPEC-28 A/B (decode gap, LLM tok/s kept, aux latency) and tests/unit/test_run_sliced.py, no standing cell"

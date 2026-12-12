@@ -42,6 +42,8 @@ class OCREngine(ModalityEngine):
     import, and the image-token estimate.
     """
 
+    modality = "ocr"
+
     needs_kv = True  # decodes through an Engine (its KV; ResidentModel)
 
     def __init__(self, model_path: str, shared_vlm: Any = None) -> None:

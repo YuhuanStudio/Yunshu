@@ -146,6 +146,8 @@ def load_sequence_classifier(path: str, config: dict):
 
 
 class TextScoringEngine(ModalityEngine):
+    modality = "rerank"
+
     def __init__(self, model_path: str, config: Any = None):
         super().__init__(model_path)
         self._config = json.loads((Path(model_path) / "config.json").read_text())
@@ -249,13 +251,13 @@ class TextScoringEngine(ModalityEngine):
         if not all(isinstance(a, str) and isinstance(b, str) for a, b in pairs):
             raise ValueError("Text rerankers require string query/documents")
 
-        def score():
+        def score(part):
             import mlx.core as mx
 
             if not self.is_loaded:
                 raise RuntimeError("Engine not started")
             scores = []
-            for a, b in pairs:
+            for a, b in part:
                 if self.kind == "head":
                     value = self._head_logits(a, b)[0]
                     scores.append(sigmoid(value) if use_activation else value)
@@ -281,7 +283,9 @@ class TextScoringEngine(ModalityEngine):
                 raise ValueError("Non-finite classification logit")
             return scores
 
-        return await self.run_on_mlx(score)
+        from .engine_work import run_sliced
+
+        return await run_sliced(self, score, pairs)
 
     async def rerank(self, query, documents, instruction=None, use_activation=True):
         return await self.score_pairs(

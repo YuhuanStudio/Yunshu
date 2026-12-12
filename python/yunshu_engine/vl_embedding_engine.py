@@ -57,6 +57,8 @@ def _normalize_item(item: Any) -> dict:
 class VLEmbeddingEngine(ModalityEngine):
     """Multimodal embedding / reranking engine for Qwen3-VL retrieval models."""
 
+    modality = "embedding"
+
     def __init__(self, model_path: str, config: Any | None = None) -> None:
         super().__init__(model_path)
         self._config = config

@@ -2789,6 +2789,7 @@
     "YUNSHU_PREFILL_ATTENTION": "prefill_kernels",
     "YUNSHU_QSA_SPARSE_PREFILL": "prefill_kernels",
     "YUNSHU_QSA_ZEN_SELECT": "prefill_kernels",
+    "YUNSHU_QSA_SCORE_BUDGET_MB": "prefill_kernels",
     "YUNSHU_PREFILL_BUFFER_CACHE_GB": "prefill_kernels",
     "YUNSHU_JUMP_FORWARD": "jump_forward",
     "YUNSHU_JSON_SCHEMA_ENGINE": "grammar_mask_fast",

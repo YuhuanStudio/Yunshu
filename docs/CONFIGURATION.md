@@ -380,7 +380,10 @@ still wins at runtime (reported as `overridden`).
 
 ## Experimental settings
 
-None.
+| Setting | Type | Default | Default source | Applies | Description | Decided by | Added |
+|---|---|---|---|---|---|---|---|
+| `YUNSHU_AUX_PLACEMENT` | str | unset | off: unset = every engine on the shared MLX thread | reload | Where each non-LLM engine runs, as modality=device pairs (modalities: ocr, asr, tts, embedding, rerank, image; devices: gpu, ane, cpu), for example 'ocr=ane,embedding=cpu'. gpu is the shared MLX thread. ane and cpu each get one dedicated worker thread that never queues on the MLX thread, and only an engine with a backend that is not MLX honours them; any other request is logged as aux_placement ... unavailable=<reason> and the engine stays on gpu. Unset: everything on gpu. | 2026-12-13 SPEC-28 step-1 table (rsi/results/s28): keep a placement as a documented option, or delete it, once the served A/B shows the main LLM tok/s it keeps and the aux latency per device | 2026-12-13 |
+| `YUNSHU_AUX_SLICE_MS` | float | 0.0 | off: 0 = one task per call until the served A/B | live | Fairness between aux calls and the main LLM on the one MLX thread: an embedding batch or a rerank list is run as separate MLX tasks of about this many milliseconds, queued one at a time, so at most one slice runs between two decode rounds. 0 = one task per call (a 300 ms embedding batch then holds decode for 300 ms). Outputs do not change. | 2026-12-13 SPEC-28 served A/B (rsi/results/s28): default it on if Qwen4 tok/s during aux calls rises with aux latency inside the bound, else delete | 2026-12-13 |
 
 ## Internal settings
 

@@ -717,9 +717,9 @@ async def _generate_embeddings(
     # ── Engine with embed() method (TextEmbedder.embed normalizes by default) ──
     if hasattr(engine, "embed"):
         # embed() is synchronous and does GPU work: run on the MLX thread
-        return cast(
-            list[list[float]], await engine_run_on_mlx(engine, engine.embed, texts)
-        )
+        from yunshu_engine.engine_work import run_sliced
+
+        return cast(list[list[float]], await run_sliced(engine, engine.embed, texts))
 
     # Fallback: pooled hidden states of the served language model (no dedicated embedder).
     tokenizer = getattr(engine, "_tokenizer", None)

@@ -86,6 +86,8 @@ class ASREngine(ModalityEngine):
     - GPU work on shared executor
     """
 
+    modality = "asr"
+
     def __init__(self, model_path: str, config: EngineConfig | None = None) -> None:
         super().__init__(model_path)
         self._model = None

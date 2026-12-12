@@ -298,6 +298,8 @@ _add("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", "int", 1000, "Realtime: conversat
 _add("YUNSHU_DIFFUSION_SCHEDULER", "enum", "", "Image sigma schedule. '' = the pipeline's resolution-shifted flow-matching schedule. 'euler' = Karras-spaced sigmas mapped onto the flow-matching range by SNR, same Euler update. DDIM / DPM++ / ancestral / LMS samplers are not implemented, so those values are refused at startup instead of being accepted and ignored.", "image-video", choices=("", "euler"), default_source="card: unset = the image pipeline's own flow-matching schedule")
 
 # ── embeddings ─────────────────────────────────────────────────────────
+_add("YUNSHU_AUX_PLACEMENT", "str", "", "Where each non-LLM engine runs, as modality=device pairs (modalities: ocr, asr, tts, embedding, rerank, image; devices: gpu, ane, cpu), for example 'ocr=ane,embedding=cpu'. gpu is the shared MLX thread. ane and cpu each get one dedicated worker thread that never queues on the MLX thread, and only an engine with a backend that is not MLX honours them; any other request is logged as aux_placement ... unavailable=<reason> and the engine stays on gpu. Unset: everything on gpu.", "embeddings", stability="experimental", decide="2026-12-13 SPEC-28 step-1 table (rsi/results/s28): keep a placement as a documented option, or delete it, once the served A/B shows the main LLM tok/s it keeps and the aux latency per device", added="2026-12-13", default_source="off: unset = every engine on the shared MLX thread")
+_add("YUNSHU_AUX_SLICE_MS", "float", 0.0, "Fairness between aux calls and the main LLM on the one MLX thread: an embedding batch or a rerank list is run as separate MLX tasks of about this many milliseconds, queued one at a time, so at most one slice runs between two decode rounds. 0 = one task per call (a 300 ms embedding batch then holds decode for 300 ms). Outputs do not change.", "embeddings", minimum=0.0, stability="experimental", decide="2026-12-13 SPEC-28 served A/B (rsi/results/s28): default it on if Qwen4 tok/s during aux calls rises with aux latency inside the bound, else delete", added="2026-12-13", default_source="off: 0 = one task per call until the served A/B")
 _add("YUNSHU_ANE_EMBEDDINGS", "bool", False, "Compute embeddings on the Apple Neural Engine via CoreML when available.", "embeddings", default_source="off: off by default")
 _add("YUNSHU_ANE_EMBEDDING_MODEL", "str", "intfloat/e5-small-v2", "Embedding model used on the ANE path.", "embeddings")
 
@@ -461,6 +463,7 @@ _LIVE = frozenset(
         "YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES",
         "YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS",
         "YUNSHU_ANE_EMBEDDINGS",
+        "YUNSHU_AUX_SLICE_MS",
         "YUNSHU_ANE_EMBEDDING_MODEL",
         "YUNSHU_WEB_SEARCH_PROVIDER",
         "YUNSHU_SEARXNG_URL",
@@ -506,6 +509,7 @@ _LIVE = frozenset(
 )
 _RELOAD = frozenset(
     {
+        "YUNSHU_AUX_PLACEMENT",
         "YUNSHU_MEMORY_ADMISSION",
         "YUNSHU_MEMORY_RESERVE_GB",
         "YUNSHU_SDPA_CHUNK",

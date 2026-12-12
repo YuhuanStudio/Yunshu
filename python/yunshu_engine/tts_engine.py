@@ -96,6 +96,8 @@ class TTSEngine(ModalityEngine):
     - model.generate() returns iterable of audio results
     """
 
+    modality = "tts"
+
     def __init__(self, model_path: str, config: EngineConfig | None = None) -> None:
         super().__init__(model_path)
         self._model = None

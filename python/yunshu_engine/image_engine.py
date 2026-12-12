@@ -173,6 +173,8 @@ class ImageGenEngine(ModalityEngine):
     5. VAE decode → pixel image
     """
 
+    modality = "image"
+
     _zimage_controlnet = None  # cached ControlNet, built on first controlled request
 
     def __init__(self, model_path: str, config: EngineConfig | None = None) -> None:
