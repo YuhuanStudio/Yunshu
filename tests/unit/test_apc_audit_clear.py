@@ -31,23 +31,9 @@ def test_clear_ssd_does_not_let_a_queued_write_come_back(tmp_path):
 def test_clear_resets_the_persistence_and_plan_bookkeeping(tmp_path):
     m = _disk_mgr(tmp_path)
     m._unpersisted[1] = None
-    m._expired_boundaries.add(3)
     m._span_plans[2] = (4,)
     m.clear()
-    assert not m._unpersisted and not m._expired_boundaries and not m._span_plans
-
-
-def test_a_vetoed_restore_does_not_count_as_a_hit(tmp_path):
-    from yunshu_engine.apc_manager import _sequence_hash
-
-    m = _disk_mgr(tmp_path)
-    ids = _ids(3000)
-    m.begin_request()
-    assert m.store_exact_cache(ids, _cache(96))
-    m._expired_boundaries.add(_sequence_hash(tuple(ids), 0, m.block_size))
-    cache, n = m.lookup_exact_cache(ids + [1, 2, 3], extra_hash=0)
-    assert n == 0 or n < len(ids)
-    assert m.stats.hits == 0 and m.stats.matched_tokens == 0
+    assert not m._unpersisted and not m._span_plans
 
 
 def test_retracting_a_standing_hit_leaves_an_unrelated_lookup_record_alone(tmp_path):

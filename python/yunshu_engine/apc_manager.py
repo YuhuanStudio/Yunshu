@@ -48,9 +48,8 @@ from mlx_vlm.apc import APCManager, DiskBlockStore
 from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
-from . import apc_chunks
+from . import apc_chunks, hit_stages
 from . import engagement as _engagement
-from . import hit_stages
 from .exceptions import NonFiniteStateError
 from .prompt_ids import (
     assistant_turn_starts,
@@ -193,7 +192,9 @@ def _reserve_one_entry_at_a_time() -> None:
     def reserve(cache, *, min_capacity_tokens, eval_targets=None):
         if _DISK_RESTORE.get() is None or eval_targets is None:
             return original(
-                cache, min_capacity_tokens=min_capacity_tokens, eval_targets=eval_targets
+                cache,
+                min_capacity_tokens=min_capacity_tokens,
+                eval_targets=eval_targets,
             )
         import mlx.core as mx
 
@@ -459,7 +460,7 @@ def _fsync_file_and_dir(path) -> None:
             os.close(fd)
 
 
-class _ChunkSpaceRefused(Exception):
+class _ChunkSpaceRefusedError(Exception):
     """A chunked write's next new file would eat into the disk reserve: the checkpoint is not saved."""
 
 
@@ -727,7 +728,9 @@ class SpillDiskStore(DiskBlockStore):
             paths = set(self._exact_index.values())
         broken = []
         for path in paths:
-            info = apc_chunks.read_info(_upstream_apc._read_safetensors_metadata(path) or {})
+            info = apc_chunks.read_info(
+                _upstream_apc._read_safetensors_metadata(path) or {}
+            )
             if info is None:
                 continue
             if all(apc_chunks.chunk_path(self.dir, c).exists() for c in info["ids"]):
@@ -739,7 +742,9 @@ class SpillDiskStore(DiskBlockStore):
             self.quarantine(path, "a shared chunk is missing")
         orphans = 0
         for p in self.dir.glob(f"{apc_chunks.PREFIX}*{apc_chunks.SUFFIX}"):
-            if not refs.referenced(p.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]):
+            if not refs.referenced(
+                p.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
+            ):
                 p.unlink(missing_ok=True)
                 if self.budget is not None:
                     self.budget.forget(p)
@@ -855,6 +860,7 @@ class SpillDiskStore(DiskBlockStore):
             if out is None:
                 raise ValueError(f"{name}: no contiguous buffer")
             return out
+
         S = apc_chunks.CHUNK_TOKENS
         full = apc_chunks.full_chunks(n)
         ids: list[str] = []
@@ -871,16 +877,29 @@ class SpillDiskStore(DiskBlockStore):
             for name, ax in axes.items():
                 shape = [int(d) for d in arrays[name].shape]
                 shape[ax] = S
-                part[name] = (dtypes[name], shape, rows_of(name, ax, k * S, (k + 1) * S))
+                part[name] = (
+                    dtypes[name],
+                    shape,
+                    rows_of(name, ax, k * S, (k + 1) * S),
+                )
             return part
 
         # chunk lineage: the K/V rows below a checkpoint's length never change, so a chunk whose token prefix (with the
         # extra hash and the chunked layout) an earlier store already covered keeps its id without hashing its bytes
         layout = sorted(
-            (name, dtypes[name], [-1 if i == axes[name] else int(d) for i, d in enumerate(arrays[name].shape)])
+            (
+                name,
+                dtypes[name],
+                [
+                    -1 if i == axes[name] else int(d)
+                    for i, d in enumerate(arrays[name].shape)
+                ],
+            )
             for name in axes
         )
-        keys = apc_chunks.ChunkLineage.keys(snapshot.token_ids, int(snapshot.extra_hash), layout, full)
+        keys = apc_chunks.ChunkLineage.keys(
+            snapshot.token_ids, int(snapshot.extra_hash), layout, full
+        )
         reused = 0
         try:
             for k in range(full):
@@ -904,7 +923,10 @@ class SpillDiskStore(DiskBlockStore):
                 # is distrusted (this store takes the full path)
                 last = apc_chunks.chunk_id(chunk_part(reused - 1))
                 if last != ids[-1]:
-                    logger.warning("APC disk: chunk lineage mismatch at chunk %d; hashing every chunk", reused - 1)
+                    logger.warning(
+                        "APC disk: chunk lineage mismatch at chunk %d; hashing every chunk",
+                        reused - 1,
+                    )
                     for k in range(reused):
                         lineage.forget_key(keys[k])
                     with refs.lock:
@@ -937,7 +959,7 @@ class SpillDiskStore(DiskBlockStore):
                     if self.budget is not None and not self.budget.allow_write(
                         sum(int(d.nbytes) for _, _, d in part.values())
                     ):
-                        raise _ChunkSpaceRefused(cid)
+                        raise _ChunkSpaceRefusedError(cid)
                     size = apc_chunks.write_safetensors(cpath, part)
                     new_bytes += size
                     written_new.append(cid)
@@ -964,11 +986,11 @@ class SpillDiskStore(DiskBlockStore):
             if self.budget is not None and not self.budget.allow_write(
                 sum(int(d.nbytes) for _, _, d in main.values() if d is not None)
             ):
-                raise _ChunkSpaceRefused(str(path))
+                raise _ChunkSpaceRefusedError(str(path))
             size = apc_chunks.write_safetensors(path, main, metadata)
             new_bytes += size
             freed = refs.set(path, ids)
-        except _ChunkSpaceRefused:
+        except _ChunkSpaceRefusedError:
             refused = True
         finally:
             with refs.lock:
@@ -980,7 +1002,7 @@ class SpillDiskStore(DiskBlockStore):
         if refused:
             # the chunks this call wrote belong to no checkpoint: remove them (one shared by another file stays)
             self._delete_chunks(written_new)
-            raise _ChunkSpaceRefused(str(path))
+            raise _ChunkSpaceRefusedError(str(path))
         self._delete_chunks(freed)
         self._disk_bytes += size
         with self._index_lock:
@@ -1032,7 +1054,9 @@ class SpillDiskStore(DiskBlockStore):
             shape[ax] = info["n"]
             nbytes = full.nbytes
             # offsets past the file's own data: the bounds check sees a consistent span, and no reader seeks there
-            logical[name] = dict(entry, shape=shape, data_offsets=[virtual, virtual + nbytes])
+            logical[name] = dict(
+                entry, shape=shape, data_offsets=[virtual, virtual + nbytes]
+            )
             virtual += nbytes
             arrays[name] = full
         return logical
@@ -1082,9 +1106,11 @@ class SpillDiskStore(DiskBlockStore):
             from yunshu_engine.apc.disk_budget import sweep_tmp
 
             sweep_tmp(path.parent, path.stem)
-            if isinstance(e, _ChunkSpaceRefused):
+            if isinstance(e, _ChunkSpaceRefusedError):
                 # the reserve gate, as allow_write above: the budget already warned and paused spilling
-                self._notify_write_callback(self._write_failure_callback, len(block_hashes))
+                self._notify_write_callback(
+                    self._write_failure_callback, len(block_hashes)
+                )
                 return False
             if isinstance(e, OSError):
                 budget.record_failure(e)
@@ -2062,7 +2088,11 @@ class _Coordinator(APCCoordinator):
             return True
         if policy is not None:
             forks = self.__dict__.get("_policy_forks")
-            if forks is not None and length in forks[1] and (forks[0] is full_ids or forks[0] == full_ids):
+            if (
+                forks is not None
+                and length in forks[1]
+                and (forks[0] is full_ids or forks[0] == full_ids)
+            ):
                 return False
             return length not in {n for n, _ in policy.get("writes", policy["points"])}
         return (
@@ -2646,7 +2676,9 @@ class _Coordinator(APCCoordinator):
         # first emitted token. A cancelled prefill explicitly discards its captures.
         return True
 
-    def _store_unfenced(self, token_ids, prompt_cache, *, extra_hash, batch_idx) -> bool:
+    def _store_unfenced(
+        self, token_ids, prompt_cache, *, extra_hash, batch_idx
+    ) -> bool:
         """Upstream's immediate checkpoint store without its writer-queue join.
 
         ``APCCoordinator.store_checkpoint`` calls ``disk.flush()`` before it extracts a batch-shaped row, which joins every
@@ -3116,7 +3148,6 @@ class YunshuAPCManager(APCManager):
         # inactivity TTL expires, always within the existing byte/entry budgets.
         self._retention: dict[int, tuple[float, int]] = {}
         self._span_plans: dict[int, tuple[int, ...]] = {}
-        self._expired_boundaries: set[int] = set()
         self._born: dict[int, int] = {}
         self._head_keys: set[int] = set()
         self._last_hit: tuple[tuple, int] | None = None
@@ -3843,7 +3874,6 @@ class YunshuAPCManager(APCManager):
     def protect_boundary(self, token_ids, extra_hash, duration):
         key = _sequence_hash(tuple(token_ids), extra_hash, self.block_size)
         self._retention[key] = (time.monotonic() + duration, duration)
-        self._expired_boundaries.discard(key)
         # Only resident/bookkept entries need intent. Bound descriptor memory.
         if len(self._retention) > _BORN_MAX:
             self._retention = {
@@ -4072,11 +4102,6 @@ class YunshuAPCManager(APCManager):
             if store_ms >= 100
             else "",
         )
-        if ok:
-            # A fresh publication of these tokens supersedes an earlier TTL expiry: the tombstone only
-            # vetoes stale async spills, it must not make the prefix cold for good. Cleared once the
-            # store is accepted: a declined one leaves the veto in place.
-            self._expired_boundaries.discard(key)
         if ok and not _any_length and not self.is_fork_point(token_ids):
             self._learn_state_bytes(prompt_cache)
         if ok and self.is_fork_point(token_ids):
@@ -4493,7 +4518,9 @@ class YunshuAPCManager(APCManager):
             # (an entry is at most a tenth of a Qwen4 checkpoint: 10 QSA layers + the MTP layer)
             once = allocation_bytes // 2
             slack = once // 8
-            allocation_bytes = (once if restore[0] is None else max(0, once - restore[0])) + slack
+            allocation_bytes = (
+                once if restore[0] is None else max(0, once - restore[0])
+            ) + slack
         t_room = time.perf_counter()
         if retain_bytes > 0 and _NO_ALLOCATION.get():
             allocation_bytes = (
@@ -4530,7 +4557,10 @@ class YunshuAPCManager(APCManager):
             # (production 12-12 06:03, headroom 17.9 GiB). Inside a restore only the restore's own bytes count.
             saved_reserve = None
             if restore is not None and retain_bytes == 0:
-                saved_reserve, self._prefill_reserve_bytes = self._prefill_reserve_bytes, 0
+                saved_reserve, self._prefill_reserve_bytes = (
+                    self._prefill_reserve_bytes,
+                    0,
+                )
             try:
                 ok = cast(
                     bool,
@@ -4852,21 +4882,14 @@ class YunshuAPCManager(APCManager):
                 if len(e.token_ids) <= len(tokens) and starts_with(tokens, e.token_ids)
             )
             total = len(self._exact_cache)
-        dead = [
-            n
-            for n in held
-            if _sequence_hash(tokens[:n], 0, self.block_size)
-            in self._expired_boundaries
-        ]
         logger.debug(
             "APC lookup: prompt=%d chosen=%d stage=%s prefix_entries=%s of %d resident "
-            "tombstoned_extra0=%s anchors=%d rehearsal_guard=%s",
+            "anchors=%d rehearsal_guard=%s",
             len(tokens),
             chosen,
             stage,
             held,
             total,
-            dead,
             len(self._anchors),
             self.keep_prior_for is not None,
         )
@@ -4969,26 +4992,6 @@ class YunshuAPCManager(APCManager):
                 n,
             )
         extra = self._extra_of(args, kwargs)
-        # A background spill may finish after drop_exact saw a busy writer.
-        # Tombstones veto resurrection without touching a request's live state.
-        while (
-            n
-            and _sequence_hash(tuple(token_ids[:n]), extra, self.block_size)
-            in self._expired_boundaries
-        ):
-            maximum = n - 1
-            with (
-                self.lock
-            ):  # the vetoed restore served no request: its hit must not count
-                for f, b in zip(stat_fields, stats_before, strict=True):
-                    if hasattr(self.stats, f):
-                        setattr(self.stats, f, b)
-            retry = dict(kwargs, max_prefix_tokens=maximum)
-            positional = list(args)
-            if len(positional) > 1:
-                positional[1] = maximum
-                retry.pop("max_prefix_tokens")
-            cache, n = super().lookup_exact_cache(token_ids, *positional, **retry)
         self._last_hit = (tuple(map(int, token_ids[:n])), extra) if n else None
         undo = None
         if self._last_hit is not None:
@@ -5352,7 +5355,6 @@ class YunshuAPCManager(APCManager):
                     name, None
                 )  # reply-cache memory of entries that are gone
             self._span_plans.clear()
-            self._expired_boundaries.clear()
             return {"tier": "ram", "entries": n, "freed_bytes": int(freed)}
         if tier == "warm":
             warm = self.warm
@@ -5400,7 +5402,6 @@ class YunshuAPCManager(APCManager):
         self._console_requests.clear()
         self._unpersisted.clear()  # no postponed write of an entry that is gone
         self._span_plans.clear()
-        self._expired_boundaries.clear()
         for name in ("_decode_tail_lengths", "_tail_keys", "_standing"):
             self.__dict__.pop(name, None)  # reply-cache memory of entries that are gone
 
