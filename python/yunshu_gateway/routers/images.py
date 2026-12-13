@@ -240,7 +240,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
             status_code=400, detail="Invalid base64 control_image data"
         ) from None
     images_data = []
-    _steps = req.num_inference_steps or img_engine.default_steps
+    _steps = req.num_inference_steps or getattr(img_engine, "default_steps", 4)
     # client-disconnect cancellation for the control-image branch (the plain t2i
     # branch is fast 4-step and left as-is). Register once; unregister in finally.
     from ..modality_metrics import note
@@ -411,7 +411,8 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
             prompt=req.prompt,
             width=width,
             height=height,
-            num_inference_steps=req.num_inference_steps or img_engine.default_steps,
+            num_inference_steps=req.num_inference_steps
+            or getattr(img_engine, "default_steps", 4),
             seed=_stream_seed,
             preview_interval=req.preview_interval,
         ):
@@ -794,7 +795,7 @@ async def create_image_edit(request: Request) -> JSONResponse:
                 img_engine.generate(
                     prompt=req.prompt,
                     num_inference_steps=req.num_inference_steps
-                    or img_engine.default_steps,
+                    or getattr(img_engine, "default_steps", 4),
                     seed=seed,
                     image=image_bytes,
                     width=width,

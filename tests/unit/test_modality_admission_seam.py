@@ -16,6 +16,10 @@ DELEGATES = {
     "GemmaEmbeddingEngine.embed",  # -> embed_with_usage
     "GemmaEmbeddingEngine.rerank",  # raises NotImplementedError
     "TextScoringEngine.rerank",  # -> score_pairs
+    "Qwen21ImageEngine.generate",  # -> generate_image (tracked)
+    "Qwen21ImageEngine.generate_image_stream",  # raises NotImplementedError
+    "Qwen21ImageEngine.generate_controlled_image",  # raises NotImplementedError
+    "Qwen21ImageEngine.inpaint",  # raises NotImplementedError
 }
 LIFECYCLE = {"start", "stop", "run_on_mlx"}
 
@@ -25,6 +29,7 @@ def _engines() -> list[type]:
 
     for mod in (
         "image_engine",
+        "qwen21_image_engine",
         "tts_engine",
         "asr_engine",
         "vl_embedding_engine",

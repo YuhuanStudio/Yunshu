@@ -31,7 +31,7 @@ class TestImageGenerateRequest:
         assert req.n == 1
         assert req.size == "1024x1024"
         assert req.response_format == "b64_json"
-        assert req.num_inference_steps == 4
+        assert req.num_inference_steps is None  # the engine picks: Z-Image 4, Qwen-Image-2.1 40
         assert req.seed is None
 
     def test_custom_model(self):
