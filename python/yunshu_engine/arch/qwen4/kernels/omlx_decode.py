@@ -84,10 +84,21 @@ _LAST_BLOCKER = (
 )
 
 
+_BLOCKERS: dict[
+    int, str
+] = {}  # id(block) -> why its plan was refused (strings only: no reference to the block)
+
+
 def _no(reason: str) -> _Plan | None:
     global _LAST_BLOCKER
     _LAST_BLOCKER = reason
     return None
+
+
+def blocker_of(block) -> str:
+    """Why ``block``'s plan was refused. ``_LAST_BLOCKER`` alone is whatever the last ``_build_plan`` of ANY block set, so after the
+    plans are cached it named another block's reason (Flash-Next logged 'top_k or no switch_mlp' for blocks that were refused on 2-bit)."""
+    return _BLOCKERS.get(id(block)) or _LAST_BLOCKER
 
 
 # ---- HC projection header (hc_projection._HEADER) --------------------------
@@ -1053,7 +1064,7 @@ def _kernel_dense_up_mix(normed, act, rows, hc, hidden, lowrank, dtype, up):
 
 # ---- MoE QMV helpers (moe_verify_gather) -----------------------------------
 
-_BITS = (4, 5, 6, 8)
+_BITS = (2, 3, 4, 5, 6, 8)
 
 
 _GROUP_SIZES = (32, 64, 128)
@@ -2253,7 +2264,16 @@ def _fold_blockers(block) -> str:
 
 
 def _build_plan(block) -> _Plan | None:
-    """Kernels and operands for one MoE block, or None outside the layout."""
+    """Kernels and operands for one MoE block, or None outside the layout (the reason: ``blocker_of``)."""
+    plan = _build_plan_unrecorded(block)
+    if plan is None:
+        _BLOCKERS[id(block)] = _LAST_BLOCKER
+    else:
+        _BLOCKERS.pop(id(block), None)
+    return plan
+
+
+def _build_plan_unrecorded(block) -> _Plan | None:
     from mlx_vlm.models.switch_layers import QuantizedSwitchLinear, SwiGLU
 
     switch_mlp = block.get("switch_mlp")
@@ -2630,7 +2650,8 @@ def verify_moe(block, x):
         if plan is None:
             return _decline(
                 kind,
-                "block or window outside the routed-window layout: " + _LAST_BLOCKER,
+                "block or window outside the routed-window layout: "
+                + blocker_of(block),
             )
         logits = plan.router_logits(x)
         if plan.topk_kernel is not None and softmax_topk_eligible(logits):
@@ -2951,7 +2972,7 @@ def decode_moe(block, x):
             return _decline(
                 kind,
                 "block or token outside the routed-decode layout: "
-                f"{_LAST_BLOCKER or 'dtype / top_k / hidden size gate (routed_decode_plan)'}",
+                f"{blocker_of(block) or 'dtype / top_k / hidden size gate (routed_decode_plan)'}",
             )
         if not plan.fold or plan.router_logits is None:
             return _decline(
