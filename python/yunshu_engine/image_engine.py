@@ -31,6 +31,7 @@ import logging
 import secrets
 import threading
 import time
+from collections.abc import Generator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -467,6 +468,38 @@ class ImageGenEngine(ModalityEngine):
         )
         return png_bytes
 
+    async def _run_steps_cancellable(self, make_steps, cancel_event=None):
+        """``run_stepped`` for a pipeline that polls a thread-safe ``cancel_flag``: ``make_steps(flag)`` returns the step
+        generator; a set ``cancel_event`` stops before the next step, cancelling the task also sets the flag."""
+        from .engine_work import run_stepped
+
+        flag = threading.Event()
+        if cancel_event is not None and cancel_event.is_set():
+            flag.set()
+
+        async def _watch():  # a late disconnect reaches the step that is already running
+            while not flag.is_set():
+                if cancel_event.is_set():
+                    flag.set()
+                    return
+                await asyncio.sleep(0.02)
+
+        watcher = (
+            asyncio.get_running_loop().create_task(_watch())
+            if cancel_event is not None
+            else None
+        )
+        try:
+            return await run_stepped(
+                self, lambda: make_steps(flag), cancel_event=cancel_event
+            )
+        except asyncio.CancelledError:
+            flag.set()
+            raise
+        finally:
+            if watcher is not None:
+                watcher.cancel()
+
     @tracks_active
     async def generate(
         self,
@@ -576,18 +609,20 @@ class ImageGenEngine(ModalityEngine):
         ):
             _cancel.set()
 
-        def _variation_sync() -> bytes:
+        def _variation_steps():
             _applied = self._apply_inline_loras(_lora_tags)
             try:
-                return self._run_img2img_pipeline(
-                    prompt=_clean_prompt,
-                    image_data=source_image,
-                    width=width,
-                    height=height,
-                    num_steps=num_inference_steps,
-                    seed=_seed_or_random(seed),
-                    denoise_strength=denoise_strength,
-                    cancel_flag=_cancel,
+                return (
+                    yield from self._img2img_steps(
+                        prompt=_clean_prompt,
+                        image_data=source_image,
+                        width=width,
+                        height=height,
+                        num_steps=num_inference_steps,
+                        seed=_seed_or_random(seed),
+                        denoise_strength=denoise_strength,
+                        cancel_flag=_cancel,
+                    )
                 )
             finally:
                 if _applied:
@@ -610,7 +645,12 @@ class ImageGenEngine(ModalityEngine):
             loop.create_task(_watch_cancel()) if cancel_event is not None else None
         )
         try:
-            png_bytes = await loop.run_in_executor(self._executor, _variation_sync)
+            from .engine_work import run_stepped
+
+            # one engine task per denoise step (YUNSHU_AUX_SLICE_MS > 0)
+            png_bytes = await run_stepped(
+                self, _variation_steps, cancel_event=cancel_event
+            )
         finally:
             if _watcher is not None:
                 _watcher.cancel()
@@ -639,24 +679,21 @@ class ImageGenEngine(ModalityEngine):
             raise RuntimeError("engine not started")
 
         def _make(cancel_flag):  # honor cancel_event mid-diffusion
-            def _sync() -> bytes:
-                # control_image here is already a preprocessed control map (the caller
-                # supplies the canny/depth/edge map directly on /generations).
-                return self._run_real_controlnet(
-                    prompt=prompt,
-                    control_map_bytes=control_image,
-                    control_scale=control_scale,
-                    width=width,
-                    height=height,
-                    num_steps=num_inference_steps,
-                    seed=_seed_or_random(seed),
-                    controlnet_path=controlnet_path,
-                    cancel_flag=cancel_flag,
-                )
+            # control_image here is already a preprocessed control map (the caller
+            # supplies the canny/depth/edge map directly on /generations).
+            return self._controlnet_steps(
+                prompt=prompt,
+                control_map_bytes=control_image,
+                control_scale=control_scale,
+                width=width,
+                height=height,
+                num_steps=num_inference_steps,
+                seed=_seed_or_random(seed),
+                controlnet_path=controlnet_path,
+                cancel_flag=cancel_flag,
+            )
 
-            return _sync
-
-        return await self._run_cancellable(_make, cancel_event)
+        return await self._run_steps_cancellable(_make, cancel_event)
 
     @tracks_active_gen
     async def generate_image_stream(
@@ -1086,7 +1123,11 @@ class ImageGenEngine(ModalityEngine):
         tensor = mx.array(arr[np.newaxis, :, :, :])  # (1, 3, H, W)
         return tensor, h, w
 
-    def _run_img2img_pipeline(
+    def _run_img2img_pipeline(self, *args, **kwargs) -> bytes:
+        """Run the pipeline to the end in the calling thread (all steps in one task)."""
+        return _drain_steps(self._img2img_steps(*args, **kwargs))
+
+    def _img2img_steps(
         self,
         prompt: str,
         image_data: bytes,
@@ -1096,7 +1137,7 @@ class ImageGenEngine(ModalityEngine):
         seed: int,
         denoise_strength: float = 0.8,
         cancel_flag=None,
-    ) -> bytes:
+    ) -> Generator[None, None, bytes]:
         """Run image-to-image pipeline: encode source, add noise, partial denoise.
 
         Pipeline:
@@ -1191,7 +1232,7 @@ class ImageGenEngine(ModalityEngine):
         mx.eval(latents)
 
         # 6. Partial denoising loop (from start_step to num_steps)
-        latents = self._denoise(
+        latents = yield from self._denoise_steps(
             latents,
             sigmas,
             cap_feats,
@@ -1199,10 +1240,15 @@ class ImageGenEngine(ModalityEngine):
             start_step=start_step,
             cancel_flag=cancel_flag,
         )
+        yield  # the VAE decode (and paste-back) is its own slice
         # 7. VAE decode (auto-tile for large images) and PNG
         return self._finish(latents, width, height)
 
-    def _run_inpaint_pipeline(
+    def _run_inpaint_pipeline(self, *args, **kwargs) -> bytes:
+        """Run the pipeline to the end in the calling thread (all steps in one task)."""
+        return _drain_steps(self._inpaint_steps(*args, **kwargs))
+
+    def _inpaint_steps(
         self,
         prompt: str,
         image_data: bytes,
@@ -1214,7 +1260,7 @@ class ImageGenEngine(ModalityEngine):
         seed: int,
         denoise_strength: float = 1.0,
         cancel_flag=None,
-    ) -> bytes:
+    ) -> Generator[None, None, bytes]:
         """Run inpainting: fill masked regions of an image guided by prompt.
 
         Pipeline:
@@ -1342,7 +1388,7 @@ class ImageGenEngine(ModalityEngine):
             known_at_sigma = (1 - sigma_next) * known_latents_4d + sigma_next * noise
             return (1 - mask_4d) * known_at_sigma + mask_4d * denoised
 
-        latents = self._denoise(
+        latents = yield from self._denoise_steps(
             latents,
             sigmas,
             cap_feats,
@@ -1351,6 +1397,7 @@ class ImageGenEngine(ModalityEngine):
             cancel_flag=cancel_flag,
             after_step=_repaint,
         )
+        yield  # the VAE decode (and paste-back) is its own slice
 
         # 8. VAE decode (auto-tile for large images), paste-back, PNG
         # Pixel-space paste-back of the SOURCE in the KEPT (unmasked) region. The
@@ -1451,29 +1498,31 @@ class ImageGenEngine(ModalityEngine):
         _clean_prompt, _lora_tags = _parse_lora_tags(prompt)
 
         def _make(cancel_flag):  # honor cancel_event mid-diffusion
-            def _inpaint_sync() -> bytes:
+            def _inpaint_steps():
                 _applied = self._apply_inline_loras(_lora_tags)
                 try:
-                    return self._run_inpaint_pipeline(
-                        prompt=_clean_prompt,
-                        image_data=image,
-                        mask_data=mask,
-                        mask_base64=mask_base64,
-                        width=width,
-                        height=height,
-                        num_steps=num_inference_steps,
-                        seed=_seed_or_random(seed),
-                        denoise_strength=denoise_strength,
-                        cancel_flag=cancel_flag,
+                    return (
+                        yield from self._inpaint_steps(
+                            prompt=_clean_prompt,
+                            image_data=image,
+                            mask_data=mask,
+                            mask_base64=mask_base64,
+                            width=width,
+                            height=height,
+                            num_steps=num_inference_steps,
+                            seed=_seed_or_random(seed),
+                            denoise_strength=denoise_strength,
+                            cancel_flag=cancel_flag,
+                        )
                     )
                 finally:
                     if _applied:
                         self.unload_diffusion_lora()
 
-            return _inpaint_sync
+            return _inpaint_steps()
 
         t0 = time.monotonic()
-        png_bytes = await self._run_cancellable(_make, cancel_event)
+        png_bytes = await self._run_steps_cancellable(_make, cancel_event)
         elapsed = time.monotonic() - t0
         logger.info(f"Inpaint: {elapsed:.2f}s, prompt='{prompt[:50]}...'")
         return png_bytes
@@ -1766,7 +1815,11 @@ class ImageGenEngine(ModalityEngine):
         inpaint = mx.zeros((16, f, h, w), dtype=control_latent.dtype)
         return mx.concatenate([control_latent, mask, inpaint], axis=0)  # [33,1,h,w]
 
-    def _run_real_controlnet(
+    def _run_real_controlnet(self, *args, **kwargs) -> bytes:
+        """Run the ControlNet pipeline to the end in the calling thread (all steps in one task)."""
+        return _drain_steps(self._controlnet_steps(*args, **kwargs))
+
+    def _controlnet_steps(
         self,
         prompt: str,
         control_map_bytes: bytes,
@@ -1777,7 +1830,7 @@ class ImageGenEngine(ModalityEngine):
         seed: int,
         controlnet_path: str | None = None,
         cancel_flag=None,
-    ) -> bytes:
+    ) -> Generator[None, None, bytes]:
         """Run the trained Z-Image Fun-Controlnet-Union pipeline. `control_map_bytes` is
         an ALREADY-PREPROCESSED control map (canny/depth/edge image bytes). Raises if the
         controlnet weights are unavailable. Must run on the MLX executor thread (loads the
@@ -1790,16 +1843,18 @@ class ImageGenEngine(ModalityEngine):
             control_map_bytes, target_wh=(width, height)
         )
         ctx = self._build_control_context(ctrl_tensor)
-        return self._run_pipeline(
-            prompt,
-            width,
-            height,
-            num_steps,
-            seed,
-            controlnet=cn,
-            control_context=ctx,
-            control_scale=control_scale,
-            cancel_flag=cancel_flag,
+        return (
+            yield from self._pipeline_steps(
+                prompt,
+                width,
+                height,
+                num_steps,
+                seed,
+                controlnet=cn,
+                control_context=ctx,
+                control_scale=control_scale,
+                cancel_flag=cancel_flag,
+            )
         )
 
     def _apply_inline_loras(self, tags) -> bool:

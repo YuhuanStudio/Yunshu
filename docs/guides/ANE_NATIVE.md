@@ -57,3 +57,27 @@ An independent two-second watchdog starts when GPU-ready is signaled; a failure
 releases GPU waits and retires the native service. Unreported requests keep their
 storage until they settle. These are research APIs: no engine integration or
 within-version model identity/quality qualification is implied.
+
+## Small embedding and rerank models (native programs, no Core ML)
+
+`python/yunshu_engine/ane/` also holds MIL builders for whole transformer layers, built on the same runtime and the same `Blob` /
+surface helpers: `encoder_program.py` (BERT / XLM-R / Whisper encoder layers: LayerNorm, multi-head attention with a mask input,
+tanh-GELU) and `qwen3_program.py` (Qwen3 decoder layers: RMSNorm with an fp16 pre-scale, per-head q/k RMSNorm, RoPE with the cos / sin
+tables as inputs, GQA through replicated k/v projection rows, a packed block-diagonal causal mask, SwiGLU). `small_models.py` runs them:
+
+- sequences are packed into fixed buckets (128 / 256 / 512 tokens, several sequences per call, a block-diagonal mask keeps them apart),
+  so one pass over the weights serves many sequences; the weights are constants of the compiled program (resident after the first call),
+  each call streams them from DRAM once;
+- everything that is not a big matmul (embedding lookup, the first LayerNorm, the final norm, pooling, the classifier head) runs on the CPU
+  in fp32; the device runs fp16, so every output is lossy against the GPU path and the placements below are options, never defaults;
+- RMSNorm pre-scales are calibrated per layer and per norm site on the host (an activation stream with a 6000-sized outlier channel and
+  layer-0 inputs of 0.05 cannot share one fp16 scale; the int8 weight option exists for half the weight bytes and costs accuracy in the
+  last layers, so it is off).
+
+`YUNSHU_AUX_PLACEMENT=rerank=ane` runs bge-reranker (XLM-R) and Qwen3-Reranker checkpoints this way and `embedding=ane` runs BERT /
+XLM-R sentence encoders and Qwen3-Embedding (a checkpoint without a native program keeps the GPU with a typed reason in the log).
+The old Core ML embedding path is gone: Core ML is not used anywhere for the Neural Engine.
+
+Two device facts worth knowing when writing programs: the runtime binds input surfaces in the **alphabetical order of the argument
+names** (a program whose names sort differently from its intended order runs, silently wrong whenever two inputs share a shape, and fails
+to start otherwise), and a program must not contain operations whose results are never used.

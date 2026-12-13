@@ -45,7 +45,7 @@ This section is a historical probe record for one machine (M5 Max, 40-core GPU, 
 | Memory bandwidth | `bw_unified_memory.py`, `decode_proxy_step.py`, `decode_step_model.py`, `decode_step_engine.py` | Decode streams the model weights once per step, so it is bandwidth bound |
 | GPU tensor units (NAX) | `gpu_compute.py`, `tensor_unit_peak.py` | NAX quantized matmul in MLX for prefill; a NAX-packed 4-bit kernel for decode and verify |
 | GPU launch and sync | `launch_overhead.py` | Launch cost is hidden behind GPU work through `async_eval` |
-| ANE | `ane_probe.py`, `pick_best_ane.py`, `bg_gpu_concurrency.py`, `session_ane_prefill.sh` | An embedding co-processor only (`ane_embedding.py`) |
+| ANE | `ane_probe.py`, `pick_best_ane.py`, `bg_gpu_concurrency.py`, `session_ane_prefill.sh` | Embedding and rerank co-processors only (`python/yunshu_engine/ane/small_models.py`, native runtime) |
 | CPU | `cpu_probe.py` | Detokenization, grammar and sampling glue |
 | Prefill beside decode | `gpu_stream_overlap.py`, `bench_prefill_interleave.py` | Prefill chunk size as a policy (`ROUND_PREFILL_CHUNK`) |
 

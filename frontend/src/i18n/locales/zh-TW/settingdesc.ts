@@ -256,9 +256,6 @@ const settingdesc = {
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
     "Realtime：每個工作階段保留的對話項目數。",
   YUNSHU_DIFFUSION_SCHEDULER: "圖像生成取樣器覆寫（留空則使用管線自帶的）。",
-  YUNSHU_ANE_EMBEDDINGS:
-    "可用時透過 CoreML 在 Apple Neural Engine 上計算嵌入。",
-  YUNSHU_ANE_EMBEDDING_MODEL: "ANE 路徑所使用的嵌入模型。",
   YUNSHU_MCP_CONFIG: "列出工具伺服器的 MCP 用戶端設定檔（JSON／YAML）。",
   YUNSHU_MCP_SERVERS:
     "以 JSON 陣列指定的 MCP 工具伺服器（`YUNSHU_MCP_CONFIG` 的替代方式）。",

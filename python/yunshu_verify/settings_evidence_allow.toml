@@ -33,14 +33,6 @@ name = "YUNSHU_ALLOW_AUTO_LOAD"
 reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
 
 [[allow]]
-name = "YUNSHU_ANE_EMBEDDINGS"
-reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
-
-[[allow]]
-name = "YUNSHU_ANE_EMBEDDING_MODEL"
-reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
-
-[[allow]]
 name = "YUNSHU_ANE_FFN_CACHE"
 reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
 
@@ -283,7 +275,7 @@ reason = "APC SSD storage layout (lossless, byte-identical restore by constructi
 
 [[allow]]
 name = "YUNSHU_AUX_PLACEMENT"
-reason = "experimental (SPEC-28): non-LLM engine placement; judged by the SPEC-28 coexistence window cells (rsi/results/s28) and tests/unit/test_aux_executor.py, no standing cell"
+reason = "user option (SPEC-31): non-LLM engine placement (native ANE rerank / embedding, Apple Vision OCR); judged by the SPEC-28 / SPEC-31 coexistence window cells (rsi/results) and tests/unit/test_aux_executor.py, test_scoring_ane_placement.py, test_native_embeddings_route.py, test_vision_ocr.py, no standing cell"
 
 [[allow]]
 name = "YUNSHU_AUX_SLICE_MS"

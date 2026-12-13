@@ -138,3 +138,23 @@ def test_image_denoise_steps_yield_once_per_step_and_match_denoise():
         assert stop.value == 14
     assert n == 4
     assert eng._denoise(10, [0] * 9, None, 4) == 14
+
+
+@pytest.mark.parametrize(
+    "name", ["_img2img_steps", "_inpaint_steps", "_controlnet_steps"]
+)
+def test_every_image_pipeline_is_a_step_generator(name):
+    import inspect
+
+    from yunshu_engine.image_engine import ImageGenEngine
+
+    assert inspect.isgeneratorfunction(getattr(ImageGenEngine, name))
+    assert not inspect.isgeneratorfunction(
+        getattr(
+            ImageGenEngine,
+            name.replace("_steps", "_pipeline")
+            .replace("_controlnet_pipeline", "_run_real_controlnet")
+            .replace("_img2img_pipeline", "_run_img2img_pipeline")
+            .replace("_inpaint_pipeline", "_run_inpaint_pipeline"),
+        )
+    )

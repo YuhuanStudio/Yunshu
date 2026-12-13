@@ -149,9 +149,17 @@ class TextScoringEngine(ModalityEngine):
     modality = "rerank"
 
     def __init__(self, model_path: str, config: Any = None):
-        super().__init__(model_path)
         self._config = json.loads((Path(model_path) / "config.json").read_text())
         self.kind = scoring_kind(self._config, model_path)
+        # an XLM-R / BERT cross-encoder has a native ANE backend (YUNSHU_AUX_PLACEMENT=rerank=ane): see ane/small_models
+        from .ane import small_models
+
+        if small_models.available() and small_models.supports_scoring(
+            self._config, self.kind
+        ):
+            self.supported_devices = ("gpu", "ane")
+        super().__init__(model_path)
+        self._ane: Any = None
         self.num_labels = int(
             self._config.get("num_labels", len(self._config.get("id2label", {})) or 2)
         )
@@ -162,11 +170,20 @@ class TextScoringEngine(ModalityEngine):
 
     @property
     def is_loaded(self):
+        if self.placement.device == "ane":
+            return self._ane is not None
         return self._model is not None
 
     def _load_sync(self):
         from transformers import AutoTokenizer
 
+        if self.placement.device == "ane":
+            # no MLX here: the native ANE programs of this checkpoint are compiled on the dedicated ANE worker
+            from .ane.small_models import load_scoring
+
+            self._tokenizer = AutoTokenizer.from_pretrained(self._model_path)
+            self._ane = load_scoring(self._model_path, self._config, self.kind)
+            return
         if self.kind == "qwen3":
             from mlx_vlm.utils import get_model_path, load_model
 
@@ -179,6 +196,9 @@ class TextScoringEngine(ModalityEngine):
         self._model = model
 
     def _release(self):
+        ane, self._ane = self._ane, None
+        if ane is not None:
+            ane.close()
         self._model = self._tokenizer = None
 
     def _encode_head(self, first, second=None):
@@ -251,6 +271,9 @@ class TextScoringEngine(ModalityEngine):
         if not all(isinstance(a, str) and isinstance(b, str) for a, b in pairs):
             raise ValueError("Text rerankers require string query/documents")
 
+        if self.placement.device == "ane":
+            return await self._score_pairs_ane(pairs, instruction, use_activation)
+
         def score(part):
             import mlx.core as mx
 
@@ -287,6 +310,25 @@ class TextScoringEngine(ModalityEngine):
 
         return await run_sliced(self, score, pairs)
 
+    async def _score_pairs_ane(self, pairs, instruction, use_activation):
+        """Native ANE scoring on the dedicated worker: a few pairs per task so a disconnect stops between tasks."""
+        import asyncio
+
+        if not self.is_loaded:
+            raise RuntimeError("Engine not started")
+        ane = self._ane
+        loop = asyncio.get_running_loop()
+        out: list[float] = []
+        for i in range(0, len(pairs), 8):
+            part = pairs[i : i + 8]
+            logits = await loop.run_in_executor(
+                self._executor, ane.score_pairs, part, instruction
+            )
+            out += [sigmoid(v) if use_activation else v for v in logits]
+        if not all(math.isfinite(s) for s in out):
+            raise ValueError("Non-finite classification logit")
+        return out
+
     async def rerank(self, query, documents, instruction=None, use_activation=True):
         return await self.score_pairs(
             [(query, d) for d in documents], instruction, use_activation
@@ -306,6 +348,10 @@ class TextScoringEngine(ModalityEngine):
     async def classify(self, texts: list[str]):
         if not self.is_classifier:
             raise ValueError("This reranker has no sequence classification head")
+        if self.placement.device == "ane":
+            raise ValueError(
+                "classification runs on the GPU placement (rerank=ane scores query/document pairs only)"
+            )
         return await self.run_on_mlx(
             lambda: [
                 probabilities(

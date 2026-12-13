@@ -204,6 +204,7 @@ curl http://localhost:8000/v1/classify \
 | 多模态重新排序（图片查询或文档） | <Support status="partial">仅限多模态 cross-encoder 模型</Support> |
 | 以 embedding 模型作为 rerank、score、classify 的备选 | <Support status="supported">支持</Support> |
 | 训练过的序列分类头 | <Support status="supported">支持</Support> |
+| 在 Neural Engine 上重排 | <Support status="extension">以 `YUNSHU_AUX_PLACEMENT=rerank=ane` 选择启用，适用于 bge-reranker（XLM-R）与 Qwen3-Reranker 检查点；原生运行时，fp16，与 GPU 路径相比有损</Support> |
 | `dot` 与 `euclidean` 打分 | <Support status="partial">仅限 embedding 模型</Support> |
 | Cohere 或 Jina 专属字段（`max_chunks_per_doc`、`rank_fields`） | <Support status="unsupported">暂不支持；未知字段会被忽略</Support> |
 

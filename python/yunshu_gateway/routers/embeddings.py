@@ -4,9 +4,8 @@ from __future__ import annotations
 
 Supports text embedding generation for semantic search, clustering, etc.
 Uses MLX-native model inference (BGE, E5, Nomic, etc.).
-When YUNSHU_ANE_EMBEDDINGS=1 is set and ANE is available, embeddings are
-computed on the Apple Neural Engine via CoreML for lower latency and
-reduced GPU contention.
+With YUNSHU_AUX_PLACEMENT=embedding=ane, BERT / XLM-R encoders (and Qwen3-Embedding once validated) run on
+the Apple Neural Engine through the native runtime (no Core ML), keeping the GPU free for the main LLM.
 
 All embeddings are L2-normalized to unit vectors by default, matching the
 OpenAI API contract. Matryoshka dimension truncation is supported via the
@@ -654,13 +653,45 @@ async def _resolve_embedding_engine(registry: EngineRegistry, model_id: str):
     return None
 
 
+async def _native_embeddings(engine, texts: list[str]) -> list[list[float]] | None:
+    """Embeddings from the native ANE programs on the dedicated worker, or None when the placement is not ``ane`` or the checkpoint
+    has no native program (the typed reason is logged once and the GPU path serves it)."""
+    import asyncio
+
+    from yunshu_engine import aux_executor
+    from yunshu_engine.ane import native_embed
+
+    try:
+        want = aux_executor.parse_placement(settings.get("YUNSHU_AUX_PLACEMENT")).get(
+            "embedding", "gpu"
+        )
+    except aux_executor.PlacementSyntaxError:
+        return None
+    if want != "ane":
+        return None
+    path = getattr(engine, "_model_path", None)
+    why = native_embed.refusal(str(path) if path else None)
+    if why:
+        aux_executor.log_placement(
+            aux_executor.Placement("embedding", "gpu", "ane", why)
+        )
+        return None
+    loop = asyncio.get_running_loop()
+    worker = aux_executor.worker_executor("ane")
+    svc = await loop.run_in_executor(worker, native_embed.service_for, str(path))
+    out: list[list[float]] = []
+    for i in range(0, len(texts), 32):  # a client disconnect cancels between slices
+        out += await loop.run_in_executor(worker, svc.embed, texts[i : i + 32])
+    return out
+
+
 async def _generate_embeddings(
     engine, texts: list[str], model_id: str = "", pooling_type: str | None = None
 ) -> list[list[float]]:
     """Generate embeddings using the engine.
 
     Supports:
-    1. ANE path: when YUNSHU_ANE_EMBEDDINGS=1 and ANE is available
+    1. native ANE path: YUNSHU_AUX_PLACEMENT=embedding=ane and a checkpoint the native programs can run
     2. Engine with embed() method (native embedding model, already normalized)
     3. Fallback: use hidden states from the model with L2 normalization
 
@@ -682,37 +713,10 @@ async def _generate_embeddings(
             norm = math.sqrt(sum(x * x for x in v))
             out.append([x / norm for x in v] if norm > 0 else v)
         return out
-    # ── ANE path: offload to Apple Neural Engine via CoreML ──
-    if settings.get_bool("YUNSHU_ANE_EMBEDDINGS"):
-        # the ANE processor is a SINGLETON bound to
-        # YUNSHU_ANE_EMBEDDING_MODEL. Only route a request to it when the caller's
-        # model matches (or none was specified) — otherwise it would serve a
-        # DIFFERENT model's vectors (wrong dimensionality / embedding space) than
-        # the request asked for. Mismatched models fall through to the MLX path.
-        _ane_model = settings.get("YUNSHU_ANE_EMBEDDING_MODEL")
-        _ane_ok = (
-            (not model_id)
-            or model_id == _ane_model
-            or model_id.split("/")[-1].lower() == _ane_model.split("/")[-1].lower()
-        )
-        try:
-            from yunshu_engine.ane_embedding import get_ane_processor
-
-            proc = get_ane_processor() if _ane_ok else None
-            if proc is not None:
-                logger.debug(
-                    "Using ANE for embedding inference (model_id=%s)", model_id
-                )
-                import asyncio
-
-                loop = asyncio.get_running_loop()
-                return await loop.run_in_executor(None, proc.embed, texts)
-        except Exception as exc:
-            logger.warning(
-                "ANE embedding failed, falling back to GPU: %s",
-                exc,
-                exc_info=True,
-            )
+    # ── native ANE placement (YUNSHU_AUX_PLACEMENT=embedding=ane): BERT / XLM-R encoders, Qwen3-Embedding when validated ──
+    native = await _native_embeddings(engine, texts)
+    if native is not None:
+        return native
 
     # ── Engine with embed() method (TextEmbedder.embed normalizes by default) ──
     if hasattr(engine, "embed"):

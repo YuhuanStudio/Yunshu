@@ -33,7 +33,7 @@ name = "bench.bench_ane"
 script = "scripts/bench/bench_ane.py"
 kind = "dropped"
 where = "none"
-why = "ANE micro-benchmark: no product claim (tests of the bench class deleted; the ane_embedding tests stay)"
+why = "ANE micro-benchmark: no product claim (tests of the bench class deleted)"
 
 [[deleted]]
 name = "bench.bench_ane_real"
@@ -421,3 +421,10 @@ script = "scripts/verify/verify_sampling.py"
 kind = "command"
 where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells sampling_seed_determinism"
 why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "realmodel.verify_ane_embeddings"
+script = "scripts/realmodel/verify_ane_embeddings.py"
+kind = "dropped"
+where = "none"
+why = "checked the Core ML embedding path, deleted with it (user decision 2026-10-25: no Core ML / Core AI for the ANE); the native replacement is judged by tests/unit/test_ane_small_models.py and the SPEC-31 window cells"

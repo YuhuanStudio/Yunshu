@@ -298,10 +298,8 @@ _add("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", "int", 1000, "Realtime: conversat
 _add("YUNSHU_DIFFUSION_SCHEDULER", "enum", "", "Image sigma schedule. '' = the pipeline's resolution-shifted flow-matching schedule. 'euler' = Karras-spaced sigmas mapped onto the flow-matching range by SNR, same Euler update. DDIM / DPM++ / ancestral / LMS samplers are not implemented, so those values are refused at startup instead of being accepted and ignored.", "image-video", choices=("", "euler"), default_source="card: unset = the image pipeline's own flow-matching schedule")
 
 # ── embeddings ─────────────────────────────────────────────────────────
-_add("YUNSHU_AUX_PLACEMENT", "str", "", "Where each non-LLM engine runs, as modality=device pairs (modalities: ocr, asr, tts, embedding, rerank, image; devices: gpu, ane, cpu), for example 'ocr=ane,embedding=cpu'. gpu is the shared MLX thread. ane and cpu each get one dedicated worker thread that never queues on the MLX thread, and only an engine with a backend that is not MLX honours them; any other request is logged as aux_placement ... unavailable=<reason> and the engine stays on gpu. Unset: everything on gpu.", "embeddings", stability="experimental", decide="2026-12-13 SPEC-28 step-1 table (rsi/results/s28): keep a placement as a documented option, or delete it, once the served A/B shows the main LLM tok/s it keeps and the aux latency per device", added="2026-12-13", default_source="off: unset = every engine on the shared MLX thread")
+_add("YUNSHU_AUX_PLACEMENT", "str", "", "Where each non-LLM engine runs, as modality=device pairs (modalities: ocr, asr, tts, embedding, rerank, image; devices: gpu, ane, cpu), for example 'ocr=ane,rerank=ane'. gpu is the shared MLX thread. ane and cpu each get one dedicated worker thread that never queues on the MLX thread, and only an engine with a backend that is not MLX honours them: rerank=ane and embedding=ane run bge-reranker, Qwen3-Reranker, BERT / XLM-R encoders and Qwen3-Embedding on the native Neural Engine programs (fp16, lossy; no Core ML), ocr=ane / ocr=cpu run Apple Vision instead of the GLM-OCR checkpoint (plain text only). Any other request is logged as aux_placement ... unavailable=<reason> and the engine stays on gpu. Unset: everything on gpu.", "embeddings", default_source="off: unset = every engine on the shared MLX thread; the ane and cpu backends are lossy options measured in rsi/results/s31 (never a default)")
 _add("YUNSHU_AUX_SLICE_MS", "float", 40.0, "Fairness between aux calls and the main LLM on the one MLX thread: an embedding batch or a rerank list is run as separate MLX tasks of about this many milliseconds, a speech synthesis as one task per audio chunk and a text-to-image call as one task per denoise step (and the text encoder and VAE decode), queued one at a time, so at most one slice runs between two decode rounds. 0 = one task per call (a 300 ms embedding batch then holds decode for 300 ms). Outputs do not change.", "embeddings", minimum=0.0, default_source="measured: SPEC-28 step-1 table, embedding beside Qwen4 decode kept 8% -> 50%, worst decode gap 283 -> 44 ms, outputs identical")
-_add("YUNSHU_ANE_EMBEDDINGS", "bool", False, "Compute embeddings on the Apple Neural Engine via CoreML when available.", "embeddings", default_source="off: off by default")
-_add("YUNSHU_ANE_EMBEDDING_MODEL", "str", "intfloat/e5-small-v2", "Embedding model used on the ANE path.", "embeddings")
 
 # ── MCP ────────────────────────────────────────────────────────────────
 _add("YUNSHU_MCP_CONFIG", "path", None, "MCP client config file (JSON, with a `mcpServers` or `servers` key) listing tool servers.", "mcp", default_source="off: unset = no MCP servers")
@@ -462,9 +460,7 @@ _LIVE = frozenset(
         "YUNSHU_REALTIME_VAD_MODEL",
         "YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES",
         "YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS",
-        "YUNSHU_ANE_EMBEDDINGS",
         "YUNSHU_AUX_SLICE_MS",
-        "YUNSHU_ANE_EMBEDDING_MODEL",
         "YUNSHU_WEB_SEARCH_PROVIDER",
         "YUNSHU_SEARXNG_URL",
         "YUNSHU_BRAVE_API_KEY",

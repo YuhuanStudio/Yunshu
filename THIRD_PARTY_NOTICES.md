@@ -227,6 +227,8 @@ are adapted from [incoai/splash](https://github.com/incoai/splash), commit
 IOSurface MIL ABI from `runtime/ops/AneFfn.cpp`. Modified for Yunshu: standalone
 clang/ctypes runtime, explicit cache, local Metal adapter, constant slice weights
 and fp16 underflow scaling. The upstream files had no per-file copyright header.
+`ane/encoder_program.py` and `ane/qwen3_program.py` are original layer builders that reuse its MIL idioms and the
+`Blob` / surface helpers of `mil.py`.
 The Apache-2.0 license is reproduced in this repository's LICENSE.
 This research runtime is not enabled in serving.
 

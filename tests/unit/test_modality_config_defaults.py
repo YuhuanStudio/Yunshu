@@ -5,7 +5,6 @@ import json
 
 import pytest
 
-from yunshu_engine.ane_embedding import _model_is_mean_pooled
 from yunshu_engine.text_embedder import _pooling_from_spec
 
 
@@ -42,8 +41,6 @@ def test_corrupt_pooling_spec_is_refused_not_served_as_mean(tmp_path):
     p = _spec(tmp_path, "{not json")
     with pytest.raises(ValueError, match="unreadable"):
         _pooling_from_spec(str(p))
-    with pytest.raises(ValueError, match="unreadable"):
-        _model_is_mean_pooled(str(tmp_path))
 
 
 def test_ocr_image_tokens_unknown_without_patch_size(tmp_path, monkeypatch):

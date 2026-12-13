@@ -45,7 +45,7 @@ description: Yunshu 跨 Apple Silicon 世代的驗證計畫，以及 M5 Max 硬�
 | 記憶體頻寬 | `bw_unified_memory.py`、`decode_proxy_step.py`、`decode_step_model.py`、`decode_step_engine.py` | 解碼每一步都要讀取一次完整的模型權重，所以受頻寬限制 |
 | GPU 張量單元（NAX） | `gpu_compute.py`、`tensor_unit_peak.py` | prefill 使用 MLX 中的 NAX 量化矩陣乘法；解碼與驗證使用 NAX 封裝的 4 位元 kernel |
 | GPU 啟動與同步 | `launch_overhead.py` | 啟動成本透過 `async_eval` 藏在 GPU 工作之後 |
-| ANE | `ane_probe.py`、`pick_best_ane.py`、`bg_gpu_concurrency.py`、`session_ane_prefill.sh` | 僅作為嵌入協同處理器（`ane_embedding.py`） |
+| ANE | `ane_probe.py`、`pick_best_ane.py`、`bg_gpu_concurrency.py`、`session_ane_prefill.sh` | 僅作為嵌入與重排協同處理器（`python/yunshu_engine/ane/small_models.py`，原生執行環境） |
 | CPU | `cpu_probe.py` | 把 token 轉回文字（detokenization）、文法與取樣的銜接工作 |
 | 解碼旁的 prefill | `gpu_stream_overlap.py`、`bench_prefill_interleave.py` | 以 prefill 區塊大小作為策略（`ROUND_PREFILL_CHUNK`） |
 

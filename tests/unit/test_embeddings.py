@@ -197,12 +197,13 @@ class TestEmbeddingGeneration:
     async def test_engine_with_embed_method(self):
         """Should use engine.embed() if available."""
         engine = MagicMock(spec=["embed"])
-        expected = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
-        engine.embed.return_value = expected
+        # one vector per text; the call may be sliced (YUNSHU_AUX_SLICE_MS), so the mock answers per input
+        engine.embed.side_effect = lambda texts: [[float(len(t)), 0.5] for t in texts]
 
-        result = await _generate_embeddings(engine, ["hello", "world"])
-        assert result == expected
-        engine.embed.assert_called_once_with(["hello", "world"])
+        result = await _generate_embeddings(engine, ["hello", "worlds"])
+        assert result == [[5.0, 0.5], [6.0, 0.5]]
+        seen = [t for call in engine.embed.call_args_list for t in call.args[0]]
+        assert seen == ["hello", "worlds"]
 
     async def test_engine_without_embed_no_model(self):
         """Should raise RuntimeError if engine has no embed() and no model/tokenizer."""

@@ -446,10 +446,6 @@ tests = ["tests/unit/test_deltanet_inversion.py::test_scalar_g_roundtrip", "test
 note = "the four round-trip bounds of the old script: scalar g (<1e-4, in test_deltanet_inversion); vector g (<1e-4), high beta (<1e-2) and bf16 (<0.02) ported to test_verify_bench_cells.py with the same inputs"
 
 [[keep]]
-legacy = "realmodel.verify_ane_embeddings"
-reason = "KEEP pending the P-058 ANE flag decision (not in the approved DROP list): needs the ANE engagement counter and the HF mean-pooled reference"
-
-[[keep]]
 legacy = "validate.validate_gemma4_spec_decode"
 reason = "cell `gemma4_spec_identity`: restart_case, drafter on then off, same output; engagement log line (needs: Gemma-4 + assistant drafter on M5; trait gemma4_assistant)"
 

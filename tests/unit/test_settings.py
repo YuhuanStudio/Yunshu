@@ -197,7 +197,6 @@ def test_every_setting_is_well_formed():
 # Frozen debt: it may only shrink. Give a setting a default_source and delete it here.
 NO_DEFAULT_SOURCE = frozenset(
     (
-        "YUNSHU_ANE_EMBEDDING_MODEL",
         "YUNSHU_ANE_FFN_MIN_ROWS",
         "YUNSHU_APC_WARM_SHARE",
         "YUNSHU_CACHE_STALE_DAYS",

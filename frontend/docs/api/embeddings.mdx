@@ -184,7 +184,7 @@ Multimodal embedding models are not served by `POST /v1/pooling` (`400`); use `P
 | `pooling_type`, `instruction`, `task`, `messages` | <Support status="extension">extension</Support> |
 | A chat model used as an embedder | <Support status="partial">falls back to mean-pooled hidden states, which are not trained for retrieval; load an embedding checkpoint instead</Support> |
 | `user` | <Support status="unsupported">accepted and ignored</Support> |
-| Embeddings on the Neural Engine | <Support status="partial">opt-in with `YUNSHU_ANE_EMBEDDINGS` for the configured embedding model; see [Configuration](/docs/guides/configuration)</Support> |
+| Embeddings on the Neural Engine | <Support status="partial">opt-in with `YUNSHU_AUX_PLACEMENT=embedding=ane` for BERT / XLM-R embedding checkpoints (native runtime, no Core ML); see [Configuration](/docs/guides/configuration)</Support> |
 
 ## Related
 

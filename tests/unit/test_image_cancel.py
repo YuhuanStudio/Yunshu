@@ -33,6 +33,7 @@ def _engine(monkeypatch, pipeline_name):
             time.sleep(0.01)
         seen["ran_to_completion"] = True
         return b"png"
+        yield  # a generator: the engine runs it one advance per task
 
     monkeypatch.setattr(eng, pipeline_name, pipeline)
     monkeypatch.setattr(eng, "_apply_inline_loras", lambda tags: None)
@@ -41,15 +42,15 @@ def _engine(monkeypatch, pipeline_name):
 
 CALLS = {
     "variation": (
-        "_run_img2img_pipeline",
+        "_img2img_steps",
         lambda eng, ev: eng.generate(image=b"x", cancel_event=ev),
     ),
     "controlnet": (
-        "_run_real_controlnet",
+        "_controlnet_steps",
         lambda eng, ev: eng.generate_controlled_image("p", b"x", cancel_event=ev),
     ),
     "inpaint": (
-        "_run_inpaint_pipeline",
+        "_inpaint_steps",
         lambda eng, ev: eng.inpaint("p", b"x", mask=b"m", cancel_event=ev),
     ),
 }
@@ -93,7 +94,12 @@ def test_already_cancelled_request_starts_cancelled(monkeypatch, name):
 
 
 def test_without_a_cancel_event_the_pipeline_runs_to_the_end(monkeypatch):
-    eng, seen = _engine(monkeypatch, "_run_img2img_pipeline")
-    monkeypatch.setattr(eng, "_run_img2img_pipeline", lambda *a, **kw: b"png")
+    eng, seen = _engine(monkeypatch, "_img2img_steps")
+
+    def steps(*a, **kw):
+        return b"png"
+        yield
+
+    monkeypatch.setattr(eng, "_img2img_steps", steps)
     out = asyncio.run(eng.generate(image=b"x"))
     assert out == [b"png"]

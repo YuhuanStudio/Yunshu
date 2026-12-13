@@ -10,7 +10,6 @@
 1	python/yunshu_cli/model.py	misc	Cannot infer type of lambda
 1	python/yunshu_cli/status.py	assignment	Incompatible types in assignment (expression has type "float", variable has type "int")
 1	python/yunshu_cli/statusline.py	no-any-return	Returning Any from function declared to return "dict[str, Any] | None"
-1	python/yunshu_engine/ane_embedding.py	operator	Unsupported operand types for < ("int" and "complex")
 1	python/yunshu_engine/audio_wav.py	no-any-return	Returning Any from function declared to return "float | None"
 1	python/yunshu_engine/deltanet_inversion.py	arg-type	Argument 1 to "float" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsFloat | SupportsIndex"
 1	python/yunshu_engine/draft_vocab.py	arg-type	Argument 1 to "zip" has incompatible type "tuple[Any, ...] | None"; expected "Iterable[Any]"

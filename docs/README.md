@@ -57,7 +57,7 @@ Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B are the tuned first-tier model
 - [Contributing](../CONTRIBUTING.md) and [security/privacy](../SECURITY.md)
 - [Roadmap and RFC process](ROADMAP.md)
 - [Hardware validation plan](guides/HARDWARE_VALIDATION.md) and [M5 Max notes](guides/M5MAX_HARDWARE.md)
-- [Auxiliary scheduling](guides/AUXILIARY_SCHEDULING.md) and [upstream tracking](guides/UPSTREAM_TRACKING.md)
+- [Auxiliary scheduling](guides/AUXILIARY_SCHEDULING.md), [non-LLM engines beside the main model](guides/AUX_ENGINES.md) and [upstream tracking](guides/UPSTREAM_TRACKING.md)
 - [Serve and develop](guides/SERVE_AND_DEVELOP.md), [agentic coding benchmark](guides/AGENTIC_BENCH.md), [verification evidence](guides/VERIFICATION_EVIDENCE.md)
 - [round driver](guides/ROUND_DRIVER.md), [vendored kernel sync](guides/VENDOR_SYNC.md) and [MLX pin](guides/MLX_PIN.md)
 - [Cross-engine gap table](guides/GAPTABLE.md): how the pinned comparison against other engines is planned and run

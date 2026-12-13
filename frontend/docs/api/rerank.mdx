@@ -204,6 +204,7 @@ curl http://localhost:8000/v1/classify \
 | Multimodal reranking (image query or documents) | <Support status="partial">multimodal cross-encoder models only</Support> |
 | Embedding-model fallback for rerank, score, classify | <Support status="supported">supported</Support> |
 | Trained sequence-classifier heads | <Support status="supported">supported</Support> |
+| Reranking on the Neural Engine | <Support status="extension">opt-in with `YUNSHU_AUX_PLACEMENT=rerank=ane` for bge-reranker (XLM-R) and Qwen3-Reranker checkpoints; native runtime, fp16, lossy against the GPU path</Support> |
 | `dot` and `euclidean` scoring | <Support status="partial">embedding models only</Support> |
 | Cohere or Jina specific fields (`max_chunks_per_doc`, `rank_fields`) | <Support status="unsupported">not supported; unknown fields are ignored</Support> |
 

@@ -49,8 +49,16 @@ class OCREngine(ModalityEngine):
     def __init__(self, model_path: str, shared_vlm: Any = None) -> None:
         """``shared_vlm``: an already-loaded Engine for the same checkpoint (the
         model manager passes one when it serves that checkpoint as a VLM). The OCR
-        engine then reuses it and never loads a second copy of the weights."""
+        engine then reuses it and never loads a second copy of the weights.
+
+        ``YUNSHU_AUX_PLACEMENT=ocr=ane|cpu`` replaces the checkpoint by Apple Vision (a different, lossy-by-design OCR with no
+        task prompts; see ``vision_ocr``); it needs macOS with swiftc and is refused with a typed reason otherwise."""
+        from . import vision_ocr
+
+        if vision_ocr.available():
+            self.supported_devices = ("gpu", "ane", "cpu")
         super().__init__(model_path)
+        self._vision: vision_ocr.VisionOcr | None = None
         self._shared_vlm = shared_vlm
         self._owns_vlm = False
         self._vlm: Any = None
@@ -58,6 +66,8 @@ class OCREngine(ModalityEngine):
 
     @property
     def is_loaded(self) -> bool:
+        if self.placement.device != "gpu":
+            return self._vision is not None
         return self._vlm is not None and self._vlm.is_loaded
 
     @staticmethod
@@ -72,6 +82,14 @@ class OCREngine(ModalityEngine):
     async def _load_async(self) -> None:
         """Load the checkpoint into an ``Engine`` (or reuse the shared one). A failed
         Engine start raises: the manager must not register a dead OCR engine."""
+        if self.placement.device != "gpu":
+            from .vision_ocr import VisionOcr
+
+            self._vision = await asyncio.get_running_loop().run_in_executor(
+                self._executor,
+                lambda: VisionOcr(cpu_only=self.placement.device == "cpu"),
+            )
+            return
         from .engine import Engine
 
         loop = asyncio.get_running_loop()
@@ -91,6 +109,9 @@ class OCREngine(ModalityEngine):
         self._model = vlm._model
 
     async def _release_async(self) -> None:
+        vision, self._vision = self._vision, None
+        if vision is not None:
+            vision.close()
         vlm, self._vlm = self._vlm, None
         if vlm is not None and self._owns_vlm:
             await vlm.stop()
@@ -211,6 +232,8 @@ class OCREngine(ModalityEngine):
         """
         if not self.is_loaded:
             raise RuntimeError("OCR engine not started")
+        if self._vision is not None:
+            return await self._extract_vision(image_path, language, task)
 
         messages = self._build_messages(image_path, task, language)
         assert self._vlm is not None  # is_loaded checked it
@@ -241,6 +264,31 @@ class OCREngine(ModalityEngine):
         if language:
             out["language"] = language
         return out
+
+    async def _extract_vision(
+        self, image_path: str, language: str | None, task: str
+    ) -> dict[str, Any]:
+        if task != "text":
+            raise ValueError(
+                f"Apple Vision OCR only reads plain text, not task {task!r}; use the GPU placement"
+            )
+        vision = self._vision
+        assert vision is not None
+        loop = asyncio.get_running_loop()
+        ms, text = await loop.run_in_executor(
+            self._executor, vision.recognize, image_path, language
+        )
+        return {
+            "text": text,
+            "confidence": None,
+            "language": language,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "image_tokens": 0,
+            "total_tokens": 0,
+            "backend": "apple-vision",
+            "recognize_ms": round(ms, 1),
+        }
 
     def get_stats(self) -> dict:
         return {

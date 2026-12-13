@@ -128,10 +128,9 @@ def test_bad_setting_fails_the_engine_build(monkeypatch):
         _Engine("/x/model")
 
 
-def test_setting_is_registered_experimental_with_a_decision():
+def test_setting_is_a_documented_option_off_by_default():
     s = settings.REGISTRY["YUNSHU_AUX_PLACEMENT"]
-    assert s.stability == "experimental" and s.decide and s.added
-    assert s.default == ""
+    assert s.stability != "experimental" and s.default == "" and s.default_source.startswith("off:")
 
 
 def test_off_thread_call_is_cancellable(monkeypatch):

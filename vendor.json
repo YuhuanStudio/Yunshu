@@ -1629,6 +1629,46 @@
       "tests": [
         "tests/unit/test_hc_prefill.py"
       ]
+    },
+    {
+      "path": "python/yunshu_engine/ane/encoder_program.py",
+      "repo": "https://github.com/incoai/splash",
+      "clone": "/Volumes/P5Plus/yunshu-build/competitors/src/splash-1.4.0",
+      "commit": "1482f6bbc2abf12375332725302019594150b6cb",
+      "license": "Apache-2.0",
+      "kind": "derived",
+      "local_changes": [
+        "Original program builders written against the same MIL idioms and Blob / surface helpers as native/mil.py (Splash AneFfn.cpp); op limits (no concat, no gelu) from public ANE reverse-engineering notes."
+      ],
+      "upstream_paths": [
+        "runtime/ops/AneFfn.cpp",
+        "runtime/ane/Program.mm"
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_ane_encoder_program.py"
+      ]
+    },
+    {
+      "path": "python/yunshu_engine/ane/qwen3_program.py",
+      "repo": "https://github.com/incoai/splash",
+      "clone": "/Volumes/P5Plus/yunshu-build/competitors/src/splash-1.4.0",
+      "commit": "1482f6bbc2abf12375332725302019594150b6cb",
+      "license": "Apache-2.0",
+      "kind": "derived",
+      "local_changes": [
+        "Original program builders written against the same MIL idioms and Blob / surface helpers as native/mil.py (Splash AneFfn.cpp); op limits (no concat, no gelu) from public ANE reverse-engineering notes."
+      ],
+      "upstream_paths": [
+        "runtime/ops/AneFfn.cpp",
+        "runtime/ane/Program.mm"
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_ane_qwen3_program.py"
+      ]
     }
   ],
   "inspired": [

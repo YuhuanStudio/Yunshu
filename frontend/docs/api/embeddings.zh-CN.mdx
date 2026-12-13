@@ -184,7 +184,7 @@ curl http://localhost:8000/v1/pooling \
 | `pooling_type`、`instruction`、`task`、`messages` | <Support status="extension">扩展</Support> |
 | 把聊天模型当 embedder 使用 | <Support status="partial">会退回使用平均池化的隐藏状态，这并非为检索训练；请改为加载 embedding 检查点</Support> |
 | `user` | <Support status="unsupported">接受但忽略</Support> |
-| 在 Neural Engine 上计算 embedding | <Support status="partial">以 `YUNSHU_ANE_EMBEDDINGS` 选择启用，仅适用于配置的 embedding 模型；见[配置](/docs/guides/configuration)</Support> |
+| 在 Neural Engine 上计算 embedding | <Support status="partial">以 `YUNSHU_AUX_PLACEMENT=embedding=ane` 选择启用，适用于 BERT / XLM-R 类 embedding 检查点（原生运行时，不经 Core ML）；见[配置](/docs/guides/configuration)</Support> |
 
 ## 相关页面
 
