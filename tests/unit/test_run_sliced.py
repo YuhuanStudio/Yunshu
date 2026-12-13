@@ -85,3 +85,12 @@ def test_slice_ms_defaults_to_the_setting(monkeypatch):
     e = _Eng()
     out = asyncio.run(run_sliced(e, _fn, list(range(8))))
     assert out == [x * 2 for x in range(8)] and len(e.calls) > 1
+
+
+def test_slice_ms_default_is_40(monkeypatch):
+    from yunshu_engine import settings
+
+    monkeypatch.delenv("YUNSHU_AUX_SLICE_MS", raising=False)
+    assert float(settings.get("YUNSHU_AUX_SLICE_MS")) == 40.0
+    spec = settings.REGISTRY["YUNSHU_AUX_SLICE_MS"] if hasattr(settings, "REGISTRY") else None
+    assert spec is None or spec.stability != "experimental"

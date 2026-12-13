@@ -283,7 +283,9 @@ class TTSEngine(ModalityEngine):
             resolved, _ref_tmp = materialize_ref_audio(gen_kwargs["ref_audio"])
             gen_kwargs["ref_audio"] = resolved
 
-        def _synthesize_sync(cancel_flag) -> bytes:
+        def _synthesize_steps(cancel_flag):
+            """The synthesis as a generator: one yield per audio chunk the model produces (a sentence for Kokoro), so
+            ``run_stepped`` can run a decode round of the main LLM between two chunks. Returns the WAV bytes."""
             if cancel_flag.is_set():  # cancelled while queued: never start the model
                 raise asyncio.CancelledError("speech synthesis cancelled")
             if _seed is not None:
@@ -297,6 +299,7 @@ class TTSEngine(ModalityEngine):
                 if cancel_flag.is_set():
                     raise asyncio.CancelledError("speech synthesis cancelled")
                 audio_chunks.append(np.array(result.audio))
+                yield
             if not audio_chunks:
                 raise RuntimeError("TTS model produced no audio output")
             audio = np.concatenate(audio_chunks, axis=0)
@@ -307,11 +310,35 @@ class TTSEngine(ModalityEngine):
                 audio = _resample_for_speed(audio, speed)
             return audio_to_wav_bytes(audio, int(sample_rate))
 
+        def _synthesize_sync(cancel_flag) -> bytes:
+            gen = _synthesize_steps(cancel_flag)
+            try:
+                while True:
+                    next(gen)
+            except StopIteration as stop:
+                return stop.value
+
+        from . import settings as _settings
+        from .engine_work import run_stepped
+
         t0 = time.monotonic()
         try:
-            result = await self._run_cancellable(
-                lambda flag: lambda: _synthesize_sync(flag), cancel_event
-            )
+            if float(_settings.get("YUNSHU_AUX_SLICE_MS") or 0.0) > 0:
+                # one engine task per chunk: decode rounds of the main LLM run between chunks
+                _flag = threading.Event()
+                try:
+                    result = await run_stepped(
+                        self,
+                        lambda: _synthesize_steps(_flag),
+                        cancel_event=cancel_event,
+                    )
+                except asyncio.CancelledError:
+                    _flag.set()
+                    raise
+            else:
+                result = await self._run_cancellable(
+                    lambda flag: lambda: _synthesize_sync(flag), cancel_event
+                )
         finally:
             if _ref_tmp is not None:
                 with contextlib.suppress(OSError):

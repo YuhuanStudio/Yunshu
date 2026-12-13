@@ -287,4 +287,4 @@ reason = "experimental (SPEC-28): non-LLM engine placement; judged by the SPEC-2
 
 [[allow]]
 name = "YUNSHU_AUX_SLICE_MS"
-reason = "experimental (SPEC-28): embedding/rerank slicing between decode rounds; judged by the SPEC-28 A/B (decode gap, LLM tok/s kept, aux latency) and tests/unit/test_run_sliced.py, no standing cell"
+reason = "default 40 ms (SPEC-31, from the SPEC-28 A/B: decode gap 283 -> 44 ms, LLM kept 8% -> 50%) and tests/unit/test_run_sliced.py, no standing cell"

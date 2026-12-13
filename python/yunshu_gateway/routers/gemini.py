@@ -78,7 +78,15 @@ async def post_model_action(target: str, request: Request):
         if action == "countTokens":
             return await _count_tokens(body, model, request)
         if action in _EMBED_METHODS:
-            return await _embed(action, body, model, request)
+            from ..streaming import run_with_disconnect_guard
+
+            # a client that hangs up stops the remaining embedding slices (run_sliced stops between them)
+            out = await run_with_disconnect_guard(
+                request, _embed(action, body, model, request), poll_interval=0.2
+            )
+            if out is None:
+                return _error(ErrorInfo(499, "Client disconnected"))
+            return out
         stream = action == "streamGenerateContent"
         chat_body, opts = to_chat_body(body, model, stream=True)
         if opts.candidate_count != 1:

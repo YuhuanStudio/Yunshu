@@ -80,6 +80,15 @@ from .diffusion_features import (
 )
 
 
+def _drain_steps(gen):
+    """Run a step generator to its end in the calling thread and return its value."""
+    try:
+        while True:
+            next(gen)
+    except StopIteration as stop:
+        return stop.value
+
+
 def _seed_or_random(seed: int | None) -> int:
     """The caller's seed (0 included), else a fresh random one: an unseeded request must not return the same image
     every time (the gateway routes pass their own; direct callers such as the MCP tool did not)."""
@@ -419,25 +428,31 @@ class ImageGenEngine(ModalityEngine):
         # for this request, strip the tags, generate, unload. The remaining clean
         # prompt still gets (word:weight) emphasis inside _encode_prompt.
         _clean_prompt, _lora_tags = _parse_lora_tags(prompt)
-        _pipeline = self._run_pipeline
 
-        def _generate_sync() -> bytes:
+        def _generate_steps():
             _applied = self._apply_inline_loras(_lora_tags)
             try:
-                return _pipeline(
-                    prompt=_clean_prompt,
-                    width=width,
-                    height=height,
-                    num_steps=num_inference_steps,
-                    seed=_seed_or_random(seed),
+                return (
+                    yield from self._pipeline_steps(
+                        prompt=_clean_prompt,
+                        width=width,
+                        height=height,
+                        num_steps=num_inference_steps,
+                        seed=_seed_or_random(seed),
+                    )
                 )
             finally:
                 if _applied:
                     self.unload_diffusion_lora()
 
+        from .engine_work import run_stepped
+
         try:
             loop = asyncio.get_running_loop()
-            png_bytes = await loop.run_in_executor(self._executor, _generate_sync)
+            # one engine task per denoise step (YUNSHU_AUX_SLICE_MS > 0): a decode round of the main LLM runs between steps
+            png_bytes = await run_stepped(
+                self, _generate_steps, cancel_event=kwargs.get("cancel_event")
+            )
         except MemoryError as e:
             # Clean up GPU memory before re-raising
             gc.collect()
@@ -502,6 +517,7 @@ class ImageGenEngine(ModalityEngine):
             num_inference_steps=num_inference_steps,
             guidance_scale=guidance_scale,
             seed=seed,
+            cancel_event=kwargs.get("cancel_event"),
         )
         return [png]
 
@@ -985,14 +1001,25 @@ class ImageGenEngine(ModalityEngine):
         mx.eval(image)
         return self._to_png(image)
 
-    def _denoise(self, latents, sigmas, cap_feats, num_steps: int, **kw):
-        """Run a row from its start step to the last and return the latents: the loop over `_step`."""
+    def _denoise_steps(self, latents, sigmas, cap_feats, num_steps: int, **kw):
+        """The loop over `_step` as a generator: one yield per Euler step, the final latents are its return value."""
         row = self._init_row(latents, sigmas, cap_feats, num_steps, **kw)
         while not row.done:
             self._step(row)
+            yield
         return row.latents
 
-    def _run_pipeline(
+    def _denoise(self, latents, sigmas, cap_feats, num_steps: int, **kw):
+        """Run a row from its start step to the last and return the latents: the loop over `_step`."""
+        return _drain_steps(
+            self._denoise_steps(latents, sigmas, cap_feats, num_steps, **kw)
+        )
+
+    def _run_pipeline(self, *args, **kwargs) -> bytes:
+        """Run the full diffusion pipeline synchronously (all steps in one task)."""
+        return _drain_steps(self._pipeline_steps(*args, **kwargs))
+
+    def _pipeline_steps(
         self,
         prompt,
         width,
@@ -1003,8 +1030,9 @@ class ImageGenEngine(ModalityEngine):
         control_context=None,
         control_scale=1.0,
         cancel_flag=None,
-    ) -> bytes:
-        """Run the full diffusion pipeline synchronously."""
+    ):
+        """The full text-to-image pipeline as a generator: a yield after the text encoder, after every denoise step and
+        before the VAE decode, so `run_stepped` can run a decode round of the main LLM between them. Returns PNG bytes."""
         # 1+2. Tokenize + text-encode (with (word:weight) emphasis support)
         cap_feats = self._encode_prompt(prompt)
 
@@ -1019,8 +1047,10 @@ class ImageGenEngine(ModalityEngine):
         # 4. Compute sigma schedule
         sigmas = self._resolve_sigmas(num_steps, width, height)
 
+        yield  # the text encoder is its own slice
+
         # 5. Denoising loop
-        latents = self._denoise(
+        latents = yield from self._denoise_steps(
             latents,
             sigmas,
             cap_feats,
@@ -1031,6 +1061,7 @@ class ImageGenEngine(ModalityEngine):
             control_scale=control_scale,
         )
 
+        yield  # the VAE decode is its own slice
         # 6+7. VAE decode (auto-tile for large images to reduce peak memory) and PNG
         return self._finish(latents, width, height)
 

@@ -17,11 +17,12 @@ def _engine(seen):
     eng._running = True
     eng._executor = ThreadPoolExecutor(max_workers=1)
 
-    def run_pipeline(**kw):
+    def pipeline_steps(**kw):
         seen.append(kw["seed"])
+        yield
         return b"png"
 
-    eng._run_pipeline = run_pipeline
+    eng._pipeline_steps = pipeline_steps
     eng._apply_inline_loras = lambda tags: False
     return eng
 

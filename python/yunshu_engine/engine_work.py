@@ -33,7 +33,13 @@ async def run_unowned(fn, *args):
 
 
 async def run_sliced(
-    engine, fn, items, *, workspace: int = 0, slice_ms: float | None = None
+    engine,
+    fn,
+    items,
+    *,
+    workspace: int = 0,
+    slice_ms: float | None = None,
+    cancel_event=None,
 ):
     """``fn(list_of_items) -> list`` over ``items`` as several short MLX tasks instead of one long one.
 
@@ -43,7 +49,9 @@ async def run_sliced(
     one item; later slices hold as many items as the measured per-item time fits in ``slice_ms``
     (``YUNSHU_AUX_SLICE_MS``; 0 / unset = one task, the previous behaviour). Results are concatenated in order and
     each item is computed exactly as before, so the output does not change. A cancelled caller stops between
-    slices (the remaining ones are never queued)."""
+    slices (the remaining ones are never queued); so does a set ``cancel_event`` (a client disconnect), which raises
+    ``asyncio.CancelledError``."""
+    import asyncio
     import time
 
     if slice_ms is None:
@@ -56,6 +64,8 @@ async def run_sliced(
     out: list = []
     i, k = 0, 1
     while i < len(items):
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError("aux call cancelled between slices")
         chunk = items[i : i + k]
         t0 = time.monotonic()
         out.extend(await run_engine_work(engine, fn, chunk, workspace=workspace))
@@ -63,3 +73,62 @@ async def run_sliced(
         k = max(1, int((slice_ms / 1000.0) / per_item)) if per_item > 0 else len(items)
         i += len(chunk)
     return out
+
+
+def _drain(gen):
+    try:
+        while True:
+            next(gen)
+    except StopIteration as stop:
+        return stop.value
+
+
+def _advance(gen):
+    try:
+        next(gen)
+    except StopIteration as stop:
+        return True, stop.value
+    return False, None
+
+
+async def run_stepped(
+    engine,
+    make_gen,
+    *,
+    workspace: int = 0,
+    slice_ms: float | None = None,
+    cancel_event=None,
+):
+    """Drive a generator whose yields are the places its work may pause (a diffusion step, a TTS chunk) as one engine
+    task per advance, so a decode round of the main LLM runs between two of them (at most one aux step between rounds).
+
+    ``make_gen()`` returns the generator; it is built and advanced on the MLX thread, and its return value is the
+    result. The work is exactly what one task would have done, so the output does not change. ``slice_ms`` <= 0
+    (``YUNSHU_AUX_SLICE_MS`` unset or 0) runs it to the end in one task, the previous behaviour. A cancelled caller or a
+    set ``cancel_event`` stops before the next step and closes the generator on the MLX thread (its ``finally`` blocks
+    run there)."""
+    import asyncio
+    import contextlib
+
+    if slice_ms is None:
+        from . import settings
+
+        slice_ms = float(settings.get("YUNSHU_AUX_SLICE_MS") or 0.0)
+    if slice_ms <= 0:
+        return await run_engine_work(
+            engine, lambda: _drain(make_gen()), workspace=workspace
+        )
+    gen = await run_engine_work(engine, make_gen)
+    try:
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                raise asyncio.CancelledError("aux call cancelled between steps")
+            done, value = await run_engine_work(
+                engine, _advance, gen, workspace=workspace
+            )
+            if done:
+                return value
+    except BaseException:
+        with contextlib.suppress(BaseException):
+            await asyncio.shield(run_engine_work(engine, gen.close))
+        raise
