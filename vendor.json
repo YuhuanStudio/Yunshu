@@ -1669,6 +1669,69 @@
       "tests": [
         "tests/unit/test_ane_qwen3_program.py"
       ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/asr_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "upstream_paths": [
+        "mlx_audio/stt/models/qwen3_asr/qwen3_asr.py"
+      ],
+      "commit": "v0.6.8",
+      "license": "MIT",
+      "local_changes": [
+        "Qwen3ASRModel._generate_one (single-input, batch_size 1, non-streaming form) plus _generate_single_chunk and stream_generate rewritten as one generator: the same encoder, generate_step, sampler and text assembly, with a yield after the audio encoder, after the input embeddings and every slice of decoded tokens, so run_stepped can hand the MLX thread to the main LLM between steps",
+        "batched chunks (batch_size > 1), streaming and verbose progress bars are not reproduced; the engine keeps model.generate for them",
+        "prompt_tokens comes from the built prompt's length instead of re-running _preprocess_audio on the first token"
+      ],
+      "why": "SPEC-34: the whole transcription is one MLX task (decode stall 143-332 ms beside Qwen4); per-step tasks let decode rounds run between steps",
+      "status": "rewritten",
+      "status_reason": "derived: one generator reproduces the upstream call path; review upstream changes to those three methods by dry-run only",
+      "tests": [
+        "tests/unit/test_asr_steps.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/tts_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "upstream_paths": [
+        "mlx_audio/tts/models/qwen3_tts/qwen3_tts.py"
+      ],
+      "commit": "v0.6.8",
+      "license": "MIT",
+      "local_changes": [
+        "Model._generate_with_instruct (non-streaming path, VoiceDesign / CustomVoice routing of generate, generate_voice_design, generate_custom_voice) rewritten as a generator that yields every slice of talker frames and before the one-shot vocoder decode; the loop, sampler calls and decode are unchanged",
+        "streaming, reference-audio (ICL) and base-model paths are not reproduced; the engine keeps model.generate for them"
+      ],
+      "why": "SPEC-34: Qwen3-TTS synthesis is one MLX task of 1.4-2.2 s; stream=True splits it but its vocoder differs (int16 diff up to 170), so the exact loop is carried instead",
+      "status": "rewritten",
+      "status_reason": "derived: one generator reproduces the upstream call path; review upstream changes to those methods by dry-run only",
+      "tests": [
+        "tests/unit/test_run_stepped.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/vision_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/models/glm_ocr/vision.py"
+      ],
+      "commit": "installed 0.6.x",
+      "license": "MIT",
+      "local_changes": [
+        "GLM-OCR VisionModel.__call__ rewritten as a generator that evaluates after each transformer block and yields every slice; patch_embed, rotary embedding, cu_seqlens, blocks, post_layernorm, downsample and merger are the upstream calls, in the same order"
+      ],
+      "why": "SPEC-34: the 1080p vision tower is one 456 ms MLX task (the OCR decode gap); per-slice tasks let decode rounds run between blocks",
+      "status": "rewritten",
+      "status_reason": "derived: reproduces one forward; review upstream changes to glm_ocr/vision.py by dry-run only",
+      "tests": [
+        "tests/unit/test_vision_steps.py"
+      ]
     }
   ],
   "inspired": [

@@ -158,3 +158,78 @@ def test_every_image_pipeline_is_a_step_generator(name):
             .replace("_inpaint_pipeline", "_run_inpaint_pipeline"),
         )
     )
+
+
+def _qwen3_tts_model(kind="voice_design"):
+    """A model whose class lives under ``mlx_audio.tts.models.qwen3_tts`` with the attributes the step generator needs."""
+    import types
+
+    class Model:
+        sample_rate = 16000
+        config = types.SimpleNamespace(tts_model_type=kind)
+        talker = speech_tokenizer = object()
+
+        def _prepare_generation_inputs(self): ...
+        def _sample_token(self): ...
+        def _resolve_generation_options(self): ...
+
+        def generate(self, text, instruct=None, verbose=False):
+            yield types.SimpleNamespace(audio=np.full(100, 0.1))
+
+    Model.__module__ = "mlx_audio.tts.models.qwen3_tts.qwen3_tts"
+    return Model()
+
+
+def test_qwen3_tts_steps_supported_only_for_the_reproduced_paths():
+    from yunshu_engine import tts_steps
+
+    vd = _qwen3_tts_model()
+    assert tts_steps.supported(vd, {"text": "a", "instruct": "calm", "verbose": False})
+    assert not tts_steps.supported(vd, {"text": "a", "verbose": False})  # no instruct
+    assert not tts_steps.supported(vd, {"text": "a", "instruct": "x", "ref_audio": "r"})
+    assert not tts_steps.supported(vd, {"text": "a", "instruct": "x", "speed": 1.2})
+    # what the speech route passes: None-valued options and keys upstream swallows do not disqualify a call
+    assert tts_steps.supported(
+        vd,
+        {
+            "text": "a",
+            "instruct": "x",
+            "top_k": None,
+            "ref_audio": None,
+            "ref_text": None,
+            "language": None,
+            "seed": 3,
+        },
+    )
+    assert not tts_steps.supported(_qwen3_tts_model("base"), {"text": "a"})
+    assert not tts_steps.supported(object(), {"text": "a", "instruct": "x"})
+
+
+def test_qwen3_tts_sliced_routes_to_the_step_generator(monkeypatch):
+    import types
+
+    from yunshu_engine import tts_steps
+    from yunshu_engine.tts_engine import TTSEngine
+
+    used = []
+
+    def fake(model, *, slice_s, **kw):
+        used.append(slice_s)
+        yield None
+        yield None
+        yield types.SimpleNamespace(audio=np.full(100, 0.1))
+
+    monkeypatch.setattr(tts_steps, "qwen3_tts_steps", fake)
+
+    def run(slice_ms):
+        monkeypatch.setenv("YUNSHU_AUX_SLICE_MS", str(slice_ms))
+        eng = TTSEngine("qwen3-tts-test")
+        eng._model = _qwen3_tts_model()
+        eng.run_on_mlx = _Eng().run_on_mlx if slice_ms else None
+        return asyncio.run(eng.synthesize("hello", instruct="calm"))
+
+    sliced, plain = run(40), run(0)
+    assert used == [0.04]  # only the sliced call used the generator
+    assert (
+        sliced == plain
+    )  # same samples either way (the fake and generate yield the same audio)

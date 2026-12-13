@@ -363,12 +363,19 @@ class MediaArm(Arm):
         self.cell = cell
 
     def setup(self):
+        """Warm call, then three timed calls with no victim (the latency alone) and the call's fidelity fields
+        (cer / wer / bytes) from the last one."""
         if self.cell.warm:
             self.cell.warm()
-        return {}
+        lat, q = [], {}
+        for _ in range(3):
+            t0 = time.monotonic()
+            q = self.cell.call() or {}
+            lat.append(time.monotonic() - t0)
+        return {"alone_p50_s": round(float(np.median(lat)), 4), "fidelity": q}
 
     def call(self):
-        self.cell.call()
+        self.last = self.cell.call()
 
 
 # ── powermetrics ──────────────────────────────────────────────────────────────
@@ -621,6 +628,10 @@ def build_arms(spec: str, prod, cache: Path, work: Path) -> list[Arm]:
             "tts2": "tts:gpu:Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
             "image": "image:gpu:Z-Image-Turbo-MLX-4bit",
             "ocr": "ocr:gpu:GLM-OCR-bf16",
+            "asr_whisper": "asr:gpu:whisper-small-mlx",
+            "asr_qwen3": "asr:gpu:Qwen3-ASR-1.7B-bf16",
+            "voice": "turn:voice(asr+tts):gpu",
+            "doc": "turn:doc(ocr+embed):gpu",
         }
         cells = sc.gpu_cells(prod, work, {names[key]})
         return [MediaArm(c) for c in cells]
@@ -641,6 +652,13 @@ def main(argv: list[str] | None = None) -> int:
         "--set", action="append", default=[], help="KEY=VALUE for the private server"
     )
     ap.add_argument("--port", type=int, default=18992)
+    ap.add_argument(
+        "--after",
+        action="append",
+        default=[],
+        help="a command run against the same server after the cells ({url} {work} {out} are substituted); "
+        "a nonzero exit counts as a failure",
+    )
     ap.add_argument("--ready-s", type=float, default=600)
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args(argv)
@@ -763,6 +781,15 @@ def main(argv: list[str] | None = None) -> int:
                         return 2
                     first = False
                 arm.close()
+        for cmd in a.after:
+            argv_after = [
+                x.format(url=url, work=str(work), out=str(out)) for x in cmd.split()
+            ]
+            emit({"step": "after", "cmd": argv_after[:3]})
+            rc = subprocess.run(argv_after, check=False, timeout=1500).returncode
+            if rc:
+                emit({"step": "after", "ok": False, "rc": rc})
+                failed += 1
         emit({"complete": True, "failed": failed})
         return 1 if failed else 0
     finally:

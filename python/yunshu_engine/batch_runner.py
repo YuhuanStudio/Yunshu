@@ -568,8 +568,12 @@ class BatchRunner(SliceHost):
         audio: list | None = None,
         videos: list | None = None,
         video_metadata: list | None = None,
+        staged: tuple | None = None,
     ):
         """Preprocess + encode images / audio / videos for one prompt on the MLX thread.
+
+        ``staged``: ``(raw, image_features)`` from ``vision_feature_steps`` (the same preprocessing and vision tower,
+        run as several engine tasks): the tower is not run again.
 
         ``audio`` is the preloaded waveform list from ``Engine._audio_arg``;
         the processor turns it into ``input_features`` (and masks), which ride
@@ -596,15 +600,23 @@ class BatchRunner(SliceHost):
             if image_paths
             else None
         )
-        raw = prepare_inputs(
-            self.processor,
-            images=image_paths or None,
-            audio=audio or None,
-            videos=videos or None,
-            **({"video_metadata": video_metadata} if videos and video_metadata else {}),
-            prompts=prompt,
-            image_token_index=image_token_index,
-            add_special_tokens=True,
+        raw = (
+            staged[0]
+            if staged is not None
+            else prepare_inputs(
+                self.processor,
+                images=image_paths or None,
+                audio=audio or None,
+                videos=videos or None,
+                **(
+                    {"video_metadata": video_metadata}
+                    if videos and video_metadata
+                    else {}
+                ),
+                prompts=prompt,
+                image_token_index=image_token_index,
+                add_special_tokens=True,
+            )
         )
         input_ids = raw["input_ids"]
         pixel_values = raw.get("pixel_values")
@@ -618,7 +630,11 @@ class BatchRunner(SliceHost):
             # its rows carry their own positions / deltas.
             clear_rope_state(self.model)
         embed = self.model.get_input_embeddings(
-            input_ids, pixel_values, mask=raw.get("attention_mask"), **data
+            input_ids,
+            pixel_values,
+            mask=raw.get("attention_mask"),
+            **data,
+            **({"cached_image_features": staged[1]} if staged is not None else {}),
         )
         kwargs = {**data, **{k: v for k, v in embed.to_dict().items() if v is not None}}
         salt = None
@@ -657,6 +673,28 @@ class BatchRunner(SliceHost):
                 processor=self.processor,
             )
         return input_ids[0], kwargs, salt
+
+    def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
+        """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
+        ``(raw, image_features)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``."""
+        from mlx_vlm.utils import prepare_inputs
+
+        from .vision_steps import glm_ocr_vision_steps
+
+        raw = prepare_inputs(
+            self.processor,
+            images=image_paths,
+            prompts=prompt,
+            image_token_index=getattr(self.model.config, "image_token_index", None),
+            add_special_tokens=True,
+        )
+        yield
+        vt = self.model.vision_tower
+        pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
+        features = yield from glm_ocr_vision_steps(
+            vt, pixel_values, raw["image_grid_thw"], slice_s=slice_s
+        )
+        return raw, features
 
     # ── Scheduling ──────────────────────────────────────────────────────
     #

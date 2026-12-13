@@ -283,6 +283,10 @@ class TTSEngine(ModalityEngine):
             resolved, _ref_tmp = materialize_ref_audio(gen_kwargs["ref_audio"])
             gen_kwargs["ref_audio"] = resolved
 
+        from . import settings as _settings
+
+        _sliced = float(_settings.get("YUNSHU_AUX_SLICE_MS") or 0.0) > 0
+
         def _synthesize_steps(cancel_flag):
             """The synthesis as a generator: one yield per audio chunk the model produces (a sentence for Kokoro), so
             ``run_stepped`` can run a decode round of the main LLM between two chunks. Returns the WAV bytes."""
@@ -292,13 +296,24 @@ class TTSEngine(ModalityEngine):
                 import mlx.core as _mx
 
                 _mx.random.seed(int(_seed))
-            results = model.generate(**gen_kwargs)
+            from . import tts_steps
+
+            if _sliced and tts_steps.supported(model, gen_kwargs):
+                # Qwen3-TTS: the talker loop yields every slice of codec frames, the vocoder decode is a step of its own
+                results = tts_steps.qwen3_tts_steps(
+                    model,
+                    slice_s=float(_settings.get("YUNSHU_AUX_SLICE_MS")) / 1000.0,
+                    **gen_kwargs,
+                )
+            else:
+                results = model.generate(**gen_kwargs)
             sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
             audio_chunks = []
             for result in results:
                 if cancel_flag.is_set():
                     raise asyncio.CancelledError("speech synthesis cancelled")
-                audio_chunks.append(np.array(result.audio))
+                if result is not None:
+                    audio_chunks.append(np.array(result.audio))
                 yield
             if not audio_chunks:
                 raise RuntimeError("TTS model produced no audio output")
@@ -318,12 +333,11 @@ class TTSEngine(ModalityEngine):
             except StopIteration as stop:
                 return stop.value
 
-        from . import settings as _settings
         from .engine_work import run_stepped
 
         t0 = time.monotonic()
         try:
-            if float(_settings.get("YUNSHU_AUX_SLICE_MS") or 0.0) > 0:
+            if _sliced:
                 # one engine task per chunk: decode rounds of the main LLM run between chunks
                 _flag = threading.Event()
                 try:

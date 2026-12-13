@@ -234,7 +234,9 @@ class ASREngine(ModalityEngine):
 
         model = self._model
 
-        def _transcribe_sync(cancel_flag) -> dict:
+        def _transcribe_steps(cancel_flag, slice_s: float = 0.0):
+            """The transcription as a generator: each yield is a place the MLX thread may be handed back (after the
+            audio encoder, after the embeddings, every ``slice_s`` of decoded tokens). Returns the result dict."""
             if cancel_flag.is_set():  # cancelled while queued: never start the model
                 raise asyncio.CancelledError("transcription cancelled")
             gen_kwargs = dict(kwargs)
@@ -259,7 +261,17 @@ class ASREngine(ModalityEngine):
             if _granularities and "word" in _granularities:
                 gen_kwargs.setdefault("word_timestamps", True)
             try:
-                result = model.generate(audio_path, **gen_kwargs)
+                from . import asr_steps
+
+                if slice_s > 0 and asr_steps.supported(model, audio_path, gen_kwargs):
+                    result = yield from asr_steps.qwen3_asr_steps(
+                        asr_steps.inner(model),
+                        audio_path,
+                        slice_s=slice_s,
+                        **asr_steps.step_kwargs(gen_kwargs),
+                    )
+                else:
+                    result = model.generate(audio_path, **gen_kwargs)
             except ValueError:
                 # mlx-audio raises on a clip that decodes to zero samples (e.g. an empty
                 # mp3/flac): that is an empty transcription, any other ValueError is real.
@@ -407,10 +419,39 @@ class ASREngine(ModalityEngine):
                 "duration": 0.0,
             }
 
+        def _transcribe_sync(cancel_flag) -> dict:
+            gen = _transcribe_steps(cancel_flag)
+            try:
+                while True:
+                    next(gen)
+            except StopIteration as stop:
+                return stop.value
+
+        from . import settings as _settings
+        from .engine_work import run_stepped
+
         t0 = time.monotonic()
-        result = await self._run_cancellable(
-            lambda flag: lambda: _transcribe_sync(flag), cancel_event
-        )
+        slice_ms = float(_settings.get("YUNSHU_AUX_SLICE_MS") or 0.0)
+        from . import asr_steps
+
+        # only a model whose call path is reproduced step by step (Qwen3-ASR) runs as several tasks; every other
+        # model (Whisper: its seek loop carries decoder state between windows) stays one cancellable task
+        if slice_ms > 0 and asr_steps.supported(model, audio_path, {}):
+            # one engine task per step: decode rounds of the main LLM run between two of them
+            _flag = threading.Event()
+            try:
+                result = await run_stepped(
+                    self,
+                    lambda: _transcribe_steps(_flag, slice_ms / 1000.0),
+                    cancel_event=cancel_event,
+                )
+            except asyncio.CancelledError:
+                _flag.set()
+                raise
+        else:
+            result = await self._run_cancellable(
+                lambda flag: lambda: _transcribe_sync(flag), cancel_event
+            )
         elapsed = time.monotonic() - t0
         with self._stats_lock:
             self._transcribe_count += 1

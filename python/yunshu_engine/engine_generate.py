@@ -159,6 +159,7 @@ class GenerateMixin:
     _count_prefix_cache: Callable[..., Any]
     _maybe_rehearse: Callable[..., Any]
     _runner_events: Callable[..., Any]
+    _stage_vision: Callable[..., Any]
 
     async def generate(
         self,
@@ -465,6 +466,21 @@ class GenerateMixin:
         from .request_tracker import current_request_info
 
         _latency_info = current_request_info.get()
+        _staged = None
+        if image_paths and _raw_text is None:
+            try:
+                _staged = await self._stage_vision(
+                    messages,
+                    image_paths,
+                    audio_paths,
+                    enable_thinking,
+                    tpl_extra,
+                    videos,
+                    cancel_event,
+                )
+            except BaseException:
+                self._release_request_temp_files(_req_temp_files, _temp_token)
+                raise
 
         def _prepare():
             _marks = getattr(_latency_info, "latency_marks", {})
@@ -477,6 +493,7 @@ class GenerateMixin:
                 tpl_extra,
                 raw_text=_raw_text,
                 videos=videos,
+                staged=_staged,
             )
             self._settle_rehearsal(ids)
             _marks["template_end"] = time.perf_counter()

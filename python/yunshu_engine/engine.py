@@ -2325,6 +2325,51 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 "cannot be prepared (see load-time logs)"
             )
 
+    async def _stage_vision(
+        self,
+        messages,
+        image_paths,
+        audio_paths,
+        enable_thinking,
+        template_extra,
+        videos,
+        cancel_event,
+    ):
+        """Run the vision tower of an image-only request as one engine task per slice (``vision_steps``), so the
+        other engines' decode rounds run between them; None when the model's tower is not one the slicer
+        reproduces, the call carries other media, or ``YUNSHU_AUX_SLICE_MS`` is 0."""
+        from . import settings, vision_steps
+        from .engine_work import run_stepped
+
+        slice_ms = float(settings.get("YUNSHU_AUX_SLICE_MS") or 0.0)
+        runner = self._batch_runner
+        if (
+            slice_ms <= 0
+            or runner is None
+            or not image_paths
+            or audio_paths
+            or videos
+            or not vision_steps.supported(self._model)
+        ):
+            return None
+        loop = asyncio.get_running_loop()
+        prompt = await loop.run_in_executor(
+            self._executor,
+            lambda: self._apply_vlm_template_with_cache(
+                messages,
+                enable_thinking=enable_thinking,
+                num_audios=0,
+                max_images=len(image_paths),
+                template_extra=template_extra,
+                frame_counts=None,
+            ),
+        )
+        return await run_stepped(
+            self,
+            lambda: runner.vision_feature_steps(prompt, image_paths, slice_ms / 1000.0),
+            cancel_event=cancel_event,
+        )
+
     def _runner_input(
         self,
         messages: list[dict],
@@ -2334,9 +2379,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         template_extra: dict | None,
         raw_text: str | None = None,
         videos: list | None = None,
+        staged: tuple | None = None,
     ):
         """Template + tokenize (and encode media) for one request on the MLX
-        thread. Returns ``(token_ids, prompt_kwargs, apc_semantic_hash)``."""
+        thread. Returns ``(token_ids, prompt_kwargs, apc_semantic_hash)``. ``staged``: the vision tower's result
+        from ``_stage_vision`` (already run as several tasks)."""
         if raw_text is not None:
             # Raw completion: tokenize the string exactly as the text engines do.
             from .text_utils import encode_raw_prompt
@@ -2360,6 +2407,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 audio=self._audio_arg(audio_paths) if audio_paths else None,
                 videos=[v.frames for v in whole] if whole else None,
                 video_metadata=[v.metadata for v in whole] if whole else None,
+                staged=staged,
             )
             return self._non_empty_ids(cast(list[int], ids.tolist())), pkw, salt
         ids = self._tokenize_with_cache(
