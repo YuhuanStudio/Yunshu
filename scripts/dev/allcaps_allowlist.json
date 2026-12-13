@@ -715,5 +715,12 @@
   "yunshu_engine/stall_reporter.py:TICK_S": "stall reporter sampling period (observability, not an engine tunable)",
   "yunshu_engine/stall_reporter.py:STALL_S": "stall reporter threshold for logging a stuck MLX thread (observability)",
   "yunshu_engine/stall_reporter.py:THREAD_PREFIX": "name prefix of the MLX executor threads the stall reporter watches (observability)",
-  "yunshu_engine/stall_reporter.py:DEPTH": "stack depth compared between samples by the stall reporter (observability)"
+  "yunshu_engine/stall_reporter.py:DEPTH": "stack depth compared between samples by the stall reporter (observability)",
+  "yunshu_engine/apc_manager.py:FORK_MAX_POINTS": "structural cap on interior fork checkpoints per prompt (SPEC-25, memory-bounded by the state budget below it); not a user tunable",
+  "yunshu_engine/apc_manager.py:FORK_MIN_SPACING": "minimum token spacing of interior fork checkpoints (SPEC-25); a layout rule, not a user tunable",
+  "yunshu_engine/arch/qwen4/kernels/qsa_zen_select.py:DEFAULT_SCORE_BUDGET_MB": "scratch budget of the bins-only indexer score pass (SPEC-20); kernel layout, not a user tunable",
+  "yunshu_engine/arch/qwen4/kernels/qsa_zen_select.py:ZEN_MAX_CAND": "candidate buffer size of the refine pass (SPEC-20), fixed by the kernel's threadgroup layout",
+  "yunshu_engine/aux_executor.py:REASON_BAD_DEVICE": "reason-code string (SPEC-28), not a tuning constant",
+  "yunshu_engine/aux_executor.py:REASON_BAD_MODALITY": "reason-code string (SPEC-28), not a tuning constant",
+  "yunshu_engine/aux_executor.py:REASON_UNSUPPORTED": "reason-code string (SPEC-28), not a tuning constant"
 }
