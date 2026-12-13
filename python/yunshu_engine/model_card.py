@@ -739,6 +739,9 @@ def _audio(kind: str, model_path: Path, config: dict) -> dict | None:
         out: dict[str, Any] = {"task": "transcription"}
         if isinstance(langs, list):
             out["languages"] = langs
+        from .stt_steps import card_extras
+
+        out.update(card_extras(config))
         if config.get("model_type") == "whisper":
             n_vocab = int(config.get("n_vocab", 0))
             out["multilingual"] = n_vocab >= 51865

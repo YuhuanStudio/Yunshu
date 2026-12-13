@@ -1,0 +1,269 @@
+# Upstream (derived): Blaizzy/mlx-audio (MIT) mlx_audio/stt/models/cohere_asr_v2/cohere_asr_v2.py (v0.6.10)
+#   Model.generate, Encoder.__call__
+"""Cohere Transcribe 2 / Transcribe 2 Nano (``cohere_asr_v2``) as a generator, so the main LLM can decode between steps.
+
+Upstream's ``Model`` already exposes ``encode`` / ``decode`` / ``make_cache`` / ``prompt_tokens`` and a frontend; only its
+``generate`` loop (35 s windows split at the quietest point, greedy decode, optional word alignment) is one call. This
+generator is that loop with a yield after the features, after every encoder layer that exhausts a slice, every ``slice_s`` of
+decoded tokens, and before the word-alignment pass. The result is the ``STTOutput`` upstream returns, plus the detected
+language (upstream returns the requested one; with ``auto`` it returns the string ``auto``, which is no answer).
+
+Language: ``language=None`` / ``"auto"`` decodes with the ``<|unklang|>`` prompt (the model identifies the language itself and
+never prints a label). The label for the response is the highest-scoring language token at the language slot of the same
+prompt (one decoder prefill of the first window, ``detect_language``), reported only when its probability among the 14
+supported languages clears ``_LID_MIN_PROB``; otherwise the field stays empty and the engine answers ``und``.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any
+
+from .stt_steps import Family, Pacer
+
+logger = logging.getLogger(__name__)
+
+LANGUAGES = (
+    "ar",
+    "de",
+    "el",
+    "en",
+    "es",
+    "fr",
+    "it",
+    "ja",
+    "ko",
+    "nl",
+    "pl",
+    "pt",
+    "vi",
+    "zh",
+)
+_LID_MIN_PROB = 0.5
+
+
+def normalize_language(language: Any) -> str:
+    """The code upstream takes: ``auto`` for none, ``zh-CN`` / ``zh_TW`` -> ``zh``; anything else is the caller's error."""
+    if language is None or str(language).strip().lower() in ("", "auto", "und"):
+        return "auto"
+    code = str(language).strip().lower().replace("_", "-").split("-")[0]
+    if code not in LANGUAGES:
+        raise ValueError(
+            f"language: {language!r} is not supported by this model (supported: {', '.join(LANGUAGES)}, or auto)"
+        )
+    return code
+
+
+def _matches(model: Any) -> bool:
+    return type(model).__module__.endswith("cohere_asr_v2.cohere_asr_v2")
+
+
+def supported(model: Any, audio: Any, kwargs: dict) -> bool:
+    return (
+        isinstance(audio, (str, Path))
+        and not kwargs.get("stream")
+        and not kwargs.get("verbose")
+    )
+
+
+def detect_language(model, memory, valid, transcript_mode: str):
+    """``(code, probability)`` of the best language token at the language slot of the prompt for this window."""
+    import mlx.core as mx
+
+    prompt = model.prompt_tokens("auto", transcript_mode)[
+        :-1
+    ]  # up to the slot the language token fills
+    ids = []
+    for code in LANGUAGES:
+        tid = model._tokenizer.token_to_id(f"<|{code}|>")
+        if tid is None:
+            return None, 0.0
+        ids.append(tid)
+    logits = model.decode(mx.array([prompt]), memory, valid, model.make_cache())[0, -1]
+    probs = mx.softmax(logits[mx.array(ids)].astype(mx.float32), axis=-1)
+    best = int(mx.argmax(probs).item())  # type: ignore[arg-type]
+    return LANGUAGES[best], float(probs[best].item())  # type: ignore[arg-type]
+
+
+def cohere_v2_steps(
+    model,
+    audio,
+    *,
+    slice_s: float,
+    language=None,
+    transcript_mode: str = "verbatim",
+    max_tokens: int = 1024,
+    word_timestamps: bool = False,
+    **_ignored,
+) -> Generator[None, None, Any]:
+    """``model.generate(audio, language=..., ...)`` of ``cohere_asr_v2`` as a generator (returns the ``STTOutput``)."""
+    import mlx.core as mx
+    from mlx_audio.stt.models.base import STTOutput
+    from mlx_audio.stt.models.cohere_asr_v2.alignment import (
+        WordAligner,
+        _is_chinese_or_japanese_script,
+    )
+    from mlx_audio.stt.utils import load_audio
+
+    language = normalize_language(language)
+    if word_timestamps and (
+        model.config.word_timestamp_layer is None
+        or model.config.word_boundary_layer is None
+    ):
+        raise ValueError("This checkpoint does not contain word timestamp heads")
+    pacer = Pacer(slice_s)
+    started = time.perf_counter()
+    waveform = load_audio(str(audio), sr=model.sample_rate)
+    if waveform.size == 0:
+        return STTOutput(text="", segments=[], language=None)
+    prompt = model.prompt_tokens(language, transcript_mode)
+    if max_tokens <= 0:
+        raise ValueError("max_tokens must be positive")
+    budget = min(
+        max_tokens,
+        model.config.decoder_config.get("max_position_embeddings", 4096) - len(prompt),
+    )
+    encoder = model.model["encoder"]
+    chunk_size, search_size, window = (
+        35 * model.sample_rate,
+        5 * model.sample_rate,
+        1600,
+    )
+    segments, generated, position = [], 0, 0
+    detected = None
+    capture = (
+        (model.config.word_timestamp_layer, model.config.word_boundary_layer)
+        if word_timestamps
+        else ()
+    )
+    yield  # the audio is decoded; the first device work is its own task
+    pacer.reset()
+    while position < len(waveform):
+        end = min(position + chunk_size, len(waveform))
+        if end < len(waveform):
+            start = end - search_size
+            candidates = range(start, end - window, window)
+            end = min(
+                candidates,
+                key=lambda i: float(mx.mean(waveform[i : i + window] ** 2).item()),  # type: ignore[arg-type]
+            )
+        features, lengths = model._frontend([waveform[position:end]])
+        dtype = encoder.subsampler.layers[0].weight.dtype
+        features = features.astype(dtype)
+        mx.eval(features, lengths)
+        yield
+        pacer.reset()
+        # Encoder.__call__, layer by layer
+        x, enc_lengths = encoder.subsampler(features, lengths)
+        valid = mx.arange(x.shape[1])[None, :] < enc_lengths[:, None]
+        states = {}
+        for i, layer in enumerate(encoder.layers):
+            x = layer(x, valid)
+            if i in capture:
+                states[i] = x
+            mx.eval(x)
+            if pacer.due():
+                yield
+                pacer.reset()
+        encoded = encoder.out_norm(x)
+        memory = model.model["decoder"].proj(encoded)
+        mx.eval(memory)
+        yield
+        pacer.reset()
+        if language == "auto" and detected is None:
+            code, prob = detect_language(model, memory, valid, transcript_mode)
+            if code is not None and prob >= _LID_MIN_PROB:
+                detected = code
+        cache, ids, tokens = model.make_cache(), mx.array([prompt]), []
+        for _ in range(budget):
+            logits = model.decode(ids, memory, valid, cache)
+            next_token = mx.argmax(logits[:, -1], axis=-1)
+            token = int(next_token.item())  # type: ignore[arg-type]
+            if token == model.config.eos_token_id:
+                break
+            tokens.append(token)
+            ids = next_token[:, None]
+            if pacer.due():
+                yield
+                pacer.reset()
+        text = model._tokenizer.decode(tokens, skip_special_tokens=True).strip()
+        segment = {
+            "start": position / model.sample_rate,
+            "end": end / model.sample_rate,
+            "text": text,
+        }
+        if word_timestamps:
+            yield  # the alignment pass is its own task
+            c = model.config
+            aligner = WordAligner(model._tokenizer)
+            length = int(lengths[0].item())
+            ctc = model.word_timestamp_head[c.word_timestamp_layer](
+                states[c.word_timestamp_layer].astype(mx.float32)
+            )
+            boundary = model.word_boundary_head(
+                states[c.word_boundary_layer][:, : (length + 7) // 8].astype(
+                    mx.float32
+                ),
+                features[:, :length].astype(mx.float32),
+            )
+            alignment_language = language
+            if language in (None, "auto") and _is_chinese_or_japanese_script(text):
+                alignment_language = "zh"
+            import numpy as np
+
+            segment["words"] = aligner.align(
+                text,
+                alignment_language,
+                np.array(ctc[0]),
+                np.array(boundary[0]),
+                length,
+                position / model.sample_rate,
+            )
+        segments.append(segment)
+        generated += len(tokens)
+        position = end
+        yield
+        pacer.reset()
+    no_space = language in ("ja", "zh") or (
+        language == "auto"
+        and _is_chinese_or_japanese_script("".join(s["text"] for s in segments))
+    )
+    separator = "" if no_space else " "
+    elapsed = time.perf_counter() - started
+    count = len(prompt) * len(segments)
+    resolved = detected or (None if language == "auto" else language)
+    return STTOutput(
+        text=separator.join(s["text"] for s in segments),
+        segments=segments,
+        language=resolved,
+        prompt_tokens=count,
+        generation_tokens=generated,
+        total_tokens=count + generated,
+        total_time=elapsed,
+    )
+
+
+def _steps(model: Any, audio: Any, slice_s: float, kwargs: dict):
+    return cohere_v2_steps(model, audio, slice_s=slice_s, **kwargs)
+
+
+def _card(config: dict) -> dict:
+    return {
+        "languages": list(LANGUAGES),
+        "language_detection": True,
+        "word_timestamps": "alignment_head_config" in config,
+    }
+
+
+FAMILY = Family(
+    "cohere_asr_v2",
+    _matches,
+    supported,
+    _steps,
+    always=True,
+    model_types=("cohere_asr_v2",),
+    card=_card,
+)

@@ -139,3 +139,14 @@ def test_scoring_estimate_is_the_longest_pair_not_the_sum():
     ] * 50  # 50 pairs, each 103 words: one forward at a time
     assert eng.workspace_bytes("score_pairs", {"pairs": pairs}) == int(0.288 * GIB)
     assert eng.workspace_bytes("classify", {"texts": ["a"]}) == 0
+
+
+def test_cohere_transcribe_family_has_a_measured_working_set():
+    from yunshu_engine import workspace_estimates as we
+
+    class Model:
+        __module__ = "mlx_audio.stt.models.cohere_asr_v2.cohere_asr_v2"
+
+    assert we.family_of(Model(), we.ASR) == "cohere_asr_v2"
+    assert we.step_up(we.ASR["cohere_asr_v2"], 6) == int(0.035 * we.GIB)
+    assert we.step_up(we.ASR["cohere_asr_v2"], 3600) == int(0.236 * we.GIB)

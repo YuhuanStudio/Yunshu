@@ -38,6 +38,9 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/image_processor_fixes.py": "mlx-vlm image-processor monkeypatch targets (vendor.json): upstream class names, not an arch branch",
     "yunshu_gateway/routers/images.py": "image-generation model names: the images modality",
     "yunshu_engine/ocr_engine.py": "GLM-OCR processor import: the OCR modality engine",
+    "yunshu_engine/cohere_steps.py": "Cohere Transcribe 2's stepped generator: the speech-to-text modality's module for one family",
+    "yunshu_engine/stt_steps.py": "the stepped speech-to-text registry: the one place that names its family modules",
+    "yunshu_engine/workspace_estimates.py": "measured working sets keyed by the mlx-audio module of a modality family",
     "yunshu_engine/omni_engine.py": "Qwen3-Omni utils import: the omni speech modality engine",
     "yunshu_engine/scoring_engine.py": "xlm-roberta reranker class names: scoring is a modality, not an arch",
     "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",
@@ -55,6 +58,10 @@ FAMILY_OWNED: dict[str, str] = {
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
+    "yunshu_engine/qwen21_image_engine.py": (
+        3,
+        "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and backend module; an image-engine choice, not an LLM arch branch",
+    ),
     "yunshu_engine/ane/native_embed.py": (
         1,
         "SPEC-31: the native ANE encoder program covers the BERT / XLM-R encoder layout only; the model_type check picks it (no MLX layer behind it)",

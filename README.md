@@ -90,6 +90,7 @@ To start the server at login, run `yunshu service install -m <model>`.
 | Gemma 4, Qwen-VL, Qwen-Omni and other mlx-vlm models | | Images, audio and video where the model supports them. |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | Image generation, reference edits and RGBA (`uv sync --extra imagegen`; Qwen Research License). See [docs/guides/IMAGE.md](docs/guides/IMAGE.md). |
 | Text models from mlx-lm | | Tools, JSON schema and logprobs. |
+| Speech to text: Whisper, Qwen3-ASR, Cohere Transcribe 2 and Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | `/v1/audio/transcriptions` through mlx-audio. A long clip runs in slices, so the main model keeps decoding meanwhile. Cohere Transcribe 2 covers 14 languages, detects the language and returns word times. |
 
 Run `yunshu doctor -m <model>` to see whether a model fits in memory.
 Per-family status is in [Model support](docs/guides/MODEL_SUPPORT.md).

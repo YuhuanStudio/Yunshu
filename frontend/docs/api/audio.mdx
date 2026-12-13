@@ -25,7 +25,7 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. When it is set,
 - In multi-model mode the model must already be loaded, otherwise the request fails with `503` and a message pointing to `POST /v1/models/load`. Setting `YUNSHU_ALLOW_AUTO_LOAD=1` lets audio requests load a model on demand.
 - With several audio engines loaded, the engine whose id matches `model` (case-insensitive) is used.
 
-Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet` and `qwen2_audio`; TTS families are `qwen3_tts`, `kokoro` and `chatterbox` (plus names containing `tts`). Which individual checkpoints work is decided by the installed `mlx-audio`; see [Models](/docs/getting-started/models).
+Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet`, `qwen2_audio` and any `model_type` containing `asr` (Cohere Transcribe 2 and Transcribe 2 Nano are `cohere_asr_v2`); TTS families are `qwen3_tts`, `kokoro` and `chatterbox` (plus names containing `tts`). Which individual checkpoints work is decided by the installed `mlx-audio`; see [Models](/docs/getting-started/models).
 
 ## Transcriptions
 
@@ -35,7 +35,7 @@ Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet` and `qwe
 | --- | --- | --- | --- | --- |
 | `file` | file | yes | Audio or video upload, at most 25 MB. Audio: `.wav .mp3 .ogg .flac .m4a .webm .aac`. Video: `.mp4 .mkv .avi .mov .wmv .ts .mts` (the audio track is extracted in process with PyAV). | supported |
 | `model` | string | yes | ASR model id. Empty string is rejected with `400`. | supported |
-| `language` | string | no | Language hint passed to the model. | supported |
+| `language` | string | no | Language hint passed to the model. Cohere Transcribe 2 / Nano take 14 codes (`ar de el en es fr it ja ko nl pl pt vi zh`; `zh-CN` style codes are reduced to `zh`) and answer `400` for another one; with no `language` they detect it and return it as `language`. | supported |
 | `response_format` | string | no | `json` (default), `text`, `srt`, `vtt`, `verbose_json`. Anything else returns `400`. | supported |
 | `prompt` | string | no | Text prompt passed to the model. | supported |
 | `temperature` | number | no | 0 to 1. Omitted means the model uses its own default. | supported |

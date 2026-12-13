@@ -25,7 +25,7 @@ route matrix includes Files, Batches, Conversations, compaction and WebSocket de
 | POST | `/v1/responses` | Responses API (+ `GET /v1/responses/{id}`, `POST /v1/responses/{id}/cancel`, `DELETE /v1/responses/{id}`). |
 | POST | `/v1/embeddings` | Text **and multimodal** embeddings — see [below](#post-v1embeddings-multimodal). |
 | GET | `/v1/models`, `/v1/models/{id}` | List / describe loaded models. |
-| POST | `/v1/audio/transcriptions`, `/v1/audio/translations` | ASR (Whisper / mlx-audio). |
+| POST | `/v1/audio/transcriptions`, `/v1/audio/translations` | ASR (Whisper, Qwen3-ASR, Cohere Transcribe 2 / Nano through mlx-audio). `language` is an ISO code (`zh-CN` style codes are reduced to `zh`); Cohere models take 14 languages, answer 400 for another one, and with no `language` detect it and report it in the response. `timestamp_granularities=["word"]` returns word times (Whisper, Cohere). A call runs in slices so the main LLM keeps decoding; see [AUX_ENGINES](guides/AUX_ENGINES.md). |
 | POST | `/v1/audio/speech` | TTS → audio. |
 | POST | `/v1/images/generations` | Diffusion image gen (+ `edits`, `variations`, `generations/stream`). Inline `<lora:name:weight>` applies on every image route. |
 | POST | `/tokenize`, `/detokenize` (also under `/v1`) | vLLM-schema tokenizer: `prompt` or chat `messages`; returns `count`, `max_model_len`, `tokens`. |

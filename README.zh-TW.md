@@ -90,6 +90,7 @@ yunshu launch claude      # or: codex, opencode
 | Gemma 4、Qwen-VL、Qwen-Omni 與其他 mlx-vlm 模型 | | 模型支援時可輸入影像、音訊與影片。 |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | 影像生成、參考圖編輯與 RGBA（`uv sync --extra imagegen`；Qwen Research License）。見 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
 | mlx-lm 的純文字模型 | | 支援工具呼叫、JSON schema 與 logprobs。 |
+| 語音轉文字：Whisper、Qwen3-ASR、Cohere Transcribe 2 與 Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | 透過 mlx-audio 提供 `/v1/audio/transcriptions`。長音訊分片執行，主模型在此期間持續解碼。Cohere Transcribe 2 支援 14 種語言，可自動偵測語言並回傳詞級時間戳。 |
 
 執行 `yunshu doctor -m <model>` 可以確認模型放不放得進記憶體。
 各系列的支援狀況請看[模型支援](docs/guides/MODEL_SUPPORT.md)。

@@ -261,15 +261,11 @@ class ASREngine(ModalityEngine):
             if _granularities and "word" in _granularities:
                 gen_kwargs.setdefault("word_timestamps", True)
             try:
-                from . import asr_steps
+                from . import stt_steps
 
-                if slice_s > 0 and asr_steps.supported(model, audio_path, gen_kwargs):
-                    result = yield from asr_steps.qwen3_asr_steps(
-                        asr_steps.inner(model),
-                        audio_path,
-                        slice_s=slice_s,
-                        **asr_steps.step_kwargs(gen_kwargs),
-                    )
+                steps = stt_steps.plan(model, audio_path, gen_kwargs, slice_s)
+                if steps is not None:
+                    result = yield from steps
                 else:
                     result = model.generate(audio_path, **gen_kwargs)
             except ValueError:
@@ -432,11 +428,16 @@ class ASREngine(ModalityEngine):
 
         t0 = time.monotonic()
         slice_ms = float(_settings.get("YUNSHU_AUX_SLICE_MS") or 0.0)
-        from . import asr_steps
+        from . import stt_steps
 
-        # only a model whose call path is reproduced step by step (Qwen3-ASR) runs as several tasks; every other
-        # model (Whisper: its seek loop carries decoder state between windows) stays one cancellable task
-        if slice_ms > 0 and asr_steps.supported(model, audio_path, {}):
+        # only a model whose family reproduces its call path step by step (stt_steps) runs as several tasks; every
+        # other model stays one cancellable ``generate`` task
+        family = stt_steps.find(model)
+        if (
+            family is not None
+            and (slice_ms > 0 or family.always)
+            and family.supported(model, audio_path, {})
+        ):
             # one engine task per step: decode rounds of the main LLM run between two of them
             _flag = threading.Event()
             try:

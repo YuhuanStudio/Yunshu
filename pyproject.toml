@@ -145,7 +145,7 @@ imagegen = [
 audio = [
     # Kokoro TTS text processing (mlx-audio imports it lazily; Apache-2.0, hexgrad/misaki).
     "misaki[en]>=0.9.4,<1",
-    "mlx-audio>=0.6.8",
+    "mlx-audio>=0.6.10",
     # Voice enrollment decodes recordings directly; mlx-audio no longer pulls this in.
     "soundfile>=0.12",
     # In-process mp3 / opus / aac / flac encoding and video audio-track extraction (wheels bundle the codecs).

@@ -722,5 +722,10 @@
   "yunshu_engine/arch/qwen4/kernels/qsa_zen_select.py:ZEN_MAX_CAND": "candidate buffer size of the refine pass (SPEC-20), fixed by the kernel's threadgroup layout",
   "yunshu_engine/aux_executor.py:REASON_BAD_DEVICE": "reason-code string (SPEC-28), not a tuning constant",
   "yunshu_engine/aux_executor.py:REASON_BAD_MODALITY": "reason-code string (SPEC-28), not a tuning constant",
-  "yunshu_engine/aux_executor.py:REASON_UNSUPPORTED": "reason-code string (SPEC-28), not a tuning constant"
+  "yunshu_engine/aux_executor.py:REASON_UNSUPPORTED": "reason-code string (SPEC-28), not a tuning constant",
+  "yunshu_engine/qwen21_image_engine.py:QWEN21_PIPELINE_CLASS": "diffusers model_index.json class name that identifies a Qwen-Image-2.1 checkpoint (SPEC-37); an identifier, not a tunable",
+  "yunshu_engine/qwen21_image_engine.py:MAX_REFERENCES": "model limit: Qwen-Image-2.1 edits take at most 10 reference images (SPEC-37); not a tunable",
+  "yunshu_engine/qwen21_image_engine.py:DEFAULT_STEPS": "Qwen-Image-2.1's own default denoise step count (model card, SPEC-37); a request overrides it",
+  "yunshu_engine/qwen21_image_engine.py:RGBA_PROMPT_PREFIX": "the model's documented RGBA prompt wording (SPEC-37); text, not a tunable",
+  "yunshu_engine/qwen21_image_engine.py:LICENSE_NOTE": "licence text shown with the model (SPEC-37); not a tunable"
 }

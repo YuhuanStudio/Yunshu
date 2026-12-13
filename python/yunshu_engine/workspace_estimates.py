@@ -10,7 +10,7 @@ as GPU-busy but reserves nothing (reported, never invented).
 
 Measured on one checkpoint per family (the figure is the model's activations, so another size of the same family is
 off by its width): Z-Image-Turbo-MLX-4bit, Kokoro-82M-bf16, Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16, Qwen3-ASR-1.7B-bf16,
-whisper-small-mlx, Qwen3-VL-Embedding-2B-4bit, Qwen3-Reranker-0.6B.
+whisper-small-mlx, Qwen3-VL-Embedding-2B-4bit, Qwen3-Reranker-0.6B; cohere-transcribe-2.0 and -nano (SPEC-36; whisper-large-v3 measured 0.87-0.93 GiB, the same as small).
 """
 
 from __future__ import annotations
@@ -54,7 +54,10 @@ TTS: dict[str, Points] = {
 # growing at 300 s (3.0 GiB): above that the figure is a floor.
 ASR: dict[str, Points] = {
     "whisper": ((5, 0.885), (30, 0.9), (120, 0.938), (300, 0.998)),
-    "qwen3_asr": ((5, 0.95), (30, 1.315), (120, 2.016), (300, 3.043)),
+    "qwen3_asr": ((5, 0.95), (30, 1.315), (120, 2.016), (300, 3.043), (331, 3.323)),
+    # Cohere Transcribe 2 and its Nano (cohere_asr_v2): 35 s windows, so the figure flattens (SPEC-36: 7 / 50 / 331 s clips,
+    # the larger of the two checkpoints, unsliced)
+    "cohere_asr_v2": ((8, 0.035), (50, 0.162), (331, 0.236)),
 }
 
 # embedding (VL embedding engine): key = words of text over every item of the call (text-only inputs measured).

@@ -1678,18 +1678,64 @@
       "upstream_paths": [
         "mlx_audio/stt/models/qwen3_asr/qwen3_asr.py"
       ],
-      "commit": "v0.6.8",
+      "commit": "v0.6.10",
       "license": "MIT",
       "local_changes": [
         "Qwen3ASRModel._generate_one (single-input, batch_size 1, non-streaming form) plus _generate_single_chunk and stream_generate rewritten as one generator: the same encoder, generate_step, sampler and text assembly, with a yield after the audio encoder, after the input embeddings and every slice of decoded tokens, so run_stepped can hand the MLX thread to the main LLM between steps",
         "batched chunks (batch_size > 1), streaming and verbose progress bars are not reproduced; the engine keeps model.generate for them",
-        "prompt_tokens comes from the built prompt's length instead of re-running _preprocess_audio on the first token"
+        "prompt_tokens comes from the built prompt's length instead of re-running _preprocess_audio on the first token",
+        "AudioEncoder.__call__ is not copied: the installed source is rewritten at first use (exact substitutions, fail closed) into a generator that evaluates and yields after the conv stage and every layer"
       ],
       "why": "SPEC-34: the whole transcription is one MLX task (decode stall 143-332 ms beside Qwen4); per-step tasks let decode rounds run between steps",
       "status": "rewritten",
       "status_reason": "derived: one generator reproduces the upstream call path; review upstream changes to those three methods by dry-run only",
       "tests": [
         "tests/unit/test_asr_steps.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/whisper_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "upstream_paths": [
+        "mlx_audio/stt/models/whisper/whisper.py",
+        "mlx_audio/stt/models/whisper/decoding.py"
+      ],
+      "commit": "v0.6.10",
+      "license": "MIT",
+      "local_changes": [
+        "Model.generate, DecodingTask.run, DecodingTask._main_loop and DecodingTask._get_audio_features are not copied: the installed source is rewritten at first use with nine exact textual substitutions (each must match exactly once, else the family reports itself unsupported and the plain generate call stays) so that they become generators that yield after the audio, the mel, the encoder blocks, every slice of decoded tokens and around the word-timestamp pass",
+        "AudioEncoder.__call__ is written out with an evaluation (and a yield when a slice is due) after each block; language detection reuses the sliced encoder output",
+        "streaming and verbose calls keep model.generate"
+      ],
+      "why": "SPEC-36: a long Whisper clip held the MLX thread for its whole decode (1.3-2.5 s for 70 s of audio); per-step tasks let decode rounds of the main LLM run between steps, the transcript unchanged",
+      "status": "rewritten",
+      "status_reason": "derived: source-rewritten generators; a changed upstream line makes a substitution miss and the family falls back to generate (unit test pins the substitutions)",
+      "tests": [
+        "tests/unit/test_stt_steps.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/cohere_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "upstream_paths": [
+        "mlx_audio/stt/models/cohere_asr_v2/cohere_asr_v2.py"
+      ],
+      "commit": "v0.6.10",
+      "license": "MIT",
+      "local_changes": [
+        "Model.generate (35 s windows split at the quietest point, greedy decode, optional word alignment) rewritten as a generator; Encoder.__call__ is written out layer by layer with a yield when a slice is due; the decoder, frontend, cache and alignment come from the upstream Model unchanged",
+        "language auto: the prompt is the upstream <|unklang|> one, and the response label is the best language token at the language slot (one decoder prefill of the first window) when its probability among the 14 languages is at least 0.5; upstream returns the string 'auto'",
+        "an unsupported language code is a ValueError (HTTP 400) before any device work; zh-CN / en_US style codes are reduced to the language"
+      ],
+      "why": "SPEC-36: Cohere Transcribe 2 / Nano served on the stepped path so a long clip does not freeze the main LLM",
+      "status": "rewritten",
+      "status_reason": "derived: one generator reproduces the upstream call path; review upstream changes to Model.generate by dry-run only",
+      "tests": [
+        "tests/unit/test_stt_steps.py"
       ]
     },
     {
@@ -3291,7 +3337,7 @@
       "commit": "v0.5.9",
       "why": "dbcc13c: per-chunk language auto-detection (exact source rewrite; f37c9a9 batched token history not reached: no batch_size route)",
       "source_sha256": "5049ca459ebc1b2db04d47fb8ff2cbcc22efb3454a855cc680fcebed2a101248",
-      "installed_version": "0.6.8"
+      "installed_version": "0.6.10"
     },
     {
       "kind": "patches",
@@ -3306,7 +3352,7 @@
       "commit": "v0.5.9",
       "why": "2cd66c6: <|nocaptions|> for pre-large-v3 vocabularies; unk (== eot) must not enter the suppress list",
       "source_sha256": "aa20726e390c2d138c101c2697c94405531a68102d1e3be0ad4c2947d4835e3f",
-      "installed_version": "0.6.8"
+      "installed_version": "0.6.10"
     },
     {
       "kind": "patches",
@@ -3321,7 +3367,7 @@
       "commit": "v0.5.9",
       "why": "ebcdbfc: voices from the loaded model snapshot (post_load_hook sets _voice_model_path)",
       "source_sha256": "bb94932c6c9c5dce807ba386a1f138b879c58c771f3bf5a6d0b7edb08138899d",
-      "installed_version": "0.6.8"
+      "installed_version": "0.6.10"
     },
     {
       "kind": "patches",
@@ -3970,6 +4016,81 @@
       "why": "records the causal window as it was at an interior prompt checkpoint (a one-span prompt storing its last checkpoint); upstream behaviour outside a rewind scope",
       "source_sha256": "dd5b99f8b41dcabf5cc3586ecb449498c3c0e6410a3e0a15f9709adabefede28",
       "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/whisper_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "package": "mlx-audio",
+      "license": "MIT",
+      "commit": "v0.6.10",
+      "source_sha256": "58c3d21394fb6554828017e5739fa5a7ac4e2b6fe3474160dd3f481eae241fd4",
+      "installed_version": "0.6.10",
+      "module": "mlx_audio.stt.models.whisper.whisper",
+      "symbol": "Model.generate",
+      "signature": "(self, audio: Union[str, np.ndarray, mx.array], *, verbose: Optional[bool]=None, language: Optional[str]=None, task: str='transcribe', chunk_duration: float=1.0, stream: bool=False, generation_stream: bool=False, temperature: Union[float, Tuple[float, ...]]=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0), compression_ratio_threshold: Optional[float]=2.4, logprob_threshold: Optional[float]=-1.0, no_speech_threshold: Optional[float]=0.6, condition_on_previous_text: bool=True, initial_prompt: Optional[str]=None, return_timestamps: bool=True, word_timestamps: bool=False, prepend_punctuations: str='\"\\'“¿([{-', append_punctuations: str='\"\\'.。,，!！?？:：”)]}、', clip_timestamps: Union[str, List[float]]='0', hallucination_silence_threshold: Optional[float]=None, hotwords: Optional[List[str]]=None, **decode_options)",
+      "why": "whisper_steps rewrites this source with nine exact substitutions (the stepped generator); a changed line makes a substitution miss and the family falls back to generate"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/whisper_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "package": "mlx-audio",
+      "license": "MIT",
+      "commit": "v0.6.10",
+      "source_sha256": "5c54001a26fc2aa6c2da12d859c69ceccd16f90edfe458893a9709050a691be5",
+      "installed_version": "0.6.10",
+      "module": "mlx_audio.stt.models.whisper.decoding",
+      "symbol": "DecodingTask.run",
+      "signature": "(self, mel: mx.array)",
+      "why": "rewritten into a generator that yields after the encoder and delegates to the stepped main loop"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/whisper_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "package": "mlx-audio",
+      "license": "MIT",
+      "commit": "v0.6.10",
+      "source_sha256": "143c2ba03621016eac41a7b95439f4a1be6a685299b22a71727985ccd3490268",
+      "installed_version": "0.6.10",
+      "module": "mlx_audio.stt.models.whisper.decoding",
+      "symbol": "DecodingTask._main_loop",
+      "signature": "(self, audio_features: mx.array, tokens: mx.array)",
+      "why": "rewritten to yield every slice of decoded tokens"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/whisper_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "package": "mlx-audio",
+      "license": "MIT",
+      "commit": "v0.6.10",
+      "source_sha256": "11791784b063ca8348ebc90379f9bff743f80cf277c2e33f659fda0707eccde9",
+      "installed_version": "0.6.10",
+      "module": "mlx_audio.stt.models.whisper.decoding",
+      "symbol": "DecodingTask._get_audio_features",
+      "signature": "(self, mel: mx.array)",
+      "why": "rewritten so the audio encoder runs block by block with yields"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/asr_steps.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "package": "mlx-audio",
+      "module": "mlx_audio.stt.models.qwen3_asr.qwen3_asr",
+      "symbol": "AudioEncoder.__call__",
+      "signature": "(self, input_features: mx.array, feature_attention_mask: Optional[mx.array]=None)",
+      "license": "MIT",
+      "commit": "v0.6.10",
+      "why": "SPEC-36: the audio tower of a five minute clip was one 350 ms task; asr_steps rewrites this source with three exact substitutions (an evaluation and a yield after the conv stage and every layer); a changed line makes a substitution miss and the plain get_audio_features call stays",
+      "source_sha256": "f18e961cbaf25a881d6ab304e12bfeefca1902e1b79f2c164b3aac3f8ec3e2d9",
+      "installed_version": "0.6.10"
     }
   ],
   "watch": [

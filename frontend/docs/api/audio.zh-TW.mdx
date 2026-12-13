@@ -25,7 +25,7 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 - 多模型模式下，模型必須已經載入，否則請求會得到 `503`，訊息提示使用 `POST /v1/models/load`。設定 `YUNSHU_ALLOW_AUTO_LOAD=1` 後，音訊請求可以按需載入模型。
 - 載入多個音訊引擎時，會使用 id 與 `model` 相符（不分大小寫）的引擎。
 
-被辨識為 ASR 的模型系列有 `whisper`、`qwen3_asr`、`parakeet`、`qwen2_audio`；TTS 系列有 `qwen3_tts`、`kokoro`、`chatterbox`（以及名稱含 `tts` 者）。個別 checkpoint 能否運作取決於安裝的 `mlx-audio`，請參考[模型](/docs/getting-started/models)。
+被辨識為 ASR 的模型系列有 `whisper`、`qwen3_asr`、`parakeet`、`qwen2_audio`，以及 `model_type` 含 `asr` 者（Cohere Transcribe 2 與 Transcribe 2 Nano 為 `cohere_asr_v2`）；TTS 系列有 `qwen3_tts`、`kokoro`、`chatterbox`（以及名稱含 `tts` 者）。個別 checkpoint 能否運作取決於安裝的 `mlx-audio`，請參考[模型](/docs/getting-started/models)。
 
 ## 轉錄
 
@@ -35,7 +35,7 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 | --- | --- | --- | --- | --- |
 | `file` | file | 是 | 音訊或影片上傳，最大 25 MB。音訊：`.wav .mp3 .ogg .flac .m4a .webm .aac`。影片：`.mp4 .mkv .avi .mov .wmv .ts .mts`（以 PyAV 在行程內擷取音軌）。 | 支援 |
 | `model` | string | 是 | ASR 模型 id。空字串會回傳 `400`。 | 支援 |
-| `language` | string | 否 | 傳給模型的語言提示。 | 支援 |
+| `language` | string | 否 | 傳給模型的語言提示。Cohere Transcribe 2 / Nano 接受 14 種代碼（`ar de el en es fr it ja ko nl pl pt vi zh`，`zh-CN` 之類會簡化為 `zh`），其他代碼回傳 `400`；未指定時自動偵測並在 `language` 回傳。 | 支援 |
 | `response_format` | string | 否 | `json`（預設）、`text`、`srt`、`vtt`、`verbose_json`。其他值回傳 `400`。 | 支援 |
 | `prompt` | string | 否 | 傳給模型的提示文字。 | 支援 |
 | `temperature` | number | 否 | 0 到 1。省略時由模型使用自己的預設值。 | 支援 |

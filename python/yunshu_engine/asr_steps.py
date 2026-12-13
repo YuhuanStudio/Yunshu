@@ -1,4 +1,4 @@
-# Upstream (derived): Blaizzy/mlx-audio (MIT) mlx_audio/stt/models/qwen3_asr/qwen3_asr.py (v0.6.8)
+# Upstream (derived): Blaizzy/mlx-audio (MIT) mlx_audio/stt/models/qwen3_asr/qwen3_asr.py (v0.6.10)
 #   Qwen3ASRModel._generate_one / _generate_single_chunk / stream_generate
 """Qwen3-ASR transcription as a generator, so the main LLM can decode between its steps.
 
@@ -14,9 +14,17 @@ says whether a call qualifies, and the engine keeps the plain ``generate`` for t
 
 from __future__ import annotations
 
+import inspect
+import logging
+import textwrap
 import time
 from collections.abc import Generator
 from typing import Any
+
+from .stt_steps import Family, Pacer
+
+logger = logging.getLogger(__name__)
+_ENCODER: dict[str, Any] = {}
 
 _NEEDED = (
     "stream_generate",
@@ -48,6 +56,45 @@ _KWARGS = frozenset(
         "hotwords",
     }
 )
+
+
+def _encoder_steps_fn():
+    """``AudioEncoder.__call__`` with an evaluation (and a yield when a slice is due) after the conv stage and every layer.
+
+    The installed source is rewritten with three exact substitutions (SPEC-36, same technique as ``whisper_steps``); a miss
+    leaves the plain ``get_audio_features`` call, which is one task of 350 ms for a five minute clip."""
+    if "fn" in _ENCODER:
+        return _ENCODER["fn"]
+    fn = None
+    try:
+        from mlx_audio.stt.models.qwen3_asr import qwen3_asr as up
+
+        src = textwrap.dedent(inspect.getsource(up.AudioEncoder.__call__))
+        for old, new in (
+            (
+                "def __call__(\n    self,\n    input_features",
+                "def call_steps(\n    self,\n    pacer,\n    input_features",
+            ),
+            (
+                "    x = x + pos_emb[None, :, :]\n",
+                "    x = x + pos_emb[None, :, :]\n    mx.eval(x)\n    if pacer.due():\n        yield\n        pacer.reset()\n",
+            ),
+            (
+                "        hidden_states = layer(hidden_states, mask=attention_mask)\n",
+                "        hidden_states = layer(hidden_states, mask=attention_mask)\n"
+                "        mx.eval(hidden_states)\n        if pacer.due():\n            yield\n            pacer.reset()\n",
+            ),
+        ):
+            if src.count(old) != 1:
+                raise RuntimeError(f"qwen3_asr source changed: {old.strip()[:60]!r}")
+            src = src.replace(old, new)
+        ns = dict(vars(up))
+        exec(compile(src, "<yunshu stepped qwen3 audio encoder>", "exec"), ns)  # noqa: S102
+        fn = ns["call_steps"]
+    except Exception as e:
+        logger.warning("qwen3-asr stepped audio encoder off: %s", e)
+    _ENCODER["fn"] = fn
+    return fn
 
 
 def inner(model: Any) -> Any:
@@ -101,7 +148,16 @@ def _stream_steps(
     )
     input_ids = model._build_prompt(num_audio_tokens, language, system_prompt)
     eos = model._eos_token_ids()
-    audio_features = model.get_audio_features(input_features, feature_attention_mask)
+    pacer = Pacer(slice_s)
+    steps = _encoder_steps_fn()
+    if steps is not None and type(model.audio_tower).__name__ == "AudioEncoder":
+        audio_features = yield from steps(
+            model.audio_tower, pacer, input_features, feature_attention_mask
+        )
+    else:
+        audio_features = model.get_audio_features(
+            input_features, feature_attention_mask
+        )
     mx.eval(audio_features)
     del input_features, feature_attention_mask
     mx.clear_cache()
@@ -116,7 +172,7 @@ def _stream_steps(
     mx.clear_cache()
     yield
     tokens: list[int] = []
-    last = time.perf_counter()
+    pacer.reset()
     for token, _ in generate_step(
         prompt=prompt,
         input_embeddings=input_embeddings,
@@ -130,9 +186,9 @@ def _stream_steps(
         if int(token) in eos:
             break
         tokens.append(int(token))
-        if time.perf_counter() - last >= slice_s:
+        if pacer.due():
             yield
-            last = time.perf_counter()
+            pacer.reset()
     out.append((tokens, int(input_ids.shape[1])))
 
 
@@ -244,3 +300,14 @@ def qwen3_asr_steps(
         prompt_tps=total_prompt / elapsed if end_time > start_time else 0,
         generation_tps=total_gen / elapsed if end_time > start_time else 0,
     )
+
+
+def _matches(model: Any) -> bool:
+    return type(inner(model)).__name__ == "Qwen3ASRModel"
+
+
+def _steps(model: Any, audio: Any, slice_s: float, kwargs: dict):
+    return qwen3_asr_steps(inner(model), audio, slice_s=slice_s, **step_kwargs(kwargs))
+
+
+FAMILY = Family("qwen3_asr", _matches, supported, _steps)
