@@ -184,6 +184,8 @@ class ImageGenEngine(ModalityEngine):
     """
 
     modality = "image"
+    #: denoise steps a request without ``num_inference_steps`` gets (Z-Image Turbo: 4; Qwen-Image-2.1: 40)
+    default_steps = 4
 
     _zimage_controlnet = None  # cached ControlNet, built on first controlled request
 

@@ -88,6 +88,7 @@ yunshu launch claude      # or: codex, opencode
 | 其他 Qwen3.5 / 3.6 模型 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 使用相同的引擎和缓存；检查点带 MTP 头时支持推测解码。 |
 | GLM-5.3、DeepSeek-V4-Flash | | 大型模型。支持前缀缓存，可选择从 SSD 流式读取专家权重。 |
 | Gemma 4、Qwen-VL、Qwen-Omni 和其他 mlx-vlm 模型 | | 模型支持时可输入图像、音频和视频。 |
+| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | 图像生成、参考图编辑与 RGBA（`uv sync --extra imagegen`；Qwen Research License）。见 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
 | mlx-lm 的纯文本模型 | | 支持工具调用、JSON schema 和 logprobs。 |
 
 运行 `yunshu doctor -m <model>` 可以确认模型能否放进内存。

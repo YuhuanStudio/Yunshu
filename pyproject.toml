@@ -135,6 +135,11 @@ web-render = ["playwright>=1.48,<2"]
 vision = [
     "Pillow>=10.0.0",
 ]
+# Image generation beyond Z-Image: Qwen-Image-2.1 (text-to-image, reference edits, RGBA) runs on mflux's MLX model code
+# (MIT); Yunshu drives it one denoise step per engine task. Weights: Qwen Research License (non-commercial).
+imagegen = [
+    "mflux>=0.24.0",
+]
 # Audio: speech-to-text (ASR) + text-to-speech (TTS) via mlx-audio.
 # Also the backbone for the Realtime voice WebSocket.
 audio = [
@@ -207,6 +212,12 @@ dev = [
     "pytest-xdist>=3.8",
     "ruff>=0.11.0",
 ]
+
+[tool.uv]
+# mflux (the optional imagegen extra) pins mlx==0.32.2 and mlx[cuda13]; Yunshu runs one MLX build (the git rev below),
+# and mflux's Qwen-Image-2.1 code runs on it (SPEC-37 measured bit-identical output against mflux's own run), so the
+# pin is overridden instead of resolving a second MLX.
+override-dependencies = ["mlx>=0.32.5.dev0"]
 
 [tool.uv.sources]
 # One MLX build for every platform path: main at 14dc9c673 (g/beta float32 gated_delta_update, staged NAX QMM, qmv_nax),

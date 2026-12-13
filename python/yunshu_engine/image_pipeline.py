@@ -286,16 +286,22 @@ def create_pipeline_for_path(model_path: str, config=None):
         return ImageGenEngine(model_path, config)
 
     if pipeline_type == PipelineType.QWEN_IMAGE:
-        logger.warning(
-            f"Pipeline type {pipeline_type.value} not yet natively supported, "
-            f"falling back to Z-Image engine."
-        )
-        from .image_engine import ImageGenEngine
-
-        return ImageGenEngine(model_path, config)
+        return image_engine_class(model_path)(model_path, config)
 
     # Unknown type — try Z-Image engine as best effort
     logger.warning(f"Unknown pipeline type for {model_path}, attempting Z-Image engine")
     from .image_engine import ImageGenEngine
 
     return ImageGenEngine(model_path, config)
+
+
+def image_engine_class(model_path: str):
+    """The engine class for an image checkpoint: Qwen-Image-2.1 (mflux backend) by its ``model_index.json``, else the
+    Z-Image engine (the only other layout that loads)."""
+    from .qwen21_image_engine import Qwen21ImageEngine, is_qwen21_checkpoint
+
+    if is_qwen21_checkpoint(model_path):
+        return Qwen21ImageEngine
+    from .image_engine import ImageGenEngine
+
+    return ImageGenEngine

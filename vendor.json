@@ -4341,7 +4341,8 @@
       "clone": "reference/mflux",
       "globs": [
         "src/mflux/models/common/weights/loading/*.py",
-        "src/mflux/models/z_image/**/*.py"
+        "src/mflux/models/z_image/**/*.py",
+        "src/mflux/models/qwen21/**/*.py"
       ],
       "why": "Independent Z-Image parity bridge depends on unchanged HF raw cache, mapper and applier APIs; watch native quantized-format support and arithmetic drift.",
       "commit": "465df30a3965b38c9c64fa853e26df140ddd5c55",
@@ -4545,6 +4546,7 @@
     "mlx-lm",
     "mlx-vlm",
     "transformers",
+    "mflux",
     "llguidance",
     "trafilatura"
   ],

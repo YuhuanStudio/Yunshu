@@ -136,7 +136,9 @@ class ImageGenerateRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
-    num_inference_steps: int = Field(default=4, ge=1, le=100)
+    num_inference_steps: int | None = Field(
+        default=None, ge=1, le=100
+    )  # None = the engine's default_steps
     seed: int | None = None
     preview_interval: int = (
         0  # Decode & emit intermediate preview every N steps (0=off)
@@ -145,6 +147,8 @@ class ImageGenerateRequest(BaseModel):
     # as base64 PNG/JPEG. When set, structure follows the control map. LoRA and
     # (word:weight) emphasis need no field — they're written inline in `prompt`
     # (<lora:name:0.7>, (word:1.3)) and applied transparently.
+    # "transparent" asks an RGBA-capable model (Qwen-Image-2.1) for an alpha channel; "auto"/"opaque" return RGB.
+    background: str = "auto"
     control_image: str | None = None
     control_scale: float = Field(default=0.8, ge=0.0, le=2.0)
     # Note: guidance_scale and negative_prompt removed — Turbo models
@@ -154,6 +158,10 @@ class ImageGenerateRequest(BaseModel):
     @model_validator(mode="after")
     def validate_request(self):
         require_text("prompt", self.prompt)
+        if self.background not in ("auto", "transparent", "opaque"):
+            raise ValueError(
+                f"background: must be 'auto', 'transparent' or 'opaque', got '{self.background}'"
+            )
         if self.response_format not in ("b64_json", "url"):
             raise ValueError(
                 f"response_format: must be 'b64_json' or 'url', got '{self.response_format}'"
@@ -232,6 +240,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
             status_code=400, detail="Invalid base64 control_image data"
         ) from None
     images_data = []
+    _steps = req.num_inference_steps or img_engine.default_steps
     # client-disconnect cancellation for the control-image branch (the plain t2i
     # branch is fast 4-step and left as-is). Register once; unregister in finally.
     from ..modality_metrics import note
@@ -254,7 +263,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                         control_scale=req.control_scale,
                         width=width,
                         height=height,
-                        num_inference_steps=req.num_inference_steps,
+                        num_inference_steps=_steps,
                         seed=_seed,
                         cancel_event=_img_cancel,
                     ),
@@ -267,8 +276,9 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                     prompt=req.prompt,
                     width=width,
                     height=height,
-                    num_inference_steps=req.num_inference_steps,
+                    num_inference_steps=_steps,
                     seed=_seed,
+                    background=req.background,
                 )
 
             b64 = base64.b64encode(png_bytes).decode("ascii")
@@ -308,7 +318,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
 
     note(
         images=len(images_data),
-        steps=(req.num_inference_steps or 0) * len(images_data),
+        steps=_steps * len(images_data),
     )
     return JSONResponse(
         {
@@ -401,7 +411,7 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
             prompt=req.prompt,
             width=width,
             height=height,
-            num_inference_steps=req.num_inference_steps,
+            num_inference_steps=req.num_inference_steps or img_engine.default_steps,
             seed=_stream_seed,
             preview_interval=req.preview_interval,
         ):
@@ -495,14 +505,18 @@ async def _image_request(request: Request, cls):
         data: dict = {}
         for key, val in (await request.form()).multi_items():
             if hasattr(val, "read"):
-                if key in ("image", "image[]") and "image" not in data:
+                if key in ("image", "image[]"):
                     raw = await val.read()
                     if len(raw) > MAX_IMAGE_UPLOAD_BYTES:
                         raise HTTPException(
                             status_code=413,
                             detail=f"Image too large ({len(raw)} bytes)",
                         )
-                    data["image"] = base64.b64encode(raw).decode("ascii")
+                    b64 = base64.b64encode(raw).decode("ascii")
+                    if "image" not in data:
+                        data["image"] = b64
+                    else:  # a further reference image (Qwen-Image-2.1 edits take up to 10)
+                        data.setdefault("images", []).append(b64)
             else:
                 data.setdefault(key, val)
     else:
@@ -660,7 +674,9 @@ class ImageEditsRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
-    num_inference_steps: int = Field(default=4, ge=1, le=100)
+    num_inference_steps: int | None = Field(
+        default=None, ge=1, le=100
+    )  # None = the engine's default_steps
     seed: int | None = None
     denoise_strength: float = Field(
         default=0.8,
@@ -668,11 +684,20 @@ class ImageEditsRequest(BaseModel):
         le=1.0,
         description="How much to re-denoise (1.0=full, 0.0=keep source)",
     )
+    images: list[str] | None = (
+        None  # more reference images (base64), Qwen-Image-2.1 takes up to 10 in all
+    )
+    # "transparent" asks an RGBA-capable model (Qwen-Image-2.1) for an alpha channel; "auto"/"opaque" return RGB.
+    background: str = "auto"
 
     @model_validator(mode="after")
     def validate_request(self):
         require_text("image", self.image)
         require_text("prompt", self.prompt)
+        if self.background not in ("auto", "transparent", "opaque"):
+            raise ValueError(
+                f"background: must be 'auto', 'transparent' or 'opaque', got '{self.background}'"
+            )
         if self.response_format not in ("b64_json", "url"):
             raise ValueError(
                 f"response_format: must be 'b64_json' or 'url', got '{self.response_format}'"
@@ -744,6 +769,15 @@ async def create_image_edit(request: Request) -> JSONResponse:
             detail=f"Image dimensions must be multiples of 64, got {width}x{height}",
         )
 
+    _edit_extra: dict = {}
+    if req.images or req.background != "auto":
+        try:
+            _more = [_decode_image_b64(b) for b in (req.images or [])]
+        except Exception:
+            raise HTTPException(
+                status_code=400, detail="Invalid base64 data in images"
+            ) from None
+        _edit_extra = {"images": _more, "background": req.background}
     # client-disconnect cancellation (see _register_image_cancel / the variation
     # route) — the engine's generate() honors cancel_event mid-diffusion.
     _img_cancel, _img_tracker, _img_id = _register_image_cancel(req.model)
@@ -759,13 +793,15 @@ async def create_image_edit(request: Request) -> JSONResponse:
                 request,
                 img_engine.generate(
                     prompt=req.prompt,
-                    num_inference_steps=req.num_inference_steps,
+                    num_inference_steps=req.num_inference_steps
+                    or img_engine.default_steps,
                     seed=seed,
                     image=image_bytes,
                     width=width,
                     height=height,
                     denoise_strength=req.denoise_strength,
                     cancel_event=_img_cancel,
+                    **_edit_extra,
                 ),
                 cancel_event=_img_cancel,
             )
