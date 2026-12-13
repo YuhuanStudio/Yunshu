@@ -422,5 +422,11 @@ const settingdesc = {
     "有損，僅在剪枝覆蓋率大於 0 時有效。保留哪些專家：frequency（最常被選）、reap（平均顯著度最高）、contribution（顯著度乘以選取次數）。reap 與 contribution 需要已校準的設定檔。",
   YUNSHU_SERVER_TOOL_DEADLINE:
     "單次伺服器端工具呼叫（網頁搜尋／擷取、MCP 連接器、程式碼執行、shell）總共可用的實際秒數。超過後該呼叫以型別化錯誤結束，由模型讀取。",
+  YUNSHU_QSA_SCORE_BUDGET_MB:
+    "Qwen4 長上下文預填：稀疏注意力區塊索引器每次呼叫可用的工作記憶體（MiB）。批次越大、主機同步越少，但超過實測的 256 MiB 後配置成本反而更高。無損：選出的區塊與此值無關。",
+  YUNSHU_AUX_PLACEMENT:
+    "各個非 LLM 引擎在哪裡執行，以「模態=裝置」成對設定（ocr、asr、tts、embedding、rerank、image；gpu、ane、cpu），例如 `rerank=ane,ocr=ane`。`ane` 讓 embedding／rerank 在原生 Neural Engine 上執行（fp16，略有損），`ocr=ane` 改用 Apple Vision，它們就不再和主 LLM 搶 GPU。未設定：全部在 GPU。",
+  YUNSHU_AUX_SLICE_MS:
+    "輔助模型與主 LLM 之間的公平性：embedding、rerank、語音、OCR 視覺與生圖的計算切成約這麼多毫秒的小段 GPU 工作，主模型在段與段之間繼續解碼，不會被卡住。輸出不變。0 = 每次呼叫一整段。",
 };
 export default settingdesc;

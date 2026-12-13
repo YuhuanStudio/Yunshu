@@ -442,5 +442,11 @@ const settingdesc = {
     "Lossy, only with a prune coverage above 0. Which experts survive: frequency (most picked), reap (highest mean saliency) or contribution (saliency times picks). reap and contribution need a calibrated profile.",
   YUNSHU_SERVER_TOOL_DEADLINE:
     "Wall-clock seconds one server-side tool call (web search / fetch, MCP connector, code execution, shell) may take in total. Past it the call ends with a typed error the model reads.",
+  YUNSHU_QSA_SCORE_BUDGET_MB:
+    "Qwen4 long-context prefill: the working memory (MiB) the sparse-attention block indexer may use per call. Bigger batches mean fewer host syncs, but past the measured 256 MiB the allocation cost wins. Lossless: the picked blocks do not depend on it.",
+  YUNSHU_AUX_PLACEMENT:
+    "Where each non-LLM engine runs, as modality=device pairs (ocr, asr, tts, embedding, rerank, image; gpu, ane, cpu), e.g. `rerank=ane,ocr=ane`. `ane` runs embedding / rerank on the native Neural Engine (fp16, slightly lossy) and `ocr=ane` uses Apple Vision, so they no longer share the GPU with the main LLM. Unset: everything on the GPU.",
+  YUNSHU_AUX_SLICE_MS:
+    "Fairness between helper models and the main LLM: embedding, rerank, speech, OCR vision and image calls run as small GPU tasks of about this many milliseconds, so the main model keeps decoding between them instead of freezing. Outputs do not change. 0 = one task per call.",
 };
 export default settingdesc;

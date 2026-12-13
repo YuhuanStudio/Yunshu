@@ -1,4 +1,5 @@
-# Original Yunshu code (no upstream); MIL conventions and the Blob / surface helpers come from native/mil.py (Splash 1.4.0, Apache-2.0).
+# Upstream (derived): incoai/splash 1.4.0 (Apache-2.0) runtime/ops/AneFfn.cpp, runtime/ane/Program.mm -- original
+# Qwen3 decoder program builders on the MIL conventions and native/mil.py's Blob / surface helpers (no 1:1 file).
 """MIL text for Qwen3 decoder layers on the native ANE (CPU-only builder).
 
 Channel-major [C, T] surfaces (T = tokens, several sequences may be packed into one call: the additive mask input is

@@ -1,4 +1,5 @@
-# Original Yunshu code (no upstream); builds on mil.py's Blob/surface helpers (Splash 1.4.0, Apache-2.0).
+# Upstream (derived): incoai/splash 1.4.0 (Apache-2.0) runtime/ops/AneFfn.cpp, runtime/ane/Program.mm -- original
+# encoder program builders on the same MIL idioms and native/mil.py's Blob / surface helpers (no 1:1 file).
 """MIL text for transformer-encoder layers on the native ANE (CPU-only builder).
 
 Channel-major [C, T] surfaces (T = tokens). fp16 weights, fp16 activations: lossy versus a
