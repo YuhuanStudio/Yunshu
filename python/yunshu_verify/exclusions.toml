@@ -5295,4 +5295,36 @@ kind = "unit-tested"
 reason = "the ZenQSA block indexer is a prefill scoring/selection port: the unit tests judge its picks against the fp32 path on every tie and overflow pattern, and the quality gate (bit-identical on all nine paths) plus the served A/B judge the arithmetic; the setting gate (64+ rows, blocks over the top-k, bf16 operands) is unit-tested"
 owner = "rsi-1"
 expires = 2027-01-31
-tests = ["tests/unit/test_qsa_zen_select.py::test_the_zen_path_is_on_by_default_and_gated_by_shape", "tests/unit/test_qsa_zen_select.py::test_select_picks_what_select_blocks_picks", "tests/unit/test_qsa_zen_select.py::test_zen_select_picks_what_select_tiled_picks"]
+tests = ["tests/unit/test_qsa_zen_select.py::test_the_zen_path_is_on_by_default_and_gated_by_shape", "tests/unit/test_qsa_zen_select.py::test_select_from_bins_matches_the_numpy_cut", "tests/unit/test_qsa_zen_select.py::test_zen_select_picks_what_select_tiled_picks"]
+
+[[exclude]]
+id = "setting:YUNSHU_APC_DISK_CHUNKS=true"
+kind = "unit-tested"
+reason = "chunked SSD checkpoints (the default): a restore is the stored checkpoint bit for bit, the next turn writes only its new ranges, eviction and restart keep references consistent"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_apc_chunks.py::test_a_chunked_checkpoint_restores_bit_for_bit", "tests/unit/test_apc_chunks.py::test_the_next_turn_writes_only_its_new_ranges"]
+
+[[exclude]]
+id = "setting:YUNSHU_APC_DISK_CHUNKS=false"
+kind = "unit-tested"
+reason = "off writes one file per checkpoint, the pre-chunk layout"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_apc_chunks.py::test_off_writes_one_file_per_checkpoint"]
+
+[[exclude]]
+id = "setting:YUNSHU_QSA_SCORE_BUDGET_MB=default"
+kind = "unit-tested"
+reason = "the score-workspace budget only sizes the indexer's row batches; the picks do not depend on the batch split (unit-tested), so the default and the minimum give the same tokens"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_qsa_zen_select.py::test_score_budget_sizes_the_row_batches", "tests/unit/test_qsa_zen_select.py::test_zen_select_spans_chunks_and_banks"]
+
+[[exclude]]
+id = "setting:YUNSHU_QSA_SCORE_BUDGET_MB=min"
+kind = "unit-tested"
+reason = "the minimum budget gives 64-row batches; the picks equal the default's (batch-split invariant, unit-tested)"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_qsa_zen_select.py::test_score_budget_sizes_the_row_batches", "tests/unit/test_qsa_zen_select.py::test_zen_select_spans_chunks_and_banks"]

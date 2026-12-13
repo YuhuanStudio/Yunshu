@@ -49,7 +49,7 @@ scale; the 128K run anchors the depth scaling of the copy cost.
 
     python scripts/research/row9_kv_copy_probe.py --model DIR --depth 131072 \
         --spans 64,512,2048,6144 --chunk 2048 \
-        --apc-dir /Volumes/P5Plus/yunshu-build/tmp/s4-apc-probe \
+        --apc-dir <build-root>/tmp/s4-apc-probe \
         --out results/row9-kv-copy-128k-v2.json
 
 Probes only; no engine change. Production is read-only; the SSD dir is the probe's own and is

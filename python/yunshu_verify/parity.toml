@@ -1241,3 +1241,18 @@ note = "the parametrized test_probe runs the mirostat probe (PROBES['mirostat'])
 legacy = "unit.api_parity_wire.dry"
 tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 note = "the parametrized test_probe runs the dry probe (PROBES['dry']) for each cell: the fields must reach the engine kwargs unchanged on every route"
+
+[[unit]]
+legacy = "route_checks.maintenance_pause"
+tests = ["tests/unit/test_serving_pause.py::test_pause_unloads_and_refuses_loads_then_resume_returns_reload_list", "tests/unit/test_serving_pause.py::test_guard_refuses_inference_but_keeps_models_route", "tests/unit/test_serving_pause.py::test_pause_forces_after_drain_timeout"]
+note = "the served check pauses a multi-model server; the unit tests cover the same contract: every model unloaded and loads refused, inference 503 + Retry-After in each protocol's error shape while /v1/models answers, forced unload after the drain timeout, resume returns the reload list"
+
+[[unit]]
+legacy = "realmodel.test_constrained_sweep"
+tests = ["tests/unit/test_constrained_json_random_walk.py::test_every_finished_walk_is_valid_json", "tests/unit/test_constraint_eos_deadend.py::test_normalize_eos_ids", "tests/unit/test_cfg_constraint_support.py::test_bad_grammar_is_a_clear_error"]
+note = "SPEC-7 C1/C4: every finished constrained walk is valid (random walks over the schema mask), EOS dead-ends are normalised, CFG errors are clear; the real-model temperature-1 sweep stays a script for served evidence"
+
+[[unit]]
+legacy = "realmodel.tools_with_schema"
+tests = ["tests/unit/test_tools_with_schema.py::test_forced_tool_with_a_schema_is_a_tool_call_on_every_protocol", "tests/unit/test_tools_with_schema.py::test_auto_with_a_schema_reply_is_valid_json_on_every_protocol", "tests/unit/test_tool_schema_union.py::test_union_takes_a_tool_call_or_a_schema_reply"]
+note = "SPEC-11: tools plus response_format on every protocol (forced choice is the call, auto is a call or schema-valid JSON, the union grammar); the 20-request served rate sweep stays a script"

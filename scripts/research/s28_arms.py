@@ -10,13 +10,17 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from s28_coexist import PARAGRAPH, Cell, cer, make_screenshot
 
-VISION_BIN = "/Volumes/P5Plus/yunshu-build/tmp/s28-bin/vision_ocr"
-EMB_PATH = "/Volumes/P5Plus/models/Qwen3-Embedding-0.6B"
-RERANK_PATH = "/Volumes/P5Plus/models/Qwen3-Reranker-0.6B"
+from yunshu_verify import paths as host  # noqa: E402
+
+VISION_BIN = str(host.BUILD_ROOT / "tmp/s28-bin/vision_ocr")
+EMB_PATH = str(host.MODELS_PRIMARY / "Qwen3-Embedding-0.6B")
+RERANK_PATH = str(host.MODELS_PRIMARY / "Qwen3-Reranker-0.6B")
 CPU_THREADS = 6  # a background worker, not the whole machine
 
 
@@ -128,7 +132,7 @@ class TorchRerank:
             return t.softmax(two, dim=1)[:, 1].tolist()
 
 
-COREML_DIR = Path("/Volumes/P5Plus/yunshu-build/tmp/s28-coreml")
+COREML_DIR = host.BUILD_ROOT / "tmp/s28-coreml"
 
 
 class CoreMLQwen:

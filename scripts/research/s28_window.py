@@ -12,13 +12,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+PY = host.PYTHON
 BRANCH = str(HERE.parents[1])
-BASE = "/Volumes/P5Plus/yunshu-build/tmp/s28-base"
-W = Path(
-    sys.argv[1] if len(sys.argv) > 1 else "/Volumes/P5Plus/yunshu-build/tmp/s28-win"
-)
+BASE = str(host.BUILD_ROOT / "tmp/s28-base")
+W = Path(sys.argv[1] if len(sys.argv) > 1 else str(host.BUILD_ROOT / "tmp/s28-win"))
 AB_CELLS = "embedding,rerank,turn:voice(asr+tts):gpu,turn:doc(ocr+embed):gpu"
 
 

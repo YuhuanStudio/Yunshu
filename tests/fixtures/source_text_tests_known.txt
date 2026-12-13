@@ -1,8 +1,6 @@
 # Tests that still check source text instead of behaviour (MS-124). The list only shrinks: rewrite the test to run the code, then delete its row.
 # test_ane.py -> needs CoreML / Neural Engine hardware to run the traced paths
-test_ane.py::test_benchmark_uses_mlpackage_not_mlmodelc
 # test_ane.py -> needs CoreML / Neural Engine hardware to run the traced paths
-test_ane.py::test_seq_length_honors_config_not_hardcoded_128
 # test_batch_realtime_history_completions_suffix_anthropic_toolchoice.py -> realtime test file: waits for the SVC line
 test_batch_realtime_history_completions_suffix_anthropic_toolchoice.py::test_anthropic_streamer_threads_forced_name_and_none_cleanup
 # test_batch_responses_cancel_gemma4_cache_eviction.py -> the queued-window cancel and terminal-write guards are not caught by any scripted route test (mutations survive); needs a deterministic isolation

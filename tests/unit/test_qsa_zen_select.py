@@ -439,7 +439,11 @@ def test_refine_fast_path_equals_forced_dense():
     dense = refine(mx.full((rows,), qzs.ZEN_MAX_CAND + 1, mx.int32))
     mx.eval(fast, dense)
     fast_np, dense_np = np.array(fast), np.array(dense)
-    differ = (fast_np != dense_np).any(axis=-1)
+    # refine writes only the words that hold a row's complete blocks; the words past them are never written
+    # (uninitialized output, whatever an earlier test left in the reused buffer) and expand never reads them
+    # (it bounds by `comp`), so only the valid words are compared
+    valid = np.arange(mask_words)[None, :] < ((comp_np + 31) // 32)[:, None]
+    differ = ((fast_np != dense_np) & valid).any(axis=-1)
     assert not differ.any(), (
         f"the fast and dense refine paths differ on {int(differ.sum())} of {rows} rows, first row "
         f"{int(differ.argmax())}"

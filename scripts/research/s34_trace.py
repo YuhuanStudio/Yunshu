@@ -15,7 +15,10 @@ import time
 from pathlib import Path
 
 PY_ROOT = Path(__file__).resolve().parents[2] / "python"
-MODELS = Path("/Volumes/P5Plus/models")
+sys.path.insert(0, str(PY_ROOT))
+from yunshu_verify import paths as host  # noqa: E402
+
+MODELS = host.MODELS_PRIMARY
 
 
 def _name(fn) -> str:

@@ -42,7 +42,9 @@ sys.path.insert(0, str(HERE.parents[1] / "python"))
 import s28_coexist as sc  # noqa: E402
 import s31_native as sn  # noqa: E402
 
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+from yunshu_verify import paths as host  # noqa: E402
+
+PY = host.PYTHON
 QOS_BACKGROUND = 0x09
 GPU_IDS = {
     "embed": "Qwen3-Embedding-0.6B",

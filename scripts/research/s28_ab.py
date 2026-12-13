@@ -18,10 +18,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-
+sys.path.insert(0, str(HERE.parents[1] / "python"))
 import s28_coexist as sc  # noqa: E402
 
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+from yunshu_verify import paths as host  # noqa: E402
+
+PY = host.PYTHON
 
 
 def serve_cmd(port: int, sets: list[str]) -> list[str]:
@@ -38,7 +40,7 @@ def serve_cmd(port: int, sets: list[str]) -> list[str]:
     ]
     cmd += [
         "--models-dir",
-        "/Volumes/P5Plus/models",
+        str(host.MODELS_PRIMARY),
         "--set",
         "YUNSHU_OBSERVE=true",
         "--set",
@@ -165,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         if not a.no_sdk:
             subprocess.run(
                 [
-                    "/Volumes/P5Plus/yunshu-build/tmp/s28-sdk-venv/bin/python",
+                    str(host.BUILD_ROOT / "tmp/s28-sdk-venv/bin/python"),
                     str(HERE / "s28_sdk_turn.py"),
                     "--base",
                     url,

@@ -31,8 +31,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 LLM_MODEL = "Qwen4-35B-A3B-oQ4e-mtp"
-KEY_FILE = "/Volumes/P5Plus/yunshu-build/rsi/.api_key"
+KEY_FILE = str(host.BUILD_ROOT / "rsi/.api_key")
 BASE = "http://127.0.0.1:8000"
 VICTIM_PROMPT = (
     "Write the integers from 1 upward, one per line, with no other text. Do not stop."
@@ -228,11 +231,11 @@ def gpuq_foreign_running(own_label_prefix: str = "s28-") -> list[str]:
     """Other gpuq jobs running right now (a foreign GPU or CPU load production's own status cannot see)."""
     try:
         out = subprocess.run(
-            ["/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq", "status"],
+            [host.GPUQ_BIN, "status"],
             capture_output=True,
             text=True,
             timeout=30,
-            env={**os.environ, "GPUQ_DIR": "/Volumes/P5Plus/yunshu-gpuq"},
+            env={**os.environ, "GPUQ_DIR": host.GPUQ_DIR_DEFAULT},
         ).stdout
     except Exception as e:
         return [f"status unavailable: {e!r}"]

@@ -21,8 +21,11 @@ from pathlib import Path
 
 import numpy as np
 
-MODEL = "/Volumes/P5Plus/models/Qwen3-Embedding-0.6B"
-RERANK_MODEL = "/Volumes/P5Plus/models/Qwen3-Reranker-0.6B"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+MODEL = str(host.MODELS_PRIMARY / "Qwen3-Embedding-0.6B")
+RERANK_MODEL = str(host.MODELS_PRIMARY / "Qwen3-Reranker-0.6B")
 KIND = "embed"
 B, L, D, NL, NH, NKV, HD, FF = 8, 128, 1024, 28, 16, 8, 128, 3072
 EPS = 1e-6

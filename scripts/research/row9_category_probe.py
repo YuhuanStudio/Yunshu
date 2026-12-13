@@ -32,7 +32,7 @@ Per category: us/token = bracketed-turn ms total / span tokens. Bracketed turns 
 serialized (no pipelining) — their wall is not a cost claim; the unbracketed turn is.
 
     python scripts/research/row9_category_probe.py --model DIR --depth 131072 \
-        --spans 512,2048 --apc-dir /Volumes/P5Plus/yunshu-build/tmp/s8-cat-128k \
+        --spans 512,2048 --apc-dir <build-root>/tmp/s8-cat-128k \
         --out results/row9-cat-128k.json
 
 Probes only; no engine change. GPU only through gpuq (--quiet, declared mem-gb).

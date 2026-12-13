@@ -24,21 +24,23 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[0] / "python"))
+sys.path.insert(0, str(HERE.parents[1] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 MODELS = {
-    "bge-base": ("/Volumes/P5Plus/models/bge-reranker-base", "enc", (12, 6, 3, 1)),
+    "bge-base": (str(host.MODELS_PRIMARY / "bge-reranker-base"), "enc", (12, 6, 3, 1)),
     "bge-m3": (
-        "/Volumes/P5Plus/models/bge-reranker-v2-m3-mlx-affine8",
+        str(host.MODELS_PRIMARY / "bge-reranker-v2-m3-mlx-affine8"),
         "enc",
         (24, 12, 6, 3, 1),
     ),
     "q3-embed": (
-        "/Volumes/P5Plus/models/Qwen3-Embedding-0.6B",
+        str(host.MODELS_PRIMARY / "Qwen3-Embedding-0.6B"),
         "embed",
         (28, 14, 7, 4, 1),
     ),
     "q3-rerank": (
-        "/Volumes/P5Plus/models/Qwen3-Reranker-0.6B",
+        str(host.MODELS_PRIMARY / "Qwen3-Reranker-0.6B"),
         "rerank",
         (28, 14, 7, 4, 1),
     ),
