@@ -38,8 +38,11 @@ Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet`, `qwen2_
 | `language` | string | no | Language hint passed to the model. Cohere Transcribe 2 / Nano take 14 codes (`ar de el en es fr it ja ko nl pl pt vi zh`; `zh-CN` style codes are reduced to `zh`) and answer `400` for another one; with no `language` they detect it and return it as `language`. | supported |
 | `response_format` | string | no | `json` (default), `text`, `srt`, `vtt`, `verbose_json`. Anything else returns `400`. | supported |
 | `prompt` | string | no | Text prompt passed to the model. | supported |
-| `temperature` | number | no | 0 to 1. Omitted means the model uses its own default. | supported |
+| `temperature` | number | no | 0 to 1. Omitted means the model uses its own default (Whisper: its fallback schedule 0.0 to 1.0). | supported |
+| `seed` | integer | no | Seeds the sampling of Whisper's temperature fallback (default 0), so the same audio and settings always give the same transcript. | extension |
 | `timestamp_granularities` | list of string | no | Pass `word` to request word timestamps. Both `timestamp_granularities` and the SDK spelling `timestamp_granularities[]` are accepted. | supported |
+
+A clip whose loudest sample is below -60 dBFS (digital silence or noise far under any speech) returns an empty `text` without running the model, and without loading it when it is not loaded yet. Quiet speech is transcribed: the test looks at the peak of the whole clip, and the quietest real speech in the 28 test clips peaks at -42 dBFS.
 
 ### Response formats
 

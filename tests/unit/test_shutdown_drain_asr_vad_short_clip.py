@@ -45,12 +45,23 @@ def test_shutdown_waits_for_live_counter(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("energy,reaches_model", [(5.0, True), (0.0, False)])
-async def test_a_single_frame_above_the_vad_threshold_reaches_the_model(
-    tmp_path, monkeypatch, energy, reaches_model
+@pytest.mark.parametrize(
+    "amplitude,reaches_model",
+    [
+        (0.5, True),  # loud speech
+        (
+            0.01,
+            True,
+        ),  # quiet real speech (-40 dBFS): the old one-frame-above-RMS-0.01 gate could drop it
+        (0.002, True),  # very quiet (-54 dBFS)
+        (0.0005, False),  # under -60 dBFS: nothing to transcribe
+        (0.0, False),  # digital silence
+    ],
+)
+async def test_only_a_clip_under_minus_60_dbfs_is_skipped(
+    tmp_path, monkeypatch, amplitude, reaches_model
 ):
-    """is_speech latches only after several loud frames; a one-shot file passes the gate when one frame's
-    energy is above the threshold, and is skipped when none is."""
+    """The pre-check skips real silence only: the loudest sample of the whole clip decides."""
     import threading
     from concurrent.futures import ThreadPoolExecutor
     from types import SimpleNamespace
@@ -61,19 +72,12 @@ async def test_a_single_frame_above_the_vad_threshold_reaches_the_model(
     from yunshu_engine import asr_engine
 
     monkeypatch.setattr(
-        audio_io, "read", lambda *a, **k: (np.full(480, 0.5, dtype=np.float32), 16000)
+        audio_io,
+        "read",
+        lambda *a, **k: (np.full(480, amplitude, dtype=np.float32), 16000),
     )
     p = tmp_path / "a.wav"
     p.write_bytes(b"RIFF" + b"\x00" * 40)
-    vad = SimpleNamespace(
-        sample_rate=16000,
-        frame_duration_ms=30,
-        threshold=1.0,
-        reset=lambda: None,
-        process_frame=lambda b, sample_rate=None: SimpleNamespace(
-            is_speech=False, energy=energy
-        ),
-    )
     calls = []
     model = SimpleNamespace(
         generate=lambda path, **kw: (
@@ -82,7 +86,7 @@ async def test_a_single_frame_above_the_vad_threshold_reaches_the_model(
         )
     )
     eng = asr_engine.ASREngine.__new__(asr_engine.ASREngine)
-    eng._model, eng._vad = model, vad
+    eng._model, eng._vad = model, object()
     eng._executor = ThreadPoolExecutor(max_workers=1)
     eng._stats_lock = threading.Lock()
     eng._transcribe_count = 0

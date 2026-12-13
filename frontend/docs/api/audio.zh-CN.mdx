@@ -39,7 +39,10 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `response_format` | string | 否 | `json`（默认）、`text`、`srt`、`vtt`、`verbose_json`。其他值返回 `400`。 | 支持 |
 | `prompt` | string | 否 | 传给模型的提示文本。 | 支持 |
 | `temperature` | number | 否 | 0 到 1。省略时由模型使用自己的默认值。 | 支持 |
+| `seed` | integer | 否 | 设定 Whisper 温度回退采样的随机种子（默认 0），相同音频与设置永远得到相同转写。 | 扩展 |
 | `timestamp_granularities` | list of string | 否 | 传入 `word` 可要求逐字时间戳。同时接受 `timestamp_granularities` 与 SDK 使用的 `timestamp_granularities[]`。 | 支持 |
+
+最大样本低于 -60 dBFS 的音频（数字静音，或远低于任何语音的噪声）会直接返回空 `text`，不运行模型；模型尚未加载时也不会加载。轻声语音照常转写：判断依据是整段音频的峰值，28 段测试音频中最轻的真实语音峰值为 -42 dBFS。
 
 ### 响应格式
 

@@ -107,3 +107,29 @@ def test_route_forwards_an_explicit_temperature(spy_client):
     client, eng = spy_client
     assert _post(client, temperature="0.4").status_code == 200
     assert eng.seen is not None and eng.seen["temperature"] == 0.4
+
+
+@pytest.mark.asyncio
+async def test_engine_forwards_a_request_seed_and_drops_an_unset_one(tmp_path):
+    """None temperature still means the model's fallback schedule; its sampling is seeded: the request seed when given, else
+    the family's fixed default (the engine passes nothing)."""
+    p = tmp_path / "a.wav"
+    _wav(p)
+    for given, present in ((None, False), (7, True), (0, True)):
+        model = _Model()
+        eng = _engine(model)
+        await eng.transcribe(str(p), seed=given)
+        eng._executor.shutdown(wait=True)
+        assert model.kwargs is not None
+        assert "temperature" not in model.kwargs
+        assert ("seed" in model.kwargs) is present
+        if present:
+            assert model.kwargs["seed"] == given
+
+
+def test_route_forwards_the_seed(spy_client):
+    client, eng = spy_client
+    assert _post(client, seed="42").status_code == 200
+    assert eng.seen is not None and eng.seen["seed"] == 42
+    assert eng.seen["temperature"] is None
+    assert _post(client).status_code == 200 and eng.seen["seed"] is None

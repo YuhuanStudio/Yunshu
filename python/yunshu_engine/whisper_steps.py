@@ -14,9 +14,12 @@ exactly once, or the family reports itself unsupported and the plain ``generate`
 
 Nothing else changes: the same options, the same logit filters, the same temperature schedule, the same segment
 assembly, so the transcript is the one ``generate`` returns (checked against a deterministic decode, ``temperature=0.0``).
-Randomness: only ``temperature > 0`` draws from the global ``mx.random`` stream (``categorical``); the default served
-schedule ``(0.0, 0.2, ..., 1.0)`` falls back to sampling on a compression-ratio or log-probability failure, which is why a
-call with fallback is not repeatable even unsliced.
+Randomness: only ``temperature > 0`` samples, and upstream draws that from the process-global ``mx.random`` stream, which
+other engines on the same MLX thread consume between two slices. The default served schedule ``(0.0, 0.2, ..., 1.0)``
+falls back to sampling on a compression-ratio or log-probability failure, so upstream's answer for such a clip changes
+from call to call. Here every decode attempt samples from its own key (``Rng``: the request ``seed``, default 0, and the
+attempt's number), through ``GreedyDecoder.update`` rewritten the same way as the rest: the fallback schedule is kept
+and the transcript is a function of the audio and the settings, sliced or not, with or without other work on the thread.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from .stt_steps import Family, Pacer
 logger = logging.getLogger(__name__)
 
 _BUILT: dict[str, Any] = {}
+DEFAULT_SEED = 0
 
 
 def _sub(src: str, pairs: tuple[tuple[str, str], ...]) -> str:
@@ -91,10 +95,30 @@ def _detect_language_steps(
     return max(probs, key=probs.get)
 
 
-def _decode_steps(model, segment, options, pacer: Pacer) -> Generator[None, None, Any]:
+class Rng:
+    """The sampling randomness of one transcription call: a seed and a counter, never the process-global state."""
+
+    def __init__(self, seed: int) -> None:
+        self.seed = int(seed)
+        self.n = 0
+
+    def key(self):
+        """A fresh key for the next decode attempt (a window at one temperature), a pure function of seed and count."""
+        import mlx.core as mx
+
+        self.n += 1
+        return mx.random.key((self.seed * 1_000_003 + self.n) & 0x7FFFFFFF)
+
+
+def _decode_steps(
+    model, segment, options, pacer: Pacer, rng: Rng
+) -> Generator[None, None, Any]:
     """``model.decode(segment, options)`` of one window: ``DecodingTask(...).run`` as a sub-generator."""
     task = _build()["task"](model, options)
     task._pacer = pacer
+    if task.decoder.temperature > 0:
+        task.decoder = _build()["decoder"](task.decoder.temperature, task.decoder.eot)
+        task.decoder.key = rng.key()
     pacer.reset()
     result = yield from task.run_steps(segment[None])
     return result[0]
@@ -158,6 +182,20 @@ def _build() -> dict[str, Any]:
         "_get_audio_features_steps",
         dns,
     )
+    update = fn(
+        dec.GreedyDecoder,
+        "update",
+        (
+            (
+                "next_tokens = categorical(logits, self.temperature)",
+                "self.key, sample_key = mx.random.split(self.key)\n"
+                "        next_tokens = mx.random.categorical(logits / self.temperature, key=sample_key)",
+            ),
+        ),
+        "update",
+        dns,
+    )
+    decoder = type("SeededGreedyDecoder", (dec.GreedyDecoder,), {"update": update})
     task = type(
         "SteppedDecodingTask",
         (dec.DecodingTask,),
@@ -179,7 +217,7 @@ def _build() -> dict[str, Any]:
         (
             (
                 "def generate_steps(\n    self,\n    audio:",
-                "def generate_steps(\n    self,\n    pacer,\n    audio:",
+                "def generate_steps(\n    self,\n    pacer,\n    rng,\n    audio:",
             ),
             (
                 "mel, content_frames = self._prepare_audio(audio)",
@@ -191,7 +229,7 @@ def _build() -> dict[str, Any]:
             ),
             (
                 "decode_result = self.decode(segment, options)",
-                "decode_result = yield from _decode_steps(self, segment, options, pacer)",
+                "decode_result = yield from _decode_steps(self, segment, options, pacer, rng)",
             ),
             (
                 "result: DecodingResult = decode_with_fallback(mel_segment)",
@@ -205,7 +243,7 @@ def _build() -> dict[str, Any]:
         "generate_steps",
         gns,
     )
-    _BUILT.update(task=task, generate=generate)
+    _BUILT.update(task=task, generate=generate, decoder=decoder)
     return _BUILT
 
 
@@ -235,7 +273,9 @@ def whisper_steps(
 ) -> Generator[None, None, Any]:
     """``model.generate(audio, **kwargs)`` as a generator (returns the ``STTOutput``)."""
     pacer = Pacer(slice_s)
-    result = yield from _build()["generate"](model, pacer, audio, **kwargs)
+    seed = kwargs.pop("seed", None)
+    rng = Rng(DEFAULT_SEED if seed is None else seed)
+    result = yield from _build()["generate"](model, pacer, rng, audio, **kwargs)
     return result
 
 
@@ -243,4 +283,5 @@ def _steps(model: Any, audio: Any, slice_s: float, kwargs: dict):
     return whisper_steps(model, audio, slice_s, **kwargs)
 
 
-FAMILY = Family("whisper", _matches, supported, _steps)
+# always: the fallback sampling draws from this call's own seeded key, so the answer must not depend on the slice setting
+FAMILY = Family("whisper", _matches, supported, _steps, always=True)

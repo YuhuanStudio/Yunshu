@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import mlx.core as mx
 import numpy as np
 import pytest
 
@@ -283,3 +284,46 @@ def test_qwen3_audio_encoder_steps_equal_the_upstream_encoder():
             break
     assert yields == 3  # after the conv stage and after each of the two layers
     assert mx.array_equal(want, got)
+
+
+def test_whisper_fallback_sampling_uses_the_calls_own_key_not_the_global_state():
+    from yunshu_engine import whisper_steps
+
+    decoder_cls = whisper_steps._build()["decoder"]
+    mx.random.seed(1)
+    logits = mx.random.normal((1, 50)) * 0.1  # flat: the sample depends on the key
+    tokens = mx.array([[1, 2, 3]])
+
+    def draw(seed, global_seed, steps=12):
+        d = decoder_cls(0.8, 49)
+        d.key = whisper_steps.Rng(seed).key()
+        out = []
+        toks, lp = tokens, mx.zeros(1)
+        for _ in range(steps):
+            mx.random.seed(
+                global_seed
+            )  # other engines on the thread may do anything to the global state
+            toks, _, lp = d.update(toks, logits, lp)
+            out.append(int(toks[0, -1].item()))
+        return out
+
+    a = draw(0, 111)
+    assert a == draw(0, 222) == draw(0, 111)  # the global seed does not matter
+    assert a != draw(7, 111)  # the request seed does
+    assert len(set(a)) > 1  # and it really samples
+
+
+def test_rng_key_is_a_pure_function_of_seed_and_attempt_number():
+    from yunshu_engine import whisper_steps
+
+    r1, r2 = whisper_steps.Rng(5), whisper_steps.Rng(5)
+    k1 = [r1.key(), r1.key()]
+    k2 = [r2.key(), r2.key()]
+    assert all(mx.array_equal(a, b) for a, b in zip(k1, k2, strict=True))
+    assert not mx.array_equal(k1[0], k1[1])
+
+
+def test_whisper_family_runs_when_slicing_is_off_too():
+    from yunshu_engine import whisper_steps
+
+    assert whisper_steps.FAMILY.always is True

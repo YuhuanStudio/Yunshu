@@ -164,13 +164,15 @@ class ASREngine(ModalityEngine):
         # Actual audio duration in seconds from the decoded clip (not inference time); used in the returned dict.
         _audio_duration_s: float | None = None
 
-        # VAD pre-check: skip transcription when no speech is detected. The clip is decoded by the audio library's
-        # audio_io (WAV of any bit depth / channel count / streamed header, MP3, FLAC, ...), mono, float32;
-        # a file it cannot decode skips the gate and the ASR model reads it itself.
+        # Silence pre-check: a clip whose loudest sample over the whole clip is under -60 dBFS has nothing to transcribe
+        # (audio_silence). The old gate asked for one 30 ms frame above RMS 0.01 and so dropped quiet real speech. The clip
+        # is decoded by the audio library's audio_io (WAV of any bit depth / channel count / streamed header, MP3, FLAC,
+        # ...), mono, float32; a file it cannot decode skips the check and the ASR model reads it itself.
         if self._vad is not None:
             try:
-                import numpy as np
                 from mlx_audio import audio_io
+
+                from .audio_silence import is_silent_samples
 
                 with open(audio_path, "rb") as f:
                     raw = wav_with_true_sizes(f.read())
@@ -179,52 +181,18 @@ class ASREngine(ModalityEngine):
                 )
                 if file_sr and file_sr > 0:
                     _audio_duration_s = len(samples) / file_sr
-                vad_sr = self._vad.sample_rate
-                if file_sr != vad_sr and file_sr > 0 and len(samples) > 0:
-                    from mlx_audio.resample import resample_audio_array
-
-                    samples = resample_audio_array(samples, file_sr, vad_sr)
-                if len(samples) > 0:
-                    # Reset the VAD's adaptive state per file: the shared EnergyVAD accumulates a noise floor and
-                    # latches _is_speaking, so one upload must not colour the next.
-                    self._vad.reset()
-                    frame_samples = int(
-                        self._vad.sample_rate * self._vad.frame_duration_ms / 1000
-                    )
-                    speech_detected = False
-                    offset = 0
-                    # The final partial frame (or a clip shorter than one frame) is judged too.
-                    while offset < len(samples):
-                        frame_data = samples[offset : offset + frame_samples]
-                        # EnergyVAD.process_frame expects raw int16 bytes; *32767 (not 32768) keeps +1.0 in range.
-                        frame_bytes = (
-                            (np.clip(frame_data, -1.0, 1.0) * 32767.0)
-                            .astype(np.int16)
-                            .tobytes()
-                        )
-                        vad_result = self._vad.process_frame(
-                            frame_bytes, sample_rate=self._vad.sample_rate
-                        )
-                        if vad_result.is_speech:
-                            speech_detected = True
-                            break
-                        # is_speech latches only after ~3 consecutive loud frames (streaming design); for a one-shot
-                        # file gate a single frame above the base threshold suffices, or a short "yes" is dropped.
-                        if vad_result.energy > self._vad.threshold:
-                            speech_detected = True
-                            break
-                        offset += frame_samples
-                    if not speech_detected:
-                        logger.debug("VAD: no speech detected, skipping transcription")
-                        return {
-                            "text": "",
-                            "language": language or "und",
-                            "segments": [],
-                            "duration": 0.0,
-                        }
+                if len(samples) > 0 and is_silent_samples(samples):
+                    logger.debug("silence: nothing to transcribe, skipping")
+                    return {
+                        "text": "",
+                        "language": language or "und",
+                        "segments": [],
+                        "duration": 0.0,
+                    }
             except Exception:
                 logger.debug(
-                    "VAD pre-check failed, continuing with transcription", exc_info=True
+                    "silence pre-check failed, continuing with transcription",
+                    exc_info=True,
                 )
 
         # LID: trust the ASR model's own language detection — pass
@@ -240,6 +208,8 @@ class ASREngine(ModalityEngine):
             if cancel_flag.is_set():  # cancelled while queued: never start the model
                 raise asyncio.CancelledError("transcription cancelled")
             gen_kwargs = dict(kwargs)
+            if gen_kwargs.get("seed") is None:
+                gen_kwargs.pop("seed", None)  # unset: the family's fixed default
             # A None temperature means "use the model's own default decoding".
             # For Whisper that's its temperature-FALLBACK schedule (a tuple 0.0,0.2,…,1.0
             # that retries on compression/logprob failure); forcing a scalar (the old router

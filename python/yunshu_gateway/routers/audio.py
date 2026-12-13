@@ -814,6 +814,57 @@ async def stream_speech(req: TTSRequest, request: Request):
 # ── ASR (Speech-to-Text / Transcriptions) ──
 
 
+def _transcription_response(result: dict, response_format: str, content: bytes) -> dict:
+    """The response of a finished (or skipped, silent) transcription in the requested format."""
+    from ..modality_metrics import note, wav_seconds
+
+    resp = {
+        "text": result.get("text", ""),
+        "language": result.get("language"),
+    }
+    if result.get("segments"):
+        resp["segments"] = result["segments"]
+    if result.get("duration"):
+        resp["duration"] = result["duration"]
+    note(audio_s=result.get("duration") or wav_seconds(content))
+
+    from ..x_yunshu import account_tokens, approx_tokens
+
+    account_tokens(completion=approx_tokens(result.get("text")))
+    # Handle response_format variants per OpenAI API
+    if response_format == "verbose_json":
+        # verbose_json always includes these fields (even if empty)
+        resp.setdefault("task", "transcribe")  # OpenAI verbose_json carries task
+        resp.setdefault("segments", [])
+        resp.setdefault("duration", 0.0)
+        # pad segments to the full OpenAI verbose_json segment schema so strict
+        # SDK consumers that read avg_logprob/no_speech_prob/tokens don't get a partial obj.
+        resp["segments"] = _normalize_verbose_segments(cast(list, resp.get("segments")))
+        if "words" not in resp and result.get("words"):
+            resp["words"] = result["words"]
+    elif response_format == "text":
+        return cast(
+            dict, Response(content=result.get("text", ""), media_type="text/plain")
+        )
+    elif response_format == "srt":
+        return cast(
+            dict,
+            Response(
+                content=_format_srt(result.get("segments", [])),
+                media_type="text/plain",
+            ),
+        )
+    elif response_format == "vtt":
+        return cast(
+            dict,
+            Response(
+                content=_format_vtt(result.get("segments", [])),
+                media_type="text/vtt",
+            ),
+        )
+    return resp
+
+
 @router.post("/audio/transcriptions")
 async def create_transcription(
     request: Request,
@@ -828,6 +879,9 @@ async def create_transcription(
     # the engine omits the param so the model uses its own (fallback) default; an explicit
     # value is still honored.
     temperature: float | None = Form(None, ge=0.0, le=1.0),
+    # Yunshu extension: seeds the sampling Whisper's temperature fallback may use (unset: a fixed default, so the same clip
+    # and settings always give the same transcript; the process-global RNG is never touched)
+    seed: int | None = Form(None),
     timestamp_granularities: list[str] | None = Form(None),
     # the official OpenAI SDK sends the multipart key literally as
     # `timestamp_granularities[]` (PHP-style array). FastAPI binds by exact key, so
@@ -859,7 +913,7 @@ async def create_transcription(
             detail=f"response_format must be one of {sorted(_VALID_ASR_FORMATS)}, got '{response_format}'",
         )
     check_model_access(request, model)
-    from ..modality_metrics import note, wav_seconds
+    from ..modality_metrics import note
 
     note(model=model)
 
@@ -874,6 +928,30 @@ async def create_transcription(
     from yunshu_engine.asr_engine import ASREngine
 
     asr_engine = _select_audio_engine(registry, manager, model, ASREngine)
+
+    if (
+        asr_engine is None
+        and manager is not None
+        and model in getattr(manager, "_entries", {})
+    ):
+        # a digitally silent upload for a known, not yet loaded model: answer empty without loading it
+        from yunshu_engine.audio_silence import is_silent_bytes
+
+        raw = await file.read()
+        await file.seek(0)
+        if len(raw) <= MAX_AUDIO_UPLOAD_BYTES and await asyncio.to_thread(
+            is_silent_bytes, raw
+        ):
+            return _transcription_response(
+                {
+                    "text": "",
+                    "language": language or "und",
+                    "segments": [],
+                    "duration": 0.0,
+                },
+                response_format,
+                raw,
+            )
 
     if asr_engine is None and manager is not None:
         try:
@@ -927,6 +1005,7 @@ async def create_transcription(
                 language=language,
                 prompt=prompt,
                 temperature=temperature,
+                seed=seed,
                 timestamp_granularities=timestamp_granularities,
                 cancel_event=cancel,
             ),
@@ -959,51 +1038,7 @@ async def create_transcription(
             with contextlib.suppress(OSError):
                 os.unlink(asr_path)
 
-    resp = {
-        "text": result.get("text", ""),
-        "language": result.get("language"),
-    }
-    if result.get("segments"):
-        resp["segments"] = result["segments"]
-    if result.get("duration"):
-        resp["duration"] = result["duration"]
-    note(audio_s=result.get("duration") or wav_seconds(content))
-
-    from ..x_yunshu import account_tokens, approx_tokens
-
-    account_tokens(completion=approx_tokens(result.get("text")))
-    # Handle response_format variants per OpenAI API
-    if response_format == "verbose_json":
-        # verbose_json always includes these fields (even if empty)
-        resp.setdefault("task", "transcribe")  # OpenAI verbose_json carries task
-        resp.setdefault("segments", [])
-        resp.setdefault("duration", 0.0)
-        # pad segments to the full OpenAI verbose_json segment schema so strict
-        # SDK consumers that read avg_logprob/no_speech_prob/tokens don't get a partial obj.
-        resp["segments"] = _normalize_verbose_segments(cast(list, resp.get("segments")))
-        if "words" not in resp and result.get("words"):
-            resp["words"] = result["words"]
-    elif response_format == "text":
-        return cast(
-            dict, Response(content=result.get("text", ""), media_type="text/plain")
-        )
-    elif response_format == "srt":
-        return cast(
-            dict,
-            Response(
-                content=_format_srt(result.get("segments", [])),
-                media_type="text/plain",
-            ),
-        )
-    elif response_format == "vtt":
-        return cast(
-            dict,
-            Response(
-                content=_format_vtt(result.get("segments", [])),
-                media_type="text/vtt",
-            ),
-        )
-    return resp
+    return _transcription_response(result, response_format, content)
 
 
 @router.post("/audio/translations")
