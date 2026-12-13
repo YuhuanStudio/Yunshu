@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 from pydantic import BaseModel, model_validator
 
 from yunshu_engine import settings
+from yunshu_engine.exceptions import ServingPausedError
 from yunshu_gateway.audit import log_operation, resolve_actor
 
 from ..auth_guard import check_permission as _check_permission
@@ -214,6 +215,8 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
                 ) from None
             except HTTPException:
                 raise
+            except ServingPausedError:
+                raise  # 503 + Retry-After (error_handlers), not a load failure
             except Exception as e:
                 logger.error(f"Model load error: {e}", exc_info=True)
                 log_operation(

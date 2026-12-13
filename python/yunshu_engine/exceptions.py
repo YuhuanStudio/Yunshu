@@ -152,6 +152,17 @@ class EnginePoolError(YunshuError):
     pass
 
 
+class ServingPausedError(EnginePoolError):
+    """Serving is paused for maintenance (a measurement window): every model is unloaded and no load starts.
+
+    The gateway keeps answering /v1/models, /health, /metrics and the console; inference gets 503 + Retry-After."""
+
+    def __init__(self, reason: str, retry_after_s: int = 60) -> None:
+        super().__init__(f"Serving is paused for maintenance ({reason}); retry later")
+        self.reason = reason
+        self.retry_after_s = retry_after_s
+
+
 class ModelNotFoundError(EnginePoolError):
     def __init__(self, model_id: str, available: list[str]):
         self.model_id = model_id

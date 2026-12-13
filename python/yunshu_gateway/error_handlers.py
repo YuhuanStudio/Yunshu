@@ -192,6 +192,15 @@ def install_error_handlers(app: FastAPI) -> None:
             }
         return JSONResponse(status_code=503, content=content, headers=headers)
 
+    from yunshu_engine.exceptions import ServingPausedError
+
+    @app.exception_handler(ServingPausedError)
+    async def serving_paused_handler(request: Request, exc: ServingPausedError):
+        """A route that reached a model while serving is paused (the guard covers the inference paths)."""
+        from .guards import paused_response
+
+        return paused_response(request.url.path, exc.reason, exc.retry_after_s)
+
     from yunshu_engine.context_budget import EmptyPromptError
 
     @app.exception_handler(EmptyPromptError)

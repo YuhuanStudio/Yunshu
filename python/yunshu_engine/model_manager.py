@@ -578,6 +578,8 @@ class ModelManager:
             "slot_evictions": 0,
         }
         self._shutting_down = False
+        # Maintenance pause: {"reason", "since", "retry_after_s", "reload"} while set (pause_serving / resume_serving)
+        self._paused: dict | None = None
 
     @property
     def max_memory_bytes(self) -> int | None:
@@ -719,6 +721,12 @@ class ModelManager:
         """
         if self._shutting_down:
             raise RuntimeError("ModelManager is shutting down, cannot get engine")
+        if self._paused is not None:
+            from .exceptions import ServingPausedError
+
+            raise ServingPausedError(
+                self._paused["reason"], self._paused["retry_after_s"]
+            )
         entry = self._entries.get(model_id)
         if entry is None:
             raise KeyError(f"Model not registered: {model_id}")
@@ -1645,6 +1653,63 @@ class ModelManager:
                     if mid == target or mid.lower() == str(target).lower():
                         return mid
         return None
+
+    @property
+    def paused(self) -> dict | None:
+        """The maintenance pause in force (a copy), or None while serving."""
+        return dict(self._paused) if self._paused is not None else None
+
+    async def pause_serving(
+        self, reason: str, drain_timeout_s: float = 120.0, retry_after_s: int = 60
+    ) -> dict:
+        """Pause serving without stopping the process: refuse every new load, let in-flight requests
+        finish (up to ``drain_timeout_s``, then force), and unload every model so its memory goes back
+        to the machine. The gateway stays up: /v1/models, /health, /metrics and the console keep
+        answering, inference gets 503 + Retry-After. ``resume_serving`` reloads what was loaded."""
+        if self._paused is not None:
+            return {"paused": self.paused, "unloaded": [], "forced": False}
+        reload = [m for m, e in self._entries.items() if e.is_loaded or e.is_loading]
+        self._paused = {
+            "reason": reason,
+            "since": time.time(),
+            "retry_after_s": int(retry_after_s),
+            "reload": reload,
+        }
+        notify_state_change()
+        logger.info("Serving paused (%s): draining %s", reason, reload)
+        deadline = time.monotonic() + drain_timeout_s
+
+        def busy() -> list[str]:
+            return [
+                m
+                for m, e in self._entries.items()
+                if e.is_loading
+                or (e.is_loaded and (self._held(e) or idle_state(e.engine) == "active"))
+            ]
+
+        while busy() and time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+        left = busy()
+        forced = bool(left)
+        if forced:
+            logger.warning("Serving pause: drain timed out, forcing unload of %s", left)
+        unloaded = []
+        for m in [m for m, e in self._entries.items() if e.is_loaded]:
+            if await self.unload_model(
+                m, force=forced or idle_state(self._entries[m].engine) == "unknown"
+            ):
+                unloaded.append(m)
+        return {"paused": self.paused, "unloaded": unloaded, "forced": forced}
+
+    def resume_serving(self) -> list[str]:
+        """End the pause; returns the models that were loaded when it began (the caller reloads them)."""
+        if self._paused is None:
+            return []
+        reload = list(self._paused.get("reload") or [])
+        self._paused = None
+        notify_state_change()
+        logger.info("Serving resumed; reloading %s", reload)
+        return reload
 
     async def shutdown(self) -> None:
         """Gracefully unload all loaded models.

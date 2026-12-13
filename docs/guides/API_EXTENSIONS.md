@@ -206,6 +206,15 @@ the model if needed (`load_ms`), runs a one-token generation through the normal 
 allocator warm-up, `warmup_ms`) and leaves `prompt` / `messages` in the prefix cache, so the first
 real request is a warm one. The reply includes that generation's `x_yunshu`.
 
+`POST /v1/yunshu/maintenance {"paused": true, "reason": "benchmark", "drain_timeout_s": 120, "retry_after_s": 60}`
+pauses serving without stopping the server, for a benchmark or anything else that needs the machine's memory and GPU.
+Requests already running finish (forced after `drain_timeout_s`), then every model is unloaded and its memory goes back
+to the machine. Until `{"paused": false}`, inference routes answer `503` with `Retry-After` and the error code
+`serving_paused` (Anthropic routes: `overloaded_error`), model loads are refused the same way, `/health` reports
+`"serving": "paused"` and `/health/ready` is `503`; `/v1/models`, `/metrics` and the console keep working. Resuming
+reloads the models that were loaded when the pause began. `GET /v1/yunshu/maintenance` shows the pause in force. Like
+model load and unload, it needs the operator's access (a token, or the console on this machine).
+
 ### Errors that say what to do
 
 OpenAI-format errors (including middleware ones: auth, rate limit, body size) get the fix in two

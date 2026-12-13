@@ -1,0 +1,111 @@
+"""Maintenance pause (ModelManager.pause_serving): the gateway stays up, every model is unloaded, inference
+gets 503 + Retry-After, and resume hands back the models to reload. A measurement window used to stop the
+whole service, which took /v1/models, /health and the console down with it."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from yunshu_engine.exceptions import ServingPausedError
+from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType
+from yunshu_gateway.guards import GatewayGuardsMiddleware
+
+
+class _Engine:
+    def __init__(self, busy: bool = False):
+        self.busy = busy
+        self.stopped = False
+
+    def has_active_requests(self):
+        return self.busy
+
+    async def stop(self):
+        self.stopped = True
+
+
+def _mgr(busy: bool = False):
+    mgr = ModelManager()
+    eng = _Engine(busy)
+    mgr._entries["m"] = ModelEntry(
+        model_id="m",
+        model_path="/x",
+        model_type=ModelType.LLM,
+        engine=eng,
+        is_loaded=True,
+        estimated_bytes=0,
+    )
+    return mgr, eng
+
+
+@pytest.mark.asyncio
+async def test_pause_unloads_and_refuses_loads_then_resume_returns_reload_list():
+    mgr, eng = _mgr()
+    out = await mgr.pause_serving("speed window", drain_timeout_s=1)
+    assert out["unloaded"] == ["m"] and out["forced"] is False
+    assert eng.stopped and not mgr._entries["m"].is_loaded
+    assert mgr.paused["reason"] == "speed window"
+    with pytest.raises(ServingPausedError):
+        await mgr.get_engine("m")
+    assert mgr.resume_serving() == ["m"]
+    assert mgr.paused is None
+
+
+@pytest.mark.asyncio
+async def test_pause_waits_for_in_flight_request_before_unloading():
+    mgr, eng = _mgr(busy=True)
+
+    async def finish():
+        await asyncio.sleep(0.4)
+        assert not eng.stopped  # still serving its request
+        eng.busy = False
+
+    _, out = await asyncio.gather(finish(), mgr.pause_serving("w", drain_timeout_s=5))
+    assert out["forced"] is False and eng.stopped
+
+
+@pytest.mark.asyncio
+async def test_pause_forces_after_drain_timeout():
+    mgr, eng = _mgr(busy=True)
+    out = await mgr.pause_serving("w", drain_timeout_s=0.3)
+    assert out["forced"] is True and eng.stopped
+
+
+def _app(paused: dict | None):
+    app = FastAPI()
+    manager = SimpleNamespace(paused=paused)
+    app.state.registry = SimpleNamespace(model_manager=manager)
+
+    @app.get("/v1/models")
+    async def models():
+        return {"data": []}
+
+    @app.post("/v1/chat/completions")
+    async def chat():
+        return {"ok": True}
+
+    @app.post("/v1/messages")
+    async def messages():
+        return {"ok": True}
+
+    app.add_middleware(GatewayGuardsMiddleware, max_request_size=1 << 20)
+    return TestClient(app)
+
+
+def test_guard_refuses_inference_but_keeps_models_route():
+    c = _app({"reason": "speed window", "retry_after_s": 30})
+    assert c.get("/v1/models").status_code == 200
+    r = c.post("/v1/chat/completions", json={})
+    assert r.status_code == 503 and r.headers["retry-after"] == "30"
+    assert r.json()["error"]["code"] == "serving_paused"
+    r = c.post("/v1/messages", json={})
+    assert r.status_code == 503 and r.json()["error"]["type"] == "overloaded_error"
+
+
+def test_guard_passes_inference_when_not_paused():
+    c = _app(None)
+    assert c.post("/v1/chat/completions", json={}).status_code == 200

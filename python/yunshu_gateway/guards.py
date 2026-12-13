@@ -168,6 +168,46 @@ def _shutdown_response(path: str) -> JSONResponse:
     )
 
 
+def paused_response(path: str, reason: str, retry_after_s: int) -> JSONResponse:
+    """503 + Retry-After for inference while serving is paused (``ModelManager.pause_serving``), in the caller's dialect."""
+    msg = f"Serving is paused for maintenance ({reason}); retry later"
+    headers = {"Retry-After": str(retry_after_s)}
+    if path in ANTHROPIC_PATHS:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "type": "error",
+                "error": {"type": "overloaded_error", "message": msg},
+            },
+            headers=headers,
+        )
+    native = _native_error(path, 503, msg, "serving_paused")
+    if native is not None:
+        native.headers.update(headers)
+        return native
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error": {
+                "message": msg,
+                "type": "server_error",
+                "code": "serving_paused",
+                "x_yunshu": {
+                    "reason": "serving_paused",
+                    "retry_after_s": retry_after_s,
+                },
+            }
+        },
+        headers=headers,
+    )
+
+
+def _paused(app) -> dict | None:
+    registry = getattr(app.state, "registry", None)
+    manager = getattr(registry, "model_manager", None) if registry is not None else None
+    return getattr(manager, "paused", None) if manager is not None else None
+
+
 class GatewayGuardsMiddleware:
     """Request-size limit, active-request counting, profile-capture and shutdown guards.
 
@@ -245,6 +285,12 @@ class GatewayGuardsMiddleware:
 
     async def _gated(self, scope, receive, send, path):
         if is_inference_path(path):
+            paused = _paused(scope["app"])
+            if paused is not None:
+                await paused_response(path, paused["reason"], paused["retry_after_s"])(
+                    scope, receive, send
+                )
+                return
             try:
                 from .routers.profiling import is_profile_capture_active
 

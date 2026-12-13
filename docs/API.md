@@ -162,6 +162,7 @@ load on the first image / audio request (about 0.3 / 0.6 GB more), the text towe
 | GET | `/v1/requests`, `/v1/active-generations` | List the live generations. |
 | GET | `/v1/yunshu/status`, `/v1/yunshu/memory`, `/v1/yunshu/host`, `/v1/yunshu/spec-decode`, `/v1/yunshu/history` | Live status, the memory ledger, host telemetry, speculative-decode counters and the request history. |
 | POST | `/v1/yunshu/warmup` | Load a model, warm the kernels and seed the prefix cache with a prompt. |
+| GET, POST | `/v1/yunshu/maintenance` | Pause serving without stopping the server: unload every model, answer inference with `503` + `Retry-After`; `/v1/models`, `/health` and the console keep working. |
 | GET/POST | `/v1/yunshu/keys`, `/v1/yunshu/downloads` | Console backend: API keys with quotas, model downloads. The rest of the console backend (`config`, `cors`, `service`, `cache`, `logs`, `usage`, `models/*`, `qa/*`, `bundle`) is admin-authenticated and listed route by route in the API_SURFACE Route matrix. |
 | POST | `/v1/mcp` | Model Context Protocol server (JSON-RPC) + client surface. |
 | GET | `/v1/mcp/sse`, `/v1/mcp/tools` | MCP server-sent events and tool list. |

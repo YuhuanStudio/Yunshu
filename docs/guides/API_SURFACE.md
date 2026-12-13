@@ -268,6 +268,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/yunshu/spec-decode` | Yunshu | extension | Observability; access: admin |
 | GET | `/v1/yunshu/status` | Yunshu | extension | Status and observability; access: infer |
 | GET | `/v1/yunshu/usage` | Console | extension | Console backend; access: admin |
+| GET | `/v1/yunshu/maintenance` | Yunshu | extension | Serving pause state; access: infer |
+| POST | `/v1/yunshu/maintenance` | Yunshu | extension | Pause / resume serving (unload all, inference 503); access: admin |
 | POST | `/v1/yunshu/warmup` | Yunshu | extension | Load, warm kernels, seed the prefix cache; access: infer |
 | GET | `/v1beta/models` | Gemini | spec | Model list / card |
 | GET | `/v1beta/models/{name:path}` | Gemini | spec | Model list / card |

@@ -1224,6 +1224,70 @@ def _models_multi(c: Ctx):
     expect(ch.choices, "chat after unload (auto reload)")
 
 
+@check(
+    "maintenance_pause",
+    "GET /v1/yunshu/maintenance",
+    "POST /v1/yunshu/maintenance",
+    needs="multi",
+    served=True,
+)
+def _maintenance_pause(c: Ctx):
+    a = c.mm_models[0]
+    ch = c.oa.chat.completions.create(
+        model=a, messages=[{"role": "user", "content": "Hi"}], max_tokens=8
+    )
+    expect(ch.choices, "chat before the pause")
+    r = c.req(
+        "POST",
+        "/v1/yunshu/maintenance",
+        json={"paused": True, "reason": "route check", "retry_after_s": 7},
+        timeout=300,
+    )
+    expect(
+        r.status_code == 200 and a in r.json().get("unloaded", []),
+        f"pause {r.status_code} {r.text[:200]}",
+    )
+    try:
+        r = c.req("GET", "/v1/yunshu/maintenance")
+        expect(r.json()["paused"]["reason"] == "route check", f"state {r.text[:150]}")
+        ids = [m.id for m in c.oa.models.list().data]
+        expect(a in ids, f"models.list during the pause {ids}")
+        h = c.req("GET", "/health")
+        expect(
+            h.status_code == 200 and h.json().get("serving") == "paused",
+            f"health {h.text[:150]}",
+        )
+        r = c.req(
+            "POST",
+            "/v1/chat/completions",
+            json={
+                "model": a,
+                "messages": [{"role": "user", "content": "Hi"}],
+                "max_tokens": 8,
+            },
+        )
+        err_ok(r, "openai")
+        expect(
+            r.status_code == 503 and r.headers.get("retry-after") == "7",
+            f"chat during the pause -> {r.status_code}",
+        )
+        r = c.req("POST", "/v1/models/load", json={"model": a}, timeout=60)
+        expect(
+            r.status_code == 503,
+            f"load during the pause -> {r.status_code} {r.text[:150]}",
+        )
+    finally:
+        r = c.req("POST", "/v1/yunshu/maintenance", json={"paused": False}, timeout=60)
+    expect(
+        r.status_code == 200 and a in r.json().get("reloading", []),
+        f"resume {r.status_code} {r.text[:150]}",
+    )
+    ch = c.oa.chat.completions.create(
+        model=a, messages=[{"role": "user", "content": "Hi"}], max_tokens=8
+    )
+    expect(ch.choices, "chat after resume")
+
+
 @check("models_admin_denied", "POST /v1/models/load", served=False)
 def _models_denied(c: Ctx):
     request = c.http.build_request("POST", "/v1/models/load", json={"model": c.model})

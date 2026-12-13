@@ -71,6 +71,14 @@ async def health(request: Request) -> dict:
         "server_state": getattr(request.app.state, "server_state", ServerState.RUNNING),
         "uptime_seconds": round(time.monotonic() - started, 1) if started > 0 else 0,
     }
+    try:
+        _mgr = registry.model_manager
+        _p = _mgr.paused if _mgr is not None else None
+    except Exception:
+        _p = None
+    if _p is not None:
+        # Up, but inference is paused for maintenance (no model or path detail on this public route)
+        result["serving"] = "paused"
     return result
 
 
@@ -149,6 +157,10 @@ async def readiness(request: Request) -> dict:
         logger.debug("model_loaded check failed", exc_info=True)
         has_loaded_model = False
 
+    paused = getattr(manager, "paused", None) if manager is not None else None
+    checks["serving_not_paused"] = paused is None
+    if paused is not None:
+        ready = False
     checks["model_loaded"] = has_loaded_model
     # Multi-model mode loads on demand (chat, responses, messages, ... load the model a request
     # names): a server with registered models and nothing loaded yet is ready to serve. It

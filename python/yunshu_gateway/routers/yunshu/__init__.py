@@ -6,6 +6,7 @@ requests.py  GET /requests, GET|DELETE /requests/{id}
 model_ops.py POST /yunshu/warmup, models register / cancel, GET models/impact
 cache.py     GET /yunshu/cache, POST /yunshu/cache/clear
 bundle.py    GET /yunshu/bundle, /yunshu/bundle/manifest
+maintenance.py GET|POST /yunshu/maintenance (pause serving: unload every model, inference 503, gateway up)
 
 Access follows the inference endpoints: open on a default local server, gated by
 ``YUNSHU_AUTH_TOKEN`` when one is set.
@@ -13,8 +14,8 @@ Access follows the inference endpoints: open on a default local server, gated by
 
 from fastapi import APIRouter
 
-from . import bundle, cache, config, model_ops, requests, status
+from . import bundle, cache, config, maintenance, model_ops, requests, status
 
 router = APIRouter(tags=["yunshu"])
-for _part in (status, config, requests, model_ops, cache, bundle):
+for _part in (status, config, requests, model_ops, cache, bundle, maintenance):
     router.include_router(_part.router)
