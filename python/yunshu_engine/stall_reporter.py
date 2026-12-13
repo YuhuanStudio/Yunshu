@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import traceback
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def beat() -> None:
 
 
 def _key(frame) -> tuple:
-    out = []
+    out: list[tuple] = []
     while frame is not None and len(out) < DEPTH:
         out.append((frame.f_code.co_filename, frame.f_lineno))
         frame = frame.f_back
@@ -45,7 +46,7 @@ def _key(frame) -> tuple:
 
 
 def _idle(frame) -> bool:
-    names = []
+    names: list[str] = []
     while frame is not None and len(names) < 4:
         names.append(frame.f_code.co_name)
         frame = frame.f_back
@@ -69,6 +70,8 @@ def watch(
     last: dict[int, tuple] = {}
     since: dict[int, float] = {}
     reported: set[int] = set()
+    frames: dict[int, Any] | None = None
+    frame: Any = None
     while not (stop and stop.is_set()):
         time.sleep(tick)
         now = time.monotonic()

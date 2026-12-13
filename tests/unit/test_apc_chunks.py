@@ -196,7 +196,7 @@ def test_a_qwen4_qsa_checkpoint_restores_bit_for_bit(tmp_path):
     _, _, cache = store.load_exact_cache(key, prefix_len=n)
     got = [a for a in cache[1].state if a is not None]
     assert type(cache[1]) is QSAKVCache and len(got) == len(want)
-    for a, b in zip(got, want):
+    for a, b in zip(got, want, strict=True):
         assert a.dtype == b.dtype and mx.array_equal(a, b)
 
 

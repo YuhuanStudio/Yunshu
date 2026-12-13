@@ -9,7 +9,7 @@ other; the first token picks it (the tool-call marker, or the schema's first cha
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, cast
 
 #: the response-format shapes the union can hold (a JSON schema, or ``json_object``)
 _GRAMMAR_TYPES = ("regex", "choice", "cfg")
@@ -100,4 +100,4 @@ def union_spec(engine: Any, tools: Any, spec: Any, parallel: bool) -> dict:
             "type": "cfg",
             "grammar": union_lark(grammar.lark, schema or {"type": "object"}),
         }
-    return hit
+    return cast(dict, hit)

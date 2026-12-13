@@ -25,7 +25,7 @@ import struct
 import threading
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -99,7 +99,7 @@ def chunk_id(tensors: dict[str, tuple[str, list[int], np.ndarray]]) -> str:
         dtype, shape, data = tensors[name]
         h.update(json.dumps([name, dtype, shape]).encode())
         h.update(memoryview(data).cast("B"))
-    return h.hexdigest()
+    return cast(str, h.hexdigest())
 
 
 def chunk_path(directory: Path, cid: str) -> Path:
@@ -152,7 +152,7 @@ def read_info(metadata: dict) -> dict | None:
     if not raw:
         return None
     try:
-        info = json.loads(raw)
+        info: dict[str, Any] = json.loads(raw)
         info["axes"] = {str(k): int(v) for k, v in info["axes"].items()}
         info["ids"] = [str(c) for c in info["ids"]]
         info["n"] = int(info["n"])

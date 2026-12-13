@@ -81,13 +81,13 @@ from .diffusion_features import (
 )
 
 
-def _drain_steps(gen):
+def _drain_steps(gen) -> bytes:
     """Run a step generator to its end in the calling thread and return its value."""
     try:
         while True:
             next(gen)
     except StopIteration as stop:
-        return stop.value
+        return cast(bytes, stop.value)
 
 
 def _seed_or_random(seed: int | None) -> int:
@@ -468,7 +468,7 @@ class ImageGenEngine(ModalityEngine):
         logger.info(
             f"Image gen: {elapsed:.2f}s, {len(png_bytes)} bytes, prompt='{prompt[:50]}...'"
         )
-        return png_bytes
+        return cast(bytes, png_bytes)
 
     async def _run_steps_cancellable(self, make_steps, cancel_event=None):
         """``run_stepped`` for a pipeline that polls a thread-safe ``cancel_flag``: ``make_steps(flag)`` returns the step
@@ -695,7 +695,7 @@ class ImageGenEngine(ModalityEngine):
                 cancel_flag=cancel_flag,
             )
 
-        return await self._run_steps_cancellable(_make, cancel_event)
+        return cast(bytes, await self._run_steps_cancellable(_make, cancel_event))
 
     @tracks_active_gen
     async def generate_image_stream(
@@ -1527,7 +1527,7 @@ class ImageGenEngine(ModalityEngine):
         png_bytes = await self._run_steps_cancellable(_make, cancel_event)
         elapsed = time.monotonic() - t0
         logger.info(f"Inpaint: {elapsed:.2f}s, prompt='{prompt[:50]}...'")
-        return png_bytes
+        return cast(bytes, png_bytes)
 
     @staticmethod
     def _to_png(image: mx.array) -> bytes:
@@ -1845,19 +1845,18 @@ class ImageGenEngine(ModalityEngine):
             control_map_bytes, target_wh=(width, height)
         )
         ctx = self._build_control_context(ctrl_tensor)
-        return (
-            yield from self._pipeline_steps(
-                prompt,
-                width,
-                height,
-                num_steps,
-                seed,
-                controlnet=cn,
-                control_context=ctx,
-                control_scale=control_scale,
-                cancel_flag=cancel_flag,
-            )
+        result = yield from self._pipeline_steps(
+            prompt,
+            width,
+            height,
+            num_steps,
+            seed,
+            controlnet=cn,
+            control_context=ctx,
+            control_scale=control_scale,
+            cancel_flag=cancel_flag,
         )
+        return cast(bytes, result)
 
     def _apply_inline_loras(self, tags) -> bool:
         """Load each (name, weight) inline-LoRA tag, stacking them. Returns True if

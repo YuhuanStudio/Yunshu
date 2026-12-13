@@ -23,6 +23,8 @@ rows of slack, and a margin would hold RAM the hit path does not.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 _RESERVED_TYPES: tuple[type, ...] | None = None
 
 
@@ -52,7 +54,7 @@ def reserve_prompt_kv(prompt_cache, end: int) -> None:
         elif extra and isinstance(cache, extra):
             # A family-declared subclass that keeps the base growth rule (e.g. QSAKVCache):
             # the same padding the APC hit paths apply to it at restore.
-            cache.prefix_cache_reserve(end)
+            cast(Any, cache).prefix_cache_reserve(end)
         elif (
             type(cache) is BatchKVCache
             and cache.keys is not None

@@ -318,7 +318,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
 
     note(
         images=len(images_data),
-        steps=_steps * len(images_data),
+        steps=(_steps if _steps is not None else 4) * len(images_data),
     )
     return JSONResponse(
         {

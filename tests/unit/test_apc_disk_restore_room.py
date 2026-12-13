@@ -9,7 +9,6 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 
 from tests.support.apc_manager_support import _cache, _mgr  # noqa: E402
-
 from yunshu_engine.apc_manager import SpillDiskStore  # noqa: E402
 
 

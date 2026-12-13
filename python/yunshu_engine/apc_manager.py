@@ -1768,7 +1768,7 @@ def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False
                 local_targets.append(copied)
             else:
                 detached.append(extra)
-        out = type(c).__new__(type(c))
+        out = cast(Any, type(c)).__new__(type(c))
         out.state = tuple(detached)
         out.meta_state = c.meta_state
         reserve_checkpoint_capacity(
@@ -1790,7 +1790,7 @@ def _stub_fork_rows(snapshot, targets: list) -> None:
 
     qsa = _extra_defer_types()
     for c in snapshot:
-        names = None
+        names: tuple[str, ...] | None = None
         if type(c) is KVCache and c.keys is not None and c.values is not None:
             names = ("keys", "values")
         elif qsa and type(c) in qsa and c.keys is not None:
@@ -3060,6 +3060,8 @@ class YunshuAPCManager(APCManager):
     # the conversation (KV + expansion + prefill workspace), for a prefill-time check that request's own
     # workspace. None (or no policy) keeps the static reserve.
     reserve_policy: Any = None
+    _headroom_memo: int | None
+    _prefill_reserve_bytes: int
     reserve_context: int = 0
     _storing: bool = False
     prefill_grid: Any = (
@@ -3803,7 +3805,9 @@ class YunshuAPCManager(APCManager):
         cuts = self.__dict__.get("_fork_cuts")
         if not cuts:
             return False
-        return cuts.get(self._tail_key(token_ids, len(token_ids))) == len(token_ids)
+        return cast(
+            bool, cuts.get(self._tail_key(token_ids, len(token_ids))) == len(token_ids)
+        )
 
     def has_tail_cut_length(self, n: int) -> bool:
         return n in self.__dict__.get("_tail_cuts", {}).values()
@@ -4555,7 +4559,7 @@ class YunshuAPCManager(APCManager):
             # allocation) counted it a second time (and observe_cache sizes it for the whole prompt), so a 360K-token
             # turn whose restore needed 1.1 GiB more was refused for a 30 GiB prefill reserve and prefilled cold
             # (production 12-12 06:03, headroom 17.9 GiB). Inside a restore only the restore's own bytes count.
-            saved_reserve = None
+            saved_reserve: int | None = None
             if restore is not None and retain_bytes == 0:
                 saved_reserve, self._prefill_reserve_bytes = (
                     self._prefill_reserve_bytes,

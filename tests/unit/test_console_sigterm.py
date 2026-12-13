@@ -124,7 +124,7 @@ def test_sigterm_with_an_open_stream_ends_the_console_within_the_grace(tmp_path)
         try:
             console.wait(timeout=8)
         except subprocess.TimeoutExpired:
-            raise AssertionError("console ignored SIGTERM with a stream open")
+            raise AssertionError("console ignored SIGTERM with a stream open") from None
         assert time.time() - t0 < 6
     finally:
         for p in (console, engine):
