@@ -4,15 +4,16 @@ This is an installed package artifact, not copied component source. The console
 imports public `@yuhuanowo/yunui` exports and composes their props/slots.
 
 - Upstream repository: https://github.com/YuhuanStudio/YunUI
-- Source: YunUI tag `v0.2.19`, commit `facc85d6300bba164ef0b6badbb361bd469017c1` (the released commit).
-- Package version: `0.2.19`.
-- Artifact: `yuhuanowo-yunui-0.2.19.tgz`, the published npm tarball `@yuhuanowo/yunui@0.2.19`.
-- SHA-256: `99356e0d9b839dc70e5694927a201d7380cbc22132503a64289f776b5dafa50d`
+- Source: YunUI main, commit `31686a0` (unreleased; user 2026-12-15: 「yunui 你自己改 反正不發版 用pin的就沒差」). Built from a clean tree with `tsup` and packed with `npm pack`. It adds the `GenerationStats` inline / live variant and the dark accent-foreground fix (`ff55c2f`) on top of v0.2.19.
+- Package version: `0.2.19` (unchanged in package.json; the archive name carries the commit).
+- Artifact: `yuhuanowo-yunui-0.2.19-31686a0.tgz`.
+- SHA-256: `671c4138f154b5501c72d6c8cda2d9355cf4853d69c2f6eb53f3a61157e5838b`
 - Rollback: earlier archives are removed from the tree; use git history.
 - License: Apache-2.0; package metadata and upstream notices are included in the archive.
 
 Consumer projects never carry private YunUI patches. Changes land in YunUI main
-through a PR or merge, YunUI cuts a version, and the console upgrades to that version.
+first. The console pins either a released version or, without a release (user 2026-12-15), an archive built from a
+YunUI main commit named in the file name.
 
 The pinned archive keeps the frontend reproducible without requiring a sibling
 YunUI checkout or publishing an unreleased package. To update intentionally, check

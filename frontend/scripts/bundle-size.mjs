@@ -27,7 +27,9 @@ export const TARGET_KB = 250;
 // +4.1 KB entry / +3.9 KB routes (SPEC-43, 2026-12-14, temporary like the line above): the Studio uses YunUI's MediaGallery. The Studio page is
 // already lazy, but the YunUI library chunk that holds MediaGallery is also imported by the shell, so it joins the entry's static closure
 // (measured 271.9 -> 276.0 KB entry, Dashboard 308.9 -> 312.8). Returns with YunUI's per-module output (0.2.20).
-export const BUDGET_KB = 313;
+// +1 KB routes (2026-12-15, temporary like the lines above): YunUI 31686a0's GenerationStats inline / live variant sits in the
+// chat chunk the shell imports (measured Dashboard 312.8 -> 313.1 KB). Returns with YunUI's per-module output.
+export const BUDGET_KB = 314;
 export const ENTRY_BUDGET_KB = 277;
 // Fumadocs and the OpenAPI playground are only loaded inside Docs. The shell
 // and all other routes retain their existing budgets. Docs carries fumadocs' own layout
