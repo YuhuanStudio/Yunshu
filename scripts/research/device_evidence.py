@@ -70,6 +70,10 @@ def stamp_output(path, device, host=None, before=None):
     wrote: new, or changed since the snapshot. A single file is always stamped.
     """
     p = Path(path)
+    if p.is_symlink():
+        # a link points at a file this job did not write (a model variant's symlinked base files): stamping it writes
+        # through the link into the source (12-14: a PLE variant build stamped the production checkpoint's config)
+        return
     if p.is_dir():
         for child in _json_files(p):
             if before is not None and _sig(child) == before.get(str(child)):

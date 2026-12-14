@@ -333,6 +333,24 @@ def test_collection_never_promotes_m3_source_evidence(tmp_path):
         require_same_device([rows], performance=True)
 
 
+def test_stamp_never_writes_through_a_symlink(tmp_path):
+    """A model variant dir symlinks its base checkpoint's files; an --out on the variant must not stamp the base
+    (12-14: the PLE variant build wrote 207 stamp keys into the production checkpoint's config.json)."""
+    from device_evidence import stamp_output
+
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / "config.json").write_text('{"model_type": "qwen4_exp"}')
+    variant = tmp_path / "variant"
+    variant.mkdir()
+    (variant / "config.json").symlink_to(base / "config.json")
+    (variant / "result.json").write_text('{"ok": 1}')
+    stamp_output(variant, "m5")
+    stamp_output(variant / "config.json", "m5")
+    assert (base / "config.json").read_text() == '{"model_type": "qwen4_exp"}'
+    assert '"execution_device"' in (variant / "result.json").read_text()
+
+
 def test_local_stamp_leaves_model_dir_files_the_job_did_not_write(queue, tmp_path):
     """gpuq --out DIR: config.json and the safetensors index were there before the job and
     stay byte-identical; only the json the job wrote is stamped (D17)."""
