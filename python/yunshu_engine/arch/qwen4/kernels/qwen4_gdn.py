@@ -15,6 +15,7 @@ composed upstream layer (identity-checked against it).
 
 from __future__ import annotations
 
+import functools
 import logging
 from typing import Any
 
@@ -196,21 +197,98 @@ def _row_ok(layer: Any, inputs: Any, mask: Any, cache: Any) -> bool:
 
 
 MAX_BATCH_ROWS = 16
+# SPEC-27 lever (d) dispatch gate. The batched verify launch is bit-identical to the per-row
+# kernel (M3 identity test, m3-gdn-lever-d.log) and the rows-test equality block confirms the
+# dispatch produces solo-identical cache state (m3-rows-contract-fix.log). Piece 1 paid a
+# stacked-state memo miss on ~99.3% of verify rounds (window 53's served counters:
+# stack_verify_s1_miss 30810 vs hit 210): every verify round re-concatenated the rows' states,
+# 2 MB per row at the checkpoint's dims x 30 GDN layers, and the served cost was measured
+# (window 52 bench c4 -2 to -3.5%; window 53 probe a_c2 -2.7% / a_c4 -4.0%), so d84c170f1 gated
+# the dispatch off. Piece 2 removes the cost: the kernel's state input is per-slot
+# (state0..state15, one [1, hv, dv, dk] array per row), so a commit that replaced a row's state
+# is passed as-is — no re-stack, and slot 1 is no longer read through the memo at all (the
+# memo[1] write stays for the decode chain). The gate is re-enabled; the served A/B (bench +
+# probe cells, both arms) is the measurement that decides whether the launch stays on.
+# The 12-14 bisect (window 80, job 1214-200423) is that measurement and it decided NO at c4:
+# the residual cost is the slot-0 conv re-stack (99.6% verify-round memo misses — a commit
+# replaces a row's conv array, so the memo identity check can never hit), and d-off recovered
+# the whole baseline gap (nod +3.42% vs cand). The dispatch therefore carries the measured-shape
+# gate below: the launch stays on only while the measured conv-stack miss rate says it pays for
+# itself, and declines to the bit-identical per-row loop when it does not.
+VERIFY_BATCH_DISPATCH = True
+# measured-shape gate constants (SPEC-27 lead review 12-14): the EMA window, the decline
+# threshold and the warmup (verify-s0 conv-stack calls before the gate may decline).
+VERIFY_RESTACK_EMA_ALPHA = 1.0 / 64.0
+VERIFY_RESTACK_EMA_DECLINE = 0.5
+VERIFY_RESTACK_GATE_WARMUP = 64
+
+
+def _verify_restack_unprofitable() -> bool:
+    """True when the measured conv-stack miss rate says the batched verify launch's re-stack costs
+    more than its launch saving, so the dispatch declines it to the per-row loop.
+
+    The gate reads measured engagement — the decaying miss rate (EMA over the most recent ~64
+    conv-stack calls, fed by ``_stacked`` for tag "verify" slot 0) — never the row count, so there
+    is no row-count fork. The fallback is output-neutral: the batched kernel is bit-identical to
+    the per-row one (test_batched_verify_is_bit_identical_to_the_per_row_kernel), and the decline
+    counter (``verify_restack_gate_declines``) makes engagement observable. Adaptive both ways: a
+    kernel fix that makes the memo hit pulls the EMA below the threshold and re-enables the launch
+    without a redeploy of the decision."""
+    if _STATE.get("stack_verify_s0_calls", 0) < VERIFY_RESTACK_GATE_WARMUP:
+        return False
+    return _STATE.get("stack_verify_s0_ema", 1.0) > VERIFY_RESTACK_EMA_DECLINE
+
+
+def verify_dispatch_mode() -> str:
+    """The verify dispatch path the measured-shape gate runs now: ``"batched"`` while the fused
+    launch is admitted, ``"per_row"`` while it declines (or the dispatch is off).
+
+    The round driver tags each step's cost observation with this and prices the next allocation
+    from the matching curve, so a declined regime is priced from its own measured per-row steps,
+    never from the batched curve's keys (SPEC-27 lead review 12-15). The served b_c4L showed why:
+    the batched-phase warmup samples priced key 10 at 41.1 ms while the per-row regime never re-
+    measured it (the allocator priced it out and the staleness re-probe only re-prices held
+    keys), and the poisoned price locked the per-row cell into rotating 3-of-5-row picks —
+    1208 drafted against the batched arm's 1428, wall 13.77 s against 11.43 s. A step the plan
+    does not admit (pack wider than the projection tile, a row whose state is not canonical) runs
+    per-row whatever the gate says; those samples tag with the gate's mode — rare shapes, and the
+    curve's spike distrust absorbs a stray sample."""
+    if not VERIFY_BATCH_DISPATCH:
+        return "per_row"
+    return "per_row" if _verify_restack_unprofitable() else "batched"
 # layer id -> {slot: (per-row slices handed to the row caches, the stacked array they slice)}
 _STACKS: dict[int, dict[int, tuple[list, Any]]] = {}
 
 
-def _stacked(layer: Any, slot: int, caches: list) -> Any:
+def _stacked(layer: Any, slot: int, caches: list, tag: str = "") -> Any:
     """The rows' ``cache[slot]`` as one [B, ...] array. Rows whose entries are exactly the slices this layer handed out
     after the previous step get that step's output back as is (no copy); any other row set (join, leave, abort,
-    commit that replaced an entry) is stacked afresh."""
+    commit that replaced an entry) is stacked afresh. ``tag`` names the caller for the memo counters
+    (``_STATE["stack_<tag>_s<slot>_hit"/"_miss"]``): a verify window's commit can hand a row an array that is not
+    one of the slices this memo tracks (a partial accept keeps ``states[m-1]``, a deferred resolve recomputes), and
+    every such round re-concatenates the rows' states — the miss rate times the state size is the re-stack cost
+    the batched paths pay over the per-row loop (SPEC-27 lever d diagnostics)."""
     parts = [c[slot] for c in caches]
     memo = _STACKS.get(id(layer), {}).get(slot)
-    if (
+    hit = (
         memo is not None
         and len(memo[0]) == len(parts)
         and all(a is b for a, b in zip(memo[0], parts, strict=True))
-    ):
+    )
+    key = f"stack_{tag}_s{slot}_{'hit' if hit else 'miss'}"
+    _STATE[key] = _STATE.get(key, 0) + 1
+    if tag == "verify" and slot == 0:
+        # the measured-shape gate's feed: the decaying miss rate of the conv stack batched verify
+        # re-concatenates (_verify_restack_unprofitable reads it; decode-tag stacks do not feed it).
+        _STATE["stack_verify_s0_calls"] = _STATE.get("stack_verify_s0_calls", 0) + 1
+        miss = 0.0 if hit else 1.0
+        ema = _STATE.get("stack_verify_s0_ema")
+        _STATE["stack_verify_s0_ema"] = (
+            miss
+            if ema is None
+            else (1.0 - VERIFY_RESTACK_EMA_ALPHA) * ema + VERIFY_RESTACK_EMA_ALPHA * miss
+        )
+    if hit:
         return memo[1]
     return mx.concatenate(parts, axis=0)
 
@@ -238,8 +316,8 @@ def _batched_decode(
             and state.dtype == mx.float32
         ):
             return None
-    conv = _stacked(layer, 0, caches)
-    state = _stacked(layer, 1, caches)
+    conv = _stacked(layer, 0, caches, "decode")
+    state = _stacked(layer, 1, caches, "decode")
     split = [c_dim, c_dim + hv * dv, c_dim + hv * dv + hv]
     qkv, z, b, a = mx.split(proj.reshape(rows, 1, -1), split, axis=-1)
     conv_out, state_out, gated = prework.qwen4_batch_decode_step_fused(
@@ -275,6 +353,134 @@ def _batched_decode(
     _STATE["engaged"] += rows
     _STATE["batched"] = _STATE.get("batched", 0) + 1
     return gated.reshape(1, rows, -1)
+
+
+def _batched_verify_shape(spans: list) -> int | None:
+    """The uniform window width this batch of rows can run as ONE verify launch, or None: every
+    window the same width of at least 2 tokens (width 1 is the batched decode's job), at most
+    MAX_BATCH_ROWS rows. Pure bookkeeping — the canonical-state check lives in ``_batched_verify``,
+    which declines with None so the per-row loop takes the rows (SPEC-27 lever d)."""
+    if not spans:
+        return None
+    widths = {e - s for s, e in spans}
+    if len(widths) != 1:
+        return None
+    width = next(iter(widths))
+    if width < 2 or len(spans) > MAX_BATCH_ROWS:
+        return None
+    return width
+
+
+def _batched_verify(
+    verifier: Any,
+    layer: Any,
+    plan: Any,
+    proj: Any,
+    spans: list,
+    caches: list,
+    width: int,
+    deferred: bool,
+) -> Any:
+    """One fused verify launch for rows whose windows are all ``width`` tokens wide
+    ([B, width, ...]): the kernel is the single-row verify source with the grid's head axis
+    decomposed into (batch row, head) and each row's state passed by its own slot input
+    (state0..state15 — no stacked state to re-stack when a commit replaced it, SPEC-27 lever d
+    piece 2), so row ``b``'s values are bit-identical to its own per-row ``_qwen4_verify_step``.
+    The rollback records are the per-row ones, per row: the conv window for slot 0, and slot 1's
+    states or their deferred recomputation. Returns the gated branches packed like the per-row
+    loop, or None when a state is not canonical."""
+    prework = _prework()
+    from yunshu_engine.kernels.omlx_q4 import gdn_verify_fused
+
+    hk, hv, dk, dv = plan[8], plan[9], plan[10], plan[11]
+    rows = len(spans)
+    c_dim = 2 * hk * dk + hv * dv
+    for cache in caches:
+        conv, state = cache[0], cache[1]
+        if not (
+            isinstance(conv, mx.array)
+            and isinstance(state, mx.array)
+            and conv.shape == (1, 3, c_dim)
+            and state.shape == (1, hv, dv, dk)
+            and state.dtype == mx.float32
+        ):
+            return None
+    conv = _stacked(layer, 0, caches, "verify")
+    # Piece 2 (SPEC-27 lever d): the kernel's state input is per-slot (state0..state15), so each
+    # row's cache array is passed as-is — no stacked read, and a commit that replaced a row's
+    # state never re-concatenates 2 MB/row x the GDN layers (the ~99.3% verify-miss cost that
+    # gated the dispatch off, d84c170f1). The memo[1] write below keeps the decode chain's
+    # _stacked(layer, 1, ...) exactly as before; the conv stack stays (48 KB/row, negligible).
+    states_list = [c[1] for c in caches]
+    # The rows' projected windows in span order: a reshape when the driver packed them
+    # contiguously (the steady state), a gather otherwise.
+    contiguous = spans == [(b * width, (b + 1) * width) for b in range(rows)]
+    if contiguous:
+        proj_b = proj[0].reshape(rows, width, -1)
+    else:
+        proj_b = mx.concatenate([proj[:, s:e] for s, e in spans], axis=0)
+    conv_out, window, states, state_out, out = prework.qwen4_batch_verify_step_fused(
+        proj_b,
+        conv,
+        plan[2],
+        plan[3],
+        plan[4],
+        plan[5],
+        states_list,
+        plan[6],
+        plan[7],
+        hk,
+        hv,
+        dk,
+        dv,
+        not deferred,
+    )
+    memo = _STACKS.setdefault(id(layer), {})
+    for slot, stacked in ((0, conv_out), (1, state_out)):
+        parts = [stacked[i : i + 1] for i in range(rows)]
+        memo[slot] = (parts, stacked)
+    gated = []
+    for b, cache in enumerate(caches):
+        cache.record_speculative_window(0, window[b : b + 1], 3)
+        cache[0] = conv_out[b : b + 1]
+        start = states_list[b]
+        final = state_out[b : b + 1]
+        if deferred:
+            gdn_verify_fused.record_deferred_states(
+                cache,
+                1,
+                start,
+                final,
+                width,
+                functools.partial(
+                    prework._qwen4_state_after,
+                    proj_b[b : b + 1],
+                    conv[b : b + 1],
+                    plan[2],
+                    plan[3],
+                    plan[4],
+                    plan[5],
+                    start,
+                    plan[6],
+                    plan[7],
+                    hk,
+                    hv,
+                    dk,
+                    dv,
+                ),
+            )
+        else:
+            cache.record_speculative_states(1, states[b : b + 1], final)
+        cache[1] = final
+        if hasattr(cache, "advance"):
+            cache.advance(width)
+            verifier._helpers()._qwen3_5_advance_lengths_info(cache, width)
+        gated.append(out[b : b + 1])
+    _STATE["engaged"] += rows
+    _STATE["batched_verify"] = _STATE.get("batched_verify", 0) + 1
+    if contiguous:
+        return out.reshape(1, rows * width, -1)
+    return mx.concatenate(gated, axis=1)
 
 
 def gated_delta_rows(
@@ -320,6 +526,20 @@ def gated_delta_rows(
         got = _batched_decode(verifier, layer, plan, proj, spans, caches)
         if got is not None:
             return out_rows(got)
+    width = _batched_verify_shape(spans) if VERIFY_BATCH_DISPATCH else None
+    if width is not None and _verify_restack_unprofitable():
+        # measured-shape gate (SPEC-27 lead review 12-14): the measured conv re-stack costs more
+        # than the launch saves — decline to the bit-identical per-row loop below.
+        _STATE["verify_restack_gate_declines"] = _STATE.get("verify_restack_gate_declines", 0) + 1
+        width = None
+    if width is not None:
+        deferred = prework._qwen4_verify_deferred_uniform(caches, width)
+        if deferred is not None:
+            got = _batched_verify(
+                verifier, layer, plan, proj, spans, caches, width, deferred
+            )
+            if got is not None:
+                return out_rows(got)
     gated = []
     for (s, e), cache in zip(spans, caches, strict=True):
         gated.append(prework._qwen4_verify_step(plan, proj[:, s:e], cache))

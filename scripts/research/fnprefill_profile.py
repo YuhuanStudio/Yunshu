@@ -8,6 +8,11 @@ Synchronized, nested spans (exclusive time = elapsed minus nested spans) around 
 quantized projections the prefill actually runs. Profiled walls are perturbed by the synchronization; the plain
 server reports each chunk's true wall and the host gap between chunks, and the report scales nothing: it prints
 both. Aggregates carry shapes, flops and weight bytes only, never prompts or outputs.
+
+Emission point (repaired 12-14): the round driver's own prefill step (``RoundDriver._prefill_step``) — the
+serving path prefills through the driver's chunk loop (one chunk per step on a single row), not through
+mlx-vlm's ``PromptProcessingBatch``; patching the latter emitted zero rows on the current engine and both
+12-14 runs died on the dead path (see HELP's pollution incident for what it uncovered alongside).
 """
 
 from __future__ import annotations
@@ -114,7 +119,12 @@ def install(*, plain: bool = False) -> None:
     import mlx.core as mx
     import mlx.nn as nn
     from mlx.utils import tree_flatten
-    from mlx_vlm.generate.ar import PromptProcessingBatch
+
+    # The emission point is the round driver's own prefill step: the serving path prefills
+    # through the driver's chunk loop, NOT through mlx-vlm's PromptProcessingBatch (path_matrix:
+    # "the round driver prefills its own fixed 512-row spans through packed forwards"). Patching
+    # the latter emitted zero rows on the current engine (the 12-14 repair).
+    from yunshu_engine.round_driver.driver import RoundDriver
 
     active = False
     installed = False
@@ -269,10 +279,10 @@ def install(*, plain: bool = False) -> None:
                 cls._read_rows = wrap(cls._read_rows, "ple.ssd_read")
         nn.Embedding.__call__ = wrap(nn.Embedding.__call__, "embed")
 
-    original = PromptProcessingBatch.prompt_step
+    original = RoundDriver._prefill_step
     last_end = [None]
 
-    def step(self):
+    def step(self, waiting, decoding):
         nonlocal active
         if not plain:
             hooks()
@@ -281,10 +291,10 @@ def install(*, plain: bool = False) -> None:
         experts_m.clear()
         start = time.perf_counter()
         gap = None if last_end[0] is None else start - last_end[0]
-        processed = self._processed_prompt_columns
+        processed = waiting[0].done if waiting else 0  # the row's prefilled tokens at step start
         active = not plain
         try:
-            result = original(self)
+            result = original(self, waiting, decoding)
             mx.synchronize()
         finally:
             active = False
@@ -298,7 +308,7 @@ def install(*, plain: bool = False) -> None:
                 dict(
                     method="prefill-chunk",
                     start=processed,
-                    rows=result,
+                    rows=len(waiting),
                     wall_s=wall,
                     host_gap_since_prev_s=gap,
                     plain=plain,
@@ -320,7 +330,7 @@ def install(*, plain: bool = False) -> None:
         )
         return result
 
-    PromptProcessingBatch.prompt_step = step
+    RoundDriver._prefill_step = step
 
 
 def parse_log(text: str) -> list[dict]:

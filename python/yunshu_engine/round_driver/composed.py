@@ -139,6 +139,10 @@ class ComposedLayer(_LayerBase):
             stage(self) if stage is not None else super().clear_verify_state()
         )
 
+    def verify_path(self) -> str | None:
+        stage = self.adapter.stages.verify_path
+        return stage(self) if stage is not None else super().verify_path()
+
     def apc_suffix(self) -> str:
         stage = self.adapter.stages.apc_suffix
         return stage(self) if stage is not None else super().apc_suffix()

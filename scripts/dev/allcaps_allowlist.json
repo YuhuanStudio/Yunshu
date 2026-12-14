@@ -754,5 +754,15 @@
   "yunshu_gateway/server_tools/filesearch.py:MAX_FILES": "files one file_search call reads when none are named (latency bound)",
   "yunshu_gateway/server_tools/filesearch.py:FILE_URL": "the url scheme of a file_search result (protocol constant, not a tunable)",
   "yunshu_gateway/server_tools/runtime.py:FILE_SEARCH_DESC": "tool description text the model reads (wording, not a tunable)",
-  "yunshu_gateway/server_tools/runtime.py:IMAGE_GEN_DESC": "tool description text the model reads (wording, not a tunable)"
+  "yunshu_gateway/server_tools/runtime.py:IMAGE_GEN_DESC": "tool description text the model reads (wording, not a tunable)",
+  "yunshu_engine/arch/qwen4/kernels/qsa_score_slots.py:NSG": "4 simdgroups per threadgroup (the reference's QSA_SCORE_SLOTS_NSG): kernel geometry, not a knob",
+  "yunshu_engine/arch/qwen4/kernels/qsa_score_slots.py:BPS": "8 block-pairs per simdgroup per pass (the reference's QSA_SCORE_SLOTS_BPS): kernel geometry, not a knob",
+  "yunshu_engine/arch/qwen4/kernels/qsa_score_slots.py:MAX_SLOTS": "12 named per-slot bank inputs POOL0..POOL11 (the reference's QSA_SCORE_SLOTS_MAX): the Metal named-pointer ceiling of the batched score launch (SPEC-27 lever e1); kernel geometry, not a knob",
+  "yunshu_engine/arch/qwen4/kernels/qsa_score_slots.py:MAX_T": "query positions per slot: T=1 plain/head steps, T=2 the width-2 MTP verify window; the register-resident query cost is T*8 float4 per lane, wider windows decline: kernel geometry, not a knob",
+  "yunshu_engine/arch/qwen4/kernels/qsa_score_slots.py:HEADS": "indexer heads — a kernel template parameter mirroring the checkpoint's indexer_n_heads (4); a mismatched shape declines, it is not a knob",
+  "yunshu_engine/arch/qwen4/kernels/qsa_score_slots.py:DIM": "indexer head dim — a kernel template parameter mirroring the checkpoint's indexer_head_dim (128); a mismatched shape declines, it is not a knob",
+  "yunshu_engine/arch/qwen4/kernels/qsa_attn_slots.py:CHUNK": "3 slots per attend launch: 4 non-contiguous pointers x 2 buffers each + 5 inputs + out = 30, under Metal's hard 31-buffer ceiling (the test pins the formula): kernel geometry, not a knob",
+  "yunshu_engine/arch/qwen4/kernels/qsa_attn_slots.py:MAX_SLOTS": "12: the plan's row cap — the named per-slot bank inputs (POOL0..POOL11) of qsa_score_slots; (e3) raises both together: kernel geometry, not a knob",
+  "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py:VERIFY_RESTACK_EMA_DECLINE": "measured-shape gate threshold (SPEC-27 lead review 12-14): the batched-verify launch declines to the bit-identical per-row loop once the EMA of the verify-s0 conv-stack miss rate (fed by _stacked) exceeds this value; the value comes from the window-80 bisect measurement (99.6% miss rate, d-off recovered the c4 gap) and the served A/B rerun re-validates it — a measured constant, not a user setting",
+  "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py:VERIFY_RESTACK_GATE_WARMUP": "verify-s0 conv-stack calls before the measured-shape gate may decline (SPEC-27 lead review 12-14): warmup so the EMA has samples before the first decline; a measured constant, not a user setting"
 }

@@ -40,6 +40,7 @@ def test_every_stage_is_called_with_the_layer_first() -> None:
         begin_step=_rec(calls, "begin_step", "BS"),
         ple_prefetch=_rec(calls, "ple_prefetch", "PP"),
         clear_verify_state=_rec(calls, "clear_verify_state", "CV"),
+        verify_path=_rec(calls, "verify_path", "VP"),
         apc_suffix=_rec(calls, "apc_suffix", "AS"),
         decode_caches=_rec(calls, "decode_caches", "DC"),
         apc_view=_rec(calls, "apc_view", "AV"),
@@ -61,6 +62,7 @@ def test_every_stage_is_called_with_the_layer_first() -> None:
     assert layer.begin_step("M", True) == "BS"
     assert layer.ple_prefetch("lm") == "PP"
     assert layer.clear_verify_state() == "CV"
+    assert layer.verify_path() == "VP"
     assert layer.apc_suffix() == "AS"
     assert layer.decode_caches("drv", "row") == "DC"
     assert layer.apc_view([1]) == "AV"
@@ -75,6 +77,7 @@ def test_every_stage_is_called_with_the_layer_first() -> None:
         "begin_step",
         "ple_prefetch",
         "clear_verify_state",
+        "verify_path",
         "apc_suffix",
         "decode_caches",
         "apc_view",
@@ -99,6 +102,7 @@ def test_absent_stages_fall_back_to_the_base_defaults() -> None:
     assert layer.begin_step("M", False) is None
     assert layer.ple_prefetch("lm") is None
     assert layer.clear_verify_state() is None
+    assert layer.verify_path() is None
     assert layer.apc_suffix() == ""
     assert layer.decode_caches("drv", "row") is None
     assert layer.apc_view(cache) is cache

@@ -34,7 +34,11 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine import settings
-from yunshu_engine.arch.qwen4.kernels import qsa_split_select, qsa_zen_select
+from yunshu_engine.arch.qwen4.kernels import (
+    qsa_score_slots,
+    qsa_split_select,
+    qsa_zen_select,
+)
 
 logger = logging.getLogger(__name__)
 COUNTS: dict = {
@@ -342,8 +346,19 @@ def _blocks_f32(cache: Any, pooled_keys: mx.array) -> mx.array | None:
     return converted
 
 
-# --- upstream's method, with the selection after the score matmul replaced ---
-def select_from_projected(self, qk, cache, position_ids):
+# --- upstream's method, split so the batched plan (SPEC-27 lever e1) shares its prep:
+# _indexer_prep is everything before the score matmul; select_from_projected scores and wraps ---
+def _indexer_prep(self, qk, cache, position_ids):
+    """The indexer's per-row prep: the query norm, the cache's indexer append, the dense
+    early-return, the rope and the pooled-block assembly with its cache write-back.
+
+    Returns None exactly where ``select_from_projected`` returns None (the dense early-return:
+    a width-1 row whose whole prefix fits the indexer's budget); otherwise the artifacts
+    scoring needs — ``query`` (normed and roped, ``[1, heads, seq_len, dim]``), ``pooled_keys``
+    (the row's bank after write-back, ``[1, 1, nb, dim]``), ``complete_counts`` (``[1, seq_len]``),
+    ``query_ends`` (``[seq_len]``, pre-broadcast), ``key_len``, ``zero_padding``,
+    ``left_padding``, ``batch`` and ``seq_len``. The per-row path and the batched plan share
+    this one implementation; nothing here reads or writes beyond the row's own cache."""
     batch, seq_len, _ = qk.shape
     past_len = cache.offset if cache is not None else 0
     past_index_len = getattr(cache, "index_offset", past_len)
@@ -463,28 +478,238 @@ def select_from_projected(self, qk, cache, position_ids):
         if callable(clear_index_blocks):
             clear_index_blocks()
 
-    # Score in float32, as the reference does: which blocks win is a discrete
-    # choice, and rounding the products flips the ones near the cut-off.
     query_ends = past_index_len + mx.arange(seq_len, dtype=mx.int32) + 1
     visible_counts = mx.maximum(query_ends[None] - left_padding[:, None], 0)
     complete_counts = visible_counts // self.compress_ratio
-    selected_blocks = select_tiled(
-        query,
-        pooled_keys,
-        complete_counts,
-        self.block_topk,
-        math.sqrt(self.head_dim),
-        keys_f32=_blocks_f32(cache, pooled_keys),
-    )
 
     return SimpleNamespace(
-        selected_blocks=selected_blocks,
-        query_ends=mx.broadcast_to(query_ends[None], (batch, seq_len)),
+        query=query,
+        pooled_keys=pooled_keys,
         complete_counts=complete_counts,
-        left_padding=left_padding,
+        query_ends=query_ends,
         key_len=key_len,
         zero_padding=zero_padding,
+        left_padding=left_padding,
+        batch=batch,
+        seq_len=seq_len,
     )
+
+
+def select_from_projected(self, qk, cache, position_ids):
+    """Upstream's method with the selection after the score matmul replaced (module docstring)."""
+    prepped = _indexer_prep(self, qk, cache, position_ids)
+    if prepped is None:
+        return None
+    # Score in float32, as the reference does: which blocks win is a discrete
+    # choice, and rounding the products flips the ones near the cut-off.
+    selected_blocks = select_tiled(
+        prepped.query,
+        prepped.pooled_keys,
+        prepped.complete_counts,
+        self.block_topk,
+        math.sqrt(self.head_dim),
+        keys_f32=_blocks_f32(cache, prepped.pooled_keys),
+    )
+    return SimpleNamespace(
+        selected_blocks=selected_blocks,
+        query_ends=mx.broadcast_to(
+            prepped.query_ends[None], (prepped.batch, prepped.seq_len)
+        ),
+        complete_counts=prepped.complete_counts,
+        left_padding=prepped.left_padding,
+        key_len=prepped.key_len,
+        zero_padding=prepped.zero_padding,
+    )
+
+
+# --- the batched decode selection plan (SPEC-27 lever e1): one score launch + one select for
+# every sparse row of a qsa_rows batch, instead of the per-row fp32 score matmul each row runs ---
+PLANNED: dict = {
+    "calls": 0,
+    "rows": 0,  # sparse rows scored batched
+    "dense_rows": 0,  # rows planned None (the dense early-return / the verify discard)
+    "fallback": 0,  # sparse rows the per-row score served after the kernel declined
+    "declines": {},  # whole-batch decline reason -> count
+}
+
+
+def _plan_decline(reason: str) -> None:
+    PLANNED["declines"][reason] = PLANNED["declines"].get(reason, 0) + 1
+
+
+def _planned_selection(
+    selected_blocks: mx.array, prepped: SimpleNamespace
+) -> SimpleNamespace:
+    """The per-row selection the plan hands a row: the fields the base ``select_from_projected``
+    returns, with the row's own prepped artifacts."""
+    return SimpleNamespace(
+        selected_blocks=selected_blocks,
+        query_ends=mx.broadcast_to(
+            prepped.query_ends[None], (prepped.batch, prepped.seq_len)
+        ),
+        complete_counts=prepped.complete_counts,
+        left_padding=prepped.left_padding,
+        key_len=prepped.key_len,
+        zero_padding=prepped.zero_padding,
+    )
+
+
+def plan_rows_selection(
+    attention: Any,
+    packed_index: mx.array,
+    caches: list,
+    positions: list,
+    masks: list,
+    width: int,
+    current: dict,
+):
+    """The batched decode selection plan for ``qsa_rows``' uniform-width batch (SPEC-27 lever e1).
+
+    One ``qsa_score_slots.score_slots`` launch scores every sparse row's query window against its
+    own pooled bank read in place, and one ``select_blocks`` call picks for all rows -- instead of
+    the per-row fp32 score matmul + selection each row's ``_qsa_attention`` runs today. Returns
+    None -- every row keeps the per-row flow -- unless the whole batch qualifies; otherwise
+    returns the instance shadow for ``attention.indexer.select_from_projected``, which the caller
+    installs for the row loop and tears down with ``del`` in its finally, exactly like the
+    rows-tail plan.
+
+    Qualification (any miss declines the whole batch before any cache is touched): width 1 or 2
+    (the widths ``_qsa_attention`` serves in one ``select_from_projected`` call -- a wider window
+    splits into ordered pairs and re-projects slices); at most ``qsa_score_slots.MAX_SLOTS`` rows
+    (the kernel's named bank pointers; chunking beyond that is a follow-up); bf16 projections;
+    exact ``QSAKVCache`` rows, no mask, 2-D positions, zero left padding; no row whose window the
+    sparse-start boundary splits under either offset reading -- the base flow reads the cache's
+    index offset before its own append, the plan's row loop reads it after pass 1 appended the
+    row's keys, and a split at row time would hand one row's width-w plan to two width-1 calls;
+    and not every row predicted dense (``(index_offset + width) // ratio <= topk`` -- the base
+    flow's early-return / verify discard on the same offset), which scores nothing.
+
+    Pass 1 runs the shared ``_indexer_prep`` once per row -- the same appends, early-return and
+    pooled assembly (with write-back) the base flow performs, so the caches end in the base flow's
+    state and no row's prep runs twice. A row the base flow would discard (the width-1 dense
+    early-return; a width-2 row whose ``key_len // ratio`` fits the budget, which
+    ``_qsa_attention`` throws away after scoring it) is planned as None without scoring: the
+    width-2 case is the scoring repeat this lever removes. The sparse rows' queries stack (a tiny
+    copy), their banks stay in their caches, and one batched score + select produces every pick.
+    A kernel decline (shapes outside the contract) falls back to the per-row ``select_tiled`` on
+    the already-prepped artifacts -- the base flow's scoring, from where the prep stands.
+
+    The shadow answers each row from the plan (``current["row"]`` names it, as the row loop sets
+    it); a call from outside the planned rows raises -- the plan pre-ran every row's prep, so the
+    base method would append the row's indexer keys a second time."""
+    indexer = attention.indexer
+    ratio = int(indexer.compress_ratio)
+    topk = int(indexer.block_topk)
+    n = len(caches)
+    if width not in (1, 2) or not 2 <= n <= qsa_score_slots.MAX_SLOTS:
+        _plan_decline("shape")
+        return None
+    if (
+        packed_index.dtype != mx.bfloat16
+        or packed_index.ndim != 3
+        or packed_index.shape[0] != n
+        or packed_index.shape[1] != width
+    ):
+        _plan_decline("projections")
+        return None
+    if len(positions) != n or len(masks) != n:
+        _plan_decline("shape")
+        return None
+    ql = _language()
+    sparse_start = (topk + 1) * ratio
+    dense_predicted = 0
+    for cache, mask, pos in zip(caches, masks, positions, strict=True):
+        if (
+            type(cache) is not ql.QSAKVCache
+            or mask is not None
+            or pos is None
+            or pos.ndim != 2
+        ):
+            _plan_decline("row contract")
+            return None
+        padding_info = ql._qwen3_5_left_padding_info(cache)
+        if padding_info is not None and padding_info[1] != 0:
+            _plan_decline("left padding")
+            return None
+        past_index_len = getattr(cache, "index_offset", cache.offset)
+        if isinstance(past_index_len, mx.array):
+            _plan_decline("row contract")
+            return None
+        past = int(past_index_len)
+        for probe in (past, past + width):
+            if probe + 1 < sparse_start <= probe + width:
+                _plan_decline("sparse-start split")
+                return None
+        if (past + width) // ratio <= topk:
+            dense_predicted += 1
+    if dense_predicted == n:
+        _plan_decline("all dense")
+        return None
+
+    PLANNED["calls"] += 1
+    if PLANNED["calls"] == 1:
+        logger.info(
+            "QSA decode block selection plans one batched score across the rows (per-slot kernel)"
+        )
+    planned: dict = {}
+    sparse: list = []
+    for b, (cache, pos) in enumerate(zip(caches, positions, strict=True)):
+        prepped = _indexer_prep(indexer, packed_index[b : b + 1], cache, pos)
+        # None: the width-1 dense early-return. key_len // ratio <= topk: the verify discard
+        # _qsa_attention applies after a scored selection -- both take the dense path and need no
+        # picks, and the prep's side effects (the indexer append, the block write-back) have
+        # already run exactly as the base flow's would.
+        if prepped is None or prepped.key_len // ratio <= topk:
+            planned[b] = None
+            PLANNED["dense_rows"] += 1
+            continue
+        sparse.append((b, prepped))
+    divisor = math.sqrt(int(indexer.head_dim))
+    if sparse:
+        queries = mx.concatenate([prepped.query for (_, prepped) in sparse], axis=0)
+        sheet = qsa_score_slots.score_slots(
+            queries,
+            [prepped.pooled_keys[0, 0] for (_, prepped) in sparse],
+            [int(prepped.pooled_keys.shape[2]) for (_, prepped) in sparse],
+        )
+        if sheet is None:
+            # the kernel declined the shapes: the base flow's own scoring from the same artifacts
+            PLANNED["fallback"] += len(sparse)
+            for b, prepped in sparse:
+                selected = select_tiled(
+                    prepped.query,
+                    prepped.pooled_keys,
+                    prepped.complete_counts,
+                    topk,
+                    divisor,
+                    keys_f32=_blocks_f32(caches[b], prepped.pooled_keys),
+                )
+                planned[b] = _planned_selection(selected, prepped)
+        else:
+            picks = select_blocks(
+                sheet,
+                mx.concatenate(
+                    [prepped.complete_counts for (_, prepped) in sparse], axis=0
+                ),
+                topk,
+                divisor,
+            )
+            for i, (b, prepped) in enumerate(sparse):
+                planned[b] = _planned_selection(picks[i : i + 1], prepped)
+    PLANNED["rows"] += len(sparse)
+
+    def shadow(qk, cache, position_ids):
+        got = current.get("row")
+        if got is not None and got[1] in planned:
+            return planned[got[1]]
+        # unreachable from qsa_rows (every select call happens inside the row loop, which names
+        # its row first); a call from anywhere else would re-run a prep the plan already ran, so
+        # it fails the step instead of appending the row's indexer keys twice
+        raise RuntimeError(
+            "a planned QSA selection step was asked for a row outside its batch"
+        )
+
+    return shadow
 
 
 from yunshu_engine.kernels import install_registry

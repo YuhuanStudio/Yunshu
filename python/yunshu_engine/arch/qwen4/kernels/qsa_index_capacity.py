@@ -240,7 +240,43 @@ def kv_buffers(self) -> list:
     return out
 
 
+def flag_head_segments(caches) -> list:
+    """Mark a row's MTP-head caches for the segmented-first append (SPEC-27 lever f).
+
+    The head lane trims its caches to the landed position every step (``_sync``), and
+    ``KVCache.trim`` lowers the CAPACITY to the logical length — so without this, every
+    one-token draft append found capacity == offset and re-copied the whole cache
+    (concatenate(whole + 256), keys and values: 33.6-67.1 MB per step at 64K ctx in the
+    12-13 trace). A flagged cache takes ``update_segments``' tail first inside
+    ``update_and_fetch`` — in-place tail writes, O(1) tail trims (commit-on-accept), the
+    strided sparse kernel reading SegmentedKV through both pointers — and falls back to
+    the untouched merge+base path on every decline. Callers: ``FlashNextHead.make_cache``
+    and, through ``FlashNextHead.flag_restored`` (the head seam — round_driver itself carries
+    no family import), the driver's APC warm-restore path (restored caches are fresh objects)."""
+    for c in caches or ():
+        if c is not None:
+            c._qwen4_head_segments = True  # type: ignore[attr-defined]
+    return list(caches)
+
+
 def update_and_fetch(self, keys, values):
+    if getattr(self, "_qwen4_head_segments", False):
+        # The MTP head's caches (SPEC-27 lever f): the head lane trims to the landed
+        # position every step (``_sync``), and KVCache.trim lowers the CAPACITY to the
+        # logical length — so the next one-token append always found capacity == offset
+        # and took the growth branch: concatenate(whole cache + 256 slots), keys and
+        # values, every draft step (the 12-13 trace: 34 big concatenates over 17 head
+        # steps at 64K ctx, 33.6-67.1 MB each). A flagged cache takes the segmented
+        # tail first instead — the append writes into the small tail buffer in place,
+        # the strided sparse kernel reads SegmentedKV through both pointers, and the
+        # patched trim cuts the tail's entries in O(1) (commit-on-accept). Every decline
+        # (offset < seg_min, a window wider than seg_rows_max, left padding, an array
+        # offset) falls through to the untouched merge+base path below. Only the caches
+        # yunshu builds for the head carry the flag; main-layer, generic and upstream
+        # caches keep the exact call path they have today.
+        got = update_segments(self, keys, values)
+        if got is not None:
+            return got
     if self._seg_t:
         _seg_merge(self)
     return _BASE_UPDATE[0](self, keys, values)

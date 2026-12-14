@@ -119,6 +119,13 @@ class ModelLayer(Protocol):
         """Drop what the layer's verify kernels keep per forward (called after every driver step)."""
         ...
 
+    def verify_path(self) -> str | None:
+        """The verify dispatch path this layer's kernels run for a multi-row step (``"batched"`` /
+        ``"per_row"``), or None when the family has no gated verify dispatch. The driver tags each
+        step's cost observation with it and prices the next allocation from the matching curve, so a
+        declined regime is priced from its own measured steps (SPEC-27 lead review 12-15)."""
+        ...
+
     def apc_suffix(self) -> str:
         """Extra APC arithmetic key of this layer (generic: the resume-rope and jump-forward namespaces)."""
         ...
@@ -186,6 +193,9 @@ class _LayerBase:
     def clear_verify_state(self) -> None:
         """Drop what the layer's verify kernels keep per forward (default: nothing)."""
         return None
+
+    def verify_path(self) -> str | None:
+        return None  # no gated verify dispatch: one step-cost curve
 
     def apc_suffix(self) -> str:
         return ""

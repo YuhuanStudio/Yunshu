@@ -23,6 +23,10 @@ class Stages:
     begin_step: Callable[..., Any] | None = None
     ple_prefetch: Callable[..., Any] | None = None
     clear_verify_state: Callable[..., Any] | None = None
+    # the verify dispatch path this family's kernels run ("batched" / "per_row"), or None when the
+    # family has no gated verify dispatch: the driver tags step-cost observations with it and
+    # prices allocations from the matching curve (SPEC-27 lead review 12-15)
+    verify_path: Callable[..., Any] | None = None
     apc_suffix: Callable[..., Any] | None = None
     decode_caches: Callable[..., Any] | None = None
     apc_view: Callable[..., Any] | None = None

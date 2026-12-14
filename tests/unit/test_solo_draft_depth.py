@@ -12,7 +12,8 @@ def _driver(rows: int, solo: int):
         batch=SimpleNamespace(rows=[object()] * rows),
         max_draft=1,
         solo_draft=solo,
-        _cost_curve=lambda n: curve,
+        _cost_curve=lambda n, m=None: curve,
+        _verify_mode=lambda n: None,
         chain_ms=0.0,
         _probe_depth=lambda *a: None,
     )

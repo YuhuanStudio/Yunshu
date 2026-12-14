@@ -52,6 +52,14 @@ _MOE_WINDOW_CELL = engagement.cheap("qwen4_omlx_moe_window")
 # plans built vs declined (a declined row runs the base per-row flow, bits unchanged)
 _TAIL_ON = engagement.cheap("qwen4_qsa_tail_rows")
 _TAIL_OFF = engagement.cheap("qwen4_qsa_tail_declined")
+# the batched decode block selection (qsa_fused_select.plan_rows_selection, SPEC-27 lever e1):
+# plans built vs declined (a declined batch runs the per-row selection, picks unchanged)
+_SEL_ON = engagement.cheap("qwen4_qsa_sel_rows")
+_SEL_OFF = engagement.cheap("qwen4_qsa_sel_declined")
+# the batched decode attention (qsa_attn_slots.attend_slots, SPEC-27 lever e2): planned batches
+# whose rows attend in chunked launches vs declined (a declined row runs the per-row dispatch)
+_SLOTS_ON = engagement.cheap("qwen4_qsa_attn_slots_rows")
+_SLOTS_OFF = engagement.cheap("qwen4_qsa_attn_slots_declined")
 
 _OMLX_DECODE: Any = None
 
@@ -462,6 +470,97 @@ def _rows_tail(
     return tail
 
 
+def _rows_selection(
+    attention: Any,
+    packed_index: mx.array,
+    caches: list,
+    positions: list,
+    masks: list,
+    width: int,
+    current: dict,
+):
+    """``qsa_fused_select.plan_rows_selection`` for the packed rows: the batched decode selection
+    plan (SPEC-27 lever e1) -- one per-slot score launch + one select for every sparse row's
+    window instead of the per-row fp32 score matmul. The plan's own counters record the rows it
+    scored and every whole-batch decline; the cells here count engagement the way the tail plan's
+    do (a declined batch runs the per-row selection, picks unchanged)."""
+    from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import plan_rows_selection
+
+    plan = plan_rows_selection(
+        attention, packed_index, caches, positions, masks, width, current
+    )
+    (_SEL_ON if plan is not None else _SEL_OFF)[0] += 1
+    return plan
+
+
+def _slots_gate(attention: Any) -> bool:
+    """The batch-level gates for the batched attention launch (qsa_attn_slots.attend_slots,
+    SPEC-27 lever e2): Metal, and the shape contract the per-row plan selection enforces
+    (q_heads % kv_heads, d_size % 32 -- the plan's own gates already carry the width, the mask,
+    the padding, the cache type, the sparse-start boundary and the bf16 projections). A selection
+    plan must be installed: its shadow is what classifies the rows without re-running any prep."""
+    if mx.default_device() != mx.gpu or not mx.metal.is_available():
+        return False
+    q_heads = int(attention.num_attention_heads)
+    kv_heads = int(attention.num_key_value_heads)
+    d_size = int(attention.head_dim)
+    if kv_heads <= 0 or q_heads % kv_heads != 0 or d_size <= 0 or d_size % 32 != 0:
+        return False
+    return int(attention.indexer.compress_ratio) > 0
+
+
+def _attend_collected(attention: Any, fwd: Any, out: list, collected: list, width: int):
+    """The batched attend and the per-row epilogue for the collected sparse rows: one
+    attend_slots launch per chunk of rows (each row's cache read through named pointers -- the
+    caches are separate allocations, so no batch stride exists across them), then each row's two
+    epilogue lines, which are ``_qsa_attention``'s sparse decode tail verbatim (the transpose and
+    reshape, then the gated output projection). A batch the kernel declines runs the per-row
+    dispatch on the same collected artifacts -- the row's cache append already happened in
+    ``_prepare``, so nothing re-runs."""
+    from yunshu_engine.arch.qwen4.kernels.qsa_attn_slots import attend_slots
+    from yunshu_engine.arch.qwen4.kernels.qsa_decode_strided import (
+        dispatch_qsa_attention,
+    )
+
+    block_size = int(attention.indexer.compress_ratio)
+    queries = mx.concatenate([q for (_, _, q, _, _, _, _) in collected], axis=0)
+    picks = mx.concatenate(
+        [s.selected_blocks for (_, _, _, _, _, _, s) in collected], axis=0
+    ).reshape(len(collected) * width, -1)
+    ends = mx.concatenate(
+        [s.query_ends for (_, _, _, _, _, _, s) in collected], axis=0
+    ).reshape(-1)
+    outs = attend_slots(
+        queries,
+        [k for (_, _, _, k, _, _, _) in collected],
+        [v for (_, _, _, _, v, _, _) in collected],
+        picks,
+        ends,
+        scale=attention.scale,
+        block_size=block_size,
+    )
+    for i, (b, c, q, k, v, gate, s) in enumerate(collected):
+        if outs is None:
+            output = dispatch_qsa_attention(
+                q,
+                k,
+                v,
+                s.selected_blocks,
+                s.query_ends,
+                cache=c,
+                scale=attention.scale,
+                block_size=block_size,
+                causal=True,
+                mask=None,
+                mask_factory=lambda: attention.indexer.build_mask(s),
+                allow_sparse_decode=True,
+            )
+        else:
+            output = outs[i : i + 1]
+        output = output.transpose(0, 2, 1, 3).reshape(1, width, -1)
+        out[b] = fwd._linear(attention.o_proj, output * mx.sigmoid(gate))
+
+
 def qsa_rows(
     fwd: Any,
     attention: Any,
@@ -484,7 +583,19 @@ def qsa_rows(
     Uniform width-1 rows (the decode step) additionally hoist the q/k norm + MRoPE tail out of the
     per-row ``_prepare_projected_qkv`` calls into one batched plan per layer
     (``_rows_tail``: rms_norm over the stacked rows + one rope kernel), shadowing the method with a
-    per-row closure while the loop runs; every other line of the row stays the base call."""
+    per-row closure while the loop runs; every other line of the row stays the base call.
+
+    Width-1 and width-2 rows past the indexer's dense budget additionally hoist the block
+    selection out of the per-row ``select_from_projected`` calls into one plan
+    (``_rows_selection``: one per-slot score launch + one select for every sparse row), shadowing
+    the indexer's method with a per-row closure while the loop runs; a width-2 row the dense path
+    discards skips its scored selection entirely (the base flow scores it and throws it away).
+
+    A planned batch's sparse rows additionally hoist the attend out of the per-row dispatch calls
+    into chunked launches (``_attend_collected``: qsa_attn_slots.attend_slots reads each row's own
+    cache through named pointers, then each row's two epilogue lines run as the base flow's); a row
+    the plan discards hands back to the base flow, and a batch the kernel declines keeps the
+    per-row dispatch on the collected artifacts."""
     windows = [mixed[:, s:e] for s, e in spans]
     widths = {e - s for s, e in spans}
     if len(spans) < 2 or len(widths) != 1:
@@ -517,9 +628,12 @@ def qsa_rows(
             return tuple(p[got[1] : got[1] + 1] for p in packed_qkv)
         return type(fwd)._linears(fwd, lins, x)
 
-    out = []
+    out = [None] * len(spans)
     fwd._linear, fwd._linears = linear, linears
     tail = None
+    sel = None
+    slots = False
+    collected: list = []
     try:
         # inside the try: a plan that raises must not leave the projections shadowed
         tail = _rows_tail(
@@ -527,15 +641,47 @@ def qsa_rows(
         )
         if tail is not None:
             attention._prepare_projected_qkv = tail
+        sel = _rows_selection(
+            attention, packed_index, caches, positions, masks, width, current
+        )
+        if sel is not None:
+            attention.indexer.select_from_projected = sel
+            slots = _slots_gate(attention)
+            (_SLOTS_ON if slots else _SLOTS_OFF)[0] += 1
         for b, (w, c, p, m) in enumerate(
             zip(windows, caches, positions, masks, strict=True)
         ):
             current["row"] = (w, b)
-            out.append(fwd._qsa_attention(attention, w, c, p, m))
+            if slots:
+                # a planned batch: the shadow's answer is a pure lookup (pass 1 ran every prep),
+                # so classifying the row costs nothing. A dense row hands back to the base flow;
+                # a sparse row runs _qsa_attention's sparse decode lines inline -- the same calls
+                # in the same order -- and joins the batched attend.
+                projected = fwd._linear(attention.indexer.index_qk_proj, w)
+                selection = attention.indexer.select_from_projected(projected, c, p)
+                if selection is None or (
+                    selection.key_len // attention.indexer.compress_ratio
+                    <= attention.indexer.block_topk
+                ):
+                    out[b] = fwd._qsa_attention(attention, w, c, p, m)
+                    continue
+                q_proj, keys, values = fwd._linears(
+                    (attention.q_proj, attention.k_proj, attention.v_proj), w
+                )
+                queries, keys, values, gate, _ = attention._prepare_projected_qkv(
+                    q_proj, keys, values, c, p, None, None
+                )
+                collected.append((b, c, queries, keys, values, gate, selection))
+            else:
+                out[b] = fwd._qsa_attention(attention, w, c, p, m)
+        if collected:
+            _attend_collected(attention, fwd, out, collected, width)
     finally:
         del fwd._linear, fwd._linears
         if tail is not None:
             del attention._prepare_projected_qkv
+        if sel is not None:
+            del attention.indexer.select_from_projected
     return out
 
 
@@ -1170,7 +1316,25 @@ class FlashNextHead:
         return getattr(self.drafter, "_draft_vocab", None)
 
     def make_cache(self) -> list:
-        return cast(list, self.drafter.make_cache())
+        # SPEC-27 lever (f): the row's head caches append through the segmented tail —
+        # the head lane's per-step trim to the landed position otherwise lowers capacity
+        # to the logical length and every draft step re-copies the whole cache.
+        from yunshu_engine.arch.qwen4.kernels.qsa_index_capacity import (
+            flag_head_segments,
+        )
+
+        return flag_head_segments(cast(list, self.drafter.make_cache()))
+
+    def flag_restored(self, caches: list) -> list:
+        """Re-flag restored head caches for the segmented-first append (SPEC-27 lever f: the
+        driver's APC warm-restore path hands back fresh objects, and the head lane's per-step
+        trim would otherwise re-copy the whole cache on every draft step). The driver reaches
+        this through the head seam — round_driver itself carries no family import."""
+        from yunshu_engine.arch.qwen4.kernels.qsa_index_capacity import (
+            flag_head_segments,
+        )
+
+        return flag_head_segments(caches)
 
     def _greedy(self, mixed: mx.array, single: bool) -> mx.array:
         """Greedy token ids [R] (int32) of mixed head states ``[R, D]``: the reduced vocabulary when one row drafts

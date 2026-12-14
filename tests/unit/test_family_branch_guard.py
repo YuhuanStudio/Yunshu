@@ -284,8 +284,9 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: the Metal kernel names of the Qwen4 hyper-connection prefill (omlx_qwen4_hc_prefill_*), copied from oMLX",
     ),
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py": (
-        188,
-        "PATCH+OWN: the Flash-Next tree of the fused GDN prework (its Metal source shares kernels/gdn_msl with the Qwen3.5 tree); +1 its install_registry.register row names the qwen35 uninstall",
+        199,
+        "PATCH+OWN: the Flash-Next tree of the fused GDN prework (its Metal source shares kernels/gdn_msl with the Qwen3.5 tree); +1 its install_registry.register row names the qwen35 uninstall; "
+        "+11 the batched verify launch (SPEC-27 lever d): its kernel/launch/source builder names, its kernel-name string, its kernel-cache dict, and the four shared names its source builder references (verify step source, states write, decode header, deferred-states flag)",
     ),
     "yunshu_engine/kernels/preempt.py": (
         7,

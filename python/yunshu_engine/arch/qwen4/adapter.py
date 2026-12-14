@@ -78,6 +78,16 @@ def clear_verify_state(layer: Any) -> None:
     clear_group_sums()
 
 
+def verify_path(layer: Any) -> str:
+    # the measured-shape gate's current dispatch decision (SPEC-27 lead review 12-15): the
+    # driver tags step-cost observations with it and prices allocations from the matching
+    # curve, so a declined (per-row) regime is priced from measured per-row steps, never from
+    # the batched curve's keys. The kernel module loads at runtime like the family's others.
+    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
+
+    return qwen4_gdn.verify_dispatch_mode()
+
+
 def ple_prefetch(layer: Any, lm: Any) -> Any:
     # Flash-Next spans read their PLE rows from SSD on a background thread (None when in memory)
     from yunshu_engine.arch.qwen4 import ple_prefetch as ple
@@ -96,6 +106,7 @@ ADAPTER = FamilyAdapter(
         drafters=drafters,
         decode_caches=decode_caches,
         clear_verify_state=clear_verify_state,
+        verify_path=verify_path,
         ple_prefetch=ple_prefetch,
     ),
     init=None,

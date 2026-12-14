@@ -307,3 +307,120 @@ def test_setting_keys_drops_the_tail(small_segments):
     assert c._seg_t == 0 and c.kv_buffers() == []
     c.keys, c.values, c.offset = keys, values, 21
     assert c.keys.shape[2] >= 21
+
+
+# ── SPEC-27 lever (f): the head caches append through the segmented tail ────
+# The head lane trims its caches to the landed position every step, and
+# KVCache.trim lowers the CAPACITY to the logical length — so every one-token
+# draft append took the growth branch (concatenate the whole cache, keys and
+# values: 33.6-67.1 MB per step at 64K ctx in the 12-13 trace). A cache carrying
+# ``_qwen4_head_segments`` tries update_segments first inside update_and_fetch;
+# the logical rows must be bit-identical to the unflagged path — only the storage
+# moves. Flagged caches are built by FlashNextHead.make_cache and re-flagged on
+# the driver's APC warm-restore path through the head's flag_restored seam
+# (round_driver itself carries no family import).
+
+
+def _dense(x):
+    return x.dense() if hasattr(x, "dense") else x
+
+
+def test_flag_head_segments_marks_each_cache():
+    c = _cache()
+    out = cap.flag_head_segments([c, None])
+    assert getattr(c, "_qwen4_head_segments", False) is True
+    assert len(out) == 2 and out[0] is c and out[1] is None
+    assert cap.flag_head_segments([]) == []
+
+
+def test_the_head_seam_flags_restored_caches_for_qwen4():
+    """The driver's warm-restore path reaches the flag through the head object (the family
+    import lives in the head class, not in round_driver): the qwen4 head flags the restored
+    caches, and a head without the hook — every other family's (MtpHead and friends) — is
+    found hookless by the driver's getattr and passes its caches through untouched."""
+    from yunshu_engine.arch.qwen4.flashnext import FlashNextHead
+    from yunshu_engine.round_driver.mtp_head import MtpHead
+
+    caches = [_cache(), _cache()]
+    out = object.__new__(FlashNextHead).flag_restored(caches)
+    assert all(getattr(c, "_qwen4_head_segments", False) for c in out)
+    assert out[0] is caches[0] and out[1] is caches[1]
+    # the driver's seam contract: a family without a segmented head tail has no hook
+    assert getattr(object.__new__(MtpHead), "flag_restored", None) is None
+
+
+def test_flagged_one_token_append_takes_the_tail_in_place(small_segments):
+    c = _cache()
+    _fill(c, 20)  # a wide append: declined (seg_rows_max=2), base path, offset 20
+    cap.flag_head_segments([c])
+    assert c._seg_t == 0
+    before = c.kv_buffers()[0].shape[2]  # the prefix buffer's capacity
+    got = c.update_and_fetch(_kv(1, 20), _kv(1, 1020))
+    assert c._seg_t == 1  # the tail took it — no growth event
+    assert c.kv_buffers()[0].shape[2] == before  # the prefix was not re-copied
+    ks = _dense(got[0])
+    assert ks.shape[2] == 21 and int(ks[0, 0, 20, 0]) == 20
+    assert c.offset == 21
+
+
+def test_flagged_declines_keep_the_base_path(small_segments):
+    c = _cache()
+    cap.flag_head_segments([c])
+    # offset < seg_min: one token still appends through the base path
+    c.update_and_fetch(_kv(1, 0), _kv(1, 1000))
+    assert c.offset == 1 and c._seg_t == 0
+    # a wide append (> seg_rows_max): the base path returns plain arrays
+    got = c.update_and_fetch(_kv(4, 1), _kv(4, 1001))
+    assert not hasattr(got[0], "dense") and got[0].shape[2] == 5
+    assert c.offset == 5 and c._seg_t == 0
+    # past seg_min the tail takes over again
+    _fill(c, 12)  # 12 wide: declined, base; offset 17 >= seg_min=16
+    got = c.update_and_fetch(_kv(1, 17), _kv(1, 1017))
+    assert c._seg_t == 1 and _dense(got[0]).shape[2] == 18
+
+
+def test_flagged_trim_cuts_the_tail_without_a_merge(small_segments):
+    # the commit-on-accept: _sync's cut of the entries past the landed position is
+    # an O(1) tail trim while they sit in the tail (the patched trim).
+    c = _cache()
+    _fill(c, 20)
+    cap.flag_head_segments([c])
+    for i in range(4):
+        c.update_and_fetch(_kv(1, 20 + i), _kv(1, 1020 + i))
+    assert c._seg_t == 4 and c.offset == 24
+    c.trim(2)
+    assert c._seg_t == 2 and c.offset == 22
+    k, v = _logical(c)
+    assert k.shape[2] == 22 and int(k[0, 0, 21, 0]) == 21
+    assert int(v[0, 0, 21, 0]) == 1021
+
+
+def test_flagged_head_cycle_is_bit_identical_to_the_plain_path(small_segments):
+    # the guarantee the lever rests on: the same append/trim cycle on two identical
+    # caches — one flagged, one not — keeps the logical rows bit-identical at every
+    # step. Drafts (the head's outputs) are speed-only; the wiring must not move them.
+    flagged = _cache()
+    cap.flag_head_segments([flagged])
+    plain = _cache()
+    _fill(flagged, 20)
+    _fill(plain, 20)
+    nxt = 20
+    for step in range(24):
+        n = 1 + step % 2  # one-token draft appends and two-token window appends
+        gf = flagged.update_and_fetch(_kv(n, nxt), _kv(n, 1000 + nxt))
+        gp = plain.update_and_fetch(_kv(n, nxt), _kv(n, 1000 + nxt))
+        kf, vf = _dense(gf[0]), _dense(gf[1])
+        kp, vp = _dense(gp[0]), _dense(gp[1])
+        assert kf.shape == kp.shape and vf.shape == vp.shape
+        assert mx.array_equal(kf.view(mx.uint8), kp.view(mx.uint8))
+        assert mx.array_equal(vf.view(mx.uint8), vp.view(mx.uint8))
+        if step % 5 == 3:  # _sync: the chain entries past the landed position are cut
+            flagged.trim(1)
+            plain.trim(1)
+        nxt += n
+    k, v = _logical(flagged)
+    kp, vp = _logical(plain)
+    assert k.shape == kp.shape
+    assert mx.array_equal(k.view(mx.uint8), kp.view(mx.uint8))
+    assert mx.array_equal(v.view(mx.uint8), vp.view(mx.uint8))
+    assert flagged.offset == plain.offset

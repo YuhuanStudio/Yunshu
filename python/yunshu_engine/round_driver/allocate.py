@@ -23,15 +23,34 @@ def allocate(
     cost_ms,
     max_rows: int,
     chain_ms: float = 0.0,
-    padded: bool = False,
+    prev: Sequence[int] | None = None,
+    hysteresis: float = 0.05,
 ) -> list[int]:
     """Drafts per row. ``fixed_rows``: rows that run anyway (one pending
     token per decoding row); ``probs[s]``: row ``s``'s chance that its 1st,
     2nd, .. draft lands (at most its window); ``cost_ms(rows)``: step cost at
     ``rows`` packed rows; ``chain_ms``: drafting cost per chain depth (the
-    deepest row sets how many sequential head steps the drafts take).
-    ``padded``: rows run right-padded to the deepest window, so a step costs
-    ``fixed_rows * (1 + deepest)`` packed rows and ``max_rows`` bounds that."""
+    deepest row sets how many sequential head steps the drafts take). A step's
+    packed width is ``fixed_rows + sum of the drafts`` — every window position
+    is one packed row (the fused verify packs Σ widths; the cost curve observes
+    ``sum(lens)``) — so each grant prices at +1 and ``max_rows`` bounds that
+    sum. The retired ``padded`` mode priced ``fixed_rows * (1 + deepest)``: no
+    kernel path right-pads to the deepest window, and on mixed-depth batches it
+    overpriced the window, pricing out exactly the shapes where a row that
+    cannot pay for one must not force plain decode on the others (SPEC-27).
+
+    ``prev``: the round's previous pick for the same rows. The greedy re-rates
+    every step and the rates drift (acceptance EMAs move, curve points move), so
+    without a margin the argmax flips between near-equal allocations step after
+    step — the served b_c4L under per-row verify rotated ``[1,0,0,1,1]``/
+    ``[0,0,1,1,1]``/``[1,1,1,0,0]`` (window 83's rerun, depth_hist), drafted
+    1208 tokens against the uniform arm's 1428 and lost 2.3 s of wall on a
+    13.8 s cell. The previous pick is kept unless another allocation rates
+    better by more than ``hysteresis`` — the same rule and margin ``window_depth``
+    applies to a lone row's depth (SPEC-27 lead review 12-15: "use
+    hysteresis/minimum dwell so depth does not oscillate per row per step").
+    A pick is clamped into each row's current window, so rows whose room shrank
+    keep what they still admit."""
     counts = [0] * len(probs)
     rows = int(fixed_rows)
     expected = float(sum(1 for _ in probs))  # every row commits >= 1 token
@@ -48,7 +67,7 @@ def allocate(
         neg, s = heapq.heappop(heap)
         counts[s] += 1
         deepest = max(deepest, counts[s])
-        rows = fixed_rows * (1 + deepest) if padded else rows + 1
+        rows += 1
         if rows > max_rows:
             break
         expected -= neg
@@ -57,6 +76,20 @@ def allocate(
         now = rate(rows)
         if now > best:
             best, best_counts = now, list(counts)
+    if prev is not None and len(prev) == len(probs):
+        held = [
+            min(int(p), len(probs[s])) if probs[s] else 0 for s, p in enumerate(prev)
+        ]
+        exp_held = float(len(probs)) + sum(
+            sum(probs[s][: held[s]]) for s in range(len(probs))
+        )
+        rate_held = exp_held / max(
+            float(cost_ms(int(fixed_rows) + sum(held)))
+            + chain_ms * max(held, default=0),
+            1e-6,
+        )
+        if rate_held * (1.0 + hysteresis) >= best:
+            return held
     return best_counts
 
 
@@ -83,6 +116,7 @@ class CostCurve:
         self.counts: dict[int, int] = {}
         self.ticks = 0
         self.last: dict[int, int] = {}  # tick of each width's latest sample
+        self.spikes: dict[int, int] = {}  # consecutive extreme-rise samples per width
 
     def probe_width(self, widths: Sequence[int]) -> int | None:
         """The least-measured of ``widths`` when it has fewer than ``trusted_samples`` samples, else None. A width the
@@ -104,8 +138,8 @@ class CostCurve:
 
     def stale_key(self, current: int) -> int | None:
         """The held key other than ``current`` whose latest sample is oldest — the multi-row curve's analogue of
-        ``stale_width``. The shared curve (rows >= 2) is keyed by packed totals (every batch row right-padded to
-        the deepest window), not per-row widths, and it never had a re-probe: a total priced while another
+        ``stale_width``. The shared curve (rows >= 2) is keyed by packed totals (the sum of the rows' window
+        lengths), not per-row widths, and it never had a re-probe: a total priced while another
         request's prefill shared the GPU keeps the allocator away from that depth forever, and nothing corrects
         it. None when the curve holds no other key (the vocabulary is the curve's own points, so an unmeasured
         key is not stale — that is ``probe_width``'s lone-row job)."""
@@ -113,6 +147,21 @@ class CostCurve:
         if not others:
             return None
         return min(others, key=lambda k: (self.last.get(k, -1), k))
+
+    def usable_stale_keys(self, fixed: int, max_depth: int, current: int) -> list[int]:
+        """The held keys a multi-row re-probe can actually run, oldest sample first: ``k`` skips
+        ``current`` (the step's own coordinate), is packable by a uniform round at ``fixed`` rows
+        (``k % fixed == 0``) and needs a depth in ``1..max_depth`` (``k // fixed - 1``). A key the
+        re-probe cannot execute wastes the round: window 53's b_c2L basin held keys below
+        ``fixed`` (ramp-up totals) and one at depth 0 (a plain round) older than the poisoned key,
+        and ``stale_key`` returned those — while the poisoned key waited 156 rounds."""
+        cands = [
+            k
+            for k in self.points
+            if k != current and k % fixed == 0 and 1 <= k // fixed - 1 <= max_depth
+        ]
+        cands.sort(key=lambda k: (self.last.get(k, -1), k))
+        return cands
 
     def observe(self, rows: int, ms: float, weight: float = 0.2) -> None:
         self.ticks += 1
@@ -125,6 +174,25 @@ class CostCurve:
             ms = min(ms, 2.0 * self(rows)) if self.points else ms
             self.points[rows] = ms
         else:
+            extreme = ms > 2.0 * old
+            if extreme:
+                streak = self.spikes[rows] = self.spikes.get(rows, 0) + 1
+            else:
+                streak = self.spikes[rows] = 0
+            if extreme and streak < 2:
+                # An extreme rise is a one-time event until it repeats: a row joining mid-batch, a
+                # prefill sharing the GPU, a periodic flush. SPEC-27 L3 rejected these only while
+                # the key was thinly sampled (window 46's b_c2L: one 146 ms sample rose key 6 from
+                # 25 to 47 and locked [1,0,0] for 387 of 400 calls) — but window 53's corrected A/B
+                # poisoned the SAME cell through the trusted side: key 6 had 8+ samples, one ~155 ms
+                # bill (an overlapping long prefill, past the two-step `_cost_skip` gate) was
+                # absorbed at full weight (25.3 -> 51.2), and the shallow picks that followed never
+                # sampled key 6 again for 156 rounds — 43% of the cell at -13.4% aggregate. The
+                # distrust now applies to every key: the FIRST consecutive extreme sample moves the
+                # price not at all (it still counts and ages the key, so the staleness re-probe can
+                # find it), and a genuinely sustained regime change — the second consecutive extreme
+                # sample — is absorbed. A normal sample between two extremes resets the streak.
+                ms = old
             # fall fast (one-time costs inflate early samples), rise slowly
             self.points[rows] = old + (0.5 if ms < old else weight) * (ms - old)
         # a narrower window runs a subset of a wider one's work: it cannot cost more. An inflated

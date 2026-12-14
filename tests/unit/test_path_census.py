@@ -398,6 +398,8 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qsa_split_select.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qsa_zen_select.py": "1 attention",  # ZenQSA-Metal port of the indexer prefill score + select (YUNSHU_QSA_ZEN_SELECT); duplicates "1 attention" against qsa_fused_select.py::select_tiled, the path it replaces behind the flag
+    "yunshu_engine/arch/qwen4/kernels/qsa_score_slots.py": "1 attention",  # the per-slot batched indexer scoring of SPEC-27 lever (e1): one launch scores every concurrent decode row against its own bf16 bank read in place — duplicates "1 attention" against the per-row f32 score matmul inside qsa_fused_select.py::select_tiled, the path it batches (the per-row path stays for every decline and for prefill)
+    "yunshu_engine/arch/qwen4/kernels/qsa_attn_slots.py": "1 attention",  # the batched decode attention of SPEC-27 lever (e2): one launch per chunk of rows attends each row's selected blocks against its own cache read through named pointers — duplicates "1 attention" against qsa_decode_strided.py::attend_segments, the per-row path it batches (the per-row path stays for every decline, for a lone row and for prefill)
     "yunshu_engine/arch/qwen4/kernels/qsa_index_capacity.py": "other",
     "yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py": "1 attention",

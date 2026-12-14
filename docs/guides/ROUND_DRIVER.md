@@ -191,6 +191,12 @@ default window is 1): the packed window of several rows grows with the row count
 The allocator still picks the depth from measured rates. A lone row prices steps on its own cost curve and the rest on a
 shared one, because a lone row's four-position window and four rows' one-position windows pack four rows alike but cost
 differently, so the lone row's cheap wide steps stay out of the estimate for several rows (four identical rows, aggregate: 144 / 144 / 139 against 138-144 tok/s without the rule).
+A step's price is the packed sum — every window position is one packed row, the coordinate the curve observes. A fresh
+shared curve holds no price, and its 1-ms-per-row prior would price every drafted depth out, so while it holds no window
+total one uniform depth-1 round runs every `probe_every` rounds (all rows ready, the first draft landing at least
+`probe_min_rate`, depth within every row's room) and the measured round seeds the curve; once totals are held, the
+stalest one is re-probed every `reprobe_every` rounds — a total priced during a prefill overlap would otherwise keep
+every row drafting shallow forever.
 
 ## Step pipeline
 

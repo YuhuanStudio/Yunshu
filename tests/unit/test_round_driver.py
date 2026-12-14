@@ -1074,4 +1074,4 @@ def test_a_narrow_window_never_costs_more_than_a_wider_one():
     # prose-like acceptance: the 1st draft lands half the time, deeper ones rarely
     probs = [[0.5, 0.15, 0.05, 0.02, 0.01, 0.005]]
     curve.observe(1, 23.0)  # the honest one-row cost once measured
-    assert allocate(1, probs, curve, 64, 1.6, padded=True)[0] <= 2
+    assert allocate(1, probs, curve, 64, 1.6)[0] <= 2

@@ -772,6 +772,196 @@ def qwen4_verify_step_fused(
     return conv_out, window, None, state_out, out
 
 
+def _qwen4_batch_verify_step_source(states: bool) -> str:
+    """The single-row verify step for ``B`` rows in ONE launch (SPEC-27 lever d): the grid's head
+    axis decomposes into (batch row, head) and every per-row array is offset by its row's stride —
+    the same wrapper the batched decode step uses, so row ``b``'s arithmetic is exactly the
+    single-row kernel's, bit for bit. ``P_row`` mirrors the source's own packed-row width
+    (``C + HV*DV + 2*HV``: qkv | z | b | a).
+
+    The state INPUT is per-slot (``state0``..``state15``, one [1, hv, dv, dk] array per row,
+    selected by the row's slot — the POOL0..POOL11 pattern the QSA kernels use): a row whose
+    commit replaced its state is handed to the kernel as-is, so no stacked state array is ever
+    re-concatenated per verify round. That re-stack (2 MB/row x 30 GDN layers, ~99.3% verify
+    memo misses) is what gated the batched dispatch off (d84c170f1); the conv stack stays (48
+    KB/row, negligible)."""
+    body = _QWEN4_VERIFY_STEP_SOURCE.replace(
+        "__STATES__", _QWEN4_VERIFY_STATES_WRITE if states else ""
+    ).replace("threadgroup_position_in_grid.z", "head_in_row")
+    return (
+        """
+    const uint batch_row = threadgroup_position_in_grid.z / uint(HV);
+    const uint head_in_row = threadgroup_position_in_grid.z % uint(HV);
+    constexpr uint P_row = uint(C) + uint(HV) * uint(DV) + 2 * uint(HV);
+    const auto proj_row = proj + batch_row * uint(S) * P_row;
+    const auto conv_state_row = conv_state + batch_row * 3 * uint(C);
+    const auto state_in_row = batch_row == 0u ? state0
+        : batch_row == 1u ? state1
+        : batch_row == 2u ? state2
+        : batch_row == 3u ? state3
+        : batch_row == 4u ? state4
+        : batch_row == 5u ? state5
+        : batch_row == 6u ? state6
+        : batch_row == 7u ? state7
+        : batch_row == 8u ? state8
+        : batch_row == 9u ? state9
+        : batch_row == 10u ? state10
+        : batch_row == 11u ? state11
+        : batch_row == 12u ? state12
+        : batch_row == 13u ? state13
+        : batch_row == 14u ? state14
+        : state15;
+    const auto conv_out_row = conv_out + batch_row * 3 * uint(C);
+    const auto window_row = window + batch_row * (3 + uint(S)) * uint(C);
+    const auto state_out_row = state_out + batch_row * uint(HV) * uint(DV) * uint(DK);
+    const auto out_row = out + batch_row * uint(S) * uint(HV) * uint(DV);
+"""
+        + (
+            "    const auto states_row = states + batch_row * (uint(S) - 1) * uint(HV) * uint(DV) * uint(DK);\n"
+            if states
+            else ""
+        )
+        + """    {
+    const auto proj = proj_row;
+    const auto conv_state = conv_state_row;
+    const auto state_in = state_in_row;
+    const auto conv_out = conv_out_row;
+    const auto window = window_row;
+    const auto state_out = state_out_row;
+    const auto out = out_row;
+"""
+        + ("    const auto states = states_row;\n" if states else "")
+        + body
+        + """
+    }
+"""
+    )
+
+
+_QWEN4_BATCH_VERIFY_STEP_KERNELS: dict = {}
+
+
+def _qwen4_batch_verify_step_kernel(states: bool):
+    kernel = _QWEN4_BATCH_VERIFY_STEP_KERNELS.get(states)
+    if kernel is None:
+        kernel = _QWEN4_BATCH_VERIFY_STEP_KERNELS[states] = mx.fast.metal_kernel(
+            name="omlx_qwen4_gdn_batch_verify_step_q4" + ("_states" if states else ""),
+            input_names=[
+                "proj",
+                "conv_state",
+                "conv_w",
+                "q_scale",
+                "A_log",
+                "dt_bias",
+                # the per-row state slots (SPEC-27 lever d piece 2): row b's [1, hv, dv, dk] state
+                # is its own array, so a commit that replaced a row's state is handed to the
+                # kernel as-is — the re-stack that gated the dispatch off (d84c170f1) is gone.
+                *[f"state{i}" for i in range(16)],
+                "norm_w",
+                "eps",
+            ],
+            output_names=["conv_out", "window", "state_out"]
+            + (["states"] if states else [])
+            + ["out"],
+            header=_QWEN4_DECODE_HEADER,
+            source=_qwen4_batch_verify_step_source(states),
+        )
+    return kernel
+
+
+@functools.cache
+def _qwen4_batch_verify_step_launch(
+    steps, dtype, state_dtype, c_dim, hk, hv, dk, dv, batch, history=True
+):
+    """Launch parameters of ``qwen4_batch_verify_step_fused`` for one block shape."""
+    history = history and steps > 1
+    rows = dv // 8
+    return _qwen4_batch_verify_step_kernel(history), {
+        "template": [
+            ("T", dtype),
+            ("HK", hk),
+            ("HV", hv),
+            ("DK", dk),
+            ("DV", dv),
+            ("C", c_dim),
+            ("S", steps),
+        ],
+        "grid": (32, rows, hv * batch),
+        "threadgroup": (32, rows, 1),
+        "output_shapes": [(batch, 3, c_dim), (batch, 3 + steps, c_dim), (batch, hv, dv, dk)]
+        + ([(batch, steps - 1, hv, dv, dk)] if history else [])
+        + [(batch, steps, hv * dv)],
+        "output_dtypes": [dtype, dtype, state_dtype]
+        + ([state_dtype] if history else [])
+        + [dtype],
+    }
+
+
+def qwen4_batch_verify_step_fused(
+    proj, conv_state, conv_w, q_scale, A_log, dt_bias, states, norm_w, eps, hk, hv, dk, dv,
+    history=True,
+):
+    """``qwen4_verify_step_fused`` for B rows in ONE launch (B <= 16, S <= 16, dk = dv = 128):
+    row ``b``'s outputs are bit-identical to its own single-row call. ``states`` is one
+    [1, hv, dv, dk] fp32 state array per row — the kernel's state input is per-slot
+    (``state0``..``state15``), so a row whose state a commit replaced is passed as-is and no
+    stacked state array is re-concatenated per verify round (SPEC-27 lever d piece 2). Slots past
+    B reuse ``states[0]`` as dummies; the grid never reads them. Return layout mirrors
+    ``qwen4_verify_step_fused``."""
+    steps = proj.shape[1]
+    batch = proj.shape[0]
+    if len(states) != batch:
+        raise ValueError(f"{len(states)} state arrays for a batch of {batch}")
+    if batch > 16:
+        raise ValueError(f"batch {batch} exceeds the 16 per-slot state inputs")
+    kernel, launch = _qwen4_batch_verify_step_launch(
+        steps,
+        proj.dtype,
+        states[0].dtype,
+        int(conv_state.shape[-1]),
+        hk,
+        hv,
+        dk,
+        dv,
+        batch,
+        history,
+    )
+    outputs = kernel(
+        inputs=[
+            proj,
+            conv_state,
+            conv_w,
+            q_scale,
+            A_log,
+            dt_bias,
+            *states,
+            *[states[0]] * (16 - len(states)),
+            norm_w,
+            eps,
+        ],
+        **launch,
+    )
+    if len(outputs) == 5:
+        conv_out, window, state_out, states_out, out = outputs
+        return conv_out, window, states_out, state_out, out
+    conv_out, window, state_out, out = outputs
+    return conv_out, window, None, state_out, out
+
+
+def _qwen4_verify_deferred_uniform(caches: list, steps: int) -> bool | None:
+    """True / False when every row's cache takes the SAME deferred-states decision for a
+    ``steps``-wide window, None when the batch is mixed (the per-row path then keeps the exact
+    recording each row wants; a batched launch can only run one kernel variant)."""
+    if not (_QWEN4_VERIFY_DEFERRED_STATES and steps > 1):
+        return False
+    ready = [gdn_verify_fused.deferred_states_ready(c, 1, steps) for c in caches]
+    if all(ready):
+        return True
+    if not any(ready):
+        return False
+    return None
+
+
 def configure_qwen4_decode(model, *, wide_projections: bool) -> None:
     """Capture the decode setting per layer when the model is loaded."""
     for module in model.modules():

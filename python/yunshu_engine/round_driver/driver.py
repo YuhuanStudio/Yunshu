@@ -109,6 +109,12 @@ ACCEPT_PRIOR = 0.7  # per-depth draft acceptance before a row has history
 ACCEPT_EMA = 0.15
 probe_every = 8  # rounds between probes of an under-measured window width (lone row)
 reprobe_every = 128  # rounds between re-probes of the stalest window width (lone row), trusted or not
+# Observations a USABLE multi-row key may go unsampled before the staleness-triggered re-probe runs
+# it out of turn (SPEC-27 basin fix): window 53's b_c2L poisoned key 6 waited 156 rounds because the
+# cell's two `% reprobe_every` fires both died on the probe_min_rate guard (rates0 0.408/0.535 on
+# long-context rows). Bounded: at most one staleness fire per stale_reprobe_after observations even
+# if the round is overridden (a forced/ngram row runs its own length).
+stale_reprobe_after = 32
 probe_min_rate = (
     0.6  # first-draft acceptance below which a deeper window is not worth probing
 )
@@ -608,8 +614,17 @@ class RoundDriver:
         ] = {}  # row id -> its head prefill was left queued
         self._deferred_apcs: list = []  # coordinators holding captured, unflushed checkpoints
         # step cost by packed rows: a lone row's wide window and several rows' narrow windows pack the same rows but cost
-        # differently (the mixers run per row), so a lone row keeps its own curve and the rest share one
-        self._costs: dict[int, CostCurve] = {}
+        # differently (the mixers run per row), so a lone row keeps its own curve and the rest share one.
+        # The shared curve is per verify dispatch path: a family whose kernels gate the fused verify
+        # launch (Qwen4's measured-shape gate) prices a batched-regime step from the batched curve and
+        # a per-row-regime step from the per-row curve, so a declined regime is priced from its own
+        # measured steps, never from the batched curve's keys (SPEC-27 lead review 12-15: the
+        # batched-phase key-10 price locked the served b_c4L into rotating 3-of-5-row picks). The
+        # lone row's verify is the per-row loop whatever the gate says, so it keeps one curve (mode
+        # None); a family without a gated dispatch also keeps one curve.
+        self._costs: dict[tuple[int, str | None], CostCurve] = {}
+        self._last_alloc: list[int] | None = None  # the previous round's pick (depth hysteresis)
+        self._last_alloc_ids: tuple[int, ...] | None = None  # the rows that pick was made for
         self._ngram_untrimmable_logged = False
         self.steps = 0
         self.drafted = 0
@@ -618,6 +633,9 @@ class RoundDriver:
         self._decode_credit = 0.0
         self.chain_ms = 0.0  # measured drafting cost per chain depth
         self._probe_calls = 0
+        self._stale_reprobe_tick: int | None = (
+            None  # curve tick of the last staleness fire
+        )
         self._cost_skip = (
             0  # decode steps after a prefill step whose times are not recorded
         )
@@ -1019,7 +1037,20 @@ class RoundDriver:
                     for c in warm[:n]
                 ]
                 if row.mtp_cache is not None:
-                    row.mtp_cache = list(warm[n:])
+                    # SPEC-27 lever (f): restored head caches are fresh objects — the head
+                    # re-flags them for its segmented-first append when its family has the
+                    # segmented-tail machinery (the head lane's per-step trim otherwise makes
+                    # every draft append re-copy the whole cache). The flag and its import
+                    # live in the head class: round_driver is the shared path and carries no
+                    # family reference (the head seam is the same duck-typed interface its
+                    # make_cache/restore/join calls already ride).
+                    restored = list(warm[n:])
+                    flag_restored = getattr(self.head, "flag_restored", None)
+                    row.mtp_cache = (
+                        flag_restored(restored)
+                        if flag_restored is not None
+                        else restored
+                    )
                 row.done = row.hit = prefix
                 if hit.get("standing"):
                     row.restore_point = self._restore_point(row, warm, prefix)
@@ -1575,8 +1606,12 @@ class RoundDriver:
                 "Round driver draft cost: chain %.2f ms/depth, steps %s, rates %s",
                 self.chain_ms,
                 {
-                    n: {k: round(v, 1) for k, v in sorted(c.points.items())}
-                    for n, c in sorted(self._costs.items())
+                    f"{n}:{m or '-'}": {
+                        k: round(v, 1) for k, v in sorted(c.points.items())
+                    }
+                    for (n, m), c in sorted(
+                        self._costs.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")
+                    )
                 },
                 [round(x, 2) for x in gone[0].rates[: self.max_draft]],
             )
@@ -3049,7 +3084,10 @@ class RoundDriver:
         if self._cost_skip:
             self._cost_skip -= 1
         elif not plain and ms > 0 and all(r.generated >= COST_WARM_STEPS for r in rows):
-            self._cost_curve(len(rows)).observe(at, ms)
+            # tagged with the verify dispatch path this step ran: a per-row-regime step feeds
+            # the per-row curve, a batched-regime step the batched one, so each regime's
+            # allocation prices from measured steps of its own path (SPEC-27 lead review 12-15)
+            self._cost_curve(len(rows), self._verify_mode(len(rows))).observe(at, ms)
         self._chain_deep = 0
         engagement.step(sum(lens))
 
@@ -3341,9 +3379,19 @@ class RoundDriver:
             hit = 1.0 if j < landed else 0.0
             row.rates[j] += ACCEPT_EMA * (hit - row.rates[j])
 
-    def _cost_curve(self, rows: int) -> CostCurve:
-        """The step-cost curve of a step with ``rows`` decoding rows: the lone-row curve, or the shared one."""
-        return self._costs.setdefault(min(rows, 2), CostCurve())
+    def _cost_curve(self, rows: int, mode: str | None = None) -> CostCurve:
+        """The step-cost curve of a step with ``rows`` decoding rows under verify dispatch
+        ``mode``: the lone-row curve, or the shared one, per verify path. ``mode`` None (a lone
+        row, or a family with no gated verify dispatch) keeps the single curve."""
+        return self._costs.setdefault((min(rows, 2), mode), CostCurve())
+
+    def _verify_mode(self, rows: int) -> str | None:
+        """The verify dispatch path a step with ``rows`` decoding rows runs, for the cost curve's
+        key: the layer's gated path when the step can batch at all (a lone row's verify is the
+        per-row loop whatever the gate says — one curve), else None (one curve)."""
+        if rows < 2:
+            return None
+        return cast("str | None", self.layer.verify_path())
 
     def _depths(self, ready: list[_Row]) -> list[int]:
         """Next step's drafts per ready row (cost-aware allocation over the
@@ -3359,10 +3407,24 @@ class RoundDriver:
             room = min(cap, r.req.max_tokens - r.generated - 1)
             probs.append(chain(r.rates, room) if room > 0 else [])
         engagement.count("cost_aware_depth")  # once per round
-        curve = self._cost_curve(fixed)
-        picked = allocate(fixed, probs, curve, LANE_ROWS, self.chain_ms, padded=True)
+        curve = self._cost_curve(fixed, self._verify_mode(fixed))
+        # hysteresis: the previous round's pick, only for the same rows (a join or a leave
+        # re-rates from scratch). The pick is kept unless another allocation rates better by
+        # more than the margin — the greedy re-rates every step and the rates drift, so without
+        # it the argmax rotates between near-equal allocations step after step (SPEC-27 lead
+        # review 12-15, window 83's served b_c4L depth_hist).
+        ids = tuple(id(r) for r in ready)
+        prev = (
+            self._last_alloc
+            if getattr(self, "_last_alloc_ids", None) == ids
+            else None
+        )  # fakes skip __init__
+        picked = allocate(fixed, probs, curve, LANE_ROWS, self.chain_ms, prev=prev)
         probe = self._probe_depth(fixed, ready, probs, curve, picked)
-        return probe if probe is not None else picked
+        out = probe if probe is not None else picked
+        self._last_alloc_ids = ids
+        self._last_alloc = list(out)
+        return out
 
     def _probe_depth(
         self, fixed: int, ready: list, probs: list, curve, picked
@@ -3377,14 +3439,23 @@ class RoundDriver:
         never run again, so nothing corrects it. Only while the row's first draft lands often enough
         (``probe_min_rate``) that a deeper window could pay.
 
-        Several rows (SPEC-25 Part B): the shared curve's keys are packed totals (every batch row
-        right-padded to the deepest window, ``fixed x (1 + deepest)``), and the re-probe never reached this
-        curve — a total priced during a prefill overlap keeps every row drafting shallow forever. Every
-        ``reprobe_every`` rounds the stalest key the curve holds (``stale_key``) is re-run at a uniform
-        depth — all rows drafting that width for one round — but only when the step's packed sum can
-        actually land on it: every batch row ready (a row not drafting contributes one position and the sum
-        would miss the key), the key divisible by the row count, the depth within ``max_draft`` and within
-        every ready row's room. The under-measured-width probe stays a lone-row mechanism. A row carrying a
+        Several rows (SPEC-25 Part B): the shared curve's keys are packed totals (the sum of the
+        rows' window lengths), and the re-probe never reached this
+        curve — a total priced during a prefill overlap keeps every row drafting shallow forever.
+        Two mechanisms re-run a uniform depth — all rows drafting that width for one round — over
+        the keys a uniform round at ``fixed`` rows can actually land on (``usable_stale_keys``:
+        the key divisible by the row count, the depth within ``max_draft``, the key the current
+        pick packs excluded; the retired padded width ``fixed x (1 + deepest)`` names a different
+        key on a mixed pick, which on the served A/B's b_c2L cell was the poisoned key itself, so
+        the re-probe never re-observed it): the cadence one, every ``reprobe_every`` rounds, only
+        while the cell's rates clear ``probe_min_rate``; and the staleness trigger
+        (SPEC-27 basin fix), which runs BEFORE that guard and bypasses it — a usable key unsampled
+        for ``stale_reprobe_after`` observations is re-priced out of turn, because a cell whose
+        rates collapsed below the guard is exactly the cell that can never reach the cadence
+        re-probe (window 53's b_c2L: the poisoned key waited 156 rounds; its a_c4: the first
+        batched-verify launch compiled into key 8 and the allocator stopped sampling it). A key
+        no ready row's room admits is skipped, not fatal. The under-measured-width
+        probe stays a lone-row mechanism. A row carrying a
         forced or ngram window runs its own length whatever the pick says; the round still records whatever
         sum it packed (best-effort, like the lone-row probe's one round).
         """
@@ -3395,6 +3466,60 @@ class RoundDriver:
         if not solo and not multi:
             return None
         self._probe_calls += 1
+        if multi:
+            # Staleness-triggered re-probe (SPEC-27 basin fix): the cadence re-probe below is gated
+            # by probe_min_rate, so a collapsed cell never reaches it — window 53's b_c2L: both of
+            # the two `% reprobe_every` fires died on that guard (rates0 0.408/0.535) and the
+            # poisoned key 6 waited 156 rounds (43% of the cell at -13.4% aggregate). Window 53's
+            # a_c4 is the same shape with a fresh poison source: the first batched-verify launch
+            # compiled into key 8 at +4 ms, the allocator stopped taking uniform picks, and key 8
+            # was never re-observed. This trigger runs BEFORE the guard and bypasses it: re-pricing
+            # a stale usable key is exactly what a low-rate cell needs — the re-price round is one
+            # uniform round, and when its acceptance lands the rates recover and the cell unwinds.
+            # Bounded: at most one fire per stale_reprobe_after observations even when a forced or
+            # ngram row overrides the round (the round then samples a different key).
+            fired = getattr(self, "_stale_reprobe_tick", None)  # fakes skip __init__
+            if fired is None or curve.ticks - fired >= stale_reprobe_after:
+                depths = self._reprobe_depths(
+                    fixed, ready, curve, picked, stale_reprobe_after
+                )
+                if depths is not None:
+                    self._stale_reprobe_tick = curve.ticks
+                    return depths
+        # Bootstrap (SPEC-27 L2): the shared curve's empty prior costs 1 ms per packed row,
+        # so every drafted depth rates below plain ((1 + p) / 2 < 1 for any p < 1) — a fresh
+        # curve never tries a window, and with it the only thing that could seed the curve
+        # (served concurrency drafts only incidentally: rsi-2's READY-S25 Part B measured a
+        # 0.0-0.05 drafted share; the step-0 matrix's warm-seeded probe drafted at depth ~1
+        # but oscillated across the boundary). The lone row's probe_width is exactly this job
+        # for unmeasured widths; the shared curve never had it (stale_key re-prices held keys
+        # only, so an empty curve is invisible to the re-probe). While no window total is
+        # measured (no key above the packed plain total), every probe_every rounds run ONE
+        # round at uniform depth 1: its step is observed at fixed x 2 through the unchanged
+        # gates (cost_skip, COST_WARM_STEPS), the curve learns the first window price, and
+        # the allocator prices depth 1 honestly from then on (deeper widths interpolate).
+        # The rates guard below does NOT apply here: an unmeasured curve's seed round is the
+        # only path to any window price, and a cell whose rates collapsed is exactly the cell
+        # that can never reach the guarded cadence re-probe — the staleness trigger's reasoning
+        # (SPEC-27 basin fix), extended to seeding. A verify regime the gate declined starts
+        # with an unmeasured curve (window 83's served b_c4L: rates frozen under the batched-
+        # phase price sat below probe_min_rate, and the guard would have locked the cell at
+        # plain forever — no seed round, no re-price, no recovery). The guard still holds for
+        # re-pricing held keys (the cadence and staleness paths). Bounded: fires only while
+        # unmeasured, only with every batch row ready (the multi gate above), one round per
+        # probe_every. A row carrying a forced or ngram window runs its own length whatever
+        # this pick says, like the re-probe's round.
+        if (
+            not solo
+            and not any(k > fixed for k in curve.points)
+            and not self._probe_calls % probe_every
+            and self.max_draft >= 1
+            and all(
+                min(self.max_draft, r.req.max_tokens - r.generated - 1) >= 1
+                for r in ready
+            )
+        ):
+            return [1] * len(ready)
         if any(r.rates[0] < probe_min_rate for r in ready):
             return None
         if self._probe_calls % reprobe_every == 0:
@@ -3404,19 +3529,7 @@ class RoundDriver:
                 if width is None or width - 1 == picked[0]:
                     return None
                 return [int(width - 1)]
-            deepest = max(picked)
-            stale = curve.stale_key(fixed * (1 + deepest))
-            if stale is None or stale % fixed:
-                return None
-            depth = stale // fixed - 1
-            if depth < 0 or depth > self.max_draft:
-                return None
-            if any(
-                min(self.max_draft, r.req.max_tokens - r.generated - 1) < depth
-                for r in ready
-            ):
-                return None
-            return [depth] * len(ready)
+            return self._reprobe_depths(fixed, ready, curve, picked)
         if not solo:
             return None
         if self._probe_calls % probe_every:
@@ -3426,6 +3539,33 @@ class RoundDriver:
         if width is None or width - 1 == picked[0]:
             return None
         return [int(width - 1)]
+
+    def _reprobe_depths(
+        self, fixed: int, ready: list, curve, picked: list, min_staleness: int = 0
+    ) -> list[int] | None:
+        """One uniform-depth round that re-prices the stalest key a re-probe can actually run.
+
+        ``usable_stale_keys`` filters the keys a uniform round at ``fixed`` rows can never sample
+        again (totals below ``fixed`` — ramp-up; depths outside ``1..max_draft``), oldest sample
+        first, and skips the key the current pick packs (the step's own coordinate). The
+        staleness-triggered path (``min_staleness``) takes only a key unsampled for that many
+        observations; the cadence path (0) re-prices any usable stale key. The first key whose
+        depth every ready row's room admits wins — a key no row can reach is skipped, not fatal:
+        window 53's b_c2L held phantom keys (3, 7, 10, 14 — totals no uniform round at fixed=3
+        lands on) older than the poisoned key 6, and the old ``stale_key`` handed back the
+        phantom instead, so the re-price never ran while the poison waited 156 rounds."""
+        current = fixed + sum(picked)
+        for key in curve.usable_stale_keys(fixed, self.max_draft, current):
+            if curve.ticks - curve.last.get(key, -1) < min_staleness:
+                break  # oldest first: a younger key cannot be stale enough either
+            depth = key // fixed - 1
+            if any(
+                min(self.max_draft, r.req.max_tokens - r.generated - 1) < depth
+                for r in ready
+            ):
+                continue
+            return [depth] * len(ready)
+        return None
 
 
 __all__ = ["CHUNK", "Event", "Request", "RoundDriver", "cache_buffers"]

@@ -130,12 +130,20 @@ def test_packed_rows_equal_each_row_alone(widths, keeps, bits):
         start_speculative_cache([c], e - s)
         for (s, e), c in zip(spans, packed_caches, strict=True)
     ]
-    before = qwen4_gdn.counters()["packed"]
+    before = qwen4_gdn.counters()
     packed = qwen4_gdn.gated_delta_rows(
         verifier, layer, x, spans, [None] * len(widths), packed_caches, _never
     )
     mx.eval(packed)
-    assert qwen4_gdn.counters()["packed"] == before + 1
+    after = qwen4_gdn.counters()
+    packed_fired = after["packed"] == before["packed"] + 1
+    verify_fired = after.get("batched_verify", 0) == before.get("batched_verify", 0) + 1
+    # Exactly one packed path fired: the per-row loop ("packed"), or — since SPEC-27 lever (d) —
+    # the one batched verify launch a uniform-width batch of at most MAX_BATCH_ROWS rows takes
+    # ("batched_verify"; a uniform batch the launch declines still lands on "packed"). A silent
+    # fallback to the per-row solo gated_delta increments neither, so the XOR keeps the contract
+    # this test was written for.
+    assert packed_fired != verify_fired
     for txn, keep in zip(txns, keeps, strict=True):
         txn.commit(keep)
 
