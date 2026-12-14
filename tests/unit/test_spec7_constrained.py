@@ -32,19 +32,55 @@ ENFORCED = {
     "range": O(a={"type": "integer", "minimum": 10, "maximum": 20}),
     "exclusive": O(a={"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}),
     "multipleOf": O(a={"type": "integer", "multipleOf": 5}),
-    "items": O(a={"type": "array", "items": {"type": "string", "maxLength": 3}, "minItems": 2, "maxItems": 2}),
+    "items": O(
+        a={
+            "type": "array",
+            "items": {"type": "string", "maxLength": 3},
+            "minItems": 2,
+            "maxItems": 2,
+        }
+    ),
     "const_enum": O(a={"const": "x"}, b={"enum": [1, "two", None]}),
     "oneOf": O(a={"oneOf": [{"type": "integer"}, {"type": "string", "maxLength": 2}]}),
-    "additional": {"type": "object", "properties": {"a": {"type": "integer", "maximum": 9}}, "additionalProperties": False},
-    "patternProperties": {"type": "object", "patternProperties": {"^x_[a-c]{1,2}$": {"type": "integer", "maximum": 9}}, "additionalProperties": False},
-    "prefixItems": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "string"}], "items": False, "minItems": 2},
-    "ref": {"$defs": {"p": {"type": "integer", "minimum": 1, "maximum": 9}}, "type": "object", "properties": {"a": {"$ref": "#/$defs/p"}}, "required": ["a"]},
+    "additional": {
+        "type": "object",
+        "properties": {"a": {"type": "integer", "maximum": 9}},
+        "additionalProperties": False,
+    },
+    "patternProperties": {
+        "type": "object",
+        "patternProperties": {"^x_[a-c]{1,2}$": {"type": "integer", "maximum": 9}},
+        "additionalProperties": False,
+    },
+    "prefixItems": {
+        "type": "array",
+        "prefixItems": [{"type": "integer"}, {"type": "string"}],
+        "items": False,
+        "minItems": 2,
+    },
+    "ref": {
+        "$defs": {"p": {"type": "integer", "minimum": 1, "maximum": 9}},
+        "type": "object",
+        "properties": {"a": {"$ref": "#/$defs/p"}},
+        "required": ["a"],
+    },
 }
 # keywords the engines cannot enforce: rejected up front
 REJECTED = {
-    "uniqueItems": O(a={"type": "array", "items": {"type": "integer"}, "uniqueItems": True}),
-    "if_then": {"type": "object", "properties": {"k": {"type": "string"}}, "if": {"properties": {"k": {"const": "a"}}}, "then": {"required": ["k"]}},
-    "dependentRequired": {"type": "object", "properties": {"a": {"type": "integer"}}, "dependentRequired": {"a": ["b"]}},
+    "uniqueItems": O(
+        a={"type": "array", "items": {"type": "integer"}, "uniqueItems": True}
+    ),
+    "if_then": {
+        "type": "object",
+        "properties": {"k": {"type": "string"}},
+        "if": {"properties": {"k": {"const": "a"}}},
+        "then": {"required": ["k"]},
+    },
+    "dependentRequired": {
+        "type": "object",
+        "properties": {"a": {"type": "integer"}},
+        "dependentRequired": {"a": ["b"]},
+    },
     "not": O(a={"type": "string", "not": {"enum": ["bad"]}}),
 }
 
@@ -60,8 +96,11 @@ def tok():
 
 def _engine(monkeypatch, engine):
     monkeypatch.setattr(
-        settings, "get",
-        lambda name, *a, **k: engine if name == "YUNSHU_JSON_SCHEMA_ENGINE" else _orig(name, *a, **k),
+        settings,
+        "get",
+        lambda name, *a, **k: (
+            engine if name == "YUNSHU_JSON_SCHEMA_ENGINE" else _orig(name, *a, **k)
+        ),
     )
 
 

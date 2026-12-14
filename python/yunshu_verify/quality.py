@@ -298,7 +298,9 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
             stats["jobs"] += 1
             swap = float(job.get("job_swap_mb") or 0.0)
             stats["max_job_swap_mb"] = max(stats["max_job_swap_mb"], swap)
-            if job.get("contended"):  # reported, not voiding: contention changes timing, not logits
+            if job.get(
+                "contended"
+            ):  # reported, not voiding: contention changes timing, not logits
                 stats["contended"] += 1
     return bad, stats
 

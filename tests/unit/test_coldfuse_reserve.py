@@ -43,7 +43,9 @@ def test_reservation_preserves_prefix_and_subsequent_updates(factory):
 def test_other_cache_types_do_not_reserve():
     class Other:
         def prefix_cache_reserve(self, end):
-            raise AssertionError("only the native KV cache and family-declared subclasses reserve")
+            raise AssertionError(
+                "only the native KV cache and family-declared subclasses reserve"
+            )
 
     reserve_prompt_kv([Other()], 32768)
 
@@ -87,7 +89,9 @@ def test_qsa_kv_cache_cold_prefill_grows_once_not_per_span():
         assert cache.offset == base.offset == (step + 1) * span
         for a, b in zip(expected, got, strict=True):
             assert mx.array_equal(a.view(mx.uint16), b.view(mx.uint16)).item()
-    assert grew == 1, f"reserved QSAKVCache reallocated {grew} times after the first span"
+    assert grew == 1, (
+        f"reserved QSAKVCache reallocated {grew} times after the first span"
+    )
     assert base_grew == steps - 1, "the unreserved control must grow per span"
     assert cache.keys.shape[2] == end
 

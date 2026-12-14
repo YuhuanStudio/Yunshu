@@ -684,7 +684,10 @@ class MemoryGate(HostAdmission):
         return max(0, prompt_tokens) * self.flush_per_token
 
     def apc_reserve_bytes(
-        self, context_tokens: int, storing: bool = True, uncached_tokens: int | None = None
+        self,
+        context_tokens: int,
+        storing: bool = True,
+        uncached_tokens: int | None = None,
     ) -> int | None:
         """What the prefix cache must leave free under the working set at ``context_tokens``. Storing a
         checkpoint: the estimate of the conversation's next request at that context (less its prefix KV, the

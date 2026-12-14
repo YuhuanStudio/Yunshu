@@ -76,7 +76,9 @@ def reserve_bytes(path: Path, pct: float, min_bytes: int) -> int:
 def is_tmp(name: str) -> bool:
     # MLX's own temp names end in ".tmp<digits>" (``x.safetensors.tmp3684687641``): 24 GB of them from killed writers
     # sat in production's cache on 12-11, never swept
-    return name.endswith(".tmp") or ".tmp." in name or _TMP_DIGITS.search(name) is not None
+    return (
+        name.endswith(".tmp") or ".tmp." in name or _TMP_DIGITS.search(name) is not None
+    )
 
 
 def is_enospc(exc: BaseException) -> bool:

@@ -184,7 +184,11 @@ class ChunkLineage:
         h.update(json.dumps([int(extra_hash), layout, CHUNK_TOKENS]).encode())
         out = []
         for k in range(n_chunks):
-            h.update(np.asarray(token_ids[k * CHUNK_TOKENS : (k + 1) * CHUNK_TOKENS], dtype=np.int64).tobytes())
+            h.update(
+                np.asarray(
+                    token_ids[k * CHUNK_TOKENS : (k + 1) * CHUNK_TOKENS], dtype=np.int64
+                ).tobytes()
+            )
             out.append(h.copy().digest())
         return out
 

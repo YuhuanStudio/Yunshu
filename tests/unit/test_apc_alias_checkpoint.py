@@ -73,7 +73,9 @@ def test_alias_view_survives_segmented_decode_and_merge():
     want_v = c.values[..., :20, :]
     mx.eval(want_k, want_v)
     targets = []
-    captured = _alias_or_clone(c, min_capacity_tokens=None, eval_targets=targets, alias=True)
+    captured = _alias_or_clone(
+        c, min_capacity_tokens=None, eval_targets=targets, alias=True
+    )
     assert captured.offset == 20
     # K/V views + the two indexer arrays (keys, positions); block summaries are None in this setup.
     assert len(targets) == 4
@@ -82,7 +84,9 @@ def test_alias_view_survives_segmented_decode_and_merge():
     nxt = 20
     for _ in range(12):
         got = c.update_segments(_kv(2, nxt), _kv(2, 1000 + nxt))
-        assert got is not None  # segmented: offset >= seg_min, single row, n <= seg_rows_max
+        assert (
+            got is not None
+        )  # segmented: offset >= seg_min, single row, n <= seg_rows_max
         nxt += 2
     mx.eval(*c.kv_buffers())
     got_k, got_v = captured.state[0], captured.state[1]
@@ -150,7 +154,9 @@ def test_head_component_is_copied_and_survives_in_place_trim_append():
     mx.eval(want_k)
     head = _alias_or_clone(c, min_capacity_tokens=None, eval_targets=[], alias=False)
     c.trim(6)  # offset 20 -> 14, buffer untouched
-    c.update_and_fetch(_kv(4, 14), _kv(4, 1014))  # in-place write into rows [14:18] < 20
+    c.update_and_fetch(
+        _kv(4, 14), _kv(4, 1014)
+    )  # in-place write into rows [14:18] < 20
     mx.eval(c.keys)
     got_k = head.state[0]
     mx.eval(got_k)
@@ -199,7 +205,9 @@ def test_non_qsa_component_is_never_aliased():
     mx.eval(kv.keys)
     want = kv.keys[..., :20, :]
     mx.eval(want)
-    captured = _alias_or_clone(kv, min_capacity_tokens=None, eval_targets=[], alias=True)
+    captured = _alias_or_clone(
+        kv, min_capacity_tokens=None, eval_targets=[], alias=True
+    )
     kv.keys[:, :, :20, :] = mx.zeros((1, 2, 20, 4), dtype=kv.keys.dtype)
     mx.eval(kv.keys)
     got = captured.state[0]

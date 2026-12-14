@@ -51,7 +51,9 @@ def test_restore_that_fits_evicts_nothing():
 
 
 def test_the_other_entry_is_evicted_before_the_source():
-    m = _tight(0.75)  # no room for the clone (once + an eighth) even after dropping the older entry
+    m = _tight(
+        0.75
+    )  # no room for the clone (once + an eighth) even after dropping the older entry
     cache, n = m.lookup_exact_cache(SOURCE + [5], extra_hash=0)
     assert (cache, n) == (None, 0) and m.stats.memory_skips == 1
     assert _hot(m) == [100]  # OTHER went first; the source is still HOT

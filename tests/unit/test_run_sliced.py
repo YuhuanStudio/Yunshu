@@ -92,5 +92,9 @@ def test_slice_ms_default_is_40(monkeypatch):
 
     monkeypatch.delenv("YUNSHU_AUX_SLICE_MS", raising=False)
     assert float(settings.get("YUNSHU_AUX_SLICE_MS")) == 40.0
-    spec = settings.REGISTRY["YUNSHU_AUX_SLICE_MS"] if hasattr(settings, "REGISTRY") else None
+    spec = (
+        settings.REGISTRY["YUNSHU_AUX_SLICE_MS"]
+        if hasattr(settings, "REGISTRY")
+        else None
+    )
     assert spec is None or spec.stability != "experimental"

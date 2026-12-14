@@ -42,7 +42,9 @@ def _on_disk_only(tmp_path, headroom_times):
 
 
 def test_an_ssd_restore_with_room_for_its_bytes_once_is_served(tmp_path):
-    m = _on_disk_only(tmp_path, 1.5)  # upstream wanted 2x: skipped, and the prompt prefilled cold
+    m = _on_disk_only(
+        tmp_path, 1.5
+    )  # upstream wanted 2x: skipped, and the prompt prefilled cold
     cache, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
     assert n == len(TOKENS) and cache is not None
     assert m.stats.memory_skips == 0
@@ -60,10 +62,14 @@ def test_the_restored_cache_is_the_stored_one_with_capacity(tmp_path):
     assert n == len(TOKENS)
     kv = cache[1]
     assert kv.offset == len(TOKENS) and kv.keys.shape[2] >= len(TOKENS)
-    assert mx.array_equal(kv.keys[..., : len(TOKENS), :], mx.ones((1, 1, len(TOKENS), 4)))
+    assert mx.array_equal(
+        kv.keys[..., : len(TOKENS), :], mx.ones((1, 1, len(TOKENS), 4))
+    )
 
 
-def test_an_owned_checkpoint_over_the_ram_budget_goes_to_the_writer(tmp_path, monkeypatch):
+def test_an_owned_checkpoint_over_the_ram_budget_goes_to_the_writer(
+    tmp_path, monkeypatch
+):
     """A reference checkpoint too large for RAM is no longer serialized on the calling (MLX) thread."""
     import threading
 
@@ -83,11 +89,15 @@ def test_an_owned_checkpoint_over_the_ram_budget_goes_to_the_writer(tmp_path, mo
     key = _sequence_hash(tuple(TOKENS), 0, 16)
     token = am._OWNED_SNAPSHOT.set(True)
     try:
-        assert disk.save_exact_cache(key, tuple(TOKENS), 0, _cache(len(TOKENS)), synchronous=True)
+        assert disk.save_exact_cache(
+            key, tuple(TOKENS), 0, _cache(len(TOKENS)), synchronous=True
+        )
     finally:
         am._OWNED_SNAPSHOT.reset(token)
     disk.flush()
-    assert threads and threads[0] != threading.current_thread().name  # written by the writer thread
+    assert (
+        threads and threads[0] != threading.current_thread().name
+    )  # written by the writer thread
     assert disk.handoff_outstanding_bytes() == 0
     assert key in disk._exact_index
 
@@ -103,14 +113,18 @@ def test_an_owned_checkpoint_already_on_disk_leaves_no_outstanding_bytes(tmp_pat
     token = am._OWNED_SNAPSHOT.set(True)
     try:
         for _ in range(3):
-            assert disk.save_exact_cache(key, tuple(TOKENS), 0, _cache(len(TOKENS)), synchronous=True)
+            assert disk.save_exact_cache(
+                key, tuple(TOKENS), 0, _cache(len(TOKENS)), synchronous=True
+            )
             disk.flush()
     finally:
         am._OWNED_SNAPSHOT.reset(token)
     assert disk.handoff_outstanding_bytes() == 0
 
 
-def test_an_eviction_handoff_of_a_checkpoint_already_on_disk_leaves_no_outstanding_bytes(tmp_path):
+def test_an_eviction_handoff_of_a_checkpoint_already_on_disk_leaves_no_outstanding_bytes(
+    tmp_path,
+):
     """RAM evicts a checkpoint that was written at store time: the writer deduplicates it without a finish callback."""
     from mlx_vlm.apc import _cache_nbytes, _sequence_hash
 
@@ -124,7 +138,9 @@ def test_an_eviction_handoff_of_a_checkpoint_already_on_disk_leaves_no_outstandi
     assert disk.handoff_outstanding_bytes() == 0
 
 
-def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(tmp_path, monkeypatch):
+def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(
+    tmp_path, monkeypatch
+):
     """The next turn arrives while its checkpoint is still being written: the lookup waits for the writer."""
     import time as _time
 
@@ -146,7 +162,9 @@ def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(tmp_path, m
     cache = _cache(len(TOKENS))
     key = _sequence_hash(tuple(TOKENS), 0, m.block_size)
     disk._mark_handoff(key, int(_cache_nbytes(cache)))
-    assert disk.write_now(key, tuple(TOKENS), 0, cache, False)  # queued: the writer is still on it
+    assert disk.write_now(
+        key, tuple(TOKENS), 0, cache, False
+    )  # queued: the writer is still on it
     m.memory_reserve_bytes = 0
     m._prefill_reserve_bytes = 0
     _, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)

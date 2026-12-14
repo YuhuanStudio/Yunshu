@@ -45,20 +45,26 @@ def test_qwen4_tokenizer_is_certified_for_fence_reuse_and_exact(tokenizer):
     text = ""
     for turn in TURNS:
         text += turn
-        assert cache.encode(tokenizer, text, add_special_tokens=False) == tokenizer.encode(
-            text, add_special_tokens=False
-        )
+        assert cache.encode(
+            tokenizer, text, add_special_tokens=False
+        ) == tokenizer.encode(text, add_special_tokens=False)
     assert cache.hits == len(TURNS) - 1 and cache.reused_tokens > 0
 
 
 def _full_reach(tokenizer, text):
     import itertools
 
-    enc = tokenizer._tokenizer(text, add_special_tokens=False, return_offsets_mapping=True)
-    return list(itertools.accumulate((max(a, b) for a, b in enc["offset_mapping"]), max))
+    enc = tokenizer._tokenizer(
+        text, add_special_tokens=False, return_offsets_mapping=True
+    )
+    return list(
+        itertools.accumulate((max(a, b) for a, b in enc["offset_mapping"]), max)
+    )
 
 
-def test_reach_encodes_only_the_new_tail_and_equals_the_full_offsets(tokenizer, monkeypatch):
+def test_reach_encodes_only_the_new_tail_and_equals_the_full_offsets(
+    tokenizer, monkeypatch
+):
     cache = TokenizerPrefixCache()
     raw = tokenizer._tokenizer
     seen = []

@@ -33,8 +33,13 @@ language = pytest.importorskip(
 )
 QSAKVCache = language.QSAKVCache
 
-TOPK, RATIO = 512, 4  # the production indexer's budget shape: dense while key_len // 4 <= 512
-SPARSE_START = (TOPK + 1) * RATIO  # 2052: the boundary _qsa_attention splits a window at
+TOPK, RATIO = (
+    512,
+    4,
+)  # the production indexer's budget shape: dense while key_len // 4 <= 512
+SPARSE_START = (
+    TOPK + 1
+) * RATIO  # 2052: the boundary _qsa_attention splits a window at
 DIM, HEADS, KV_HEADS = 128, 4, 1
 QK_DIM = (HEADS + KV_HEADS) * DIM
 EPS = 1e-6
@@ -56,7 +61,9 @@ class _StubScoreKernel:
         nb_max = int(meta[0])
         c = grid[2]
         t = output_shapes[0][0] // (c * qsa_score_slots.HEADS * nb_max)
-        qm = q.reshape(c, qsa_score_slots.HEADS, t, qsa_score_slots.DIM).astype(mx.float32)
+        qm = q.reshape(c, qsa_score_slots.HEADS, t, qsa_score_slots.DIM).astype(
+            mx.float32
+        )
         sheets = []
         for b in range(c):
             s = qm[b] @ pools[b].astype(mx.float32).T
@@ -192,16 +199,24 @@ def _assert_same(base_sels, plan_sels, base_caches, plan_caches):
     scored selection -- the plan skips scoring exactly those rows), the same picks, the same
     namespace fields, and the same cache state (pass 1 ran the base flow's own prep)."""
     for b, (bs, ps) in enumerate(zip(base_sels, plan_sels, strict=True)):
-        assert bs is not None or b == 0, "the reference arm should score every row it was given"
+        assert bs is not None or b == 0, (
+            "the reference arm should score every row it was given"
+        )
         discarded = bs is None or bs.key_len // RATIO <= TOPK
         assert (ps is None) == discarded, f"row {b}"
         if ps is None:
             continue
         assert tuple(ps.selected_blocks.shape) == tuple(bs.selected_blocks.shape)
-        assert bool(mx.array_equal(ps.selected_blocks, bs.selected_blocks)), f"row {b} picks"
+        assert bool(mx.array_equal(ps.selected_blocks, bs.selected_blocks)), (
+            f"row {b} picks"
+        )
         for field in ("query_ends", "complete_counts", "left_padding"):
-            assert bool(mx.array_equal(getattr(ps, field), getattr(bs, field))), f"row {b} {field}"
-        assert ps.key_len == bs.key_len and ps.zero_padding == bs.zero_padding, f"row {b}"
+            assert bool(mx.array_equal(getattr(ps, field), getattr(bs, field))), (
+                f"row {b} {field}"
+            )
+        assert ps.key_len == bs.key_len and ps.zero_padding == bs.zero_padding, (
+            f"row {b}"
+        )
     for bc, pc in zip(base_caches, plan_caches, strict=True):
         # index_offset: the capacity-patched cache's own counter; upstream's cache has none (the
         # plan reads it exactly as _qsa_attention does, falling back to the main offset), and
@@ -211,7 +226,9 @@ def _assert_same(base_sels, plan_sels, base_caches, plan_caches):
         assert pc.offset == bc.offset
         assert bool(mx.array_equal(pc.index_keys, bc.index_keys))
         assert bool(mx.array_equal(pc.index_position_ids, bc.index_position_ids))
-        assert getattr(pc, "index_block_ratio", None) == getattr(bc, "index_block_ratio", None)
+        assert getattr(pc, "index_block_ratio", None) == getattr(
+            bc, "index_block_ratio", None
+        )
         bk_b = getattr(bc, "index_block_keys", None)
         bk_p = getattr(pc, "index_block_keys", None)
         assert (bk_b is None) == (bk_p is None)
@@ -223,7 +240,12 @@ def test_declines_keep_the_base_flow(cpu):
     """Every eligibility miss declines the whole batch before any cache is touched."""
     cases = [
         # (decline reason, lengths, width, mutation)
-        ("shape", [3000, 3400], 3, {}),  # a verify width splits into ordered pairs upstream
+        (
+            "shape",
+            [3000, 3400],
+            3,
+            {},
+        ),  # a verify width splits into ordered pairs upstream
         ("shape", [3000], 1, {}),  # a lone row
         ("shape", [3000] * 13, 1, {}),  # more rows than the kernel's named banks
         ("projections", [2600, 3400], 1, {"dtype": mx.float32}),
@@ -266,7 +288,9 @@ def test_declines_keep_the_base_flow(cpu):
             {},
         )
         assert shadow is None, reason
-        assert fused.PLANNED["declines"].get(reason, 0) == before.get(reason, 0) + 1, reason
+        assert fused.PLANNED["declines"].get(reason, 0) == before.get(reason, 0) + 1, (
+            reason
+        )
         assert fused.PLANNED["calls"] == calls_before, reason
         # no cache was touched: the decline happens before pass 1
         for c, n in zip(caches, lengths, strict=True):
@@ -287,9 +311,15 @@ def test_plan_matches_the_per_row_flow(cpu):
         dense_before = fused.PLANNED["dense_rows"]
         plan_sels, plan_caches = _plan_arm(lengths, width, keys, projected, indexer)
         assert fused.PLANNED["calls"] == calls_before + 1
-        assert fused.PLANNED["dense_rows"] == dense_before + 1  # the width-1/2 dense row
-        assert fused.PLANNED["rows"] == rows_before + 2  # the two sparse rows scored batched
-        assert plan_sels[0] is None  # planned None without scoring: the base flow discards it
+        assert (
+            fused.PLANNED["dense_rows"] == dense_before + 1
+        )  # the width-1/2 dense row
+        assert (
+            fused.PLANNED["rows"] == rows_before + 2
+        )  # the two sparse rows scored batched
+        assert (
+            plan_sels[0] is None
+        )  # planned None without scoring: the base flow discards it
         assert all(s is not None for s in plan_sels[1:])
         _assert_same(base_sels, plan_sels, base_caches, plan_caches)
 
@@ -479,7 +509,11 @@ from yunshu_engine.arch.qwen4.kernels import qsa_attn_slots as attn_slots  # noq
 from yunshu_engine.arch.qwen4.kernels import qsa_decode_strided as qds  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels.qsa_index_capacity import SegmentedKV  # noqa: E402
 
-AH, AKV, AD = 4, 2, 64  # the fake attention's shapes (d_size % 32 == 0, q_heads % kv_heads == 0)
+AH, AKV, AD = (
+    4,
+    2,
+    64,
+)  # the fake attention's shapes (d_size % 32 == 0, q_heads % kv_heads == 0)
 
 
 class _FakeSlotsAttention(_FakeSelAttention):
@@ -496,7 +530,9 @@ class _FakeSlotsAttention(_FakeSelAttention):
         self.scale = AD**-0.5
         self.prep_calls: list = []
 
-    def _prepare_projected_qkv(self, q_proj, keys, values, cache, position_ids, pe, mask):
+    def _prepare_projected_qkv(
+        self, q_proj, keys, values, cache, position_ids, pe, mask
+    ):
         self.prep_calls.append(
             ("select_from_projected" in vars(self.indexer), cache.tag)
         )
@@ -527,8 +563,14 @@ class _FakeSlotsFwd(_FakeSelFwd):
         projected = self._linear(attention.indexer.index_qk_proj, hidden)
         assert projected.shape[0] == 1
         self.shadow_live.append("select_from_projected" in vars(attention.indexer))
-        selection = attention.indexer.select_from_projected(projected, cache, position_ids)
-        if selection is None or selection.key_len // attention.indexer.compress_ratio <= attention.indexer.block_topk:
+        selection = attention.indexer.select_from_projected(
+            projected, cache, position_ids
+        )
+        if (
+            selection is None
+            or selection.key_len // attention.indexer.compress_ratio
+            <= attention.indexer.block_topk
+        ):
             return ("dense", cache.tag)
         return ("base-sparse", cache.tag)
 
@@ -556,9 +598,22 @@ def _run_slots(fwd, attention, mixed, spans, caches, positions, monkeypatch):
     monkeypatch.setattr(mx.metal, "is_available", lambda: True)
     captured = {}
 
-    def stub_attend(queries, keys, values, block_indices, query_ends, *, scale, block_size):
-        captured["attend"] = (queries, keys, values, block_indices, query_ends, scale, block_size)
-        return mx.zeros((queries.shape[0], queries.shape[1], queries.shape[2], queries.shape[3]), queries.dtype)
+    def stub_attend(
+        queries, keys, values, block_indices, query_ends, *, scale, block_size
+    ):
+        captured["attend"] = (
+            queries,
+            keys,
+            values,
+            block_indices,
+            query_ends,
+            scale,
+            block_size,
+        )
+        return mx.zeros(
+            (queries.shape[0], queries.shape[1], queries.shape[2], queries.shape[3]),
+            queries.dtype,
+        )
 
     dispatched = []
 
@@ -596,7 +651,10 @@ def test_qsa_rows_slots_batch_the_sparse_rows(cpu, monkeypatch):
     assert tuple(bi.shape) == (2, TOPK) and tuple(qe.shape) == (2,)
     assert block_size == RATIO
     assert out[0] == ("dense", 0)  # the dense row: the base flow, untouched
-    assert out[1] == ("o_proj", (1, 1, AH * AD)) and out[2] == ("o_proj", (1, 1, AH * AD))
+    assert out[1] == ("o_proj", (1, 1, AH * AD)) and out[2] == (
+        "o_proj",
+        (1, 1, AH * AD),
+    )
     # the prep ran once per sparse row with the select shadow live, and no append ran twice
     assert [t for (_, t) in attention.prep_calls] == [1, 2]
     assert all(live for (live, _) in attention.prep_calls)
@@ -606,7 +664,9 @@ def test_qsa_rows_slots_batch_the_sparse_rows(cpu, monkeypatch):
     assert "_linear" not in fwd.__dict__ and "_linears" not in fwd.__dict__
 
 
-def test_qsa_rows_slots_kernel_decline_falls_back_to_the_per_row_dispatch(cpu, monkeypatch):
+def test_qsa_rows_slots_kernel_decline_falls_back_to_the_per_row_dispatch(
+    cpu, monkeypatch
+):
     """A batch the kernel declines: every collected row runs the per-row dispatch on its own
     collected artifacts -- the prep never re-runs."""
     lengths = [2600, 3400]
@@ -631,7 +691,10 @@ def test_qsa_rows_slots_kernel_decline_falls_back_to_the_per_row_dispatch(cpu, m
     )
     assert flashnext._SLOTS_OFF[0] == off_before  # the gate passed; the KERNEL declined
     assert dispatched == [((1, AH, 1, AD), (1, 1, TOPK))] * 2
-    assert out[0] == ("o_proj", (1, 1, AH * AD)) and out[1] == ("o_proj", (1, 1, AH * AD))
+    assert out[0] == ("o_proj", (1, 1, AH * AD)) and out[1] == (
+        "o_proj",
+        (1, 1, AH * AD),
+    )
     assert [t for (_, t) in attention.prep_calls] == [0, 1]
 
 

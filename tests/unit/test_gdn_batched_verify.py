@@ -138,7 +138,9 @@ def test_the_restack_gate_declines_on_measured_misses_and_resumes_on_hits():
             miss_call()
         assert not qwen4_gdn._verify_restack_unprofitable()  # warmup: no decline yet
         miss_call()
-        assert qwen4_gdn._verify_restack_unprofitable()  # structural misses: EMA at 1.0 -> decline
+        assert (
+            qwen4_gdn._verify_restack_unprofitable()
+        )  # structural misses: EMA at 1.0 -> decline
         # hits feed the EMA down: a steady hit rate re-enables the launch (adaptive both ways)
         stacked = mx.zeros((2, C))
         parts = [stacked[i : i + 1] for i in range(2)]

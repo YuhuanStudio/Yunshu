@@ -34,7 +34,9 @@ def test_cut_call_with_required_params_is_not_a_call():
 
 
 def test_name_only_call_for_a_parameterless_tool_still_parses():
-    calls, _ = parse_tool_output('<tool_call>\n{"name": "ping"}\n</tool_call>', [HERMES], TOOLS)
+    calls, _ = parse_tool_output(
+        '<tool_call>\n{"name": "ping"}\n</tool_call>', [HERMES], TOOLS
+    )
     assert [c["name"] for c in calls] == ["ping"]
 
 

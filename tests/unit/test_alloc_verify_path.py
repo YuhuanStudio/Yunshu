@@ -65,7 +65,9 @@ def _mode_driver(curves: dict, mode: list):
     drv.chain_ms = 0.0
     drv._costs = dict(curves)
     drv.layer = SimpleNamespace(verify_path=lambda: mode[0])
-    drv._probe_calls = 1  # off every probe cadence: the allocator's own pick is the answer
+    drv._probe_calls = (
+        1  # off every probe cadence: the allocator's own pick is the answer
+    )
     return drv
 
 

@@ -256,6 +256,8 @@ def verify_dispatch_mode() -> str:
     if not VERIFY_BATCH_DISPATCH:
         return "per_row"
     return "per_row" if _verify_restack_unprofitable() else "batched"
+
+
 # layer id -> {slot: (per-row slices handed to the row caches, the stacked array they slice)}
 _STACKS: dict[int, dict[int, tuple[list, Any]]] = {}
 
@@ -286,7 +288,8 @@ def _stacked(layer: Any, slot: int, caches: list, tag: str = "") -> Any:
         _STATE["stack_verify_s0_ema"] = (
             miss
             if ema is None
-            else (1.0 - VERIFY_RESTACK_EMA_ALPHA) * ema + VERIFY_RESTACK_EMA_ALPHA * miss
+            else (1.0 - VERIFY_RESTACK_EMA_ALPHA) * ema
+            + VERIFY_RESTACK_EMA_ALPHA * miss
         )
     if hit:
         return memo[1]
@@ -530,7 +533,9 @@ def gated_delta_rows(
     if width is not None and _verify_restack_unprofitable():
         # measured-shape gate (SPEC-27 lead review 12-14): the measured conv re-stack costs more
         # than the launch saves — decline to the bit-identical per-row loop below.
-        _STATE["verify_restack_gate_declines"] = _STATE.get("verify_restack_gate_declines", 0) + 1
+        _STATE["verify_restack_gate_declines"] = (
+            _STATE.get("verify_restack_gate_declines", 0) + 1
+        )
         width = None
     if width is not None:
         deferred = prework._qwen4_verify_deferred_uniform(caches, width)

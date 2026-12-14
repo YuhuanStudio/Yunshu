@@ -623,8 +623,12 @@ class RoundDriver:
         # lone row's verify is the per-row loop whatever the gate says, so it keeps one curve (mode
         # None); a family without a gated dispatch also keeps one curve.
         self._costs: dict[tuple[int, str | None], CostCurve] = {}
-        self._last_alloc: list[int] | None = None  # the previous round's pick (depth hysteresis)
-        self._last_alloc_ids: tuple[int, ...] | None = None  # the rows that pick was made for
+        self._last_alloc: list[int] | None = (
+            None  # the previous round's pick (depth hysteresis)
+        )
+        self._last_alloc_ids: tuple[int, ...] | None = (
+            None  # the rows that pick was made for
+        )
         self._ngram_untrimmable_logged = False
         self.steps = 0
         self.drafted = 0
@@ -3415,9 +3419,7 @@ class RoundDriver:
         # review 12-15, window 83's served b_c4L depth_hist).
         ids = tuple(id(r) for r in ready)
         prev = (
-            self._last_alloc
-            if getattr(self, "_last_alloc_ids", None) == ids
-            else None
+            self._last_alloc if getattr(self, "_last_alloc_ids", None) == ids else None
         )  # fakes skip __init__
         picked = allocate(fixed, probs, curve, LANE_ROWS, self.chain_ms, prev=prev)
         probe = self._probe_depth(fixed, ready, probs, curve, picked)

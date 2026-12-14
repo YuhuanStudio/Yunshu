@@ -43,7 +43,9 @@ def _setup(monkeypatch, room):
 def test_store_checkpoint_flush_is_fenced_when_memory_fits(monkeypatch):
     coordinator, disk = _setup(monkeypatch, lambda d: True)
     assert coordinator.store_checkpoint(list(range(32)), [object()], extra_hash=1)
-    assert disk.flushes == [True]  # under the admission fence SpillDiskStore.flush returns without joining
+    assert disk.flushes == [
+        True
+    ]  # under the admission fence SpillDiskStore.flush returns without joining
 
 
 def test_store_checkpoint_joins_the_writer_only_when_memory_refused(monkeypatch):
@@ -65,7 +67,9 @@ def _admit(monkeypatch, *, held, headroom, reserve=100):
     return manager, disk, manager.prepare_prefill(reserve)
 
 
-def test_prepare_prefill_does_not_join_the_writer_when_the_join_cannot_make_room(monkeypatch):
+def test_prepare_prefill_does_not_join_the_writer_when_the_join_cannot_make_room(
+    monkeypatch,
+):
     # the writer holds 10 bytes; the reserve is 100 and 0 are free: joining frees at most 10
     _, disk, ready = _admit(monkeypatch, held=10, headroom=0)
     assert not ready
@@ -78,7 +82,9 @@ def test_prepare_prefill_joins_the_writer_when_that_could_make_room(monkeypatch)
     assert disk.flushes == [True, False]
 
 
-def test_prepare_prefill_does_not_join_the_writer_when_only_the_cache_budget_refused(monkeypatch):
+def test_prepare_prefill_does_not_join_the_writer_when_only_the_cache_budget_refused(
+    monkeypatch,
+):
     # free memory already covers the reserve: the refusal is the cache's own byte budget, which the round driver does not
     # act on, so joining the writer (production 12-11 12:45-13:21: 2.3-2.5 s each) would only freeze the MLX thread
     _, disk, ready = _admit(monkeypatch, held=100, headroom=100)

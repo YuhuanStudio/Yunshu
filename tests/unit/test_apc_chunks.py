@@ -47,7 +47,9 @@ def _base(n_max=400, seed=0):
 
 def _store(tmp_path, cap=0, chunks=True):
     store = SpillDiskStore(tmp_path, namespace="ns", num_workers=1)
-    budget = disk_budget.DiskBudget(tmp_path, cap_bytes=cap, reserve_pct=0.0, reserve_min_bytes=0)
+    budget = disk_budget.DiskBudget(
+        tmp_path, cap_bytes=cap, reserve_pct=0.0, reserve_min_bytes=0
+    )
     store.attach_budget(budget)
     if chunks:
         store.enable_chunks()
@@ -73,8 +75,12 @@ def _same(loaded, base, n):
     k, v, idx = base
     ac, kv = loaded
     assert kv.offset == n
-    assert mx.array_equal(kv.keys[..., :n, :], mx.array(k[:, :, :n]).astype(mx.bfloat16))
-    assert mx.array_equal(kv.values[..., :n, :], mx.array(v[:, :, :n]).astype(mx.bfloat16))
+    assert mx.array_equal(
+        kv.keys[..., :n, :], mx.array(k[:, :, :n]).astype(mx.bfloat16)
+    )
+    assert mx.array_equal(
+        kv.values[..., :n, :], mx.array(v[:, :, :n]).astype(mx.bfloat16)
+    )
     assert mx.array_equal(ac.cache[0], mx.array(idx[:, :n]).astype(mx.int32))
 
 
@@ -91,7 +97,9 @@ def test_the_next_turn_writes_only_its_new_ranges(tmp_path):
     store, base = _store(tmp_path), _base()
     _put(store, 200, base)  # chunks 0-2
     before = set(_chunk_files(tmp_path))
-    key, tokens = _put(store, 300, base)  # the same rows grown: chunks 0-2 shared, chunk 3 new
+    key, tokens = _put(
+        store, 300, base
+    )  # the same rows grown: chunks 0-2 shared, chunk 3 new
     after = set(_chunk_files(tmp_path))
     assert before < after and len(after - before) == 1
     _same(store.load_exact_cache(key, prefix_len=300)[2], base, 300)
@@ -113,7 +121,9 @@ def test_the_same_tokens_with_different_bytes_share_nothing(tmp_path):
     store = _store(tmp_path)
     a, b = _base(seed=0), _base(seed=7)
     _put(store, 200, a)
-    _put(store, 200, b, tokens=tuple(range(1, 201)) + ())  # same tokens, other bytes, same key: replaces the file
+    _put(
+        store, 200, b, tokens=tuple(range(1, 201)) + ()
+    )  # same tokens, other bytes, same key: replaces the file
     key, _ = _put(store, 300, b)
     _same(store.load_exact_cache(key, prefix_len=300)[2], b, 300)
 
@@ -159,7 +169,11 @@ def test_the_budget_counts_chunks(tmp_path):
     store, base = _store(tmp_path), _base()
     _put(store, 300, base)
     used = store.budget.used()
-    assert used == sum(p.stat().st_size for p in tmp_path.rglob("*") if p.suffix in (".safetensors", ".apcchunk"))
+    assert used == sum(
+        p.stat().st_size
+        for p in tmp_path.rglob("*")
+        if p.suffix in (".safetensors", ".apcchunk")
+    )
 
 
 def test_mlx_temp_names_are_temps():
@@ -177,10 +191,15 @@ def test_a_qwen4_qsa_checkpoint_restores_bit_for_bit(tmp_path):
     n = 300
     k, v, _ = _base()
     rng = np.random.default_rng(3)
-    ik = mx.array(rng.standard_normal((1, n, 16)).astype(np.float32)).astype(mx.bfloat16)
+    ik = mx.array(rng.standard_normal((1, n, 16)).astype(np.float32)).astype(
+        mx.bfloat16
+    )
     pos = mx.arange(n, dtype=mx.int32)[None, :]
     qsa = QSAKVCache()
-    qsa.update_and_fetch(mx.array(k[:, :, :n]).astype(mx.bfloat16), mx.array(v[:, :, :n]).astype(mx.bfloat16))
+    qsa.update_and_fetch(
+        mx.array(k[:, :, :n]).astype(mx.bfloat16),
+        mx.array(v[:, :, :n]).astype(mx.bfloat16),
+    )
     qsa.update_indexer(ik, pos)
     ac = ArraysCache(2)
     ac.cache = [mx.ones((1, 3, 4), dtype=mx.bfloat16), mx.ones((1, 2, 2, 2))]
@@ -192,7 +211,9 @@ def test_a_qwen4_qsa_checkpoint_restores_bit_for_bit(tmp_path):
     key = _sequence_hash(tokens, 0, BLOCK)
     assert store.write_now(key, tokens, 0, [ac, qsa], True)
     store.flush()
-    assert len(_chunk_files(tmp_path)) == 4  # K, V, indexer keys and positions all chunked
+    assert (
+        len(_chunk_files(tmp_path)) == 4
+    )  # K, V, indexer keys and positions all chunked
     _, _, cache = store.load_exact_cache(key, prefix_len=n)
     got = [a for a in cache[1].state if a is not None]
     assert type(cache[1]) is QSAKVCache and len(got) == len(want)
@@ -207,10 +228,16 @@ def test_the_admission_probe_counts_the_qsa_indexer():
     from yunshu_engine.round_driver.generic import cache_arrays
 
     qsa = QSAKVCache()
-    qsa.update_and_fetch(mx.zeros((1, 2, 8, 4), mx.bfloat16), mx.zeros((1, 2, 8, 4), mx.bfloat16))
-    qsa.update_indexer(mx.zeros((1, 8, 16), mx.bfloat16), mx.arange(8, dtype=mx.int32)[None, :])
+    qsa.update_and_fetch(
+        mx.zeros((1, 2, 8, 4), mx.bfloat16), mx.zeros((1, 2, 8, 4), mx.bfloat16)
+    )
+    qsa.update_indexer(
+        mx.zeros((1, 8, 16), mx.bfloat16), mx.arange(8, dtype=mx.int32)[None, :]
+    )
     got = cache_arrays([qsa])
-    assert any(a is qsa.index_keys for a in got) and any(a is qsa.index_position_ids for a in got)
+    assert any(a is qsa.index_keys for a in got) and any(
+        a is qsa.index_position_ids for a in got
+    )
 
 
 # --- chunk lineage (SPEC-16): a later turn reuses chunk ids without hashing their bytes ---
@@ -273,7 +300,9 @@ def test_evicting_a_chunk_invalidates_its_lineage(tmp_path, monkeypatch):
     _same(store.load_exact_cache(key, prefix_len=300)[2], base, 300)
 
 
-def test_the_disk_reserve_gates_the_new_bytes_not_the_logical_size(tmp_path, monkeypatch):
+def test_the_disk_reserve_gates_the_new_bytes_not_the_logical_size(
+    tmp_path, monkeypatch
+):
     """Production 12-12 06:39-06:50: 36-43 GiB free against a 27.9 GiB reserve refused every 360-800K-token turn for
     its logical size (up to 20 GB) though shared chunks wrote only a few GiB; the next turns found nothing on the SSD."""
     store, base = _store(tmp_path), _base()
@@ -294,7 +323,9 @@ def test_the_disk_reserve_gates_the_new_bytes_not_the_logical_size(tmp_path, mon
     _same(store.load_exact_cache(key, prefix_len=300)[2], base, 300)
 
 
-def test_a_chunked_write_refused_by_the_reserve_leaves_no_orphan_chunks(tmp_path, monkeypatch):
+def test_a_chunked_write_refused_by_the_reserve_leaves_no_orphan_chunks(
+    tmp_path, monkeypatch
+):
     from mlx_vlm.apc import _sequence_hash
 
     store, base = _store(tmp_path), _base()
@@ -302,7 +333,9 @@ def test_a_chunked_write_refused_by_the_reserve_leaves_no_orphan_chunks(tmp_path
     before = set(_chunk_files(tmp_path))
     calls = {"n": 0}
 
-    def allow(size):  # the upfront check and the first new chunk pass, the next file is refused
+    def allow(
+        size,
+    ):  # the upfront check and the first new chunk pass, the next file is refused
         calls["n"] += 1
         return calls["n"] <= 2
 
@@ -310,6 +343,8 @@ def test_a_chunked_write_refused_by_the_reserve_leaves_no_orphan_chunks(tmp_path
     k, v, idx = base
     tokens = tuple(range(1, 301))
     key = _sequence_hash(tokens, 0, BLOCK)
-    assert not store.write_now(key, tokens, 0, _cache(k[:, :, :300], v[:, :, :300], idx), True)
+    assert not store.write_now(
+        key, tokens, 0, _cache(k[:, :, :300], v[:, :, :300], idx), True
+    )
     store.flush()
     assert set(_chunk_files(tmp_path)) == before

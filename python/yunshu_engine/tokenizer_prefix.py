@@ -23,9 +23,9 @@ def _adds_no_tokens(processor, processors) -> bool:
         state = json.loads(processor.__getstate__())
     except (TypeError, ValueError):
         return False
-    return state.get("single") == [{"Sequence": {"id": "A", "type_id": 0}}] and not state.get(
-        "special_tokens"
-    )
+    return state.get("single") == [
+        {"Sequence": {"id": "A", "type_id": 0}}
+    ] and not state.get("special_tokens")
 
 
 class TokenizerPrefixCache:
@@ -205,7 +205,9 @@ class TokenizerPrefixCache:
             return None
         identity, fence, fence_id = qualification
         with self._lock:
-            if self.identity != identity + (False,) and self.identity != identity + (True,):
+            if self.identity != identity + (False,) and self.identity != identity + (
+                True,
+            ):
                 return None
             match = max(
                 (
@@ -228,9 +230,10 @@ class TokenizerPrefixCache:
             except (TypeError, ValueError, NotImplementedError, KeyError):
                 return None
             plain = list(enc["input_ids"])
-            if len(ids) != len(prefix_ids) + len(plain) or list(ids) != list(
-                prefix_ids
-            ) + plain:
+            if (
+                len(ids) != len(prefix_ids) + len(plain)
+                or list(ids) != list(prefix_ids) + plain
+            ):
                 return None
             tail = itertools.accumulate(
                 (max(a, b) + start for a, b in enc["offset_mapping"]),
