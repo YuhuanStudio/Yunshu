@@ -786,7 +786,16 @@ class ServerToolRuntime:
                     engines=self.engines,
                 )
             except (FetchError, TimeoutError) as exc:
-                return ToolOutcome("web_search", f"Error: {exc}", True, "unavailable")
+                # 12-15 production: the model opened a guessed page first, it failed, and the model told the user it
+                # cannot look anything up. Say what to do next, in words a local model follows.
+                return ToolOutcome(
+                    "web_search",
+                    f"Error: could not open {url} ({exc}). This page is unavailable, but searching still works: call "
+                    'web_search again with {"action": "search", "query": "<the user\'s question>"} and answer from '
+                    "the search results.",
+                    True,
+                    "unavailable",
+                )
             return ToolOutcome(
                 "web_search",
                 format_search_text(pattern or url, [result]),

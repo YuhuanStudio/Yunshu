@@ -723,3 +723,27 @@ async def test_automated_page_shares_one_client_with_its_robots_request(monkeypa
     assert result.text == "hello"
     robots, page = seen
     assert robots[1] is not None and robots[1] is page[1]
+
+
+def test_open_page_failure_tells_the_model_to_search_instead(monkeypatch):
+    """12-15 production: a failed guessed page made the model tell the user it cannot look anything up."""
+    import asyncio
+
+    from yunshu_gateway.server_tools import runtime as rt
+    from yunshu_gateway.server_tools.research import pipeline
+    from yunshu_gateway.server_tools.webfetch import FetchError
+
+    async def boom(*a, **k):
+        raise FetchError("timeout", "timed out")
+
+    monkeypatch.setattr(pipeline, "open_page", boom)
+    d = rt.ServerToolDef(
+        "web_search", "web_search", "", {}, spec={"page_actions": True}
+    )
+    out = asyncio.run(
+        rt.ServerToolRuntime([d])._search(
+            d, {"action": "open_page", "url": "https://www.cwa.gov.tw/x"}
+        )
+    )
+    assert out.is_error and out.error_code == "unavailable"
+    assert '"action": "search"' in out.text and "cwa.gov.tw" in out.text
