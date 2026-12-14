@@ -193,6 +193,8 @@ const settingdesc = {
     "Qwen3.5 系列 round driver 上的 DFlash 草稿：提示詞複製回合可使用的驗證列數（複製草稿數 = 列數 - 1；低於 3 時關閉複製回合）。複製回合會在提示詞與已生成文字中找出目前尾端最長的先前出現處，提出其後續內容；複製的草稿由同一次驗證檢查，因此輸出不變（貪婪：與一般解碼相同；取樣：keyed-sampler 精確）。引用上下文的代理、程式碼編輯與多輪流量，每回合可提交數倍的 token。受一般 guide 約束或強制 token 的列不做複製。寬度受後端認證驗證寬度限制（密集通道投影且相容 tile attention 為 32，否則為 8），也受 driver 的 32 列批次上限限制。預設 32 列（2026-10-20 32K 篩選，DFlash code +14.5%，輸出相同）。MTP 草稿的列在 round driver 上沒有提示詞複製草稿器，因此不受此值影響。",
   YUNSHU_DRAFT_BITS:
     "Qwen3.5 系列 DFlash 草稿模型的權重位元數：8（預設）、4，或 0 表示保留原出貨的 bf16。草稿由目標模型驗證，因此任何值的輸出 token 都相同；位元數越少，草稿模型每回合讀取的位元組越少，但接受率可能下降。",
+  YUNSHU_DFLASH_POSITIONS:
+    "Qwen4（Flash-Next）DFlash2：每回合最多可用的草稿位置數。實際深度依每種批次形狀實測的每毫秒 token 數自動選擇，這個值只是上限。0 表示草稿模型訓練時的區塊減一（7）。",
   YUNSHU_SPEC_TREE:
     "Qwen3.5 系列 DFlash 推測樹：round driver 會為每個 DFlash 列自行建立草稿樹，此值不決定是否建樹。`auto`（預設）另外會在載入時預先編譯快速樹驗證核心（需提示詞複製已啟用且支援的密集 27B 通道），使第一個長請求不必再等待這些 Metal 編譯；`off` 與 `tree` 對服務路徑沒有額外作用（`tree` 會把掛鉤裝進 mlx-vlm 的單請求迴圈，服務路徑不會呼叫該迴圈）。相同 seed 下，推測與一般解碼的 token 和請求的 logprobs 保持一致。",
   YUNSHU_NGRAM_DEFAULT:

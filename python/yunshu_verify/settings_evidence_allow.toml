@@ -89,6 +89,10 @@ name = "YUNSHU_DIFFUSION_SCHEDULER"
 reason = "image sigma schedule: modality, no cell for the non-default value"
 
 [[allow]]
+name = "YUNSHU_DFLASH_POSITIONS"
+reason = "DFlash2 depth ceiling: the depth table picks the depth below it; SPEC-39 ABBA on the 1K cells and code_c8, no standing cell"
+
+[[allow]]
 name = "YUNSHU_DRAFT_BITS"
 reason = "DFlash drafter quantization: ab candidate (output identity vs bf16 drafter), no standing cell"
 

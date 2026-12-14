@@ -5328,3 +5328,19 @@ reason = "the minimum budget gives 64-row batches; the picks equal the default's
 owner = "lead"
 expires = 2027-01-31
 tests = ["tests/unit/test_qsa_zen_select.py::test_score_budget_sizes_the_row_batches", "tests/unit/test_qsa_zen_select.py::test_zen_select_spans_chunks_and_banks"]
+
+[[exclude]]
+id = "setting:YUNSHU_DFLASH_POSITIONS=default"
+kind = "unit-tested"
+reason = "0 resolves to the drafter's trained block minus one (7) and is the depth table's ceiling (SPEC-39)"
+tests = ["tests/unit/test_dflash_experiment_flags.py::test_positions_follow_the_drafter_block_by_default"]
+owner = "spec-39"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_DFLASH_POSITIONS=min"
+kind = "unit-tested"
+reason = "the range minimum of a setting: every bounded numeric setting accepts its minimum and refuses a value below it (parametrized over the registry)"
+tests = ["tests/unit/test_settings_min_bound.py::test_the_minimum_is_accepted_and_a_value_below_it_is_refused"]
+owner = "spec-39"
+expires = 2027-01-31

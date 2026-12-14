@@ -2058,6 +2058,18 @@
     },
     {
       "kind": "inspired",
+      "path": "python/yunshu_engine/depth_table.py",
+      "repo": "https://github.com/jundot/omlx",
+      "clone": "reference/omlx",
+      "upstream_paths": [
+        "omlx/speculative/dflash/depth.py"
+      ],
+      "commit": "99817e05",
+      "license": "Apache-2.0",
+      "why": "DFlash2 draft depth from realized tokens per millisecond per tried depth, shared across requests"
+    },
+    {
+      "kind": "inspired",
       "path": "python/yunshu_engine/spec_schedule.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",

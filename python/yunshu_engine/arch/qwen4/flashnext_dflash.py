@@ -21,20 +21,20 @@ from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine import keyed_sampling
+from yunshu_engine import keyed_sampling, settings
 from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
 from yunshu_engine.blocks.copy_draft import CopyRows, setting_depth
 from yunshu_engine.blocks.speculative import Proposal, accept, window_spans
 from yunshu_engine.constrained_spec import masks_every_row
+from yunshu_engine.depth_table import DepthTable
 from yunshu_engine.round_driver.allocate import fair_nodes
 from yunshu_engine.round_driver.spec_round import (
     count_round,
     emit_path,
     observe_round,
 )
-from yunshu_engine.spec_schedule import CHAIN_PRIOR, NodeBudget
 
 if TYPE_CHECKING:
     from yunshu_engine.round_driver.contracts import Event
@@ -44,15 +44,7 @@ logger = logging.getLogger(__name__)
 # most drafter positions per round (the drafter's trained block minus one is used)
 PROPOSALS = 15
 # deepest chain a cost-aware budget may pick (the old lane's ``install_chain_budget``)
-PLAIN_BURST = 5  # plain steps in a row that measure the plain step's steady period (the first has no queue behind it)
-LANE_BURST = 8  # lane rounds in a row that measure the lane's period between rounds
-EXPLORE_EVERY = 64  # steps in the faster mode between bursts of the other
-SWITCH_MARGIN = 1.03  # the other mode must be this much faster to become the incumbent
-LANE_DECAY = 0.85  # weight of the lane's earlier rounds in its rate (about the last seven rounds count)
-LANE_SAMPLES = 3  # lane periods read before the lane's rate counts
-FIRST_ROUNDS = (
-    8  # tokens a row has generated before its lane rounds count toward the lane's rate
-)
+WARM_TOKENS = 8  # tokens a row has generated before its lane rounds count toward the depth table (the prefill-to-decode switch)
 HEAD_FEED = 64  # positions one head catch-up forward takes
 RING_CHUNK = 64  # rows one ring append takes beside a full window (Ring cap - keep)
 CHAIN_DEPTH = flashnext.COPY_DEPTH
@@ -119,14 +111,10 @@ class FlashNextDFlash(DFlashBatch):
     # declared here so the methods above ``__init__`` see the types
     head: Any
     plain_steps: int
+    width: int | None
     _plain_stamp: float | None
-    _rate_plain: float | None
-    _lane_samples: int
-    _other_tokens: float
-    _other_ms: float
-    _plain_made: int
     _plain_run: int
-    _lane_prev: tuple[float, int] | None
+    _lane_prev: tuple[float, DepthTable, int, float] | None
 
     # ── plain steps the driver runs for the lane's rows ──────────────────
     def forward(self, lens: list[int], tokens: mx.array) -> mx.array:
@@ -169,13 +157,13 @@ class FlashNextDFlash(DFlashBatch):
 
     def wants_plain(self, driver) -> bool:
         """Whether this step is the plain step, which the driver runs on its own pipelined path (the next step queued before this one is read
-        back), instead of a lane round (drafts, a verify of several rows, a readback). The choice between the two is MEASURED, not modelled:
-        each mode's throughput is read off the steps it ran (tokens per ms a row, the plain step's steady pipelined period and the period
-        between two lane rounds), the faster one is the incumbent, and every ``EXPLORE_EVERY`` steps the other runs a short burst so its rate is
-        measured again (an acceptance that changes with the text shows up there). A forced window or a copy run is always the lane's."""
-        now = time.perf_counter()
+        back), instead of a lane round (drafts, a verify of several rows, a readback). The plain step is width 0 of the pack shape's depth
+        table (``DepthTable``): the width with the most realized tokens a row per millisecond runs, 0 meaning plain, and this step's width is
+        kept for the lane round that follows. A forced window, a copy run and a row without a drafter state are always the lane's; no row
+        that can draft is always plain."""
+        self.width = None
+        eligible = []
         hard = False
-        eligible = False
         for r in self.rows:
             if not r.drafting or r.force or _plain_guided(r):
                 continue
@@ -188,74 +176,60 @@ class FlashNextDFlash(DFlashBatch):
                 hard = True
                 continue
             if self.head is not None and r.hslot is None:
-                hard = True  # no head cache: an MTP round would not draft for it
+                hard = True
                 continue
-            eligible = True
-        if self._plain_stamp is not None:
-            self._lane_prev = None  # the next lane round follows a plain step's settling: its period says nothing about the round
+            eligible.append(r)
+        if not eligible:
+            return self._left_plain(bool(self.rows) and not hard)
+        pack = min(len(self.rows), flashnext.PACK_ROWS)
         if hard:
-            plain = False
-        elif not eligible:
-            plain = bool(self.rows)  # nothing to draft for
-        else:
-            plain = self._plain_mode()
+            return self._left_plain(
+                False
+            )  # a forced window or a copy run: the lane's, and no depth is read
+        width = self.depth(eligible[0], pack).choose(self.cap(pack))
+        self.width = width
+        return self._left_plain(width == 0)
+
+    def cap(self, rows: int) -> int:
+        """The deepest chain a pack of ``rows`` can verify: the fused verify takes PACK_ROWS rows, each row one root and its drafts."""
+        return max(0, min(self.positions, flashnext.PACK_ROWS // max(1, rows) - 1))
+
+    def depth(self, row, rows: int) -> DepthTable:
+        """The depth table of the row's mode (greedy / sampled), context bucket and pack size, shared by every row and request."""
+        key = (
+            getattr(row, "keyed", None) is not None,
+            max(0, (row.done + row.generated) >> 10).bit_length(),
+            rows,
+        )
+        return self.depth_tables.setdefault(key, DepthTable())
+
+    def _file_period(self, now: float) -> None:
+        """A lane round is costed by the period from its start to the next lane round's start (what the plain step's period also is: the host
+        work between two rounds is part of a step), with the tokens a row committed in it."""
+        prev, self._lane_prev = self._lane_prev, None
+        if prev is not None:
+            start, table, width, tokens = prev
+            table.record(width, tokens, (now - start) * 1000)
+
+    def _left_plain(self, plain: bool) -> bool:
+        """Book-keeping of the step the mode choice ended on: the plain step's steady period goes to the depth table (width 0, one token)."""
+        now = time.perf_counter()
         self._plain_run = self._plain_run + 1 if plain else 0
-        made = sum(r.generated for r in self.rows)
-        if self._plain_stamp is not None and plain and self._plain_run >= 3:
-            # steady state only (the step that leaves the lane carries its settling): the tokens a row committed since the previous
-            # step over the time between the two steps; a plain step commits one, an MTP round several
-            self._other_tokens = LANE_DECAY * self._other_tokens + (
-                made - self._plain_made
-            ) / max(1, len(self.rows))
-            self._other_ms = (
-                LANE_DECAY * self._other_ms + (now - self._plain_stamp) * 1000
+        if plain:
+            self._lane_prev = (
+                None  # the next lane round follows a plain step's settling
             )
-            self._rate_plain = self._other_tokens / self._other_ms
-        self._plain_made = made
+        if plain and self._plain_stamp is not None and self._plain_run >= 3:
+            row = next((r for r in self.rows if r.drafting), None)
+            if row is not None:
+                pack = min(len(self.rows), flashnext.PACK_ROWS)
+                self.depth(row, pack).record(0, 1.0, (now - self._plain_stamp) * 1000)
         self._plain_stamp = now if plain else None
         if plain:
             if self.head is not None:
                 self.sync_head(self.rows)
             self.plain_steps += 1
-            self._lane_prev = None
-            self._lane_skip = 1
-            if self._burst_left and self._burst_plain:
-                self._burst_left -= 1
         return plain
-
-    def _burst(self, plain: bool, length: int) -> bool:
-        self._burst_left, self._burst_plain, self._steps_in_mode = length, plain, 0
-        return plain
-
-    def _explore_interval(self) -> int:
-        """Steps in the faster mode between bursts of the other: a mode that is far behind is tried less often (a burst of the slower mode
-        costs what it loses, so the interval grows with the square of the rate ratio), and one close behind is tried every EXPLORE_EVERY."""
-        fast, slow = sorted(
-            (self._rate_plain or 1e-9, self._rate_lane or 1e-9), reverse=True
-        )
-        return int(
-            min(EXPLORE_EVERY * max(1.0, (fast / slow) ** 2), 16 * EXPLORE_EVERY)
-        )
-
-    def _plain_mode(self) -> bool:
-        """The mode of this step from the measured rates (see ``wants_plain``)."""
-        if self._burst_left > 0:
-            return self._burst_plain
-        if self._rate_plain is None:
-            return self._burst(True, PLAIN_BURST)
-        if self._rate_lane is None or self._lane_samples < LANE_SAMPLES:
-            return self._burst(False, LANE_BURST)
-        if self._rate_lane > SWITCH_MARGIN * self._rate_plain:
-            self._incumbent_plain = False
-        elif self._rate_plain > SWITCH_MARGIN * self._rate_lane:
-            self._incumbent_plain = True
-        self._steps_in_mode += 1
-        if self._steps_in_mode >= self._explore_interval():
-            other_is_plain = not self._incumbent_plain
-            return self._burst(
-                other_is_plain, PLAIN_BURST if other_is_plain else LANE_BURST
-            )
-        return self._incumbent_plain
 
     def abort_window(self, row) -> None:
         """Undo the open window of the row: its speculative cache transaction is aborted."""
@@ -289,33 +263,16 @@ class FlashNextDFlash(DFlashBatch):
         self.lm = getattr(model, "language_model", model)
         # row -> target features of plain rounds not yet appended to its drafter ring (see ``_defer_ring``)
         self._stash: dict[int, list] = {}
-        self._plain_stamp = None  # when the previous driver-run plain step began (its period is the cycle)
         self.plain_steps = 0
-        self._rate_plain = (
-            None  # tokens per ms a row, the pipelined plain step as measured
-        )
-        self._rate_lane: float | None = (
-            None  # the same for lane rounds (tokens a row commits per round over the period between rounds)
-        )
-        self._lane_samples = 0
-        self._lane_tokens = 0.0
         # the MTP head of a dmtp lane (set by the family adapter) and, per row, the committed positions it has not absorbed yet
         self.head = None
         self._pending: dict[int, list[tuple[mx.array, mx.array]]] = {}
-        self._other_tokens = 0.0
-        self._other_ms = 0.0
-        self._plain_made = 0
-        self._lane_ms = 0.0
-        self._lane_skip = 0
-        self._lane_prev = (
-            None  # (start of the previous lane round, tokens it committed in all)
-        )
-        self._burst_left = 0
-        self._burst_plain = True
-        self._incumbent_plain = False
-        self._steps_in_mode = 0
         self.lane_rounds = 0
-        self._plain_run = 0  # consecutive plain steps so far: the first interval is the unqueued step's, not the steady period
+        self.depth_tables: dict[tuple[bool, int, int], DepthTable] = {}
+        self.width = None
+        self._plain_stamp = None
+        self._plain_run = 0
+        self._lane_prev = None
         self.plain_now = (
             False  # set by the driver each step: this step is the driver's plain step
         )
@@ -323,7 +280,9 @@ class FlashNextDFlash(DFlashBatch):
     @property
     def positions(self) -> int:
         """Masked drafter positions of a round: its trained block minus the root."""
-        return max(1, min(PROPOSALS, int(self.draft.config.block_size) - 1))
+        cap = int(settings.get("YUNSHU_DFLASH_POSITIONS"))
+        block = min(PROPOSALS, int(self.draft.config.block_size) - 1)
+        return max(1, min(cap, block) if cap else block)
 
     @staticmethod
     def _copyable(row) -> bool:
@@ -362,18 +321,6 @@ class FlashNextDFlash(DFlashBatch):
             penalty=row.penalty,
         )
         return cast(mx.array, lat.cands[:, 0].astype(mx.int32))
-
-    def _budget(self, row) -> NodeBudget:
-        found = self.budgets.get(id(row))
-        if found is None:
-            found = self.budgets[id(row)] = NodeBudget(
-                min(CHAIN_DEPTH, self.positions),
-                floor=1,
-                prior=self.mode_priors.prior(
-                    getattr(row, "keyed", None) is not None, CHAIN_PRIOR
-                ),
-            )
-        return found
 
     # ── the MTP head's deferred catch-up (dmtp) ──────────────────────────
     def _defer_head(self, row, tokens: list[int], hidden: mx.array) -> None:
@@ -448,28 +395,32 @@ class FlashNextDFlash(DFlashBatch):
             )
 
     def leave(self, rows):
-        for row in rows:
-            budget = self.budgets.get(id(row))
-            if budget is not None:
-                logger.info("Round driver DFlash budget: %s", budget.summary())
+        for key, table in sorted(self.depth_tables.items()):
             logger.info(
-                "Round driver DFlash decisions: %d plain steps, %d lane rounds; tokens per ms a row: plain %s, lane %s; incumbent %s",
+                "Round driver DFlash depth (%s, bucket %d, %d rows): %s",
+                "sampled" if key[0] else "greedy",
+                key[1],
+                key[2],
+                table.summary(),
+            )
+        for row in rows:
+            logger.info(
+                "Round driver DFlash decisions: %d plain steps, %d lane rounds",
                 self.plain_steps,
                 self.lane_rounds,
-                "-" if self._rate_plain is None else f"{self._rate_plain:.4f}",
-                "-" if self._rate_lane is None else f"{self._rate_lane:.4f}",
-                "plain" if self._incumbent_plain else "lane",
             )
             self._stash.pop(id(row), None)
             self._pending.pop(id(row), None)
-        self._lane_prev = None
         self._plain_stamp = None
+        self._lane_prev = None
         super().leave(rows)
 
     # ── membership ───────────────────────────────────────────────────────
     def join(self, rows):
-        self._lane_prev = None  # a period must not span a change of rows (or the idle time between requests)
-        self._plain_stamp = None
+        self._lane_prev = None  # a period must not span a change of rows
+        if not self.rows:
+            for table in self.depth_tables.values():
+                table.restart()  # a new request: its text is not the last one's, every width is read again
         for row in rows:
             hidden = self.hidden.pop(id(row), None)
             ring = dflash_ring.Ring(self.draft, self.keep + 64, self.keep)
@@ -489,8 +440,6 @@ class FlashNextDFlash(DFlashBatch):
 
     # ── one step ─────────────────────────────────────────────────────────
     def step(self, driver) -> list[Event]:
-        if self._burst_left and not self._burst_plain:
-            self._burst_left -= 1
         rows = list(self.rows)
         events: list[Event] = []
         for start in range(0, len(rows), flashnext.PACK_ROWS):
@@ -563,25 +512,13 @@ class FlashNextDFlash(DFlashBatch):
             )  # timeline-only mode must never replay kernels on live cache buffers
         prof.begin()
         t_start = time.perf_counter()
-        if self._lane_prev is not None:
-            start, tokens = self._lane_prev
-            if self._lane_skip:
-                self._lane_skip -= 1  # the first period after a plain step carries the ring's catch-up and an unqueued chain
-            else:
-                # a ratio of decayed sums, not an average of per-round ratios: tokens per round vary from 1 to the full window
-                self._lane_tokens = LANE_DECAY * self._lane_tokens + tokens / max(
-                    1, len(rows)
-                )
-                self._lane_ms = LANE_DECAY * self._lane_ms + (t_start - start) * 1000
-                self._rate_lane = self._lane_tokens / self._lane_ms
-                self._lane_samples += 1
-        round_tokens = 0
+        self._file_period(t_start)
+        round_used = 0
         self.lane_rounds += 1
         rooms = []
         forced = {}
         copies: dict[int, list[int]] = {}
         # rows whose width the cost-aware budget chose: a plain step (width 0) is a measurement of the budget's cost too
-        budgeted: set[int] = set()
         for b, r in enumerate(rows):
             run = driver._forced_window(r, flashnext.PACK_ROWS)
             if run:
@@ -597,9 +534,8 @@ class FlashNextDFlash(DFlashBatch):
                 copies[b] = copied
                 rooms.append(len(copied))
             else:
-                budgeted.add(b)
-                # the budget sizes the window; whether to draft at all is the mode's (measured) choice, so a width of 0 is not asked for
-                width = self._budget(r).choose(room, r.done + r.generated)
+                # the depth table's width of this step (this is a lane round, so at least one draft)
+                width = max(1, self.width if self.width is not None else self.positions)
                 rooms.append(min(width, room, self.positions))
         nodes = fair_nodes(rooms, budget=flashnext.PACK_ROWS, turn=self.turn)
         self.turn += 1
@@ -739,21 +675,13 @@ class FlashNextDFlash(DFlashBatch):
                 if self.head is not None and r.hslot is not None and not r.finished:
                     self._defer_head(r, committed[:used], res[0][0][:used])
                 committed_rows.add(id(r))
-                round_tokens += used
                 drafted = len(toks) - 1
                 count_round(self.stats, r, drafted, used, b in copies)
                 observe_round(driver, r, drafted, used)
                 vocab = getattr(self.draft, "_draft_vocab", None)
                 if vocab is not None:
                     vocab.learn(committed[:used])
-                if drafted or b in budgeted:
-                    self._budget(r).observe(
-                        drafted,
-                        range(min(max(0, used - 1), drafted)),
-                        (time.perf_counter() - t_start) * 1000,
-                        first=r.generated - used == 1,
-                        cost_key=mean_width if len(rows) > 1 else None,
-                    )
+                round_used += used
                 if id(r) in walked:
                     self.stats[id(r)]["queued"] = self.stats[id(r)].get("queued", 0) + 1
                     if not r.finished and used != len(path):
@@ -799,9 +727,17 @@ class FlashNextDFlash(DFlashBatch):
         driver.rows = [r for r in driver.rows if not r.finished]
         driver._release(gone)
         mx.async_eval(*self.arrays(), *self.prebuilt.values())
-        # a row's first rounds carry the prefill-to-decode switch and warm-up: no period is read from them
-        warm = min((r.generated for r in rows), default=0) > FIRST_ROUNDS
-        self._lane_prev = (t_start, round_tokens) if warm else None
+        warm = min((r.generated for r in rows), default=0) > WARM_TOKENS
+        self._lane_prev = (
+            (
+                t_start,
+                self.depth(rows[0], min(len(self.rows), flashnext.PACK_ROWS)),
+                mean_width,
+                round_used / max(1, len(rows)),
+            )
+            if warm and mean_width
+            else None
+        )
         driver.steps += 1
         gpu_window.mark("dflash.return")
         return events

@@ -118,8 +118,6 @@ def test_media_rows_on_dflash_keep_their_stream_beside_text_rows(tiny, dflash):
 
 
 def test_dflash_chain_depth_follows_the_cost_aware_budget(tiny, dflash):
-    from yunshu_engine.arch.qwen4.flashnext_dflash import CHAIN_DEPTH
-
     lm, _ = tiny
     driver = RoundDriver(
         SimpleNamespace(language_model=lm),
@@ -128,12 +126,13 @@ def test_dflash_chain_depth_follows_the_cost_aware_budget(tiny, dflash):
         chunk=CHUNK,
     )
     batch = driver.dflash
-    row = SimpleNamespace()
-    budget = batch._budget(row)
-    assert budget.size == min(
-        CHAIN_DEPTH, batch.positions
-    )  # the old lane's cap of seven drafts
-    assert batch._budget(row) is budget
+    row = SimpleNamespace(done=0, generated=0, keyed=None)
+    table = batch.depth(row, 1)
+    assert batch.depth(row, 1) is table  # one table a pack shape, shared by every row
+    assert (
+        batch.cap(1) == batch.positions
+    )  # the ceiling: the drafter's block minus the root
+    assert batch.cap(8) == 1  # 16 verify rows: a root and one draft for each of 8 rows
     assert batch.positions == dflash.config.block_size - 1
 
 
@@ -229,25 +228,30 @@ def test_a_sampled_or_guided_row_never_takes_a_copy_chain():
 
 def pin_mode(monkeypatch, plain_of, width=2):
     """Pin each step's mode: ``plain_of(steps)``, ``steps`` the plain steps plus lane rounds run so far (it does not move while the driver
-    settles a queued plain step, so a mode asked for stands until it has run), and the draft width of a lane round. The measured-rate
-    choice (``_plain_mode``) and the budget's width are replaced."""
-    from yunshu_engine.spec_schedule import NodeBudget
+    settles a queued plain step, so a mode asked for stands until it has run), and the draft width of a lane round. The depth table's
+    measured width (0 = the plain step) is replaced."""
+    from yunshu_engine.depth_table import DepthTable
 
-    lane_rounds = {"n": 0}
+    state = {"rounds": 0, "batch": None}
     real_step = fd.FlashNextDFlash.step
+    real_wants = fd.FlashNextDFlash.wants_plain
 
     def step(self, driver):
         out = real_step(self, driver)
-        lane_rounds["n"] += 1
+        state["rounds"] += 1
         return out
 
+    def wants(self, driver):
+        state["batch"] = self
+        return real_wants(self, driver)
+
+    def choose(self, cap):
+        steps = state["rounds"] + state["batch"].plain_steps
+        return 0 if plain_of(steps) else max(1, min(width, cap))
+
     monkeypatch.setattr(fd.FlashNextDFlash, "step", step)
-    monkeypatch.setattr(
-        fd.FlashNextDFlash,
-        "_plain_mode",
-        lambda self: plain_of(lane_rounds["n"] + self.plain_steps),
-    )
-    monkeypatch.setattr(NodeBudget, "choose", lambda self, room, ctx=None: width)
+    monkeypatch.setattr(fd.FlashNextDFlash, "wants_plain", wants)
+    monkeypatch.setattr(DepthTable, "choose", choose)
 
 
 def test_every_flash_next_dflash_round_reaches_the_gpu_window_and_the_stage_profile(
@@ -364,43 +368,6 @@ def test_several_rows_queue_their_next_chains_before_the_readback(
     assert any(
         rows > 1 and n > 1 for rows, n in queued
     )  # more than one row queued in one round
-
-
-def _lane():
-    lane = object.__new__(fd.FlashNextDFlash)
-    lane._burst_left, lane._burst_plain, lane._steps_in_mode = 0, True, 0
-    lane._rate_plain = lane._rate_lane = None
-    lane._lane_samples = 0
-    lane._incumbent_plain = False
-    return lane
-
-
-def test_the_mode_is_the_measured_faster_one_and_the_other_is_tried_in_bursts():
-    """Plain or lane is not modelled: each mode's tokens per ms a row is measured (a plain burst, then a lane burst), the faster is the
-    incumbent, a rate only moves the incumbent by SWITCH_MARGIN, and every EXPLORE_EVERY steps the other mode runs a burst."""
-    lane = _lane()
-    assert (
-        lane._plain_mode() is True and lane._burst_left == fd.PLAIN_BURST
-    )  # nothing is known: a plain burst first
-    lane._burst_left = 0
-    lane._rate_plain = 0.10
-    assert (
-        lane._plain_mode() is False and lane._burst_left == fd.LANE_BURST
-    )  # then a lane burst
-    lane._burst_left, lane._rate_lane, lane._lane_samples = 0, 0.05, fd.LANE_SAMPLES
-    assert lane._plain_mode() is True  # the lane earns less: plain is the incumbent
-    lane._rate_lane = 0.103
-    assert lane._plain_mode() is True  # within the margin: the incumbent stays
-    lane._rate_lane = 0.20
-    assert lane._plain_mode() is False  # the lane is clearly faster
-    assert (
-        lane._explore_interval() == 4 * fd.EXPLORE_EVERY
-    )  # a mode at half the rate is tried a quarter as often
-    for _ in range(4 * fd.EXPLORE_EVERY):
-        mode = lane._plain_mode()
-    assert (
-        mode is True and lane._burst_left == fd.PLAIN_BURST
-    )  # the incumbent lane steps for a while, then the other mode's burst
 
 
 def test_the_dmtp_lane_keeps_committed_positions_for_the_head_and_the_head_catches_up_in_order():

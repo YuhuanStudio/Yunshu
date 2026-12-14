@@ -2768,6 +2768,7 @@
     "YUNSHU_MTP_BLOCK_SIZE": "cost_aware_depth",
     "YUNSHU_SPEC_COPY_ROWS": "copy_rounds",
     "YUNSHU_DRAFT_BITS": "draft_vocab",
+    "YUNSHU_DFLASH_POSITIONS": "cost_aware_depth",
     "YUNSHU_SPEC_TREE": "tree_drafts",
     "YUNSHU_NGRAM_DEFAULT": "copy_rounds",
     "YUNSHU_GEMMA4_ASSISTANT": "draft_family_coverage",
