@@ -307,9 +307,11 @@ _add("YUNSHU_MCP_CONFIG", "path", None, "MCP client config file (JSON, with a `m
 _add("YUNSHU_MCP_SERVERS", "json", None, "MCP tool servers as a JSON array (alternative to YUNSHU_MCP_CONFIG).", "mcp", secret=True, host_access=True, default_source="off: unset = no MCP servers")
 
 # ── server-side tools (web search / web fetch / MCP connector) ──────────
-_add("YUNSHU_WEB_SEARCH_PROVIDER", "enum", "auto", "Search backend. Auto runs lightweight DDG, Wikipedia and configured keyed providers (Mwmbl is an explicit noncommercial opt-in) in parallel with health backoff and RRF. SearXNG is optional. Queries leave the machine; none disables search.", "server-tools", choices=("auto", "none", "searxng", "brave", "tavily", "exa", "serper", "perplexity", "ddg_html", "wikipedia", "mwmbl", "mojeek", "marginalia"), default_source="design: auto = parallel keyless plus configured providers with health backoff and RRF")
+_add("YUNSHU_WEB_SEARCH_PROVIDER", "enum", "auto", "Search backend. Auto runs lightweight DDG, Wikipedia and configured keyed providers (Mwmbl is an explicit noncommercial opt-in) in parallel with health backoff and RRF. SearXNG is optional. Queries leave the machine; none disables search.", "server-tools", choices=("auto", "none", "searxng", "brave", "tavily", "exa", "serper", "perplexity", "ddg_html", "wikipedia", "mwmbl", "wttr_in", "google_news", "mojeek", "marginalia"), default_source="design: auto = parallel keyless plus configured providers with health backoff and RRF")
 _add("YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT", "float", 4.0, "Per-provider metasearch deadline in seconds. A query returns shortly after the first provider with results, so this cap only matters when every provider is slow.", "server-tools", minimum=0.1, default_source="measured: 2026-12-14, at 1 s DuckDuckGo and Wikipedia both timed out on a cold connection in production (Wikipedia's API alone takes 0.64 s by curl), so web_search failed with no keyed provider; 4 s covers a cold TLS connection")
 _add("YUNSHU_WEB_SEARCH_HEALTH_FILE", "path", "~/.yunshu/cache/websearch-health.json", "Small query-free provider health snapshot read by yunshu config. No SERPs or credentials are stored.", "server-tools", default_source="platform: ~/.yunshu/cache path convention")
+_add("YUNSHU_WEB_SEARCH_DISABLED", "str", None, "Comma-separated search providers left out of auto metasearch (for example `ddg_html,mwmbl`), whatever keys are set. The console's search providers page writes it.", "server-tools", default_source="off: unset = every configured provider takes part")
+_add("YUNSHU_WEB_DDG", "bool", False, "Opt in to DuckDuckGo's HTML endpoint in auto metasearch. Measured 2026-12-14: every request from the test host (GET and POST, html and lite endpoints, browser and custom user agents) answered 202 with a bot challenge, so it is not in the default set; explicit provider=ddg_html also opts in.", "server-tools", default_source="measured: 2026-12-14 DuckDuckGo answered 202 anomaly challenge to 20/20 and to every endpoint variant tried; off until it works from the host")
 _add("YUNSHU_WEB_MWMBL", "bool", False, "Opt in to Mwmbl's open small-web index in auto metasearch. Dataset is CC-BY-NC-SA 4.0 (noncommercial, attribution/share-alike); code is not vendored. Explicit provider=mwmbl also opts in.", "server-tools", default_source="off: off by default; CC-BY-NC-SA data is explicit opt-in")
 _add("YUNSHU_WEB_KEYLESS", "bool", True, "DuckDuckGo HTML (best effort; may block) and Wikipedia, no API keys; on by default (decided 2026-11-09). Query text and IP leave the machine.", "server-tools", default_source="design: decided 2026-11-09 (description): keyless DDG and Wikipedia on")
 _add("YUNSHU_MOJEEK_API_KEY", "str", None, "Mojeek independent-index API key. Configured keys participate in auto metasearch.", "server-tools", secret=True, default_source="off: unset = provider not configured")
@@ -463,6 +465,8 @@ _LIVE = frozenset(
         "YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS",
         "YUNSHU_AUX_SLICE_MS",
         "YUNSHU_WEB_SEARCH_PROVIDER",
+        "YUNSHU_WEB_SEARCH_DISABLED",
+        "YUNSHU_WEB_DDG",
         "YUNSHU_SEARXNG_URL",
         "YUNSHU_BRAVE_API_KEY",
         "YUNSHU_TAVILY_API_KEY",

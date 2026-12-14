@@ -82,9 +82,9 @@ def test_validated_mode_allows_a_text_answer():
 @pytest.mark.parametrize(
     "extra",
     [
-        {"tools": [{"googleSearch": {}}]},
-        {"tools": [{"codeExecution": {}}]},
-        {"tools": [{"urlContext": {}}]},
+        {"tools": [{"googleMaps": {}}]},
+        {"tools": [{"fileSearch": {}}]},
+        {"tools": [{"computerUse": {}}]},
         {"cachedContent": "cachedContents/x"},
         {"generationConfig": {"responseModalities": ["AUDIO"]}},
         {"generationConfig": {"speechConfig": {"languageCode": "en-US"}}},

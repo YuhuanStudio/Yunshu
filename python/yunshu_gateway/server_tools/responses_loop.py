@@ -9,7 +9,8 @@ items -> append call + result to the history -> generate again. The client gets 
 (stream or JSON) whose ``output`` interleaves:
 
 - ``web_search_call`` (``action.query``, optional ``sources``) and a ``message`` whose text
-  carries ``url_citation`` annotations for the ``[n]`` markers the model wrote,
+  carries ``url_citation`` annotations for the ``[n]`` markers the model wrote (with no marker, the first
+  distinct results anchored at the end of the text: start_index == end_index == len(text)),
 - ``mcp_list_tools``, ``mcp_call`` and ``mcp_approval_request`` items,
 - everything else the model produced (reasoning, messages, the client's own function calls).
 
@@ -39,6 +40,10 @@ from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
     CODE_INTERPRETER_SCHEMA,
+    FILE_SEARCH_DESC,
+    FILE_SEARCH_SCHEMA,
+    IMAGE_GEN_DESC,
+    IMAGE_GEN_SCHEMA,
     RESPONSES_WEB_DESC,
     RESPONSES_WEB_SCHEMA,
     SHELL_DESC,
@@ -138,6 +143,14 @@ def _is_web(t: dict) -> bool:
     return str(t.get("type") or "").startswith("web_search")
 
 
+def _is_fs(t: dict) -> bool:
+    return t.get("type") == "file_search"
+
+
+def _is_img(t: dict) -> bool:
+    return t.get("type") == "image_generation"
+
+
 def _is_ci(t: dict) -> bool:
     return t.get("type") == "code_interpreter"
 
@@ -154,7 +167,14 @@ def _is_hosted_shell(t: dict) -> bool:
 def has_server_tools_responses(req) -> bool:
     for t in req.tools or []:
         d = _dump(t)
-        if _is_web(d) or d.get("type") == "mcp" or _is_ci(d) or _is_hosted_shell(d):
+        if (
+            _is_web(d)
+            or d.get("type") == "mcp"
+            or _is_ci(d)
+            or _is_hosted_shell(d)
+            or _is_fs(d)
+            or _is_img(d)
+        ):
             return True
     return False
 
@@ -294,6 +314,26 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
         args = {"action": action.get("type", "search")}
         args.update({k: action[k] for k in ("query", "url", "pattern") if k in action})
         return pair("web_search", json.dumps(args, ensure_ascii=False), res)
+    if ty == "file_search_call":
+        qs = item.get("queries") or []
+        if not qs:
+            return []
+        res = (
+            texts.get(iid)
+            or f'File search for "{qs[0]}" ({item.get("status") or "completed"}).'
+        )
+        return pair(
+            "file_search", json.dumps({"query": qs[0]}, ensure_ascii=False), res
+        )
+    if ty == "image_generation_call":
+        prompt = item.get("revised_prompt")
+        if not prompt:
+            return []
+        return pair(
+            "image_generation",
+            json.dumps({"prompt": prompt}, ensure_ascii=False),
+            texts.get(iid) or "Image generated and shown to the user.",
+        )
     if ty == "mcp_call":
         name = item.get("name")
         if not name:
@@ -543,6 +583,49 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                     spec=spec,
                 )
             )
+        elif _is_fs(t):
+            ids = [
+                x
+                for x in (
+                    list(t.get("file_ids") or [])
+                    + list(t.get("vector_store_ids") or [])
+                )
+                if isinstance(x, str)
+            ]
+            from .filesearch import is_file_id
+
+            bad = [x for x in ids if not is_file_id(x)]
+            if bad:
+                return _err(
+                    400,
+                    "file_search: vector stores are not served here; pass uploaded file ids "
+                    "(file_ids, or file ids in vector_store_ids) or omit them to search every file you can read. "
+                    f"Not a file id: {bad[0]}",
+                    "unsupported_vector_store",
+                    "tools",
+                )
+            spec = {"file_ids": ids or None}
+            if t.get("max_num_results"):
+                spec["max_num_results"] = int(t["max_num_results"])
+            s.defs.append(
+                ServerToolDef(
+                    "file_search",
+                    "file_search",
+                    FILE_SEARCH_DESC,
+                    FILE_SEARCH_SCHEMA,
+                    spec=spec,
+                )
+            )
+        elif _is_img(t):
+            s.defs.append(
+                ServerToolDef(
+                    "image_generation",
+                    "image_generation",
+                    IMAGE_GEN_DESC,
+                    IMAGE_GEN_SCHEMA,
+                    spec={k: v for k, v in t.items() if k != "type"},
+                )
+            )
         elif ty == "mcp":
             if t.get("connector_id") and not t.get("server_url"):
                 return _err(
@@ -750,6 +833,18 @@ def annotations_for(text: str, sources: list[SearchResult]) -> list[dict]:
             i = int(n)
             if 1 <= i <= len(sources):
                 r = sources[i - 1]
+                if r.url.startswith("file:"):
+                    out.append(
+                        {
+                            "type": "file_citation",
+                            "file_id": r.url[5:],
+                            "filename": r.title,
+                            "index": i - 1,
+                            "start_index": m.start(),
+                            "end_index": m.end(),
+                        }
+                    )
+                    continue
                 out.append(
                     {
                         "type": "url_citation",
@@ -759,6 +854,55 @@ def annotations_for(text: str, sources: list[SearchResult]) -> list[dict]:
                         "title": r.title,
                     }
                 )
+    if not out and sources and (text or "").strip():
+        return _unmarked_citations(text, sources)
+    return out
+
+
+# The sources a reply is shown with when the model wrote no [n] marker: the first few distinct
+# results, each anchored at the end of the text (start_index == end_index == len(text)).
+
+
+def unmarked_sources(
+    sources: list[SearchResult], limit: int = 5
+) -> list[tuple[int, SearchResult]]:
+    seen: set[str] = set()
+    out = []
+    for i, r in enumerate(sources):
+        if r.url in seen:
+            continue
+        seen.add(r.url)
+        out.append((i, r))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _unmarked_citations(text: str, sources: list[SearchResult]) -> list[dict]:
+    end = len(text)
+    out = []
+    for i, r in unmarked_sources(sources):
+        if r.url.startswith("file:"):
+            out.append(
+                {
+                    "type": "file_citation",
+                    "file_id": r.url[5:],
+                    "filename": r.title,
+                    "index": i,
+                    "start_index": end,
+                    "end_index": end,
+                }
+            )
+        else:
+            out.append(
+                {
+                    "type": "url_citation",
+                    "start_index": end,
+                    "end_index": end,
+                    "url": r.url,
+                    "title": r.title,
+                }
+            )
     return out
 
 
@@ -1377,6 +1521,45 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                             "response.output_item.done", output_index=idx, item=item
                         )
                     running.append(c)
+                elif d.kind == "file_search":
+                    item = {
+                        "id": _new_id("fs_"),
+                        "type": "file_search_call",
+                        "status": "in_progress",
+                        "queries": [str(args.get("query", ""))],
+                        "results": None,
+                    }
+                    idx = run.add_item(item)
+                    c.update(item=item, idx=idx)
+                    yield run.ev(
+                        "response.output_item.added", output_index=idx, item=item
+                    )
+                    for ev_name in ("in_progress", "searching"):
+                        yield run.ev(
+                            f"response.file_search_call.{ev_name}",
+                            item_id=item["id"],
+                            output_index=idx,
+                        )
+                    running.append(c)
+                elif d.kind == "image_generation":
+                    item = {
+                        "id": _new_id("ig_"),
+                        "type": "image_generation_call",
+                        "status": "in_progress",
+                        "result": None,
+                    }
+                    idx = run.add_item(item)
+                    c.update(item=item, idx=idx)
+                    yield run.ev(
+                        "response.output_item.added", output_index=idx, item=item
+                    )
+                    for ev_name in ("in_progress", "generating"):
+                        yield run.ev(
+                            f"response.image_generation_call.{ev_name}",
+                            item_id=item["id"],
+                            output_index=idx,
+                        )
+                    running.append(c)
                 elif d.kind == "web_search":
                     item = {
                         "id": _new_id("ws_"),
@@ -1561,6 +1744,58 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     yield run.ev(
                         "response.output_item.done", output_index=oidx, item=out_item
                     )
+                elif d.kind == "file_search":
+                    if not oc.is_error and oc.results:
+                        off = len(run.sources)
+                        run.sources.extend(oc.results)
+                        oc.text = format_search_text(
+                            oc.query or "", oc.results, start=off + 1
+                        ).replace("Web search", "File search")
+                    item = {**item, "status": "failed" if oc.is_error else "completed"}
+                    if (
+                        "file_search_call.results" in (req.include or [])
+                        and not oc.is_error
+                    ):
+                        item["results"] = [
+                            {
+                                "file_id": r.url[5:],
+                                "filename": r.title,
+                                "score": None,
+                                "text": r.snippet,
+                                "attributes": {},
+                            }
+                            for r in oc.results
+                        ]
+                    run.output[idx] = item
+                    run.tool_texts[item["id"]] = oc.text
+                    if not oc.is_error:
+                        yield run.ev(
+                            "response.file_search_call.completed",
+                            item_id=item["id"],
+                            output_index=idx,
+                        )
+                    yield run.ev(
+                        "response.output_item.done", output_index=idx, item=item
+                    )
+                elif d.kind == "image_generation":
+                    item = {**item, "status": "failed" if oc.is_error else "completed"}
+                    if not oc.is_error:
+                        item.update(
+                            result=oc.image,
+                            revised_prompt=oc.revised_prompt,
+                            size=oc.size,
+                            output_format="png",
+                        )
+                    run.output[idx] = item
+                    run.tool_texts[item["id"]] = oc.text
+                    yield run.ev(
+                        "response.image_generation_call.completed",
+                        item_id=item["id"],
+                        output_index=idx,
+                    )
+                    yield run.ev(
+                        "response.output_item.done", output_index=idx, item=item
+                    )
                 elif d.kind == "web_search":
                     if not oc.is_error:
                         off = len(run.sources)
@@ -1632,7 +1867,12 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 item, idx = c["item"], c["idx"]
                 msg = "Error: the request's max_tool_calls was reached."
                 run.tool_texts[item["id"]] = msg
-                if c["def"].kind in ("web_search", "code_interpreter"):
+                if c["def"].kind in (
+                    "web_search",
+                    "code_interpreter",
+                    "file_search",
+                    "image_generation",
+                ):
                     item = {**item, "status": "failed"}
                 elif c["def"].kind == "shell":
                     item = {**item, "status": "incomplete"}

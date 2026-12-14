@@ -41,6 +41,19 @@ def input_file_text(block: dict) -> str:
             "application/x-yaml",
         ):
             return f"[file: {name}]\n{raw.decode('utf-8', errors='replace')}"
+        if mime == "application/pdf":
+            # The same text-layer ingestion chat file parts and Anthropic documents use.
+            from fastapi import HTTPException
+
+            from ...file_ingest import pdf_text_block
+
+            try:
+                text, _ = pdf_text_block(name, raw)
+            except HTTPException:
+                text = ""
+            if text:
+                return text
+            return f"[file: {name} (PDF without a text layer) cannot be read as text by this model]"
         return f"[file: {name} ({mime}) cannot be read as text by this model]"
     return ""
 

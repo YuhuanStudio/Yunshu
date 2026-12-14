@@ -337,6 +337,10 @@ const settingdesc = {
     "聯合搜尋每個來源的期限（秒）；慢的來源不會拖住整個查詢。",
   YUNSHU_WEB_SEARCH_HEALTH_FILE:
     "搜尋來源健康狀態的小型快照檔（不含查詢、搜尋結果或憑證），供 `yunshu config` 讀取。",
+  YUNSHU_WEB_SEARCH_DISABLED:
+    "自動網路搜尋中要排除的搜尋來源，以逗號分隔（例如 ddg_html,mwmbl），不論有沒有設定金鑰。控制台的搜尋來源頁會寫入。",
+  YUNSHU_WEB_DDG:
+    "在自動網路搜尋中加入 DuckDuckGo HTML。測試主機上每個請求都被要求機器人驗證，因此預設關閉；明確指定 provider=ddg_html 也算啟用。",
   YUNSHU_WEB_MWMBL:
     "在自動聯合搜尋中加入 Mwmbl 開放小型網站索引（資料為 CC-BY-NC-SA 4.0，限非商業）；明確指定 provider=mwmbl 也算同意。",
   YUNSHU_WEB_KEYLESS:

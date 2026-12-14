@@ -944,3 +944,62 @@ async def push_na(request: Request):
         501,
         "Ollama registry uploads are unsupported: Yunshu serves native MLX repositories",
     )
+
+
+@router.post("/web_search")
+async def ollama_web_search(request: Request):
+    """Ollama's ``POST /api/web_search`` ({query, max_results<=10} -> {results: [{title, url, content}]}), on the server's own search."""
+    from ..auth_guard import check_permission
+    from ..server_tools.search import SearchError, run_search
+
+    check_permission(request, "can_infer")
+    try:
+        body = await request.json()
+    except ValueError:
+        return error_response(400, "invalid JSON body")
+    query = body.get("query") if isinstance(body, dict) else None
+    if not isinstance(query, str) or not query.strip():
+        return error_response(400, "query is required")
+    try:
+        limit = min(10, max(1, int(body.get("max_results") or 5)))
+    except (TypeError, ValueError):
+        return error_response(400, "max_results must be an integer")
+    try:
+        _, rows = await run_search(query, limit=limit)
+    except SearchError as exc:
+        return error_response(503 if exc.code == "unavailable" else 400, exc.message)
+    return JSONResponse(
+        {
+            "results": [
+                {"title": r.title, "url": r.url, "content": r.snippet}
+                for r in rows[:limit]
+            ]
+        }
+    )
+
+
+@router.post("/web_fetch")
+async def ollama_web_fetch(request: Request):
+    """Ollama's ``POST /api/web_fetch`` ({url} -> {title, content, links}), on the server's own fetcher."""
+    from ..auth_guard import check_permission
+    from ..server_tools.webfetch import FetchError, fetch_url
+
+    check_permission(request, "can_infer")
+    try:
+        body = await request.json()
+    except ValueError:
+        return error_response(400, "invalid JSON body")
+    url = body.get("url") if isinstance(body, dict) else None
+    if not isinstance(url, str) or not url.strip():
+        return error_response(400, "url is required")
+    url = url.strip()
+    if "://" not in url:
+        url = "https://" + url
+    try:
+        page = await fetch_url(url)
+    except FetchError as exc:
+        return error_response(502, f"{exc.code}: {exc.message}")
+    import re
+
+    links = list(dict.fromkeys(re.findall(r"https?://[^\s)\]>\"']+", page.text)))[:50]
+    return JSONResponse({"title": page.title, "content": page.text, "links": links})

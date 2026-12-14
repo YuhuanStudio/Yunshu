@@ -62,9 +62,11 @@ PROVIDER_ORDER = (
     "ddg_html",
     "wikipedia",
     "mwmbl",
+    "wttr_in",
+    "google_news",
 )
 logger = logging.getLogger(__name__)
-PRIVACY_NOTICE = "Web search sends query text off-device. Keyless mode uses DuckDuckGo (best effort) and Wikipedia; Mwmbl is opt-in (noncommercial CC-BY-NC-SA data); fetched pages contact their origins without cookies. Set YUNSHU_WEB_SEARCH_PROVIDER=none to disable."
+PRIVACY_NOTICE = "Web search sends query text off-device. Keyless mode uses DuckDuckGo (best effort), Wikipedia and, for weather or news questions, wttr.in and Google News RSS; Mwmbl is opt-in (noncommercial CC-BY-NC-SA data); fetched pages contact their origins without cookies. Set YUNSHU_WEB_SEARCH_PROVIDER=none to disable."
 
 SETUP_HINT = (
     "Server-side web search is off. Enable built-in metasearch with "
@@ -106,7 +108,13 @@ class SearchResult:
 
 class SearchProvider:
     name = "base"
+    # rank weight in the fused list (a live-data source answers its own kind of question, so it leads)
+    weight = 1.0
     capabilities = {"content": False, "freshness": False, "domain_filter": False}
+
+    def accepts(self, query: str) -> bool:
+        """Whether this source answers this query at all (a live-data source declares its intent here)."""
+        return True
 
     async def search(
         self,
@@ -418,11 +426,24 @@ class DuckDuckGo(SearchProvider):
         return parser.rows
 
 
+_KANA = re.compile(r"[\u3040-\u30ff]")
+_HAN = re.compile(r"[\u3400-\u9fff]")
+
+
+def _query_language(query: str) -> str:
+    """The Wikipedia edition a query is written for: Japanese with kana, Chinese with only Han characters, else English."""
+    if _KANA.search(query):
+        return "ja"
+    return "zh" if _HAN.search(query) else "en"
+
+
 class Wikipedia(SearchProvider):
     name = "wikipedia"
 
     async def search(self, query, *, limit, client, **kwargs):
-        language = (kwargs.get("options") or {}).get("language") or "en"
+        language = (kwargs.get("options") or {}).get("language") or _query_language(
+            query
+        )
         language = language.split("-", 1)[0]
         if not re.fullmatch(r"[a-z]{2,3}", language):
             language = "en"
@@ -597,6 +618,12 @@ register_host_structure("web_search_cache", _search_cache_probe)
 _override: SearchProvider | None = None  # tests inject a fake provider here
 
 
+def disabled_providers() -> set[str]:
+    """Providers the owner switched off (``YUNSHU_WEB_SEARCH_DISABLED``)."""
+    raw = settings.get("YUNSHU_WEB_SEARCH_DISABLED") or ""
+    return {x.strip() for x in str(raw).split(",") if x.strip()}
+
+
 def set_provider_for_tests(p: SearchProvider | None) -> None:
     global _override
     _override = p
@@ -608,25 +635,39 @@ def get_provider() -> SearchProvider | None:
     want = settings.get("YUNSHU_WEB_SEARCH_PROVIDER")
     if want == "none":
         return None
+    from .livedata import GoogleNews, WttrIn
     from .metasearch import Marginalia, Metasearch, Mojeek, Mwmbl
 
     providers: list[SearchProvider] = []
+    off = disabled_providers() if want == "auto" else set()
     for name in PROVIDER_ORDER if want == "auto" else (want,):
+        if name in off:
+            continue
         if name == "searxng":
             if url := settings.get("YUNSHU_SEARXNG_URL"):
                 providers.append(SearXNG(url))
-        elif name in ("ddg_html", "wikipedia", "mwmbl"):
+        elif name in ("ddg_html", "wikipedia", "mwmbl", "wttr_in", "google_news"):
             if (
                 name == "mwmbl"
                 and want == "auto"
                 and not settings.get("YUNSHU_WEB_MWMBL")
             ):
                 continue
+            if (
+                name == "ddg_html"
+                and want == "auto"
+                and not settings.get("YUNSHU_WEB_DDG")
+            ):
+                continue
             if settings.get("YUNSHU_WEB_KEYLESS"):
                 providers.append(
-                    {"ddg_html": DuckDuckGo, "wikipedia": Wikipedia, "mwmbl": Mwmbl}[
-                        name
-                    ]()
+                    {
+                        "ddg_html": DuckDuckGo,
+                        "wikipedia": Wikipedia,
+                        "mwmbl": Mwmbl,
+                        "wttr_in": WttrIn,
+                        "google_news": GoogleNews,
+                    }[name]()
                 )
         elif key := settings.get(f"YUNSHU_{name.upper()}_API_KEY"):
             providers.append(
@@ -738,7 +779,9 @@ async def run_search(
         if r.url not in seen:
             seen.add(r.url)
             out.append(r)
-    out = out[:limit]
+    from .livedata import intent_rows
+
+    out = intent_rows(query, out)[:limit]
     if _override is None and out and ttl > 0:
         _search_cache[cache_key] = (
             time.monotonic() + ttl,
@@ -748,6 +791,14 @@ async def run_search(
         _search_cache.move_to_end(cache_key)
         while len(_search_cache) > _SEARCH_CACHE_MAX:
             _search_cache.popitem(last=False)
+    if not do_enrich and out:
+        from .livedata import needs_page
+
+        if needs_page(query, out):
+            # snippets without a figure: read the top page once (3 s cap, one page) instead of answering from titles
+            from .research.pipeline import enrich
+
+            out = await enrich(query, out[:1], budget=3.0, engines=engines) + out[1:]
     if do_enrich and out:
         from .research.pipeline import enrich
 

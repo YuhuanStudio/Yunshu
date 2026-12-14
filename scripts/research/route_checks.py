@@ -714,6 +714,49 @@ def _console_reload(c: Ctx):
 
 
 @check(
+    "search_providers_and_ollama_web",
+    "GET /v1/yunshu/search/providers",
+    "POST /v1/yunshu/search/test",
+    "POST /api/web_search",
+    "POST /api/web_fetch",
+    served=True,
+)
+def _search_providers_and_ollama_web(c: Ctx):
+    """The providers page data, one test query through a keyless provider, and Ollama's web_search / web_fetch on the
+    server's own search and fetcher (real HTTP to the keyless sources: Wikipedia answers, example.com is fetched)."""
+    g = c.req("GET", "/v1/yunshu/search/providers")
+    expect(g.status_code == 200, f"providers {g.status_code} {g.text[:120]}")
+    ids = {p["id"] for p in g.json()["providers"]}
+    expect(
+        {"wikipedia", "wttr_in", "google_news", "brave", "searxng"} <= ids,
+        f"providers {sorted(ids)}",
+    )
+    t = c.req(
+        "POST",
+        "/v1/yunshu/search/test",
+        json={"provider": "wikipedia", "query": "Paris"},
+    )
+    expect(
+        t.status_code == 200 and t.json()["ok"] and t.json()["rows"],
+        f"test query {t.status_code} {t.text[:150]}",
+    )
+    w = c.req(
+        "POST",
+        "/api/web_search",
+        json={"query": "Paris France capital", "max_results": 3},
+    )
+    expect(w.status_code == 200, f"ollama web_search {w.status_code} {w.text[:150]}")
+    res = w.json()["results"]
+    expect(
+        res and all({"title", "url", "content"} <= set(r) for r in res),
+        f"results {res[:1]}",
+    )
+    f = c.req("POST", "/api/web_fetch", json={"url": "https://example.com"})
+    expect(f.status_code == 200, f"ollama web_fetch {f.status_code} {f.text[:150]}")
+    expect("Example Domain" in f.json()["content"], "fetched page text missing")
+
+
+@check(
     "console_admin_config",
     "PATCH /v1/yunshu/config",
     "GET /v1/yunshu/cors",

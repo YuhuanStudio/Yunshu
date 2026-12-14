@@ -15,12 +15,7 @@ import { Copy, Check, ThumbsUp, ThumbsDown } from "lucide-react";
 import { BrandMark } from "../BrandMark";
 import type { Connection } from "../api";
 import { t, tr, useLocale } from "../i18n";
-import {
-  ChatEmpty,
-  ChatSurface,
-  ChatTurn,
-  CompactComposer,
-} from "../chat/ChatSurface";
+import { ChatEmpty, ChatSurface, ChatTurn } from "../chat/ChatSurface";
 import { docHref } from "./links";
 import {
   docsRequest,
@@ -30,6 +25,7 @@ import {
   type ChatMessage,
   type Source,
 } from "./ask-api";
+import { ChatComposer, ChatHeader } from "@yuhuanowo/yunui/chat";
 import { copyText } from "../secure-context.ts";
 
 const Markdown = lazyPart(() =>
@@ -217,7 +213,7 @@ export default function AskAI({
           {t("docs.ask.retry")}
         </Button>
       )}
-      <CompactComposer
+      <ChatComposer
         value={input}
         onChange={(value) => setInput(value.slice(0, limit))}
         onSend={() => void send()}
@@ -248,28 +244,33 @@ export default function AskAI({
   const panel = variant === "panel";
   const body = (
     <>
-      <div className="shrink-0 px-4 pb-1 pr-12 pt-4 sm:px-6 sm:pt-5">
-        {panel ? (
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            <BrandMark size={18} />
-            {t("docs.ask.title")}
-          </h2>
-        ) : (
-          <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-            <BrandMark size={18} />
-            {t("docs.ask.title")}
-          </DialogTitle>
-        )}
-        {panel ? (
-          <p className="text-xs text-muted-foreground">
-            {t("docs.ask.subtitle")}
-          </p>
-        ) : (
-          <DialogDescription className="text-xs">
-            {t("docs.ask.subtitle")}
-          </DialogDescription>
-        )}
-      </div>
+      <ChatHeader
+        className="pr-12 max-sm:min-h-0"
+        left={
+          <div className="min-w-0">
+            {panel ? (
+              <h2 className="flex items-center gap-2 text-base font-semibold">
+                <BrandMark size={18} />
+                {t("docs.ask.title")}
+              </h2>
+            ) : (
+              <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+                <BrandMark size={18} />
+                {t("docs.ask.title")}
+              </DialogTitle>
+            )}
+            {panel ? (
+              <p className="text-xs text-muted-foreground">
+                {t("docs.ask.subtitle")}
+              </p>
+            ) : (
+              <DialogDescription className="text-xs">
+                {t("docs.ask.subtitle")}
+              </DialogDescription>
+            )}
+          </div>
+        }
+      />
       <ChatSurface
         liftEmpty={panel}
         jumpToLatestLabel={t("playground.jumpLatest")}

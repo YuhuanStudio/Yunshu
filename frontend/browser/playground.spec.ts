@@ -484,13 +484,13 @@ test("chat reply shows per-reply stats with TTFT and cache badge", async ({
   await playground.locator("textarea").first().fill("stats please");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   await expect(playground).toContainText("is four.");
-  const stats = playground.getByTestId("reply-stats");
+  const stats = playground.locator("[data-generation-stats]");
   await expect(stats).toContainText("20");
   await expect(stats).toContainText("tok/s");
   await expect(stats).toContainText(/首字 \d/);
   await expect(stats).not.toContainText("前綴命中");
   await stats.hover();
-  const detail = page.getByTestId("reply-stats-detail");
+  const detail = page.getByRole("tooltip");
   await expect(detail).toContainText("前綴命中");
   await expect(detail).toContainText("512 / 1,024");
   await verifyClean();
@@ -507,8 +507,8 @@ test("a request page opens the Playground on the model that served it", async ({
     location.hash = "#/playground?action=use&model=Qwen3.5-9B";
   });
   await expect(
-    playground.getByRole("button", { name: /Qwen3\.5-9B/ }).first(),
-  ).toBeVisible();
+    playground.getByRole("button", { name: "測試模型", exact: true }),
+  ).toContainText("Qwen3.5-9B");
   // the intent is consumed: a reload or Back does not repeat it
   await expect
     .poll(() => page.evaluate(() => location.hash))
@@ -532,7 +532,7 @@ test("reply stats sit on the model-name line; copy/regenerate appear on hover or
   const turn = playground
     .locator('[data-yunui="chat-message"][data-role="assistant"]')
     .last();
-  const stats = turn.getByTestId("reply-stats");
+  const stats = turn.locator("[data-generation-stats]");
   const name = turn.getByText("Qwen3.8-27B", { exact: true }).first();
   const [nb, sb] = await Promise.all([name.boundingBox(), stats.boundingBox()]);
   expect(nb && sb).toBeTruthy();
@@ -640,11 +640,9 @@ test("compare mode runs sequentially and reports identical greedy output", async
   await expect(playground.getByTestId("compare-col-b")).toContainText("tok/s");
   await playground
     .getByTestId("compare-col-b")
-    .getByTestId("reply-stats")
+    .locator("[data-generation-stats]")
     .hover();
-  await expect(page.getByTestId("reply-stats-detail")).toContainText(
-    "512 / 1,024",
-  );
+  await expect(page.getByRole("tooltip")).toContainText("512 / 1,024");
   const cmp = await page.evaluate(
     () =>
       (
@@ -935,7 +933,7 @@ for (const [dialect, label, path, text] of [
     await page.getByRole("button", { name: "傳送測試", exact: true }).click();
     await expect(playground).toContainText(text);
     await expect(playground).toContainText("thinking it over");
-    const stats = playground.getByTestId("reply-stats");
+    const stats = playground.locator("[data-generation-stats]");
     await expect(stats).toContainText("tok/s");
     await expect(stats).toContainText("輸入 1,024");
     await expect(stats).toContainText("首字 80 ms");
@@ -1013,7 +1011,7 @@ test("view code reproduces the current request in curl, Python and JavaScript", 
   await verifyClean();
 });
 
-test("model picker lists models with a vision filter and selects by id", async ({
+test("the composer model menu lists chat models under loaded and available, one row each", async ({
   page,
 }) => {
   const api = createApiFixture();
@@ -1024,12 +1022,14 @@ test("model picker lists models with a vision filter and selects by id", async (
     "picker",
   );
   const playground = await openPlayground(page, api);
+  // chat mode has no model picker in the header or the side panel: the composer's own menu is the one place
+  await expect(playground.getByTestId("playground-pickers")).toHaveCount(0);
   await playground
-    .getByRole("group", { name: "測試模型" })
-    .getByRole("button")
-    .first()
+    .getByRole("button", { name: "測試模型", exact: true })
     .click();
-  await expect(page.getByText("Qwen3.5-9B").first()).toBeVisible();
+  const menu = page.getByRole("listbox", { name: "測試模型" });
+  await expect(menu.getByText("Qwen3.5-9B").first()).toBeVisible();
+  await expect(menu.getByRole("group", { name: "已載入" })).toBeVisible();
   await page.keyboard.press("Escape");
   await verifyClean();
 });
@@ -1364,6 +1364,7 @@ test("a long model list in a short window is capped to the room below the trigge
     });
   await api.attach(page);
   await openPlayground(page, api);
+  await page.getByRole("tab", { name: "比較", exact: true }).click();
   const trigger = page
     .getByRole("group", { name: "測試模型", exact: true })
     .last()
@@ -1401,6 +1402,7 @@ test("scrolling the side panel until the trigger is out of view hides the open p
   const api = createApiFixture();
   await api.attach(page);
   await openPlayground(page, api);
+  await page.getByRole("tab", { name: "比較", exact: true }).click();
   const trigger = page
     .getByRole("group", { name: "測試模型", exact: true })
     .last()
@@ -1459,6 +1461,7 @@ test("Tab leaves a ModelSelect panel for the control after the trigger, not the 
   const api = createApiFixture();
   await api.attach(page);
   await openPlayground(page, api);
+  await page.getByRole("tab", { name: "比較", exact: true }).click();
   const trigger = page
     .getByRole("group", { name: "測試模型", exact: true })
     .last()
@@ -1575,3 +1578,593 @@ for (const width of [1100, 1024, 820])
       }
     }
   });
+
+// Web search switch: each dialect sends its own server tool, the reply shows the search and the pages it cites.
+const searchSse = (events: Array<[string, unknown]>) =>
+  events
+    .map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
+    .join("");
+
+/** The composer's tools menu (YunUI ChatComposer sources): open it and switch the named tools on. */
+async function chooseTools(page: Page, names: string[]) {
+  // choosing an item closes the menu: open it again for each tool
+  for (const name of names) {
+    await page.getByRole("button", { name: "工具", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .or(page.getByRole("listbox"))
+      .or(page.getByRole("menu"))
+      .getByText(name, { exact: true })
+      .first()
+      .click();
+  }
+}
+
+async function openWebSearchPanel(page: Page) {
+  await chooseTools(page, ["網路搜尋"]);
+  await shotIf(
+    page,
+    `web-switch-${page.viewportSize()?.width ?? 0}-${process.env.S48_THEME ?? "default"}`,
+  );
+}
+
+async function shotIf(page: Page, name: string) {
+  const dir = process.env.S48_SHOTS;
+  if (!dir) return;
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: `${dir}/${name}.png` });
+}
+
+for (const [dialect, label, path] of [
+  ["chat", "Chat Completions", "/v1/chat/completions"],
+  ["responses", "Responses", "/v1/responses"],
+  ["messages", "Anthropic Messages", "/v1/messages"],
+] as const) {
+  test(`web search switch on ${dialect}: sends the dialect's search tool, shows the search and the cited page`, async ({
+    page,
+  }) => {
+    if (process.env.S48_WIDTH)
+      await page.setViewportSize({
+        width: Number(process.env.S48_WIDTH),
+        height: 900,
+      });
+    if (process.env.S48_THEME)
+      await page.addInitScript(
+        (t) => localStorage.setItem("yunshu.console.theme", t),
+        process.env.S48_THEME,
+      );
+    const api = createApiFixture();
+    await api.attach(page);
+    const verifyClean = await installDiagnostics(
+      page,
+      api.expectedResponses,
+      `web-${dialect}`,
+    );
+    const playground = await openPlayground(page, api);
+    const captured: Captured[] = [];
+    const frames =
+      dialect === "responses"
+        ? searchSse([
+            [
+              "response.output_item.added",
+              {
+                type: "response.output_item.added",
+                item: {
+                  type: "web_search_call",
+                  status: "in_progress",
+                  action: { type: "search", query: "台北天氣" },
+                },
+              },
+            ],
+            [
+              "response.output_item.done",
+              {
+                type: "response.output_item.done",
+                item: {
+                  type: "web_search_call",
+                  status: "completed",
+                  action: { type: "search", query: "台北天氣" },
+                },
+              },
+            ],
+            [
+              "response.output_text.delta",
+              {
+                type: "response.output_text.delta",
+                delta: "今天台北多雲 [1]。",
+              },
+            ],
+            [
+              "response.output_text.annotation.added",
+              {
+                type: "response.output_text.annotation.added",
+                annotation: {
+                  type: "url_citation",
+                  url: "https://www.cwa.gov.tw/V8/C/W/Town/Town.html",
+                  title: "中央氣象署 台北市",
+                },
+              },
+            ],
+            [
+              "response.completed",
+              { type: "response.completed", response: { output: [] } },
+            ],
+          ])
+        : dialect === "messages"
+          ? searchSse([
+              [
+                "content_block_start",
+                {
+                  type: "content_block_start",
+                  index: 0,
+                  content_block: {
+                    type: "server_tool_use",
+                    id: "s1",
+                    name: "web_search",
+                    input: {},
+                  },
+                },
+              ],
+              [
+                "content_block_delta",
+                {
+                  type: "content_block_delta",
+                  index: 0,
+                  delta: {
+                    type: "input_json_delta",
+                    partial_json: '{"query": "台北天氣"}',
+                  },
+                },
+              ],
+              ["content_block_stop", { type: "content_block_stop", index: 0 }],
+              [
+                "content_block_start",
+                {
+                  type: "content_block_start",
+                  index: 1,
+                  content_block: {
+                    type: "web_search_tool_result",
+                    tool_use_id: "s1",
+                    content: [],
+                  },
+                },
+              ],
+              [
+                "content_block_delta",
+                {
+                  type: "content_block_delta",
+                  index: 2,
+                  delta: { type: "text_delta", text: "今天台北多雲 [1]。" },
+                },
+              ],
+              [
+                "content_block_delta",
+                {
+                  type: "content_block_delta",
+                  index: 2,
+                  delta: {
+                    type: "citations_delta",
+                    citation: {
+                      type: "web_search_result_location",
+                      url: "https://www.cwa.gov.tw/V8/C/W/Town/Town.html",
+                      title: "中央氣象署 台北市",
+                    },
+                  },
+                },
+              ],
+              [
+                "message_delta",
+                {
+                  type: "message_delta",
+                  delta: { stop_reason: "end_turn" },
+                  usage: { output_tokens: 8 },
+                },
+              ],
+              ["message_stop", { type: "message_stop" }],
+            ])
+          : "";
+    if (dialect === "chat") {
+      await page.evaluate(() => {
+        const native = window.fetch.bind(window);
+        const enc = new TextEncoder();
+        const ev = (d: unknown) => enc.encode(`data: ${JSON.stringify(d)}\n\n`);
+        const w = window as unknown as { __ws: unknown[] };
+        w.__ws = [];
+        window.fetch = async (input, init = {}) => {
+          const url = new URL(
+            typeof input === "string"
+              ? input
+              : input instanceof URL
+                ? input.toString()
+                : input.url,
+            location.href,
+          );
+          if (!url.pathname.endsWith("/v1/chat/completions"))
+            return native(input, init);
+          w.__ws.push(JSON.parse(String(init.body ?? "{}")));
+          const choice = (delta: object, finish: string | null = null) => ({
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          });
+          return new Response(
+            new ReadableStream({
+              start(c) {
+                c.enqueue(
+                  ev({
+                    ...choice({ role: "assistant" }),
+                    x_yunshu: {
+                      web_search: { status: "searching", query: "台北天氣" },
+                    },
+                  }),
+                );
+                c.enqueue(
+                  ev({
+                    ...choice({}),
+                    x_yunshu: {
+                      web_search: { status: "completed", query: "台北天氣" },
+                    },
+                  }),
+                );
+                c.enqueue(ev(choice({ content: "今天台北多雲 [1]。" })));
+                c.enqueue(
+                  ev(
+                    choice({
+                      annotations: [
+                        {
+                          type: "url_citation",
+                          url_citation: {
+                            url: "https://www.cwa.gov.tw/V8/C/W/Town/Town.html",
+                            title: "中央氣象署 台北市",
+                            start_index: 7,
+                            end_index: 10,
+                          },
+                        },
+                      ],
+                    }),
+                  ),
+                );
+                c.enqueue(ev(choice({}, "stop")));
+                c.enqueue(enc.encode("data: [DONE]\n\n"));
+                c.close();
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "text/event-stream" } },
+          );
+        };
+      });
+    } else {
+      await page.route(`**${path}`, async (route) => {
+        const request = route.request();
+        captured.push({
+          url: request.url(),
+          headers: request.headers(),
+          body: JSON.parse(request.postData() ?? "{}"),
+        });
+        await route.fulfill({
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+          body: frames,
+        });
+      });
+    }
+    if (dialect !== "chat") await pickDialect(page, playground, label);
+    await openWebSearchPanel(page);
+    await playground.locator("textarea").first().fill("查詢今日台北天氣");
+    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await expect(playground).toContainText("今天台北多雲");
+    await expect(playground).toContainText("已搜尋「台北天氣」");
+    const sources = playground.getByTestId("web-sources");
+    await expect(sources).toContainText("中央氣象署 台北市");
+    await expect(sources).toContainText("cwa.gov.tw");
+    if (dialect === "chat") {
+      const bodies = await page.evaluate(
+        () =>
+          (window as unknown as { __ws: Array<Record<string, unknown>> }).__ws,
+      );
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0].web_search_options).toEqual({});
+      expect(bodies[0].webSearch).toBeUndefined();
+    } else {
+      expect(captured).toHaveLength(1);
+      expect(captured[0].body.tools).toEqual(
+        dialect === "responses"
+          ? [{ type: "web_search" }]
+          : [{ type: "web_search_20250305", name: "web_search" }],
+      );
+    }
+    const widthTag = page.viewportSize()?.width ?? 0;
+    await shotIf(
+      page,
+      `web-search-${dialect}-${widthTag}-${process.env.S48_THEME ?? "default"}`,
+    );
+    await verifyClean();
+  });
+}
+
+test("a PDF attached in the composer travels as a file part and shows as a chip on the prompt", async ({
+  page,
+}) => {
+  if (process.env.S48_WIDTH)
+    await page.setViewportSize({
+      width: Number(process.env.S48_WIDTH),
+      height: 900,
+    });
+  if (process.env.S48_THEME)
+    await page.addInitScript(
+      (t) => localStorage.setItem("yunshu.console.theme", t),
+      process.env.S48_THEME,
+    );
+  const api = createApiFixture();
+  await api.attach(page);
+  const verifyClean = await installDiagnostics(
+    page,
+    api.expectedResponses,
+    "doc-attach",
+  );
+  const playground = await openPlayground(page, api);
+  await page.evaluate(() => {
+    const native = window.fetch.bind(window);
+    const enc = new TextEncoder();
+    const w = window as unknown as { __docs: unknown[] };
+    w.__docs = [];
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url,
+        location.href,
+      );
+      if (!url.pathname.endsWith("/v1/chat/completions"))
+        return native(input, init);
+      w.__docs.push(JSON.parse(String(init.body ?? "{}")));
+      const ev = (d: unknown) => enc.encode(`data: ${JSON.stringify(d)}\n\n`);
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(
+              ev({ choices: [{ index: 0, delta: { content: "文件說明。" } }] }),
+            );
+            c.enqueue(
+              ev({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }),
+            );
+            c.enqueue(enc.encode("data: [DONE]\n\n"));
+            c.close();
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+  });
+  await page.getByRole("button", { name: "加入文件" }).click();
+  await page
+    .locator('input[type="file"]')
+    .last()
+    .setInputFiles({
+      name: "report.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4 fake"),
+    });
+  await expect(playground.getByTestId("doc-pending")).toContainText(
+    "report.pdf",
+  );
+  await playground.locator("textarea").first().fill("摘要這份文件");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground.getByTestId("doc-chip")).toContainText("report.pdf");
+  await expect(playground).toContainText("文件說明。");
+  const bodies = await page.evaluate(
+    () => (window as unknown as { __docs: Array<Record<string, any>> }).__docs,
+  );
+  expect(bodies).toHaveLength(1);
+  const parts = bodies[0].messages[0].content;
+  expect(parts[0]).toEqual({ type: "text", text: "摘要這份文件" });
+  expect(parts[1].type).toBe("file");
+  expect(parts[1].file.filename).toBe("report.pdf");
+  expect(
+    parts[1].file.file_data.startsWith("data:application/pdf;base64,"),
+  ).toBe(true);
+  await shotIf(
+    page,
+    `doc-attach-${page.viewportSize()?.width ?? 0}-${process.env.S48_THEME ?? "default"}`,
+  );
+  await verifyClean();
+});
+
+test("web fetch and code interpreter switches: Messages sends all three tools, Chat disables the two", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  // Chat Completions: neither is available
+  await page.getByRole("button", { name: "工具", exact: true }).click();
+  await expect(
+    page.getByText("網頁擷取", { exact: true }).first(),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await pickDialect(page, playground, "Anthropic Messages");
+  const captured: Captured[] = [];
+  await page.route("**/v1/messages", async (route) => {
+    const request = route.request();
+    captured.push({
+      url: request.url(),
+      headers: request.headers(),
+      body: JSON.parse(request.postData() ?? "{}"),
+    });
+    await route.fulfill({
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+      body: searchSse([
+        [
+          "content_block_start",
+          {
+            type: "content_block_start",
+            index: 0,
+            content_block: {
+              type: "server_tool_use",
+              id: "f1",
+              name: "web_fetch",
+              input: {},
+            },
+          },
+        ],
+        [
+          "content_block_delta",
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: {
+              type: "input_json_delta",
+              partial_json: '{"url": "https://example.com/doc"}',
+            },
+          },
+        ],
+        ["content_block_stop", { type: "content_block_stop", index: 0 }],
+        [
+          "content_block_start",
+          {
+            type: "content_block_start",
+            index: 1,
+            content_block: {
+              type: "web_fetch_tool_result",
+              tool_use_id: "f1",
+              content: {},
+            },
+          },
+        ],
+        [
+          "content_block_delta",
+          {
+            type: "content_block_delta",
+            index: 2,
+            delta: { type: "text_delta", text: "已讀取頁面。" },
+          },
+        ],
+        [
+          "message_delta",
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn" },
+            usage: { output_tokens: 4 },
+          },
+        ],
+        ["message_stop", { type: "message_stop" }],
+      ]),
+    });
+  });
+  await chooseTools(page, ["網路搜尋", "網頁擷取", "程式碼直譯器"]);
+  await shotIf(
+    page,
+    `tool-switches-${page.viewportSize()?.width ?? 0}-${process.env.S48_THEME ?? "default"}`,
+  );
+  await playground
+    .locator("textarea")
+    .first()
+    .fill("讀取 https://example.com/doc");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground).toContainText("已讀取頁面。");
+  await expect(playground).toContainText("https://example.com/doc");
+  expect(captured[0].body.tools).toEqual([
+    { type: "web_search_20250305", name: "web_search" },
+    { type: "web_fetch_20250910", name: "web_fetch" },
+    { type: "code_execution_20250522", name: "code_execution" },
+  ]);
+});
+
+test("picking tools leaves the prompt as the user typed it: chips are the state, the request carries only the words", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  await page.evaluate(() => {
+    const native = window.fetch.bind(window);
+    const enc = new TextEncoder();
+    const w = window as unknown as { __mention: unknown[] };
+    w.__mention = [];
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url,
+        location.href,
+      );
+      if (!url.pathname.endsWith("/v1/chat/completions"))
+        return native(input, init);
+      w.__mention.push(JSON.parse(String(init.body ?? "{}")));
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(
+              enc.encode(
+                `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "好" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
+              ),
+            );
+            c.close();
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+  });
+  const box = playground.locator("textarea").first();
+  await box.fill("查詢今日台北天氣");
+  await chooseTools(page, ["網路搜尋"]);
+  await expect(box).toHaveValue("查詢今日台北天氣");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground).toContainText("好");
+  const bodies = await page.evaluate(
+    () =>
+      (window as unknown as { __mention: Array<Record<string, any>> })
+        .__mention,
+  );
+  expect(bodies[0].messages.at(-1).content).toBe("查詢今日台北天氣");
+  expect(bodies[0].web_search_options).toEqual({});
+});
+
+// Design-review shots (off unless S48_SHOTS=<dir>): the composer's model menu open, and the compare mode.
+test("shots: the model menu and compare mode", async ({ page }) => {
+  test.skip(!process.env.S48_SHOTS, "set S48_SHOTS=<dir> to take the shots");
+  const width = Number(process.env.S48_WIDTH ?? 1440);
+  await page.setViewportSize({ width, height: 900 });
+  if (process.env.S48_THEME)
+    await page.addInitScript(
+      (t) => localStorage.setItem("yunshu.console.theme", t),
+      process.env.S48_THEME,
+    );
+  const api = createApiFixture();
+  for (const [id, gb] of [
+    ["Qwen3.5-35B-A3B", 19.4],
+    ["Gemma-4-12B", 7.2],
+  ] as const)
+    api.models.push({
+      id,
+      kind: "llm",
+      loaded: false,
+      loading: false,
+      pinned: false,
+      size_gb: gb,
+      idle_s: null,
+      keep_alive_s: null,
+      expires_in_s: null,
+    });
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  const tag = `${width}-${process.env.S48_THEME ?? "default"}`;
+  await playground
+    .getByRole("button", { name: "測試模型", exact: true })
+    .click();
+  await page.getByRole("listbox", { name: "測試模型" }).waitFor();
+  // the model icons are a lazy chunk: wait until the menu shows real icons, not the placeholder
+  await page.waitForTimeout(800);
+  await shotIf(page, `ui-model-menu-${tag}`);
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  await playground.locator("textarea").first().fill("比較這兩個模型");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground.getByTestId("compare-col-b")).toContainText("tok/s");
+  await shotIf(page, `ui-compare-${tag}`);
+});

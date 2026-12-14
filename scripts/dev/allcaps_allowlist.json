@@ -749,5 +749,10 @@
   "yunshu_engine/h3/vae_weights.py:VIDEO_META_KEY": "format identifier: safetensors metadata key of the converted H3 video VAE (SPEC-41); an identifier, not a tunable",
   "yunshu_engine/h3/vae_weights.py:AUDIO_META_KEY": "format identifier: safetensors metadata key of the converted H3 audio VAE (SPEC-41); an identifier, not a tunable",
   "yunshu_gateway/routers/videos.py:DEFAULT_SIZE": "API default: the video size when a /v1/videos request gives none (SPEC-41); the request overrides it",
-  "yunshu_gateway/routers/videos.py:KEEP_FINISHED": "retention bound of the in-memory video store (SPEC-41): finished videos kept before the oldest go; a safety cap, not a performance tunable"
+  "yunshu_gateway/routers/videos.py:KEEP_FINISHED": "retention bound of the in-memory video store (SPEC-41): finished videos kept before the oldest go; a safety cap, not a performance tunable",
+  "yunshu_gateway/file_ingest.py:MAX_PAGE_IMAGES": "pages rendered as images for a vision model (cost bound of one prompt; the text layer covers the rest)",
+  "yunshu_gateway/server_tools/filesearch.py:MAX_FILES": "files one file_search call reads when none are named (latency bound)",
+  "yunshu_gateway/server_tools/filesearch.py:FILE_URL": "the url scheme of a file_search result (protocol constant, not a tunable)",
+  "yunshu_gateway/server_tools/runtime.py:FILE_SEARCH_DESC": "tool description text the model reads (wording, not a tunable)",
+  "yunshu_gateway/server_tools/runtime.py:IMAGE_GEN_DESC": "tool description text the model reads (wording, not a tunable)"
 }

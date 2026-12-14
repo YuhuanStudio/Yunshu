@@ -14,6 +14,7 @@ export interface CompletionMessage {
     | readonly (
         | { type: "text"; text: string }
         | { type: "image_url"; image_url: { url: string } }
+        | { type: "file"; file: { filename: string; file_data: string } }
       )[];
 }
 
@@ -29,6 +30,50 @@ export interface CompletionBody {
   logprobs?: boolean;
   top_logprobs?: number;
   stream_options?: { include_usage: boolean };
+  /** Let the server search the web before it answers: each dialect gets its own web search switch. */
+  webSearch?: boolean;
+  /** Messages only: the server fetches pages the model asks for (`web_fetch_20250910`). */
+  webFetch?: boolean;
+  /** Responses and Messages: the server runs the model's code in a sandbox. */
+  codeInterpreter?: boolean;
+}
+
+/** A page the reply cites. */
+export interface WebSource {
+  url: string;
+  title: string;
+  /** Where the citation sits in the reply text (`[n]` marker), when the API says so. */
+  start?: number;
+  end?: number;
+}
+
+/** Progress of one server-side web search (the query is known once the model has written it). */
+export interface SearchProgress {
+  status: "searching" | "completed" | "failed";
+  /** Results the tool returned, when the API says how many. */
+  count?: number;
+  /** Client clock (ms) when this event arrived, and when the call started / ended. */
+  at?: number;
+  startedAt?: number;
+  endedAt?: number;
+  /** What the tool works on: the search query, or the address being fetched. */
+  query?: string;
+  /** Which server tool: a web search (default), a page fetch or code execution. */
+  kind?: "search" | "fetch" | "code";
+}
+
+/** The server tool a Messages `server_tool_use` / result block belongs to. */
+function toolKind(name: unknown): SearchProgress["kind"] | undefined {
+  if (name === "web_search" || name === "web_search_tool_result")
+    return "search";
+  if (name === "web_fetch" || name === "web_fetch_tool_result") return "fetch";
+  if (
+    typeof name === "string" &&
+    (name.includes("code_execution") ||
+      name.endsWith("code_execution_tool_result"))
+  )
+    return "code";
+  return undefined;
 }
 
 export interface CompletionUsage {
@@ -58,6 +103,9 @@ export interface CompletionDelta {
   reasoning?: string;
   finishReason?: string;
   usage?: CompletionUsage;
+  search?: SearchProgress;
+  /** Pages cited by the reply (added as the server reports them). */
+  sources?: WebSource[];
 }
 
 const finiteNumber = (value: unknown): number | undefined =>
@@ -191,12 +239,44 @@ export function chatCompletionsUrl(baseUrl: string): string {
 
 const IMAGE_DATA_URL = /^data:([^;,]+);base64,(.*)$/s;
 
+/** A Messages `document` block for a file part: a PDF travels as base64, a text file as its text. */
+export function documentBlock(file: {
+  filename: string;
+  file_data: string;
+}): Record<string, unknown> {
+  const match = IMAGE_DATA_URL.exec(file.file_data);
+  const media = match?.[1] ?? "application/pdf";
+  const data = match?.[2] ?? "";
+  if (media === "application/pdf")
+    return {
+      type: "document",
+      title: file.filename,
+      source: { type: "base64", media_type: media, data },
+    };
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  return {
+    type: "document",
+    title: file.filename,
+    source: {
+      type: "text",
+      media_type: "text/plain",
+      data: new TextDecoder().decode(bytes),
+    },
+  };
+}
+
 /** The JSON body one dialect expects for a chat-shaped request. */
 export function buildPayload(
   dialect: Dialect,
   body: CompletionBody,
 ): Record<string, unknown> {
-  if (dialect === "chat") return { ...body, stream: true };
+  const { webSearch, webFetch, codeInterpreter, ...plain } = body;
+  if (dialect === "chat")
+    return {
+      ...plain,
+      stream: true,
+      ...(webSearch ? { web_search_options: {} } : {}),
+    };
   const system = body.messages
     .filter((m) => m.role === "system")
     .map((m) => (typeof m.content === "string" ? m.content : ""))
@@ -219,7 +299,13 @@ export function buildPayload(
                         m.role === "assistant" ? "output_text" : "input_text",
                       text: part.text,
                     }
-                  : { type: "input_image", image_url: part.image_url.url },
+                  : part.type === "file"
+                    ? {
+                        type: "input_file",
+                        filename: part.file.filename,
+                        file_data: part.file.file_data,
+                      }
+                    : { type: "input_image", image_url: part.image_url.url },
               ),
       })),
       temperature: body.temperature,
@@ -230,6 +316,16 @@ export function buildPayload(
         : {}),
       ...(body.response_format
         ? { text: { format: { type: "json_object" } } }
+        : {}),
+      ...(webSearch || codeInterpreter
+        ? {
+            tools: [
+              ...(webSearch ? [{ type: "web_search" }] : []),
+              ...(codeInterpreter
+                ? [{ type: "code_interpreter", container: { type: "auto" } }]
+                : []),
+            ],
+          }
         : {}),
     };
   }
@@ -244,6 +340,7 @@ export function buildPayload(
           : m.content.map((part) => {
               if (part.type === "text")
                 return { type: "text", text: part.text };
+              if (part.type === "file") return documentBlock(part.file);
               const match = IMAGE_DATA_URL.exec(part.image_url.url);
               return match
                 ? {
@@ -263,6 +360,21 @@ export function buildPayload(
     max_tokens: body.max_tokens,
     temperature: body.temperature,
     stream: true,
+    ...(webSearch || webFetch || codeInterpreter
+      ? {
+          tools: [
+            ...(webSearch
+              ? [{ type: "web_search_20250305", name: "web_search" }]
+              : []),
+            ...(webFetch
+              ? [{ type: "web_fetch_20250910", name: "web_fetch" }]
+              : []),
+            ...(codeInterpreter
+              ? [{ type: "code_execution_20250522", name: "code_execution" }]
+              : []),
+          ],
+        }
+      : {}),
     // Messages has no JSON mode: response_format is not sent.
     ...(body.enable_thinking === undefined
       ? {}
@@ -288,6 +400,44 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** A `url_citation` / `web_search_result_location` entry as a source (nothing without a link). */
+export function citationSource(value: unknown): WebSource | undefined {
+  const c = obj(value);
+  const inner = obj(c?.url_citation) ?? c;
+  const url = inner?.url;
+  if (typeof url !== "string" || !url) return undefined;
+  const title = inner?.title;
+  const start = finiteNumber(inner?.start_index),
+    end = finiteNumber(inner?.end_index);
+  return {
+    url,
+    title: typeof title === "string" && title ? title : url,
+    ...(start !== undefined && end !== undefined ? { start, end } : {}),
+  };
+}
+
+/** The web search progress a chat chunk carries (`x_yunshu.web_search`) and the sources of its `annotations`. */
+export function chatSearchDelta(
+  record: Record<string, unknown>,
+  delta: Record<string, unknown> | undefined,
+): CompletionDelta | undefined {
+  const out: CompletionDelta = {};
+  const ws = obj(obj(record.x_yunshu)?.web_search);
+  if (ws && (ws.status === "searching" || ws.status === "completed"))
+    out.search = {
+      status: ws.status,
+      ...(typeof ws.query === "string" && ws.query ? { query: ws.query } : {}),
+    };
+  if (Array.isArray(delta?.annotations)) {
+    const sources = delta.annotations.flatMap((a) => {
+      const s = citationSource(a);
+      return s ? [s] : [];
+    });
+    if (sources.length) out.sources = sources;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /**
  * Read one Responses API event. Returns true on the terminal event.
  * Usage (and x_yunshu, which the engine nests inside usage) arrives with it.
@@ -306,6 +456,40 @@ function handleResponsesEvent(
   if (type === "response.output_text.delta" && typeof record.delta === "string")
     onDelta({ content: record.delta });
   else if (
+    type === "response.output_item.added" ||
+    type === "response.output_item.done"
+  ) {
+    const item = obj(record.item);
+    if (item?.type === "code_interpreter_call")
+      onDelta({
+        search: {
+          status:
+            item.status === "completed"
+              ? "completed"
+              : item.status === "failed"
+                ? "failed"
+                : "searching",
+          kind: "code",
+        },
+      });
+    if (item?.type === "web_search_call") {
+      const query = obj(item.action)?.query;
+      onDelta({
+        search: {
+          status:
+            item.status === "completed"
+              ? "completed"
+              : item.status === "failed"
+                ? "failed"
+                : "searching",
+          ...(typeof query === "string" && query ? { query } : {}),
+        },
+      });
+    }
+  } else if (type === "response.output_text.annotation.added") {
+    const source = citationSource(record.annotation);
+    if (source) onDelta({ sources: [source] });
+  } else if (
     (type === "response.reasoning_summary_text.delta" ||
       type === "response.reasoning_text.delta") &&
     typeof record.delta === "string"
@@ -341,11 +525,22 @@ function handleResponsesEvent(
   return true;
 }
 
+/** What the Messages reader carries between events: usage from `message_start`, the web search input being streamed. */
+export interface MessagesState {
+  input: number;
+  cached: number;
+  /** Partial JSON of a `web_search` server tool call, by content block index. */
+  searches?: Map<
+    number,
+    { raw: string; kind: NonNullable<SearchProgress["kind"]> }
+  >;
+}
+
 /** Read one Anthropic Messages stream event. Returns true on `message_stop`. */
 function handleMessagesEvent(
   type: string,
   record: Record<string, unknown>,
-  state: { input: number; cached: number },
+  state: MessagesState,
   onDelta: (delta: CompletionDelta) => void,
 ): boolean {
   if (type === "error")
@@ -363,9 +558,64 @@ function handleMessagesEvent(
     state.cached = cached;
     return false;
   }
+  if (type === "content_block_start") {
+    const block = obj(record.content_block);
+    const kind = toolKind(
+      block?.type === "server_tool_use" ? block.name : block?.type,
+    );
+    if (block?.type === "server_tool_use" && kind) {
+      (state.searches ??= new Map()).set(num(record.index) ?? -1, {
+        raw: "",
+        kind,
+      });
+      onDelta({ search: { status: "searching", kind } });
+    } else if (
+      typeof block?.type === "string" &&
+      block.type.endsWith("_tool_result") &&
+      kind
+    ) {
+      const content = block.content;
+      const failed = String(obj(content)?.type ?? "").endsWith("_error");
+      onDelta({
+        search: {
+          status: failed ? "failed" : "completed",
+          kind,
+          ...(Array.isArray(content) ? { count: content.length } : {}),
+        },
+      });
+    }
+    return false;
+  }
+  if (type === "content_block_stop") {
+    const index = num(record.index) ?? -1;
+    const pending = state.searches?.get(index);
+    if (pending !== undefined) {
+      state.searches?.delete(index);
+      let query: unknown;
+      try {
+        const input = obj(JSON.parse(pending.raw));
+        query = input?.query ?? input?.url;
+      } catch {
+        query = undefined;
+      }
+      if (typeof query === "string" && query)
+        onDelta({ search: { status: "searching", query, kind: pending.kind } });
+    }
+    return false;
+  }
   if (type === "content_block_delta") {
     const delta = obj(record.delta);
-    if (delta?.type === "text_delta" && typeof delta.text === "string")
+    const index = num(record.index) ?? -1;
+    if (
+      delta?.type === "input_json_delta" &&
+      typeof delta.partial_json === "string" &&
+      state.searches?.has(index)
+    )
+      state.searches.get(index)!.raw += delta.partial_json;
+    else if (delta?.type === "citations_delta") {
+      const source = citationSource(delta.citation);
+      if (source) onDelta({ sources: [source] });
+    } else if (delta?.type === "text_delta" && typeof delta.text === "string")
       onDelta({ content: delta.text });
     else if (
       delta?.type === "thinking_delta" &&
@@ -509,7 +759,7 @@ export async function streamCompletion(
   let dataLines: string[] = [];
   let eventType = "";
   let receivedDone = false;
-  const messagesState = { input: 0, cached: 0 };
+  const messagesState: MessagesState = { input: 0, cached: 0 };
 
   const dispatchEvent = () => {
     const data = dataLines.join("\n");
@@ -591,8 +841,14 @@ export async function streamCompletion(
     const tokens = parseLogprobs(choice.logprobs);
     if (tokens.length) onDelta({ tokens });
     const delta = choice.delta;
-    if (!delta || typeof delta !== "object") return;
+    if (!delta || typeof delta !== "object") {
+      const web = chatSearchDelta(record, undefined);
+      if (web) onDelta(web);
+      return;
+    }
     const deltaRecord = delta as Record<string, unknown>;
+    const web = chatSearchDelta(record, deltaRecord);
+    if (web) onDelta(web);
     const content =
       typeof deltaRecord.content === "string" ? deltaRecord.content : undefined;
     const reasoningValue =

@@ -320,7 +320,7 @@ becomes a compact pill. Checked in WebKit at 402 px wide.
 
 Everything the console shows comes from the engine's own routes: `GET /v1/yunshu/status` (every few seconds),
 `/v1/yunshu/requests/recent` and `/history`, `/v1/yunshu/host`, `/v1/yunshu/memory`, `/v1/yunshu/cache`,
-`/v1/yunshu/logs`, `/v1/yunshu/qa/*` (verification results), `/v1/yunshu/keys`, `/v1/yunshu/config`, `/v1/yunshu/cors`, `/v1/yunshu/service`, the model
+`/v1/yunshu/logs`, `/v1/yunshu/qa/*` (verification results), `/v1/yunshu/keys`, `/v1/yunshu/config`, `/v1/yunshu/cors`, `/v1/yunshu/search/*` (search providers), `/v1/yunshu/service`, the model
 load, unload, warmup and download routes, and the authenticated `/debug/*` diagnostics. See the
 [API surface](guides/API_SURFACE.md#single-operator-console-backend). Missing data is shown as unavailable,
 never as zero.

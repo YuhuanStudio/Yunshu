@@ -12,6 +12,8 @@ const sizes = {
   laptop: { width: 1440, height: 750 },
   full: { width: 1920, height: 1080 },
   phone: { width: 402, height: 874 },
+  tablet: { width: 1024, height: 768 },
+  narrow: { width: 390, height: 844 },
 } as const;
 
 for (const [name, viewport] of Object.entries(sizes)) {
@@ -105,8 +107,7 @@ for (const [name, viewport] of Object.entries(sizes)) {
       await page.getByTestId("docs").waitFor();
       await page.waitForTimeout(800);
       await shot(page, "docs-home");
-      await page.getByTestId("docs-ask-open")
-        .click();
+      await page.getByTestId("docs-ask-open").click();
       await page.waitForTimeout(500);
       await shot(page, "ask-empty");
       const input = page.getByTestId("docs-ask").locator("textarea");

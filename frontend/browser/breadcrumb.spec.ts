@@ -9,7 +9,7 @@ const SETTINGS: [string, string][] = [
   ["models", "模型保留"],
   ["config", "有效設定"],
   ["service", "服務"],
-  ["network", "網路與 CORS"],
+  ["network", "網路"],
   ["shortcuts", "鍵盤快速鍵"],
 ];
 const UNDER: [string, string, string][] = [

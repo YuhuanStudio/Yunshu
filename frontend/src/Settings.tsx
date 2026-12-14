@@ -18,6 +18,7 @@ import { StableHeight } from "./StableHeight";
 import { ConfigView } from "./ConfigView";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./route";
 import { CorsSection, NetworkSection, ServiceSection } from "./Service";
+import { SearchProviders } from "./SearchProviders";
 import {
   forgetRememberedToken,
   isTokenRemembered,
@@ -230,6 +231,7 @@ export function Settings({
             <div id="settings-network" className="scroll-mt-4 space-y-6">
               <NetworkSection connection={connection} />
               <CorsSection connection={connection} />
+              <SearchProviders connection={connection} />
             </div>
           )}
           {section === "shortcuts" && tablet ? (

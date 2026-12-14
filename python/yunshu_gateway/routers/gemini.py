@@ -88,6 +88,11 @@ async def post_model_action(target: str, request: Request):
                 return _error(ErrorInfo(499, "Client disconnected"))
             return out
         stream = action == "streamGenerateContent"
+        from .. import gemini_tools
+
+        kinds = gemini_tools.hosted_kinds(body)
+        if kinds:
+            return await _hosted(body, model, request, kinds, stream)
         chat_body, opts = to_chat_body(body, model, stream=True)
         if opts.candidate_count != 1:
             raise GeminiRequestError("candidateCount other than 1 is not supported.")
@@ -119,6 +124,40 @@ async def post_model_action(target: str, request: Request):
         if info.status >= 500:
             logger.exception("gemini %s failed", action)
         return _error(info)
+
+
+async def _hosted(
+    body: dict, model: str, request: Request, kinds: set[str], stream: bool
+):
+    """A request that declares googleSearch / urlContext / codeExecution: answered by the server tools."""
+    from .. import gemini_tools
+
+    try:
+        full = await gemini_tools.run(body, model, request, kinds)
+    except gemini_tools._HostedToolError as exc:
+        try:
+            msg = json.loads(exc.body).get("error", {}).get("message") or exc.body
+        except (ValueError, AttributeError):
+            msg = exc.body
+        return _error(ErrorInfo(exc.status, str(msg)[:500]))
+    if not stream:
+        return JSONResponse(full)
+    chunks = gemini_tools.stream_chunks(full)
+    sse = request.query_params.get("alt") == "sse"
+
+    async def gen() -> AsyncIterator[bytes]:
+        for i, obj in enumerate(chunks):
+            text = json.dumps(obj, ensure_ascii=False)
+            if sse:
+                yield f"data: {text}\r\n\r\n".encode()
+            else:
+                yield (("[" if i == 0 else ",\n") + text).encode()
+        if not sse:
+            yield b"]"
+
+    return StreamingResponse(
+        gen(), media_type="text/event-stream" if sse else "application/json"
+    )
 
 
 def _stream_response(

@@ -1,0 +1,518 @@
+"""Chat Completions ``web_search_options``: the server-side search loop of the Responses path, answered in chat shape.
+
+OpenAI's ``web_search_options`` makes a search model search before it answers and returns
+``message.annotations`` (``url_citation``). Here the chat request is rewritten into a Responses request that
+declares the ``web_search`` tool and runs through :func:`responses_loop.create_with_server_tools_responses`
+(one search loop for every API); the finished response, or its event stream, is translated back into a
+``chat.completion`` / ``chat.completion.chunk``.
+
+Stream extras (a chat client that does not know them ignores them): a chunk with ``x_yunshu.web_search``
+(``status`` ``searching`` / ``completed``, ``query``) per search, and one delta with ``annotations`` before the
+final chunk (the citations of the whole reply, indices into the streamed ``content``; without ``[n]`` markers the
+sources sit at the end of the content, start_index == end_index == len(content)).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from typing import Any
+
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from yunshu_engine.sse_frames import SSEFramer
+
+_SEP = "\n\n"
+
+
+def wants_web_search(req) -> bool:
+    return getattr(req, "web_search_options", None) is not None
+
+
+def _part(role: str, p: dict) -> dict | None:
+    t = p.get("type")
+    if t == "text":
+        return {
+            "type": "output_text" if role == "assistant" else "input_text",
+            "text": p.get("text", ""),
+        }
+    if t == "image_url":
+        url = (p.get("image_url") or {}).get("url", "")
+        return {"type": "input_image", "image_url": url}
+    from fastapi import HTTPException
+
+    raise HTTPException(400, f"web_search_options does not support {t!r} content parts")
+
+
+def messages_to_input(messages: list[dict]) -> list[dict]:
+    """Chat message dicts (``extract_messages`` form) -> Responses input items."""
+    items: list[dict] = []
+    for m in messages:
+        role = m.get("role")
+        content = m.get("content")
+        if role == "tool":
+            items.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": m.get("tool_call_id", ""),
+                    "output": content
+                    if isinstance(content, str)
+                    else json.dumps(content),
+                }
+            )
+            continue
+        if role == "function":
+            role = "tool"
+        if isinstance(content, list):
+            parts = [
+                x for x in (_part(role, p) for p in content if isinstance(p, dict)) if x
+            ]
+        else:
+            parts = content or ""
+        if parts or not m.get("tool_calls"):
+            item: dict = {"type": "message", "role": role, "content": parts}
+            if role == "assistant" and m.get("reasoning_content"):
+                items.append(
+                    {
+                        "type": "reasoning",
+                        "summary": [],
+                        "content": [
+                            {"type": "reasoning_text", "text": m["reasoning_content"]}
+                        ],
+                    }
+                )
+            items.append(item)
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            items.append(
+                {
+                    "type": "function_call",
+                    "call_id": tc.get("id", ""),
+                    "name": fn.get("name", ""),
+                    "arguments": fn.get("arguments", "{}"),
+                }
+            )
+    return items
+
+
+def _tool_choice(tc) -> Any:
+    if tc is None or isinstance(tc, str):
+        return tc
+    d = tc.model_dump() if hasattr(tc, "model_dump") else dict(tc)
+    name = (d.get("function") or {}).get("name")
+    return {"type": "function", "name": name} if name else "auto"
+
+
+def _text_format(rf: dict | None) -> dict | None:
+    if not rf:
+        return None
+    if rf.get("type") == "json_schema":
+        js = rf.get("json_schema") or {}
+        return {
+            "format": {
+                "type": "json_schema",
+                "name": js.get("name", "response"),
+                "schema": js.get("schema") or {},
+                "strict": bool(js.get("strict", False)),
+            }
+        }
+    return {"format": {"type": rf.get("type", "text")}}
+
+
+def to_responses_request(req, messages: list[dict], *, web_search: bool = True):
+    """The Responses request equivalent to a chat request that carries ``web_search_options``."""
+    from ..wire.parsers.responses import ResponsesRequest
+
+    opts = dict(req.web_search_options or {})
+    web: dict = {"type": "web_search"}
+    for k in ("user_location", "search_context_size", "filters"):
+        if opts.get(k) is not None:
+            web[k] = opts[k]
+    tools: list[dict] = [web] if web_search else []
+    for t in req.tools or []:
+        fn = t.function
+        tools.append(
+            {
+                "type": "function",
+                "name": fn.name,
+                "description": fn.description,
+                "parameters": fn.parameters,
+            }
+        )
+    body: dict[str, Any] = {
+        "model": req.model,
+        "input": messages_to_input(messages),
+        "tools": tools,
+        "stream": bool(req.stream),
+        "store": False,
+        "max_output_tokens": req.effective_max_tokens(),
+        "parallel_tool_calls": req.parallel_tool_calls,
+    }
+    for k in (
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        "seed",
+        "stop",
+        "enable_thinking",
+        "thinking_budget",
+        "reasoning_effort",
+        "repetition_penalty",
+        "presence_penalty",
+        "frequency_penalty",
+        "user",
+        "metadata",
+        "logprobs",
+        "top_logprobs",
+        "stop_token_ids",
+        "min_tokens",
+        "ignore_eos",
+        "suppress_tokens",
+        "grammar",
+        "lora_adapter",
+        "xtc_probability",
+        "xtc_threshold",
+        "top_n_sigma",
+        "prompt_cache_key",
+    ):
+        v = getattr(req, k, None)
+        if v is not None:
+            body[k] = v
+    if req.logit_bias:
+        body["logit_bias"] = {str(k): v for k, v in req.logit_bias.items()}
+    tc = _tool_choice(req.tool_choice)
+    if tc is not None:
+        body["tool_choice"] = tc
+    tf = _text_format(req.response_format)
+    if tf is not None:
+        body["text"] = tf
+    if req.stream and req.stream_options is not None:
+        body["stream_options"] = {"include_usage": req.stream_options.include_usage}
+    return ResponsesRequest(**body)
+
+
+def _usage(u: dict | None) -> dict:
+    u = u or {}
+    out = {
+        "prompt_tokens": u.get("input_tokens", 0),
+        "completion_tokens": u.get("output_tokens", 0),
+        "total_tokens": u.get("total_tokens", 0),
+    }
+    cached = (u.get("input_tokens_details") or {}).get("cached_tokens")
+    if cached:
+        out["prompt_tokens_details"] = {"cached_tokens": cached}
+    reasoning = (u.get("output_tokens_details") or {}).get("reasoning_tokens")
+    if reasoning:
+        out["completion_tokens_details"] = {"reasoning_tokens": reasoning}
+    return out
+
+
+def _cite(a: dict, shift: int) -> dict:
+    return {
+        "type": "url_citation",
+        "url_citation": {
+            "start_index": a.get("start_index", 0) + shift,
+            "end_index": a.get("end_index", 0) + shift,
+            "url": a.get("url", ""),
+            "title": a.get("title") or "",
+        },
+    }
+
+
+def _reasoning_text(item: dict) -> str:
+    parts = [c.get("text", "") for c in item.get("content") or []]
+    if not any(parts):
+        parts = [s.get("text", "") for s in item.get("summary") or []]
+    return "".join(parts)
+
+
+def completion_from_response(resp: dict, model: str) -> dict:
+    """A finished Responses object -> a ``chat.completion``."""
+    text = ""
+    annotations: list[dict] = []
+    reasoning: list[str] = []
+    tool_calls: list[dict] = []
+    searches: list[dict] = []
+    for it in resp.get("output") or []:
+        ty = it.get("type")
+        if ty == "message":
+            for p in it.get("content") or []:
+                if p.get("type") != "output_text":
+                    continue
+                if text and p.get("text"):
+                    text += _SEP
+                shift = len(text)
+                text += p.get("text", "")
+                annotations += [_cite(a, shift) for a in p.get("annotations") or []]
+        elif ty == "reasoning":
+            r = _reasoning_text(it)
+            if r:
+                reasoning.append(r)
+        elif ty == "function_call":
+            tool_calls.append(
+                {
+                    "id": it.get("call_id") or it.get("id", ""),
+                    "type": "function",
+                    "function": {
+                        "name": it.get("name", ""),
+                        "arguments": it.get("arguments", "{}"),
+                    },
+                }
+            )
+        elif ty == "web_search_call":
+            searches.append(
+                {
+                    "query": (it.get("action") or {}).get("query"),
+                    "status": it.get("status"),
+                }
+            )
+    message: dict[str, Any] = {
+        "role": "assistant",
+        "content": text if text or not tool_calls else None,
+        "annotations": annotations,
+        "refusal": None,
+    }
+    if reasoning:
+        message["reasoning_content"] = "\n".join(reasoning)
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    if tool_calls:
+        finish = "tool_calls"
+    elif resp.get("status") == "incomplete":
+        finish = "length"
+    else:
+        finish = "stop"
+    return {
+        "id": "chatcmpl-" + uuid.uuid4().hex[:24],
+        "object": "chat.completion",
+        "created": int(resp.get("created_at") or time.time()),
+        "model": model,
+        "choices": [
+            {
+                "index": 0,
+                "message": message,
+                "finish_reason": finish,
+                "logprobs": None,
+            }
+        ],
+        "usage": _usage(resp.get("usage")),
+        "x_yunshu": {"web_search": searches},
+    }
+
+
+class _ChunkWriter:
+    """Responses SSE events -> chat chunks."""
+
+    def __init__(self, model: str, include_usage: bool):
+        self.id = "chatcmpl-" + uuid.uuid4().hex[:24]
+        self.created = int(time.time())
+        self.model = model
+        self.include_usage = include_usage
+        self.items: dict[int, dict] = {}
+        self.tool_idx: dict[int, int] = {}
+        self.text_len = 0
+        self.part_shift: dict[tuple[int, int], int] = {}
+        self.annotations: list[dict] = []
+        self.has_text = False
+        self.role_sent = False
+        self.finished = False
+
+    def _frame(self, delta: dict, finish=None, usage=None, extra=None) -> bytes:
+        obj: dict[str, Any] = {
+            "id": self.id,
+            "object": "chat.completion.chunk",
+            "created": self.created,
+            "model": self.model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+        if usage is not None:
+            obj["usage"] = usage
+        elif self.include_usage:
+            obj["usage"] = None
+        if extra:
+            obj["x_yunshu"] = extra
+        return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n".encode()
+
+    def _delta(self, delta: dict, **kw) -> bytes:
+        if not self.role_sent:
+            delta = {"role": "assistant", **delta}
+            self.role_sent = True
+        return self._frame(delta, **kw)
+
+    def feed(self, ev: dict) -> list[bytes]:
+        t = ev.get("type", "")
+        oi = ev.get("output_index", 0)
+        out: list[bytes] = []
+        if t == "response.output_item.added":
+            it = ev.get("item") or {}
+            self.items[oi] = it
+            if it.get("type") == "function_call":
+                k = len(self.tool_idx)
+                self.tool_idx[oi] = k
+                out.append(
+                    self._delta(
+                        {
+                            "tool_calls": [
+                                {
+                                    "index": k,
+                                    "id": it.get("call_id") or it.get("id", ""),
+                                    "type": "function",
+                                    "function": {
+                                        "name": it.get("name", ""),
+                                        "arguments": "",
+                                    },
+                                }
+                            ]
+                        }
+                    )
+                )
+        elif t == "response.content_part.added":
+            if (ev.get("part") or {}).get("type") == "output_text":
+                if self.has_text:
+                    out.append(self._delta({"content": _SEP}))
+                    self.text_len += len(_SEP)
+                self.part_shift[(oi, ev.get("content_index", 0))] = self.text_len
+        elif t == "response.output_text.delta":
+            d = ev.get("delta", "")
+            if d:
+                self.has_text = True
+                self.text_len += len(d)
+                out.append(self._delta({"content": d}))
+        elif t in (
+            "response.reasoning_text.delta",
+            "response.reasoning_summary_text.delta",
+        ):
+            d = ev.get("delta", "")
+            if d:
+                out.append(self._delta({"reasoning_content": d}))
+        elif t == "response.function_call_arguments.delta":
+            k = self.tool_idx.get(oi)
+            if k is not None and ev.get("delta"):
+                out.append(
+                    self._delta(
+                        {
+                            "tool_calls": [
+                                {"index": k, "function": {"arguments": ev["delta"]}}
+                            ]
+                        }
+                    )
+                )
+        elif t == "response.output_text.annotation.added":
+            shift = self.part_shift.get((oi, ev.get("content_index", 0)), 0)
+            self.annotations.append(_cite(ev.get("annotation") or {}, shift))
+        elif t in (
+            "response.web_search_call.in_progress",
+            "response.web_search_call.searching",
+        ):
+            q = ((self.items.get(oi) or {}).get("action") or {}).get("query")
+            out.append(
+                self._delta(
+                    {}, extra={"web_search": {"status": "searching", "query": q}}
+                )
+            )
+        elif t == "response.web_search_call.completed":
+            q = ((self.items.get(oi) or {}).get("action") or {}).get("query")
+            out.append(
+                self._delta(
+                    {}, extra={"web_search": {"status": "completed", "query": q}}
+                )
+            )
+        elif t == "response.output_item.done":
+            it = ev.get("item") or {}
+            if it.get("type") == "web_search_call":
+                self.items[oi] = it
+        elif t in ("response.completed", "response.incomplete"):
+            r = ev.get("response") or {}
+            if self.annotations:
+                out.append(self._delta({"annotations": self.annotations}))
+            calls = any(
+                i.get("type") == "function_call" for i in (r.get("output") or [])
+            )
+            finish = (
+                "tool_calls"
+                if calls
+                else "length"
+                if t == "response.incomplete"
+                else "stop"
+            )
+            out.append(self._delta({}, finish=finish))
+            if self.include_usage:
+                u = _usage(r.get("usage"))
+                obj = {
+                    "id": self.id,
+                    "object": "chat.completion.chunk",
+                    "created": self.created,
+                    "model": self.model,
+                    "choices": [],
+                    "usage": u,
+                }
+                out.append(f"data: {json.dumps(obj)}\n\n".encode())
+            out.append(b"data: [DONE]\n\n")
+            self.finished = True
+        elif t in ("response.failed", "error"):
+            r = ev.get("response") or {}
+            err = r.get("error") or ev.get("error") or {}
+            body = {
+                "error": {
+                    "message": err.get("message")
+                    or ev.get("message")
+                    or "generation failed",
+                    "type": "server_error",
+                    "code": err.get("code") or ev.get("code"),
+                }
+            }
+            out.append(f"data: {json.dumps(body)}\n\n".encode())
+            out.append(b"data: [DONE]\n\n")
+            self.finished = True
+        return out
+
+
+async def chat_with_web_search(req, messages: list[dict], request):
+    """Run a chat request that carries ``web_search_options``; returns a chat-shaped Response."""
+    from fastapi import HTTPException
+
+    from .responses_loop import create_with_server_tools_responses
+
+    if req.n != 1:
+        raise HTTPException(400, "web_search_options does not support n > 1")
+    rreq = to_responses_request(req, messages)
+    resp = await create_with_server_tools_responses(rreq, request)
+    if not req.stream:
+        if not isinstance(resp, JSONResponse) or resp.status_code != 200:
+            return resp
+        return JSONResponse(
+            completion_from_response(json.loads(bytes(resp.body)), req.model)
+        )
+    if not isinstance(resp, StreamingResponse):
+        return resp
+    inner = resp.body_iterator
+    include_usage = bool(req.stream_options and req.stream_options.include_usage)
+    writer = _ChunkWriter(req.model, include_usage)
+
+    async def gen():
+        framer = SSEFramer()
+        try:
+            async for piece in inner:
+                for frame in framer.feed(piece):
+                    data = frame.data.strip()
+                    if not data or data == "[DONE]":
+                        continue
+                    try:
+                        ev = json.loads(data)
+                    except ValueError:
+                        continue
+                    if isinstance(ev, dict):
+                        for b in writer.feed(ev):
+                            yield b
+        finally:
+            close = getattr(inner, "aclose", None)
+            if close is not None:
+                await close()
+        if not writer.finished:
+            yield b'data: {"error": {"message": "stream ended early", "type": "server_error"}}\n\n'
+            yield b"data: [DONE]\n\n"
+
+    resp.body_iterator = gen()
+    return resp

@@ -10,7 +10,7 @@ content interleaves the spec's blocks:
 - ``server_tool_use`` + ``web_search_tool_result`` / ``web_fetch_tool_result``
 - ``mcp_tool_use`` + ``mcp_tool_result``
 - text blocks with ``citations`` (``web_search_result_location``) for the ``[n]`` markers the model
-  wrote next to results it used.
+  wrote next to results it used; with no marker, the first distinct results (never none after a search).
 
 Every round re-renders the same conversation plus the new turn, so the prefix cache serves the shared
 prefix and a continuation only prefills the new tokens. Usage is summed over the rounds and carries
@@ -762,6 +762,24 @@ def _sources_for(text: str, sources: list[SearchResult]) -> list[dict]:
                 continue
             seen.add(i)
             r = sources[i - 1]
+            cites.append(
+                {
+                    "type": "web_search_result_location",
+                    "url": r.url,
+                    "title": r.title,
+                    "encrypted_index": encode_result(r),
+                    "cited_text": (r.passages[0].text if r.passages else r.snippet)[
+                        :150
+                    ],
+                }
+            )
+    if not cites and text.strip():
+        # No [n] marker: the reply still carries its sources (the first few distinct results).
+        from .responses_loop import unmarked_sources
+
+        for _i, r in unmarked_sources(sources):
+            if r.url.startswith("file:"):
+                continue
             cites.append(
                 {
                     "type": "web_search_result_location",

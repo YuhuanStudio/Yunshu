@@ -800,3 +800,13 @@ def test_response_page_action_wire_and_replay(make, monkeypatch, action):
     from openai.types.responses import ResponseFunctionWebSearch
 
     assert ResponseFunctionWebSearch.model_validate(item).action.type == action
+
+
+def test_search_round_spends_the_budget_then_the_response_says_incomplete(make):
+    # a reasoning model that spends max_output_tokens before its final answer must not return an empty success
+    search.set_provider_for_tests(FakeSearch())
+    c, inner = make([[call("web_search", {"query": "q"})], [text("never asked for")]])
+    m = c.post("/v1/responses", json=body([WS], max_output_tokens=5)).json()
+    assert m["status"] == "incomplete"
+    assert m["incomplete_details"] == {"reason": "max_output_tokens"}
+    assert len(inner.requests) == 1

@@ -8,6 +8,7 @@ Coding agents and SDK clients can ask Yunshu to search the web or fetch a page w
 | Dialect | Tool types | Notes |
 |---|---|---|
 | Anthropic Messages (`POST /v1/messages`) | `web_search_*` (for example `web_search_20250305`), `web_fetch_*` (for example `web_fetch_20250910`) | results come back as `server_tool_use` and `web_search_tool_result` / `web_fetch_tool_result` blocks; text blocks carry `web_search_result_location` citations |
+| OpenAI Chat Completions (`POST /v1/chat/completions`) | `web_search_options` (`{}` is enough) | the reply's `message.annotations` carry `url_citation` entries indexing into `message.content`; a stream adds `x_yunshu.web_search` progress chunks. The Playground's Web search switch sends the right form for the API format selected |
 | OpenAI Responses (`POST /v1/responses`) | `web_search`, `web_search_preview` | results come back as `web_search_call` items; `open_page` and `find_in_page` actions work on pages the search already retrieved. `web_fetch` is not a Responses tool |
 
 See [Server tools](/docs/api/server-tools) for the request and response shapes, and [Coding agents and SDKs](/docs/guides/agents) for which agents use them.

@@ -4,6 +4,11 @@
 > Console docs: the maintained, translated version of this page is `/docs/guides/web-search` (source `frontend/docs/guides/web-search.mdx`). This file stays as the repository-side reference read by tooling.
 > The console's Docs section carries this guide in English, 繁體中文 and 简体中文 ([`frontend/docs/guides/web-search.mdx`](../../frontend/docs/guides/web-search.mdx)); this file is its GitHub-facing counterpart.
 
+Chat Completions takes `web_search_options` (`{}` is enough; `search_context_size` and `user_location` are read): the server searches inside
+the generation loop and the reply's `message.annotations` carry `url_citation` entries whose indices point into `message.content`.
+A stream adds a chunk with `x_yunshu.web_search` (`searching` / `completed`, `query`) per search and one `annotations` delta before the
+last chunk. The Playground's *Web search* switch sends this (or the Responses / Messages tool on those formats).
+
 Coding agents can request server-side search through Responses `web_search` /
 `web_search_preview` or Anthropic `web_search_20250305`. Anthropic also supports
 `web_fetch_20250910`. Results use their dialect's tool-result and citation structures.
@@ -33,6 +38,27 @@ noncommercial opt-in (`YUNSHU_WEB_MWMBL`), with attribution/share-alike terms.
 `YUNSHU_WEB_KEYLESS=0` disables the keyless sources. Provider health is available
 through `yunshu config` and `/tavily/providers` without storing query text in the
 health snapshot.
+
+## Weather and news
+
+Two keyless live-data sources join automatic search for the questions they answer: wttr.in for weather (the reply carries now,
+today and tomorrow) and Google News RSS for news and time-sensitive questions (edition chosen from the query's script). A cheap
+pattern decides which questions reach them; the weather source leads the fused list. DuckDuckGo's HTML endpoint answered a bot
+challenge to every request from the test host, so it is opt-in (`YUNSHU_WEB_DDG=1`). When a weather question's results carry no
+temperature, the top page is read once (one page, 3 s).
+
+## Responses: file_search and image_generation
+
+`{"type": "file_search"}` searches the files you uploaded (text and PDF text layer): name file ids in `file_ids` or `vector_store_ids`,
+or omit them to search every file you can read (vector stores are not served; another id is a 400). Results come back as a
+`file_search_call` item and `file_citation` annotations. `{"type": "image_generation"}` runs the loaded image model and returns an
+`image_generation_call` item whose `result` is the base64 PNG.
+
+## Search providers page
+
+Console > Settings > Web search lists every provider with its licence terms, whether it is in use, its live success rate and last error,
+an on/off switch (`YUNSHU_WEB_SEARCH_DISABLED`), a write-only key field and a *Test* button that runs one query through that provider
+(`GET /v1/yunshu/search/providers`, `POST /v1/yunshu/search/test`).
 
 ## Fetch and privacy
 

@@ -373,7 +373,6 @@ const models: Shape<typeof zh> = {
   "picker.removeChip": "Remove {name}",
   "picker.moreCount": "+{count}",
   "picker.maxReached": "Up to {max} models",
-  "picker.notChat": "Not a chat model",
   "picker.sizeGb": "{gb} GB",
   "picker.filterLoaded": "Loaded",
   "picker.filterVision": "Vision",

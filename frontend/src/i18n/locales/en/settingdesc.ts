@@ -353,6 +353,10 @@ const settingdesc = {
     "Per-provider deadline of the combined web search, in seconds; a slow provider cannot hold up the whole query.",
   YUNSHU_WEB_SEARCH_HEALTH_FILE:
     "Small snapshot of provider health (no queries, results or credentials) read by `yunshu config`.",
+  YUNSHU_WEB_SEARCH_DISABLED:
+    "Search providers left out of automatic web search, as a comma-separated list such as ddg_html,mwmbl, whatever keys are set. The console's search providers page writes it.",
+  YUNSHU_WEB_DDG:
+    "Opts in to DuckDuckGo's HTML endpoint in automatic web search. It answered a bot challenge to every request from the test host, so it is off by default; asking for provider=ddg_html also opts in.",
   YUNSHU_WEB_MWMBL:
     "Adds Mwmbl's open small-web index to automatic web search (CC-BY-NC-SA 4.0 data, noncommercial); asking for provider=mwmbl also opts in.",
   YUNSHU_WEB_KEYLESS:

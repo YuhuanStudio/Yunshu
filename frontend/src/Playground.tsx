@@ -34,15 +34,24 @@ import {
   TabsTrigger,
   Textarea,
 } from "@yuhuanowo/yunui";
-import { useStreamReveal } from "@yuhuanowo/yunui/chat";
-import { MessageStats } from "./chat/MessageStats";
 import {
-  ChatEmpty,
-  ChatSurface,
-  ChatTurn,
-  CompactComposer,
-} from "./chat/ChatSurface";
-import { AgentRunStatus, ThinkingBlock } from "@yuhuanowo/yunui/ai";
+  ChatHeader,
+  GenerationStats,
+  useStreamReveal,
+} from "@yuhuanowo/yunui/chat";
+import { pairText } from "./pair-text.ts";
+import { ChatEmpty, ChatSurface, ChatTurn } from "./chat/ChatSurface";
+import {
+  AgentRunStatus,
+  AgentTimeline,
+  type AgentTimelineEntry,
+  ToolCall,
+} from "@yuhuanowo/yunui/ai";
+import {
+  ChatAttachment,
+  ChatComposer,
+  ContextCards,
+} from "@yuhuanowo/yunui/chat";
 import { PageHeader } from "@yuhuanowo/yunui/patterns";
 import {
   ChevronDown,
@@ -50,6 +59,10 @@ import {
   Plus,
   Sparkles,
   ImagePlus,
+  FileText,
+  Globe,
+  Download,
+  Terminal,
   X,
   BookMarked,
   ScanText,
@@ -64,11 +77,28 @@ import {
   streamCompletion,
   type CompletionBody,
   type Dialect,
+  type SearchProgress,
   type TokenLogprob,
+  type WebSource,
 } from "./stream";
-import { ModelPicker } from "./LazyModelPicker";
+import {
+  DOCUMENT_ACCEPT,
+  DOCUMENT_MAX_BYTES,
+  documentMime,
+  withMime,
+} from "./playground-files";
+import { mergeSearch, mergeSources, sourceHost } from "./web-search";
+import { ModelSelect } from "@yuhuanowo/yunui/pickers";
+import { composerModelItems, selectModelOptions } from "./chat/model-items";
 import { ErrorNote } from "./error-note";
 import { UNDO_WINDOW_MS, thinkingOpen } from "./playground-ui-state";
+
+/** The `[n]` the reply wrote where it cites this source, so the card carries the number the text shows. */
+function citationMark(content: string, src: WebSource): string | undefined {
+  if (src.start === undefined || src.end === undefined) return undefined;
+  const mark = content.slice(src.start, src.end);
+  return /^\[\d+(?:\s*,\s*\d+)*\]$/.test(mark) ? mark : undefined;
+}
 
 const UNDO_TOAST_ID = "playground-undo";
 import {
@@ -137,11 +167,16 @@ type Run = {
   tokens?: TokenLogprob[];
   /** True when this reply was asked for logprobs, so a missing answer can be said out loud. */
   wantedLogprobs?: boolean;
+  /** Server-side web searches this reply ran (Web search switch), and the pages it cites. */
+  searches?: SearchProgress[];
+  sources?: WebSource[];
 };
 type Message = Run & {
   id: string;
   role: "user" | "assistant";
   image?: { name: string; url: string };
+  /** A PDF or text file sent with the prompt (a data URL). */
+  doc?: { name: string; url: string };
 };
 type Mode = "chat" | "compare";
 const dialectOptions = (["chat", "responses", "messages"] as Dialect[]).map(
@@ -188,34 +223,94 @@ function specLabel(
   return `${mode}${perRound}${rate}`;
 }
 
-/** A reply's numbers for the header line beside the model name (live while `now` ticks, final once `endAt` is set). */
-function ReplyStats({
-  run,
-  now,
-  jumpKey,
-}: {
-  run: Run;
-  now: number;
-  jumpKey: string;
-}) {
+/** A reply's numbers for the header line beside the model name (live while `now` ticks, final once `endAt` is set):
+ *  YunUI's inline GenerationStats; the tooltip carries the exact numbers and the speculative mode. */
+function ReplyStats({ run, now }: { run: Run; now: number }) {
   if (!run.timing) return null;
   const s = runStats(run.timing, now),
     live = run.timing.endAt === undefined,
     thinkMs =
       run.timing.thinkStart != null && run.timing.thinkEnd != null
         ? run.timing.thinkEnd - run.timing.thinkStart
-        : undefined;
+        : undefined,
+    sec = (ms: number, d = 2) => `${number(ms / 1000, d)} s`,
+    details = [
+      ...(thinkMs != null
+        ? [{ label: t("playground.stat.thinkTime"), value: sec(thinkMs) }]
+        : []),
+      ...(s.promptTokens != null
+        ? [
+            {
+              label: t("playground.stat.prompt"),
+              value: number(s.promptTokens, 0),
+            },
+          ]
+        : []),
+      ...(s.cachedTokens != null
+        ? [
+            {
+              label: t("playground.stat.cached"),
+              value: s.promptTokens
+                ? pairText(number(s.cachedTokens, 0), number(s.promptTokens, 0))
+                : number(s.cachedTokens, 0),
+            },
+          ]
+        : []),
+      {
+        label: t("playground.stat.completion"),
+        value: `${s.estimated ? "~" : ""}${number(s.tokens, 0)}`,
+      },
+      ...(s.tokensPerSecond !== undefined
+        ? [
+            {
+              label: t("playground.stat.speed"),
+              value: `${fixed(s.tokensPerSecond, 2)} tok/s`,
+            },
+          ]
+        : []),
+      ...(s.ttftMs !== undefined
+        ? [
+            {
+              label: t("playground.stat.ttft"),
+              value: `${number(s.ttftMs, 0)} ms`,
+            },
+          ]
+        : []),
+      {
+        label: t("playground.stat.total"),
+        value: `${number(s.latencyMs, 0)} ms`,
+      },
+    ],
+    spec = run.timing.usage?.spec
+      ? specLabel(run.timing.usage.spec, s.tokens).replace(/^ · /, "")
+      : undefined;
   return (
-    <MessageStats
-      stats={s}
+    <GenerationStats
+      variant="inline"
       live={live}
+      tokens={s.tokens}
+      estimated={s.estimated}
+      tokensPerSecond={s.tokensPerSecond}
+      ttftMs={s.ttftMs}
+      latencyMs={s.latencyMs}
+      promptTokens={s.promptTokens}
       thinkMs={thinkMs}
-      jumpKey={jumpKey}
-      extra={
-        run.timing.usage?.spec
-          ? specLabel(run.timing.usage.spec, s.tokens).replace(/^ · /, "")
-          : undefined
+      waitingLabel={t("playground.stat.waitingFirst")}
+      details={details}
+      detailsNote={
+        [spec, s.estimated ? t("playground.stat.estimated") : ""]
+          .filter(Boolean)
+          .join(" · ") || undefined
       }
+      detailsLabel={t("playground.stat.details")}
+      formatNumber={number}
+      labels={{
+        think: t("playground.stat.lThink"),
+        in: t("playground.stat.lIn"),
+        out: t("playground.stat.lOut"),
+        ttft: t("playground.stat.lTtft"),
+        seconds: t("playground.stat.lSeconds"),
+      }}
     />
   );
 }
@@ -255,6 +350,27 @@ function ReplyConfidence({ run, streaming }: { run: Run; streaming: boolean }) {
   );
 }
 
+/** The composer writes "@Label" into the text when a tool is picked; the chips are the state, the text stays the user's words. */
+function stripToolMentions(
+  value: string,
+  items: readonly { label: string }[],
+): string {
+  let out = value;
+  for (const { label } of items) {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(
+      new RegExp(`(\\s?)@${escaped}(\\s?)`, "g"),
+      (m: string, pre: string, post: string, at: number, whole: string) =>
+        pre && post && at > 0 && at + m.length < whole.length ? " " : "",
+    );
+  }
+  return out;
+}
+
+const toolDuration = (q: SearchProgress) =>
+  q.startedAt != null && q.endedAt != null
+    ? `${number(Math.max(0, q.endedAt - q.startedAt) / 1000, 1)}s`
+    : undefined;
 function ReplyBody({
   run,
   streaming,
@@ -275,30 +391,94 @@ function ReplyBody({
     run.timing?.thinkStart != null && run.timing.thinkEnd != null
       ? run.timing.thinkEnd - run.timing.thinkStart
       : undefined;
-  const waiting = streaming && !run.content && !run.reasoning;
+  const lastSearch = run.searches?.[run.searches.length - 1];
+  const searching = streaming && lastSearch?.status === "searching";
+  const progressText = (q: SearchProgress, done: boolean) => {
+    const query = q.query ?? "";
+    if (q.kind === "fetch")
+      return query
+        ? t(done ? "playground.web.fetched" : "playground.web.fetching", {
+            query,
+          })
+        : t("playground.web.fetchingNoUrl");
+    if (q.kind === "code")
+      return t(done ? "playground.web.ran" : "playground.web.running");
+    return query
+      ? t(done ? "playground.web.searched" : "playground.web.searchingFor", {
+          query,
+        })
+      : t("playground.web.searching");
+  };
+  const waiting = streaming && !run.content && !run.reasoning && !searching;
+  // reasoning is an AgentTimeline block; each tool call is a YunUI ToolCall row (its summary is a quiet meta chip)
+  const timelineBlocks: AgentTimelineEntry[] = [
+    ...(run.reasoning
+      ? [
+          {
+            kind: "reasoning" as const,
+            id: "think",
+            label:
+              !thinkingNow && thinkMs != null
+                ? t("playground.reply.thoughtFor", {
+                    s: number(thinkMs / 1000, 1),
+                  })
+                : t("playground.reply.thinkTitle"),
+            content: run.reasoning,
+            active: thinkingNow,
+            defaultOpen: thinkingOpen(streaming, !!run.content, userOpen),
+          },
+        ]
+      : []),
+  ];
   return (
     <>
-      {run.reasoning && (
-        <ThinkingBlock
+      {timelineBlocks.length > 0 && (
+        <AgentTimeline
+          blocks={timelineBlocks}
+          defaultOpen
           labels={{
-            title: t("playground.reply.thinkTitle"),
-            active: t("playground.reply.thinkActive"),
-            completed: t("playground.reply.thinkDone"),
-            inProgress: t("playground.reply.thinkProgress"),
+            summary: ({ reasoning, tools }) =>
+              [
+                reasoning ? t("playground.reply.thinkTitle") : "",
+                tools ? t("playground.web.usedTools", { n: tools }) : "",
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            running: t("playground.web.statusRunning"),
+            completed: t("playground.web.statusDone"),
+            error: t("playground.web.statusFailed"),
           }}
-          content={run.reasoning}
-          isStreaming={thinkingNow}
-          doneLabel={
-            !thinkingNow && thinkMs != null
-              ? t("playground.reply.thoughtFor", {
-                  s: number(thinkMs / 1000, 1),
-                })
-              : undefined
-          }
-          open={thinkingOpen(streaming, !!run.content, userOpen)}
-          onOpenChange={setUserOpen}
         />
       )}
+      {(run.searches ?? []).map((q, i) => (
+        <ToolCall
+          key={`tool-${i}`}
+          title={progressText(q, q.status !== "searching")}
+          status={
+            q.status === "searching"
+              ? "running"
+              : q.status === "failed"
+                ? "error"
+                : "success"
+          }
+          summary={
+            // the same data as the cards under the reply
+            q.kind !== "code" && run.sources?.length
+              ? t("playground.web.results", { n: run.sources.length })
+              : toolDuration(q)
+          }
+          output={
+            q.kind !== "code" && run.sources?.length
+              ? run.sources.map((x) => `${x.title}\n${x.url}`).join("\n\n")
+              : undefined
+          }
+          labels={{
+            running: t("playground.web.statusRunning"),
+            success: t("playground.web.statusDone"),
+            error: t("playground.web.statusFailed"),
+          }}
+        />
+      ))}
       {waiting && (
         <AgentRunStatus
           label={t("playground.reply.waiting")}
@@ -321,6 +501,28 @@ function ReplyBody({
             content={shown || (streaming ? "" : t("playground.reply.noText"))}
           />
         </Suspense>
+      )}
+      {run.sources && run.sources.length > 0 && (
+        <ContextCards
+          className="mt-3"
+          data-testid="web-sources"
+          labels={{
+            header: t("playground.web.sources"),
+            count: t("playground.web.sourceCount", { n: run.sources.length }),
+          }}
+          chunks={run.sources.map((src) => ({
+            id: src.url,
+            title: src.title,
+            body: src.url,
+            source: sourceHost(src.url),
+            badge: citationMark(run.content, src) ?? t("playground.web.badge"),
+            href: src.url,
+          }))}
+          onSourceOpen={(chunk) => {
+            if (chunk.href)
+              window.open(chunk.href, "_blank", "noopener,noreferrer");
+          }}
+        />
       )}
       <ReplyConfidence run={run} streaming={streaming} />
       {run.finishReason === "length" && (
@@ -377,8 +579,13 @@ export function Playground({
     [thinking, setThinking] = useState("auto"),
     [jsonMode, setJsonMode] = useState("text"),
     [logprobs, setLogprobs] = useState(false),
+    [webSearch, setWebSearch] = useState(false),
+    [webFetch, setWebFetch] = useState(false),
+    [codeTool, setCodeTool] = useState(false),
     [ocrOpen, setOcrOpen] = useState(false),
     [image, setImage] = useState<{ name: string; url: string } | null>(null),
+    [doc, setDoc] = useState<{ name: string; url: string } | null>(null),
+    [docOpen, setDocOpen] = useState(false),
     [attachmentOpen, setAttachmentOpen] = useState(false),
     [readingImage, setReadingImage] = useState(false),
     [libraryOpen, setLibraryOpen] = useState(false),
@@ -460,6 +667,18 @@ export function Playground({
           return next;
         });
     }
+  }
+  /** Choosing a model that is not loaded loads it (the loading state shows in the menu and under the composer). */
+  function pickModel(id: string) {
+    const m = engine.status?.models.find((x) => x.id === id);
+    if (
+      m &&
+      !m.loaded &&
+      !m.loading &&
+      supportsChat(m) &&
+      !loadingModels.has(id)
+    )
+      void loadHere(id);
   }
   useEffect(() => {
     if (!loading) return;
@@ -547,6 +766,39 @@ export function Playground({
       if (mounted.current) setReadingImage(false);
     }
   }
+  async function attachDoc(files: File[]) {
+    const file = files[0];
+    if (!file) return;
+    const mime = documentMime(file);
+    if (!mime || file.size > DOCUMENT_MAX_BYTES) {
+      setError(t("playground.error.docType"));
+      return;
+    }
+    setReadingImage(true);
+    setError("");
+    try {
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          typeof reader.result === "string"
+            ? resolve(withMime(reader.result, mime))
+            : reject(Error(t("playground.error.imageRead")));
+        reader.onerror = () => reject(Error(t("playground.error.imageRead")));
+        reader.readAsDataURL(file);
+      });
+      if (mounted.current) {
+        setDoc({ name: file.name, url });
+        setDocOpen(false);
+      }
+    } catch (e) {
+      if (mounted.current)
+        setError(
+          e instanceof Error ? e.message : t("playground.error.imageRead"),
+        );
+    } finally {
+      if (mounted.current) setReadingImage(false);
+    }
+  }
   if (toolsOpen) toolsEverOpened.current = true;
   if (ocrOpen) ocrEverOpened.current = true;
   if (libraryOpen) libraryEverOpened.current = true;
@@ -586,15 +838,28 @@ export function Playground({
         ...(system ? [{ role: "system", content: system }] : []),
         ...history.map((m) => ({
           role: m.role,
-          content: m.image
-            ? [
-                { type: "text" as const, text: m.content },
-                {
-                  type: "image_url" as const,
-                  image_url: { url: m.image.url },
-                },
-              ]
-            : m.content,
+          content:
+            m.image || m.doc
+              ? [
+                  { type: "text" as const, text: m.content },
+                  ...(m.doc
+                    ? [
+                        {
+                          type: "file" as const,
+                          file: { filename: m.doc.name, file_data: m.doc.url },
+                        },
+                      ]
+                    : []),
+                  ...(m.image
+                    ? [
+                        {
+                          type: "image_url" as const,
+                          image_url: { url: m.image.url },
+                        },
+                      ]
+                    : []),
+                ]
+              : m.content,
         })),
       ],
       temperature: cfg.temperature,
@@ -607,6 +872,10 @@ export function Playground({
       ...(logprobs && dialect === "chat"
         ? { logprobs: true, top_logprobs: 5 }
         : {}),
+      ...(webSearch ? { webSearch: true } : {}),
+      // Web fetch is a Messages tool; code execution exists on Responses and Messages
+      ...(webFetch && dialect === "messages" ? { webFetch: true } : {}),
+      ...(codeTool && dialect !== "chat" ? { codeInterpreter: true } : {}),
     };
   }
   /** Stream one reply; `patch` updates the owning Run state. Never throws on abort. */
@@ -670,6 +939,14 @@ export function Playground({
             timing.thinkStart ??= t;
           if (delta.content && timing.thinkStart != null) timing.thinkEnd ??= t;
           if (delta.usage) timing.usage = { ...timing.usage, ...delta.usage };
+          const { search, sources } = delta;
+          if (search)
+            patch((m) => ({
+              ...m,
+              searches: mergeSearch(m.searches, { ...search, at: t }),
+            }));
+          if (sources)
+            patch((m) => ({ ...m, sources: mergeSources(m.sources, sources) }));
           batcher.push({
             content: delta.content ?? "",
             reasoning: delta.reasoning ?? "",
@@ -717,9 +994,11 @@ export function Playground({
         model,
         temperature,
         ...(image ? { image } : {}),
+        ...(doc ? { doc } : {}),
       };
     setDraft("");
     setImage(null);
+    setDoc(null);
     await start(user, messages);
   }
   /** Ask the last question again: the newest reply is dropped and generated anew. */
@@ -804,6 +1083,8 @@ export function Playground({
           : undefined,
     };
   })();
+  const modelOptions = selectModelOptions(models, loadingModels);
+  /** A compare column's model menu: YunUI's ModelSelect on the same rows as the composer's model menu. */
   const modelSelect = (
     value: string,
     onChange: (v: string) => void,
@@ -812,30 +1093,23 @@ export function Playground({
   ) => (
     <div
       className={`${fill ? "w-full" : "max-sm:w-full"} ${loading ? "pointer-events-none opacity-60" : ""}`}
+      role="group"
+      aria-label={label}
     >
-      <ModelPicker
-        compact
-        label={label}
-        // In the side panel the list hangs on the trigger's right edge and floats leftward over the page.
-        align={fill ? "end" : "start"}
-        className={`${fill ? "w-full" : "w-60 max-sm:w-full"} [&>div>button]:h-8`}
-        models={models}
+      <ModelSelect
+        options={modelOptions}
         value={value}
-        onChange={onChange}
-        unavailable={
-          models.length === 0 &&
-          engine.phase !== "online" &&
-          isCalm(engine.outage.kind)
-            ? t(
-                engine.outage.kind === "paused"
-                  ? "models.picker.paused"
-                  : "models.picker.waiting",
-              )
-            : undefined
-        }
-        rules={{
-          disabledReason: (m) =>
-            supportsChat(m) ? undefined : t("models.picker.notChat"),
+        onChange={(id) => {
+          onChange(id);
+          pickModel(id);
+        }}
+        align={fill ? "end" : "start"}
+        className={fill ? "w-full" : "w-60 max-sm:w-full"}
+        labels={{
+          placeholder: label,
+          search: t("models.picker.search"),
+          clearSearch: t("models.picker.clearSearch"),
+          noResults: t("models.picker.noResults"),
         }}
       />
     </div>
@@ -850,6 +1124,7 @@ export function Playground({
       model,
       temperature,
       ...(image && supportsImage ? { image } : {}),
+      ...(doc ? { doc } : {}),
     };
     return {
       dialect,
@@ -987,6 +1262,35 @@ export function Playground({
       data-testid="playground-examples"
     />
   );
+  const toolItems = [
+    {
+      id: "web_search",
+      label: t("playground.web.switch"),
+      description: t("playground.web.note"),
+      icon: <Globe size={14} />,
+    },
+    {
+      id: "web_fetch",
+      label: t("playground.web.fetchSwitch"),
+      description:
+        dialect !== "messages" ? t("playground.web.fetchNote") : undefined,
+      icon: <Download size={14} />,
+      disabled: dialect !== "messages",
+    },
+    {
+      id: "code",
+      label: t("playground.web.codeSwitch"),
+      description:
+        dialect === "chat" ? t("playground.web.codeNote") : undefined,
+      icon: <Terminal size={14} />,
+      disabled: dialect === "chat",
+    },
+  ];
+  const toolSelected = [
+    ...(webSearch ? ["web_search"] : []),
+    ...(webFetch && dialect === "messages" ? ["web_fetch"] : []),
+    ...(codeTool && dialect !== "chat" ? ["code"] : []),
+  ];
   const tools: Array<ToolAction & { key: string }> = [
     {
       key: "library",
@@ -1124,131 +1428,143 @@ export function Playground({
       ))}
     </div>
   );
+  // Compare's column menus sit in the header off the wide layout (the side panel holds them on a wide one);
+  // in a chat the model is the composer's own menu, so the header carries only the mode and the actions.
   const header = (
-    <div
-      className="flex flex-wrap items-center gap-x-2 gap-y-2 pb-2 max-xl:px-3 sm:max-xl:px-6 xl:h-12 xl:flex-nowrap xl:px-6"
-      data-testid="playground-toolbar"
-    >
-      {!wide && compare && phone && (
+    <ChatHeader
+      className="sm:h-auto sm:min-h-[62px] sm:flex-wrap sm:py-2.5"
+      left={
         <div
-          className="flex w-full min-w-0 flex-col gap-2"
-          data-testid="compare-columns"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-2"
+          data-testid="playground-toolbar"
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="min-w-0 flex-1 justify-start"
-              aria-expanded={colsOpen}
-              aria-label={t("playground.compare.editColumns")}
-              data-testid="compare-columns-toggle"
-              onClick={() => setColsOpen((o) => !o)}
+          {modeTray}
+          {!wide && compare && phone && (
+            <div
+              className="flex w-full min-w-0 flex-col gap-2"
+              data-testid="compare-columns"
             >
-              <span className="min-w-0 flex-1 truncate">
-                {colModels
-                  .map(
-                    (id, i) =>
-                      `${columnLetter(i)} ${modelLabel(id)}${tempMode[i] === "greedy" ? " · T=0" : ""}`,
-                  )
-                  .join(" · ")}
-              </span>
-              <ChevronDown
-                size={14}
-                className={`shrink-0 transition-transform ${colsOpen ? "rotate-180" : ""}`}
-              />
-            </Button>
-            {addColumnButton}
-          </div>
-          {colsOpen && (
-            <div className="flex flex-col gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-w-0 flex-1 justify-start"
+                  aria-expanded={colsOpen}
+                  aria-label={t("playground.compare.editColumns")}
+                  data-testid="compare-columns-toggle"
+                  onClick={() => setColsOpen((o) => !o)}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {colModels
+                      .map(
+                        (id, i) =>
+                          `${columnLetter(i)} ${modelLabel(id)}${tempMode[i] === "greedy" ? " · T=0" : ""}`,
+                      )
+                      .join(" · ")}
+                  </span>
+                  <ChevronDown
+                    size={14}
+                    className={`shrink-0 transition-transform ${colsOpen ? "rotate-180" : ""}`}
+                  />
+                </Button>
+                {addColumnButton}
+              </div>
+              {colsOpen && (
+                <div className="flex flex-col gap-2">
+                  {modelSelect(
+                    model,
+                    setModel,
+                    t("playground.model.testModel"),
+                  )}
+                  {colModels.slice(1).map((_, k) => extraSelect(k + 1, false))}
+                  {compareSampling}
+                </div>
+              )}
+            </div>
+          )}
+          {!wide && compare && !phone && (
+            <div
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch sm:basis-auto"
+              data-testid="playground-pickers"
+            >
               {modelSelect(model, setModel, t("playground.model.testModel"))}
               {colModels.slice(1).map((_, k) => extraSelect(k + 1, false))}
-              {compareSampling}
+              {addColumnButton}
             </div>
           )}
         </div>
-      )}
-      {!wide && !(compare && phone) && (
-        <div
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch sm:basis-auto"
-          data-testid="playground-pickers"
-        >
-          {modelSelect(model, setModel, t("playground.model.testModel"))}
-          {compare &&
-            colModels.slice(1).map((_, k) => extraSelect(k + 1, false))}
-          {addColumnButton}
-        </div>
-      )}
-      {modeTray}
-      <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        {wide ? (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8"
-              onClick={viewCode.onClick}
-            >
-              {viewCode.icon}
-              {viewCode.label}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="h-8"
-              disabled={newTestAction.disabled}
-              onClick={newTestAction.onClick}
-            >
-              {newTestAction.icon}
-              {newTestAction.label}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="h-8"
-              disabled={loading}
-              aria-label={t("playground.composer.params")}
-              onClick={(e) => {
-                e.currentTarget.focus();
-                setSettings(true);
-              }}
-            >
-              <SlidersHorizontal size={15} />
-              <span className="max-sm:sr-only">
-                {t("playground.panel.toggle")}
-              </span>
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 w-8 px-0"
-                  aria-label={t("playground.menu.more")}
-                >
-                  <MoreHorizontal size={16} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {[newTestAction, viewCode, ...tools].map((a) => (
-                  <DropdownMenuItem
-                    key={a.label}
-                    disabled={a.disabled}
-                    onSelect={a.onClick}
+      }
+      actions={
+        <>
+          {wide ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8"
+                onClick={viewCode.onClick}
+              >
+                {viewCode.icon}
+                {viewCode.label}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-8"
+                disabled={newTestAction.disabled}
+                onClick={newTestAction.onClick}
+              >
+                {newTestAction.icon}
+                {newTestAction.label}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-8"
+                disabled={loading}
+                aria-label={t("playground.composer.params")}
+                onClick={(e) => {
+                  e.currentTarget.focus();
+                  setSettings(true);
+                }}
+              >
+                <SlidersHorizontal size={15} />
+                <span className="max-sm:sr-only">
+                  {t("playground.panel.toggle")}
+                </span>
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 w-8 px-0"
+                    aria-label={t("playground.menu.more")}
                   >
-                    {a.icon}
-                    {a.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        )}
-      </div>
-    </div>
+                    <MoreHorizontal size={16} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {[newTestAction, viewCode, ...tools].map((a) => (
+                    <DropdownMenuItem
+                      key={a.label}
+                      disabled={a.disabled}
+                      onSelect={a.onClick}
+                    >
+                      {a.icon}
+                      {a.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
+        </>
+      }
+    />
   );
   const section = (title: string, body: ReactNode) => (
     <section className="space-y-2.5 border-b border-border px-4 py-3.5 last:border-b-0">
@@ -1267,9 +1583,10 @@ export function Playground({
   const panelBody = (
     <>
       {section(
-        t("playground.panel.model"),
+        compare ? t("playground.panel.model") : t("playground.panel.format"),
         <div className="space-y-2">
           {wide &&
+            compare &&
             modelSelect(model, setModel, t("playground.model.testModel"), true)}
           {wide &&
             compare &&
@@ -1288,21 +1605,23 @@ export function Playground({
       )}
       {section(
         t("playground.panel.tools"),
-        <div className="grid grid-cols-3 gap-1.5">
-          {tools.map((tool) => (
-            <Button
-              key={tool.key}
-              variant="secondary"
-              size="sm"
-              className="h-auto flex-col gap-1 px-1 py-2 text-xs"
-              disabled={tool.disabled}
-              title={tool.title}
-              onClick={tool.onClick}
-            >
-              {tool.icon}
-              <span className="max-w-full truncate">{tool.label}</span>
-            </Button>
-          ))}
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-3 gap-1.5">
+            {tools.map((tool) => (
+              <Button
+                key={tool.key}
+                variant="secondary"
+                size="sm"
+                className="h-auto flex-col gap-1 px-1 py-2 text-xs"
+                disabled={tool.disabled}
+                title={tool.title}
+                onClick={tool.onClick}
+              >
+                {tool.icon}
+                <span className="max-w-full truncate">{tool.label}</span>
+              </Button>
+            ))}
+          </div>
         </div>,
       )}
       {section(
@@ -1417,6 +1736,15 @@ export function Playground({
           className="mb-2 max-h-56 max-w-full rounded-lg object-contain"
         />
       )}
+      {m.doc && (
+        <ChatAttachment
+          className="mb-2"
+          data-testid="doc-chip"
+          name={m.doc.name}
+          meta={t("playground.composer.documentMeta")}
+          icon={<FileText size={16} />}
+        />
+      )}
       {m.content}
     </ChatTurn>
   );
@@ -1445,13 +1773,7 @@ export function Playground({
                   <span className="text-xs tabular-nums text-muted-foreground">
                     T={number(run?.temperature ?? columnTemp(i), 1)}
                   </span>
-                  {run && (
-                    <ReplyStats
-                      run={run}
-                      now={now}
-                      jumpKey={`compare-${i}-${run.timing?.start}`}
-                    />
-                  )}
+                  {run && <ReplyStats run={run} now={now} />}
                   {colModels.length > 2 &&
                     i > 0 &&
                     (() => {
@@ -1781,7 +2103,7 @@ export function Playground({
             key={m.id}
             role="assistant"
             name={modelLabel(m.model)}
-            badges={<ReplyStats run={m} now={now} jumpKey={m.id} />}
+            badges={<ReplyStats run={m} now={now} />}
             actions={
               m.content && !(loading && lastId === m.id) ? (
                 <>
@@ -1876,28 +2198,68 @@ export function Playground({
               ))}
         </div>
       )}
-      <CompactComposer
+      <ChatComposer
         value={draft}
-        onChange={setDraft}
+        onChange={(v) => setDraft(stripToolMentions(v, toolItems))}
         onSend={() => void send()}
         onStop={stopRun}
         loading={loading}
         sendDisabled={!canSend || readingImage || (hasImage && !supportsImage)}
+        modelItems={
+          compare ? undefined : composerModelItems(models, loadingModels)
+        }
+        selectedModelId={compare ? undefined : model}
+        onModelChange={
+          compare || loading
+            ? undefined
+            : (id) => {
+                setModel(id);
+                pickModel(id);
+              }
+        }
+        sourceItems={toolItems}
+        selectedSourceIds={toolSelected}
+        onSourceToggle={(id, on) => {
+          if (id === "web_search") setWebSearch(on);
+          else if (id === "web_fetch") setWebFetch(on);
+          else if (id === "code") setCodeTool(on);
+        }}
         attachments={
-          image ? (
-            <div className="flex items-center gap-2 text-xs">
-              <img
-                src={image.url}
-                alt={t("playground.composer.pendingImage")}
-                className="size-10 rounded object-cover"
-              />
-              <span className="min-w-0 truncate">{image.name}</span>
-              <IconButton
-                icon={<X size={13} />}
-                label={t("playground.composer.removeImage")}
-                disabled={loading}
-                onClick={() => setImage(null)}
-              />
+          image || doc ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+              {image && (
+                <div className="flex items-center gap-2">
+                  <img
+                    src={image.url}
+                    alt={t("playground.composer.pendingImage")}
+                    className="size-10 rounded object-cover"
+                  />
+                  <span className="min-w-0 truncate">{image.name}</span>
+                  <IconButton
+                    icon={<X size={13} />}
+                    label={t("playground.composer.removeImage")}
+                    disabled={loading}
+                    onClick={() => setImage(null)}
+                  />
+                </div>
+              )}
+              {doc && (
+                <ChatAttachment
+                  data-testid="doc-pending"
+                  name={doc.name}
+                  meta={t("playground.composer.documentMeta")}
+                  icon={<FileText size={16} />}
+                  status={readingImage ? "loading" : "idle"}
+                  actions={
+                    <IconButton
+                      icon={<X size={13} />}
+                      label={t("playground.composer.removeDocument")}
+                      disabled={loading}
+                      onClick={() => setDoc(null)}
+                    />
+                  }
+                />
+              )}
             </div>
           ) : undefined
         }
@@ -1905,6 +2267,18 @@ export function Playground({
         labels={{
           send: t("playground.composer.send"),
           stop: t("playground.composer.stop"),
+          model: t("playground.model.testModel"),
+          noModels:
+            engine.phase !== "online" && isCalm(engine.outage.kind)
+              ? t(
+                  engine.outage.kind === "paused"
+                    ? "models.picker.paused"
+                    : "models.picker.waiting",
+                )
+              : t("models.picker.noResults"),
+          sources: t("playground.panel.tools"),
+          noSources: t("playground.panel.tools"),
+          removeSource: (label) => t("playground.web.removeTool", { label }),
         }}
         toolbar={
           <div className="flex items-center gap-1">
@@ -1915,6 +2289,15 @@ export function Playground({
               onClick={(e) => {
                 e.currentTarget.focus();
                 setAttachmentOpen(true);
+              }}
+            />
+            <IconButton
+              icon={<FileText size={15} />}
+              label={t("playground.composer.addDocument")}
+              disabled={loading}
+              onClick={(e) => {
+                e.currentTarget.focus();
+                setDocOpen(true);
               }}
             />
           </div>
@@ -2172,6 +2555,24 @@ export function Playground({
           }
           hint={t("playground.image.hint")}
           onFiles={(files) => void attach(files)}
+        />
+      </Sheet>
+      <Sheet
+        open={docOpen}
+        onClose={() => setDocOpen(false)}
+        title={t("playground.doc.title")}
+        closeLabel={t("playground.doc.close")}
+      >
+        <FileDropzone
+          accept={DOCUMENT_ACCEPT}
+          disabled={readingImage}
+          label={
+            readingImage
+              ? t("playground.doc.reading")
+              : t("playground.doc.pick")
+          }
+          hint={t("playground.doc.hint")}
+          onFiles={(files) => void attachDoc(files)}
         />
       </Sheet>
     </section>

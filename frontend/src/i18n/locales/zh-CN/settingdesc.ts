@@ -337,6 +337,10 @@ const settingdesc = {
     "聚合搜索每个来源的期限（秒）；慢的来源不会拖住整个查询。",
   YUNSHU_WEB_SEARCH_HEALTH_FILE:
     "搜索来源健康状态的小型快照文件（不含查询、搜索结果或凭证），供 `yunshu config` 读取。",
+  YUNSHU_WEB_SEARCH_DISABLED:
+    "自动联网搜索中要排除的搜索来源，以逗号分隔（例如 ddg_html,mwmbl），不论有没有设置密钥。控制台的搜索来源页会写入。",
+  YUNSHU_WEB_DDG:
+    "在自动联网搜索中加入 DuckDuckGo HTML。测试主机上每个请求都被要求机器人验证，因此默认关闭；明确指定 provider=ddg_html 也算启用。",
   YUNSHU_WEB_MWMBL:
     "在自动聚合搜索中加入 Mwmbl 开放小型网站索引（数据为 CC-BY-NC-SA 4.0，限非商业）；明确指定 provider=mwmbl 也算同意。",
   YUNSHU_WEB_KEYLESS:

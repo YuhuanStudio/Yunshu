@@ -203,11 +203,17 @@ def save_health():
         logger.debug("Could not write provider health", exc_info=True)
 
 
-async def _first_then_grace(tasks, grace):
+_SKIPPED = (
+    object()
+)  # a provider that does not answer this kind of query: neither a result nor a failure
+
+
+async def _first_then_grace(tasks, grace, required=frozenset()):
     """Return as soon as one provider has rows, giving the rest `grace` more seconds.
 
     Slow providers are cancelled (their circuit is not charged); with no rows yet we
-    keep waiting, so the per-provider timeout stays the only hard deadline.
+    keep waiting, so the per-provider timeout stays the only hard deadline. A ``required`` task (a live-data source chosen
+    by intent routing: the weather or news answer itself) is always waited for up to that timeout, grace or not.
     """
     pending = set(tasks)
     done_batches = []
@@ -218,6 +224,9 @@ async def _first_then_grace(tasks, grace):
             pending, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
         )
         if not done:
+            if pending & required:
+                deadline = None  # the grace is for general providers only
+                continue
             break
         for task in done:
             done_batches.append(task.result())
@@ -238,6 +247,20 @@ class Metasearch(FallbackChain):
         self.name = "metasearch"
 
     async def search(self, query, *, limit, client, **kwargs):
+        """One round; when every provider asked failed (a deadline, a cancel, an error) and none gave rows, one more round
+        with fresh deadlines, then ``unavailable``: an empty success would tell the model the web has nothing."""
+        for _ in (1, 2):
+            rows, asked, errors = await self._round(
+                query, limit=limit, client=client, **kwargs
+            )
+            if rows or not asked or len(errors) < asked:
+                return rows
+        raise SearchError(
+            "unavailable",
+            f"All {asked} providers asked failed or timed out ({', '.join(errors)}); try again",
+        )
+
+    async def _round(self, query, *, limit, client, **kwargs):
         async def one(provider):
             # Credential/config changes get a new circuit without disclosing the key.
             identity = (
@@ -249,10 +272,12 @@ class Metasearch(FallbackChain):
                     ).encode()
                 ).hexdigest()[:12]
             )
+            if not provider.accepts(query):
+                return provider.name, [], _SKIPPED
             state = _health.setdefault(identity, Health())
             now = time.time()
             if state.disabled_until > now or state.probing:
-                return provider.name, [], None
+                return provider.name, [], SearchError("unavailable", "circuit open")
             half_open = state.consecutive_failures >= 3
             if half_open:
                 state.probing = True
@@ -312,15 +337,22 @@ class Metasearch(FallbackChain):
         if grace is None:
             batches = await asyncio.gather(*(one(p) for p in self.providers))
         else:
-            batches = await _first_then_grace(
-                [asyncio.ensure_future(one(p)) for p in self.providers], grace
-            )
+            tasks = [asyncio.ensure_future(one(p)) for p in self.providers]
+            required = {
+                t
+                for t, p in zip(tasks, self.providers, strict=True)
+                if getattr(p, "live", False) and p.accepts(query)
+            }
+            batches = await _first_then_grace(tasks, grace, required)
         await asyncio.to_thread(save_health)
         scores, results, contributors = {}, {}, []
-        errors = []
+        errors: list[str] = []
+        asked = 0
         for name, rows, error in batches:
-            if error is not None:
-                errors.append(error)
+            if error is not _SKIPPED:
+                asked += 1
+            if error is not None and error is not _SKIPPED:
+                errors.append(name)
             if rows:
                 contributors.append(name)
             seen = set()
@@ -329,12 +361,12 @@ class Metasearch(FallbackChain):
                 if url in seen:
                     continue
                 seen.add(url)
-                scores[url] = scores.get(url, 0) + 1 / (61 + pos)
+                weight = next((p.weight for p in self.providers if p.name == name), 1.0)
+                scores[url] = scores.get(url, 0) + weight / (61 + pos)
                 if url not in results or len(row.snippet) > len(results[url].snippet):
                     results[url] = row
-        if not results and errors and len(errors) == len(batches):
-            raise SearchError("unavailable", "All metasearch providers failed")
         self.name = contributors[0] if len(contributors) == 1 else "metasearch"
-        return [
+        ordered = [
             results[url] for url in sorted(results, key=lambda url: (-scores[url], url))
         ]
+        return ordered, asked, errors

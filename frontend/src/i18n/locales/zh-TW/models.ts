@@ -350,7 +350,6 @@ const models = {
   "picker.removeChip": "移除 {name}",
   "picker.moreCount": "+{count}",
   "picker.maxReached": "最多選 {max} 個",
-  "picker.notChat": "不是對話模型",
   "picker.sizeGb": "{gb} GB",
   "picker.filterLoaded": "已載入",
   "picker.filterVision": "圖像",

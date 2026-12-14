@@ -4406,6 +4406,22 @@ expires = 2027-01-31
 tests = ["tests/unit/test_wire_errors.py::test_responses_stream_error_is_response_failed"]
 
 [[exclude]]
+id = "apicell:file_input/chat/nonstream"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_chat_file_input.py::test_pdf_text_layer_reaches_a_text_model"]
+
+[[exclude]]
+id = "apicell:file_input/chat/stream"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_chat_file_input.py::test_stream_request_gets_the_same_document"]
+
+[[exclude]]
 id = "apicell:file_input/messages/nonstream"
 kind = "unit-tested"
 reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
@@ -4552,6 +4568,22 @@ kind = "unimplemented-gap"
 reason = "audit 2026-11-16: the named tests skip with 'srt is not available' on the M3 helper (the srt binary exists only on P5Plus), so this code_interpreter/shell cell is never run in the verify environment"
 owner = "line-verify2"
 expires = 2027-01-31
+
+[[exclude]]
+id = "apicell:server_web_search/chat/nonstream"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_chat_web_search_options.py::test_non_stream_annotations"]
+
+[[exclude]]
+id = "apicell:server_web_search/chat/stream"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_chat_web_search_options.py::test_stream"]
 
 [[exclude]]
 id = "apicell:server_web_search/messages/nonstream"
@@ -5392,3 +5424,52 @@ reason = "MiniMax-H3 video route: the unit test drives the real router with a fa
 owner = "line-h3"
 expires = 2027-01-31
 tests = ["tests/unit/test_videos_route.py::test_image_to_video_and_remix_are_named_501s"]
+
+[[exclude]]
+id = "apicell:server_file_search/responses/background"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_responses_background_stream.py::test_background_with_file_search_runs_the_loop"]
+
+[[exclude]]
+id = "apicell:server_file_search/responses/nonstream"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_responses_file_search_image.py::test_file_search_finds_passages_and_cites_the_file"]
+
+[[exclude]]
+id = "apicell:server_file_search/responses/stream"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_responses_file_search_image.py::test_streams_carry_the_call_events"]
+
+[[exclude]]
+id = "apicell:server_image_generation/responses/background"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_responses_background_stream.py::test_background_with_image_generation_runs_the_loop"]
+
+[[exclude]]
+id = "apicell:server_image_generation/responses/nonstream"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_responses_file_search_image.py::test_image_generation_tool_returns_the_image_item"]
+
+[[exclude]]
+id = "apicell:server_image_generation/responses/stream"
+kind = "unit-tested"
+reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_responses_file_search_image.py::test_streams_carry_the_call_events"]
+

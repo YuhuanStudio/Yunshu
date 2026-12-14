@@ -347,6 +347,23 @@ step = [
   {call = "evals.delete", args = {eval_id = "${eid}"}, expect = [{json = "deleted", eq = true}]},
 ]
 
+[cell.search_providers_and_ollama_web]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = [
+  "route:GET /v1/yunshu/search/providers", "route:POST /v1/yunshu/search/test",
+  "route:POST /api/web_search", "route:POST /api/web_fetch",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/yunshu/search/providers", expect = [{status = 200}, {json = "mode", eq = "auto"}]},
+  {method = "POST", path = "/v1/yunshu/search/test", json = {provider = "no-such-provider"}, expect = [{status = 404}]},
+  {method = "POST", path = "/api/web_search", json = {}, expect = [{status = 400}]},
+  {method = "POST", path = "/api/web_fetch", json = {}, expect = [{status = 400}]},
+]
+
 [cell.console_admin_config_writes]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [

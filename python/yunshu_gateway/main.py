@@ -268,6 +268,9 @@ def create_app() -> FastAPI:
     app.include_router(
         admin_settings_mod.router, prefix="/v1"
     )  # config PATCH, service, CORS
+    from .routers import admin_search as admin_search_mod
+
+    app.include_router(admin_search_mod.router, prefix="/v1")  # search providers page
     app.include_router(ocr_mod.router)
     app.include_router(realtime.router)
     from .realtime import webrtc

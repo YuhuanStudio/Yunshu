@@ -97,7 +97,7 @@ test.describe("phone", () => {
     const turn = page
       .locator('[data-yunui="chat-message"][data-role="assistant"]')
       .last();
-    const stats = (await turn.getByTestId("reply-stats").boundingBox())!;
+    const stats = (await turn.locator("[data-generation-stats]").boundingBox())!;
     const name = (await turn
       .getByText("Qwen3.8-27B", { exact: true })
       .first()
@@ -183,7 +183,7 @@ test.describe("desktop", () => {
     const turn = page
       .locator('[data-yunui="chat-message"][data-role="assistant"]')
       .last();
-    const stats = turn.getByTestId("reply-stats");
+    const stats = turn.locator("[data-generation-stats]");
     await expect(stats).toContainText("tok/s");
     const heights = new Set<number>();
     for (let i = 0; i < 12; i++) {
@@ -273,7 +273,7 @@ test.describe("desktop", () => {
     await expect(dialog.getByTestId("docs-ask-answer")).toContainText("APC");
     await expect(field).toHaveValue("");
   });
-  test("playground: a one-line composer, a readable column, and a settings panel that owns the freed space", async ({
+  test("playground: YunUI's composer, a readable column, and a settings panel that owns the freed space", async ({
     page,
     browserName,
   }) => {
@@ -281,8 +281,9 @@ test.describe("desktop", () => {
     const input = await openPlayground(page);
     const panel = page.getByTestId("playground-panel");
     await expect(panel).toBeVisible();
-    // The panel carries what used to hide behind composer icons: model, system prompt, sampling, tools.
-    await expect(panel.getByRole("group", { name: "測試模型" })).toBeVisible();
+    // The panel carries system prompt, sampling and tools; the model is the composer's own menu.
+    await expect(panel.getByRole("group", { name: "測試模型" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "測試模型", exact: true })).toBeVisible();
     await expect(panel.locator("#system")).toBeVisible();
     await expect(
       panel.getByRole("slider", { name: "Temperature" }),
@@ -294,9 +295,9 @@ test.describe("desktop", () => {
     expect(p.width).toBeGreaterThanOrEqual(300);
     expect(p.width).toBeLessThanOrEqual(340);
     expect(p.x + p.width).toBeLessThanOrEqual(DESKTOP.width);
-    // before: a ~140 px composer box under a screen-wide empty message area.
+    // YunUI's own composer (textarea over a toolbar row), not a flattened one: a bounded box under the column.
     const composer = await box(page, '[data-yunui="chat-composer"]');
-    expect(composer.height).toBeLessThan(64);
+    expect(composer.height).toBeLessThan(180);
     await ask(page, input, "Explain the KV cache");
     await stop(page).waitFor({ state: "detached" });
     const column = await box(page, "[data-chat-column]");
@@ -306,7 +307,7 @@ test.describe("desktop", () => {
     await noOverflow(page);
   });
 
-  test("ask AI: a compact dialog with a one-line composer", async ({
+  test("ask AI: a compact dialog with YunUI's composer", async ({
     page,
     browserName,
   }) => {
@@ -323,6 +324,6 @@ test.describe("desktop", () => {
     const composer = (await dialog
       .locator('[data-yunui="chat-composer"]')
       .boundingBox())!;
-    expect(composer.height).toBeLessThan(64);
+    expect(composer.height).toBeLessThan(150);
   });
 });

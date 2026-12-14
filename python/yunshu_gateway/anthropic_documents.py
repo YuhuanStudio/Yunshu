@@ -77,7 +77,7 @@ def pdf_text(data):
     return texts
 
 
-def pdf_images(data):
+def pdf_images(data, max_pages=None):
     import pypdfium2 as pdfium
 
     images, total = [], 0
@@ -85,7 +85,9 @@ def pdf_images(data):
         with pdfium.PdfDocument(data) as pdf:
             if len(pdf) > 100:
                 raise ValueError("PDF must contain at most 100 pages")
-            for page_index in range(len(pdf)):
+            for page_index in range(
+                len(pdf) if max_pages is None else min(len(pdf), max_pages)
+            ):
                 page = pdf[page_index]
                 try:
                     scale = min(1.5, 1536 / max(page.get_size()))

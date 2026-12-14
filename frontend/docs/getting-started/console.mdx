@@ -140,13 +140,14 @@ These features belong to the console process (`yunshu console`), see [Console pr
 Request history records the engine URL and start time with each request, so a switch shows as a separate session, marked by an `engine_switched` event.
 </Callout>
 
-## Network and CORS
+## Network
 
-Settings has a Network and CORS tab; changing it needs the admin token.
+Settings has a Network tab; changing it needs the admin token.
 
 - **Network** is read-only: the address the console uses, and Reachable from, either This machine only or Local network. It shows the `yunshu service install --force --host 127.0.0.1` or `--host 0.0.0.0` command to switch, because the listen address is changed by reinstalling the service. Before opening the local network, set `YUNSHU_AUTH_TOKEN` or create an API key, and allow only the origins you need.
 - **CORS origins** edits which websites may call the server from a browser. Add an origin as `http://` or `https://` plus host, with no path, or a lone `*`; `*` cannot be mixed with other origins and needs an explicit confirmation, because it lets any website call the server (without credentials). The page says whether this console's own origin is allowed. Save applies immediately; Reset to default restores the default.
 - If `YUNSHU_CORS_ORIGINS` or a command-line flag sets the list, that wins over the config file: the editor says so, and edits are saved but do not change the running value.
+- **Web search** lists every search source the server can use for the `web_search` tool on all APIs: the keyless ones (Wikipedia in the query's language, wttr.in weather, Google News), and the keyed ones (Tavily, Brave, Exa, Serper, Perplexity, Mojeek, Marginalia) plus a SearXNG URL. Each row shows its licence, whether it is in use, its live success rate, last error and backoff, a switch, a key field (a saved key is never shown again) and a Test button that runs one query. A source without its key cannot be switched on. Queries leave the machine.
 
 See [Authentication and keys](/docs/guides/auth-and-keys) for the full CORS rules.
 

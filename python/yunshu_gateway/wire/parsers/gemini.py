@@ -65,6 +65,12 @@ def _media_part(blob: dict, kind: str) -> dict:
     data = blob["data"]
     if isinstance(data, (bytes, bytearray)):
         data = base64.b64encode(data).decode()
+    if mime == "application/pdf" or mime.startswith("text/"):
+        # a document: the chat route reads its text layer (and page images for a vision model)
+        return {
+            "type": "file",
+            "file": {"filename": "document", "file_data": _data_url(mime, data)},
+        }
     if mime.startswith("image/"):
         return {"type": "image_url", "image_url": {"url": _data_url(mime, data)}}
     if mime.startswith("audio/"):
@@ -82,6 +88,10 @@ def _file_part(f: dict) -> dict:
     mime = str(f.get("mimeType") or f.get("mime_type") or "")
     if not uri.startswith(("http://", "https://", "data:")):
         raise GeminiRequestError(f"fileData: unsupported fileUri {uri[:60]!r}")
+    if uri.startswith("data:") and (
+        mime == "application/pdf" or mime.startswith("text/")
+    ):
+        return {"type": "file", "file": {"filename": "document", "file_data": uri}}
     if mime.startswith("image/") or not mime:
         return {"type": "image_url", "image_url": {"url": uri}}
     if mime.startswith("video/"):
@@ -231,7 +241,11 @@ def _tools(tools: Any) -> list[dict]:
     for t in tools or []:
         if not isinstance(t, dict):
             continue
+        from ...gemini_tools import SUPPORTED
+
         for hosted in _HOSTED_TOOLS:
+            if hosted in SUPPORTED:
+                continue  # run by the server tools (gemini_tools.run)
             if t.get(hosted) is not None:
                 raise GeminiRequestError(
                     f"tools: {hosted} is a hosted Gemini tool and is not supported; "

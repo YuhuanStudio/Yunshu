@@ -8,6 +8,7 @@ description: 伺服器端的 web_search 與 web_fetch 工具、背後的搜尋�
 | 方言 | 工具類型 | 說明 |
 |---|---|---|
 | Anthropic Messages（`POST /v1/messages`） | `web_search_*`（例如 `web_search_20250305`）、`web_fetch_*`（例如 `web_fetch_20250910`） | 結果以 `server_tool_use` 與 `web_search_tool_result` / `web_fetch_tool_result` 區塊回傳；文字區塊帶有 `web_search_result_location` 引用 |
+| OpenAI Chat Completions（`POST /v1/chat/completions`） | `web_search_options`（`{}` 即可） | 回覆的 `message.annotations` 帶有 `url_citation`，索引指向 `message.content`；串流另外送出 `x_yunshu.web_search` 進度區塊。推理測試的「網路搜尋」開關會依所選 API 格式送出對應的形式 |
 | OpenAI Responses（`POST /v1/responses`） | `web_search`、`web_search_preview` | 結果以 `web_search_call` items 回傳；`open_page` 與 `find_in_page` 動作可用於搜尋已取得的頁面。`web_fetch` 不是 Responses 的工具 |
 
 請求與回應的格式見[伺服器工具](/docs/api/server-tools)；哪些代理會用到這些工具見[程式代理與 SDK](/docs/guides/agents)。

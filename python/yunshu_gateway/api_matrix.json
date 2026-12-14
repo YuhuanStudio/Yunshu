@@ -4314,7 +4314,7 @@
    }
   },
   "server_web_search": {
-   "what": "web search run by the server inside the generation loop (Responses web_search / web_search_preview, Anthropic web_search_*)",
+   "what": "web search run by the server inside the generation loop (Chat Completions web_search_options, Responses web_search / web_search_preview, Anthropic web_search_*)",
    "fields": {
     "c": [
      "web_search_options",
@@ -4328,28 +4328,32 @@
    "probes": [],
    "cells": {
     "chat/nonstream": {
-     "s": "missing",
-     "why": "chat.completions web_search_options is accepted and not acted on (no search runs); x_yunshu.ignored_fields and X-Yunshu-Ignored-Fields name it, with prediction and verbosity",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "ChatCompletionRequest"
+       "chat_with_web_search"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_chat_web_search_options.py",
+       "test_non_stream_annotations"
       ]
      ]
     },
     "chat/stream": {
-     "s": "missing",
-     "why": "chat.completions web_search_options is accepted and not acted on (no search runs); x_yunshu.ignored_fields and X-Yunshu-Ignored-Fields name it, with prediction and verbosity",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "ChatCompletionRequest"
+       "chat_with_web_search"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_chat_web_search_options.py",
+       "test_stream"
       ]
      ]
     },
@@ -5332,28 +5336,32 @@
    "probes": [],
    "cells": {
     "chat/nonstream": {
-     "s": "partial",
-     "why": "chat file parts: only text inlining helpers exist; no route-level test",
-     "kind": "untested",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/wire/parsers/responses_messages.py",
-       "file_data"
+       "python/yunshu_gateway/routers/chat.py",
+       "_ingest_files"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_chat_file_input.py",
+       "test_pdf_text_layer_reaches_a_text_model"
       ]
      ]
     },
     "chat/stream": {
-     "s": "partial",
-     "why": "chat file parts: only text inlining helpers exist; no route-level test",
-     "kind": "untested",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/wire/parsers/responses_messages.py",
-       "file_data"
+       "python/yunshu_gateway/routers/chat.py",
+       "_ingest_files"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_chat_file_input.py",
+       "test_stream_request_gets_the_same_document"
       ]
      ]
     },
@@ -6797,6 +6805,168 @@
      "why": "not a Messages parameter"
     }
    }
+  },
+  "server_file_search": {
+   "what": "Responses file_search over uploaded files (the Files store), ranked with the resident embedder; file_citation annotations",
+   "fields": {
+    "c": [],
+    "r": [],
+    "m": [],
+    "p": []
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "na",
+     "why": "OpenAI Chat Completions has no file_search tool (Responses only; developers.openai.com/api/docs/guides/tools)"
+    },
+    "chat/stream": {
+     "s": "na",
+     "why": "OpenAI Chat Completions has no file_search tool (Responses only; developers.openai.com/api/docs/guides/tools)"
+    },
+    "completions/nonstream": {
+     "s": "na",
+     "why": "legacy completions have no tools"
+    },
+    "completions/stream": {
+     "s": "na",
+     "why": "legacy completions have no tools"
+    },
+    "messages/nonstream": {
+     "s": "na",
+     "why": "Anthropic has no file_search tool; files go in as document blocks or the Files API"
+    },
+    "messages/stream": {
+     "s": "na",
+     "why": "Anthropic has no file_search tool; files go in as document blocks or the Files API"
+    },
+    "responses/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/server_tools/responses_loop.py",
+       "file_search"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_responses_file_search_image.py",
+       "test_file_search_finds_passages_and_cites_the_file"
+      ]
+     ]
+    },
+    "responses/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/server_tools/responses_loop.py",
+       "file_search"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_responses_file_search_image.py",
+       "test_streams_carry_the_call_events"
+      ]
+     ]
+    },
+    "responses/background": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/server_tools/responses_loop.py",
+       "file_search"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_responses_background_stream.py",
+       "test_background_with_file_search_runs_the_loop"
+      ]
+     ]
+    }
+   }
+  },
+  "server_image_generation": {
+   "what": "Responses image_generation tool run by the loaded image model",
+   "fields": {
+    "c": [],
+    "r": [],
+    "m": [],
+    "p": []
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "na",
+     "why": "OpenAI Chat Completions has no image_generation tool (Responses only); images come from /v1/images"
+    },
+    "chat/stream": {
+     "s": "na",
+     "why": "OpenAI Chat Completions has no image_generation tool (Responses only); images come from /v1/images"
+    },
+    "completions/nonstream": {
+     "s": "na",
+     "why": "legacy completions have no tools"
+    },
+    "completions/stream": {
+     "s": "na",
+     "why": "legacy completions have no tools"
+    },
+    "messages/nonstream": {
+     "s": "na",
+     "why": "Anthropic has no image generation tool"
+    },
+    "messages/stream": {
+     "s": "na",
+     "why": "Anthropic has no image generation tool"
+    },
+    "responses/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/server_tools/responses_loop.py",
+       "image_generation"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_responses_file_search_image.py",
+       "test_image_generation_tool_returns_the_image_item"
+      ]
+     ]
+    },
+    "responses/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/server_tools/responses_loop.py",
+       "image_generation"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_responses_file_search_image.py",
+       "test_streams_carry_the_call_events"
+      ]
+     ]
+    },
+    "responses/background": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/server_tools/responses_loop.py",
+       "image_generation"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_responses_background_stream.py",
+       "test_background_with_image_generation_runs_the_loop"
+      ]
+     ]
+    }
+   }
   }
  },
  "duplicates": [
@@ -7063,12 +7233,16 @@
   "python/yunshu_gateway/server_tools/round_stream.py": "one generation round of either loop as wire dicts (shared by anthropic_loop and responses_loop)",
   "python/yunshu_gateway/server_tools/metasearch.py": "search provider backend behind web_search",
   "python/yunshu_gateway/server_tools/research": "deep-research helper behind web_search",
-  "python/yunshu_gateway/server_tools/__init__.py": "package status() for /v1/models"
+  "python/yunshu_gateway/server_tools/__init__.py": "package status() for /v1/models",
+  "python/yunshu_gateway/server_tools/chat_bridge.py": "Chat Completions web_search_options: rewrites the chat request to the Responses loop and the result back to chat shape (row server_web_search)",
+  "python/yunshu_gateway/server_tools/catalog.py": "provider catalog (licences, key settings) and live rows for the console's search providers page (admin_search.py); no request path",
+  "python/yunshu_gateway/server_tools/livedata.py": "keyless live-data providers (wttr.in weather, Google News RSS) in auto metasearch for the web_search tools; no request path of its own",
+  "python/yunshu_gateway/server_tools/filesearch.py": "file_search tool: retrieval over uploaded files for the Responses server-tool loop (no request path of its own)"
  },
  "owners": [
   "apimatrix",
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 59
+ "gap_budget": 55
 }

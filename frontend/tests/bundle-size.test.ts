@@ -33,7 +33,7 @@ test("the closure follows static edges only and survives cycles", () => {
 test("only deferred docs routes have the Fumadocs size allowance", () => {
   assert.equal(ENTRY_BUDGET_KB, 277); // 273 + 4 KB for YunUI MediaGallery in the shared library chunk (SPEC-43, 2026-12-14)
   for (const name of ["Dashboard", "Requests", "Playground", "orama", "data"])
-    assert.equal(budgetForRoute(name), 313); // temporary 305 -> 309 for YunUI ThemeToggle (user 2026-12-04), 313 for MediaGallery (SPEC-43); back to 305 with YunUI 0.2.20
+    assert.equal(budgetForRoute(name), 314); // 314 for the YunUI main pin (lead 12-15); temporary 305 -> 309 for YunUI ThemeToggle (user 2026-12-04), 313 for MediaGallery (SPEC-43); back to 305 with YunUI 0.2.20
   assert.equal(budgetForRoute("Docs"), 340); // fumadocs layout replaces the hand-written sidebar/TOC: 328 KB (2026-10-28)
   assert.equal(budgetForRoute("ApiReference"), 650);
 });

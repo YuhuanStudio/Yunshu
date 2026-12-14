@@ -352,7 +352,6 @@ const models: Shape<typeof zh> = {
   "picker.removeChip": "移除 {name}",
   "picker.moreCount": "+{count}",
   "picker.maxReached": "最多选 {max} 个",
-  "picker.notChat": "不是对话模型",
   "picker.sizeGb": "{gb} GB",
   "picker.filterLoaded": "已加载",
   "picker.filterVision": "图像",

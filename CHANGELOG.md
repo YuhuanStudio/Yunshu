@@ -69,6 +69,17 @@ Changes on main after 0.1.8; not part of a published package yet.
 
 ### Added
 
+- **Built-in web search, document input and server tools on every API.** `web_search` works with zero setup, by
+  searching Wikipedia in the query's language, wttr.in for weather (the place is geocoded first) and Google News for
+  news, alongside any keyed provider (Tavily, Brave, Exa, Serper, Perplexity, Mojeek, Marginalia, SearXNG). It runs on
+  Chat Completions (`web_search_options`, with `url_citation` annotations), Responses, Anthropic Messages, Gemini
+  (`googleSearch`, `urlContext`, `codeExecution`) and Ollama (`/api/web_search`, `/api/web_fetch`). Replies always
+  carry their sources. Chat Completions takes PDF and text `file` parts, and Responses adds `file_search` over
+  uploaded files and the `image_generation` tool. The console's Settings > Network lists every search source with
+  its live health, key field and a Test button.
+- **Console Playground on YunUI's chat interface.** The model picker sits in the composer. Tool calls, reasoning,
+  sources and document attachments use YunUI's chat and AI components, and the reply numbers update live while
+  streaming. Ask AI in the docs uses the same layout.
 - **Maintenance pause: `POST /v1/yunshu/maintenance`.** It unloads every model and refuses inference with 503 and
   `Retry-After` (code `serving_paused`) while the gateway stays up, so `/v1/models`, `/health`, `/metrics` and the console
   keep answering. In-flight requests finish first, and the forced drain timeout still applies. `/health` reports

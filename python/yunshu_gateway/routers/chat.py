@@ -201,6 +201,10 @@ def _tee_store(resp, req: ChatCompletionRequest):
 
 async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     messages, json_schema = await _chat_front(req, request)
+    from ..server_tools.chat_bridge import chat_with_web_search, wants_web_search
+
+    if wants_web_search(req):
+        return await chat_with_web_search(req, messages, request)
     return await handle_vlm_chat(req, messages, request, json_schema=json_schema)
 
 
@@ -217,7 +221,7 @@ async def _chat_front(
     resolve_sampling(registry, req)
     from ..x_yunshu import note_ignored
 
-    note_ignored(req, ("web_search_options", "prediction", "verbosity"))
+    note_ignored(req, ("prediction", "verbosity"))
     from yunshu_gateway.admission import classify_request, defer_auxiliary
 
     classify_request(registry, req.model_dump())
@@ -269,6 +273,7 @@ async def _chat_front(
     from yunshu_engine.decode_tail_policy import chat_echoes_reasoning, set_request_echo
 
     set_request_echo(chat_echoes_reasoning(req.messages))
+    await _ingest_files(registry, request, req)
     messages = extract_messages(req.messages)
     has_images = messages_have_images(messages)
     has_audio = messages_have_audio(messages)
@@ -326,6 +331,48 @@ async def _chat_front(
             "no chat interface; use its dedicated endpoint (e.g. /v1/ocr for OCR)."
         ),
     )
+
+
+async def _model_has_vision(registry: EngineRegistry, model: str) -> bool:
+    """True when the engine that will serve ``model`` reads images (a PDF's page images go to it)."""
+    engine = registry.get_engine()
+    if engine is not None and getattr(engine, "is_loaded", False):
+        try:
+            if engine.resolve_model_id(model):
+                return bool(getattr(engine, "has_vision", False))
+        except Exception:  # noqa: BLE001 - a lookup failure only means no page images
+            pass
+    manager = registry.model_manager
+    if manager is not None:
+        entry = manager.get_entry(model)
+        if entry is not None:
+            return entry.model_type.name == "VLM"
+    return bool(getattr(engine, "has_vision", False))
+
+
+async def _ingest_files(
+    registry: EngineRegistry, request: Request, req: ChatCompletionRequest
+) -> None:
+    """``{"type": "file"}`` content parts (file_data or a Files API file_id) become the document's text
+    (and, for a vision model, page images); a file the caller may not read, or an image-only PDF sent to a
+    text model, is a 400."""
+    from ..file_ingest import expand_chat_files, has_file_parts
+
+    if not has_file_parts(req.messages):
+        return
+    from ..file_refs import FileRefError, has_file_refs, resolve_file_refs
+    from ._api_common import file_access_for
+
+    try:
+        for m in req.messages:
+            if isinstance(m.content, list) and has_file_refs(m.content):
+                with file_access_for(request):
+                    m.content = resolve_file_refs(m.content)
+    except FileRefError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from None
+    # pypdf / pdfium are synchronous: parse off the event loop
+    vision = await _model_has_vision(registry, req.model)
+    await asyncio.to_thread(expand_chat_files, req.messages, vision=vision)
 
 
 @dataclass

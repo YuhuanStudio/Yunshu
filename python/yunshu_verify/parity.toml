@@ -475,6 +475,11 @@ cells = ["admin_config_and_cors", "admin_status_views", "console_admin_config_wr
 note = "settings reads and writes, the CORS origin list and its preflight (OPTIONS answered for a listed origin, refused for another); the config file on disk is covered by the unit test"
 
 [[map]]
+legacy = "route_checks.search_providers_and_ollama_web"
+cells = ["search_providers_and_ollama_web"]
+note = "the search providers page data, one test query through a keyless provider, and Ollama's web_search / web_fetch on the server's own search and fetcher"
+
+[[map]]
 legacy = "route_checks.console_backend_gaps"
 cells = ["admin_cache_clear", "admin_model_management_views", "admin_status_views", "console_cache_entries_after_request", "console_backend_gaps_routes", "console_models_impact_multi", "console_bundle_matches_manifest"]
 note = "the load/unload impact preview on the multi-model session and the bundle holding exactly the manifest's sections"

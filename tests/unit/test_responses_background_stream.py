@@ -63,7 +63,10 @@ def make(monkeypatch):
         async def dispatch(req, request):
             # The request the client sent runs the real handler; the generation rounds it
             # issues (function tools only, through the loop's engine_round) are scripted.
-            if any(t.type in ("web_search", "mcp") for t in (req.tools or [])):
+            if any(
+                t.type in ("web_search", "mcp", "file_search", "image_generation")
+                for t in (req.tools or [])
+            ):
                 return await real(req, request)
             return await scripted(req, request)
 
@@ -171,3 +174,48 @@ def test_cancel_a_background_stream(make):
     got = c.post(f"/v1/responses/{rid}/cancel")
     assert got.status_code == 200
     assert got.json()["status"] in ("completed", "cancelled")
+
+
+def _bg_tool_run(make, rounds, tools):
+    c, _ = make(rounds)
+    r = c.post(
+        "/v1/responses",
+        json={"model": "m", "input": "q", "tools": tools, "background": True},
+    )
+    assert r.status_code == 200, r.text
+    done = _wait_status(c, r.json()["id"], ("completed", "failed"))
+    assert done["status"] == "completed", done.get("error")
+    return done
+
+
+def test_background_with_image_generation_runs_the_loop(make, monkeypatch):
+    from yunshu_gateway.routers import images
+
+    class Eng:
+        default_steps = 4
+
+        async def generate_image(self, **kw):
+            return b"\x89PNG\r\n\x1a\nx"
+
+    monkeypatch.setattr(images, "_select_image_engine", lambda reg, mgr, model: Eng())
+    done = _bg_tool_run(
+        make,
+        [[call("image_generation", {"prompt": "kite"})], [text("found it")]],
+        [{"type": "image_generation"}],
+    )
+    assert [i["type"] for i in done["output"]] == ["image_generation_call", "message"]
+
+
+def test_background_with_file_search_runs_the_loop(make, monkeypatch, tmp_path):
+    from yunshu_gateway import files_store
+
+    monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
+    monkeypatch.setattr(files_store, "_store", None)
+    fid = files_store.get_store().put(b"alpha beta gamma", "a.txt", "assistants")["id"]
+    done = _bg_tool_run(
+        make,
+        [[call("file_search", {"query": "gamma"})], [text("found it")]],
+        [{"type": "file_search", "vector_store_ids": [fid]}],
+    )
+    assert [i["type"] for i in done["output"]] == ["file_search_call", "message"]
+    monkeypatch.setattr(files_store, "_store", None)

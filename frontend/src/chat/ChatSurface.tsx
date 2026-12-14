@@ -1,15 +1,8 @@
 import type { ReactNode } from "react";
 import { Button, cn } from "@yuhuanowo/yunui";
 import { BrandMark } from "../BrandMark";
-import {
-  ChatComposer,
-  ChatMessage,
-  ChatMessageList,
-} from "@yuhuanowo/yunui/chat";
-import type {
-  ChatComposerProps,
-  ChatMessageProps,
-} from "@yuhuanowo/yunui/chat";
+import { ChatMessage, ChatMessageList } from "@yuhuanowo/yunui/chat";
+import type { ChatMessageProps } from "@yuhuanowo/yunui/chat";
 
 /** One conversation layout for the Playground and Ask AI: header, a scrolling transcript in a single
  *  centred column, and the composer pinned under it in the same column. The transcript sticks to the
@@ -87,28 +80,6 @@ export function ChatSurface({
         </div>
       </div>
     </div>
-  );
-}
-
-/** The composer as one line: attach buttons on the left, the text in the middle, send on the right. The
- *  box grows with the text up to `maxRows`; YunUI's own layout (a 68 px textarea over a button row) is
- *  flattened with CSS because the component has no compact density. */
-export function CompactComposer({ className, ...props }: ChatComposerProps) {
-  return (
-    <ChatComposer
-      maxRows={6}
-      className={cn(
-        "flex-row flex-wrap items-end gap-x-1.5 rounded-[20px] p-1.5 sm:p-1.5",
-        "[&_textarea]:min-h-0 [&_textarea]:py-[7px]",
-        "[&>div:first-child:not(:has(textarea))]:basis-full",
-        "[&>div:has(textarea)]:order-2 [&>div:has(textarea)]:min-w-0 [&>div:has(textarea)]:flex-1 [&>div:has(textarea)]:pt-0",
-        "[&>div:last-child:not(:has(textarea))]:contents",
-        "[&>div:last-child>div:first-child]:order-1 [&>div:last-child>div:first-child]:pb-px",
-        "[&>div:last-child>div:last-child]:order-3 [&>div:last-child>div:last-child]:pb-px",
-        className,
-      )}
-      {...props}
-    />
   );
 }
 

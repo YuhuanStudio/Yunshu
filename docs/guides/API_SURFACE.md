@@ -51,6 +51,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 
 | Method | Route | Family | Fidelity | Notes |
 |---|---|---|---|---|
+| POST | `/api/web_search` | Ollama | spec | Ollama web search API on the server's own search (`max_results` up to 10) |
+| POST | `/api/web_fetch` | Ollama | spec | Ollama web fetch API on the server's own fetcher |
 | POST | `/api/chat` | Ollama | gaps | `raw`, `suffix`, `template`, `context` unsupported (generate) |
 | POST | `/api/copy` | Ollama | gaps | Native MLX models only, admin token, multi-model mode; GGUF and arbitrary Modelfiles rejected |
 | POST | `/api/create` | Ollama | gaps | Native MLX models only, admin token, multi-model mode; GGUF and arbitrary Modelfiles rejected |
@@ -123,7 +125,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | POST | `/v1/batches/{batch_id}/cancel` | OpenAI | spec | Batches over a loopback worker |
 | POST | `/v1/cancel` | Yunshu | extension | Request ids, cancel, queue visibility (API_EXTENSIONS.md); access: infer |
 | GET | `/v1/chat/completions` | OpenAI | spec | Stored chat completions (`store: true`) |
-| POST | `/v1/chat/completions` | OpenAI | gaps | `service_tier` accepted, not echoed; `web_search_options`, `prediction`, `verbosity` ignored; chat tool type `custom` is a 400 (Known divergences) |
+| POST | `/v1/chat/completions` | OpenAI | gaps | `service_tier` accepted, not echoed; `prediction`, `verbosity` ignored; `web_search_options` runs the server-side search (url_citation annotations); chat tool type `custom` is a 400 (Known divergences) |
 | DELETE | `/v1/chat/completions/{completion_id}` | OpenAI | spec | Stored chat completions (`store: true`) |
 | GET | `/v1/chat/completions/{completion_id}` | OpenAI | spec | Stored chat completions (`store: true`) |
 | POST | `/v1/chat/completions/{completion_id}` | OpenAI | spec | Stored chat completions (`store: true`) |
@@ -228,6 +230,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/yunshu/config` | Console | extension | Console backend; access: admin |
 | PATCH | `/v1/yunshu/config` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/cors` | Console | extension | Console backend; access: admin |
+| GET | `/v1/yunshu/search/providers` | Console | extension | Console backend (search providers page); access: admin |
+| POST | `/v1/yunshu/search/test` | Console | extension | Console backend (one test query through one provider); access: admin |
 | PATCH | `/v1/yunshu/cors` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/downloads` | Console | extension | Console backend, read-only; access: infer |
 | POST | `/v1/yunshu/downloads` | Console | extension | Console backend; access: admin |
@@ -279,7 +283,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | POST | `/v1/yunshu/warmup` | Yunshu | extension | Load, warm kernels, seed the prefix cache; access: infer |
 | GET | `/v1beta/models` | Gemini | spec | Model list / card |
 | GET | `/v1beta/models/{name:path}` | Gemini | spec | Model list / card |
-| POST | `/v1beta/models/{target:path}` | Gemini | gaps | `:generateContent`, `:streamGenerateContent`, `:countTokens`; `candidateCount` != 1 is a 400; `safetySettings`, `cachedContent`, hosted tools ignored |
+| POST | `/v1beta/models/{target:path}` | Gemini | gaps | `:generateContent`, `:streamGenerateContent`, `:countTokens`; `candidateCount` != 1 is a 400; `safetySettings`, `cachedContent` ignored; `googleSearch` / `urlContext` / `codeExecution` run on the server tools (`groundingMetadata`, `urlContextMetadata`, `executableCode` parts; streamed per part after the loop); `googleMaps`, `fileSearch`, `computerUse`, `retrieval`, `mcpServers` are a 400; PDF and text `inlineData` are read as documents |
 | GET | `/version` | Ops | compat | Public (no token); orchestrator probes |
 
 ## OpenAI
@@ -335,7 +339,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | `stream`, `stream_options.include_usage` | implemented; the usage chunk has empty `choices` | real 2026-10-06: `wire` + `routes` (usage-only chunk, usage equal to the non-stream call) |
 | `reasoning_effort`, `enable_thinking` | implemented; `reasoning_content` carries the reasoning | real 2026-10-06: thinking on Qwen3.5 (`wire` usage `reasoning_tokens`). Effort levels and template mapping: unit |
 | `store`, `metadata` | implemented: `store: true` keeps the completion for the stored-completions routes (at most 16 string `metadata` pairs) | unit `test_chat_stored_completions.py` |
-| `service_tier`, `modalities` (text), `prediction`, `web_search_options`, `verbosity` | accepted and ignored (no meaning locally); see [Known divergences](#known-divergences) | audit: read from `wire/parsers/openai_chat.py` (no handler reads them); `service_tier` echo gap: `api_matrix.json` |
+| `service_tier`, `modalities` (text), `prediction`, `verbosity` | accepted and ignored (no meaning locally); see [Known divergences](#known-divergences) | audit: read from `wire/parsers/openai_chat.py` (no handler reads them); `service_tier` echo gap: `api_matrix.json` |
 | `audio` output modality | not applicable here (use `/v1/audio/speech` or Realtime) | not applicable |
 | Finish reasons `stop`, `length`, `tool_calls` | implemented | real 2026-10-06: `wire` (`stop`, `length`, `tool_calls`; stop sequences on Messages) |
 | Errors `{error:{message,type,param,code}}`, 400 / 401 / 404 / 429 / 500 / 503 | implemented, also for streaming errors before the first chunk and for malformed JSON | real 2026-10-06: `wire` error requests (all four dialects, status and shape) and every `routes` error answer; 401 / 404 / 400 seen. 429 / 500 / 503 shapes: unit |
@@ -535,7 +539,6 @@ this section.
 | Route | Field or behaviour | State |
 |---|---|---|
 | `POST /v1/chat/completions` | `service_tier` | accepted, not echoed in the completion (OpenAI returns the tier used) |
-| `POST /v1/chat/completions` | `web_search_options` | ignored: no search runs (use the Responses / Messages server tools) |
 | `POST /v1/chat/completions` | `prediction`, `verbosity` | not in the schema, dropped |
 | `POST /v1/chat/completions` | a tool with `type: "custom"` | 400 (Responses carries custom tools) |
 | `POST /v1/chat/completions` | `modalities` / `audio` with audio output | 400 when the model cannot produce audio (capability contract); chat never returns audio (use `/v1/audio/speech` or Realtime) |

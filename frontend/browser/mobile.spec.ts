@@ -301,14 +301,15 @@ test("overview: stat cards are 2-up and short; the phase strip is not cut", asyn
   );
 });
 
-test("playground toolbar: one row (model, mode, settings, more) with the new-test and code actions in the menu", async ({
+test("playground toolbar: one row (mode, settings, more) with the new-test and code actions in the menu; the model is the composer menu", async ({
   page,
 }) => {
   await install(page);
   await page.goto("/console/#/playground");
-  const group = page.getByRole("group", { name: "測試模型" });
-  await expect(group).toBeVisible();
-  const model = await group.boundingBox();
+  await expect(page.getByRole("group", { name: "測試模型" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "測試模型", exact: true }),
+  ).toBeVisible();
   const mode = await page
     .getByRole("tablist", { name: "測試模式" })
     .boundingBox();
@@ -318,10 +319,9 @@ test("playground toolbar: one row (model, mode, settings, more) with the new-tes
   const more = await page
     .getByRole("button", { name: "更多操作" })
     .boundingBox();
-  expect(model!.width).toBeGreaterThan(150);
-  for (const b of [mode, settings, more])
+  for (const b of [settings, more])
     expect(
-      Math.abs(b!.y + b!.height / 2 - (model!.y + model!.height / 2)),
+      Math.abs(b!.y + b!.height / 2 - (mode!.y + mode!.height / 2)),
     ).toBeLessThan(14);
   expect(more!.x + more!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("button", { name: "更多操作" }).click();

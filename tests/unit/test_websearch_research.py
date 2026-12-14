@@ -47,6 +47,7 @@ def isolated(monkeypatch, tmp_path):
 
 
 async def test_auto_falls_back_after_error_empty_and_filtered(monkeypatch):
+    monkeypatch.setenv("YUNSHU_WEB_DDG", "1")  # DuckDuckGo is opt-in
     monkeypatch.setenv("YUNSHU_SEARXNG_URL", "https://searx.example")
     monkeypatch.setenv("YUNSHU_BRAVE_API_KEY", "key")
     requests = []
@@ -150,10 +151,13 @@ async def test_keyed_provider_shapes():
 
 
 def test_disabled_and_order(monkeypatch):
+    monkeypatch.setenv("YUNSHU_WEB_DDG", "1")  # DuckDuckGo is opt-in
     assert [p.name for p in search.get_provider().providers] == [
         "ddg_html",
         "wikipedia",
         "mwmbl",
+        "wttr_in",
+        "google_news",
     ]
     monkeypatch.setenv("YUNSHU_SERPER_API_KEY", "k")
     assert [p.name for p in search.get_provider().providers] == [
@@ -161,6 +165,8 @@ def test_disabled_and_order(monkeypatch):
         "ddg_html",
         "wikipedia",
         "mwmbl",
+        "wttr_in",
+        "google_news",
     ]
     monkeypatch.setenv("YUNSHU_WEB_SEARCH_PROVIDER", "none")
     assert search.get_provider() is None
@@ -498,7 +504,8 @@ def test_local_css_hidden_removed_and_instructions_only_metered():
     assert mod._instruction_pages._value.get() == before + 1
 
 
-async def test_search_cache_avoids_duplicate_keyless_requests():
+async def test_search_cache_avoids_duplicate_keyless_requests(monkeypatch):
+    monkeypatch.setenv("YUNSHU_WEB_DDG", "1")  # DuckDuckGo is opt-in
     requests = []
 
     def fake(req):
@@ -521,10 +528,12 @@ async def test_query_not_logged_at_info_and_context_resets(caplog):
     query = "private conversation fragment 84719"
 
     def fake(req):
-        assert req.url.params["q"] == query
-        return httpx.Response(
-            200, text='<a class="result__a" href="https://a.org">A</a>'
-        )
+        if "duckduckgo" in req.url.host:
+            assert req.url.params["q"] == query
+            return httpx.Response(
+                200, text='<a class="result__a" href="https://a.org">A</a>'
+            )
+        return httpx.Response(200, json={})  # the other keyless sources: nothing
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as c:
         await search.run_search(query, client=c)

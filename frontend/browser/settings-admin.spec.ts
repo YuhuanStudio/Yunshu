@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -238,6 +239,24 @@ async function install(page: Page, opts: { admin?: boolean } = {}) {
         default: "x",
         warnings: [],
       });
+    if (path === "/search/providers")
+      // the engine's real registry (generated from server_tools/catalog.py), not a hand-made list
+      return json(
+        route,
+        JSON.parse(
+          readFileSync(
+            new URL("./fixtures/search-providers.json", import.meta.url),
+            "utf8",
+          ),
+        ),
+      );
+    if (path === "/search/test")
+      return json(route, {
+        ok: true,
+        ms: 412,
+        rows: [{ title: "Taipei", url: "https://example.com/t" }],
+        error: null,
+      });
     if (path === "/keys")
       return json(route, {
         object: "list",
@@ -303,6 +322,16 @@ async function install(page: Page, opts: { admin?: boolean } = {}) {
 }
 
 /** No text column may be squeezed and nothing may overflow sideways. */
+async function shot(page: Page, name: string) {
+  const dir = process.env.S48_SHOTS;
+  if (!dir) return;
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({
+    path: `${dir}/${name}-${page.viewportSize()?.width ?? 0}-${process.env.S48_THEME ?? "default"}.png`,
+  });
+}
+
 async function expectNoSqueeze(page: Page, root: string) {
   const bad = await page.evaluate((sel) => {
     const scope = document.querySelector(sel);
@@ -703,4 +732,82 @@ test("settings is one strip of sections and shows one section at a time; Keys an
   await strip.getByRole("button", { name: "API 接入" }).click();
   await expect(page).toHaveURL(/#\/api$/);
   await expect(page.getByTestId("page-tabs")).toBeVisible();
+});
+
+test("search providers page: licence and health per source, switch, key entry never echoed, one test query", async ({
+  page,
+}) => {
+  if (process.env.S48_WIDTH)
+    await page.setViewportSize({
+      width: Number(process.env.S48_WIDTH),
+      height: 900,
+    });
+  if (process.env.S48_THEME)
+    await page.addInitScript(
+      (t) => localStorage.setItem("yunshu.console.theme", t),
+      process.env.S48_THEME,
+    );
+  const calls = await install(page);
+  await page.goto("/console/#/settings/network", {
+    waitUntil: "domcontentloaded",
+  });
+  const root = page.getByTestId("search-providers");
+  // every provider the engine has, one row each
+  await expect(root.locator('[data-testid^="search-provider-"]')).toHaveCount(
+    13,
+  );
+  const wttr = root.getByTestId("search-provider-wttr_in");
+  await expect(wttr).toContainText("wttr.in");
+  await expect(wttr).toContainText("100%");
+  const ddg = root.getByTestId("search-provider-ddg_html");
+  await expect(ddg).toContainText("too_many_requests");
+  await expect(root.getByTestId("search-provider-wikipedia")).toContainText(
+    "CC BY-SA 4.0",
+  );
+  // a provider without its key cannot be on
+  const brave = root.getByTestId("search-provider-brave");
+  await expect(brave.getByRole("switch")).toBeDisabled();
+  await expect(brave.getByRole("switch")).not.toBeChecked();
+  await expect(brave).toContainText("API 金鑰");
+  await expect(
+    root.getByTestId("search-provider-searxng").getByLabel(/位址/),
+  ).toBeVisible();
+  await shot(page, "search-providers");
+  const wiki = root.getByTestId("search-provider-wikipedia");
+  await wiki.getByRole("button", { name: "測試" }).click();
+  await expect(wiki.getByTestId("search-test-result")).toContainText("412 ms");
+  // switching a source off writes the disabled list
+  await wiki.getByRole("switch").click();
+  await expect
+    .poll(() =>
+      calls.find(
+        (c) =>
+          c.method === "PATCH" &&
+          c.path === "/config" &&
+          JSON.stringify(c.body).includes("YUNSHU_WEB_SEARCH_DISABLED"),
+      ),
+    )
+    .toBeTruthy();
+  const off = calls.find(
+    (c) =>
+      c.method === "PATCH" &&
+      JSON.stringify(c.body).includes("YUNSHU_WEB_SEARCH_DISABLED"),
+  );
+  expect((off!.body as { settings: Record<string, unknown> }).settings).toEqual(
+    {
+      YUNSHU_WEB_SEARCH_DISABLED: "wikipedia",
+    },
+  );
+  // a key goes to the engine and leaves the field
+  const field = brave.getByLabel(/API 金鑰/);
+  await field.fill("sk-test-123");
+  await brave.getByRole("button", { name: "儲存金鑰" }).click();
+  await expect(field).toHaveValue("");
+  await expect(page.locator("body")).not.toContainText("sk-test-123");
+  const keyCall = calls.find((c) =>
+    JSON.stringify(c.body).includes("YUNSHU_BRAVE_API_KEY"),
+  );
+  expect(
+    (keyCall!.body as { settings: Record<string, unknown> }).settings,
+  ).toEqual({ YUNSHU_BRAVE_API_KEY: "sk-test-123" });
 });
