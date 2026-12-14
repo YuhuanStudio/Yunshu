@@ -144,6 +144,8 @@ Changes on main after 0.1.8; not part of a published package yet.
 - **Qwen4 agent turns are tokenized once.** A 170K-token turn encodes only the text after the previous turn's last
   end-of-turn marker, instead of re-encoding the whole prompt twice.
 
+### Security
+
 [Full changelog: v0.1.8...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.8...main)
 
 ## [0.1.8] - 2026-12-07
