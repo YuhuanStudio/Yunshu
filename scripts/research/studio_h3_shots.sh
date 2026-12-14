@@ -1,10 +1,11 @@
 #!/bin/zsh
+eval "$(python3 "$(git rev-parse --show-toplevel)/python/yunshu_verify/paths.py" --sh)"
 # One real H3 clip through the console's Studio Video section: start `yunshu serve -m H3` on a port in 18990-18999, run the
 # Studio's real-engine browser spec against it (Turbo, 5 s), kill -9 the server whatever happens.
 #   usage: studio_h3_shots.sh SHOTS_DIR [H3_DIR]
 # Run it through the GPU queue (quiet slot, the H3 q8 SSD-streamed peak is about 27 GiB):
 #   scripts/dev/gpuq run --label studio-h3 --quiet --mem-gb 36 --timeout 25 -- scripts/research/studio_h3_shots.sh DIR
-SHOTS=${1:?shots dir}; H3=${2:-/Volumes/Micron/models/H3-aux}
+SHOTS=${1:?shots dir}; H3=${2:-${YVP_MODELS_SECONDARY}/H3-aux}
 ROOT=${0:A:h:h:h}; PORT=18993
 cd "$ROOT" || exit 2
 export PYTHONPATH=$ROOT/python
