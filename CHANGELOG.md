@@ -11,20 +11,138 @@ Changes on main after 0.1.8; not part of a published package yet.
 
 ### Highlights
 
+- **MiniMax H3 text-to-video with audio on `POST /v1/videos`.** The output is an MP4. On an M5 Max, a 512x288, 56-frame,
+  20-step clip takes 51 s end to end, against 95 s for the reference implementation. SSD block streaming keeps the
+  transformer's peak near 27 GiB and gives the same output as keeping it resident. The 6-step Turbo option does not match
+  the reference yet.
+- **Qwen-Image-2.1 for images.** Text-to-image, edits with up to 10 reference images, and transparent PNG output
+  (`background: transparent`) on the existing image routes. The weights are under the non-commercial Qwen Research License.
+- **One speech-to-text path.** Whisper, Qwen3-ASR and Cohere Transcribe (2B and the 450M Nano) all run through
+  `/v1/audio/transcriptions`, one engine step at a time, so a long transcription no longer freezes the chat model; stepped
+  and one-shot transcripts match on 1000 test sentences.
+- **Speech, OCR, embeddings, reranking and image generation run beside the chat model.** Their work is split into small
+  slices between decode rounds. With Qwen4 decoding, an embedding batch used to hold decode for up to 283 ms, and the chat
+  stream kept only 8% of its speed. Now the longest pause is 44 ms and the stream keeps 50%.
+- **Long conversations keep their SSD prefix cache.** Checkpoints of 32K tokens or more are stored as shared chunks, so a new
+  turn writes only its new part. Before, a 536K-token Qwen4 checkpoint (13.9 GB) was rewritten in full on every turn, and a
+  48 GiB tier held only three turns of one conversation.
+- **Faster Qwen4 speculation and prefill.** DFlash2 picks its draft depth for each batch shape from measured tokens per
+  millisecond. Flash-Next's 2-bit and 3-bit experts use the fast decode kernels. The long-context indexer prefill is faster.
+  The numbers are in Performance.
+
 ### Upgrade notes / breaking changes
+
+- **Removed settings: `YUNSHU_ANE_EMBEDDINGS` and `YUNSHU_ANE_EMBEDDING_MODEL`.** The Core ML embedding path is gone. The
+  replacement is `YUNSHU_AUX_PLACEMENT` (for example `embedding=ane`), which runs on the native Neural Engine programs in
+  fp16. It is a lossy option and off by default.
+- **New defaults.** `YUNSHU_APC_DISK_CHUNKS` is on (set `0` for one file per checkpoint). `YUNSHU_QSA_ZEN_SELECT` is on (set
+  it off for the previous fp32 path). `YUNSHU_AUX_SLICE_MS` is 40 ms. `YUNSHU_CONSOLE_DRAIN_TIMEOUT` is 5 s, so the console
+  no longer waits indefinitely for open streams on restart. `YUNSHU_QSA_SCORE_BUDGET_MB` (new, 256) bounds the indexer's
+  prefill workspace.
+- **Unsupported JSON Schema keywords are refused.** `uniqueItems`, `if`/`then`, `dependentRequired` and `not` now return an
+  error instead of being ignored. Supported keywords are enforced by constrained decoding on both engines.
+- **Seeded Whisper output.** Whisper's sampled temperature fallback now uses the new `seed` form field (default 0). The same
+  request returns the same text, which can differ from 0.1.8 when the fallback runs.
+- **Console engine credential.** A service installed before this release does not get an engine credential for the console.
+  After you upgrade, or after you add API keys to an engine that already has keys, run `yunshu service install --force`. The
+  token is written to `~/.yunshu/console-engine-token` (0600), not into the launchd plist.
+- **Dependencies.** Cohere Transcribe needs mlx-audio 0.6.10 or newer. Qwen-Image-2.1 needs the optional `imagegen` extra,
+  which installs mflux on Yunshu's single MLX build.
 
 ### Performance
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
+| M5 Max | MiniMax H3 text-to-video, 512x288, 56 frames, 20 steps | End-to-end time | 95 s (reference) → 51 s | same-seed run against the reference implementation |
+| M5 Max | Qwen-Image-2.1, 1024 px, 40 steps | Time and peak memory, bf16 → q8 (quantized at load) | 68.2 s / 45.8 GB → 51.6 s / 39.1 GB | same machine, same prompt |
+| M5 Max | Qwen-Image-2.1 beside a chat stream, 1024 px, 12 steps | Longest stall of the chat stream | 19.0 s → 1.9 s | co-scheduled decode run |
+| M5 Max | Qwen4-35B-A3B decoding, 32 embedding chunks alongside | Share of decode speed kept; longest decode gap | 8% → 50%; 283 ms → 44 ms | served run, outputs identical |
+| M5 Max | Qwen3-TTS beside Qwen4 decoding | Share of decode speed kept; longest decode gap | 3% → 24%; 1,997 ms → 137 ms | served run, sample-exact audio |
+| M5 Max | Qwen4-35B-A3B, 128K cold prefill | TTFT | 35.5 s → 32.9 s | ported QSA block indexer, identical output |
+| M5 Max | Qwen4-35B-A3B, 128K cold prefill | TTFT | 33.7 s → 31.4 s | prompt KV reserved up front, no growth copies |
+| M5 Max | Qwen4-35B-A3B, 450K-token cold prefill | TTFT | 135 s → 124 s | indexer score buffer as u16 bins, 256 MiB budget |
+| M5 Max | Qwen4-35B-A3B, DFlash2 with depth table, 8 concurrent code rows | Aggregate decode | 382 → 391 tok/s (+2.3%) | interleaved A/B against main; quality gate PASS |
+| M5 Max | Qwen3.8-Flash-Next oQ2.5e, 2-bit and 3-bit experts | Decode | +6.7% to +8.5% | A/B against the stock gather path; quality gate PASS |
+| n/a (synthetic) | Qwen4-class SSD checkpoint, three growing turns at 100-132K | Checkpoint write time per turn | 2564 / 1212 / 670 ms → 1676 / 399 / 297 ms | synthetic 32 KB/token cache, restore bit-exact |
+| CPU | Qwen4 agent turn of 171K tokens, prompt re-tokenization | Encode time per turn | 155 ms → 15 ms | real Qwen4 tokenizer, 0 id mismatches in about 1100 prompts |
+| M5 Max | gemma-4-e2b, 49K prompt edited at 90% | TTFT | 4.65 s → 1.59 s | restored from a nearest interior prefix point |
 
 ### Added
 
+- **Maintenance pause: `POST /v1/yunshu/maintenance`.** It unloads every model and refuses inference with 503 and
+  `Retry-After` (code `serving_paused`) while the gateway stays up, so `/v1/models`, `/health`, `/metrics` and the console
+  keep answering. In-flight requests finish first, and the forced drain timeout still applies. `/health` reports
+  `"serving": "paused"`. Resuming reloads the models that were loaded when the pause began.
+- **Tools and `response_format` together** on chat completions, Responses, Anthropic Messages and Gemini. With automatic tool
+  choice, the reply is either a tool call or JSON that matches the schema. A forced tool choice returns the call. The 400
+  error remains only for combinations the grammar cannot express, and its message gives the reason.
+- **Cohere Transcribe 2 (2B, 14 languages) and Cohere Transcribe Nano (450M)** on `/v1/audio/transcriptions`, with language
+  detection and word timestamps. Whisper large-v3 remains the choice for other languages and for translation.
+- **Native Neural Engine placements** through `YUNSHU_AUX_PLACEMENT`: rerankers (bge-reranker-base, bge-reranker-v2-m3,
+  Qwen3-Reranker-0.6B), Qwen3-Embedding, and Apple Vision OCR through `ocr=ane` or `ocr=cpu`. All of them are off by default.
+- **MiniMax H3 video options:** a Turbo LoRA option and optional SSD block streaming of the transformer weights.
+
 ### Changed
+
+- **A client cache TTL is a hint, not an expiry.** A 5-minute `cache_control` TTL no longer deletes a checkpoint. The
+  checkpoint stays restorable until the RAM and SSD budgets evict it. Before, an agent that paused past five minutes
+  re-prefilled 138-300K tokens from scratch.
+- **Quiet speech is no longer skipped.** The silence check skips a clip only when its peak is below -60 dBFS. The old
+  per-frame gate dropped quiet real speech. A digitally silent upload still returns empty without loading the model.
+- **Image routes take their default step count from the engine:** 4 for Z-Image and 40 for Qwen-Image-2.1. A request that gives
+  no step count gets the engine's default.
+- **`YUNSHU_DFLASH_POSITIONS` is a stable ceiling** (default 7, the drafter block minus one). The depth actually used is
+  chosen automatically for each batch shape.
+- **Over-budget SSD handoffs.** Two deep evictions can be queued for the SSD writer at once. A third beyond that bound is
+  dropped instead of being written on the request thread. A newer, longer checkpoint of the same conversation covers its reuse.
+- **Qwen3.5 fused GDN prefill paths are on for mlx-vlm 0.8.4,** the version production runs. That version is now reviewed,
+  so these paths are no longer kept off with a warning at every start.
+- **Memory admission counts the QSA indexer arrays** of Qwen4 caches. Long requests were estimated about 12% too small.
+- **Stall logging.** The MLX thread's stall detector now compares stacks within one decode step, so routine GPU waits no
+  longer count as stalls. When the thread stays on one stack for 2 s outside its idle wait, every thread's stack is logged once.
+- **`yunshu launch claude`** sets `CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1`, so Claude Code shows Qwen4's 1M
+  window for the model id.
 
 ### Fixed
 
-### Security
+- **Some SSD checkpoints never reached disk.** Owned snapshots of Qwen4 caches failed with "There is no Stream(gpu, N) in
+  current thread" (167 failures in the 0.1.8 logs). Their arrays are now evaluated on the calling thread.
+- **Checkpoint stores no longer stall the chat.** Before, a store could hold the first token for 2-13 s on 100K-170K-token
+  turns, and a 680K-token turn end held the MLX thread for 4-5 s. Writes now go to the SSD writer thread.
+- **SSD restores are admitted at their real cost.** Restores were refused for memory they did not need, so 660-690K-token
+  agent turns re-prefilled from zero (about 400 s each). The restore now counts only its own bytes.
+- **Released SSD headroom.** Handoffs that were already on disk kept their bytes counted as outstanding. The cache then saw
+  6 GiB of headroom with 80 GiB free and skipped 246K- and 480K-token restores.
+- **Disk budget counts only new chunks** of a checkpoint. It had asked for the whole checkpoint on every store, which refused
+  every 360-800K-token checkpoint on a tier with room for the new bytes.
+- **Lookups wait for pending SSD writes.** A turn that arrived 0.6 s after its checkpoint was handed to the writer found only an
+  older one. The lookup now waits for the write, which takes seconds.
+- **Interior prefix points are stored.** Every store under a served request's policy failed with an internal error (38 times
+  in one night's production log). Fork points now store, so an edited prompt restores the nearest point instead of prefilling
+  from scratch.
+- **Cache breakpoints inside images no longer fail the lookup.** A breakpoint off the prefill grid or inside an image span is
+  skipped. Before, a Claude Code conversation with an image in its history prefilled cold on every turn (about 140 s).
+- **Requests are no longer held for swap that has already settled.** Only swap growth in the last 60 s counts. Before, one
+  old burst held requests for up to 357 s.
+- **Unloaded models free their memory.** After a model stopped, about 46 GB of Flash-Next weights stayed resident.
+- **MTP drafting recovers from a bad cost estimate.** A two-token window had been priced too high while two requests
+  overlapped, so MTP drafted nothing for 22 minutes (80 tok/s instead of 130-140). Re-probing now corrects the estimate.
+- **Truncated tool calls are not invented.** A JSON tool call cut off after its name was recovered with empty arguments even
+  when the tool had required parameters. It is now dropped unless the tool has no required parameters.
+- **Image edits.** `/v1/images/edits` returned 500 on engines without a default step count, and step counts could be
+  miscounted after a finished generation.
+- **Console and service.** `yunshu service install` gives the console an engine credential when the engine has API keys, so the
+  model list is no longer empty. The console also exits promptly on SIGTERM with streams open. Before, it ignored the signal
+  until launchd killed it.
+- **`yunshu launch claude`** reads the model card with the API key when the server has keys. Before, Claude Code assumed a
+  131K window and compacted at about 100K.
+- **Cache room check uses the configured reserve.** The load-time SSD check now reads `YUNSHU_CACHE_RESERVE_PCT` and
+  `YUNSHU_CACHE_RESERVE_GB`, so it agrees with the disk budget that gates writes.
+- **Leftover temporary files are swept.** MLX's `*.safetensors.tmp<digits>` files from killed writers (24 GB in one cache) are
+  now removed.
+- **Long-context prefill.** Cold prefill reserves the QSA cache up front, which removes 630 growth copies on a 128K prompt.
+- **Qwen4 agent turns are tokenized once.** A 170K-token turn encodes only the text after the previous turn's last
+  end-of-turn marker, instead of re-encoding the whole prompt twice.
 
 [Full changelog: v0.1.8...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.8...main)
 
