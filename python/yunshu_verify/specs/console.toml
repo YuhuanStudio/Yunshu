@@ -164,6 +164,14 @@ kind = "playwright"
 spec = "browser/playground.spec.ts"
 project = "chromium"
 
+[cell.console_page_studio]
+tiers = ["quick", "merge", "release", "nightly"]
+covers = ["ui:page/studio"]
+level = "L1"
+kind = "playwright"
+spec = "browser/studio.spec.ts"
+project = "chromium"
+
 [cell.console_page_docs]
 tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/docs"]
