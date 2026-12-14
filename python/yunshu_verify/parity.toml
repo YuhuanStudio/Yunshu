@@ -1256,3 +1256,8 @@ note = "SPEC-7 C1/C4: every finished constrained walk is valid (random walks ove
 legacy = "realmodel.tools_with_schema"
 tests = ["tests/unit/test_tools_with_schema.py::test_forced_tool_with_a_schema_is_a_tool_call_on_every_protocol", "tests/unit/test_tools_with_schema.py::test_auto_with_a_schema_reply_is_valid_json_on_every_protocol", "tests/unit/test_tool_schema_union.py::test_union_takes_a_tool_call_or_a_schema_reply"]
 note = "SPEC-11: tools plus response_format on every protocol (forced choice is the call, auto is a call or schema-valid JSON, the union grammar); the 20-request served rate sweep stays a script"
+
+[[unit]]
+legacy = "route_checks.video_served"
+tests = ["tests/unit/test_videos_route.py::test_create_poll_download", "tests/unit/test_videos_route.py::test_delete_cancels_a_running_job", "tests/unit/test_videos_route.py::test_bad_requests_are_400"]
+note = "the real-model check needs the 33B H3 checkpoint and a production window (python scripts/research/m3sweep_jobs.py routes --media video=<H3 dir>); the unit tests drive the real router with a fake engine over create, poll, download, delete and the 400s"

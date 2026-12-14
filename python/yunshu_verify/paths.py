@@ -60,6 +60,9 @@ M3_REPO = os.environ.get("M3_REPO", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu
 MODEL_ROOTS = (str(MODELS_PRIMARY), str(MODELS_SECONDARY))
 DATASETS = Path(os.environ.get("YV_DATASETS", "/Volumes/P5Plus/datasets"))
 TINY_ROOT = MODELS_SECONDARY / "tiny"  # `tiny://<arch>` resolves to TINY_ROOT/<arch>
+H3_AUX = (
+    MODELS_SECONDARY / "H3-aux"
+)  # MiniMax-H3 text encoder, VAEs and 8-bit DiT shards (SPEC-41)
 REFERENCE_ROOT = os.environ.get("REFSYNC_ROOT", "/Volumes/Micron/yunshu-reference")
 GATE_FLASHNEXT = os.environ.get(
     "M_FLASHNEXT", str(MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp")

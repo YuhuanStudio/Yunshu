@@ -213,6 +213,12 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | WS | `/v1/stream` | Yunshu | extension | Multiplexed generation socket |
 | POST | `/v1/systemone` | Yunshu | compat | TypeSafe Jev / System One wire on the Decisions engine |
 | POST | `/v1/tokenize` | vLLM / llama.cpp | compat | vLLM tokenizer schema |
+| GET | `/v1/videos` | OpenAI | gaps | MiniMax-H3 text-to-video+audio; lists the jobs of this process (in memory); no `after`/`limit` paging |
+| POST | `/v1/videos` | OpenAI | gaps | MiniMax-H3 text-to-video+audio; `prompt`, `model`, `seconds`, `size` per spec, plus `seed`, `num_inference_steps`, `turbo`; no `input_reference` |
+| DELETE | `/v1/videos/{video_id}` | OpenAI | spec | Cancels a running job at the next denoise step boundary, then removes it |
+| GET | `/v1/videos/{video_id}` | OpenAI | spec | Job status (`queued`, `in_progress`, `completed`, `failed`) with `progress` |
+| GET | `/v1/videos/{video_id}/content` | OpenAI | gaps | MP4 with the audio track muxed; `variant=video` only (no thumbnail or spritesheet) |
+| POST | `/v1/videos/{video_id}/remix` | OpenAI | gaps | Always 501: remix is not available for MiniMax-H3 |
 | GET | `/v1/yunshu/bundle` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/bundle/manifest` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/cache` | Console | extension | Console backend; access: admin |

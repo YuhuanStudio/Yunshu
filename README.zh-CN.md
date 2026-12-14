@@ -89,6 +89,7 @@ yunshu launch claude      # or: codex, opencode
 | GLM-5.3、DeepSeek-V4-Flash | | 大型模型。支持前缀缓存，可选择从 SSD 流式读取专家权重。 |
 | Gemma 4、Qwen-VL、Qwen-Omni 和其他 mlx-vlm 模型 | | 模型支持时可输入图像、音频和视频。 |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | 图像生成、参考图编辑与 RGBA（`uv sync --extra imagegen`；Qwen Research License）。见 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
+| MiniMax-H3 | `MiniMaxAI/MiniMax-H3`（8-bit 套件） | `/v1/videos` 文生视频，**同步输出立体声音频**（创建、轮询、MP4；可选 4-8 步 Turbo LoRA）。MiniMax H3 社区许可：不适用于欧盟、英国、韩国、美国。见 [docs/guides/VIDEO.md](docs/guides/VIDEO.md)。 |
 | mlx-lm 的纯文本模型 | | 支持工具调用、JSON schema 和 logprobs。 |
 | 语音转文字：Whisper、Qwen3-ASR、Cohere Transcribe 2 与 Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | 通过 mlx-audio 提供 `/v1/audio/transcriptions`。长音频分片执行，主模型在此期间继续解码。Cohere Transcribe 2 支持 14 种语言，可自动识别语言并返回词级时间戳。 |
 

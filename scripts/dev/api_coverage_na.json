@@ -45,9 +45,19 @@
   "reason": "Needs a hosted moderation classifier; no moderation model is shipped. /v1/classify serves a local classifier checkpoint for the same job."
  },
  {
-  "match": "openai * /videos*",
+  "match": "openai * /videos/characters*",
   "status": "not_applicable",
-  "reason": "Video generation (Sora) is a parked modality in this engine (AGENTS.md: other modalities are supported capabilities, not the identity)."
+  "reason": "Sora character assets (hosted identity cameos); MiniMax-H3 has no character store."
+ },
+ {
+  "match": "openai * /videos/edits",
+  "status": "planned",
+  "reason": "Video edit / extension needs the H3 reference-to-video path (Ref2VA), which the engine does not serve yet; POST /v1/videos serves text-to-video and POST /v1/videos/{id}/remix answers 501."
+ },
+ {
+  "match": "openai * /videos/extensions",
+  "status": "planned",
+  "reason": "Same as /videos/edits: needs the H3 reference-to-video path."
  },
  {
   "match": "openai * /webhook_endpoints*",

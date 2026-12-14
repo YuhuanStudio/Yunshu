@@ -396,6 +396,68 @@ def _image(c: Ctx):
     expect(bad.status_code == 400, f"bad size -> {bad.status_code}")
 
 
+# ── video generation (MiniMax-H3) ────────────────────────────────────────────────────────
+
+
+@check(
+    "video_served",
+    "POST /v1/videos",
+    "GET /v1/videos",
+    "GET /v1/videos/{video_id}",
+    "GET /v1/videos/{video_id}/content",
+    "DELETE /v1/videos/{video_id}",
+    "POST /v1/videos/{video_id}/remix",
+    needs="video",
+    served=True,
+)
+def _video(c: Ctx):
+    import time
+
+    body = {
+        "model": c.model,
+        "prompt": "a red ball rolls across a wooden floor",
+        "seconds": "2",
+        "size": "512x288",
+        "seed": 7,
+        "num_inference_steps": 6,
+        "turbo": True,
+    }
+    r = c.req("POST", "/v1/videos", json=body, timeout=120)
+    expect(r.status_code == 200, f"create {r.status_code} {r.text[:200]}")
+    job = r.json()
+    expect(job["object"] == "video" and job["id"].startswith("video_"), f"job {job}")
+    vid = job["id"]
+    deadline = time.monotonic() + 1800
+    while job["status"] in ("queued", "in_progress") and time.monotonic() < deadline:
+        time.sleep(5)
+        g = c.req("GET", f"/v1/videos/{vid}", timeout=60)
+        expect(g.status_code == 200, f"retrieve {g.status_code}")
+        job = g.json()
+    expect(job["status"] == "completed", f"job ended {job}")
+    expect(job["progress"] == 100, f"progress {job['progress']}")
+    listed = c.req("GET", "/v1/videos", timeout=60)
+    expect(listed.status_code == 200, f"list {listed.status_code}")
+    expect(any(v["id"] == vid for v in listed.json()["data"]), "job not in the list")
+    mp4 = c.req("GET", f"/v1/videos/{vid}/content", timeout=300)
+    expect(mp4.status_code == 200, f"content {mp4.status_code}")
+    expect(mp4.content[4:8] == b"ftyp", "content is not an MP4")
+    expect(len(mp4.content) > 10_000, f"MP4 only {len(mp4.content)} bytes")
+    bad = c.req("GET", f"/v1/videos/{vid}/content", params={"variant": "thumbnail"})
+    expect(bad.status_code == 400, f"thumbnail variant -> {bad.status_code}")
+    d = c.req("DELETE", f"/v1/videos/{vid}", timeout=60)
+    expect(
+        d.status_code == 200 and d.json()["deleted"] is True, f"delete {d.text[:200]}"
+    )
+    gone = c.req("GET", f"/v1/videos/{vid}")
+    expect(gone.status_code == 404, f"after delete -> {gone.status_code}")
+    rx = c.req("POST", f"/v1/videos/{vid}/remix", json={"prompt": "x"})
+    expect(
+        rx.status_code in (404, 501), f"remix -> {rx.status_code}"
+    )  # documented: no remix for H3
+    big = c.req("POST", "/v1/videos", json={**body, "size": "100x100"})
+    expect(big.status_code == 400, f"bad size -> {big.status_code}")
+
+
 # ── embeddings ───────────────────────────────────────────────────────────────────────────
 
 

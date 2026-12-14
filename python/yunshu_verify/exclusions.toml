@@ -5344,3 +5344,51 @@ reason = "the range minimum of a setting: every bounded numeric setting accepts 
 tests = ["tests/unit/test_settings_min_bound.py::test_the_minimum_is_accepted_and_a_value_below_it_is_refused"]
 owner = "spec-39"
 expires = 2027-01-31
+
+[[exclude]]
+id = "route:POST /v1/videos"
+kind = "unit-tested"
+reason = "MiniMax-H3 video route: the unit test drives the real router with a fake video engine; the real-model served check video_served (route_checks_media.py, needs=video) runs on a production window, and no catalog trait binds a video cell yet"
+owner = "line-h3"
+expires = 2027-01-31
+tests = ["tests/unit/test_videos_route.py::test_create_poll_download"]
+
+[[exclude]]
+id = "route:GET /v1/videos"
+kind = "unit-tested"
+reason = "MiniMax-H3 video route: the unit test drives the real router with a fake video engine; the real-model served check video_served (route_checks_media.py, needs=video) runs on a production window, and no catalog trait binds a video cell yet"
+owner = "line-h3"
+expires = 2027-01-31
+tests = ["tests/unit/test_videos_route.py::test_create_poll_download"]
+
+[[exclude]]
+id = "route:GET /v1/videos/{video_id}"
+kind = "unit-tested"
+reason = "MiniMax-H3 video route: the unit test drives the real router with a fake video engine; the real-model served check video_served (route_checks_media.py, needs=video) runs on a production window, and no catalog trait binds a video cell yet"
+owner = "line-h3"
+expires = 2027-01-31
+tests = ["tests/unit/test_videos_route.py::test_create_poll_download"]
+
+[[exclude]]
+id = "route:GET /v1/videos/{video_id}/content"
+kind = "unit-tested"
+reason = "MiniMax-H3 video route: the unit test drives the real router with a fake video engine; the real-model served check video_served (route_checks_media.py, needs=video) runs on a production window, and no catalog trait binds a video cell yet"
+owner = "line-h3"
+expires = 2027-01-31
+tests = ["tests/unit/test_videos_route.py::test_content_of_unfinished_video_is_409_and_unknown_is_404"]
+
+[[exclude]]
+id = "route:DELETE /v1/videos/{video_id}"
+kind = "unit-tested"
+reason = "MiniMax-H3 video route: the unit test drives the real router with a fake video engine; the real-model served check video_served (route_checks_media.py, needs=video) runs on a production window, and no catalog trait binds a video cell yet"
+owner = "line-h3"
+expires = 2027-01-31
+tests = ["tests/unit/test_videos_route.py::test_delete_cancels_a_running_job"]
+
+[[exclude]]
+id = "route:POST /v1/videos/{video_id}/remix"
+kind = "unit-tested"
+reason = "MiniMax-H3 video route: the unit test drives the real router with a fake video engine; the real-model served check video_served (route_checks_media.py, needs=video) runs on a production window, and no catalog trait binds a video cell yet"
+owner = "line-h3"
+expires = 2027-01-31
+tests = ["tests/unit/test_videos_route.py::test_image_to_video_and_remix_are_named_501s"]

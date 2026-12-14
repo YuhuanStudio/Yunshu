@@ -175,6 +175,12 @@ def _detect_model_type(model_path: str) -> ModelType:
     if is_decision_checkpoint(p):
         return ModelType.DECISION
 
+    # MiniMax-H3 bundle (DiT + text encoder + VAEs in one directory): text-to-video + audio
+    from .h3.bundle import is_h3_bundle
+
+    if is_h3_bundle(p):
+        return ModelType.VIDEO
+
     # Image gen: diffusion pipeline models have model_index.json
     if (p / "model_index.json").exists():
         return ModelType.IMAGE_GEN
@@ -512,10 +518,16 @@ async def instantiate_engine(
             engine.is_reranker = model_type == ModelType.RERANKER
         await engine.start()
         return engine
-    if model_type in (ModelType.STS, ModelType.VIDEO):
+    if model_type == ModelType.VIDEO:
+        from .h3.engine import H3VideoEngine
+
+        engine = H3VideoEngine(model_path, config)
+        await engine.start()
+        return engine
+    if model_type == ModelType.STS:
         raise RuntimeError(
-            f"'{model_path}' is a {model_type.name.lower()} model; speech-to-speech and "
-            "video generation are not supported (image generation, LLM, VLM, ASR, TTS, "
+            f"'{model_path}' is a {model_type.name.lower()} model; speech-to-speech is "
+            "not supported (image generation, video generation (MiniMax-H3), LLM, VLM, ASR, TTS, "
             "OCR and embedding models are)."
         )
     if model_type == ModelType.OCR:

@@ -281,6 +281,20 @@ setters that adopt an external array, completed pooled blocks kept across a trim
 commit `f7a8136f5166d33813c5a663e4cd8fbfc7806c01`, licensed under the Apache License, Version 2.0. Rewritten for Yunshu
 (monkeypatch of mlx-vlm's `QSAKVCache`; tracked in `vendor.json` as a `patches` entry).
 
+## MiniMax-H3 video engine — `python/yunshu_engine/h3/`
+
+The DiT (`dit.py`), request layout / schedule (`layout.py`) and denoise loop (`pipeline.py`) are rewritten from
+huggingface/diffusers' MiniMax-H3 files (Apache-2.0, Copyright 2025 The MiniMax Team and The HuggingFace Team, commit
+396d7a46: `transformer_minimax_h3.py`, `modular_pipelines/minimax_h3/*`, `scheduling_minimax_h3.py`), ported from PyTorch to
+MLX. The video VAE, audio VAE and their loader (`video_vae.py`, `audio_vae.py`, `vae_weights.py`) are PipeNetwork/minimax-h3-mlx
+(Apache-2.0, commit b2f7e4d) with the modifications listed in each file's docstring and in `vendor.json`.
+
+The model weights (`MiniMaxAI/MiniMax-H3`) are **not** under these licences: they are under the MiniMax H3 Community
+License Agreement (Copyright © 2026 MiniMax. All Rights Reserved.), territory worldwide excluding the European Union, the
+United Kingdom, the Republic of Korea and the United States of America; the text-encoder is Qwen3-VL-32B (Apache-2.0).
+See `docs/guides/VIDEO.md` for what the licence asks of an operator. `appautomaton/mlx-h3` (no licence file) was used only as
+a numerical oracle in a parity script and no code of it is in this repository.
+
 ## Licenses of model and data sources in `vendor.json` (MS-160)
 
 Inventory as of 2026-12-04. Model-card licenses were read from the Hugging Face pages; a model card is not a

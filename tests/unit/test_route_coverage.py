@@ -86,6 +86,7 @@ def test_checks_are_well_formed():
             "asr",
             "ocr",
             "image",
+            "video",
             "embed",
             "embed2",
             "rerank",

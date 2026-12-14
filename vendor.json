@@ -1778,6 +1778,136 @@
       "tests": [
         "tests/unit/test_vision_steps.py"
       ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/h3/dit.py",
+      "repo": "https://github.com/huggingface/diffusers",
+      "clone": "reference/diffusers",
+      "upstream_paths": [
+        "src/diffusers/models/transformers/transformer_minimax_h3.py"
+      ],
+      "commit": "396d7a4696bff6b0bc2baa7d9e41965b8383f017",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "PyTorch -> MLX; checkpoint is the original-layout 8-bit file (qkv_proj / fc1 [gate; up] / adaln_proj.linear / video_patch_proj), quantized where the file says",
+        "AdaLN modulation applied per contiguous run by broadcasting instead of the per-row index_select gather",
+        "every step's modulation is precomputed in one batch and the 13.8 GB of per-block AdaLN weights are dropped (the reference keeps them resident)",
+        "forward_stepped is a generator that yields every N blocks so the engine can interleave main-LLM decode rounds"
+      ],
+      "why": "MiniMax-H3 DiT for the video+audio engine (SPEC-41)",
+      "status": "rewritten",
+      "status_reason": "derived: ported to MLX with local changes; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_h3_layout.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/h3/layout.py",
+      "repo": "https://github.com/huggingface/diffusers",
+      "clone": "reference/diffusers",
+      "upstream_paths": [
+        "src/diffusers/modular_pipelines/minimax_h3/before_denoise.py",
+        "src/diffusers/modular_pipelines/minimax_h3/modular_pipeline.py",
+        "src/diffusers/schedulers/scheduling_minimax_h3.py"
+      ],
+      "commit": "396d7a4696bff6b0bc2baa7d9e41965b8383f017",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "text-to-video only (no keyframe / reference rows); torch -> numpy float64 for the rotary grids",
+        "sigma schedule and Euler blend in numpy form (the MLX update lives in pipeline.py)"
+      ],
+      "why": "request geometry, packed layout, rotary positions and sigma schedule of MiniMax-H3 (SPEC-41)",
+      "status": "rewritten",
+      "status_reason": "derived: ported to MLX with local changes; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_h3_layout.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/h3/pipeline.py",
+      "repo": "https://github.com/huggingface/diffusers",
+      "clone": "reference/diffusers",
+      "upstream_paths": [
+        "src/diffusers/modular_pipelines/minimax_h3/denoise.py",
+        "src/diffusers/modular_pipelines/minimax_h3/decoders.py",
+        "src/diffusers/schedulers/scheduling_minimax_h3.py"
+      ],
+      "commit": "396d7a4696bff6b0bc2baa7d9e41965b8383f017",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "the denoise loop is a generator that yields at slice boundaries (cancel = close)",
+        "MLX random stream instead of a torch generator (fixed-seed parity is at the DiT-forward level, not the noise)"
+      ],
+      "why": "MiniMax-H3 denoise loop and latent post-processing (SPEC-41)",
+      "status": "rewritten",
+      "status_reason": "derived: ported to MLX with local changes; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_h3_layout.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/h3/video_vae.py",
+      "repo": "https://github.com/PipeNetwork/minimax-h3-mlx",
+      "clone": "reference/minimax-h3-mlx",
+      "upstream_paths": [
+        "minimax_h3_mlx/video_vae.py"
+      ],
+      "commit": "b2f7e4d2b7861cefe68b75e4b59ab81cc4e7c318",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "identical arithmetic; zip(strict=False) made explicit for ruff B905; imports made relative"
+      ],
+      "why": "MLX video VAE (ViT decoder) of MiniMax-H3 (SPEC-41)",
+      "status": "rewritten",
+      "status_reason": "derived: ported to MLX with local changes; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_h3_vae_weights.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/h3/audio_vae.py",
+      "repo": "https://github.com/PipeNetwork/minimax-h3-mlx",
+      "clone": "reference/minimax-h3-mlx",
+      "upstream_paths": [
+        "minimax_h3_mlx/audio_vae.py"
+      ],
+      "commit": "b2f7e4d2b7861cefe68b75e4b59ab81cc4e7c318",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "identical arithmetic; zip(strict=False) made explicit for ruff B905; imports made relative"
+      ],
+      "why": "MLX audio VAE (DAC / BigVGAN) of MiniMax-H3 (SPEC-41)",
+      "status": "rewritten",
+      "status_reason": "derived: ported to MLX with local changes; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_h3_vae_weights.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/h3/vae_weights.py",
+      "repo": "https://github.com/PipeNetwork/minimax-h3-mlx",
+      "clone": "reference/minimax-h3-mlx",
+      "upstream_paths": [
+        "minimax_h3_mlx/load.py"
+      ],
+      "commit": "b2f7e4d2b7861cefe68b75e4b59ab81cc4e7c318",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "reads the single-file checkpoints whose configuration is a JSON string in the safetensors metadata, not config.json files",
+        "skips the latents_mean / latents_std tensors (kept in the config)"
+      ],
+      "why": "VAE checkpoint loaders (SPEC-41)",
+      "status": "rewritten",
+      "status_reason": "derived: ported to MLX with local changes; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_h3_vae_weights.py"
+      ]
     }
   ],
   "inspired": [
@@ -4672,6 +4802,29 @@
         "LICENSE"
       ],
       "why": "Official Qwen4 chat protocol encoder (vendored) and tokenizer files; source fetched at the pinned HF revision, weights are not cloned"
+    },
+    {
+      "repo": "https://github.com/huggingface/diffusers",
+      "clone": "reference/diffusers",
+      "globs": [
+        "src/diffusers/models/transformers/transformer_minimax_h3*.py",
+        "src/diffusers/modular_pipelines/minimax_h3*/**/*.py",
+        "src/diffusers/schedulers/scheduling_minimax_h3.py",
+        "src/diffusers/models/autoencoders/autoencoder_kl_minimax_h3*.py"
+      ],
+      "why": "MiniMax-H3 / H3-Image DiT, scheduler and pipeline that python/yunshu_engine/h3 is derived from (SPEC-41)",
+      "commit": "396d7a4696bff6b0bc2baa7d9e41965b8383f017"
+    },
+    {
+      "repo": "https://github.com/PipeNetwork/minimax-h3-mlx",
+      "clone": "reference/minimax-h3-mlx",
+      "globs": [
+        "minimax_h3_mlx/video_vae.py",
+        "minimax_h3_mlx/audio_vae.py",
+        "minimax_h3_mlx/load.py"
+      ],
+      "why": "Apache-2.0 MLX ports of the MiniMax-H3 VAEs adopted into python/yunshu_engine/h3 (SPEC-41)",
+      "commit": "b2f7e4d2b7861cefe68b75e4b59ab81cc4e7c318"
     }
   ],
   "packages": [
@@ -4714,7 +4867,6 @@
     "reference/hibiki": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/ltx-2-mlx": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/ltx-video-swift-mlx": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
-    "reference/minimax-h3-mlx": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/ml-sharp": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/mlx-gen": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/mlx-h3": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
@@ -4725,7 +4877,6 @@
     "reference/draw-things-community": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/delayed-streams-modeling": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/moshi": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
-    "reference/diffusers": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/DeepSeek-OCR-2": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/GLM-OCR": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/PaddleOCR": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",

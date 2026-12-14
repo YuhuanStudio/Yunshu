@@ -180,6 +180,7 @@ def create_app() -> FastAPI:
         scoring,
         stream_ws,
         tokenize,
+        videos,
     )
     from .routers import monitoring as gw_monitoring
 
@@ -239,6 +240,7 @@ def create_app() -> FastAPI:
     app.include_router(anthropic.router, prefix="/v1")
     app.include_router(audio.router, prefix="/v1")
     app.include_router(images.router, prefix="/v1")
+    app.include_router(videos.router, prefix="/v1")  # OpenAI Videos API (MiniMax-H3)
     app.include_router(tokenize.router, prefix="/v1")
     app.include_router(tokenize.router)  # vLLM-native /tokenize, /detokenize
     app.include_router(mcp.router, prefix="/v1")

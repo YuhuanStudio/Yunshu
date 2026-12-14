@@ -58,6 +58,34 @@ FAMILY_OWNED: dict[str, str] = {
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
+    "yunshu_engine/h3/bundle.py": (
+        4,
+        "SPEC-41: the H3 bundle loader names the MiniMax-H3 checkpoint layout and its model_index class names; a video-engine choice, not an LLM arch branch",
+    ),
+    "yunshu_engine/h3/engine.py": (
+        1,
+        "SPEC-41: the H3 video engine names its own model type; a video-engine choice, not an LLM arch branch",
+    ),
+    "yunshu_engine/h3/lora.py": (
+        2,
+        "SPEC-41: the Turbo LoRA loader names the H3 checkpoint key layout; a video-engine choice, not an LLM arch branch",
+    ),
+    "yunshu_engine/h3/pipeline.py": (
+        2,
+        "SPEC-41: the H3 pipeline names its own scheduler and checkpoint family; a video-engine choice, not an LLM arch branch",
+    ),
+    "yunshu_engine/h3/vae_weights.py": (
+        2,
+        "SPEC-41: the H3 VAE weight converter names the H3 checkpoint families; a video-engine choice, not an LLM arch branch",
+    ),
+    "yunshu_engine/h3/weights.py": (
+        3,
+        "SPEC-41: the H3 weight loader names the H3 checkpoint layout; a video-engine choice, not an LLM arch branch",
+    ),
+    "yunshu_gateway/routers/videos.py": (
+        1,
+        "SPEC-41: the /v1/videos route selects the H3 video engine by its class; a video-engine choice, not an LLM arch branch",
+    ),
     "yunshu_engine/qwen21_image_engine.py": (
         3,
         "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and backend module; an image-engine choice, not an LLM arch branch",
