@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 from yunshu_engine.ane import small_models as sm
+from yunshu_verify import paths as _vpaths
 
-BASE = Path("/Volumes/P5Plus/models/bge-reranker-base")
-M3 = Path("/Volumes/P5Plus/models/bge-reranker-v2-m3-mlx-affine8")
+
+def _small_dir(name: str) -> Path:
+    """A small checkpoint: the copy m3run synced under $M3_MODELS, else the models dir of this machine (same rule as test_inkling2_attention._tiny_dir)."""
+    root = os.environ.get("M3_MODELS")
+    return Path(root) / name if root else Path(f"{_vpaths.MODELS_PRIMARY}/{name}")
+
+
+BASE = _small_dir("bge-reranker-base")
+M3 = _small_dir("bge-reranker-v2-m3-mlx-affine8")
 
 
 def test_plan_calls_packs_first_fit_and_picks_smallest_bucket():
@@ -84,8 +93,8 @@ def test_v2m3_dequantised_reference_ranks_sensibly():
     assert np.isfinite([good, bad]).all() and good > bad
 
 
-QEMB = Path("/Volumes/P5Plus/models/Qwen3-Embedding-0.6B")
-QRR = Path("/Volumes/P5Plus/models/Qwen3-Reranker-0.6B")
+QEMB = _small_dir("Qwen3-Embedding-0.6B")
+QRR = _small_dir("Qwen3-Reranker-0.6B")
 
 
 class _NumpyStack:
@@ -151,7 +160,7 @@ def test_qwen3_reranker_host_path_matches_huggingface(tmp_path):
             assert abs(got[i] - want) < 2e-3
 
 
-MINILM = Path("/Volumes/P5Plus/models/ms-marco-MiniLM-L-6-v2")
+MINILM = _small_dir("ms-marco-MiniLM-L-6-v2")
 
 
 class _EncoderHostStack:

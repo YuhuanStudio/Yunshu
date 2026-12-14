@@ -14,15 +14,16 @@ from yunshu_verify import paths as host
 
 mx = pytest.importorskip("mlx.core")
 
+
+def _small_dir(name: str) -> Path:
+    """A small checkpoint: the copy m3run synced under $M3_MODELS, else the models dir of this machine (same rule as test_inkling2_attention._tiny_dir)."""
+    root = os.environ.get("M3_MODELS")
+    return Path(root) / name if root else Path(f"{host.MODELS_PRIMARY}/{name}")
+
+
 MODELS = [
-    Path(
-        os.environ.get("YUNSHU_REL_A", str(host.MODELS_PRIMARY / "Qwen3.5-2B-MLX-bf16"))
-    ),
-    Path(
-        os.environ.get(
-            "YUNSHU_REL_B", str(host.MODELS_PRIMARY / "Qwen3.5-0.8B-MLX-bf16")
-        )
-    ),
+    Path(os.environ.get("YUNSHU_REL_A", str(_small_dir("Qwen3.5-2B-MLX-bf16")))),
+    Path(os.environ.get("YUNSHU_REL_B", str(_small_dir("Qwen3.5-0.8B-MLX-bf16")))),
 ]
 pytestmark = pytest.mark.skipif(
     not all(m.exists() for m in MODELS) or mx.default_device() != mx.gpu,
