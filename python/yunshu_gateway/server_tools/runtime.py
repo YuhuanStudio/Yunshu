@@ -693,6 +693,9 @@ class ServerToolRuntime:
                 user_location=d.spec.get("user_location"),
                 client=self.http(),
                 engines=self.engines,
+                # answer 0.4 s after the first provider with rows (Tavily's basic grace); the per-provider timeout
+                # is only the cap when every provider is slow
+                options={"serp_grace": 0.4},
             )
         except SearchError as e:
             hint = SETUP_HINT if e.message == SETUP_HINT else None

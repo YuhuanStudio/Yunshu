@@ -206,8 +206,14 @@ def create_app(
     poll: bool = True,
     client: httpx.AsyncClient | None = None,
     discovery: Discovery | None = None,
+    engine_token: str | None = None,
 ) -> FastAPI:
-    """Build the app. ``poll=False`` serves and proxies without the recorder (tests)."""
+    """Build the app. ``poll=False`` serves and proxies without the recorder (tests).
+
+    ``engine_token``: the console's own engine credential. The person at this Mac (``local_operator``) who
+    presents none gets it on proxied requests, so the Playground and Studio work on a keyed engine without
+    typing a key (12-14: every send answered 401 "Check the access token"). A LAN browser still needs its own key.
+    """
     engine_url = engine_url.rstrip("/")
     http = client or httpx.AsyncClient(
         base_url=engine_url,
@@ -463,6 +469,8 @@ def create_app(
     )
     async def forward(path: str, request: Request) -> Response:
         headers = proxy_headers(request)
+        if _lend_token(request, engine_token):
+            headers.append(("authorization", f"Bearer {engine_token}"))
         base = discovery.current_url if discovery is not None else engine_url
         url = proxy_url(base, path, request.url.query.encode())
         has_body = (
@@ -506,12 +514,24 @@ def create_app(
             websocket,
             discovery.current_url if discovery is not None else engine_url,
             path,
+            lend=engine_token if _lend_token(websocket, engine_token) else None,
         )
 
     return app
 
 
-async def _proxy_websocket(websocket: WebSocket, engine_url: str, path: str) -> None:
+def _lend_token(conn, engine_token: str | None) -> bool:
+    """The console's engine credential goes only to a caller with none of its own who is this Mac's operator."""
+    if not engine_token or _presented(conn.headers) is not None:
+        return False
+    from yunshu_gateway.local_operator import local_operator
+
+    return local_operator(conn)
+
+
+async def _proxy_websocket(
+    websocket: WebSocket, engine_url: str, path: str, lend: str | None = None
+) -> None:
     """Pipe a WebSocket both ways (the Realtime and text streaming sockets)."""
     import websockets
     from websockets.typing import Subprotocol
@@ -526,6 +546,8 @@ async def _proxy_websocket(websocket: WebSocket, engine_url: str, path: str) -> 
         for k, v in websocket.headers.items()
         if k.lower() in ("authorization", "x-api-key", "cookie")
     }
+    if lend:
+        extra["authorization"] = f"Bearer {lend}"
     try:
         upstream = await websockets.connect(
             ws_url,
@@ -650,6 +672,7 @@ def build_from_settings(
         poller=poller,
         static_dir=Path(static_dir) if static_dir else None,
         discovery=discovery,
+        engine_token=token,
     )
 
 

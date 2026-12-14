@@ -203,3 +203,32 @@ async def test_metasearch_returns_after_first_rows_plus_grace(tmp_path, monkeypa
     assert [r.url for r in rows] == ["https://a.example/"]
     slow = [h for k, h in ms._health.items() if k.startswith("slow_fake")][0]
     assert slow.consecutive_failures == 0 and not slow.probing
+
+
+async def test_metasearch_default_deadline_survives_a_cold_connection(
+    tmp_path, monkeypatch
+):
+    """12-14 production: at a 1 s cap, DDG and Wikipedia both timed out on a cold connection and web_search
+    failed. Providers answering in 1.2 s must still return rows under the default cap."""
+    import asyncio
+
+    import httpx
+
+    from yunshu_gateway.server_tools import metasearch as ms
+    from yunshu_gateway.server_tools.search import SearchProvider, SearchResult
+
+    monkeypatch.setenv("YUNSHU_WEB_SEARCH_HEALTH_FILE", str(tmp_path / "h.json"))
+    ms._health.clear()
+
+    class Cold(SearchProvider):
+        name = "cold_fake"
+
+        async def search(self, query, *, limit, client, **kw):
+            await asyncio.sleep(1.2)
+            return [SearchResult("a", "https://a.example/", "alpha")]
+
+    async with httpx.AsyncClient() as client:
+        rows = await ms.Metasearch([Cold()]).search(
+            "q", limit=5, client=client, options={"serp_grace": 0.4}
+        )
+    assert [r.url for r in rows] == ["https://a.example/"]

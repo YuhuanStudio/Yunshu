@@ -103,7 +103,7 @@ def test_console_websocket_proxy_refuses_cross_site_origins(
 
     seen = []
 
-    async def fake_proxy(websocket, engine_url, path):
+    async def fake_proxy(websocket, engine_url, path, lend=None):
         seen.append(path)
         await websocket.accept()
         await websocket.close()

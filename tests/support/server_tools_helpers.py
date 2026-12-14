@@ -202,6 +202,7 @@ class FakeSearch(search_mod.SearchProvider):
         blocked_domains=None,
         user_location=None,
         client,
+        options=None,
     ):
         self.calls.append(
             {
