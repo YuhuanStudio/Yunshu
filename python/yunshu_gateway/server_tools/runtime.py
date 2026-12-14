@@ -454,7 +454,9 @@ def format_search_text(query: str, results: list[SearchResult], start: int = 1) 
 
 _SEARCH_ASK = re.compile(
     r"\b(?:search\s+(?:the\s+)?(?:web|internet|online)|web\s+search|search\s+online"
-    r"|look\s+(?:it\s+|this\s+|that\s+)?up\s+online|use\s+(?:the\s+)?web_search|google\s+(?:it|this))\b",
+    r"|look\s+(?:it\s+|this\s+|that\s+)?up\s+online|use\s+(?:the\s+)?web_search|google\s+(?:it|this))\b"
+    # zh-TW / zh-CN / ja asks to look something up ("查詢今日台北天氣", "幫我搜尋", "上网查一下", "検索して")
+    r"|搜尋|搜索|查詢|查询|查一下|幫我查|帮我查|上網查|上网查|網上查|网上查|聯網|联网|検索|調べて",
     re.I,
 )
 _FETCH_ASK = re.compile(

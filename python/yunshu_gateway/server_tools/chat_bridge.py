@@ -183,6 +183,11 @@ def to_responses_request(req, messages: list[dict], *, web_search: bool = True):
     if req.logit_bias:
         body["logit_bias"] = {str(k): v for k, v in req.logit_bias.items()}
     tc = _tool_choice(req.tool_choice)
+    if web_search and tc in (None, "auto"):
+        # OpenAI's web_search_options makes the model search before it answers. Left to the model, a local model
+        # sometimes announced the search and stopped without calling the tool (12-15 production: "好的，我來幫你查詢"
+        # and finish_reason stop), so round one is steered to the search; later rounds are free (responses_loop).
+        tc = {"type": "web_search"}
     if tc is not None:
         body["tool_choice"] = tc
     tf = _text_format(req.response_format)

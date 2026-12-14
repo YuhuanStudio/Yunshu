@@ -197,3 +197,32 @@ def test_extra_fields_are_forwarded_and_unsupported_parts_refused():
             [{"role": "user", "content": [{"type": "input_audio", "input_audio": {}}]}]
         )
     assert e.value.status_code == 400
+
+
+def test_web_search_options_steers_round_one_to_the_search():
+    """12-15 production: left to the model, Qwen4 answered "好的，我來幫你查詢" and stopped without searching.
+    web_search_options means search first (OpenAI's contract); a client tool_choice is still honoured."""
+    req = ChatCompletionRequest(
+        model="m",
+        messages=[{"role": "user", "content": "查詢今日台北天氣"}],
+        web_search_options={},
+    )
+    rr = to_responses_request(req, extract_messages(req.messages))
+    tc = (
+        rr.tool_choice.model_dump()
+        if hasattr(rr.tool_choice, "model_dump")
+        else rr.tool_choice
+    )
+    assert tc == {"type": "web_search"} or (
+        isinstance(tc, dict) and tc.get("type") == "web_search"
+    )
+    req2 = ChatCompletionRequest(
+        model="m",
+        messages=[{"role": "user", "content": "x"}],
+        web_search_options={},
+        tool_choice="none",
+    )
+    assert (
+        to_responses_request(req2, extract_messages(req2.messages)).tool_choice
+        == "none"
+    )

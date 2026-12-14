@@ -763,6 +763,16 @@ def test_explicit_tool_request_patterns():
         explicit_tool_request("fetch https://example.com/a and summarize", defs)
         == "web_fetch"
     )
+    for ask in (
+        "查詢今日台北天氣",
+        "幫我搜尋最新的 MLX 版本",
+        "上网查一下明天的天气",
+        "東京の天気を検索して",
+    ):
+        assert explicit_tool_request(ask, defs) == "web_search", ask
+    assert (
+        explicit_tool_request("台北今天天氣如何？", defs) is None
+    )  # a question, not an ask to look it up
     assert explicit_tool_request("what is a web server?", defs) is None
     assert explicit_tool_request("tell me about https://example.com", defs) is None
     assert (
