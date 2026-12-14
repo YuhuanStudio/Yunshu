@@ -30,6 +30,7 @@ import {
   type ChatMessage,
   type Source,
 } from "./ask-api";
+import { copyText } from "../secure-context.ts";
 
 const Markdown = lazyPart(() =>
   import("@yuhuanowo/yunui/content").then((m) => ({
@@ -312,9 +313,7 @@ export default function AskAI({
                             label={t("docs.ask.copy")}
                             onClick={async () => {
                               try {
-                                await navigator.clipboard.writeText(
-                                  turn.answer,
-                                );
+                                await copyText(turn.answer);
                                 setCopied(i);
                               } catch {
                                 setError("copy_failed");

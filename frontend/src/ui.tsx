@@ -36,6 +36,7 @@ export {
   dateOnly,
 } from "./i18n/format.ts";
 import { clock, clockShort, elapsed, number } from "./i18n/format.ts";
+import { copyText } from "./secure-context.ts";
 /**
  * A numeric slot that keeps its width: tabular figures plus a reserved minimum
  * width in `ch`, so a value that changes length (or is briefly "—") never moves
@@ -332,7 +333,7 @@ export function CopyField({
   const [state, setState] = useState<"idle" | "done" | "failed">("idle");
   async function copy() {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyText(value);
       setState("done");
     } catch {
       setState("failed");

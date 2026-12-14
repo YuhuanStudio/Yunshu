@@ -18,6 +18,7 @@ import {
   useStudioHistory,
   useStudioModels,
 } from "./studio-parts";
+import { microphoneAvailable } from "../secure-context.ts";
 
 interface Turn {
   role: "user" | "assistant";
@@ -118,6 +119,10 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
     player.current?.stop();
     player.current = new StreamPlayer(24000);
     ws.current.send(JSON.stringify({ type: "response.cancel" }));
+    if (!microphoneAvailable()) {
+      setError(t("studio.rec.insecure"));
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const ctx = new AudioContext({ sampleRate: 24000 });

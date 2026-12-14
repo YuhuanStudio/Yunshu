@@ -106,6 +106,7 @@ import { familyOfKind, shownKind } from "./model-activity";
 import { parseMemory } from "./model-activity.ts";
 import { useHostTelemetry } from "./host-hook";
 import { NUM_CELL, TABLE_CLASS } from "./table-classes";
+import { copyText } from "./secure-context.ts";
 // Color follows the entity: decode is slot 1 and prefill slot 2 on every chart of the page; context
 // series (the sum, the reserve pool) are the de-emphasis gray.
 const memorySeries = (): MetricSeries[] => [
@@ -536,7 +537,7 @@ export function Dashboard({
     buildIntegrations(baseUrl, quickModel).find((i) => i.id === "curl")?.code ??
     "";
   const copy = (id: string, text: string) => {
-    void navigator.clipboard?.writeText(text).then(
+    void copyText(text).then(
       () => {
         setCopied(id);
         setTimeout(() => setCopied((c) => (c === id ? null : c)), 2000);

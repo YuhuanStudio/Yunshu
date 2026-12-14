@@ -22,6 +22,7 @@ import {
 import { ClipPlayer, useRecorder } from "./studio-audio";
 import { clock, parseTranscript, segmentAt, toSrt, toVtt, type Segment } from "./studio-lib";
 import { postJson } from "./studio-net";
+import { copyText } from "../secure-context.ts";
 
 interface Shown {
   id: string | null;
@@ -124,7 +125,7 @@ export function TranscribeSection({ connection, engine }: { connection: Connecti
             </Button>
           )}
         </div>
-        {rec.error && <p className="text-xs text-error">{t("studio.rec.denied")}</p>}
+        {rec.error && <p className="text-xs text-error">{t(rec.error === "insecure" ? "studio.rec.insecure" : "studio.rec.denied")}</p>}
         <FileDropzone accept="audio/*,video/*" onFiles={(f) => f[0] && (setShown(null), setInput({ blob: f[0], name: f[0].name }))} label={t("studio.rec.upload")} />
       </Field>
       {task === "transcriptions" && (
@@ -157,7 +158,7 @@ export function TranscribeSection({ connection, engine }: { connection: Connecti
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {shown.language && <span>{shown.language}</span>}
-              <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(shown.text)}>
+              <Button size="sm" variant="outline" onClick={() => void copyText(shown.text)}>
                 <Copy className="size-4" />
                 {t("studio.copy")}
               </Button>

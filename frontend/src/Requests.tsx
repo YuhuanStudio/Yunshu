@@ -153,6 +153,7 @@ import { LiveNumber } from "./LiveNumber";
 import { HugWidth } from "./HugWidth";
 
 import { SegmentedTray } from "./SegmentedTray";
+import { copyText } from "./secure-context.ts";
 const PAGE = 50;
 /** Long ids keep both ends so ids that differ only at the tail stay distinguishable. */
 const shortId = (id: string) =>
@@ -560,7 +561,7 @@ export function Requests({
     (inline && !busyNow ? newestFinished : null);
   const done = view?.phase === "complete";
   const copyId = (id: string) => {
-    void navigator.clipboard?.writeText(id).then(() => {
+    void copyText(id).then(() => {
       setCopied(id);
       setTimeout(() => setCopied((c) => (c === id ? null : c)), 1500);
     });

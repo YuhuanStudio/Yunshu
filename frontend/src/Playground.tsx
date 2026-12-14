@@ -116,6 +116,7 @@ import {
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { copyText, randomId } from "./secure-context.ts";
 const CodeBlock = lazyPart(() =>
   import("@yuhuanowo/yunui/code").then((m) => ({ default: m.CodeBlock })),
 );
@@ -652,7 +653,7 @@ export function Playground({
         }));
       },
     );
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     inflightId.current = requestId;
     try {
       await streamCompletion(
@@ -710,7 +711,7 @@ export function Playground({
       return;
     const content = draft.trim(),
       user: Message = {
-        id: crypto.randomUUID(),
+        id: randomId(),
         role: "user",
         content,
         model,
@@ -756,7 +757,7 @@ export function Playground({
           );
         }
       } else {
-        const id = crypto.randomUUID(),
+        const id = randomId(),
           history = [...base.filter((m) => !m.incomplete), user];
         setMessages([
           ...base,
@@ -1788,8 +1789,7 @@ export function Playground({
                     icon={<Copy size={14} />}
                     label={t("playground.reply.copy")}
                     onClick={() =>
-                      void navigator.clipboard
-                        .writeText(m.content)
+                      void copyText(m.content)
                         .then(() => toast.success(t("playground.reply.copied")))
                         .catch(() => {})
                     }

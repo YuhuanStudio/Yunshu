@@ -49,6 +49,7 @@ import { unitLabel } from "./unit-label";
 import type { Row } from "./RequestTrace";
 import { useSignals } from "./signals";
 import { number, useNow } from "./ui";
+import { copyText } from "./secure-context.ts";
 
 /** Yunxin's section heading: h2 + a one-line muted hint, optional right-aligned meta. */
 export function Section({
@@ -768,7 +769,7 @@ export function ModelCardRaw({
             size="sm"
             className="h-auto px-1"
             onClick={() => {
-              void navigator.clipboard?.writeText(text).then(() => {
+              void copyText(text).then(() => {
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1500);
               });

@@ -1,5 +1,6 @@
 import { failureMessage, statusMessage } from "./errors.ts";
 import { t } from "./i18n/index.ts";
+import { randomId } from "./secure-context.ts";
 
 export interface StreamConnection {
   baseUrl: string;
@@ -479,7 +480,7 @@ export async function streamCompletion(
   signal: AbortSignal,
   dialect: Dialect = "chat",
   /** Sent as `X-Request-ID`, so the caller can cancel this generation server-side. */
-  requestId: string | undefined = globalThis.crypto?.randomUUID?.(),
+  requestId: string | undefined = randomId(),
 ): Promise<void> {
   throwIfAborted(signal);
 

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@yuhuanowo/yunui";
 import { Copy, Check, ExternalLink } from "lucide-react";
 import { t, useLocale } from "../i18n";
+import { copyText } from "../secure-context.ts";
 
 export function PageActions({ slug }: { slug: string }) {
   const locale = useLocale();
@@ -21,7 +22,7 @@ export function PageActions({ slug }: { slug: string }) {
           try {
             const res = await fetch(markdown);
             if (!res.ok) throw new Error(String(res.status));
-            await navigator.clipboard.writeText(await res.text());
+            await copyText(await res.text());
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
           } catch {

@@ -20,6 +20,7 @@ import {
   useStudioHistory,
   useStudioModels,
 } from "./studio-parts";
+import { copyText } from "../secure-context.ts";
 
 interface Shown {
   id: string | null;
@@ -87,7 +88,7 @@ export function ReadSection({ connection, engine }: { connection: Connection; en
                 <>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {shown.seconds != null && <span>{t("studio.read.took", { s: number(shown.seconds, 1) })}</span>}
-                    <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(shown.text)}>
+                    <Button size="sm" variant="outline" onClick={() => void copyText(shown.text)}>
                       <Copy className="size-4" />
                       {t("studio.copy")}
                     </Button>

@@ -3,6 +3,7 @@ import { Button, Slider } from "@yuhuanowo/yunui";
 import { Pause, Play } from "lucide-react";
 import { t } from "../i18n/index.ts";
 import { clock, peaks, nextStart } from "./studio-lib";
+import { microphoneAvailable } from "../secure-context.ts";
 
 /** Microphone recording in the browser: `start()` asks for the mic, `stop()` resolves with the clip. */
 export function useRecorder() {
@@ -16,6 +17,10 @@ export function useRecorder() {
 
   const start = useCallback(async () => {
     setError(null);
+    if (!microphoneAvailable()) {
+      setError("insecure");
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mr = new MediaRecorder(stream);

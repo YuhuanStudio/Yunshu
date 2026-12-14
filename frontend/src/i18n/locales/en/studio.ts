@@ -31,6 +31,7 @@ const studio: Shape<typeof zh> = {
   "rec.have": "Recorded ({kb} KB)",
   "rec.none": "Nothing recorded",
   "rec.denied": "The microphone is not available; allow it in the browser or upload a file instead.",
+  "rec.insecure": "Browsers only allow the microphone over HTTPS or on the Mac itself (localhost). Open the console on the Mac, or upload a file instead.",
   "rec.upload": "Or drop an audio file",
   "section.transcribe": "Transcribe",
   "copy": "Copy",

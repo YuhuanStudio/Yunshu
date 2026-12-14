@@ -38,6 +38,7 @@ import { SegmentedTray } from "./SegmentedTray";
 import { saveBlob } from "./save-blob";
 import { has, t, tr } from "./i18n/index.ts";
 import { UnavailableNotice, clock, dateTime, number } from "./ui";
+import { copyText } from "./secure-context.ts";
 
 const CLIENT_CAP = 4000;
 /** Rows in the DOM: the newest ones. "Show earlier" reveals more; copy and download still take every record. */
@@ -383,8 +384,7 @@ export default function Logs({ connection }: { connection: Connection }) {
       setNote(m);
       setTimeout(() => setNote((n) => (n === m ? null : n)), 2200);
     };
-    void navigator.clipboard
-      ?.writeText(value)
+    void copyText(value)
       .then(() => show(message))
       .catch(() => show(t("logs.copyFailed")));
   }, []);

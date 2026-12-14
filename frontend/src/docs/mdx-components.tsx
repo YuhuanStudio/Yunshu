@@ -24,6 +24,7 @@ import { ImageZoom } from "fumadocs-ui/components/image-zoom";
 import { Banner } from "fumadocs-ui/components/banner";
 import { Mermaid } from "./Mermaid";
 import { docHref, resolveDocLink } from "./data.ts";
+import { copyText } from "../secure-context.ts";
 
 const METHOD_TONE: Record<string, string> = {
   GET: "border-success/40 bg-success/10 text-success",
@@ -103,9 +104,7 @@ export function mdxComponents(slug: string) {
             className="ml-1 opacity-0 group-hover/heading:opacity-100 focus-visible:opacity-100"
             aria-label={t("docs.copyLink")}
             onClick={() =>
-              navigator.clipboard.writeText(
-                new URL(docHref(slug, id), location.href).href,
-              )
+              copyText(new URL(docHref(slug, id), location.href).href)
             }
           >
             <Link2 size={14} />

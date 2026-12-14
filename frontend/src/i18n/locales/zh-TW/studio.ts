@@ -28,6 +28,7 @@ const studio = {
   "rec.have": "已有錄音（{kb} KB）",
   "rec.none": "尚未錄音",
   "rec.denied": "無法使用麥克風；請在瀏覽器允許麥克風，或改為上傳檔案。",
+  "rec.insecure": "瀏覽器只在 HTTPS 或這台 Mac 本機（localhost）上開放麥克風。請在 Mac 上開啟 console，或改為上傳檔案。",
   "rec.upload": "或拖放音訊檔案",
   "section.transcribe": "轉錄",
   "copy": "複製",

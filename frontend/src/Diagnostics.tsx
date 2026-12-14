@@ -65,6 +65,7 @@ import {
   number,
   type Engine,
 } from "./ui";
+import { copyText } from "./secure-context.ts";
 const groups = {
   system: [
     { key: "system", path: "/debug/system" },
@@ -453,7 +454,7 @@ export function Diagnostics({
       2,
     );
     try {
-      await navigator.clipboard.writeText(bundle);
+      await copyText(bundle);
       setCopied("done");
     } catch {
       setCopied("failed");
