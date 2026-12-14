@@ -59,3 +59,10 @@ test("the QA page is a tab of Diagnostics and keeps its own address", () => {
   assert.ok(TABS.diagnostics?.includes("qa"));
   assert.ok(PAGES.includes("qa"));
 });
+
+test("the Studio keeps its section as the sub-path", () => {
+  const r = parseRoute("#/studio/speech");
+  assert.equal(r.page, "studio");
+  assert.equal(r.sub, "speech");
+  assert.equal(parseRoute("#/studio").sub, null);
+});

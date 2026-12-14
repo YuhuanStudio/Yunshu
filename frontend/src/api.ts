@@ -213,7 +213,7 @@ function apiRoot(connection: Connection): URL {
   return url;
 }
 
-function buildUrl(connection: Connection, path: string): URL {
+export function buildUrl(connection: Connection, path: string): URL {
   if (
     !path.startsWith("/") ||
     path.startsWith("//") ||

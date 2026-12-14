@@ -119,10 +119,15 @@ class H3VideoEngine(ModalityEngine):
         self._encode = None
 
     def workspace_bytes(self, entry: str, params: dict) -> int:
+        # The admission estimate runs on the call's own arguments: `seconds` (the route) or `num_frames`, never a bare default
+        # (the old default of 125 is not a legal 17 n + 5 count, so every request without num_frames failed here).
+        frames = params.get("num_frames")
+        if frames is None:
+            frames = layout.frames_for_seconds(float(params.get("seconds") or 5.0))
         return peak_bytes_estimate(
-            int(params.get("width", 768)),
-            int(params.get("height", 448)),
-            int(params.get("num_frames", 125)),
+            int(params.get("width") or 768),
+            int(params.get("height") or 448),
+            layout.align_num_frames(int(frames)),
         )
 
     def get_stats(self) -> dict:

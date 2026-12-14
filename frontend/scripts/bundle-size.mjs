@@ -24,8 +24,11 @@ export const TARGET_KB = 250;
 // +1 KB for the shared polls, queued refreshes and the Escape guard on Requests (304.2 KB measured 2026-10-26).
 // 305 -> 309 (user 2026-12-04, temporary): YunUI's stock ThemeToggle + next-themes (+3.4 KB on Dashboard). It returns
 // to 305 or lower when YunUI 0.2.20's per-module output lands (measured -27 KB per route on the console).
-export const BUDGET_KB = 309;
-export const ENTRY_BUDGET_KB = 273;
+// +4.1 KB entry / +3.9 KB routes (SPEC-43, 2026-12-14, temporary like the line above): the Studio uses YunUI's MediaGallery. The Studio page is
+// already lazy, but the YunUI library chunk that holds MediaGallery is also imported by the shell, so it joins the entry's static closure
+// (measured 271.9 -> 276.0 KB entry, Dashboard 308.9 -> 312.8). Returns with YunUI's per-module output (0.2.20).
+export const BUDGET_KB = 313;
+export const ENTRY_BUDGET_KB = 277;
 // Fumadocs and the OpenAPI playground are only loaded inside Docs. The shell
 // and all other routes retain their existing budgets. Docs carries fumadocs' own layout
 // (sidebar drawer, page tree, table of contents, footer; 328 KB measured 2026-10-28)

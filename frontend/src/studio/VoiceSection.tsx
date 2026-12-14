@@ -1,0 +1,224 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Button, Card } from "@yuhuanowo/yunui";
+import { Mic, PhoneOff, Plug } from "lucide-react";
+import type { Connection } from "../api";
+import { t } from "../i18n/index.ts";
+import { IDLE_PROBE, probeRealtime, realtimeTarget, type RealtimeProbe } from "../realtime-probe";
+import type { Engine } from "../ui";
+import { StreamPlayer } from "./studio-audio";
+import { floatToPcm16B64, pcm16ToFloat, voiceEvent } from "./studio-lib";
+import {
+  Field,
+  KINDS,
+  StudioLayout,
+  StudioModelField,
+  TextHistory,
+  ensureLoaded,
+  useChosenModel,
+  useStudioHistory,
+  useStudioModels,
+} from "./studio-parts";
+
+interface Turn {
+  role: "user" | "assistant";
+  text: string;
+}
+
+/** Talk to a model over `/v1/realtime`: hold the button to speak, release to send; captions follow live. */
+export function VoiceSection({ connection, engine }: { connection: Connection; engine: Engine }) {
+  const models = useStudioModels(engine, KINDS.voice);
+  const [model, setModel] = useChosenModel(models);
+  const [probe, setProbe] = useState<RealtimeProbe>(IDLE_PROBE);
+  const [connected, setConnected] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [talking, setTalking] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const ws = useRef<WebSocket | null>(null);
+  const player = useRef<StreamPlayer | null>(null);
+  const mic = useRef<{ stop: () => void } | null>(null);
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  const history = useStudioHistory("voice");
+
+  useEffect(() => {
+    let live = true;
+    void probeRealtime(connection, (p) => live && setProbe(p));
+    return () => {
+      live = false;
+    };
+  }, [connection]);
+
+  const save = useCallback(() => {
+    const ts = turnsRef.current;
+    if (!ts.length) return;
+    void history.add({ title: ts.find((x) => x.role === "user")?.text.slice(0, 80) || ts[0].text.slice(0, 80), model, meta: { turns: ts }, blob: null });
+  }, [history, model]);
+
+  const hangUp = useCallback(() => {
+    mic.current?.stop();
+    mic.current = null;
+    player.current?.stop();
+    player.current = null;
+    ws.current?.close();
+    ws.current = null;
+    setConnected(false);
+    setTalking(false);
+  }, []);
+  useEffect(() => () => hangUp(), [hangUp]);
+
+  async function connect() {
+    setError(null);
+    setConnecting(true);
+    try {
+      await ensureLoaded(connection, models, model);
+      const target = realtimeTarget(connection);
+      const sock = new WebSocket(`${target.url}?model=${encodeURIComponent(model)}`, target.protocols);
+      ws.current = sock;
+      player.current = new StreamPlayer(24000);
+      sock.onopen = () => {
+        // push to talk: no server voice detection, the button decides when a turn ends
+        sock.send(JSON.stringify({ type: "session.update", session: { type: "realtime", audio: { input: { turn_detection: null, transcription: {} } } } }));
+        setConnected(true);
+        setConnecting(false);
+      };
+      sock.onmessage = (m) => {
+        let ev;
+        try {
+          ev = voiceEvent(JSON.parse(String(m.data)));
+        } catch {
+          return;
+        }
+        if (ev.kind === "user") setTurns((ts) => [...ts, { role: "user", text: ev.text }]);
+        else if (ev.kind === "assistantDelta")
+          setTurns((ts) => {
+            const last = ts[ts.length - 1];
+            return last?.role === "assistant" ? [...ts.slice(0, -1), { role: "assistant", text: last.text + ev.text }] : [...ts, { role: "assistant", text: ev.text }];
+          });
+        else if (ev.kind === "audio") player.current?.push(pcm16ToFloat(ev.b64));
+        else if (ev.kind === "error") setError(ev.message || t("studio.voice.failed"));
+      };
+      sock.onerror = () => {
+        setError(t("studio.voice.failed"));
+        setConnecting(false);
+      };
+      sock.onclose = () => {
+        setConnected(false);
+        setConnecting(false);
+      };
+    } catch {
+      setError(t("studio.voice.failed"));
+      setConnecting(false);
+    }
+  }
+
+  async function press() {
+    if (!ws.current || ws.current.readyState !== WebSocket.OPEN || talking) return;
+    // speaking over the model stops it
+    player.current?.stop();
+    player.current = new StreamPlayer(24000);
+    ws.current.send(JSON.stringify({ type: "response.cancel" }));
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new AudioContext({ sampleRate: 24000 });
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      proc.onaudioprocess = (e) => {
+        if (ws.current?.readyState === WebSocket.OPEN)
+          ws.current.send(JSON.stringify({ type: "input_audio_buffer.append", audio: floatToPcm16B64(e.inputBuffer.getChannelData(0)) }));
+      };
+      src.connect(proc);
+      proc.connect(ctx.destination);
+      mic.current = {
+        stop: () => {
+          proc.disconnect();
+          src.disconnect();
+          stream.getTracks().forEach((tr) => tr.stop());
+          void ctx.close();
+        },
+      };
+      setTalking(true);
+    } catch {
+      setError(t("studio.rec.denied"));
+    }
+  }
+  function release() {
+    if (!talking) return;
+    mic.current?.stop();
+    mic.current = null;
+    setTalking(false);
+    ws.current?.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+    ws.current?.send(JSON.stringify({ type: "response.create" }));
+  }
+
+  const unavailable = probe.state === "error" || probe.state === "closed";
+  const controls = (
+    <>
+      <StudioModelField models={models} value={model} onChange={setModel} label={t("studio.model")} />
+      <Field label={t("studio.voice.status")}>
+        <p className="text-sm" data-testid="voice-probe">
+          {probe.state === "connecting" || probe.state === "idle"
+            ? t("studio.voice.checking")
+            : unavailable && probe.firstEventMs == null
+              ? t("studio.voice.unavailable", { reason: probe.error ?? "" })
+              : t("studio.voice.available", { ms: Math.round(probe.firstEventMs ?? 0) })}
+        </p>
+      </Field>
+      {connected ? (
+        <Button className="w-full" variant="outline" onClick={() => { save(); hangUp(); }} data-testid="voice-hangup">
+          <PhoneOff className="size-4" />
+          {t("studio.voice.hangUp")}
+        </Button>
+      ) : (
+        <Button className="w-full" disabled={!model || connecting || (unavailable && probe.firstEventMs == null)} onClick={() => void connect()} data-testid="voice-connect">
+          <Plug className="size-4" />
+          {connecting ? t("studio.working") : t("studio.voice.connect")}
+        </Button>
+      )}
+    </>
+  );
+
+  return (
+    <StudioLayout controls={controls}>
+      <Card className="flex min-h-[28rem] flex-col gap-3 p-4" data-testid="voice-result">
+        {error && <Alert variant="error">{error}</Alert>}
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" aria-live="polite" data-testid="voice-captions">
+          {turns.length === 0 && <p className="m-auto text-sm text-muted-foreground">{connected ? t("studio.voice.hold") : t("studio.voice.empty")}</p>}
+          {turns.map((x, i) => (
+            <p key={i} className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${x.role === "user" ? "self-end bg-muted" : "self-start border border-border"}`}>
+              {x.text}
+            </p>
+          ))}
+        </div>
+        <Button
+          size="lg"
+          variant={talking ? undefined : "outline"}
+          disabled={!connected}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            void press();
+          }}
+          onPointerUp={release}
+          onPointerCancel={release}
+          onKeyDown={(e) => {
+            if (e.key === " " && !e.repeat) {
+              e.preventDefault();
+              void press();
+            }
+          }}
+          onKeyUp={(e) => e.key === " " && release()}
+          data-testid="voice-talk"
+        >
+          <Mic className="size-5" />
+          {talking ? t("studio.voice.release") : t("studio.voice.talk")}
+        </Button>
+      </Card>
+      <TextHistory
+        entries={history.entries}
+        onOpen={(e) => setTurns((e.meta as { turns?: Turn[] }).turns ?? [])}
+        onRemove={(id) => void history.remove(id)}
+        onClear={() => void history.clear()}
+      />
+    </StudioLayout>
+  );
+}

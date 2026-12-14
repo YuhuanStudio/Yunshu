@@ -85,6 +85,7 @@ const shell: Shape<typeof zh> = {
   "page.api": "API 接入",
   "page.settings": "设置",
   "page.playground": "推理测试",
+  "page.studio": "工作室",
   "top.search": "搜索",
   "top.themeLight": "切换浅色",
   "top.themeDark": "切换深色",

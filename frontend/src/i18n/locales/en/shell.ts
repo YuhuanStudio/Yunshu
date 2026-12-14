@@ -91,6 +91,7 @@ const shell: Shape<typeof zh> = {
   "page.api": "API access",
   "page.settings": "Settings",
   "page.playground": "Playground",
+  "page.studio": "Studio",
   "top.search": "Search",
   "top.themeLight": "Switch to light",
   "top.themeDark": "Switch to dark",

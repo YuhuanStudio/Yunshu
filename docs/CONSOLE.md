@@ -180,8 +180,8 @@ avatar in chat (`src/BrandMark.tsx`). `browser/brand.spec.ts` measures the block
 
 ## Pages
 
-The console has six pages, plus the docs link in the top bar: **Overview**, **Requests**, **Models** (tabs
-Models, Downloads, Cache), **Playground**, **Diagnostics** (tabs Diagnostics, Logs, Verification) and **Settings** (tabs
+The console has seven pages, plus the docs link in the top bar: **Overview**, **Requests**, **Models** (tabs
+Models, Downloads, Cache), **Playground**, **Studio**, **Diagnostics** (tabs Diagnostics, Logs, Verification) and **Settings** (tabs
 Settings, Keys, API). A tab keeps its own address, so `#/downloads`, `#/cache`, `#/logs`, `#/qa`, `#/keys` and `#/api`
 still open and show the right tab. The sections below describe each tab.
 
@@ -266,6 +266,18 @@ Chat against the loaded model over real SSE streaming with reasoning shown separ
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/playground-dark.webp">
   <img src="images/console/en/playground-light.webp" alt="Playground page">
 </picture>
+
+### Studio
+
+One page with a section for every modality the engine serves, each a full flow with a model picker (only models of that kind, an unloaded one loads when you run), the request's real options, live progress, a cancel button, a result view and a history that stays in this browser (IndexedDB; **Clear history** empties it, and the page works without storage):
+
+- **Image**: text to image (with step previews while it generates), edit with up to ten reference images (drop or paste), a transparent-background option shown on a checkerboard, size, steps, seed and count; any result can become a reference or get a variation.
+- **Video**: text to video with sound on `/v1/videos`. Jobs run for minutes, so the job list is kept in the browser and checked again on reload; progress, time left, cancel and the Turbo toggle (about 8 times less computing, lower quality) are on each job. Remix is not offered: the engine answers 501.
+- **Speech**: text to speech that plays while it generates (or a whole WAV/MP3), a voice list with previews, a waveform, and voice cloning from a recording with the consent step. The engine does not design voices from a prompt.
+- **Transcribe**: record in the browser or upload, transcription or translation to English, segment and word timestamps, click a segment to jump there, export TXT, SRT and VTT.
+- **Read**: an image in, text out through `/v1/ocr` (images only; the route returns text without boxes).
+- **Voice**: hold a button to talk to a model over `/v1/realtime`, with live captions; availability comes from the same probe as Diagnostics.
+- **Search**: paste a query and documents and rank them by embedding similarity and by a reranker.
 
 ### API access
 

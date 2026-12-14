@@ -83,6 +83,7 @@ const shell = {
   "page.api": "API 接入",
   "page.settings": "設定",
   "page.playground": "推理測試",
+  "page.studio": "工作室",
   "top.search": "搜尋",
   "top.themeLight": "切換淺色",
   "top.themeDark": "切換深色",

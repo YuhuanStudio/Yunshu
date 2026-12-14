@@ -14,6 +14,7 @@ export const PAGES = [
   "downloads",
   "cache",
   "playground",
+  "studio",
   "api",
   "docs",
   "keys",
@@ -56,7 +57,7 @@ export const topPage = (page: Page): Page => PARENT[page] ?? page;
 
 export interface Route {
   page: Page;
-  /** The part after the page (`#/models/<id>`, `#/docs/api/audio`), decoded; Models and Docs use it. */
+  /** The part after the page (`#/models/<id>`, `#/docs/api/audio`), decoded; Models, Docs, Settings and the Studio (its section) use it. */
   sub: string | null;
   query: URLSearchParams;
 }
@@ -73,7 +74,10 @@ export function parseRoute(hash: string): Route {
   let sub: string | null = null;
   try {
     sub =
-      (page === "models" || page === "docs" || page === "settings") &&
+      (page === "models" ||
+        page === "docs" ||
+        page === "settings" ||
+        page === "studio") &&
       rest.length
         ? decodeURIComponent(rest.join("/"))
         : null;
@@ -122,6 +126,7 @@ export const CHORDS: Record<string, Page> = {
   w: "downloads",
   c: "cache",
   p: "playground",
+  u: "studio",
   a: "api",
   f: "docs",
   k: "keys",

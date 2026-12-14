@@ -81,38 +81,49 @@ async function load(next: Locale) {
   flats.set(next, flatten(mod));
 }
 
-// Settings owns this generated namespace; load it before the route's first
-// render and before changing an already-open Settings page to another locale.
-let settingsMessagesUsed = false;
-const settingsLoads = new Map<Locale, Promise<void>>();
-const settingsLoaders = {
-  "zh-TW": () => import("./locales/zh-TW/settingdesc.ts"),
-  "zh-CN": () => import("./locales/zh-CN/settingdesc.ts"),
-  en: () => import("./locales/en/settingdesc.ts"),
+// Settings owns the generated `settingdesc` namespace and the Studio owns `studio`; each loads before its route's
+// first render and before an already-open page changes to another locale, so neither sits in the entry chunk.
+type LazyNamespace = "settingdesc" | "studio";
+const lazyUsed = new Set<LazyNamespace>();
+const lazyLoads = new Map<string, Promise<void>>();
+const lazyLoaders: Record<
+  LazyNamespace,
+  Record<Locale, () => Promise<{ default: object }>>
+> = {
+  settingdesc: {
+    "zh-TW": () => import("./locales/zh-TW/settingdesc.ts"),
+    "zh-CN": () => import("./locales/zh-CN/settingdesc.ts"),
+    en: () => import("./locales/en/settingdesc.ts"),
+  },
+  studio: {
+    "zh-TW": () => import("./locales/zh-TW/studio.ts"),
+    "zh-CN": () => import("./locales/zh-CN/studio.ts"),
+    en: () => import("./locales/en/studio.ts"),
+  },
 };
-function loadSettingsMessagesFor(next: Locale): Promise<void> {
-  let pending = settingsLoads.get(next);
+function loadLazyFor(ns: LazyNamespace, next: Locale): Promise<void> {
+  const id = `${ns}:${next}`;
+  let pending = lazyLoads.get(id);
   if (!pending) {
-    pending = Promise.all([load(next), settingsLoaders[next]()]).then(
+    pending = Promise.all([load(next), lazyLoaders[ns][next]()]).then(
       ([, mod]) => {
         flats.set(next, {
           ...flats.get(next),
-          ...flatten({ settingdesc: mod.default }),
+          ...flatten({ [ns]: mod.default as Record<string, string> }),
         });
       },
     );
-    settingsLoads.set(next, pending);
-    pending.catch(() => settingsLoads.delete(next));
+    lazyLoads.set(id, pending);
+    pending.catch(() => lazyLoads.delete(id));
   }
   return pending;
 }
-export async function loadSettingsMessages(): Promise<void> {
-  settingsMessagesUsed = true;
-  await Promise.all([
-    loadSettingsMessagesFor(locale),
-    loadSettingsMessagesFor(DEFAULT_LOCALE),
-  ]);
+async function loadLazy(ns: LazyNamespace): Promise<void> {
+  lazyUsed.add(ns);
+  await Promise.all([loadLazyFor(ns, locale), loadLazyFor(ns, DEFAULT_LOCALE)]);
 }
+export const loadSettingsMessages = () => loadLazy("settingdesc");
+export const loadStudioMessages = () => loadLazy("studio");
 
 function apply(next: Locale) {
   locale = next;
@@ -138,7 +149,7 @@ export async function setLocale(next: Locale): Promise<void> {
   if (next === locale) return;
   try {
     await load(next);
-    if (settingsMessagesUsed) await loadSettingsMessagesFor(next);
+    for (const ns of lazyUsed) await loadLazyFor(ns, next);
   } catch {
     return;
   }

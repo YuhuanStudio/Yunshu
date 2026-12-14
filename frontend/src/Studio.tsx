@@ -1,0 +1,79 @@
+import { Suspense } from "react";
+import { NavTabs } from "@yuhuanowo/yunui";
+import { PageHead } from "./PageHead";
+import type { Connection } from "./api";
+import { t, useLocale } from "./i18n/index.ts";
+import { lazyPart } from "./lazy-page";
+import type { Engine } from "./ui";
+
+const Speech = lazyPart(() =>
+  import("./studio/SpeechSection").then((m) => ({ default: m.SpeechSection })),
+);
+const Transcribe = lazyPart(() =>
+  import("./studio/TranscribeSection").then((m) => ({ default: m.TranscribeSection })),
+);
+const Read = lazyPart(() =>
+  import("./studio/ReadSection").then((m) => ({ default: m.ReadSection })),
+);
+const Video = lazyPart(() =>
+  import("./studio/VideoSection").then((m) => ({ default: m.VideoSection })),
+);
+const Voice = lazyPart(() =>
+  import("./studio/VoiceSection").then((m) => ({ default: m.VoiceSection })),
+);
+const Search = lazyPart(() =>
+  import("./studio/SearchSection").then((m) => ({ default: m.SearchSection })),
+);
+const Image = lazyPart(() =>
+  import("./studio/ImageSection").then((m) => ({ default: m.ImageSection })),
+);
+
+/** The Studio's sections, in order; each is one modality with its own full flow. */
+export const STUDIO_SECTIONS = ["image", "video", "speech", "transcribe", "read", "voice", "search"] as const;
+export type StudioSection = (typeof STUDIO_SECTIONS)[number];
+
+const sectionOf = (sub: string | null): StudioSection =>
+  (STUDIO_SECTIONS as readonly string[]).includes(sub ?? "")
+    ? (sub as StudioSection)
+    : "image";
+
+/** Generation interfaces for every modality the engine serves, beside the chat Playground. */
+export function Studio({
+  connection,
+  engine,
+  sub,
+  navigate,
+}: {
+  connection: Connection;
+  engine: Engine;
+  sub: string | null;
+  navigate: (page: string, id?: string | null) => void;
+}) {
+  useLocale();
+  const section = sectionOf(sub);
+  return (
+    <div data-testid="studio" className="space-y-4">
+      <PageHead title={t("shell.page.studio")} description={t("studio.page.desc")} />
+      <NavTabs
+        className="[&_nav]:[scrollbar-width:none] [&_nav::-webkit-scrollbar]:hidden"
+        ariaLabel={t("studio.sections")}
+        activeKey={section}
+        onChange={(key) => navigate("studio", key)}
+        tabs={STUDIO_SECTIONS.map((key) => ({
+          key,
+          // i18n-keys: studio.section.
+          label: t(`studio.section.${key}`),
+        }))}
+      />
+      <Suspense fallback={<div className="min-h-[28rem]" aria-hidden="true" />}>
+        {section === "image" && <Image connection={connection} engine={engine} />}
+        {section === "transcribe" && <Transcribe connection={connection} engine={engine} />}
+        {section === "read" && <Read connection={connection} engine={engine} />}
+        {section === "video" && <Video connection={connection} engine={engine} />}
+        {section === "voice" && <Voice connection={connection} engine={engine} />}
+        {section === "search" && <Search connection={connection} engine={engine} />}
+        {section === "speech" && <Speech connection={connection} engine={engine} />}
+      </Suspense>
+    </div>
+  );
+}

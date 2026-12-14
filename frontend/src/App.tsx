@@ -69,6 +69,7 @@ import { LanguageSwitch } from "./LanguageSwitch";
 import {
   LOCALES,
   loadSettingsMessages,
+  loadStudioMessages,
   LOCALE_NAMES,
   has,
   setLocale,
@@ -136,6 +137,13 @@ const Diagnostics = lazyPage(() =>
 const Playground = lazyPage(() =>
   import("./Playground").then((m) => ({ default: m.Playground })),
 );
+const Studio = lazyPage(async () => {
+  const [module] = await Promise.all([
+    import("./Studio"),
+    loadStudioMessages(),
+  ]);
+  return { default: module.Studio };
+});
 const Downloads = lazyPage(() => import("./Downloads"));
 const Cache = lazyPage(() => import("./Cache"));
 const Keys = lazyPage(() => import("./Keys"));
@@ -152,6 +160,7 @@ const Qa = lazyPage(() => import("./Qa"));
   api: ApiView,
   diagnostics: Diagnostics,
   playground: Playground,
+  studio: Studio,
   downloads: Downloads,
   cache: Cache,
   keys: Keys,
@@ -263,6 +272,7 @@ const ENGINE_PAGES = new Set<string>([
   "qa",
   "keys",
   "playground",
+  "studio",
 ]);
 /** The pages that are only numbers from the engine: dimmed while those numbers are stale (the overview dims itself). */
 const DIM_PAGES = new Set<string>([
@@ -872,6 +882,11 @@ export default function App() {
                     href: "/playground",
                     icon: MessageSquare,
                   },
+                  {
+                    label: t("shell.page.studio"),
+                    href: "/studio",
+                    icon: Sparkles,
+                  },
                   // wide screens have the docs link in the top bar
                   ...(wide
                     ? []
@@ -1154,6 +1169,14 @@ export default function App() {
                             <Diagnostics
                               connection={connection}
                               engine={engine}
+                            />
+                          )}
+                          {page === "studio" && (
+                            <Studio
+                              connection={connection}
+                              engine={engine}
+                              sub={sub}
+                              navigate={navigate}
                             />
                           )}
                           {page === "overview" && (
