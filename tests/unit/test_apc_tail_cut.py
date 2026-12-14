@@ -103,6 +103,9 @@ def test_a_follow_up_resumed_off_the_grid_is_not_cut_for_a_short_remainder():
     c = _coordinator(manager)
     ids = list(range(5000))
     manager._last_hit = (tuple(ids[:4900]), 7)  # the previous reply's decode cache
+    # the follow-up's own lookup ran under this salt (the driver's row salt): only a hit of its
+    # own salt cuts its plan
+    c._lookup_extra = 7
     assert c.checkpoint_lengths(ids, set()) == [2048, 4096]
     # a plan that follows no lookup (cache off) keeps the cold plan
     assert c.checkpoint_lengths(ids, set(), begin=False) == [2048, 4096, 4999]

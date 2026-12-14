@@ -2150,6 +2150,10 @@ class _Coordinator(APCCoordinator):
         self._bump_req_gen()
 
     def lookup(self, token_ids, **kwargs):
+        # ownership of the manager-level _last_hit slot: the salt this row's lookup uses — the
+        # manager writes the slot with this same value — so _hit_len consumes the slot only for
+        # the salt this coordinator's own lookup ran under (SPEC-22 item 3)
+        self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             return self._lookup_canonical(token_ids, **kwargs)
@@ -2852,9 +2856,23 @@ class _Coordinator(APCCoordinator):
         self._deferred_bytes = 0
 
     def _hit_len(self, token_ids) -> int:
-        """Tokens the lookup of this request just restored (0: a miss, or no lookup ran)."""
+        """Tokens the lookup of this request just restored (0: a miss, no lookup ran, or the slot
+        holds a hit written under another salt). The slot is one manager-level "what the last
+        request restored" that every coordinator reads; its sibling reads (the retry anchor, the
+        shared-anchor donor) require the slot's extra_hash to equal the reading request's, and this
+        coordinator's lookup recorded the salt it used (_lookup_extra) — the manager writes the
+        slot with that same value. A tokens-only match let a conversation plan against another
+        conversation's hit whenever the two shared prompt tokens (SPEC-22 item 3): the plan lost
+        its off-grid tail checkpoint and the next turn re-prefilled from an older grid point."""
         last = self.manager.__dict__.get("_last_hit")
-        if not last or not last[0] or len(last[0]) >= len(token_ids):
+        own = self.__dict__.get("_lookup_extra")
+        if (
+            not last
+            or not last[0]
+            or own is None
+            or last[1] != own
+            or len(last[0]) >= len(token_ids)
+        ):
             return 0
         return len(last[0]) if tuple(token_ids[: len(last[0])]) == tuple(last[0]) else 0
 
@@ -5050,6 +5068,13 @@ class YunshuAPCManager(APCManager):
     def retract_lookup(self, cached: int) -> None:
         """Take back the stats of the newest hit of ``cached`` tokens: the coordinator's
         acceptance checks refused the restore, so it served no request."""
+        # the refused restore served nothing: the manager-level _last_hit must not still claim it
+        # (the refused request's own checkpoint plan reads that slot through _hit_len). Clear it
+        # only while it holds a hit of this length — a newer hit of another length belongs to
+        # another request's lookup, and that request still owns its own cut.
+        last = self.__dict__.get("_last_hit")
+        if last is not None and len(last[0]) == int(cached):
+            self._last_hit = None
         newest = next((u for u in reversed(self._hit_undo) if u["n"] == cached), None)
         # a standing-reply hit made no Lookup record: another hit of the same length is not its record
         if newest is None or not newest.get("standing"):
