@@ -1710,6 +1710,32 @@ class BatchRunner(SliceHost):
         self.__dict__.pop(
             "_decode_pending", None
         )  # references only; the caller clears the buffer pool on the MLX thread
+        # SPEC-33: unload must release the model. The admission wiring stores bound methods across
+        # objects -- runner_build wires the gate to this runner's held_decode_bytes and the APC
+        # manager's resident_bytes, the manager back to the gate's apc_reserve_bytes as its reserve
+        # policy, and this runner to the engine's budget recheck, the round drivers and the model --
+        # and engine.stop() drops only the engine's own attributes. The cycle that forms survived
+        # gc.collect() in the SPEC-33 probe (a root below the Python object graph keeps one node
+        # alive, and the model dangles off the runner), so close() severs every pin itself: the
+        # wiring is rebuilt on the next load and admission ends with this engine, so the model
+        # becomes unreachable no matter which node of the cycle a root holds.
+        gate = self.memory_gate
+        if gate is not None:
+            gate.held_release = lambda: 0
+            gate.apc_resident = lambda: 0
+        apc = self.apc_manager
+        if apc is not None:
+            apc.reserve_policy = None
+        self.memory_gate = None
+        self.apc_manager = None
+        self._apc_budget_recheck = None
+        self.driver = None
+        self._aux_driver = None
+        self._vocab_owner = None
+        self._driver_jobs.clear()
+        self.drafter = None
+        self.head_drafter = None
+        self.model = None
 
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""
