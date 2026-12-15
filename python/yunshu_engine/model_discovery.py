@@ -57,6 +57,19 @@ def model_type_name(model_path: Path) -> str:
         return "UNKNOWN"
 
 
+def _weights_missing(path: Path) -> bool:
+    """A sharded checkpoint whose index lists shards none of which are on disk: a config-only (metadata) download, not
+    a model. Listed as one it showed in the console as a 0 GB model that cannot load (12-15: Qwen4-35B-A3B-meta)."""
+    index = path / "model.safetensors.index.json"
+    if not index.exists():
+        return False
+    try:
+        shards = set(json.loads(index.read_text()).get("weight_map", {}).values())
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(shards) and not any((path / s).exists() for s in shards)
+
+
 def is_model_dir(path: Path) -> bool:
     return (
         (path / "config.json").exists()
@@ -172,6 +185,8 @@ def estimate_model_size(model_path: Path) -> int:
 
 
 def _is_model_dir(path: Path) -> bool:
+    if _weights_missing(path):
+        return False
     return (
         (path / "config.json").exists()
         or any(path.glob("*.safetensors"))

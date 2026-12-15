@@ -1610,6 +1610,10 @@ class ModelManager:
                 or has_diffusion_dirs
             ):
                 continue
+            from .model_discovery import _weights_missing
+
+            if _weights_missing(subdir):
+                continue  # a config-only download: not a model until its weights arrive
 
             model_id = subdir.name
             alias_type = None

@@ -58,3 +58,23 @@ def test_retrieval_and_omni_rules_live_in_engine_kind():
 
 def test_openrouter_aliases_are_public():
     assert isinstance(model_card.OPENROUTER_ALIASES, dict)
+
+
+def test_a_config_only_download_is_not_registered(tmp_path):
+    """12-15: a metadata-only checkpoint (index, no shards) was registered and offered in the console's chat menu as a
+    0 GB model that cannot load. The local inventory still lists it as incomplete (test_admin_models)."""
+    import json
+
+    from yunshu_engine.model_discovery import discover_models
+
+    meta = tmp_path / "Qwen4-35B-A3B-meta"
+    meta.mkdir()
+    (meta / "config.json").write_text(json.dumps({"model_type": "qwen3"}))
+    (meta / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"a": "model-00001-of-00002.safetensors"}})
+    )
+    assert "Qwen4-35B-A3B-meta" not in discover_models(tmp_path)
+    (meta / "model-00001-of-00002.safetensors").write_bytes(
+        b"x"
+    )  # a download in progress registers
+    assert "Qwen4-35B-A3B-meta" in discover_models(tmp_path)
