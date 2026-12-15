@@ -312,6 +312,25 @@ def refuse_unused_head(extra: Any, weights: Any, model_params: Any) -> None:
             )
 
 
+def install_arch_models(path: str | Path) -> None:
+    """An arch package that ships its own mlx-vlm model class (``install_mlx_vlm_model``, e.g. Yunmo-Next) registers it
+    before the loader looks up ``mlx_vlm.models.<model_type>``."""
+    import json
+
+    from yunshu_engine.arch import registry
+
+    try:
+        config = json.loads((Path(path) / "config.json").read_text())
+    except (OSError, ValueError):
+        return
+    name = registry.resolve(config.get("model_type"))
+    install = (
+        getattr(registry.load(name), "install_mlx_vlm_model", None) if name else None
+    )
+    if install is not None:
+        install()
+
+
 def refuse_mlx_lm_only(path: str | Path) -> None:
     """Yunshu loads and generates through mlx-vlm only (the text library is a helper library): an architecture only the text library
     implements is refused at load, with the reason, instead of failing deeper in the loader."""
@@ -556,6 +575,7 @@ class LoadMixin:
 
     def _load_vision_model(self, model_path):
         """Load a vision model using mlx_vlm with proper nested config handling."""
+        install_arch_models(model_path)
         refuse_mlx_lm_only(model_path)
         # Apply mlx-vlm patches BEFORE load: the nemotron model_type remap must be
         # in MODEL_REMAPPING before get_model_and_args() reads the config, else

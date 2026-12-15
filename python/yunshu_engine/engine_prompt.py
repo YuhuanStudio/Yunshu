@@ -935,8 +935,27 @@ class PromptMixin:
                 elif isinstance(eid, list):
                     ids.update(i for i in eid if isinstance(i, int))
         self._add_template_turn_end(ids)
+        self._add_encoder_stops(ids)
         self._eos_ids_cache = sorted(ids)
         return self._eos_ids_cache
+
+    def _add_encoder_stops(self, ids: set[int]) -> None:
+        """The stop tokens a family's chat encoder declares (``STOP_TOKENS``), for a release whose tokenizer and generation
+        config name none (Yunmo-Next ends an answer with ``<|return|>``; without it the reply ran on into new turns)."""
+        tok = getattr(self, "_tokenizer", None)
+        cfg = getattr(self, "_config", None) or {}
+        if tok is None:
+            return
+        from .arch import registry
+
+        enc = registry.chat_encoder(cfg.get("model_type"))
+        for text in getattr(enc, "STOP_TOKENS", ()) if enc is not None else ():
+            try:
+                token = tok.encode(text, add_special_tokens=False)
+            except Exception:  # noqa: BLE001 - an aid, never a reason to fail a request
+                continue
+            if len(token) == 1:
+                ids.add(int(token[0]))
 
     def _add_template_turn_end(self, ids: set[int]) -> None:
         """The token the chat template writes after an assistant turn ends the turn when the tokenizer and the generation config

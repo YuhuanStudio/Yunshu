@@ -44,6 +44,7 @@ class ArchEntry:
 ENTRIES: tuple[ArchEntry, ...] = (
     ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
     ArchEntry("qwen4", _qwen4_types),
+    ArchEntry("yunmo_next", ("yunmo_next",)),
     ArchEntry("generic", ("glm5_next",)),
     # the generic layer; owned attention (arch/inkling2)
     ArchEntry("inkling2", ("inkling2_loop",)),

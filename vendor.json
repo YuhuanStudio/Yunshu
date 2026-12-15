@@ -1908,6 +1908,30 @@
       "tests": [
         "tests/unit/test_h3_vae_weights.py"
       ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/yunmo_next/model.py",
+      "repo": "https://huggingface.co/yuhuanstudio/Yunmo-Next-1B-Instruct",
+      "clone": "/Volumes/P5Plus/yunshu-build/competitors/yunmo-next-instruct",
+      "upstream_paths": [
+        "code/yunmo_next/model.py",
+        "code/yunmo_next/attention.py",
+        "code/yunmo_next/attn_res.py",
+        "code/yunmo_next/reference_recurrent.py",
+        "code/yunmo_next/config.py"
+      ],
+      "commit": "9b7a63c54048d7a9e809a48e116492af23dda3de",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "MLX forward in the plain softmax form of the depth read (the two-phase schedule only reorders it); per-layer mlx caches (KVCache / ring / ArraysCache); no training code"
+      ],
+      "why": "MLX port of the checkpoint's own PyTorch model so the engine serves model_type yunmo_next",
+      "status": "rewritten",
+      "status_reason": "derived: an MLX rewrite of the PyTorch model, no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_yunmo_next_arch.py"
+      ]
     }
   ],
   "inspired": [
@@ -4825,6 +4849,19 @@
       ],
       "why": "Apache-2.0 MLX ports of the MiniMax-H3 VAEs adopted into python/yunshu_engine/h3 (SPEC-41)",
       "commit": "b2f7e4d2b7861cefe68b75e4b59ab81cc4e7c318"
+    },
+    {
+      "repo": "https://huggingface.co/yuhuanstudio/Yunmo-Next-1B-Instruct",
+      "clone": "/Volumes/P5Plus/yunshu-build/competitors/yunmo-next-instruct",
+      "globs": [
+        "code/yunmo_next/model.py",
+        "code/yunmo_next/attention.py",
+        "code/yunmo_next/attn_res.py",
+        "code/yunmo_next/config.py",
+        "code/yunmo_next/chat.py"
+      ],
+      "why": "Yunmo-Next model code (MLX port in arch/yunmo_next) and its chat protocol (yunmo_next_chat)",
+      "commit": "9b7a63c54048d7a9e809a48e116492af23dda3de"
     }
   ],
   "packages": [

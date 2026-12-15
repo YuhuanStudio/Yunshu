@@ -1791,6 +1791,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_arch_manifest.py::test_manifest_matches_the_layer_caps", "tests/unit/test_arch_manifest.py::test_resolve_aliases_and_fallback", "tests/unit/test_round_driver_layer_registry.py::test_select_picks_the_layer_for_each_fixture"]
 
 [[exclude]]
+id = "arch:yunmo_next"
+kind = "unit-tested"
+reason = "the MLX port matches the checkpoint's PyTorch reference (parity script, max_abs 7e-5 on an M3), cached decode equals the full forward, and the manifest is valid"
+owner = "line-yunmo"
+expires = 2027-01-31
+tests = ["tests/unit/test_arch_manifest.py::test_every_manifest_is_valid", "tests/unit/test_yunmo_next_arch.py::test_cached_decode_equals_full_forward_across_the_window", "tests/unit/test_yunmo_next_arch.py::test_registry_declares_the_arch"]
+
+[[exclude]]
 id = "arch:generic"
 kind = "unit-tested"
 reason = "the generic layer's manifest is valid and matches its declared caps; it is the fallback family for model types no other family claims"

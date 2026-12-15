@@ -308,3 +308,7 @@ copy of the upstream license text.
 
 The Qwen3-Reranker license (Apache-2.0) is reproduced by the upstream repository; the vendored chat template keeps its
 upstream license in `vendor.json`. OpenJev is non-commercial and is not redistributed by this repository.
+
+## Yunmo-Next — `python/yunshu_engine/arch/yunmo_next/model.py`
+
+MLX port derived from the PyTorch model code shipped with yuhuanstudio/Yunmo-Next-1B-Instruct (`code/yunmo_next/model.py`, `attention.py`, `attn_res.py`, `reference_recurrent.py`, `config.py`), licensed under the Apache License 2.0 (https://huggingface.co/yuhuanstudio/Yunmo-Next-1B-Instruct).
