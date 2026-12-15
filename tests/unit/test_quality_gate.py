@@ -164,3 +164,74 @@ def test_a_capture_with_no_job_record_is_not_trusted_and_contention_is_only_coun
     # contention changes timing, not teacher-forced logits: counted, not voiding (captures run beside production)
     assert len(bad) == 1 and "no finished gpuq job record" in bad[0]
     assert quality.capture_health(gq, [good.parent])[0] == []
+
+
+def _long_cells(tmp_path, cached=20000, tier="ram", shared=3, share_steps=400):
+    for name in ("D", "E", "F"):
+        (tmp_path / name).mkdir(exist_ok=True)
+    cells = {
+        "D": {"long-0": dict(kind="apclong", cached=cached, tier=tier)},
+        "E": {"long-0": dict(kind="apcssd", cached=cached, tier="ssd")},
+        "F": {
+            w: dict(kind="apcshare", cached=cached, tier=tier)
+            for w in ("long-0", "long-0@b")
+        },
+    }
+    for name, c in cells.items():
+        c = {
+            **c,
+            "device": "m5",
+            "execution_device": "m5",
+            "remote_host": None,
+        }  # gpuq stamps the job's JSON
+        (tmp_path / name / "_cells.json").write_text(json.dumps(c))
+        (tmp_path / name / "_engage.json").write_text(
+            json.dumps(
+                {
+                    "rows_shared_steps": share_steps,
+                    "yunshu_counters": {"apc_shared_restore": shared},
+                }
+            )
+        )
+    return quality.engagement(tmp_path)
+
+
+def test_long_apc_paths_need_a_restore_past_the_threshold_from_the_right_tier(tmp_path):
+    eng = _long_cells(tmp_path)
+    for p in quality.LONG_APC:
+        assert quality.engaged(p, eng, need_shared=True) is None
+    low = _long_cells(tmp_path, cached=1024)
+    assert "below 4096" in quality.engaged("apc_long_decode", low)
+    ssd = _long_cells(tmp_path)
+    ssd["cells"]["apcssd:long-0"]["tier"] = (
+        "ram"  # an SSD cell that hit the RAM tier scored nothing it names
+    )
+    assert "SSD-tier" in quality.engaged("apc_ssd_prefill", ssd)
+
+
+def test_the_shared_cell_needs_rows_decoding_together_and_a_candidate_counts_shared_restores(
+    tmp_path,
+):
+    solo = _long_cells(tmp_path, share_steps=3)
+    assert "decoded together" in quality.engaged("apc_shared_decode", solo)
+    none = _long_cells(tmp_path, shared=0)
+    assert "shared restore never ran" in quality.engaged(
+        "apc_long_prefill", none, need_shared=True
+    )
+    assert (
+        quality.engaged("apc_long_prefill", none) is None
+    )  # the base arm has no such counter
+    assert "no apclong request" in quality.engaged("apc_long_decode", {})
+
+
+def test_the_shared_counter_is_required_only_of_a_tree_that_has_the_setting(tmp_path):
+    (tmp_path / "python" / "yunshu_engine").mkdir(parents=True)
+    f = tmp_path / "python" / "yunshu_engine" / "settings.py"
+    f.write_text('_add("YUNSHU_X", "bool", True, "")\n')
+    assert not quality.tree_has_shared_prefix(tmp_path)
+    f.write_text('_add("YUNSHU_SHARED_PREFIX", "bool", False, "")\n')
+    assert not quality.tree_has_shared_prefix(tmp_path)
+    f.write_text('_add("YUNSHU_SHARED_PREFIX", "bool", True, "")\n')
+    assert quality.tree_has_shared_prefix(
+        tmp_path
+    ) and not quality.tree_has_shared_prefix(None)

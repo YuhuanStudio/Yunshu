@@ -41,7 +41,9 @@ def extract_process_bytes(resp: dict, key: str) -> int:
 
 
 def read_memory(port: int, timeout: float = 60) -> dict:
-    with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/yunshu/memory", timeout=timeout) as r:
+    with urllib.request.urlopen(
+        f"http://127.0.0.1:{port}/v1/yunshu/memory", timeout=timeout
+    ) as r:
         return json.load(r)
 
 
@@ -58,8 +60,14 @@ def reading(port: int, label: str) -> int:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--work", required=True, help="scratch dir (on Micron); HOME for the server goes under it")
-    ap.add_argument("--model", default=str(host.MODELS_PRIMARY / "Qwen2.5-3B-Instruct-4bit"))
+    ap.add_argument(
+        "--work",
+        required=True,
+        help="scratch dir (on Micron); HOME for the server goes under it",
+    )
+    ap.add_argument(
+        "--model", default=str(host.MODELS_PRIMARY / "Qwen2.5-3B-Instruct-4bit")
+    )
     a = ap.parse_args()
     home = os.path.join(a.work, "home")
     os.makedirs(home, exist_ok=True)
@@ -71,7 +79,10 @@ def main():
             reading(PORT, "idle")
             r = arp.post(PORT, prompt)
             prompt_len.check_served_length(CTX_TOKENS, r["usage"])
-            print(f"chat prompt_tokens={r['usage']['prompt_tokens']} wall={r['_wall']:.2f}s", flush=True)
+            print(
+                f"chat prompt_tokens={r['usage']['prompt_tokens']} wall={r['_wall']:.2f}s",
+                flush=True,
+            )
             reading(PORT, "after-chat")
             time.sleep(IDLE_SECONDS)
             reading(PORT, f"after-{IDLE_SECONDS}s-idle")
@@ -81,7 +92,10 @@ def main():
                 p.wait(60)
             except subprocess.TimeoutExpired:
                 os.killpg(p.pid, signal.SIGKILL)
-    print("OK: process.compressed_bytes present as an integer in all three readings", flush=True)
+    print(
+        "OK: process.compressed_bytes present as an integer in all three readings",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

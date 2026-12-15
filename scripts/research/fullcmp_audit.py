@@ -1748,10 +1748,16 @@ def check_quiet_machine(run: Run) -> GuardResult:
         res.checked += 1
         head = cf.header or {}
         if head.get("wiring_only"):
-            res.fail(cell, "wiring_only cell: the quiet-machine gates were bypassed, it is no timing evidence and never a result")
+            res.fail(
+                cell,
+                "wiring_only cell: the quiet-machine gates were bypassed, it is no timing evidence and never a result",
+            )
             continue
         if head.get("direction_only"):
-            res.fail(cell, "direction_only cell: the quiet-machine gate was recorded, not enforced; it ranks engines and is never a result")
+            res.fail(
+                cell,
+                "direction_only cell: the quiet-machine gate was recorded, not enforced; it ranks engines and is never a result",
+            )
             continue
         for key in ("quiet_pre", "quiet_post"):
             rec = head.get(key)
@@ -2332,9 +2338,7 @@ def recompute_table(run: Run, table_text: str, by_cell: dict):
 # Inputs are measured (tok/s, prompt/completion tokens, ttft) or come from the tables below.
 # A value whose input is not sourced is None with the reason, never a guess.
 # ---------------------------------------------------------------------------
-PEAKS_PATH = Path(
-    str(host.COMPETITORS / "compsync/fullcmp-1103/peak_measured.json")
-)
+PEAKS_PATH = Path(str(host.COMPETITORS / "compsync/fullcmp-1103/peak_measured.json"))
 
 # Spec-sheet values: SECONDARY only (column "vs spec sheet"). Never the MBU/MFU denominator.
 SPEC_SHEET = {
@@ -2446,7 +2450,9 @@ MODELS = {
         "head_dim": 256,
         "kv_dtype_bytes": 2,
         "gdn_state": None,  # not extracted; KV term excludes the indexer (indexer_kv_heads=1, dim 128)
-        "config": str(host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp/config.json"),
+        "config": str(
+            host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp/config.json"
+        ),
     },
 }
 

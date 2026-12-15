@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT_ROOT = (host.BUILD_ROOT / "claude-alt/brand/live")
+OUT_ROOT = host.BUILD_ROOT / "claude-alt/brand/live"
 MODEL = str(host.MODELS_PRIMARY / "Qwen3.5-0.8B-MLX-bf16")
 
 

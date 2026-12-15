@@ -34,7 +34,10 @@ if not AGENTIC.is_dir():
     for cand in (
         HERE.parent / "agentic",
         Path(
-            str(Path(host.MAIN_CHECKOUT) / ".claude/worktrees/agent-ab474b259e82063f7/scripts/research/agentic")
+            str(
+                Path(host.MAIN_CHECKOUT)
+                / ".claude/worktrees/agent-ab474b259e82063f7/scripts/research/agentic"
+            )
         ),
         Path(host.MAIN_CHECKOUT) / "scripts/research/agentic",
     ):

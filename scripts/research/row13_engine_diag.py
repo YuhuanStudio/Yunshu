@@ -53,8 +53,11 @@ async def main(args) -> int:
 
     tok = prompt_len.load_tokenizer(args.model)
     text = prompt_len.build_text(
-        tok, code_doc(args.seed, args.depth * 2), args.depth,
-        suffix="\nName one function.", system=SYSTEM,
+        tok,
+        code_doc(args.seed, args.depth * 2),
+        args.depth,
+        suffix="\nName one function.",
+        system=SYSTEM,
     )
     messages1 = [
         {"role": "system", "content": SYSTEM},
@@ -111,7 +114,10 @@ async def main(args) -> int:
     async def run_turn(messages):
         pieces = []
         async for piece in engine.generate_stream(
-            messages=messages, max_tokens=1, temperature=0, enable_thinking=False,
+            messages=messages,
+            max_tokens=1,
+            temperature=0,
+            enable_thinking=False,
         ):
             t = piece[0] if isinstance(piece, tuple) else str(piece)
             if t:
@@ -123,8 +129,12 @@ async def main(args) -> int:
     log(f"turn1 cold done ({len(reply1)} chars)")
 
     hist = messages1 + [{"role": "assistant", "content": reply1 or "ok"}]
-    results = {"depth": args.depth, "span": args.span, "turns": {},
-               "engine": __import__("yunshu_engine").__file__}
+    results = {
+        "depth": args.depth,
+        "span": args.span,
+        "turns": {},
+        "engine": __import__("yunshu_engine").__file__,
+    }
 
     # Two delta turns in the SAME engine context, different budgets: the 944 MB one-chunk score
     # buffer (1024 MiB default at 450K) vs the 267 MB four-chunk buffer (256 MiB — the size the
@@ -132,7 +142,9 @@ async def main(args) -> int:
     # size, the 256 MiB turn's 2048-row calls drop toward the bare-job cost.
     for budget_mb in args.budgets:
         settings.set_override("YUNSHU_QSA_SCORE_BUDGET_MB", str(budget_mb))
-        content, added = build_delta(tok, hist, args.span, args.seed + args.span + budget_mb)
+        content, added = build_delta(
+            tok, hist, args.span, args.seed + args.span + budget_mb
+        )
         turn_msgs = hist + [{"role": "user", "content": content}]
         state["on"] = True
         calls.clear()
@@ -156,9 +168,11 @@ async def main(args) -> int:
             key = (c["rows"], c["cache_rows"], c["chunks"])
             by_shape.setdefault(key, []).append(c["wall_ms"])
         for key, walls in sorted(by_shape.items()):
-            log(f"budget {budget_mb}: rows={key[0]} cache_rows={key[1]} chunks={key[2]}: "
-                f"{len(walls)} calls, wall median {sorted(walls)[len(walls)//2]}ms "
-                f"(min {min(walls)}, max {max(walls)})")
+            log(
+                f"budget {budget_mb}: rows={key[0]} cache_rows={key[1]} chunks={key[2]}: "
+                f"{len(walls)} calls, wall median {sorted(walls)[len(walls) // 2]}ms "
+                f"(min {min(walls)}, max {max(walls)})"
+            )
     log(f"wrote {args.out}")
     return 0
 
@@ -168,8 +182,11 @@ if __name__ == "__main__":
     ap.add_argument("--model", required=True)
     ap.add_argument("--depth", type=int, default=460800)
     ap.add_argument("--span", type=int, default=2048)
-    ap.add_argument("--budgets", default="1024,256",
-                    help="comma-separated YUNSHU_QSA_SCORE_BUDGET_MB values; one delta turn each")
+    ap.add_argument(
+        "--budgets",
+        default="1024,256",
+        help="comma-separated YUNSHU_QSA_SCORE_BUDGET_MB values; one delta turn each",
+    )
     ap.add_argument("--seed", type=int, default=83001)
     ap.add_argument("--apc-dir", default="")
     ap.add_argument("--out", required=True)

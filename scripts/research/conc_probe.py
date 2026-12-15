@@ -37,7 +37,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
-CORPUS = (host.BUILD_ROOT / "snapshot014/corpus")
+CORPUS = host.BUILD_ROOT / "snapshot014/corpus"
 
 
 def filler(chars: int, salt: int) -> str:

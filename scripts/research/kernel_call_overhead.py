@@ -62,41 +62,62 @@ def main() -> int:
     def plain(i):
         return h + br[:, :1]
 
-    tiny = mx.fast.metal_kernel(name="tiny_probe", input_names=["A"], output_names=["O"],
-                                source="uint i = thread_position_in_grid.x; O[i] = A[i];")
+    tiny = mx.fast.metal_kernel(
+        name="tiny_probe",
+        input_names=["A"],
+        output_names=["O"],
+        source="uint i = thread_position_in_grid.x; O[i] = A[i];",
+    )
 
     def bare_tiny(i):
-        return tiny(inputs=[h], grid=(h.size, 1, 1), threadgroup=(256, 1, 1), output_shapes=[h.shape],
-                    output_dtypes=[mx.bfloat16])[0]
+        return tiny(
+            inputs=[h],
+            grid=(h.size, 1, 1),
+            threadgroup=(256, 1, 1),
+            output_shapes=[h.shape],
+            output_dtypes=[mx.bfloat16],
+        )[0]
 
     # same big source/header as the real hc_norm, called bare (header+source strings as the wrapper builds them)
     k = base.kernel("q4_hc_norm_plain", lambda: "", ["H", "INJ", "BR"], ["HN", "SSP"])
     del k
 
     def wrapped(i):
-        return hc.hc_norm(h, streams=streams, write_back="plain", branch=(br,), inject=inj)[0]
+        return hc.hc_norm(
+            h, streams=streams, write_back="plain", branch=(br,), inject=inj
+        )[0]
 
     # bare call into the very same compiled kernel object the wrapper cached
     wrapped(0)
     mx.eval(wrapped(0))
     kern = base._kernels["q4_hc_norm_plain"]
-    (key, run), = list(kern.compiled.items())[:1]
+    ((key, run),) = list(kern.compiled.items())[:1]
     tpl = [("S", streams), ("D", dims)]
     # the compiled kernel already has constants embedded via source; call it as the wrapper does
 
     def bare_same(i):
-        return run(inputs=[h, inj, br], grid=(dims, rows, 1), threadgroup=(256, 1, 1),
-                   output_shapes=[(rows, streams * dims), (rows, dims // 256, streams)],
-                   output_dtypes=[mx.bfloat16, mx.float32])[0]
+        return run(
+            inputs=[h, inj, br],
+            grid=(dims, rows, 1),
+            threadgroup=(256, 1, 1),
+            output_shapes=[(rows, streams * dims), (rows, dims // 256, streams)],
+            output_dtypes=[mx.bfloat16, mx.float32],
+        )[0]
 
-    cases = {"plain_mlx_add": plain, "bare_tiny_kernel": bare_tiny, "bare_hc_norm_kernel": bare_same,
-             "wrapper_hc_norm": wrapped}
+    cases = {
+        "plain_mlx_add": plain,
+        "bare_tiny_kernel": bare_tiny,
+        "bare_hc_norm_kernel": bare_same,
+        "wrapper_hc_norm": wrapped,
+    }
     # a chain of CHAIN kernels in one function, run eagerly and under mx.compile: the build cost per kernel of each
     CHAIN = 40
 
     def chain(x):
         for _ in range(CHAIN):
-            x = hc.hc_norm(x, streams=streams, write_back="plain", branch=(br,), inject=inj)[0]
+            x = hc.hc_norm(
+                x, streams=streams, write_back="plain", branch=(br,), inject=inj
+            )[0]
         return x
 
     compiled = mx.compile(chain)

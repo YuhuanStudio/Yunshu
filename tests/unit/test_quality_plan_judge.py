@@ -32,7 +32,11 @@ def _rows(per_domain=7, n=2100, long=(3000,)):
         for d in qplan.DOMAINS
     ]
     rows += [
-        {"id": f"long-{i}", "group": "long", "text": "x" * t}
+        {
+            "id": f"long-{i}",
+            "group": "long",
+            "text": "".join(chr(97 + (j * j + i) % 26) for j in range(t)),
+        }
         for i, t in enumerate(long)
     ]
     return rows
@@ -189,3 +193,35 @@ def test_two_arms_with_different_token_sets_are_aligned_on_the_common_ones():
     assert len(a2) == len(b2) == 495
     c = qjudge.compare_scores(a, b, boot=50)
     assert not c["identical"] and c["cand"]["kld"] > c["base"]["kld"]
+
+
+def test_long_apc_cells_restore_a_prefix_past_the_shared_threshold_from_the_long_windows():
+    rows = _rows(long=(20000, 30000))
+    for kind in qplan.APC_LONG:
+        groups = qplan.build(FakeTok(), rows, kind)
+        seeds = [g.reqs[0] for g in groups if g.reqs[0].seed]
+        assert len(seeds) == 2 and all(
+            s.prompt_len >= qplan.MIN_RESTORED and s.prompt_len % 64 == 0 for s in seeds
+        )
+        assert {r.wid.split("@")[0] for g in groups for r in g.reqs} >= {
+            "long-0",
+            "long-1",
+        }
+
+
+def test_the_shared_cell_is_three_concurrent_rows_over_one_seed_with_distinct_tails():
+    rows = _rows(long=(20000,))
+    groups = qplan.build(FakeTok(), rows, "apcshare")
+    seed, rowset = groups[0].reqs[0], groups[1]
+    assert seed.seed and rowset.concurrent and len(rowset.reqs) == len(qplan.SHARE_ROWS)
+    assert [r.wid for r in rowset.reqs] == ["long-0", "long-0@b", "long-0@c"]
+    assert len({tuple(r.tail) for r in rowset.reqs}) == 3
+    assert all(r.ids[: seed.prompt_len] == seed.ids for r in rowset.reqs)
+    assert not any(r.record_prefill for r in rowset.reqs)
+    ids = qplan.canonical(FakeTok(), rows[-1]["text"])
+    for r in rowset.reqs:  # the forced continuation is the true one, inside the window
+        assert r.forced == ids[r.prompt_len : r.prompt_len + len(r.forced)]
+        assert r.max_tokens == len(r.forced) and r.prompt_len + len(r.forced) <= len(
+            ids
+        )
+    assert qplan.ref_wid("long-0@c") == "long-0" == qplan.ref_wid("long-0")

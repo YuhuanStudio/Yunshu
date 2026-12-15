@@ -143,3 +143,24 @@ def test_chunk_end_on_a_block_boundary_reads_nothing_past_the_keys():
         assert np.isfinite(got).all(), name
         assert np.abs(got - ref).max() < 2e-3, name
     assert np.isfinite(ref).all()
+
+
+def test_two_segment_kernel_equals_the_contiguous_one_bit_for_bit():
+    """SPEC-32 step d: K / V split at any row into a prefix view and a tail slice of a larger buffer give the same bits."""
+    from yunshu_engine.arch.qwen4.kernels.qsa_index_capacity import SegmentedKV
+
+    scale = D**-0.5
+    q, k, v, blocks, ends = make(rows=64, keys=2400, seed=5)
+    want = qsp.attend(q, k, v, blocks, ends, scale)
+    for split in (1, 1199, 2000, 2399):
+        n_tail = 2400 - split
+        # the tail lives in a buffer with spare capacity, so its row stride differs from the prefix's
+        tail_k = mx.zeros((1, KV, n_tail + 37, D), dtype=k.dtype)
+        tail_v = mx.zeros((1, KV, n_tail + 37, D), dtype=v.dtype)
+        tail_k[:, :, :n_tail] = k[:, :, split:]
+        tail_v[:, :, :n_tail] = v[:, :, split:]
+        sk = SegmentedKV(k[:, :, :split], tail_k[:, :, :n_tail])
+        sv = SegmentedKV(v[:, :, :split], tail_v[:, :, :n_tail])
+        assert qsp.eligible_segments(q, sk, sv, blocks, BLOCK)
+        got = qsp.attend_segments(q, sk, sv, blocks, ends, scale)
+        assert mx.array_equal(got, want).item(), split

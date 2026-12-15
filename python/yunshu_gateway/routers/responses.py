@@ -269,7 +269,9 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         except Exception as exc:
             logger.error("background response generation failed", exc_info=True)
             # say what failed: a poller only sees this record (the log is on the server)
-            _mark_failed(f"background generation failed: {type(exc).__name__}: {str(exc)[:200]}")
+            _mark_failed(
+                f"background generation failed: {type(exc).__name__}: {str(exc)[:200]}"
+            )
         except asyncio.CancelledError:
             # shutdown / task cancel: pollers must not wait on in_progress forever
             _mark_failed()

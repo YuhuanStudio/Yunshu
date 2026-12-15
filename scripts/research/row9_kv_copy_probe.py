@@ -89,12 +89,16 @@ def msgs_tokens(tok, msgs) -> int:
 
     kw = {"enable_thinking": False}
     if getattr(tok, "chat_template", None):
-        out = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, **kw)
+        out = tok.apply_chat_template(
+            msgs, tokenize=True, add_generation_prompt=True, **kw
+        )
         ids = out["input_ids"] if hasattr(out, "keys") else out
     else:
         encoder = prompt_len._family_encoder(tok)
         if encoder is None:
-            raise RuntimeError("no chat template and no family encoder: cannot calibrate")
+            raise RuntimeError(
+                "no chat template and no family encoder: cannot calibrate"
+            )
         text = encoder.render(msgs, add_generation_prompt=True, **kw)
         ids = tok.encode(text, add_special_tokens=False)
     if ids and isinstance(ids[0], list):
@@ -113,9 +117,7 @@ def build_delta(tok, hist, target: int, seed: int):
     pool = code_doc(seed, (target + 256) * 8)  # generous; ~80 real tokens/line
 
     def added(content: str) -> int:
-        return (
-            msgs_tokens(tok, hist + [{"role": "user", "content": content}]) - base
-        )
+        return msgs_tokens(tok, hist + [{"role": "user", "content": content}]) - base
 
     lo, hi, best = 0, len(pool), 0
     while lo <= hi:
@@ -184,8 +186,10 @@ async def main(args) -> int:
         {"role": "user", "content": turn1_text},
     ]
     depth_actual = msgs_tokens(tok, messages1)
-    log(f"calibrated depth: target {args.depth}, served {depth_actual} "
-        f"({time.perf_counter() - t0:.1f}s CPU)")
+    log(
+        f"calibrated depth: target {args.depth}, served {depth_actual} "
+        f"({time.perf_counter() - t0:.1f}s CPU)"
+    )
     if abs(depth_actual - args.depth) > 8:
         log(f"FATAL: depth calibration off by {depth_actual - args.depth}")
         return 2
@@ -231,7 +235,10 @@ async def main(args) -> int:
         if not span["on"]:
             return orig_update(self, keys, values)
         t0 = time.perf_counter()
-        kb, vb = self._k, self._v  # RAW attributes: the `keys` getter would merge a tail
+        kb, vb = (
+            self._k,
+            self._v,
+        )  # RAW attributes: the `keys` getter would merge a tail
         id_k = id(kb) if kb is not None else None
         id_v = id(vb) if vb is not None else None
         cap_k = int(kb.shape[-2]) if kb is not None else 0
@@ -375,8 +382,10 @@ async def main(args) -> int:
             except Exception as exc:  # noqa: BLE001
                 out["shed_error"] = repr(exc)
         out["transient_files_pending"] = transient(out["disk_files"])
-        log(f"{phase}: disk={[(n.split('/')[-1], s) for n, s in out['disk_files']]} "
-            f"shed={out['shed_freed_bytes']}")
+        log(
+            f"{phase}: disk={[(n.split('/')[-1], s) for n, s in out['disk_files']]} "
+            f"shed={out['shed_freed_bytes']}"
+        )
         return out
 
     results = {
@@ -450,11 +459,13 @@ async def main(args) -> int:
                 "restore_kv_calls_during": list(restore_kv_calls),
                 "per_call": calls[:80],
             }
-            log(f"span {size} {pass_name}: wall={entry[pass_name]['wall_ms']}ms "
+            log(
+                f"span {size} {pass_name}: wall={entry[pass_name]['wall_ms']}ms "
                 f"calls={len(calls)} realloc={len(grew)} "
                 f"upd_ms={entry[pass_name]['update_ms_total']} "
                 f"off/cap={entry[pass_name]['max_off_before']}/"
-                f"{entry[pass_name]['max_cap_before']}")
+                f"{entry[pass_name]['max_cap_before']}"
+            )
             entry[pass_name]["after"] = drain_and_scan(f"{size}-{pass_name}")
             # the next turn continues from this turn's prompt + reply
             hist = turn_msgs + [{"role": "assistant", "content": out or "ok"}]
@@ -497,8 +508,11 @@ if __name__ == "__main__":
     ap.add_argument("--apc-dir", required=True)
     ap.add_argument("--cache-reserve-gb", type=int, default=40)
     ap.add_argument("--seed", type=int, default=90001)
-    ap.add_argument("--dry-run", action="store_true",
-                    help="CPU-only: calibrate turn 1 + every delta, write the JSON, stop before the engine")
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="CPU-only: calibrate turn 1 + every delta, write the JSON, stop before the engine",
+    )
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     a.span_sizes = [int(x) for x in a.spans.split(",")]

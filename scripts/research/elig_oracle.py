@@ -98,7 +98,17 @@ def r_linear(d: dict, cls: type | None = None) -> Any:
     return m
 
 
-def _ql(n: int, k: int, bits: int, gs: int, mode: str | None, biases: str | None, scales: str, bias: bool, switch: bool = False) -> dict:
+def _ql(
+    n: int,
+    k: int,
+    bits: int,
+    gs: int,
+    mode: str | None,
+    biases: str | None,
+    scales: str,
+    bias: bool,
+    switch: bool = False,
+) -> dict:
     lead = [4] if switch else []
     return {
         "cls": not switch,
@@ -116,33 +126,65 @@ class Spec:
     """One predicate: its module, how to describe a live call, rebuild a descriptor and the sweep of descriptors."""
 
     def __init__(self, module: str, name: str, describe, call, sweep):
-        self.module, self.name, self.describe, self.call, self.sweep = module, name, describe, call, sweep
+        self.module, self.name, self.describe, self.call, self.sweep = (
+            module,
+            name,
+            describe,
+            call,
+            sweep,
+        )
         self.key = f"{module.split('yunshu_engine.kernels.')[-1]}.{name}"
 
     def fn(self):
         mod = importlib.import_module(self.module)
         if hasattr(mod, self.name):
             return getattr(mod, self.name)
-        return head_fn(mod, self.name)  # the named function was removed: the question goes to kernels.select directly
+        return head_fn(
+            mod, self.name
+        )  # the named function was removed: the question goes to kernels.select directly
 
 
 # ── descriptors per predicate kind ─────────────────────────────────────────────────────────────────────────────
 
 M_GRID = [*range(1, 11), 16, 17, 24, 25, 32, 33]
 K_GRID = [64, 128, 256, 512, 576, 1024, 2048, 2560, 4096, 5120, 16384, 17408]
-N_GRID = [4, 16, 64, 100, 1000, 1024, 2048, 4096, 4100, 16383, 16384, 17408, 65536, 152064]
+N_GRID = [
+    4,
+    16,
+    64,
+    100,
+    1000,
+    1024,
+    2048,
+    4096,
+    4100,
+    16383,
+    16384,
+    17408,
+    65536,
+    152064,
+]
 BITS = [2, 3, 4, 5, 6, 8]
 GS = [32, 64, 128]
 FLOATS = ["bf16", "f16", "f32"]
 
 
 def scalar6_sweep():
-    for m, k, n, bits, gs, dt in itertools.product(M_GRID, K_GRID, N_GRID, BITS, GS, FLOATS):
+    for m, k, n, bits, gs, dt in itertools.product(
+        M_GRID, K_GRID, N_GRID, BITS, GS, FLOATS
+    ):
         yield [m, k, n, bits, gs, dt]
 
 
 def scalar6_describe(M, K, N, bits, group_size, dtype):
-    return [int(M), int(K), int(N), int(bits), int(group_size), DNAME.get(dtype, str(dtype))]
+    return [
+        int(M),
+        int(K),
+        int(N),
+        int(bits),
+        int(group_size),
+        DNAME.get(dtype, str(dtype)),
+    ]
 
 
 def scalar6_call(fn, d):
@@ -150,12 +192,28 @@ def scalar6_call(fn, d):
 
 
 def quad_sweep():
-    for bits, gs, k, mode, hb, dt, sdt in itertools.product(BITS, GS, [32, 64, 128, 256], ["affine", "mxfp4"], [True, False], FLOATS, ["bf16", "f16", "f32", "u8"]):
+    for bits, gs, k, mode, hb, dt, sdt in itertools.product(
+        BITS,
+        GS,
+        [32, 64, 128, 256],
+        ["affine", "mxfp4"],
+        [True, False],
+        FLOATS,
+        ["bf16", "f16", "f32", "u8"],
+    ):
         yield [bits, gs, k, mode, hb, dt, sdt]
 
 
 def quad_describe(bits, group_size, k, mode, has_biases, dtype, scale_dtype):
-    return [int(bits), int(group_size), int(k), mode, bool(has_biases), DNAME.get(dtype), DNAME.get(scale_dtype)]
+    return [
+        int(bits),
+        int(group_size),
+        int(k),
+        mode,
+        bool(has_biases),
+        DNAME.get(dtype),
+        DNAME.get(scale_dtype),
+    ]
 
 
 def quad_call(fn, d):
@@ -169,14 +227,25 @@ LIN_K = [64, 128, 256, 512, 2560, 5120]
 def linear_x_sweep():
     """(linear descriptor, x descriptor) pairs: layout x dtype x mode x bias combinations the row / sg8 predicates branch on."""
     for bits, gs, mode, biases, sdt, bias, n, k, xdt in itertools.product(
-        BITS, GS, ["affine", "mxfp4", "mxfp8", None], ["bf16", "f16", None], ["bf16", "f16", "u8"], [False, True], LIN_N, LIN_K, ["bf16", "f16"]
+        BITS,
+        GS,
+        ["affine", "mxfp4", "mxfp8", None],
+        ["bf16", "f16", None],
+        ["bf16", "f16", "u8"],
+        [False, True],
+        LIN_N,
+        LIN_K,
+        ["bf16", "f16"],
     ):
         if mode in ("mxfp4", "mxfp8") and (bits not in (4, 8) or gs != 32):
             continue
         lin = _ql(n, k, bits, gs, mode, biases, sdt, bias)
         yield [lin, [[3, k], xdt]]
     for k in (64, 128, 4096):  # x whose last axis is not the layer's K
-        yield [_ql(1024, k, 4, 64, "affine", "bf16", "bf16", False), [[3, k + 8], "bf16"]]
+        yield [
+            _ql(1024, k, 4, 64, "affine", "bf16", "bf16", False),
+            [[3, k + 8], "bf16"],
+        ]
 
 
 def linear_x_describe(linear, x):
@@ -204,7 +273,15 @@ def linear_call(fn, d):
 
 def switch_sweep():
     for bits, gs, mode, biases, sdt, bias, n, k, dt in itertools.product(
-        BITS, GS, ["affine", "mxfp4", None], ["bf16", "f16", None], ["bf16", "f16"], [False, True], [8, 100, 1024, 2048], LIN_K, FLOATS
+        BITS,
+        GS,
+        ["affine", "mxfp4", None],
+        ["bf16", "f16", None],
+        ["bf16", "f16"],
+        [False, True],
+        [8, 100, 1024, 2048],
+        LIN_K,
+        FLOATS,
     ):
         yield [_ql(n, k, bits, gs, mode, biases, sdt, bias, switch=True), dt]
 
@@ -219,9 +296,20 @@ def switch_call(fn, d):
 
 def rms_sweep():
     for rows, dim, dt, wdt, bdt, exact, wshape_ok in itertools.product(
-        [1, 3], [64, 4096, 4160, 5120, 16384, 16448, 4100], FLOATS, FLOATS, FLOATS, [True, False], [True, False]
+        [1, 3],
+        [64, 4096, 4160, 5120, 16384, 16448, 4100],
+        FLOATS,
+        FLOATS,
+        FLOATS,
+        [True, False],
+        [True, False],
     ):
-        yield [[[rows, dim], dt], [[rows, dim], bdt], [[dim if wshape_ok else dim + 1], wdt], exact]
+        yield [
+            [[rows, dim], dt],
+            [[rows, dim], bdt],
+            [[dim if wshape_ok else dim + 1], wdt],
+            exact,
+        ]
     yield [[[3, 4160], "bf16"], [[3, 4128], "bf16"], [[4160], "bf16"], True]
 
 
@@ -243,13 +331,25 @@ def rms_call(fn, d):
 
 def linears_x_sweep():
     for bits, gs, n1, n2, k, rows, dt, sdt, mode in itertools.product(
-        [4, 5, 6], GS, [4096, 8192], [4096, 1000], [512, 2560, 5120], [1, 2, 4, 8, 9], ["bf16", "f16", "f32"], ["bf16", "f16"], ["affine", "mxfp4"]
+        [4, 5, 6],
+        GS,
+        [4096, 8192],
+        [4096, 1000],
+        [512, 2560, 5120],
+        [1, 2, 4, 8, 9],
+        ["bf16", "f16", "f32"],
+        ["bf16", "f16"],
+        ["affine", "mxfp4"],
     ):
         a = _ql(n1, k, bits, gs, mode, "bf16", sdt, False)
         b = _ql(n2, k, bits, gs, mode, "bf16", sdt, False)
         yield [[a, b], [[1, rows, k], dt], True]
         yield [[a, b], [[1, rows, k], dt], False]
-    yield [[_ql(4096, 512, 4, 64, "affine", "bf16", "bf16", False)], [[1, 4, 512], "bf16"], True]
+    yield [
+        [_ql(4096, 512, 4, 64, "affine", "bf16", "bf16", False)],
+        [[1, 4, 512], "bf16"],
+        True,
+    ]
 
 
 def linears_x_describe(linears, x):
@@ -262,7 +362,16 @@ def swiglu_describe(gate, up, x):
 
 def swiglu_sweep():
     for bits, gs, n, k, rows, dt, sdt, mode, bias, same in itertools.product(
-        [4, 5, 8], GS, [1024, 4096, 17408], [512, 2560, 5120], [1, 4, 8, 9], FLOATS, ["bf16", "f16"], ["affine", "mxfp4"], [False, True], [True, False]
+        [4, 5, 8],
+        GS,
+        [1024, 4096, 17408],
+        [512, 2560, 5120],
+        [1, 4, 8, 9],
+        FLOATS,
+        ["bf16", "f16"],
+        ["affine", "mxfp4"],
+        [False, True],
+        [True, False],
     ):
         g = _ql(n, k, bits, gs, mode, "bf16", sdt, bias)
         u = _ql(n if same else n + 8, k, bits, gs, mode, "bf16", sdt, False)
@@ -289,7 +398,15 @@ def group_sweep():
 
 def _sdpa_cases():
     for ndim, batch, d, hq_hk, q_len, k_len, dt, kdt, bits in itertools.product(
-        [4, 3], [1, 2], [128, 256], [(24, 4), (48, 8), (6, 1), (5, 2), (8, 0), (64, 1), (2, 1)], [0, 1, 2, 5, 8, 9, 16, 17, 40, 128], [1, 5, 8, 100, 2048], FLOATS, FLOATS, [False, True]
+        [4, 3],
+        [1, 2],
+        [128, 256],
+        [(24, 4), (48, 8), (6, 1), (5, 2), (8, 0), (64, 1), (2, 1)],
+        [0, 1, 2, 5, 8, 9, 16, 17, 40, 128],
+        [1, 5, 8, 100, 2048],
+        FLOATS,
+        FLOATS,
+        [False, True],
     ):
         hq, hk = hq_hk
         if ndim == 4:
@@ -308,7 +425,11 @@ class _Cache:
 
 
 def sdpa_describe(queries, keys, cache):
-    return [d_arr(queries) if getattr(queries, "ndim", None) is not None else None, d_arr(keys) if getattr(keys, "ndim", None) is not None else None, bool(cache is not None and hasattr(cache, "bits"))]
+    return [
+        d_arr(queries) if getattr(queries, "ndim", None) is not None else None,
+        d_arr(keys) if getattr(keys, "ndim", None) is not None else None,
+        bool(cache is not None and hasattr(cache, "bits")),
+    ]
 
 
 def sdpa_call(fn, d):
@@ -320,7 +441,8 @@ def _spec_list() -> list[Spec]:
     for tree in ("omlx", "omlx_q4"):
         vq = f"yunshu_engine.kernels.{tree}.verify_qmm"
         specs += [
-            Spec(vq, name, scalar6_describe, scalar6_call, scalar6_sweep) for name in ("sg8_eligible", "mma_eligible", "vk_eligible")
+            Spec(vq, name, scalar6_describe, scalar6_call, scalar6_sweep)
+            for name in ("sg8_eligible", "mma_eligible", "vk_eligible")
         ]
         specs += [
             Spec(vq, "_add_rms_eligible", rms_describe, rms_call, rms_sweep),
@@ -331,14 +453,56 @@ def _spec_list() -> list[Spec]:
         specs += [
             Spec(rq, "quad_supported", quad_describe, quad_call, quad_sweep),
             Spec(rq, "_fp_supported", linear_x_describe, linear_x_call, linear_x_sweep),
-            Spec(rq, "_kernel_supported", linear_x_describe, linear_x_call, linear_x_sweep),
-            *([Spec(rq, "_quad_ok", linear_x_describe, linear_x_call, linear_x_sweep)] if tree == "omlx" else []),  # the q4 tree has no STOCK_QUAD_K: its callers never ask
+            Spec(
+                rq,
+                "_kernel_supported",
+                linear_x_describe,
+                linear_x_call,
+                linear_x_sweep,
+            ),
+            *(
+                [Spec(rq, "_quad_ok", linear_x_describe, linear_x_call, linear_x_sweep)]
+                if tree == "omlx"
+                else []
+            ),  # the q4 tree has no STOCK_QUAD_K: its callers never ask
             Spec(rq, "row_supported", linear_x_describe, linear_x_call, linear_x_sweep),
         ]
-        specs.append(Spec(f"yunshu_engine.kernels.{tree}.moe_verify_gather", "supported", switch_describe, switch_call, switch_sweep))
-    specs.append(Spec("yunshu_engine.kernels.omlx.verify_sdpa_split", "_eligible", sdpa_describe, sdpa_call, _sdpa_cases))
-    specs.append(Spec("yunshu_engine.kernels.omlx.packed_linear", "eligible", linear_describe, linear_call, linear_sweep))
-    specs.append(Spec("yunshu_engine.kernels.int_code_linear", "eligible", linear_describe, linear_call, linear_sweep))
+        specs.append(
+            Spec(
+                f"yunshu_engine.kernels.{tree}.moe_verify_gather",
+                "supported",
+                switch_describe,
+                switch_call,
+                switch_sweep,
+            )
+        )
+    specs.append(
+        Spec(
+            "yunshu_engine.kernels.omlx.verify_sdpa_split",
+            "_eligible",
+            sdpa_describe,
+            sdpa_call,
+            _sdpa_cases,
+        )
+    )
+    specs.append(
+        Spec(
+            "yunshu_engine.kernels.omlx.packed_linear",
+            "eligible",
+            linear_describe,
+            linear_call,
+            linear_sweep,
+        )
+    )
+    specs.append(
+        Spec(
+            "yunshu_engine.kernels.int_code_linear",
+            "eligible",
+            linear_describe,
+            linear_call,
+            linear_sweep,
+        )
+    )
     return specs
 
 
@@ -347,31 +511,59 @@ def head_fn(mod, name):
     from yunshu_engine.kernels import select
 
     def scalar6(impl):
-        return lambda m, k, n, bits, gs, dtype: select.accepts("verify.qmm", impl, (int(m), int(k), int(n)), dtype, (int(bits), int(gs)))
+        return lambda m, k, n, bits, gs, dtype: select.accepts(
+            "verify.qmm", impl, (int(m), int(k), int(n)), dtype, (int(bits), int(gs))
+        )
 
     def row(impl):
-        return lambda linear, x: select.accepts(f"qmv.row.{mod.VARIANT}", impl, x.shape, x.dtype, None, linear=linear)
+        return lambda linear, x: select.accepts(
+            f"qmv.row.{mod.VARIANT}", impl, x.shape, x.dtype, None, linear=linear
+        )
 
     def armed(fn):
         return lambda *a: mod._is_armed() and fn(*a)
 
     if name == "eligible":
-        impl = ("linear.packed", "q4g64") if mod.__name__.endswith("packed_linear") else ("linear.int_code", "tile")
-        return lambda linear: linear is not None and select.accepts(*impl, (), None, None, linear=linear)
+        impl = (
+            ("linear.packed", "q4g64")
+            if mod.__name__.endswith("packed_linear")
+            else ("linear.int_code", "tile")
+        )
+        return lambda linear: (
+            linear is not None and select.accepts(*impl, (), None, None, linear=linear)
+        )
     table = {
         "sg8_eligible": scalar6("sg8"),
         "mma_eligible": scalar6("mma"),
         "vk_eligible": scalar6("vk"),
-        "_add_rms_eligible": lambda a, b, norm: select.accepts("verify.add_rms", "fused", a.shape, a.dtype, None, b=b, norm=norm),
-        "sg8_group_eligible": armed(lambda linears, x: select.accepts("verify.qmm", "sg8-group", x.shape, x.dtype, None, linears=linears)),
-        "sg8_swiglu_eligible": armed(lambda gate, up, x: select.accepts("verify.qmm", "sg8-swiglu", x.shape, x.dtype, None, gate=gate, up=up)),
-        "quad_supported": lambda bits, gs, k, mode, has_biases, dtype, scale_dtype: select.accepts(
-            f"qmv.row.{mod.VARIANT}", "quad", (k,), dtype, (bits, gs, mode, has_biases, scale_dtype)
+        "_add_rms_eligible": lambda a, b, norm: select.accepts(
+            "verify.add_rms", "fused", a.shape, a.dtype, None, b=b, norm=norm
+        ),
+        "sg8_group_eligible": armed(
+            lambda linears, x: select.accepts(
+                "verify.qmm", "sg8-group", x.shape, x.dtype, None, linears=linears
+            )
+        ),
+        "sg8_swiglu_eligible": armed(
+            lambda gate, up, x: select.accepts(
+                "verify.qmm", "sg8-swiglu", x.shape, x.dtype, None, gate=gate, up=up
+            )
+        ),
+        "quad_supported": lambda bits, gs, k, mode, has_biases, dtype, scale_dtype: (
+            select.accepts(
+                f"qmv.row.{mod.VARIANT}",
+                "quad",
+                (k,),
+                dtype,
+                (bits, gs, mode, has_biases, scale_dtype),
+            )
         ),
         "_fp_supported": row("fp"),
         "_kernel_supported": row("kernel"),
         "_quad_ok": row("quad-linear"),
-        "supported": lambda linear, dtype: select.accepts("moe.verify_gather", "switch", (), dtype, None, linear=linear),
+        "supported": lambda linear, dtype: select.accepts(
+            "moe.verify_gather", "switch", (), dtype, None, linear=linear
+        ),
     }
     return table[name]
 
@@ -422,7 +614,12 @@ def sweep_runs(spec: Spec) -> dict:
         results.append(int(evaluate(spec, d)))
         count += 1
     values = sorted(set(results))
-    return {"n": count, "values": values, "rle": rle([1 if r else 0 for r in results]), "ints": results if values not in ([0], [1], [0, 1]) else None}
+    return {
+        "n": count,
+        "values": values,
+        "rle": rle([1 if r else 0 for r in results]),
+        "ints": results if values not in ([0], [1], [0, 1]) else None,
+    }
 
 
 # ── record ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -440,7 +637,9 @@ def install_recorders(live: dict[str, dict[str, Any]]) -> list:
                 d = spec.describe(*a, **k)
                 if spec.name in ARMED:
                     d = [*d, bool(mod._is_armed())]
-                live.setdefault(spec.key, {})[sdpa_key(d)] = int(r) if not isinstance(r, bool) else bool(r)
+                live.setdefault(spec.key, {})[sdpa_key(d)] = (
+                    int(r) if not isinstance(r, bool) else bool(r)
+                )
                 return r
 
             return wrapped
@@ -464,13 +663,24 @@ async def drive(model: str, concurrent: int) -> None:
 
     async def one(ctx: int, n: int) -> None:
         async for _ in engine.generate_stream(
-            messages=[{"role": "user", "content": worker.prompt_of(tok, ctx) + "\nContinue the story at length."}], max_tokens=n, temperature=0, enable_thinking=False
+            messages=[
+                {
+                    "role": "user",
+                    "content": worker.prompt_of(tok, ctx)
+                    + "\nContinue the story at length.",
+                }
+            ],
+            max_tokens=n,
+            temperature=0,
+            enable_thinking=False,
         ):
             pass
 
     await one(512, 48)  # cold prefill + solo decode
     await one(3000, 48)  # a longer prompt: more prefill chunks and a deeper cache
-    await asyncio.gather(*(one(700 + 40 * i, 48) for i in range(concurrent)))  # concurrent rows on the round driver
+    await asyncio.gather(
+        *(one(700 + 40 * i, 48) for i in range(concurrent))
+    )  # concurrent rows on the round driver
     await engine.stop()
 
 
@@ -499,7 +709,15 @@ def record(args) -> int:
                 bad.append((key, dkey, answer))
     table["rebuild_mismatches"] = bad[:20]
     Path(args.out).write_text(json.dumps(table, separators=(",", ":")))
-    print(json.dumps({"live_predicates": len(live), "live_rows": sum(len(v) for v in live.values()), "rebuild_mismatches": len(bad)}))
+    print(
+        json.dumps(
+            {
+                "live_predicates": len(live),
+                "live_rows": sum(len(v) for v in live.values()),
+                "rebuild_mismatches": len(bad),
+            }
+        )
+    )
     print("complete" if not bad else "REBUILD MISMATCH")
     return 0 if not bad else 1
 
@@ -522,7 +740,9 @@ def replay(table: dict) -> list[str]:
         spec = by_key[key]
         now = sweep_runs(spec)
         if now != rec:
-            problems.append(f"sweep {key}: recorded n={rec['n']} values={rec['values']} now n={now['n']} values={now['values']}")
+            problems.append(
+                f"sweep {key}: recorded n={rec['n']} values={rec['values']} now n={now['n']} values={now['values']}"
+            )
     return problems
 
 
@@ -531,7 +751,11 @@ if __name__ == "__main__":
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record")
     r.add_argument("--model", default="")
-    r.add_argument("--sweep", action="store_true", help="also record the synthetic sweep (once per tree is enough)")
+    r.add_argument(
+        "--sweep",
+        action="store_true",
+        help="also record the synthetic sweep (once per tree is enough)",
+    )
     r.add_argument("--concurrent", type=int, default=4)
     r.add_argument("--out", required=True)
     t = sub.add_parser("selftest")
@@ -542,7 +766,9 @@ if __name__ == "__main__":
     ns = ap.parse_args()
     if ns.cmd == "record":
         sys.exit(record(ns))
-    if ns.cmd == "selftest":  # record then replay on the same tree: the stand-in rebuild must not change an answer
+    if (
+        ns.cmd == "selftest"
+    ):  # record then replay on the same tree: the stand-in rebuild must not change an answer
         ns.sweep, ns.out = True, "elig_selftest.json"
         if record(ns):
             sys.exit(1)

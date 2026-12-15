@@ -5513,3 +5513,35 @@ owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_responses_file_search_image.py::test_streams_carry_the_call_events"]
 
+
+[[exclude]]
+id = "setting:YUNSHU_APC_DISK_PREFETCH=true"
+kind = "unit-tested"
+reason = "the SSD read-ahead reads the checkpoint files into the page cache and drops the bytes: a restore returns what it always did; the hold waits only while other rows decode and is bounded"
+owner = "sonnet-sp"
+expires = 2027-01-31
+tests = ["tests/unit/test_apc_prefetch.py::test_ready_is_false_until_the_read_finishes_then_true", "tests/unit/test_apc_prefetch.py::test_a_resident_file_is_not_read_again"]
+
+[[exclude]]
+id = "setting:YUNSHU_APC_DISK_PREFETCH=false"
+kind = "unit-tested"
+reason = "off loads the checkpoint on the MLX thread as before"
+owner = "sonnet-sp"
+expires = 2027-01-31
+tests = ["tests/unit/test_apc_prefetch.py::test_ready_is_false_until_the_read_finishes_then_true"]
+
+[[exclude]]
+id = "setting:YUNSHU_SHARED_PREFIX=true"
+kind = "unit-tested"
+reason = "a restored row reads the stored checkpoint's K/V rows through one pointer and its own tail through a second: same bits, judged by the equality tests and the evict-while-aliased tests; concurrent-prefix cells and the quality gate are pending (SPEC-32)"
+owner = "sonnet-sp"
+expires = 2027-01-31
+tests = ["tests/unit/test_apc_shared_restore.py::test_restore_shares_rows_and_counts", "tests/unit/test_apc_shared_restore.py::test_evicting_the_source_while_rows_alias_it_changes_nothing", "tests/unit/test_qsa_shared_prefix.py::test_restore_reads_the_source_rows_and_copies_the_indexer"]
+
+[[exclude]]
+id = "setting:YUNSHU_SHARED_PREFIX=false"
+kind = "unit-tested"
+reason = "off restores a private padded copy per row, as main does"
+owner = "sonnet-sp"
+expires = 2027-01-31
+tests = ["tests/unit/test_apc_shared_restore.py::test_flag_off_restores_a_private_padded_copy"]

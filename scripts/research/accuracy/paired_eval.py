@@ -47,19 +47,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 # Source tree the Yunshu arms import (PYTHONPATH); scripts/verify runs base and candidate
 # trees through this one harness.
 TREE = Path(os.environ.get("PAIRED_TREE", str(ROOT)))
 sys.path.insert(0, str(ROOT / "scripts/research"))
 DATASETS = Path(os.environ.get("DATASETS", str(host.DATASETS)))
-OUT = Path(
-    os.environ.get("PAIRED_OUT", str(host.TEST_CACHE / "paired-eval"))
-)
+OUT = Path(os.environ.get("PAIRED_OUT", str(host.TEST_CACHE / "paired-eval")))
 # Dedicated env pinned to the released lock so both arms keep the same mlx / mlx-vlm for
 # the whole evaluation (the main .venv moves with development).
-MAIN_PY = Path(
-    os.environ.get("PAIRED_PY", host.PAIRED_PY)
-)
+MAIN_PY = Path(os.environ.get("PAIRED_PY", host.PAIRED_PY))
 DEPS_PY = host.TEST_ENVS / "paired-eval-deps/bin/python"
 BOOKS = host.TEST_CACHE / "accuracy"
 SEED = 20260930
@@ -995,9 +992,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--bench", required=True, choices=sorted(BENCHES))
-    common.add_argument(
-        "--model", default=host.FLAGSHIP_MODEL
-    )
+    common.add_argument("--model", default=host.FLAGSHIP_MODEL)
     common.add_argument(
         "--model-name", default="Qwen3.8-27B", help="'model' field sent in requests"
     )

@@ -112,7 +112,9 @@ def stream(client, model: str, text: str) -> dict:
         "ttft_s": first - t0,
         "tokens": n,
         # tokens AND chosen-token logprobs: a wider window can pick the same token and round its logprob differently
-        "digest": hashlib.sha256(("\x00".join(toks) + "\x01" + repr(lps)).encode()).hexdigest()[:16],
+        "digest": hashlib.sha256(
+            ("\x00".join(toks) + "\x01" + repr(lps)).encode()
+        ).hexdigest()[:16],
         "prompt_tokens": int(usage.get("prompt_tokens") or 0),
         "rounds": rounds,
         "tok_per_round": n / rounds if rounds else None,

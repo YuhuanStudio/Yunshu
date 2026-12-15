@@ -32,7 +32,14 @@ from yunshu_verify import paths as host  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 PY = host.PYTHON
-DEFAULT_WINDOWS = ["prose-8k-0", "code-8k-0", "agent-8k-0", "agent-8k-1", "code-8k-1", "prose-8k-1"]
+DEFAULT_WINDOWS = [
+    "prose-8k-0",
+    "code-8k-0",
+    "agent-8k-0",
+    "agent-8k-1",
+    "code-8k-1",
+    "prose-8k-1",
+]
 
 
 def heartbeat() -> None:
@@ -53,28 +60,48 @@ def split_arm(arm: str) -> tuple[str, str | None]:
 def arm_env(arm: str) -> list[str]:
     """``base`` -> lossless 0.90 resident; ``p97`` -> prune coverage 0.97 (mode mask), kept experts fully resident;
     ``m9650`` / ``a9650`` / ``s9650`` -> coverage 0.9650 with mode mask / alias / skip (the digits are the four decimals)."""
-    arm, _, crit = split_arm(arm)[0].partition("+")  # ``m9139+reap``: the kept experts are picked by REAP saliency
+    arm, _, crit = split_arm(arm)[0].partition(
+        "+"
+    )  # ``m9139+reap``: the kept experts are picked by REAP saliency
     resident = "YUNSHU_ESTREAM_RESIDENT=1.0"
     extra = []
     if crit:
-        extra = ["YUNSHU_ESTREAM_PRUNE_CRITERION=" + {"reap": "reap", "contrib": "contribution"}[crit]]
+        extra = [
+            "YUNSHU_ESTREAM_PRUNE_CRITERION="
+            + {"reap": "reap", "contrib": "contribution"}[crit]
+        ]
     if arm == "base":
         return ["YUNSHU_ESTREAM_RESIDENT=0.90"]
     if arm.startswith("p") and arm[1:].isdigit():
-        return [resident, f"YUNSHU_ESTREAM_PRUNE_COVERAGE={int(arm[1:]) / 100:.2f}", *extra]
+        return [
+            resident,
+            f"YUNSHU_ESTREAM_PRUNE_COVERAGE={int(arm[1:]) / 100:.2f}",
+            *extra,
+        ]
     if arm[:1] in "mas" and len(arm) == 5 and arm[1:].isdigit():
         mode = {"a": "alias", "s": "skip"}.get(arm[0], "mask")
-        return [resident, f"YUNSHU_ESTREAM_PRUNE_COVERAGE={int(arm[1:]) / 10000:.4f}", f"YUNSHU_ESTREAM_PRUNE_MODE={mode}", *extra]
+        return [
+            resident,
+            f"YUNSHU_ESTREAM_PRUNE_COVERAGE={int(arm[1:]) / 10000:.4f}",
+            f"YUNSHU_ESTREAM_PRUNE_MODE={mode}",
+            *extra,
+        ]
     raise SystemExit(f"unknown arm {arm!r}")
 
 
 def install_profile(model: str, home: Path, profile_npz: str) -> str:
-    spec = importlib.util.spec_from_file_location("expert_policy", REPO / "python/yunshu_engine/expert_policy.py")
+    spec = importlib.util.spec_from_file_location(
+        "expert_policy", REPO / "python/yunshu_engine/expert_policy.py"
+    )
     ep = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ep)
     with np.load(profile_npz) as z:
-        counts = {int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("c/")}
-        sal = {int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("r/")} or None
+        counts = {
+            int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("c/")
+        }
+        sal = {
+            int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("r/")
+        } or None
     return str(ep.save_learned_profile(model, counts, str(home / ".yunshu"), sal))
 
 
@@ -103,13 +130,22 @@ def capture_arm(model: str, out: Path, arm: str, ids: list[str], profile: str) -
     cache = work / "windows"
     texts = [w for w in corpus.load_texts() if w["id"] in ids]
     if sorted(w["id"] for w in texts) != sorted(ids):
-        raise RuntimeError(f"corpus lacks windows {sorted(set(ids) - {w['id'] for w in texts})}")
+        raise RuntimeError(
+            f"corpus lacks windows {sorted(set(ids) - {w['id'] for w in texts})}"
+        )
     corpus_load, server = corpus.load_texts, target.Server
     corpus.load_texts = lambda *a, **k: texts
     target.Server = functools.partial(server, home=str(home))
     args = SimpleNamespace(
-        arm="base", model=model, cache_dir=str(cache), shard="0/1", env=arm_env(arm), decode_steps=0,
-        tree=str(REPO), python=PY, out=str(work / "capture.jsonl"),
+        arm="base",
+        model=model,
+        cache_dir=str(cache),
+        shard="0/1",
+        env=arm_env(arm),
+        decode_steps=0,
+        tree=str(REPO),
+        python=PY,
+        out=str(work / "capture.jsonl"),
     )
     try:
         capture.run(args)
@@ -123,9 +159,17 @@ def main() -> int:
     ap.add_argument("model")
     ap.add_argument("out")
     ap.add_argument("--profile", required=True)
-    ap.add_argument("--profile-for", nargs="*", default=[], help="NAME=PATH profiles an arm selects with ARM@NAME")
+    ap.add_argument(
+        "--profile-for",
+        nargs="*",
+        default=[],
+        help="NAME=PATH profiles an arm selects with ARM@NAME",
+    )
     ap.add_argument("--arms", nargs="+", default=["base", "p99", "p97", "p95", "p90"])
-    ap.add_argument("--noise-ref", help="OUT_DIR of an earlier run: its base windows must equal this run's base (KLD exactly 0)")
+    ap.add_argument(
+        "--noise-ref",
+        help="OUT_DIR of an earlier run: its base windows must equal this run's base (KLD exactly 0)",
+    )
     ap.add_argument("--windows", nargs="+", default=DEFAULT_WINDOWS)
     a = ap.parse_args()
     if a.arms[0] != "base":
@@ -141,21 +185,55 @@ def main() -> int:
     for arm in a.arms:
         r = res["arms"][arm] = {}
         try:
-            r.update(capture_arm(a.model, out, arm, a.windows, profiles.get(split_arm(arm)[1] or "", a.profile)))
+            r.update(
+                capture_arm(
+                    a.model,
+                    out,
+                    arm,
+                    a.windows,
+                    profiles.get(split_arm(arm)[1] or "", a.profile),
+                )
+            )
             from kldcap import metrics
 
             wins = load_windows(Path(r["cache"]), a.windows)
             if arm == "base":
                 ref = wins
                 if a.noise_ref:
-                    nf = metrics.summarize(load_windows(Path(a.noise_ref) / "base" / "windows", a.windows), wins)
-                    res["noise_floor"] = {k: nf[k] for k in ("kld_mean", "kld_p99", "top1", "delta_ppl")}
-                    print("noise floor (base vs earlier base)", json.dumps(res["noise_floor"]), flush=True)
+                    nf = metrics.summarize(
+                        load_windows(Path(a.noise_ref) / "base" / "windows", a.windows),
+                        wins,
+                    )
+                    res["noise_floor"] = {
+                        k: nf[k] for k in ("kld_mean", "kld_p99", "top1", "delta_ppl")
+                    }
+                    print(
+                        "noise floor (base vs earlier base)",
+                        json.dumps(res["noise_floor"]),
+                        flush=True,
+                    )
             else:
                 s = metrics.summarize(ref, wins)
                 r["summary"] = s
-                r["per_window"] = dict(zip(sorted(ref), s["window_kld_mean"], strict=True))
-                print(arm, json.dumps({k: s[k] for k in ("kld_mean", "kld_p99", "top1", "top5", "delta_ppl")}), flush=True)
+                r["per_window"] = dict(
+                    zip(sorted(ref), s["window_kld_mean"], strict=True)
+                )
+                print(
+                    arm,
+                    json.dumps(
+                        {
+                            k: s[k]
+                            for k in (
+                                "kld_mean",
+                                "kld_p99",
+                                "top1",
+                                "top5",
+                                "delta_ppl",
+                            )
+                        }
+                    ),
+                    flush=True,
+                )
         except Exception as e:  # noqa: BLE001 - recorded, the run goes on to the next arm
             r["error"] = f"{type(e).__name__}: {e}"
             errors += 1

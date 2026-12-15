@@ -148,8 +148,8 @@ _SOURCE = r"""
       TF_UNROLL
       for (short e = 0; e < 8; e++) {
         const int c = 16 * d + home.x + (e & 3);
-        k0[e] = Kh[long(key[(e >> 2)]) * KROW + c];
-        k1[e] = Kh[long(key[2 + (e >> 2)]) * KROW + c];
+        k0[e] = KLOAD(key[(e >> 2)], c);
+        k1[e] = KLOAD(key[2 + (e >> 2)], c);
       }
       tfp::mma_16x32<false, true>(s[0], s[1], q[d], k0, k1);
     }
@@ -197,10 +197,10 @@ _SOURCE = r"""
         tfp::frag<bfloat> v0, v1;
         TF_UNROLL
         for (short e = 0; e < 8; e++) {
-          const long row = long(key[2 * k + (e >> 2)]) * VROW;
+          const int krow = key[2 * k + (e >> 2)];
           const int c = 16 * d + home.x + TF_COL(e);
-          v0[e] = Vh[row + c];
-          v1[e] = Vh[row + c + 16];
+          v0[e] = VLOAD(krow, c);
+          v1[e] = VLOAD(krow, c + 16);
         }
         tfp::mma_16x32<false, false>(acc[d], acc[d + 1], s[k], v0, v1);
       }
@@ -220,31 +220,56 @@ _SOURCE = r"""
   }
 """
 
-COUNTS = {"engaged": 0, "fallback": 0, **{f"engaged_h{h}": 0 for h in SUPPORTED_HEADS}}
+# Row loads of the one-buffer cache and of a cache in two segments (prefix rows [0, P) and a tail buffer from row P; the
+# tail's own row stride and key-head stride come from K2 / V2). A row never straddles the two.
+_ONE_SEG = """
+  #define KLOAD(key, c) Kh[long(key) * KROW + (c)]
+  #define VLOAD(key, c) Vh[long(key) * VROW + (c)]
+"""
+_TWO_SEG = """
+  const int P = int(PFX[0]);
+  const long KROW2 = long(K2_strides[2]), VROW2 = long(V2_strides[2]);
+  const device bfloat* Kt = K2 + long(g) * long(K2_strides[1]) + DS * int(sg);
+  const device bfloat* Vt = V2 + long(g) * long(V2_strides[1]) + DS * int(sg);
+  #define KLOAD(key, c) ((key) < P ? Kh[long(key) * KROW + (c)] : Kt[long((key) - P) * KROW2 + (c)])
+  #define VLOAD(key, c) ((key) < P ? Vh[long(key) * VROW + (c)] : Vt[long((key) - P) * VROW2 + (c)])
+"""
+
+COUNTS = {
+    "engaged": 0,
+    "segmented": 0,
+    "fallback": 0,
+    **{f"engaged_h{h}": 0 for h in SUPPORTED_HEADS},
+}
 _KERNELS: dict[int, Any] = {}
 _READY: list[bool] = []
 
 
-def kernel_source(heads: int) -> str:
+def kernel_source(heads: int, segments: bool = False) -> str:
     """The Metal body for ``heads`` query heads (GQA = heads / KV); only the H and GQA constants differ."""
     if heads not in SUPPORTED_HEADS:
         raise ValueError(
             f"qsa_sparse_prefill takes {SUPPORTED_HEADS} query heads, not {heads}"
         )
-    return _SOURCE.replace("__HEADS__", str(heads)).replace("__GQA__", str(heads // KV))
+    body = _SOURCE.replace("__HEADS__", str(heads)).replace("__GQA__", str(heads // KV))
+    # the loaders are defined right after the thread's own constants (the K / V head pointers they use)
+    anchor = "  const tfp::short2 home = tfp::frag_home(lane);\n"
+    return body.replace(anchor, anchor + (_TWO_SEG if segments else _ONE_SEG), 1)
 
 
-def _kernel(heads: int) -> Any:
-    if heads not in _KERNELS:
-        _KERNELS[heads] = mx.fast.metal_kernel(
-            name=f"qsa_sparse_prefill_nax_h{heads}",
-            input_names=["Q", "K", "V", "BI", "NSEL", "QE", "SC"],
+def _kernel(heads: int, segments: bool = False) -> Any:
+    key = heads + (1000 if segments else 0)
+    if key not in _KERNELS:
+        _KERNELS[key] = mx.fast.metal_kernel(
+            name=f"qsa_sparse_prefill_nax_h{heads}" + ("_seg" if segments else ""),
+            input_names=["Q", "K", "V", "BI", "NSEL", "QE", "SC"]
+            + (["K2", "V2", "PFX"] if segments else []),
             output_names=["O"],
-            source=kernel_source(heads),
+            source=kernel_source(heads, segments),
             header=_HEADER,
             ensure_row_contiguous=False,
         )
-    return _KERNELS[heads]
+    return _KERNELS[key]
 
 
 def ready() -> bool:
@@ -314,6 +339,58 @@ def attend(
             nsel.reshape(rows),
             qe.reshape(rows),
             mx.array([scale], dtype=mx.float32),
+        ],
+        grid=(rows * 128, KV, 1),
+        threadgroup=(128, 1, 1),
+        output_shapes=[queries.shape],
+        output_dtypes=[queries.dtype],
+    )
+    return cast("mx.array", out[0])
+
+
+def eligible_segments(
+    queries: Any, keys: Any, values: Any, block_indices: Any, block_size: int
+) -> bool:
+    """``eligible`` for K / V held as a prefix and a tail (``qsa_index_capacity.SegmentedKV``)."""
+    return bool(
+        hasattr(keys, "prefix")
+        and hasattr(values, "prefix")
+        and keys.tail.shape[2] > 0
+        and eligible(queries, keys.prefix, values.prefix, block_indices, block_size)
+        and eligible(queries, keys.tail, values.tail, block_indices, block_size)
+    )
+
+
+def attend_segments(
+    queries: mx.array,
+    keys: Any,
+    values: Any,
+    block_indices: mx.array,
+    query_ends: mx.array,
+    scale: float,
+) -> mx.array:
+    """``attend`` over K / V in two segments: a key row below the prefix length is read from the prefix, the others
+    from the tail, so no contiguous copy of the cache is built (SPEC-32 step d).
+
+    Idea after mlx-serve's ``gatherQsa256TwoSeg`` (qsa two-segment gather); the kernel is this file's, with the
+    loads switched by the prefix row count."""
+    rows = int(queries.shape[2])
+    bi = mx.contiguous(mx.sort(block_indices.astype(mx.int32), axis=-1))
+    nsel = mx.sum((bi >= 0).astype(mx.int32), axis=-1)
+    qe = mx.contiguous(query_ends.astype(mx.int32))
+    COUNTS["segmented"] += 1
+    out = _kernel(int(queries.shape[1]), True)(
+        inputs=[
+            mx.contiguous(queries),
+            keys.prefix,
+            values.prefix,
+            bi.reshape(rows, TOPK),
+            nsel.reshape(rows),
+            qe.reshape(rows),
+            mx.array([scale], dtype=mx.float32),
+            keys.tail,
+            values.tail,
+            mx.array([int(keys.prefix.shape[2])], dtype=mx.int32),
         ],
         grid=(rows * 128, KV, 1),
         threadgroup=(128, 1, 1),

@@ -1191,6 +1191,13 @@ class RoundDriver:
                 ),
             )
             return False
+        if any(
+            getattr(c, "split_view", None) is not None and c.split_view() is not None
+            for c in caches
+        ):
+            # a row over a shared prefix: its checkpoint is a view of that prefix plus the row's own tail rows (a split
+            # capture, apc_manager._alias_or_clone); taking the row's buffers as a reference would merge them first
+            return False
         size = 0
         for c in caches:
             if isinstance(c, KVCache) and c.keys is not None and c.values is not None:
@@ -1470,6 +1477,7 @@ class RoundDriver:
             )
             with contextlib.suppress(Exception):
                 apc._takes_alias_leading = takes_alias
+        t_store = time.perf_counter()
         try:
             if defer:
                 apc.defer_checkpoint_stores = True
@@ -1479,6 +1487,14 @@ class RoundDriver:
                 extra_hash=row.salt,
                 **({"alias_leading": alias_leading} if takes_alias else {}),
             )
+            if end >= 32768:
+                logger.info(
+                    "APC checkpoint store at %d tokens: %.0f ms on the driver thread (deferred=%s, other rows %d)",
+                    end,
+                    (time.perf_counter() - t_store) * 1000,
+                    defer,
+                    len(self.rows) - 1,
+                )
             if defer and apc not in self._deferred_apcs:
                 self._deferred_apcs.append(apc)
         except Exception as exc:

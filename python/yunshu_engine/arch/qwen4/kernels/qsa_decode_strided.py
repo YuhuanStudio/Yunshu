@@ -333,6 +333,21 @@ def dispatch_qsa_attention(queries, keys, values, block_indices, query_ends, **k
         allow_sparse_decode=kwargs.get("allow_sparse_decode", False),
     )
     if plan is upstream.QSAExecutionPlan.INDEXED_SPARSE_PREFILL:
+        if kwargs["causal"] and not kwargs.get("allow_sparse_decode"):
+            from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill
+
+            if qsa_sparse_prefill.eligible_segments(
+                queries, keys, values, block_indices, kwargs["block_size"]
+            ):
+                # a warm suffix prefill over a shared prefix: the tensor-unit kernel reads both segments, no copy
+                return qsa_sparse_prefill.attend_segments(
+                    queries,
+                    keys,
+                    values,
+                    block_indices,
+                    query_ends,
+                    float(kwargs["scale"]),
+                )
         return attend_segments(
             queries,
             keys,

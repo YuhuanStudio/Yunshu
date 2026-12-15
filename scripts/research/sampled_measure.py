@@ -26,8 +26,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--src", type=Path, required=True)
     p.add_argument("--ctx", type=int, nargs="+", default=[1024, 8192])
-    p.add_argument("--kind", nargs="+", choices=["code", "prose"], default=["code", "prose"])
-    p.add_argument("--sampling", nargs="+", choices=list(SAMPLING), default=list(SAMPLING))
+    p.add_argument(
+        "--kind", nargs="+", choices=["code", "prose"], default=["code", "prose"]
+    )
+    p.add_argument(
+        "--sampling", nargs="+", choices=list(SAMPLING), default=list(SAMPLING)
+    )
     p.add_argument("--reps", type=int, default=2)
     p.add_argument("--tokens", type=int, default=384)
     p.add_argument("--env", action="append", default=[])
@@ -60,7 +64,9 @@ def main():
                         extra = dict(SAMPLING[s], seed=17 + rep)
                         row = t.send(
                             server.url,
-                            t.req(server.model, prompts[ctx, kind], a.tokens, extra=extra),
+                            t.req(
+                                server.model, prompts[ctx, kind], a.tokens, extra=extra
+                            ),
                         )
                         spec = (row.get("xy") or {}).get("speculative") or {}
                         rec = {
@@ -68,8 +74,15 @@ def main():
                             for k, v in row.items()
                             if k not in ("head", "_text", "lp_tokens", "lps")
                         }
-                        rec.update(ctx=ctx, kind=kind, sampling=s, rep=rep,
-                                   per_round=(row["ct"] - 1) / spec["rounds"] if spec.get("rounds") else None)
+                        rec.update(
+                            ctx=ctx,
+                            kind=kind,
+                            sampling=s,
+                            rep=rep,
+                            per_round=(row["ct"] - 1) / spec["rounds"]
+                            if spec.get("rounds")
+                            else None,
+                        )
                         with a.out.open("a") as f:
                             f.write(json.dumps(rec) + "\n")
                         print(json.dumps(rec), flush=True)

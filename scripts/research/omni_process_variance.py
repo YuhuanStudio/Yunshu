@@ -29,7 +29,9 @@ from yunshu_verify.target import Server  # noqa: E402
 
 def run(cmd: list[str], timeout: float = 20.0) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+        return subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -45,11 +47,15 @@ def vm() -> dict:
 
 def threads(pid: int) -> list[dict]:
     rows = []
-    for line in run(["ps", "-M", "-p", str(pid), "-o", "pid,tid,pcpu,pri,stat,utime,stime"]).splitlines()[1:]:
+    for line in run(
+        ["ps", "-M", "-p", str(pid), "-o", "pid,tid,pcpu,pri,stat,utime,stime"]
+    ).splitlines()[1:]:
         f = line.split()
         if len(f) >= 7:
             try:
-                rows.append({"tid": f[1], "pcpu": float(f[2]), "pri": f[3], "stat": f[4]})
+                rows.append(
+                    {"tid": f[1], "pcpu": float(f[2]), "pri": f[3], "stat": f[4]}
+                )
             except ValueError:
                 continue
     return sorted(rows, key=lambda r: -r["pcpu"])[:6]
@@ -96,8 +102,18 @@ def main() -> int:
     ap.add_argument("--tokens", type=int, default=128)
     ap.add_argument("--out", required=True)
     ap.add_argument("--label", default="")
-    ap.add_argument("--env", action="append", default=[], help="K=V (YUNSHU_* go to the engine settings, other keys to the process environment)")
-    ap.add_argument("--alt-env", action="append", default=[], help="K=V added on every ODD restart: the variant alternates with the baseline inside one job (no time-of-day confound)")
+    ap.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        help="K=V (YUNSHU_* go to the engine settings, other keys to the process environment)",
+    )
+    ap.add_argument(
+        "--alt-env",
+        action="append",
+        default=[],
+        help="K=V added on every ODD restart: the variant alternates with the baseline inside one job (no time-of-day confound)",
+    )
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -105,7 +121,9 @@ def main() -> int:
     results = []
     for r in range(a.restarts):
         variant = "alt" if (a.alt_env and r % 2 == 1) else "base"
-        renv = env | (dict(kv.split("=", 1) for kv in a.alt_env) if variant == "alt" else {})
+        renv = env | (
+            dict(kv.split("=", 1) for kv in a.alt_env) if variant == "alt" else {}
+        )
         log = out / f"{a.label}-r{r}.log"
         srv = Server(Path(a.model_dir), renv, log, tree=Path(a.tree))
         t_load = time.time()
@@ -121,7 +139,14 @@ def main() -> int:
 
         def poll():
             while not stop.wait(2.0):
-                timeline.append({"t": time.time(), "vm_wired": vm().get("Pages wired down"), "cpu_s": cpu_seconds(srv.proc.pid), "thr": threads(srv.proc.pid)[:2]})
+                timeline.append(
+                    {
+                        "t": time.time(),
+                        "vm_wired": vm().get("Pages wired down"),
+                        "cpu_s": cpu_seconds(srv.proc.pid),
+                        "thr": threads(srv.proc.pid)[:2],
+                    }
+                )
 
         th = threading.Thread(target=poll, daemon=True)
         th.start()
@@ -129,27 +154,48 @@ def main() -> int:
             tag = "prose" if i % 2 == 0 else "code"  # noqa: B007
             c0, t0 = cpu_seconds(srv.proc.pid), time.time()
             x = ask(client, mid, PROMPTS[tag], a.tokens, min_tokens=a.tokens)
-            samples.append({"tag": tag, "tps": x["decode_tps"], "ttft_ms": x["ttft_ms"], "wall_ms": x["wall_ms"], "tokens": x["completion_tokens"], "cpu_s": round(cpu_seconds(srv.proc.pid) - c0, 3), "t": t0})
+            samples.append(
+                {
+                    "tag": tag,
+                    "tps": x["decode_tps"],
+                    "ttft_ms": x["ttft_ms"],
+                    "wall_ms": x["wall_ms"],
+                    "tokens": x["completion_tokens"],
+                    "cpu_s": round(cpu_seconds(srv.proc.pid) - c0, 3),
+                    "t": t0,
+                }
+            )
         stop.set()
         th.join(timeout=5)
         after = snapshot(srv, client)
         srv.stop()
         step = []
         for line in log.read_text(errors="replace").splitlines():
-            m = re.search(r"round driver idle: (\d+) decode steps \((\d+) pipelined\), ([\d.]+) ms in a step, ([\d.]+) ms between steps", line)
+            m = re.search(
+                r"round driver idle: (\d+) decode steps \((\d+) pipelined\), ([\d.]+) ms in a step, ([\d.]+) ms between steps",
+                line,
+            )
             if m and int(m.group(1)) >= 100:
                 step.append(float(m.group(3)))
         tps = [s["tps"] for s in samples if s["tps"]]
         rec = {"restart": r, "variant": variant, "load_s": round(load_s, 1), "tps_median": statistics.median(tps), "tps_cv_pct": round(100 * statistics.pstdev(tps) / statistics.mean(tps), 2),
                "samples": samples, "step_ms_per_request": step, "before": before, "after": after, "timeline": timeline}  # fmt: skip
         results.append(rec)
-        (out / f"{a.label}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in results))
-        print(f"restart {r} [{variant}]: load {load_s:.0f}s median {rec['tps_median']:.1f} tok/s cv {rec['tps_cv_pct']}% step {statistics.median(step) if step else None} ms", flush=True)
+        (out / f"{a.label}.jsonl").write_text(
+            "".join(json.dumps(x) + "\n" for x in results)
+        )
+        print(
+            f"restart {r} [{variant}]: load {load_s:.0f}s median {rec['tps_median']:.1f} tok/s cv {rec['tps_cv_pct']}% step {statistics.median(step) if step else None} ms",
+            flush=True,
+        )
         time.sleep(5)
     for v in ("base", "alt"):
         med = [x["tps_median"] for x in results if x["variant"] == v]
         if med:
-            print(f"{a.label} {v}: process medians {[round(m, 1) for m in med]} spread {100 * (max(med) / min(med) - 1):.1f}% sd {statistics.pstdev(med):.2f}", flush=True)
+            print(
+                f"{a.label} {v}: process medians {[round(m, 1) for m in med]} spread {100 * (max(med) / min(med) - 1):.1f}% sd {statistics.pstdev(med):.2f}",
+                flush=True,
+            )
     return 0
 
 

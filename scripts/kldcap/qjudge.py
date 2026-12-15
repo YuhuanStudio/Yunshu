@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import metrics, qstats
-from .qplan import DOMAINS, PATHS  # noqa: F401  (PATHS: re-exported for the orchestrator)
+from .qplan import DOMAINS, PATHS, ref_wid  # noqa: F401  (PATHS: re-exported for the orchestrator)
 
 NAN = float("nan")
 TOKEN_FLOOR = 0.98  # the share of tokens base and candidate must have in common
@@ -59,9 +59,9 @@ def scores(
     """Per-token scores of one arm's records of one path against the reference, in (window id, position) order."""
     klds, regs, top1s, blocks, labels, keys = [], [], [], [], [], []
     for wi, wid in enumerate(sorted(recs)):
-        if wid not in ref:
+        if ref_wid(wid) not in ref:
             raise RecordError(f"{wid}: no reference record")
-        r, a = ref[wid], recs[wid]
+        r, a = ref[ref_wid(wid)], recs[wid]
         pos = a["pos"].astype(np.int64)
         if pos.min() < 0 or pos.max() >= r.ids.shape[0]:
             raise RecordError(

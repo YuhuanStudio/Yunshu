@@ -21,7 +21,9 @@ def stem(session: str) -> str:
     return session.split("@")[0].split("_", 1)[1]
 
 
-def build(trace: str, exclude: set[str], kinds: str = "d") -> tuple[dict[int, np.ndarray], list[str]]:
+def build(
+    trace: str, exclude: set[str], kinds: str = "d"
+) -> tuple[dict[int, np.ndarray], list[str]]:
     """Per-layer pick counts of the sessions left in. ``kinds``: "d" decode steps only (the shipped profile's kind), "p"
     prefill rows only, "pd" both with equal weight (each kind normalized to the decode total, so 8K of prefill does not
     drown 250 decode steps). A pruned layer's kept set is judged on the traffic it must serve: prompt tokens as well as
@@ -41,7 +43,9 @@ def build(trace: str, exclude: set[str], kinds: str = "d") -> tuple[dict[int, np
             continue
         used.add(sid)
         ly = int(layer)
-        c = np.bincount(z[key].reshape(-1), minlength=experts[ly])[: experts[ly]].astype(np.float64)
+        c = np.bincount(z[key].reshape(-1), minlength=experts[ly])[
+            : experts[ly]
+        ].astype(np.float64)
         by_kind[kind][ly] = by_kind[kind].get(ly, 0) + c
     if len(kinds) == 1:
         return by_kind[kinds], sorted(used)
@@ -54,7 +58,9 @@ def build(trace: str, exclude: set[str], kinds: str = "d") -> tuple[dict[int, np
     return counts, sorted(used)
 
 
-def build_calib(path: str, cats: set[str] | None = None) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray], int]:
+def build_calib(
+    path: str, cats: set[str] | None = None
+) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray], int]:
     """Counts and mean saliency per layer from a bigmoe_calibrate.py file: prefill and decode with equal weight (prefill
     scaled to the decode total, as ``build`` does), over the categories in ``cats`` (default all). Mean saliency is the
     weighted sum of router weight x output norm over the weighted picks (REAP's mean over the tokens an expert serves);
@@ -90,10 +96,19 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("trace", nargs="?")
     ap.add_argument("out")
-    ap.add_argument("--calib", help="a calibration file (bigmoe_calibrate.py): write counts and REAP mean saliency, no TRACE")
-    ap.add_argument("--cats", nargs="*", help="with --calib: only these source categories")
+    ap.add_argument(
+        "--calib",
+        help="a calibration file (bigmoe_calibrate.py): write counts and REAP mean saliency, no TRACE",
+    )
+    ap.add_argument(
+        "--cats", nargs="*", help="with --calib: only these source categories"
+    )
     ap.add_argument("--exclude", nargs="*", default=[])
-    ap.add_argument("--kinds", default="d", help="d (decode, default), p (prefill) or pd (both, equal weight)")
+    ap.add_argument(
+        "--kinds",
+        default="d",
+        help="d (decode, default), p (prefill) or pd (both, equal weight)",
+    )
     a = ap.parse_args()
     if a.calib:
         counts, sal, rows = build_calib(a.calib, set(a.cats) if a.cats else None)
@@ -102,7 +117,14 @@ def main() -> int:
             return 1
         np.savez(
             a.out,
-            meta=np.array(json.dumps({"version": 1, "source": f"calib {a.calib}, cats {a.cats or 'all'}, {rows} prefill rows"})),
+            meta=np.array(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "source": f"calib {a.calib}, cats {a.cats or 'all'}, {rows} prefill rows",
+                    }
+                )
+            ),
             **{f"c/{k}": v for k, v in counts.items()},
             **{f"r/{k}": v for k, v in sal.items()},
         )
@@ -116,7 +138,14 @@ def main() -> int:
         return 1
     np.savez(
         a.out,
-        meta=np.array(json.dumps({"version": 1, "source": f"trace {a.trace}, excluded {sorted(a.exclude)}, kinds {a.kinds}, sessions {len(used)}"})),
+        meta=np.array(
+            json.dumps(
+                {
+                    "version": 1,
+                    "source": f"trace {a.trace}, excluded {sorted(a.exclude)}, kinds {a.kinds}, sessions {len(used)}",
+                }
+            )
+        ),
         **{f"c/{k}": v for k, v in counts.items()},
     )
     print(f"{len(used)} sessions, {len(counts)} layers -> {a.out}")

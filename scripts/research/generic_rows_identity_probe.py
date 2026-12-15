@@ -59,7 +59,13 @@ def main() -> int:
         batch.join([make_row(i) for i in ids])
         out: list[list[mx.array]] = [[] for _ in ids]
         for step in range(a.steps):
-            toks = mx.array([t for i, n in zip(ids, lens, strict=True) for t in tokens_of(step, i, n)])
+            toks = mx.array(
+                [
+                    t
+                    for i, n in zip(ids, lens, strict=True)
+                    for t in tokens_of(step, i, n)
+                ]
+            )
             logits = batch.forward(lens, toks)
             mx.eval(logits, *batch.arrays())
             at = 0
@@ -79,10 +85,19 @@ def main() -> int:
             same = True
             for i in range(r):
                 solo = run([i], [lens[i]])[0]
-                same = same and all(bool(mx.array_equal(x, y)) for x, y in zip(together[i], solo, strict=True))
+                same = same and all(
+                    bool(mx.array_equal(x, y))
+                    for x, y in zip(together[i], solo, strict=True)
+                )
             cell = f"{name}-{r}"
-            result["cells"][cell] = {"solo_equals_concurrent": same, "lockstep_shared_calls": shared}
-            print(f"{cell}: solo == concurrent: {same} (lockstep shared calls {shared})", flush=True)
+            result["cells"][cell] = {
+                "solo_equals_concurrent": same,
+                "lockstep_shared_calls": shared,
+            }
+            print(
+                f"{cell}: solo == concurrent: {same} (lockstep shared calls {shared})",
+                flush=True,
+            )
             # rows share projections only when at least two of them are plain one-token rows (window rows run their own call)
             expect_shared = sum(1 for n in lens if n == 1) >= 2
             result["cells"][cell]["lockstep_expected"] = expect_shared

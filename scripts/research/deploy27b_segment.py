@@ -118,8 +118,8 @@ def main():
     os.environ["TMPDIR"] = str(root / "tmp")
     is_27b = "27B" in Path(a.model).name
     if is_27b:
-        os.environ["AGENTIC_YUNSHU_DRAFTER"] = (
-            str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2")
+        os.environ["AGENTIC_YUNSHU_DRAFTER"] = str(
+            host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2"
         )
     Path(os.environ["TMPDIR"]).mkdir(parents=True, exist_ok=True)
     server, _ = servers.start_server(

@@ -21,7 +21,13 @@ def keyed(requests):
     out = {}
     for q in requests:
         mode = q.get("mode", "")
-        family = "ladder" if mode.startswith("ladder") else "cold" if mode == "cold_prefill" else "session"
+        family = (
+            "ladder"
+            if mode.startswith("ladder")
+            else "cold"
+            if mode == "cold_prefill"
+            else "session"
+        )
         where = q.get("rung") if family != "session" else q.get("session")
         base = (family, where)
         kind = "spec" if mode.endswith("spec") else "plain"
@@ -57,15 +63,36 @@ def main() -> int:
         row = {}
         for kind in ("plain", "spec"):
             for fam in ("ladder", "session"):
-                row[f"{fam}_{kind}_tok_s"] = mean([q.get("decode_tok_s") for key, q in k.items() if key[0] == fam and key[2] == kind])
-        row["cold_ttft_s"] = {str(key[1]): round(q["ttft_s"], 1) for key, q in k.items() if key[0] == "cold" and q.get("ttft_s")}
-        dec = [q["estream"] for q in r["requests"] if q.get("estream") and q.get("mode", "").endswith(("plain", "spec"))]
+                row[f"{fam}_{kind}_tok_s"] = mean(
+                    [
+                        q.get("decode_tok_s")
+                        for key, q in k.items()
+                        if key[0] == fam and key[2] == kind
+                    ]
+                )
+        row["cold_ttft_s"] = {
+            str(key[1]): round(q["ttft_s"], 1)
+            for key, q in k.items()
+            if key[0] == "cold" and q.get("ttft_s")
+        }
+        dec = [
+            q["estream"]
+            for q in r["requests"]
+            if q.get("estream") and q.get("mode", "").endswith(("plain", "spec"))
+        ]
         hits = sum(d["hits"] for d in dec)
         miss = sum(d["misses"] for d in dec)
         row["decode_hit_rate"] = hits / (hits + miss) if hits + miss else None
         row["misses_per_request"] = miss / len(dec) if dec else None
         pc = [d["per_decode_call_ms"] for d in dec if d.get("per_decode_call_ms")]
-        row["per_decode_call_ms"] = {k2: round(mean([p[k2] for p in pc]) or 0, 3) for k2 in ("dec_sync", "dec_post", "dec_gap")} if pc else None
+        row["per_decode_call_ms"] = (
+            {
+                k2: round(mean([p[k2] for p in pc]) or 0, 3)
+                for k2 in ("dec_sync", "dec_post", "dec_gap")
+            }
+            if pc
+            else None
+        )
         row["attach"] = r.get("attach")
         row["peak"] = r.get("peak")
         table[arm] = row
@@ -87,7 +114,13 @@ def main() -> int:
             print(f"hash differs at {key}: {by_arm}")
             bad += 1
     print(json.dumps(table, indent=1, default=str))
-    print("identity:", "FAIL" if bad else f"all reply hashes equal across {len(table)} arms" + (" and the reference" if a.ref else ""))
+    print(
+        "identity:",
+        "FAIL"
+        if bad
+        else f"all reply hashes equal across {len(table)} arms"
+        + (" and the reference" if a.ref else ""),
+    )
     return 1 if bad else 0
 
 

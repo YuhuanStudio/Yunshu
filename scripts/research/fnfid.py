@@ -179,7 +179,10 @@ def prompts() -> list[dict]:
                 )
             )
     root = Path(
-        str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/2026-09-30-agtraffic/artifacts")
+        str(
+            Path(host.MAIN_CHECKOUT)
+            / "docs/research/runs/2026-09-30-agtraffic/artifacts"
+        )
     )
     for f in sorted(root.glob("cap-*/bodies/*-req.json")):
         body = json.loads(f.read_text())

@@ -214,9 +214,7 @@ def main():
     if args.memory:
         import urllib.request
 
-        sys.path.insert(
-            0, f"{host.MAIN_CHECKOUT}/scripts/research"
-        )
+        sys.path.insert(0, f"{host.MAIN_CHECKOUT}/scripts/research")
         import tfbench as t
 
         start_server = t.start_server
@@ -253,9 +251,7 @@ def main():
 
         t.start_server = start
     sys.argv = ["warmprobe", *rest]
-    runpy.run_path(
-        f"{host.BUILD_ROOT}/lead/warmttft/warmprobe.py", run_name="__main__"
-    )
+    runpy.run_path(f"{host.BUILD_ROOT}/lead/warmttft/warmprobe.py", run_name="__main__")
     print(json.dumps({"complete": True}))
 
 

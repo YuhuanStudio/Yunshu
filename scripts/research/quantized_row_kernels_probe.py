@@ -86,7 +86,11 @@ def run(out_path: str) -> int:
 
                 def sg8():
                     if nrows > 8 or not select.accepts(
-                        "verify.qmm", "sg8", (max(nrows, 4), k, n), xx.dtype, (bits, group)
+                        "verify.qmm",
+                        "sg8",
+                        (max(nrows, 4), k, n),
+                        xx.dtype,
+                        (bits, group),
                     ):
                         return None
                     x2 = (

@@ -181,7 +181,9 @@ def main() -> None:
     p.add_argument("--tokenizer", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument(
-        "--jobs", type=Path, default=Path(os.environ.get("GPUQ_DIR", host.GPUQ_DIR_DEFAULT)) / "jobs"
+        "--jobs",
+        type=Path,
+        default=Path(os.environ.get("GPUQ_DIR", host.GPUQ_DIR_DEFAULT)) / "jobs",
     )
     args = p.parse_args()
     from tokenizers import Tokenizer

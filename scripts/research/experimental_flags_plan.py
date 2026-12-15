@@ -22,6 +22,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
 EVIDENCE = {
+    "YUNSHU_SHARED_PREFIX": (
+        "shared_prefix",
+        "gpu_pending",
+        "rsi/READY-S32.md: 128K C=16 peak and warm prompt with the flag on against off, quality gate",
+        "restored rows read the checkpoint's K/V through one shared pointer plus a private tail; lossless by construction (same bits), quality gate not yet PASS",
+    ),
 }
 
 

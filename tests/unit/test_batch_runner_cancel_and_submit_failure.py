@@ -33,6 +33,7 @@ def _runner(jobs):
     r._admit = lambda job, alone: r.admitted.append(job.name)
     r._memory_wait = lambda job, active: False
     r._prefix_wait = lambda job: False
+    r._disk_prefetch_wait = lambda job, running: False
     r._track_prefix_producer = lambda job: None
     r._shed_under_pressure = lambda: None
     r._step_driver = lambda primary=False: None

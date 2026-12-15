@@ -864,12 +864,15 @@ A path whose records are bit-identical to the base's passes as such (no NaN from
 | `long_prefill`, `long_decode` | a 17K and a 65K window: cold prefill, then 768 forced steps each past the 16K keys where the decode attention kernel changes | about 82,000 prefill + 1,536 decode |
 | `spec` | verify windows of T = 2, 3, 4, 6, 8 (the tile verify's window is at most 8) with an ORACLE draft: the true continuation is fed as the draft, so every position is conditioned on the true prefix, the verify forward is the real one, and the drafter (MTP or DFlash) is not needed: only the target's logits are scored | 4,608 |
 | `apc_prefill`, `apc_decode` | after a prefix-cache restore (APC on, a seed request then the full prompt): the prefill of the uncached suffix and the decode behind it, scored against the COLD reference at the same positions | about 11,000 prefill + 1,536 decode |
+| `apc_long_prefill`, `apc_long_decode` | the same behind a RAM-tier restore of an 8K and a 32K prefix of the two long windows (past the 4,096-token threshold at which concurrent rows share a restored checkpoint's K/V rows); server D | about 33,000 prefill + 256 decode |
+| `apc_ssd_prefill`, `apc_ssd_decode` | the same behind an SSD-tier hit: the seeds run on one server, which persists its checkpoints when it stops, and the requests on a second server on the same HOME (its RAM tier is empty), so the hit is a promotion from the SSD tier; the job fails unless every reply reports `cache.tier = ssd` and at least 4,096 cached tokens; server E | same |
+| `apc_shared_decode` | three concurrent rows over ONE restored prefix of a long window (cuts 0, 512 and 1,024 tokens apart, so three suffixes of one seed): the decode of all three while they share the prefix K/V rows, teacher-forced like `rows`; the prefill is not recorded (one record per request group); server F | about 400 decode |
 
 The reference is the base tree's own engine with dense fp32 attention and an exact fp32 per-token GatedDeltaNet recurrence (independent of both trees),
 every window cold and in one piece, scored at every position; every path joins it by `(window, absolute position)` and the input token must equal the
 reference's (a retokenized prompt is an error, not a silent mismatch). The capture hooks (`scripts/kldcap/qhooks.py`) force the true continuation as every
 draw, so rows and verify windows are teacher-forced; engagement counters (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
-show the path ran or it is INCONCLUSIVE.
+show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier), on rows decoding together in the concurrent cell, and, on a tree that has `YUNSHU_SHARED_PREFIX`, on the shared-restore counter being above zero; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
 
 ### Calibration, power, cost
 
@@ -900,7 +903,7 @@ Detection floor: a logit scale of about 0.985 (1.5 %) is seen on the prefill-typ
 
 * PASS needs every path PASS. FAIL when any path's maximum `t` exceeds `c`. INCONCLUSIVE (does not ship) on a missing or contended or failed job, a missing
   calibration, a path that did not engage, too few tokens, or a reference that is missing. Exit codes 0 / 1 / 2 (3: jobs still pending with `--no-wait`).
-* Cost: three capture jobs per arm (A: plain / rows / chunk, B: long / spec, C: apc), each under 20 minutes; the reference (5 shards) and the base are cached
+* Cost: six capture jobs per arm (A: plain / rows / chunk, B: long / spec, C: apc, D / E / F: the long APC cells above), each under 20 minutes; the reference (5 shards) and the base are cached
   per (source key, checkpoint, runtime, corpus) and the calibration per (model, corpus), so a warm candidate pays only its own three jobs.
 * A candidate that is a patch of the base (a probe) is passed as `--cand base-ref --cand-mode MODE` (`scripts/kldcap/qhooks.py`).
 * The corpus is `scripts/data/quality_corpus.jsonl` (`scripts/data/build_quality_corpus.py`): 28 windows of 2,048 tokens and two long windows.

@@ -41,18 +41,26 @@ def make(src: str, dst: str) -> None:
     for layer in range(LAYERS):
         for name, (i, o) in shapes.items():
             p = f"model.layers.{layer}.{name}"
-            tensors[f"{p}.lora_a"] = (rng.standard_normal((i, RANK)) * 0.05).astype("float32")
-            tensors[f"{p}.lora_b"] = (rng.standard_normal((RANK, o)) * 0.05).astype("float32")
+            tensors[f"{p}.lora_a"] = (rng.standard_normal((i, RANK)) * 0.05).astype(
+                "float32"
+            )
+            tensors[f"{p}.lora_b"] = (rng.standard_normal((RANK, o)) * 0.05).astype(
+                "float32"
+            )
     a = d / "adapters" / "one"
     a.mkdir(parents=True, exist_ok=True)
-    (a / "adapter_config.json").write_text(json.dumps({"lora_parameters": {"rank": RANK, "scale": SCALE}}))
+    (a / "adapter_config.json").write_text(
+        json.dumps({"lora_parameters": {"rank": RANK, "scale": SCALE}})
+    )
     save_file(tensors, str(a / "adapters.safetensors"))
     print("adapter written", a)
 
 
 def post(base: str, body: dict) -> dict:
     req = urllib.request.Request(
-        base + "/v1/chat/completions", json.dumps(body).encode(), {"content-type": "application/json"}
+        base + "/v1/chat/completions",
+        json.dumps(body).encode(),
+        {"content-type": "application/json"},
     )
     return json.loads(urllib.request.urlopen(req, timeout=300).read().decode())
 
@@ -60,7 +68,16 @@ def post(base: str, body: dict) -> dict:
 def run(model: str, port: int, out: str) -> None:
     base = f"http://127.0.0.1:{port}"
     p = subprocess.Popen(
-        [sys.executable, "-m", "yunshu_cli", "serve", "--model", model, "--port", str(port)],
+        [
+            sys.executable,
+            "-m",
+            "yunshu_cli",
+            "serve",
+            "--model",
+            model,
+            "--port",
+            str(port),
+        ],
         env=dict(os.environ),
         start_new_session=True,
     )
@@ -68,14 +85,19 @@ def run(model: str, port: int, out: str) -> None:
     try:
         for _ in range(300):
             try:
-                if urllib.request.urlopen(base + "/health/ready", timeout=3).status == 200:
+                if (
+                    urllib.request.urlopen(base + "/health/ready", timeout=3).status
+                    == 200
+                ):
                     break
             except Exception:
                 time.sleep(2)
         msgs = [{"role": "user", "content": "Write two sentences about the sea."}]
         body = {"model": "m", "messages": msgs, "max_tokens": 48, "temperature": 0}
         result["base"] = post(base, body)["choices"][0]["message"]["content"]
-        result["lora"] = post(base, {**body, "lora_adapter": "one"})["choices"][0]["message"]["content"]
+        result["lora"] = post(base, {**body, "lora_adapter": "one"})["choices"][0][
+            "message"
+        ]["content"]
         result["base_again"] = post(base, body)["choices"][0]["message"]["content"]
         result["differs"] = result["base"] != result["lora"]
         result["base_stable"] = result["base"] == result["base_again"]
@@ -85,7 +107,9 @@ def run(model: str, port: int, out: str) -> None:
             p.wait(30)
         except subprocess.TimeoutExpired:
             p.kill()
-    (Path(out) / "result.json").write_text(json.dumps(result, indent=1, ensure_ascii=False))
+    (Path(out) / "result.json").write_text(
+        json.dumps(result, indent=1, ensure_ascii=False)
+    )
     print(json.dumps(result, ensure_ascii=False))
 
 

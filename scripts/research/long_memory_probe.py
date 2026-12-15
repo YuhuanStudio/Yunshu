@@ -48,7 +48,10 @@ def compare(a: dict, b: dict) -> list[tuple[str, str, float, float, float]]:
     """Per stage and numeric field: (stage, field, a, b, b - a), the fields that differ, largest absolute difference first."""
     rows = []
     for stage in a.get("stages", {}):
-        fa, fb = flatten(a["stages"][stage]), flatten(b.get("stages", {}).get(stage, {}))
+        fa, fb = (
+            flatten(a["stages"][stage]),
+            flatten(b.get("stages", {}).get(stage, {})),
+        )
         for key in sorted(set(fa) | set(fb)):
             x, y = fa.get(key, float("nan")), fb.get(key, float("nan"))
             if x != y:
@@ -63,7 +66,11 @@ def _get(url: str) -> dict:
 
 
 def _post(url: str, body: dict, timeout: float = 900) -> dict:
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read())
 
@@ -73,7 +80,12 @@ def sized_prompt(base: str, target: int) -> tuple[str, int]:
     reps = max(1, target // 24)
     for _ in range(4):
         text = "".join(f"[{i}] {UNIT}" for i in range(reps))
-        n = int(_post(base + "/v1/messages/count_tokens", {"model": "default", "messages": [{"role": "user", "content": text}]})["input_tokens"])
+        n = int(
+            _post(
+                base + "/v1/messages/count_tokens",
+                {"model": "default", "messages": [{"role": "user", "content": text}]},
+            )["input_tokens"]
+        )
         if abs(n - target) <= TOLERANCE * target / 2:
             return text, n
         reps = max(1, int(reps * target / n))
@@ -88,7 +100,14 @@ def stage(base: str) -> dict:
 
 
 def run(model: str, tree: str, port: int, out: Path, env_extra: dict[str, str]) -> int:
-    env = dict(os.environ, PYTHONPATH=os.path.join(tree, "python"), YUNSHU_AUTH_DISABLED="1", YUNSHU_APC_DISK="0", YUNSHU_HOST="127.0.0.1", **env_extra)
+    env = dict(
+        os.environ,
+        PYTHONPATH=os.path.join(tree, "python"),
+        YUNSHU_AUTH_DISABLED="1",
+        YUNSHU_APC_DISK="0",
+        YUNSHU_HOST="127.0.0.1",
+        **env_extra,
+    )
     log = open(out.with_suffix(".log"), "w")  # noqa: SIM115
     proc = subprocess.Popen(
         [sys.executable, "-m", "yunshu_cli", "serve", "--model", model, "--port", str(port), "--no-console"],
@@ -111,9 +130,22 @@ def run(model: str, tree: str, port: int, out: Path, env_extra: dict[str, str]) 
         text, n = sized_prompt(base, TARGET_TOKENS)
         if abs(n - TARGET_TOKENS) > TOLERANCE * TARGET_TOKENS:
             raise RuntimeError(f"prompt is {n} tokens, target {TARGET_TOKENS}")
-        resp = _post(base + "/v1/chat/completions", {"model": "default", "messages": [{"role": "user", "content": text + "\nSummarise in one line."}], "max_tokens": DECODE, "temperature": 0})
+        resp = _post(
+            base + "/v1/chat/completions",
+            {
+                "model": "default",
+                "messages": [
+                    {"role": "user", "content": text + "\nSummarise in one line."}
+                ],
+                "max_tokens": DECODE,
+                "temperature": 0,
+            },
+        )
         usage = resp.get("usage") or {}
-        if int(usage.get("prompt_tokens", 0)) < (1 - TOLERANCE) * TARGET_TOKENS or int(usage.get("completion_tokens", 0)) < 1:
+        if (
+            int(usage.get("prompt_tokens", 0)) < (1 - TOLERANCE) * TARGET_TOKENS
+            or int(usage.get("completion_tokens", 0)) < 1
+        ):
             raise RuntimeError(f"incomplete request: usage {usage}")
         result["usage"] = usage
         result["stages"]["after_request"] = stage(base)
@@ -141,7 +173,9 @@ def main() -> int:
     ap.add_argument("--tree")
     ap.add_argument("--out")
     ap.add_argument("--port", type=int, default=18993)
-    ap.add_argument("--env", action="append", default=[], help="KEY=VALUE for the server")
+    ap.add_argument(
+        "--env", action="append", default=[], help="KEY=VALUE for the server"
+    )
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"))
     a = ap.parse_args()
     if a.compare:
@@ -151,7 +185,9 @@ def main() -> int:
         return 0
     if not (a.model and a.tree and a.out):
         ap.error("model, --tree and --out are required")
-    return run(a.model, a.tree, a.port, Path(a.out), dict(kv.split("=", 1) for kv in a.env))
+    return run(
+        a.model, a.tree, a.port, Path(a.out), dict(kv.split("=", 1) for kv in a.env)
+    )
 
 
 if __name__ == "__main__":

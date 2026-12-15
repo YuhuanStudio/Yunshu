@@ -30,9 +30,7 @@ import bench_snapshot as bs  # noqa: E402
 
 REPO = HERE.parents[1]
 BUILD = host.BUILD_ROOT / "refsync"
-OUT_DEFAULT = Path(
-    f"{host.MAIN_CHECKOUT}/docs/research/refsync/runs"
-)
+OUT_DEFAULT = Path(f"{host.MAIN_CHECKOUT}/docs/research/refsync/runs")
 MAIN_VENV_YUNSHU = f"{host.MAIN_CHECKOUT}/.venv/bin/yunshu"
 
 SETS = {

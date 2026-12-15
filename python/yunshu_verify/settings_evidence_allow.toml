@@ -284,3 +284,11 @@ reason = "user option (SPEC-31): non-LLM engine placement (native ANE rerank / e
 [[allow]]
 name = "YUNSHU_AUX_SLICE_MS"
 reason = "default 40 ms (SPEC-31, from the SPEC-28 A/B: decode gap 283 -> 44 ms, LLM kept 8% -> 50%) and tests/unit/test_run_sliced.py, no standing cell"
+
+[[allow]]
+name = "YUNSHU_APC_DISK_PREFETCH"
+reason = "SSD-tier read-ahead off the MLX thread (lossless: file bytes are read and dropped): judged by tests/unit/test_apc_prefetch.py and the two-row gap cell of scripts/research (row A's gap while B hits a 128K SSD checkpoint), no standing cell"
+
+[[allow]]
+name = "YUNSHU_SHARED_PREFIX"
+reason = "experimental (SPEC-32): shared prefix K/V of restored checkpoints; judged by tests/unit/test_apc_shared_restore.py, test_qsa_shared_prefix.py, test_shared_prefix_conc.py, the concurrent-prefix cells and yunshu-verify quality; no standing cell"

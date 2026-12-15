@@ -1,6 +1,6 @@
 """CPU-only real-HTTP probe: the place wttr.in resolves for weather phrasings (no MLX).
 
-    python scripts/research/s48_weather_probe.py OUT.json
+python scripts/research/s48_weather_probe.py OUT.json
 """
 
 import asyncio

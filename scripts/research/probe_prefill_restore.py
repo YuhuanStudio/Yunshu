@@ -307,8 +307,7 @@ def main():
     a.out.parent.mkdir(parents=True, exist_ok=True)
     try:
         text = (
-            Path(host.BUILD_ROOT / "tfnew/prompts")
-            / f"prose-{max(8192, a.ctx)}.txt"
+            Path(host.BUILD_ROOT / "tfnew/prompts") / f"prose-{max(8192, a.ctx)}.txt"
         ).read_text()
         ids, _, salt = engine._executor.submit(
             engine._runner_input,

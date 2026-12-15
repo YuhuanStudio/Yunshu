@@ -57,7 +57,11 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--port", type=int, default=18991)
-    ap.add_argument("--draft", default=None, help="YUNSHU_DRAFT value (default: the engine's own choice)")
+    ap.add_argument(
+        "--draft",
+        default=None,
+        help="YUNSHU_DRAFT value (default: the engine's own choice)",
+    )
     a = ap.parse_args()
     out = Path(a.out)
     log_path = out.with_suffix(".server.log")
@@ -72,7 +76,17 @@ def main() -> None:
         env["YUNSHU_DRAFT"] = a.draft
     log = open(log_path, "w")  # noqa: SIM115
     proc = subprocess.Popen(
-        [sys.executable, "-m", "yunshu_cli", "serve", "--model", a.model, "--port", str(a.port), "--no-console"],
+        [
+            sys.executable,
+            "-m",
+            "yunshu_cli",
+            "serve",
+            "--model",
+            a.model,
+            "--port",
+            str(a.port),
+            "--no-console",
+        ],
         env=env,
         stdout=log,
         stderr=subprocess.STDOUT,
@@ -86,7 +100,9 @@ def main() -> None:
                 break
             except Exception:  # noqa: BLE001
                 if proc.poll() is not None:
-                    raise RuntimeError(f"server exited rc={proc.returncode}: {log_path.read_text()[-400:]}") from None
+                    raise RuntimeError(
+                        f"server exited rc={proc.returncode}: {log_path.read_text()[-400:]}"
+                    ) from None
                 time.sleep(1)
         else:
             raise RuntimeError("server not ready")
@@ -94,14 +110,24 @@ def main() -> None:
         res: dict = {"default": [], "presence0": []}
         for i in range(a.reps):
             res["default"].append(round(stream(url, a.model, f"d{i}", {}), 2))
-            res["presence0"].append(round(stream(url, a.model, f"p{i}", {"presence_penalty": 0.0}), 2))
+            res["presence0"].append(
+                round(stream(url, a.model, f"p{i}", {"presence_penalty": 0.0}), 2)
+            )
             print("PAIR", i, res["default"][-1], res["presence0"][-1], flush=True)
         for k in ("default", "presence0"):
             res[k + "_median"] = statistics.median(res[k])
-        res["default_over_presence0"] = round(res["default_median"] / res["presence0_median"], 4)
+        res["default_over_presence0"] = round(
+            res["default_median"] / res["presence0_median"], 4
+        )
         res["draft"] = a.draft
         res["model"] = a.model
-        res["not_pipelined"] = sorted({ln.split("not pipelined", 1)[1].strip() for ln in log_path.read_text().splitlines() if "not pipelined" in ln})
+        res["not_pipelined"] = sorted(
+            {
+                ln.split("not pipelined", 1)[1].strip()
+                for ln in log_path.read_text().splitlines()
+                if "not pipelined" in ln
+            }
+        )
         out.write_text(json.dumps(res, indent=1))
         print(json.dumps(res), flush=True)
     finally:

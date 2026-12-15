@@ -28,9 +28,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
-CLIS = Path(
-    os.environ.get("AGENTIC_CLIS", str(host.TEST_ENVS / "agentic-clis"))
-)
+CLIS = Path(os.environ.get("AGENTIC_CLIS", str(host.TEST_ENVS / "agentic-clis")))
 BUILD = Path(os.environ.get("AGENTIC_BUILD", str(host.BUILD_ROOT / "agentic")))
 BIN = CLIS / "node_modules" / ".bin"
 PYENV = CLIS / "pyenv"

@@ -195,7 +195,9 @@ ADD = {
 ADD["splash-1.7.1"] = [
     {
         **ADD["splash-1.5.0"][0],
-        "pattern_or_path": ADD["splash-1.5.0"][0]["pattern_or_path"].replace("Done · input", "Done · (?:request \\d+ · )?input", 1),
+        "pattern_or_path": ADD["splash-1.5.0"][0]["pattern_or_path"].replace(
+            "Done · input", "Done · (?:request \\d+ · )?input", 1
+        ),
         "real_example": "Done · request 1 · input 15 · cached 0 · output 10 · TTFT 0.0s · 119.8 tok/s · 4.5 tok/cycle",
     }
 ]

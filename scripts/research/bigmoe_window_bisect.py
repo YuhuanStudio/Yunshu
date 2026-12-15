@@ -46,7 +46,11 @@ def arrays_of(out):
     if isinstance(out, mx.array):
         return out
     if isinstance(out, (tuple, list)) and out and isinstance(out[0], mx.array):
-        return out[-1] if len(out) > 1 and out[0].dtype in (mx.int32, mx.uint32) else out[0]
+        return (
+            out[-1]
+            if len(out) > 1 and out[0].dtype in (mx.int32, mx.uint32)
+            else out[0]
+        )
     return None
 
 
@@ -58,8 +62,14 @@ def install_hooks(model):
     layers = lm.model.layers
     ids = {}
     for i, b in enumerate(layers):
-        for name, mod in (("block", b), ("attn", b.attn), ("moe", b.ffn), ("gate", b.ffn.gate),
-                          ("switch", b.ffn.switch_mlp), ("shared", b.ffn.shared_experts)):
+        for name, mod in (
+            ("block", b),
+            ("attn", b.attn),
+            ("moe", b.ffn),
+            ("gate", b.ffn.gate),
+            ("switch", b.ffn.switch_mlp),
+            ("shared", b.ffn.shared_experts),
+        ):
             ids[id(mod)] = (name, i)
     saved = []
 
@@ -78,8 +88,16 @@ def install_hooks(model):
         saved.append((cls, cls.__dict__.get("__call__")))
         cls.__call__ = call
 
-    for cls in (L.DeepseekV4Block, L.LocalAttention, L.CompressedAttention, L.SparseCompressedAttention,
-                L.DeepseekV4MoE, L.MoEGate, SwitchGLU, L.DeepseekV4MLP):
+    for cls in (
+        L.DeepseekV4Block,
+        L.LocalAttention,
+        L.CompressedAttention,
+        L.SparseCompressedAttention,
+        L.DeepseekV4MoE,
+        L.MoEGate,
+        SwitchGLU,
+        L.DeepseekV4MLP,
+    ):
         wrap(cls)
     return saved
 
@@ -139,14 +157,23 @@ def main():
     install_hooks(model)
     n_new = k * a.windows
     seq, ref, ref_logits = run_ref(lm, vc, ids, n_new)
-    print("reference done", n_new, "tokens; ops per token", dict(collections.Counter(n for n, _, _ in ref[0])), flush=True)
+    print(
+        "reference done",
+        n_new,
+        "tokens; ops per token",
+        dict(collections.Counter(n for n, _, _ in ref[0])),
+        flush=True,
+    )
     import mlx_vlm.models.fast_ops as fo
     import mlx_vlm.models.quantized_verifier as qv
 
     def run_arm(name, window, tokenwise):
         saved = []
         if tokenwise:
-            for mod, attr in ((fo, "exact_affine_switch_gate_up"), (qv, "exact_quantized_switch_linear")):
+            for mod, attr in (
+                (fo, "exact_affine_switch_gate_up"),
+                (qv, "exact_quantized_switch_linear"),
+            ):
                 saved.append((mod, attr, getattr(mod, attr)))
                 setattr(mod, attr, lambda *x, **y: None)
         try:
@@ -205,12 +232,28 @@ def main():
                         st[1] += 1
                         if not eq:
                             if x.dtype != mx.int32 and x.dtype != mx.uint32:
-                                st[2] = max(st[2], float(mx.max(mx.abs(x.astype(mx.float32) - r.astype(mx.float32)))))
+                                st[2] = max(
+                                    st[2],
+                                    float(
+                                        mx.max(
+                                            mx.abs(
+                                                x.astype(mx.float32)
+                                                - r.astype(mx.float32)
+                                            )
+                                        )
+                                    ),
+                                )
                             if first_w is None:
                                 first_w = (w, j, nm, ly)
                 first.append(first_w)
-            res = dict(ops={n: dict(equal=v[0], total=v[1], max_abs=v[2]) for n, v in stat.items()},
-                       first_diff_per_window=first, logits_equal=f"{logit_eq}/{k * a.windows}")
+            res = dict(
+                ops={
+                    n: dict(equal=v[0], total=v[1], max_abs=v[2])
+                    for n, v in stat.items()
+                },
+                first_diff_per_window=first,
+                logits_equal=f"{logit_eq}/{k * a.windows}",
+            )
             print(name, json.dumps(res), flush=True)
             return res
         finally:

@@ -24,7 +24,9 @@ def make_image(path: Path) -> None:
     cv2.imwrite(str(path), img)
 
 
-async def run(model: str, out: Path, no_image: bool = False, expect_error: str | None = None) -> dict:
+async def run(
+    model: str, out: Path, no_image: bool = False, expect_error: str | None = None
+) -> dict:
     from yunshu_engine import engagement
     from yunshu_engine.engine import Engine
 
@@ -39,20 +41,27 @@ async def run(model: str, out: Path, no_image: bool = False, expect_error: str |
             return {"load_error": str(e)[:300], "counters": {}}
         raise
     if expect_error:
-        raise SystemExit(f"expected a load error containing {expect_error!r}, the engine loaded")
+        raise SystemExit(
+            f"expected a load error containing {expect_error!r}, the engine loaded"
+        )
     msgs = [
         {
             "role": "user",
             "content": [
                 {"type": "image_url", "image_url": {"url": f"file://{img}"}},
-                {"type": "text", "text": "What colour is the square? Answer with one word."},
+                {
+                    "type": "text",
+                    "text": "What colour is the square? Answer with one word.",
+                },
             ],
         }
     ]
     a = (
         {"text": "red (no image)"}
         if no_image
-        else await eng.generate(messages=msgs, max_tokens=16, temperature=0.0, enable_thinking=False)
+        else await eng.generate(
+            messages=msgs, max_tokens=16, temperature=0.0, enable_thinking=False
+        )
     )
     b = await eng.generate(
         messages=[{"role": "user", "content": "Say hello in one word."}],
@@ -72,7 +81,9 @@ async def run(model: str, out: Path, no_image: bool = False, expect_error: str |
 def main() -> int:
     args = sys.argv[1:]
     no_image = "--no-image" in args
-    expect = args[args.index("--expect-error") + 1] if "--expect-error" in args else None
+    expect = (
+        args[args.index("--expect-error") + 1] if "--expect-error" in args else None
+    )
     res = asyncio.run(run(args[0], Path(args[1]), no_image, expect))
     print("VLM_RESULT " + json.dumps(res, sort_keys=True), flush=True)
     if "load_error" in res:

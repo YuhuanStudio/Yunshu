@@ -87,9 +87,7 @@ def setup(model_dir: str, lane_linear: bool = True):
 
         ll.convert(lm)
         arming.set_stock_rows(ll.PIECE)
-    install_invariant(
-        lm, providers=qwen35_omlx.invariant_providers()
-    )
+    install_invariant(lm, providers=qwen35_omlx.invariant_providers())
     GDNWindowRecurrence.install()
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 

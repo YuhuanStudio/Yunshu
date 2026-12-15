@@ -26,18 +26,14 @@ PORT_RANGE = range(
     int(os.environ.get("AGENTIC_PORT_LO", "18990")),
     int(os.environ.get("AGENTIC_PORT_HI", "18999")) + 1,
 )
-YUNSHU_MAIN = Path(
-    os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT)
-)
+YUNSHU_MAIN = Path(os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT))
 YUNSHU_BIN = YUNSHU_MAIN / ".venv" / "bin" / "yunshu"
 TF_BIN = os.environ.get(
     "AGENTIC_TF_BIN", str(host.TEST_ENVS / "tensorfold/bin/tensorfold")
 )
 TF_DRAFTER = str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2")
 SERVER_HOME = Path(
-    os.environ.get(
-        "AGENTIC_SERVER_HOME", str(host.BUILD_ROOT / "agentic/server-home")
-    )
+    os.environ.get("AGENTIC_SERVER_HOME", str(host.BUILD_ROOT / "agentic/server-home"))
 )
 
 

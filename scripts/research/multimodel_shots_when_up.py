@@ -38,7 +38,12 @@ def main() -> int:
     ap.add_argument("--wait-hours", type=float, default=8.0)
     ap.add_argument("--want-models", type=int, default=6)
     ap.add_argument("--warm-s", type=float, default=240.0)
-    ap.add_argument("--load-wait-s", type=float, default=900.0, help="how long every model may take to load")
+    ap.add_argument(
+        "--load-wait-s",
+        type=float,
+        default=900.0,
+        help="how long every model may take to load",
+    )
     a = ap.parse_args()
     tree, out = Path(a.tree), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -66,7 +71,9 @@ def main() -> int:
     print("engine up", flush=True)
     t0 = time.time()
     loaded = 0
-    while time.time() - t0 < a.load_wait_s:  # every model loaded by the load driver, then some traffic
+    while (
+        time.time() - t0 < a.load_wait_s
+    ):  # every model loaded by the load driver, then some traffic
         try:
             st = get(f"{a.engine}/v1/yunshu/status")
             loaded = sum(1 for m in st["models"] if m.get("loaded"))
@@ -76,8 +83,13 @@ def main() -> int:
             pass
         progress(f"{loaded}/{a.want_models} models loaded, {time.time() - t0:.0f}s")
         time.sleep(min(10.0, max(0.05, a.load_wait_s / 20)))
-    if loaded < a.want_models:  # fail closed: screenshots of a half-loaded engine are not evidence
-        print(f"FAIL only {loaded}/{a.want_models} models loaded after {time.time() - t0:.0f}s", flush=True)
+    if (
+        loaded < a.want_models
+    ):  # fail closed: screenshots of a half-loaded engine are not evidence
+        print(
+            f"FAIL only {loaded}/{a.want_models} models loaded after {time.time() - t0:.0f}s",
+            flush=True,
+        )
         return 1
     home = Path(a.out).parent / ("console-home-" + a.tag)
     home.mkdir(parents=True, exist_ok=True)
@@ -90,7 +102,16 @@ def main() -> int:
         "PLAYWRIGHT_BROWSERS_PATH": os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""),
     }
     console = subprocess.Popen(
-        [PY, "-m", "yunshu_cli", "console", "--engine", a.engine, "--port", str(a.console_port)],
+        [
+            PY,
+            "-m",
+            "yunshu_cli",
+            "console",
+            "--engine",
+            a.engine,
+            "--port",
+            str(a.console_port),
+        ],
         cwd=tree,
         env=env,
         stdout=open(out / f"console-{a.tag}.log", "wb"),
@@ -112,7 +133,16 @@ def main() -> int:
         time.sleep(90)  # the console's own history fills while the load runs
         # Stream the capture script's lines (one per page) so the queue sees progress; kill it at 25 minutes.
         shots = subprocess.Popen(
-            ["node", "scripts/multimodel-shots.mjs", "--base", base, "--out", str(out), "--tag", a.tag],
+            [
+                "node",
+                "scripts/multimodel-shots.mjs",
+                "--base",
+                base,
+                "--out",
+                str(out),
+                "--tag",
+                a.tag,
+            ],
             cwd=tree / "frontend",
             env=env,
             stdout=subprocess.PIPE,
@@ -131,7 +161,9 @@ def main() -> int:
         killer.cancel()
         (out / f"shots-{a.tag}.log").write_text("".join(lines))
         shot_pages = sum(1 for ln in lines if "empty/unknown lines" in ln)
-        if rc == 0 and shot_pages < 15:  # every route + overview-settled + two mobile views is 18 lines
+        if (
+            rc == 0 and shot_pages < 15
+        ):  # every route + overview-settled + two mobile views is 18 lines
             print(f"FAIL only {shot_pages} page captures reported", flush=True)
             return 1
         print("complete: true" if rc == 0 else f"FAIL shots rc={rc}", flush=True)

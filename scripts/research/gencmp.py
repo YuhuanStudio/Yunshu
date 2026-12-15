@@ -251,7 +251,9 @@ def launch(
             **base,
             "PYTHONPATH": os.environ.get("GENCMP_YUNSHU_SRC", str(ROOT / "python")),
         }
-        if os.environ.get("GENCMP_DYLD"):  # the Metal interposer (gpu_window logs busy / idle / dispatches per round)
+        if os.environ.get(
+            "GENCMP_DYLD"
+        ):  # the Metal interposer (gpu_window logs busy / idle / dispatches per round)
             env["DYLD_INSERT_LIBRARIES"] = os.environ["GENCMP_DYLD"]
         return (
             [
@@ -617,8 +619,13 @@ def run(args) -> int:
                         ),
                         flush=True,
                     )
-            if "gpuwin" in args.cells.split(",") and "GPU window (" not in out.with_suffix(".server.log").read_text():
-                raise RuntimeError("no 'GPU window' line in the server log (the interposer did not load)")
+            if (
+                "gpuwin" in args.cells.split(",")
+                and "GPU window (" not in out.with_suffix(".server.log").read_text()
+            ):
+                raise RuntimeError(
+                    "no 'GPU window' line in the server log (the interposer did not load)"
+                )
             fh.write(json.dumps({"record": "done"}) + "\n")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL: {exc!r}", flush=True)

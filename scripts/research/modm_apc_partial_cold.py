@@ -65,7 +65,10 @@ async def run(a) -> int:
             reply = ""
             out = []
             async for item in engine.generate_stream(
-                messages=[{"role": "user", "content": first}], max_tokens=128, temperature=0, enable_thinking=False
+                messages=[{"role": "user", "content": first}],
+                max_tokens=128,
+                temperature=0,
+                enable_thinking=False,
             ):
                 out.append(item.new_text or "")
             reply = "".join(out)
@@ -82,20 +85,30 @@ async def run(a) -> int:
                 ):
                     pass
     for i in range(a.prior):
-        await gen(f"[session q prior {i}] Explain in three sentences why topic number {i} matters.", 128)
+        await gen(
+            f"[session q prior {i}] Explain in three sentences why topic number {i} matters.",
+            128,
+        )
     if a.pre_facts:  # the stored entry is a shorter prompt: the hit ends at its (non-grid) length, so the tail prefill starts off the chunk grid
         qb = f"[session q split] {facts(a.facts)}\nQuestion: which ledger volume is on shelf 40?"
         res = []
         for n in a.pre_facts:
             await clear()
-            await gen(f"[session q split] {facts(n)}\nQuestion: which ledger volume is on shelf 12?", 8)
+            await gen(
+                f"[session q split] {facts(n)}\nQuestion: which ledger volume is on shelf 12?",
+                8,
+            )
             part = await gen(qb, 24)
             await clear()
             cold = await gen(qb, 24)
             res.append((n, part == cold))
             print(f"pre_facts={n}: {'equal' if part == cold else 'DIFFER'}", flush=True)
         bad = [n for n, ok in res if not ok]
-        print(("PASS" if not bad else "FAIL") + f" partial == cold at pre_facts {a.pre_facts}", flush=True)
+        print(
+            ("PASS" if not bad else "FAIL")
+            + f" partial == cold at pre_facts {a.pre_facts}",
+            flush=True,
+        )
         return 1 if bad else 0
     prefix = f"[session q split] {facts(a.facts)}\n"
     qa = prefix + "Question: which ledger volume is on shelf 12?"
@@ -107,7 +120,11 @@ async def run(a) -> int:
     await clear()
     cold = await gen(qb, 24)
     same = part == cold
-    print(("PASS" if same else "FAIL") + f" partial == cold (prior={a.prior}, facts={a.facts})", flush=True)
+    print(
+        ("PASS" if same else "FAIL")
+        + f" partial == cold (prior={a.prior}, facts={a.facts})",
+        flush=True,
+    )
     if not same:
         print("partial:", part[:12], flush=True)
         print("cold:   ", cold[:12], flush=True)
@@ -120,7 +137,9 @@ def main() -> int:
     ap.add_argument("--prior", type=int, default=10)
     ap.add_argument("--facts", type=int, default=240)
     ap.add_argument("--identity", action="store_true")
-    ap.add_argument("--pre-facts", type=lambda t: [int(x) for x in t.split(",")], default=[])
+    ap.add_argument(
+        "--pre-facts", type=lambda t: [int(x) for x in t.split(",")], default=[]
+    )
     return asyncio.run(run(ap.parse_args()))
 
 

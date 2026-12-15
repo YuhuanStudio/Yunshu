@@ -63,7 +63,9 @@ def vm() -> dict:
         m = re.search(name + r":\s+(\d+)", out)
         return int(m.group(1)) * page / 2**30 if m else None
 
-    swap = subprocess.run(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True).stdout
+    swap = subprocess.run(
+        ["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True
+    ).stdout
     used = re.search(r"used = ([\d.]+)M", swap)
     return dict(
         file_backed_gib=g("File-backed pages"),
@@ -76,7 +78,9 @@ def vm() -> dict:
 def sampler(pid: int, stop: threading.Event):
     while not stop.is_set():
         s = vm()
-        rss = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        rss = subprocess.run(
+            ["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True
+        ).stdout.strip()
         s["rss_gib"] = int(rss) / 2**20 if rss else None
         s["t"] = time.time()
         SAMPLES.append(s)
@@ -85,7 +89,9 @@ def sampler(pid: int, stop: threading.Event):
 
 def policy():
     """expert_policy loaded by path: it is numpy-only, the package import would pull in the whole engine."""
-    spec = importlib.util.spec_from_file_location("expert_policy", f"{REPO}/python/yunshu_engine/expert_policy.py")
+    spec = importlib.util.spec_from_file_location(
+        "expert_policy", f"{REPO}/python/yunshu_engine/expert_policy.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -95,7 +101,9 @@ def install_profile(model, work, profile_npz):
     """Put a held-out routing profile where the engine of this arm (HOME=work/home) looks for its learned one."""
     ep = policy()
     with np.load(profile_npz) as z:
-        counts = {int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("c/")}
+        counts = {
+            int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("c/")
+        }
     return str(ep.save_learned_profile(model, counts, work + "/home/.yunshu"))
 
 
@@ -120,21 +128,51 @@ def estream_delta(a, b):
     d["time_s"] = {k: round(b["time_s"][k] - a["time_s"][k], 4) for k in b["time_s"]}
     dc = d["time_s"].get("dec_calls", 0)
     if dc:  # per decode layer call, milliseconds
-        d["per_decode_call_ms"] = {k: round(1000 * d["time_s"][k] / dc, 3) for k in ("dec_sync", "dec_post", "dec_gap")}
+        d["per_decode_call_ms"] = {
+            k: round(1000 * d["time_s"][k] / dc, 3)
+            for k in ("dec_sync", "dec_post", "dec_gap")
+        }
     return d
 
 
 def start_server(model, work, env_extra):
     os.makedirs(work + "/home", exist_ok=True)
-    port = next(p for p in range(18990, 18999) if socket.socket().connect_ex(("127.0.0.1", p)) != 0)
-    env = dict(os.environ, PYTHONPATH=f"{REPO}/python", YUNSHU_MODEL=model, YUNSHU_AUTH_DISABLED="true",
-               HOME=work + "/home", HF_HUB_OFFLINE="1", PYTHONUNBUFFERED="1", YUNSHU_CONSOLE="0")
+    port = next(
+        p
+        for p in range(18990, 18999)
+        if socket.socket().connect_ex(("127.0.0.1", p)) != 0
+    )
+    env = dict(
+        os.environ,
+        PYTHONPATH=f"{REPO}/python",
+        YUNSHU_MODEL=model,
+        YUNSHU_AUTH_DISABLED="true",
+        HOME=work + "/home",
+        HF_HUB_OFFLINE="1",
+        PYTHONUNBUFFERED="1",
+        YUNSHU_CONSOLE="0",
+    )
     env.update(env_extra)
     logp = work + "/server.log"
     log = open(logp, "w")
-    proc = subprocess.Popen([PY, "-m", "uvicorn", "--app-dir", f"{REPO}/python", "yunshu_gateway.main:app",
-                             "--host", "127.0.0.1", "--port", str(port)], cwd=REPO, env=env, stdout=log,
-                            stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(
+        [
+            PY,
+            "-m",
+            "uvicorn",
+            "--app-dir",
+            f"{REPO}/python",
+            "yunshu_gateway.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ],
+        cwd=REPO,
+        env=env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
     base = f"http://127.0.0.1:{port}"
     t0 = time.time()
     while True:
@@ -144,7 +182,11 @@ def start_server(model, work, env_extra):
             proc.terminate()
             raise RuntimeError("server load timeout")
         try:
-            if httpx.get(base + "/health", timeout=5).json().get("status") in ("ok", "healthy", "ready"):
+            if httpx.get(base + "/health", timeout=5).json().get("status") in (
+                "ok",
+                "healthy",
+                "ready",
+            ):
                 break
         except Exception:
             pass
@@ -153,8 +195,14 @@ def start_server(model, work, env_extra):
 
 
 def chat(base, model, prompt, tokens, spec):
-    body = {"model": os.path.basename(model), "temperature": 0, "max_tokens": tokens, "stream": True,
-            "stream_options": {"include_usage": True}, "messages": [{"role": "user", "content": prompt}]}
+    body = {
+        "model": os.path.basename(model),
+        "temperature": 0,
+        "max_tokens": tokens,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+        "messages": [{"role": "user", "content": prompt}],
+    }
     if spec:
         body["spec_decode"] = True
     t0 = time.perf_counter()
@@ -162,7 +210,9 @@ def chat(base, model, prompt, tokens, spec):
     n = 0
     h = hashlib.sha256()
     usage = None
-    with httpx.stream("POST", base + "/v1/chat/completions", json=body, timeout=1800) as r:
+    with httpx.stream(
+        "POST", base + "/v1/chat/completions", json=body, timeout=1800
+    ) as r:
         r.raise_for_status()
         for line in r.iter_lines():
             if not line.startswith("data: ") or line.endswith("[DONE]"):
@@ -173,15 +223,31 @@ def chat(base, model, prompt, tokens, spec):
             for c in ev.get("choices", []):
                 d = c.get("delta", {})
                 if d.get("content") or d.get("reasoning_content") or d.get("reasoning"):
-                    h.update((d.get("content") or d.get("reasoning_content") or d.get("reasoning")).encode())
+                    h.update(
+                        (
+                            d.get("content")
+                            or d.get("reasoning_content")
+                            or d.get("reasoning")
+                        ).encode()
+                    )
                     now = time.perf_counter()
                     first = first or now
                     last = now
                     n += 1
     ct = (usage or {}).get("completion_tokens", n)
-    dec = (ct - 1) / (last - first) if first and last and last > first and ct > 1 else None
-    return dict(prompt_tokens=(usage or {}).get("prompt_tokens"), completion_tokens=ct,
-                text_sha=h.hexdigest()[:16], ttft_s=None if first is None else first - t0, decode_tok_s=dec, wall_s=time.perf_counter() - t0)
+    dec = (
+        (ct - 1) / (last - first)
+        if first and last and last > first and ct > 1
+        else None
+    )
+    return dict(
+        prompt_tokens=(usage or {}).get("prompt_tokens"),
+        completion_tokens=ct,
+        text_sha=h.hexdigest()[:16],
+        ttft_s=None if first is None else first - t0,
+        decode_tok_s=dec,
+        wall_s=time.perf_counter() - t0,
+    )
 
 
 def chat_with_stats(base, model, prompt, tokens, spec):
@@ -194,14 +260,26 @@ def chat_with_stats(base, model, prompt, tokens, spec):
 def row_stats(logp, offset):
     txt = open(logp).read()[offset:]
     lines = [x for x in txt.splitlines() if "row:" in x and "windows" in x]
-    m = re.search(r"(\d+) windows, (\d+) drafted, (\d+) accepted, (\d+) tokens", lines[-1]) if lines else None
+    m = (
+        re.search(
+            r"(\d+) windows, (\d+) drafted, (\d+) accepted, (\d+) tokens", lines[-1]
+        )
+        if lines
+        else None
+    )
     d = re.search(r"depths ([\d: -]+) pos ([\d. -]+)\)", lines[-1]) if lines else None
-    row = dict(zip(("windows", "drafted", "accepted", "tokens"), map(int, m.groups()))) if m else None
+    row = (
+        dict(zip(("windows", "drafted", "accepted", "tokens"), map(int, m.groups())))
+        if m
+        else None
+    )
     if row is not None and d:
-        row["depths"] = {int(k): int(v) for k, v in (x.split(":") for x in d.group(1).split() if ":" in x)}
+        row["depths"] = {
+            int(k): int(v)
+            for k, v in (x.split(":") for x in d.group(1).split() if ":" in x)
+        }
         row["pos_accept"] = [float(x) for x in d.group(2).split() if x != "-"]
-    return (row,
-            lines[-1][-300:] if lines else None)
+    return (row, lines[-1][-300:] if lines else None)
 
 
 def release_experiment(model):
@@ -216,7 +294,9 @@ def release_experiment(model):
     for fd, mm, size in maps:
         mm.madvise(mmap.MADV_DONTNEED)
     out["after_madvise_dontneed"] = vm()
-    out["note"] = "madvise(MADV_DONTNEED) over read-only shard mappings; msync(MS_INVALIDATE) not measured (python mmap hides the address)"
+    out["note"] = (
+        "madvise(MADV_DONTNEED) over read-only shard mappings; msync(MS_INVALIDATE) not measured (python mmap hides the address)"
+    )
     for fd, mm, size in maps:
         mm.close()
         os.close(fd)
@@ -245,7 +325,9 @@ def arm_extra_env(arm):
         env["YUNSHU_MTP_BLOCK_SIZE"] = m.group(2)
     if m and m.group(4):
         digits = m.group(4)
-        env["YUNSHU_ESTREAM_PRUNE_COVERAGE"] = f"{int(digits) / 10 ** len(digits):.{len(digits)}f}"
+        env["YUNSHU_ESTREAM_PRUNE_COVERAGE"] = (
+            f"{int(digits) / 10 ** len(digits):.{len(digits)}f}"
+        )
         mode = {"a": "alias", "s": "skip"}.get(m.group(3))
         if mode:
             env["YUNSHU_ESTREAM_PRUNE_MODE"] = mode
@@ -260,19 +342,31 @@ def main():
     ap.add_argument("--sessions", type=int, default=4)
     ap.add_argument("--tokens", type=int, default=200)
     ap.add_argument("--rungs", type=int, nargs="+", default=[1024, 8192, 16384, 32768])
-    ap.add_argument("--profile", help="routing profile npz installed as the learned profile of the seeded arms")
+    ap.add_argument(
+        "--profile",
+        help="routing profile npz installed as the learned profile of the seeded arms",
+    )
     a = ap.parse_args()
     heartbeat()
-    wired = subprocess.run(["sysctl", "-n", "iogpu.wired_limit_mb"], capture_output=True, text=True).stdout.strip()
+    wired = subprocess.run(
+        ["sysctl", "-n", "iogpu.wired_limit_mb"], capture_output=True, text=True
+    ).stdout.strip()
     res = dict(model=a.model, arms={}, iogpu_wired_limit_mb=wired)
     base_dir = os.path.dirname(os.path.abspath(a.out))
     errors = 0
     for arm in a.arms:
-        env = ({"YUNSHU_ESTREAM_RESIDENT": "0", "YUNSHU_GENERIC_HEAD": "off"} if arm == "resident"
-               else {"YUNSHU_ESTREAM_RESIDENT": "0.65", "YUNSHU_GENERIC_HEAD": "request"} if arm.startswith("streamed65")
-               else {"YUNSHU_ESTREAM_RESIDENT": f"{share_arm(arm):.2f}", "YUNSHU_GENERIC_HEAD": "request",
-                     } if share_arm(arm)
-               else {"YUNSHU_GENERIC_HEAD": "request"})
+        env = (
+            {"YUNSHU_ESTREAM_RESIDENT": "0", "YUNSHU_GENERIC_HEAD": "off"}
+            if arm == "resident"
+            else {"YUNSHU_ESTREAM_RESIDENT": "0.65", "YUNSHU_GENERIC_HEAD": "request"}
+            if arm.startswith("streamed65")
+            else {
+                "YUNSHU_ESTREAM_RESIDENT": f"{share_arm(arm):.2f}",
+                "YUNSHU_GENERIC_HEAD": "request",
+            }
+            if share_arm(arm)
+            else {"YUNSHU_GENERIC_HEAD": "request"}
+        )
         env["YUNSHU_DEBUG_ROUTES"] = "true"
         env.update(arm_extra_env(arm))
         work = f"{base_dir}/{os.path.basename(a.out)}.{arm}"
@@ -294,12 +388,25 @@ def main():
             continue
         r["load_s"] = load_s
         r["after_load"] = vm()
-        m = re.search(r"expert streaming: (\d+) layers.*\((\d+) of (\d+) slots loaded at attach, (\d+) layers filled completely\)",
-                      open(logp).read())
-        r["attach"] = dict(zip(("layers", "seeded_slots", "slots", "warm_layers"), map(int, m.groups()))) if m else None
+        m = re.search(
+            r"expert streaming: (\d+) layers.*\((\d+) of (\d+) slots loaded at attach, (\d+) layers filled completely\)",
+            open(logp).read(),
+        )
+        r["attach"] = (
+            dict(
+                zip(
+                    ("layers", "seeded_slots", "slots", "warm_layers"),
+                    map(int, m.groups()),
+                )
+            )
+            if m
+            else None
+        )
         seeded = arm == "streamed65_seeded" or bool(share_arm(arm))
         if seeded and (not r["attach"] or r["attach"]["seeded_slots"] == 0):
-            r["error"] = f"{arm}: the profile was not engaged at load ({r['attach']})"  # fails closed: no evidence, no result
+            r["error"] = (
+                f"{arm}: the profile was not engaged at load ({r['attach']})"  # fails closed: no evidence, no result
+            )
             errors += 1
         if r.get("error"):
             proc.terminate()
@@ -308,7 +415,9 @@ def main():
             continue
         try:
             st = httpx.get(base + "/v1/yunshu/status", timeout=10).json()
-            r["status_memory"] = {k: st.get(k) for k in ("memory", "metal", "device") if k in st}
+            r["status_memory"] = {
+                k: st.get(k) for k in ("memory", "metal", "device") if k in st
+            }
         except Exception as e:
             r["status_error"] = str(e)
         stop = threading.Event()
@@ -318,7 +427,10 @@ def main():
             chat(base, a.model, "Say hi.", 8, False)
             if arm == "resident":
                 for rung in a.rungs:
-                    prompt = corpus_windows(int(rung * 3.6)) + "\n\nContinue the work: write the next step."
+                    prompt = (
+                        corpus_windows(int(rung * 3.6))
+                        + "\n\nContinue the work: write the next step."
+                    )
                     off = len(open(logp).read())
                     try:
                         x = chat(base, a.model, prompt, a.tokens, False)
@@ -331,7 +443,10 @@ def main():
             else:
                 # cold prefill TTFT and reply identity (the layer-major prefill verdict of 11-25 is recorded in the bigmoe handoff)
                 for rung in (8192, 32768):
-                    prompt = corpus_windows(int(rung * 3.6)) + "\n\nContinue the work: write the next step."
+                    prompt = (
+                        corpus_windows(int(rung * 3.6))
+                        + "\n\nContinue the work: write the next step."
+                    )
                     try:
                         x = chat(base, a.model, prompt, 32, False)
                     except Exception as e:
@@ -343,11 +458,16 @@ def main():
                 if arm.startswith("streamed65") or share_arm(arm):
                     # decode ladder: plain then spec on the same prompt (identical replies are the check)
                     for rung in (1024, 8192, 32768):
-                        prompt = corpus_windows(int(rung * 3.6)) + "\n\nContinue the work: write the next step."
+                        prompt = (
+                            corpus_windows(int(rung * 3.6))
+                            + "\n\nContinue the work: write the next step."
+                        )
                         for mode in ("plain", "spec"):
                             off = len(open(logp).read())
                             try:
-                                x = chat_with_stats(base, a.model, prompt, a.tokens, mode == "spec")
+                                x = chat_with_stats(
+                                    base, a.model, prompt, a.tokens, mode == "spec"
+                                )
                                 x["row"], x["row_line"] = row_stats(logp, off)
                             except Exception as e:
                                 x = dict(error=str(e))
@@ -359,11 +479,17 @@ def main():
                 step = max(len(text) // max(a.sessions, 1), 1)
                 for i in range(a.sessions):
                     frag = text[i * step : i * step + 14000]
-                    prompt = "Here is a fragment of a working session:\n\n" + frag + "\n\nContinue the work: write the next step."
+                    prompt = (
+                        "Here is a fragment of a working session:\n\n"
+                        + frag
+                        + "\n\nContinue the work: write the next step."
+                    )
                     for mode in ("plain", "spec", "plain", "spec"):
                         off = len(open(logp).read())
                         try:
-                            x = chat_with_stats(base, a.model, prompt, a.tokens, mode == "spec")
+                            x = chat_with_stats(
+                                base, a.model, prompt, a.tokens, mode == "spec"
+                            )
                             x["row"], x["row_line"] = row_stats(logp, off)
                         except Exception as e:
                             x = dict(error=str(e))
@@ -375,8 +501,15 @@ def main():
             stop.set()
             th.join(10)
             r["samples"] = SAMPLES[:]
-            r["peak"] = {k: max((s[k] for s in SAMPLES if s.get(k) is not None), default=None)
-                         for k in ("swap_used_gib", "compressor_gib", "file_backed_gib", "rss_gib")}
+            r["peak"] = {
+                k: max((s[k] for s in SAMPLES if s.get(k) is not None), default=None)
+                for k in (
+                    "swap_used_gib",
+                    "compressor_gib",
+                    "file_backed_gib",
+                    "rss_gib",
+                )
+            }
         if arm == "streamed":
             r["release"] = release_experiment(a.model)
         proc.terminate()
@@ -385,8 +518,15 @@ def main():
         except Exception:
             proc.kill()
         log = open(logp).read()
-        r["estream_log"] = [x[-400:] for x in log.splitlines() if "expert streaming" in x or "streaming plan" in x.lower()
-                            or "plan_resident" in x or "resident" in x and "GiB" in x][:20]
+        r["estream_log"] = [
+            x[-400:]
+            for x in log.splitlines()
+            if "expert streaming" in x
+            or "streaming plan" in x.lower()
+            or "plan_resident" in x
+            or "resident" in x
+            and "GiB" in x
+        ][:20]
         json.dump(res, open(a.out, "w"), indent=1)
     json.dump(res, open(a.out, "w"), indent=1)
     print("complete" if not errors else f"FAILED with {errors} errors", flush=True)

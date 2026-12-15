@@ -171,6 +171,7 @@ def _job(n_ids=1000, max_tokens=100):
         mem_est=0,
         mem_held_at=0.0,
         terminal=False,
+        shared_tokens=0,
     )
 
 

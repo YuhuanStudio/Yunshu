@@ -110,15 +110,23 @@ def replay_layer(steps, e, slots, policy, seed=None, pin=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("trace")
-    ap.add_argument("--fractions", type=float, nargs="+", default=[0.25, 0.5, 0.75, 0.9])
+    ap.add_argument(
+        "--fractions", type=float, nargs="+", default=[0.25, 0.5, 0.75, 0.9]
+    )
     ap.add_argument("--out")
     a = ap.parse_args()
     meta, dec, pre = load(a.trace)
     layers = meta["layers"]
     kind = {s: m["kind"] for s, m in meta["sessions"].items()}
     sids = sorted(dec)
-    res = dict(model=meta["model"], sessions=len(sids), kinds=dict(collections.Counter(kind[s] for s in sids)),
-               policies={}, pruning={}, prefill={})
+    res = dict(
+        model=meta["model"],
+        sessions=len(sids),
+        kinds=dict(collections.Counter(kind[s] for s in sids)),
+        policies={},
+        pruning={},
+        prefill={},
+    )
     pols = ("lru", "static", "static+lru", "slru", "seed+lru", "oracle")
     for f in a.fractions:
         tot = {p: [0, 0] for p in pols}
@@ -134,14 +142,18 @@ def main():
                 prof = np.argsort(-counts(others, dec, ly, e), kind="stable")
                 own = np.argsort(-counts([s], dec, ly, e), kind="stable")
                 for p in pols:
-                    h, n = replay_layer(steps, e, slots, p, pin=own if p == "oracle" else prof)
+                    h, n = replay_layer(
+                        steps, e, slots, p, pin=own if p == "oracle" else prof
+                    )
                     tot[p][0] += h
                     tot[p][1] += n
                     bykind[p][kind[s]][0] += h
                     bykind[p][kind[s]][1] += n
         res["policies"][str(f)] = {
-            p: dict(hit=tot[p][0] / max(tot[p][1], 1),
-                    by_kind={k: v[0] / max(v[1], 1) for k, v in bykind[p].items()})
+            p: dict(
+                hit=tot[p][0] / max(tot[p][1], 1),
+                by_kind={k: v[0] / max(v[1], 1) for k, v in bykind[p].items()},
+            )
             for p in pols
         }
     for q in (0.75, 0.875):
@@ -154,13 +166,19 @@ def main():
                 if steps is None:
                     continue
                 e = meta["num_experts"][str(ly)]
-                keep = set(np.argsort(-counts(others, dec, ly, e), kind="stable")[: int(q * e)].tolist())
+                keep = set(
+                    np.argsort(-counts(others, dec, ly, e), kind="stable")[
+                        : int(q * e)
+                    ].tolist()
+                )
                 m = np.isin(steps, list(keep))
                 hit += int(m.sum())
                 n += m.size
                 bk[kind[s]][0] += int(m.sum())
                 bk[kind[s]][1] += m.size
-        res["pruning"][str(q)] = dict(pick_coverage=hit / n, by_kind={k: v[0] / v[1] for k, v in bk.items()})
+        res["pruning"][str(q)] = dict(
+            pick_coverage=hit / n, by_kind={k: v[0] / v[1] for k, v in bk.items()}
+        )
     ud = []
     for s in sids:
         for ly in layers:
@@ -171,7 +189,10 @@ def main():
             for i in range(0, len(a_), 512):
                 ud.append(len(np.unique(a_[i : i + 512])) / e)
     if ud:
-        res["prefill"] = dict(distinct_share_per_512_chunk_mean=float(np.mean(ud)), p10=float(np.percentile(ud, 10)))
+        res["prefill"] = dict(
+            distinct_share_per_512_chunk_mean=float(np.mean(ud)),
+            p10=float(np.percentile(ud, 10)),
+        )
     print(json.dumps(res, indent=1))
     if a.out:
         json.dump(res, open(a.out, "w"), indent=1)

@@ -144,8 +144,11 @@ async def main(args) -> int:
 
     tok = prompt_len.load_tokenizer(args.model)
     text = prompt_len.build_text(
-        tok, code_doc(args.seed, args.depth * 2), args.depth,
-        suffix="\nName one function.", system=SYSTEM,
+        tok,
+        code_doc(args.seed, args.depth * 2),
+        args.depth,
+        suffix="\nName one function.",
+        system=SYSTEM,
     )
     messages1 = [
         {"role": "system", "content": SYSTEM},
@@ -180,20 +183,38 @@ async def main(args) -> int:
 
         targets = {
             "Qwen4ExpModel.__call__": getattr(ql.Qwen4ExpModel, "__call__", None),
-            "Qwen4ExpDecoderLayer.__call__": getattr(ql.Qwen4ExpDecoderLayer, "__call__", None),
-            "Qwen4ExpAttention.__call__": getattr(ql.Qwen4ExpAttention, "__call__", None),
-            "Qwen4ExpGatedDeltaNet.__call__": getattr(ql.Qwen4ExpGatedDeltaNet, "__call__", None),
-            "Qwen4ExpSparseMoeBlock.__call__": getattr(ql.Qwen4ExpSparseMoeBlock, "__call__", None),
-            "Qwen4ExpGatedResidual.__call__": getattr(ql.Qwen4ExpGatedResidual, "__call__", None),
+            "Qwen4ExpDecoderLayer.__call__": getattr(
+                ql.Qwen4ExpDecoderLayer, "__call__", None
+            ),
+            "Qwen4ExpAttention.__call__": getattr(
+                ql.Qwen4ExpAttention, "__call__", None
+            ),
+            "Qwen4ExpGatedDeltaNet.__call__": getattr(
+                ql.Qwen4ExpGatedDeltaNet, "__call__", None
+            ),
+            "Qwen4ExpSparseMoeBlock.__call__": getattr(
+                ql.Qwen4ExpSparseMoeBlock, "__call__", None
+            ),
+            "Qwen4ExpGatedResidual.__call__": getattr(
+                ql.Qwen4ExpGatedResidual, "__call__", None
+            ),
             "Qwen4ExpRMSNorm.__call__": getattr(ql.Qwen4ExpRMSNorm, "__call__", None),
-            "Qwen4ExpRMSNormGated.__call__": getattr(ql.Qwen4ExpRMSNormGated, "__call__", None),
+            "Qwen4ExpRMSNormGated.__call__": getattr(
+                ql.Qwen4ExpRMSNormGated, "__call__", None
+            ),
             "Qwen4ExpPLELayer.__call__": getattr(ql.Qwen4ExpPLELayer, "__call__", None),
-            "Qwen4ExpQSAIndexer.select_from_projected": getattr(ql.Qwen4ExpQSAIndexer, "select_from_projected", None),
+            "Qwen4ExpQSAIndexer.select_from_projected": getattr(
+                ql.Qwen4ExpQSAIndexer, "select_from_projected", None
+            ),
             "qsa_zen_select.zen_select": getattr(qsa_zen_select, "zen_select", None),
             "qsa_sparse_prefill.attend": getattr(qsa_sparse_prefill, "attend", None),
-            "fwd._gated_delta": getattr(ql._QWEN4_BATCH_INVARIANT_FORWARD, "_gated_delta", None),
+            "fwd._gated_delta": getattr(
+                ql._QWEN4_BATCH_INVARIANT_FORWARD, "_gated_delta", None
+            ),
             "fn.qsa_rows": getattr(fn, "qsa_rows", None),
-            "GDNWindowRecurrence.__call__": getattr(gdn_window_chk, "GDNWindowRecurrence", None),
+            "GDNWindowRecurrence.__call__": getattr(
+                gdn_window_chk, "GDNWindowRecurrence", None
+            ),
             "qwen4_gdn.gated_delta": getattr(qwen4_gdn_chk, "gated_delta", None),
             "q35_lang.gated_delta_update": getattr(q35_chk, "gated_delta_update", None),
         }
@@ -203,11 +224,22 @@ async def main(args) -> int:
         for size in args.span_sizes:
             _, added = build_delta(tok, hist, size, args.seed + size)
             deltas[str(size)] = added
-        Path(args.out).write_text(json.dumps(
-            {"dry_run": True, "depth_target": args.depth, "depth_served": depth_served,
-             "deltas": deltas, "missing_targets": missing,
-             "engine": yunshu_engine.__file__}, indent=1))
-        log(f"dry-run: missing targets {missing or 'none'}; deltas {deltas}; wrote {args.out}")
+        Path(args.out).write_text(
+            json.dumps(
+                {
+                    "dry_run": True,
+                    "depth_target": args.depth,
+                    "depth_served": depth_served,
+                    "deltas": deltas,
+                    "missing_targets": missing,
+                    "engine": yunshu_engine.__file__,
+                },
+                indent=1,
+            )
+        )
+        log(
+            f"dry-run: missing targets {missing or 'none'}; deltas {deltas}; wrote {args.out}"
+        )
         return 1 if missing else 0
 
     # ---- brackets (the decode harness's sync pattern: backlog flush lands outside the window) ----
@@ -229,6 +261,7 @@ async def main(args) -> int:
             mx.synchronize()
             cats.add(name, time.perf_counter() - t)
             return r
+
         return inner
 
     patches: list[tuple] = []
@@ -275,8 +308,12 @@ async def main(args) -> int:
     # _gated_delta) and QSA through qsa_rows — the v2 run (jobs 1212-0115xx) captured neither
     # (gdn=0): bracket them too, or GDN stays a residual.
     fwd = ql._QWEN4_BATCH_INVARIANT_FORWARD
-    if hasattr(fwd, "_gated_delta_rows"):  # oMLX fused GDN installs it; absent here -> the
-        patch(fwd, "_gated_delta_rows", "gdn_rows")  # single-span _gated_delta loop is the path
+    if hasattr(
+        fwd, "_gated_delta_rows"
+    ):  # oMLX fused GDN installs it; absent here -> the
+        patch(
+            fwd, "_gated_delta_rows", "gdn_rows"
+        )  # single-span _gated_delta loop is the path
     patch(fwd, "_gated_delta", "gdn_single")
     patch(fn, "qsa_rows", "qsa_rows")
     # v3 still measured gdn=0 while norm_gated fired 60x (30 GDN layers x 2): the prefill GDN
@@ -301,7 +338,10 @@ async def main(args) -> int:
         t0 = time.perf_counter()
         pieces: list[str] = []
         async for piece in engine.generate_stream(
-            messages=messages, max_tokens=1, temperature=0, enable_thinking=False,
+            messages=messages,
+            max_tokens=1,
+            temperature=0,
+            enable_thinking=False,
         ):
             t = piece[0] if isinstance(piece, tuple) else str(piece)
             if t:
@@ -327,7 +367,9 @@ async def main(args) -> int:
     }
 
     # ---- turn 1: cold depth prefill, checkpoint stored ----
-    reply1, cold_wall, _, _, cold_spans, cold_ple = await run_turn(messages1, bracketed=False)
+    reply1, cold_wall, _, _, cold_spans, cold_ple = await run_turn(
+        messages1, bracketed=False
+    )
     results["turn1_cold_wall_s"] = round(cold_wall, 3)
     log(f"turn1 cold done in {cold_wall:.1f}s")
     hist = messages1 + [{"role": "assistant", "content": reply1 or "ok"}]
@@ -335,7 +377,10 @@ async def main(args) -> int:
     results["spans"] = {}
     for size in args.span_sizes:
         entry: dict = {}
-        for tag, do_bracket, seed_off in (("bracketed", True, 0), ("unbracketed", False, 1)):
+        for tag, do_bracket, seed_off in (
+            ("bracketed", True, 0),
+            ("unbracketed", False, 1),
+        ):
             content, added = build_delta(
                 tok, hist, size, args.seed + size * 10 + seed_off
             )
@@ -361,11 +406,15 @@ async def main(args) -> int:
         if all(k in nums for k in ("qsa_total", "indexer_total", "qsa_attn")):
             upt["qsa_proj"] = round(
                 (nums["qsa_total"] - nums["indexer_total"] - nums["qsa_attn"])
-                * 1e3 / b["added_tokens"], 2)
+                * 1e3
+                / b["added_tokens"],
+                2,
+            )
         if all(k in nums for k in ("model_forward", "layer")):
             # model_forward minus the layer brackets = the per-span glue outside the layers
             upt["layer_vs_model"] = round(
-                (nums["model_forward"] - nums["layer"]) * 1e3 / b["added_tokens"], 2)
+                (nums["model_forward"] - nums["layer"]) * 1e3 / b["added_tokens"], 2
+            )
         u = entry["unbracketed"]
         if u["fn_spans"]:
             wait_ms = sum(s["wait_ms"] for s in u["fn_spans"])
@@ -375,9 +424,15 @@ async def main(args) -> int:
             upt["span_submit"] = round(submit_ms * 1e3 / span_len, 2)
         if u["fn_ple"]:
             upt["ple_wait"] = round(
-                sum(p["ple_wait_ms"] for p in u["fn_ple"]) * 1e3
-                / (u["fn_spans"] and sum(s["len"] for s in u["fn_spans"])
-                   or b["added_tokens"]), 2)
+                sum(p["ple_wait_ms"] for p in u["fn_ple"])
+                * 1e3
+                / (
+                    u["fn_spans"]
+                    and sum(s["len"] for s in u["fn_spans"])
+                    or b["added_tokens"]
+                ),
+                2,
+            )
         entry["us_per_token"] = upt
         results["spans"][str(size)] = entry
 

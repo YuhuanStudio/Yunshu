@@ -1963,6 +1963,33 @@ class BatchRunner(SliceHost):
             "round_driver": self.driver_busy_meter.snapshot(),
         }
 
+    def _bill_shared_prefix(self, job: _Job, gate: Any) -> None:
+        """Take the prefix a restore will share out of the request's estimate: the rows it reads from the stored checkpoint
+        are not copied (its K/V and the checkpoint it stores), so it holds only its tail, its indexer copy and its decode rows."""
+        apc = getattr(self, "apc_manager", None)
+        probe = getattr(apc, "probe_shared_prefix", None)
+        if probe is None or not getattr(job, "use_apc", True):
+            return
+        try:
+            tokens, kv = probe(job.ids)
+        except Exception as exc:
+            logger.debug("shared-prefix probe failed", exc_info=True)
+            fallbacks.record("shared_prefix_probe_failed", repr(exc))
+            return
+        if not tokens:
+            return
+        frac = kv / max(1, tokens * gate.kv_per_token)
+        saved = kv + int(frac * tokens * gate.flush_per_token)
+        job.mem_est = max(0, job.mem_est - saved)
+        job.shared_tokens = tokens
+        engagement.count("memory_admission_shared_prefix")
+        logger.info(
+            "Memory admission: %d of %d prompt tokens restore as a shared prefix (%.2f GiB not billed)",
+            tokens,
+            len(job.ids),
+            saved / (1 << 30),
+        )
+
     def _committed_bytes(self, running: list) -> int:
         """Memory the running requests will still grow into: their reservation minus what
         their KV already occupies (the live host reading counts the occupied part)."""
@@ -1971,7 +1998,9 @@ class BatchRunner(SliceHost):
         for j in running:
             if j.mem_est:
                 done = (
-                    j.stats.cached_tokens + j.stats.prefill_done + j.stats.generated
+                    max(0, j.stats.cached_tokens - j.shared_tokens)
+                    + j.stats.prefill_done
+                    + j.stats.generated
                 ) * gate.kv_per_token
                 total += max(0, j.mem_est - done)
         return total
@@ -1996,6 +2025,7 @@ class BatchRunner(SliceHost):
             running = [j for j in active if not j.terminal]
             if job.mem_est == 0:
                 job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
+                self._bill_shared_prefix(job, gate)
                 if len(job.ids) >= 8192:
                     logger.info(
                         "Memory admission: %d-token prompt (+%d max) estimated %.2f GiB, free under the working set %s",
@@ -2144,6 +2174,58 @@ class BatchRunner(SliceHost):
                 freed / (1 << 30),
                 want / (1 << 30),
             )
+
+    #: longest a job waits for its SSD checkpoint to be read into memory before it is admitted anyway
+    PREFETCH_HOLD_S = 60.0
+
+    def _disk_prefetch_wait(self, job: _Job, running: list[_Job]) -> bool:
+        """Hold ``job`` while its prefix-cache hit on the SSD tier is read into memory by the prefetch thread, but only when
+        other rows are decoding: the restore's file read would otherwise run on this (the MLX) thread and freeze every one
+        of them (production 12-14: 2.3-2.5 s per long checkpoint). With nothing running there is nobody to stall, so the
+        job is admitted at once. Never holds past ``PREFETCH_HOLD_S``; any failure admits."""
+        from .settings import get as _get
+
+        manager = self.apc_manager
+        driver = self.driver
+        if (
+            manager is None
+            or driver is None
+            or not running
+            or POLICY.is_auxiliary(job.priority)
+            or not _get("YUNSHU_APC_DISK_PREFETCH")
+            or (job.cache_plan is not None and job.cache_plan.get("writes") == [])
+        ):
+            return False
+        first = job.__dict__.setdefault("_prefetch_since", time.perf_counter())
+        if time.perf_counter() - first > self.PREFETCH_HOLD_S:
+            return False
+        try:
+            extra = int(self._driver_extra_hash(job))
+            # job.ngram is a bool (the driver's row.ngram exists only when it is set): ``is not None`` always named the
+            # ":ngram" namespace, so no salt matched the checkpoint and the hold never engaged (S32d, 12-15)
+            salts = [
+                driver.apc_salt(extra, d, n)
+                for n in ((False, True) if job.ngram else (False,))
+                for d in (True, False)
+            ]
+            ready = manager.prefetch_ready(job.ids, salts)
+            if "_prefetch_logged" not in job.__dict__:
+                job.__dict__["_prefetch_logged"] = True
+                logger.info(
+                    "APC prefetch check: %d prompt tokens, %d row(s) running, ready=%s",
+                    len(job.ids),
+                    len(running),
+                    ready,
+                )
+            return not ready
+        except Exception as exc:
+            logger.warning(
+                "APC prefetch check failed (%s); admitting",
+                type(exc).__name__,
+                exc_info=True,
+            )
+            fallbacks.record("apc_prefetch_check_failed", repr(exc))
+            return False
 
     def _prefix_wait(self, job: _Job) -> bool:
         """Wait only for existing, exact hybrid checkpoint positions.
@@ -2315,7 +2397,9 @@ class BatchRunner(SliceHost):
                     pending.remove(job)
                     continue
                 try:
-                    if self._prefix_wait(job):
+                    if self._disk_prefetch_wait(job, [*active, *admitted]) or (
+                        self._prefix_wait(job)
+                    ):
                         waiting.append(job)
                         pending.remove(job)
                         continue
@@ -2556,6 +2640,7 @@ class _Job:
     first_delivery: threading.Event | None = None
     first_delivery_waited: bool = False
     mem_est: int = 0  # bytes the memory gate reserved for this request (KV + workspace)
+    shared_tokens: int = 0  # prompt tokens whose K/V the restore shares with a stored checkpoint (not in mem_est)
     mem_held_at: float = 0.0
     generated: list = field(
         default_factory=list

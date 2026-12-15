@@ -33,21 +33,42 @@ def main() -> int:
     def call(n: int):
         lens = [n - i for i in range(B)]
         t0 = time.perf_counter()
-        out = ra._attend(q, keys, values, mx.array(lens, dtype=mx.int32), 0.0625, max_length=n, row_lengths=lens)
+        out = ra._attend(
+            q,
+            keys,
+            values,
+            mx.array(lens, dtype=mx.int32),
+            0.0625,
+            max_length=n,
+            row_lengths=lens,
+        )
         mx.eval(out)
         return 1e3 * (time.perf_counter() - t0), out
 
     call(300)  # global warm-up (library load, allocator)
     call(300)
     rows = []
-    for n in list(range(500, 530, 4)) + list(range(1018, 1050, 4)) + list(range(1530, 1560, 4)):
+    for n in (
+        list(range(500, 530, 4))
+        + list(range(1018, 1050, 4))
+        + list(range(1530, 1560, 4))
+    ):
         first, o1 = call(n)
         second, o2 = call(n)
         third, _ = call(n)
-        rows.append({"max_length": n, "nc": -(-n // 512), "first_ms": first, "repeat_ms": min(second, third)})
+        rows.append(
+            {
+                "max_length": n,
+                "nc": -(-n // 512),
+                "first_ms": first,
+                "repeat_ms": min(second, third),
+            }
+        )
         print(json.dumps(rows[-1]), flush=True)
     new = [r for r in rows if r["first_ms"] > 3 * r["repeat_ms"] + 2]
-    print(f"calls whose first call cost > 3x repeat + 2 ms: {[(r['max_length'], round(r['first_ms'] - r['repeat_ms'], 1)) for r in new]}")
+    print(
+        f"calls whose first call cost > 3x repeat + 2 ms: {[(r['max_length'], round(r['first_ms'] - r['repeat_ms'], 1)) for r in new]}"
+    )
     if a.out:
         with open(a.out, "w") as f:
             json.dump(rows, f, indent=1)

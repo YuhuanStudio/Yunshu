@@ -21,7 +21,11 @@ def main() -> int:
     engine.load()
     lm = engine._model.language_model
     plan = plan_build.build_plan(lm, plan_build.text_config(lm))
-    print("PLAN", plan.summary() if hasattr(plan, "summary") else plan.kinds("attention"), flush=True)
+    print(
+        "PLAN",
+        plan.summary() if hasattr(plan, "summary") else plan.kinds("attention"),
+        flush=True,
+    )
     for block in ("attention", "mlp", "kv"):
         print("KINDS", block, sorted(plan.kinds(block)), flush=True)
     print("DENSE", dense.why_not(lm), flush=True)

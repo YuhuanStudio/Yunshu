@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT_ROOT = (host.BUILD_ROOT / "console-review")
+OUT_ROOT = host.BUILD_ROOT / "console-review"
 VIEWPORTS = ("desktop", "ipad-portrait", "ipad-landscape", "iphone")
 MODEL = str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
 _FORBIDDEN = ("prompt", "preview", "content", "message", "text", "input", "output")

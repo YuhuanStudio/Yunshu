@@ -20,15 +20,31 @@ import jsonschema
 SCHEMA = {
     "type": "object",
     "properties": {
-        "title": {"type": "string", "minLength": 1, "maxLength": 120},  # free text is bounded: seed 2 ran a title to the token limit on the 27B (both arms alike)
+        "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+        },  # free text is bounded: seed 2 ran a title to the token limit on the 27B (both arms alike)
         "count": {"type": "integer", "minimum": 0, "maximum": 99},
-        "tags": {"type": "array", "items": {"type": "string", "maxLength": 40}, "maxItems": 4},
+        "tags": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 40},
+            "maxItems": 4,
+        },
         "kind": {"enum": ["a", "b", "c"]},
         "nested": {
             "type": "object",
             # a bare number has an unbounded fraction: seed 2 looped 98.7654321098... to the token limit on the 27B
             # (llguidance accepts any digit count and the OpenAI spec does not bound precision), so the proof bounds it
-            "properties": {"ok": {"type": "boolean"}, "score": {"type": "number", "minimum": 0, "maximum": 1000, "multipleOf": 0.01}},
+            "properties": {
+                "ok": {"type": "boolean"},
+                "score": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "multipleOf": 0.01,
+                },
+            },
             "required": ["ok"],
             "additionalProperties": False,
         },
@@ -165,7 +181,12 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--n", type=int, default=40)
     p.add_argument("--tool-n", type=int, default=20)
-    p.add_argument("--only-schema", type=int, nargs="*", help="run only these schema indices (capture mode: no greedy/tool phases, no identity check)")
+    p.add_argument(
+        "--only-schema",
+        type=int,
+        nargs="*",
+        help="run only these schema indices (capture mode: no greedy/tool phases, no identity check)",
+    )
     p.add_argument(
         "--expect-draft",
         action="store_true",
@@ -210,7 +231,17 @@ def main():
                         failures.append(
                             f"{arm} schema {i}: {choice['finish_reason']} {str(exc)[:100]}"
                         )
-                        write(dict(phase="failed_case", arm=arm, kind="schema", index=i, finish_reason=choice["finish_reason"], usage=reply.get("usage"), raw=choice["message"].get("content")))
+                        write(
+                            dict(
+                                phase="failed_case",
+                                arm=arm,
+                                kind="schema",
+                                index=i,
+                                finish_reason=choice["finish_reason"],
+                                usage=reply.get("usage"),
+                                raw=choice["message"].get("content"),
+                            )
+                        )
                     digests[arm][f"seeded{i}"] = hashlib.sha256(
                         choice["message"]["content"].encode()
                     ).hexdigest()
@@ -228,7 +259,16 @@ def main():
                     why = check_tool_call(reply)
                     if why:
                         badt += 1
-                        write(dict(phase="failed_case", arm=arm, kind="tool", index=i, finish_reason=reply["choices"][0]["finish_reason"], message=reply["choices"][0]["message"]))
+                        write(
+                            dict(
+                                phase="failed_case",
+                                arm=arm,
+                                kind="tool",
+                                index=i,
+                                finish_reason=reply["choices"][0]["finish_reason"],
+                                message=reply["choices"][0]["message"],
+                            )
+                        )
                         failures.append(f"{arm} tool {i}: {why}")
                 write(dict(phase="tools", arm=arm, n=a.tool_n, invalid=badt))
                 log = server.log.read_bytes().decode(errors="replace")
@@ -253,7 +293,13 @@ def main():
             finally:
                 server.kill()
                 shutil.rmtree(server.home, ignore_errors=True)
-        diff = [] if a.only_schema is not None else [k for k in digests["off"] if digests["off"][k] != digests["on"].get(k)]
+        diff = (
+            []
+            if a.only_schema is not None
+            else [
+                k for k in digests["off"] if digests["off"][k] != digests["on"].get(k)
+            ]
+        )
         write(dict(phase="identity", compared=len(digests["off"]), differing=diff))
         if diff:
             failures.append(f"jump-forward on != off: {diff[:5]}")

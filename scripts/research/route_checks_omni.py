@@ -341,7 +341,9 @@ def _voice_turn(
                 return True
             if t == "response.done":
                 seen.add("response")
-            if "input_audio_transcription" in t:  # completed or failed: arrives beside the reply
+            if (
+                "input_audio_transcription" in t
+            ):  # completed or failed: arrives beside the reply
                 seen.add("transcript")
             return "response" in seen and (not transcribe or "transcript" in seen)
 
@@ -376,7 +378,9 @@ def _realtime_voice(c: Ctx, require_transcript_word: bool, transcribe: bool = Fa
         errs = [e for e in evs if e["type"] == "error"]
         expect(not errs, f"{path}: error events {json.dumps(errs[:1])[:300]}")
         expect("input_audio_buffer.committed" in types, f"{path}: no committed {types}")
-        expect("response.done" in types, f"{path}: {types[-6:]}")  # a transcript may follow it
+        expect(
+            "response.done" in types, f"{path}: {types[-6:]}"
+        )  # a transcript may follow it
         done_ev = next(e for e in evs if e["type"] == "response.done")
         nb = _audio_bytes(evs)
         expect(

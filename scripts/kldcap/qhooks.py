@@ -159,7 +159,7 @@ class Recorder:
         got = {
             k: v["count"]
             for k, v in engagement.snapshot().items()
-            if k.startswith("qwen4_hc_prefill")
+            if k.startswith(("qwen4_hc_prefill", "apc_shared_restore"))
         }
         with self.lock:
             if got and self.engage.get("yunshu_counters") != got:
@@ -251,6 +251,8 @@ SCORED_PREFILL = {
     "chunk": "chunk",
     "long": "long_prefill",
     "apc": "apc_prefill",
+    "apclong": "apc_long_prefill",
+    "apcssd": "apc_ssd_prefill",
     "ref": "ref",
 }
 SCORED_DECODE = {
@@ -259,6 +261,9 @@ SCORED_DECODE = {
     "long": "long_decode",
     "spec": "spec",
     "apc": "apc_decode",
+    "apclong": "apc_long_decode",
+    "apcssd": "apc_ssd_decode",
+    "apcshare": "apc_shared_decode",
 }
 
 

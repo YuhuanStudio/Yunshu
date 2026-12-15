@@ -55,9 +55,15 @@ def main() -> int:
         hit = [*last, 5]  # extends the newest entry by one token
         row = {
             "entries": n,
-            "probe_miss_ms": timed(lambda m=manager, p=miss: m.probe_exact_length(p, 7, len(p) - 1, 0), 9),
-            "probe_hit_ms": timed(lambda m=manager, p=hit: m.probe_exact_length(p, 7, len(p) - 1, 0), 9),
-            "lookup_miss_ms": timed(lambda m=manager, p=miss: m.lookup_exact_cache(p, extra_hash=7), 5),
+            "probe_miss_ms": timed(
+                lambda m=manager, p=miss: m.probe_exact_length(p, 7, len(p) - 1, 0), 9
+            ),
+            "probe_hit_ms": timed(
+                lambda m=manager, p=hit: m.probe_exact_length(p, 7, len(p) - 1, 0), 9
+            ),
+            "lookup_miss_ms": timed(
+                lambda m=manager, p=miss: m.lookup_exact_cache(p, extra_hash=7), 5
+            ),
         }
         rows[n] = row
         print(json.dumps(row), flush=True)

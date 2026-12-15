@@ -24,6 +24,15 @@ into a new prefix buffer once it fills (one full copy per ``seg_tail`` tokens). 
 ``SegmentedKV`` pairs that the strided sparse kernel reads through both pointers; every other reader (``keys`` /
 ``values``, ``state``, ``update_and_fetch``, ``trim``) sees the logical contiguous rows: reading ``keys`` merges first.
 ``kv_buffers`` lists the arrays to evaluate without merging.
+
+Shared prefix (SPEC-32). A prefix restored from the APC is not copied: ``adopt_shared`` makes the row's ``_k`` / ``_v`` views
+of the stored checkpoint's buffers (exactly ``offset`` rows, no pad), so N concurrent rows over one checkpoint hold its K / V
+once. Such a cache is ``_seg_shared``: its prefix buffer is never written (a base append finds no spare capacity and grows into
+a fresh buffer, which clears the flag; ``trim`` below the tail merges first). Every append, a decode step or a suffix-prefill
+chunk of any width, goes to the tail, which grows by doubling instead of merging (a merge copies the whole prefix). An APC
+entry may itself be split (``capture_split``): a prefix view plus a copied tail, ``_seg_frozen`` so that no reader mutates it.
+``split_view`` hands the four arrays and the tail length to the readers that can use them; every other ``keys`` / ``values``
+reader sees the logical contiguous rows, and a live row merges (a frozen entry concatenates without rebinding).
 """
 
 from __future__ import annotations
@@ -42,6 +51,7 @@ index_step = 8192
 seg_min = 4096  # offsets below this keep the one-buffer cache (dense attention is still possible there)
 seg_tail = 1024
 seg_rows_max = 8
+seg_tail_max = 16384  # a shared-prefix row's tail merges into a private prefix buffer past this many rows
 EXPECTED_SIGNATURE = ("self", "keys", "position_ids")
 _PATCHES = PatchSet()
 
@@ -165,8 +175,21 @@ class SegmentedKV:
         return mx.concatenate([self.prefix, self.tail], axis=2)
 
 
+COUNTS = {"merges": 0, "shared_restores": 0, "tail_grows": 0, "split_captures": 0}
+
+
+def _dense_rows(self, which: str):
+    """The logical rows of K (``which`` ``"k"``) or V as one array, without rebinding the cache (a frozen entry)."""
+    t = self._seg_t
+    prefix = self.offset - t
+    main, tail = (self._k, self._tk) if which == "k" else (self._v, self._tv)
+    return mx.concatenate([main[..., :prefix, :], tail[..., :t, :]], axis=2)
+
+
 def _kv_get(self):
     if self._seg_t:
+        if self._seg_frozen:
+            return _dense_rows(self, "k")
         _seg_merge(self)
     return self._k
 
@@ -174,10 +197,13 @@ def _kv_get(self):
 def _kv_set(self, value):
     self._k = value
     self._seg_t = 0
+    self._seg_shared = False
 
 
 def _vv_get(self):
     if self._seg_t:
+        if self._seg_frozen:
+            return _dense_rows(self, "v")
         _seg_merge(self)
     return self._v
 
@@ -185,39 +211,67 @@ def _vv_get(self):
 def _vv_set(self, value):
     self._v = value
     self._seg_t = 0
+    self._seg_shared = False
 
 
 def _seg_merge(self) -> None:
-    """Fold the tail into a new prefix buffer: the logical rows become one contiguous buffer."""
+    """Fold the tail into a new prefix buffer: the logical rows become one contiguous buffer (the prefix is no longer shared)."""
     t = self._seg_t
     prefix = self.offset - t
+    COUNTS["merges"] += 1
     self._k = mx.concatenate([self._k[..., :prefix, :], self._tk[..., :t, :]], axis=2)
     self._v = mx.concatenate([self._v[..., :prefix, :], self._tv[..., :t, :]], axis=2)
     self._seg_t = 0
+    self._seg_shared = False
+
+
+def _grow_tail(self, needed: int) -> None:
+    """Tail capacity of at least ``needed`` rows: a new buffer holding the tail's rows (doubling), not the prefix."""
+    cap = int(self._tk.shape[2])
+    if needed <= cap:
+        return
+    new_cap = max(needed, 2 * cap)
+    k, t = self._k, self._seg_t
+    tk = mx.zeros((*k.shape[:2], new_cap, k.shape[3]), dtype=k.dtype)
+    tv = mx.zeros((*k.shape[:2], new_cap, self._v.shape[3]), dtype=self._v.dtype)
+    if t:
+        tk[..., :t, :] = self._tk[..., :t, :]
+        tv[..., :t, :] = self._tv[..., :t, :]
+    self._tk, self._tv = tk, tv
+    COUNTS["tail_grows"] += 1
 
 
 def update_segments(self, keys, values):
-    """Append a decode-sized update to the tail; ``(SegmentedKV, SegmentedKV)``, or None when the cache must be used whole."""
+    """Append an update to the tail; ``(SegmentedKV, SegmentedKV)``, or None when the cache must be used whole.
+
+    A decode-sized update (at most ``seg_rows_max`` rows) of an unshared cache fills the ``seg_tail`` tail and merges when it
+    is full. A cache over a shared prefix takes updates of any width and grows the tail instead of merging."""
     k = self._k
     n = int(keys.shape[2])
+    shared = self._seg_shared
     if (
         k is None
         or self._v is None
         or isinstance(self.offset, mx.array)
-        or n > seg_rows_max
+        or (n > seg_rows_max and not shared)
         or int(self.offset) < seg_min
         or k.shape[0] != 1
         or getattr(self, "left_padding", None) is not None
     ):
         return None
-    if self._seg_t + n > seg_tail and self._seg_t:
+    if shared and self._seg_t + n > seg_tail_max:
+        _seg_merge(self)  # a tail this long is its own buffer: the row stops sharing
+        shared = False
+    if not shared and self._seg_t + n > seg_tail and self._seg_t:
         _seg_merge(self)
     tail = self._tk
     if tail is None or tail.shape[:2] != k.shape[:2] or tail.dtype != k.dtype:
-        self._tk = mx.zeros((*k.shape[:2], seg_tail, k.shape[3]), dtype=k.dtype)
+        self._tk = mx.zeros((*k.shape[:2], max(seg_tail, n), k.shape[3]), dtype=k.dtype)
         self._tv = mx.zeros(
-            (*k.shape[:2], seg_tail, self._v.shape[3]), dtype=self._v.dtype
+            (*k.shape[:2], max(seg_tail, n), self._v.shape[3]), dtype=self._v.dtype
         )
+    if shared or n > int(self._tk.shape[2]) - self._seg_t:
+        _grow_tail(self, self._seg_t + n)
     t = self._seg_t
     self._tk[..., t : t + n, :] = keys
     self._tv[..., t : t + n, :] = values
@@ -228,6 +282,125 @@ def update_segments(self, keys, values):
         SegmentedKV(self._k[..., :prefix, :], self._tk[..., : self._seg_t, :]),
         SegmentedKV(self._v[..., :prefix, :], self._tv[..., : self._seg_t, :]),
     )
+
+
+def split_view(self):
+    """``(K prefix, V prefix, K tail, V tail, tail rows)`` of a cache in two segments (``tail rows`` may be 0), or None for a
+    cache that is one buffer. No copy, no merge."""
+    if self._k is None or self._v is None:
+        return None
+    if not (self._seg_shared or self._seg_t):
+        return None
+    t = self._seg_t
+    prefix = int(self.offset) - t
+    tk = None if self._tk is None else self._tk[..., :t, :]
+    tv = None if self._tv is None else self._tv[..., :t, :]
+    return self._k[..., :prefix, :], self._v[..., :prefix, :], tk, tv, t
+
+
+def kv_rows(self, start: int, end: int):
+    """Rows ``[start, end)`` of K and V (each ``[1, H, end - start, D]``), read from the segment that holds them: a window
+    inside the tail never touches (or merges with) the prefix."""
+    prefix = int(self.offset) - self._seg_t
+    if self._seg_t and start >= prefix:
+        a, b = start - prefix, end - prefix
+        return self._tk[..., a:b, :], self._tv[..., a:b, :]
+    if self._seg_t and end > prefix:
+        return self.keys[..., start:end, :], self.values[..., start:end, :]
+    return self._k[..., start:end, :], self._v[..., start:end, :]
+
+
+def _nbytes_get(self) -> int:
+    """Upstream's size (K, V and the indexer arrays), counting a tail's rows without merging them."""
+    if self._k is None:
+        size = 0
+    else:
+        size = int(self._k.nbytes) + int(self._v.nbytes)
+        if self._seg_t:
+            size += int(self._tk[..., : self._seg_t, :].nbytes) + int(
+                self._tv[..., : self._seg_t, :].nbytes
+            )
+    if self._index_keys is not None:
+        size += int(self.index_keys.nbytes) + int(self.index_position_ids.nbytes)
+    if self.index_block_keys is not None:
+        size += int(self.index_block_keys.nbytes)
+    return size
+
+
+def kv_nbytes(self) -> int:
+    """Bytes of the logical K / V rows (``offset`` rows of each), read from shapes, never merging."""
+    k = self._k
+    if k is None or self._v is None:
+        return 0
+    rows = max(1, int(k.shape[2]))
+    per_row = (int(k.nbytes) + int(self._v.nbytes)) / rows
+    return int(per_row * int(self.offset))
+
+
+def adopt_shared(self, keys, values, offset: int, *, tail_rows: int = 0) -> None:
+    """Make this empty cache read ``offset`` rows of ``keys`` / ``values`` (views of another cache's buffers) as its shared
+    prefix: no copy, no capacity pad. The tail is created on the first update (``tail_rows``: a size hint)."""
+    self._k = keys[..., :offset, :]
+    self._v = values[..., :offset, :]
+    self.offset = int(offset)
+    self._seg_t = 0
+    self._seg_shared = True
+    if tail_rows > 0:
+        k = self._k
+        self._tk = mx.zeros((*k.shape[:2], int(tail_rows), k.shape[3]), dtype=k.dtype)
+        self._tv = mx.zeros(
+            (*k.shape[:2], int(tail_rows), self._v.shape[3]), dtype=self._v.dtype
+        )
+    COUNTS["shared_restores"] += 1
+
+
+def restore_shared(source, tail_hint: int = 1024):
+    """A new row cache that reads ``source``'s K / V without copying them (``adopt_shared``) and owns copies of the
+    per-token indexer arrays (those are written in place on every token) in capacity buffers with room for ``tail_hint``
+    more tokens, so the suffix prefill does not grow them again. A split ``source``'s tail rows are copied into the new
+    cache's own tail. Returns the cache; the arrays to evaluate are ``out.kv_buffers()`` plus the indexer arrays."""
+    got = split_view(source)
+    offset = int(source.offset)
+    if got is None:
+        kp, vp, tk, tv, t = source._k, source._v, None, None, 0
+    else:
+        kp, vp, tk, tv, t = got
+    out = type(source)()
+    out.adopt_shared(kp, vp, offset - t, tail_rows=max(seg_tail, t + tail_hint))
+    if t:
+        out._tk[..., :t, :] = tk
+        out._tv[..., :t, :] = tv
+        out._seg_t = t
+        out.offset = offset
+    keys, positions = source.index_keys, source.index_position_ids
+    if keys is not None:
+        _ensure_capacity(out, keys, positions, offset + int(tail_hint))
+        out.update_indexer(keys, positions)
+    out.index_block_keys = source.index_block_keys  # replaced, never written in place
+    out.index_block_ratio = source.index_block_ratio
+    return out
+
+
+def capture_split(self, targets: list):
+    """A frozen copy-on-nothing snapshot of a cache in two segments: its prefix as a view and its tail rows copied (the live
+    cache keeps appending in place to its own tail). The K / V of the returned cache are never written; its indexer
+    arrays are the caller's. None when the cache is one buffer. The copied tail arrays are appended to ``targets``."""
+    got = split_view(self)
+    if got is None:
+        return None
+    kp, vp, tk, tv, t = got
+    out = type(self)()
+    out._k, out._v = kp, vp
+    if t:
+        out._tk = mx.contiguous(mx.array(tk))
+        out._tv = mx.contiguous(mx.array(tv))
+        targets += [out._tk, out._tv]
+    out._seg_t = t
+    out.offset = int(self.offset)
+    out._seg_frozen = True
+    out._seg_shared = True
+    COUNTS["split_captures"] += 1
+    return out
 
 
 def kv_buffers(self) -> list:
@@ -279,6 +452,7 @@ def update_and_fetch(self, keys, values):
             return got
     if self._seg_t:
         _seg_merge(self)
+    # a shared prefix has no spare capacity: the base append grows into a fresh buffer (never writes the shared one)
     return _BASE_UPDATE[0](self, keys, values)
 
 
@@ -294,6 +468,11 @@ def trim(self, n):
         else:
             _seg_merge(self)
     _language().KVCache.trim(self, n)
+    if self._seg_shared and self._k is not None:
+        # a trim below the tail lowered the offset into the shared prefix: re-view it at its exact length, so that no
+        # later base append finds spare capacity and writes into the owner's buffer
+        rows = int(self.offset) - self._seg_t
+        self._k, self._v = self._k[..., :rows, :], self._v[..., :rows, :]
     if self._index_keys is not None:
         self._index_offset = min(self._index_offset, self.offset)
         if not self._index_managed:
@@ -343,6 +522,15 @@ def install() -> None:
         ("_tk", None),
         ("_tv", None),
         ("_seg_t", 0),
+        ("_seg_shared", False),
+        ("_seg_frozen", False),
+        ("split_view", split_view),
+        ("kv_nbytes", kv_nbytes),
+        ("kv_rows", kv_rows),
+        ("nbytes", property(_nbytes_get)),
+        ("adopt_shared", adopt_shared),
+        ("capture_split", capture_split),
+        ("restore_shared", restore_shared),
         ("keys", property(_kv_get, _kv_set)),
         ("values", property(_vv_get, _vv_set)),
         ("update_segments", update_segments),

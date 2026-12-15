@@ -62,9 +62,7 @@ def main() -> None:
     lm = model.language_model
     omlx.apply()
     lane_linear.convert(lm)
-    install_invariant(
-        lm, providers=qwen35_omlx.invariant_providers()
-    )
+    install_invariant(lm, providers=qwen35_omlx.invariant_providers())
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
     ragged_kv.register_attention_patcher(

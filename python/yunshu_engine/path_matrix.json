@@ -2770,6 +2770,7 @@
     "python/yunshu_engine/spec_prefill.py": "unwired, decision 2026-11-24 (F21): kept, not deleted (CLAUDE.md KEPT clause); attention-sparse prefill is LOSSY, so it would be a stable user option with a lossless default and its own APC arithmetic namespace; needs a line owner, tracked as POST row F21-specprefill in modv2/HANDOFF."
   },
   "modules_other": {
+    "python/yunshu_engine/apc_prefetch.py": "SSD-tier prefix hit: a worker thread reads the checkpoint and chunk files into the OS page cache (skipped when timed probe reads show they are resident) while other rows decode; reads bytes and drops them, no arithmetic, no alternative kernel (YUNSHU_APC_DISK_PREFETCH)",
     "python/yunshu_engine/kernels/omlx_q4/hc_prefill_nax.py": "oMLX f7a8136f tensor-unit kernels of the Qwen4 hyper-connection prefill (norm_inject, down_silu, up_tail); used only by arch/qwen4/kernels/hc_prefill.py, which replaces upstream's elementwise chain on prompt spans (engagement counter qwen4_hc_prefill_fused); the decode hyper-connection kernels are a separate row",
     "python/yunshu_engine/arch/qwen4/kernels/hc_prefill.py": "Qwen4 prefill layer loop on the fused tensor-unit hyper-connection kernels with at most two layers in flight; same function as upstream's loop (quality gate PASS, engagement qwen4_hc_prefill_fused), falls back loudly (fallbacks qwen4_hc_prefill)",
     "python/yunshu_engine/kernels/prefill_window.py": "bounded in-flight prompt spans: every decoder layer swapped to a subclass that submits its outputs and waits for the previous layer (two layers in flight); scheduling only, no arithmetic; Qwen4 hc_prefill uses its Window",
@@ -2906,6 +2907,8 @@
     "YUNSHU_APC_DISK_DIR": "apc_prefix_cache",
     "YUNSHU_APC_DISK_GB": "apc_prefix_cache",
     "YUNSHU_APC_DISK_CHUNKS": "apc_prefix_cache",
+    "YUNSHU_APC_DISK_PREFETCH": "apc_prefix_cache",
+    "YUNSHU_SHARED_PREFIX": "apc_prefix_cache",
     "YUNSHU_APC_PERSIST": "apc_prefix_cache",
     "YUNSHU_APC_DISK_TIERS": "apc_prefix_cache",
     "YUNSHU_APC_DISK_ENCODING": "apc_prefix_cache",

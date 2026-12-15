@@ -90,13 +90,17 @@ def main() -> int:
             err = float(np.abs(got_np - ref).max())
             print(f"H={heads} T={rows}: max abs diff vs fp32 reference {err:.4g}")
             if not np.isfinite(got_np).all() or err > REF_TOL:
-                print(f"FAIL: H={heads} T={rows} is not within {REF_TOL} of the fp32 reference")
+                print(
+                    f"FAIL: H={heads} T={rows} is not within {REF_TOL} of the fp32 reference"
+                )
                 return 1
             if heads == 24:
                 pre = old.attend(qb, kb, vb, bi, ne, scale)
                 same = bool(mx.array_equal(got, pre).item())
                 diff = float(np.abs(got_np - np.array(pre.astype(mx.float32))).max())
-                print(f"H=24 T={rows}: vs pre-change kernel bit-equal={same} (max abs diff {diff:.4g})")
+                print(
+                    f"H=24 T={rows}: vs pre-change kernel bit-equal={same} (max abs diff {diff:.4g})"
+                )
                 if not same:
                     print(f"FAIL: H=24 T={rows} differs from the pre-change kernel")
                     return 1

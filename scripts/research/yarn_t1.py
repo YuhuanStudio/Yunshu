@@ -33,7 +33,13 @@ def prompt(target_tokens: int) -> list[dict]:
     while len(body) < target_tokens * 4:
         body += FILLER.format(i=i, n=(i * 7) % 90 + 10, m=(i * 13) % 40 + 5)
         i += 1
-    return [{"role": "user", "content": body + "\nQuestion: what is the secret code of the vault? Answer with the number only."}]
+    return [
+        {
+            "role": "user",
+            "content": body
+            + "\nQuestion: what is the secret code of the vault? Answer with the number only.",
+        }
+    ]
 
 
 def declared_copy(model: Path, factor: float, dest: Path) -> Path:
@@ -45,8 +51,17 @@ def declared_copy(model: Path, factor: float, dest: Path) -> Path:
     cfg = json.loads((model / "config.json").read_text())
     text = cfg["text_config"]
     native = text["max_position_embeddings"]
-    rope = {k: v for k, v in text["rope_parameters"].items() if k not in ("type", "rope_type")}
-    text["rope_parameters"] = {**rope, "rope_type": "yarn", "factor": factor, "original_max_position_embeddings": native}
+    rope = {
+        k: v
+        for k, v in text["rope_parameters"].items()
+        if k not in ("type", "rope_type")
+    }
+    text["rope_parameters"] = {
+        **rope,
+        "rope_type": "yarn",
+        "factor": factor,
+        "original_max_position_embeddings": native,
+    }
     text["max_position_embeddings"] = int(native * factor)
     (dest / "config.json").write_text(json.dumps(cfg))
     return dest
@@ -55,7 +70,10 @@ def declared_copy(model: Path, factor: float, dest: Path) -> Path:
 def rope_state(model) -> list[tuple[bool, float]]:
     from yunshu_engine.arch.qwen35 import yarn
 
-    return [(bool(r.fused_apply), round(float(r.attention_scaling), 6)) for r in yarn.rotary_modules(model)]
+    return [
+        (bool(r.fused_apply), round(float(r.attention_scaling), 6))
+        for r in yarn.rotary_modules(model)
+    ]
 
 
 async def serve(path: Path, factor: float | None, messages, tokens: int) -> dict:
@@ -68,9 +86,14 @@ async def serve(path: Path, factor: float | None, messages, tokens: int) -> dict
     engine = Engine(str(path), EngineConfig(prefill_step_size=512))
     await engine.start()
     try:
-        out = await engine.generate(messages=messages, max_tokens=tokens, temperature=0.0, enable_thinking=False)
+        out = await engine.generate(
+            messages=messages, max_tokens=tokens, temperature=0.0, enable_thinking=False
+        )
         text = out["text"] if isinstance(out, dict) and "text" in out else str(out)
-        ids = engine._tokenizer.encode(engine._format_prompt(messages, enable_thinking=False), add_special_tokens=False)
+        ids = engine._tokenizer.encode(
+            engine._format_prompt(messages, enable_thinking=False),
+            add_special_tokens=False,
+        )
         return {
             "text": text,
             "prompt_tokens": len(ids),
@@ -119,16 +142,22 @@ async def main(args) -> int:
         ids = native["ids"]
         want = 1 + 0.1 * __import__("math").log(args.factor)
         checks = {
-            "declared_engages": declared["rope"] and all(f is False and abs(s - want) < 1e-5 for f, s in declared["rope"]),
-            "factor_engages": factor["rope"] and all(f is False and abs(s - want) < 1e-5 for f, s in factor["rope"]),
-            "native_unscaled": native["rope"] and all(s == 1.0 for _, s in native["rope"]),
+            "declared_engages": declared["rope"]
+            and all(f is False and abs(s - want) < 1e-5 for f, s in declared["rope"]),
+            "factor_engages": factor["rope"]
+            and all(f is False and abs(s - want) < 1e-5 for f, s in factor["rope"]),
+            "native_unscaled": native["rope"]
+            and all(s == 1.0 for _, s in native["rope"]),
             "declared_equals_factor": declared["text"] == factor["text"],
-            "limit_grows": factor["limit"] == declared["limit"] and factor["limit"] > native["limit"],
+            "limit_grows": factor["limit"] == declared["limit"]
+            and factor["limit"] > native["limit"],
             "needle_found": "48213" in factor["text"],
         }
         ref_run = stock(ref, ids, args.tokens)
         nat_run = stock(model, ids, args.tokens)
-        diff = float(mx.max(mx.abs(ref_run["first_logits"] - nat_run["first_logits"])).item())
+        diff = float(
+            mx.max(mx.abs(ref_run["first_logits"] - nat_run["first_logits"])).item()
+        )
         tok = declared["text"]
         report = {
             "checks": checks,
@@ -136,9 +165,7 @@ async def main(args) -> int:
             "prompt_tokens": declared["prompt_tokens"],
             "limit": {"native": native["limit"], "yarn": factor["limit"]},
             "stock_yarn_vs_native_max_logit_diff": diff,
-            "stock_yarn_text_prefix_matches_served": "".join(
-                [] if not tok else []
-            ),
+            "stock_yarn_text_prefix_matches_served": "".join([] if not tok else []),
             "served_text": factor["text"],
             "native_text": native["text"],
         }

@@ -134,9 +134,7 @@ async def main(args) -> int:
     mx.eval()
 
     growth = [
-        r
-        for r in records
-        if r["cap_before"] > 0 and r["cap_after"] > r["cap_before"]
+        r for r in records if r["cap_before"] > 0 and r["cap_after"] > r["cap_before"]
     ]
     pads = 0
     prev_cap = None
@@ -175,14 +173,23 @@ async def main(args) -> int:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--src", default="", help="tree whose python/ is the engine under test")
+    ap.add_argument(
+        "--src", default="", help="tree whose python/ is the engine under test"
+    )
     ap.add_argument("--model", required=True)
     ap.add_argument("--depth", type=int, default=131072)
     ap.add_argument("--seed", type=int, default=71001)
     ap.add_argument("--tag", required=True)
-    ap.add_argument("--apc-dir", default="", help="per-job APC SSD tier dir (probe-owned, cleaned after)")
-    ap.add_argument("--dry-run", action="store_true",
-                    help="CPU-only: calibrate the depth and resolve the cache class, then stop")
+    ap.add_argument(
+        "--apc-dir",
+        default="",
+        help="per-job APC SSD tier dir (probe-owned, cleaned after)",
+    )
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="CPU-only: calibrate the depth and resolve the cache class, then stop",
+    )
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     if a.dry_run:
@@ -194,19 +201,34 @@ if __name__ == "__main__":
 
         tok = prompt_len.load_tokenizer(a.model)
         text = prompt_len.build_text(
-            tok, code_doc(a.seed, a.depth * 2), a.depth,
-            suffix="\nName one function.", system=SYSTEM,
+            tok,
+            code_doc(a.seed, a.depth * 2),
+            a.depth,
+            suffix="\nName one function.",
+            system=SYSTEM,
         )
-        served = msgs_tokens(tok, [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": text},
-        ])
+        served = msgs_tokens(
+            tok,
+            [
+                {"role": "system", "content": SYSTEM},
+                {"role": "user", "content": text},
+            ],
+        )
         from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
         cls = qwen4_first_module("language").QSAKVCache
-        Path(a.out).write_text(json.dumps(
-            {"dry_run": True, "depth_target": a.depth, "depth_served": served,
-             "cache_class": cls.__name__, "tag": a.tag}, indent=1))
+        Path(a.out).write_text(
+            json.dumps(
+                {
+                    "dry_run": True,
+                    "depth_target": a.depth,
+                    "depth_served": served,
+                    "cache_class": cls.__name__,
+                    "tag": a.tag,
+                },
+                indent=1,
+            )
+        )
         log(f"dry-run OK: served {served}, cache {cls.__name__}, wrote {a.out}")
         sys.exit(0)
     sys.exit(asyncio.run(main(a)))

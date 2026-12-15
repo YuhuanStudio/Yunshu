@@ -1,6 +1,6 @@
 """Real-use check: serve a checkpoint the engine refuses and print the refusal as the server reports it.
 
-    python scripts/research/refusal_real_use.py MODEL_DIR PORT
+python scripts/research/refusal_real_use.py MODEL_DIR PORT
 """
 
 from __future__ import annotations
@@ -27,7 +27,17 @@ def main() -> int:
     model, port = sys.argv[1], sys.argv[2]
     base = f"http://127.0.0.1:{port}"
     proc = subprocess.Popen(
-        [sys.executable, "-m", "yunshu_cli", "serve", "-m", model, "--port", port, "--no-console"],
+        [
+            sys.executable,
+            "-m",
+            "yunshu_cli",
+            "serve",
+            "-m",
+            model,
+            "--port",
+            port,
+            "--no-console",
+        ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -49,7 +59,13 @@ def main() -> int:
             proc.kill()
             out = proc.communicate()[0]
     print("== CLI output (refusal lines)")
-    print("\n".join(line for line in out.splitlines() if "diffusion" in line or "flat layout" in line or "FATAL" in line))
+    print(
+        "\n".join(
+            line
+            for line in out.splitlines()
+            if "diffusion" in line or "flat layout" in line or "FATAL" in line
+        )
+    )
     return 0
 
 

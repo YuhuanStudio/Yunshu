@@ -15,6 +15,12 @@ Paths (the categories of the gate; each must pass):
   spec          speculative verify windows of T > 1 with an ORACLE draft (the true continuation): the target verify is real, the drafter is not needed   (A)
   apc_prefill   the prefill of the uncached suffix after an APC restore                      (C; APC on)
   apc_decode    the decode behind it                                                         (C)
+  apc_long_prefill / apc_long_decode   the same behind a RAM-tier restore of an 8K-32K-token prefix, past the 4096-token shared-prefix
+                threshold (the long windows; D; APC on)
+  apc_ssd_prefill / apc_ssd_decode     the same behind an SSD-tier hit of that prefix after a server restart on the same HOME (the
+                promotion path; E; APC and its disk tier on)
+  apc_shared_decode   the decode of three rows over ONE restored prefix at once (shared K/V rows; F; APC on); the prefill is not
+                recorded (several requests of one group)
 """
 
 from __future__ import annotations
@@ -27,7 +33,30 @@ from pathlib import Path
 DOMAINS = ("prose", "code", "math", "zh")
 CORPUS_FILE = Path(__file__).resolve().parents[1] / "data" / "quality_corpus.jsonl"
 
-STEPS = {"plain": 128, "rows": 512, "spec": 384, "apc": 128, "long": 768}
+STEPS = {
+    "plain": 128,
+    "rows": 512,
+    "spec": 384,
+    "apc": 128,
+    "long": 768,
+    "apclong": 128,
+    "apcssd": 128,
+    "apcshare": 128,
+}
+APC_LONG = (
+    "apclong",
+    "apcssd",
+    "apcshare",
+)  # APC cells over the long windows: the restored prefix is past the shared-prefix threshold
+SHARE_ROWS = (
+    0,
+    512,
+    1024,
+)  # the rows of an apcshare set cut this many tokens before the first row's cut: one seed, three suffixes
+MIN_SHARED_STEPS = (
+    50  # decode steps with >= 2 rows live that the apcshare server must show
+)
+MIN_RESTORED = 4096  # a long-cell restore below this shares nothing (the family's two-segment threshold)
 ROWS = 4  # rows of one concurrent set
 PER_DOMAIN = {"plain": 7, "rows": 4, "chunk": 3, "spec": 3, "apc": 3}
 CHUNK_VARIANT = 512  # prefill chunk of the ``chunk`` path (the served default is 2048)
@@ -42,6 +71,9 @@ GROUPS = {
     "A": ("plain", "rows", "chunk"),
     "B": ("long", "spec"),
     "C": ("apc",),
+    "D": ("apclong",),
+    "E": ("apcssd",),
+    "F": ("apcshare",),
 }  # one server (one gpuq job) per group; APC is a server setting
 PATHS = (
     "prefill",
@@ -53,6 +85,11 @@ PATHS = (
     "spec",
     "apc_prefill",
     "apc_decode",
+    "apc_long_prefill",
+    "apc_long_decode",
+    "apc_ssd_prefill",
+    "apc_ssd_decode",
+    "apc_shared_decode",
 )
 SCORED = {  # (request group, kind of record) -> the path the record is scored under
     ("plain", "prefill"): "prefill",
@@ -64,6 +101,11 @@ SCORED = {  # (request group, kind of record) -> the path the record is scored u
     ("spec", "decode"): "spec",
     ("apc", "prefill"): "apc_prefill",
     ("apc", "decode"): "apc_decode",
+    ("apclong", "prefill"): "apc_long_prefill",
+    ("apclong", "decode"): "apc_long_decode",
+    ("apcssd", "prefill"): "apc_ssd_prefill",
+    ("apcssd", "decode"): "apc_ssd_decode",
+    ("apcshare", "decode"): "apc_shared_decode",
     ("ref", "prefill"): "ref",
 }
 TAIL = 24  # ids of a prefix's end that name its request inside the engine
@@ -128,7 +170,7 @@ def canonical(tok, text: str) -> list[int]:
 
 def windows_of(rows: list[dict], kind: str) -> list[dict]:
     """The corpus windows a path uses: ``long`` windows, or the first ``PER_DOMAIN[kind]`` of every domain (round-robin order)."""
-    if kind == "long":
+    if kind == "long" or kind in APC_LONG:
         return [w for w in rows if w["group"] == "long"]
     per = {d: [w for w in rows if w["group"] == d] for d in DOMAINS}
     n = PER_DOMAIN[kind]
@@ -202,7 +244,7 @@ def build(tok, rows: list[dict], kind: str) -> list[Group]:
         )
         if kind == "spec":
             req.spec_widths = list(SPEC_WIDTHS)
-        if kind == "apc":
+        if kind in ("apc", *APC_LONG):
             seed_to = stable_cut(tok, ids, max(512, (cut // 2) // 64 * 64))
             seed = Req(
                 w["id"] + "#seed",
@@ -215,12 +257,43 @@ def build(tok, rows: list[dict], kind: str) -> list[Group]:
                 seed=True,
             )
             out.append(Group(kind, [seed]))
+            if kind == "apcshare":
+                req.record_prefill = False
+                out.append(Group(kind, share_rows(tok, w, ids, req), concurrent=True))
+                continue
         out.append(Group(kind, [req]))
     if kind == "rows":
         # concurrent sets: the i-th window of every domain decode together
         sets = [out[i : i + ROWS] for i in range(0, len(out), ROWS)]
         out = [Group(kind, [g.reqs[0] for g in s], concurrent=True) for s in sets]
     return out
+
+
+def share_rows(tok, w: dict, ids: list[int], first: Req) -> list[Req]:
+    """The rows of an apcshare set: the first row's request and ``len(SHARE_ROWS) - 1`` more over the same window, each cutting earlier, so
+    they restore ONE seed prefix and have different suffixes (and different prompt tails for ``Plan.match``). A later row's record id is
+    ``<window>@<letter>``; it joins the reference of the window."""
+    rows = [first]
+    for k, back in enumerate(SHARE_ROWS[1:], start=1):
+        cut = stable_cut(tok, ids, first.prompt_len - back)
+        forced = ids[cut : cut + len(first.forced)]
+        rows.append(
+            Req(
+                f"{w['id']}@{'bcdefgh'[k - 1]}",
+                tok.decode(ids[:cut]),
+                cut,
+                ids[:cut],
+                forced,
+                ids[cut - TAIL : cut],
+                len(forced),
+            )
+        )
+    return rows
+
+
+def ref_wid(wid: str) -> str:
+    """The reference window of a record id (``long-0@b`` is a second row over ``long-0``)."""
+    return wid.split("@", 1)[0]
 
 
 def reference_group(tok, rows: list[dict]) -> list[Group]:

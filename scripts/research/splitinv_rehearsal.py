@@ -94,9 +94,7 @@ def main():
         "YUNSHU_APC_DISK": "0",
         "YUNSHU_DRAFT": t.D,
         "YUNSHU_NEXT_TURN_DELAY_S": "0",
-        "YUNSHU_APC_DISK_DIR": str(
-            a.apc_dir or f"{host.APC_ROOT}/splitinv-rehearsal"
-        ),
+        "YUNSHU_APC_DISK_DIR": str(a.apc_dir or f"{host.APC_ROOT}/splitinv-rehearsal"),
     }
     a.out.parent.mkdir(parents=True, exist_ok=True)
     capture = a.out.with_suffix(".raw-ids.jsonl")

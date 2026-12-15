@@ -546,7 +546,9 @@ def run_long_cells(args, url, name, sampler, out, wanted) -> None:
                     raise RuntimeError(f"{cell}: first turn produced no content")
                 follow = FOLLOW
                 if args.warm_delta > 0:
-                    extra = filler_words(f"{seed}-delta", words_for(args.warm_delta, 0.0, rate))
+                    extra = filler_words(
+                        f"{seed}-delta", words_for(args.warm_delta, 0.0, rate)
+                    )
                     follow = f"[tool output]\n{extra}\n\n{FOLLOW}"
                 msgs2 = msgs + [
                     {"role": "assistant", "content": r1["content"]},

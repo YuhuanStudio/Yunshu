@@ -37,13 +37,9 @@ from yunshu_verify import paths as host  # noqa: E402
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 GPUQ = Path(os.environ.get("YV_GPUQ", str(REPO / "scripts/dev/gpuq")))
-PY = os.environ.get(
-    "AGENTCOMPAT_PYTHON", host.PYTHON
-)
+PY = os.environ.get("AGENTCOMPAT_PYTHON", host.PYTHON)
 CLIS_LATEST = Path(
-    os.environ.get(
-        "AGENTIC_CLIS_LATEST", str(host.BUILD_ROOT / "agentic-clis-latest")
-    )
+    os.environ.get("AGENTIC_CLIS_LATEST", str(host.BUILD_ROOT / "agentic-clis-latest"))
 )
 PINNED_CENSUS = os.environ.get("AGENTCOMPAT_PINNED_CENSUS", "")
 DOC = REPO / "docs" / "guides" / "AGENT_COMPAT.md"
@@ -183,9 +179,7 @@ def stage_census(out: Path) -> dict:
 
 
 def _newest_pinned() -> str:
-    main = Path(
-        os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT)
-    )
+    main = Path(os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT))
     cands = sorted(
         p
         for p in (main / "docs/research/runs").glob("*-agent-census")

@@ -424,7 +424,9 @@ def main():
             except Exception:
                 pass
             if i % 10 == 0:
-                progress(f"waiting for the server to become ready ({time.time() - started:.0f} s)")
+                progress(
+                    f"waiting for the server to become ready ({time.time() - started:.0f} s)"
+                )
             time.sleep(2)
         else:
             raise CheckError("server never became ready (300 s)")

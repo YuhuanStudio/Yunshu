@@ -42,8 +42,12 @@ def main(args) -> int:
         (qzs._cache_bytes() // 4 // blocks // qzs.PREFILL_ROWS) * qzs.PREFILL_ROWS,
     )
 
-    query = mx.random.uniform(low=-1.0, high=1.0, shape=(1, heads, rows, dim)).astype(mx.bfloat16)
-    keys = mx.random.uniform(low=-1.0, high=1.0, shape=(1, 1, blocks, dim)).astype(mx.bfloat16)
+    query = mx.random.uniform(low=-1.0, high=1.0, shape=(1, heads, rows, dim)).astype(
+        mx.bfloat16
+    )
+    keys = mx.random.uniform(low=-1.0, high=1.0, shape=(1, 1, blocks, dim)).astype(
+        mx.bfloat16
+    )
     complete = mx.full((1, rows), blocks, dtype=mx.int32)
     divisor = dim**-0.5
 
@@ -53,13 +57,16 @@ def main(args) -> int:
         # first touch slow. Simulate: hold a resident allocation, then re-time both budgets.
         resident = None
         if resident_gb:
-            resident = mx.zeros((resident_gb << 20, 1024), dtype=mx.uint8)  # 2-D: MLX shapes are int32
+            resident = mx.zeros(
+                (resident_gb << 20, 1024), dtype=mx.uint8
+            )  # 2-D: MLX shapes are int32
             mx.eval(resident)
         for name, mb in (("default", 1024), ("32MiB", 32)):
             settings.set_override("YUNSHU_QSA_SCORE_BUDGET_MB", str(mb))
             cache_rows = max(
                 qzs.PREFILL_ROWS,
-                (qzs._cache_bytes() // 4 // blocks // qzs.PREFILL_ROWS) * qzs.PREFILL_ROWS,
+                (qzs._cache_bytes() // 4 // blocks // qzs.PREFILL_ROWS)
+                * qzs.PREFILL_ROWS,
             )
             mx.reset_peak_memory()
             times = []
@@ -76,8 +83,11 @@ def main(args) -> int:
                 "us_per_token": round(statistics.median(times) * 1e3 / rows, 2),
                 "peak_gb": round(mx.get_peak_memory() / (1 << 30), 2),
             }
-            print(f"[check] {key}: cache_rows {cache_rows} chunks {-(-rows // cache_rows)} "
-                  f"wall {out[key]['wall_ms']}ms peak {out[key]['peak_gb']}GB", flush=True)
+            print(
+                f"[check] {key}: cache_rows {cache_rows} chunks {-(-rows // cache_rows)} "
+                f"wall {out[key]['wall_ms']}ms peak {out[key]['peak_gb']}GB",
+                flush=True,
+            )
         del resident
         mx.eval()
 

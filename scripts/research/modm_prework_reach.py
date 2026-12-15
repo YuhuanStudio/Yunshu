@@ -67,7 +67,9 @@ def all_defs(path: Path) -> list[str]:
 
 def post(base: str, body: dict, stream: bool = False) -> str:
     req = urllib.request.Request(
-        base + "/v1/chat/completions", json.dumps(body).encode(), {"content-type": "application/json"}
+        base + "/v1/chat/completions",
+        json.dumps(body).encode(),
+        {"content-type": "application/json"},
     )
     return urllib.request.urlopen(req, timeout=900).read().decode()
 
@@ -77,28 +79,62 @@ def client(port: int, out: Path) -> None:
     try:
         for _ in range(600):
             try:
-                if urllib.request.urlopen(base + "/health/ready", timeout=3).status == 200:
+                if (
+                    urllib.request.urlopen(base + "/health/ready", timeout=3).status
+                    == 200
+                ):
                     break
             except Exception:
                 time.sleep(2)
         short = [{"role": "user", "content": "Write two sentences about the sea."}]
-        long_text = " ".join(f"Item {i}: the quick brown fox number {i} jumps over lazy dog {i * 7}." for i in range(900))
-        long = [{"role": "user", "content": long_text + "\nSummarise the list in one sentence."}]
+        long_text = " ".join(
+            f"Item {i}: the quick brown fox number {i} jumps over lazy dog {i * 7}."
+            for i in range(900)
+        )
+        long = [
+            {
+                "role": "user",
+                "content": long_text + "\nSummarise the list in one sentence.",
+            }
+        ]
         base_body = {"model": "m", "max_tokens": 64, "temperature": 0}
         post(base, {**base_body, "messages": short})
         post(base, {**base_body, "messages": short, "stream": True})
         post(base, {**base_body, "messages": long})
         post(base, {**base_body, "messages": long})  # prefix-cache hit
-        post(base, {**base_body, "messages": long[:1] + [{"role": "assistant", "content": "ok"}, {"role": "user", "content": "Again, briefly."}]})
+        post(
+            base,
+            {
+                **base_body,
+                "messages": long[:1]
+                + [
+                    {"role": "assistant", "content": "ok"},
+                    {"role": "user", "content": "Again, briefly."},
+                ],
+            },
+        )
         threads = [
-            threading.Thread(target=post, args=(base, {**base_body, "messages": short, "max_tokens": 96, "stream": bool(i % 2)}))
+            threading.Thread(
+                target=post,
+                args=(
+                    base,
+                    {
+                        **base_body,
+                        "messages": short,
+                        "max_tokens": 96,
+                        "stream": bool(i % 2),
+                    },
+                ),
+            )
             for i in range(3)
         ]
         for t in threads:
             t.start()
         for t in threads:
             t.join()
-        post(base, {**base_body, "messages": short, "temperature": 0.8, "max_tokens": 48})
+        post(
+            base, {**base_body, "messages": short, "temperature": 0.8, "max_tokens": 48}
+        )
     finally:
         result = {}
         for name, path in TARGETS.items():

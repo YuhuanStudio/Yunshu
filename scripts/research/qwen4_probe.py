@@ -35,7 +35,10 @@ PROMPT = "Get the weather in Paris and in Tokyo with the get_weather tool, one c
 CASES = (
     ("auto_thinking_default", {}),
     ("auto_thinking_off", {"chat_template_kwargs": {"enable_thinking": False}}),
-    ("required_thinking_off", {"tool_choice": "required", "chat_template_kwargs": {"enable_thinking": False}}),
+    (
+        "required_thinking_off",
+        {"tool_choice": "required", "chat_template_kwargs": {"enable_thinking": False}},
+    ),
 )
 
 
@@ -63,14 +66,22 @@ def main() -> int:
     a = ap.parse_args()
     from m3sweep_jobs import routes_make_ctx, start_server, write
 
-    res: dict = {"kind": "qwen4_probe", "model": Path(a.model).name, "cases": {}, "complete": False}
+    res: dict = {
+        "kind": "qwen4_probe",
+        "model": Path(a.model).name,
+        "cases": {},
+        "complete": False,
+    }
     srv = None
     try:
         srv = start_server(a.model, "probe", ["YUNSHU_APC_DISK=0"], timeout=a.timeout)
         ctx = routes_make_ctx(srv, "", "vlm")
         for name, extra in CASES:
             t0 = time.monotonic()
-            kw = {"tool_choice": "auto", **{k: v for k, v in extra.items() if k == "tool_choice"}}
+            kw = {
+                "tool_choice": "auto",
+                **{k: v for k, v in extra.items() if k == "tool_choice"},
+            }
             body = {k: v for k, v in extra.items() if k != "tool_choice"}
             r = ctx.oa.chat.completions.create(
                 model=ctx.model,
@@ -81,7 +92,10 @@ def main() -> int:
                 extra_body=body or None,
                 **kw,
             )
-            res["cases"][name] = {**summarize(r.choices[0].message, r.choices[0].finish_reason), "seconds": round(time.monotonic() - t0, 1)}
+            res["cases"][name] = {
+                **summarize(r.choices[0].message, r.choices[0].finish_reason),
+                "seconds": round(time.monotonic() - t0, 1),
+            }
             print(name, json.dumps(res["cases"][name])[:400], flush=True)
         res["complete"] = True
         res["pass"] = True

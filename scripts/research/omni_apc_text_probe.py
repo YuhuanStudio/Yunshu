@@ -29,7 +29,9 @@ async def run(model: str) -> dict:
         return inner(*a, **kw)
 
     eng._runner.aiter_tokens = spy  # type: ignore[method-assign]
-    text = ("The quick brown fox jumps over the lazy dog. " * 120) + "Reply with one word."
+    text = (
+        "The quick brown fox jumps over the lazy dog. " * 120
+    ) + "Reply with one word."
     out = []
     for _ in range(2):
         await asyncio.sleep(3.0)  # let the write-behind store of the first turn finish
@@ -46,7 +48,9 @@ async def run(model: str) -> dict:
     for _ in range(2):
         st = RunStats()
         await asyncio.to_thread(
-            lambda st=st: list(inner(ids, max_tokens=4, temperature=0.0, stats=st, allow_draft=False))
+            lambda st=st: list(
+                inner(ids, max_tokens=4, temperature=0.0, stats=st, allow_draft=False)
+            )
         )
         plain.append(int(st.cached_tokens or 0))
         diag.append(

@@ -119,9 +119,7 @@ def diff_snapshots(a: dict, b: dict) -> dict:
 def _server(families: list[str], log: Path, snap_dir: Path | None = None):
     from research.agentic.servers import Server, start_server
 
-    models = Path(
-        tempfile.mkdtemp(prefix="multi-", dir=f"{host.BUILD_ROOT}/modv2e")
-    )
+    models = Path(tempfile.mkdtemp(prefix="multi-", dir=f"{host.BUILD_ROOT}/modv2e"))
     for f in families:
         (models / f).symlink_to(TINY / f)
 
@@ -168,9 +166,7 @@ def run_diff(a) -> int:
         {"YUNSHU_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0", "YUNSHU_APC_MEMORY_GB": "0"}
     )
     fams = a.families.split(",")
-    snap_dir = Path(
-        tempfile.mkdtemp(prefix="snap-", dir=f"{host.BUILD_ROOT}/modv2e")
-    )
+    snap_dir = Path(tempfile.mkdtemp(prefix="snap-", dir=f"{host.BUILD_ROOT}/modv2e"))
     os.environ["SNAP_DIR"] = str(snap_dir)
     server = None
     try:

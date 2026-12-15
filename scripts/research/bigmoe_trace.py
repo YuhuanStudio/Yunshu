@@ -40,9 +40,7 @@ def heartbeat() -> None:
 
 def record(layer: int, host: np.ndarray) -> None:
     if CUR[0] is not None:
-        REC.setdefault(CUR[0], {}).setdefault(layer, []).append(
-            host.astype(np.int16)
-        )
+        REC.setdefault(CUR[0], {}).setdefault(layer, []).append(host.astype(np.int16))
 
 
 def windows(corpus: Path, kind: str, count: int, tok, size: int):
@@ -84,8 +82,9 @@ async def run(a) -> tuple[list, dict, list]:
         meta_s = {}
         for kind, sid, text in sessions:
             prompt = (
-                "Here is a fragment of a working session:\n\n" + text +
-                "\n\nContinue the work: write the next step."
+                "Here is a fragment of a working session:\n\n"
+                + text
+                + "\n\nContinue the work: write the next step."
             )
             key = f"{kind}/{sid}".replace("/", "_")
             CUR[0] = key

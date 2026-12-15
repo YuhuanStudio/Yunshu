@@ -56,7 +56,20 @@ def _owned(a):
 
 
 def _is_kv(c: Any) -> bool:
-    return getattr(c, "keys", None) is not None
+    # ``keys`` of a cache in two segments would merge them: ask for the buffers instead
+    buffers = getattr(c, "kv_buffers", None)
+    return (
+        bool(buffers()) if buffers is not None else getattr(c, "keys", None) is not None
+    )
+
+
+def _append_rows(c: Any, keys: Any, values: Any) -> None:
+    """Append rows to a row cache: a cache that reads a shared prefix takes them in its tail (a base append would copy
+    the prefix)."""
+    segments = getattr(c, "update_segments", None)
+    if segments is not None and segments(keys, values) is not None:
+        return
+    c.update_and_fetch(keys, values)
 
 
 def _has_indexer(c: Any) -> bool:
@@ -98,7 +111,7 @@ def restore(entry: Entry, key, cache: list) -> None:
             c.update_and_fetch(*payload)
         elif tag == "q":
             keys, values, indexer = payload
-            c.update_and_fetch(keys, values)
+            _append_rows(c, keys, values)
             c.update_indexer(indexer["keys"], indexer["positions"])
             # the block summaries after the stored forward (None: rebuilt from the raw keys, as after a trim)
             c.index_block_keys = _owned(indexer["blocks"])
@@ -120,10 +133,13 @@ def store(key, cache: list, start: int, end: int, hidden, captures) -> None:
         if _is_kv(c):
             if int(c.offset) != end:
                 return
-            rows = (
-                _owned(c.keys[..., start:end, :]),
-                _owned(c.values[..., start:end, :]),
+            kv_rows = getattr(c, "kv_rows", None)
+            k_rows, v_rows = (
+                kv_rows(start, end)
+                if kv_rows is not None
+                else (c.keys[..., start:end, :], c.values[..., start:end, :])
             )
+            rows = (_owned(k_rows), _owned(v_rows))
             if _has_indexer(c):
                 if int(c.index_keys.shape[1]) != end:
                     return

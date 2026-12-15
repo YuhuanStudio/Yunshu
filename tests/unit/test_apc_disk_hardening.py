@@ -97,6 +97,39 @@ def test_load_exceptions_are_contained(tmp_path, monkeypatch):
     assert not path.exists()
 
 
+def test_dropped_load_logs_the_exception_text_and_traceback(
+    tmp_path, monkeypatch, caplog
+):
+    store = _store(tmp_path)
+    key = _put(store)
+
+    def boom(self, *a, **k):
+        raise RuntimeError("[load] Failed to open file xyz.safetensors")
+
+    monkeypatch.setattr(SpillDiskStore.__mro__[1], "load_exact_cache", boom)
+    with caplog.at_level("WARNING"):
+        assert _load(store, key) is None
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Failed to open file xyz.safetensors" in text
+    assert any(r.exc_info for r in caplog.records)
+
+
+def test_metal_insufficient_memory_keeps_the_file(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    key = _put(store)
+    path = _path(store, key)
+
+    def boom(self, *a, **k):
+        raise RuntimeError(
+            "[METAL] Command buffer execution failed: Insufficient Memory "
+            "(00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)"
+        )
+
+    monkeypatch.setattr(SpillDiskStore.__mro__[1], "load_exact_cache", boom)
+    assert _load(store, key) is None
+    assert path.exists() and key in store._exact_index
+
+
 def test_index_failures_go_cold(tmp_path, monkeypatch):
     store = _store(tmp_path)
     _put(store)

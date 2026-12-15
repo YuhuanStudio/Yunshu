@@ -46,7 +46,9 @@ def log(msg: str) -> None:
 
 
 def cache_rows_for(cache_bytes: int, blocks: int, prefill_rows: int) -> int:
-    return max(prefill_rows, (cache_bytes // 4 // blocks // prefill_rows) * prefill_rows)
+    return max(
+        prefill_rows, (cache_bytes // 4 // blocks // prefill_rows) * prefill_rows
+    )
 
 
 def main(args) -> int:
@@ -56,7 +58,11 @@ def main(args) -> int:
 
     heads, dim, prefill_rows = zen.HEADS, zen.DIM, zen.PREFILL_ROWS
     score_threads, select_threads = zen.SCORE_THREADS, zen.SELECT_THREADS
-    score_blocks, max_steps, min_groups = zen.SCORE_BLOCKS, zen.MAX_STEPS, zen.MIN_SCORE_GROUPS
+    score_blocks, max_steps, min_groups = (
+        zen.SCORE_BLOCKS,
+        zen.MAX_STEPS,
+        zen.MIN_SCORE_GROUPS,
+    )
 
     if args.dry_run:
         plan = []
@@ -65,28 +71,46 @@ def main(args) -> int:
                 for name, cb in CACHE_VARIANTS:
                     cr = cache_rows_for(cb, blocks, prefill_rows)
                     plan.append(
-                        {"blocks": blocks, "rows": rows, "cache": name,
-                         "cache_rows": cr, "batches_per_layer": -(-rows // cr),
-                         "syncs_per_span": 10 * -(-rows // cr)}
+                        {
+                            "blocks": blocks,
+                            "rows": rows,
+                            "cache": name,
+                            "cache_rows": cr,
+                            "batches_per_layer": -(-rows // cr),
+                            "syncs_per_span": 10 * -(-rows // cr),
+                        }
                     )
         Path(args.out).write_text(json.dumps({"dry_run": True, "plan": plan}, indent=1))
         for p in plan:
-            log(f"{p['blocks']} blocks x {p['rows']} rows, {p['cache']}: "
+            log(
+                f"{p['blocks']} blocks x {p['rows']} rows, {p['cache']}: "
                 f"cache_rows {p['cache_rows']}, {p['batches_per_layer']} batches/layer, "
-                f"{p['syncs_per_span']} syncs/span")
+                f"{p['syncs_per_span']} syncs/span"
+            )
         log(f"dry-run OK, wrote {args.out}")
         return 0
 
-    results = {"shapes": {}, "meta": {
-        "top_k": TOP_K, "heads": heads, "dim": dim, "compress_ratio": 4,
-        "reps": args.reps, "amortize_reps": args.amort,
-    }}
+    results = {
+        "shapes": {},
+        "meta": {
+            "top_k": TOP_K,
+            "heads": heads,
+            "dim": dim,
+            "compress_ratio": 4,
+            "reps": args.reps,
+            "amortize_reps": args.amort,
+        },
+    }
 
     divisor = dim**-0.5
 
     def make_inputs(rows: int, blocks: int):
-        query = mx.random.uniform(low=-1.0, high=1.0, shape=(1, heads, rows, dim)).astype(mx.bfloat16)
-        keys = mx.random.uniform(low=-1.0, high=1.0, shape=(1, 1, blocks, dim)).astype(mx.bfloat16)
+        query = mx.random.uniform(
+            low=-1.0, high=1.0, shape=(1, heads, rows, dim)
+        ).astype(mx.bfloat16)
+        keys = mx.random.uniform(low=-1.0, high=1.0, shape=(1, 1, blocks, dim)).astype(
+            mx.bfloat16
+        )
         complete = mx.full((1, rows), blocks, dtype=mx.int32)
         return query, keys, complete
 
@@ -99,7 +123,11 @@ def main(args) -> int:
         block_tiles = (blocks + score_blocks - 1) // score_blocks
         steps = min(max_steps, max(1, -(-row_tiles * block_tiles // min_groups)))
         mask_words = (blocks + 31) // 32
-        score_grid = (-(-block_tiles // steps) * score_threads, row_tiles * score_threads, 1)
+        score_grid = (
+            -(-block_tiles // steps) * score_threads,
+            row_tiles * score_threads,
+            1,
+        )
         sel_grid = (n * select_threads, 1, 1)
         return n, row_tiles, block_tiles, steps, mask_words, score_grid, sel_grid
 
@@ -127,18 +155,25 @@ def main(args) -> int:
             results["shapes"][shape_key] = entry
 
             # the real zen_select's picks at the default budget — the contract reference
-            settings.set_override("YUNSHU_QSA_SCORE_BUDGET_MB", str(CACHE_VARIANTS[0][1] >> 20))
+            settings.set_override(
+                "YUNSHU_QSA_SCORE_BUDGET_MB", str(CACHE_VARIANTS[0][1] >> 20)
+            )
             mx.reset_peak_memory()
             ref = zen.zen_select(query, keys_src, complete, TOP_K, divisor)
             ref_picks = mx.contiguous(ref)
             mx.eval(ref_picks)
 
             for name, cache_bytes in CACHE_VARIANTS:
-                settings.set_override("YUNSHU_QSA_SCORE_BUDGET_MB", str(cache_bytes >> 20))
+                settings.set_override(
+                    "YUNSHU_QSA_SCORE_BUDGET_MB", str(cache_bytes >> 20)
+                )
                 cr = cache_rows_for(cache_bytes, blocks, prefill_rows)
                 batches = -(-rows // cr)
-                v = {"cache_rows": cr, "batches_per_layer": batches,
-                     "syncs_per_span": batches * LAYERS_PER_SPAN}
+                v = {
+                    "cache_rows": cr,
+                    "batches_per_layer": batches,
+                    "syncs_per_span": batches * LAYERS_PER_SPAN,
+                }
 
                 # whole-function walls: with the per-chunk eval (production) and without
                 walls = {"with_eval": [], "without_eval": []}
@@ -149,8 +184,14 @@ def main(args) -> int:
                     mx.eval(got)
                     walls["with_eval"].append((time.perf_counter() - t0) * 1e3)
                     if name == CACHE_VARIANTS[0][0]:
-                        picks_ok = bool(mx.array_equal(
-                            mx.contiguous(got).view(mx.int32), ref_picks.view(mx.int32)).all().item())
+                        picks_ok = bool(
+                            mx.array_equal(
+                                mx.contiguous(got).view(mx.int32),
+                                ref_picks.view(mx.int32),
+                            )
+                            .all()
+                            .item()
+                        )
                 # no-eval variant: the same loop with mx.eval(picked) removed, one eval at the end
                 q = mx.contiguous(query.transpose(0, 2, 1, 3)).reshape(rows, heads, dim)
                 ks = mx.contiguous(keys_src.reshape(1, blocks, dim))
@@ -160,21 +201,31 @@ def main(args) -> int:
                 def no_eval_loop(eval_each: bool):
                     chunks = []
                     for lo in range(0, rows, cr):
-                        n, row_tiles, block_tiles, steps, mask_words, sgrid, selgrid = \
+                        n, row_tiles, block_tiles, steps, mask_words, sgrid, selgrid = (
                             chunk_geometry(rows, blocks, cr, lo)
+                        )
                         off = mx.array([lo, n, 0, steps, mask_words], dtype=mx.int32)
                         scores = zen._kernel("score", TOP_K)(
-                            inputs=[q, ks, comp, div, off], grid=sgrid,
+                            inputs=[q, ks, comp, div, off],
+                            grid=sgrid,
                             threadgroup=(score_threads, 1, 1),
-                            output_shapes=[(n, blocks)], output_dtypes=[mx.float32])[0]
+                            output_shapes=[(n, blocks)],
+                            output_dtypes=[mx.float32],
+                        )[0]
                         bits = zen._kernel("select", TOP_K)(
-                            inputs=[scores, comp, off], grid=selgrid,
+                            inputs=[scores, comp, off],
+                            grid=selgrid,
                             threadgroup=(select_threads, 1, 1),
-                            output_shapes=[(n, (blocks + 31) // 32)], output_dtypes=[mx.uint32])[0]
+                            output_shapes=[(n, (blocks + 31) // 32)],
+                            output_dtypes=[mx.uint32],
+                        )[0]
                         picked = zen._kernel("expand", TOP_K)(
-                            inputs=[bits, comp, off], grid=selgrid,
+                            inputs=[bits, comp, off],
+                            grid=selgrid,
                             threadgroup=(select_threads, 1, 1),
-                            output_shapes=[(n * TOP_K,)], output_dtypes=[mx.int32])[0].reshape(n, TOP_K)
+                            output_shapes=[(n * TOP_K,)],
+                            output_dtypes=[mx.int32],
+                        )[0].reshape(n, TOP_K)
                         if eval_each:
                             mx.eval(picked)
                         chunks.append(picked)
@@ -192,44 +243,68 @@ def main(args) -> int:
                     times["without_eval"].append((time.perf_counter() - t0) * 1e3)
                 ne_picks = mx.contiguous(ne)
                 if name == CACHE_VARIANTS[0][0]:
-                    picks_ok = picks_ok and bool(mx.array_equal(
-                        ne_picks.view(mx.int32), ref_picks.view(mx.int32)).all().item())
+                    picks_ok = picks_ok and bool(
+                        mx.array_equal(
+                            ne_picks.view(mx.int32), ref_picks.view(mx.int32)
+                        )
+                        .all()
+                        .item()
+                    )
                 v["wall_with_eval_ms"] = round(statistics.median(walls["with_eval"]), 3)
-                v["wall_no_eval_fn_ms"] = round(statistics.median(times["with_eval"]), 3)
-                v["wall_no_eval_loop_ms"] = round(statistics.median(times["without_eval"]), 3)
-                v["us_per_token_with_eval"] = round(v["wall_with_eval_ms"] * 1e3 / rows, 2)
+                v["wall_no_eval_fn_ms"] = round(
+                    statistics.median(times["with_eval"]), 3
+                )
+                v["wall_no_eval_loop_ms"] = round(
+                    statistics.median(times["without_eval"]), 3
+                )
+                v["us_per_token_with_eval"] = round(
+                    v["wall_with_eval_ms"] * 1e3 / rows, 2
+                )
                 v["picks_equal_real_fn"] = picks_ok
 
                 # per-kernel timing at THIS variant's chunk size (the production chunk shape)
-                n, row_tiles, block_tiles, steps, mask_words, sgrid, selgrid = \
+                n, row_tiles, block_tiles, steps, mask_words, sgrid, selgrid = (
                     chunk_geometry(rows, blocks, cr, 0)
+                )
                 off0 = mx.array([0, n, 0, steps, mask_words], dtype=mx.int32)
                 scores0 = zen._kernel("score", TOP_K)(
-                    inputs=[q, ks, comp, div, off0], grid=sgrid,
+                    inputs=[q, ks, comp, div, off0],
+                    grid=sgrid,
                     threadgroup=(score_threads, 1, 1),
-                    output_shapes=[(n, blocks)], output_dtypes=[mx.float32])[0]
+                    output_shapes=[(n, blocks)],
+                    output_dtypes=[mx.float32],
+                )[0]
                 mx.eval(scores0)
 
                 def score_fn():
                     return zen._kernel("score", TOP_K)(
-                        inputs=[q, ks, comp, div, off0], grid=sgrid,
+                        inputs=[q, ks, comp, div, off0],
+                        grid=sgrid,
                         threadgroup=(score_threads, 1, 1),
-                        output_shapes=[(n, blocks)], output_dtypes=[mx.float32])[0]
+                        output_shapes=[(n, blocks)],
+                        output_dtypes=[mx.float32],
+                    )[0]
 
                 def select_fn():
                     return zen._kernel("select", TOP_K)(
-                        inputs=[scores0, comp, off0], grid=selgrid,
+                        inputs=[scores0, comp, off0],
+                        grid=selgrid,
                         threadgroup=(select_threads, 1, 1),
-                        output_shapes=[(n, mask_words)], output_dtypes=[mx.uint32])[0]
+                        output_shapes=[(n, mask_words)],
+                        output_dtypes=[mx.uint32],
+                    )[0]
 
                 bits0 = select_fn()
                 mx.eval(bits0)
 
                 def expand_fn():
                     return zen._kernel("expand", TOP_K)(
-                        inputs=[bits0, comp, off0], grid=selgrid,
+                        inputs=[bits0, comp, off0],
+                        grid=selgrid,
                         threadgroup=(select_threads, 1, 1),
-                        output_shapes=[(n * TOP_K,)], output_dtypes=[mx.int32])[0]
+                        output_shapes=[(n * TOP_K,)],
+                        output_dtypes=[mx.int32],
+                    )[0]
 
                 # amortized queue depth bounded by ~2 GiB of outputs
                 out_bytes = n * blocks * 4
@@ -238,23 +313,38 @@ def main(args) -> int:
                 t_am, t_pc = time_kernel(select_fn, amort)
                 e_am, e_pc = time_kernel(expand_fn, max(1, amort))
                 v["kernels"] = {
-                    "score": {"amort_ms": round(s_am, 4), "per_call_eval_ms": round(s_pc, 4),
-                              "us_per_token_amort": round(s_am * 1e3 / rows, 3)},
-                    "select": {"amort_ms": round(t_am, 4), "per_call_eval_ms": round(t_pc, 4),
-                               "us_per_token_amort": round(t_am * 1e3 / rows, 3)},
-                    "expand": {"amort_ms": round(e_am, 4), "per_call_eval_ms": round(e_pc, 4)},
-                    "chunk_rows": n, "score_grid": list(sgrid), "steps": steps,
+                    "score": {
+                        "amort_ms": round(s_am, 4),
+                        "per_call_eval_ms": round(s_pc, 4),
+                        "us_per_token_amort": round(s_am * 1e3 / rows, 3),
+                    },
+                    "select": {
+                        "amort_ms": round(t_am, 4),
+                        "per_call_eval_ms": round(t_pc, 4),
+                        "us_per_token_amort": round(t_am * 1e3 / rows, 3),
+                    },
+                    "expand": {
+                        "amort_ms": round(e_am, 4),
+                        "per_call_eval_ms": round(e_pc, 4),
+                    },
+                    "chunk_rows": n,
+                    "score_grid": list(sgrid),
+                    "steps": steps,
                 }
                 v["peak_memory_gb"] = round(mx.get_peak_memory() / (1 << 30), 2)
                 mx.reset_peak_memory()
                 entry["variants"][name] = v
-                log(f"{shape_key} {name}: cache_rows {cr} batches {batches} "
+                log(
+                    f"{shape_key} {name}: cache_rows {cr} batches {batches} "
                     f"wall_with_eval {v['wall_with_eval_ms']}ms "
                     f"no_eval {v['wall_no_eval_loop_ms']}ms "
                     f"score {s_am:.3f}/{s_pc:.3f} select {t_am:.3f}/{t_pc:.3f} "
-                    f"expand {e_am:.3f}/{e_pc:.3f} ms (amort/eval) picks_ok {picks_ok}")
+                    f"expand {e_am:.3f}/{e_pc:.3f} ms (amort/eval) picks_ok {picks_ok}"
+                )
 
-            settings.set_override("YUNSHU_QSA_SCORE_BUDGET_MB", str(CACHE_VARIANTS[0][1] >> 20))
+            settings.set_override(
+                "YUNSHU_QSA_SCORE_BUDGET_MB", str(CACHE_VARIANTS[0][1] >> 20)
+            )
             mx.reset_peak_memory()
 
     Path(args.out).write_text(json.dumps(results, indent=1))

@@ -37,9 +37,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
 REPO = Path(host.MAIN_CHECKOUT)
-KLD_DIR = (host.BUILD_ROOT / "kld-corpus/v1")
+KLD_DIR = host.BUILD_ROOT / "kld-corpus/v1"
 DATASETS = host.DATASETS
-AGENTBENCH = (host.BUILD_ROOT / "agentbench/runs")
+AGENTBENCH = host.BUILD_ROOT / "agentbench/runs"
 MIX = {"agent": 0.35, "code": 0.25, "prose": 0.15, "zh": 0.15, "qa": 0.10}
 CJK = re.compile(r"[㐀-鿿]")
 SHINGLE, STRIDE = 80, 40
@@ -68,17 +68,22 @@ def kld_shingles(directory: Path = KLD_DIR) -> set[bytes]:
     out: set[bytes] = set()
     for path in sorted(directory.glob("*.txt")):
         text = path.read_text(errors="ignore")
-        out.update(_h(text[i : i + SHINGLE]) for i in range(0, max(len(text) - SHINGLE, 0) + 1))
+        out.update(
+            _h(text[i : i + SHINGLE]) for i in range(0, max(len(text) - SHINGLE, 0) + 1)
+        )
     return out
 
 
-def clean_text(text: str, seen: set[bytes], banned: set[bytes], min_dedupe: int = 120) -> str:
+def clean_text(
+    text: str, seen: set[bytes], banned: set[bytes], min_dedupe: int = 120
+) -> str:
     """Paragraphs of ``text`` that are new (long paragraphs are deduplicated across the whole corpus: agent captures repeat
     the same system prompt and tool list) and do not share an 80-character run with a KLD window."""
     keep = []
     for para in text.split("\n\n"):
         if len(para) >= SHINGLE and any(
-            _h(para[i : i + SHINGLE]) in banned for i in range(0, len(para) - SHINGLE + 1, STRIDE)
+            _h(para[i : i + SHINGLE]) in banned
+            for i in range(0, len(para) - SHINGLE + 1, STRIDE)
         ):
             continue
         if len(para) >= min_dedupe:
@@ -96,11 +101,16 @@ def _render_request(path: Path) -> str:
     for message in body.get("messages", []):
         content = message.get("content")
         if isinstance(content, list):
-            content = "\n".join(str(c.get("text", c)) if isinstance(c, dict) else str(c) for c in content)
+            content = "\n".join(
+                str(c.get("text", c)) if isinstance(c, dict) else str(c)
+                for c in content
+            )
         parts.append(f"[{message.get('role', '?')}]\n{content}")
     system = body.get("system")
     if isinstance(system, list):
-        system = "\n".join(str(c.get("text", c)) if isinstance(c, dict) else str(c) for c in system)
+        system = "\n".join(
+            str(c.get("text", c)) if isinstance(c, dict) else str(c) for c in system
+        )
     return (f"[system]\n{system}\n\n" if system else "") + "\n\n".join(parts)
 
 
@@ -111,7 +121,11 @@ def category_texts(cat: str, rng: random.Random) -> list[tuple[str, str]]:
     def files(*globs: str, root: Path = REPO, skip: tuple[str, ...] = ()) -> list[Path]:
         found: list[Path] = []
         for g in globs:
-            found += [p for p in sorted(root.glob(g)) if p.is_file() and not any(s in p.parts for s in skip)]
+            found += [
+                p
+                for p in sorted(root.glob(g))
+                if p.is_file() and not any(s in p.parts for s in skip)
+            ]
         return [p for p in found if 200 < p.stat().st_size < 600_000]
 
     def read(p: Path) -> str:
@@ -126,21 +140,56 @@ def category_texts(cat: str, rng: random.Random) -> list[tuple[str, str]]:
                 items.append((f.parent.parent.name, _render_request(f)))
         for f in sorted(runs.glob("*/artifacts/*/bodies/*-resp.txt")):
             if 500 < f.stat().st_size < 3_000_000:
-                items.append((f.parent.parent.name, "\n\n[assistant]\n" + f.read_text(errors="ignore")))
+                items.append(
+                    (
+                        f.parent.parent.name,
+                        "\n\n[assistant]\n" + f.read_text(errors="ignore"),
+                    )
+                )
         for f in sorted((AGENTBENCH).glob("*/*.jsonl")):
             if 1500 < f.stat().st_size < 3_000_000:
-                items.append((f.name, "\n\n" + f.read_text(errors="ignore").replace("\\n", "\n\n")))
+                items.append(
+                    (
+                        f.name,
+                        "\n\n" + f.read_text(errors="ignore").replace("\\n", "\n\n"),
+                    )
+                )
     elif cat == "code":
-        paths = files("python/**/*.py", "tests/**/*.py", "scripts/**/*.py", "frontend/src/**/*.ts", "frontend/src/**/*.tsx",
-                      skip=("node_modules", ".venv"))
-        paths += files("**/*.py", "**/*.js", "**/*.go", "**/*.rs", "**/*.cpp", "**/*.java", root=DATASETS / "agentic/polyglot-benchmark")
+        paths = files(
+            "python/**/*.py",
+            "tests/**/*.py",
+            "scripts/**/*.py",
+            "frontend/src/**/*.ts",
+            "frontend/src/**/*.tsx",
+            skip=("node_modules", ".venv"),
+        )
+        paths += files(
+            "**/*.py",
+            "**/*.js",
+            "**/*.go",
+            "**/*.rs",
+            "**/*.cpp",
+            "**/*.java",
+            root=DATASETS / "agentic/polyglot-benchmark",
+        )
         items = [(p.name, read(p)) for p in paths]
     elif cat == "prose":
-        paths = files("docs/**/*.md", "*.md", skip=("research", "archive", "node_modules"))
+        paths = files(
+            "docs/**/*.md", "*.md", skip=("research", "archive", "node_modules")
+        )
         paths += files("frontend/docs/guides/*.mdx")
-        items = [(p.name, read(p)) for p in paths if not CJK.search(p.read_text(errors="ignore")[:2000])]
+        items = [
+            (p.name, read(p))
+            for p in paths
+            if not CJK.search(p.read_text(errors="ignore")[:2000])
+        ]
     elif cat == "zh":
-        paths = files("frontend/docs/**/*zh*.mdx", "frontend/src/i18n/locales/zh-*/*.ts", "docs/research/**/*.md", skip=("node_modules",))
+        paths = files(
+            "frontend/docs/**/*zh*.mdx",
+            "frontend/src/i18n/locales/zh-*/*.ts",
+            "docs/research/**/*.md",
+            skip=("node_modules",),
+        )
         for p in paths:
             t = p.read_text(errors="ignore")
             if len(CJK.findall(t)) > 0.15 * max(len(t), 1):
@@ -148,13 +197,22 @@ def category_texts(cat: str, rng: random.Random) -> list[tuple[str, str]]:
     elif cat == "qa":
         for line in (DATASETS / "gsm8k/gsm8k_test.jsonl").read_text().splitlines():
             r = json.loads(line)
-            items.append(("gsm8k", f"\n\nQuestion: {r['question']}\nAnswer: {r['answer']}"))
+            items.append(
+                ("gsm8k", f"\n\nQuestion: {r['question']}\nAnswer: {r['answer']}")
+            )
         mm = (DATASETS / "mmlu_pro/mmlu_pro_test.jsonl").read_text().splitlines()
         random.Random(7).shuffle(mm)
         for line in mm[:3000]:
             r = json.loads(line)
-            opts = "\n".join(f"{chr(65 + i)}. {o}" for i, o in enumerate(r.get("options", [])))
-            items.append(("mmlu_pro", f"\n\nQuestion ({r.get('category', '')}): {r['question']}\n{opts}\nAnswer: {r.get('answer', '')}\n{r.get('cot_content', '')}"))
+            opts = "\n".join(
+                f"{chr(65 + i)}. {o}" for i, o in enumerate(r.get("options", []))
+            )
+            items.append(
+                (
+                    "mmlu_pro",
+                    f"\n\nQuestion ({r.get('category', '')}): {r['question']}\n{opts}\nAnswer: {r.get('answer', '')}\n{r.get('cot_content', '')}",
+                )
+            )
         for p in sorted((DATASETS / "bfcl").glob("*.json")):
             items.append((p.name, "\n\n" + p.read_text(errors="ignore")[:400_000]))
     else:
@@ -163,8 +221,15 @@ def category_texts(cat: str, rng: random.Random) -> list[tuple[str, str]]:
     return items
 
 
-def build_plan(tokenizer, total_tokens: int, window: int, seed: int = 20261126, mix: dict[str, float] = MIX,
-               sources=category_texts, banned: set[bytes] | None = None) -> list[dict]:
+def build_plan(
+    tokenizer,
+    total_tokens: int,
+    window: int,
+    seed: int = 20261126,
+    mix: dict[str, float] = MIX,
+    sources=category_texts,
+    banned: set[bytes] | None = None,
+) -> list[dict]:
     """Windows of exactly ``window`` tokens, categories interleaved so that a partial run is already mixed. Every window
     is cut at a token boundary from deduplicated, decontaminated text. Raises when a category cannot fill its share."""
     banned = kld_shingles() if banned is None else banned
@@ -183,9 +248,18 @@ def build_plan(tokenizer, total_tokens: int, window: int, seed: int = 20261126, 
                 ids += tokenizer.encode(text)
             while len(ids) >= window and len(wins) < want:
                 chunk, ids = ids[:window], ids[window:]
-                wins.append(dict(id=f"{cat}-{len(wins)}", cat=cat, text=tokenizer.decode(chunk), tokens=window))
+                wins.append(
+                    dict(
+                        id=f"{cat}-{len(wins)}",
+                        cat=cat,
+                        text=tokenizer.decode(chunk),
+                        tokens=window,
+                    )
+                )
         if len(wins) < want:
-            raise RuntimeError(f"category {cat}: only {len(wins)} of {want} windows of {window} tokens of clean text")
+            raise RuntimeError(
+                f"category {cat}: only {len(wins)} of {want} windows of {window} tokens of clean text"
+            )
         per_cat[cat] = wins
     plan: list[dict] = []
     for i in range(max(len(v) for v in per_cat.values())):
@@ -209,20 +283,39 @@ class Calib:
         self.done: list[str] = []
         self.windows: dict[str, dict] = {}
 
-    def add(self, cat: str, kind: str, layer: int, picks: np.ndarray, sal: np.ndarray) -> None:
+    def add(
+        self, cat: str, kind: str, layer: int, picks: np.ndarray, sal: np.ndarray
+    ) -> None:
         """``picks`` / ``sal``: [rows, k] expert ids and router weight x output norm of each pick."""
         n = self.experts[layer]
         key = (cat, kind, layer)
         flat = picks.reshape(-1).astype(np.int64)
-        self.c[key] = self.c.get(key, 0.0) + np.bincount(flat, minlength=n)[:n].astype(np.float64)
-        self.s[key] = self.s.get(key, 0.0) + np.bincount(flat, weights=sal.reshape(-1).astype(np.float64), minlength=n)[:n]
+        self.c[key] = self.c.get(key, 0.0) + np.bincount(flat, minlength=n)[:n].astype(
+            np.float64
+        )
+        self.s[key] = (
+            self.s.get(key, 0.0)
+            + np.bincount(
+                flat, weights=sal.reshape(-1).astype(np.float64), minlength=n
+            )[:n]
+        )
         self.rows[key] = self.rows.get(key, 0) + picks.shape[0]
 
     def save(self, path: str, meta: dict) -> None:
         arrays = {f"c/{c}/{k}/{layer}": v for (c, k, layer), v in self.c.items()}
         arrays.update({f"s/{c}/{k}/{layer}": v for (c, k, layer), v in self.s.items()})
-        arrays.update({f"n/{c}/{k}/{layer}": np.array(v) for (c, k, layer), v in self.rows.items()})
-        meta = dict(meta, num_experts={str(k): v for k, v in self.experts.items()}, done=self.done, windows=self.windows)
+        arrays.update(
+            {
+                f"n/{c}/{k}/{layer}": np.array(v)
+                for (c, k, layer), v in self.rows.items()
+            }
+        )
+        meta = dict(
+            meta,
+            num_experts={str(k): v for k, v in self.experts.items()},
+            done=self.done,
+            windows=self.windows,
+        )
         tmp = path + ".tmp.npz"
         np.savez(tmp, meta=np.array(json.dumps(meta)), **arrays)
         os.replace(tmp, path)
@@ -238,7 +331,9 @@ class Calib:
                     continue
                 t, cat, kind, layer = key.split("/")
                 k = (cat, kind, int(layer))
-                {"c": self.c, "s": self.s, "n": self.rows}[t][k] = z[key].astype(np.float64) if t != "n" else int(z[key])
+                {"c": self.c, "s": self.s, "n": self.rows}[t][k] = (
+                    z[key].astype(np.float64) if t != "n" else int(z[key])
+                )
         return self
 
 
@@ -255,7 +350,9 @@ def install_saliency(model, arenas, cal: Calib, state: dict) -> None:
 
     from yunshu_engine.expert_stream import StreamedSwitch
 
-    pending: dict[int, list[tuple]] = {}  # layer -> router results (picks, weights) not yet seen by the arena hook
+    pending: dict[
+        int, list[tuple]
+    ] = {}  # layer -> router results (picks, weights) not yet seen by the arena hook
     busy: set[int] = set()
     tapped = 0
     for _, mod in model.named_modules():
@@ -275,7 +372,9 @@ def install_saliency(model, arenas, cal: Calib, state: dict) -> None:
                     busy.discard(_layer)
                 lst = pending.setdefault(_layer, [])
                 lst.append(r)
-                del lst[:-256]  # a router call that never reaches its switch (probes) must not pile up
+                del lst[
+                    :-256
+                ]  # a router call that never reaches its switch (probes) must not pile up
                 return r
 
             gate.__class__ = type(base.__name__, (base,), {"__call__": call})
@@ -286,7 +385,9 @@ def install_saliency(model, arenas, cal: Calib, state: dict) -> None:
     def hook(layer, inds, out):
         lst = pending.get(layer, [])
         at = next((j for j, q in enumerate(lst) if q[0] is inds), None)
-        r = None if at is None else lst.pop(at)  # recorded or not, this router result is consumed
+        r = (
+            None if at is None else lst.pop(at)
+        )  # recorded or not, this router result is consumed
         if state["cat"] is None:
             return
         if r is None or r[1].shape != inds.shape:
@@ -299,12 +400,22 @@ def install_saliency(model, arenas, cal: Calib, state: dict) -> None:
         w = r[1].reshape(n, k)
         flat_out = out.reshape(n, k, out.shape[-1])
         parts = []
-        for i in range(0, n, 2048):  # the float32 square of a 16K-token chunk would be GBs
-            norm = mx.sqrt(mx.sum(mx.square(flat_out[i : i + 2048].astype(mx.float32)), axis=-1))
+        for i in range(
+            0, n, 2048
+        ):  # the float32 square of a 16K-token chunk would be GBs
+            norm = mx.sqrt(
+                mx.sum(mx.square(flat_out[i : i + 2048].astype(mx.float32)), axis=-1)
+            )
             parts.append(w[i : i + 2048].astype(mx.float32) * norm)
             mx.eval(parts[-1])
         sal = np.concatenate([np.asarray(q) for q in parts])
-        cal.add(state["cat"], "p" if n > 1 else "d", layer, np.asarray(inds).reshape(n, k), sal)
+        cal.add(
+            state["cat"],
+            "p" if n > 1 else "d",
+            layer,
+            np.asarray(inds).reshape(n, k),
+            sal,
+        )
         state["calls"] += 1
 
     for x in arenas:
@@ -318,17 +429,29 @@ async def run(a) -> Calib:
     from yunshu_engine.engine import Engine
 
     eng = Engine(a.model)
-    await eng.start()  # (--plan-only never gets here: main() plans with the bare tokenizer)
+    await (
+        eng.start()
+    )  # (--plan-only never gets here: main() plans with the bare tokenizer)
     try:
         arenas = getattr(eng, "_estream_arenas", None)
         if not arenas:
             raise SystemExit("the engine did not stream experts (no arenas)")
         t0 = time.time()
         plan = build_plan(eng._tokenizer, a.tokens, a.window)
-        print(f"plan: {len(plan)} windows, {sum(w['tokens'] for w in plan)} tokens, built in {time.time() - t0:.0f} s", flush=True)
+        print(
+            f"plan: {len(plan)} windows, {sum(w['tokens'] for w in plan)} tokens, built in {time.time() - t0:.0f} s",
+            flush=True,
+        )
         experts = {x.layer: x.num_experts for x in arenas}
-        cal = Calib.load(a.out + ".partial") if os.path.exists(a.out + ".partial") else Calib(experts)
-        print(f"resuming with {len(cal.done)} windows done" if cal.done else "fresh run", flush=True)
+        cal = (
+            Calib.load(a.out + ".partial")
+            if os.path.exists(a.out + ".partial")
+            else Calib(experts)
+        )
+        print(
+            f"resuming with {len(cal.done)} windows done" if cal.done else "fresh run",
+            flush=True,
+        )
 
         state = {"cat": None, "calls": 0}
         install_saliency(eng._model, arenas, cal, state)
@@ -339,23 +462,40 @@ async def run(a) -> Calib:
             snap = (dict(cal.c), dict(cal.s), dict(cal.rows))
             try:
                 out = await eng.generate(
-                    messages=[{"role": "user", "content": PROMPT_HEAD + win["text"] + PROMPT_TAIL}],
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": PROMPT_HEAD + win["text"] + PROMPT_TAIL,
+                        }
+                    ],
                     max_tokens=a.decode,
                     temperature=0.0,
                 )
             finally:
                 state["cat"] = None
-            rows_p = sum(v for (c, k, ly), v in cal.rows.items() if k == "p" and c == win["cat"]) - sum(
+            rows_p = sum(
+                v for (c, k, ly), v in cal.rows.items() if k == "p" and c == win["cat"]
+            ) - sum(
                 v for (c, k, ly), v in snap[2].items() if k == "p" and c == win["cat"]
             )
             layers_seen = len({ly for (c, k, ly) in cal.rows if c == win["cat"]})
             if layers_seen != len(arenas) or rows_p < win["tokens"] * len(arenas):
-                raise SystemExit(f"{win['id']}: tap saw {rows_p} prefill rows over {layers_seen} layers, expected >= {win['tokens'] * len(arenas)}")
+                raise SystemExit(
+                    f"{win['id']}: tap saw {rows_p} prefill rows over {layers_seen} layers, expected >= {win['tokens'] * len(arenas)}"
+                )
             cal.done.append(win["id"])
-            cal.windows[win["id"]] = dict(cat=win["cat"], tokens=win["tokens"], completion=out.get("completion_tokens"), s=round(time.time() - t0, 1))
+            cal.windows[win["id"]] = dict(
+                cat=win["cat"],
+                tokens=win["tokens"],
+                completion=out.get("completion_tokens"),
+                s=round(time.time() - t0, 1),
+            )
             print(i, win["id"], cal.windows[win["id"]], flush=True)
             if len(cal.done) % 4 == 0:
-                cal.save(a.out + ".partial", dict(model=a.model, window=a.window, decode=a.decode))
+                cal.save(
+                    a.out + ".partial",
+                    dict(model=a.model, window=a.window, decode=a.decode),
+                )
         return cal
     finally:
         await eng.stop()
@@ -381,8 +521,16 @@ def main() -> int:
         from transformers import AutoTokenizer
 
         plan = build_plan(AutoTokenizer.from_pretrained(a.model), a.tokens, a.window)
-        print(len(plan), "windows", dict(Counter(w["cat"] for w in plan)), sum(w["tokens"] for w in plan), "tokens")
-        Path(a.out).write_text(json.dumps([{k: w[k] for k in ("id", "cat", "tokens")} for w in plan]))
+        print(
+            len(plan),
+            "windows",
+            dict(Counter(w["cat"] for w in plan)),
+            sum(w["tokens"] for w in plan),
+            "tokens",
+        )
+        Path(a.out).write_text(
+            json.dumps([{k: w[k] for k in ("id", "cat", "tokens")} for w in plan])
+        )
         for cat in MIX:
             w = next(w for w in plan if w["cat"] == cat)
             print("-----", w["id"], repr(w["text"][:200]))
@@ -390,10 +538,15 @@ def main() -> int:
     cal = asyncio.run(run(a))
     total = sum(w["tokens"] for w in cal.windows.values())
     if total < 0.95 * a.tokens:
-        print(f"FAILED: {total} calibration tokens < 95% of {a.tokens}", file=sys.stderr)
+        print(
+            f"FAILED: {total} calibration tokens < 95% of {a.tokens}", file=sys.stderr
+        )
         return 1
     cal.save(a.out, dict(model=a.model, window=a.window, decode=a.decode, tokens=total))
-    print(f"complete: {len(cal.done)} windows, {total} prefill tokens -> {a.out}", flush=True)
+    print(
+        f"complete: {len(cal.done)} windows, {total} prefill tokens -> {a.out}",
+        flush=True,
+    )
     return 0
 
 

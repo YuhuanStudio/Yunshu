@@ -11,9 +11,22 @@ MARK = "not serial and not fullcmp_e2e"
 
 def fails(files: list[str], target: str) -> bool:
     r = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:randomly",
-         "-m", MARK, *files, target],
-        capture_output=True, text=True,
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "no:randomly",
+            "-m",
+            MARK,
+            *files,
+            target,
+        ],
+        capture_output=True,
+        text=True,
     )
     return f"FAILED {target}" in r.stdout
 

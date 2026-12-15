@@ -13,12 +13,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from . import qplan
 
 HERE = Path(__file__).resolve().parent
 
@@ -32,6 +35,17 @@ SETTINGS_A = {
 }
 SETTINGS_C = {**SETTINGS_A, "YUNSHU_APC_MEMORY_GB": "8"}
 SETTINGS_B = SETTINGS_A
+SETTINGS_D = SETTINGS_C  # apclong: RAM-tier restore of a long prefix
+SETTINGS_E = {
+    **SETTINGS_C,
+    "YUNSHU_APC_DISK": "1",
+}  # apcssd: the seeds persist, a restarted server hits them on the SSD tier
+SETTINGS_F = SETTINGS_C  # apcshare: concurrent rows over one restored prefix
+OWN_HOME = (
+    "D",
+    "E",
+    "F",
+)  # servers that keep a HOME under --out (checkpoints are tens of GiB at most): never the internal disk
 SETTINGS_REF = {
     **SETTINGS_A,
     "YUNSHU_PREFILL_ATTENTION": "stock",
@@ -44,6 +58,9 @@ EXPECT = {  # request group -> the paths its records land in
     "long": ("long_prefill", "long_decode"),
     "spec": ("spec",),
     "apc": ("apc_prefill", "apc_decode"),
+    "apclong": ("apc_long_prefill", "apc_long_decode"),
+    "apcssd": ("apc_ssd_prefill", "apc_ssd_decode"),
+    "apcshare": ("apc_shared_decode",),
     "ref": ("ref",),
 }
 
@@ -62,11 +79,13 @@ def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"/v1/completions {exc.code}: {exc.read()[:300]!r}") from exc
     usage = reply.get("usage") or {}
+    xy = reply.get("x_yunshu") or usage.get("x_yunshu") or {}
     return dict(
         prompt_tokens=int(usage.get("prompt_tokens", 0)),
         cached=int(
             (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0
         ),
+        tier=(xy.get("cache") or {}).get("tier") or xy.get("cache_tier"),
         wall_s=round(time.perf_counter() - t0, 2),
     )
 
@@ -81,9 +100,27 @@ def outputs(out: Path, variants: list[str], group) -> list[Path]:
     ]
 
 
-def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
-    from . import qplan  # noqa: F401  (the plan document is the group's own dict)
+def long_cell_check(out: Path, group, results: list[dict]) -> None:
+    """Fail closed: a long APC cell must have restored >= MIN_RESTORED tokens (``apcssd``: from the SSD tier), or it scored nothing it names.
+    What every request restored is kept in ``_cells.json`` for the judge (merged over the phases of a restarted server)."""
+    bad = [
+        r
+        for r in results
+        if r["cached"] < qplan.MIN_RESTORED
+        or (group.name == "apcssd" and r.get("tier") != "ssd")
+    ]
+    if bad:
+        raise RuntimeError(
+            f"{group.name}: restored below {qplan.MIN_RESTORED} tokens or not from the SSD tier: {bad}"
+        )
+    f = out / "_cells.json"
+    cells = json.loads(f.read_text()) if f.is_file() else {}
+    for r in results:
+        cells[r["wid"]] = dict(kind=group.name, cached=r["cached"], tier=r.get("tier"))
+    f.write_text(json.dumps(cells))
 
+
+def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     want = outputs(out, variants, group)
     if want and all(p.is_file() for p in want):
         return
@@ -114,6 +151,8 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     if errors:
         raise RuntimeError("; ".join(errors))
     log.extend(results)
+    if group.name in qplan.APC_LONG and not group.reqs[0].seed:
+        long_cell_check(out, group, results)
     time.sleep(0.05)
     missing = [str(p.relative_to(out)) for p in want if not p.is_file()]
     if missing:
@@ -135,7 +174,9 @@ def main(argv=None) -> int:
     p.add_argument("--tree", required=True)
     p.add_argument("--python")
     p.add_argument("--out", required=True)
-    p.add_argument("--server", choices=["A", "B", "C", "ref"], required=True)
+    p.add_argument(
+        "--server", choices=["A", "B", "C", "D", "E", "F", "ref"], required=True
+    )
     p.add_argument("--paths", default="")
     p.add_argument("--mode", default="base")
     p.add_argument("--variants", default="id")
@@ -177,9 +218,15 @@ def main(argv=None) -> int:
             groups += (
                 built[: a.limit * (2 if kind == "apc" else 1)] if a.limit else built
             )
-    settings = {"A": SETTINGS_A, "B": SETTINGS_B, "C": SETTINGS_C, "ref": SETTINGS_REF}[
-        a.server
-    ] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
+    settings = {
+        "A": SETTINGS_A,
+        "B": SETTINGS_B,
+        "C": SETTINGS_C,
+        "D": SETTINGS_D,
+        "E": SETTINGS_E,
+        "F": SETTINGS_F,
+        "ref": SETTINGS_REF,
+    }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
     env = {
         kk: vv
         for kk, vv in (kv.split("=", 1) for kv in a.env)
@@ -211,23 +258,56 @@ def main(argv=None) -> int:
     }
     log: list = []
     t0 = time.perf_counter()
-    srv = Server(
-        Path(a.model),
-        {},
-        out / f"_server.{a.server}.{k}of{n}.log",
-        argv=argv_srv,
-        proc_env=proc_env,
+    # QG_HOME_ROOT: a volume with room above the APC disk reserve (a full volume skips every checkpoint write and the SSD cell then misses)
+    home_root = Path(os.environ.get("QG_HOME_ROOT") or out)
+    home = (
+        home_root / f"qg-home.{a.server}.{out.parent.name}"
+        if a.server in OWN_HOME
+        else None
     )
-    try:
+    if home is not None:
+        shutil.rmtree(home, ignore_errors=True)
+        home.mkdir(parents=True)
+
+    def start(phase: int) -> Server:
+        srv = Server(
+            Path(a.model),
+            {},
+            out / f"_server.{a.server}.{k}of{n}.{phase}.log",
+            argv=argv_srv,
+            proc_env=proc_env,
+            home=str(home) if home is not None else None,
+        )
         srv.wait_ready()
-        loaded = time.perf_counter() - t0
         ask(srv.url, srv.model_id, "Say hi.", 4)
         (out / "_plan.json").unlink(missing_ok=True)
-        for g in groups:
-            run_group(srv, out, g, variants, log)
+        return srv
+
+    # an SSD-tier cell: the seeds run on a first server, which persists its checkpoints when it stops gracefully; the requests run on a
+    # second server on the same HOME, whose RAM tier is empty, so the only hit is the SSD tier's (and its promotion)
+    phases = (
+        [
+            [g for g in groups if g.reqs[0].seed],
+            [g for g in groups if not g.reqs[0].seed],
+        ]
+        if a.server == "E"
+        else [groups]
+    )
+    loaded = 0.0
+    try:
+        for phase, part in enumerate(phases):
+            t1 = time.perf_counter()
+            srv = start(phase)
+            loaded = max(loaded, time.perf_counter() - t1)
+            try:
+                for g in part:
+                    run_group(srv, out, g, variants, log)
+            finally:
+                srv.stop(graceful=phase + 1 < len(phases))
     finally:
-        srv.stop()
         (out / "_plan.json").unlink(missing_ok=True)
+        if home is not None:
+            shutil.rmtree(home, ignore_errors=True)
     result = dict(
         job=os.environ.get("GPUQ_JOB_ID", ""),
         arm=a.arm,

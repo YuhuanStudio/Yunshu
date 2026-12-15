@@ -92,9 +92,7 @@ if (
     HARNESS_PY = sys.executable
 GPUQ = f"{host.MAIN_CHECKOUT}/scripts/dev/gpuq"
 WRAP_ROOT = host.FULLCMP_ROOT / "wrap"
-TFOUT_ROOT = (
-    host.FULLCMP_ROOT / "tfout"
-)  # tfbench server homes and logs
+TFOUT_ROOT = host.FULLCMP_ROOT / "tfout"  # tfbench server homes and logs
 GPUQ_DIR_DEFAULT = host.GPUQ_DIR_DEFAULT
 # One prompt corpus for every batch: tfbench reads TFB_WORK/prompts/<kind>-<ctx>.txt in every cell.
 TFB_WORK_DIR = str(host.BUILD_ROOT / "snapshot014-b2")
@@ -623,9 +621,7 @@ def cell_env(
     return env + list(extra)
 
 
-PROMPT_VARIANT_DIR = (
-    host.FULLCMP_ROOT / "smoke-prompts"
-)  # smoke variants (N > 0)
+PROMPT_VARIANT_DIR = host.FULLCMP_ROOT / "smoke-prompts"  # smoke variants (N > 0)
 PROMPT_SHA_TABLE = host.COMPETITORS / "compsync/fullcmp-1103/prompt_files.sha256.txt"
 
 
@@ -1469,7 +1465,10 @@ JOB_OF_ID: dict[
 def job_record(jid: str, env: dict | None = None) -> dict:
     """gpuq's own record of a job ($GPUQ_DIR/jobs/<id>.json): state and rc. {} when unreadable."""
     root = Path((env or gpuq_env()).get("GPUQ_DIR", GPUQ_DIR_DEFAULT))
-    for d in (root / "jobs", root / "jobs" / "archive"):  # finished jobs older than GPUQ_ARCHIVE_DAYS are archived
+    for d in (
+        root / "jobs",
+        root / "jobs" / "archive",
+    ):  # finished jobs older than GPUQ_ARCHIVE_DAYS are archived
         try:
             return json.loads((d / f"{jid}.json").read_text())
         except (OSError, ValueError):
@@ -1907,9 +1906,7 @@ def print_plan(plan: Plan) -> None:
 # ---------------------------------------------------------------------------
 
 
-HARNESS_WORK = (
-    host.FULLCMP_ROOT / "harness"
-)  # snapshots: harness-<HEAD7>/
+HARNESS_WORK = host.FULLCMP_ROOT / "harness"  # snapshots: harness-<HEAD7>/
 HARNESS_COMMIT = (
     ""  # set by use_harness(): the snapshot's commit (tfbench header: harness_commit)
 )
@@ -2321,10 +2318,16 @@ def main(argv=None) -> int:
     LOG_USAGE_SAMPLE = a.log_usage_sample
     INLINE = a.inline
     if a.wiring_only and a.raw_root is None:
-        print("refusing: --wiring-only needs its own --raw-root (never the production raw root)", file=sys.stderr)
+        print(
+            "refusing: --wiring-only needs its own --raw-root (never the production raw root)",
+            file=sys.stderr,
+        )
         return 2
     if a.direction_only and (a.raw_root is None or a.wiring_only):
-        print("refusing: --direction-only needs its own --raw-root (never the production raw root) and excludes --wiring-only", file=sys.stderr)
+        print(
+            "refusing: --direction-only needs its own --raw-root (never the production raw root) and excludes --wiring-only",
+            file=sys.stderr,
+        )
         return 2
     global WIRING_ONLY, DIRECTION_ONLY
     WIRING_ONLY = bool(a.wiring_only)
@@ -2519,7 +2522,10 @@ def main(argv=None) -> int:
             flush=True,
         )
     if WIRING_ONLY:
-        print("WIRING ONLY: the quiet-machine gates are bypassed; the cells are marked wiring_only and are no timing evidence", flush=True)
+        print(
+            "WIRING ONLY: the quiet-machine gates are bypassed; the cells are marked wiring_only and are no timing evidence",
+            flush=True,
+        )
     if not quiet["passed"]:
         print(
             f"refusing: host busy before batch {a.batch}: foreign CPU "

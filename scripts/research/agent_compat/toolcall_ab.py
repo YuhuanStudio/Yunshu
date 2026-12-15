@@ -60,9 +60,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     root = sorted(
-        glob.glob(
-            str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/*-agent-census")
-        )
+        glob.glob(str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/*-agent-census"))
     )[-1]
     with open(f"{root}/{a.session}/requests.jsonl") as f:
         rec = [json.loads(x) for x in f][a.index]

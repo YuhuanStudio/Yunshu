@@ -44,9 +44,15 @@ def arms() -> dict:
 
     big = 1 << 24
     return {
-        "ngram(min1)": lambda: NgramProposer(NgramConfig(max_n=5, k=K, mode="lps", max_model_len=big)),
-        "ngram(min2)": lambda: NgramProposer(NgramConfig(min_n=2, max_n=5, k=K, mode="lps", max_model_len=big)),
-        "suffix": lambda: SuffixProposer(SuffixConfig(max_draft=K, max_trie_depth=80, max_model_len=big)),
+        "ngram(min1)": lambda: NgramProposer(
+            NgramConfig(max_n=5, k=K, mode="lps", max_model_len=big)
+        ),
+        "ngram(min2)": lambda: NgramProposer(
+            NgramConfig(min_n=2, max_n=5, k=K, mode="lps", max_model_len=big)
+        ),
+        "suffix": lambda: SuffixProposer(
+            SuffixConfig(max_draft=K, max_trie_depth=80, max_model_len=big)
+        ),
         "copy(2,2)": lambda: CopyProposer(2, 2),
         "copy(3,4)": lambda: CopyProposer(3, 4),
     }
@@ -72,35 +78,58 @@ def replay(make, prompt: list[int], out: list[int]) -> dict:
             drafted += len(draft)
             accepted += n
         i += n + 1
-    return {"tps": len(out) / steps, "prop": proposed_steps / steps, "waste": (drafted - accepted) / max(1, len(out)), "wide": drafted / steps, "us": spent / calls * 1e6}
+    return {
+        "tps": len(out) / steps,
+        "prop": proposed_steps / steps,
+        "waste": (drafted - accepted) / max(1, len(out)),
+        "wide": drafted / steps,
+        "us": spent / calls * 1e6,
+    }
 
 
 def main() -> None:
     from tokenizers import Tokenizer
 
     tok = Tokenizer.from_file(sys.argv[1])
-    nfiles = int(sys.argv[sys.argv.index("--files") + 1]) if "--files" in sys.argv else 6
+    nfiles = (
+        int(sys.argv[sys.argv.index("--files") + 1]) if "--files" in sys.argv else 6
+    )
     rnd = random.Random(7)
-    py = sorted((ROOT / "python" / "yunshu_engine").glob("*.py"), key=lambda p: -p.stat().st_size)[:60]
+    py = sorted(
+        (ROOT / "python" / "yunshu_engine").glob("*.py"),
+        key=lambda p: -p.stat().st_size,
+    )[:60]
     docs = sorted((ROOT / "docs" / "guides").glob("*.md"))[:40]
     rnd.shuffle(py)
     rnd.shuffle(docs)
     enc = lambda p: tok.encode(p.read_text(errors="ignore")[:60000]).ids  # noqa: E731
-    cases = {"code edit (mutated copy)": [], "code, other file": [], "prose, other doc": []}
+    cases = {
+        "code edit (mutated copy)": [],
+        "code, other file": [],
+        "prose, other doc": [],
+    }
     for p, q in zip(py[:nfiles], py[nfiles : 2 * nfiles], strict=False):
         a = p.read_text(errors="ignore")[:30000].splitlines(keepends=True)
         b = [ln if rnd.random() > 0.06 else ln.replace("self", "this") for ln in a]
-        cases["code edit (mutated copy)"].append((tok.encode("".join(a)).ids, tok.encode("".join(b)).ids[:1500]))
+        cases["code edit (mutated copy)"].append(
+            (tok.encode("".join(a)).ids, tok.encode("".join(b)).ids[:1500])
+        )
         cases["code, other file"].append((enc(p), enc(q)[:1500]))
     for p, q in zip(docs[:nfiles], docs[nfiles : 2 * nfiles], strict=False):
         cases["prose, other doc"].append((enc(p), enc(q)[:1500]))
     for name, items in cases.items():
-        print(f"\n{name}  ({len(items)} cases, prompt ~{sum(len(a) for a, _ in items) // max(1, len(items))} tokens)")
-        print(f"  {'arm':<14}{'tok/step':>9}{'proposed':>10}{'wasted/tok':>12}{'us/propose':>12}{'vs plain':>10}")
+        print(
+            f"\n{name}  ({len(items)} cases, prompt ~{sum(len(a) for a, _ in items) // max(1, len(items))} tokens)"
+        )
+        print(
+            f"  {'arm':<14}{'tok/step':>9}{'proposed':>10}{'wasted/tok':>12}{'us/propose':>12}{'vs plain':>10}"
+        )
         for arm, make in arms().items():
             rs = [replay(make, a, b) for a, b in items]
             m = {k: sum(r[k] for r in rs) / len(rs) for k in rs[0]}
-            print(f"  {arm:<14}{m['tps']:>9.2f}{m['prop']:>10.2f}{m['waste']:>12.2f}{m['us']:>12.1f}{m['tps'] / (1 + COST * m['wide']):>10.2f}")
+            print(
+                f"  {arm:<14}{m['tps']:>9.2f}{m['prop']:>10.2f}{m['waste']:>12.2f}{m['us']:>12.1f}{m['tps'] / (1 + COST * m['wide']):>10.2f}"
+            )
 
 
 if __name__ == "__main__":

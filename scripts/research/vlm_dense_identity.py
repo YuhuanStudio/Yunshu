@@ -41,10 +41,25 @@ def png_data_url(size: int = 64) -> str:
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+        return (
+            struct.pack(">I", len(data))
+            + body
+            + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+        )
 
-    rows = b"".join(b"\x00" + bytes(v for x in range(size) for v in ((x * 255) // size, (y * 255) // size, 128)) for y in range(size))
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    rows = b"".join(
+        b"\x00"
+        + bytes(
+            v for x in range(size) for v in ((x * 255) // size, (y * 255) // size, 128)
+        )
+        for y in range(size)
+    )
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
     return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
@@ -52,7 +67,12 @@ def compare(a: dict, b: dict, lp_tol: float = 1e-3) -> tuple[bool, list[str]]:
     """(identical, lines): text equal for every request of both arms, logprobs within ``lp_tol`` at every position."""
     lines, ok = [], True
     lines.append(f"layers: A={a.get('layer')!r} B={b.get('layer')!r}")
-    def requests(d: dict) -> set[str]:  # the harness adds its own device keys beside the replies: only dict entries are replies
+
+    def requests(
+        d: dict,
+    ) -> set[
+        str
+    ]:  # the harness adds its own device keys beside the replies: only dict entries are replies
         return {k for k, v in d.get("replies", {}).items() if isinstance(v, dict)}
 
     for key in sorted(requests(a) | requests(b)):
@@ -63,33 +83,70 @@ def compare(a: dict, b: dict, lp_tol: float = 1e-3) -> tuple[bool, list[str]]:
             continue
         if ra["text"] != rb["text"]:
             ok = False
-            lines.append(f"{key}: TEXT DIFFERS\n  A: {ra['text'][:120]!r}\n  B: {rb['text'][:120]!r}")
+            lines.append(
+                f"{key}: TEXT DIFFERS\n  A: {ra['text'][:120]!r}\n  B: {rb['text'][:120]!r}"
+            )
             continue
-        worst = max((abs(x - y) for x, y in zip(ra["logprobs"], rb["logprobs"], strict=False)), default=0.0)
+        worst = max(
+            (abs(x - y) for x, y in zip(ra["logprobs"], rb["logprobs"], strict=False)),
+            default=0.0,
+        )
         if len(ra["logprobs"]) != len(rb["logprobs"]) or worst > lp_tol:
             ok = False
-            lines.append(f"{key}: logprobs differ (n {len(ra['logprobs'])} / {len(rb['logprobs'])}, worst {worst:.2e})")
+            lines.append(
+                f"{key}: logprobs differ (n {len(ra['logprobs'])} / {len(rb['logprobs'])}, worst {worst:.2e})"
+            )
         else:
-            lines.append(f"{key}: identical ({ra['tokens']} tokens, worst logprob diff {worst:.1e})")
+            lines.append(
+                f"{key}: identical ({ra['tokens']} tokens, worst logprob diff {worst:.1e})"
+            )
     return ok, lines
 
 
 def _chat(base: str, content, timeout: float = 600) -> dict:
-    body = {"model": "default", "messages": [{"role": "user", "content": content}], "max_tokens": N_TOKENS, "temperature": 0, "logprobs": True, "top_logprobs": 0}
-    req = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    body = {
+        "model": "default",
+        "messages": [{"role": "user", "content": content}],
+        "max_tokens": N_TOKENS,
+        "temperature": 0,
+        "logprobs": True,
+        "top_logprobs": 0,
+    }
+    req = urllib.request.Request(
+        base + "/v1/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         obj = json.loads(resp.read())
     choice = obj["choices"][0]
-    text = (choice["message"].get("content") or "") + (choice["message"].get("reasoning_content") or "")
-    lp = [float(t["logprob"]) for t in (choice.get("logprobs") or {}).get("content", [])]
+    text = (choice["message"].get("content") or "") + (
+        choice["message"].get("reasoning_content") or ""
+    )
+    lp = [
+        float(t["logprob"]) for t in (choice.get("logprobs") or {}).get("content", [])
+    ]
     usage = obj.get("usage") or {}
     if not text.strip() or not lp or int(usage.get("completion_tokens", 0)) < 1:
-        raise RuntimeError(f"incomplete reply: text {text[:60]!r}, {len(lp)} logprobs, usage {usage}")
-    return {"text": text, "tokens": int(usage["completion_tokens"]), "logprobs": lp, "finish": choice.get("finish_reason")}
+        raise RuntimeError(
+            f"incomplete reply: text {text[:60]!r}, {len(lp)} logprobs, usage {usage}"
+        )
+    return {
+        "text": text,
+        "tokens": int(usage["completion_tokens"]),
+        "logprobs": lp,
+        "finish": choice.get("finish_reason"),
+    }
 
 
 def run(model: str, tree: str, port: int, out: Path) -> int:
-    env = dict(os.environ, PYTHONPATH=os.path.join(tree, "python"), YUNSHU_AUTH_DISABLED="1", YUNSHU_APC_DISK="0", YUNSHU_HOST="127.0.0.1")
+    env = dict(
+        os.environ,
+        PYTHONPATH=os.path.join(tree, "python"),
+        YUNSHU_AUTH_DISABLED="1",
+        YUNSHU_APC_DISK="0",
+        YUNSHU_HOST="127.0.0.1",
+    )
     log_path = out.with_suffix(".log")
     log = open(log_path, "w")  # noqa: SIM115
     proc = subprocess.Popen(
@@ -109,7 +166,10 @@ def run(model: str, tree: str, port: int, out: Path) -> int:
                 time.sleep(1)
         else:
             raise RuntimeError("server not ready")
-        image = [{"type": "text", "text": "Describe this image in one sentence."}, {"type": "image_url", "image_url": {"url": png_data_url()}}]
+        image = [
+            {"type": "text", "text": "Describe this image in one sentence."},
+            {"type": "image_url", "image_url": {"url": png_data_url()}},
+        ]
         for i, text in enumerate(TEXTS):
             result["replies"][f"text{i}_alone"] = _chat(base, text)
         # beside each other: the three texts and the image prompt at once
@@ -123,7 +183,10 @@ def run(model: str, tree: str, port: int, out: Path) -> int:
                 errors.append(f"{key}: {exc!r}")
 
         result["replies"]["image_alone"] = _chat(base, image)
-        threads = [threading.Thread(target=go, args=(f"text{i}_beside", t)) for i, t in enumerate(TEXTS)] + [threading.Thread(target=go, args=("image_beside", image))]
+        threads = [
+            threading.Thread(target=go, args=(f"text{i}_beside", t))
+            for i, t in enumerate(TEXTS)
+        ] + [threading.Thread(target=go, args=("image_beside", image))]
         for t in threads:
             t.start()
         for t in threads:
@@ -132,12 +195,21 @@ def run(model: str, tree: str, port: int, out: Path) -> int:
             raise RuntimeError("; ".join(errors))
         result["replies"].update(beside)
         for i in range(len(TEXTS)):  # solo == concurrent inside the arm
-            if result["replies"][f"text{i}_alone"]["text"] != beside[f"text{i}_beside"]["text"]:
-                raise RuntimeError(f"text{i}: alone differs from beside others within one arm")
+            if (
+                result["replies"][f"text{i}_alone"]["text"]
+                != beside[f"text{i}_beside"]["text"]
+            ):
+                raise RuntimeError(
+                    f"text{i}: alone differs from beside others within one arm"
+                )
         text = log_path.read_text()
-        layer = next((ln for ln in text.splitlines() if any(k in ln for k in LAYER_LINE)), None)
+        layer = next(
+            (ln for ln in text.splitlines() if any(k in ln for k in LAYER_LINE)), None
+        )
         if layer is None:
-            raise RuntimeError("no 'Dense layer: engaged / not applicable' line in the server log")
+            raise RuntimeError(
+                "no 'Dense layer: engaged / not applicable' line in the server log"
+            )
         result["layer"] = layer.split("Dense layer:", 1)[1].strip()
         out.write_text(json.dumps(result, indent=1))
         return 0

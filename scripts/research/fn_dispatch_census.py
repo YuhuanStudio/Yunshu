@@ -286,7 +286,11 @@ def main() -> int:
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--ctx", type=int, default=1024)
     ap.add_argument("--rounds", type=int, default=24)
-    ap.add_argument("--draft", default="mtp", help="YUNSHU_DRAFT of the census (off: plain decode steps)")
+    ap.add_argument(
+        "--draft",
+        default="mtp",
+        help="YUNSHU_DRAFT of the census (off: plain decode steps)",
+    )
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     t = time.time()

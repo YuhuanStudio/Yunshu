@@ -67,7 +67,11 @@ async def run(model: str, out: Path) -> dict:
 def main() -> int:
     res = asyncio.run(run(sys.argv[1], Path(sys.argv[2])))
     print("VIDEO_RESULT " + json.dumps(res, sort_keys=True), flush=True)
-    ok = bool(res["text"]) and res["audio_chunks"] > 0 and any(res["video_tokens_in_prompt"])
+    ok = (
+        bool(res["text"])
+        and res["audio_chunks"] > 0
+        and any(res["video_tokens_in_prompt"])
+    )
     return 0 if ok else 1
 
 

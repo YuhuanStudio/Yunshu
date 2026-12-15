@@ -44,7 +44,7 @@ GPUQ = str(MAIN / "scripts/dev/gpuq")
 AGENTBENCH = str(MAIN / "scripts/dev/agentbench")
 TFBENCH = str(HERE / "tfbench.py")
 PY = be.MAIN_PY
-BUILD = (host.BUILD_ROOT / "bench014")
+BUILD = host.BUILD_ROOT / "bench014"
 DEFAULT_OUT = Path(__file__).resolve().parents[2] / "docs/research/snapshot014/runs"
 PRIORITY = 0
 LABEL_PREFIX = "snapshot014"
@@ -86,7 +86,7 @@ DECODE_GROUPS = (
     ("d128k-code", (131072,), ("code",)),
 )
 # Decode tok/s cells run N distinct prompts (snapshot_corpus); TTFT cells keep the single prompt.
-CORPUS_DIR = (host.BUILD_ROOT / "snapshot014/corpus/variants")
+CORPUS_DIR = host.BUILD_ROOT / "snapshot014/corpus/variants"
 CORPUS_TOKENS = 1024
 CORPUS_GROUPS = (("cp1k", 1024), ("cp8k", 8192), ("cp32k", 32768))
 NEEDLE_GROUPS = (("n32k", 32768), ("n64k", 65536), ("n128k", 131072))

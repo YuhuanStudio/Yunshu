@@ -84,7 +84,9 @@ def _versions() -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--model", required=True, help="model directory (symlinked checkpoint)")
+    ap.add_argument(
+        "--model", required=True, help="model directory (symlinked checkpoint)"
+    )
     ap.add_argument("--out", required=True, help="JSON result path")
     ap.add_argument("--lengths", default=",".join(map(str, DEFAULT_LENGTHS)))
     ap.add_argument("--reps", type=int, default=DEFAULT_REPS)
@@ -143,7 +145,11 @@ def main(argv: list[str] | None = None) -> int:
                     {"length": length, "rep": rep, "message": repr(exc)}
                 )
                 _write(out, payload)
-                print(f"FAILED length={length} rep={rep}: {exc!r}", file=sys.stderr, flush=True)
+                print(
+                    f"FAILED length={length} rep={rep}: {exc!r}",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 if not payload["rows"]:
                     return 1  # the first row failing stops the run at once
                 continue

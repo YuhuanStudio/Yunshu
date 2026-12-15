@@ -20,8 +20,12 @@ CASES = {
         temperature=0.8, seed=7, typical_p=1.0, mirostat=0, dry_multiplier=0.0
     ),
     "typical_p": dict(temperature=0.8, seed=7, typical_p=0.9),
-    "mirostat2": dict(temperature=0.8, seed=7, mirostat=2, mirostat_tau=5.0, mirostat_eta=0.1),
-    "dry": dict(temperature=0.8, seed=7, dry_multiplier=0.8, dry_base=1.75, dry_allowed_length=2),
+    "mirostat2": dict(
+        temperature=0.8, seed=7, mirostat=2, mirostat_tau=5.0, mirostat_eta=0.1
+    ),
+    "dry": dict(
+        temperature=0.8, seed=7, dry_multiplier=0.8, dry_base=1.75, dry_allowed_length=2
+    ),
     "all": dict(temperature=0.8, seed=7, typical_p=0.9, dry_multiplier=0.8),
 }
 
@@ -43,10 +47,22 @@ async def main(model: str, out: str | None) -> int:
             )
             text = r["text"]
             ok = bool(text.strip()) and "�" not in text and r["completion_tokens"] > 0
-            rec = dict(case=name, ok=ok, text=text, finish=r["finish_reason"], tokens=r["completion_tokens"])
+            rec = dict(
+                case=name,
+                ok=ok,
+                text=text,
+                finish=r["finish_reason"],
+                tokens=r["completion_tokens"],
+            )
         except Exception as e:  # a failing case is a result, not a crash
             ok = False
-            rec = dict(case=name, ok=False, text=f"{type(e).__name__}: {e}", finish=None, tokens=0)
+            rec = dict(
+                case=name,
+                ok=False,
+                text=f"{type(e).__name__}: {e}",
+                finish=None,
+                tokens=0,
+            )
         bad += not ok
         lines.append(json.dumps(rec))
         print(lines[-1], flush=True)

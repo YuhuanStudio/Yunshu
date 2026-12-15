@@ -79,9 +79,7 @@ def main(argv=None) -> int:
         print(f"{n}: {summarize(rc, out)} ({time.monotonic() - t0:.0f}s)", flush=True)
         if rc != 0:
             bad += 1
-            Path(f"{host.BUILD_ROOT}/covaudit/orphan-{n}.log").write_text(
-                out
-            )
+            Path(f"{host.BUILD_ROOT}/covaudit/orphan-{n}.log").write_text(out)
     print("RESULT", "FAIL" if bad else "PASS", f"{bad} failing of {len(names)}")
     return 1 if bad else 0
 

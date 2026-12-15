@@ -32,8 +32,8 @@ from yunshu_verify import paths as host  # noqa: E402
 CHECKPOINT = str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
 DRAFTER = str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2")
 GGUF = str(host.MODELS_PRIMARY / "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_M.gguf")
-GGUF_MTP = (
-    str(host.MODELS_PRIMARY / "unsloth/Qwen3.8-27B-GGUF/MTP/mtp-Qwen3.8-27B-Q4_0.gguf")
+GGUF_MTP = str(
+    host.MODELS_PRIMARY / "unsloth/Qwen3.8-27B-GGUF/MTP/mtp-Qwen3.8-27B-Q4_0.gguf"
 )
 ENVS = host.TEST_ENVS
 MAIN_PY = host.PYTHON
@@ -71,12 +71,16 @@ LLAMA_BIN = str(ENVS / "llamacpp/build/bin/llama-server")
 SPLASH_BIN = "/opt/homebrew/bin/splash"
 # refsync (2026-10-12): latest engines in their own envs under ENVS (the ids above stay for the 0.1.4 snapshot)
 FN_CHECKPOINT = str(host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp")
-FN_CHECKPOINT_PLE = (
-    str(host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp-ple-ssd")
+FN_CHECKPOINT_PLE = str(
+    host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp-ple-ssd"
 )
-FN_GGUF = str(host.MODELS_SECONDARY.parent / "yunshu-refsync/gguf-flashnext/UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf")
-FN_GGUF_MTP = (
-    str(host.MODELS_SECONDARY.parent / "yunshu-refsync/gguf-flashnext/MTP/mtp-Qwen3.8-Flash-Next-Q8_0.gguf")
+FN_GGUF = str(
+    host.MODELS_SECONDARY.parent
+    / "yunshu-refsync/gguf-flashnext/UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf"
+)
+FN_GGUF_MTP = str(
+    host.MODELS_SECONDARY.parent
+    / "yunshu-refsync/gguf-flashnext/MTP/mtp-Qwen3.8-Flash-Next-Q8_0.gguf"
 )
 # 2026-11-26: Flash-Next recipes for TensorFold 1.3.4 and Splash 1.7.1 (direction runs, registry only, not audited). Both load the SAME local
 # MLX pack, TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP (a 2-bit pack, NOT Jundot's oQ2.5e: different weights), with the family's DFlash2
@@ -93,11 +97,13 @@ TF_NATIVE_BIN = str(
 TF_NATIVE_MODEL = str(host.MODELS_PRIMARY / "TensorFold/Qwen3.8-27B-MLX-4bit")
 OMLX_BIN_LATEST = str(ENVS / "omlx-latest/bin/omlx")
 LLAMA_BIN_LATEST = str(ENVS / "llamacpp-b11565/build/bin/llama-server")
-DFLASH_GGUF = str(host.MODELS_PRIMARY / "z-lab/Qwen3.8-27B-DFlash2-GGUF/Qwen3.8-27B-DFlash2-Q8_0.gguf")
+DFLASH_GGUF = str(
+    host.MODELS_PRIMARY / "z-lab/Qwen3.8-27B-DFlash2-GGUF/Qwen3.8-27B-DFlash2-Q8_0.gguf"
+)
 MTPLX_BIN_LATEST = str(ENVS / "mtplx-2.12.2/bin/mtplx")
 SPLASH_BIN_LATEST = str(ENVS / "splash-1.3.0/bin/splash")
 # full comparison (2026-11-03): installs under the competitors dir, paths from compsync census.json
-COMP = (host.BUILD_ROOT / "competitors")
+COMP = host.BUILD_ROOT / "competitors"
 TF_121_BIN = str(
     COMP / "tensorfold-1.2.1/tensorfold-1.2.1-macos-arm64/bin/tensorfold-native"
 )
@@ -112,7 +118,7 @@ SPLASH_LAUNCHER_150 = str(
     COMP / "splash-1.5.0/splash-1.5.0-arm64-macos26/install/launcher.py"
 )
 # 2026-11-24 re-pin: installs of the newest releases live on the Micron disk (P5Plus is nearly full)
-COMP2 = (host.FULLCMP_ROOT / "competitors-1124")
+COMP2 = host.FULLCMP_ROOT / "competitors-1124"
 TF_134_BIN = str(
     COMP2 / "tensorfold-1.3.4/tensorfold-1.3.4-macos-arm64/bin/tensorfold-native"
 )
@@ -1914,7 +1920,11 @@ def required_paths(engine: str) -> list[str]:
             DRAFTER + "/config.json",
             TF_134_BIN,
         ],
-        "fn-tf-1.3.4": [FN_TF_MODEL + "/config.json", FN_DRAFTER + "/config.json", TF_134_BIN],
+        "fn-tf-1.3.4": [
+            FN_TF_MODEL + "/config.json",
+            FN_DRAFTER + "/config.json",
+            TF_134_BIN,
+        ],
         "fn-splash-1.7.1": [
             SPLASH_PY_171,
             SPLASH_LAUNCHER_171,
@@ -1949,7 +1959,8 @@ def required_paths(engine: str) -> list[str]:
         "omlx": common + [DRAFTER + "/config.json", OMLX_BIN],
         "splash": [
             SPLASH_BIN,
-            os.path.expanduser("~/Library/Application Support/Splash/models/") + SPLASH_MODEL,
+            os.path.expanduser("~/Library/Application Support/Splash/models/")
+            + SPLASH_MODEL,
         ],
         "mtplx": common + [MTPLX_BIN],
         "llamacpp": [GGUF, GGUF_MTP, LLAMA_BIN],

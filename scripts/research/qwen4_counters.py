@@ -26,7 +26,12 @@ IDLE = re.compile(
     r"round driver idle: (?P<steps>\d+) decode steps \((?P<ahead>\d+) pipelined\), (?P<step_ms>[\d.]+) ms in a step, "
     r"(?P<gap_ms>[\d.]+) ms between steps; not pipelined by blocker: (?P<blockers>.*?); lane one-row plan hits: (?P<hits>\d+)"
 )
-PREFIXES = ("/debug", "/v1/yunshu/debug", "/v1/yunshu", "")  # the debug router is mounted only with YUNSHU_DEBUG_ROUTES=1
+PREFIXES = (
+    "/debug",
+    "/v1/yunshu/debug",
+    "/v1/yunshu",
+    "",
+)  # the debug router is mounted only with YUNSHU_DEBUG_ROUTES=1
 
 
 def idle_lines(log: str) -> list[dict]:
@@ -48,7 +53,9 @@ def idle_lines(log: str) -> list[dict]:
 
 
 def facts(n: int) -> str:
-    return " ".join(f"Ledger volume {i} sits on shelf {(i * 7) % 90}." for i in range(n))
+    return " ".join(
+        f"Ledger volume {i} sits on shelf {(i * 7) % 90}." for i in range(n)
+    )
 
 
 def get_json(http, suffix: str):
@@ -70,28 +77,50 @@ def main() -> int:
     a = ap.parse_args()
     from m3sweep_jobs import routes_make_ctx, start_server, write
 
-    res: dict = {"kind": "qwen4_counters", "model": Path(a.model).name, "steps": {}, "complete": False}
+    res: dict = {
+        "kind": "qwen4_counters",
+        "model": Path(a.model).name,
+        "steps": {},
+        "complete": False,
+    }
     srv = None
     try:
-        srv = start_server(a.model, "counters", ["YUNSHU_APC_DISK=0", "YUNSHU_DEBUG_ROUTES=1"], timeout=a.timeout)
+        srv = start_server(
+            a.model,
+            "counters",
+            ["YUNSHU_APC_DISK=0", "YUNSHU_DEBUG_ROUTES=1"],
+            timeout=a.timeout,
+        )
         ctx = routes_make_ctx(srv, "", "vlm")
 
         def ask(prompt: str, tokens: int = 256):
             t0 = time.monotonic()
             r = ctx.oa.chat.completions.create(
                 model=ctx.model,
-                messages=[{"role": "user", "content": prompt + "\nWrite a long story using these volumes."}],
+                messages=[
+                    {
+                        "role": "user",
+                        "content": prompt + "\nWrite a long story using these volumes.",
+                    }
+                ],
                 max_tokens=tokens,
                 temperature=0,
                 extra_body={"chat_template_kwargs": {"enable_thinking": False}},
             )
-            return {"tokens": r.usage.completion_tokens, "prompt_tokens": r.usage.prompt_tokens, "s": round(time.monotonic() - t0, 2)}
+            return {
+                "tokens": r.usage.completion_tokens,
+                "prompt_tokens": r.usage.prompt_tokens,
+                "s": round(time.monotonic() - t0, 2),
+            }
 
         prompt = facts(70)
         res["steps"]["decode_1k"] = ask(prompt)
         res["steps"]["decode_1k_apc_hit"] = ask(prompt)
         results: list = []
-        threads = [threading.Thread(target=lambda p=p: results.append(ask(p))) for p in (facts(60), facts(65))]
+        threads = [
+            threading.Thread(target=lambda p=p: results.append(ask(p)))
+            for p in (facts(60), facts(65))
+        ]
         for t in threads:
             t.start()
         for t in threads:

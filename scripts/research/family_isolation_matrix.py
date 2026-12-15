@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
-TINY = (host.MODELS_SECONDARY / "tiny")
+TINY = host.MODELS_SECONDARY / "tiny"
 REQUIRED = ("qwen35", "flashnext", "generic", "gemma4")
 OPTIONAL = ("glm5", "dsv4")
 

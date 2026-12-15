@@ -13,9 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
 root = sorted(
-    glob.glob(
-        str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/*-agent-census")
-    )
+    glob.glob(str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/*-agent-census"))
 )[-1]
 name = sys.argv[1]
 full = int(sys.argv[sys.argv.index("--full") + 1]) if "--full" in sys.argv else None

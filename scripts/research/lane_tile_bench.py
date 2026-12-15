@@ -90,34 +90,94 @@ def main():
         floor_ms = wbytes / (bw * 1e9) * 1e3
         x = mx.random.normal((64, k)).astype(mx.bfloat16)
         mx.eval(x)
-        tiled = [(lane_qmm.tile_weight(q, 32, 64, bits=bits), lane_qmm.pack_scales(s, b)) for q, s, b in ws]
+        tiled = [
+            (lane_qmm.tile_weight(q, 32, 64, bits=bits), lane_qmm.pack_scales(s, b))
+            for q, s, b in ws
+        ]
         mx.eval(tiled)
         # production tile
         ref = nax_prefill.split_matmul(x, tiled[0][0], tiled[0][1], bits=bits)
         mx.eval(ref)
-        rec = {"shape": name, "k": k, "n": n, "bits": bits, "floor_ms": round(floor_ms, 3), "tiles": {}}
+        rec = {
+            "shape": name,
+            "k": k,
+            "n": n,
+            "bits": bits,
+            "floor_ms": round(floor_ms, 3),
+            "tiles": {},
+        }
         rec["stock_qmm_m64_ms"] = round(
-            batch(lambda i: mx.quantized_matmul(x, ws[i][0], ws[i][1], ws[i][2],
-                                                transpose=True, group_size=64, bits=bits), a.copies, a.iters), 3)
+            batch(
+                lambda i: mx.quantized_matmul(
+                    x,
+                    ws[i][0],
+                    ws[i][1],
+                    ws[i][2],
+                    transpose=True,
+                    group_size=64,
+                    bits=bits,
+                ),
+                a.copies,
+                a.iters,
+            ),
+            3,
+        )
         for m in (1, 8, 16, 32, 64):
             xm = x[:m]
             try:
                 rec[f"lane_m{m}_ms"] = round(
-                    batch(lambda i: lane_qmm.lane_matmul(xm, tiled[i][0], tiled[i][1], tiled=True,
-                                                         group=64), a.copies, a.iters), 3)
+                    batch(
+                        lambda i: lane_qmm.lane_matmul(
+                            xm, tiled[i][0], tiled[i][1], tiled=True, group=64
+                        ),
+                        a.copies,
+                        a.iters,
+                    ),
+                    3,
+                )
             except Exception as e:  # noqa: BLE001
                 rec[f"lane_m{m}_ms"] = f"err {type(e).__name__}"
         for bm, bn, wm, wn in TILES:
             key = f"{bm}x{bn}_{wm}x{wn}"
             try:
-                fn = nax_prefill.make(mx, x, tiled[0][0], None, None, bits=bits, bm=bm, bn=bn, wm=wm, wn=wn,
-                                      sbt=tiled[0][1])
+                fn = nax_prefill.make(
+                    mx,
+                    x,
+                    tiled[0][0],
+                    None,
+                    None,
+                    bits=bits,
+                    bm=bm,
+                    bn=bn,
+                    wm=wm,
+                    wn=wn,
+                    sbt=tiled[0][1],
+                )
                 y = fn()
                 mx.eval(y)
                 equal = bool(mx.array_equal(y, ref).item())
-                t = batch(lambda i: nax_prefill.make(mx, x, tiled[i][0], None, None, bits=bits, bm=bm, bn=bn,
-                                                     wm=wm, wn=wn, sbt=tiled[i][1])(), a.copies, a.iters)
-                rec["tiles"][key] = {"ms": round(t, 3), "gbs": round(wbytes / (t * 1e-3) / 1e9, 1), "bit_equal": equal}
+                t = batch(
+                    lambda i: nax_prefill.make(
+                        mx,
+                        x,
+                        tiled[i][0],
+                        None,
+                        None,
+                        bits=bits,
+                        bm=bm,
+                        bn=bn,
+                        wm=wm,
+                        wn=wn,
+                        sbt=tiled[i][1],
+                    )(),
+                    a.copies,
+                    a.iters,
+                )
+                rec["tiles"][key] = {
+                    "ms": round(t, 3),
+                    "gbs": round(wbytes / (t * 1e-3) / 1e9, 1),
+                    "bit_equal": equal,
+                }
             except Exception as e:  # noqa: BLE001
                 rec["tiles"][key] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
         out["rows"].append(rec)

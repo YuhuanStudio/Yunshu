@@ -24,14 +24,17 @@ from collections import Counter
 
 
 def _post(url: str, body: dict, timeout: float = 600.0) -> bytes:
-    req = urllib.request.Request(url, json.dumps(body).encode(), {"content-type": "application/json"})
+    req = urllib.request.Request(
+        url, json.dumps(body).encode(), {"content-type": "application/json"}
+    )
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
 
 def _png(w: int = 96, h: int = 96) -> bytes:
     rows = b"".join(
-        b"\x00" + b"".join(bytes((x * 255 // w, y * 255 // h, 160)) for x in range(w)) for y in range(h)
+        b"\x00" + b"".join(bytes((x * 255 // w, y * 255 // h, 160)) for x in range(w))
+        for y in range(h)
     )
 
     def chunk(t: bytes, d: bytes) -> bytes:
@@ -46,11 +49,15 @@ def _png(w: int = 96, h: int = 96) -> bytes:
     )
 
 
-def _multipart(fields: dict[str, str], name: str, fname: str, data: bytes) -> tuple[bytes, str]:
+def _multipart(
+    fields: dict[str, str], name: str, fname: str, data: bytes
+) -> tuple[bytes, str]:
     b = uuid.uuid4().hex
     out = io.BytesIO()
     for k, v in fields.items():
-        out.write(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        out.write(
+            f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+        )
     out.write(
         f'--{b}\r\nContent-Disposition: form-data; name="{name}"; filename="{fname}"\r\n'
         "Content-Type: audio/wav\r\n\r\n".encode()
@@ -70,7 +77,10 @@ def _tone_wav(seconds: float = 3.0, rate: int = 16000) -> bytes:
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes(
-            b"".join(struct.pack("<h", int(3000 * math.sin(2 * math.pi * 220 * i / rate))) for i in range(int(seconds * rate)))
+            b"".join(
+                struct.pack("<h", int(3000 * math.sin(2 * math.pi * 220 * i / rate)))
+                for i in range(int(seconds * rate))
+            )
         )
     return buf.getvalue()
 
@@ -79,7 +89,10 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", required=True)
     ap.add_argument("--seconds", type=float, default=600)
-    ap.add_argument("--summary", help="file rewritten every 10 s with the counts so far (the job may kill this process)")
+    ap.add_argument(
+        "--summary",
+        help="file rewritten every 10 s with the counts so far (the job may kill this process)",
+    )
     for m in ("llm", "vlm", "embed", "asr", "tts", "image"):
         ap.add_argument(f"--{m}")
     a = ap.parse_args()
@@ -88,7 +101,9 @@ def main() -> int:
     ok: Counter = Counter()
     bad: Counter = Counter()
     last_err: dict[str, str] = {}
-    wav: dict[str, bytes] = {"a": _tone_wav()}  # replaced by real speech once synthesis answered
+    wav: dict[str, bytes] = {
+        "a": _tone_wav()
+    }  # replaced by real speech once synthesis answered
     png_b64 = base64.b64encode(_png()).decode()
 
     def loop(kind: str, fn, pause: float) -> None:
@@ -110,10 +125,17 @@ def main() -> int:
                 "model": a.llm,
                 "max_tokens": 160,
                 "stream": True,
-                "messages": [{"role": "user", "content": f"Write story {i}.{k} about a lighthouse keeper."}],
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": f"Write story {i}.{k} about a lighthouse keeper.",
+                    }
+                ],
             }
             req = urllib.request.Request(
-                f"{base}/v1/chat/completions", json.dumps(body).encode(), {"content-type": "application/json"}
+                f"{base}/v1/chat/completions",
+                json.dumps(body).encode(),
+                {"content-type": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=600) as r:
                 r.read()
@@ -132,8 +154,14 @@ def main() -> int:
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": "Describe this picture in one sentence."},
-                        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png_b64}},
+                        {
+                            "type": "text",
+                            "text": "Describe this picture in one sentence.",
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": "data:image/png;base64," + png_b64},
+                        },
                     ],
                 }
             ],
@@ -143,7 +171,10 @@ def main() -> int:
     def embed(i: int) -> None:
         _post(
             f"{base}/v1/embeddings",
-            {"model": a.embed, "input": [f"sentence {i} number {j} about the sea" for j in range(32)]},
+            {
+                "model": a.embed,
+                "input": [f"sentence {i} number {j} about the sea" for j in range(32)],
+            },
         )
 
     def tts(i: int) -> None:
@@ -151,22 +182,32 @@ def main() -> int:
             f"{base}/v1/audio/speech",
             {
                 "model": a.tts,
-                "input": "The lighthouse keeper climbed the stairs and lit the lamp. " * 2,
+                "input": "The lighthouse keeper climbed the stairs and lit the lamp. "
+                * 2,
                 "voice": "af_heart",
                 "response_format": "wav",
             },
         )
 
     def asr(i: int) -> None:
-        body, ctype = _multipart({"model": a.asr, "response_format": "json"}, "file", "a.wav", wav["a"])
-        req = urllib.request.Request(f"{base}/v1/audio/transcriptions", body, {"content-type": ctype})
+        body, ctype = _multipart(
+            {"model": a.asr, "response_format": "json"}, "file", "a.wav", wav["a"]
+        )
+        req = urllib.request.Request(
+            f"{base}/v1/audio/transcriptions", body, {"content-type": ctype}
+        )
         urllib.request.urlopen(req, timeout=600).read()
 
     def image(i: int) -> None:
         _post(
             f"{base}/v1/images/generations",
-            {"model": a.image, "prompt": f"a lighthouse at dusk, picture {i}", "size": "512x512", "n": 1,
-             "response_format": "b64_json"},
+            {
+                "model": a.image,
+                "prompt": f"a lighthouse at dusk, picture {i}",
+                "size": "512x512",
+                "n": 1,
+                "response_format": "b64_json",
+            },
             timeout=1200,
         )
 
@@ -178,10 +219,21 @@ def main() -> int:
         ("asr", asr, 3.0),
         ("image", image, 10.0),
     )
+
     def write_summary(final: bool = False) -> None:
         if a.summary:
             with open(a.summary, "w") as fh:
-                json.dump({"t": time.time(), "final": final, "ok": ok, "bad": bad, "last_error": last_err}, fh, indent=1)
+                json.dump(
+                    {
+                        "t": time.time(),
+                        "final": final,
+                        "ok": ok,
+                        "bad": bad,
+                        "last_error": last_err,
+                    },
+                    fh,
+                    indent=1,
+                )
 
     def ticker() -> None:
         while time.time() < deadline:
@@ -197,7 +249,14 @@ def main() -> int:
         t.join()
     write_summary(final=True)
     print(json.dumps({"ok": ok, "bad": bad, "last_error": last_err}, indent=1))
-    print("complete: " + ("true" if all(ok[k] > 0 for k, _, _ in plan) else "false (a modality never answered)"))
+    print(
+        "complete: "
+        + (
+            "true"
+            if all(ok[k] > 0 for k, _, _ in plan)
+            else "false (a modality never answered)"
+        )
+    )
     return 0
 
 

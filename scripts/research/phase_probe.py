@@ -226,9 +226,7 @@ def main() -> int:
     ap.add_argument("model")
     ap.add_argument("--scenario", choices=("burst", "stagger"), default="burst")
     ap.add_argument("--port", type=int, default=18995)
-    ap.add_argument(
-        "--home", default=str(host.BUILD_ROOT / "agentload-home-phase")
-    )
+    ap.add_argument("--home", default=str(host.BUILD_ROOT / "agentload-home-phase"))
     ap.add_argument("--out", required=True)
     ap.add_argument(
         "--ctx-tokens",

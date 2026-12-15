@@ -57,9 +57,7 @@ def ensure_spilled(
 
 def cleanup_scratch(root):
     path = Path(root)
-    if path.parent == host.APC_ROOT and path.name.startswith(
-        "ssdttft-"
-    ):
+    if path.parent == host.APC_ROOT and path.name.startswith("ssdttft-"):
         shutil.rmtree(path, ignore_errors=True)
         shutil.rmtree(str(path) + ".dflash-window", ignore_errors=True)
 

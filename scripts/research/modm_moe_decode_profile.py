@@ -104,7 +104,9 @@ def main() -> int:
     hidden, inter = text["hidden_size"], text["moe_intermediate_size"]
     topk = text["num_experts_per_tok"]
     expert_bytes = topk * 3 * hidden * inter * BYTES_PER_PARAM
-    ids = (tok.encode("The sea is wide and the sky is high. ") * (args.ctx // 6 + 1))[: args.ctx]
+    ids = (tok.encode("The sea is wide and the sky is high. ") * (args.ctx // 6 + 1))[
+        : args.ctx
+    ]
     cache = make_cache(model, lm)
     for i in range(0, len(ids), 512):
         lm(mx.array([ids[i : i + 512]]), cache=cache)
@@ -115,7 +117,11 @@ def main() -> int:
     result: dict = {
         "loader": loader,
         "ctx": args.ctx,
-        "whole_step_ms": {"median": statistics.median(whole), "min": min(whole), "n": len(whole)},
+        "whole_step_ms": {
+            "median": statistics.median(whole),
+            "min": min(whole),
+            "n": len(whole),
+        },
         "routed_expert_bytes_per_layer": expert_bytes,
     }
     for layer in layers_of(lm):
@@ -139,7 +145,9 @@ def main() -> int:
         }
     if "routed_experts" in blocks:
         t = blocks["routed_experts"]["median_call_ms"] / 1000.0
-        blocks["routed_experts"]["achieved_GBps"] = expert_bytes / t / 1e9 if t > 0 else None
+        blocks["routed_experts"]["achieved_GBps"] = (
+            expert_bytes / t / 1e9 if t > 0 else None
+        )
     result["synced_step_ms"] = statistics.median(per)
     result["blocks"] = blocks
     args.out.mkdir(parents=True, exist_ok=True)

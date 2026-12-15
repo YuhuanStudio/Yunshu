@@ -24,7 +24,16 @@ def make_page(path: Path) -> None:
     img = np.full((1400, 1000, 3), 255, dtype=np.uint8)
     for i in range(46):
         line = f"Line {i + 1}: the quick brown fox jumps over {i * 7 + 3} lazy dogs near river bank number {i + 11}."
-        cv2.putText(img, line, (10, 28 + i * 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1, cv2.LINE_AA)
+        cv2.putText(
+            img,
+            line,
+            (10, 28 + i * 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (0, 0, 0),
+            1,
+            cv2.LINE_AA,
+        )
     cv2.imwrite(str(path), img)
 
 
@@ -37,6 +46,7 @@ async def run(model: str, out: Path, cancel_after: float) -> dict:
     make_page(page)
     eng = OCREngine(model)
     await eng.start()
+
     def timed_call(**kw):
         async def go():
             t = time.perf_counter()
@@ -56,10 +66,17 @@ async def run(model: str, out: Path, cancel_after: float) -> dict:
     after_cut, t_after = await timed_call()  # the call after a cancelled one
 
     def first_diff(a: str, b: str) -> int:
-        return next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
+        return next(
+            (i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y),
+            min(len(a), len(b)),
+        )
 
     res = {
-        "full": {"seconds": round(t_full, 2), "completion_tokens": full["completion_tokens"], "chars": len(full["text"])},
+        "full": {
+            "seconds": round(t_full, 2),
+            "completion_tokens": full["completion_tokens"],
+            "chars": len(full["text"]),
+        },
         "repeat": {
             "seconds": round(t_again, 2),
             "completion_tokens": again["completion_tokens"],

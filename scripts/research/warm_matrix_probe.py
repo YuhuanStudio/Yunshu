@@ -50,11 +50,17 @@ def user_text(tok, n, salt):
 
 def med(rows):
     keys = sorted({k for r in rows for k in (r["durations_ms"] or {})})
-    out = {"wall_ms": statistics.median(r["wall_ms"] for r in rows),
-           "cached_tokens": [r["cached_tokens"] for r in rows],
-           "prompt_tokens": [r["prompt_tokens"] for r in rows]}
+    out = {
+        "wall_ms": statistics.median(r["wall_ms"] for r in rows),
+        "cached_tokens": [r["cached_tokens"] for r in rows],
+        "prompt_tokens": [r["prompt_tokens"] for r in rows],
+    }
     for k in keys:
-        v = [r["durations_ms"][k] for r in rows if (r["durations_ms"] or {}).get(k) is not None]
+        v = [
+            r["durations_ms"][k]
+            for r in rows
+            if (r["durations_ms"] or {}).get(k) is not None
+        ]
         if v:
             out[k] = statistics.median(v)
     return out
@@ -87,7 +93,10 @@ def main():
             reply, _ = chat(a.url, a.model, m1, 48)
             m2 = m1 + [
                 {"role": "assistant", "content": reply},
-                {"role": "user", "content": f"Now summarize your answer in one sentence ({i})."},
+                {
+                    "role": "user",
+                    "content": f"Now summarize your answer in one sentence ({i}).",
+                },
             ]
             rows.append(chat(a.url, a.model, m2, 1)[1])
         cell["b_followup"] = rows
@@ -95,12 +104,26 @@ def main():
         sysmsg = {"role": "system", "content": user_text(tok, n, base + 99)}
         chat(a.url, a.model, [sysmsg, {"role": "user", "content": "prime"}], 1)
         rows = [
-            chat(a.url, a.model, [sysmsg, {"role": "user", "content": f"Question {i}: what is this about?"}], 1)[1]
+            chat(
+                a.url,
+                a.model,
+                [
+                    sysmsg,
+                    {"role": "user", "content": f"Question {i}: what is this about?"},
+                ],
+                1,
+            )[1]
             for i in range(a.reps)
         ]
         cell["c_sysprompt"] = rows
         res[str(n)] = cell
-        print(n, json.dumps({k: (med(v) if isinstance(v, list) else v) for k, v in cell.items()}), flush=True)
+        print(
+            n,
+            json.dumps(
+                {k: (med(v) if isinstance(v, list) else v) for k, v in cell.items()}
+            ),
+            flush=True,
+        )
     with open(a.out, "w") as fh:
         json.dump(res, fh, indent=1)
     print("complete: true", flush=True)

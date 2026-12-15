@@ -49,9 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
-DEFAULT_OUT = Path(
-    str(host.COMPETITORS / "compsync/fullcmp-1103/manifest.jsonl")
-)
+DEFAULT_OUT = Path(str(host.COMPETITORS / "compsync/fullcmp-1103/manifest.jsonl"))
 ROOT = Path(__file__).resolve().parents[2]
 AGENTIC = (
     ROOT / "scripts/research/agentic"
@@ -1262,9 +1260,7 @@ def top_cells(rows, n=8):
 # so ids, prompts, salts and parts are the real ones. Shapes not in the real matrix (mixed 8K c4) are built
 # with the same spec path. Engines: every supported engine; a cell the census rules out is dropped.
 WIRE_1108_REPS = 1
-REAL_MANIFEST = Path(
-    str(host.COMPETITORS / "compsync/fullcmp-1103/manifest.jsonl")
-)
+REAL_MANIFEST = Path(str(host.COMPETITORS / "compsync/fullcmp-1103/manifest.jsonl"))
 WIRE_1108_OUT = Path(
     str(host.COMPETITORS / "compsync/fullcmp-1103/wire-1103/wire_1108_manifest.jsonl")
 )

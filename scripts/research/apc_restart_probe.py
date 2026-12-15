@@ -70,13 +70,12 @@ def post(port: int, prompt: str, timeout: float = 600) -> dict:
     return out
 
 
-def serve(model, port, home, log):
+def serve(model, port, home, log, launcher=None):
     env = dict(os.environ, HOME=home, YUNSHU_MODEL=model)
     p = subprocess.Popen(
         [
             sys.executable,
-            "-m",
-            "yunshu_cli",
+            *((launcher,) if launcher else ("-m", "yunshu_cli")),
             "serve",
             "--model",
             model,

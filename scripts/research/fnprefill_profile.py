@@ -291,7 +291,9 @@ def install(*, plain: bool = False) -> None:
         experts_m.clear()
         start = time.perf_counter()
         gap = None if last_end[0] is None else start - last_end[0]
-        processed = waiting[0].done if waiting else 0  # the row's prefilled tokens at step start
+        processed = (
+            waiting[0].done if waiting else 0
+        )  # the row's prefilled tokens at step start
         active = not plain
         try:
             result = original(self, waiting, decoding)

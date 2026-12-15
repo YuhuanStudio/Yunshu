@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,7 +40,7 @@ ANNOTATIONS = (
 )  # gpuq stamps every dict of a job's JSON output with where it ran
 EXIT = {"PASS": 0, "FAIL": 1, "INCONCLUSIVE": 2, "PENDING": 3}
 RANK = {"PASS": 0, "INCONCLUSIVE": 1, "FAIL": 2}
-SERVERS = ("A", "B", "C")
+SERVERS = ("A", "B", "C", "D", "E", "F")
 REF_SHARDS = 5
 JOB_TIMEOUT_MIN = 20
 
@@ -72,6 +73,16 @@ ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
 )
 OUTPUT_CONTROLS = ("scale0985", "scale995", "scale97", "tiesrev", "tiesgrid")
 CONTROL_HOST = "n-lanesk4"  # the neutral arm whose forward also carries the output-side controls (a control with arithmetic noise of its own)
+
+
+LONG_APC = {  # path -> (request group, server) of the long APC cells (restored prefix past the shared-prefix threshold)
+    "apc_long_prefill": ("apclong", "D"),
+    "apc_long_decode": ("apclong", "D"),
+    "apc_ssd_prefill": ("apcssd", "E"),
+    "apc_ssd_decode": ("apcssd", "E"),
+    "apc_shared_decode": ("apcshare", "F"),
+}
+LONG_KINDS = tuple(k for k, _ in dict.fromkeys(LONG_APC.values()))
 
 
 def model_dir(spec: str) -> Path:
@@ -338,8 +349,21 @@ def engagement(arm_dir: Path) -> dict:
     """The capture hooks' counters of an arm (``<dir>/<server>/_engage.json``), merged."""
     out: dict = {}
     arms: list = []
+    for c in sorted(
+        arm_dir.glob("*/_cells.json")
+    ):  # what each long APC request restored (qrun, from the server's own reply)
+        out.setdefault("cells", {}).update(
+            {
+                f"{v['kind']}:{w}": v
+                for w, v in json.loads(c.read_text()).items()
+                if w not in ANNOTATIONS
+            }
+        )  # a window id repeats across the long groups
     for f in sorted(arm_dir.glob("*/_engage.json")):
         data = json.loads(f.read_text())
+        out.setdefault("by_server", {})[f.parent.name] = {
+            k: v for k, v in data.items() if k not in ANNOTATIONS
+        }
         restored = {
             a: b
             for a, b in (data.get("restored") or {}).items()
@@ -362,9 +386,44 @@ def engagement(arm_dir: Path) -> dict:
     return out
 
 
-def engaged(path: str, eng: dict) -> str | None:
+def tree_has_shared_prefix(tree: Path | None) -> bool:
+    """Whether a checkout registers YUNSHU_SHARED_PREFIX default ON (its arm must then show the shared restore counter on the long APC paths;
+    a tree that registers it off by default runs the ordinary per-row restore and is judged like the base)."""
+    f = Path(tree) / "python" / "yunshu_engine" / "settings.py" if tree else None
+    return bool(
+        f
+        and f.is_file()
+        and re.search(r'"YUNSHU_SHARED_PREFIX",\s*"bool",\s*True\b', f.read_text())
+    )
+
+
+def long_apc_engaged(path: str, eng: dict, need_shared: bool) -> str | None:
+    """Why a long APC path did not run what it names: every request of its group restored >= 4096 tokens (the SSD cell from the SSD tier),
+    the concurrent cell had rows decoding together, and an arm that has the shared-prefix feature counted shared restores."""
+    from kldcap import qplan
+
+    kind, server = LONG_APC[path]
+    cells = {w: c for w, c in (eng.get("cells") or {}).items() if c.get("kind") == kind}
+    if not cells:
+        return f"no {kind} request recorded what it restored"
+    low = {w: c["cached"] for w, c in cells.items() if c["cached"] < qplan.MIN_RESTORED}
+    if low:
+        return f"{kind}: restored below {qplan.MIN_RESTORED} tokens: {low}"
+    if kind == "apcssd" and any(c.get("tier") != "ssd" for c in cells.values()):
+        return "apcssd: a request was not an SSD-tier hit"
+    srv = (eng.get("by_server") or {}).get(server) or {}
+    if kind == "apcshare" and srv.get("rows_shared_steps", 0) < qplan.MIN_SHARED_STEPS:
+        return f"apcshare: rows decoded together in only {srv.get('rows_shared_steps', 0)} steps"
+    if need_shared and not (srv.get("yunshu_counters") or {}).get("apc_shared_restore"):
+        return f"{kind}: the shared restore never ran (counter apc_shared_restore is 0)"
+    return None
+
+
+def engaged(path: str, eng: dict, need_shared: bool = False) -> str | None:
     """None when ``path`` really ran what it names, else why not."""
     eng = {k: v for k, v in eng.items() if k not in ANNOTATIONS}
+    if path in LONG_APC:
+        return long_apc_engaged(path, eng, need_shared)
     if path == "rows" and eng.get("rows_shared_steps", 0) < 100:
         return f"rows shared a decode batch in only {eng.get('rows_shared_steps', 0)} steps"
     if path == "spec" and eng.get("spec_windows", 0) < 100:
@@ -443,8 +502,17 @@ def run(a) -> int:
             mode=a.cand_mode,
             env=dict(kv.split("=", 1) for kv in a.cand_env),
         )
+    # the long APC servers are expensive (16K-65K-token prefills, a server restart): only the arms that move the prefill attention's split
+    # (n-ragged*) capture them, the other neutral arms are declared equal to the base there
     neutral = [
-        ArmSpec(n, base_arm, mode, env, skip=skip) for n, mode, env, skip in NEUTRAL
+        ArmSpec(
+            n,
+            base_arm,
+            mode,
+            env,
+            skip=skip if n.startswith("n-ragged") else (*skip, *LONG_KINDS),
+        )
+        for n, mode, env, skip in NEUTRAL
     ]
     if a.controls:
         neutral = [
@@ -497,7 +565,9 @@ def run(a) -> int:
             return calibrate_and_controls(
                 a, ctx, ref, dirs, base, neutral, controls, qjudge, qstats
             )
-        return judge_candidate(a, ctx, ref, dirs, qjudge, qstats)
+        return judge_candidate(
+            a, ctx, ref, dirs, qjudge, qstats, cand_tree=cand.arm.path if cand else None
+        )
     except (qjudge.RecordError, RuntimeError) as exc:
         print(f"INCONCLUSIVE: {exc}")
         return EXIT["INCONCLUSIVE"]
@@ -610,7 +680,9 @@ def controls_report(
     return 0
 
 
-def judge_candidate(a, ctx: Ctx, ref, dirs, qjudge, qstats) -> int:
+def judge_candidate(
+    a, ctx: Ctx, ref, dirs, qjudge, qstats, cand_tree: Path | None = None
+) -> int:
     cal_file = calibration_file(ctx)
     if not cal_file.is_file():
         print(
@@ -621,8 +693,17 @@ def judge_candidate(a, ctx: Ctx, ref, dirs, qjudge, qstats) -> int:
     c = float(cal["c"])
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
+    shared = tree_has_shared_prefix(cand_tree)
     per: dict = {}
+    shared_on = any(
+        kv.split("=", 1) == ["YUNSHU_SHARED_PREFIX", "1"]
+        for kv in (getattr(a, "cand_env", None) or [])
+    )
     for p in qjudge.PATHS:
+        if p == "apc_shared_decode" and not shared_on:
+            # YUNSHU_SHARED_PREFIX is opt-in (off by default): without it the cell is three concurrent rows with private
+            # restores, the `rows` path's arithmetic, so it is not judged on its own (lead 12-16: it read nan / INCONCLUSIVE)
+            continue
         sb = qjudge.arm_scores(ref, dirs["base"], "id", p)
         sc = qjudge.arm_scores(ref, dirs["cand"], "id", p)
         if sb is None or sc is None:
@@ -633,7 +714,7 @@ def judge_candidate(a, ctx: Ctx, ref, dirs, qjudge, qstats) -> int:
             continue
         cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
         v = qstats.verdict_path(cmp, c)
-        why = engaged(p, eng_c) or engaged(p, eng_b)
+        why = engaged(p, eng_c, need_shared=shared) or engaged(p, eng_b)
         if why and v != "FAIL":
             v = "INCONCLUSIVE"
         worst = (
@@ -700,5 +781,17 @@ def report(a, ctx: Ctx, cal: dict, per: dict, overall: str, eng: dict) -> None:
     print(
         f"engagement: rows sharing a batch in {eng.get('rows_shared_steps', 0)} steps, {eng.get('spec_windows', 0)} verify windows T>1, restored prefixes {sorted(v for v in (eng.get('restored') or {}).values() if isinstance(v, int))[:4]}..."
     )
+    for kind, server in dict.fromkeys(LONG_APC.values()):
+        cells = {
+            w: c for w, c in (eng.get("cells") or {}).items() if c.get("kind") == kind
+        }
+        srv = (eng.get("by_server") or {}).get(server) or {}
+        if cells:
+            got = sorted(c["cached"] for c in cells.values())
+            tiers = sorted({str(c.get("tier")) for c in cells.values()})
+            print(
+                f"engagement {kind}: {len(cells)} requests restored {got[0]}..{got[-1]} tokens (tiers {tiers}), shared restores counted "
+                f"{(srv.get('yunshu_counters') or {}).get('apc_shared_restore', 0)}, rows sharing a batch in {srv.get('rows_shared_steps', 0)} steps"
+            )
     if eng.get("yunshu_counters"):
         print(f"candidate counters: {eng['yunshu_counters']}")

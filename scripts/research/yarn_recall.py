@@ -22,7 +22,9 @@ FILLER = (
 
 
 def build(tokenizer, tokens: int, depth: float, code: int) -> list[dict]:
-    per = len(tokenizer.encode(FILLER.format(i=1000, n=50, m=20), add_special_tokens=False))
+    per = len(
+        tokenizer.encode(FILLER.format(i=1000, n=50, m=20), add_special_tokens=False)
+    )
     count = max(1, tokens // per)
     at = int(count * depth)
     parts = []
@@ -30,7 +32,9 @@ def build(tokenizer, tokens: int, depth: float, code: int) -> list[dict]:
         if i == at:
             parts.append(f"IMPORTANT: the vault access code is {code}. Remember it.\n")
         parts.append(FILLER.format(i=i, n=(i * 7) % 90 + 10, m=(i * 13) % 40 + 5))
-    parts.append("\nQuestion: what is the vault access code? Answer with the number only.")
+    parts.append(
+        "\nQuestion: what is the vault access code? Answer with the number only."
+    )
     return [{"role": "user", "content": "".join(parts)}]
 
 
@@ -49,20 +53,41 @@ async def main(args) -> int:
             for k, d in enumerate(float(x) for x in args.depths.split(",")):
                 code = 40000 + (n // 1000) * 7 + k * 311
                 msgs = build(engine._tokenizer, n, d, code)
-                ids = engine._tokenizer.encode(engine._format_prompt(msgs, enable_thinking=False), add_special_tokens=False)
+                ids = engine._tokenizer.encode(
+                    engine._format_prompt(msgs, enable_thinking=False),
+                    add_special_tokens=False,
+                )
                 t0 = time.time()
-                out = await engine.generate(messages=msgs, max_tokens=16, temperature=0.0, enable_thinking=False)
-                text = out["text"] if isinstance(out, dict) and "text" in out else str(out)
-                row = {"target": n, "prompt_tokens": len(ids), "depth": d, "code": code, "reply": text.strip()[:60],
-                       "found": str(code) in text, "seconds": round(time.time() - t0, 1)}
+                out = await engine.generate(
+                    messages=msgs, max_tokens=16, temperature=0.0, enable_thinking=False
+                )
+                text = (
+                    out["text"] if isinstance(out, dict) and "text" in out else str(out)
+                )
+                row = {
+                    "target": n,
+                    "prompt_tokens": len(ids),
+                    "depth": d,
+                    "code": code,
+                    "reply": text.strip()[:60],
+                    "found": str(code) in text,
+                    "seconds": round(time.time() - t0, 1),
+                }
                 rows.append(row)
                 print(json.dumps(row), flush=True)
     finally:
         await engine.stop()
-    report = {"factor": args.factor, "context_limit": limit, "rows": rows,
-              "complete": bool(rows) and all(r["found"] for r in rows)}
+    report = {
+        "factor": args.factor,
+        "context_limit": limit,
+        "rows": rows,
+        "complete": bool(rows) and all(r["found"] for r in rows),
+    }
     args.out.write_text(json.dumps(report, indent=1))
-    print("complete" if report["complete"] else "FAILED (a needle was not recalled)", flush=True)
+    print(
+        "complete" if report["complete"] else "FAILED (a needle was not recalled)",
+        flush=True,
+    )
     return 0 if report["complete"] else 1
 
 

@@ -25,7 +25,10 @@ def build(layers, tokens, seed_arrays):
     caches = []
     for li in range(layers):
         rec = ArraysCache(2)
-        rec.cache = [mx.ones((1, 3, 1024), mx.bfloat16), mx.ones((1, 8, 64, 64), mx.float32)]
+        rec.cache = [
+            mx.ones((1, 3, 1024), mx.bfloat16),
+            mx.ones((1, 8, 64, 64), mx.float32),
+        ]
         caches.append(rec)
         kv = KVCache()
         kv.keys = seed_arrays[li][0][:, :, :tokens, :]
@@ -54,7 +57,11 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="s16_", dir=a.dir))
     try:
         store = SpillDiskStore(root, namespace="ns", num_workers=1)
-        store.attach_budget(disk_budget.DiskBudget(root, cap_bytes=0, reserve_pct=0.0, reserve_min_bytes=0))
+        store.attach_budget(
+            disk_budget.DiskBudget(
+                root, cap_bytes=0, reserve_pct=0.0, reserve_min_bytes=0
+            )
+        )
         store.enable_chunks()
         if a.no_lineage:
             store.__dict__["_lineage"] = apc_chunks.ChunkLineage(max_entries=0)
@@ -69,17 +76,32 @@ def main():
             ok = store.write_now(key, tokens, 0, cache, True)  # synchronous, MLX thread
             ms = (time.perf_counter() - t) * 1000
             store.flush()
-            out.append(dict(turn=turn + 1, tokens=n, ok=bool(ok), store_ms=round(ms, 1)))
+            out.append(
+                dict(turn=turn + 1, tokens=n, ok=bool(ok), store_ms=round(ms, 1))
+            )
             print(json.dumps(out[-1]), flush=True)
         t = time.perf_counter()
         got = store.load_exact_cache(key, prefix_len=n)
         load_ms = (time.perf_counter() - t) * 1000
         same = got is not None and all(
-            mx.array_equal(got[2][2 * i + 1].keys[..., :n, :], arrays[i][0][:, :, :n, :]).item()
-            and mx.array_equal(got[2][2 * i + 1].values[..., :n, :], arrays[i][1][:, :, :n, :]).item()
+            mx.array_equal(
+                got[2][2 * i + 1].keys[..., :n, :], arrays[i][0][:, :, :n, :]
+            ).item()
+            and mx.array_equal(
+                got[2][2 * i + 1].values[..., :n, :], arrays[i][1][:, :, :n, :]
+            ).item()
             for i in range(a.layers)
         )
-        print(json.dumps(dict(lineage=not a.no_lineage, restore_hit=got is not None, bit_exact=same, load_ms=round(load_ms))))
+        print(
+            json.dumps(
+                dict(
+                    lineage=not a.no_lineage,
+                    restore_hit=got is not None,
+                    bit_exact=same,
+                    load_ms=round(load_ms),
+                )
+            )
+        )
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

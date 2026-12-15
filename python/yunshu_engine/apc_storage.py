@@ -1181,7 +1181,15 @@ class TieredDiskStore(SpillDiskStore):
         except OSError:
             return None
         except Exception as exc:
-            tier._invalid(e.path, f"load raised {type(exc).__name__}")
+            logger.warning(
+                "APC storage %s: load of %s raised %s: %s",
+                tier.name,
+                e.path.name,
+                type(exc).__name__,
+                exc,
+                exc_info=True,
+            )
+            tier._invalid(e.path, f"load raised {type(exc).__name__}: {exc}")
             tier.drop(h)
             return None
         finally:

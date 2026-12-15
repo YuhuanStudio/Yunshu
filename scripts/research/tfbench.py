@@ -292,7 +292,9 @@ def engaged_spec_mode_line(engine, log):
     """(engaged mode, the log line it was parsed from), read from the initialized runner, not
     the earlier selection/fallback message. (None, None) when the log shows no mode."""
     if engine in bench_engines.FN_TF_ENGINES:
-        engine = engine[len("fn-") :]  # the Flash-Next recipes of tf-1.3.4 / splash-1.7.1 print the same evidence lines
+        engine = engine[
+            len("fn-") :
+        ]  # the Flash-Next recipes of tf-1.3.4 / splash-1.7.1 print the same evidence lines
     if engine == "yunshu":
         found = list(
             re.finditer(
@@ -1291,9 +1293,7 @@ def corpus(kind):
 # Smoke-only prompt variants (scripts/research/fullcmp_make_variants.py writes them). Variant 0 is the
 # real corpus prompt in WORK/prompts; variant N is <name>-v<N>.txt in this directory.
 PROMPT_VARIANT_DIR = Path(
-    os.environ.get(
-        "TFB_PROMPT_VARIANT_DIR", f"{host.FULLCMP_ROOT}/smoke-prompts"
-    )
+    os.environ.get("TFB_PROMPT_VARIANT_DIR", f"{host.FULLCMP_ROOT}/smoke-prompts")
 )
 
 
@@ -2666,7 +2666,9 @@ def part_conc_decode(s, out, a):
             wall = time.perf_counter() - t0
             for r in rs:
                 if not a.smoke:
-                    check_decode_len(r, a.conc_tokens, f"conc_decode n={n} trial={trial}")
+                    check_decode_len(
+                        r, a.conc_tokens, f"conc_decode n={n} trial={trial}"
+                    )
                     check_decode_len(solo, a.conc_tokens, "conc_decode solo reference")
                 r.pop("_text")
             solo.pop("_text")
@@ -3190,7 +3192,11 @@ def run_part_or_unsupported(fn, s, out, a):
     try:
         fn(s, out, a)
     except Exception as exc:
-        if a.parallel > 1 and a.part in ("conc", "conc_decode", "mixed") and server_exited(s):
+        if (
+            a.parallel > 1
+            and a.part in ("conc", "conc_decode", "mixed")
+            and server_exited(s)
+        ):
             rc = s.proc.poll()
             unsupported_at_n_row(
                 out,
@@ -3410,7 +3416,9 @@ def _main():
             parallel=a.parallel,
         )
     except Exception as exc:
-        if not (fullcmp and a.parallel > 1 and a.part in ("conc", "conc_decode", "mixed")):
+        if not (
+            fullcmp and a.parallel > 1 and a.part in ("conc", "conc_decode", "mixed")
+        ):
             raise
         # the engine does not come up at N slots / streams (OOM, refusal of the flag): this cell is
         # 'unsupported at N (measured: <error>)'; the job continues with its next cell, never at a lower N

@@ -63,7 +63,14 @@ def probe(layouts: Counter, rows_max: int) -> int:
         ql = nn.QuantizedLinear.from_linear(lin, group_size=group, bits=bits, mode=mode)
         mx.eval(ql.parameters())
         x_all = (mx.random.normal((1, rows_max, k)) * 0.5).astype(mx.bfloat16)
-        ok = select.accepts(row_exact_qmv._OP, "kernel", x_all[:, :2].shape, x_all.dtype, None, linear=ql)
+        ok = select.accepts(
+            row_exact_qmv._OP,
+            "kernel",
+            x_all[:, :2].shape,
+            x_all.dtype,
+            None,
+            linear=ql,
+        )
         verdict = "declined"
         if ok:
             verdict = "equal"

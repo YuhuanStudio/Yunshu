@@ -76,7 +76,11 @@ def parse(text: str) -> list[dict]:
 
 
 def fn_stage_lines(text: str) -> list[str]:
-    return [line.split("INFO", 1)[-1].strip() for line in text.splitlines() if "fn_ttft path=" in line]
+    return [
+        line.split("INFO", 1)[-1].strip()
+        for line in text.splitlines()
+        if "fn_ttft path=" in line
+    ]
 
 
 def summarize(steps: list[dict]) -> dict:
@@ -99,7 +103,11 @@ def summarize(steps: list[dict]) -> dict:
         last_step_expected_s=round(last_rows / mid, 4) if mid else None,
         tail_excess_s=round(walls[-1] - last_rows / mid, 4) if mid else None,
         by_rows={
-            str(r): round(sum(w for w, rr in zip(walls, rows, strict=True) if rr == r) / rows.count(r), 4)
+            str(r): round(
+                sum(w for w, rr in zip(walls, rows, strict=True) if rr == r)
+                / rows.count(r),
+                4,
+            )
             for r in sorted(set(rows))
         },
         sched=dict(
@@ -125,7 +133,12 @@ def driver(args) -> dict:
                 rest = command[command.index("yunshu_cli") + 1 :]
                 command = [command[0], str(Path(__file__).resolve()), "--serve", *rest]
             elif Path(command[0]).name == "yunshu":
-                command = [sys.executable, str(Path(__file__).resolve()), "--serve", *command[1:]]
+                command = [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "--serve",
+                    *command[1:],
+                ]
         return popen(command, *a, **kw)
 
     subprocess.Popen = launch
@@ -161,11 +174,25 @@ def driver(args) -> dict:
                     summary=summarize(steps) if steps else None,
                     step_wall_s=[round(s["wall_s"], 4) for s in steps],
                     step_rows=[sum(b - a for a, b in s["spans"]) for s in steps],
-                    gap_s=[None if s["gap_s"] is None else round(s["gap_s"], 4) for s in steps],
+                    gap_s=[
+                        None if s["gap_s"] is None else round(s["gap_s"], 4)
+                        for s in steps
+                    ],
                     fn_stage=fn_stage_lines(text),
                 )
                 out["runs"][f"{ctx}#{rep}"] = entry
-                print(json.dumps({f"{ctx}#{rep}": {k: v for k, v in entry.items() if k not in ("step_wall_s", "step_rows", "gap_s")}}), flush=True)
+                print(
+                    json.dumps(
+                        {
+                            f"{ctx}#{rep}": {
+                                k: v
+                                for k, v in entry.items()
+                                if k not in ("step_wall_s", "step_rows", "gap_s")
+                            }
+                        }
+                    ),
+                    flush=True,
+                )
     finally:
         srv.kill()
     return out

@@ -176,6 +176,25 @@ _LOGICAL_HEADER: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
 # A lookup at least this long waits for pending SSD handoffs before it runs (YunshuAPCManager._lookup_exact_cache): below
 # it a cold prefill is cheaper than a writer wait that holds the MLX thread.
 HANDOFF_WAIT_MIN_TOKENS = 32768
+#: seconds spent in each phase of one SSD-tier lookup (load, reserve pad, storage clone), logged once per lookup
+_LOOKUP_PHASES: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "yunshu_apc_lookup_phases", default=None
+)
+
+
+@contextlib.contextmanager
+def _phase(name: str):
+    acc = _LOOKUP_PHASES.get()
+    if acc is None:
+        yield
+        return
+    t0 = time.perf_counter()
+    try:
+        yield
+    finally:
+        acc[name] = acc.get(name, 0.0) + time.perf_counter() - t0
+
+
 _DISK_RESTORE: contextvars.ContextVar[list | None] = contextvars.ContextVar(
     "yunshu_apc_disk_restore", default=None
 )
@@ -198,10 +217,17 @@ def _reserve_one_entry_at_a_time() -> None:
             )
         import mlx.core as mx
 
+        if (
+            _shared_prefix_on()
+            and type(cache) in _extra_defer_types()
+            and _shareable(cache)
+        ):
+            return None  # the lookup replaces this entry by a shared restore of it: a padded copy would only be thrown away
         own: list = []
-        original(cache, min_capacity_tokens=min_capacity_tokens, eval_targets=own)
-        if own:
-            mx.eval(own)
+        with _phase("pad"):
+            original(cache, min_capacity_tokens=min_capacity_tokens, eval_targets=own)
+            if own:
+                mx.eval(own)
         return None
 
     reserve._yunshu_one_at_a_time = True  # type: ignore[attr-defined]
@@ -251,6 +277,66 @@ def _restore_kv(c, min_capacity_tokens, targets):
     return out
 
 
+def _shared_prefix_on() -> bool:
+    from . import settings
+
+    return bool(settings.get("YUNSHU_SHARED_PREFIX"))
+
+
+def _shareable(c) -> bool:
+    """A family cache (``restore_shared`` / ``split_view``) holding one row of K/V that is long enough to be read in two
+    segments: a restore of it shares its rows, a copy of its split form stays split."""
+    k = getattr(c, "_k", None)
+    return bool(
+        k is not None
+        and getattr(c, "restore_shared", None) is not None
+        and getattr(k, "ndim", 0) == 4
+        and int(k.shape[0]) == 1
+        and int(getattr(c, "offset", 0) or 0) >= _qsa_alias_seg_min()
+        and getattr(c, "left_padding", None) is None
+    )
+
+
+def _indexer_targets(c) -> list:
+    import mlx.core as mx
+
+    return [
+        a
+        for a in (
+            getattr(c, "_index_keys", None),
+            getattr(c, "_index_position_ids", None),
+            getattr(c, "index_block_keys", None),
+        )
+        if isinstance(a, mx.array)
+    ]
+
+
+def _restore_shared(c, min_capacity_tokens, targets):
+    """A row cache over ``c``'s K/V rows without copying them (qsa_index_capacity.restore_shared); the arrays that must
+    exist before the row runs (the row's own indexer buffers) are appended to ``targets``."""
+    offset = int(c.offset)
+    out = c.restore_shared(tail_hint=max(1024, int(min_capacity_tokens) - offset))
+    targets += out.kv_buffers() + _indexer_targets(out)
+    _engagement.count("apc_shared_restore")
+    return out
+
+
+def _split_entry_copy(c, targets):
+    """A frozen copy of a split checkpoint: the prefix as a view, the tail rows and the indexer arrays copied."""
+    from mlx_vlm.apc_adapters import _copy_array
+
+    out = c.capture_split(targets)
+    for name in ("index_keys", "index_position_ids", "index_block_keys"):
+        a = getattr(c, name, None)
+        if a is not None:
+            copied = _copy_array(a)
+            setattr(out, name, copied)
+            targets.append(copied)
+    out.index_block_ratio = c.index_block_ratio
+    out.meta_state = c.meta_state
+    return out
+
+
 def _install_owned_snapshot_clone() -> None:
     current = _upstream_apc._clone_prompt_cache_for_apc
     if getattr(current, "_yunshu_owned_snapshot", False):
@@ -258,6 +344,12 @@ def _install_owned_snapshot_clone() -> None:
     clone_entry = getattr(_upstream_apc, "_clone_cache_entry_for_apc", None)
 
     def clone(prompt_cache, *, min_capacity_tokens=None):
+        with _phase(
+            "clone_restore" if min_capacity_tokens is not None else "clone_store"
+        ):
+            return clone_timed(prompt_cache, min_capacity_tokens=min_capacity_tokens)
+
+    def clone_timed(prompt_cache, *, min_capacity_tokens=None):
         if _OWNED_SNAPSHOT.get():
             return list(prompt_cache)
         if clone_entry is None:
@@ -266,8 +358,33 @@ def _install_owned_snapshot_clone() -> None:
         from mlx_vlm.models.cache import KVCache
 
         out, targets = [], []
-        for c in prompt_cache:
-            if (
+        shared_types = _extra_defer_types() if _shared_prefix_on() else ()
+        promote = (
+            _DISK_RESTORE.get() is not None
+            and min_capacity_tokens is None
+            and isinstance(prompt_cache, list)
+        )
+        for i, c in enumerate(prompt_cache):
+            if shared_types and type(c) in shared_types and _shareable(c):
+                if min_capacity_tokens is not None:
+                    # a restore for a row: its K/V are views of this checkpoint's rows (no copy, no capacity pad)
+                    copied = _restore_shared(c, min_capacity_tokens, targets)
+                elif promote and c.split_view() is None:
+                    # an SSD hit promoted to the RAM tier: the entry loaded from the file is stored as it is (frozen) and the
+                    # row that asked gets a shared restore of it in its place, so neither a padded copy for the row nor a
+                    # storage copy of 2.5 GiB of K/V is made (the loaded list is what the lookup hands to the row)
+                    row = _restore_shared(c, 1024, targets)
+                    c._seg_frozen = True
+                    prompt_cache[i] = row
+                    copied = c
+                elif c.split_view() is not None:
+                    # a copy of a split checkpoint stays split: reading its rows would flatten them
+                    copied = _split_entry_copy(c, targets)
+                else:
+                    copied = clone_entry(
+                        c, min_capacity_tokens=None, eval_targets=targets
+                    )
+            elif (
                 min_capacity_tokens is not None
                 and type(c) is KVCache
                 and c.keys is not None
@@ -386,7 +503,14 @@ def _is_transient_load_error(e: BaseException) -> bool:
         }
     if isinstance(e, RuntimeError):
         text = str(e).lower()
-        return "allocat" in text or "out of memory" in text
+        # Metal reports an exhausted GPU as "Insufficient Memory (...OutOfMemory)", which says nothing
+        # about the file either
+        return (
+            "allocat" in text
+            or "out of memory" in text
+            or "insufficient memory" in text
+            or "outofmemory" in text
+        )
     return False
 
 
@@ -1030,6 +1154,8 @@ class SpillDiskStore(DiskBlockStore):
         import mlx.core as mx
 
         parts = []
+        t_load = time.perf_counter()
+        t_cat = 0.0
         for cid in info["ids"]:
             cpath = apc_chunks.chunk_path(self.dir, cid)
             if not cpath.exists():
@@ -1046,8 +1172,10 @@ class SpillDiskStore(DiskBlockStore):
             entry, tail = entries.get(name), arrays.get(name)
             if entry is None or tail is None or any(name not in p for p in parts):
                 return None
+            t0 = time.perf_counter()
             full = mx.concatenate([p[name] for p in parts] + [tail], axis=ax)
             mx.eval(full)
+            t_cat += time.perf_counter() - t0
             if int(full.shape[ax]) != info["n"]:
                 return None
             shape = [int(d) for d in entry["shape"]]
@@ -1059,6 +1187,12 @@ class SpillDiskStore(DiskBlockStore):
             )
             virtual += nbytes
             arrays[name] = full
+        logger.info(
+            "APC disk restore (chunked): %d chunk file(s) opened in %.0f ms, concatenate+eval %.0f ms",
+            len(parts),
+            (time.perf_counter() - t_load - t_cat) * 1000,
+            t_cat * 1000,
+        )
         return logical
 
     def _write_payload_impl(self, shard_id, block_hashes, payload) -> bool:
@@ -1318,6 +1452,7 @@ class SpillDiskStore(DiskBlockStore):
         if metadata.get("layout") != "exact_cache_v1":
             return None
         # format: a decompressed tier file (apc_storage) has no .safetensors suffix
+        t_start = time.perf_counter()
         arrays = cast("dict[str, Any]", mx.load(str(path), format="safetensors"))
         info = apc_chunks.read_info(metadata)
         if info is not None:
@@ -1341,9 +1476,16 @@ class SpillDiskStore(DiskBlockStore):
             if info is not None
             else None
         )
+        t_build = time.perf_counter()
         try:
             return super()._load_exact_cache_file(path, **kwargs)
         finally:
+            logger.info(
+                "APC disk restore: %s open+chunks %.0f ms, cache build+eval %.0f ms",
+                path.name,
+                (t_build - t_start) * 1000,
+                (time.perf_counter() - t_build) * 1000,
+            )
             if header is not None:
                 _LOGICAL_HEADER.reset(header)
             _EXACT_DISK_ARRAYS.reset(token)
@@ -1352,14 +1494,23 @@ class SpillDiskStore(DiskBlockStore):
         with self._index_lock:
             path = self._exact_index.get(cache_hash)
         try:
-            loaded = super().load_exact_cache(cache_hash, **kwargs)
+            with _phase("load"):
+                loaded = super().load_exact_cache(cache_hash, **kwargs)
         except Exception as e:
             if _is_transient_load_error(e) and (
                 path is None or self._header_matches_payload(path)
             ):
                 logger.warning("APC disk: load failed (%s), going cold", e)
             elif path is not None:
-                self.quarantine(path, f"load raised {type(e).__name__}")
+                # the drop must say why: the bare exception class hid the cause of every RuntimeError drop
+                logger.warning(
+                    "APC disk: load of %s raised %s: %s",
+                    getattr(path, "name", path),
+                    type(e).__name__,
+                    e,
+                    exc_info=True,
+                )
+                self.quarantine(path, f"load raised {type(e).__name__}: {e}")
             return None
         if loaded is None:
             if path is not None and path.exists() and not self._file_complete(path):
@@ -1743,6 +1894,19 @@ def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False
     try:
         if type(c) not in _extra_defer_types():
             return _fallback()
+        if (
+            min_capacity_tokens is None
+            and _shared_prefix_on()
+            and _shareable(c)
+            and c.split_view() is not None
+        ):
+            # a row over a shared prefix (or one that decoded past the tail threshold): the checkpoint is the prefix view
+            # plus the row's tail rows, not a merge of them (a merge is a full copy of the prefix per row)
+            local: list = []
+            out = _split_entry_copy(c, local)
+            eval_targets.extend(local)
+            _engagement.count("apc_checkpoint_component_split")
+            return out
         state = c.state
         if not isinstance(state, tuple) or len(state) < 2:
             return _fallback()
@@ -3128,6 +3292,7 @@ class YunshuAPCManager(APCManager):
         overrides = dict(kwargs.pop("overrides", None) or {})
         overrides.setdefault("checkpoint_entries", max_entries)
         super().__init__(*args, overrides=overrides, **kwargs)
+        self._bill_shared_restores()
         # (<|im_start|>, user) token ids: the end of the system turn is the head boundary.
         self.head_marker = head_marker
         self.keep_interval_checkpoint = keep_interval_checkpoint
@@ -3992,10 +4157,14 @@ class YunshuAPCManager(APCManager):
         learn = getattr(
             getattr(getattr(self, "disk", None), "validator", None), "learn", None
         )
+        phases: dict = {}
+        phase_token = _LOOKUP_PHASES.set(phases)
+        t_all = time.perf_counter()
         if learn is not None:
-            learn(
-                prompt_cache
-            )  # the SSD validator learns each layer's geometry from the live caches it will see read back
+            with _phase("learn"):
+                learn(
+                    prompt_cache
+                )  # the SSD validator learns each layer's geometry from the live caches it will see read back
         try:
             return self._store_exact_cache(token_ids, prompt_cache, **kwargs)
         finally:
@@ -4003,7 +4172,18 @@ class YunshuAPCManager(APCManager):
             # batch is stored (finish_anchor_sharing / share_anchor_rows): mid-batch the incoming
             # buffer the anchors were re-pointed at is not stored yet and would count as pinned.
             if not kwargs.get("_owned"):
-                self.enforce_anchor_budget()
+                with _phase("enforce"):
+                    self.enforce_anchor_budget()
+            _LOOKUP_PHASES.reset(phase_token)
+            total = time.perf_counter() - t_all
+            if total >= 0.05:
+                logger.info(
+                    "APC store phases (%d tokens): total %.0f ms = %s, other %.0f ms",
+                    len(token_ids),
+                    total * 1000,
+                    ", ".join(f"{k} {v * 1000:.0f}" for k, v in phases.items()),
+                    (total - sum(phases.values())) * 1000,
+                )
 
     def _store_exact_cache(
         self,
@@ -4057,21 +4237,23 @@ class YunshuAPCManager(APCManager):
             gen = self._generation if _generation is None else _generation
             is_head = _prefix_id(token_ids) in self._head_prefixes
         if not fork_store:
-            self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
+            with _phase("supersede"):
+                self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
         # Retained anchors give up their own rows before the copy below is made, the way
         # the superseded checkpoints they replace were freed before it: re-point them at the
         # incoming cache (a view, no copy) and again at the stored copy once it exists.
         rebound: list[int] = []
         if not _owned:
-            views = self.share_anchor_rows_lazy(token_ids, prompt_cache, extra_hash)
-            rebound = list(self._last_shared_keys)
-            if views:
-                import mlx.core as mx
+            with _phase("anchors_before"):
+                views = self.share_anchor_rows_lazy(token_ids, prompt_cache, extra_hash)
+                rebound = list(self._last_shared_keys)
+                if views:
+                    import mlx.core as mx
 
-                mx.eval(views)
-                # not yet: the anchors view a cache that is about to be copied and stored,
-                # and its bytes are not theirs; the budget is enforced once the copy exists
-                self.finish_anchor_sharing(enforce=False)
+                    mx.eval(views)
+                    # not yet: the anchors view a cache that is about to be copied and stored,
+                    # and its bytes are not theirs; the budget is enforced once the copy exists
+                    self.finish_anchor_sharing(enforce=False)
         key = _sequence_hash(tuple(map(int, token_ids)), extra_hash, self.block_size)
         # recorded first: a checkpoint too big for RAM is written to the SSD inside the call
         # below, and the write hook needs its generation to tell what it supersedes
@@ -4104,9 +4286,10 @@ class YunshuAPCManager(APCManager):
         t_store = time.perf_counter()
         self._store_spill_ms = self._store_room_ms = 0.0
         try:
-            ok = super().store_exact_cache(
-                token_ids, prompt_cache, extra_hash=extra_hash
-            )
+            with _phase("upstream_store"):
+                ok = super().store_exact_cache(
+                    token_ids, prompt_cache, extra_hash=extra_hash
+                )
         finally:
             _ADMISSION.reset(adm)
             _OWNED_SNAPSHOT.reset(token)
@@ -4132,7 +4315,8 @@ class YunshuAPCManager(APCManager):
                 if key in self._exact_cache:
                     self._exact_cache.move_to_end(key, last=False)
         if ok and self.persist_on_store and not self.is_fork_point(token_ids):
-            self._persist_behind(key)
+            with _phase("persist_queue"):
+                self._persist_behind(key)
         if not ok and not had:
             with self._plock:
                 self._born.pop(key, None)
@@ -4141,7 +4325,8 @@ class YunshuAPCManager(APCManager):
         if rebound:
             if ok:
                 # the anchors view the incoming (live) cache: move them onto the stored copy
-                self.share_anchor_rows(token_ids, extra_hash)
+                with _phase("anchors_after"):
+                    self.share_anchor_rows(token_ids, extra_hash)
             else:
                 self._drop_anchor_keys(rebound)  # never pin a buffer that is not stored
         reject_reason = (
@@ -4998,10 +5183,23 @@ class YunshuAPCManager(APCManager):
                 len(token_ids),
             )
         scope_token = _DISK_RESTORE.set([None])
+        phases: dict = {}
+        phase_token = _LOOKUP_PHASES.set(phases)
+        t_super = time.perf_counter()
         try:
             cache, n = super().lookup_exact_cache(token_ids, *args, **kwargs)
         finally:
+            _LOOKUP_PHASES.reset(phase_token)
             _DISK_RESTORE.reset(scope_token)
+        if phases.get("load"):
+            total = time.perf_counter() - t_super
+            logger.info(
+                "APC lookup phases (SSD hit, %d tokens): total %.0f ms = %s, other %.0f ms",
+                n,
+                total * 1000,
+                ", ".join(f"{k} {v * 1000:.0f}" for k, v in phases.items()),
+                (total - sum(phases.values())) * 1000,
+            )
         if self.stats.memory_skips > skips_before:
             # upstream refuses an SSD restore that cannot make room for twice its bytes and the request then prefills
             # what it skipped (production 12-11 19:29 and 19:36: two 660K-token turns cold, ~400 s each, silently)
@@ -5117,7 +5315,72 @@ class YunshuAPCManager(APCManager):
             and tuple(entry.token_ids) == tuple(map(int, token_ids))
         )
 
-    def probe_exact_length(self, token_ids, extra_hash, maximum, minimum) -> int:
+    def disk_hit_files(self, token_ids, extra_hash, maximum=None) -> list:
+        """The files a lookup of ``token_ids`` would read from the SSD tier (the checkpoint file and its shared chunks),
+        read from the index and headers only; empty when RAM or the WARM tier holds an equal or longer prefix, or nothing
+        on the SSD matches. No restore, no promotion."""
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore):
+            return []
+        limit = (
+            len(token_ids) - 1 if maximum is None else min(len(token_ids) - 1, maximum)
+        )
+        held = self.probe_exact_length(
+            token_ids, extra_hash, limit, 0, include_disk=False
+        )
+        found = disk.find_exact_prefix(
+            tuple(map(int, token_ids)),
+            extra_hash=extra_hash,
+            max_prefix_tokens=limit,
+            min_prefix_tokens=held,
+            block_size=self.block_size,
+        )
+        if found is None:
+            return []
+        path = disk._shard_path_of(found[0])
+        if path is None:
+            return []
+        files = [path]
+        parsed = disk._open_shard_header(path)
+        info = apc_chunks.read_info(parsed[1]) if parsed is not None else None
+        if info is not None:
+            files += [apc_chunks.chunk_path(disk.dir, cid) for cid in info["ids"]]
+        return files
+
+    def prefetch_ready(
+        self, token_ids, extra_hashes, min_bytes: int = 64 << 20
+    ) -> bool:
+        """False while the SSD files this prompt's lookup would read are still being read into memory by the prefetch
+        thread (``apc_prefetch``); True when there is nothing to wait for (RAM hit, no hit, small files, or read). The
+        MLX thread then restores from memory instead of blocking every decoding row on the disk."""
+        from . import apc_prefetch
+
+        files: list = []
+        for extra in extra_hashes:
+            files = self.disk_hit_files(token_ids, extra)
+            if files:
+                break
+        if not files:
+            logger.info(
+                "APC prefetch: no SSD files for a %d-token prompt (RAM hit, no hit, or salts %s unmatched)",
+                len(token_ids),
+                list(extra_hashes),
+            )
+            return True
+        try:
+            size = sum(f.stat().st_size for f in files)
+        except OSError:
+            return True
+        if size < min_bytes:
+            return True
+        prefetcher = self.__dict__.get("_prefetcher")
+        if prefetcher is None:
+            prefetcher = self.__dict__["_prefetcher"] = apc_prefetch.DiskPrefetcher()
+        return prefetcher.ready(files)
+
+    def probe_exact_length(
+        self, token_ids, extra_hash, maximum, minimum, include_disk=True
+    ) -> int:
         """Length the next lookup_exact_cache would restore (HOT / WARM / SSD index), read from
         metadata only: no restore, no promotion. 0 when nothing qualifies."""
         tokens = tuple(map(int, token_ids))
@@ -5144,7 +5407,7 @@ class YunshuAPCManager(APCManager):
             found = self.warm.find(tokens, extra_hash, maximum, max(minimum, best))
             if found is not None:
                 best = found[1]
-        if self.disk is not None:
+        if self.disk is not None and include_disk:
             found = self.disk.find_exact_prefix(
                 tokens,
                 extra_hash=extra_hash,
@@ -5154,6 +5417,72 @@ class YunshuAPCManager(APCManager):
             )
             if found is not None:
                 best = found[1]
+        return best
+
+    def _bill_shared_restores(self) -> None:
+        """Make the room check of a RAM restore (``memory_plan.restore_bytes``, upstream) count only what a shared restore
+        allocates: the rows it views are not copied, so they are not part of the room it needs. Only a checkpoint resident in
+        this table is discounted (an SSD load is padded and copied as before). An instance attribute: no upstream class
+        is patched."""
+        plan = getattr(self, "memory_plan", None)
+        original = getattr(plan, "restore_bytes", None)
+        if original is None:
+            return
+
+        def restore_bytes(prompt_cache, token_count, capacity):
+            total = original(prompt_cache, token_count, capacity)
+            if not _shared_prefix_on() or not isinstance(prompt_cache, list):
+                return total
+            types = _extra_defer_types()
+            shared = sum(
+                int(c.kv_nbytes())
+                for c in prompt_cache
+                if type(c) in types and _shareable(c)
+            )
+            if not shared:
+                return total
+            with self.lock:
+                resident = any(
+                    e.prompt_cache is prompt_cache for e in self._exact_cache.values()
+                )
+            return max(0, total - shared) if resident else total
+
+        plan.restore_bytes = restore_bytes  # type: ignore[union-attr]
+
+    def probe_shared_prefix(self, token_ids) -> tuple[int, int]:
+        """``(tokens, K/V bytes)`` of the longest RAM checkpoint that is a strict prefix of ``token_ids`` and whose restore
+        shares its attention rows (no copy: ``YUNSHU_SHARED_PREFIX``); ``(0, 0)`` when none does. Read from metadata only;
+        admission bills a request without these bytes (it holds only its tail, indexer copy and decode rows). Any
+        extra-hash salt matches: the salt differs only for another adapter / media / draft mode, whose rows this
+        undercounts until the lookup refuses them (the live host reading still gates the admission)."""
+        if not _shared_prefix_on():
+            return 0, 0
+        tokens = tuple(map(int, token_ids))
+        n = len(tokens)
+        floor = _qsa_alias_seg_min()
+        types = _extra_defer_types()
+        best = (0, 0)
+        with self.lock:
+            for e in self._exact_cache.values():
+                ids = e.token_ids
+                m = len(ids)
+                if (
+                    m >= n
+                    or m < floor
+                    or m <= best[0]
+                    # cheap probes first: a full compare slices m ids per entry
+                    or int(ids[m - 1]) != tokens[m - 1]
+                    or int(ids[m // 2]) != tokens[m // 2]
+                    or tuple(ids) != tokens[:m]
+                ):
+                    continue
+                kv = sum(
+                    int(c.kv_nbytes())
+                    for c in e.prompt_cache
+                    if type(c) in types and _shareable(c)
+                )
+                if kv:
+                    best = (m, kv)
         return best
 
     def _skip_media_restore(self, token_ids, args, kwargs):

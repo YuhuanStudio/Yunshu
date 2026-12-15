@@ -48,7 +48,11 @@ def main() -> int:
     ap.add_argument("--serial", action="store_true")
     ap.add_argument("--cprofile", action="store_true")
     ap.add_argument("--check", action="store_true")
-    ap.add_argument("--dense", action="store_true", help="time the dense layer (one forward for every row) instead of the generic layer")
+    ap.add_argument(
+        "--dense",
+        action="store_true",
+        help="time the dense layer (one forward for every row) instead of the generic layer",
+    )
     ap.add_argument("--out", default="")
     a = ap.parse_args()
     import mlx.core as mx

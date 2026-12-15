@@ -43,7 +43,9 @@ def summarize(rows):
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", default=str(host.MODELS_PRIMARY / "Z-Image-Turbo-MLX-4bit"))
+    p.add_argument(
+        "--model", default=str(host.MODELS_PRIMARY / "Z-Image-Turbo-MLX-4bit")
+    )
     p.add_argument("--out", required=True)
     p.add_argument("--dry-run", action="store_true")
     return p
