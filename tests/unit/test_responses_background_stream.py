@@ -77,9 +77,18 @@ def make(monkeypatch):
         app = FastAPI()
         app.state.registry = registry()
         app.include_router(responses.router, prefix="/v1")
-        return TestClient(app), inner
+        # One event loop for the whole test (entered client): without it every request runs on its own portal and a
+        # background task is cancelled when the request that created it returns. A tool that yields (file_search's
+        # to_thread) then failed the response at random ("background generation failed", 12-15).
+        client = TestClient(app)
+        client.__enter__()
+        opened.append(client)
+        return client, inner
 
+    opened: list = []
     yield _make
+    for client in opened:
+        client.__exit__(None, None, None)
     search.set_provider_for_tests(None)
 
 
@@ -216,6 +225,24 @@ def test_background_with_file_search_runs_the_loop(make, monkeypatch, tmp_path):
         make,
         [[call("file_search", {"query": "gamma"})], [text("found it")]],
         [{"type": "file_search", "vector_store_ids": [fid]}],
+    )
+    assert [i["type"] for i in done["output"]] == ["file_search_call", "message"]
+    monkeypatch.setattr(files_store, "_store", None)
+
+
+def test_background_file_search_tool_error_still_completes(make, monkeypatch, tmp_path):
+    """A failing file_search (unknown file id) is a failed tool call inside a completed response, not a failed response."""
+    from yunshu_gateway import files_store
+
+    monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
+    monkeypatch.setattr(files_store, "_store", None)
+    store = files_store.get_store()
+    missing = store.put(b"x", "x.txt", "assistants")["id"]
+    store.delete(missing)  # a well-formed id whose file is gone
+    done = _bg_tool_run(
+        make,
+        [[call("file_search", {"query": "gamma"})], [text("nothing found")]],
+        [{"type": "file_search", "vector_store_ids": [missing]}],
     )
     assert [i["type"] for i in done["output"]] == ["file_search_call", "message"]
     monkeypatch.setattr(files_store, "_store", None)
