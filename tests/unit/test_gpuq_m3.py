@@ -1267,3 +1267,27 @@ def test_m3_runtime_dirs_in_helper_checkout_are_not_sources(monkeypatch):
     # a path in the helper checkout outside the runtime dirs is still refused
     env["LEFTOVER"] = f"{main}/scripts/dev/gpuq.py"
     assert gpuq_remote.source_tree_refusals(cmd, env, tree)
+
+
+def test_job_env_drops_agent_session_credentials():
+    """12-15: CLAUDE_CODE_MESSAGING_TOKEN sat in every gpuq job record (plain JSON on a shared disk)."""
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "gpuq_env_mod",
+        Path(__file__).resolve().parents[2] / "scripts" / "dev" / "gpuq.py",
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    env = mod._job_env(
+        {
+            "PATH": "/bin",
+            "HF_TOKEN": "keep",
+            "CLAUDE_CODE_MESSAGING_TOKEN": "secret",
+            "CLAUDE_CODE_ENTRYPOINT": "cli",
+            "GIT_ASKPASS": "/x",
+            "VSCODE_GIT_ASKPASS_MAIN": "/y",
+        }
+    )
+    assert env == {"PATH": "/bin", "HF_TOKEN": "keep"}

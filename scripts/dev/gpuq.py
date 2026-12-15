@@ -123,7 +123,14 @@ from gpuq_state import (  # noqa: E402
     job_path,
     paths,
 )
-from gpuq_views import remote_running, restart_blockers, result_summary, stats, status, wait  # noqa: E402
+from gpuq_views import (
+    remote_running,
+    restart_blockers,
+    result_summary,
+    stats,
+    status,
+    wait,
+)  # noqa: E402
 
 paths.configure()  # the queue directory is read from $GPUQ_DIR on every import (a test reloads this module per directory)
 
@@ -274,7 +281,9 @@ def submit(
     # Memory planning and the learned timeout read job history and need no lock: only the duplicate-label check and
     # id allocation are serialised across submitters (a cold history scan inside submit.lock held every submitter).
     mem_requested = mem_gb
-    planned = gpuq_policy._need_gb({"label": label, "mem_gb": mem_gb, "workload": workload})
+    planned = gpuq_policy._need_gb(
+        {"label": label, "mem_gb": mem_gb, "workload": workload}
+    )
     if mem_gb > 0 and planned > mem_gb:
         print(
             f"gpuq: memory raised to {planned:g} GB at submit (declared {mem_gb:g} GB; measured peaks "
@@ -312,7 +321,7 @@ def submit(
                 "label": label,
                 "cmd": cmd,
                 "cwd": os.getcwd(),
-                "env": dict(os.environ),
+                "env": _job_env(os.environ),
                 "timeout_s": timeout_s,
                 "timeout_note": timeout_note,
                 "stall_s": stall_min * 60,
@@ -346,6 +355,17 @@ def _read_rc(jid: str) -> int | None:
         return None
 
 
+def _job_env(environ) -> dict:
+    """The submitter's environment, replayed at run time, minus the agent session's own credentials and IDE hooks:
+    a job never needs them, and job files are plain JSON on a shared disk (12-15: CLAUDE_CODE_MESSAGING_TOKEN sat in
+    every job record and was printed once while debugging a job)."""
+    return {
+        k: v
+        for k, v in environ.items()
+        if not k.startswith("CLAUDE_CODE_") and "GIT_ASKPASS" not in k
+    }
+
+
 MEM_RESERVE_S = float(os.environ.get("GPUQ_MEM_RESERVE_S", 30 * 60))
 
 
@@ -358,9 +378,7 @@ PEAK_SAMPLE_S = 5.0
 _PEAK_T: dict[str, float] = {}
 
 
-def _sample_peak(
-    job: dict, path: Path, pid: int | None, now: float
-) -> None:
+def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
     """Record the job's peak process-tree footprint (``peak_gb``) every PEAK_SAMPLE_S; stamp a declaration
     overrun and, while the host swaps, pause / flag a job far over its declaration (gpuq_overrun)."""
     if not pid or now - _PEAK_T.get(job["id"], 0.0) < PEAK_SAMPLE_S:
@@ -398,8 +416,14 @@ def _requeue(job: dict, path: Path) -> str:
     ]
     clone = {k: raw[k] for k in keep if k in raw}
     cmd = list(clone.get("cmd") or [])
-    if gpuq_preflight.program(cmd) == "yunshu_verify session" and "--skip-done" not in cmd:
-        clone["cmd"] = [*cmd, "--skip-done"]  # the copy skips the cells the stopped run already recorded: a 20-38 min session restarted from zero
+    if (
+        gpuq_preflight.program(cmd) == "yunshu_verify session"
+        and "--skip-done" not in cmd
+    ):
+        clone["cmd"] = [
+            *cmd,
+            "--skip-done",
+        ]  # the copy skips the cells the stopped run already recorded: a 20-38 min session restarted from zero
     jid = _new_id(raw.get("label") or "requeued")
     clone.update(
         id=jid,
@@ -549,7 +573,11 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     last_size, last_growth = -1, clock.now()
     while rc is None:
         try:
-            rc = proc.wait(timeout=min(POLL_S, CPU_TICK_S, gate.poll_s) if gate.enabled else min(POLL_S, CPU_TICK_S))
+            rc = proc.wait(
+                timeout=min(POLL_S, CPU_TICK_S, gate.poll_s)
+                if gate.enabled
+                else min(POLL_S, CPU_TICK_S)
+            )
         except subprocess.TimeoutExpired:
             now = clock.now()
             if gate.enabled:
@@ -605,7 +633,9 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         pauser.pauses[-1][1] = ended
         pauser.job["pauses"], pauser.job["paused"] = pauser.pauses, False
     job.update(state=state, rc=rc, ended=ended, paused=False, pause_reason=None)
-    gpuq_overrun.stamp(job, lambda **kw: None)  # final peak vs declaration (persisted with the job below)
+    gpuq_overrun.stamp(
+        job, lambda **kw: None
+    )  # final peak vs declaration (persisted with the job below)
     reaped = sorted(
         set(gpuq_preflight.reap(str(rc_file))) | set(_sweep_group(proc.pid))
     )
@@ -778,7 +808,11 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
             # Same escalation as _run_one: a job that ignores SIGINT must not hold the lane.
             sigint_at = now + 10**9
             _signal_tree(pid, signal.SIGKILL)
-        time.sleep(min(POLL_S, CPU_TICK_S, gate.poll_s) if gate.enabled else min(POLL_S, CPU_TICK_S))
+        time.sleep(
+            min(POLL_S, CPU_TICK_S, gate.poll_s)
+            if gate.enabled
+            else min(POLL_S, CPU_TICK_S)
+        )
     rc_file = paths.logs / f"{job['id']}.rc"
     try:
         rc = int(rc_file.read_text().strip())
@@ -1094,7 +1128,9 @@ def daemon() -> None:
         if errors:
             raise errors[0]
         gate.configure(load_serving_config())
-        if time.monotonic() - archived_at > 3600:  # old finished records leave the live scan (GPUQ_ARCHIVE_DAYS)
+        if (
+            time.monotonic() - archived_at > 3600
+        ):  # old finished records leave the live scan (GPUQ_ARCHIVE_DAYS)
             archived_at = time.monotonic()
             if n := archive_old():
                 _dlog("archived finished jobs", n=n)
@@ -1128,7 +1164,9 @@ def daemon() -> None:
                 workers[lane] = worker
                 worker.start()
             adopted = True
-            tick = _jobs()  # adoption ran inside the loop above on other threads: re-read once
+            tick = (
+                _jobs()
+            )  # adoption ran inside the loop above on other threads: re-read once
         workers = {lane: t for lane, t in workers.items() if t.is_alive()}
         if gate.cpu is not None and "m5" in workers:
             # Keep the quiet-window sampler running while a job holds the lane (carry-over); an
@@ -1166,7 +1204,9 @@ def daemon() -> None:
                 continue
             if lane == "m3" and not _m3_owner_idle():
                 continue
-            jobs = tick if lane == "m5" else _jobs()  # m3 takes its own copy: m5 admission annotates its rows
+            jobs = (
+                tick if lane == "m5" else _jobs()
+            )  # m3 takes its own copy: m5 admission annotates its rows
             eligible = [j for j in jobs if j.get("device", "m5") in {lane, "any"}]
             if lane == "m5":
                 job = _admit(eligible, gate)
@@ -1296,7 +1336,9 @@ def main() -> int:
     wp.add_argument("ids", nargs="+")
     sub.add_parser("status")
     sub.add_parser("restart").add_argument("--abandon-remote", action="store_true")
-    sub.add_parser("archive", help="move finished jobs older than --days into jobs/archive/").add_argument(
+    sub.add_parser(
+        "archive", help="move finished jobs older than --days into jobs/archive/"
+    ).add_argument(
         "--days", type=float, default=None, help="default GPUQ_ARCHIVE_DAYS (7)"
     )
     sub.add_parser("stats").add_argument("--hours", type=float, default=24.0)
@@ -1308,15 +1350,24 @@ def main() -> int:
     sub.add_parser("_daemon")
     sub.add_parser("digest", add_help=False)  # flags handled by gpuq_digest.py
     sub.add_parser("report", add_help=False)  # flags handled by gpuq_report.py
-    sub.add_parser("ledger", help="per-day GPU-min by purpose: useful / control / re-measure / discarded / verdict FAIL / failed / cancelled (--days N, default 7; --causes lists the top 10 reasons)")
+    sub.add_parser(
+        "ledger",
+        help="per-day GPU-min by purpose: useful / control / re-measure / discarded / verdict FAIL / failed / cancelled (--days N, default 7; --causes lists the top 10 reasons)",
+    )
     if sys.argv[1:2] == ["ledger"]:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
         from yunshu_verify import costs  # noqa: PLC0415
 
-        days = int(sys.argv[3]) if sys.argv[2:3] == ["--days"] and len(sys.argv) > 3 else 7
+        days = (
+            int(sys.argv[3]) if sys.argv[2:3] == ["--days"] and len(sys.argv) > 3 else 7
+        )
         print(costs.render_ledger(costs.ledger(paths.jobs.parent, days)), end="")
         if "--causes" in sys.argv:
-            print("\nTop causes of lost GPU-min:\n\n" + costs.render_causes(costs.causes(paths.jobs.parent, days)), end="")
+            print(
+                "\nTop causes of lost GPU-min:\n\n"
+                + costs.render_causes(costs.causes(paths.jobs.parent, days)),
+                end="",
+            )
         return 0
     if sys.argv[1:2] == ["report"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
