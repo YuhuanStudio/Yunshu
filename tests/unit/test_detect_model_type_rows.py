@@ -82,3 +82,69 @@ def test_every_table_kind_is_a_model_type():
     )
     for _keywords, kind in rules:
         assert kind in ModelType.__members__
+
+
+@pytest.mark.parametrize(
+    ("name", "config", "kind"),
+    [
+        (
+            "MiniMax-H3-MLX-8bit",
+            {
+                "_class_name": "MiniMaxH3DiTModel",
+                "_diffusers_version": "0.32.2",
+                "num_layers": 50,
+            },
+            ModelType.VIDEO,
+        ),
+        (
+            "some-unet",
+            {"_class_name": "UNet2DConditionModel", "_diffusers_version": "0.30.0"},
+            ModelType.IMAGE_GEN,
+        ),
+        (
+            "plain-llm",
+            {"model_type": "llama", "_diffusers_version": "x"},
+            ModelType.LLM,
+        ),  # a real model_type wins
+    ],
+)
+def test_a_diffusers_component_is_never_a_chat_model(tmp_path, name, config, kind):
+    """12-15: a lone H3 DiT (no model_type) fell through to LLM and showed up in the console's chat model menu."""
+    assert _detect_model_type(_dir(tmp_path, name, config)) == kind
+
+
+@pytest.mark.parametrize(
+    ("name", "files", "config", "kind"),
+    [
+        (
+            "Qwen3.8-27B-DFlash2",
+            {},
+            {"model_type": "qwen3", "architectures": ["DFlash2DraftModel"]},
+            ModelType.DRAFTER,
+        ),
+        (
+            "Laya-TypedDecisions-MXFP4",
+            {},
+            {"model_type": "modernbert", "architectures": ["ModernBertForMaskedLM"]},
+            ModelType.ENCODER,
+        ),
+        (
+            "laya-typed-decisions",
+            {"rl_agent_config.json": "{}"},
+            {"model_type": "laya", "architectures": ["LayaTypedDecisions"]},
+            ModelType.ENCODER,
+        ),
+        (
+            "laya-multilingual-mlx",
+            {"rl_agent_config.json": "{}", "mlx_config.json": "{}"},
+            None,
+            ModelType.ENCODER,
+        ),
+    ],
+)
+def test_drafters_and_encoders_are_not_chat_models(tmp_path, name, files, config, kind):
+    """12-15: DFlash2 drafters, a ModernBERT MLM and Laya RL agents were offered in the console's chat model menu."""
+    d = _dir(tmp_path, name, config)
+    for fn, body in files.items():
+        (tmp_path / name / fn).write_text(body)
+    assert _detect_model_type(d) == kind

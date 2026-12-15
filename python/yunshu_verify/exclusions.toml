@@ -1745,6 +1745,22 @@ expires = 2027-01-31
 tests = ["tests/unit/test_decisions.py::test_head_files_route_the_checkpoint_to_the_decision_type", "tests/unit/test_decisions.py::test_decisions_wire_answers_in_question_order"]
 
 [[exclude]]
+id = "engine:DRAFTER"
+kind = "unit-tested"
+reason = "a speculative-decoding drafter (DFlash2) is classified DRAFTER so it is never offered or loaded as a model of its own; spec decode finds it by scanning the models dir"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_detect_model_type_rows.py::test_drafters_and_encoders_are_not_chat_models"]
+
+[[exclude]]
+id = "engine:ENCODER"
+kind = "unit-tested"
+reason = "an encoder that generates no text (a masked LM, an RL agent's encoder) is classified ENCODER and refused at load with a plain message; nothing serves it"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_detect_model_type_rows.py::test_drafters_and_encoders_are_not_chat_models"]
+
+[[exclude]]
 id = "engine:IMAGE_GEN"
 kind = "unimplemented-gap"
 reason = "image generation is parked (CLAUDE.md); z-image-turbo-mlx-4bit is on disk but no executor drives /v1/images/generations on a real IMAGE_GEN checkpoint"

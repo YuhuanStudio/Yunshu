@@ -29,14 +29,21 @@ export const TARGET_KB = 250;
 // (measured 271.9 -> 276.0 KB entry, Dashboard 308.9 -> 312.8). Returns with YunUI's per-module output (0.2.20).
 // +1 KB routes (2026-12-15, temporary like the lines above): YunUI 31686a0's GenerationStats inline / live variant sits in the
 // chat chunk the shell imports (measured Dashboard 312.8 -> 313.1 KB). Returns with YunUI's per-module output.
-export const BUDGET_KB = 314;
-export const ENTRY_BUDGET_KB = 277;
+// +2 KB routes / +1 KB entry (2026-12-15, temporary like the lines above): YunUI's chat composition in the shared
+// chunk (SPEC-48 Playground + Ask AI on ChatHeader / AgentTimeline / ChatAttachment / ContextCards) and the
+// FloatingPanel scroll fix; measured Dashboard 314.2, Settings 315.2, entry 277.3 KB. The Playground route itself
+// carries the chat composition: its own budget below. All return with YunUI's per-module output.
+export const BUDGET_KB = 316;
+export const ENTRY_BUDGET_KB = 278;
+// Playground: the whole YunUI chat composition (measured 326.2 KB on 12-15, user: 「playground直接整個都用yunui那邊的chat介面」).
+export const PLAYGROUND_BUDGET_KB = 328;
 // Fumadocs and the OpenAPI playground are only loaded inside Docs. The shell
 // and all other routes retain their existing budgets. Docs carries fumadocs' own layout
 // (sidebar drawer, page tree, table of contents, footer; 328 KB measured 2026-10-28)
 // instead of the hand-written copies of them.
 export const DOCS_BUDGET_KB = Object.freeze({ ApiReference: 650, Docs: 340 });
-export const budgetForRoute = (name) => DOCS_BUDGET_KB[name] ?? BUDGET_KB;
+export const budgetForRoute = (name) =>
+  DOCS_BUDGET_KB[name] ?? (name === "Playground" ? PLAYGROUND_BUDGET_KB : BUDGET_KB);
 
 /** Static `import ... from "./x.js"` and `import "./x.js"` edges of one chunk (dynamic imports excluded). */
 export function staticImports(code) {

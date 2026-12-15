@@ -114,6 +114,8 @@ class ModelType(Enum):
     DECISION = (
         auto()
     )  # backbone + trained decision head (Cloudflare Clef): /v1/decisions
+    DRAFTER = auto()  # a speculative-decoding drafter (DFlash2): used by its target model, never served alone
+    ENCODER = auto()  # an encoder that generates no text (masked LM, an RL agent's encoder): not servable here
 
     @property
     def needs_kv(self) -> bool:
@@ -187,6 +189,10 @@ def _detect_model_type(model_path: str) -> ModelType:
     if all((p / d).is_dir() for d in ("transformer", "vae", "text_encoder")):
         return ModelType.IMAGE_GEN
 
+    if (p / "rl_agent_config.json").exists():
+        return (
+            ModelType.ENCODER
+        )  # an RL agent (Laya): its encoder generates no text, config.json or not
     config_path = p / "config.json"
     if not config_path.exists():
         # No config: the directory name decides (ordered rules in engine_kind)
@@ -204,6 +210,19 @@ def _detect_model_type(model_path: str) -> ModelType:
     model_type = config.get("model_type", "").lower().replace("-", "_")
     architectures = config.get("architectures", [])
     name_lower = p.name.lower()
+    if any(str(a).endswith("DraftModel") for a in architectures):
+        # DFlash2DraftModel and friends: offered as a chat model they failed to load (12-15 console model menu)
+        return ModelType.DRAFTER
+    if any(str(a).endswith(("ForMaskedLM", "ForPreTraining")) for a in architectures):
+        return ModelType.ENCODER
+    if not model_type and "_diffusers_version" in config:
+        # A diffusers component (a lone DiT / UNet / transformer config) is never a chat model. Classified as an LLM it
+        # was offered in the console's chat model menu (12-15: a MiniMax-H3 DiT, "MiniMaxH3DiTModel", 36 GB).
+        cls = str(config.get("_class_name", "")).lower()
+        video = engine_kind.is_video_name(name_lower) or any(
+            k in cls for k in ("video", "h3", "3d", "t2v", "wan")
+        )
+        return ModelType.VIDEO if video else ModelType.IMAGE_GEN
     if not model_type and "istftnet" in config and "plbert" in config:
         return (
             ModelType.TTS
@@ -524,6 +543,14 @@ async def instantiate_engine(
         engine = H3VideoEngine(model_path, config)
         await engine.start()
         return engine
+    if model_type in (ModelType.DRAFTER, ModelType.ENCODER):
+        what = (
+            "a speculative-decoding drafter; it runs inside its target model (spec decode picks it up), "
+            "not as a model of its own"
+            if model_type is ModelType.DRAFTER
+            else "an encoder that does not generate text (a masked language model or an RL agent's encoder)"
+        )
+        raise RuntimeError(f"'{model_path}' is {what}.")
     if model_type == ModelType.STS:
         raise RuntimeError(
             f"'{model_path}' is a {model_type.name.lower()} model; speech-to-speech is "
