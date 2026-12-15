@@ -304,7 +304,8 @@ _SOURCE = r"""
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     const int pair = chosen;
-    const int expert = int(rhs[pair]);
+    // An expert stack can pass 2 GiB, so its offsets need 64 bits.
+    const size_t expert = size_t(rhs[pair]);
 
     const int in_vec_size_w = K_SIZE * BYTES_PER_PACK / PACK_FACTOR;
     const int in_vec_size_g = K_SIZE / GS;

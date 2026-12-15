@@ -155,6 +155,85 @@ def test_packed_rows_equal_each_row_alone(widths, keeps, bits):
         assert mx.array_equal(a[1], b[1]).item()
 
 
+# SPEC-45 L047 (omlx 5bd00e7f raised their batched decode cap 16 -> 64): the one fused decode
+# launch takes every width-1 batch up to MAX_DECODE_BATCH_ROWS rows, bit-identical to each row's
+# own decode step — including the 24/64-row batches the old cap of 16 sent to the per-row loop.
+@pytest.mark.parametrize("rows", [2, 8, 16, 24, 64])
+def test_batched_decode_equals_each_row_alone_and_engages(rows):
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as _tf
+    from yunshu_engine.blocks.gdn_window import register_cache_replay
+
+    register_cache_replay(_tf._point_gated_delta)
+    assert GDNWindowRecurrence.install_cache_replay()
+    layer = _layer(8, 5, 128)
+    if qwen4_gdn.plan_for(layer) is None:
+        pytest.skip("no fused verify plan on this device")
+    verifier = ql._QWEN4_BATCH_INVARIANT_FORWARD
+    x = (mx.random.normal((1, rows, 2560), key=mx.random.key(7)) * 0.5).astype(
+        mx.bfloat16
+    )
+    spans = [(b, b + 1) for b in range(rows)]
+    base = [_cache(11 + b) for b in range(rows)]
+
+    solo_caches = [_clone(c) for c in base]
+    solo_out = []
+    for b, c in enumerate(solo_caches):
+        txn = start_speculative_cache([c], 1)
+        solo_out.append(
+            qwen4_gdn.gated_delta(verifier, layer, x[:, b : b + 1], None, c, _never)
+        )
+        mx.eval(solo_out[-1])
+        txn.commit(1)
+    solo = mx.concatenate(solo_out, axis=1)
+
+    packed_caches = [_clone(c) for c in base]
+    txns = [start_speculative_cache([c], 1) for c in packed_caches]
+    before = qwen4_gdn.counters()
+    packed = qwen4_gdn.gated_delta_rows(
+        verifier, layer, x, spans, [None] * rows, packed_caches, _never
+    )
+    mx.eval(packed)
+    after = qwen4_gdn.counters()
+    assert after.get("batched", 0) == before.get("batched", 0) + 1
+    for txn in txns:
+        txn.commit(1)
+
+    assert packed.shape == solo.shape
+    assert mx.array_equal(packed, solo).item()
+    for a, b in zip(solo_caches, packed_caches, strict=True):
+        mx.eval(a[0], a[1], b[0], b[1])
+        assert mx.array_equal(a[0], b[0]).item()
+        assert mx.array_equal(a[1], b[1]).item()
+
+
+def test_a_decode_batch_past_the_cap_keeps_the_per_row_call(monkeypatch):
+    """Past MAX_DECODE_BATCH_ROWS the width-1 batch does not take the fused decode launch —
+    the cap still guards, and the rows fall to the bit-identical per-row loop."""
+    layer = _layer(8, 5, 128)
+    if qwen4_gdn.plan_for(layer) is None:
+        pytest.skip("no fused verify plan on this device")
+    verifier = ql._QWEN4_BATCH_INVARIANT_FORWARD
+    rows = qwen4_gdn.MAX_DECODE_BATCH_ROWS + 1
+    x = (mx.random.normal((1, rows, 2560), key=mx.random.key(7)) * 0.5).astype(
+        mx.bfloat16
+    )
+    spans = [(b, b + 1) for b in range(rows)]
+    caches = [_cache(11 + b) for b in range(rows)]
+    launched = []
+    real = qwen4_gdn._batched_decode
+
+    def counted(*a, **k):
+        launched.append(len(a[4]))
+        return real(*a, **k)
+
+    monkeypatch.setattr(qwen4_gdn, "_batched_decode", counted)
+    out = qwen4_gdn.gated_delta_rows(
+        verifier, layer, x, spans, [None] * rows, caches, _never
+    )
+    mx.eval(out)
+    assert launched == []
+
+
 def test_one_row_or_masked_rows_keep_the_per_row_call(monkeypatch):
     calls = []
 

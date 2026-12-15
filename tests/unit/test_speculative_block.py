@@ -85,6 +85,51 @@ def test_tree_accept_follows_the_matching_branch():
     assert got.path == (0, 2, 3) and got.tokens == (11, 12, 99)
 
 
+def test_the_walk_stops_at_a_stop_token_and_counts_nothing_past_it():
+    # upstream mlx-serve 8969ad8f1 (walkTree): a round that ends the request must not count
+    # positions past the row-ending token. The emitted tokens are the same either way (the
+    # commit trim cuts at the same token); the accepted count feeds the landed stats.
+    from yunshu_engine.blocks.speculative import accept
+
+    stops = {2}
+    # chain: the target says EOS (2) after the first landing draft; drafts past it never land
+    got = accept(7, Proposal((20, 2, 30)), [20, 2, 30, 99], stops)
+    assert got.path == (0, 1) and got.tokens == (20, 2)
+    # the same cut on the tree walk
+    got = accept(7, Proposal((20, 2, 30), parents=(-1, 0, 1)), [20, 2, 30, 99], stops)
+    assert got.path == (0, 1) and got.tokens == (20, 2)
+    # an EOS right after the pending token: only the bonus (the EOS itself) is kept
+    got = accept(7, Proposal((2, 30)), [2, 30, 99], stops)
+    assert got.path == (0,) and got.tokens == (2,)
+    # the default (no stops) keeps the whole walk: reference callers are unchanged
+    assert accepted_length([7, 20, 2, 30], [20, 2, 30, 99]) == 4
+
+
+def test_every_serving_accept_call_passes_the_stop_set():
+    # the wiring pin: the driver and both DFlash lanes hand the row's stop tokens to the walk
+    import ast
+    import inspect
+
+    from yunshu_engine.arch.qwen4 import flashnext_dflash as q4_dflash
+    from yunshu_engine.arch.qwen35 import dflash as q35_dflash
+    from yunshu_engine.round_driver import driver as drv
+
+    for mod in (drv, q35_dflash, q4_dflash):
+        tree = ast.parse(inspect.getsource(mod))
+        calls = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "accept"
+        ]
+        assert calls, f"{mod.__name__}: no accept() call found"
+        for call in calls:
+            assert len(call.args) >= 4, (
+                f"{mod.__name__}:{call.lineno}: accept() without the stop set"
+            )
+
+
 def test_generic_batch_is_a_window_transaction():
     from yunshu_engine.blocks.speculative import WindowTransaction
     from yunshu_engine.round_driver.generic import GenericBatch

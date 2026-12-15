@@ -94,3 +94,12 @@ def test_two_and_three_bit_gather_equals_gather_qmm_and_the_served_gate_refuses_
         ).reshape(6, 512)
         got = gather.gather_qmv(lin, x, rhs, 2)
         assert mx.array_equal(got, want), f"bits={bits}"
+
+
+def test_expert_offsets_are_computed_in_size_t():
+    # omlx 6d1f0dac (#5443): an expert stack can pass 2 GiB, so the gather's expert offsets
+    # need 64 bits. The signed int product was source-level overflow (the Metal compiler
+    # already widened it, so the fix changes no output); the q4 loader runs the same source.
+    src = " ".join(gather._SOURCE.split())
+    assert "const size_t expert = size_t(rhs[pair]);" in src
+    assert "const int expert = int(rhs[pair]);" not in src

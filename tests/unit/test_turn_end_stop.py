@@ -25,6 +25,7 @@ def _eos(profile, tmp_path):
     eng._add_template_turn_end = lambda ids: PromptMixin._add_template_turn_end(
         eng, ids
     )
+    eng._add_encoder_stops = lambda ids: PromptMixin._add_encoder_stops(eng, ids)
     return PromptMixin._get_eos_ids(eng)
 
 

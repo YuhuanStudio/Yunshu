@@ -657,7 +657,9 @@ class FlashNextDFlash(DFlashBatch):
             ):
                 toks = [int(t) for t in cast(list[int], w.reshape(-1).tolist())]
                 targets = [int(t) for t in target.reshape(-1).tolist()]
-                accepted = accept(toks[0], Proposal(tuple(toks[1:])), targets)
+                accepted = accept(
+                    toks[0], Proposal(tuple(toks[1:])), targets, driver.stop_tokens
+                )
                 path = list(accepted.path)
                 committed = list(accepted.tokens)
                 used = emit_path(

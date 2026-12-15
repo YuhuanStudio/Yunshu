@@ -58,6 +58,8 @@ PARITY = {
     "arch/qwen4/kernels/qsa_decode_strided.py": ["test_qsa_decode_strided.py"],
     "arch/qwen4/kernels/qsa_sparse_prefill.py": ["test_qsa_sparse_prefill.py"],
     "arch/qwen4/kernels/omlx_decode.py": ["test_qwen4_omlx_decode.py"],
+    "arch/qwen4/kernels/qwen4_moe_prefill.py": ["test_qwen4_moe_prefill.py"],
+    "arch/qwen4/kernels/qwen4_moe_grouped_gemm.py": ["test_qwen4_moe_prefill.py"],
     "arch/qwen4/kernels/qwen4_attn_prologue.py": ["test_qwen4_attn_prologue.py"],
     "arch/qwen4/kernels/tf_flash_next/base.py": ["test_attn_chain.py"],
 }

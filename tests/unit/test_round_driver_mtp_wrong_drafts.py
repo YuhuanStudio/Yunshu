@@ -156,7 +156,9 @@ def test_generic_blind_verifier_is_caught_by_the_identity(cpu, monkeypatch):
     """Mutation: the verifier keeps every draft. The wrong tokens then reach the output, so the identity above
     would fail on this drafter."""
 
-    def blind(pending, proposal, target):
+    def blind(
+        pending, proposal, target, stops
+    ):  # the driver passes the row's stop set (SPEC-45 L010)
         n = len(proposal.tokens)
         return Accepted(tuple(range(n + 1)), tuple(int(t) for t in target[: n + 1]))
 
@@ -239,7 +241,9 @@ def test_packed_wrong_drafts_emit_the_plain_tokens(tiny, right_first):
 def test_packed_blind_verifier_is_caught_by_the_identity(tiny, monkeypatch):
     """Mutation: the verifier keeps every draft. The output then differs from the plain decode."""
 
-    def blind(pending, proposal, target):
+    def blind(
+        pending, proposal, target, stops
+    ):  # the driver passes the row's stop set (SPEC-45 L010)
         n = len(proposal.tokens)
         return Accepted(tuple(range(n + 1)), tuple(int(t) for t in target[: n + 1]))
 

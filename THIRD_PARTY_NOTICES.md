@@ -23,6 +23,7 @@ comment. Summary of upstreams and licenses:
 | waybarrios/vllm-mlx | Apache-2.0 | inspired warm-prompt preloading (`warm_prompts.py`) |
 | incoai/splash | Apache-2.0 | inspired lossless (batch-invariant) speculative decoding; credited inside the vendored oMLX kernels |
 | bstnxbt/dflash-mlx, youssofal/MTPLX | Apache-2.0 | credited inside the vendored oMLX kernels |
+| raullenchai/Rapid-MLX | Apache-2.0 | derived `arch/qwen4/kernels/qwen4_moe_prefill.py`, `qwen4_moe_grouped_gemm.py` (Qwen4 MoE prefill: counting sort, fused combine, M5 grouped GEMM for the affine q4 experts) |
 
 Release builds also distribute `mlx` wheels (MIT, Apple copyright; the wheel carries mlx's own LICENSE) built unmodified from the upstream commit pyproject.toml pins, by `scripts/release/pinned_wheels.py`; no source patch is applied by the build.
 
@@ -294,6 +295,24 @@ License Agreement (Copyright © 2026 MiniMax. All Rights Reserved.), territory w
 United Kingdom, the Republic of Korea and the United States of America; the text-encoder is Qwen3-VL-32B (Apache-2.0).
 See `docs/guides/VIDEO.md` for what the licence asks of an operator. `appautomaton/mlx-h3` (no licence file) was used only as
 a numerical oracle in a parity script and no code of it is in this repository.
+
+## Rapid-MLX MoE prefill — `python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py` and `qwen4_moe_grouped_gemm.py`
+
+Derived from https://github.com/raullenchai/Rapid-MLX (Apache-2.0; per-file commits in `vendor.json`):
+`rapid_mlx/kernels/qwen4_moe_prefill.py` @ ebfc1dcc (the 256-bin counting sort that replaces the
+double argsort grouping MoE prefill tokens by expert, and the fused scatter / score-weighted /
+top-k-sum / gated-shared-expert combine kernel) and @ 270ea4bf (the admission that runs the routed
+experts on an M5 grouped GEMM reading X through the counting-sort row map), and
+`rapid_mlx/kernels/moe_grouped_gemm.py` @ 270ea4bf (the bit-exact affine q4 group 64 grouped GEMM
+on the tensor units, its tile builder and its `mx.gather_qmm` probe). The Metal sources are copied
+verbatim. Local changes: the seam is `install()` wrapping `Qwen4ExpSparseMoeBlock.__call__` — the
+raw model layer loop's `self.mlp(mixed)`, the same place upstream patches `SparseMoeBlock._routed_output`
+— wired by `hooks.install_kernels`. The fused path engages only when every routed projection passes
+the grouped-GEMM admission (NAX-qualified M5-class hardware, bf16, affine q4 group 64, at least 16
+routes, a window past the stock decode-block width); every other device and every decline reason
+runs the original stock block call byte for byte. Upstream's NVFP4 / inkling2 variants,
+sorted-gather fallback, FP32 combine and environment kill switches are not ported. The router,
+shared expert and gate-logit calls are the very calls the stock block makes.
 
 ## Licenses of model and data sources in `vendor.json` (MS-160)
 

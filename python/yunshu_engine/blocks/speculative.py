@@ -12,7 +12,7 @@ parent index of every node and accepts a path instead of a prefix, so the contra
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -79,29 +79,47 @@ class HiddenDrafter(Drafter, Protocol):
     def carry(self, hidden: Any) -> None: ...
 
 
-def accepted_length(window: Sequence[int], target: Sequence[int]) -> int:
+def accepted_length(
+    window: Sequence[int], target: Sequence[int], stops: Container[int] = ()
+) -> int:
     """Greedy chain verification: how many tokens of ``window`` (``[pending, *draft]``) the target keeps.
 
     ``target[j]`` is the target's own token after ``window[j]``. The pending token is always kept; draft ``j`` is
     kept while it equals what the target produced after the position before it. Returns ``keep`` in
-    ``1 .. len(window)``; the emitted tokens are ``target[:keep]`` (the last one is the bonus token)."""
+    ``1 .. len(window)``; the emitted tokens are ``target[:keep]`` (the last one is the bonus token).
+
+    ``stops`` are the token ids that end the row (the driver's stop set): the walk never accepts past a
+    target token in ``stops`` — a round that ends the request counts only up to the stop token, so the
+    landed stats never include positions the commit trim already cut (upstream mlx-serve 8969ad8f1's
+    walkTree EOS guard; the emitted tokens are identical either way, ``_emit`` stops at the same token)."""
     keep = 1
-    while keep < len(window) and window[keep] == target[keep - 1]:
+    while keep < len(window):
+        want = target[keep - 1]
+        if want in stops:
+            break
+        if window[keep] != want:
+            break
         keep += 1
     return keep
 
 
 def accepted_path(
-    window: Sequence[int], parents: Sequence[int], target: Sequence[int]
+    window: Sequence[int],
+    parents: Sequence[int],
+    target: Sequence[int],
+    stops: Container[int] = (),
 ) -> list[int]:
     """Greedy tree verification: rows of the accepted path (root first). Follow the child whose token is the
-    target's own token after the current row. A chain (``parents[i] == i - 1``) gives ``range(accepted_length)``."""
+    target's own token after the current row. A chain (``parents[i] == i - 1``) gives ``range(accepted_length)``.
+    ``stops``: as in ``accepted_length`` — the walk returns before a row whose target token ends the row."""
     children: dict[int, list[int]] = {}
     for row in range(1, len(window)):
         children.setdefault(parents[row], []).append(row)
     path = [0]
     while True:
         want = target[path[-1]]
+        if want in stops:
+            return path
         nxt = next((c for c in children.get(path[-1], ()) if window[c] == want), None)
         if nxt is None:
             return path
@@ -117,17 +135,25 @@ class Accepted:
     tokens: tuple[int, ...]
 
 
-def accept(pending: int, proposal: Proposal, target: Sequence[int]) -> Accepted:
+def accept(
+    pending: int,
+    proposal: Proposal,
+    target: Sequence[int],
+    stops: Container[int] = (),
+) -> Accepted:
     """Verify one row's window ``[pending, *proposal.tokens]`` against ``target`` (the target's token after
     every window row). ``target`` is what the row's sampler drew: the argmax for a greedy row, the keyed
     sample for a sampled row, so the same rule serves both (a sampled row's draft must equal the keyed draw).
-    A chain proposal accepts a prefix, a tree proposal a path."""
+    A chain proposal accepts a prefix, a tree proposal a path. ``stops``: as in ``accepted_length`` — serving
+    callers pass the row's stop-token set so a round that ends the request never counts positions past it."""
     window = [pending, *proposal.tokens]
     if proposal.parents is None:
-        path = list(range(accepted_length(window, target)))
+        path = list(range(accepted_length(window, target, stops)))
     else:
         # ``parents`` index nodes of the draft; window row i + 1 is node i, row 0 the pending token
-        path = accepted_path(window, [-1, *(p + 1 for p in proposal.parents)], target)
+        path = accepted_path(
+            window, [-1, *(p + 1 for p in proposal.parents)], target, stops
+        )
     tokens = [window[r] for r in path[1:]] + [int(target[path[-1]])]
     return Accepted(tuple(path), tuple(tokens))
 

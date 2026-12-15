@@ -519,6 +519,7 @@ class DFlashBatch(DecodeSet):
                     toks[0],
                     Proposal(tuple(toks[1:]), tuple(p - 1 for p in parents[1:])),
                     targets,
+                    driver.stop_tokens,
                 )
                 path = list(accepted.path)
                 committed = list(accepted.tokens)

@@ -22,7 +22,7 @@
           ],
           "run": [
             {
-              "run": "20261124-215929-8b16c856-modv2-b40-f24-27bc-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_batch_kv_and_draft_vocab",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -84,7 +84,7 @@
           ],
           "run": [
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_copy_rounds",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -142,7 +142,7 @@
           ],
           "run": [
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_tree_drafts",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -175,7 +175,7 @@
           ],
           "run": [
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_cost_aware_depth",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -208,7 +208,7 @@
           ],
           "run": [
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_sampled_spec",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -225,7 +225,7 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_generic_spec_features",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -255,7 +255,7 @@
           ],
           "run": [
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_mtp_forced_penalties_and_guide",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -278,7 +278,7 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_generic_spec_features",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -308,15 +308,15 @@
           ],
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "card_vs_measured",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-024444-bfbce8da-qwen3.8-flash-next-oq2.5e-mtp",
               "cell": "card_vs_measured",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
             }
           ]
@@ -367,7 +367,7 @@
           ],
           "run": [
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_mtp_forced_penalties_and_guide",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -390,7 +390,7 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_generic_spec_features",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -419,13 +419,13 @@
           ],
           "run": [
             {
-              "run": "20261125-012217-911ea964-b44-ms136-2b-reason-qwen3.5-2b-mlx-bf16",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "reasoning_split_oracle",
               "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-024444-bfbce8da-qwen3.8-flash-next-oq2.5e-mtp",
               "cell": "reasoning_split_oracle",
               "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
@@ -442,15 +442,15 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_thinking_budget",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261119-015838-fccdeaf7-gemma-4-e2b-it-4bit",
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
               "cell": "engaged_thinking_budget",
-              "model": "gemma-4-e2b-it-4bit",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -534,15 +534,15 @@
           ],
           "run": [
             {
-              "run": "20261125-082333-29f1c858-b50-ms006-ms010-qwen3.8-27b-oq4e-mtp",
-              "cell": "solo_equals_concurrent_long8",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
+              "cell": "solo_equals_concurrent_long8_mtp",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261123-150815-b8ffe92c-verify2-b22-mtpid-qwen3.8-27b-oq4e-mtp",
-              "cell": "mtp_spec_identity",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
+              "cell": "solo_equals_concurrent",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -577,7 +577,7 @@
           ],
           "run": [
             {
-              "run": "20261125-091211-6a8b8655-modm11-f24-lane-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_lane_linear",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -610,7 +610,7 @@
           ],
           "run": [
             {
-              "run": "20261124-215929-8b16c856-modv2-b40-f24-27bc-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_batch_kv_and_draft_vocab",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -696,7 +696,7 @@
           "why": "int8 KV on the generic layer: the dense layer reads int8 slots with its own kernel (blocks/kv.py slot_attention); every other family stores int8 codes + scales per row and hands its own attention bf16 (DequantKVCache: memory only). Text YUNSHU_KV_PRECISION auto / q2 / q3 / q4 run on the generic layer (the dense layer's slots are bf16 / int8): QuantRowCache is mlx-lm's affine group-64 quantizer, applied once at join (auto: 8-bit once the row's KV reaches 2 GiB), and a quantized row's reply cache is never stored (tests/unit/test_driver_kv_quant.py). Flash-Next stays bf16 on the batch path (no int8 layout for its GDN/MoE cache).",
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_kv_precision_int8",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -748,7 +748,7 @@
           "why": "text checkpoints and mlx-vlm families quantize their language model's projections on load (YUNSHU_QUANT_MODE; towers and quantized layers untouched)",
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_weight_quant_on_load",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -781,7 +781,7 @@
           ],
           "run": [
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_prefill_kernels",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -815,15 +815,15 @@
           "why": "the driver restores and stores exact hybrid checkpoints for every request it serves (every request of every model)",
           "run": [
             {
-              "run": "20261125-060249-8eb6d03f-b47-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "agent_eval_tasks",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261125-060249-8eb6d03f-b47-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "agent_eval_chains",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -839,15 +839,15 @@
           ],
           "run": [
             {
-              "run": "20261125-045315-08b08468-b43-ledger2-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "apc_hit_equals_cold",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261125-013729-6433fd1a-s9deps2-qwen2.5-3b-instruct-4bit",
-              "cell": "apc_hit_equals_cold",
-              "model": "qwen2.5-3b-instruct-4bit",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
+              "cell": "apc_isolation",
+              "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             }
           ]
@@ -874,15 +874,15 @@
           ],
           "run": [
             {
-              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.5-9b-mlx-4bit-qwen3.5-9b-mlx-4bit",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "apc_media_hit_equals_cold",
-              "model": "qwen3.5-9b-mlx-4bit",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.8-27b-oq4e-mtp-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-024444-bfbce8da-qwen3.8-flash-next-oq2.5e-mtp",
               "cell": "apc_media_hit_equals_cold",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
             }
           ]
@@ -901,9 +901,15 @@
           ],
           "run": [
             {
-              "run": "20261124-071125-e64e51e0-verify2-apcmedia-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "apc_media_hit_equals_cold",
               "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -934,15 +940,15 @@
           ],
           "run": [
             {
-              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.5-9b-mlx-4bit-qwen3.5-9b-mlx-4bit",
-              "cell": "apc_media_hit_equals_cold",
-              "model": "qwen3.5-9b-mlx-4bit",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_video_native",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.8-27b-oq4e-mtp-qwen3.8-27b-oq4e-mtp",
-              "cell": "apc_media_hit_equals_cold",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
+              "cell": "engaged_video_native",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -957,9 +963,15 @@
           ],
           "run": [
             {
-              "run": "20261124-071125-e64e51e0-verify2-apcmedia-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "apc_media_hit_equals_cold",
               "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -1039,7 +1051,7 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_generic_spec_features",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -1081,7 +1093,7 @@
           "why": "per-request adapters are per row: the generic layer selects the row's adapter around its model call, the dense layer adds each row's delta inside its batched forward; custom logits_processors are driver-level (CustomLogitsProcessor)",
           "run": [
             {
-              "run": "20261123-115404-adc0b20b-tiny-generic",
+              "run": "20261129-230616-3dd265fa-tiny-generic",
               "cell": "engaged_lora_adapters",
               "model": "tiny-generic",
               "status": "PASS"
@@ -1110,15 +1122,15 @@
           ],
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "long_ladder_64k_1m",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
-              "cell": "memory_ladder",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
+              "cell": "long_repeat_262k",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -1200,7 +1212,7 @@
           ],
           "run": [
             {
-              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "soak_mixed",
               "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
@@ -1223,7 +1235,7 @@
           ],
           "run": [
             {
-              "run": "20261124-215720-46b30d50-modv2-b40-f24-g4d-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_cancel_generic",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -1252,6 +1264,12 @@
           ],
           "why": "PLE rows are read per row inside the packed Flash-Next step (history in the row's own ArraysCache)",
           "run": [
+            {
+              "run": "20261208-024444-bfbce8da-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "engaged_ple_ssd_rows",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            },
             {
               "run": "20261125-053657-ce905184-tiny-flashnext",
               "cell": "engaged_ple_ssd_rows",
@@ -1343,7 +1361,7 @@
           "why": "the packed Flash-Next step runs the fused HC + router/expert kernels once over all rows",
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-024444-bfbce8da-qwen3.8-flash-next-oq2.5e-mtp",
               "cell": "engaged_flash_next_kernels",
               "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
@@ -1401,9 +1419,15 @@
           ],
           "run": [
             {
-              "run": "20261124-165006-a40d0fc7-f24-08-qwen3.5-0.8b-mlx-bf16",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_gc_policy",
-              "model": "qwen3.5-0.8b-mlx-bf16",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            },
+            {
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
+              "cell": "engaged_gc_policy",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -1418,9 +1442,15 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_gc_policy",
               "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
+              "cell": "engaged_gc_policy",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -1447,9 +1477,15 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_grammar_prewarm_batch",
               "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            },
+            {
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
+              "cell": "engaged_grammar_prewarm_batch",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -1464,7 +1500,7 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_grammar_prewarm_generic",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -1493,15 +1529,15 @@
           ],
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_fast_top_logprobs",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "engaged_fast_top_logprobs",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -1516,15 +1552,15 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_fast_top_logprobs",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261124-163755-2bde0207-f24-engaged-qwen3-1.7b-4bit",
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
               "cell": "engaged_fast_top_logprobs",
-              "model": "qwen3-1.7b-4bit",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -1551,7 +1587,7 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_special_token_text_batch",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -1568,7 +1604,7 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_special_token_text_generic",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -1617,9 +1653,15 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_finite_state_publish_batch",
               "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            },
+            {
+              "run": "20261208-024444-bfbce8da-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "engaged_finite_state_publish_batch",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
             }
           ]
@@ -1634,7 +1676,7 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_finite_state_publish_generic",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -1663,15 +1705,15 @@
           ],
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_grammar_mask_fast",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "engaged_grammar_mask_fast",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -1686,15 +1728,15 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_grammar_mask_fast",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261124-163755-2bde0207-f24-engaged-qwen3-1.7b-4bit",
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
               "cell": "engaged_grammar_mask_fast",
-              "model": "qwen3-1.7b-4bit",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -1781,15 +1823,15 @@
           ],
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "cache_optout_text",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "cache_optout_text",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -1808,15 +1850,15 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_cache_store_opt_out",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261124-163755-2bde0207-f24-engaged-qwen3-1.7b-4bit",
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
               "cell": "engaged_cache_store_opt_out",
-              "model": "qwen3-1.7b-4bit",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -1906,15 +1948,15 @@
           ],
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_one_token_greedy",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "engaged_one_token_greedy",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -1929,15 +1971,15 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_one_token_greedy",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261124-163755-2bde0207-f24-engaged-qwen3-1.7b-4bit",
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
               "cell": "engaged_one_token_greedy",
-              "model": "qwen3-1.7b-4bit",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -1964,15 +2006,15 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "budget_strip_text",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
               "cell": "budget_strip_text",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             }
           ]
@@ -1987,15 +2029,15 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "budget_strip_text",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261119-015838-fccdeaf7-gemma-4-e2b-it-4bit",
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
               "cell": "budget_strip_text",
-              "model": "gemma-4-e2b-it-4bit",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -2073,6 +2115,40 @@
         "generic": "excluded: Flash-Next only"
       }
     },
+    "qwen4_moe_prefill_fused": {
+      "module": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py",
+      "what": "Rapid-MLX-derived fused MoE prefill installed on the served block itself: install() wraps Qwen4ExpSparseMoeBlock.__call__ (the raw model layer loop's self.mlp(mixed)), and admitted spans replace the stock sorted-gather SwitchGLU call with a 256-bin counting sort, M5 grouped affine q4 g64 GEMMs (probed bit-identical to the sorted gather_qmm) and one fused combine launch; above a measured route floor (MIN_FUSED_ROUTES=2048 \u2014 below it the sorted gather changes reduction strategy and the two diverge by a few ulps, so a prompt's tail segment stays stock); engages only on NAX-qualified M5-class hardware, every other shape and device falls through to the stock block call byte for byte (the GEMM is qwen4_moe_grouped_gemm.py)",
+      "cells": {
+        "batch": {
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/arch/qwen4/hooks.py",
+              "qwen4_moe_prefill.install()"
+            ]
+          ],
+          "why": "the served prefill spans run through the installed block call: every admitted span (routes >= MIN_FUSED_ROUTES=2048) runs fused on admitted hardware; decode, short-window, tail and verify shapes fall through to the stock call. Served A/B with the counter raised and output shas identical to base on all four reps: jobs 1215-212147-00-s45-l033-v3-ttft-cand and 1215-212851-00-s45-l033-v3-ttft-cand-r4 (engagement + few_routes lines in the server logs)",
+          "run": [
+            {
+              "job": "1215-212147-00-s45-l033-v3-ttft-cand"
+            },
+            {
+              "job": "1215-212851-00-s45-l033-v3-ttft-cand-r4"
+            }
+          ]
+        },
+        "generic": {
+          "s": "na",
+          "why": "Flash-Next (qwen4_exp) kernels by contract; the generic layer keeps the model's own upstream MoE forward"
+        }
+      },
+      "layers": {
+        "qwen35": "excluded: Qwen4 Flash-Next kernels (arch/qwen4)",
+        "qwen4": "engaged",
+        "dense": "excluded: Qwen4 Flash-Next kernels",
+        "generic": "excluded: Qwen4 Flash-Next kernels"
+      }
+    },
     "ngram_spec": {
       "module": "python/yunshu_engine/round_driver/ngram.py",
       "what": "Model-free n-gram prompt-lookup speculation (opt-in: per-request spec_decode or YUNSHU_NGRAM_DEFAULT; greedy rows)",
@@ -2096,7 +2172,7 @@
           ],
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_ngram_spec_generic",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -2173,7 +2249,7 @@
           ],
           "run": [
             {
-              "run": "20261124-164703-a40d0fc7-f24-g7-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "engaged_generic_draft_rows",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
@@ -2210,15 +2286,15 @@
           ],
           "run": [
             {
-              "run": "20261125-045315-08b08468-b43-ledger2-gemma-4-e4b-it-bf16",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "apc_hit_equals_cold",
               "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261125-013729-6433fd1a-s9deps2-qwen2.5-3b-instruct-4bit",
+              "run": "20261204-135920-cf40da60-q4moe-id1",
               "cell": "apc_hit_equals_cold",
-              "model": "qwen2.5-3b-instruct-4bit",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -2253,15 +2329,15 @@
           ],
           "run": [
             {
-              "run": "20261123-130521-adc0b20b-tiny-dsv4",
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
               "cell": "solo_equals_concurrent",
-              "model": "tiny-dsv4",
+              "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261123-122656-adc0b20b-tiny-glm5",
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
               "cell": "solo_equals_concurrent",
-              "model": "tiny-glm5",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -2292,7 +2368,7 @@
           ],
           "run": [
             {
-              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261208-024444-bfbce8da-qwen3.8-flash-next-oq2.5e-mtp",
               "cell": "engaged_flash_next_wired_and_stream",
               "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
@@ -2347,7 +2423,7 @@
           "why": "Qwen3.5 packed layer; the Flash-Next side of this cell is the flashnext architecture column (missing)",
           "run": [
             {
-              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
               "cell": "engaged_split_invariant_prefill",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
@@ -2410,6 +2486,18 @@
           ],
           "run": [
             {
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_pipelined_masked_rows",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            },
+            {
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
+              "cell": "engaged_pipelined_masked_rows",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
               "job": "1130-154237-00-fixpath7-pipeline-cand"
             }
           ]
@@ -2432,6 +2520,18 @@
             ]
           ],
           "run": [
+            {
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
+              "cell": "engaged_pipelined_masked_rows",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
+              "cell": "engaged_pipelined_masked_rows",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
+              "status": "PASS"
+            },
             {
               "job": "1130-154237-00-fixpath7-pipeline-cand"
             }
@@ -2464,6 +2564,18 @@
           ],
           "run": [
             {
+              "run": "20261208-111735-4b79a4e7-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_pipelined_sampled_rows",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            },
+            {
+              "run": "20261208-051536-bfbce8da-qwen3.5-2b-mlx-bf16",
+              "cell": "engaged_pipelined_sampled_rows",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
               "job": "1130-154237-00-fixpath7-pipeline-cand"
             }
           ]
@@ -2478,6 +2590,18 @@
             ]
           ],
           "run": [
+            {
+              "run": "20261208-041516-bfbce8da-gemma-4-e4b-it-bf16",
+              "cell": "engaged_pipelined_sampled_rows",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261204-132411-8f20fe7f-q4moe-merge-qwen4-35b-a3b-oq4e-mtp",
+              "cell": "engaged_pipelined_sampled_rows",
+              "model": "qwen4-35b-a3b-oq4e-mtp",
+              "status": "PASS"
+            },
             {
               "job": "1130-154237-00-fixpath7-pipeline-cand"
             }
@@ -2761,7 +2885,8 @@
     "python/yunshu_engine/apc_reference.py": "declaration registry of which prefix-cache entry types can be stored as a reference snapshot (a move of the row's own buffers instead of a copy), with the reason for each type that cannot; the arithmetic is unchanged (the entry holds the same bytes), the decision is YUNSHU_APC_REFERENCE_MIN_GB of the prefix cache feature.",
     "python/yunshu_engine/spec_tune.py": "measures the speculation modes (off, MTP head, DFlash2 drafter) on the user's own model through served runs and names the fastest (yunshu tune spec); no arithmetic, every mode is token-identical to spec off.",
     "python/yunshu_engine/arch/qwen4/kernels/omlx_counters.py": "engagement counters of the oMLX decode path (counts and logs; no arithmetic)",
-    "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "the oMLX decode kernels themselves (setting YUNSHU_QWEN4_OMLX_DECODE, feature qwen4_fused_hc)"
+    "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "the oMLX decode kernels themselves (setting YUNSHU_QWEN4_OMLX_DECODE, feature qwen4_fused_hc)",
+    "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_grouped_gemm.py": "the M5 grouped GEMM of the qwen4_moe_prefill_fused feature (ported kernels + their admission; the feature row owns the decision)"
   },
   "settings": {
     "YUNSHU_MTP": "draft_family_coverage",
@@ -2867,6 +2992,16 @@
           ]
         ],
         "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_kernels PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'qwen4_gdn_fused' on the real checkpoint)"
+      },
+      "qwen4_moe_prefill_fused": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/arch/qwen4/hooks.py",
+            "qwen4_moe_prefill.install()"
+          ]
+        ],
+        "why": "the served Qwen4 prefill block call runs fused on admitted M5-class hardware; hooks.install_kernels wires install()"
       },
       "draft_vocab": {
         "s": "engaged",
@@ -3957,6 +4092,10 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
+      "qwen4_moe_prefill_fused": {
+        "s": "na",
+        "why": "Flash-Next (qwen4_exp) only"
+      },
       "ngram_spec": {
         "s": "na",
         "why": "n-gram speculation is generic-layer only (RoundDriver.ngram_ok requires the generic layer's caps.ngram); the Qwen3.5-family rows of this column run the packed layer, whose windows are batch-invariant MTP / DFlash tree verifies, so a host n-gram proposer would be a second drafter and spec on must equal spec off",
@@ -4604,6 +4743,10 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
+      "qwen4_moe_prefill_fused": {
+        "s": "na",
+        "why": "Flash-Next (qwen4_exp) only"
+      },
       "ngram_spec": {
         "s": "na",
         "why": "n-gram speculation is generic-layer only (RoundDriver.ngram_ok requires the generic layer's caps.ngram); the Qwen3.5-family rows of this column run the packed layer, whose windows are batch-invariant MTP / DFlash tree verifies, so a host n-gram proposer would be a second drafter and spec on must equal spec off",
@@ -4895,6 +5038,10 @@
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
       "qwen4_gdn_fused": {
+        "s": "na",
+        "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
+      },
+      "qwen4_moe_prefill_fused": {
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
@@ -5264,6 +5411,10 @@
       "qwen4_gdn_fused": {
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
+      },
+      "qwen4_moe_prefill_fused": {
+        "s": "na",
+        "why": "Flash-Next (qwen4_exp) only"
       },
       "ngram_spec": {
         "s": "na",
@@ -5656,6 +5807,10 @@
       "qwen4_gdn_fused": {
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
+      },
+      "qwen4_moe_prefill_fused": {
+        "s": "na",
+        "why": "Flash-Next (qwen4_exp) only"
       },
       "ngram_spec": {
         "s": "engaged",

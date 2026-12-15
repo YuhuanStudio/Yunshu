@@ -148,6 +148,11 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.arch.qwen4.kernels import hc_prefill
 
         installed["hc_prefill"] = hc_prefill.install()
+        # the served block itself: the raw model layer loop's self.mlp(mixed) takes the fused
+        # counting-sort + grouped-GEMM MoE prefill when admitted (Rapid-MLX parity), else stock
+        from yunshu_engine.arch.qwen4.kernels import qwen4_moe_prefill
+
+        installed["moe_prefill"] = qwen4_moe_prefill.install()
         if settings.get_bool("YUNSHU_QSA_SPARSE_PREFILL"):
             from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill
 

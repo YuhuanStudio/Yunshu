@@ -1499,6 +1499,22 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
+id = "feature:qwen4_moe_prefill_fused@batch"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "rsi-1"
+expires = 2027-01-31
+tests = ["tests/unit/test_qwen4_moe_prefill.py::test_full_block_path_is_bit_identical_to_the_stock_call", "tests/unit/test_qwen4_moe_prefill.py::test_gather_identities_at_the_served_geometry"]
+
+[[exclude]]
+id = "feature:qwen4_moe_prefill_fused@arch:flashnext"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "rsi-1"
+expires = 2027-01-31
+tests = ["tests/unit/test_qwen4_moe_prefill.py::test_full_block_path_is_bit_identical_to_the_stock_call", "tests/unit/test_qwen4_moe_prefill.py::test_gather_identities_at_the_served_geometry"]
+
+[[exclude]]
 id = "feature:ragged_kv@batch"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."

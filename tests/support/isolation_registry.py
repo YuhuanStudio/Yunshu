@@ -71,6 +71,7 @@ GATED: dict[str, str] = {
     "arch/qwen4/kernels/fused_rms_norm.py::install": "Qwen4-only class; upstream's decomposed norm graph as ONE mx.fast.rms_norm over a cached fp32 1+weight scale -- the same math (fp32 accumulate, one final rounding), bit-identical on the quality gate's nine paths (765fb4d88); EXPECTED_SIGNATURE guard, uninstall puts upstream back",
     "arch/qwen4/kernels/tf_hc_forward.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/hc_prefill.py::install": "Qwen4-only class; falls through to the original for every call it does not take",
+    "arch/qwen4/kernels/qwen4_moe_prefill.py::install": "Qwen4-only class (Qwen4ExpSparseMoeBlock); every declined call — decode rows, windows at or below DECODE_BLOCK_SIZE, any shape or hardware the grouped-GEMM admission refuses — runs the original stock block call byte for byte",
     "arch/qwen4/kernels/hc_prefill.py::uninstall": "puts the original back",
     "arch/qwen4/kernels/tf_hc_forward.py::_point_gated_delta": "Qwen4-only class, falls through via super()",
     "arch/qwen4/kernels/tf_hc_forward.py::uninstall": "restores the Qwen4-only class",
@@ -202,6 +203,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     "arch/qwen4/kernels/hc_prefill.py::install": (
         STATELESS,
         "Qwen4ExpModel (Qwen4 family only): per-call routing from the arguments and the model's own layers; the install is idempotent, so a second Qwen4 load adds nothing",
+    ),
+    "arch/qwen4/kernels/qwen4_moe_prefill.py::install": (
+        STATELESS,
+        "Qwen4ExpSparseMoeBlock (Qwen4 family only): per-call routing from the arguments (shape, the grouped-GEMM admission); the install is idempotent, so a second Qwen4 load adds nothing",
     ),
     "arch/qwen4/kernels/hc_prefill.py::uninstall": (
         STATELESS,

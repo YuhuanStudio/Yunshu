@@ -3102,8 +3102,15 @@ class RoundDriver:
         ):
             row = it.row
             window = [row.pending, *draft]
+            # the stop set ends the walk where the commit trim ends the row: a round that
+            # finishes the request never counts positions past its stop token (SPEC-45 L010)
             keep = len(
-                accept(cast(int, row.pending), Proposal(tuple(draft)), toks).path
+                accept(
+                    cast(int, row.pending),
+                    Proposal(tuple(draft)),
+                    toks,
+                    self.stop_tokens,
+                ).path
             )
             if len(window) > 1:
                 self._observe(row, len(window) - 1, keep - 1)

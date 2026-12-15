@@ -175,7 +175,8 @@
       "local_changes": [
         "ported upstream omlx 26375259 (kernel part): qmv_fast_layout(k, n, bits) replaces the K % 512 rule (K % 256 for 6/8-bit)",
         "supported is a kernels.select rule (op moe.verify_gather; same booleans, declines counted with their reason)",
-        "qdot_n carries the 2 and 3-bit branches of MLX quantized.h qdot (the header had load_vector for them but no dot: blocks/mlp_experts reads them; the gather itself still takes _BITS 4/5/6/8)"
+        "qdot_n carries the 2 and 3-bit branches of MLX quantized.h qdot (the header had load_vector for them but no dot: blocks/mlp_experts reads them; the gather itself still takes _BITS 4/5/6/8)",
+        "ported upstream omlx 6d1f0dac: the verify gather computes its expert offsets in size_t (an expert stack can pass 2 GiB; the signed int product was source-level overflow \u2014 the Metal compiler already widened it, so no output changes)"
       ],
       "why": "qmv traversal header used by row_exact_qmv",
       "kind": "vendored",
@@ -1931,6 +1932,52 @@
       "status_reason": "derived: an MLX rewrite of the PyTorch model, no 1:1 file to re-import; review upstream changes by dry-run only",
       "tests": [
         "tests/unit/test_yunmo_next_arch.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_grouped_gemm.py",
+      "repo": "https://github.com/raullenchai/Rapid-MLX",
+      "clone": "/Volumes/Micron/yunshu-reference/Rapid-MLX",
+      "upstream_paths": [
+        "rapid_mlx/kernels/moe_grouped_gemm.py"
+      ],
+      "commit": "270ea4bf",
+      "license": "Apache-2.0",
+      "why": "Qwen4 MoE prefill: every (token, expert) pair re-reads its expert's weights through the stock gather; Rapid-MLX measured a grouped GEMM reading X through the counting-sort row map at +5% prefill, bit-identical to the sorted gather on M5 tensor units",
+      "local_changes": [
+        "Metal sources (_MPP_HEADER, _AFFINE_LOADER, _B1_SOURCE), the tile builder and the bit-exact probe copied verbatim; the NVFP4 loader and global_scale admission are not ported (the Qwen4 routed experts are affine q4 group 64; inkling2 is a different family)",
+        "the RAPID_MLX_MOE_GROUPED_GEMM kill switch and the runtime_context generation read are replaced by the one device gate (gpu_probe caps nax_qualified: M5 generation fragment layout, non-paravirtual, macOS >= 26.2, NAX kernels in the installed MLX); the hardware decline reason is renamed gpu_generation -> device_caps",
+        "the in-process probe cache becomes gpu_probe.certified (a pass remembered per device fingerprint in ~/.yunshu/cache/device_certs.json; a failure sticky in-process, re-probed next process)"
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: Metal sources copied from one upstream file with the NVFP4 path removed and the hardware gate/probe rewired onto gpu_probe; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_qwen4_moe_prefill.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py",
+      "repo": "https://github.com/raullenchai/Rapid-MLX",
+      "clone": "/Volumes/Micron/yunshu-reference/Rapid-MLX",
+      "upstream_paths": [
+        "rapid_mlx/kernels/qwen4_moe_prefill.py"
+      ],
+      "commit": "ebfc1dcc",
+      "license": "Apache-2.0",
+      "why": "the served block's router-to-combine span: upstream's 256-bin counting sort replaces the double argsort that groups tokens by expert, and one fused kernel does the post-down scatter, score weighting, top-k sum and gated shared-expert add in the MLX 0.32.5 T arithmetic",
+      "local_changes": [
+        "the counting-sort kernels (file created @ ebfc1dcc) and the fused combine kernel (_combine_kernel) Metal sources copied verbatim; the grouped-GEMM admission wires qwen4_moe_grouped_gemm.py (@ 270ea4bf)",
+        "the seam is install() wrapping Qwen4ExpSparseMoeBlock.__call__ \u2014 the raw model layer loop's self.mlp(mixed), the same place upstream patches SparseMoeBlock._routed_output; hooks.install_kernels calls install()",
+        "the fused path engages only when every routed projection passes the grouped-GEMM admission; upstream's sorted-gather fallback under the counting sort, the FP32/inkling2 combine variants, the environment kill switches and the target_verify/sharding declines are not ported \u2014 a decline (training, no Metal, decode rows, windows at or below DECODE_BLOCK_SIZE, streamed/arena switch layouts) runs the original stock Qwen3_5MoeSparseMoeBlock.__call__ byte for byte",
+        "fused_prefill's router, shared-expert and gate-logit calls are the very calls the stock block makes (the same gate Linear, precise softmax, argpartition / take_along / norm_topk_prob normalization, shared_expert(x) and pre-sigmoid _row_invariant_quantized_projection); upstream's _gather_x is not ported (the grouped path reads X through the counting-sort row map)",
+        "the route floor MIN_FUSED_ROUTES=2048 is this port's: upstream's admission has no small-m rule, and measured on the M5 Max station (2026-12-15, real checkpoint weights, two activation scales) the grouped GEMM equals the sorted gather bit for bit at m >= 1024 but diverges by a few ulps at m <= 768 \u2014 gather_qmm's sorted kernel changes reduction strategy there \u2014 so spans below the floor (a prompt's tail segment) decline 'few_routes' and keep the stock call"
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: counting-sort and combine Metal sources copied from one upstream file; the forward is rewired onto the served block call and the grouped admission; no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_qwen4_moe_prefill.py"
       ]
     }
   ],
@@ -4195,7 +4242,7 @@
       "installed_version": "0.6.10",
       "module": "mlx_audio.stt.models.whisper.whisper",
       "symbol": "Model.generate",
-      "signature": "(self, audio: Union[str, np.ndarray, mx.array], *, verbose: Optional[bool]=None, language: Optional[str]=None, task: str='transcribe', chunk_duration: float=1.0, stream: bool=False, generation_stream: bool=False, temperature: Union[float, Tuple[float, ...]]=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0), compression_ratio_threshold: Optional[float]=2.4, logprob_threshold: Optional[float]=-1.0, no_speech_threshold: Optional[float]=0.6, condition_on_previous_text: bool=True, initial_prompt: Optional[str]=None, return_timestamps: bool=True, word_timestamps: bool=False, prepend_punctuations: str='\"\\'“¿([{-', append_punctuations: str='\"\\'.。,，!！?？:：”)]}、', clip_timestamps: Union[str, List[float]]='0', hallucination_silence_threshold: Optional[float]=None, hotwords: Optional[List[str]]=None, **decode_options)",
+      "signature": "(self, audio: Union[str, np.ndarray, mx.array], *, verbose: Optional[bool]=None, language: Optional[str]=None, task: str='transcribe', chunk_duration: float=1.0, stream: bool=False, generation_stream: bool=False, temperature: Union[float, Tuple[float, ...]]=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0), compression_ratio_threshold: Optional[float]=2.4, logprob_threshold: Optional[float]=-1.0, no_speech_threshold: Optional[float]=0.6, condition_on_previous_text: bool=True, initial_prompt: Optional[str]=None, return_timestamps: bool=True, word_timestamps: bool=False, prepend_punctuations: str='\"\\'\u201c\u00bf([{-', append_punctuations: str='\"\\'.\u3002,\uff0c!\uff01?\uff1f:\uff1a\u201d)]}\u3001', clip_timestamps: Union[str, List[float]]='0', hallucination_silence_threshold: Optional[float]=None, hotwords: Optional[List[str]]=None, **decode_options)",
       "why": "whisper_steps rewrites this source with nine exact substitutions (the stepped generator); a changed line makes a substitution miss and the family falls back to generate"
     },
     {
@@ -4862,6 +4909,19 @@
       ],
       "why": "Yunmo-Next model code (MLX port in arch/yunmo_next) and its chat protocol (yunmo_next_chat)",
       "commit": "9b7a63c54048d7a9e809a48e116492af23dda3de"
+    },
+    {
+      "repo": "https://github.com/raullenchai/Rapid-MLX",
+      "clone": "/Volumes/Micron/yunshu-reference/Rapid-MLX",
+      "globs": [
+        "rapid_mlx/kernels/qwen4_moe_prefill.py",
+        "rapid_mlx/kernels/moe_grouped_gemm.py",
+        "rapid_mlx/models/qwen4_exp.py"
+      ],
+      "why": "the upstream of the derived Qwen4 fused MoE prefill (counting sort, combine kernel, grouped-GEMM admission and their wiring): track upstream changes to the ported files",
+      "commit": "8436db3c8b20c6d539cf8516c5e9948df52086e3",
+      "reviewed_date": "2026-12-15",
+      "review_reason": "first review at port time (SPEC-45 L033): the full diffs of ebfc1dcc (fused permute/combine) and 270ea4bf (M5 grouped GEMM) read and ported; HEAD 8436db3c is the point reviewed"
     }
   ],
   "packages": [

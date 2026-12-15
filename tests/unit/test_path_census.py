@@ -363,6 +363,8 @@ BUDGET_BY_MECHANISM: dict[str, int] = {}
 KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/mlp_experts.py": "3 moe",
     "yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "3 moe",  # oMLX routed-decode + HC v2 decode (Qwen4 plain decode, YUNSHU_QWEN4_OMLX_DECODE); shares its MoE Metal header with kernels/omlx/moe_verify_gather.py (COPIES)
+    "yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py": "3 moe",  # Rapid-MLX-derived counting-sort MoE prefill installed on the served Qwen4 block call (qwen4_moe_prefill_fused)
+    "yunshu_engine/arch/qwen4/kernels/qwen4_moe_grouped_gemm.py": "3 moe",  # the M5 grouped GEMM of that feature (same mechanism, second file)
     "yunshu_engine/arch/qwen4/kernels/omlx_counters.py": "other",  # engagement counters of the oMLX decode path (infrastructure, no kernel)
     "yunshu_engine/kernels/group_sums.py": "other",  # clear_group_sums: verify-kernel scratch reset (no arithmetic)
     "yunshu_engine/kernels/select.py": "other",  # kernel selector: eligibility predicates behind one door with counted decline reasons (MODM B1, no arithmetic)

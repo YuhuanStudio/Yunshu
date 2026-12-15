@@ -196,6 +196,16 @@ def _row_ok(layer: Any, inputs: Any, mask: Any, cache: Any) -> bool:
     )
 
 
+# The batched one-token DECODE launch's row cap (SPEC-45 L047; omlx 5bd00e7f raised theirs
+# 16 -> 64 with rows-equality tests at 24/32/64 on Metal). _batched_decode stacks the rows'
+# conv windows and recurrent states as [B, ...] arrays and the kernel is row-count agnostic
+# (per-row arithmetic — bit-identical to each row decoded alone), so a concurrent decode batch
+# past 16 rows stays one fused launch per layer instead of falling to the per-row loop. The
+# VERIFY cap below stays 16: its kernel takes the rows' states as fixed per-slot inputs
+# (state0..state15), and the driver's fused packs cap verify at PACK_ROWS=16 positions anyway
+# (flashnext.py:91).
+MAX_DECODE_BATCH_ROWS = 64
+
 MAX_BATCH_ROWS = 16
 # SPEC-27 lever (d) dispatch gate. The batched verify launch is bit-identical to the per-row
 # kernel (M3 identity test, m3-gdn-lever-d.log) and the rows-test equality block confirms the
@@ -501,7 +511,8 @@ def gated_delta_rows(
     The in- and out-projections run once over every row (row-exact tiles: each row gets its one-row
     bits whatever the row count, so a row's result equals its own ``gated_delta`` call), so the layer's
     weights are read once per step instead of once per row; the fused step runs per row on its state.
-    Rows the plan does not admit, or a pack wider than the projection tile, take ``gated_delta`` per row.
+    Rows the plan does not admit, or a pack wider than the projection tile (a one-token decode pack
+    up to MAX_DECODE_BATCH_ROWS rows excepted — SPEC-45 L047), take ``gated_delta`` per row.
     """
     prework = _prework()
     from yunshu_engine.kernels.omlx_q4.row_exact_qmv import (  # type: ignore[attr-defined]  # variant module is loaded at runtime
@@ -510,9 +521,19 @@ def gated_delta_rows(
 
     windows = [mixed[:, s:e] for s, e in spans]
     plan = plan_for(layer) if len(spans) > 1 else None
+    # SPEC-45 L047 (omlx 5bd00e7f raised their batched decode cap 16 -> 64): a one-token decode
+    # pack up to MAX_DECODE_BATCH_ROWS rows stays packed past the generic projection cap — the
+    # fused decode kernel's grid scales with the batch (hv*batch, one launch) and the row-exact
+    # tiles take any row count the geometry divides (verify packs stay inside PACK_ROWS=16
+    # positions anyway, so the cap below only ever bound decode batches).
+    decode_pack = (
+        len(spans) > 1
+        and all(e - s == 1 for s, e in spans)
+        and len(spans) <= MAX_DECODE_BATCH_ROWS
+    )
     if (
         plan is None
-        or int(mixed.shape[1]) > QMV_ROWS
+        or (int(mixed.shape[1]) > QMV_ROWS and not decode_pack)
         or not all(
             _row_ok(layer, w, m, c)
             for w, m, c in zip(windows, masks, caches, strict=True)
@@ -525,7 +546,7 @@ def gated_delta_rows(
         return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
     in_rows, out_rows = plan[0], plan[1]
     proj = in_rows(mixed)
-    if all(e - s == 1 for s, e in spans) and len(spans) <= MAX_BATCH_ROWS:
+    if all(e - s == 1 for s, e in spans) and len(spans) <= MAX_DECODE_BATCH_ROWS:
         got = _batched_decode(verifier, layer, plan, proj, spans, caches)
         if got is not None:
             return out_rows(got)
