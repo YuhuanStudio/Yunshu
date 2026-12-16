@@ -66,9 +66,15 @@ Changes on main after 0.1.8; not part of a published package yet.
 | n/a (synthetic) | Qwen4-class SSD checkpoint, three growing turns at 100-132K | Checkpoint write time per turn | 2564 / 1212 / 670 ms → 1676 / 399 / 297 ms | synthetic 32 KB/token cache, restore bit-exact |
 | CPU | Qwen4 agent turn of 171K tokens, prompt re-tokenization | Encode time per turn | 155 ms → 15 ms | real Qwen4 tokenizer, 0 id mismatches in about 1100 prompts |
 | M5 Max | gemma-4-e2b, 49K prompt edited at 90% | TTFT | 4.65 s → 1.59 s | restored from a nearest interior prefix point |
+| M5 Max | Qwen4-35B-A3B, cold prefill 8K / 32K | TTFT | 1.79 / 7.23 s → 1.59 / 6.36 s (-11% / -12%) | fused counting-sort + grouped-GEMM MoE prefill; identical output, quality gate PASS |
+| M5 Max | Qwen4-35B-A3B, long prefix restored from the SSD tier | Cold TTFT gap / warm TTFT | -37 to -52% / -16% | SSD read staged off the MLX thread, no pad copy; restored tokens bit-identical |
+| M5 Max | Qwen4-35B-A3B, request arriving 1 s after the previous reply ended | TTFT | 0.516 s → 0.065 s | idle heartbeat no longer raises the wired limit on the MLX thread |
 
 ### Added
 
+- **Yunmo-Next 1B Instruct.** Loads through the same serving path, with its chat protocol (`推理強度`, analysis and
+  final channels) rendered by the server and stops at `<|return|>`; the release ships no chat template of its own.
+- **Claude Code's WebSearch tool is answered by the configured search provider directly,** without a model round.
 - **Built-in web search, document input and server tools on every API.** `web_search` works with zero setup, by
   searching Wikipedia in the query's language, wttr.in for weather (the place is geocoded first) and Google News for
   news, alongside any keyed provider (Tavily, Brave, Exa, Serper, Perplexity, Mojeek, Marginalia, SearXNG). It runs on
@@ -116,6 +122,20 @@ Changes on main after 0.1.8; not part of a published package yet.
 
 ### Fixed
 
+- **Image requests to GLM-OCR loaded as a chat model ran without the image.** The processor resolved to a tokenizer
+  only. The family's processor is now registered before loading, and a request whose images the processor drops fails
+  instead of being answered blind.
+- **Quantized checkpoints with odd-row embeddings** loaded those tables as bf16. The quantization check now looks for
+  the scales instead of the weight shape.
+- **Qwen4 MTP packs in the `language_model.model.mtp.*` layout** loaded without their MTP head.
+- **Tool calls.** A tool name emitted with `.` or `/` separators maps to the declared tool it matches; array arguments
+  sent as JSON-string fragments are merged back into a list; a reasoning tag after the first think block stays answer text.
+- **Streams no longer die on an out-of-vocabulary sampled id,** and a crashed Metal compiler service answers an
+  actionable 503 instead of a generic 500.
+- **One bad safetensors shard no longer breaks the model scan;** headers are bounded by the file size.
+- **A speculative accept walk stops at the row's stop token,** so no tokens past the stop are counted or emitted.
+- **Console model menu** scrolls, lists only chat models and tells same-name checkpoints apart. A download that has only
+  its config (no weights) is no longer shown as a 0 GB model.
 - **Some SSD checkpoints never reached disk.** Owned snapshots of Qwen4 caches failed with "There is no Stream(gpu, N) in
   current thread" (167 failures in the 0.1.8 logs). Their arrays are now evaluated on the calling thread.
 - **Checkpoint stores no longer stall the chat.** Before, a store could hold the first token for 2-13 s on 100K-170K-token
@@ -156,6 +176,9 @@ Changes on main after 0.1.8; not part of a published package yet.
   end-of-turn marker, instead of re-encoding the whole prompt twice.
 
 ### Security
+
+- **gpuq job records no longer store the submitting agent's credentials** (`CLAUDE_CODE_*` and `*GIT_ASKPASS*`
+  variables are dropped from the recorded environment).
 
 [Full changelog: v0.1.8...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.8...main)
 
