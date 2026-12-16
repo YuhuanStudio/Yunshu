@@ -7,7 +7,16 @@ Release steps: [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
-Changes on main after 0.1.8; not part of a published package yet.
+## [0.1.9] - 2026-12-17
+
+Changes on main after 0.1.8, in the `yunshu` package on PyPI. Every API can now search the web, read documents and run
+server tools with no setup; video (MiniMax H3), Qwen-Image-2.1 and three speech-to-text families are served; speech,
+OCR, embeddings and image generation run beside the chat model without freezing it; long conversations keep their
+SSD prefix cache and restore it faster; and Qwen4 prefill is 11-12% faster with identical output.
+
+**Not in this release:** the dependency upgrade to MLX main 9898e9925 and mlx-vlm 0.8.4. Measured on its own venv it
+raised Qwen4 prefill KL divergence against the fp32 reference from 0.0183 to 0.0235 (top-1 agreement -0.7 points;
+decode unchanged), so 0.1.9 keeps MLX 14dc9c673 and mlx-vlm 0.8.1 until the cause is found.
 
 ### Highlights
 
@@ -180,7 +189,7 @@ Changes on main after 0.1.8; not part of a published package yet.
 - **gpuq job records no longer store the submitting agent's credentials** (`CLAUDE_CODE_*` and `*GIT_ASKPASS*`
   variables are dropped from the recorded environment).
 
-[Full changelog: v0.1.8...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.8...main)
+[Full changelog: v0.1.8...v0.1.9](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.8...v0.1.9)
 
 ## [0.1.8] - 2026-12-07
 
