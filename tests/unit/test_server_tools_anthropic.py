@@ -775,9 +775,9 @@ def test_explicit_tool_request_patterns():
         "東京の天気を検索して",
     ):
         assert explicit_tool_request(ask, defs) == "web_search", ask
-    assert (
-        explicit_tool_request("台北今天天氣如何？", defs) is None
-    )  # a question, not an ask to look it up
+    # a question only fresh data answers is steered too (12-17: with web search on, "今天台北天氣" got "I cannot browse")
+    assert explicit_tool_request("台北今天天氣如何？", defs) == "web_search"
+    assert explicit_tool_request("幫我寫一首關於秋天的詩", defs) is None
     assert explicit_tool_request("what is a web server?", defs) is None
     assert explicit_tool_request("tell me about https://example.com", defs) is None
     assert (

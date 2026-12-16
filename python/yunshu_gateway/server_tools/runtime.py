@@ -459,6 +459,15 @@ _SEARCH_ASK = re.compile(
     r"|搜尋|搜索|查詢|查询|查一下|幫我查|帮我查|上網查|上网查|網上查|网上查|聯網|联网|検索|調べて",
     re.I,
 )
+# a question only fresh data answers (12-17: "今天台北天氣" with web search on got "I cannot browse"): weather, news,
+# prices and rates, scores, "today / now / latest"
+_FRESH_ASK = re.compile(
+    r"\b(?:weather|forecast|news|headlines?|stock\s+price|exchange\s+rate|score|latest|today|tonight|right\s+now"
+    r"|this\s+week|current(?:ly)?|breaking)\b"
+    r"|天氣|天气|氣溫|气温|下雨|颱風|台风|台風|預報|预报|新聞|新闻|頭條|头条|股價|股价|匯率|汇率|油價|油价|比分|戰況|战况"
+    r"|今天|今日|今晚|明天|現在|现在|目前|最新|近況|近况|這週|这周|本週|本周|天気|ニュース|今日の",
+    re.I,
+)
 _FETCH_ASK = re.compile(
     r"\b(?:fetch|open|read|visit|retrieve)\b[^\n]{0,80}https?://", re.I
 )
@@ -476,7 +485,9 @@ def explicit_tool_request(text: str, defs) -> str | None:
     }
     if "web_fetch" in names and _FETCH_ASK.search(text or ""):
         return names["web_fetch"]
-    if "web_search" in names and _SEARCH_ASK.search(text or ""):
+    if "web_search" in names and (
+        _SEARCH_ASK.search(text or "") or _FRESH_ASK.search(text or "")
+    ):
         return names["web_search"]
     return None
 

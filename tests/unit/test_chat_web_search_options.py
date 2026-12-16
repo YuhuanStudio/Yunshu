@@ -199,23 +199,32 @@ def test_extra_fields_are_forwarded_and_unsupported_parts_refused():
     assert e.value.status_code == 400
 
 
-def test_web_search_options_steers_round_one_to_the_search():
-    """12-15 production: left to the model, Qwen4 answered "好的，我來幫你查詢" and stopped without searching.
-    web_search_options means search first (OpenAI's contract); a client tool_choice is still honoured."""
+def test_web_search_options_leaves_the_choice_to_the_model_and_the_loop_steers_asks():
+    """12-17: forcing round one made every message search (the console turns web search on by default). The chat
+    bridge leaves tool_choice to the model; responses_loop steers an ask that needs the web ("查詢今日台北天氣", the
+    12-15 case where Qwen4 announced the search and stopped) to the search on round one. A client tool_choice is
+    still honoured."""
+    from yunshu_gateway.server_tools.runtime import explicit_tool_request
+
     req = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "查詢今日台北天氣"}],
         web_search_options={},
     )
     rr = to_responses_request(req, extract_messages(req.messages))
-    tc = (
-        rr.tool_choice.model_dump()
-        if hasattr(rr.tool_choice, "model_dump")
-        else rr.tool_choice
-    )
-    assert tc == {"type": "web_search"} or (
-        isinstance(tc, dict) and tc.get("type") == "web_search"
-    )
+    assert rr.tool_choice in (None, "auto")
+    from yunshu_gateway.server_tools.runtime import ServerToolDef
+
+    defs = [ServerToolDef("web_search", "web_search", "", {})]
+    for ask in (
+        "查詢今日台北天氣",
+        "今天台北天氣如何",
+        "what's the weather in Taipei today",
+        "最新的新聞",
+    ):
+        assert explicit_tool_request(ask, defs) == "web_search", ask
+    for plain in ("hi", "幫我寫一首詩", "explain recursion"):
+        assert explicit_tool_request(plain, defs) is None, plain
     req2 = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "x"}],

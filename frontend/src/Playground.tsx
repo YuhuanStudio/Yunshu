@@ -538,6 +538,25 @@ function ReplyBody({
     </>
   );
 }
+/** Web search is on unless this viewer turned it off: a question about today's weather should not need a toggle
+ * (12-17, the user asked for Taipei's weather and got "I cannot browse"). The server still lets the model decide
+ * whether to search; a time-sensitive ask is steered to search. */
+const WEB_SEARCH_FLAG = "yunshu.console.playground.webSearch";
+function readWebSearchFlag(): boolean {
+  try {
+    return localStorage.getItem(WEB_SEARCH_FLAG) !== "0";
+  } catch {
+    return true;
+  }
+}
+function writeWebSearchFlag(on: boolean) {
+  try {
+    localStorage.setItem(WEB_SEARCH_FLAG, on ? "1" : "0");
+  } catch {
+    /* a per-viewer convenience */
+  }
+}
+
 export function Playground({
   connection,
   engine,
@@ -579,7 +598,7 @@ export function Playground({
     [thinking, setThinking] = useState("auto"),
     [jsonMode, setJsonMode] = useState("text"),
     [logprobs, setLogprobs] = useState(false),
-    [webSearch, setWebSearch] = useState(false),
+    [webSearch, setWebSearch] = useState(readWebSearchFlag),
     [webFetch, setWebFetch] = useState(false),
     [codeTool, setCodeTool] = useState(false),
     [ocrOpen, setOcrOpen] = useState(false),
@@ -2220,8 +2239,10 @@ export function Playground({
         sourceItems={toolItems}
         selectedSourceIds={toolSelected}
         onSourceToggle={(id, on) => {
-          if (id === "web_search") setWebSearch(on);
-          else if (id === "web_fetch") setWebFetch(on);
+          if (id === "web_search") {
+            setWebSearch(on);
+            writeWebSearchFlag(on);
+          } else if (id === "web_fetch") setWebFetch(on);
           else if (id === "code") setCodeTool(on);
         }}
         attachments={
