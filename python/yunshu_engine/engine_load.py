@@ -22,6 +22,25 @@ from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 logger = logging.getLogger("yunshu_engine.engine")
 
 
+def _import_family_processing(model_type: str | None) -> None:
+    """Import the family's mlx-vlm processing module before ``load_processor``.
+
+    Some families register their processor with AutoProcessor only on import (GLM-OCR's GlmOcrProcessor): without
+    it AutoProcessor returns a tokenizer-only backend, ``prepare_inputs`` yields no pixel_values and an image request
+    ran without its image (12-16, SPEC-46 L115 trace). The OCR engine imported it for itself; a chat load did not."""
+    import importlib
+
+    if not model_type:
+        return
+    for name in ("processing", f"processing_{model_type}"):
+        try:
+            importlib.import_module(f"mlx_vlm.models.{model_type}.{name}")
+        except ModuleNotFoundError:
+            continue
+        except Exception:  # noqa: BLE001
+            logger.debug("family processing import failed", exc_info=True)
+
+
 class _LowBitKV:
     """Families whose output the 2-4 bit KV format cannot carry, from a measured reference (not a guess about why)."""
 
@@ -928,6 +947,7 @@ class LoadMixin:
                 from .image_processor_fixes import install as install_image_fixes
 
                 install_image_fixes()  # PIL images read channels-last (mlx-vlm 8dd7746)
+                _import_family_processing(self._config.get("model_type"))
                 hooks = getattr(self, "_hooks", None)
                 self._processor = load_processor(
                     Path(hooks.tokenizer_dir(model_path) if hooks else model_path)

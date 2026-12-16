@@ -620,6 +620,12 @@ class BatchRunner(SliceHost):
         )
         input_ids = raw["input_ids"]
         pixel_values = raw.get("pixel_values")
+        if image_paths and pixel_values is None and staged is None:
+            # fail closed: a processor without an image processor drops the images, and the model would answer
+            # as if none were sent (12-16: GLM-OCR loaded with a tokenizer-only AutoProcessor backend)
+            raise ValueError(
+                "this model's processor produced no image inputs; the request's images cannot be read"
+            )
         data = {
             k: v
             for k, v in raw.items()

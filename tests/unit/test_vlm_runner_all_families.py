@@ -352,3 +352,45 @@ def test_image_cache_control_maps_processor_wrappers_and_skips_unsafe_head(monke
         )
         is None
     )
+
+
+def test_an_image_the_processor_drops_fails_closed(monkeypatch):
+    """A tokenizer-only processor yields no pixel_values: the request must fail, not answer without its image."""
+    import pytest
+
+    utils = importlib.import_module("mlx_vlm.utils")
+    monkeypatch.setattr(
+        utils,
+        "prepare_inputs",
+        lambda processor, **kw: {"input_ids": mx.array([[1, 2, 3]])},
+    )
+    model = SimpleNamespace(
+        config=SimpleNamespace(image_token_index=None),
+        language_model=nn.Module(),
+        get_input_embeddings=lambda *a, **k: None,
+    )
+    runner = BatchRunner(model, processor=object())
+    runner._source_image_key_async = lambda paths, idx: None
+    with pytest.raises(ValueError, match="no image inputs"):
+        runner.prepare_media("<image> read this", image_paths=["page.png"])
+
+
+def test_the_family_processing_module_is_imported_before_the_processor_loads(
+    monkeypatch,
+):
+    from yunshu_engine import engine_load
+
+    seen = []
+    real = importlib.import_module
+
+    def fake_import(name, *a, **k):
+        if name.startswith("mlx_vlm.models.glm_ocr."):
+            seen.append(name)
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(importlib, "import_module", fake_import)
+    engine_load._import_family_processing("glm_ocr")
+    assert "mlx_vlm.models.glm_ocr.processing" in seen
+    from transformers import AutoProcessor  # noqa: F401  (the import registered GlmOcrProcessor)
+
+    engine_load._import_family_processing(None)  # no model type: nothing to import
