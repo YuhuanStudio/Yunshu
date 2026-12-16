@@ -473,6 +473,22 @@ def family_max(per_path: dict) -> float:
     )
 
 
+def refuse_dependency_mismatch(*specs) -> None:
+    """Fail closed on a dependency change (12-17: line/deps-sync pins MLX 9898e9925 + mlx-vlm 0.8.4; its captures ran in the
+    shared venv's MLX 14dc9c673 / mlx-vlm 0.8.1 and judged bit-identical, a verdict about nothing). An arm whose tree pins
+    another MLX than the venv it runs in needs its own venv (.verify-own-venv, docs/guides/VERIFICATION.md)."""
+    from . import mlxpin
+
+    for spec in specs:
+        if spec is None:
+            continue
+        msg = mlxpin.mismatch(
+            spec.name, spec.arm.commit, spec.arm.path, spec.arm.python
+        )
+        if msg:
+            raise InfraError(msg)
+
+
 def run(a) -> int:
     qjudge, qplan, qstats = _modules()
     model = model_dir(a.model)
@@ -502,6 +518,7 @@ def run(a) -> int:
             mode=a.cand_mode,
             env=dict(kv.split("=", 1) for kv in a.cand_env),
         )
+    refuse_dependency_mismatch(base, cand)
     # the long APC servers are expensive (16K-65K-token prefills, a server restart): only the arms that move the prefill attention's split
     # (n-ragged*) capture them, the other neutral arms are declared equal to the base there
     neutral = [

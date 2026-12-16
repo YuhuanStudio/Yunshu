@@ -186,3 +186,34 @@ def test_candidate_verdict_per_path_and_missing_paths_are_inconclusive(
         code == quality.EXIT["INCONCLUSIVE"]
     )  # rows, spec, ... were never captured: fail closed, not PASS
     assert "no records captured" in out and "prefill" in out
+
+
+def test_a_candidate_pinning_another_mlx_than_its_venv_is_refused(
+    tmp_path, monkeypatch
+):
+    """12-17: a dependency-upgrade candidate ran in the shared venv and judged bit-identical to the base."""
+    import pytest
+
+    from yunshu_verify import mlxpin
+    from yunshu_verify.gpuq import InfraError
+
+    tree = tmp_path / "cand"
+    tree.mkdir()
+    (tree / "pyproject.toml").write_text(
+        '[tool.uv.sources]\nmlx = { git = "https://github.com/ml-explore/mlx", rev = "9898e9925aaa" }\n'
+    )
+    monkeypatch.setattr(
+        mlxpin, "venv_mlx", lambda python=None: ("0.32.5.dev20261122", "14dc9c673")
+    )
+    cand = quality.ArmSpec(
+        "cand",
+        SimpleNamespace(commit="85d566877dea", path=tree, python=None),
+        "base",
+        {},
+    )
+    with pytest.raises(InfraError, match="pins MLX 9898e9925"):
+        quality.refuse_dependency_mismatch(None, cand)
+    monkeypatch.setattr(
+        mlxpin, "venv_mlx", lambda python=None: ("0.33.0.dev20261214", "9898e992")
+    )
+    quality.refuse_dependency_mismatch(None, cand)  # its own venv matches: accepted
