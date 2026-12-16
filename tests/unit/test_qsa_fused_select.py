@@ -103,11 +103,17 @@ def test_install_replaces_the_method_and_pins_the_patched_signature():
     qfs.install()
     qfs.install()
     cls = qfs._language().Qwen4ExpQSAIndexer
-    assert cls.select_from_projected._yunshu_fused_select
-    assert (
-        tuple(inspect.signature(qfs.select_from_projected).parameters)
-        == qfs.EXPECTED_SIGNATURE
-    )
+    try:
+        assert cls.select_from_projected._yunshu_fused_select
+        assert (
+            tuple(inspect.signature(qfs.select_from_projected).parameters)
+            == qfs.EXPECTED_SIGNATURE
+        )
+    finally:
+        # The patch lives only for this test: worker processes run other files' tests
+        # afterwards and they must see upstream (the threadgroup-cap gate tests assert
+        # a clean slate).
+        qfs.uninstall()
 
 
 def test_vendor_json_pins_the_upstream_sources():

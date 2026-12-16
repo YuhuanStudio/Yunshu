@@ -22,7 +22,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine.kernels import install_registry
+from yunshu_engine.kernels import gpu_probe, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 logger = logging.getLogger(__name__)
@@ -515,6 +515,14 @@ def qsa_sparse_attention(
 def install() -> None:
     """Replace ``qsa_kernel.qsa_sparse_attention`` (the one ``dispatch_qsa_attention`` calls); raises if upstream's
     signature is not the one this was written against."""
+    if gpu_probe.caps().threadgroup_capped:
+        # g13/g14 cap threadgroups below the 1024 these kernels bake in; every row
+        # keeps the upstream QSA path (omlx e03190e3 parity).
+        logger.warning(
+            "Qwen4 QSA: this GPU caps threadgroups below 1024 threads — keeping the "
+            "upstream QSA kernels"
+        )
+        return
     module = _upstream()
     current = module.qsa_sparse_attention
     if getattr(current, "_yunshu_strided", False):

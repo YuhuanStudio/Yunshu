@@ -72,6 +72,21 @@ def test_no_truncating_filter_is_dense():
     assert ks.candidate_rows(_lp(0), _params()) is None
 
 
+def test_top_k_above_the_candidate_set_runs_dense_with_the_exact_k():
+    """The no-silent-clamp boundary past CAND_K: kapitsa 1ec68ac0's failure
+    class (their engine clamped top_k <=0 / >64 to 32/64). A clamp here to
+    CAND_K would truncate the support at 1024; the dense path must keep the
+    exact top_k tokens and nothing else."""
+    params = _params(top_k=2000)
+    lp = _lp(0)
+    assert ks.candidate_rows(lp, params) is None
+    filtered = np.array(ks.top_k_filter(lp, 2000)[0])
+    vals = np.array(lp[0])
+    top = set(np.argsort(-vals)[:2000].tolist())
+    kept = set(np.nonzero(filtered > -np.inf)[0].tolist())
+    assert kept == top
+
+
 def test_batch_rows_are_independent():
     params = _params(top_p=0.95)
     lp = _lp(5, rows=8)

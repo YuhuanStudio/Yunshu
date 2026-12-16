@@ -71,6 +71,12 @@ _RULES: list[tuple[int | None, re.Pattern[str], str]] = [
     ),
     (
         503,
+        re.compile(r"metal_compiler_down|MTLCompilerService", re.I),
+        "the Metal shader compiler service is not responding: restart Yunshu; if this happens "
+        "again, restart the Mac",
+    ),
+    (
+        503,
         re.compile(r".*", re.S),
         "the model may still be loading: poll GET /health/ready (or GET /v1/yunshu/status) and "
         "retry after the Retry-After header",

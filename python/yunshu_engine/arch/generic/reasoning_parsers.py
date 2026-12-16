@@ -20,10 +20,14 @@ _COHERE_CLOSE = re.compile(r"<\|END_THINKING\|>", re.DOTALL)
 
 
 class QwenReasoningParser(ReasoningParser):
-    """Qwen3/3.5: <think/>...</think/> tags."""
+    """Qwen3/3.5/4: <think/>...</think/> tags, one leading block per turn."""
 
     _OPEN_RE = _THINK_OPEN
     _CLOSE_RE = _THINK_CLOSE
+    # Qwen3.x and Qwen4 chat templates put the reasoning of a turn in one
+    # leading block: a tag later in the output is text the model wrote (code
+    # handling such tags), not a reasoning boundary (omlx 6e7b5854/70317133).
+    LEADING_BLOCK_ONLY = True
 
     def family_name(self) -> str:
         return "qwen"

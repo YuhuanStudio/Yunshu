@@ -234,6 +234,56 @@ def test_derived_loader_mixed_precision_quantized_multishard(tmp_path):
         _load_derived(tmp_path)
 
 
+def test_derived_loader_quantizes_odd_row_count_embed_tokens(tmp_path):
+    """Upstream c3342fb7 parity: 33 rows * 96 cols = 3168 elements, 3168 % 64
+    == 32 — the predicate's old size-mod-64 skip kept this quantized embedding
+    bf16 even with its scales on disk, and the strict load then met quantized
+    tensors a bf16 module cannot hold. Scales presence decides; the embedding
+    quantizes because its last dim (96) divides the group size (32)."""
+
+    import json
+
+    import mlx.core as mx
+    import mlx.nn as nn
+    from mlx.utils import tree_flatten
+
+    from yunshu_engine._vendor.embedding_gemma2.config import ModelConfig
+    from yunshu_engine._vendor.embedding_gemma2.model import Model
+    from yunshu_engine.embedding_gemma2_loader import _load_derived
+
+    config = {
+        "model_type": "embedding_gemma2",
+        "text_config": {
+            "vocab_size": 33,
+            "hidden_size": 96,
+            "intermediate_size": 96,
+            "num_hidden_layers": 1,
+            "num_attention_heads": 1,
+            "num_key_value_heads": 1,
+            "head_dim": 96,
+            "hidden_size_per_layer_input": 0,
+            "embedding_dim": 96,
+            "per_layer_config": {},
+        },
+        "quantization": {"group_size": 32, "bits": 4, "mode": "affine"},
+    }
+    model = Model(ModelConfig.from_dict(config))
+    nn.quantize(
+        model,
+        group_size=32,
+        bits=4,
+        class_predicate=lambda path, module: path == "language_model.embed_tokens",
+    )
+    assert model.language_model.embed_tokens.weight.size % 64 != 0
+    weights = dict(tree_flatten(model.parameters()))
+    mx.save_safetensors(str(tmp_path / "model.safetensors"), weights)
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    loaded = _load_derived(tmp_path)
+    assert isinstance(loaded.language_model.embed_tokens, nn.QuantizedEmbedding)
+    ids = mx.array([[2, 3, 4]])
+    assert loaded(ids).text_embeds.tolist() == model(ids).text_embeds.tolist()
+
+
 def test_one_tower_per_dtype_policy(tmp_path, monkeypatch):
     """bfloat16 and quantized checkpoints load the published port; only explicit float32 builds the inline tower."""
     import json

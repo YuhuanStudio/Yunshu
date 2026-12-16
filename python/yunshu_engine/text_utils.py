@@ -416,6 +416,22 @@ def clean_special_tokens(text: str) -> str:
     return _SPECIAL_MARKERS.sub("", text) if text else ""
 
 
+def detok_segment(detok: Any, token: int | None = None) -> str:
+    """The streaming detokenizer's last segment, after feeding it ``token`` when given.
+
+    A sampled id outside the tokenizer's table (a padded vocab the sampler can reach) makes
+    ``add_token`` / ``last_segment`` raise IndexError — the SPM detokenizer throws on its
+    tokenmap lookup, the naive one defers the throw to decoding. A stream must not die there:
+    an empty segment keeps every other token flowing, and a failed add never replays the
+    previous segment (the reads are consume-style). Guards the same calls as omlx e0053ae1."""
+    try:
+        if token is not None:
+            detok.add_token(token)
+        return detok.last_segment
+    except IndexError:
+        return ""
+
+
 def encode_raw_prompt(tokenizer: Any, text: str) -> list[int]:
     """Encode a raw prompt string without a double BOS: text that already opens with the
     tokenizer's bos_token (a rendered chat template) is encoded without adding one; a bare

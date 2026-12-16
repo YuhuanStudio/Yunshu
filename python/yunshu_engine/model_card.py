@@ -284,11 +284,22 @@ _DTYPE_BITS = {
 
 
 def _safetensors_header(path: Path) -> dict:
+    """The header dict of a safetensors file. A header whose declared length runs past the end
+    of the file (truncated or corrupt) or that is not a dict is unreadable: ValueError — the
+    caller skips the shard, and a huge declared length never triggers a huge read (the guard
+    class of omlx 52252850)."""
     with open(path, "rb") as f:
         (n,) = struct.unpack("<Q", f.read(8))
         if n > 200_000_000:
             raise ValueError("implausible safetensors header")
-        return json.loads(f.read(n))
+        f.seek(0, 2)
+        if 8 + n > f.tell():
+            raise ValueError("safetensors header runs past the end of the file")
+        f.seek(8)
+        header = json.loads(f.read(n))
+    if not isinstance(header, dict):
+        raise ValueError("safetensors header is not a dict")
+    return header
 
 
 def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, int]:
@@ -319,9 +330,10 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
         if isinstance(v, dict) and v.get("bits")
     }
     params = 0
-    try:
-        for f in files:
+    for f in files:
+        try:
             header = _safetensors_header(f)
+            file_params = 0
             for name, meta in header.items():
                 if name == "__metadata__" or not isinstance(meta, dict):
                     continue
@@ -336,9 +348,12 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
                     base = name[: -len(".weight")]
                     bits = per_layer.get(base) or default_bits or 4
                     n = n * 32 // bits
-                params += n
-    except (OSError, ValueError, KeyError, struct.error):
-        return None, total_bytes
+                file_params += n
+            params += file_params
+        except (OSError, ValueError, KeyError, struct.error):
+            # an unreadable or inconsistent shard contributes nothing and the count continues
+            # with the rest (omlx 52252850: one bad file no longer kills the model list)
+            continue
     return params, total_bytes
 
 

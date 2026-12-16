@@ -9,6 +9,24 @@ import pytest
 from yunshu_engine.arch.qwen4.norms import direct_gamma, infer_direct_gamma, normalize
 
 
+def test_residual_packs_tolerate_sporadic_conversions_above_half():
+    """rapid-mlx b855cc97 (Fixes #6036): the public Qwen4-35B-A3B is a
+    zero-centered (residual) pack with 4 of 40 hc_norm anchors above 0.5
+    (layers 30, 33, 36, 37 — 8-bit-conversion artifacts). The old 0.1
+    tolerance (= 4/40) passed it with zero margin; a 5th crossing judged it
+    ambiguous. The tolerance is now 0.15 (6/40); the direct-gamma side
+    (vote >= 0.9) is unchanged."""
+    # 4/40 crossings — the public pack's exact shape (passed before, too)
+    assert not direct_gamma([-0.06] * 36 + [0.6] * 4)
+    # 6/40 — the new ceiling: fails on main ("ambiguous")
+    assert not direct_gamma([-0.06] * 34 + [0.6] * 6)
+    # 7/40 — past the tolerance: still ambiguous
+    with pytest.raises(ValueError, match="ambiguous"):
+        direct_gamma([-0.06] * 33 + [0.6] * 7)
+    # the direct-gamma side is unchanged: 36/40 above 0.5 is direct
+    assert direct_gamma([0.94] * 36 + [-0.06] * 4)
+
+
 def test_checkpoint_convention_uses_base_anchors_and_rejects_mixtures():
     assert direct_gamma([0.94] * 48)
     assert not direct_gamma([-0.06] * 48)

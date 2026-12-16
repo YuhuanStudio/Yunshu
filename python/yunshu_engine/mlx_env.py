@@ -43,6 +43,32 @@ def apply_ops_cap(family_default: int | None) -> str | None:
     return value
 
 
+_WATCHDOG_VAR = "AGX_RELAX_CDM_CTXSTORE_TIMEOUT"
+
+
+def relax_gpu_watchdog() -> str:
+    """Keep macOS from ending long GPU work with the interactivity watchdog.
+
+    macOS stops a process's GPU work when it keeps the GPU from the window
+    server too long: most cold 128K prompts on an M2 Pro died with
+    kIOGPUCommandBufferCallbackErrorImpactingInteractivity (0xe), command
+    buffers of 0.8 s and of 11 s alike (kapitsa #1194, measured headless — on
+    a Mac driving a display a long prompt may stall the display for a while
+    instead). The AGX driver reads this variable when it opens the device, so
+    it must be set before the first Metal call; a value the operator set — 0
+    included — is kept (setenv overwrite=0 semantics, as kapitsa and llama.cpp
+    do: ggml-org/llama.cpp#22216). Returns the value in force.
+    """
+    if _WATCHDOG_VAR not in os.environ:
+        os.environ[_WATCHDOG_VAR] = "1"
+        logger.info(
+            "%s=1 set before the first Metal call (macOS interactivity watchdog; "
+            "the operator's own value, 0 included, would have been kept)",
+            _WATCHDOG_VAR,
+        )
+    return os.environ[_WATCHDOG_VAR]
+
+
 _MB_VAR = "MLX_MAX_MB_PER_BUFFER"
 # MLX commits a Metal command buffer once the inputs bound to it pass this many MB (counted per array, whole). A decode step binds
 # stacked expert weights of hundreds of MB per MoE layer and 100+ MB heads, so every such op ended a buffer: tens of commits and GPU

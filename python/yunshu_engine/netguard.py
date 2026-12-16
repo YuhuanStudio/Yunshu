@@ -10,6 +10,10 @@ address (Host header + SNI keep the original name), so a DNS answer that changes
 check and the connect cannot slip through. Redirects are followed hop by hop with the same check
 on every hop. Credentials are bound to an origin (:func:`same_origin`): a URL on another origin
 never receives the headers meant for the first one.
+
+One exception to the private refusal: 198.18.0.0/15, the fake-IP DNS range Clash / Surge /
+sing-box hand out — a resolved address there is the local proxy's intercept, not a host-network
+target, so it is treated as public (:data:`_FAKE_IP_NETWORK`, omlx 9132d16b).
 """
 
 from __future__ import annotations
@@ -21,6 +25,12 @@ from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+
+# Clash / Surge / sing-box fake-IP DNS hands out 198.18.0.0/15 (RFC 2544 benchmark space, not
+# routable): Python's is_private covers the range, so without this exemption every fetch behind
+# a fake-IP proxy is refused and page fetches silently fall back to snippets (omlx 9132d16b).
+# Loopback, RFC1918, link-local, CGNAT and everything else stay refused.
+_FAKE_IP_NETWORK = ipaddress.ip_network("198.18.0.0/15")
 
 
 class UrlNotAllowedError(Exception):
@@ -40,6 +50,8 @@ def is_forbidden_ip(ip: str) -> bool:
     a = ipaddress.ip_address(ip)
     if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
         a = a.ipv4_mapped
+    if isinstance(a, ipaddress.IPv4Address) and a in _FAKE_IP_NETWORK:
+        return False  # the fake-IP proxy intercepts it; it is not a host-network target
     return (
         a.is_private
         or a.is_loopback

@@ -33,15 +33,15 @@ class TestQwenReasoningParser:
 
         assert QwenReasoningParser().family_name() == "qwen"
 
-    def test_stray_unmatched_close_tag_stripped_from_content(self):
-        # closing-only mode (templated <think>); a SECOND unmatched </think>
-        # emitted inside the answer leaked into visible content verbatim.
+    def test_stray_unmatched_close_tag_stays_in_content_for_qwen(self):
+        # closing-only mode (templated <think>); Qwen is a leading-block family
+        # (omlx 70317133): a SECOND unmatched </think> is text the model wrote,
+        # so it stays in the answer verbatim instead of being stripped.
         from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser
 
         out = QwenReasoningParser().parse("r1</think>mid</think>tail")
         assert out.reasoning == "r1"
-        assert out.content == "midtail"  # the stray </think> is gone
-        assert "</think>" not in out.content
+        assert out.content == "mid</think>tail"  # the quoted tag is answer text
 
     def test_closing_only_unchanged(self):
         from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser

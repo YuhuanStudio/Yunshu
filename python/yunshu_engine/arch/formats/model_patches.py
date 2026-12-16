@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from yunshu_engine.model_patches import _get_config
+from yunshu_engine.mtp_checkpoint import MTP_TENSOR_PREFIXES
 
 # ── DeepSeek V4 Patches ────────────────────────────────────────────────────
 
@@ -127,7 +128,7 @@ def sanitize_qwen4_checkpoint(
     would defeat strict loading. Return them to the caller for the independently
     loaded drafter instead of letting qwen4_exp.sanitize discard them.
     """
-    prefixes = ("mtp.", "language_model.mtp.", "model.mtp.")
+    prefixes = MTP_TENSOR_PREFIXES
     head = {}
     target = {}
     for key, value in weights.items():

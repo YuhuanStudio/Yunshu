@@ -52,6 +52,7 @@ from .engine_stats import StatsMixin
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
 )
+from .reasoning_parser import get_reasoning_parser
 from .types import EngineConfig
 from .video_input import FrameGroup, LoadedVideo
 
@@ -1941,7 +1942,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             build_penalty_processors,
         )
         from .structural_tag import constrains_initial_output
-        from .text_utils import StopHoldbackBuffer
+        from .text_utils import StopHoldbackBuffer, detok_segment
         from .text_utils import clean_special_tokens as _clean_special_tokens
 
         max_tokens = clamp_to_context(
@@ -2039,7 +2040,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             """The text still held back at the end, and whether a stop string completed in
             it (only in the final detokenizer flush; stop strings never apply to reasoning)."""
             detok.finalize()
-            last = _clean_special_tokens(detok.last_segment)
+            last = _clean_special_tokens(detok_segment(detok))
             if fed:
                 fed[-1] += len(last)  # the flushed bytes belong to the last token
             tail = holdback.feed(last) + holdback.flush()
@@ -2055,6 +2056,15 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         # is on, so generation starts inside the reasoning block; streaming
         # clients rely on current_state to split reasoning from content.
         in_think = False
+        # Leading-block-only families (Qwen3.x/Qwen4, omlx 6e7b5854/70317133):
+        # once the leading block closed or answer text began, a think tag is
+        # text the model wrote (code quoting the tags), not a new reasoning
+        # boundary — it stays in the answer verbatim. The getattr keeps a
+        # weightless test harness (no _model_path) on the generic path.
+        leading_think_only = get_reasoning_parser(
+            str(getattr(self, "_model_path", "") or "")
+        ).LEADING_BLOCK_ONLY
+        think_locked = False
         # Gemma channel reasoning begins with a "thought" label line.
         label_buf: str | None = None
         if think_start is not None:
@@ -2157,6 +2167,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 # A framed-message family (the checkpoint's response_template): the message token, a text kind marker and the
                 # recipient between them only mark the frame; the tool kind marker stays in the text as the call's start.
                 swallow = False
+                forced_text: str | None = None
                 if framing_ids is not None:
                     if token == framing_ids[0]:
                         in_header = swallow = True
@@ -2170,27 +2181,43 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 if swallow or (
                     think_start is not None and token in (think_start, think_end)
                 ):
-                    # The tags only switch state; they are never shown as text.
+                    # The tags only switch state; they are never shown as text —
+                    # except in a leading-block-only family, where a tag after
+                    # the leading block is answer text (leading_think_only).
                     if not swallow:
-                        in_think = token == think_start
-                        label_buf = "" if (channel and in_think) else None
-                        in_header = False
-                    state = "reasoning" if in_think else "normal"
-                    if lp is not None and count < max_tokens:
-                        # a generated token owns one logprobs entry (OpenAI) though the tag shows no text: report it on its own event
-                        yield "", token, state, None, thinking_tokens, lp
-                    if count >= max_tokens:
-                        tail, hit = drain_tail(in_think)
-                        yield (
-                            tail,
-                            token,
-                            state,
-                            "stop" if hit else "length",
-                            thinking_tokens,
-                            lp,
-                        )
-                        return
-                    continue
+                        if (
+                            leading_think_only
+                            and think_locked
+                            and token in (think_start, think_end)
+                        ):
+                            forced_text = (
+                                open_text if token == think_start else close_text
+                            )
+                        else:
+                            in_think = token == think_start
+                            if token == think_end:
+                                think_locked = True
+                            label_buf = "" if (channel and in_think) else None
+                            in_header = False
+                    if forced_text is None:
+                        state = "reasoning" if in_think else "normal"
+                        if lp is not None and count < max_tokens:
+                            # a generated token owns one logprobs entry (OpenAI) though the tag shows no text: report it on its own event
+                            yield "", token, state, None, thinking_tokens, lp
+                        if count >= max_tokens:
+                            tail, hit = drain_tail(in_think)
+                            yield (
+                                tail,
+                                token,
+                                state,
+                                "stop" if hit else "length",
+                                thinking_tokens,
+                                lp,
+                            )
+                            return
+                        continue
+                    # fall through: the tag is answer text; the normal content
+                    # path below carries it (holdback, stop strings, fed).
                 if in_think and tool_marker is not None and token == tool_marker:
                     # Qwen3.5-family models sometimes open a tool call inside the reasoning
                     # block without closing it. The call marker ends reasoning implicitly
@@ -2200,9 +2227,20 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 if in_think:
                     thinking_tokens += 1
                 state = "reasoning" if in_think else "normal"
-                detok.add_token(token)
-                # the same marker strip every text path applies to output text (engine_text)
-                segment = _clean_special_tokens(detok.last_segment)
+                if forced_text is not None:
+                    segment = forced_text
+                else:
+                    # the same marker strip every text path applies to output text (engine_text)
+                    segment = _clean_special_tokens(detok_segment(detok, token))
+                if (
+                    leading_think_only
+                    and not think_locked
+                    and not in_think
+                    and segment.strip()
+                ):
+                    # answer text began: no block can open any more (the
+                    # _text_seen rule of omlx's ThinkingParser)
+                    think_locked = True
                 if stop_strings and not in_think:
                     fed.append(len(segment))
                     text = holdback.feed(segment)

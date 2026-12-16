@@ -65,10 +65,9 @@ def _home_root(out: Path) -> Path:
     kld cache on Micron had 75 GiB free, under its ~93 GiB reserve, and every apcssd capture failed); a gate
     should not depend on the caller remembering an environment variable, and it fails closed when no root fits."""
     env = os.environ.get("QG_HOME_ROOT")
-    build = (
-        Path(os.environ.get("YV_BUILD_ROOT", "/Volumes/P5Plus/yunshu-build"))
-        / "qg-homes"
-    )
+    from yunshu_verify import paths
+
+    build = Path(os.environ.get("YV_BUILD_ROOT") or paths.BUILD_ROOT) / "qg-homes"
     roots = [Path(env)] if env else []
     roots += [out, build]
     for root in roots:

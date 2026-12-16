@@ -53,13 +53,19 @@ def test_bit_identical_to_upstream(rows, keys):
 def test_install_replaces_the_module_function_once():
     qds.install()
     qds.install()
-    assert qsa_kernel.qsa_sparse_attention._yunshu_strided
-    import inspect
+    try:
+        assert qsa_kernel.qsa_sparse_attention._yunshu_strided
+        import inspect
 
-    assert (
-        tuple(inspect.signature(qsa_kernel.qsa_sparse_attention).parameters)
-        == qds.EXPECTED_PARAMETERS
-    )
+        assert (
+            tuple(inspect.signature(qsa_kernel.qsa_sparse_attention).parameters)
+            == qds.EXPECTED_PARAMETERS
+        )
+    finally:
+        # The patch lives only for this test: worker processes run other files' tests
+        # afterwards and they must see upstream (the threadgroup-cap gate tests assert
+        # a clean slate).
+        qds.uninstall()
 
 
 @pytest.mark.parametrize(

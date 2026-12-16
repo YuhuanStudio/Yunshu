@@ -16,6 +16,7 @@ A pack that already declares ``ple_storage`` (a prepared view) is used as it is.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -26,6 +27,7 @@ from pathlib import Path
 from yunshu_engine import paths, settings
 from yunshu_engine.arch.qwen4.family import is_qwen4_family, qwen4_first_module
 from yunshu_engine.arch.qwen4.ple_format import BF16, FP8, NONE, detect
+from yunshu_engine.model_card import _safetensors_header
 
 logger = logging.getLogger(__name__)
 
@@ -35,22 +37,70 @@ PLE_MARKER = ".ple.ple_embedding.ngram_embedding.shards."
 PLE_GROUP = ".ple.ple_embedding.ngram_embedding."
 
 
-def _cache_key(model_path: Path, index_path: Path) -> str:
-    st = index_path.stat()
+def _weight_map(model_path: Path) -> dict:
+    """The checkpoint's key→file map: the index when it exists, else the single
+    file's header — a one-file Qwen4-Exp pack has no index (omlx f0861689).
+    The header read is bounded (model_card._safetensors_header): a malformed
+    single file stays unsupported instead of raising MemoryError. Raises
+    FileNotFoundError when the pack has neither file."""
+    index_path = model_path / "model.safetensors.index.json"
+    if index_path.is_file():
+        return json.loads(index_path.read_text()).get("weight_map") or {}
+    single = model_path / "model.safetensors"
+    if single.is_file():
+        header = _safetensors_header(single)
+        return {k: single.name for k in header if k != "__metadata__"}
+    raise FileNotFoundError(f"no safetensors index or single file in {model_path}")
+
+
+def _fingerprint_file(model_path: Path) -> Path:
+    """The file the cache key fingerprints: the index when it exists, else the
+    single weights file (a one-file pack's identity is that file)."""
+    index_path = model_path / "model.safetensors.index.json"
+    return index_path if index_path.is_file() else model_path / "model.safetensors"
+
+
+def _cache_key(model_path: Path) -> str:
+    st = _fingerprint_file(model_path).stat()
     raw = f"{model_path.resolve()}|{st.st_size}|{st.st_mtime_ns}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
+def _builder_target(model_path: Path, key: str) -> Path:
+    """The directory the upstream manifest builders read.
+
+    build_quantized_ple_manifest / materialize_interleaved_ple_store read
+    model.safetensors.index.json unconditionally (mlx-vlm ple_storage); a
+    one-file checkpoint gets an indexed VIEW under the cache key — symlinked
+    config.json + model.safetensors and a synthesized weight_map of the single
+    file's header — so no payload is copied and the checkpoint directory stays
+    untouched (omlx f0861689). The manifest's source_root then points back
+    into the cache; rows_manifest_for retargets it at the real checkpoint."""
+    if (model_path / "model.safetensors.index.json").is_file():
+        return model_path
+    view = paths.home() / "cache" / "ple" / key / "view"
+    view.mkdir(parents=True, exist_ok=True)
+    index = view / "model.safetensors.index.json"
+    if not index.exists():
+        partial_index = index.with_name(f"{index.name}.{os.getpid()}.partial")
+        partial_index.write_text(json.dumps({"weight_map": _weight_map(model_path)}))
+        os.replace(partial_index, index)
+    for name in ("config.json", "model.safetensors"):
+        link = view / name
+        if link.is_symlink() and not link.exists():
+            link.unlink()  # a broken link from a build whose source moved
+        if not link.exists():
+            # a concurrent build may win the race; the link is identical
+            with contextlib.suppress(FileExistsError):
+                link.symlink_to(model_path / name)
+    return view
+
+
 def manifest_for(model_path: Path) -> Path:
     """Build (once) and return the row manifest for ``model_path``'s PLE table."""
-    index_path = model_path / "model.safetensors.index.json"
-    target = (
-        paths.home()
-        / "cache"
-        / "ple"
-        / _cache_key(model_path, index_path)
-        / "ple-store.json"
-    )
+    model_path = Path(model_path)
+    key = _cache_key(model_path)
+    target = paths.home() / "cache" / "ple" / key / "ple-store.json"
     if target.exists():
         return target
     ple_storage = qwen4_first_module("ple_storage")
@@ -60,7 +110,7 @@ def manifest_for(model_path: Path) -> Path:
 
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f"ple-store.{os.getpid()}.partial.json")
-    build_quantized_ple_manifest(model_path, partial)
+    build_quantized_ple_manifest(_builder_target(model_path, key), partial)
     os.replace(partial, target)  # an interrupted build never leaves a manifest behind
     return target
 
@@ -69,7 +119,7 @@ def rows_dir_for(model_path: Path) -> Path:
     """The directory holding the repacked PLE table for ``model_path`` (one per checkpoint)."""
     root = settings.get("YUNSHU_PLE_ROWS_DIR")
     base = Path(root) if root else paths.home() / "cache" / "ple"
-    return base / _cache_key(model_path, model_path / "model.safetensors.index.json")
+    return base / _cache_key(model_path)
 
 
 def prepared_manifest(model_path: Path) -> Path | None:
@@ -223,9 +273,24 @@ def clear_partials(directory: Path) -> None:
         stale.unlink(missing_ok=True)
 
 
+def _retarget_rows_source(partial: Path, model_path: Path, target: Path) -> None:
+    """Point the rows manifest's source_root at the real checkpoint.
+
+    materialize records the directory it was given — for a one-file pack that is
+    the indexed VIEW under the cache key — and prepared_manifest rejects a
+    manifest whose source is not this pack. The interleaved loader reads only
+    the data file beside the manifest, so the field is provenance: name the
+    checkpoint the rows were built from. For an indexed pack the value is
+    unchanged (materialize was given the checkpoint itself)."""
+    manifest = json.loads(partial.read_text())
+    manifest["source_root"] = os.path.relpath(model_path.resolve(), target.parent)
+    partial.write_text(json.dumps(manifest, indent=2) + "\n")
+
+
 def rows_manifest_for(model_path: Path) -> Path:
     """Build (once) and return the manifest of the repacked one-record-per-row PLE table
     (``interleaved_q4``) for ``model_path``; its data file sits beside it."""
+    model_path = Path(model_path)
     ready = prepared_manifest(model_path)
     if ready is not None:
         return ready
@@ -243,8 +308,11 @@ def rows_manifest_for(model_path: Path) -> Path:
     started = time.monotonic()
     logger.info("Qwen4 PLE: repacking the n-gram table into %s (one time)", data)
     ple_storage.materialize_interleaved_ple_store(
-        model_path, partial, data_file=data.name
+        _builder_target(model_path, _cache_key(model_path)),
+        partial,
+        data_file=data.name,
     )
+    _retarget_rows_source(partial, model_path, target)
     os.replace(partial, target)  # the manifest appears only after the data is complete
     logger.info(
         "Qwen4 PLE: repacked %.1f GB in %.0f s",
@@ -260,16 +328,15 @@ def ple_layout(config: dict, model_path) -> str:
     Header-only reads; raises ValueError for a layout that cannot be read exactly (checked on every
     Qwen4-family load, so a bad table never reaches the model)."""
     model_path = Path(model_path)
-    index_path = model_path / "model.safetensors.index.json"
-    if not index_path.exists():
+    try:
+        weight_map = _weight_map(model_path)
+    except FileNotFoundError:
         return NONE
-    weight_map = json.loads(index_path.read_text()).get("weight_map") or {}
     relevant = {k: f for k, f in weight_map.items() if PLE_GROUP in k}
     dtypes: dict[str, str] = {}
     shapes: dict[str, list[int]] = {}
     for file_name in sorted(set(relevant.values())):
-        with (model_path / file_name).open("rb") as fh:
-            header = json.loads(fh.read(int.from_bytes(fh.read(8), "little")))
+        header = _safetensors_header(model_path / file_name)
         for key in relevant:
             if weight_map[key] == file_name and key in header:
                 dtypes[key] = header[key]["dtype"]
@@ -320,10 +387,10 @@ def external_ple(config: dict, model_path) -> bool:
         return False
     if settings.get("YUNSHU_PLE_STORAGE") == "memory":
         return False
-    index_path = model_path / "model.safetensors.index.json"
-    if not index_path.exists():
+    try:
+        weight_map = _weight_map(model_path)
+    except FileNotFoundError:
         return False
-    weight_map = json.loads(index_path.read_text()).get("weight_map") or {}
     if not any(PLE_MARKER in key for key in weight_map):
         return False
     storage, why = effective_storage(model_path, config)
@@ -379,9 +446,7 @@ def has_ple_table(model_path) -> bool:
             "ple_storage"
         ):
             return False
-        weight_map = json.loads(
-            (model_path / "model.safetensors.index.json").read_text()
-        )["weight_map"]
+        weight_map = _weight_map(model_path)
     except (OSError, ValueError, KeyError):
         return False
     return any(PLE_MARKER in key for key in weight_map)
@@ -391,13 +456,10 @@ def ple_payload_bytes(model_path) -> int:
     """Bytes of the PLE table in the pack's safetensors files, from the headers alone."""
     model_path = Path(model_path)
     try:
-        weight_map = json.loads(
-            (model_path / "model.safetensors.index.json").read_text()
-        )["weight_map"]
+        weight_map = _weight_map(model_path)
         total = 0
         for file_name in sorted({f for k, f in weight_map.items() if PLE_MARKER in k}):
-            with (model_path / file_name).open("rb") as fh:
-                header = json.loads(fh.read(int.from_bytes(fh.read(8), "little")))
+            header = _safetensors_header(model_path / file_name)
             for key, entry in header.items():
                 if key != "__metadata__" and PLE_MARKER in key:
                     start, end = entry["data_offsets"]

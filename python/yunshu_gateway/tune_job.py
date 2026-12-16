@@ -34,6 +34,7 @@ class TuneJob:
         self.proc = subprocess.Popen(
             [
                 sys.executable,
+                "-I",  # keep the inherited working directory off sys.path (splash 344c0999)
                 "-m",
                 "yunshu_cli",
                 "tune",

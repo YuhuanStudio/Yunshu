@@ -109,8 +109,12 @@ def test_close_tag_inside_json_without_thinking_is_content():
     [
         ("r1</think>answer", "r1", "answer"),
         ("<think>r1</think>answer", "r1", "answer"),
-        ("r1</think>mid</think>tail", "r1", "midtail"),
-        ("<think>a</think>x<think>b</think>y", "a\nb", "xy"),
+        ("r1\x3c/think\x3emid\x3c/think\x3etail", "r1", "mid\x3c/think\x3etail"),
+        (
+            "\x3cthink\x3ea\x3c/think\x3ex\x3cthink\x3eb\x3c/think\x3ey",
+            "a",
+            "x\x3cthink\x3eb\x3c/think\x3ey",
+        ),
         ("<think>unclosed", "unclosed", ""),
     ],
 )

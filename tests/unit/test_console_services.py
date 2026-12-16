@@ -7,19 +7,48 @@ import plistlib
 import subprocess
 import sys
 
-from yunshu_cli import console_cmd, serve, service
+from yunshu_cli import console_cmd, serve, service, tune
 from yunshu_engine import paths, settings
 
 
 def test_the_engine_job_never_starts_a_console_and_the_console_job_is_its_own():
     engine = service.serve_args("org/m", None, "127.0.0.1", 8000, None, [])
-    assert "--no-console" in engine and engine[3] == "serve"
+    assert "--no-console" in engine and engine[4] == "serve"
     console = service.console_args("0.0.0.0", 8000, 8100, "/etc/y.toml")
-    assert console[1:3] == ["-m", "yunshu_console"]
+    assert console[2:4] == ["-m", "yunshu_console"]
     assert console[console.index("--engine") + 1] == "http://127.0.0.1:8000"
     assert console[console.index("--host") + 1] == "0.0.0.0"
     assert console[console.index("--port") + 1] == "8100"
     assert console[console.index("--config") + 1].endswith("y.toml")
+
+
+def test_every_shipped_launch_keeps_the_working_directory_off_sys_path(tmp_path):
+    """splash 344c0999's class: `python -m` puts the working directory first on sys.path and a
+    stray module there shadows the venv's — the launchd jobs' WorkingDirectory is $HOME and the
+    subprocesses inherit the engine's cwd. Every shipped launch takes -I, which keeps the cwd,
+    PYTHONPATH and the user site out of the process."""
+    (tmp_path / "typer.py").write_text('raise ImportError("shadow hit")\n')
+    for args in (
+        service.serve_args("org/m", None, "127.0.0.1", 8000, None, []),
+        service.console_args("127.0.0.1", 8000, 8100, None),
+        tune.serve_command(tmp_path / "m", 8000),
+    ):
+        assert args[1] == "-I"
+    # the mechanism itself: -I defeats a working-directory shadow the plain form walks into
+    r = subprocess.run(
+        [sys.executable, "-I", "-c", "import typer; print('isolated ok')"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0 and r.stdout.strip() == "isolated ok"
+    r = subprocess.run(
+        [sys.executable, "-c", "import typer; print('plain ok')"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode != 0 and "shadow hit" in r.stderr
 
 
 def test_the_console_job_is_kept_alive_always_and_logs_apart_from_the_engine():
@@ -103,7 +132,7 @@ def test_serve_starts_the_console_as_a_sibling_process(monkeypatch):
     serve._start_console_sibling("127.0.0.1", 8000, {})
     assert len(started) == 1
     args = started[0]
-    assert args[1:3] == ["-m", "yunshu_console"]
+    assert args[1] == "-I" and args[2:4] == ["-m", "yunshu_console"]
     assert args[args.index("--engine") + 1] == "http://127.0.0.1:8000"
     assert args[args.index("--port") + 1] == "8100"
 

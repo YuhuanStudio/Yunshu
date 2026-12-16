@@ -7,6 +7,43 @@ captures GDN, QSA indexer and PLE history in upstream speculative transactions.
 
 from typing import Any
 
+from yunshu_engine.mtp_checkpoint import MTP_TENSOR_PREFIXES
+
+# Fused expert tensors are split into switch_mlp projections by the drafter's
+# sanitize() (upstream b7c82763's MTP_EXPERT_PROJECTIONS, the same mapping); a
+# per-layer quantization override written against the fused source path has to
+# be inherited by the split targets, or the load predicate never finds it.
+MTP_EXPERT_PROJECTIONS = {
+    "layers.0.mlp.experts.gate_up_proj": (
+        "layers.0.mlp.switch_mlp.gate_proj",
+        "layers.0.mlp.switch_mlp.up_proj",
+    ),
+    "layers.0.mlp.experts.down_proj": ("layers.0.mlp.switch_mlp.down_proj",),
+}
+
+
+def _remap_mtp_quantization(quantization: dict) -> dict:
+    """Remap the MTP head's prefixed per-layer quantization entries to drafter-relative keys.
+
+    Mirrors upstream mlx-vlm's ``_remap_mtp_quantization`` (cc939cce +
+    b7c82763): entries written under any of MTP_TENSOR_PREFIXES become
+    relative keys — the load predicate sees post-sanitize module paths — and
+    an override written against a fused expert source path is inherited by
+    the switch_mlp targets sanitize() splits it into (an explicit target entry
+    wins). Unprefixed keys pass through untouched.
+    """
+    remapped = {}
+    for key, value in quantization.items():
+        for prefix in MTP_TENSOR_PREFIXES:
+            if key.startswith(prefix):
+                remapped[key[len(prefix) :]] = value
+                break
+    for source, targets in MTP_EXPERT_PROJECTIONS.items():
+        if source in remapped:
+            for target in targets:
+                remapped.setdefault(target, remapped[source])
+    return {**quantization, **remapped}
+
 
 def load_native_head(
     config: dict, weights: dict | None, *, direct_norms: bool = False
@@ -28,19 +65,17 @@ def load_native_head(
     from yunshu_engine.arch.qwen4.norms import normalize
 
     normalize(drafter, weights, direct=direct_norms)
-    quant = config.get("mtplx_mtp_quantization") or config.get("quantization") or {}
+    quant = _remap_mtp_quantization(
+        config.get("mtplx_mtp_quantization") or config.get("quantization") or {}
+    )
 
     def predicate(path, module):
         if f"{path}.scales" not in weights:
             return False
-        override = next(
-            (
-                quant[p + path]
-                for p in ("mtp.", "language_model.mtp.", "")
-                if p + path in quant
-            ),
-            None,
-        )
+        # The remap makes every prefixed form (including the Qwen4-MLX-pack
+        # language_model.model.mtp.*) and the fused-expert source paths
+        # resolvable at the drafter-relative module path.
+        override = quant.get(path)
         if isinstance(override, dict):
             return override
         # Mixed packs sometimes describe their head incorrectly. Infer affine

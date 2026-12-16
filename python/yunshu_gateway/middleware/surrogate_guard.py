@@ -22,13 +22,22 @@ _LONE = re.compile("[\ud800-\udfff]")
 
 
 def find_lone_surrogate(value: Any, path: str = "") -> str | None:
-    """Path of the first string (or object key) holding an unpaired surrogate, else None."""
+    """Path of the first string (or object key) holding an unpaired surrogate, else None.
+
+    The regex only matches U+D800-U+DFFF, so an ASCII string cannot hold one and
+    never reaches it — ``isascii()`` first, on values and keys alike. The guard
+    walks every string of a body that held ONE surrogate escape (the raw-byte
+    prefilter only gates clean bodies), which is where the scan cost lands
+    (omlx c9450a3d).
+    """
     if isinstance(value, str):
+        if value.isascii():
+            return None
         return (path or "body") if _LONE.search(value) else None
     if isinstance(value, dict):
         for key, item in value.items():
             here = f"{path}.{key}" if path else str(key)
-            if isinstance(key, str) and _LONE.search(key):
+            if isinstance(key, str) and not key.isascii() and _LONE.search(key):
                 return here
             found = find_lone_surrogate(item, here)
             if found:

@@ -282,3 +282,71 @@ class TestStreamingLoRACleanup:
 
 # Should not raise, and _finalize_request is idempotent
 # Consumer-side state was never set up, so nothing to check
+
+
+# ── 8. SPEC-47 L152: actionable 503 on a dead MTLCompilerService ──
+
+
+class TestMetalCompilerDown:
+    """A dead Metal shader compiler daemon answers an actionable 503 instead of a generic 500
+    (omlx 323442a7 parity)."""
+
+    def test_chain_walker_finds_the_daemon_through_causes_and_contexts(self):
+        from yunshu_gateway.error_handlers import _metal_compiler_in_chain
+
+        dead = OSError("connection interrupted: MTLCompilerService")
+        root = RuntimeError("shader compilation failed")
+        root.__cause__ = dead
+        mid = RuntimeError("metal pipeline state failed")
+        mid.__context__ = root
+        top = RuntimeError("MLX eval failed")
+        assert _metal_compiler_in_chain(top) is False  # not linked yet
+        top.__cause__ = mid
+        assert _metal_compiler_in_chain(top) is True
+
+    def test_walker_terminates_on_cyclic_contexts(self):
+        from yunshu_gateway.error_handlers import _metal_compiler_in_chain
+
+        a = RuntimeError("a")
+        b = RuntimeError("b")
+        a.__context__ = b
+        b.__context__ = a
+        assert _metal_compiler_in_chain(a) is False  # no hang, no false positive
+
+    def _app_with(self, exc_fn):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from yunshu_gateway.error_handlers import install_error_handlers
+
+        app = FastAPI()
+        install_error_handlers(app)
+
+        @app.get("/boom")
+        def boom():
+            raise exc_fn()
+
+        return TestClient(app, raise_server_exceptions=False)
+
+    def test_dead_metal_compiler_returns_actionable_503(self):
+        def make():
+            try:
+                raise RuntimeError("shader compilation failed")
+            except RuntimeError as e:
+                e.__cause__ = OSError("MTLCompilerService is not responding")
+                raise
+
+        r = self._app_with(make).get("/boom")
+        assert r.status_code == 503  # a generic 500 on main
+        body = r.json()["error"]
+        assert body["code"] == "metal_compiler_down"
+        assert "restart Yunshu" in body["message"]
+        assert "restart" in body["x_yunshu"]["hint"]
+
+    def test_unrelated_error_still_generic_500(self):
+        def make():
+            raise ValueError("plain failure")
+
+        r = self._app_with(make).get("/boom")
+        assert r.status_code == 500
+        assert r.json()["error"]["code"] == "internal_error"

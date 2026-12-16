@@ -79,6 +79,55 @@ def _vlm_module_quantization(model, quantization, path):
     return None
 
 
+def _vlm_quantize_predicate(model, quantization, weights, overrides):
+    """The per-module predicate ``nn.quantize`` uses on the VLM load path.
+
+    Mirrors mlx_vlm.utils.load_model: quantization only touches modules whose
+    ``.scales`` exist in the loaded manifest (e.g. language_model.* on
+    Qwen3.5-9B-4bit, while vision_tower.* stays bf16 as authored), plus the
+    per-layer / tensor-derived overrides below.
+
+    With the manifest in hand, scales presence is the whole decision (upstream
+    c3342fb7, "Load quantized per-head embeddings with odd row counts"): the
+    old ``weight.size % 64 != 0`` early skip silently kept bf16 a quantized
+    per-head embedding whose odd row count made the total element count
+    indivisible by 64, even with its scales on disk — the strict load then met
+    quantized tensors a bf16 module cannot hold. The size rule survives only
+    as upstream's weights-less fallback, which this path never takes (the
+    manifest is loaded first). The real packing constraint (last dim divisible
+    by group_size) is guarded by ``_quantize_shape_safety_patch``, not here.
+    """
+
+    def predicate(p, m):
+        # honor PER-LAYER quantization overrides. A model's
+        # `quantization` config can map specific module paths to their own
+        # settings (a dict) or to False (don't quantize). Qwen3-Omni-30B
+        # (MoE) ships these per-path entries; the previous predicate
+        # ignored them and fell through to the scales heuristic, mis-
+        # quantizing the MoE experts → garbage weights → a Metal GPU
+        # Address Fault on the first forward (the model loads fine via
+        # mlx_vlm.load, which DOES honor this). Mirror
+        # mlx_vlm.utils.get_class_predicate.
+        per_module = _vlm_module_quantization(model, quantization, p)
+        derived = tensor_quantization_override(
+            weights,
+            p,
+            getattr(getattr(m, "weight", None), "shape", None),
+            quantization,
+            per_module,
+        )
+        if derived is not None:
+            overrides[p] = derived
+            return derived
+        if per_module is not None:
+            return per_module
+        if not hasattr(m, "to_quantized"):
+            return False
+        return f"{p}.scales" in weights
+
+    return predicate
+
+
 def _quantize_shape_safety_patch():
     """Context manager that wraps `nn.Linear.to_quantized` so layers whose
     last-dim weight shape is not divisible by the quantization group size
@@ -100,6 +149,12 @@ def _quantize_shape_safety_patch():
     constraint). Result: every Qwen3-Omni-4bit and Qwen3.5-9B-MLX-4bit
     load aborted with `ValueError: [quantize] The last dimension of the
     matrix needs to be divisible by the quantization group size 64`.
+
+    Upstream removed the size-mod-64 skip entirely (c3342fb7 — the skip also
+    silently kept bf16 quantized per-head embeddings with odd row counts);
+    our predicate now decides by scales presence like upstream's. The real
+    constraint (last dim % group_size) is unchanged, so this patch still
+    guards it.
 
     Patch strategy
     --------------
@@ -603,6 +658,9 @@ class LoadMixin:
 
         mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
         mlx_env.apply_mb_cap()
+        # Before the first Metal call of the load: the AGX driver reads the
+        # watchdog variable when it opens the device (mlx_env.relax_gpu_watchdog).
+        mlx_env.relax_gpu_watchdog()
         hooks.before_load(config)
         self._extend_context(hooks, config)
 
@@ -726,35 +784,6 @@ class LoadMixin:
 
             _quant_overrides: dict[str, dict] = {}
 
-            def _quantize_predicate(p, m):
-                # honor PER-LAYER quantization overrides. A model's
-                # `quantization` config can map specific module paths to their own
-                # settings (a dict) or to False (don't quantize). Qwen3-Omni-30B
-                # (MoE) ships these per-path entries; the previous predicate
-                # ignored them and fell through to the scales heuristic, mis-
-                # quantizing the MoE experts → garbage weights → a Metal GPU
-                # Address Fault on the first forward (the model loads fine via
-                # mlx_vlm.load, which DOES honor this). Mirror
-                # mlx_vlm.utils.get_class_predicate.
-                per_module = _vlm_module_quantization(model, quantization, p)
-                derived = tensor_quantization_override(
-                    weights,
-                    p,
-                    getattr(getattr(m, "weight", None), "shape", None),
-                    quantization,
-                    per_module,
-                )
-                if derived is not None:
-                    _quant_overrides[p] = derived
-                    return derived
-                if per_module is not None:
-                    return per_module
-                if not hasattr(m, "to_quantized"):
-                    return False
-                if hasattr(m, "weight") and m.weight.size % 64 != 0:
-                    return False
-                return f"{p}.scales" in weights
-
             nn.quantize(
                 model,
                 group_size=quantization.get("group_size", 64),
@@ -762,7 +791,9 @@ class LoadMixin:
                     "bits", 4
                 ),  # .get — a per-layer-only dict has no top-level bits
                 mode=quantization.get("mode", "affine"),
-                class_predicate=_quantize_predicate,
+                class_predicate=_vlm_quantize_predicate(
+                    model, quantization, weights, _quant_overrides
+                ),
             )
             if _quant_overrides:
                 logger.warning(

@@ -1122,16 +1122,39 @@ def parse_block(
 
 def _only_declared(calls: list[Call], tools: Any) -> list[Call]:
     """Drop calls to tools the request did not declare (a client cannot run them);
-    with no declared tools nothing is filtered."""
+    with no declared tools nothing is filtered.
+
+    A model-emitted name whose ``.`` / ``/`` separators do not match a declared name
+    verbatim is mapped to the single declared tool whose canonical (``.`` and ``/`` →
+    ``_``) form matches it (rapid-mlx 2b936976): exact names win, ambiguous or unknown
+    names are still dropped."""
     declared = _known_tools(openai_tools(tools))
     if not declared:
         return calls
-    kept = [c for c in calls if c["name"] in declared]
-    if len(kept) != len(calls):
+
+    def canonical(name: str) -> str:
+        return name.replace(".", "_").replace("/", "_")
+
+    kept: list[Call] = []
+    dropped: set[str] = set()
+    mapped: list[tuple[str, str]] = []
+    for c in calls:
+        name = c["name"]
+        if name in declared:
+            kept.append(c)
+            continue
+        candidates = [d for d in declared if canonical(d) == canonical(name)]
+        if len(candidates) == 1:
+            mapped.append((name, candidates[0]))
+            kept.append({**c, "name": candidates[0]})
+        else:
+            dropped.add(name)
+    if mapped:
         logger.warning(
-            "dropped call(s) to undeclared tool(s): %s",
-            sorted({c["name"] for c in calls} - declared),
+            "mapped model-emitted tool name(s) to declared tools: %s", mapped
         )
+    if dropped:
+        logger.warning("dropped call(s) to undeclared tool(s): %s", sorted(dropped))
     return kept
 
 

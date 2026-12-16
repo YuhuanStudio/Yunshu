@@ -109,9 +109,23 @@ class ExpertFiles:
             raise StreamError(f"no routed-expert tensors (switch_mlp.*) in {self.dir}")
 
     def _scan(self, path: str) -> None:
-        with open(path, "rb") as fh:
-            (n,) = struct.unpack("<Q", fh.read(8))
-            header = json.loads(fh.read(n))
+        try:
+            with open(path, "rb") as fh:
+                (n,) = struct.unpack("<Q", fh.read(8))
+                if n > 200_000_000:
+                    raise ValueError("implausible safetensors header")
+                fh.seek(0, 2)
+                if 8 + n > fh.tell():
+                    raise ValueError("safetensors header runs past the end of the file")
+                fh.seek(8)
+                header = json.loads(fh.read(n))
+            if not isinstance(header, dict):
+                raise ValueError("safetensors header is not a dict")
+        except (OSError, ValueError, struct.error):
+            # a bad shard contributes nothing and the scan continues with the rest (omlx
+            # 52252850 skips a shard whose header will not read); if every shard is bad,
+            # __init__ still raises StreamError.
+            return
         base = 8 + n
         for name, ent in header.items():
             if name == "__metadata__":

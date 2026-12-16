@@ -34,6 +34,8 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import gpu_probe
+
 logger = logging.getLogger(__name__)
 COUNTS: dict = {"calls": 0, "chunks": 0, "declines": {}}
 
@@ -214,6 +216,11 @@ def attend_slots(
     ``[C * width, top_k]`` int32 ascending with -1 first (the select_blocks contract -- the
     caller's picks are sorted; this kernel does not re-sort); ``query_ends`` ``[C * width]``.
     Returns None -- the caller keeps the per-row flow -- when anything is outside the contract."""
+    if gpu_probe.caps().threadgroup_capped:
+        # The batched attend launches 1024 threads a row (g13/g14 cap at 896):
+        # every row keeps the per-row flow (omlx e03190e3 parity).
+        _decline("threadgroup cap")
+        return None
     c = len(keys)
     if c == 0 or c > MAX_SLOTS or len(values) != c:
         _decline("slot count")

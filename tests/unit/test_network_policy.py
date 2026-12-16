@@ -105,6 +105,47 @@ async def test_b13_private_policy(monkeypatch):
     assert log and log[0].url.host == "127.0.0.1"
 
 
+@pytest.mark.parametrize(
+    "ip", ["198.18.0.0", "198.18.42.7", "198.19.255.255", "::ffff:198.18.0.5"]
+)
+def test_fake_ip_range_is_not_forbidden(ip):
+    """198.18.0.0/15 is the Clash/Surge/sing-box fake-IP DNS range: a resolved address there
+    is the local proxy's intercept, not a host-network target (omlx 9132d16b). Without the
+    exemption every fetch behind a fake-IP proxy is refused and page fetches silently fall
+    back to snippets."""
+    assert not netguard.is_forbidden_ip(ip)
+
+
+@pytest.mark.parametrize(
+    "ip",
+    [
+        "127.0.0.1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.169.254",
+        "198.51.100.5",
+        "203.0.113.5",
+        "100.64.0.1",
+        "224.0.0.1",
+        "240.0.0.1",
+        "::1",
+        "fe80::1",
+    ],
+)
+def test_everything_else_is_still_forbidden(ip):
+    assert netguard.is_forbidden_ip(ip)
+
+
+async def test_b13_fake_ip_proxy_answer_is_pinned_and_allowed(monkeypatch):
+    """The guard path end to end: a fake-IP DNS answer passes the check and is pinned."""
+    fake_dns(monkeypatch, "198.18.42.7")
+    log: list[httpx.Request] = []
+    c, _ = conn_for(mcp_handler(log), allow_private=False)
+    await c.connect()  # raises McpError("not allowed") on main
+    assert log and log[0].url.host == "198.18.42.7"
+
+
 async def test_b13_own_client_ignores_proxy_env(monkeypatch):
     fake_dns(monkeypatch, PUBLIC)
     c = McpConnection("https://example.com/mcp", allow_private=False)

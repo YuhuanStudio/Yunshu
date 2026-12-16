@@ -6,10 +6,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 from pathlib import Path
 from typing import cast
 
 from yunshu_engine.mtp_checkpoint import standalone_mtp_map
+
+logger = logging.getLogger(__name__)
 
 
 @contextlib.contextmanager
@@ -82,6 +85,70 @@ def tie_word_embeddings(src_cfg: dict) -> bool:
     return bool(tie)
 
 
+# The norms a dense MTP head owns — exactly the suffixes the upstream drafter's
+# sanitize folds. All of a head's norms share one convention per checkpoint, and
+# the wide pre_fc pair reliably exposes a raw-HF head hiding behind tight layer
+# norms (mlx-serve 1f27578b: their layer-norm-only probe saw 0-1.2% negatives
+# under the bar while the unprobed pre_fc norms ran 97-99% negative).
+_HEAD_NORM_SUFFIXES = (
+    ".input_layernorm.weight",
+    ".post_attention_layernorm.weight",
+    ".q_norm.weight",
+    ".k_norm.weight",
+    "norm.weight",
+    "pre_fc_norm_embedding.weight",
+    "pre_fc_norm_hidden.weight",
+)
+# Folded RMSNorm scales are positive by construction; delta-encoded ones carry
+# the negatives of every downscaling channel — but the fraction is
+# distribution-dependent (a tight gamma can sit at 0-1% while the wide pre_fc
+# norms run ~99%), so the bar sits far below the delta signature and the probe
+# takes the max over every norm the head owns (mlx-serve's
+# NORM_DELTA_NEG_FRACTION = 0.05). A miss can only leave the runtime acceptance
+# gate to turn MTP off, never corrupt output.
+_DELTA_NEG_FRACTION = 0.05
+
+
+def _fold_delta_norms(weights: dict) -> bool:
+    """Fold a delta-encoded MTP head's norms by +1.0; return whether it folded.
+
+    Qwen's original (HF-layout) checkpoints and some quantized exports ship the
+    head's RMSNorm scales delta-encoded (stored as ``gamma - 1``); the drafter's
+    norms multiply by ``w``, so an unfolded head drafts garbage at ~0%
+    acceptance with no error at all. Folded scales are positive by construction,
+    so the max negative fraction over every norm the head owns exposes the
+    convention and decides for the whole head. The MoE path reaches here already
+    folded by the upstream sanitize (positive → the probe is a no-op); the dense
+    path arrives raw and is the reason this guard exists.
+    """
+    import mlx.core as mx
+
+    probes = [
+        (key, value)
+        for key, value in weights.items()
+        if key.endswith(_HEAD_NORM_SUFFIXES)
+        and value.ndim == 1
+        and mx.issubdtype(value.dtype, mx.floating)
+    ]
+    if not probes:
+        return False
+    max_negative = max(
+        float((value < 0).astype(mx.float32).mean().item()) for _, value in probes
+    )
+    if max_negative <= _DELTA_NEG_FRACTION:
+        return False
+    for key, value in probes:
+        # float32 intermediate: a bf16 + 1.0 in bf16 arithmetic loses the
+        # delta's low bits (mlx-serve's foldNormPlusOne casts the same way).
+        weights[key] = (value.astype(mx.float32) + 1.0).astype(value.dtype)
+    logger.warning(
+        "Qwen MTP head: delta-encoded norms detected (max negative fraction "
+        "%.1f%%); folding +1.0 at load",
+        max_negative * 100,
+    )
+    return True
+
+
 def _load_drafter_in_memory(model_path: str):
     """Instantiate mlx-vlm's Qwen MTP head from the existing target shards."""
     import mlx.core as mx
@@ -109,6 +176,10 @@ def _load_drafter_in_memory(model_path: str):
         weights = drafter.sanitize(_load_mtp_head_tensors(model_path, keep_prefix=True))
     else:
         weights = _load_mtp_head_tensors(model_path)
+    # One shared site for both paths: the MoE head arrives folded (the probe is
+    # a no-op on positive scales), the dense head arrives raw and the guard
+    # folds it when the checkpoint ships delta-encoded norms.
+    _fold_delta_norms(weights)
     quant = src_cfg.get("mtplx_mtp_quantization") or src_cfg.get("quantization")
     if any(key.endswith(".scales") for key in weights) and not isinstance(quant, dict):
         raise ValueError("Quantized MTP head has no quantization config")

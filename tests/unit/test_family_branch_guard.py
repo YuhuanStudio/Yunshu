@@ -86,6 +86,10 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         "SPEC-41: the /v1/videos route selects the H3 video engine by its class; a video-engine choice, not an LLM arch branch",
     ),
+    "yunshu_gateway/server_tools/anthropic_web_search.py": (
+        1,
+        "SPEC-47 L125: the Anthropic web_search_tool_result_error wire enum 'rate_limited' — a protocol string that happens to contain the mlx_vlm 'limite' model-directory stem; not a family reference",
+    ),
     "yunshu_engine/qwen21_image_engine.py": (
         3,
         "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and backend module; an image-engine choice, not an LLM arch branch",

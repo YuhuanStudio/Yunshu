@@ -705,7 +705,12 @@ def test_mid_conversation_system_message_with_image_request_does_not_crash(monke
 
 
 def test_explicit_search_request_steers_only_the_first_round(make):
-    """A local model sometimes answers from memory when told to search: an explicit ask forces round one."""
+    """A local model sometimes answers from memory when told to search: an explicit ask forces round one.
+
+    Claude Code's exact WebSearch prompt shape is the exception — it is answered
+    directly by the provider with no model round at all (see
+    test_anthropic_web_search_shortcut.py), so steering is checked with another
+    ask shape here."""
     search.set_provider_for_tests(FakeSearch())
     c, inner = make(
         [
@@ -722,7 +727,7 @@ def test_explicit_search_request_steers_only_the_first_round(make):
             "messages": [
                 {
                     "role": "user",
-                    "content": "Perform a web search for the query: yunshu",
+                    "content": "search the web for yunshu",
                 }
             ],
         },

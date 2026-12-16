@@ -23,6 +23,34 @@ def test_sanitize_preserves_head_and_calls_target_without_it():
         sanitize_qwen4_checkpoint(model, {"mtp.a": 1, "model.mtp.a": 2})
 
 
+def test_sanitize_strips_the_model_mtp_head_form():
+    """The Qwen4-35B-A3B MLX packs (ukisai/Swift -4bit/-6bit) store their
+    31-tensor BF16 head under language_model.model.mtp.* — mlx-serve 3739c4113
+    recognizes the same form. Before the prefix was recognized these keys fell
+    to the target side and qwen4_exp.sanitize discarded them: the head loaded
+    empty (or the pack was served with draft=off)."""
+    seen = []
+    model = SimpleNamespace(sanitize=lambda weights: seen.append(weights) or weights)
+    base, head = sanitize_qwen4_checkpoint(
+        model, {"base": 1, "language_model.model.mtp.fc.weight": 2}
+    )
+    assert base == {"base": 1}
+    assert head == {"fc.weight": 2}
+    assert seen == [base]
+
+
+def test_detection_sees_the_model_mtp_head_form(tmp_path):
+    from yunshu_engine.mtp_checkpoint import is_mtp_key, ships_mtp_tensors
+
+    assert is_mtp_key("language_model.model.mtp.fc.weight")
+    (tmp_path / "model.safetensors.index.json").write_text(
+        json.dumps(
+            {"weight_map": {"language_model.model.mtp.fc.weight": "head.safetensors"}}
+        )
+    )
+    assert ships_mtp_tensors(str(tmp_path))
+
+
 def test_qwen4_checkpoint_detection(tmp_path):
     from yunshu_engine.mtp_checkpoint import is_mtp_capable
 

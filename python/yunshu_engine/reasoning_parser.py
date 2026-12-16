@@ -55,6 +55,11 @@ class ReasoningParser(ABC):
 
     _OPEN_RE: re.Pattern  # opening tag pattern
     _CLOSE_RE: re.Pattern  # closing tag pattern
+    # Families whose turn has ONE leading think block (Qwen3.x/Qwen4 chat
+    # templates): once the leading block closed, later tags are answer text
+    # (code quoting the tags), not reasoning boundaries, and the residual-tag
+    # strip does not apply (omlx 6e7b5854/70317133).
+    LEADING_BLOCK_ONLY = False
 
     @abstractmethod
     def family_name(self) -> str: ...
@@ -66,6 +71,8 @@ class ReasoningParser(ABC):
         - Leading content before first think tag
         - Multiple think/unthink cycles (reasoning concatenated)
         - Unclosed think tags (rest treated as reasoning)
+        - LEADING_BLOCK_ONLY families: only the first block is reasoning;
+          everything after it (quoted tags included) is content verbatim
         """
         reasoning_parts: list[str] = []
         content_parts: list[str] = []
@@ -93,6 +100,11 @@ class ReasoningParser(ABC):
                 continue
             if _looks_structured(text[pos:]):
                 break  # the rest is a JSON payload: its tag text is data
+            if self.LEADING_BLOCK_ONLY and reasoning_parts:
+                # One leading block per turn (Qwen3.x/Qwen4, omlx 70317133):
+                # everything after the first block — quoted tags included —
+                # is answer text, not another reasoning cycle.
+                break
             # Everything before this open tag is content
             content_parts.append(text[pos : m.start()])
             think_start = m.end()
@@ -119,7 +131,9 @@ class ReasoningParser(ABC):
             # the leftover </think> leaked as visible text. Remove the format's own
             # open/close markers from the final content (they are parse artifacts here).
             content = "".join(content_parts)
-            if _looks_structured(content):
+            if _looks_structured(content) or self.LEADING_BLOCK_ONLY:
+                # leading-block families keep quoted tags verbatim: they are
+                # answer text, not parse artifacts to strip (omlx 70317133)
                 content = content.strip()
             else:
                 content = self._CLOSE_RE.sub("", self._OPEN_RE.sub("", content)).strip()

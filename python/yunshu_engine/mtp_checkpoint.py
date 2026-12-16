@@ -10,7 +10,17 @@ import json
 import re
 from pathlib import Path
 
-MTP_TENSOR_PREFIXES = ("mtp.", "language_model.mtp.", "model.mtp.")
+# The flat head-key forms a checkpoint may store its native MTP head under.
+# "language_model.model.mtp." is the Qwen4-35B-A3B MLX pack form: the
+# ukisai/Swift -4bit/-6bit packs store their 31-tensor BF16 head there, and
+# mlx-serve 3739c4113 recognizes the same form — before it, those packs were
+# detected without MTP and served with draft=off.
+MTP_TENSOR_PREFIXES = (
+    "mtp.",
+    "language_model.mtp.",
+    "model.mtp.",
+    "language_model.model.mtp.",
+)
 # staged head tensors under any module prefix: ``<prefix>mtp.<stage>.<rest>``
 MTP_STAGE_KEY = re.compile(r"^(?P<prefix>(?:.*\.)?)mtp\.(?P<stage>\d+)\.(?P<rest>.+)$")
 
@@ -45,6 +55,12 @@ def standalone_mtp_map(model_path: str) -> dict[str, str]:
         try:
             with file.open("rb") as f:
                 (size,) = struct.unpack("<Q", f.read(8))
+                f.seek(0, 2)
+                if 8 + size > f.tell():
+                    # a declared length past the end of the file must not trigger a huge read
+                    # (the guard class of omlx 52252850)
+                    raise ValueError("safetensors header runs past the end of the file")
+                f.seek(8)
                 header = json.loads(f.read(size))
         except (OSError, ValueError, struct.error):
             continue

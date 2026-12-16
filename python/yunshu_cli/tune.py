@@ -45,6 +45,7 @@ def serve_command(model: Path, port: int) -> list[str]:
     """The command of a measuring server: the normal ``yunshu serve`` on this Mac only (loopback, so no auth token is needed), no console."""
     return [
         sys.executable,
+        "-I",  # keep the inherited working directory off sys.path (splash 344c0999)
         "-m",
         "yunshu_cli",
         "serve",

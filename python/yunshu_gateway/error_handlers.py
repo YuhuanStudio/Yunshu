@@ -17,6 +17,26 @@ from .error_hints import add_hint
 logger = logging.getLogger(__name__)
 
 
+def _metal_compiler_in_chain(
+    exc: BaseException | None, _depth: int = 0, _seen: set | None = None
+) -> bool:
+    """True when the exception or its ``__cause__``/``__context__`` chain names
+    MTLCompilerService — the Metal shader compiler daemon crashing surfaces through MLX/Metal
+    errors whose text (or cause) carries the daemon's name; omlx 323442a7 walks the same chain
+    to answer 503 instead of a generic 500."""
+    if exc is None or _depth > 10:
+        return False
+    seen = _seen if _seen is not None else set()
+    if id(exc) in seen:
+        return False  # a cyclic __context__ chain ends the walk
+    seen.add(id(exc))
+    if "MTLCompilerService" in f"{type(exc).__name__}: {exc}":
+        return True
+    return _metal_compiler_in_chain(
+        exc.__cause__, _depth + 1, seen
+    ) or _metal_compiler_in_chain(exc.__context__, _depth + 1, seen)
+
+
 def install_error_handlers(app: FastAPI) -> None:
     # ── Custom exception handlers for consistent error formats ──
 
@@ -293,6 +313,43 @@ def install_error_handlers(app: FastAPI) -> None:
                             "code": "insufficient_storage",
                         },
                         507,
+                        getattr(request.state, "request_id", None),
+                    )
+                },
+            )
+        if _metal_compiler_in_chain(exc):
+            # the Metal shader compiler daemon died mid-request: shader compilation cannot
+            # recover in-process, so name the restart instead of a generic 500 (omlx 323442a7)
+            logger.error(
+                "MTLCompilerService is down on %s %s: %s\n%s",
+                request.method,
+                request.url.path,
+                exc,
+                traceback.format_exc(),
+            )
+            msg = (
+                "The Metal shader compiler service (MTLCompilerService) stopped responding; "
+                "restart Yunshu — and the Mac too if this happens again"
+            )
+            if request.url.path in ANTHROPIC_PATHS:
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "type": "error",
+                        "error": {"type": "api_error", "message": msg},
+                    },
+                )
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": add_hint(
+                        {
+                            "message": msg,
+                            "type": "server_error",
+                            "param": None,
+                            "code": "metal_compiler_down",
+                        },
+                        503,
                         getattr(request.state, "request_id", None),
                     )
                 },

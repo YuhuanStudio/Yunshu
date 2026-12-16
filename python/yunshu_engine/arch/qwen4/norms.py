@@ -17,6 +17,13 @@ _ANCHOR = re.compile(
 
 
 _MIN_ANCHORS = 8
+# The zero-centered (residual) pack tolerates sporadic anchors above 0.5: the
+# public Qwen4-35B-A3B is residual yet has 4 of 40 hc_norm anchors above 0.5
+# (layers 30, 33, 36, 37 — 8-bit-conversion artifacts; rapid-mlx b855cc97,
+# Fixes #6036). At the old 0.1 (= 4/40) that pack passed with zero margin and
+# a 5th crossing judged it ambiguous; 0.15 = 6 of 40. The direct-gamma side
+# (vote >= 0.9) is unchanged.
+_CROSSING_TOLERANCE = 0.15
 
 
 def direct_gamma(means: list[float]) -> bool:
@@ -29,7 +36,7 @@ def direct_gamma(means: list[float]) -> bool:
     vote = sum(x > 0.5 for x in means) / len(means)
     if vote >= 0.9 and 0.75 <= median <= 1.5:
         return True
-    if vote <= 0.1 and -0.5 <= median <= 0.25:
+    if vote <= _CROSSING_TOLERANCE and -0.5 <= median <= 0.25:
         return False
     raise ValueError(
         "Qwen4 norm convention is ambiguous (mixed direct/residual weights)"

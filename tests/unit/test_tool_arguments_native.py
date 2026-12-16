@@ -322,3 +322,77 @@ def test_nonfinite_container_text_stays_literal(kind, raw, typed):
     assert (
         coerce_tool_arguments("f", original, schemas, raw_text_values=True) == original
     )
+
+
+# ── omlx 628a786b: a declared array parameter emitted as JSON-value-per-line fragments ──
+
+STR_ITEMS = {"f": {"properties": {"v": {"type": "array", "items": {"type": "string"}}}}}
+
+
+def test_newline_fragments_merge_into_the_declared_array():
+    original = json.dumps({"v": '["a"]\n["b"]'})
+    out = json.loads(coerce_tool_arguments("f", original, STR_ITEMS))
+    assert out["v"] == ["a", "b"]
+
+
+def test_object_items_concatenate():
+    schemas = {
+        "f": {"properties": {"v": {"type": "array", "items": {"type": "object"}}}}
+    }
+    original = json.dumps({"v": '[{"k": 1}]\n[{"k": 2}]'})
+    out = json.loads(coerce_tool_arguments("f", original, schemas))
+    assert out["v"] == [{"k": 1}, {"k": 2}]
+
+
+def test_array_items_wrap_instead_of_concatenating():
+    # each fragment is one item (the item is an array): the fragments stay as
+    # the items instead of flattening into them.
+    schemas = {
+        "f": {"properties": {"v": {"type": "array", "items": {"type": "array"}}}}
+    }
+    original = json.dumps({"v": "[1]\n[2]"})
+    out = json.loads(coerce_tool_arguments("f", original, schemas))
+    assert out["v"] == [[1], [2]]
+
+
+def test_double_encoded_fragment_list_is_unwrapped_then_merged():
+    # #5336's shape: the value is a JSON string whose content is another JSON
+    # string holding the fragment list.
+    original = json.dumps({"v": json.dumps('["a"]\n["b"]')})
+    out = json.loads(coerce_tool_arguments("f", original, STR_ITEMS))
+    assert out["v"] == ["a", "b"]
+
+
+def test_bare_scalar_fragments_become_a_list():
+    original = json.dumps({"v": '"a"\n"b"'})
+    out = json.loads(coerce_tool_arguments("f", original, STR_ITEMS))
+    assert out["v"] == ["a", "b"]
+
+
+def test_the_xml_repair_path_merges_too():
+    original = json.dumps({"v": '["a"]\n["b"]'})
+    out = json.loads(
+        coerce_tool_arguments("f", original, STR_ITEMS, raw_text_values=True)
+    )
+    assert out["v"] == ["a", "b"]
+
+
+def test_trailing_prose_does_not_merge():
+    original = json.dumps({"v": '["a"]\nsee above'})
+    assert coerce_tool_arguments("f", original, STR_ITEMS) == original
+
+
+def test_mixed_fragment_kinds_do_not_merge():
+    original = json.dumps({"v": '["a"]\n{"k": 1}'})
+    assert coerce_tool_arguments("f", original, STR_ITEMS) == original
+
+
+def test_single_fragment_is_plain_parsing_not_a_merge():
+    original = json.dumps({"v": '["a"]'})
+    out = json.loads(coerce_tool_arguments("f", original, STR_ITEMS))
+    assert out["v"] == ["a"]
+
+
+def test_nonfinite_fragments_stay_literal():
+    original = json.dumps({"v": "[NaN]\n[Infinity]"})
+    assert coerce_tool_arguments("f", original, STR_ITEMS) == original

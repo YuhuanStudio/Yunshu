@@ -159,7 +159,7 @@ def test_rows_store_is_built_once_under_the_rows_dir(pack, monkeypatch, tmp_path
     rows_dir = tmp_path / "rows"
     monkeypatch.setenv("YUNSHU_PLE_ROWS_DIR", str(rows_dir))
     path, _ = pack
-    key = ple_ssd._cache_key(path, path / "model.safetensors.index.json")
+    key = ple_ssd._cache_key(path)
     (rows_dir / key).mkdir(parents=True)
     (rows_dir / key / "ple-q4.rows").write_bytes(b"torn")  # an interrupted build
     first = ple_ssd.rows_manifest_for(path)
@@ -186,7 +186,7 @@ def test_default_rows_dir_is_under_the_yunshu_home(pack, monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("YUNSHU_PLE_ROWS_DIR", raising=False)
     path, _ = pack
-    key = ple_ssd._cache_key(path, path / "model.safetensors.index.json")
+    key = ple_ssd._cache_key(path)
     assert ple_ssd.rows_dir_for(path) == (
         tmp_path / "home" / ".yunshu" / "cache" / "ple" / key
     )
@@ -229,3 +229,212 @@ def test_paging_guard_keeps_a_77_gib_checkpoint_off_a_128_gib_host():
     assert not ple_ssd.paging_free(77 * gib, 128 * gib)
     assert ple_ssd.paging_free(50 * gib, 128 * gib)
     assert ple_ssd.paging_free(77 * gib, 256 * gib)
+
+
+# ── One-file Qwen4-Exp packs (no index.json; omlx f0861689 / #5439) ─────────
+
+
+def _single_pack(tmp_path):
+    """A one-file pack in the fake wire format: the whole checkpoint in
+    model.safetensors, no index."""
+    _shard(tmp_path / "model.safetensors", {DENSE: 1000, PLE: 5000})
+    config = {
+        "model_type": "qwen4_exp",
+        "text_config": {"hidden_size": 8},
+        "quantization": {
+            "bits": 2,
+            "group_size": 64,
+            PLE.rsplit(".", 1)[0]: {"bits": 4},
+        },
+    }
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    return tmp_path, config
+
+
+def test_single_file_pack_reads_the_table_from_the_files(tmp_path, monkeypatch):
+    monkeypatch.delenv("YUNSHU_PLE_STORAGE", raising=False)
+    path, config = _single_pack(tmp_path)
+    built = []
+
+    def fake(model_path):
+        built.append(model_path)
+        return tmp_path / "ple-store.json"
+
+    monkeypatch.setattr(ple_ssd, "manifest_for", fake)
+    assert ple_ssd.external_ple(config, path) is True
+    assert built == [path]
+    assert config["text_config"]["ple_storage"]["manifest"].endswith("ple-store.json")
+    assert not any(ple_ssd.PLE_MARKER in k for k in config["quantization"])
+
+
+def test_single_file_layout_and_memory_plan_see_the_table(tmp_path):
+    path, config = _single_pack(tmp_path)
+    assert ple_ssd.ple_layout(config, path) != ple_ssd.NONE
+    assert ple_ssd.has_ple_table(path) is True
+    assert ple_ssd.ple_payload_bytes(path) == 5000
+    assert ple_ssd.bytes_read_from_files(path) == 5000
+
+
+def test_cache_key_fingerprints_the_single_file(tmp_path):
+    import hashlib
+
+    path, _ = _single_pack(tmp_path)
+    single = path / "model.safetensors"
+    st = single.stat()
+    raw = f"{path.resolve()}|{st.st_size}|{st.st_mtime_ns}"
+    assert ple_ssd._cache_key(path) == hashlib.sha256(raw.encode()).hexdigest()[:16]
+    os.utime(single, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    st2 = single.stat()
+    raw2 = f"{path.resolve()}|{st2.st_size}|{st2.st_mtime_ns}"
+    assert ple_ssd._cache_key(path) == hashlib.sha256(raw2.encode()).hexdigest()[:16]
+
+
+def test_builder_view_makes_the_single_file_look_indexed(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    path, _ = _single_pack(tmp_path)
+    key = ple_ssd._cache_key(path)
+    view = ple_ssd._builder_target(path, key)
+    assert view == tmp_path / "home" / ".yunshu" / "cache" / "ple" / key / "view"
+    weight_map = json.loads((view / "model.safetensors.index.json").read_text())[
+        "weight_map"
+    ]
+    assert weight_map == {DENSE: "model.safetensors", PLE: "model.safetensors"}
+    assert (view / "config.json").resolve() == (path / "config.json").resolve()
+    assert (view / "model.safetensors").resolve() == (
+        path / "model.safetensors"
+    ).resolve()
+    # an indexed pack needs no view, and the view build is idempotent
+    assert ple_ssd._builder_target(path, key) == view
+
+
+def test_a_malformed_single_file_stays_unsupported(tmp_path):
+    # omlx f0861689's title claim: a header declaring more than the file holds
+    # must not raise MemoryError — the pack simply has no readable table.
+    (tmp_path / "model.safetensors").write_bytes(
+        struct.pack("<Q", 1 << 40) + b"\0" * 16
+    )
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen4_exp"}))
+    assert ple_ssd.has_ple_table(tmp_path) is False
+    assert ple_ssd.ple_payload_bytes(tmp_path) == 0
+    with pytest.raises(ValueError):
+        ple_ssd.ple_layout({"model_type": "qwen4_exp"}, tmp_path)
+
+
+def _valid_q4_pack(directory, *, indexed):
+    """A pack the real build_quantized_ple_manifest accepts: (4, 32, affine) —
+    weight U32 [rows, 16] (row_width 128 bits), scales/biases BF16 [rows, 4]."""
+    prefix = "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0"
+    rows = 3
+    header, offset = {}, 0
+    for name, dtype, shape, word in (
+        ("weight", "U32", [rows, 16], 4),
+        ("scales", "BF16", [rows, 4], 2),
+        ("biases", "BF16", [rows, 4], 2),
+    ):
+        nbytes = shape[0] * shape[1] * word
+        header[f"{prefix}.{name}"] = {
+            "dtype": dtype,
+            "shape": shape,
+            "data_offsets": [offset, offset + nbytes],
+        }
+        offset += nbytes
+    raw = json.dumps(header).encode()
+    shard_name = "model-00001-of-00001.safetensors" if indexed else "model.safetensors"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / shard_name).write_bytes(
+        struct.pack("<Q", len(raw)) + raw + b"\0" * offset
+    )
+    if indexed:
+        (directory / "model.safetensors.index.json").write_text(
+            json.dumps({"weight_map": {k: shard_name for k in header}})
+        )
+    config = {
+        "model_type": "qwen4_exp",
+        "text_config": {"hidden_size": 8},
+        "quantization": {"bits": 4, "group_size": 32, "mode": "affine"},
+    }
+    (directory / "config.json").write_text(json.dumps(config))
+    return directory, prefix, rows
+
+
+def test_single_file_manifest_equals_the_indexed_one(tmp_path, monkeypatch):
+    """The real upstream builder runs on both layouts: the view path produces
+    the same manifest (same bytes, same offsets, same geometry) — only
+    source_root and the shard file name differ (omlx f0861689, end to end)."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    single, _, rows = _valid_q4_pack(tmp_path / "single", indexed=False)
+    indexed, _, _ = _valid_q4_pack(tmp_path / "indexed", indexed=True)
+
+    single_manifest = json.loads(ple_ssd.manifest_for(single).read_text())
+    indexed_manifest = json.loads(ple_ssd.manifest_for(indexed).read_text())
+    assert single_manifest["layout"] == "safetensors_ranges"
+    assert single_manifest["row_count"] == rows
+    assert single_manifest["source_root"] == "view"
+
+    def normalize(manifest):
+        manifest = {k: v for k, v in manifest.items() if k != "source_root"}
+        for shard in manifest["shards"]:
+            for tensor in shard.values():
+                if isinstance(tensor, dict):
+                    tensor["file"] = "F"
+        return manifest
+
+    assert normalize(single_manifest) == normalize(indexed_manifest)
+
+
+def test_external_ple_end_to_end_on_a_single_file_pack(tmp_path, monkeypatch):
+    """The full load decision on a one-file pack: layout detected, the real
+    builder runs through the view, ple_storage points at the manifest."""
+    from pathlib import Path
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("YUNSHU_PLE_STORAGE", raising=False)
+    path, _prefix, _rows = _valid_q4_pack(tmp_path / "e2e", indexed=False)
+    config = json.loads((path / "config.json").read_text())
+    assert ple_ssd.external_ple(config, path) is True
+    manifest_path = Path(config["text_config"]["ple_storage"]["manifest"])
+    manifest = json.loads(manifest_path.read_text())
+    assert manifest["layout"] == "safetensors_ranges"
+    assert manifest["row_count"] == 3
+    assert manifest["shards"][0]["weight"]["file"] == "model.safetensors"
+    # the offsets read through the view's symlink into the real file
+    with (path / "model.safetensors").open("rb") as fh:
+        fh.seek(manifest["shards"][0]["weight"]["offset"])
+        assert fh.read(4) == b"\0" * 4
+
+
+def test_rows_manifest_source_names_the_checkpoint_for_a_single_file(
+    tmp_path, monkeypatch
+):
+    """materialize records the directory it was given — the view, for a
+    one-file pack — and prepared_manifest rejects a manifest whose source is
+    not this pack, so the rows manifest's source_root names the checkpoint."""
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("YUNSHU_PLE_ROWS_DIR", str(tmp_path / "rows"))
+    path, _ = _single_pack(tmp_path)
+
+    def materialize(model_path, manifest_path, *, data_file):
+        (manifest_path.parent / data_file).write_bytes(b"\0" * 300)
+        manifest_path.write_text(
+            json.dumps(
+                {
+                    "layout": "interleaved_q4",
+                    "data_file": data_file,
+                    "row_count": 3,
+                    "row_stride": 100,
+                    "source_root": os.path.relpath(model_path, manifest_path.parent),
+                }
+            )
+        )
+
+    monkeypatch.setattr(
+        ple_ssd,
+        "qwen4_first_module",
+        lambda name: SimpleNamespace(materialize_interleaved_ple_store=materialize),
+    )
+    target = ple_ssd.rows_manifest_for(path)
+    manifest = json.loads(target.read_text())
+    assert (target.parent / manifest["source_root"]).resolve() == path.resolve()
+    assert ple_ssd.prepared_manifest(path) is not None

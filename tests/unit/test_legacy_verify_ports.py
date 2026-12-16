@@ -34,8 +34,11 @@ def test_reasoning_leading_content_before_the_tag():
 
 def test_reasoning_multiple_think_cycles():
     r, c = _split("<think>a</think>mid<think>b</think>end")
-    assert "a" in r and "b" in r and "mid" in c and "end" in c
-    assert "a" not in c.replace("answer", "")
+    # SPEC-47 L121 (omlx 6e7b5854/70317133 parity): Qwen keeps one leading think block —
+    # later tags stay answer text verbatim. The original port expected both blocks' contents
+    # in the reasoning; that expectation predates the leading-block rule.
+    assert r == "a"
+    assert "b" not in r and "b" in c and "mid" in c and "end" in c
 
 
 def test_reasoning_unclosed_tag_is_all_reasoning():

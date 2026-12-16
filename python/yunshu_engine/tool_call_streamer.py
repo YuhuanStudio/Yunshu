@@ -71,6 +71,12 @@ class ToolCallStreamer:
     ) -> None:
         self._formats = tuple(formats) if formats else fallback_formats()
         self._starts = tuple(f.start for f in self._formats if f.start and not f.whole)
+        # First character of every start marker: a delta holding none of them
+        # cannot open, split or hold back a marker, so the TEXT-state scan is a
+        # provable no-op for it (omlx 5c9bf2e1: 23.5 us -> 0.70 us per prose
+        # delta on their filter). Derived from the registered formats, so a new
+        # dialect extends it automatically.
+        self._marker_triggers = frozenset(start[0] for start in self._starts)
         self._whole = any(f.whole for f in self._formats)
         self._whole_prefixes = tuple(
             dict.fromkeys(p for f in self._formats if f.whole for p in f.whole_prefixes)
@@ -108,6 +114,19 @@ class ToolCallStreamer:
     def process_token(self, token: str) -> list[StreamOutput]:
         if not token:
             return []
+        if (
+            self._state is StreamState.TEXT
+            and not self._buf
+            and not self._json_open
+            and self._marker_triggers.isdisjoint(token)
+        ):
+            # Prose fast path: no marker can begin, split or hold back, so the
+            # scan is a provable no-op — emit the delta as content. Equivalence:
+            # in TEXT state with an empty buffer, next_start finds no start and
+            # _partial_marker_len keeps nothing (every marker prefix begins with
+            # a trigger character the token lacks), so the slow path emits
+            # exactly this token and leaves the state unchanged.
+            return [StreamOutput(text=token)]
         self._buf += token
         if self._json_open and "}" not in token and "]" not in token:
             # a JSON-ended call cannot complete without a closing bracket: no re-parse

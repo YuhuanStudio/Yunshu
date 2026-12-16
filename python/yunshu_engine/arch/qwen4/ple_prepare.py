@@ -104,6 +104,7 @@ class PrepareJob:
         self._proc = subprocess.Popen(
             [
                 sys.executable,
+                "-I",  # keep the inherited working directory off sys.path (splash 344c0999)
                 "-m",
                 "yunshu_engine.arch.qwen4.ple_prepare",
                 str(self.model_path),

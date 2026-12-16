@@ -542,6 +542,7 @@ def _start_console_sibling(host: str, port: int, env: dict[str, str]) -> None:
     engine = f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}"
     args = [
         sys.executable,
+        "-I",  # keep the inherited working directory off sys.path (splash 344c0999)
         "-m",
         "yunshu_console",
         "--engine",

@@ -39,6 +39,7 @@ from yunshu_engine.arch.qwen4.kernels import (
     qsa_split_select,
     qsa_zen_select,
 )
+from yunshu_engine.kernels import gpu_probe
 
 logger = logging.getLogger(__name__)
 COUNTS: dict = {
@@ -597,6 +598,11 @@ def plan_rows_selection(
     The shadow answers each row from the plan (``current["row"]`` names it, as the row loop sets
     it); a call from outside the planned rows raises -- the plan pre-ran every row's prep, so the
     base method would append the row's indexer keys a second time."""
+    if gpu_probe.caps().threadgroup_capped:
+        # The batched select launches 1024 threads a row (g13/g14 cap at 896):
+        # every row keeps the per-row flow (omlx e03190e3 parity).
+        _plan_decline("threadgroup cap")
+        return None
     indexer = attention.indexer
     ratio = int(indexer.compress_ratio)
     topk = int(indexer.block_topk)
@@ -721,6 +727,14 @@ _PATCHES = PatchSet()
 def install() -> None:
     """Replace ``Qwen4ExpQSAIndexer.select_from_projected`` (idempotent); raises if upstream's class is not the one
     this method was written against."""
+    if gpu_probe.caps().threadgroup_capped:
+        # g13/g14 cap threadgroups below the 1024 the select kernel bakes in: the
+        # indexer keeps its own selection (omlx e03190e3 parity).
+        logger.warning(
+            "Qwen4 QSA: this GPU caps threadgroups below 1024 threads — keeping the "
+            "upstream indexer selection"
+        )
+        return
     cls = _language().Qwen4ExpQSAIndexer
     current = cls.select_from_projected
     if getattr(current, "_yunshu_fused_select", False):

@@ -169,6 +169,16 @@ async def _prepare_message(
     if has_documents([m.content for m in req.messages]):
         return await create_documents(req, request, create_message)
 
+    # Claude Code's built-in WebSearch is a nested /v1/messages request that needs
+    # no model (the web_search_* tool + one "Perform a web search for the query: ..."
+    # user message): answer it directly with the configured provider (omlx 6e8d36a7
+    # parity) and skip a whole model round.
+    from ..server_tools.anthropic_web_search import maybe_handle_anthropic_web_search
+
+    web_search_response = await maybe_handle_anthropic_web_search(req, request)
+    if web_search_response is not None:
+        return web_search_response
+
     if has_server_tools(req):
         return await create_with_server_tools(req, request)
     # Build messages list. The canonical system text (top-level `system` field +

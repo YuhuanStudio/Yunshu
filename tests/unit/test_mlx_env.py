@@ -48,6 +48,34 @@ def test_no_family_value_and_nothing_set_leaves_mlx_alone(monkeypatch):
     assert mlx_env.apply_ops_cap(None) is None
 
 
+@pytest.fixture(autouse=True)
+def _clean_watchdog(monkeypatch):
+    monkeypatch.delenv("AGX_RELAX_CDM_CTXSTORE_TIMEOUT", raising=False)
+
+
+def test_the_watchdog_relaxation_is_set_when_nothing_else_is(monkeypatch):
+    import os
+
+    assert mlx_env.relax_gpu_watchdog() == "1"
+    assert os.environ["AGX_RELAX_CDM_CTXSTORE_TIMEOUT"] == "1"
+
+
+def test_the_operators_own_value_is_kept_including_zero(monkeypatch):
+    import os
+
+    monkeypatch.setenv("AGX_RELAX_CDM_CTXSTORE_TIMEOUT", "0")
+    assert mlx_env.relax_gpu_watchdog() == "0"
+    assert os.environ["AGX_RELAX_CDM_CTXSTORE_TIMEOUT"] == "0"
+
+
+def test_the_first_set_is_logged_for_the_production_record(monkeypatch, caplog):
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="yunshu_engine.mlx_env"):
+        assert mlx_env.relax_gpu_watchdog() == "1"
+    assert "AGX_RELAX_CDM_CTXSTORE_TIMEOUT=1" in caplog.text
+
+
 def test_mb_cap_defaults_to_the_large_value_and_the_operator_env_wins(monkeypatch):
     import os
 

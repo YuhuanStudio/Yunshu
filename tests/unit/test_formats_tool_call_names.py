@@ -80,3 +80,53 @@ def test_table_and_hints_hold_the_names():
     assert formats.match("tool_call_names", "zai-org/glm-4.7") == "glm47"
     assert formats.match("tool_call_names", "qwen3") is None
     assert formats.match("tool_call_names", "") is None
+
+
+def _declared(*names: str) -> list[dict]:
+    return [
+        {"type": "function", "function": {"name": n, "parameters": {}}} for n in names
+    ]
+
+
+class TestSeparatorNameMapping:
+    """A model-emitted tool name with "." / "/" separators maps to the unique declared tool
+    whose canonical form matches (rapid-mlx 2b936976); exact names win; ambiguous or unknown
+    names are still dropped."""
+
+    def test_dot_separator_maps_to_the_unique_declared_tool(self):
+        calls = [{"name": "get.weather", "arguments": "{}"}]
+        kept = tf._only_declared(calls, _declared("get_weather"))
+        assert [c["name"] for c in kept] == ["get_weather"]
+        assert calls[0]["name"] == "get.weather"  # the caller's list is not mutated
+
+    def test_slash_separator_maps(self):
+        kept = tf._only_declared(
+            [{"name": "fs/read", "arguments": "{}"}], _declared("fs_read")
+        )
+        assert [c["name"] for c in kept] == ["fs_read"]
+
+    def test_exact_name_wins_over_normalization(self):
+        kept = tf._only_declared(
+            [{"name": "get.weather", "arguments": "{}"}],
+            _declared("get_weather", "get.weather"),
+        )
+        assert [c["name"] for c in kept] == ["get.weather"]
+
+    def test_ambiguous_mapping_is_dropped(self):
+        # "get/weather" canonicalizes to get_weather, and the declared "get.weather"
+        # canonicalizes to the same form — two candidates, the call is dropped.
+        kept = tf._only_declared(
+            [{"name": "get/weather", "arguments": "{}"}],
+            _declared("get_weather", "get.weather"),
+        )
+        assert kept == []
+
+    def test_unknown_name_still_dropped(self):
+        kept = tf._only_declared(
+            [{"name": "no_such_tool", "arguments": "{}"}], _declared("get_weather")
+        )
+        assert kept == []
+
+    def test_no_declared_tools_filters_nothing(self):
+        calls = [{"name": "whatever.name", "arguments": "{}"}]
+        assert tf._only_declared(calls, None) == calls

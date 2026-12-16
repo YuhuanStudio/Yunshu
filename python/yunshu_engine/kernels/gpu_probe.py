@@ -109,6 +109,17 @@ class DeviceCaps:
         """A physical GPU without NAX (M1-M4, or an M5 on a macOS that lacks the NAX kernels)."""
         return self.generation is not None and not self.paravirtual and not self.nax
 
+    @property
+    def threadgroup_capped(self) -> bool:
+        """Whether this GPU caps threadgroups below the 1024 threads a kernel with its work
+        distribution baked in launches. g13/g14 (M1/M2) cap high-register pipelines at 896 —
+        omlx e03190e3 (#5089) saw their 1024-thread combine launches fail there and keep those
+        GPUs on the stock path; M3 (g15) and later give every pipeline 1024 (the
+        tf_flash_next/threads.py probe boundary). An unknown generation reads False — status quo
+        (the paravirtual device reports none, and the generic layer it serves runs no Qwen4
+        kernel)."""
+        return self.generation in (13, 14)
+
     def fingerprint(self) -> str:
         parts = [
             f"g{self.generation}{self.suffix}"

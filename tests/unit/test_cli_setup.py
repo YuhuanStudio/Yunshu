@@ -359,7 +359,7 @@ def test_service_plist(home, tmp_path):
     )
     assert plist["Label"] == paths.SERVICE_LABEL
     args = plist["ProgramArguments"]
-    assert args[:4] == [sys.executable, "-m", "yunshu_cli", "serve"]
+    assert args[:5] == [sys.executable, "-I", "-m", "yunshu_cli", "serve"]
     assert args[args.index("--model") + 1] == str(m.resolve())
     assert args[args.index("--port") + 1] == "18980"
     assert args[-2:] == ["--set", "MTP=1"]

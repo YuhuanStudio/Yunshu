@@ -77,7 +77,49 @@ def _finite_json(text: str) -> Any:
     return value
 
 
-def _from_text(text: str, types: list[str]) -> tuple[bool, Any]:
+def _merge_json_fragments(text: str, schema: dict | None) -> list | None:
+    """Merge whitespace-separated top-level JSON values into one array.
+
+    Some models emit an array-typed parameter as one JSON value per line —
+    ``["a"]\\n["b"]`` for ``{"type": "array", "items": {"type": "string"}}`` —
+    or wrap that fragment list in a JSON string (omlx 628a786b, #5345/#5336).
+    The text is balanced, so no repair sees anything to fix and the raw string
+    reaches the caller. Merge only when every fragment parses as finite JSON,
+    the decoder consumes the whole string (no trailing prose), and the fragments
+    are homogeneous; ``items`` decides whether list fragments concatenate (items
+    are scalars/objects) or wrap (items are arrays). Anything else returns None
+    and the caller keeps the text.
+    """
+    fragments: list[Any] = []
+    decoder = json.JSONDecoder()
+    pos, end = 0, len(text)
+    while True:
+        while pos < end and text[pos].isspace():
+            pos += 1
+        if pos >= end:
+            break
+        try:
+            obj, pos = decoder.raw_decode(text, pos)
+            json.dumps(obj, allow_nan=False)  # non-finite literals stay literal
+        except ValueError:
+            return None
+        fragments.append(obj)
+    if len(fragments) < 2:
+        return None
+    items = schema.get("items") if isinstance(schema, dict) else None
+    items_are_arrays = isinstance(items, dict) and "array" in _types(items)
+    if all(isinstance(f, list) for f in fragments):
+        return fragments if items_are_arrays else [x for f in fragments for x in f]
+    if all(not isinstance(f, (list, dict)) for f in fragments) or all(
+        isinstance(f, dict) for f in fragments
+    ):
+        return fragments
+    return None
+
+
+def _from_text(
+    text: str, types: list[str], schema: dict | None = None
+) -> tuple[bool, Any]:
     stripped = text.strip()
     # XML parsers sometimes retain a JSON-quoted scalar. Unwrap only when the
     # schema excludes strings, so identifiers/leading zeroes remain exact.
@@ -111,9 +153,15 @@ def _from_text(text: str, types: list[str]) -> tuple[bool, Any]:
             try:
                 value = _finite_json(stripped)
             except ValueError:
-                continue
+                value = None
             if isinstance(value, list if t == "array" else dict):
                 return True, value
+            if t == "array" and value is None:
+                # the model emitted the array as JSON-value-per-line fragments
+                # (omlx 628a786b): merge them back into the declared array
+                merged = _merge_json_fragments(stripped, schema)
+                if merged is not None:
+                    return True, merged
         elif t == "null" and stripped.lower() in ("null", "none"):
             return True, None
     return False, text
@@ -125,7 +173,7 @@ def _coerce(value: Any, schema: Any) -> Any:
     types = _types(schema)
     if isinstance(value, str) and types:
         if "string" not in types:
-            ok, converted = _from_text(value, types)
+            ok, converted = _from_text(value, types, schema)
             if ok:
                 value = converted
     if isinstance(value, dict):

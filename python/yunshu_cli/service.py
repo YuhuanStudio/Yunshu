@@ -101,7 +101,19 @@ def serve_args(
     set_: list[str],
 ) -> list[str]:
     # The console is its own job (see console_args), so the engine never starts one itself.
-    args = [sys.executable, "-m", "yunshu_cli", "serve", "--host", host, "--no-console"]
+    # -I keeps the working directory off sys.path: the job's WorkingDirectory is $HOME and
+    # "python -m" puts the cwd first on sys.path, where a stray module shadows the venv's
+    # (splash 344c0999's class).
+    args = [
+        sys.executable,
+        "-I",
+        "-m",
+        "yunshu_cli",
+        "serve",
+        "--host",
+        host,
+        "--no-console",
+    ]
     args += ["--port", str(port)]
     if model:
         p = Path(model).expanduser()
@@ -122,6 +134,7 @@ def console_args(
     engine_host = "127.0.0.1" if host in ("0.0.0.0", "") else host
     args = [
         sys.executable,
+        "-I",  # keep the job's working directory off sys.path (splash 344c0999)
         "-m",
         "yunshu_console",
         "--engine",
