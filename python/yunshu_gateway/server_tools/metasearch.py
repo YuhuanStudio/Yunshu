@@ -137,6 +137,9 @@ class Health:
     disabled_until: float = 0
     last_error: str = ""
     probing: bool = False
+    # calls on the local day ``day`` (YYYY-MM-DD): the paid-provider daily cap and the console's usage column
+    day: str = ""
+    today: int = 0
 
 
 _health: dict[str, Health] = {}
@@ -239,39 +242,93 @@ async def _first_then_grace(tasks, grace, required=frozenset()):
     return done_batches
 
 
+# metered providers (each call spends the user's credits or money): asked only when the free sources fall short
+PAID = frozenset({"brave", "tavily", "exa", "serper", "perplexity", "mojeek"})
+FREE_ENOUGH = 3  # rows from the free sources that make a paid call unnecessary
+
+
+def _today() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+def _restore_usage() -> None:
+    """Carry today's per-provider call counts across a restart (the daily cap must not reset with the process)."""
+    snap = read_health().get("providers") or {}
+    for ident, row in snap.items():
+        if isinstance(row, dict) and row.get("day") == _today():
+            state = _health.setdefault(ident, Health())
+            if state.day != _today():
+                state.day, state.today = _today(), int(row.get("today") or 0)
+
+
+def _identity(provider) -> str:
+    # Credential/config changes get a new circuit without disclosing the key.
+    return (
+        provider.name
+        + ":"
+        + hashlib.sha256(
+            str((getattr(provider, "base", ""), getattr(provider, "key", ""))).encode()
+        ).hexdigest()[:12]
+    )
+
+
+def paid_capped(provider) -> bool:
+    """True when a paid provider has used today's YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT (0 = no cap)."""
+    cap = int(settings.get("YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT") or 0)
+    if provider.name not in PAID or cap <= 0:
+        return False
+    state = _health.get(_identity(provider))
+    return state is not None and state.day == _today() and state.today >= cap
+
+
 class Metasearch(FallbackChain):
-    """Same provider interface as the older chain; all independent sources run together."""
+    """Same provider interface as the older chain. Free sources run together first; paid ones (PAID) are asked only when
+    the free sources return fewer than FREE_ENOUGH rows, and each paid one stops for the day at its daily cap (12-17: every
+    query went to every keyed provider and a measurement run used up the user's Tavily credits)."""
 
     def __init__(self, providers):
         super().__init__(providers)
         self.name = "metasearch"
+        _restore_usage()
 
     async def search(self, query, *, limit, client, **kwargs):
-        """One round; when every provider asked failed (a deadline, a cancel, an error) and none gave rows, one more round
-        with fresh deadlines, then ``unavailable``: an empty success would tell the model the web has nothing."""
-        for _ in (1, 2):
-            rows, asked, errors = await self._round(
-                query, limit=limit, client=client, **kwargs
-            )
-            if rows or not asked or len(errors) < asked:
-                return rows
+        """Free tier, then the paid tier if needed. Per tier: one round; when every provider asked failed (a deadline, a
+        cancel, an error) and none gave rows, one more round with fresh deadlines. With no rows at all, ``unavailable``: an
+        empty success would tell the model the web has nothing."""
+        free = [p for p in self.providers if p.name not in PAID]
+        paid = [p for p in self.providers if p.name in PAID and not paid_capped(p)]
+        rows: list = []
+        asked, errors = 0, []
+        named: list[str] = []
+        for tier in (free, paid):
+            if not tier or len(rows) >= FREE_ENOUGH:
+                continue
+            for _ in (1, 2):
+                got, n, errs = await self._round(
+                    query, limit=limit, client=client, providers=tier, **kwargs
+                )
+                asked, errors = asked + n, errors + errs
+                if got or not n or len(errs) < n:
+                    break
+            if got:
+                named.append(
+                    self.name
+                )  # set by _round: the one contributor, or "metasearch"
+            seen = {canonical_url(r.url) for r in rows}
+            rows += [r for r in got if canonical_url(r.url) not in seen]
+        self.name = named[0] if len(named) == 1 else "metasearch"
+        if rows or not asked or len(errors) < asked:
+            return rows
         raise SearchError(
             "unavailable",
             f"All {asked} providers asked failed or timed out ({', '.join(errors)}); try again",
         )
 
-    async def _round(self, query, *, limit, client, **kwargs):
+    async def _round(self, query, *, limit, client, providers=None, **kwargs):
+        providers = self.providers if providers is None else providers
+
         async def one(provider):
-            # Credential/config changes get a new circuit without disclosing the key.
-            identity = (
-                provider.name
-                + ":"
-                + hashlib.sha256(
-                    str(
-                        (getattr(provider, "base", ""), getattr(provider, "key", ""))
-                    ).encode()
-                ).hexdigest()[:12]
-            )
+            identity = _identity(provider)
             if not provider.accepts(query):
                 return provider.name, [], _SKIPPED
             state = _health.setdefault(identity, Health())
@@ -283,6 +340,9 @@ class Metasearch(FallbackChain):
                 state.probing = True
             start = time.perf_counter()
             state.requests += 1
+            if state.day != _today():
+                state.day, state.today = _today(), 0
+            state.today += 1
             error = None
             try:
                 timeout = float(settings.get("YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT"))
@@ -335,12 +395,12 @@ class Metasearch(FallbackChain):
 
         grace = (kwargs.get("options") or {}).get("serp_grace")
         if grace is None:
-            batches = await asyncio.gather(*(one(p) for p in self.providers))
+            batches = await asyncio.gather(*(one(p) for p in providers))
         else:
-            tasks = [asyncio.ensure_future(one(p)) for p in self.providers]
+            tasks = [asyncio.ensure_future(one(p)) for p in providers]
             required = {
                 t
-                for t, p in zip(tasks, self.providers, strict=True)
+                for t, p in zip(tasks, providers, strict=True)
                 if getattr(p, "live", False) and p.accepts(query)
             }
             batches = await _first_then_grace(tasks, grace, required)
@@ -361,7 +421,7 @@ class Metasearch(FallbackChain):
                 if url in seen:
                     continue
                 seen.add(url)
-                weight = next((p.weight for p in self.providers if p.name == name), 1.0)
+                weight = next((p.weight for p in providers if p.name == name), 1.0)
                 scores[url] = scores.get(url, 0) + weight / (61 + pos)
                 if url not in results or len(row.snippet) > len(results[url].snippet):
                     results[url] = row

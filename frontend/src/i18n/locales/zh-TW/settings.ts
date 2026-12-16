@@ -26,6 +26,7 @@ const settings = {
   "search.testOk": "{n} 筆結果，{ms} ms",
   "search.testFail": "失敗：{error}",
   "search.health": "{n} 次請求，成功率 {rate}，{ms} ms",
+  "search.today": "今天 {n} 次",
   "search.healthNone": "尚無請求",
   "search.healthError": "最近錯誤 {error}",
   "search.backoff": "暫停 {s} 秒",

@@ -355,6 +355,8 @@ const settingdesc = {
     "Largest video a request may reference by URL, in bytes.",
   YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT:
     "Per-provider deadline of the combined web search, in seconds; a slow provider cannot hold up the whole query.",
+  YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT:
+    "Calls per day each paid search provider (Tavily, Brave, Exa, Serper, Perplexity, Mojeek) may take; 0 = no cap. Auto search asks paid providers only when the free sources return fewer than 3 results.",
   YUNSHU_WEB_SEARCH_HEALTH_FILE:
     "Small snapshot of provider health (no queries, results or credentials) read by `yunshu config`.",
   YUNSHU_WEB_SEARCH_DISABLED:

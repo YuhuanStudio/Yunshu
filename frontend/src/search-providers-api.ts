@@ -8,6 +8,8 @@ import type { Connection } from "./api.ts";
 
 export interface ProviderHealth {
   requests: number | null;
+  /** Calls today (local day); a paid provider stops at YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT. */
+  today: number | null;
   successRate: number | null;
   latencyMs: number | null;
   lastError: string | null;
@@ -64,6 +66,8 @@ export function parseProviders(payload: unknown): SearchProviderRow[] | null {
       health: h
         ? {
             requests: num(h.requests),
+            today:
+              h.day === new Date().toLocaleDateString("sv") ? num(h.today) : 0,
             successRate: num(h.success_rate),
             latencyMs: num(h.latency_ms),
             lastError: str(h.last_error),

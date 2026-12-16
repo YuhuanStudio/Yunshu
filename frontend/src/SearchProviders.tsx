@@ -35,6 +35,8 @@ function healthLine(row: SearchProviderRow): string {
       ms: Math.round(h.latencyMs ?? 0),
     }),
   ];
+  if (h.today != null)
+    parts.push(t("settings.search.today", { n: number(h.today) }));
   if (h.lastError)
     parts.push(t("settings.search.healthError", { error: h.lastError }));
   if (h.backoffSeconds && h.backoffSeconds > 0)

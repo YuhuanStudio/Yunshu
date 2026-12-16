@@ -29,6 +29,7 @@ const settings: Shape<typeof zh> = {
   "search.testOk": "{n} 条结果，{ms} ms",
   "search.testFail": "失败：{error}",
   "search.health": "{n} 次请求，成功率 {rate}，{ms} ms",
+  "search.today": "今天 {n} 次",
   "search.healthNone": "暂无请求",
   "search.healthError": "最近错误 {error}",
   "search.backoff": "暂停 {s} 秒",

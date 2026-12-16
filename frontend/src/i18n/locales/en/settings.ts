@@ -29,6 +29,7 @@ const settings: Shape<typeof zh> = {
   "search.testOk": "{n} results in {ms} ms",
   "search.testFail": "Failed: {error}",
   "search.health": "{rate} success of {n} requests, {ms} ms",
+  "search.today": "Today: {n} calls",
   "search.healthNone": "No requests yet",
   "search.healthError": "last error {error}",
   "search.backoff": "paused for {s} s",

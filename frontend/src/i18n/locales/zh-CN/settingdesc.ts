@@ -339,6 +339,8 @@ const settingdesc = {
   YUNSHU_MEDIA_MAX_VIDEO_BYTES: "请求通过网址引用的视频大小上限（字节）。",
   YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT:
     "聚合搜索每个来源的期限（秒）；慢的来源不会拖住整个查询。",
+  YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT:
+    "每个付费搜索服务（Tavily、Brave、Exa、Serper、Perplexity、Mojeek）每天最多调用几次；0 = 不设上限。自动搜索只在免费来源少于 3 条结果时才使用付费服务。",
   YUNSHU_WEB_SEARCH_HEALTH_FILE:
     "搜索来源健康状态的小型快照文件（不含查询、搜索结果或凭证），供 `yunshu config` 读取。",
   YUNSHU_WEB_SEARCH_DISABLED:
