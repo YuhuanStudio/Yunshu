@@ -118,24 +118,31 @@ class SliceHost:
             self._drained()
 
     def _hold_wired_limit(self) -> None:
-        """Large models (> half the working set) generate under the raised wired limit, held until
-        the idle trim (parity row 74: the wired-limit scope the removed single-request generator used per call)."""
-        wanted = getattr(self, "_wired_wanted", None)
-        if wanted is None:
+        """Every model generates under the raised wired limit, held until the idle trim (parity row 74:
+        the wired-limit scope the removed single-request generator used per call).
+
+        SPEC-49 outcome 3, measured 2026-12-16 (S49 AB, Qwen4-35B-A3B-oQ4e-mtp): a follow-up after
+        ~1 s+ idle costs 0.40 s TTFT without the hold and 0.066 s with it — the hold pays for itself
+        below half the working set too, so it is no longer gated on the model's size. The idle beat
+        does not raise it either (its raise collided with admission: 19 of 20 arrivals at 1.05 s
+        waited ~0.45 s). The first request after a trim pays the raise inside its own slice — the
+        contract this row has carried for large models since November."""
+        if getattr(self, "_wired_sized", None) is None:
             from .idle_memory import wired_wanted
 
-            wanted = self._wired_wanted = wired_wanted(self.model)
-        if wanted:
-            from .idle_memory import hold_wired_for_generation
+            # the sizing log stays; the verdict is informational now (the hold is universal)
+            wired_wanted(self.model)
+            self._wired_sized = True
+        from .idle_memory import hold_wired_for_generation
 
-            try:
-                hold_wired_for_generation()
-                engagement.count("wired_limit_generation")
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "wired limit hold failed (%s)", type(exc).__name__, exc_info=True
-                )
-                fallbacks.record("wired_hold_failed", repr(exc))
+        try:
+            hold_wired_for_generation("generation (weights resident between turns)")
+            engagement.count("wired_limit_generation")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "wired limit hold failed (%s)", type(exc).__name__, exc_info=True
+            )
+            fallbacks.record("wired_hold_failed", repr(exc))
 
     def _drained(self) -> None:
         if self._executor is not None:

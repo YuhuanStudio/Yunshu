@@ -287,7 +287,7 @@ refequiv_timeout_min = 150  # every rep is a streamed prefill from the SSD (read
 mem_gb_refequiv = 57  # refequiv reservation: measured A/A peaks 53.0 / 53.6 / 54 GB (jobs 1124-073801, 092854, 182941; serial, resident share 0.3, interposer without buffer retention), ceil(peak + 3)
 apc_warm_na = "expert streaming leaves about 5 GiB of cache budget (apc_capacity_unmeasured): the prefix cache cannot hold a warm prompt (cached_tokens=0), so the warm TTFT, prefix, conc and decode-at-context cells cannot be measured"
 streamed_giant = true  # a 100+ GB expert-streamed checkpoint: one sample takes 15-45 s, so the speed stage uses the streamed profile (pairedspeed.streamed_plan)
-traits = ["chat", "vision", "parallel_tools", "expert_stream", "wired_hold", "routed_moe", "kv_int8", "constrained"]  # wired_hold: engaged_wired_limit_generation; expert_stream: the engaged_flash_next_wired_and_stream cell proves expert_stream@generic here
+traits = ["chat", "vision", "parallel_tools", "expert_stream", "routed_moe", "kv_int8", "constrained"]  # expert_stream: the engaged_flash_next_wired_and_stream cell proves expert_stream@generic here; the wired_hold trait is gone since SPEC-49 (every chat model holds the limit — the cell requires "chat")
 nightly = true
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "generic layer via the glm5_next arch alias"

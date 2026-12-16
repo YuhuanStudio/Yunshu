@@ -365,12 +365,12 @@ covers = ["feature:wired_limit_generation@generic"]
 level = "L1"
 kind = "engagement_case"
 target = ["server"]
-requires = ["wired_hold"]
+requires = ["chat"]  # SPEC-49 (measured 2026-12-16): every model holds the raised wired limit while generating — the counter fires for any chat model now
 tiers = ["release", "bringup"]
 env = {YUNSHU_ESTREAM_RESIDENT = "0.5"}
 est_s = 300
-counters = ["wired_limit_generation"]
-# a model above half the working set generates under the raised wired limit (batch_runner._hold_wired_limit)
+counters = ["wired_limit_generation"]  # raised once per idle cycle by the generation side (slice_host._hold_wired_limit); the idle beat never raises it (SPEC-49)
+# every model generates under the raised wired limit, held across the idle window (slice_host._hold_wired_limit)
 request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]
 
 # MODV2 F24 (2026-11-25): the serving-core engaged cells that carried no real-run evidence. `dflash` hosts the packed layer (Qwen3.8-27B),

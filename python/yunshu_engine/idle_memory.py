@@ -9,20 +9,27 @@ Two things stay behind after a request ends:
 - MLX's freed-buffer pool (bounded, kept on purpose so the next request's cache restore
   and prefill reuse buffers) is released after ``IDLE_TRIM_S`` without a request.
 
-Until that trim the weights also stay wired (``hold_wired_for_generation`` raises the wired
-limit; the stock mlx-lm BatchGenerator did this while it lived), and after ~2 s without a command buffer Metal
-stops keeping the weights resident, so the next request's generator re-pins all of them
-(~200 ms for the 27B, measured 2026-10-22: idle follow-up TTFT 0.23 s within 2 s, 0.44-0.66 s
-from 4 s on). Each heartbeat (every ``HEARTBEAT_S``) holds the limit and runs a tiny kernel
-that touches no model array, so outputs are unchanged (~1 ms per second of idle); the trim
-gives the limit back.
+Until that trim the weights also stay wired: generation raises the wired limit for every model
+(``hold_wired_for_generation``, parity row 74 — the stock mlx-lm BatchGenerator did this while it
+lived) and the trim gives it back. The hold is not gated on the model's size: measured 2026-12-16
+(S49 AB, Qwen4-35B-A3B-oQ4e-mtp), a follow-up after ~1 s+ idle costs 0.40 s TTFT without it and
+0.066 s with it. After ~2 s without a command buffer Metal stops keeping the weights resident, so
+the next request's generator re-pins all of them (~200 ms for the 27B, measured 2026-10-22: idle
+follow-up TTFT 0.23 s within 2 s, 0.44-0.66 s from 4 s on); each heartbeat (every
+``HEARTBEAT_S``) runs a tiny kernel that touches no model array to keep Metal keeping them, so
+outputs are unchanged (~1 ms per second of idle). The beat never raises the limit itself:
+``set_wired_limit`` on the MLX thread made every request arriving inside that call wait before
+admission (100-260 ms measured on the first beat after a trim, 2026-12-16; 19 of 20 arrivals at
+1.05 s waited ~0.45 s in the S49 AB).
 
 Engines register their own idle service (``register_releaser``, through the ledger): the LLM runner its replay blocks /
 restore spares / ANE program, the image engine its lazily built ControlNet; each runs inside the trim, before the pool is
 cleared, with its own counters (``counters()``, served in ``/v1/yunshu/memory`` as ``idle``).
 
 The timer thread only submits work; every MLX call runs on the serialized MLX executor,
-and each stage re-checks that the runner is still idle.
+and each stage re-checks that the runner is still idle. The beat's kernel runs outside the
+state lock, so nothing waits on a contended GPU eval (2.3-2.6 s measured in production on
+2026-12-16 while a heartbeat held the lock around it).
 """
 
 from __future__ import annotations
@@ -87,10 +94,13 @@ class IdleMemory:
         )
         self._beat = beat or _beat
         self._release = release or _release_wired
-        # generation raises the limit too (hold_wired_for_generation): the idle trim returns it even when no beat ran
+        # generation raises the limit for every model (hold_wired_for_generation, parity row 74 +
+        # SPEC-49 outcome 3); the beat never does: the idle trim returns the limit at the window end
+        # even when no beat ran
         self._held = held or wired_held
+        # set when a beat ran: the trim still runs the release pass at the window end (a no-op unless held)
         self._holding = False
-        # a beat queued before the trim must not re-wire after the release
+        # a beat queued before the trim must not run after the release
         self._beats_open = False
         self._beat_timer: threading.Timer | None = None
         self._closed = False
@@ -212,13 +222,20 @@ class IdleMemory:
         with self._lock:
             if not self._beats_open:
                 return
-            try:
-                self._holding = True
-                self._beat()
-                self.beats += 1
-            except Exception:  # noqa: BLE001
-                logger.debug("idle heartbeat failed", exc_info=True)
+            self._holding = True
+        try:
+            # the kernel runs OUTSIDE the lock: a contended GPU made the eval take 2.3-2.6 s
+            # (production stall_reporter, 2026-12-16) and holding the lock across it made
+            # ``_fire`` and the drain/busy path wait on the GPU
+            self._beat()
+        except Exception:  # noqa: BLE001
+            logger.debug("idle heartbeat failed", exc_info=True)
+            return
+        with self._lock:
+            # re-check: a request that arrived during the beat closed the window
+            if not self._beats_open:
                 return
+            self.beats += 1
         self._arm_beat(left - 1)
 
     def _arm(self, stage: int) -> None:
@@ -285,7 +302,8 @@ def recommended_wired_limit() -> int:
 
 
 def wants_wired_limit(model_bytes: int, limit: int) -> bool:
-    """A model above half the working set needs the raised wired limit during generation."""
+    """Whether a model is above half the working set. Since SPEC-49 (measured 2026-12-16: the hold
+    pays for itself below that line too) this sizes the hold rather than gating it."""
     return model_bytes > limit * 0.5
 
 
@@ -310,7 +328,9 @@ def model_parameter_bytes(model) -> int:
 
 
 def wired_wanted(model) -> bool:
-    """Whether generating with ``model`` needs the raised wired limit (model > half the working set)."""
+    """Whether generating with ``model`` is above half the working set — informational sizing since
+    SPEC-49 (the hold is universal: measured 2026-12-16, follow-up re-pins cost +0.33 s without it
+    even for a model well below the line)."""
     try:
         size, limit = model_parameter_bytes(model), recommended_wired_limit()
         wanted = wants_wired_limit(size, limit)
@@ -331,25 +351,33 @@ def wired_held() -> bool:
     return _WIRED_BEFORE is not None
 
 
-def hold_wired_for_generation() -> None:
-    """Raise the wired limit to the recommended working set if it is not held yet. This is the hold
-    the idle heartbeat keeps and the idle trim gives back, so it spans active generation (the removed stock
-    BatchGenerator did this) and the idle window after it."""
+def hold_wired_for_generation(
+    reason: str = "generation (wired hold)",
+) -> None:
+    """Raise the wired limit to the recommended working set if it is not held yet, logging the caller's
+    ``reason`` so the log states why the limit went up. The generation side holds it for every model
+    (parity row 74 — the removed stock BatchGenerator did this per call; SPEC-49 outcome 3 measured
+    the hold paying for itself below half the working set) and the idle trim gives it back, so the hold
+    spans the idle window after generation. The idle beat does not raise it (SPEC-49): a
+    ``set_wired_limit`` on the MLX thread blocks every request arriving inside that call."""
     import mlx.core as mx
 
     global _WIRED_BEFORE
     if _WIRED_BEFORE is None:
         _WIRED_BEFORE = mx.set_wired_limit(recommended_wired_limit())
-        logger.info(
-            "wired limit raised for generation (model above half the working set)"
-        )
+        logger.info("wired limit raised for %s", reason)
 
 
 def _beat() -> None:
+    """One idle heartbeat: a tiny kernel that touches no model array, so Metal keeps the weights resident
+    and outputs are unchanged (~1 ms). It never raises the wired limit (SPEC-49): the first beat after a
+    trim ran ``set_wired_limit`` on the MLX thread and every request arriving inside that 100-260 ms call
+    waited before admission (measured 2026-12-16). The raised limit comes from the generation side
+    for every model (parity row 74; SPEC-49 outcome 3 measured the hold worth 0.33 s of follow-up
+    latency) until the trim gives it back."""
     import mlx.core as mx
 
-    global _BEAT_OPERAND, _WIRED_BEFORE
-    hold_wired_for_generation()
+    global _BEAT_OPERAND
     if _BEAT_OPERAND is None:
         _BEAT_OPERAND = mx.ones((256, 256))
     mx.eval(_BEAT_OPERAND @ _BEAT_OPERAND)

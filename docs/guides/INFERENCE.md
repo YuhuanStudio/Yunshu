@@ -171,10 +171,14 @@ grid and a hit equals a cold run at those cuts. Cold outputs may differ from
 0.1.5 within the accuracy gate (n=240: 132 vs 131 correct). Related settings:
 `YUNSHU_PREFILL_MATMUL`, `YUNSHU_PREFILL_GDN`, `YUNSHU_PREFILL_ATTENTION`.
 
-Idle keep-warm: after a request the engine holds the wired-memory limit with a 1 Hz heartbeat
-(a tiny matmul touching no model array) for up to 30 s, until the idle trim gives it back. Without
-it Metal stops keeping the 27B weights resident after about 2 s and the next request re-pins them
-(~200 ms). SSD restore reads checkpoints with MLX's native safetensors reader.
+Idle keep-warm: after a request a 1 Hz heartbeat (a tiny matmul touching no model array) keeps
+Metal keeping the weights resident for up to 30 s. Without it Metal stops keeping the weights
+resident after about 2 s and the next request re-pins them (measured 2026-12-16: a follow-up after
+1 s+ idle costs 0.40 s TTFT without the raised wired-memory limit, 0.066 s with it). The raised
+limit is held by generation — every model generates under it and the idle trim gives it back; the
+heartbeat never raises it, because a request arriving inside the raise would wait for admission
+(100-260 ms measured, 2026-12-16). SSD restore reads checkpoints with MLX's native safetensors
+reader.
 
 Deployment sizing: the defaults keep the APC RAM tier and the prefill freed-buffer cache at most 1 GiB each (memory
 first; larger checkpoints go to the SSD tier), so no tuning is needed on a 128 GB host. The 27B soak figures here were measured

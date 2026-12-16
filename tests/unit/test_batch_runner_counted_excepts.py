@@ -56,7 +56,7 @@ def test_memory_gate_failure_counts_and_admits():
 
 def test_wired_hold_failure_counts(monkeypatch):
     runner = object.__new__(BatchRunner)
-    runner._wired_wanted = True
+    runner._wired_sized = True  # skip the one-time sizing log (no model on a bare object)
 
     def boom():
         raise OSError("sysctl refused")

@@ -27,7 +27,8 @@ FEATURES = (
 )
 # Gated by hardware or model size, not by a bug: the probe records the gate and does not count the cell as failed.
 GATED = {
-    "wired_limit_generation": "wired_wanted",  # only a model above half the working set raises the limit
+    # wired_limit_generation is not gated since SPEC-49 (measured 2026-12-16): every model holds the
+    # raised wired limit while generating, so the counter fires for any chat model
     "sdpa_chunk_pre_nax": "pre_nax_device",  # M1-M4 only
 }
 
@@ -52,7 +53,7 @@ def verdicts(
 
 
 async def run(model_path: str, expect: list[str], idle_s: float) -> dict[str, Any]:
-    from yunshu_engine import engagement, idle_memory
+    from yunshu_engine import engagement
     from yunshu_engine.context_budget import EmptyPromptError
     from yunshu_engine.kernels import sdpa_chunk
     from yunshu_engine.omni_engine import OmniEngine
@@ -73,7 +74,6 @@ async def run(model_path: str, expect: list[str], idle_s: float) -> dict[str, An
     await asyncio.sleep(idle_s)  # IDLE_TRIM_S + COLLECT_AFTER_S
     counters = {k: v["count"] for k, v in engagement.snapshot().items()}
     gates = {
-        "wired_wanted": bool(idle_memory.wired_wanted(eng.model)),
         "pre_nax_device": bool(sdpa_chunk.pre_nax_device()),
     }
     result = {

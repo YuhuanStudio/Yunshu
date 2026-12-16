@@ -1162,7 +1162,7 @@
     },
     "wired_limit_generation": {
       "module": "python/yunshu_engine/idle_memory.py",
-      "what": "Raised wired limit while a model above half the working set generates (no weight swapping)",
+      "what": "Raised wired limit while any model generates, held across the idle window (no weight swapping; SPEC-49 measured 2026-12-16: a follow-up after ~1 s+ idle costs +0.33 s without the hold even below half the working set, so the hold is universal and the idle beat never raises it)",
       "cells": {
         "batch": {
           "s": "engaged",
