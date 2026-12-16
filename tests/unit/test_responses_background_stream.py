@@ -40,11 +40,23 @@ def make(monkeypatch):
                 return res
             request.state._forced_response_id = None
             body = res.body_iterator
+            # This wrapper serves two callers: the dispatch-scripted branch (the response the
+            # client polls — a background re-entry carries store=True) and engine_round (the
+            # server-tools loop's internal rounds — _inner_request sets store=False, and the
+            # loop stores its own terminal payload). Storing an internal round overwrote the
+            # polled response with intermediate state: the first round's response.completed
+            # carries the un-swallowed function_call item, and the test's _wait_status poller
+            # read it ("['function_call'] != ['file_search_call', 'message']" — reproduced
+            # locally ~5% per file run and three times in full-suite runs; a file_search
+            # execution yields to a thread, which widened the window).
+            store = bool(getattr(req, "store", False))
 
             async def storing():
                 async for chunk in body:
                     chunk = chunk.replace(b"resp-inner", rid.encode())
                     yield chunk
+                    if not store:
+                        continue
                     for name, data in parse_sse(chunk.decode()):
                         if name == "response.completed":
                             queued = stored_responses.get_stored_response(rid) or {}

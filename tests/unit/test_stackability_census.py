@@ -26,7 +26,24 @@ def attention_kinds() -> list[str]:
 def test_attention_kind_stacks_rows_or_states_why_not(kind):
     cls = registry.get("attention", kind)
     if cls is None:
-        pytest.skip(f"{kind}: block module not present")
+        # registry.get swallows a ModuleNotFoundError naming the module itself, so None means
+        # either the tree really lacks the module or its lazy first import failed transiently
+        # (one run of the 12-16 tip gate hit the latter under eight-worker pressure; the skip
+        # is legitimate, but it counts against the skip budget and must stay diagnosable).
+        import importlib.util
+
+        module = registry.MODULES.get(("attention", kind))
+        present = False
+        if module is not None:
+            try:
+                present = importlib.util.find_spec(module) is not None
+            except (ImportError, ValueError):
+                present = False
+        pytest.skip(
+            f"{kind}: block module not present"
+            if not present
+            else f"{kind}: {module} is in the tree but did not register (transient import failure?)"
+        )
     if kind in NO_NATIVE_ROWS:
         pytest.xfail(NO_NATIVE_ROWS[kind]) if not hasattr(
             cls, "native_rows"

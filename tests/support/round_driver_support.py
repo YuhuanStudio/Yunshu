@@ -116,6 +116,37 @@ class _Budget:
         return f
 
 
+def _pin_window_depths():
+    """Pin drafted window depths for a wrong=True oracle run; returns a restore callable.
+
+    The wrong oracle corrupts position ``j = (generated + handle) % len(got)``: at depth 1 that
+    is always 0, so every draft is rejected, the per-row acceptance EMAs (rate 0.15) fall under
+    ``probe_min_rate`` (0.6) and the probe/re-probe gates close, while the bootstrap seed round
+    has already measured the only key — an absorbing depth-1-reject basin. The allocator's grant
+    sits on a knife edge priced from measured wall time (a window pays while its ms stays under
+    roughly 4.3x the chain's ms per depth), so sustained -n 8 load flips it: 12-17 gate run 5,
+    gw6 — inflated step times priced every window out, ``accepted`` stayed 0 while ``got == ref``
+    held (the state continuation these tests are about was never broken). The allocator has its
+    own tests (``test_allocate_*``, ``test_chain_probabilities``); an invariance test must not
+    depend on its coin flip. Depths 2/3/4 by row position keep windows of different lengths with
+    the corrupt position varying by row and step — partial acceptance at any load."""
+    from yunshu_engine.round_driver import driver as drv
+
+    def pinned(
+        fixed_rows, probs, cost_ms, max_rows, chain_ms=0.0, prev=None, hysteresis=0.05
+    ):
+        return [min(2 + (s % 3), len(p)) if p else 0 for s, p in enumerate(probs)]
+
+    saved = drv.allocate, drv.RoundDriver._probe_depth
+    drv.allocate = pinned
+    drv.RoundDriver._probe_depth = lambda *a, **k: None
+
+    def restore():
+        drv.allocate, drv.RoundDriver._probe_depth = saved
+
+    return restore
+
+
 def _run(
     lm, drafter, prompts, *, stagger=False, oracle=None, budget=False, wrong=False
 ):
@@ -147,11 +178,16 @@ def _run(
         for i in todo:
             add(i)
         todo = []
-    steps = 0
-    while d.busy() or todo:
-        if todo and steps % 2 == 0:
-            add(todo.pop(0))
-        for e in d.step():
-            out[e.handle].append(e.token)
-        steps += 1
+    restore = _pin_window_depths() if wrong else None
+    try:
+        steps = 0
+        while d.busy() or todo:
+            if todo and steps % 2 == 0:
+                add(todo.pop(0))
+            for e in d.step():
+                out[e.handle].append(e.token)
+            steps += 1
+    finally:
+        if restore is not None:
+            restore()
     return [out[i] for i in range(len(prompts))], d

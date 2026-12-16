@@ -46,7 +46,15 @@ def _mgr(tmp_path=None, **kw):
         num_blocks=8,
         block_size=16,
         disk=disk,
-        overrides={"memory_max_gb": 1},
+        # memory_reserve_gb 0: admission compares the whole machine's headroom (min of the
+        # Metal working-set free and system free RAM) against a reserve of at least 1 GiB,
+        # and a full-suite M3 run with eight workers can dip below it — the tiny test
+        # checkpoint is then refused silently (store_exact_cache returns False, disk is
+        # None) and the clear route reports freed_bytes 0 (test_clear_route_..., the one
+        # failure of the 12-14 inventory run). These tests are about accounting and clear
+        # semantics, not admission policy: the store must depend on the manager's own
+        # 1 GiB budget alone, like every other machine-state dependency here.
+        overrides={"memory_max_gb": 1, "memory_reserve_gb": 0},
         head_marker=(IM_START, USER),
         **kw,
     )
@@ -58,7 +66,13 @@ def _ids(i):
 
 def _store(m, ids):
     m.begin_request()
-    m.store_exact_cache(ids, _cache(96))
+    ok = m.store_exact_cache(ids, _cache(96))
+    # A refused store is silent otherwise: the entry never lands and the test fails far away
+    # on an entries/freed_bytes assert (0 > 0). Say why here instead.
+    assert ok, (
+        "store_exact_cache refused the checkpoint (memory_skips="
+        f"{m.stats.memory_skips}, last_reject={m.stats.last_reject})"
+    )
 
 
 def test_overview_counts_hits_per_entry_and_never_exposes_tokens():

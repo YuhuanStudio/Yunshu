@@ -16,6 +16,10 @@ from tests.support.cpu_serve import serve  # noqa: E402
 
 pytestmark = [
     pytest.mark.slow,
+    # one worker runs every model-loading test (xdist_group): eight workers on the 36 GB M3
+    # helper exhaust the Metal working set when these pile up (zeroadapt suite failures
+    # 12-13/12-14); needs --dist loadgroup (in addopts)
+    pytest.mark.xdist_group("metal-serve"),
     pytest.mark.skipif(
         qwen_vocab_gguf() is None,
         reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",

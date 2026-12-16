@@ -3,10 +3,30 @@
 from __future__ import annotations
 
 import importlib.util
+import socket
 
 import pytest
 
 from tests.support.harness_path import harness_path
+
+
+def _reserved_ports(k: int) -> list[int]:
+    """k distinct kernel-assigned free ports: bind 0, read back, release.
+
+    The tests never hold a fixed port — the fixed 28990-28995 pool collided with whatever
+    else held 28990 on the shared M3 helper (test_free_ports_raises_after_the_bounded_wait,
+    12-17 gate run 1: OSError [Errno 48] on the test's own hold bind, while the test passed
+    in the other four runs), and a fixed port is a "probably free" port by definition.
+    free_ports iterates PORT_RANGE and only indexes [0]/[-1] for its message, so a list of
+    reserved ports stands in for the range."""
+    out = []
+    while len(out) < k:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            p = s.getsockname()[1]
+        if p not in out:
+            out.append(p)
+    return out
 
 
 @pytest.fixture
@@ -57,8 +77,6 @@ def test_failed_start_cleans_up_owned_process(servers, monkeypatch, tmp_path, fa
 
 
 def _hold(servers, ports):
-    import socket
-
     socks = []
     for p in ports:
         s = socket.socket()
@@ -69,8 +87,9 @@ def _hold(servers, ports):
 
 
 def test_free_ports_waits_for_a_port_then_succeeds(servers, monkeypatch):
-    monkeypatch.setattr(servers, "PORT_RANGE", range(28990, 28992))
-    socks = _hold(servers, [28990, 28991])
+    reserved = _reserved_ports(2)
+    monkeypatch.setattr(servers, "PORT_RANGE", reserved)
+    socks = _hold(servers, reserved)
     ticks = []
 
     def sleep(_):
@@ -80,10 +99,7 @@ def test_free_ports_waits_for_a_port_then_succeeds(servers, monkeypatch):
                 s.close()
 
     try:
-        assert servers.free_ports(2, wait_s=60, interval_s=0.01, sleep=sleep) == [
-            28990,
-            28991,
-        ]
+        assert servers.free_ports(2, wait_s=60, interval_s=0.01, sleep=sleep) == reserved
     finally:
         for s in socks:
             s.close()
@@ -91,8 +107,9 @@ def test_free_ports_waits_for_a_port_then_succeeds(servers, monkeypatch):
 
 
 def test_free_ports_raises_after_the_bounded_wait(servers, monkeypatch):
-    monkeypatch.setattr(servers, "PORT_RANGE", range(28990, 28991))
-    socks = _hold(servers, [28990])
+    reserved = _reserved_ports(1)
+    monkeypatch.setattr(servers, "PORT_RANGE", reserved)
+    socks = _hold(servers, reserved)
     now = [0.0]
     try:
         with pytest.raises(RuntimeError, match="no free port"):
@@ -110,7 +127,8 @@ def test_free_ports_raises_after_the_bounded_wait(servers, monkeypatch):
 
 
 def test_start_server_retries_on_a_bind_race(servers, monkeypatch, tmp_path):
-    monkeypatch.setattr(servers, "PORT_RANGE", range(28990, 28996))
+    reserved = _reserved_ports(6)
+    monkeypatch.setattr(servers, "PORT_RANGE", reserved)
     made = []
 
     class Fake:
@@ -128,13 +146,14 @@ def test_start_server_retries_on_a_bind_race(servers, monkeypatch, tmp_path):
         def log_tail(self):
             return self.log.read_text()
 
-    server, ports = servers.start_server(2, Fake, wait_s=0)
-    assert made == [28990, 28991, 28992]
-    assert server.port == 28992 and len(ports) == 2
+    server, picked = servers.start_server(2, Fake, wait_s=0)
+    assert made == reserved[:3]
+    assert server.port == reserved[2] and len(picked) == 2
 
 
 def test_start_server_does_not_retry_other_failures(servers, monkeypatch, tmp_path):
-    monkeypatch.setattr(servers, "PORT_RANGE", range(28990, 28996))
+    reserved = _reserved_ports(2)
+    monkeypatch.setattr(servers, "PORT_RANGE", reserved)
     made = []
 
     class Fake:

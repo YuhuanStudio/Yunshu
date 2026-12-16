@@ -209,7 +209,9 @@ dev = [
     "pytest>=9.0.3",
     "pytest-asyncio>=1.3.0",
     "pytest-timeout>=2.3.0",
-    "pytest-xdist>=3.8",
+    # 3.9.0: loadgroup is broken on pytest 9 in 3.8.0 (it rewrites item._nodeid, which
+    # pytest 9 replaced with a computed str(self._id); 3.9.0 sends group_names separately)
+    "pytest-xdist>=3.9",
     "ruff>=0.11.0",
 ]
 
@@ -318,6 +320,11 @@ xfail_strict = true
 addopts = [
     "-ra",
     "--tb=short",
+    # xdist scheduling: a test marked xdist_group runs on one worker (loadgroup), so the
+    # model-serving tests that exhaust a 36 GB helper's Metal working set in parallel are
+    # serialised; unmarked tests distribute exactly as under load. Inert without -n.
+    "--dist",
+    "loadgroup",
     # default per-test cap: unit tests run in well under a second, so 300 s only fires on a hang. signal, not
     # thread: the thread method's faulthandler watchdog segfaults MLX prefill tests (test_text_on_driver.py).
     # A hang inside native MLX code is caught by the m3run stall guard instead.
@@ -327,6 +334,7 @@ addopts = [
     "--ignore=tests/integration",
 ]
 markers = [
+    "xdist_group: pytest-xdist loadgroup grouping — all tests of one group name run on one worker (needs --dist loadgroup, in addopts)",
     "cpu: tests/unit tier: no MLX anywhere (runs on any host); the tier markers come from tests/support/tiers.py",
     "mlx: tests/unit tier: imports MLX, directly or through a module that does at import time",
     "e2e: tests/unit tier: drives a whole app / server (ASGI client, fullcmp chains)",

@@ -76,7 +76,20 @@ def _start(drain: str, delay="0.2", n="15", cold="0"):
                 httpx.get(f"http://127.0.0.1:{port}/health/live", timeout=1).status_code
                 < 500
             ):
+                warm_t = time.time()
                 _warm(port)
+                warm_s = time.time() - warm_t
+                # The cold-stall middleware sleeps COLD_S unconditionally on the first chat
+                # request and clears its one-shot flag before the sleep, so readiness that
+                # absorbs the stall cannot return faster than COLD_S. A warm shorter than the
+                # stall means the stall is still owed to the caller's request. Condition, not
+                # wall: the sleep is wall time, load only ever lengthens it.
+                if float(cold) > 0 and warm_s < float(cold):
+                    p.kill()
+                    raise AssertionError(
+                        f"readiness did not absorb the {cold}s cold stall "
+                        f"(warm took {warm_s:.2f}s)"
+                    )
                 return p
         except httpx.HTTPError:
             time.sleep(0.2)
@@ -170,13 +183,18 @@ def test_drain_zero_aborts_the_stream_fast():
 def test_a_slow_first_request_is_absorbed_before_the_test_streams():
     """Under a loaded full run the child's first chat request took longer than the 10 s the test waited for first
     tokens (lazy imports on a busy CPU): readiness now includes one real chat request, so the streamed request that
-    follows is already on the warm path (8 s stall injected here; the stream must start without it)."""
+    follows is already on the warm path (8 s stall injected here).
+
+    Absorption is proven where it happens: _start checks the warm request took at least the stall (the middleware's
+    unconditional sleep is wall time inside readiness — a condition, not a wall). The old hard 7 s bound on the
+    stream phase measured the child's starved wall time under -n 8 load instead (12-17 gate run 1, gw2: 8.26 s on a
+    stall-free phase — _start had already absorbed the 8 s, the phase itself stretched ~6x on the contended M3):
+    a timing flake in the test, not in the server. The stream phase is asserted functionally (first token, clean
+    abort), which no load can break."""
     p = _start("0", cold="8")
     try:
-        t0 = time.time()
         got, _ = _stream_then_sigterm(p)
-        assert "w0" in got["text"]
-        assert time.time() - t0 < 7, "the cold stall was not absorbed by readiness"
+        assert "w0" in got["text"], got["err"]
         p.wait(15)
     finally:
         if p.poll() is None:

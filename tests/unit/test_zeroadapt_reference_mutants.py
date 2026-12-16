@@ -18,6 +18,11 @@ pytest.importorskip("mlx_vlm")
 
 from tests.support import zeroadapt_reference as ref  # noqa: E402
 
+# one worker runs every model-loading test (xdist_group): eight workers on the 36 GB M3
+# helper exhaust the Metal working set when these pile up ("only 0.00 GiB of the Metal
+# working set is free", the suite failures of 12-13/12-14); needs --dist loadgroup (addopts)
+pytestmark = pytest.mark.xdist_group("metal-serve")
+
 TOPS = [[-1.0, -2.0, -3.0, -4.0, -5.0], [-1.5, -2.5, -3.5, -4.5, -5.5]]
 
 # Arrays kept alive by an earlier case in this process; a leftover here is what the admission gate then counts.

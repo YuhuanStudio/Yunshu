@@ -3,8 +3,27 @@
 import threading
 import time
 
+import pytest
+
 from tests.support.timing import wall_clock
+from yunshu_engine import idle_memory
 from yunshu_engine.idle_memory import IdleMemory
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_wired_hold():
+    # The wired hold is process-global (hold_wired_for_generation, SPEC-49: generation raises
+    # the limit for every model until an idle trim gives it back), and an engine-load test
+    # earlier on this xdist worker can leave it raised — that engine's IdleMemory.close()
+    # cancels the trimming timer before the release runs. A fresh instance starts as
+    # held-or-global (self._held = held or wired_held), so the trim's release pass fires on a
+    # limit this test never held and the beats list gets a "release" nobody asked for
+    # (test_heartbeat_disabled_with_zero_period, gw7 of the 12-17 gate runs 1 and 5). Every
+    # test here asserts on its own beats/log under the premise "nothing held" — establish it:
+    # put the limit back before each test.
+    if idle_memory.wired_held():
+        idle_memory._release_wired()
+    yield
 
 
 def _wait(cond, timeout=3.0):

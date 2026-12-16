@@ -30,6 +30,20 @@ def serve(model_dir, **env) -> Iterator[tuple[TestClient, object]]:
             yield client, app.state.registry.get_engine()
     finally:
         mp.undo()
+        # Release this test's model memory for the next test in this worker: freed MLX buffers
+        # stay in the allocator cache until cleared (test_zeroadapt_reference_mutants documents
+        # this), and a 36 GB M3 helper running eight workers exhausts the Metal working set when
+        # serving tests pile up — the next test's load probe is then refused ("only 0.00 GiB of
+        # the Metal working set is free", the zeroadapt suite failures of 12-13/12-14).
+        import gc
+
+        gc.collect()
+        try:
+            import mlx.core as mx
+        except ImportError:
+            mx = None
+        if mx is not None:
+            mx.clear_cache()
 
 
 def chat(client, messages, headers=None, **kw):

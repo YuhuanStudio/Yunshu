@@ -17,6 +17,20 @@ from yunshu_engine import upstream_fixes  # noqa: E402
 from yunshu_engine.kernels import install_registry  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _pristine_upstream_classes():
+    # Engine loads install these patches process-wide and never uninstall them (engine_load
+    # calls upstream_fixes.install_for at load; nothing reverses it at unload), so on a shared
+    # xdist worker any earlier serving test leaves the classes patched: this file's qk_norm test
+    # then measured before=0.0 ("the unpatched class no longer differs") and the registry test
+    # saw install() return [] — full-suite tip-gate runs 2-5 of 12-16, exposed by the loadgroup
+    # scheduling that moved engine-loading tests next to this file. This file measures
+    # patched-vs-unpatched, so it must establish the unpatched state itself; every test here
+    # uninstalls what it installs (the fixed fixture or inline), leaving the worker clean.
+    upstream_fixes.uninstall()
+    yield
+
+
 @pytest.fixture
 def fixed():
     upstream_fixes.install()

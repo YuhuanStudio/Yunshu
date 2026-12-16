@@ -283,23 +283,20 @@ def test_a_fake_upstream_answers_its_routes_and_records_them():
         fake.stop(up)
 
 
-def free_band_port() -> int:
-    """A port of the 18990-18999 band that nothing holds right now: other agents' servers and the console's browser suite listen in that band, so a fixed one is not ours to assume
-    (18996 was held by a `node` process and this test failed alone, five runs in five)."""
-    for port in range(18999, 18989, -1):
-        s = socket.socket()
-        try:
-            s.bind(("127.0.0.1", port))
-        except OSError:
-            continue
-        finally:
-            s.close()
-        return port
-    pytest.skip("every port of 18990-18999 is held by another process")
+def _bind_zero() -> int:
+    """A kernel-assigned port that is free right now: bind 0, read it back, release it. The
+    18990-18999 band is shared with other workers' scans, other agents' servers and the console's
+    browser suite, so the scan-then-use pattern there has a real contention window: the rebind
+    after the executor stopped got EADDRINUSE twice in six full-suite runs (12-14, 12-16) while
+    the test passed 47/47 alone. start() binds whatever port a spec names (the band is checked by
+    the spec lint at load time, not here), so an ephemeral port is usable."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
 
 
 def test_a_fake_upstream_is_stopped_and_its_port_is_free_again():
-    port = free_band_port()
+    port = _bind_zero()
     with fake.serving([page_upstream(port=port)]) as ups:
         assert ups["page"].port == port
     s = socket.socket()
@@ -310,9 +307,9 @@ def test_a_fake_upstream_is_stopped_and_its_port_is_free_again():
 
 
 def test_a_port_held_by_another_run_is_infra_not_a_pass():
-    port = free_band_port()
     s = socket.socket()
-    s.bind(("127.0.0.1", port))
+    s.bind(("127.0.0.1", 0))  # hold the kernel-assigned port for the whole check: no scan gap
+    port = s.getsockname()[1]
     s.listen(1)
     try:
         with pytest.raises(RuntimeError, match=f"{port} is not free"):

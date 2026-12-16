@@ -83,6 +83,12 @@ def _enabled():
 @pytest.mark.parametrize("bits", [2, 3, 4])
 def test_one_token_decode_plan_builds_and_matches_the_stock_block(bits):
     b = block(bits)
+    # Seed the input draw: mx.random.normal reads the process-wide generator, so the sample
+    # depends on which tests ran earlier on this xdist worker — the same coupling that made
+    # test_fn_moe_accuracy flip on the 12-16 tip gate. Probe rsi/m3-s50-seed-probe2.log: seed 0
+    # gives err/scale 0.004-0.006 at every bit width, 3-5x under the 0.02 budget (kernel and
+    # stock share the router selection, so there is no near-tie lottery here — only rounding).
+    mx.random.seed(0)
     x = mx.random.normal((1, 1, HIDDEN)).astype(mx.bfloat16)
     want = b(x)
     got = od.decode_moe(b, x)
@@ -104,6 +110,7 @@ def test_one_token_decode_plan_builds_and_matches_the_stock_block(bits):
 @pytest.mark.parametrize("bits", [2, 3])
 def test_verify_window_matches_the_stock_block(bits):
     b = block(bits)
+    mx.random.seed(0)  # seeded input draw (see the decode test: unseeded, the sample is worker-state)
     x = mx.random.normal((3, HIDDEN)).astype(mx.bfloat16)
     want = b(x[None])[0]
     got = od.verify_moe(b, x)

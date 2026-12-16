@@ -111,16 +111,20 @@ def test_every_submit_records_its_line_in_the_job_env(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(gpuq, "current_line", lambda: "line-a")
     real = subprocess.run
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda cmd, **k: (
+
+    def fake_run(cmd, **k):
+        # Only the submit invocations are the contract. An unrelated subprocess.run from another
+        # thread of the worker (a leftover daemon of an earlier test) must not land here: the
+        # positional seen[1] read as None twice in six full-suite runs (12-14) while this test
+        # passed 6/6 alone and 20/20 in a local loop.
+        if isinstance(cmd, list) and len(cmd) > 1 and cmd[1] == "submit":
             seen.append(k.get("env"))
-            or real(["/bin/echo", "jid"], **{**k, "env": None})
-        ),
-    )
+        return real(["/bin/echo", "jid"], **{**k, "env": None})
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
     q = gpuq.Gpuq(binary="/bin/echo", jobs_dir=tmp_path)
     q.submit("l-aaaaaaa", ["x"], timeout_min=30, mem_gb=1, supersede=True)
     q.submit("l", ["x"], timeout_min=30, mem_gb=1)
-    # every submit records its line (gpuq status groups by it)
-    assert seen[0][gpuq.LINE_ENV] == seen[1][gpuq.LINE_ENV] == "line-a"
+    # every submit records its line (gpuq status groups by it), exactly once per submit
+    assert len(seen) == 2
+    assert all(env and env[gpuq.LINE_ENV] == "line-a" for env in seen)

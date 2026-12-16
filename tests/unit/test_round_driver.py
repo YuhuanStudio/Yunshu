@@ -10,6 +10,7 @@ from tests.support.driver_layers import layer_for
 from tests.support.round_driver_support import (  # noqa: F401,F811  # noqa: F401,F811
     PROMPTS,
     N,
+    _pin_window_depths,
     _run,
     _tiny,
     mx,
@@ -324,13 +325,18 @@ def _sampled_run(
         for i in todo:
             add(i)
         todo = []
-    steps = 0
-    while d.busy() or todo:
-        if todo and steps % 2 == 0:
-            add(todo.pop(0))
-        for e in d.step():
-            out[e.handle].append(e.token)
-        steps += 1
+    restore = _pin_window_depths() if wrong else None  # same basin as _run's wrong runs
+    try:
+        steps = 0
+        while d.busy() or todo:
+            if todo and steps % 2 == 0:
+                add(todo.pop(0))
+            for e in d.step():
+                out[e.handle].append(e.token)
+            steps += 1
+    finally:
+        if restore is not None:
+            restore()
     return [out[i] for i in range(len(prompts))], d
 
 

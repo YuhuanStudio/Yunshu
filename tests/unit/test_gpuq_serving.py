@@ -285,11 +285,16 @@ def test_preempt_pause_resume_and_intervals(q, prod):
 
 def test_paused_time_excluded_from_timeout_and_stall(q, prod):
     g = _gate(q, prod, idle_resume_s=0.1)
-    # 1.2 s of work, 3 s timeout and stall limits, stopped for well over 3 s in the middle.
+    # 2.0 s of work, 3 s timeout and stall limits, stopped for well over 3 s in the middle.
     # (1.5 s limits left 0.3 s of slack: ci-local on a host at 900% CPU timed the job out, 2026-11-10.)
+    # The work window is what the runner has to notice the busy server within: at 1.2 s a
+    # starved runner thread under -n 8 load let the job finish before the pause (the same
+    # race the priority-preemption test had on 12-16); at 2.0 s the tolerance is ~2 s, and
+    # the exclusion value is unchanged — the 3.6 s stop still exceeds the 3.0 s timeout, so
+    # wall-clock accounting would kill the job, while its active time stays under.
     job, path = _job(
         q,
-        ["sh", "-c", "echo a; sleep 0.6; echo b; sleep 0.6; echo c"],
+        ["sh", "-c", "echo a; sleep 1.2; echo b; sleep 0.8; echo c"],
         timeout_s=3.0,
         stall_s=3.0,
     )
@@ -506,26 +511,38 @@ def test_pauser_only_signals_job_group(q, monkeypatch):
 def test_priority_preemption_runs_high_while_low_stopped(q, monkeypatch):
     # CPU stand-ins only: low work has tight active timeout/stall limits.
     monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
+    # High is pending BEFORE low's runner starts, and low's sleep is long against its
+    # active limits: the preemption premise (low still mid-sleep when the priority work
+    # is noticed) must not depend on the runner thread being scheduled within low's
+    # sleep. Under -n 8 load the runner starved past low's 1.0 s sleep and high never
+    # ran (12-16, line/deps-sync full run; the test passed alone twice). The geometry
+    # keeps the active-accounting value: the ~4 s stop window exceeds low's 3.0 s
+    # timeout, so wall-clock accounting would kill it, while its ~2.0 s of active sleep
+    # stays under.
+    high, hp = _job(
+        q,
+        [sys.executable, "-c", "import time; time.sleep(4.0)"],
+        priority=0,
+        mem_gb=24,
+    )
     low, path = _job(
         q,
         [
             sys.executable,
             "-c",
-            "import time; print('low', flush=True); time.sleep(1.0)",
+            "import time; print('low', flush=True); time.sleep(2.0)",
         ],
         priority=-1,
-        timeout_s=1.4,
-        stall_s=1.4,
+        timeout_s=3.0,
+        stall_s=3.0,
         mem_gb=24,
     )
     t = _run_bg(q, low, path, q.ServingGate())
     assert _wait_for(lambda: low.get("pid"))
-    high, hp = _job(
-        q, [sys.executable, "-c", "import time; time.sleep(1.6)"], priority=0, mem_gb=24
-    )
     try:
-        assert _wait_for(lambda: q._read(hp).get("state") == "running", 3)
-        assert _state(low["pid"]).startswith("T")
+        assert _wait_for(lambda: q._read(hp).get("state") == "running", 10)
+        # pause() records the flag and the open interval before it signals and before
+        # the nested high run starts: both are deterministic once high is running.
         assert q._read(path)["paused"] is True
         assert (
             json.loads((q.paths.logs / (low["id"] + ".pauses.json")).read_text())[
@@ -533,12 +550,14 @@ def test_priority_preemption_runs_high_while_low_stopped(q, monkeypatch):
             ][-1][1]
             is None
         )
-        t.join(8)
+        # SIGSTOP lands asynchronously: wait for the state instead of asserting it.
+        assert _wait_for(lambda: _state(low["pid"]).startswith("T"), 5)
+        t.join(15)
         assert not t.is_alive()
         done = q._read(path)
         hd = q._read(hp)
         assert done["state"] == hd["state"] == "done"
-        assert done["pauses"][0][1] - done["pauses"][0][0] >= 1.5
+        assert done["pauses"][0][1] - done["pauses"][0][0] >= 3.0
         assert done["paused"] is False
         assert hd["ended"] <= done["pauses"][0][1]
     finally:
