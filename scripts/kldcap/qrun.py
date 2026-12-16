@@ -46,6 +46,43 @@ OWN_HOME = (
     "E",
     "F",
 )  # servers that keep a HOME under --out (checkpoints are tens of GiB at most): never the internal disk
+HOME_HEADROOM = 16 * 2**30  # room a cell's checkpoints need above the APC disk reserve
+APC_RESERVE_PCT = 10.0  # YUNSHU_CACHE_RESERVE_PCT's default: the engine refuses writes that leave less free
+
+
+def _room(path: Path) -> int:
+    probe = path
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    du = shutil.disk_usage(probe)
+    return du.free - int(du.total * APC_RESERVE_PCT / 100)
+
+
+def _home_root(out: Path) -> Path:
+    """The first root with room above the APC disk reserve: QG_HOME_ROOT, then --out, then the build volume.
+
+    On a volume under the reserve every checkpoint write is skipped and the SSD cell misses (12-16: the default
+    kld cache on Micron had 75 GiB free, under its ~93 GiB reserve, and every apcssd capture failed); a gate
+    should not depend on the caller remembering an environment variable, and it fails closed when no root fits."""
+    env = os.environ.get("QG_HOME_ROOT")
+    build = (
+        Path(os.environ.get("YV_BUILD_ROOT", "/Volumes/P5Plus/yunshu-build"))
+        / "qg-homes"
+    )
+    roots = [Path(env)] if env else []
+    roots += [out, build]
+    for root in roots:
+        try:
+            if _room(root) >= HOME_HEADROOM:
+                return root
+        except OSError:
+            continue
+    raise SystemExit(
+        "qrun: no volume has room above the APC disk reserve for the cell home: "
+        + ", ".join(str(r) for r in roots)
+    )
+
+
 SETTINGS_REF = {
     **SETTINGS_A,
     "YUNSHU_PREFILL_ATTENTION": "stock",
@@ -259,7 +296,7 @@ def main(argv=None) -> int:
     log: list = []
     t0 = time.perf_counter()
     # QG_HOME_ROOT: a volume with room above the APC disk reserve (a full volume skips every checkpoint write and the SSD cell then misses)
-    home_root = Path(os.environ.get("QG_HOME_ROOT") or out)
+    home_root = _home_root(out) if a.server in OWN_HOME else out
     home = (
         home_root / f"qg-home.{a.server}.{out.parent.name}"
         if a.server in OWN_HOME
