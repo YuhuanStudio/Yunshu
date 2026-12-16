@@ -207,15 +207,20 @@ def main(argv=None):
                 str(REPO / "scripts/dev/gpuq"),
                 "run",
                 "--label",
-                f"{a.label_prefix}-ci-local",
+                f"{a.label_prefix}-ci-local-w6",
                 "--priority",
                 str(a.priority),  # 2026-11-10: at p0 it waited 20 min behind p1 suites
                 "--gate",
                 "--timeout",
                 "90",
                 "--mem-gb",
-                "64",  # measured peak 42-56 GB: two pytest suites x 12 workers, each with its own MLX context
+                # 12-17: at 12 workers per suite gpuq learned a 109 GB peak (the machine budget cap) for this label; with
+                # Qwen4 in production that never fits the admission reserve, even with production unloaded (window 113
+                # waited 66 min). Six workers per suite, a fresh label, 72 GB declared (half of the 12-worker peak plus margin)
+                "72",
                 "--",
+                "env",
+                "YUNSHU_CI_WORKERS=6",
                 "nice",
                 "-n",
                 "15",
