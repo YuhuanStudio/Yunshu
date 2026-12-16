@@ -652,10 +652,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         s.defs, request.app.state.registry if request is not None else None
     )
     if code_specs:
-        bad = _setup_code(req, request, s, code_specs)
-        if bad is not None:
+        refused = _setup_code(req, request, s, code_specs)
+        if refused is not None:
             await s.rt.aclose()
-            return bad
+            return refused
     for label, t in s.mcp_specs.items():
         try:
             conn = await s.rt.mcp_connect(

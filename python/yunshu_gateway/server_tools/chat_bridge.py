@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from typing import Any
+from typing import Any, cast
 
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -64,9 +64,14 @@ def messages_to_input(messages: list[dict]) -> list[dict]:
             continue
         if role == "function":
             role = "tool"
+        parts: list[dict] | str
         if isinstance(content, list):
             parts = [
-                x for x in (_part(role, p) for p in content if isinstance(p, dict)) if x
+                x
+                for x in (
+                    _part(cast(str, role), p) for p in content if isinstance(p, dict)
+                )
+                if x
             ]
         else:
             parts = content or ""
@@ -392,13 +397,13 @@ class _ChunkWriter:
             if d:
                 out.append(self._delta({"reasoning_content": d}))
         elif t == "response.function_call_arguments.delta":
-            k = self.tool_idx.get(oi)
-            if k is not None and ev.get("delta"):
+            ki = self.tool_idx.get(oi)
+            if ki is not None and ev.get("delta"):
                 out.append(
                     self._delta(
                         {
                             "tool_calls": [
-                                {"index": k, "function": {"arguments": ev["delta"]}}
+                                {"index": ki, "function": {"arguments": ev["delta"]}}
                             ]
                         }
                     )

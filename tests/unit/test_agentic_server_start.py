@@ -99,7 +99,9 @@ def test_free_ports_waits_for_a_port_then_succeeds(servers, monkeypatch):
                 s.close()
 
     try:
-        assert servers.free_ports(2, wait_s=60, interval_s=0.01, sleep=sleep) == reserved
+        assert (
+            servers.free_ports(2, wait_s=60, interval_s=0.01, sleep=sleep) == reserved
+        )
     finally:
         for s in socks:
             s.close()

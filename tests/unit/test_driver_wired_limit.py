@@ -38,9 +38,9 @@ def test_a_large_model_holds_the_wired_limit_through_the_slice_and_idle_trim_giv
     runner = BatchRunner(model=model, processor=None)
     runner._drive_slice(resubmit=False)
     runner._drive_slice(resubmit=False)
-    assert wired == [
-        100
-    ]  # raised once, held across slices (the idle beat never raises it; the trim gives it back)
+    assert (
+        wired == [100]
+    )  # raised once, held across slices (the idle beat never raises it; the trim gives it back)
     idle_memory._release_wired()
     assert wired == [100, 7]
 

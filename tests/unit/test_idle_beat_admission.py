@@ -112,7 +112,9 @@ def test_a_request_arriving_during_the_first_beat_is_admitted_without_waiting_on
         ex.submit(admit).result(timeout=10.0)
         wait_s = start_at[0] - submitted
         # the fake kernel is instant: admission may not wait on the beat's wired-limit raise (0.4 s)
-        assert wait_s < 0.15, f"admission waited {wait_s:.3f}s on the beat's wired-limit raise"
+        assert wait_s < 0.15, (
+            f"admission waited {wait_s:.3f}s on the beat's wired-limit raise"
+        )
         assert fake_mx.set_calls == [], "the idle beat raised the wired limit"
     finally:
         idle.close()
@@ -185,7 +187,9 @@ def test_generation_still_raises_the_limit_once_and_the_beat_adds_nothing(
     with caplog.at_level(logging.INFO, logger="yunshu_engine.idle_memory"):
         # the reason slice_host actually passes (SPEC-49: the hold is universal, so the log must
         # state the residency reason, not a model-size one)
-        idle_memory.hold_wired_for_generation("generation (weights resident between turns)")
+        idle_memory.hold_wired_for_generation(
+            "generation (weights resident between turns)"
+        )
         assert fake_mx.set_calls == [100]
         assert (
             "wired limit raised for generation (weights resident between turns)"

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -345,12 +345,12 @@ class YunmoNextModel(nn.Module):
             if layer.is_attn:
                 win = None if layer.is_global else a.attention_window
                 mask = create_attention_mask(h, c, window_size=win)
-                add(layer.mixer(h, mask, c))
+                add(layer.mixer(h, mask, c))  # type: ignore[call-arg]  # GatedAttention on attention layers
             else:
-                add(layer.mixer(h, c))
+                add(layer.mixer(h, c))  # type: ignore[call-arg]  # KimiDeltaAttention on the others
             h = layer.post_mixer_norm(read(layer.depth_routers.pre_mlp))
             add(layer.mlp(h))
-        return self.norm(read(self.final_depth_router))
+        return cast(mx.array, self.norm(read(self.final_depth_router)))
 
 
 class Model(nn.Module):
@@ -367,7 +367,7 @@ class Model(nn.Module):
         input_embeddings: mx.array | None = None,
     ) -> mx.array:
         h = self.model(inputs, cache, input_embeddings)
-        return self.model.embed_tokens.as_linear(h)
+        return cast(mx.array, self.model.embed_tokens.as_linear(h))
 
     @property
     def layers(self) -> list:

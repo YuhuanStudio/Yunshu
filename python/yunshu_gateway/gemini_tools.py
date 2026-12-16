@@ -209,7 +209,9 @@ async def run(body: dict, model: str, request, kinds: set[str]) -> dict:
 
         rreq.tools = [
             *(rreq.tools or []),
-            ResponseTool(type="code_interpreter", container={"type": "auto"}),
+            ResponseTool.model_validate(
+                {"type": "code_interpreter", "container": {"type": "auto"}}
+            ),
         ]
         rreq.include = [*(rreq.include or []), "code_interpreter_call.outputs"]
     resp = await create_with_server_tools_responses(rreq, request)

@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import logging
 from functools import cache
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -308,7 +308,7 @@ def _fused_call(block: Any, x: mx.array) -> mx.array:
         _note_decline("gemm_declined_after_admission")
     else:
         _note_decline(reason)
-    return _STATE["original"](block, x)
+    return cast(mx.array, _STATE["original"](block, x))
 
 
 def fused_prefill(block: Any, x: mx.array) -> mx.array | None:

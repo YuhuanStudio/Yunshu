@@ -246,7 +246,7 @@ def _verify_restack_unprofitable() -> bool:
     without a redeploy of the decision."""
     if _STATE.get("stack_verify_s0_calls", 0) < VERIFY_RESTACK_GATE_WARMUP:
         return False
-    return _STATE.get("stack_verify_s0_ema", 1.0) > VERIFY_RESTACK_EMA_DECLINE
+    return bool(_STATE.get("stack_verify_s0_ema", 1.0) > VERIFY_RESTACK_EMA_DECLINE)
 
 
 def verify_dispatch_mode() -> str:
@@ -301,7 +301,7 @@ def _stacked(layer: Any, slot: int, caches: list, tag: str = "") -> Any:
             else (1.0 - VERIFY_RESTACK_EMA_ALPHA) * ema
             + VERIFY_RESTACK_EMA_ALPHA * miss
         )
-    if hit:
+    if hit and memo is not None:
         return memo[1]
     return mx.concatenate(parts, axis=0)
 
@@ -381,7 +381,7 @@ def _batched_verify_shape(spans: list) -> int | None:
     width = next(iter(widths))
     if width < 2 or len(spans) > MAX_BATCH_ROWS:
         return None
-    return width
+    return int(width)
 
 
 def _batched_verify(
@@ -459,7 +459,7 @@ def _batched_verify(
         start = states_list[b]
         final = state_out[b : b + 1]
         if deferred:
-            gdn_verify_fused.record_deferred_states(
+            gdn_verify_fused.record_deferred_states(  # type: ignore[attr-defined]  # loaded from the omlx source (_variant)
                 cache,
                 1,
                 start,

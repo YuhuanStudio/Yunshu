@@ -239,7 +239,7 @@ def _desc(c: dict, lang: str) -> str:
     for key in (f"lang_{lang}", "weatherDesc"):
         v = c.get(key)
         if v and isinstance(v, list) and v[0].get("value"):
-            return v[0]["value"]
+            return str(v[0]["value"])
     return ""
 
 
@@ -296,7 +296,7 @@ def weather_result(
 
     def field(key: str) -> str:
         with contextlib.suppress(KeyError, IndexError, TypeError):
-            return near[key][0]["value"]
+            return str(near[key][0]["value"])
         return ""
 
     area, region, country = field("areaName"), field("region"), field("country")

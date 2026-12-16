@@ -247,7 +247,7 @@ def cache_tokenizer_vocab(tok) -> None:
                 return _cached
             return _base(*args, **kwargs)
 
-        _cached_get_vocab._yunshu_cached = True
+        _cached_get_vocab._yunshu_cached = True  # type: ignore[attr-defined]
         hf.get_vocab = _cached_get_vocab
         _log.debug(
             "cached tokenizer vocab (%d entries) — skips per-request rebuild",
@@ -341,7 +341,7 @@ def _is_byte_level_tokenizer(tokenizer) -> bool:
     """
     cached = getattr(tokenizer, "_yunshu_byte_level", None)
     if cached is not None:
-        return cached
+        return bool(cached)
     result = False
     try:
         backend = getattr(tokenizer, "backend_tokenizer", None)
@@ -427,7 +427,7 @@ def detok_segment(detok: Any, token: int | None = None) -> str:
     try:
         if token is not None:
             detok.add_token(token)
-        return detok.last_segment
+        return str(detok.last_segment)
     except IndexError:
         return ""
 

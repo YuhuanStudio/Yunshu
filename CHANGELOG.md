@@ -7,6 +7,27 @@ Release steps: [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+Changes on main after 0.1.9; not part of a published package yet.
+
+### Highlights
+
+### Upgrade notes / breaking changes
+
+### Performance
+
+| Machine | Model / mode | Metric / workload | Before → after | Recorded source |
+|---|---|---|---|---|
+
+### Added
+
+### Changed
+
+### Fixed
+
+### Security
+
+[Full changelog: v0.1.9...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.9...main)
+
 ## [0.1.9] - 2026-12-17
 
 Changes on main after 0.1.8, in the `yunshu` package on PyPI. Every API can now search the web, read documents and run

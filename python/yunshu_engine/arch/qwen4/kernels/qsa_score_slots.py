@@ -34,7 +34,7 @@ caller keeps the per-row path; it never changes what a row attends to by declini
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -53,7 +53,7 @@ HEADS = 4  # indexer heads (config indexer_n_heads)
 DIM = 128  # indexer head dim (config indexer_head_dim)
 
 COUNTS: dict = {"calls": 0, "slots": {}, "declines": {}}
-_KERNELS: dict[tuple, Any] = {}
+_KERNELS: dict[int, Any] = {}
 
 _HEADER = """
 #include <metal_simdgroup>
@@ -240,4 +240,4 @@ def score_slots(queries: mx.array, banks: list, nbs: list) -> mx.array | None:
         output_shapes=[(c * HEADS * t * nb_max,)],
         output_dtypes=[mx.float32],
     )[0]
-    return out.reshape(c, HEADS, t, nb_max)
+    return cast(mx.array, out.reshape(c, HEADS, t, nb_max))

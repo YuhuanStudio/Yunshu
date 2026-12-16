@@ -308,7 +308,9 @@ def test_a_fake_upstream_is_stopped_and_its_port_is_free_again():
 
 def test_a_port_held_by_another_run_is_infra_not_a_pass():
     s = socket.socket()
-    s.bind(("127.0.0.1", 0))  # hold the kernel-assigned port for the whole check: no scan gap
+    s.bind(
+        ("127.0.0.1", 0)
+    )  # hold the kernel-assigned port for the whole check: no scan gap
     port = s.getsockname()[1]
     s.listen(1)
     try:
