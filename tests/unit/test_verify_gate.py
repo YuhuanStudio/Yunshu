@@ -356,3 +356,53 @@ def test_stock_speed_record_then_replay(tmp_path, monkeypatch):
     out = st.measure(argparse.Namespace(**{**base, "replay": f}))
     assert out["status"] == "PASS" and out["cases"][0]["ratio"] == 0.98
     assert len(started) == 1  # the replay phase started no stock server
+
+
+def test_long_gate_uses_new_ab_run_and_quality_not_bit_identity(monkeypatch, tmp_path):
+    from yunshu_verify import abrun, gate
+
+    args = []
+
+    class FakeRunner:
+        def __init__(self, ns, **kwargs):
+            args.append(ns)
+            self.dir = tmp_path
+
+        def run(self):
+            return 1
+
+    monkeypatch.setattr(gate, "git", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(abrun, "Runner", FakeRunner)
+    for _ in range(2):
+        gate.run_long_stage(
+            {"base": "base", "model": "m"}, None, print, tmp_path, tmp_path, 0
+        )
+    assert args[0].label != args[1].label
+    assert args[0].no_base_reuse and args[0].no_spec_off
+
+
+def test_long_gate_fresh_and_failed_stage_rerun(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(gate, "git", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(gate, "stage_fingerprint", lambda *a: "same")
+    monkeypatch.setattr(gate, "local_env", lambda: {})
+    calls = []
+
+    def run_long(*args):
+        calls.append(1)
+        return (len(calls) > 1, ["INFRA_ERROR"] if len(calls) == 1 else [], "ab")
+
+    monkeypatch.setattr(gate, "run_long_stage", run_long)
+    options = dict(
+        stages=["long"],
+        gq=SimpleNamespace(),
+        runs=tmp_path,
+        repo=tmp_path,
+        extra_env={"M": str(tmp_path), "GATE_LONG_BASE": "base"},
+        log=lambda _: None,
+    )
+    assert gate.run_gate(**options) != 0  # failed/infra is not reused
+    assert gate.run_gate(**options) == 0
+    assert gate.run_gate(**options) == 0 and len(calls) == 2  # PASS reused normally
+    assert gate.run_gate(**options, resume=False) == 0 and len(calls) == 3

@@ -82,3 +82,28 @@ def test_gate_has_flashnext_and_generic_speed_rows():
     assert "$YVP_M_FLASHNEXT" in gate and "$YVP_M_GEMMA_E2B" in gate
     assert "Flash-Next-oQ2.5e-mtp" in paths and "gemma-4-e2b" in paths
     assert "check_stock_speed.py" in gate
+
+
+def test_bad_stock_result_reports_log_tail_and_logs_are_unique(tmp_path):
+    import pytest
+
+    m = _load()
+    log = m.stock_log_path(tmp_path / "stock.log")
+    assert log != m.stock_log_path(tmp_path / "stock.log")
+    log.write_text("diagnostic from server\n")
+    for result in ({"text": "", "decode_tps": 10}, {"text": "ok", "decode_tps": 0}):
+        with pytest.raises(RuntimeError, match="diagnostic from server"):
+            m.check_stock_result(result, "prose@0", log)
+
+
+def test_stock_server_rejects_occupied_port():
+    import socket
+
+    import pytest
+
+    m = _load()
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        held.listen()
+        with pytest.raises(RuntimeError, match="stock server port .* unavailable"):
+            m.start_stock("model", held.getsockname()[1], Path("/dev/null"))

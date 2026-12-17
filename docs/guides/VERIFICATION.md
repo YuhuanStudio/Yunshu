@@ -593,6 +593,8 @@ layers and bound bytes are deterministic for one commit; only GPU time carries n
 
 ## Release gate
 
+The release gate’s long A/B does not gate on spec-on/off bit identity. Run `yunshu-verify quality` for the fp32-reference KLD and top-1 quality verdict, including its speculative verify path.
+
 `yunshu-verify gate [--stages S1,S2,...] [--fresh] [--priority P] [--root DIR]` is the release gate (`scripts/release/gate.sh`
 through gpuq). Each stage is one gpuq job; a stage passes when its check rows (prefix per stage) are all PASS (a FAIL, a non-optional
 SKIP, CONTENDED, a missing row, or a job that did not finish fails it, `judge_rows`). The stages are `install`, `serve-27b`,

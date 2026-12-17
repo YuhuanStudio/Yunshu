@@ -16,6 +16,7 @@ import socket
 import subprocess
 import time
 import tomllib
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -266,7 +267,9 @@ def run_long_stage(
         base=git("rev-parse", a["base"] + "^{commit}", cwd=repo),
         cand=commit,
         suite=LONG_SUITE,
-        label=f"{label_prefix}-gate-long-{commit[:8]}",
+        label=f"{label_prefix}-gate-long-{commit[:8]}-{uuid.uuid4().hex[:12]}",
+        no_base_reuse=True,
+        no_spec_off=True,
         model=a["model"],
         priority=priority,
         # the release documents the turn-2 drift against the previous release

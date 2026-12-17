@@ -20,11 +20,14 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import os
 import signal
+import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -65,12 +68,52 @@ def verdict(cases: list[dict], min_case: float, min_geomean: float) -> str:
     return judge(ratios, True, True, min_case, min_geomean)
 
 
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
 def start_stock(model: str, port: int, log: Path) -> subprocess.Popen:
+    with socket.socket() as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError as exc:
+            raise RuntimeError(f"stock server port {port} unavailable: {exc}") from exc
     cmd = [STOCK_PY, "-m", "mlx_vlm.server", "--model", model, "--host", "127.0.0.1"]
     cmd += ["--port", str(port)]
     return subprocess.Popen(
         cmd, stdout=log.open("wb"), stderr=subprocess.STDOUT, start_new_session=True
     )
+
+
+def stock_log_path(log: Path) -> Path:
+    """Reserve a distinct log for each invocation, including contention retries."""
+    if log == Path("/dev/null"):
+        return log
+    log.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(
+        prefix=log.stem + "-", suffix=log.suffix, dir=log.parent
+    )
+    os.close(fd)
+    return Path(name)
+
+
+def check_stock_result(result: dict, key: str, log: Path) -> None:
+    rate = result.get("decode_tps")
+    if (
+        not str(result.get("text") or "").strip()
+        or not isinstance(rate, (int, float))
+        or not math.isfinite(rate)
+        or rate <= 0
+    ):
+        try:
+            tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
+        except OSError as exc:
+            tail = f"(log unavailable: {exc})"
+        raise RuntimeError(
+            f"stock {key}: empty text or invalid decode speed {rate!r}; last lines of {log}:\n{tail}"
+        )
 
 
 def stop(proc: subprocess.Popen) -> None:
@@ -101,12 +144,13 @@ def measure(a) -> dict:
     from probe_server_path import messages_for, run_http
 
     started = time.time()
-    port = a.stock_port
+    port = a.stock_port or free_port()
     surl = f"http://127.0.0.1:{port}"
     # --record: the stock server alone (no Yunshu server resident: a 77 GB checkpoint must not be loaded twice);
     # --replay: the Yunshu server alone against that file. Default: both at once, alternating.
     replay = json.loads(a.replay.read_text()) if a.replay else None
-    proc = None if replay else start_stock(a.model, port, a.stock_log)
+    log = stock_log_path(a.stock_log) if not replay else a.stock_log
+    proc = None if replay else start_stock(a.model, port, log)
     recorded: dict = {}
     cases = []
     import prompt_len
@@ -122,17 +166,30 @@ def measure(a) -> dict:
                 key = f"{task}@{ctx}"
                 if a.record:
                     warm_s = run_http(surl, a.model, msgs, a.max_tokens)
+                    check_stock_result(warm_s, key + " warmup", log)
+                    samples = [
+                        run_http(surl, a.model, msgs, a.max_tokens)
+                        for _ in range(a.repeats)
+                    ]
+                    for sample in samples:
+                        check_stock_result(sample, key, log)
                     recorded[key] = {
                         "text": warm_s["text"],
-                        "tps": [
-                            run_http(surl, a.model, msgs, a.max_tokens)["decode_tps"]
-                            or 0.0
-                            for _ in range(a.repeats)
-                        ],
+                        "tps": [sample["decode_tps"] for sample in samples],
                     }
                     continue
                 if replay:
                     rec = replay["cases"][key]
+                    for rate in rec["tps"]:
+                        check_stock_result(
+                            {"text": rec["text"], "decode_tps": rate},
+                            key + " replay",
+                            a.replay,
+                        )
+                    if not rec["tps"]:
+                        raise RuntimeError(
+                            f"stock {key}: replay has no samples in {a.replay}"
+                        )
                     warm_y = run_http(a.url, a.served_name, msgs, a.max_tokens)
                     yr = [
                         run_http(a.url, a.served_name, msgs, a.max_tokens)["decode_tps"]
@@ -154,6 +211,7 @@ def measure(a) -> dict:
                     continue
                 warm_y = run_http(a.url, a.served_name, msgs, a.max_tokens)
                 warm_s = run_http(surl, a.model, msgs, a.max_tokens)
+                check_stock_result(warm_s, key + " warmup", log)
                 yr, sr = [], []
                 for rep in range(a.repeats):
                     order = (
@@ -163,6 +221,8 @@ def measure(a) -> dict:
                     )
                     for who, url, name in order:
                         r = run_http(url, name, msgs, a.max_tokens)
+                        if who == "s":
+                            check_stock_result(r, key, log)
                         (yr if who == "y" else sr).append(r["decode_tps"] or 0.0)
                 ratio = case_ratio(yr, sr)
                 cases.append(
@@ -208,7 +268,8 @@ def main(argv=None) -> int:
     ap.add_argument("--url", required=True, help="the running Yunshu server")
     ap.add_argument("--model", required=True, help="checkpoint dir both engines load")
     ap.add_argument("--served-name", required=True)
-    ap.add_argument("--stock-port", type=int, default=18999)
+    # 0 = a free port (12-17: the default 18999 was a resident console's port, so the stock check talked to the console)
+    ap.add_argument("--stock-port", type=int, default=0)
     ap.add_argument("--stock-log", type=Path, default=Path("/dev/null"))
     ap.add_argument("--tasks", nargs="+", default=["code", "prose"])
     ap.add_argument("--contexts", type=int, nargs="+", default=[0, 8192])

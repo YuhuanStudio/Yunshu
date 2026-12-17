@@ -92,7 +92,7 @@ record_refs(){  # $1 label, $2 model dir: the in-process engine and the stock se
     --record $OUT/family-$label-inproc.json > /dev/null 2> $OUT/family-$label-record-inproc.log \
     || rec families.$label.record_inprocess FAIL "in-process reference run failed (family-$label-record-inproc.log)"
   ${YENV[@]} $PY scripts/release/check_stock_speed.py --url $URL --model $mpath --served-name x \
-    --stock-log $OUT/family-$label-stock-server.log --record $OUT/family-$label-stock-rec.json > /dev/null \
+    --stock-log $OUT/family-$label-stock-server.log --record $OUT/family-$label-stock-rec.json > $OUT/family-$label-record-stock.json \
     2> $OUT/family-$label-record-stock.log \
     || rec families.$label.record_stock FAIL "stock reference run failed (family-$label-record-stock.log)"
 }
