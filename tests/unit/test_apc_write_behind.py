@@ -354,3 +354,144 @@ def test_a_postponed_owned_snapshot_is_drained_by_another_thread(tmp_path):
     assert not errors
     assert len(_files(tmp_path)) == 1
     m.close()
+
+
+def test_close_preserves_resident_checkpoint_with_busy_handoff(tmp_path):
+    """Shutdown must not apply the normal eviction policy's handoff drop."""
+    ids = _ids(2000)
+    m = _disk_mgr(tmp_path)
+    m.begin_request()
+    assert m.store_exact_cache(ids, _cache(96))
+    m.disk.queue_max_bytes = 1
+    m.disk._mark_handoff(-1, 1 << 40)
+    m.close()
+    fresh = _disk_mgr(tmp_path)
+    cache, n = fresh.lookup_exact_cache(ids + [9, 9])
+    assert n == 96 and cache is not None
+    assert fresh.take_lookup(98, 96).tier == "ssd"
+    fresh.close()
+
+
+def test_close_drains_inflight_write_for_next_manager(tmp_path):
+    ids = _ids(3000)
+    m = _disk_mgr(tmp_path, persist_on_store=True)
+    started, release = threading.Event(), threading.Event()
+    real = m.disk._write_payload
+
+    def delayed(*args):
+        started.set()
+        assert release.wait(5)
+        return real(*args)
+
+    m.disk._write_payload = delayed
+    m.begin_request()
+    assert m.store_exact_cache(ids, _cache(96))
+    assert started.wait(5)
+    timer = threading.Timer(0.1, release.set)
+    timer.start()
+    try:
+        m.close()
+    finally:
+        release.set()
+        timer.join()
+    fresh = _disk_mgr(tmp_path)
+    cache, n = fresh.lookup_exact_cache(ids + [9, 9])
+    assert n == 96 and cache is not None
+    assert fresh.take_lookup(98, 96).tier == "ssd"
+    fresh.close()
+
+
+def test_close_cancels_queued_but_joins_inflight(tmp_path, monkeypatch, caplog):
+    from types import SimpleNamespace
+
+    import yunshu_engine.apc_manager as apc_module
+
+    monkeypatch.setattr(apc_module, "DISK_DRAIN_SECONDS", 0.05)
+    cancelled = []
+    monkeypatch.setattr(
+        apc_module._engagement, "count", lambda name: cancelled.append(name)
+    )
+    m = _disk_mgr(tmp_path, persist_on_store=True)
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    real = m.disk._write_payload_impl
+
+    def delayed(*args):
+        started.set()
+        assert release.wait(5)
+        return real(*args)
+
+    m.disk._write_payload_impl = delayed
+    m.begin_request()
+    assert m.store_exact_cache(_ids(3000), _cache(96))
+    assert started.wait(5)
+    event = threading.Event()
+    with m.disk._in_flight_lock:
+        m.disk._in_flight[-123] = event
+    with m.disk._pending_lock:
+        m.disk._pending_bytes += 1
+    m.disk._q.put(("queued", [-123], SimpleNamespace(token_ids=[1, 2, 3]), event, 1))
+
+    def close():
+        m.disk.drain_on_close()
+        m.disk.close()
+        finished.set()
+
+    thread = threading.Thread(target=close)
+    thread.start()
+    try:
+        assert event.wait(2)
+        assert not finished.is_set()
+        assert cancelled.count("apc_disk_drain_cancelled") == 1
+        assert "cancelled queued SSD checkpoint (3 tokens)" in caplog.text
+    finally:
+        release.set()
+        thread.join(5)
+    assert finished.is_set()
+    fresh = _disk_mgr(tmp_path)
+    try:
+        cache, n = fresh.lookup_exact_cache(_ids(3000) + [9, 9])
+        assert n == 96 and cache is not None
+    finally:
+        fresh.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["pause", "shutdown"])
+async def test_model_lifecycle_persists_resident_checkpoint(tmp_path, operation):
+    """Both lifecycle paths await the engine's APC close before a fresh manager opens it."""
+    from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType
+
+    ids = _ids(4000)
+    apc = _disk_mgr(tmp_path)
+    apc.begin_request()
+    assert apc.store_exact_cache(ids, _cache(96))
+    apc.disk.queue_max_bytes = 1
+    apc.disk._mark_handoff(-1, 1 << 40)
+
+    class Engine:
+        def has_active_requests(self):
+            return False
+
+        async def stop(self):
+            apc.close()
+
+    manager = ModelManager()
+    manager._entries["m"] = ModelEntry(
+        model_id="m",
+        model_path="/x",
+        model_type=ModelType.LLM,
+        engine=Engine(),
+        is_loaded=True,
+        estimated_bytes=0,
+    )
+    if operation == "pause":
+        assert (await manager.pause_serving("test"))["unloaded"] == ["m"]
+    else:
+        await manager.shutdown()
+    fresh = _disk_mgr(tmp_path)
+    try:
+        cache, n = fresh.lookup_exact_cache(ids + [9, 9])
+        assert n == 96 and cache is not None
+        assert fresh.take_lookup(98, 96).tier == "ssd"
+    finally:
+        fresh.close()

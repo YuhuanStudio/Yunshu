@@ -80,6 +80,7 @@
   "yunshu_engine/apc_manager.py:ANCHOR_BUDGET_FRACTION": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_manager.py:ANCHOR_MIN_GAP": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_manager.py:CLOSE_FLUSH_SECONDS": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/apc_manager.py:DISK_DRAIN_SECONDS": "SPEC-56: fixed 60-second queued SSD drain deadline, not a user setting",
   "yunshu_engine/apc_manager.py:ENTRY_HITS_MAX": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_manager.py:MAX_ENTRIES": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_manager.py:SHARE_MAX_TAIL": "unreviewed: PM-SWEEP-411 baseline",

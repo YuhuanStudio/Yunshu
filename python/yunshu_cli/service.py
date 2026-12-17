@@ -220,6 +220,8 @@ def build_plist(
         # The engine restarts after a crash, not after a clean stop; the console whenever it ends.
         "KeepAlive": True if keep_alive_always else {"SuccessfulExit": False},
         "ThrottleInterval": 10,
+        # Let the engine drain queued APC writes on SIGTERM before launchd kills it.
+        "ExitTimeOut": 120,
         "WorkingDirectory": str(Path.home()),
         "EnvironmentVariables": env,
         "StandardOutPath": log,

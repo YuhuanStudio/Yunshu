@@ -64,6 +64,7 @@ def test_the_console_job_is_kept_alive_always_and_logs_apart_from_the_engine():
         and console["Label"] == paths.CONSOLE_SERVICE_LABEL
     )
     assert engine["KeepAlive"] == {"SuccessfulExit": False}
+    assert engine["ExitTimeOut"] >= 60
     assert console["KeepAlive"] is True
     assert console["StandardOutPath"].endswith("console.log")
     assert engine["StandardOutPath"].endswith("yunshu.log")

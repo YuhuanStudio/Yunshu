@@ -439,6 +439,8 @@ MAX_ENTRIES = 256
 ENTRY_HITS_MAX = 4096  # bound of the per-entry hit side table (accounting only)
 # Shutdown spill budget: a service stop must not hang on a 32 GiB cache.
 CLOSE_FLUSH_SECONDS = 20.0
+# Allow queued SSD checkpoints 60 seconds to drain on pause or clean shutdown.
+DISK_DRAIN_SECONDS = 60.0
 # What the OS, activations and the live decode KV need, as a share of the machine, between
 # these bounds (8 / 16 GB machines: 4 GiB, 32 GB: 8, 64 GB and up: 16).
 _RESERVE_SHARE = 0.25
@@ -779,8 +781,42 @@ class SpillDiskStore(DiskBlockStore):
             return
         super().flush()
 
+    def drain_on_close(self) -> None:
+        """Cancel work still queued at the deadline; never abandon an active write."""
+        self.on_writer_idle = None
+        q = self._q
+        deadline = time.monotonic() + DISK_DRAIN_SECONDS
+        self._close_drain_deadline = deadline
+        cancelled = []
+        # Hold the queue mutex when removing items, so a worker cannot start one
+        # while the deadline's remaining items are being cancelled.
+        with q.all_tasks_done:
+            while q.unfinished_tasks:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                q.all_tasks_done.wait(remaining)
+            while q.queue:
+                cancelled.append(q._get())
+            if cancelled:
+                q.not_full.notify_all()
+        for item in cancelled:
+            shard_id, hashes, payload, ev, size = item
+            self._record_cancelled_write(payload)
+            with self._pending_lock:
+                self._pending_bytes -= size
+            self._finish_write(hashes, ev)
+            q.task_done()
+        # The worker may still be writing. Upstream close joins it before a new
+        # store can clean partials or build an index.
+
     def _write_payload(self, shard_id, block_hashes, payload) -> bool:
         writer = threading.current_thread().name.startswith("apc-disk-")
+        deadline = getattr(self, "_close_drain_deadline", None)
+        if writer and deadline is not None and time.monotonic() >= deadline:
+            # The worker may have removed this item just as the deadline fired.
+            self._record_cancelled_write(payload)
+            return False
         t1 = time.perf_counter()
         ok = self._write_payload_impl(shard_id, block_hashes, payload)
         if writer:
@@ -805,6 +841,12 @@ class SpillDiskStore(DiskBlockStore):
                 except Exception:
                     logger.warning("APC disk: supersede hook failed", exc_info=True)
         return ok
+
+    @staticmethod
+    def _record_cancelled_write(payload) -> None:
+        tokens = len(getattr(payload, "token_ids", ()))
+        logger.warning("APC: cancelled queued SSD checkpoint (%d tokens)", tokens)
+        _engagement.count("apc_disk_drain_cancelled")
 
     def _tok_cache(self) -> dict:
         cache: dict = self.__dict__.setdefault("_tok_by_hash", {})
@@ -3851,6 +3893,29 @@ class YunshuAPCManager(APCManager):
         tmp.write_text(json.dumps(data))
         os.replace(tmp, path)
 
+    def _spill_on_close(self, key, entry) -> None:
+        """Queue resident arrays even if eviction's handoff budget is occupied."""
+        from mlx_vlm.apc import _cache_nbytes
+
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore):
+            return
+        try:
+            size = int(_cache_nbytes(entry.prompt_cache))
+            with self._persist_lock:
+                with disk.alone_in_queue(int(disk.pending_bytes) + size):
+                    if not disk.write_now(
+                        key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                    ):
+                        logger.warning(
+                            "APC: shutdown checkpoint was not queued (%d tokens)",
+                            len(entry.token_ids),
+                        )
+        except Exception:
+            logger.warning(
+                "APC: shutdown checkpoint could not be queued", exc_info=True
+            )
+
     def close(self) -> None:
         """Write what is still resident so the cache survives a restart."""
         if isinstance(self.disk, SpillDiskStore):
@@ -3863,7 +3928,7 @@ class YunshuAPCManager(APCManager):
                 if time.monotonic() > deadline:
                     logger.info("APC: shutdown spill budget spent; rest stays RAM-only")
                     break
-                self._spill(key, entry)
+                self._spill_on_close(key, entry)
             if self.warm is not None and not self.warm.lossy:
                 self.warm.wait_idle(max(1.0, deadline - time.monotonic()))
                 self._settle_warm()
@@ -3874,9 +3939,13 @@ class YunshuAPCManager(APCManager):
                         cache = self.warm.decode_entry(ent)
                     except Exception:
                         continue
-                    self._spill(key, _Held(ent.token_ids, ent.extra_hash, cache))
-            with contextlib.suppress(Exception):
-                self.disk.flush()
+                    self._spill_on_close(
+                        key, _Held(ent.token_ids, ent.extra_hash, cache)
+                    )
+            # Wait for an already-running idle hook and prevent it from admitting
+            # postponed work while the remaining queue is cancelled.
+            with self._persist_lock:
+                self.disk.drain_on_close()
             try:
                 self._save_span_plans()
             except OSError:
