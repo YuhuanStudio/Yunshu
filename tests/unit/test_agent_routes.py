@@ -132,6 +132,8 @@ async def test_projects_come_only_from_the_configured_roots(engine, roots):
         ).status_code == 403
 
 
+# a real opencode session end to end; the adapter logic is covered by the recorded-fixture tests, this one needs the
+# binary (installed on the M5 where agentcompat runs, not on the M3 or the CI sandbox: counted in the skip budgets)
 @pytest.mark.skipif(
     shutil.which("opencode") is None, reason="opencode is not installed"
 )
