@@ -530,12 +530,24 @@ def locked_versions(lock_text):
     }
 
 
+def same_build(a: str, b: str) -> bool:
+    """Equal versions, or the same source build of a git-pinned package: two dev builds of one commit
+    differ only in the build date in the dev number, so the M3 and the machine that wrote uv.lock never
+    agree on it (12-17: m3sweep env failed on exactly that, same commit 14dc9c67 built on 12-13 and 12-14)."""
+    if a == b:
+        return True
+    if "+" not in a or "+" not in b:
+        return False
+    (pa, ra), (pb, rb) = a.split("+", 1), b.split("+", 1)
+    return ra == rb and pa.split(".dev", 1)[0] == pb.split(".dev", 1)[0]
+
+
 def lock_mismatches(locked, installed, required=()):
     """Packages the lock pins that are installed at another version (absent ones are extras)."""
     return {
         n: (v, installed.get(n))
         for n, v in locked.items()
-        if (n in installed and installed[n] != v)
+        if (n in installed and not same_build(installed[n], v))
         or (n in required and n not in installed)
     }
 

@@ -753,7 +753,13 @@ def _search_providers_and_ollama_web(c: Ctx):
     )
     f = c.req("POST", "/api/web_fetch", json={"url": "https://example.com"})
     expect(f.status_code == 200, f"ollama web_fetch {f.status_code} {f.text[:150]}")
-    expect("Example Domain" in f.json()["content"], "fetched page text missing")
+    page = f.json()
+    # the page's heading is its title; the readable extract (12-15 web fetch) keeps it out of `content`
+    expect(
+        "Example Domain" in page.get("title", "")
+        and "documentation examples" in page["content"],
+        f"fetched page text missing: {str(page)[:200]}",
+    )
 
 
 @check(

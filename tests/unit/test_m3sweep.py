@@ -324,3 +324,21 @@ def test_video_host_reserved_address_detection(monkeypatch):
 
     monkeypatch.setattr(ac.socket, "getaddrinfo", boom)
     assert not ac._resolves_reserved("h")
+
+
+def test_two_builds_of_one_pinned_commit_match_the_lock():
+    """12-17: uv.lock carried mlx 0.32.5.dev20261214+14dc9c67, the M3 had dev20261213 of the same commit."""
+    import m3sweep_jobs as mj
+
+    assert mj.same_build("0.32.5.dev20261213+14dc9c67", "0.32.5.dev20261214+14dc9c67")
+    assert not mj.same_build(
+        "0.32.5.dev20261213+14dc9c67", "0.32.5.dev20261213+9898e992"
+    )
+    assert not mj.same_build("0.8.1", "0.8.4")
+    assert (
+        mj.lock_mismatches(
+            {"mlx": "0.32.5.dev20261214+14dc9c67"},
+            {"mlx": "0.32.5.dev20261213+14dc9c67"},
+        )
+        == {}
+    )

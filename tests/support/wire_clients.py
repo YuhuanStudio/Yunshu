@@ -177,7 +177,13 @@ def _chat_usage(out, u):
 def _run_completions(
     cl, *, stream, max_tokens=None, stop=None, include_usage=True, **_
 ):
-    args: dict[str, Any] = {"model": MODEL, "prompt": "hi"}
+    # a raw "hi" let a small model sample an end-of-text inside 3 tokens (12-17 m3sweep: Qwen3.5-0.8B truncate/completions
+    # finished "stop" once, "length" on the streamed twin): a continuation that runs on, greedy
+    args: dict[str, Any] = {
+        "model": MODEL,
+        "prompt": "The capital of France is Paris. The capital of Germany is",
+        "temperature": 0,
+    }
     if max_tokens is not None:
         args["max_tokens"] = max_tokens
     if stop:

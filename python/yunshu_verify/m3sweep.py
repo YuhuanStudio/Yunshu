@@ -239,8 +239,9 @@ def route_coverage(outputs: dict, selected) -> list[str]:
     sys.path.insert(0, str(REPO_ROOT / "scripts/research"))
     import route_checks as rc
 
-    # "native" checks (Qwen3-Omni, 20 GB) run as an M5 job, never on the laptop
-    want = rc.served_routes(exclude_needs=("native",))
+    # "native" checks (Qwen3-Omni, 20 GB) and "video" (MiniMax H3, video_served in route_checks_media.py: ~27 GiB peak,
+    # run in a production window, 04f9cfb51) are M5 jobs, never on the laptop
+    want = rc.served_routes(exclude_needs=("native", "video"))
     return [f"route has no passing SERVED check: {r}" for r in sorted(want - verified)]
 
 
