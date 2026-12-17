@@ -1,6 +1,14 @@
 """Tools and a response format in one request: the engine's `tool_calls | schema_reply` grammar (SPEC-11).
 
-Needs the Qwen3.5 (XML calls) and Qwen2.5 (JSON calls) tokenizers; skipped when they are not on disk.
+Uses the CPU tokenizer fixture (tests.support.cpu_models - the real Qwen vocabulary from
+llama.cpp's vocab-only GGUF), so this file also runs inside the ci-local sandbox, where the
+on-disk checkpoints are unreadable and it used to skip every test. Each style gets the
+tokenizer of its real checkpoint family built from that vocabulary: the Qwen2.5-Instruct
+template teaches JSON calls between the tool-call markers, the Qwen3.5/Qwen3.8 template
+teaches XML function-call markup; the real checkpoints bundle the markers as additional
+special tokens and the grammar needs them as single tokens, so the fixture adds the same.
+Fetches the 5.9 MB vocab GGUF once when absent; skips only when it cannot be had - fail
+closed, as before.
 """
 
 from __future__ import annotations
@@ -11,8 +19,14 @@ import pytest
 
 pytest.importorskip("llguidance")
 pytest.importorskip("transformers")
+pytest.importorskip("gguf")
 
-from tests.support.model_paths import model_dir  # noqa: E402
+from tests.support.cpu_models import (  # noqa: E402
+    build_tokenizer,
+    fetch_qwen_vocab,
+    qwen_vocab_gguf,
+    session_dir,
+)
 from tests.support.wire_harness import ScriptedEngine  # noqa: E402
 from yunshu_engine import tool_call_grammar as tcg  # noqa: E402
 from yunshu_engine import tool_schema_union as union  # noqa: E402
@@ -38,13 +52,11 @@ SCHEMA = {
 }
 
 
-def _tokenizer(name):
-    path = model_dir(name)
-    if not path.exists():
-        pytest.skip(f"{name} tokenizer not available")
-    from transformers import AutoTokenizer
-
-    return AutoTokenizer.from_pretrained(str(path))
+# The markers the real checkpoints bundle as additional special tokens; the tool grammar
+# keys on the call markers being single tokens. The Qwen3.x family also bundles the
+# reasoning pair.
+_CALL_MARKERS = ["<tool_call>", "</tool_call>"]
+_THINK_MARKERS = ["<think>", "</think>"]
 
 
 @pytest.fixture(scope="module", params=["json", "xml"])
@@ -54,9 +66,18 @@ def style(request):
 
 @pytest.fixture(scope="module")
 def tok(style):
-    return _tokenizer(
-        "Qwen2.5-3B-Instruct-4bit" if style == "json" else "Qwen3.5-0.8B-MLX-bf16"
+    if qwen_vocab_gguf() is None:
+        try:
+            fetch_qwen_vocab()
+        except Exception:  # noqa: BLE001
+            pytest.skip("Qwen vocab GGUF absent and fetch failed")
+    built = build_tokenizer(
+        session_dir(f"tool-schema-union-{style}"),
+        template="qwen25" if style == "json" else "qwen38",
     )
+    markers = _CALL_MARKERS + (_THINK_MARKERS if style == "xml" else [])
+    built.add_special_tokens({"additional_special_tokens": markers})
+    return built
 
 
 @pytest.fixture

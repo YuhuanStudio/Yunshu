@@ -35,7 +35,28 @@ def fetch_qwen_vocab() -> Path:
     import urllib.request
 
     DEFAULT_GGUF.parent.mkdir(parents=True, exist_ok=True)
-    urllib.request.urlretrieve(GGUF_URL, DEFAULT_GGUF)
+    # Atomic: ci-local runs the plain and paravirtual suites side by side against ONE checkout and
+    # both can fetch at the same time; urlretrieve writes in place, so a concurrent reader (or the
+    # other fetcher) could parse a partial file. Download under a unique name, then os.replace.
+    import os
+    import tempfile
+
+    fd, tmp = tempfile.mkstemp(dir=DEFAULT_GGUF.parent, prefix=".gguf-", suffix=".part")
+    os.close(fd)
+    try:
+        with (
+            urllib.request.urlopen(GGUF_URL, timeout=60) as r,
+            open(tmp, "wb") as fh,
+        ):
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                fh.write(chunk)
+        os.replace(tmp, DEFAULT_GGUF)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     return DEFAULT_GGUF
 
 

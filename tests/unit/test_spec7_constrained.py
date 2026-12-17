@@ -12,13 +12,19 @@ import pytest
 
 jsonschema = pytest.importorskip("jsonschema")
 pytest.importorskip("llguidance")
+pytest.importorskip("transformers")
+pytest.importorskip("gguf")
 
-from tests.support.model_paths import model_dir  # noqa: E402
+from tests.support.cpu_models import (  # noqa: E402
+    build_tokenizer,
+    fetch_qwen_vocab,
+    qwen_vocab_gguf,
+    session_dir,
+)
 from yunshu_engine import settings  # noqa: E402
 from yunshu_engine.grammar_constraint import build_json_constraint  # noqa: E402
 from yunshu_engine.json_schema import UnsupportedSchemaError  # noqa: E402
 
-TOKENIZER = model_dir("Qwen3.5-0.8B-MLX-bf16")
 _orig = settings.get
 
 
@@ -87,11 +93,16 @@ REJECTED = {
 
 @pytest.fixture(scope="module")
 def tok():
-    if not TOKENIZER.exists():
-        pytest.skip("Qwen3.5 tokenizer not available")
-    from transformers import AutoTokenizer
-
-    return AutoTokenizer.from_pretrained(str(TOKENIZER))
+    """The real Qwen tokenizer built from the CPU vocab fixture (tests.support.cpu_models), so
+    this file also runs inside the ci-local sandbox, where the on-disk checkpoints are unreadable
+    and it used to skip every test. Fetches the 5.9 MB vocab GGUF once when absent (the sandbox
+    allows network); skips only when it cannot be had — fail closed, as before."""
+    if qwen_vocab_gguf() is None:
+        try:
+            fetch_qwen_vocab()
+        except Exception:  # noqa: BLE001
+            pytest.skip("Qwen vocab GGUF absent and fetch failed")
+    return build_tokenizer(session_dir("spec7-constrained"))
 
 
 def _engine(monkeypatch, engine):
