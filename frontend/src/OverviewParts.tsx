@@ -5,12 +5,14 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  EmptyValue,
+  HeldText,
+  HugWidth,
   StatusIndicator,
 } from "@yuhuanowo/yunui";
 import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { ArrowRight, BookOpenText, ChevronDown, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { NoValue } from "./NoValue";
 import type { EngineStatus } from "./api";
 import {
   activity,
@@ -22,8 +24,6 @@ import {
   type Totals,
 } from "./engineView";
 import { LiveNumber } from "./LiveNumber";
-import { HugWidth } from "./HugWidth";
-import { HeldText } from "./HeldText";
 import { livePrefillTps } from "./series";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { clock, elapsed, fixed, number, Slot, useMinWidth } from "./ui";
@@ -193,17 +193,23 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
         value={
           headline.value == null ? (
             // Nothing decoded: say why in words, not "— tok/s".
-            <NoValue testId={testId + "-none"}>
-              {testId === "speed-prefill"
-                ? // The prefill tile says its own reason (all from cache, prefilling now), never a decode message.
-                  (headline.short ??
-                  (status.requests.active > 0
-                    ? t("overview.speed.running")
-                    : t("overview.speed.prefillNone")))
-                : status.requests.active === 0
-                  ? t("overview.speed.notYet")
-                  : t("overview.speed.notStarted")}
-            </NoValue>
+            <EmptyValue
+              className="text-base font-semibold"
+              data-testid={testId + "-none"}
+              label={
+                <>
+                  {testId === "speed-prefill"
+                    ? // The prefill tile says its own reason (all from cache, prefilling now), never a decode message.
+                      (headline.short ??
+                      (status.requests.active > 0
+                        ? t("overview.speed.running")
+                        : t("overview.speed.prefillNone")))
+                    : status.requests.active === 0
+                      ? t("overview.speed.notYet")
+                      : t("overview.speed.notStarted")}
+                </>
+              }
+            />
           ) : (
             <HugWidth>
               <span className="tabular-nums">

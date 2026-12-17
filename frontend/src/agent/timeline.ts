@@ -1,0 +1,189 @@
+import type {
+  AgentTimelineEntry,
+  AgentTimelineFileChange,
+  AgentTimelineToolApproval,
+} from "@yuhuanowo/yunui/ai";
+import { t, tr } from "../i18n/index.ts";
+import {
+  parseDiff,
+  type ApprovalView,
+  type ToolView,
+  type Turn,
+} from "./view.ts";
+
+const ICONS: Record<string, "terminal" | "read" | "write" | "search" | "tool"> =
+  {
+    bash: "terminal",
+    read: "read",
+    write: "write",
+    edit: "write",
+    grep: "search",
+    glob: "search",
+    find: "search",
+    ls: "read",
+  };
+
+/** The verb of a tool row, in the console's words (the harness's own tool names differ). */
+export function verb(name: string): string {
+  const key = [
+    "edit",
+    "write",
+    "bash",
+    "read",
+    "grep",
+    "glob",
+    "find",
+    "ls",
+  ].includes(name)
+    ? name
+    : "other";
+  const id = `agent.verb.${key}`;
+  // i18n-keys: agent.verb.
+  return tr(id);
+}
+
+function files(
+  tool: ToolView,
+  project?: string,
+): AgentTimelineFileChange[] | undefined {
+  if (!tool.diff) return undefined;
+  const d = parseDiff(tool.diff, tool.file ?? "");
+  return [
+    {
+      id: tool.id,
+      file: d.file,
+      additions: d.additions,
+      deletions: d.deletions,
+      lines: d.lines,
+    },
+  ];
+}
+
+/** The changed lines of a unified diff, without the harness's headers and absolute paths. */
+function diffText(diff: string): string {
+  return parseDiff(diff)
+    .lines.map(
+      (l) =>
+        `${l.tone === "add" ? "+" : l.tone === "del" ? "-" : " "} ${l.text}`,
+    )
+    .join("\n");
+}
+
+/** A path relative to the project; one outside it keeps its last two parts. */
+export function relPath(path: string, project?: string): string {
+  const root = project?.replace(/\/+$/, "");
+  if (root && path.startsWith(`${root}/`)) return path.slice(root.length + 1);
+  return path.includes("/") ? path.split("/").slice(-2).join("/") : path;
+}
+
+function toolEntry(
+  tool: ToolView,
+  approval: ApprovalView | undefined,
+  project?: string,
+): AgentTimelineEntry {
+  const command =
+    tool.name === "bash" ? String(tool.input?.command ?? "") : undefined;
+  return {
+    kind: "tool",
+    id: `tool-${tool.id}`,
+    verb: verb(tool.name),
+    summary: command || (tool.file ? relPath(tool.file, project) : tool.title),
+    status: tool.status,
+    icon: ICONS[tool.name] ?? "tool",
+    command: command || undefined,
+    output: tool.output,
+    files: files(tool, project),
+    approval: approval ? approvalOf(approval) : undefined,
+  };
+}
+
+/** What the row's approval needs: the changed lines or the command, and the labels. "Always" covers file edits only. */
+function approvalOf(a: ApprovalView): AgentTimelineToolApproval {
+  const decided = a.decision;
+  return {
+    id: a.id,
+    argsText: a.diff
+      ? diffText(a.diff)
+      : a.kind === "shell"
+        ? undefined
+        : a.detail,
+    allowLabel: t("agent.approval.allow"),
+    denyLabel: t("agent.approval.deny"),
+    alwaysLabel: a.kind === "edit" ? t("agent.approval.allowEdits") : undefined,
+    decision: decided
+      ? decided === "reject"
+        ? "rejected"
+        : "approved"
+      : undefined,
+    decidedLabel: decided
+      ? t(
+          decided === "reject"
+            ? "agent.approval.denied"
+            : decided === "always"
+              ? "agent.approval.allowedEdits"
+              : "agent.approval.allowed",
+        )
+      : undefined,
+  };
+}
+
+function approvalEntry(a: ApprovalView, project?: string): AgentTimelineEntry {
+  const decided = a.decision;
+  const title =
+    a.kind === "edit" && a.file
+      ? `${t("agent.verb.edit")} ${relPath(a.file, project)}`
+      : a.title;
+  return {
+    kind: "approval",
+    id: a.id,
+    title,
+    verb:
+      a.kind === "shell"
+        ? t("agent.approval.shell")
+        : a.kind === "edit"
+          ? t("agent.approval.edit")
+          : t("agent.approval.other"),
+    argsText: a.diff ? diffText(a.diff) : a.detail,
+    allowLabel: t("agent.approval.allow"),
+    denyLabel: t("agent.approval.deny"),
+    alwaysLabel: a.kind === "edit" ? t("agent.approval.allowEdits") : undefined,
+    decision: decided
+      ? decided === "reject"
+        ? "rejected"
+        : "approved"
+      : undefined,
+    decidedLabel: decided
+      ? t(
+          decided === "reject"
+            ? "agent.approval.denied"
+            : decided === "always"
+              ? "agent.approval.allowedEdits"
+              : "agent.approval.allowed",
+        )
+      : undefined,
+  };
+}
+
+/** The timeline rows of one turn in the order they appeared. An approval for a known tool call folds into that call's row;
+ *  one the harness did not tie to a call stays a block of its own. */
+export function timelineEntries(
+  turn: Turn,
+  project?: string,
+): AgentTimelineEntry[] {
+  const toolIds = new Set(turn.tools.map((x) => x.id));
+  const byTool = new Map(
+    turn.approvals
+      .filter((a) => a.tool && toolIds.has(a.tool))
+      .map((a) => [a.tool as string, a]),
+  );
+  return turn.order.flatMap((o) => {
+    if (o.kind === "tool") {
+      const tool = turn.tools.find((x) => x.id === o.id);
+      return tool ? [toolEntry(tool, byTool.get(tool.id), project)] : [];
+    }
+    const a = turn.approvals.find((x) => x.id === o.id);
+    return a && !(a.tool && toolIds.has(a.tool))
+      ? [approvalEntry(a, project)]
+      : [];
+  });
+}

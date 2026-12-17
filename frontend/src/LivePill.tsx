@@ -1,6 +1,8 @@
-import { StatusIndicator } from "@yuhuanowo/yunui";
+import {
+  HeldText,
+  StatusIndicator,
+} from "@yuhuanowo/yunui";
 import type { EngineStatus } from "./api";
-import { HeldText } from "./HeldText";
 import { liveDot, livePill } from "./engineView";
 import type { EngineConnectionPhase } from "./useEngine";
 import type { OutageView } from "./outage-view";

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RowPacer } from "./coalesce-core.ts";
-import { reducedMotion } from "./ticker.ts";
+import { reducedMotion } from "@yuhuanowo/yunui";
 
 /**
  * The rows of a live table, with rows arriving, leaving or re-ordering at most once per `gapMs` (see

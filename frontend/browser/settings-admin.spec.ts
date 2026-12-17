@@ -67,6 +67,14 @@ const CONFIG = [
     description: "Static admin token.",
   }),
   row({
+    name: "YUNSHU_AGENT_ROOTS",
+    value: ["~/Projects"],
+    default: ["~/Projects"],
+    type: "list",
+    sensitive: true,
+    description: "Directories the embedded agent may work in.",
+  }),
+  row({
     name: "YUNSHU_PREFILL_GDN",
     value: false,
     default: false,
@@ -338,7 +346,7 @@ async function expectNoSqueeze(page: Page, root: string) {
     const out: string[] = [];
     if (!scope) return ["missing " + sel];
     for (const el of scope.querySelectorAll<HTMLElement>(
-      "[data-testid=stack-row] > div:first-child",
+      "[data-stack=sm] > div:first-child",
     )) {
       if (el.getBoundingClientRect().width < 120)
         out.push(
@@ -463,6 +471,27 @@ test("experimental settings need confirmation; secrets are write-only", async ({
   expect(
     (patch?.body as { confirm_experimental: boolean }).confirm_experimental,
   ).toBe(true);
+});
+
+test("a security-relevant setting asks before it is saved", async ({
+  page,
+}) => {
+  const calls = await install(page);
+  await page.goto("/console/#/settings/config", {
+    waitUntil: "domcontentloaded",
+  });
+  const view = page.getByTestId("config-view");
+  await view.getByLabel("YUNSHU_AGENT_ROOTS").fill("~/Projects, ~/Work");
+  await view.getByRole("button", { name: "儲存", exact: true }).click();
+  await expect(page.getByText("變更涉及安全的設定")).toBeVisible();
+  expect(calls.some((c) => c.method === "PATCH" && c.path === "/config")).toBe(
+    false,
+  );
+  await page.getByRole("button", { name: "確定變更" }).click();
+  await expect(view.getByTestId("config-summary")).toBeVisible();
+  expect(calls.some((c) => c.method === "PATCH" && c.path === "/config")).toBe(
+    true,
+  );
 });
 
 test("service status, restart confirmation and CORS validation", async ({
@@ -637,7 +666,7 @@ test("phone settings: no rules between rows, no duplicated section title, the ad
   await expect(card).toContainText("8000");
   const rules = await card.evaluate((el) => {
     const out: string[] = [];
-    for (const row of el.querySelectorAll("[data-testid=stack-row]")) {
+    for (const row of el.querySelectorAll("[data-stack=sm]")) {
       for (const node of [row, row.nextElementSibling]) {
         if (!node) continue;
         const cs = getComputedStyle(node);
@@ -715,9 +744,9 @@ test("settings is one strip of sections and shows one section at a time; Keys an
     waitUntil: "domcontentloaded",
   });
   const settings = page.getByTestId("settings");
-  await expect(
-    settings.getByRole("switch", { name: "深色介面" }),
-  ).toBeVisible();
+  // the appearance card has the theme picker (a dropdown button)
+  await expect(settings.getByText("主題", { exact: true })).toBeVisible();
+  await expect(settings.locator("[data-theme-toggle] button")).toBeVisible();
   // the other sections are not on the page
   await expect(settings.getByLabel("存取權杖")).toHaveCount(0);
   await expect(page.getByTestId("config-view")).toHaveCount(0);

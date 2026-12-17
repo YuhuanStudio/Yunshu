@@ -122,6 +122,9 @@ const settings: Shape<typeof zh> = {
   "config.experimentalBody":
     "Experimental settings are temporary: once measured they may be removed or made the default, and their behaviour may not be stable. Change these settings anyway?",
   "config.experimentalConfirm": "Change them",
+  "config.sensitiveTitle": "Change a security-relevant setting",
+  "config.sensitiveBody": "This setting decides what the console and its clients can reach (for example the directories the embedded coding agent may work in). Change it?",
+  "config.sensitiveConfirm": "Change it",
   "config.sum.title": "Saved",
   "config.sum.previewTitle": "Preview (not saved)",
   "config.sum.applied": "{count} applied now",

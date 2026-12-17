@@ -10,6 +10,8 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  LiveSparkline,
+  Presence,
   SegmentMeter,
   StatusIndicator,
 } from "@yuhuanowo/yunui";
@@ -38,8 +40,6 @@ import {
   modelKind,
   shortModelName,
 } from "./status-island";
-import { Presence } from "./motion/Presence";
-import { LiveSparkline } from "./motion/LiveSparkline";
 import { routeHref } from "./route";
 import { EngineSwitcher, PauseNotice, useEngineList } from "./EngineSwitcher";
 import type { Connection } from "./api";

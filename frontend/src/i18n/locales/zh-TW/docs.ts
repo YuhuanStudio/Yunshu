@@ -2,7 +2,6 @@ const docs = {
   "ask.retry": "重新檢查",
   "ask.title": "AI 問答",
   "ask.subtitle": "由你的本機 Yunshu 引擎回答",
-  "ask.answers": "文件問答",
   "ask.welcome": "詢問關於 Yunshu 的任何問題",
   "ask.local": "從這份文件檢索，由目前連線的引擎生成回答。",
   "ask.waiting": "正在閱讀文件…",

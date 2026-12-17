@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { reducedMotion } from "./ticker.ts";
+import { reducedMotion } from "@yuhuanowo/yunui";
 
 export interface Lingering<T> {
   row: T;

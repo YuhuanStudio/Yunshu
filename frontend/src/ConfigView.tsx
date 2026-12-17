@@ -102,7 +102,8 @@ export function ConfigView({
     [busy, setBusy] = useState<"" | "preview" | "save">(""),
     [saveFailure, setSaveFailure] = useState<AdminError | null>(null),
     [result, setResult] = useState<PatchResult | null>(null),
-    [confirmExp, setConfirmExp] = useState(false);
+    [confirmExp, setConfirmExp] = useState(false),
+    [confirmSens, setConfirmSens] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setState((s) => (s === "ok" ? s : "loading"));
@@ -141,6 +142,9 @@ export function ConfigView({
     return row ? !draftIsValid(row, drafts[n]) : false;
   });
   const experimental = experimentalNames(data?.rows ?? [], drafts);
+  const sensitive = (data?.rows ?? [])
+    .filter((r) => r.sensitive && r.name in drafts)
+    .map((r) => r.name);
 
   function edit(row: ConfigRow, value: unknown) {
     setDrafts((d) => withDraft(d, row, value));
@@ -153,12 +157,18 @@ export function ConfigView({
     setResult(null);
   }
 
-  async function submit(dryRun: boolean, confirmed = false) {
+  async function submit(dryRun: boolean, confirmed = false, sure = false) {
     if (!dryRun && experimental.length && !confirmed) {
       setConfirmExp(true);
       return;
     }
+    if (!dryRun && sensitive.length && !sure) {
+      setConfirmExp(false);
+      setConfirmSens(true);
+      return;
+    }
     setConfirmExp(false);
+    setConfirmSens(false);
     setBusy(dryRun ? "preview" : "save");
     setSaveFailure(null);
     setErrors({});
@@ -397,6 +407,23 @@ export function ConfigView({
         cancelText={t("settings.admin.cancel")}
         onConfirm={() => void submit(false, true)}
         onClose={() => setConfirmExp(false)}
+      />
+      <ConfirmModal
+        isOpen={confirmSens}
+        variant="warning"
+        title={t("settings.config.sensitiveTitle")}
+        message={
+          <span>
+            {t("settings.config.sensitiveBody")}
+            <span className="mt-2 block break-all font-mono text-xs">
+              {sensitive.join(", ")}
+            </span>
+          </span>
+        }
+        confirmText={t("settings.config.sensitiveConfirm")}
+        cancelText={t("settings.admin.cancel")}
+        onConfirm={() => void submit(false, true, true)}
+        onClose={() => setConfirmSens(false)}
       />
     </SectionCard>
   );

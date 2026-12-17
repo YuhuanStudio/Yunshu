@@ -24,15 +24,19 @@ import {
 import { useFlip } from "./motion/flip";
 import { useCoalescedRows } from "./motion/useCoalescedRows";
 import {
-  CustomSelect,
   Button,
   Card,
+  CustomSelect,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
   EmptyState,
+  EmptyValue,
+  HugWidth,
+  IconTile,
   Input,
+  SegmentedTray,
   Sheet,
   StatusIndicator,
   Table,
@@ -65,14 +69,7 @@ import {
   Zap,
 } from "lucide-react";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import {
-  Entity,
-  EntityIcon,
-  Hanging,
-  NUM_CELL,
-  ENTITY_CELL,
-  TABLE_CLASS,
-} from "./table-parts";
+import { Entity, Hanging, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { StatusDot, type StatusTone } from "./StatusDot";
 import { t } from "./i18n/index.ts";
 import { rollingMedian, trendDelta } from "./analytics";
@@ -116,7 +113,6 @@ import type { Perform } from "./Models";
 import { finishLabel, outcomeLabel } from "./recentRequests";
 import { useSignals } from "./signals";
 import { isCalm } from "./outage-view";
-import { NoValue } from "./NoValue";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
 // them out of the Requests first load (the check-bundle budget).
 // The row "..." menu loads with the first row that can be cancelled.
@@ -150,9 +146,7 @@ import {
 } from "./request-insight";
 import { logsRangeHash, routeHref } from "./route";
 import { LiveNumber } from "./LiveNumber";
-import { HugWidth } from "./HugWidth";
 
-import { SegmentedTray } from "./SegmentedTray";
 import { copyText } from "./secure-context.ts";
 const PAGE = 50;
 /** Long ids keep both ends so ids that differ only at the tail stay distinguishable. */
@@ -799,7 +793,10 @@ export function Requests({
                     )}
                   </HugWidth>
                 ) : (tile.value === "—" || "liveValue" in tile) && calmWord ? (
-                  <NoValue>{calmWord}</NoValue>
+                  <EmptyValue
+                    className="text-base font-semibold"
+                    label={<>{calmWord}</>}
+                  />
                 ) : (
                   <StatValue text={tile.value} unit={tile.unit} />
                 )
@@ -963,8 +960,9 @@ export function Requests({
               >
                 <TooltipProvider delayDuration={200}>
                   <Table
+                    // table-fixed with a width per figure column: live digits cannot resize the table (live-jump / live-stability); the request column takes the rest.
                     // py-2: an entity row (name + id chip) must stay inside the fixed live lane height (styles.css .live-request-slot).
-                    className="table-auto [&_th]:px-3! [&_td]:px-3! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1!"
+                    className="w-full! table-fixed [&_th]:px-3! [&_td]:px-3! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1!"
                     scrollLabel={t("requests.list.tableLabel")}
                   >
                     <Thead>
@@ -973,19 +971,19 @@ export function Requests({
                           k="time"
                           sort={sort}
                           setSort={setSort}
-                          className="w-[1%] whitespace-nowrap max-sm:hidden"
+                          className="w-20 whitespace-nowrap max-sm:hidden"
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
-                        <Th className={ENTITY_CELL}>
+                        <Th className="w-auto">
                           {t("requests.list.colRequest")}
                         </Th>
-                        <Th className="hidden w-[1%] text-center md:table-cell">
+                        <Th className="hidden w-[5.5rem] text-center md:table-cell">
                           {t("requests.list.colStatus")}
                         </Th>
                         <Th
                           align="right"
-                          className="hidden w-[1%] min-[1040px]:table-cell"
+                          className="hidden w-36 min-[1040px]:table-cell"
                         >
                           {t("requests.list.colUsage")}
                         </Th>
@@ -994,7 +992,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-[1%] whitespace-nowrap md:table-cell"
+                          className="hidden w-[4.5rem] whitespace-nowrap md:table-cell"
                         >
                           {t("requests.list.colTtft")}
                         </SortTh>
@@ -1003,7 +1001,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-[1%] whitespace-nowrap md:table-cell"
+                          className="hidden w-[4.5rem] whitespace-nowrap md:table-cell"
                         >
                           {t("requests.list.colTotal")}
                         </SortTh>
@@ -1012,14 +1010,14 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-[1%] whitespace-nowrap md:table-cell"
+                          className="hidden w-[4.5rem] whitespace-nowrap md:table-cell"
                         >
                           tok/s
                         </SortTh>
-                        <Th className="hidden w-[1%] whitespace-nowrap text-right min-[1800px]:table-cell">
+                        <Th className="hidden w-28 whitespace-nowrap text-right min-[1800px]:table-cell">
                           {t("requests.list.colSpec")}
                         </Th>
-                        <Th className="w-[1%]">
+                        <Th className="w-16">
                           <span className="sr-only">
                             {t("requests.list.colActions")}
                           </span>
@@ -1184,9 +1182,9 @@ export function Requests({
                                           size={24}
                                         />
                                       ) : (
-                                        <EntityIcon>
+                                        <IconTile size="sm" shape="circle">
                                           <Activity size={14} />
-                                        </EntityIcon>
+                                        </IconTile>
                                       )
                                     }
                                     title={row.model ?? undefined}
@@ -1245,6 +1243,7 @@ export function Requests({
                                 className="hidden whitespace-nowrap text-center md:table-cell"
                                 data-state-cell=""
                               >
+                                {/* a table cell ignores min-width: the box keeps the status column as wide as its usual word + percent, so a phase change does not resize the table */}
                                 <div className="flex justify-center">
                                   {statusNode}
                                 </div>
@@ -1299,15 +1298,18 @@ export function Requests({
                                     : undefined
                                 }
                               >
-                                {percent != null ? (
-                                  <span>
-                                    {t("requests.list.prefillPercent", {
-                                      percent: number(percent, 0),
-                                    })}
-                                  </span>
-                                ) : (
-                                  ttftText
-                                )}
+                                {/* a table cell ignores min-width: these boxes keep each figure column as wide as its usual reading, so live digits do not resize the table */}
+                                <span className="inline-block">
+                                  {percent != null ? (
+                                    <span>
+                                      {t("requests.list.prefillPercent", {
+                                        percent: number(percent, 0),
+                                      })}
+                                    </span>
+                                  ) : (
+                                    ttftText
+                                  )}
+                                </span>
                               </Td>
                               <Td
                                 className={`hidden md:table-cell ${NUM_CELL} ${slowAt.total ? "text-warning" : ""}`}
@@ -1317,21 +1319,25 @@ export function Requests({
                                     : undefined
                                 }
                               >
-                                {row.phase === "complete"
-                                  ? totalText
-                                  : elapsed(row.elapsed_s)}
+                                <span className="inline-block">
+                                  {row.phase === "complete"
+                                    ? totalText
+                                    : elapsed(row.elapsed_s)}
+                                </span>
                               </Td>
                               <Td
                                 className={`hidden md:table-cell ${NUM_CELL}`}
                               >
-                                {row.modality ? (
-                                  <UnitRateText
-                                    modality={row.modality}
-                                    units={row.units}
-                                  />
-                                ) : (
-                                  fixed(speedValue)
-                                )}
+                                <span className="inline-block">
+                                  {row.modality ? (
+                                    <UnitRateText
+                                      modality={row.modality}
+                                      units={row.units}
+                                    />
+                                  ) : (
+                                    fixed(speedValue)
+                                  )}
+                                </span>
                               </Td>
                               <Td className="hidden whitespace-nowrap text-right min-[1800px]:table-cell">
                                 {row.speculative ? (
@@ -1340,7 +1346,10 @@ export function Requests({
                                     title={speculativeText(row) ?? undefined}
                                   >
                                     <span className="text-muted-foreground">
-                                      {row.speculative.mode ?? "spec" /* i18n-ignore */}
+                                      {
+                                        row.speculative.mode ??
+                                          "spec" /* i18n-ignore */
+                                      }
                                     </span>
                                     {row.speculative.acceptance_rate != null &&
                                       ` ${number(row.speculative.acceptance_rate * 100, 0)}%`}

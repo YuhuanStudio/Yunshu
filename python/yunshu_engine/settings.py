@@ -76,6 +76,9 @@ class Setting:
     # command, trust_remote_code, the code sandbox). Not writable over HTTP unless
     # YUNSHU_ADMIN_WRITE_EXEC_SETTINGS is on: admin scope must not equal host RCE.
     host_access: bool = False
+    # Writable over HTTP like any setting, but it widens what the console or a client can do (the embedded agent's workspace
+    # roots): the console asks for a confirmation before it saves a change.
+    sensitive: bool = False
     # When a changed value takes effect (see ``APPLIES``): "live" (re-read on
     # each use), "reload" (next model load), "restart" (read once at startup).
     applies: str = ""
@@ -374,6 +377,7 @@ _add("YUNSHU_CONSOLE_HOST", "str", None, "Bind host of the console process. Unse
 _add("YUNSHU_CONSOLE_ENGINE", "str", None, "Engine URL the console process watches and proxies to. Unset: the engine that started it, else http://127.0.0.1:8000. Point it at a LAN or remote engine to watch that one. `auto` follows whichever local engine is running (see YUNSHU_CONSOLE_DISCOVER_PORTS).", "console", default_source="off: unset: engine that started it, else http://127.0.0.1:8000")
 _add("YUNSHU_CONSOLE_DISCOVER_PORTS", "str", "all", "Where the console looks for Yunshu engines with `--engine auto` (or YUNSHU_CONSOLE_ENGINE=auto). `all` (default): every TCP port listening on this Mac (read in-process, refreshed every 10 s), minus console processes; one engine reached through a proxy port is listed once. Or comma-separated ports and ranges on 127.0.0.1, e.g. `8000,18990-18999`. A port counts only when its /health answers like a Yunshu engine; a port that answered as something else is re-probed after 60 s. The console keeps the engine it follows while that one is healthy, then follows the most recently started one; pin one in the status island.", "console", default_source="design: all local listening ports, health-probed so only real Yunshu engines count")
 _add("YUNSHU_CONSOLE_DISCOVER_S", "float", 2.0, "Seconds between the console's engine discovery probes in `--engine auto` mode (short-timeout GET /health on each candidate, asynchronous).", "console", minimum=0.5)
+_add("YUNSHU_AGENT_ROOTS", "list", ("~/Projects",), "Directories the console's embedded coding agent may work in, comma-separated. The agent opens a project inside one of them and can touch nothing outside (symlinks and `..` are resolved before the check). Listing a directory here lets any console user with the admin scope read and, after approving each write or shell command, change files under it. Directories that do not exist are ignored; with none left the agent refuses to start.", "console", sensitive=True, default_source="design: the home Projects folder; the operator lists the directories an agent may work in")
 _add("YUNSHU_CONSOLE_ENGINE_TOKEN", "str", None, "Bearer token the console process uses to read the engine while it records history. Unset: YUNSHU_AUTH_TOKEN, then the secret in ~/.yunshu/console-engine-token (0600; `yunshu service install` writes it as an admin-scope key named `console` when the engine has API keys). The browser's own token is passed through to the engine unchanged.", "console", secret=True, default_source="off: unset: falls back to YUNSHU_AUTH_TOKEN")
 _add("YUNSHU_CONSOLE_DRAIN_TIMEOUT", "float", 5.0, "Seconds the console process lets open proxied streams finish after SIGTERM / Ctrl-C; then it cancels them and exits. 0 cancels at once. Without a bound uvicorn waits for open streams until launchd kills the job.", "console", minimum=0.0, default_source="design: bounded so a restart is prompt; shorter than the engine's 30 s drain because the console only relays")
 _add("YUNSHU_CONSOLE_PAUSE_FILE", "path", None, "Path of a JSON pause file `{\"pause\": true, \"until\": <epoch or null>, \"reason\": \"...\"}`. While it exists and is not stale (past `until`, or older than 2 h when `until` is null) the console process sends no request to any engine (no status polling, no discovery probes) so a timing A/B is not perturbed by an asymmetric monitor; the proxy still forwards user-initiated requests and the status island shows the reason. gpuq writes `$GPUQ_DIR/console-pause.json` while a timing (--quiet or `-speed`) job runs.", "console", default_source="off: unset: no pause file, console never silenced")
@@ -410,6 +414,7 @@ _add("YUNSHU_HF_ENDPOINT", "str", None, "Hugging Face Hub endpoint for `yunshu s
 APPLIES_CLASSES = ("live", "reload", "restart")
 _LIVE = frozenset(
     {
+        "YUNSHU_AGENT_ROOTS",
         "YUNSHU_SHARED_PREFIX",
         "YUNSHU_APC_DISK_PREFETCH",
         "YUNSHU_RESPONSES_STORE_MAX_BYTES",
@@ -1049,6 +1054,7 @@ def effective(include: tuple[str, ...] = ("stable",)) -> list[dict[str, Any]]:
                 "minimum": s.minimum,
                 "secret": s.secret,
                 "host_access": s.host_access,
+                "sensitive": s.sensitive,
             }
         )
     return rows

@@ -16,6 +16,7 @@ Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B are the tuned first-tier model
 ## Use and configure
 
 - [guides/CLI.md](guides/CLI.md): first run, models, monitoring, JSON and shell completion
+- [guides/EMBEDDED_AGENT.md](guides/EMBEDDED_AGENT.md): the console's Agent page: opencode, pi, Codex and DeepSeek Harness working in a project, with approvals
 - [guides/ROUND_DRIVER.md](guides/ROUND_DRIVER.md): how every request is served: scheduling, batching and memory admission
 - [guides/MODEL_BRINGUP.md](guides/MODEL_BRINGUP.md): bringing up a new model family
 - [guides/EXPERT_STREAMING.md](guides/EXPERT_STREAMING.md): MoE expert streaming (experimental)

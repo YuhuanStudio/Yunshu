@@ -381,6 +381,8 @@ const settingdesc = {
     "主控台程序的綁定主機。未設定時：並行啟動沿用引擎的主機，單獨執行為 127.0.0.1（0.0.0.0 也服務區域網路）。",
   YUNSHU_CONSOLE_ENGINE:
     "主控台程序監看並轉送請求的引擎網址。未設定時：啟動它的引擎，否則為 http://127.0.0.1:8000。",
+  YUNSHU_AGENT_ROOTS:
+    "主控台內嵌程式代理可以工作的目錄，以逗號分隔（預設 ~/Projects）。代理只能開啟這些目錄內的專案，不能碰外面；每次寫檔與執行指令都先詢問。列入的目錄，任何具 admin 權限的主控台使用者都能在其中工作。",
   YUNSHU_CONSOLE_ENGINE_TOKEN:
     "主控台程序記錄歷史時讀取引擎所用的 Bearer 權杖。未設定時使用 YUNSHU_AUTH_TOKEN。",
   YUNSHU_CONSOLE_DISCOVER_PORTS:

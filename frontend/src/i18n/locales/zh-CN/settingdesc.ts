@@ -381,6 +381,8 @@ const settingdesc = {
     "主控台进程的绑定主机。未设置时：并行启动沿用引擎的主机，单独运行为 127.0.0.1（0.0.0.0 也服务局域网）。",
   YUNSHU_CONSOLE_ENGINE:
     "主控台进程监看并转发请求的引擎地址。未设置时：启动它的引擎，否则为 http://127.0.0.1:8000。",
+  YUNSHU_AGENT_ROOTS:
+    "控制台内嵌编程代理可以工作的目录，用逗号分隔（默认 ~/Projects）。代理只能打开这些目录内的项目，不能碰外面；每次写文件与运行命令都先询问。列入的目录，任何具 admin 权限的控制台用户都能在其中工作。",
   YUNSHU_CONSOLE_ENGINE_TOKEN:
     "主控台进程记录历史时读取引擎所用的 Bearer 令牌。未设置时使用 YUNSHU_AUTH_TOKEN。",
   YUNSHU_CONSOLE_DISCOVER_PORTS:

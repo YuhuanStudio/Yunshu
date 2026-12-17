@@ -32,18 +32,6 @@ export function Hanging({
   );
 }
 
-/** A 28 px rounded tile that carries a glyph in the entity cell (the Yunxin provider icon slot). */
-export function EntityIcon({ children }: { children: ReactNode }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
-    >
-      {children}
-    </span>
-  );
-}
-
 /** A name that may wrap: it breaks after a slash, underscore or hyphen first (org/ running-one), mid-word only when nothing else fits. */
 export function breakable(text: string) {
   return text.split(/([/_-])/).map((part, i) =>

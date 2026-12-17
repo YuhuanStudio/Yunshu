@@ -4,6 +4,7 @@ import {
   FileDropzone,
   Input,
   Progress,
+  SegmentedTray,
   Select,
   SelectContent,
   SelectItem,
@@ -15,7 +16,6 @@ import {
 import { Copy, Download, ImagePlus, Shuffle, X } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
-import { SegmentedTray } from "../SegmentedTray";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {

@@ -206,7 +206,9 @@ test.describe("requests page trace", () => {
       requests.getByRole("row").filter({ hasText: "qa-done-3" }),
     ).toHaveCount(1);
     const done = requests.getByRole("row").filter({ hasText: "qa-done-3" });
-    await expect(done).toContainText("mtp · 接受 82%");
+    // The cell shows "mtp 82%"; the wording with the word for acceptance is its tooltip.
+    await expect(done).toContainText("mtp 82%");
+    await expect(done.locator('[title*="mtp · 接受 82%"]')).toHaveCount(1);
     await expect(done).toContainText("330 ms");
     await expect(
       requests.getByText(/此引擎版本沒有提供完成記錄/),
@@ -329,14 +331,13 @@ test.describe("requests page finished-request ring", () => {
     await requests.getByRole("button", { name: /顯示更多/ }).click();
     await expect(rows.filter({ hasText: "ring-req-" })).toHaveCount(100);
     const first = rows.filter({ hasText: "ring-req-" }).first();
-    // The id shows once per breakpoint (inline from md up, under the name on phones): the visible one.
-    const id = first.locator("span[title^='ring-req-']:visible");
+    // The id is a copy chip (YunUI IDBadge) showing only the head (8 characters); its tooltip and label carry the whole id.
+    const id = first.locator("button[title*='ring-req-']:visible");
     await expect(id).toHaveAttribute(
       "title",
       /ring-req-0123456789abcdef-\d{3}/,
     );
-    // The column has room: the whole id shows (only ids over 32 characters keep both ends).
-    await expect(id).toContainText(/ring-req-0123456789abcdef-\d{3}/);
+    await expect(id).toContainText("ring-req");
     const boxes = await first.locator("td").evaluateAll((cells) =>
       cells
         .map((c) => c.getBoundingClientRect())

@@ -3,6 +3,7 @@ import { createDeltaBatcher } from "./delta-batch.ts";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CustomSelect,
+  SegmentedTray,
   toast,
   StatusIndicator,
   Button,
@@ -36,23 +37,31 @@ import {
 } from "@yuhuanowo/yunui";
 import {
   ChatHeader,
+  ChatMessage,
   GenerationStats,
-  useStreamReveal,
 } from "@yuhuanowo/yunui/chat";
+import { BrandMark } from "./BrandMark";
 import { pairText } from "./pair-text.ts";
-import { ChatEmpty, ChatSurface, ChatTurn } from "./chat/ChatSurface";
 import {
-  AgentRunStatus,
-  AgentTimeline,
+  AgentChat,
+  AgentCompare,
+  type AgentCompareColumn,
+  type AgentChatEmptyState,
+  type AgentChatMessage,
+  type AgentChatStatus,
+  type AgentReplyProps,
   type AgentTimelineEntry,
-  ToolCall,
 } from "@yuhuanowo/yunui/ai";
 import {
   ChatAttachment,
-  ChatComposer,
-  ContextCards,
+  ChatAttachmentList,
+  type ChatComposerProps,
 } from "@yuhuanowo/yunui/chat";
-import { PageHeader } from "@yuhuanowo/yunui/patterns";
+import {
+  PageHeader,
+  probability,
+  summarizeConfidence,
+} from "@yuhuanowo/yunui/patterns";
 import {
   ChevronDown,
   SlidersHorizontal,
@@ -87,18 +96,16 @@ import {
   documentMime,
   withMime,
 } from "./playground-files";
-import { mergeSearch, mergeSources, sourceHost } from "./web-search";
+import {
+  faviconUrl,
+  mergeSearch,
+  mergeSources,
+  sourceHost,
+} from "./web-search";
 import { ModelSelect } from "@yuhuanowo/yunui/pickers";
 import { composerModelItems, selectModelOptions } from "./chat/model-items";
 import { ErrorNote } from "./error-note";
-import { UNDO_WINDOW_MS, thinkingOpen } from "./playground-ui-state";
-
-/** The `[n]` the reply wrote where it cites this source, so the card carries the number the text shows. */
-function citationMark(content: string, src: WebSource): string | undefined {
-  if (src.start === undefined || src.end === undefined) return undefined;
-  const mark = content.slice(src.start, src.end);
-  return /^\[\d+(?:\s*,\s*\d+)*\]$/.test(mark) ? mark : undefined;
-}
+import { UNDO_WINDOW_MS } from "./playground-ui-state";
 
 const UNDO_TOAST_ID = "playground-undo";
 import {
@@ -119,7 +126,6 @@ import {
 } from "./ui";
 import { isCalm } from "./outage-view.ts";
 import { compareOutputs, runStats, type RunTiming } from "./playground-metrics";
-import { SegmentedTray } from "./SegmentedTray";
 import { ocrCapable } from "./ocr-capable";
 import { saveBlob } from "./save-blob";
 import { readStoredLibrary, writeStoredLibrary } from "./library-store";
@@ -138,7 +144,13 @@ import {
   saveLibrary,
   savePreset,
   upsertHistory,
+  renameHistory,
+  conversationMarkdown,
+  conversationExport,
+  MAX_BRANCHES,
   BUILTIN_PRESETS,
+  type HistoryBranch,
+  type HistoryMessage,
   type HistoryEntry,
   type Library,
   type Preset,
@@ -150,11 +162,7 @@ import { copyText, randomId } from "./secure-context.ts";
 const CodeBlock = lazyPart(() =>
   import("@yuhuanowo/yunui/code").then((m) => ({ default: m.CodeBlock })),
 );
-const Markdown = lazyPart(() =>
-  import("@yuhuanowo/yunui/content").then((m) => ({
-    default: m.MarkdownRenderer,
-  })),
-);
+const Markdown = lazyPart(() => import("./chat/AnswerMarkdown"));
 type Run = {
   content: string;
   reasoning?: string;
@@ -167,6 +175,8 @@ type Run = {
   tokens?: TokenLogprob[];
   /** True when this reply was asked for logprobs, so a missing answer can be said out loud. */
   wantedLogprobs?: boolean;
+  /** The reply was asked for as a JSON object (JSON mode): it is shown as a tree once finished. */
+  structured?: boolean;
   /** Server-side web searches this reply ran (Web search switch), and the pages it cites. */
   searches?: SearchProgress[];
   sources?: WebSource[];
@@ -174,11 +184,20 @@ type Run = {
 type Message = Run & {
   id: string;
   role: "user" | "assistant";
-  image?: { name: string; url: string };
-  /** A PDF or text file sent with the prompt (a data URL). */
-  doc?: { name: string; url: string };
+  /** Images and documents (PDF, text) sent with the prompt, in the order they were added (data URLs). */
+  files?: Attached[];
 };
+type Attached = { kind: "image" | "doc"; name: string; url: string };
+/** More than this many files on one prompt is a mistake, and each is a data URL held in memory. */
+const MAX_FILES = 8;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 type Mode = "chat" | "compare";
+/**
+ * The versions of one place in the conversation: every list entry is the whole conversation from that place on
+ * (an edited prompt with its replies, or a regenerated reply). `at` is the one on screen; its entry is stale until it
+ * is switched away from, so the live `messages` stay the single source of truth.
+ */
+type Branch = { list: Message[][]; at: number };
 const dialectOptions = (["chat", "responses", "messages"] as Dialect[]).map(
   (value) => ({ value, label: DIALECT_LABEL[value] }),
 );
@@ -326,28 +345,61 @@ const ToolsTester = lazyPart(() =>
 const OcrDialog = lazyPart(() =>
   import("./OcrDialog").then((m) => ({ default: m.OcrDialog })),
 );
-const TokenConfidencePanel = lazyPart(() =>
-  import("./TokenConfidencePanel").then((m) => ({
-    default: m.TokenConfidencePanel,
-  })),
-);
-
-/** Token-by-token confidence under a reply, or one honest line when logprobs were asked for and never came. */
+/** The token confidence view is YunUI's (AgentReply `confidence`); this is the one honest line for logprobs asked for and never returned. */
 function ReplyConfidence({ run, streaming }: { run: Run; streaming: boolean }) {
-  if (!run.tokens?.length)
-    return run.wantedLogprobs && !streaming && run.content ? (
-      <p
-        className="mt-2 text-xs text-muted-foreground"
-        data-testid="conf-unavailable"
-      >
-        {t("playground.conf.unavailable")}
-      </p>
-    ) : null;
-  return (
-    <Suspense fallback={null}>
-      <TokenConfidencePanel tokens={run.tokens} />
-    </Suspense>
-  );
+  return !run.tokens?.length &&
+    run.wantedLogprobs &&
+    !streaming &&
+    run.content ? (
+    <p
+      className="mt-2 text-xs text-muted-foreground"
+      data-testid="conf-unavailable"
+    >
+      {t("playground.conf.unavailable")}
+    </p>
+  ) : null;
+}
+
+/** Labels for YunUI's token confidence view, in the console's words. */
+function confidenceProps(
+  tokens: TokenLogprob[],
+): AgentReplyProps["confidence"] {
+  const sum = summarizeConfidence(tokens);
+  return {
+    tokens: tokens.map((x) => ({
+      token: x.token,
+      logprob: x.logprob,
+      alternatives: x.alternatives,
+    })),
+    labels: {
+      title: t("playground.conf.title"),
+      summary: t("playground.conf.summary", {
+        count: number(sum.count, 0),
+        mean: number((sum.meanProbability ?? 0) * 100, 0),
+        below: number(sum.below50, 0),
+      }),
+      legend: {
+        high: t("playground.conf.high"),
+        medium: t("playground.conf.medium"),
+        low: t("playground.conf.low"),
+        veryLow: t("playground.conf.veryLow"),
+      },
+      describe: (tok) => {
+        const alts = (tok.alternatives ?? [])
+          .filter((a) => a.token !== tok.token)
+          .slice(0, 3)
+          .map((a) => `${a.token} ${number(probability(a.logprob) * 100, 0)}%`)
+          .join(t("shell.footer.engine.listSep"));
+        return (
+          t("playground.conf.token", {
+            token: tok.token.trim() || tok.token,
+            pct: number(probability(tok.logprob) * 100, 0),
+          }) + (alts ? t("playground.conf.alt", { alts }) : "")
+        );
+      },
+      note: t("playground.conf.note"),
+    },
+  };
 }
 
 /** The composer writes "@Label" into the text when a tool is picked; the chips are the state, the text stays the user's words. */
@@ -371,172 +423,185 @@ const toolDuration = (q: SearchProgress) =>
   q.startedAt != null && q.endedAt != null
     ? `${number(Math.max(0, q.endedAt - q.startedAt) / 1000, 1)}s`
     : undefined;
-function ReplyBody({
-  run,
-  streaming,
-  now,
-}: {
-  run: Run;
-  streaming: boolean;
-  now?: number;
-}) {
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  // The engine's text is paced for display: word chunks on a 34 ms frame clock with
-  // catch-up, so a burst never trails far behind and the renderer only appends.
-  const shown = useStreamReveal(run.content, {
-    active: streaming && !!run.content,
-  });
+type ReplyPhase = {
+  label: string;
+  phase: "thinking" | "acting" | "responding" | "waiting" | "completed";
+  active: boolean;
+};
+/** What the reply is doing now, in the words of the run-status badge (YunUI AgentRunStatus). */
+function replyPhase(run: Run, streaming: boolean): ReplyPhase {
+  const last = run.searches?.[run.searches.length - 1];
+  const verb = (q: SearchProgress) =>
+    q.kind === "fetch"
+      ? t("playground.web.verbFetch")
+      : q.kind === "code"
+        ? t("playground.web.verbRun")
+        : t("playground.web.verbSearch");
+  if (!streaming)
+    return {
+      label: t("playground.web.statusDone"),
+      phase: "completed",
+      active: false,
+    };
+  if (last?.status === "searching")
+    return {
+      label: `${verb(last)} ${last.query ?? ""}`.trim(),
+      phase: "acting",
+      active: true,
+    };
+  if (!run.content && run.reasoning)
+    return {
+      label: t("playground.reply.thinkTitle"),
+      phase: "thinking",
+      active: true,
+    };
+  if (!run.content)
+    return {
+      label: t("playground.reply.waiting"),
+      phase: "thinking",
+      active: true,
+    };
+  return {
+    label: t("playground.reply.responding"),
+    phase: "responding",
+    active: true,
+  };
+}
+/** The run-status badge beside the model name: what the reply is doing, with the seconds it has waited. */
+function replyStatus(
+  run: Run,
+  streaming: boolean,
+  now?: number,
+): AgentChatStatus | undefined {
+  // Only while the reply runs: once it is done the stats on the name line say so, and a phone keeps them on that line.
+  if (!streaming) return undefined;
+  const p = replyPhase(run, streaming);
+  return {
+    label: p.label,
+    phase: p.phase,
+    active: p.active,
+    elapsed:
+      streaming && now != null && run.timing
+        ? `${number(Math.max(0, now - run.timing.start) / 1000, 0)} s`
+        : undefined,
+  };
+}
+const renderAnswer = (run: Run): AgentReplyProps["renderContent"] =>
+  function renderAnswerText(text, { streaming }) {
+    return (
+      <Suspense
+        fallback={
+          <div className="whitespace-pre-wrap text-sm leading-7">{text}</div>
+        }
+      >
+        <Markdown streaming={streaming} sources={run.sources} content={text} />
+      </Suspense>
+    );
+  };
+/** Map one reply's state onto YunUI's AgentReply: reasoning, one timeline of tool rows, the answer, its sources. */
+function replyProps(
+  run: Run,
+  streaming: boolean,
+): Omit<AgentReplyProps, "actions" | "className"> {
   const thinkingNow = streaming && !run.content;
   const thinkMs =
     run.timing?.thinkStart != null && run.timing.thinkEnd != null
       ? run.timing.thinkEnd - run.timing.thinkStart
       : undefined;
-  const lastSearch = run.searches?.[run.searches.length - 1];
-  const searching = streaming && lastSearch?.status === "searching";
-  const progressText = (q: SearchProgress, done: boolean) => {
-    const query = q.query ?? "";
-    if (q.kind === "fetch")
-      return query
-        ? t(done ? "playground.web.fetched" : "playground.web.fetching", {
-            query,
-          })
-        : t("playground.web.fetchingNoUrl");
-    if (q.kind === "code")
-      return t(done ? "playground.web.ran" : "playground.web.running");
-    return query
-      ? t(done ? "playground.web.searched" : "playground.web.searchingFor", {
-          query,
-        })
-      : t("playground.web.searching");
-  };
-  const waiting = streaming && !run.content && !run.reasoning && !searching;
-  // reasoning is an AgentTimeline block; each tool call is a YunUI ToolCall row (its summary is a quiet meta chip)
-  const timelineBlocks: AgentTimelineEntry[] = [
-    ...(run.reasoning
-      ? [
-          {
-            kind: "reasoning" as const,
-            id: "think",
-            label:
-              !thinkingNow && thinkMs != null
-                ? t("playground.reply.thoughtFor", {
-                    s: number(thinkMs / 1000, 1),
-                  })
-                : t("playground.reply.thinkTitle"),
-            content: run.reasoning,
-            active: thinkingNow,
-            defaultOpen: thinkingOpen(streaming, !!run.content, userOpen),
+  const tools: AgentTimelineEntry[] = (run.searches ?? []).map((q, i) => ({
+    kind: "tool" as const,
+    id: `tool-${i}`,
+    verb:
+      q.kind === "fetch"
+        ? t("playground.web.verbFetch")
+        : q.kind === "code"
+          ? t("playground.web.verbRun")
+          : t("playground.web.verbSearch"),
+    summary:
+      q.kind === "code" ? t("playground.web.codeLabel") : (q.query ?? ""),
+    status:
+      q.status === "searching"
+        ? ("running" as const)
+        : q.status === "failed"
+          ? ("error" as const)
+          : ("done" as const),
+    icon:
+      q.kind === "code"
+        ? ("terminal" as const)
+        : q.kind === "fetch"
+          ? ("globe" as const)
+          : ("search" as const),
+    ...(q.kind !== "code" && run.sources?.length && q.status !== "searching"
+      ? { output: t("playground.web.results", { n: run.sources.length }) }
+      : toolDuration(q)
+        ? { output: toolDuration(q) }
+        : {}),
+  }));
+  return {
+    content: run.content,
+    streaming,
+    reasoning: run.reasoning?.trim()
+      ? {
+          content: run.reasoning,
+          streaming: thinkingNow,
+          doneLabel:
+            !thinkingNow && thinkMs != null
+              ? t("playground.reply.thoughtFor", {
+                  s: number(thinkMs / 1000, 1),
+                })
+              : undefined,
+          labels: { title: t("playground.reply.thinkTitle") },
+        }
+      : undefined,
+    tools,
+    toolsLabels: {
+      summary: ({ tools: n }) => t("playground.web.usedTools", { n }),
+      running: t("playground.web.statusRunning"),
+      completed: t("playground.web.statusDone"),
+      error: t("playground.web.statusFailed"),
+    },
+    sources: run.sources?.map((src) => ({
+      id: src.url,
+      name: src.title,
+      domain: sourceHost(src.url),
+      href: src.url,
+      image: faviconUrl(src.url),
+    })),
+    sourcesLabels: {
+      summary: t("playground.web.sourceSummary", {
+        n: run.sources?.length ?? 0,
+      }),
+    },
+    emptyText: t("playground.reply.noText"),
+    renderContent: renderAnswer(run),
+    confidence: run.tokens?.length ? confidenceProps(run.tokens) : undefined,
+    structured: run.structured
+      ? {
+          labels: {
+            copy: t("playground.reply.copy"),
+            copied: t("playground.reply.copied"),
+            expandAll: t("playground.json.expandAll"),
+            collapseAll: t("playground.json.collapseAll"),
           },
-        ]
-      : []),
-  ];
-  return (
-    <>
-      {timelineBlocks.length > 0 && (
-        <AgentTimeline
-          blocks={timelineBlocks}
-          defaultOpen
-          labels={{
-            summary: ({ reasoning, tools }) =>
-              [
-                reasoning ? t("playground.reply.thinkTitle") : "",
-                tools ? t("playground.web.usedTools", { n: tools }) : "",
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            running: t("playground.web.statusRunning"),
-            completed: t("playground.web.statusDone"),
-            error: t("playground.web.statusFailed"),
-          }}
-        />
-      )}
-      {(run.searches ?? []).map((q, i) => (
-        <ToolCall
-          key={`tool-${i}`}
-          title={progressText(q, q.status !== "searching")}
-          status={
-            q.status === "searching"
-              ? "running"
-              : q.status === "failed"
-                ? "error"
-                : "success"
-          }
-          summary={
-            // the same data as the cards under the reply
-            q.kind !== "code" && run.sources?.length
-              ? t("playground.web.results", { n: run.sources.length })
-              : toolDuration(q)
-          }
-          output={
-            q.kind !== "code" && run.sources?.length
-              ? run.sources.map((x) => `${x.title}\n${x.url}`).join("\n\n")
-              : undefined
-          }
-          labels={{
-            running: t("playground.web.statusRunning"),
-            success: t("playground.web.statusDone"),
-            error: t("playground.web.statusFailed"),
-          }}
-        />
-      ))}
-      {waiting && (
-        <AgentRunStatus
-          label={t("playground.reply.waiting")}
-          phase="thinking"
-          elapsed={
-            now != null && run.timing
-              ? `${number(Math.max(0, now - run.timing.start) / 1000, 1)} s`
-              : undefined
-          }
-        />
-      )}
-      {!waiting && (
-        <Suspense
-          fallback={
-            <div className="whitespace-pre-wrap text-sm leading-7">{shown}</div>
-          }
-        >
-          <Markdown
-            streaming={streaming && !!run.content}
-            content={shown || (streaming ? "" : t("playground.reply.noText"))}
-          />
-        </Suspense>
-      )}
-      {run.sources && run.sources.length > 0 && (
-        <ContextCards
-          className="mt-3"
-          data-testid="web-sources"
-          labels={{
-            header: t("playground.web.sources"),
-            count: t("playground.web.sourceCount", { n: run.sources.length }),
-          }}
-          chunks={run.sources.map((src) => ({
-            id: src.url,
-            title: src.title,
-            body: src.url,
-            source: sourceHost(src.url),
-            badge: citationMark(run.content, src) ?? t("playground.web.badge"),
-            href: src.url,
-          }))}
-          onSourceOpen={(chunk) => {
-            if (chunk.href)
-              window.open(chunk.href, "_blank", "noopener,noreferrer");
-          }}
-        />
-      )}
-      <ReplyConfidence run={run} streaming={streaming} />
-      {run.finishReason === "length" && (
-        <p className="mt-2 text-xs text-warning">
-          {t("playground.reply.lengthLimit")}
-        </p>
-      )}
-      {run.incomplete && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {t("playground.reply.incomplete")}
-        </p>
-      )}
-    </>
-  );
+          invalid: t("playground.json.invalid"),
+        }
+      : undefined,
+    footer: (
+      <>
+        <ReplyConfidence run={run} streaming={streaming} />
+        {run.finishReason === "length" && (
+          <p className="text-xs text-warning">
+            {t("playground.reply.lengthLimit")}
+          </p>
+        )}
+        {run.incomplete && (
+          <p className="text-xs text-muted-foreground">
+            {t("playground.reply.incomplete")}
+          </p>
+        )}
+      </>
+    ),
+  };
 }
 /** Web search is on unless this viewer turned it off: a question about today's weather should not need a toggle
  * (12-17, the user asked for Taipei's weather and got "I cannot browse"). The server still lets the model decide
@@ -594,7 +659,9 @@ export function Playground({
     [settings, setSettings] = useState(false),
     [temperature, setTemperature] = useState(0.7),
     [system, setSystem] = useState(""),
-    [maxTokens, setMaxTokens] = useState(512),
+    [branches, setBranches] = useState<Record<string, Branch>>({}),
+    [editingId, setEditingId] = useState<string | null>(null),
+    [maxTokens, setMaxTokens] = useState<number | null>(null),
     [thinking, setThinking] = useState("auto"),
     [jsonMode, setJsonMode] = useState("text"),
     [logprobs, setLogprobs] = useState(false),
@@ -602,8 +669,7 @@ export function Playground({
     [webFetch, setWebFetch] = useState(false),
     [codeTool, setCodeTool] = useState(false),
     [ocrOpen, setOcrOpen] = useState(false),
-    [image, setImage] = useState<{ name: string; url: string } | null>(null),
-    [doc, setDoc] = useState<{ name: string; url: string } | null>(null),
+    [files, setFiles] = useState<Attached[]>([]),
     [docOpen, setDocOpen] = useState(false),
     [attachmentOpen, setAttachmentOpen] = useState(false),
     [readingImage, setReadingImage] = useState(false),
@@ -750,70 +816,57 @@ export function Playground({
           model,
       );
   }, [compare, modelB, model, models]);
-  async function attach(files: File[]) {
-    const file = files[0];
-    if (!file) return;
-    if (
-      !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
-      file.size > 8 * 1024 * 1024
-    ) {
-      setError(t("playground.error.imageType"));
-      return;
-    }
+  const readDataUrl = (file: File, mime?: string) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () =>
+        typeof reader.result === "string"
+          ? resolve(mime ? withMime(reader.result, mime) : reader.result)
+          : reject(Error(t("playground.error.imageRead")));
+      reader.onerror = () => reject(Error(t("playground.error.imageRead")));
+      reader.readAsDataURL(file);
+    });
+  /** Add images and documents to the prompt; each file is checked on its own and the rest still attach. */
+  async function addFiles(picked: File[]) {
+    if (!picked.length) return;
     setReadingImage(true);
     setError("");
+    const added: Attached[] = [];
+    let problem = "";
     try {
-      const url = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () =>
-          typeof reader.result === "string"
-            ? resolve(reader.result)
-            : reject(Error(t("playground.error.imageRead")));
-        reader.onerror = () => reject(Error(t("playground.error.imageRead")));
-        reader.readAsDataURL(file);
-      });
-      if (mounted.current) {
-        setImage({ name: file.name, url });
-        setAttachmentOpen(false);
+      for (const file of picked) {
+        if (files.length + added.length >= MAX_FILES) {
+          problem = t("playground.error.tooManyFiles", { n: MAX_FILES });
+          break;
+        }
+        try {
+          if (IMAGE_TYPES.includes(file.type)) {
+            if (file.size > 8 * 1024 * 1024) {
+              problem ||= t("playground.error.imageType");
+              continue;
+            }
+            added.push({ kind: "image", name: file.name, url: await readDataUrl(file) });
+          } else {
+            const mime = documentMime(file);
+            if (!mime || file.size > DOCUMENT_MAX_BYTES) {
+              problem ||= file.type.startsWith("image/")
+                ? t("playground.error.imageType")
+                : t("playground.error.docType");
+              continue;
+            }
+            added.push({ kind: "doc", name: file.name, url: await readDataUrl(file, mime) });
+          }
+        } catch (e) {
+          problem ||=
+            e instanceof Error ? e.message : t("playground.error.imageRead");
+        }
       }
-    } catch (e) {
-      if (mounted.current)
-        setError(
-          e instanceof Error ? e.message : t("playground.error.imageRead"),
-        );
-    } finally {
-      if (mounted.current) setReadingImage(false);
-    }
-  }
-  async function attachDoc(files: File[]) {
-    const file = files[0];
-    if (!file) return;
-    const mime = documentMime(file);
-    if (!mime || file.size > DOCUMENT_MAX_BYTES) {
-      setError(t("playground.error.docType"));
-      return;
-    }
-    setReadingImage(true);
-    setError("");
-    try {
-      const url = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () =>
-          typeof reader.result === "string"
-            ? resolve(withMime(reader.result, mime))
-            : reject(Error(t("playground.error.imageRead")));
-        reader.onerror = () => reject(Error(t("playground.error.imageRead")));
-        reader.readAsDataURL(file);
-      });
       if (mounted.current) {
-        setDoc({ name: file.name, url });
+        if (added.length) setFiles((cur) => [...cur, ...added]);
+        if (problem) setError(problem);
+        setAttachmentOpen(false);
         setDocOpen(false);
       }
-    } catch (e) {
-      if (mounted.current)
-        setError(
-          e instanceof Error ? e.message : t("playground.error.imageRead"),
-        );
     } finally {
       if (mounted.current) setReadingImage(false);
     }
@@ -843,7 +896,9 @@ export function Playground({
     supportsImage = compare
       ? colModels.every((id) => isVlm(models.find((m) => m.id === id)))
       : isVlm(chosen),
-    hasImage = !!image || messages.some((message) => !!message.image),
+    hasImage =
+      files.some((f) => f.kind === "image") ||
+      messages.some((m) => m.files?.some((f) => f.kind === "image")),
     columnTemp = (i: number) =>
       (tempMode[i] ?? "shared") === "greedy" ? 0 : temperature;
   /** The chat-shaped request for one reply; each dialect maps it to its wire format. */
@@ -858,31 +913,23 @@ export function Playground({
         ...history.map((m) => ({
           role: m.role,
           content:
-            m.image || m.doc
+            m.files?.length
               ? [
                   { type: "text" as const, text: m.content },
-                  ...(m.doc
-                    ? [
-                        {
-                          type: "file" as const,
-                          file: { filename: m.doc.name, file_data: m.doc.url },
-                        },
-                      ]
-                    : []),
-                  ...(m.image
-                    ? [
-                        {
-                          type: "image_url" as const,
-                          image_url: { url: m.image.url },
-                        },
-                      ]
-                    : []),
+                  ...m.files.filter((f) => f.kind === "doc").map((f) => ({
+                    type: "file" as const,
+                    file: { filename: f.name, file_data: f.url },
+                  })),
+                  ...m.files.filter((f) => f.kind === "image").map((f) => ({
+                    type: "image_url" as const,
+                    image_url: { url: f.url },
+                  })),
                 ]
               : m.content,
         })),
       ],
       temperature: cfg.temperature,
-      max_tokens: maxTokens,
+      ...(maxTokens != null ? { max_tokens: maxTokens } : {}),
       stream_options: { include_usage: true },
       ...(thinking !== "auto" ? { enable_thinking: thinking === "on" } : {}),
       ...(jsonMode === "json"
@@ -909,6 +956,7 @@ export function Playground({
       ...r,
       timing: { ...timing },
       wantedLogprobs: logprobs && dialect === "chat",
+      structured: jsonMode === "json" && dialect !== "messages",
     }));
     // Chunks are applied once per animation frame: a long reply is not re-rendered (and its
     // Markdown re-parsed) per network chunk, and the logprob array is extended once per frame.
@@ -1012,12 +1060,10 @@ export function Playground({
         content,
         model,
         temperature,
-        ...(image ? { image } : {}),
-        ...(doc ? { doc } : {}),
+        ...(files.length ? { files } : {}),
       };
     setDraft("");
-    setImage(null);
-    setDoc(null);
+    setFiles([]);
     await start(user, messages);
   }
   /** Ask the last question again: the newest reply is dropped and generated anew. */
@@ -1025,7 +1071,43 @@ export function Playground({
     if (!canSend || controller.current || compare) return;
     const at = messages.map((m) => m.role).lastIndexOf("user");
     if (at < 0) return;
+    // The reply being replaced stays reachable as an earlier version.
+    if (messages[at + 1]) openBranch(at + 1);
     await start({ ...messages[at], model, temperature }, messages.slice(0, at));
+  }
+  /** A place's versions are keyed by the message before it, so they survive switching an earlier place and back. */
+  const branchKey = (i: number) => (i > 0 ? messages[i - 1].id : "root");
+  /** Keep the conversation from `i` on as a version and make room for the new one. */
+  function openBranch(i: number) {
+    const key = branchKey(i),
+      slot = branches[key] ?? { list: [messages.slice(i)], at: 0 },
+      list = slot.list
+        .map((v, j) => (j === slot.at ? messages.slice(i) : v))
+        .concat([[]]);
+    setBranches({ ...branches, [key]: { list, at: list.length - 1 } });
+  }
+  function switchVersion(i: number, to: number) {
+    if (controller.current) return;
+    const key = branchKey(i),
+      slot = branches[key];
+    if (!slot || !slot.list[to]) return;
+    const list = slot.list.map((v, j) => (j === slot.at ? messages.slice(i) : v));
+    setBranches({ ...branches, [key]: { list, at: to } });
+    setMessages([...messages.slice(0, i), ...list[to]]);
+  }
+  /** Resend the prompt at `i` with new text; the old prompt and its replies stay as a version. */
+  async function editResend(i: number, text: string) {
+    if (!canSend || controller.current || compare || messages[i]?.role !== "user")
+      return;
+    openBranch(i);
+    await start(
+      { ...messages[i], id: randomId(), content: text, model, temperature },
+      messages.slice(0, i),
+    );
+  }
+  function pickFiles(picked: File[]) {
+    if (loading || compare || readingImage) return;
+    void addFiles(picked);
   }
   async function start(user: Message, base: Message[]) {
     const c = new AbortController();
@@ -1142,8 +1224,9 @@ export function Playground({
       content: text,
       model,
       temperature,
-      ...(image && supportsImage ? { image } : {}),
-      ...(doc ? { doc } : {}),
+      ...(files.length
+        ? { files: files.filter((f) => f.kind === "doc" || supportsImage) }
+        : {}),
     };
     return {
       dialect,
@@ -1188,13 +1271,32 @@ export function Playground({
     if (loading || compare) return;
     const done = messages.filter((m) => !m.incomplete && m.content.trim());
     if (done.length < 2) return;
+    const kept = library.history.find((h) => h.id === conversationId.current);
+    // Versions: the one on screen is read from the live messages; the others were stored when switched away from.
+    const toStored = (list: Message[]): HistoryMessage[] =>
+      list
+        .filter((m) => !m.incomplete && m.content.trim())
+        .map((m) => ({ id: m.id, role: m.role, content: m.content }));
+    const stored: Record<string, HistoryBranch> = {};
+    for (const [key, slot] of Object.entries(branches).slice(0, MAX_BRANCHES)) {
+      const i = key === "root" ? 0 : messages.findIndex((m) => m.id === key) + 1;
+      const list = slot.list.map((v, j) =>
+        j === slot.at && (key === "root" || i > 0)
+          ? toStored(messages.slice(i))
+          : toStored(v),
+      );
+      if (list.length > 1 && list[slot.at]?.length)
+        stored[key] = { at: slot.at, list };
+    }
     updateLibrary({
       ...library,
       history: upsertHistory(library.history, {
         id: conversationId.current,
         at: Date.now(),
         model,
-        messages: done.map((m) => ({ role: m.role, content: m.content })),
+        messages: toStored(done),
+        ...(kept?.custom ? { title: kept.title, custom: true } : {}),
+        ...(Object.keys(stored).length ? { branches: stored } : {}),
       }),
     });
     // The list is read, not watched: only a changed conversation writes.
@@ -1225,11 +1327,27 @@ export function Playground({
     setPair([null, null]);
     setPairPrompt(null);
     setError("");
+    setEditingId(null);
+    const asMessage = (m: HistoryMessage): Message => ({
+      id: m.id ?? newId(),
+      role: m.role,
+      content: m.content,
+      model: entry.model || model,
+      temperature,
+    });
+    setBranches(
+      Object.fromEntries(
+        Object.entries(entry.branches ?? {}).map(([key, b]) => [
+          key,
+          { at: b.at, list: b.list.map((l) => l.map(asMessage)) },
+        ]),
+      ),
+    );
     if (entry.model && models.some((m) => m.id === entry.model))
       setModel(entry.model);
     setMessages(
       entry.messages.map((m) => ({
-        id: newId(),
+        id: m.id ?? newId(),
         role: m.role,
         content: m.content,
         model: entry.model || model,
@@ -1261,26 +1379,20 @@ export function Playground({
   const suggestions = (["a", "b", "c"] as const).map((k) =>
     tr(`playground.empty.example.${k}`),
   );
-  const empty = (
-    <ChatEmpty
-      icon={<Sparkles size={22} />}
-      title={
-        compare
-          ? t("playground.empty.compareTitle")
-          : t("playground.empty.chatTitle")
-      }
-      description={
-        compare
-          ? t("playground.empty.compareBody")
-          : t("playground.empty.chatBody")
-      }
-      suggestions={suggestions}
-      onPick={setDraft}
-      disabled={loading}
-      groupLabel={t("playground.empty.examples")}
-      data-testid="playground-examples"
-    />
-  );
+  const empty: AgentChatEmptyState = {
+    icon: <Sparkles size={22} />,
+    title: compare
+      ? t("playground.empty.compareTitle")
+      : t("playground.empty.chatTitle"),
+    description: compare
+      ? t("playground.empty.compareBody")
+      : t("playground.empty.chatBody"),
+    suggestions,
+    onPick: setDraft,
+    disabled: loading,
+    groupLabel: t("playground.empty.examples"),
+    testId: "playground-examples",
+  };
   const toolItems = [
     {
       id: "web_search",
@@ -1681,11 +1793,14 @@ export function Playground({
               type="number"
               min={1}
               max={32768}
-              className="h-8 w-24 text-right text-xs"
-              value={maxTokens}
+              className="h-8 w-28 text-right text-xs"
+              placeholder={t("playground.params.maxTokensAuto")}
+              value={maxTokens ?? ""}
               onChange={(e) =>
                 setMaxTokens(
-                  Math.max(1, Math.min(32768, Number(e.target.value) || 1)),
+                  e.target.value === ""
+                    ? null
+                    : Math.max(1, Math.min(32768, Number(e.target.value) || 1)),
                 )
               }
             />
@@ -1746,418 +1861,554 @@ export function Playground({
       )}
     </>
   );
-  const promptTurn = (m: Message) => (
-    <ChatTurn role="user" key={m.id}>
-      {m.image && (
-        <img
-          src={m.image.url}
-          alt={m.image.name}
-          className="mb-2 max-h-56 max-w-full rounded-lg object-contain"
-        />
+  const promptAttachments = (m: Message) => (
+    <>
+      {m.files?.map((f, i) =>
+        f.kind === "image" ? (
+          <img
+            key={i}
+            src={f.url}
+            alt={f.name}
+            className="mb-2 max-h-56 max-w-full rounded-lg object-contain"
+          />
+        ) : (
+          <ChatAttachment
+            key={i}
+            className="mb-2"
+            data-testid="doc-chip"
+            name={f.name}
+            meta={t("playground.composer.documentMeta")}
+            icon={<FileText size={16} />}
+          />
+        ),
       )}
-      {m.doc && (
-        <ChatAttachment
-          className="mb-2"
-          data-testid="doc-chip"
-          name={m.doc.name}
-          meta={t("playground.composer.documentMeta")}
-          icon={<FileText size={16} />}
-        />
-      )}
-      {m.content}
-    </ChatTurn>
+    </>
   );
+  const promptTurn = (m: Message) => (
+    <ChatMessage role="user" density="compact" key={m.id}>
+      {promptAttachments(m)}
+      {m.content}
+    </ChatMessage>
+  );
+  /** One row under the answer, as in YunUI's streaming text: copy and retry, then the "N sources" control. */
+  const replyActions = (m: Message) => {
+    if (!m.content || (loading && lastId === m.id)) return undefined;
+    const buttons = (
+      <>
+        <IconButton
+          icon={<Copy size={14} />}
+          label={t("playground.reply.copy")}
+          onClick={() =>
+            void copyText(m.content)
+              .then(() => toast.success(t("playground.reply.copied")))
+              .catch(() => {})
+          }
+        />
+        {lastId === m.id && (
+          <IconButton
+            icon={<RefreshCw size={14} />}
+            label={t("playground.reply.regenerate")}
+            disabled={!canSend}
+            onClick={() => void regenerate()}
+          />
+        )}
+      </>
+    );
+    return buttons;
+  };
+  const compareColumns: AgentCompareColumn[] = colModels.map((_, i) => {
+    const run = pair[i] ?? null;
+    return {
+      id: String(i),
+      "data-testid": `compare-col-${columnLetter(i).toLowerCase()}`,
+      tag: columnLetter(i),
+      title: modelLabel(colModels[i]),
+      meta: (
+        <>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            T={number(run?.temperature ?? columnTemp(i), 1)}
+          </span>
+          {run && <ReplyStats run={run} now={now} />}
+          {colModels.length > 2 &&
+            i > 0 &&
+            (() => {
+              const a = pair[0];
+              if (
+                loading ||
+                !a?.timing?.endAt ||
+                !run?.timing?.endAt ||
+                a.incomplete ||
+                run.incomplete ||
+                !a.content ||
+                !run.content
+              )
+                return null;
+              const v = compareOutputs(
+                { text: a.content, temperature: a.temperature },
+                { text: run.content, temperature: run.temperature },
+              );
+              return (
+                <span
+                  className="text-xs text-muted-foreground"
+                  data-testid={`compare-verdict-${columnLetter(i).toLowerCase()}`}
+                >
+                  {v.kind === "identical"
+                    ? t("playground.compare.sameAs", { side: "A" })
+                    : t("playground.compare.differsFrom", {
+                        side: "A",
+                        offset: number(v.offset, 0),
+                      })}
+                </span>
+              );
+            })()}
+        </>
+      ),
+      reply: run ? replyProps(run, loading && !run.timing?.endAt) : undefined,
+      placeholder: loading
+        ? t("playground.compare.queued")
+        : t("playground.compare.notRun"),
+    };
+  });
   const transcript = compare ? (
     pairPrompt ? (
       <div className="space-y-4" data-testid="compare">
         {promptTurn(pairPrompt)}
-        <div
-          className={`grid gap-3 md:grid-cols-2 ${colModels.length === 3 ? "xl:grid-cols-3" : colModels.length === 4 ? "xl:grid-cols-4" : ""}`}
-        >
-          {colModels.map((_, i) => {
-            const run = pair[i] ?? null;
-            return (
-              <Card
-                key={i}
-                className="min-w-0 space-y-3 p-4"
-                data-testid={`compare-col-${columnLetter(i).toLowerCase()}`}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {columnLetter(i)}
-                  </span>
-                  <span className="min-w-0 truncate text-sm font-medium">
-                    {modelLabel(colModels[i])}
-                  </span>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    T={number(run?.temperature ?? columnTemp(i), 1)}
-                  </span>
-                  {run && <ReplyStats run={run} now={now} />}
-                  {colModels.length > 2 &&
-                    i > 0 &&
-                    (() => {
-                      const a = pair[0];
-                      if (
-                        loading ||
-                        !a?.timing?.endAt ||
-                        !run?.timing?.endAt ||
-                        a.incomplete ||
-                        run.incomplete ||
-                        !a.content ||
-                        !run.content
-                      )
-                        return null;
-                      const v = compareOutputs(
-                        { text: a.content, temperature: a.temperature },
-                        { text: run.content, temperature: run.temperature },
-                      );
-                      return (
-                        <span
-                          className="text-xs text-muted-foreground"
-                          data-testid={`compare-verdict-${columnLetter(i).toLowerCase()}`}
-                        >
-                          {v.kind === "identical"
-                            ? t("playground.compare.sameAs", { side: "A" })
-                            : t("playground.compare.differsFrom", {
-                                side: "A",
-                                offset: number(v.offset, 0),
-                              })}
-                        </span>
-                      );
-                    })()}
-                </div>
-                {run ? (
-                  <>
-                    <ReplyBody
-                      run={run}
-                      streaming={loading && !run.timing?.endAt}
-                      now={now}
-                    />
-                  </>
+        <AgentCompare columns={compareColumns}>
+          {colModels.length === 2 && (deltas || verdict) && (
+            <Card
+              className="flex flex-wrap items-center gap-2 p-3 tabular-nums"
+              data-testid="compare-delta"
+            >
+              <span className="text-xs text-muted-foreground">
+                {t("playground.compare.bVsA")}
+              </span>
+              {deltas?.tps !== undefined && (
+                <span className="text-xs text-muted-foreground">
+                  Δ tok/s {signed(deltas.tps, 1)}
+                </span>
+              )}
+              {deltas?.ttft !== undefined && (
+                <span className="text-xs text-muted-foreground">
+                  {t("playground.compare.deltaTtft", {
+                    value: signed(deltas.ttft, 0),
+                  })}
+                </span>
+              )}
+              {verdict?.kind === "identical" &&
+                (verdict.greedy ? (
+                  <StatusIndicator
+                    status="online"
+                    className="gap-1.5 text-xs text-muted-foreground"
+                  >
+                    {t("playground.compare.identical")}
+                  </StatusIndicator>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {loading
-                      ? t("playground.compare.queued")
-                      : t("playground.compare.notRun")}
-                  </p>
-                )}
-              </Card>
-            );
-          })}
-        </div>
-        {colModels.length === 2 && (deltas || verdict) && (
-          <Card
-            className="flex flex-wrap items-center gap-2 p-3 tabular-nums"
-            data-testid="compare-delta"
-          >
-            <span className="text-xs text-muted-foreground">
-              {t("playground.compare.bVsA")}
-            </span>
-            {deltas?.tps !== undefined && (
-              <span className="text-xs text-muted-foreground">
-                Δ tok/s {signed(deltas.tps, 1)}
-              </span>
-            )}
-            {deltas?.ttft !== undefined && (
-              <span className="text-xs text-muted-foreground">
-                {t("playground.compare.deltaTtft", {
-                  value: signed(deltas.ttft, 0),
-                })}
-              </span>
-            )}
-            {verdict?.kind === "identical" &&
-              (verdict.greedy ? (
+                  <span className="text-xs text-muted-foreground">
+                    {t("playground.compare.sameText")}
+                  </span>
+                ))}
+              {verdict?.kind === "diverged" && (
                 <StatusIndicator
-                  status="online"
+                  status="away"
                   className="gap-1.5 text-xs text-muted-foreground"
                 >
-                  {t("playground.compare.identical")}
-                </StatusIndicator>
-              ) : (
-                <span className="text-xs text-muted-foreground">
-                  {t("playground.compare.sameText")}
-                </span>
-              ))}
-            {verdict?.kind === "diverged" && (
-              <StatusIndicator
-                status="away"
-                className="gap-1.5 text-xs text-muted-foreground"
-              >
-                {t("playground.compare.diverged", {
-                  offset: number(verdict.offset, 0),
-                })}
-              </StatusIndicator>
-            )}
-          </Card>
-        )}
-        {colModels.length > 2 &&
-          !loading &&
-          pair.length === colModels.length &&
-          pair.every((r) => r?.timing?.endAt) && (
-            <Card
-              className="space-y-2 overflow-hidden p-0"
-              data-testid="compare-table"
-            >
-              {phone ? (
-                <div className="space-y-2 px-3 pt-3">
-                  {pair.map((run, i) => {
-                    const st = run?.timing ? runStats(run.timing, now) : null;
-                    const first = pair[0]?.timing
-                      ? runStats(pair[0].timing, now)
-                      : null;
-                    const delta = (v?: number, base?: number, d = 0) =>
-                      i > 0 && v !== undefined && base !== undefined ? (
-                        <span className="ml-1 text-xs text-muted-foreground">
-                          {signed(v - base, d)}
-                        </span>
-                      ) : null;
-                    const cell = (label: string, value: ReactNode) => (
-                      <div className="min-w-0">
-                        <dt className="text-xs text-muted-foreground">
-                          {label}
-                        </dt>
-                        <dd className="font-mono text-sm tabular-nums">
-                          {value}
-                        </dd>
-                      </div>
-                    );
-                    return (
-                      <div
-                        key={i}
-                        className="rounded-xl border border-border p-3"
-                        data-testid={`compare-row-${columnLetter(i).toLowerCase()}`}
-                      >
-                        <p className="mb-2 truncate text-sm">
-                          <span className="text-xs font-medium text-muted-foreground">
-                            {columnLetter(i)}
-                          </span>{" "}
-                          {modelLabel(colModels[i])}{" "}
-                          <span className="text-xs text-muted-foreground">
-                            {t("playground.compare.order", { n: i + 1 })}
-                          </span>
-                        </p>
-                        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-                          {cell(
-                            t("playground.compare.col.ttft"),
-                            <>
-                              {st?.ttftMs !== undefined
-                                ? `${number(st.ttftMs, 0)} ms`
-                                : "—"}
-                              {delta(st?.ttftMs, first?.ttftMs)}
-                            </>,
-                          )}
-                          {cell(
-                            t("playground.compare.col.tps"),
-                            <>
-                              {st?.tokensPerSecond !== undefined
-                                ? number(st.tokensPerSecond, 1)
-                                : "—"}
-                              {delta(
-                                st?.tokensPerSecond,
-                                first?.tokensPerSecond,
-                                1,
-                              )}
-                            </>,
-                          )}
-                          {cell(
-                            t("playground.compare.col.tokens"),
-                            st ? number(st.tokens, 0) : "—",
-                          )}
-                          {cell(
-                            t("playground.compare.col.cached"),
-                            st?.cachedTokens !== undefined
-                              ? number(st.cachedTokens, 0)
-                              : "—",
-                          )}
-                          {cell(
-                            t("playground.compare.col.finish"),
-                            run?.finishReason ?? "—",
-                          )}
-                        </dl>
-                      </div>
-                    );
+                  {t("playground.compare.diverged", {
+                    offset: number(verdict.offset, 0),
                   })}
-                </div>
-              ) : (
-                <Table
-                  scrollLabel={t("playground.compare.tableAria")}
-                  className={TABLE_CLASS}
-                >
-                  <Thead>
-                    <Tr>
-                      <Th className="w-full">
-                        {t("playground.compare.col.run")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("playground.compare.col.ttft")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("playground.compare.col.tps")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("playground.compare.col.tokens")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("playground.compare.col.cached")}
-                      </Th>
-                      <Th className="text-center w-[1%] whitespace-nowrap">
-                        {t("playground.compare.col.finish")}
-                      </Th>
-                    </Tr>
-                  </Thead>
-                  <Tbody>
+                </StatusIndicator>
+              )}
+            </Card>
+          )}
+          {colModels.length > 2 &&
+            !loading &&
+            pair.length === colModels.length &&
+            pair.every((r) => r?.timing?.endAt) && (
+              <Card
+                className="space-y-2 overflow-hidden p-0"
+                data-testid="compare-table"
+              >
+                {phone ? (
+                  <div className="space-y-2 px-3 pt-3">
                     {pair.map((run, i) => {
                       const st = run?.timing ? runStats(run.timing, now) : null;
                       const first = pair[0]?.timing
                         ? runStats(pair[0].timing, now)
                         : null;
                       const delta = (v?: number, base?: number, d = 0) =>
-                        i > 0 && v !== undefined && base !== undefined
-                          ? signed(v - base, d)
-                          : undefined;
+                        i > 0 && v !== undefined && base !== undefined ? (
+                          <span className="ml-1 text-xs text-muted-foreground">
+                            {signed(v - base, d)}
+                          </span>
+                        ) : null;
+                      const cell = (label: string, value: ReactNode) => (
+                        <div className="min-w-0">
+                          <dt className="text-xs text-muted-foreground">
+                            {label}
+                          </dt>
+                          <dd className="font-mono text-sm tabular-nums">
+                            {value}
+                          </dd>
+                        </div>
+                      );
                       return (
-                        <Tr
+                        <div
                           key={i}
+                          className="rounded-xl border border-border p-3"
                           data-testid={`compare-row-${columnLetter(i).toLowerCase()}`}
                         >
-                          <Td
-                            label={t("playground.compare.col.run")}
-                            className={ENTITY_CELL}
-                          >
-                            <Entity
-                              icon={
-                                <LocalModelIcon id={colModels[i]} size={28} />
-                              }
-                              name={modelLabel(colModels[i])}
-                              title={colModels[i]}
-                              badges={
-                                <span className="shrink-0 whitespace-nowrap text-xs font-normal text-muted-foreground">
-                                  {columnLetter(i)} ·{" "}
-                                  {t("playground.compare.order", { n: i + 1 })}
-                                </span>
-                              }
-                            />
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.ttft")}
-                            className={NUM_CELL}
-                          >
-                            <span>
-                              {st?.ttftMs !== undefined
-                                ? `${number(st.ttftMs, 0)} ms`
-                                : "—"}
-                              {delta(st?.ttftMs, first?.ttftMs) && (
-                                <span className="ml-1 text-xs text-muted-foreground">
-                                  {delta(st?.ttftMs, first?.ttftMs)}
-                                </span>
-                              )}
+                          <p className="mb-2 truncate text-sm">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              {columnLetter(i)}
+                            </span>{" "}
+                            {modelLabel(colModels[i])}{" "}
+                            <span className="text-xs text-muted-foreground">
+                              {t("playground.compare.order", { n: i + 1 })}
                             </span>
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.tps")}
-                            className={NUM_CELL}
-                          >
-                            <span>
-                              {st?.tokensPerSecond !== undefined
-                                ? number(st.tokensPerSecond, 1)
-                                : "—"}
-                              {delta(
-                                st?.tokensPerSecond,
-                                first?.tokensPerSecond,
-                                1,
-                              ) && (
-                                <span className="ml-1 text-xs text-muted-foreground">
-                                  {delta(
-                                    st?.tokensPerSecond,
-                                    first?.tokensPerSecond,
-                                    1,
-                                  )}
-                                </span>
-                              )}
-                            </span>
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.tokens")}
-                            className={NUM_CELL}
-                          >
-                            {st ? number(st.tokens, 0) : "—"}
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.cached")}
-                            className={NUM_CELL}
-                          >
-                            {st?.cachedTokens !== undefined
-                              ? number(st.cachedTokens, 0)
-                              : "—"}
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.finish")}
-                            className="whitespace-nowrap text-center text-xs text-muted-foreground"
-                          >
-                            {run?.finishReason ?? "—"}
-                          </Td>
-                        </Tr>
+                          </p>
+                          <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                            {cell(
+                              t("playground.compare.col.ttft"),
+                              <>
+                                {st?.ttftMs !== undefined
+                                  ? `${number(st.ttftMs, 0)} ms`
+                                  : "—"}
+                                {delta(st?.ttftMs, first?.ttftMs)}
+                              </>,
+                            )}
+                            {cell(
+                              t("playground.compare.col.tps"),
+                              <>
+                                {st?.tokensPerSecond !== undefined
+                                  ? number(st.tokensPerSecond, 1)
+                                  : "—"}
+                                {delta(
+                                  st?.tokensPerSecond,
+                                  first?.tokensPerSecond,
+                                  1,
+                                )}
+                              </>,
+                            )}
+                            {cell(
+                              t("playground.compare.col.tokens"),
+                              st ? number(st.tokens, 0) : "—",
+                            )}
+                            {cell(
+                              t("playground.compare.col.cached"),
+                              st?.cachedTokens !== undefined
+                                ? number(st.cachedTokens, 0)
+                                : "—",
+                            )}
+                            {cell(
+                              t("playground.compare.col.finish"),
+                              run?.finishReason ?? "—",
+                            )}
+                          </dl>
+                        </div>
                       );
                     })}
-                  </Tbody>
-                </Table>
-              )}
-              <p
-                className="px-4 pb-3 text-xs text-muted-foreground"
-                data-testid="compare-honesty"
-              >
-                {t("playground.compare.honesty")}
-              </p>
-            </Card>
-          )}
+                  </div>
+                ) : (
+                  <Table
+                    scrollLabel={t("playground.compare.tableAria")}
+                    className={TABLE_CLASS}
+                  >
+                    <Thead>
+                      <Tr>
+                        <Th className="w-full">
+                          {t("playground.compare.col.run")}
+                        </Th>
+                        <Th className="w-[1%] whitespace-nowrap" align="right">
+                          {t("playground.compare.col.ttft")}
+                        </Th>
+                        <Th className="w-[1%] whitespace-nowrap" align="right">
+                          {t("playground.compare.col.tps")}
+                        </Th>
+                        <Th className="w-[1%] whitespace-nowrap" align="right">
+                          {t("playground.compare.col.tokens")}
+                        </Th>
+                        <Th className="w-[1%] whitespace-nowrap" align="right">
+                          {t("playground.compare.col.cached")}
+                        </Th>
+                        <Th className="text-center w-[1%] whitespace-nowrap">
+                          {t("playground.compare.col.finish")}
+                        </Th>
+                      </Tr>
+                    </Thead>
+                    <Tbody>
+                      {pair.map((run, i) => {
+                        const st = run?.timing
+                          ? runStats(run.timing, now)
+                          : null;
+                        const first = pair[0]?.timing
+                          ? runStats(pair[0].timing, now)
+                          : null;
+                        const delta = (v?: number, base?: number, d = 0) =>
+                          i > 0 && v !== undefined && base !== undefined
+                            ? signed(v - base, d)
+                            : undefined;
+                        return (
+                          <Tr
+                            key={i}
+                            data-testid={`compare-row-${columnLetter(i).toLowerCase()}`}
+                          >
+                            <Td
+                              label={t("playground.compare.col.run")}
+                              className={ENTITY_CELL}
+                            >
+                              <Entity
+                                icon={
+                                  <LocalModelIcon id={colModels[i]} size={28} />
+                                }
+                                name={modelLabel(colModels[i])}
+                                title={colModels[i]}
+                                badges={
+                                  <span className="shrink-0 whitespace-nowrap text-xs font-normal text-muted-foreground">
+                                    {columnLetter(i)} ·{" "}
+                                    {t("playground.compare.order", {
+                                      n: i + 1,
+                                    })}
+                                  </span>
+                                }
+                              />
+                            </Td>
+                            <Td
+                              label={t("playground.compare.col.ttft")}
+                              className={NUM_CELL}
+                            >
+                              <span>
+                                {st?.ttftMs !== undefined
+                                  ? `${number(st.ttftMs, 0)} ms`
+                                  : "—"}
+                                {delta(st?.ttftMs, first?.ttftMs) && (
+                                  <span className="ml-1 text-xs text-muted-foreground">
+                                    {delta(st?.ttftMs, first?.ttftMs)}
+                                  </span>
+                                )}
+                              </span>
+                            </Td>
+                            <Td
+                              label={t("playground.compare.col.tps")}
+                              className={NUM_CELL}
+                            >
+                              <span>
+                                {st?.tokensPerSecond !== undefined
+                                  ? number(st.tokensPerSecond, 1)
+                                  : "—"}
+                                {delta(
+                                  st?.tokensPerSecond,
+                                  first?.tokensPerSecond,
+                                  1,
+                                ) && (
+                                  <span className="ml-1 text-xs text-muted-foreground">
+                                    {delta(
+                                      st?.tokensPerSecond,
+                                      first?.tokensPerSecond,
+                                      1,
+                                    )}
+                                  </span>
+                                )}
+                              </span>
+                            </Td>
+                            <Td
+                              label={t("playground.compare.col.tokens")}
+                              className={NUM_CELL}
+                            >
+                              {st ? number(st.tokens, 0) : "—"}
+                            </Td>
+                            <Td
+                              label={t("playground.compare.col.cached")}
+                              className={NUM_CELL}
+                            >
+                              {st?.cachedTokens !== undefined
+                                ? number(st.cachedTokens, 0)
+                                : "—"}
+                            </Td>
+                            <Td
+                              label={t("playground.compare.col.finish")}
+                              className="whitespace-nowrap text-center text-xs text-muted-foreground"
+                            >
+                              {run?.finishReason ?? "—"}
+                            </Td>
+                          </Tr>
+                        );
+                      })}
+                    </Tbody>
+                  </Table>
+                )}
+                <p
+                  className="px-4 pb-3 text-xs text-muted-foreground"
+                  data-testid="compare-honesty"
+                >
+                  {t("playground.compare.honesty")}
+                </p>
+              </Card>
+            )}
+        </AgentCompare>
       </div>
     ) : undefined
-  ) : messages.length ? (
-    <div className="space-y-2">
-      {messages.map((m) =>
-        m.role === "user" ? (
-          promptTurn(m)
-        ) : (
-          <ChatTurn
-            key={m.id}
-            role="assistant"
-            name={modelLabel(m.model)}
-            badges={<ReplyStats run={m} now={now} />}
-            actions={
-              m.content && !(loading && lastId === m.id) ? (
-                <>
-                  <IconButton
-                    icon={<Copy size={14} />}
-                    label={t("playground.reply.copy")}
-                    onClick={() =>
-                      void copyText(m.content)
-                        .then(() => toast.success(t("playground.reply.copied")))
-                        .catch(() => {})
-                    }
-                  />
-                  {lastId === m.id && (
-                    <IconButton
-                      icon={<RefreshCw size={14} />}
-                      label={t("playground.reply.regenerate")}
-                      disabled={!canSend}
-                      onClick={() => void regenerate()}
-                    />
-                  )}
-                </>
-              ) : undefined
-            }
-          >
-            <ReplyBody
-              run={m}
-              streaming={loading && lastId === m.id}
-              now={now}
-            />
-          </ChatTurn>
-        ),
-      )}
-    </div>
   ) : undefined;
-  const dock = (
+  const chatMessages: AgentChatMessage[] = compare
+    ? []
+    : messages.map((m, i) => {
+        const slot = branches[branchKey(i)],
+          versions =
+            slot && slot.list.length > 1
+              ? {
+                  index: slot.at,
+                  count: slot.list.length,
+                  onChange: (to: number) => switchVersion(i, to),
+                  disabled: loading,
+                  labels: {
+                    group: t(
+                      m.role === "user"
+                        ? "playground.message.promptVersions"
+                        : "playground.reply.versions",
+                    ),
+                    previous: t("playground.reply.prevVersion"),
+                    next: t("playground.reply.nextVersion"),
+                  },
+                }
+              : undefined;
+        return m.role === "user"
+          ? {
+              id: m.id,
+              role: "user" as const,
+              content: m.content,
+              attachments: promptAttachments(m),
+              versions,
+              edit: {
+                onSubmit: (text: string) => void editResend(i, text),
+                disabled: loading || !canSend,
+                labels: {
+                  open: t("playground.message.edit"),
+                  field: t("playground.message.edit"),
+                  save: t("playground.message.editSave"),
+                  cancel: t("playground.message.editCancel"),
+                },
+              },
+            }
+          : {
+              id: m.id,
+              role: "assistant" as const,
+              versions,
+              name: modelLabel(m.model),
+              status: replyStatus(m, loading && lastId === m.id, now),
+              badges: <ReplyStats run={m} now={now} />,
+              actions: replyActions(m),
+              ...replyProps(m, loading && lastId === m.id),
+            };
+      });
+
+  const composer: ChatComposerProps = {
+    value: draft,
+    onChange: (v) => setDraft(stripToolMentions(v, toolItems)),
+    onSend: () => void send(),
+    onStop: stopRun,
+    loading,
+    sendDisabled: !canSend || readingImage || (hasImage && !supportsImage),
+    onFiles: compare ? undefined : pickFiles,
+    onEditLast: () => {
+      const last = [...messages].reverse().find((m) => m.role === "user");
+      if (last && !loading && canSend && !compare) setEditingId(last.id);
+    },
+    modelItems: compare ? undefined : composerModelItems(models, loadingModels),
+    selectedModelId: compare ? undefined : model,
+    onModelChange:
+      compare || loading
+        ? undefined
+        : (id) => {
+            setModel(id);
+            pickModel(id);
+          },
+    sourceItems: toolItems,
+    selectedSourceIds: toolSelected,
+    onSourceToggle: (id, on) => {
+      if (id === "web_search") {
+        setWebSearch(on);
+        writeWebSearchFlag(on);
+      } else if (id === "web_fetch") setWebFetch(on);
+      else if (id === "code") setCodeTool(on);
+    },
+    attachments: files.length ? (
+      <ChatAttachmentList label={t("playground.composer.pendingFiles")}>
+        {files.map((f, i) => (
+          <ChatAttachment
+            key={`${f.name}-${i}`}
+            data-testid={f.kind === "image" ? "image-pending" : "doc-pending"}
+            name={f.name}
+            {...(f.kind === "image"
+              ? {
+                  preview: (
+                    <img
+                      src={f.url}
+                      alt={t("playground.composer.pendingImage")}
+                      className="size-full object-cover"
+                    />
+                  ),
+                }
+              : {
+                  meta: t("playground.composer.documentMeta"),
+                  icon: <FileText size={16} />,
+                  status: readingImage ? ("loading" as const) : ("idle" as const),
+                })}
+            actions={
+              <IconButton
+                icon={<X size={13} />}
+                label={
+                  f.kind === "image"
+                    ? t("playground.composer.removeImage")
+                    : t("playground.composer.removeDocument")
+                }
+                disabled={loading}
+                onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}
+              />
+            }
+          />
+        ))}
+      </ChatAttachmentList>
+    ) : undefined,
+    placeholder: t("playground.composer.placeholder"),
+    labels: {
+      send: t("playground.composer.send"),
+      stop: t("playground.composer.stop"),
+      drop: t("playground.composer.drop"),
+      model: t("playground.model.testModel"),
+      noModels:
+        engine.phase !== "online" && isCalm(engine.outage.kind)
+          ? t(
+              engine.outage.kind === "paused"
+                ? "models.picker.paused"
+                : "models.picker.waiting",
+            )
+          : t("models.picker.noResults"),
+      sources: t("playground.panel.tools"),
+      noSources: t("playground.panel.tools"),
+      removeSource: (label) => t("playground.web.removeTool", { label }),
+    },
+    toolbar: (
+      <div className="flex items-center gap-1">
+        <IconButton
+          icon={<ImagePlus size={15} />}
+          label={t("playground.composer.addImage")}
+          disabled={loading || !supportsImage}
+          onClick={(e) => {
+            e.currentTarget.focus();
+            setAttachmentOpen(true);
+          }}
+        />
+        <IconButton
+          icon={<FileText size={15} />}
+          label={t("playground.composer.addDocument")}
+          disabled={loading}
+          onClick={(e) => {
+            e.currentTarget.focus();
+            setDocOpen(true);
+          }}
+        />
+      </div>
+    ),
+  };
+  const dockNotices = (
     <>
       {error && (
         <ErrorNote
@@ -2217,117 +2468,12 @@ export function Playground({
               ))}
         </div>
       )}
-      <ChatComposer
-        value={draft}
-        onChange={(v) => setDraft(stripToolMentions(v, toolItems))}
-        onSend={() => void send()}
-        onStop={stopRun}
-        loading={loading}
-        sendDisabled={!canSend || readingImage || (hasImage && !supportsImage)}
-        modelItems={
-          compare ? undefined : composerModelItems(models, loadingModels)
-        }
-        selectedModelId={compare ? undefined : model}
-        onModelChange={
-          compare || loading
-            ? undefined
-            : (id) => {
-                setModel(id);
-                pickModel(id);
-              }
-        }
-        sourceItems={toolItems}
-        selectedSourceIds={toolSelected}
-        onSourceToggle={(id, on) => {
-          if (id === "web_search") {
-            setWebSearch(on);
-            writeWebSearchFlag(on);
-          } else if (id === "web_fetch") setWebFetch(on);
-          else if (id === "code") setCodeTool(on);
-        }}
-        attachments={
-          image || doc ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-              {image && (
-                <div className="flex items-center gap-2">
-                  <img
-                    src={image.url}
-                    alt={t("playground.composer.pendingImage")}
-                    className="size-10 rounded object-cover"
-                  />
-                  <span className="min-w-0 truncate">{image.name}</span>
-                  <IconButton
-                    icon={<X size={13} />}
-                    label={t("playground.composer.removeImage")}
-                    disabled={loading}
-                    onClick={() => setImage(null)}
-                  />
-                </div>
-              )}
-              {doc && (
-                <ChatAttachment
-                  data-testid="doc-pending"
-                  name={doc.name}
-                  meta={t("playground.composer.documentMeta")}
-                  icon={<FileText size={16} />}
-                  status={readingImage ? "loading" : "idle"}
-                  actions={
-                    <IconButton
-                      icon={<X size={13} />}
-                      label={t("playground.composer.removeDocument")}
-                      disabled={loading}
-                      onClick={() => setDoc(null)}
-                    />
-                  }
-                />
-              )}
-            </div>
-          ) : undefined
-        }
-        placeholder={t("playground.composer.placeholder")}
-        labels={{
-          send: t("playground.composer.send"),
-          stop: t("playground.composer.stop"),
-          model: t("playground.model.testModel"),
-          noModels:
-            engine.phase !== "online" && isCalm(engine.outage.kind)
-              ? t(
-                  engine.outage.kind === "paused"
-                    ? "models.picker.paused"
-                    : "models.picker.waiting",
-                )
-              : t("models.picker.noResults"),
-          sources: t("playground.panel.tools"),
-          noSources: t("playground.panel.tools"),
-          removeSource: (label) => t("playground.web.removeTool", { label }),
-        }}
-        toolbar={
-          <div className="flex items-center gap-1">
-            <IconButton
-              icon={<ImagePlus size={15} />}
-              label={t("playground.composer.addImage")}
-              disabled={loading || !supportsImage}
-              onClick={(e) => {
-                e.currentTarget.focus();
-                setAttachmentOpen(true);
-              }}
-            />
-            <IconButton
-              icon={<FileText size={15} />}
-              label={t("playground.composer.addDocument")}
-              disabled={loading}
-              onClick={(e) => {
-                e.currentTarget.focus();
-                setDocOpen(true);
-              }}
-            />
-          </div>
-        }
-      />
-      <p className="mt-1.5 truncate text-center text-[11px] text-muted-foreground">
-        {t("playground.composer.note")}
-      </p>
     </>
+  );
+  const dockFootnote = (
+    <p className="mt-1.5 truncate text-center text-[11px] text-muted-foreground">
+      {t("playground.composer.note")}
+    </p>
   );
   return (
     <section
@@ -2342,15 +2488,23 @@ export function Playground({
             description={t("playground.page.desc")}
           />
         </div>
-        <ChatSurface
+        <AgentChat
+          data-testid="playground-chat"
+          dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))]"
           header={header}
+          assistantAvatar={<BrandMark size={20} />}
           empty={empty}
           wide={compare}
           jumpToLatestLabel={t("playground.jumpLatest")}
-          dock={dock}
+          messages={chatMessages}
+          editingId={editingId}
+          onEditingChange={setEditingId}
+          composer={composer}
+          notices={dockNotices}
+          footnote={dockFootnote}
         >
           {transcript}
-        </ChatSurface>
+        </AgentChat>
       </div>
       {wide ? (
         <aside
@@ -2513,6 +2667,36 @@ export function Playground({
               });
               toast.success(t("playground.library.history.branched"));
             }}
+            onRenameHistory={(id, title) =>
+              updateLibrary({
+                ...library,
+                history: renameHistory(library.history, id, title),
+              })
+            }
+            onExportConversation={(entry, format) => {
+              const base = `yunshu-chat-${new Date(entry.at).toISOString().slice(0, 10)}-${entry.id.slice(-4)}`;
+              if (format === "md")
+                saveBlob(
+                  `${base}.md`,
+                  new Blob(
+                    [
+                      conversationMarkdown(entry, {
+                        you: t("playground.export.you"),
+                        assistant: entry.model || t("playground.export.assistant"),
+                      }),
+                    ],
+                    { type: "text/markdown" },
+                  ),
+                );
+              else
+                saveBlob(
+                  `${base}.json`,
+                  new Blob(
+                    [JSON.stringify(conversationExport(entry), null, 2)],
+                    { type: "application/json" },
+                  ),
+                );
+            }}
             onExport={() =>
               saveBlob(
                 "yunshu-playground.json",
@@ -2567,6 +2751,7 @@ export function Playground({
         closeLabel={t("playground.image.close")}
       >
         <FileDropzone
+          multiple
           accept="image/png,image/jpeg,image/webp"
           disabled={readingImage}
           label={
@@ -2575,7 +2760,7 @@ export function Playground({
               : t("playground.image.pick")
           }
           hint={t("playground.image.hint")}
-          onFiles={(files) => void attach(files)}
+          onFiles={(picked) => void addFiles(picked)}
         />
       </Sheet>
       <Sheet
@@ -2585,6 +2770,7 @@ export function Playground({
         closeLabel={t("playground.doc.close")}
       >
         <FileDropzone
+          multiple
           accept={DOCUMENT_ACCEPT}
           disabled={readingImage}
           label={
@@ -2593,7 +2779,7 @@ export function Playground({
               : t("playground.doc.pick")
           }
           hint={t("playground.doc.hint")}
-          onFiles={(files) => void attachDoc(files)}
+          onFiles={(picked) => void addFiles(picked)}
         />
       </Sheet>
     </section>

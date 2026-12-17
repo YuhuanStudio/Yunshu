@@ -83,7 +83,10 @@ test.describe("verification page", () => {
     await page.goto(QA_URL);
     const qa = page.getByTestId("qa");
     await expect(qa.getByTestId("qa-run")).toHaveCount(2);
-    await expect(qa.getByTestId("qa-run").first()).toContainText("失敗");
+    // The verdict is a status dot: its word is the accessible name, not cell text.
+    await expect(
+      qa.getByTestId("qa-run").first().getByRole("img", { name: "失敗" }),
+    ).toBeVisible();
     await expect(qa.getByTestId("qa-run").first()).toContainText("abc12345");
     await expect(qa.getByTestId("qa-run").first()).toContainText("7 / 8");
     // the newest run is selected: only its non-green cell is listed, with the reason

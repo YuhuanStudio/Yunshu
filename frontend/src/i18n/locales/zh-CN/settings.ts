@@ -114,6 +114,9 @@ const settings: Shape<typeof zh> = {
   "config.experimentalBody":
     "实验性设置是临时的，测量后可能被移除或改成默认，行为也未必稳定。确定要修改这些设置？",
   "config.experimentalConfirm": "确定修改",
+  "config.sensitiveTitle": "更改涉及安全的设置",
+  "config.sensitiveBody": "这项设置决定控制台与客户端能碰到什么（例如内嵌编程代理可以工作的目录）。确定要更改吗？",
+  "config.sensitiveConfirm": "确定更改",
   "config.sum.title": "已保存",
   "config.sum.previewTitle": "预览（尚未保存）",
   "config.sum.applied": "{count} 项已即时生效",

@@ -18,11 +18,15 @@ export interface CompletionMessage {
       )[];
 }
 
+/** Messages cannot omit max_tokens; this is the console's own ceiling for the field. */
+export const MESSAGES_DEFAULT_MAX_TOKENS = 32768;
+
 export interface CompletionBody {
   model: string;
   messages: CompletionMessage[];
   temperature: number;
-  max_tokens: number;
+  /** Omitted = the model's own limit (Messages requires one: see `MESSAGES_DEFAULT_MAX_TOKENS`). */
+  max_tokens?: number;
   stream?: boolean;
   enable_thinking?: boolean;
   response_format?: { type: "json_object" };
@@ -329,6 +333,8 @@ export function buildPayload(
         : {}),
     };
   }
+  // Messages requires max_tokens: with none set, ask for the most the console offers.
+  const maxTokens = body.max_tokens ?? MESSAGES_DEFAULT_MAX_TOKENS;
   return {
     model: body.model,
     ...(system ? { system } : {}),
@@ -357,7 +363,7 @@ export function buildPayload(
                   };
             }),
     })),
-    max_tokens: body.max_tokens,
+    max_tokens: maxTokens,
     temperature: body.temperature,
     stream: true,
     ...(webSearch || webFetch || codeInterpreter
@@ -382,7 +388,7 @@ export function buildPayload(
         ? {
             thinking: {
               type: "enabled",
-              budget_tokens: Math.max(1, Math.floor(body.max_tokens / 2)),
+              budget_tokens: Math.max(1, Math.floor(maxTokens / 2)),
             },
           }
         : { thinking: { type: "disabled" } }),

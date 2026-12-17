@@ -4,11 +4,12 @@ import {
   Alert,
   Button,
   Card,
+  HugWidth,
+  IconTile,
   Input,
   PasswordInput,
   Switch,
 } from "@yuhuanowo/yunui";
-import { HugWidth } from "./HugWidth";
 import { Check, Copy, type LucideIcon } from "lucide-react";
 import {
   Suspense,
@@ -185,12 +186,9 @@ export function SectionCard({
   return (
     <Card className={className} {...props}>
       <div className="flex flex-wrap items-center gap-3 px-4 pb-3 pt-4">
-        <span
-          aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--bg-elevated) text-muted-foreground"
-        >
+        <IconTile>
           <Icon size={17} strokeWidth={1.75} />
-        </span>
+        </IconTile>
         <div className="min-w-40 flex-1">
           <h2 className="yunui-section-title truncate text-base font-semibold">
             {title}

@@ -1,4 +1,4 @@
-import { LiveBar } from "./motion/LiveBar";
+import { LiveBar } from "@yuhuanowo/yunui";
 import type { RequestRow } from "./api";
 import { t, useLocale } from "./i18n/index.ts";
 import { number } from "./i18n/format.ts";
@@ -68,6 +68,7 @@ export function PrefillBar({
           : undefined
       }
       live={done / prompt}
+      tone="neutral"
     />
   );
   if (!caption || s.cached <= 0) return bar;

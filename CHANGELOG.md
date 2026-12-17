@@ -20,7 +20,11 @@ Changes on main after 0.1.9; not part of a published package yet.
 
 ### Added
 
+- Playground: edit a sent prompt and resend it, switch between regenerated replies and edited prompts with a "2 / 3" control, paste or drop an image or document onto the composer, and press Up Arrow in an empty composer to edit the last prompt. Built in YunUI (`AgentChat` `edit` / `versions`, `ChatComposer` `onFiles` / `onEditLast`). The history library searches, renames and exports a conversation to Markdown or JSON, and a saved conversation keeps its versions. One prompt carries up to eight images and documents (paste, drop or pick several), and the shortcuts sheet (`?`) lists the Playground's editing keys.
+
 ### Changed
+
+- Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
 
 ### Fixed
 

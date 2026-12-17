@@ -1,3 +1,4 @@
+import agent from "./agent.ts";
 import api from "./api.ts";
 import common from "./common.ts";
 import cache from "./cache.ts";
@@ -26,6 +27,7 @@ export default {
   docs,
   cache,
   playground,
+  agent,
   diagnostics,
   logs,
   qa,

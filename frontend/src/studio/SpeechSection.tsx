@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Button,
   Input,
+  SegmentedTray,
   Select,
   SelectContent,
   SelectItem,
@@ -14,7 +15,6 @@ import {
 import { Download, Pause, Play, Plus, Volume2 } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
-import { SegmentedTray } from "../SegmentedTray";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {

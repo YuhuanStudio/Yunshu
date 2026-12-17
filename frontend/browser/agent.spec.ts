@@ -1,0 +1,219 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { installEngine } from "./support/chat-fixture";
+
+// The Agent page, with the console's agent API mocked. The events are the normalized events of a real opencode session
+// (tests/fixtures/agent/session_opencode_real.jsonl) against a Qwen3.5-9B-4bit engine.
+const events = readFileSync(
+  new URL(
+    "../../tests/fixtures/agent/session_opencode_real.jsonl",
+    import.meta.url,
+  ),
+  "utf8",
+)
+  .trim()
+  .split("\n")
+  .map(
+    (l) => JSON.parse(l) as { seq: number; type: string; [k: string]: unknown },
+  );
+
+const harnesses = [
+  {
+    harness: "opencode",
+    label: "opencode",
+    installed: true,
+    version: "1.18.34",
+    command: "/bin/opencode",
+    via: "path",
+    install: null,
+    note: null,
+  },
+  {
+    harness: "pi",
+    label: "pi",
+    installed: false,
+    version: null,
+    command: "npx pi",
+    via: "npx",
+    install: "npm install -g @earendil-works/pi-coding-agent",
+    note: "Not installed.",
+  },
+];
+const projects = {
+  roots: ["/p"],
+  configured: ["/p"],
+  projects: [
+    { path: "/p", name: "p", root: "/p" },
+    { path: "/p/calc-demo", name: "calc-demo", root: "/p" },
+  ],
+};
+const summary = (extra = {}) => ({
+  id: "s1",
+  harness: "opencode",
+  project: "/p/calc-demo",
+  model: "qwen",
+  state: "idle",
+  events: 0,
+  pending: [],
+  auto_approve_edits: false,
+  error: null,
+  ...extra,
+});
+
+async function mockAgent(
+  page: Page,
+  stream: typeof events,
+  calls: Array<{ url: string; body: unknown }>,
+  forbidden = false,
+) {
+  await installEngine(page, { current: { words: 5, every: 5 } });
+  await page.route("**/v1/yunshu/agent/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^.*\/v1\/yunshu\/agent/, "");
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(body),
+      });
+    if (forbidden)
+      return json(
+        {
+          detail:
+            "The agent needs the admin token or an API key with the admin scope.",
+        },
+        403,
+      );
+    if (path === "/harnesses") return json({ data: harnesses });
+    if (path === "/projects") return json(projects);
+    if (path === "/sessions" && request.method() === "GET")
+      return json({ data: [] });
+    if (path === "/sessions" && request.method() === "POST") {
+      calls.push({ url: path, body: request.postDataJSON() });
+      return json(summary());
+    }
+    if (path.endsWith("/events")) {
+      const body = stream
+        .map((e) => `id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`)
+        .join("");
+      return route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body,
+      });
+    }
+    if (
+      path.includes("/approvals/") ||
+      path.endsWith("/messages") ||
+      path.endsWith("/cancel")
+    ) {
+      calls.push({ url: path, body: request.postDataJSON() });
+      return json(
+        { answered: true, accepted: true, cancelled: true },
+        path.endsWith("/messages") ? 202 : 200,
+      );
+    }
+    return json({ closed: true });
+  });
+}
+
+/** AGENT_SHOTS=<dir> (and AGENT_THEME=dark) write screenshots of the states below. */
+const shot = async (page: Page, name: string) => {
+  const dir = process.env.AGENT_SHOTS;
+  if (!dir) return;
+  await page.waitForTimeout(500);
+  await page.screenshot({
+    path: `${dir}/${name}-${process.env.AGENT_THEME ?? "light"}.png`,
+  });
+};
+
+const open = async (page: Page) => {
+  if (process.env.AGENT_THEME)
+    await page.addInitScript(
+      (t) => localStorage.setItem("yunshu.console.theme", t),
+      process.env.AGENT_THEME,
+    );
+  await page.goto("/console/#/agent");
+  await page.getByTestId("agent").waitFor();
+};
+
+test("start a session on an installed harness and read a finished one: tool rows, answered approvals and the answer", async ({
+  page,
+}) => {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  await mockAgent(page, events, calls);
+  await open(page);
+  await expect(page.getByTestId("agent-toolbar")).toContainText("opencode");
+  await page.getByRole("button", { name: /^Start$|^開始$/ }).click();
+  const chat = page.getByTestId("agent-chat");
+  await expect(chat).toContainText("Fixed and verified");
+  await expect(chat.getByText(/^Allowed$|^已允許$/)).toHaveCount(2);
+  await shot(page, "fold-finished");
+  await expect(chat).toContainText("calc.py");
+  expect(calls[0]).toEqual({
+    url: "/sessions",
+    body: expect.objectContaining({
+      harness: "opencode",
+      project: "/p/calc-demo",
+      auto_approve_edits: false,
+    }),
+  });
+});
+
+test("a pending edit asks with its diff and the three answers; one click sends the decision", async ({
+  page,
+}) => {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  const ask = events.findIndex((e) => e.type === "approval");
+  await mockAgent(page, events.slice(0, ask + 2), calls);
+  await open(page);
+  await page.getByRole("button", { name: /^Start$|^開始$/ }).click();
+  const chat = page.getByTestId("agent-chat");
+  await expect(
+    chat.getByRole("button", { name: /^Allow$|^允許$/ }),
+  ).toBeVisible();
+  await expect(
+    chat.getByRole("button", { name: /Allow edits this session|本次允許編輯/ }),
+  ).toBeVisible();
+  await expect(
+    chat.getByRole("button", { name: /^Deny$|^拒絕$/ }),
+  ).toBeVisible();
+  await expect(chat).toContainText("return a + b");
+  await shot(page, "fold-pending-edit");
+  await chat.getByRole("button", { name: /^Allow$|^允許$/ }).click();
+  await expect
+    .poll(() => calls.find((c) => c.url.includes("/approvals/"))?.body)
+    .toEqual({ decision: "once" });
+  await chat
+    .getByRole("button", { name: /^Deny$|^拒絕$/ })
+    .click()
+    .catch(() => {});
+});
+
+test("a harness that is not installed shows how to install it and cannot start", async ({
+  page,
+}) => {
+  await mockAgent(page, events, []);
+  await open(page);
+  await page
+    .getByRole("group", { name: /^Agent$|^代理$|^代理程式$/ })
+    .locator("button")
+    .first()
+    .click();
+  await page.getByRole("option", { name: /^pi/ }).click();
+  await expect(page.getByTestId("agent-install")).toContainText(
+    "npm install -g @earendil-works/pi-coding-agent",
+  );
+  await expect(
+    page.getByRole("button", { name: /^Start$|^開始$/ }),
+  ).toBeDisabled();
+});
+
+test("without the admin scope the agent API answers 403 and the page says why", async ({
+  page,
+}) => {
+  await mockAgent(page, events, [], true);
+  await open(page);
+  await expect(page.getByRole("alert")).toBeVisible();
+});

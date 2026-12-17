@@ -1,0 +1,181 @@
+"""Agent sessions: creation, the ordered event log, fan-out to every device watching, and approvals.
+
+One ``Session`` is one harness subprocess working in one project. Events (normalized, ``events.py``) are appended to the
+session's log with a sequence number and pushed to every subscriber, so a second device that opens the session replays the
+log and then follows live; a pending approval can be answered, and the session cancelled, from any of them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from . import events
+from .harness import Adapter, Detection, HarnessError, HarnessProcess, SessionSpec
+from .workspace import resolve_project
+
+MAX_EVENTS = 20_000
+MAX_SESSIONS = 8
+
+
+@dataclass
+class Session:
+    id: str
+    spec: SessionSpec
+    created: float = field(default_factory=time.time)
+    state: str = "starting"
+    log: list[dict[str, Any]] = field(default_factory=list)
+    subscribers: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
+    pending: dict[str, dict[str, Any]] = field(
+        default_factory=dict
+    )  # approval id -> approval event
+    process: HarnessProcess | None = None
+    error: str | None = None
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "harness": self.spec.harness,
+            "project": str(self.spec.project),
+            "model": self.spec.model,
+            "state": self.state,
+            "created": self.created,
+            "events": len(self.log),
+            "pending": list(self.pending.values()),
+            "auto_approve_edits": self.spec.auto_approve_edits,
+            "error": self.error,
+        }
+
+    def emit(self, ev: dict[str, Any]) -> None:
+        if len(self.log) >= MAX_EVENTS:
+            del self.log[: MAX_EVENTS // 10]
+        ev = {
+            **ev,
+            "seq": (self.log[-1]["seq"] + 1) if self.log else 1,
+            "ts": time.time(),
+        }
+        self.log.append(ev)
+        kind = ev["type"]
+        if kind == events.STATUS:
+            self.state = ev["state"]
+        elif kind == events.APPROVAL:
+            self.pending[ev["id"]] = ev
+        elif kind == events.APPROVAL_DONE:
+            self.pending.pop(ev.get("id", ""), None)
+        elif kind == events.ERROR:
+            self.error = ev.get("message")
+        for q in list(self.subscribers):
+            q.put_nowait(ev)
+
+    def subscribe(
+        self, after: int = 0
+    ) -> tuple[list[dict[str, Any]], asyncio.Queue[dict[str, Any] | None]]:
+        """The log after ``after`` and a queue of the live events that follow it (``None`` ends the stream).
+
+        Replay and subscription happen in one step (no await in between), so no event is lost or repeated."""
+        q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        self.subscribers.add(q)
+        return [ev for ev in self.log if ev["seq"] > after], q
+
+    def unsubscribe(self, q: asyncio.Queue[dict[str, Any] | None]) -> None:
+        self.subscribers.discard(q)
+
+
+class AgentManager:
+    def __init__(self, adapters: dict[str, Adapter]) -> None:
+        self.adapters = adapters
+        self.sessions: dict[str, Session] = {}
+
+    def detect(self) -> list[Detection]:
+        return [a.detect() for a in self.adapters.values()]
+
+    async def create(self, spec_args: dict[str, Any]) -> Session:
+        name = str(spec_args["harness"])
+        adapter = self.adapters.get(name)
+        if adapter is None:
+            raise HarnessError(f"Unknown harness {name!r}.")
+        live = [
+            s
+            for s in self.sessions.values()
+            if s.state not in ("closed", "error", "cancelled")
+        ]
+        if len(live) >= MAX_SESSIONS:
+            raise HarnessError(
+                f"At most {MAX_SESSIONS} agent sessions run at once; close one first."
+            )
+        spec = SessionSpec(
+            **{**spec_args, "project": resolve_project(str(spec_args["project"]))}
+        )
+        session = Session(id=uuid.uuid4().hex[:12], spec=spec)
+        self.sessions[session.id] = session
+        session.emit(events.status("starting"))
+        try:
+            session.process = adapter.create(spec, session.emit)
+            await session.process.start()
+        except Exception as e:
+            session.emit(events.error(str(e)))
+            session.emit(events.status("error"))
+            await self._finish(session)
+            raise HarnessError(str(e)) from e
+        session.emit(events.status("idle"))
+        return session
+
+    def get(self, sid: str) -> Session | None:
+        return self.sessions.get(sid)
+
+    async def send(self, session: Session, text: str) -> None:
+        if session.process is None or session.state in ("closed", "error"):
+            raise HarnessError("This session is not running.")
+        if session.state in ("running", "waiting_approval"):
+            raise HarnessError("The agent is still working on the last message.")
+        session.emit(events.event("user", text=text))
+        session.emit(events.status("running"))
+        try:
+            await session.process.send(text)
+        except Exception as e:
+            session.emit(events.error(str(e)))
+            session.emit(events.status("idle"))
+            raise
+
+    async def answer(self, session: Session, approval_id: str, decision: str) -> None:
+        if decision not in events.DECISIONS:
+            raise HarnessError(
+                f"decision must be one of {', '.join(events.DECISIONS)}."
+            )
+        if approval_id not in session.pending:
+            raise HarnessError(
+                "That approval is not pending (answered on another device, or expired)."
+            )
+        assert session.process is not None
+        if decision == "always" and session.pending[approval_id].get("kind") == "shell":
+            # Shell commands always ask: "always" for one is answered as "once".
+            decision = "once"
+        await session.process.answer(approval_id, decision)
+
+    async def cancel(self, session: Session) -> None:
+        if session.process is not None:
+            await session.process.cancel()
+        for aid in list(session.pending):
+            session.emit(events.event(events.APPROVAL_DONE, id=aid, decision="reject"))
+        session.emit(events.status("cancelled"))
+
+    async def close(self, session: Session) -> None:
+        await self._finish(session)
+        self.sessions.pop(session.id, None)
+
+    async def _finish(self, session: Session) -> None:
+        if session.process is not None:
+            with contextlib.suppress(Exception):
+                await session.process.close()
+        session.emit(events.status("closed"))
+        for q in list(session.subscribers):
+            q.put_nowait(None)
+
+    async def shutdown(self) -> None:
+        for s in list(self.sessions.values()):
+            await self._finish(s)
+        self.sessions.clear()

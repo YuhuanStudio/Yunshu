@@ -33,6 +33,7 @@ import {
   Tr,
   ScrollFade,
   Tag,
+  IconTile,
 } from "@yuhuanowo/yunui";
 import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
 import {
@@ -49,7 +50,6 @@ import { IDBadge } from "@yuhuanowo/yunui/model";
 import {
   ENTITY_CELL,
   Entity,
-  EntityIcon,
   NUM_CELL,
   TABLE_CLASS,
 } from "./table-parts";
@@ -541,9 +541,9 @@ function KeyRow({
       <Td label={t("keys.table.name")} className={ENTITY_CELL}>
         <Entity
           icon={
-            <EntityIcon>
+            <IconTile size="sm" shape="circle">
               <KeyRound size={14} />
-            </EntityIcon>
+            </IconTile>
           }
           name={k.name}
           badges={k.scopes.map((s) => (

@@ -1,6 +1,5 @@
 # Yunshu console
 
-
 > Console docs: the maintained, translated version of this page is `/docs/getting-started/console` (source `frontend/docs/getting-started/console.mdx`). This file stays as the repository-side reference read by tooling.
 The console is a local web page for the engine. In the browser you can see what every request is doing, manage models, the
 prefix cache, API keys and settings, and try a model in a playground.
@@ -180,8 +179,8 @@ avatar in chat (`src/BrandMark.tsx`). `browser/brand.spec.ts` measures the block
 
 ## Pages
 
-The console has seven pages, plus the docs link in the top bar: **Overview**, **Requests**, **Models** (tabs
-Models, Downloads, Cache), **Playground**, **Studio**, **Diagnostics** (tabs Diagnostics, Logs, Verification) and **Settings** (tabs
+The console has eight pages, plus the docs link in the top bar: **Overview**, **Requests**, **Models** (tabs
+Models, Downloads, Cache), **Playground**, **Studio**, **Agent**, **Diagnostics** (tabs Diagnostics, Logs, Verification) and **Settings** (tabs
 Settings, Keys, API). A tab keeps its own address, so `#/downloads`, `#/cache`, `#/logs`, `#/qa`, `#/keys` and `#/api`
 still open and show the right tab. The sections below describe each tab.
 
@@ -260,12 +259,22 @@ Prefix cache (APC) per model: usage and cap of the RAM, WARM and SSD tiers, entr
 
 ### Playground
 
-Chat against the loaded model over real SSE streaming with reasoning shown separately, side-by-side compare, saved presets, image input for vision models, a tool-call tester, per-token confidence (logprobs) and a view-code panel that emits the same request as curl or SDK code.
+Chat with the loaded model and watch the answer stream in, with the reasoning shown separately. Answers that used the web cite their pages as numbered links with one collapsed "N sources" list under the reply. You can compare two to four models side by side, save presets, send images to vision models, test tool calls, see per-token confidence, and copy the same request as curl or SDK code.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/playground-dark.webp">
   <img src="images/console/en/playground-light.webp" alt="Playground page">
 </picture>
+
+**Edit and resend.** The pencil under a sent message (or Up Arrow in an empty message box) opens it for editing; Save and send resends it. Cmd or Ctrl+Enter saves and Escape cancels.
+
+**Versions.** Edit a message or press Regenerate and the earlier version stays. A "2 / 3" control under the message steps between versions; switching an earlier message brings back the replies that followed it.
+
+**Several files.** Paste or drop images, PDFs and text files onto the message box, or pick several in the attach dialogs. Up to eight go with one message, and each can be removed before you send.
+
+**History.** Finished chats are kept in this browser. The History tab of Presets and history searches them by title and text, renames them (a name you type is kept), resumes them with their versions, and exports one chat as Markdown or JSON. The JSON imports back through Import.
+
+**Shortcuts.** Enter sends, Shift+Enter adds a line, Esc stops a reply, and `?` opens the shortcuts sheet.
 
 ### Studio
 
@@ -278,6 +287,12 @@ One page with a section for every modality the engine serves, each a full flow w
 - **Read**: an image in, text out through `/v1/ocr` (images only; the route returns text without boxes).
 - **Voice**: hold a button to talk to a model over `/v1/realtime`, with live captions; availability comes from the same probe as Diagnostics.
 - **Search**: paste a query and documents and rank them by embedding similarity and by a reranker.
+
+### Agent
+
+A coding agent that works in a project folder on your Mac, against the model you are serving. Pick opencode, pi, Codex or DeepSeek Harness, pick a project, say what to do, and watch it read, edit and run commands. Before it changes a file or runs a command it shows what it will do (a diff for edits) and waits for **Allow**, **Allow edits this session** or **Deny**.
+
+It only works inside the folders listed in Settings under `YUNSHU_AGENT_ROOTS` (default `~/Projects`). Any signed-in admin can use it from any device: open the page on another device and the running session follows live, and either device can answer an approval. The harnesses are installed by you; the page lists what it finds. Full details are in the [Agent guide](guides/EMBEDDED_AGENT.md).
 
 ### API access
 
@@ -299,7 +314,7 @@ Create, edit, rotate, disable and delete API keys with scopes, expiry and daily 
 
 ### Settings
 
-Engine connection and token, appearance and language (English, Traditional and Simplified Chinese), model idle retention, **effective settings** (every registered `YUNSHU_*` setting with its value, source and when a change applies; edits that need a restart prompt, and a restart happens only under launchd), the launchd service state, network and a **CORS editor**, and keyboard shortcuts.
+Engine connection and token, appearance and language (English, Traditional and Simplified Chinese), model idle retention, **effective settings** (every registered `YUNSHU_*` setting with its value, source and when a change applies; edits that need a restart prompt, and a restart happens only under launchd), the launchd service state, network and a **CORS editor**, and keyboard shortcuts. The effective-settings section also lists the **web search providers**: each one's terms, whether it is on, its success rate and how many calls it took today, an on/off switch, a key field and a Test button ([Web search](guides/WEB_SEARCH.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/settings-dark.webp">

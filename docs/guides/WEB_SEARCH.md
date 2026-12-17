@@ -1,6 +1,5 @@
 # Web search and fetch
 
-
 > Console docs: the maintained, translated version of this page is `/docs/guides/web-search` (source `frontend/docs/guides/web-search.mdx`). This file stays as the repository-side reference read by tooling.
 > The console's Docs section carries this guide in English, 繁體中文 and 简体中文 ([`frontend/docs/guides/web-search.mdx`](../../frontend/docs/guides/web-search.mdx)); this file is its GitHub-facing counterpart.
 
@@ -38,6 +37,16 @@ noncommercial opt-in (`YUNSHU_WEB_MWMBL`), with attribution/share-alike terms.
 `YUNSHU_WEB_KEYLESS=0` disables the keyless sources. Provider health is available
 through `yunshu config` and `/tavily/providers` without storing query text in the
 health snapshot.
+
+## Free sources first, paid providers as fallback
+
+In the default automatic mode the free sources run together and answer first (SearXNG, Wikipedia, Marginalia and the other keyless ones). The paid or
+metered providers (Tavily, Brave, Exa, Serper, Perplexity, Mojeek) are asked only when the free sources return fewer than three
+results. Each metered provider also takes at most `YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT` calls a day (default 30; `0` removes the cap),
+so a free plan with a monthly quota, such as Tavily's, lasts the month. Past the limit that provider is skipped until the next day and
+the free sources carry on; the day's count survives a restart.
+
+Settings > Web search shows each provider's calls today next to its success rate, so you can see where the quota goes:
 
 ## Weather and news
 

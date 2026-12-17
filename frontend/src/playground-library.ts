@@ -8,16 +8,25 @@ export interface Preset {
   name: string;
   system: string;
   temperature: number;
-  maxTokens: number;
+  /** null = the model's own limit (no max_tokens sent). */
+  maxTokens: number | null;
   thinking: "auto" | "on" | "off";
   format: "text" | "json";
   /** The model it was saved with; applying it only switches when that model exists. */
   model: string;
 }
 export interface HistoryMessage {
+  /** Keeps a stored version's place in the conversation (the key of a branch is the id before it). */
+  id?: string;
   role: "user" | "assistant";
   content: string;
 }
+/** The versions of one place in a conversation: every list entry is the conversation from that place on. */
+export interface HistoryBranch {
+  at: number;
+  list: HistoryMessage[][];
+}
+export const MAX_BRANCHES = 20;
 export interface HistoryEntry {
   id: string;
   title: string;
@@ -25,6 +34,10 @@ export interface HistoryEntry {
   at: number;
   model: string;
   messages: HistoryMessage[];
+  /** The title was typed by the user: it is no longer derived from the first prompt. */
+  custom?: boolean;
+  /** Other versions of replies and prompts, keyed by the id of the message before the place ("root" = the start). */
+  branches?: Record<string, HistoryBranch>;
 }
 export interface Library {
   presets: Preset[];
@@ -50,7 +63,7 @@ function parsePreset(v: unknown): Preset | null {
   if (!isRecord(v) || typeof v.id !== "string" || !str(v.name).trim())
     return null;
   const temperature = Number(v.temperature);
-  const maxTokens = Number(v.maxTokens);
+  const maxTokens = v.maxTokens == null ? NaN : Number(v.maxTokens);
   return {
     id: v.id,
     name: str(v.name, 80),
@@ -60,29 +73,53 @@ function parsePreset(v: unknown): Preset | null {
       : 0.7,
     maxTokens: Number.isFinite(maxTokens)
       ? Math.max(1, Math.min(32768, Math.round(maxTokens)))
-      : 512,
+      : null,
     thinking: v.thinking === "on" || v.thinking === "off" ? v.thinking : "auto",
     format: v.format === "json" ? "json" : "text",
     model: str(v.model, 200),
   };
 }
-function parseEntry(v: unknown): HistoryEntry | null {
-  if (!isRecord(v) || typeof v.id !== "string" || !Array.isArray(v.messages))
-    return null;
-  const messages = v.messages.flatMap((m): HistoryMessage[] =>
+function parseMessages(list: unknown): HistoryMessage[] {
+  return (Array.isArray(list) ? list : []).flatMap((m): HistoryMessage[] =>
     isRecord(m) &&
     (m.role === "user" || m.role === "assistant") &&
     typeof m.content === "string"
-      ? [{ role: m.role, content: m.content.slice(0, MAX_TEXT) }]
+      ? [
+          {
+            ...(typeof m.id === "string" ? { id: str(m.id, 40) } : {}),
+            role: m.role,
+            content: m.content.slice(0, MAX_TEXT),
+          },
+        ]
       : [],
   );
+}
+function parseBranches(v: unknown): Record<string, HistoryBranch> | undefined {
+  if (!isRecord(v)) return undefined;
+  const out: Record<string, HistoryBranch> = {};
+  for (const [key, b] of Object.entries(v).slice(0, MAX_BRANCHES)) {
+    if (!isRecord(b) || !Array.isArray(b.list)) continue;
+    const list = b.list.map(parseMessages);
+    const at = Number(b.at);
+    if (list.length < 2 || !Number.isInteger(at) || !list[at]?.length) continue;
+    out[key.slice(0, 40)] = { at, list };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+function parseEntry(v: unknown): HistoryEntry | null {
+  if (!isRecord(v) || typeof v.id !== "string" || !Array.isArray(v.messages))
+    return null;
+  const messages = parseMessages(v.messages);
   if (!messages.length || typeof v.at !== "number") return null;
+  const branches = parseBranches(v.branches);
   return {
     id: v.id,
     title: str(v.title, 120),
     at: v.at,
     model: str(v.model, 200),
     messages,
+    ...(v.custom === true ? { custom: true } : {}),
+    ...(branches ? { branches } : {}),
   };
 }
 
@@ -168,6 +205,49 @@ export function upsertHistory(
     MAX_HISTORY,
   );
 }
+export const renameHistory = (
+  history: HistoryEntry[],
+  id: string,
+  title: string,
+): HistoryEntry[] =>
+  history.map((h) =>
+    h.id === id ? { ...h, title: title.slice(0, 120), custom: true } : h,
+  );
+
+/** Entries whose title or any message contains every word of the query (case-insensitive). */
+export function searchHistory(
+  history: readonly HistoryEntry[],
+  query: string,
+): HistoryEntry[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...history];
+  return history.filter((h) => {
+    const hay = `${h.title}\n${h.messages.map((m) => m.content).join("\n")}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** One conversation as Markdown: a heading, then each turn under its speaker. */
+export function conversationMarkdown(
+  entry: HistoryEntry,
+  labels: { you: string; assistant: string },
+): string {
+  const head = `# ${entry.title || "Conversation"}\n\n${entry.model ? `Model: ${entry.model}\n` : ""}Date: ${new Date(entry.at).toISOString()}\n`;
+  const turns = entry.messages.map(
+    (m) => `\n## ${m.role === "user" ? labels.you : labels.assistant}\n\n${m.content.trim()}\n`,
+  );
+  return head + turns.join("");
+}
+export const CONVERSATION_SCHEMA = 1;
+/** One conversation as an export file (the versions are included). */
+export function conversationExport(entry: HistoryEntry, nowMs = Date.now()) {
+  return {
+    schema: CONVERSATION_SCHEMA,
+    kind: "yunshu.conversation",
+    exported_at: new Date(nowMs).toISOString(),
+    conversation: entry,
+  };
+}
 export const deleteHistory = (history: HistoryEntry[], id: string) =>
   history.filter((h) => h.id !== id);
 
@@ -189,6 +269,10 @@ export function exportLibrary(library: Library, nowMs = Date.now()) {
 
 /** A parsed export, or null when it is not a Playground export of this schema. */
 export function parseExport(raw: unknown): Library | null {
+  if (isRecord(raw) && raw.kind === "yunshu.conversation") {
+    if (raw.schema !== CONVERSATION_SCHEMA) return null;
+    return parseLibraryData({ history: [raw.conversation] });
+  }
   if (!isRecord(raw) || raw.kind !== "yunshu.playground") return null;
   if (raw.schema !== EXPORT_SCHEMA) return null;
   return parseLibraryData(raw);

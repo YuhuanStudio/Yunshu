@@ -44,7 +44,9 @@ const SECONDS = 20;
 // moves things once, a tick never does
 const BUDGET: Record<string, number> = {
   overview: 20,
-  requests: 10,
+  // 16: the table no longer moves (fixed layout, a width per figure column). Every moving box left on this page is the shell's own pills
+  // (top-bar phase pill, status-band pills), which step on this feed and land on 10-14 frames depending on where the sampler's frames fall.
+  requests: 16,
   cache: 10,
 };
 const PROJECTS = [

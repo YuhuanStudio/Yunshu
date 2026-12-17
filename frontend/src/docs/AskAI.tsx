@@ -15,7 +15,6 @@ import { Copy, Check, ThumbsUp, ThumbsDown } from "lucide-react";
 import { BrandMark } from "../BrandMark";
 import type { Connection } from "../api";
 import { t, tr, useLocale } from "../i18n";
-import { ChatEmpty, ChatSurface, ChatTurn } from "../chat/ChatSurface";
 import { docHref } from "./links";
 import {
   docsRequest,
@@ -25,7 +24,8 @@ import {
   type ChatMessage,
   type Source,
 } from "./ask-api";
-import { ChatComposer, ChatHeader } from "@yuhuanowo/yunui/chat";
+import { ChatHeader, type ChatComposerProps } from "@yuhuanowo/yunui/chat";
+import { AgentChat, type AgentChatMessage } from "@yuhuanowo/yunui/ai";
 import { copyText } from "../secure-context.ts";
 
 const Markdown = lazyPart(() =>
@@ -177,7 +177,7 @@ export default function AskAI({
   const unavailable =
     state && !state.ready ? errorKey(state.code ?? "no_engine") : null;
   const limit = state?.question ?? 2000;
-  const dock = (
+  const dockNotices = (
     <>
       {unavailable && (
         <div
@@ -213,17 +213,10 @@ export default function AskAI({
           {t("docs.ask.retry")}
         </Button>
       )}
-      <ChatComposer
-        value={input}
-        onChange={(value) => setInput(value.slice(0, limit))}
-        onSend={() => void send()}
-        onStop={stop}
-        loading={running}
-        disabled={!state?.ready}
-        sendDisabled={!state?.ready || !input.trim()}
-        placeholder={t("docs.ask.placeholder")}
-        labels={{ send: t("docs.ask.send"), stop: t("docs.ask.stop") }}
-      />
+    </>
+  );
+  const dockFootnote = (
+    <>
       <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <p className="min-w-0 truncate">{t("docs.ask.disclaimer")}</p>
         <Button
@@ -241,6 +234,112 @@ export default function AskAI({
       </div>
     </>
   );
+  const composer: ChatComposerProps = {
+    value: input,
+    onChange: (value) => setInput(value.slice(0, limit)),
+    onSend: () => void send(),
+    onStop: stop,
+    loading: running,
+    disabled: !state?.ready,
+    sendDisabled: !state?.ready || !input.trim(),
+    placeholder: t("docs.ask.placeholder"),
+    labels: { send: t("docs.ask.send"), stop: t("docs.ask.stop") },
+  };
+  const askMessages: AgentChatMessage[] = turns.flatMap((turn, i) => {
+    const last = running && i === turns.length - 1;
+    return [
+      { id: `q${i}`, role: "user" as const, content: turn.question },
+      {
+        id: `a${i}`,
+        role: "assistant" as const,
+        name: t("docs.ask.title"),
+        status:
+          last && !turn.answer
+            ? { label: t("docs.ask.waiting"), phase: "thinking" as const }
+            : undefined,
+        content: turn.answer,
+        streaming: last,
+        renderContent: (
+          text: string,
+          { streaming }: { streaming: boolean },
+        ) => (
+          <div
+            className="min-w-0 overflow-x-auto"
+            data-testid="docs-ask-answer"
+          >
+            <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
+              <Markdown content={text} streaming={streaming} />
+            </Suspense>
+          </div>
+        ),
+        actions: turn.answer ? (
+          <>
+            <IconButton
+              icon={copied === i ? <Check size={14} /> : <Copy size={14} />}
+              label={t("docs.ask.copy")}
+              onClick={async () => {
+                try {
+                  await copyText(turn.answer);
+                  setCopied(i);
+                } catch {
+                  setError("copy_failed");
+                }
+              }}
+            />
+            {turn.complete && (
+              <>
+                <IconButton
+                  icon={<ThumbsUp size={14} />}
+                  label={t("docs.ask.good")}
+                  aria-pressed={turn.feedback === "good"}
+                  onClick={() => void feedback(turn, "good")}
+                />
+                <IconButton
+                  icon={<ThumbsDown size={14} />}
+                  label={t("docs.ask.bad")}
+                  aria-pressed={turn.feedback === "bad"}
+                  onClick={() => void feedback(turn, "bad")}
+                />
+              </>
+            )}
+          </>
+        ) : undefined,
+        footer:
+          turn.sources.length > 0 ? (
+            <nav
+              aria-label={t("docs.ask.sources")}
+              className="flex flex-wrap gap-1.5"
+            >
+              {turn.sources.map((source, n) => (
+                <Button
+                  key={source.id}
+                  asChild
+                  size="sm"
+                  variant="secondary"
+                  className="h-auto max-w-full justify-start py-1 text-left"
+                >
+                  <a
+                    href={docHref(source.slug, source.anchor)}
+                    onClick={onClose}
+                  >
+                    <span className="text-muted-foreground">[{n + 1}]</span>
+                    <span className="min-w-0 truncate">
+                      {source.title}
+                      {source.heading && (
+                        <span className="text-muted-foreground">
+                          {" · "}
+                          {source.heading}
+                        </span>
+                      )}
+                    </span>
+                  </a>
+                </Button>
+              ))}
+            </nav>
+          ) : undefined,
+      },
+    ];
+  });
   const panel = variant === "panel";
   const body = (
     <>
@@ -271,137 +370,26 @@ export default function AskAI({
           </div>
         }
       />
-      <ChatSurface
+      <AgentChat
         liftEmpty={panel}
         jumpToLatestLabel={t("playground.jumpLatest")}
-        empty={
-          <ChatEmpty
-            icon={<BrandMark size={28} />}
-            title={t("docs.ask.welcome")}
-            description={t("docs.ask.local")}
-            suggestions={["start", "models", "api"].map((key) =>
-              tr(`docs.ask.suggestion.${key}`),
-            )}
-            onPick={(text) => void send(text)}
-            disabled={!state?.ready || running}
-            groupLabel={t("playground.empty.examples")}
-          />
-        }
-        dock={dock}
-      >
-        {turns.length ? (
-          <div role="log" aria-label={t("docs.ask.answers")}>
-            {turns.map((turn, i) => {
-              const last = running && i === turns.length - 1;
-              return (
-                <section key={i} className="space-y-1 motion-enter">
-                  <ChatTurn role="user">{turn.question}</ChatTurn>
-                  <ChatTurn
-                    role="assistant"
-                    name={t("docs.ask.title")}
-                    avatar={<BrandMark size={20} />}
-                    actions={
-                      turn.answer ? (
-                        <>
-                          <IconButton
-                            icon={
-                              copied === i ? (
-                                <Check size={14} />
-                              ) : (
-                                <Copy size={14} />
-                              )
-                            }
-                            label={t("docs.ask.copy")}
-                            onClick={async () => {
-                              try {
-                                await copyText(turn.answer);
-                                setCopied(i);
-                              } catch {
-                                setError("copy_failed");
-                              }
-                            }}
-                          />
-                          {turn.complete && (
-                            <>
-                              <IconButton
-                                icon={<ThumbsUp size={14} />}
-                                label={t("docs.ask.good")}
-                                aria-pressed={turn.feedback === "good"}
-                                onClick={() => void feedback(turn, "good")}
-                              />
-                              <IconButton
-                                icon={<ThumbsDown size={14} />}
-                                label={t("docs.ask.bad")}
-                                aria-pressed={turn.feedback === "bad"}
-                                onClick={() => void feedback(turn, "bad")}
-                              />
-                            </>
-                          )}
-                        </>
-                      ) : undefined
-                    }
-                    footer={
-                      turn.sources.length > 0 ? (
-                        <nav
-                          aria-label={t("docs.ask.sources")}
-                          className="flex flex-wrap gap-1.5"
-                        >
-                          {turn.sources.map((source, n) => (
-                            <Button
-                              key={source.id}
-                              asChild
-                              size="sm"
-                              variant="secondary"
-                              className="h-auto max-w-full justify-start py-1 text-left"
-                            >
-                              <a
-                                href={docHref(source.slug, source.anchor)}
-                                onClick={onClose}
-                              >
-                                <span className="text-muted-foreground">
-                                  [{n + 1}]
-                                </span>
-                                <span className="min-w-0 truncate">
-                                  {source.title}
-                                  {source.heading && (
-                                    <span className="text-muted-foreground">
-                                      {" · "}
-                                      {source.heading}
-                                    </span>
-                                  )}
-                                </span>
-                              </a>
-                            </Button>
-                          ))}
-                        </nav>
-                      ) : undefined
-                    }
-                  >
-                    <div
-                      className="min-w-0 overflow-x-auto"
-                      data-testid="docs-ask-answer"
-                    >
-                      <Suspense
-                        fallback={
-                          <p className="whitespace-pre-wrap">{turn.answer}</p>
-                        }
-                      >
-                        <Markdown content={turn.answer} streaming={last} />
-                      </Suspense>
-                      {last && !turn.answer && (
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Spinner className="size-4" />
-                          {t("docs.ask.waiting")}
-                        </div>
-                      )}
-                    </div>
-                  </ChatTurn>
-                </section>
-              );
-            })}
-          </div>
-        ) : undefined}
-      </ChatSurface>
+        assistantAvatar={<BrandMark size={20} />}
+        empty={{
+          icon: <BrandMark size={28} />,
+          title: t("docs.ask.welcome"),
+          description: t("docs.ask.local"),
+          suggestions: ["start", "models", "api"].map((key) =>
+            tr(`docs.ask.suggestion.${key}`),
+          ),
+          onPick: (text) => void send(text),
+          disabled: !state?.ready || running,
+          groupLabel: t("playground.empty.examples"),
+        }}
+        messages={askMessages}
+        composer={composer}
+        notices={dockNotices}
+        footnote={dockFootnote}
+      />
     </>
   );
   if (panel)

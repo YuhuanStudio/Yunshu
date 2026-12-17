@@ -17,6 +17,7 @@ import {
   Th,
   Thead,
   Tr,
+  IconTile,
 } from "@yuhuanowo/yunui";
 import { DashboardPage, StatCard, StatGrid } from "@yuhuanowo/yunui/patterns";
 import {
@@ -51,7 +52,6 @@ import { IDBadge } from "@yuhuanowo/yunui/model";
 import {
   ENTITY_CELL,
   Entity,
-  EntityIcon,
   NUM_CELL,
   TABLE_CLASS,
 } from "./table-parts";
@@ -265,9 +265,9 @@ function ModelCacheCard({
                       <Td label={t("cache.tiers.tier")} className={ENTITY_CELL}>
                         <Entity
                           icon={
-                            <EntityIcon>
+                            <IconTile size="sm" shape="circle">
                               <Icon size={14} />
-                            </EntityIcon>
+                            </IconTile>
                           }
                           name={tierLabel(tier.name)}
                           title={tierHelp(tier.name)}

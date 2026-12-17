@@ -5,7 +5,6 @@ const docs: Shape<typeof zh> = {
   "ask.retry": "重新检查",
   "ask.title": "AI 问答",
   "ask.subtitle": "由你的本地 Yunshu 引擎回答",
-  "ask.answers": "文档问答",
   "ask.welcome": "询问关于 Yunshu 的任何问题",
   "ask.local": "从这份文档检索，由当前连接的引擎生成回答。",
   "ask.waiting": "正在阅读文档…",

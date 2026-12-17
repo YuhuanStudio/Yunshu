@@ -400,6 +400,8 @@ const settingdesc = {
     "Bind host of the console process. Unset: the engine's host for the sibling, 127.0.0.1 standalone (0.0.0.0 also serves the local network).",
   YUNSHU_CONSOLE_ENGINE:
     "Engine URL the console process watches and proxies to. Unset: the engine that started it, else http://127.0.0.1:8000.",
+  YUNSHU_AGENT_ROOTS:
+    "Directories the console's embedded coding agent may work in, comma-separated (default ~/Projects). The agent opens a project inside one of them and can touch nothing outside; every file write and shell command asks first. Listing a directory lets any console user with the admin scope work under it.",
   YUNSHU_CONSOLE_ENGINE_TOKEN:
     "Bearer token the console process uses to read the engine while recording history. Unset: YUNSHU_AUTH_TOKEN.",
   YUNSHU_CONSOLE_DISCOVER_PORTS:

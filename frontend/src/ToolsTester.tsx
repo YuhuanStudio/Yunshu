@@ -5,6 +5,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  SegmentedTray,
   StatusIndicator,
   Textarea,
 } from "@yuhuanowo/yunui";
@@ -13,7 +14,6 @@ import { ApiError, requestJson, type Connection } from "./api";
 import { parseSchemaText, unsupportedKeywords } from "./json-schema-lite";
 import { t, useLocale } from "./i18n/index.ts";
 import { number } from "./i18n/format";
-import { SegmentedTray } from "./SegmentedTray";
 import {
   checkStructured,
   checkToolDefs,

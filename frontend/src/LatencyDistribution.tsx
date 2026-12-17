@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  SegmentedTray,
   Select,
   SelectContent,
   SelectItem,
@@ -23,7 +24,6 @@ import {
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { formatMs } from "./duration";
 import type { Row } from "./RequestTrace";
-import { SegmentedTray } from "./SegmentedTray";
 import { number } from "./ui";
 import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 

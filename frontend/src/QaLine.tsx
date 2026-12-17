@@ -1,11 +1,8 @@
-import { linePath } from "./admin-qa-api";
-
-const W = 640;
-const H = 160;
+import { SparklineTip } from "@yuhuanowo/yunui/charts";
 
 /**
- * A small line chart drawn as inline SVG (no charting dependency): one series, a dot per value with its label as the
- * hover title, and the range printed at the top and bottom. The colour is the text colour of the surrounding card.
+ * One QA series as YunUI's SparklineTip: the pointer (or arrow keys) reads each run's label and value, and the
+ * range is printed above and below. A single run has no line to draw, so it is printed as text.
  */
 export default function QaLine({
   values,
@@ -18,47 +15,35 @@ export default function QaLine({
   ariaLabel: string;
   format: (n: number) => string;
 }) {
-  const g = linePath(values, W, H);
+  if (values.length === 0) return null;
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
   return (
-    <svg
-      role="img"
-      aria-label={ariaLabel}
-      viewBox={`0 0 ${W} ${H}`}
-      className="h-40 w-full text-primary"
-      data-testid="qa-line"
-    >
-      <line
-        x1={0}
-        x2={W}
-        y1={H - 1}
-        y2={H - 1}
-        stroke="currentColor"
-        strokeOpacity={0.2}
-      />
-      {g.d && (
-        <path
-          d={g.d}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          vectorEffect="non-scaling-stroke"
+    <div data-testid="qa-line" className="flex flex-col gap-1">
+      <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
+        <span>{format(hi)}</span>
+        {values.length === 1 && <span>{labels[0]}</span>}
+      </div>
+      {values.length > 1 ? (
+        <SparklineTip
+          data={values}
+          min={lo}
+          max={hi}
+          width={640}
+          height={160}
+          area
+          label={ariaLabel}
+          readout={(v, i) => `${labels[i] ?? ""} · ${format(v)}`}
+          className="h-40 w-full"
         />
+      ) : (
+        <p className="m-0 text-sm" role="img" aria-label={ariaLabel}>
+          {format(values[0])}
+        </p>
       )}
-      {g.xy.map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r={3.5} fill="currentColor">
-          <title>{labels[i] ?? ""}</title>
-        </circle>
-      ))}
-      {values.length > 0 && (
-        <>
-          <text x={4} y={12} fontSize={11} fill="currentColor" opacity={0.7}>
-            {format(g.max)}
-          </text>
-          <text x={4} y={H - 4} fontSize={11} fill="currentColor" opacity={0.7}>
-            {format(g.min)}
-          </text>
-        </>
-      )}
-    </svg>
+      <div className="text-xs tabular-nums text-muted-foreground">
+        {format(lo)}
+      </div>
+    </div>
   );
 }

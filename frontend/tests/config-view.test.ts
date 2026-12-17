@@ -70,3 +70,8 @@ test("garbage payloads are rejected, values formatted", () => {
   assert.equal(formatConfigValue(null), "未設定");
   assert.equal(formatConfigValue(false), "false");
 });
+
+test("a sensitive setting is read from the server's row", () => {
+  const parsed = parseConfig({ settings: [{ name: "YUNSHU_AGENT_ROOTS", value: "~/Projects", sensitive: true }, { name: "YUNSHU_X", value: 1 }] });
+  assert.deepEqual(parsed?.rows.map((r) => r.sensitive), [true, false]);
+});

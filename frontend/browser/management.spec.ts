@@ -539,7 +539,8 @@ test.describe("fixture-only API controls", () => {
     await playground
       .getByRole("button", { name: "傳送測試", exact: true })
       .click();
-    await expect(playground).toContainText('{"ok":true}');
+    // The reply is a JSON value: the agent reply pretty-prints it ({"ok": true}).
+    await expect(playground).toContainText('{"ok": true}');
     await expect(playground).toContainText("已達輸出上限");
     const completion = fixture.requests.find(
       (request) => request.path === "/v1/chat/completions",

@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, FileDropzone, Input, Switch } from "@yuhuanowo/yunui";
+import {
+  Button,
+  FileDropzone,
+  Input,
+  SegmentedTray,
+  Switch,
+} from "@yuhuanowo/yunui";
 import { Copy, Download, Mic, Square } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
-import { SegmentedTray } from "../SegmentedTray";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {

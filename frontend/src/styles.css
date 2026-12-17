@@ -144,7 +144,7 @@ output {
 }
 
 /* A visible keyboard ring that wrapper classes (pill buttons, cards) cannot remove. Text fields that
-   live inside a host which draws its own focus state (the command palette, the chat composer) and
+   live inside a host which draws its own focus state (the command palette, the chat composer, a message's own editor bubble) and
    list options (which highlight their row) are left out: a square ring inside a rounded card clashes. */
 :where(a, button, select, summary, [role="button"], [tabindex]):not(
     [role="option"],
@@ -152,7 +152,8 @@ output {
   ):focus-visible,
 :where(input, textarea):not(
     [role="combobox"],
-    [data-yunui="chat-composer"] *
+    [data-yunui="chat-composer"] *,
+    [data-yunui="message-editor"] *
   ):focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
@@ -177,23 +178,6 @@ output {
 :root:is(.dark, .true-black) {
   color-scheme: dark;
 }
-/* Tray (segmented) control: a recessed track with a raised selected segment, legible in both themes. */
-:root {
-  --tray-track: var(--bg-elevated);
-  --tray-selected: var(--bg-card);
-  --tray-selected-ring: var(--border-subtle);
-}
-.dark,
-.true-black {
-  --tray-track: color-mix(in srgb, var(--bg-base) 55%, var(--bg-elevated));
-  --tray-selected: color-mix(
-    in srgb,
-    var(--text-primary) 13%,
-    var(--bg-elevated)
-  );
-  --tray-selected-ring: var(--border-default);
-}
-
 /* The engine pill carries a model name, which is prose, not a measurement: sans, not mono. */
 .pill-sans .font-mono {
   font-family: var(--font-sans);
@@ -331,18 +315,6 @@ body {
     opacity: 0;
   }
 }
-.live-presence[data-state="open"] {
-  animation: live-presence-in var(--live-ms, var(--dur-base)) var(--ease-out)
-    both;
-}
-.live-presence[data-state="closing"] {
-  animation: live-presence-out var(--live-ms, var(--dur-fast)) var(--ease-in)
-    both;
-  pointer-events: none;
-}
-.live-presence[data-still] {
-  animation: none;
-}
 .live-appear {
   animation: live-presence-in var(--dur-base) var(--ease-out) both;
 }
@@ -378,7 +350,6 @@ body {
 /* Reduced motion: the global YunUI reset ends every animation at once; the live classes keep a short
    opacity change (their offset and blur are zero by token), so presence is still readable. */
 @media (prefers-reduced-motion: reduce) {
-  .live-presence,
   .live-appear,
   .live-point-in,
   .live-row[data-leaving],
@@ -417,12 +388,6 @@ body {
 }
 .fresh-row {
   animation: fresh-row-in var(--dur-base) var(--ease-out) backwards;
-}
-
-/* HugWidth: a live reading's box is as wide as its content held for a few seconds (HugWidth.tsx). Its width
-   is never animated; the text is clipped by the box, never drawn outside it. */
-[data-hug] {
-  overflow-x: clip;
 }
 
 /*

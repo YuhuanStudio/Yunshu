@@ -107,7 +107,7 @@ function snapshot(page: Page, selector: string) {
         if (el.closest("svg")) continue;
         // A hugging box (HugWidth) is sized by its content (data) and steps only at a new digit count or
         // word; live-stability.spec.ts holds its steps.
-        if (el.closest("[data-hug]")) continue;
+        if (el.closest("[data-yunui=hug-width]")) continue;
         // A rolling number is data too: its digit columns come and go with the value (its width
         // glides); the slot around it is what stays put.
         if (el.closest("[data-yunui=motion-number]")) continue;

@@ -9,7 +9,7 @@ import {
   Tag,
 } from "@yuhuanowo/yunui";
 import { CodeBlock } from "./LazyCodeBlock";
-import { Banner } from "@yuhuanowo/yunui/patterns";
+import { Banner, SettingRow } from "@yuhuanowo/yunui/patterns";
 import { CircleAlert, Globe, Plus, Server } from "lucide-react";
 import type { Connection } from "./api";
 import {
@@ -25,7 +25,6 @@ import {
   type ServiceInfo,
 } from "./admin-settings-api";
 import { uptimeText } from "./footer-status";
-import { StackRow } from "./stack-row";
 import { t } from "./i18n/index.ts";
 import { CopyField, SectionCard, UnavailableNotice } from "./ui";
 
@@ -209,7 +208,8 @@ function ServiceBody({
         : t("service.state.notInstalled");
   return (
     <div data-testid="service-body">
-      <StackRow
+      <SettingRow
+        divider={false}
         title={t("service.row.status")}
         control={
           <StatusIndicator
@@ -220,13 +220,15 @@ function ServiceBody({
           </StatusIndicator>
         }
       />
-      <StackRow
+      <SettingRow
+        divider={false}
         title={t("service.row.pid")}
         control={
           <span className="text-sm tabular-nums">{info.pid ?? "—"}</span>
         }
       />
-      <StackRow
+      <SettingRow
+        divider={false}
         title={t("service.row.uptime")}
         description={t("service.row.uptimeHelp")}
         control={
@@ -235,17 +237,20 @@ function ServiceBody({
           </span>
         }
       />
-      <StackRow
+      <SettingRow
+        divider={false}
         title={t("service.row.version")}
         control={
           <span className="text-sm tabular-nums">{info.version || "—"}</span>
         }
       />
-      <StackRow
+      <SettingRow
+        divider={false}
         title={t("service.row.plist")}
         control={<Mono>{info.plist || "—"}</Mono>}
       />
-      <StackRow
+      <SettingRow
+        divider={false}
         title={t("service.row.log")}
         control={<Mono>{info.log || "—"}</Mono>}
       />
@@ -300,12 +305,14 @@ export function NetworkSection({ connection }: { connection: Connection }) {
       bodyClassName="px-4 pb-4"
       data-testid="network-section"
     >
-      <StackRow
+      <SettingRow
+        divider={false}
         title={t("service.network.address")}
         description={t("service.network.addressHelp")}
         control={<Mono>{host}</Mono>}
       />
-      <StackRow
+      <SettingRow
+        divider={false}
         title={t("service.network.exposure")}
         description={t("service.network.exposureHelp")}
         control={

@@ -117,7 +117,7 @@ test("token confidence: logprobs requested, tokens shaded, alternatives in the t
   const bodies: Record<string, unknown>[] = [];
   await install(page, withLogprobs, bodies);
   await ask(page, true);
-  const panel = page.getByTestId("token-confidence");
+  const panel = page.locator('[data-yunui="token-confidence"]');
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("2 個 token");
   const low = panel.locator('[data-band="veryLow"]');
@@ -131,7 +131,7 @@ test("token confidence: off by default and never sent", async ({ page }) => {
   await install(page, withoutLogprobs, bodies);
   await ask(page, false);
   await expect(page.getByText("你好世界")).toBeVisible();
-  await expect(page.getByTestId("token-confidence")).toHaveCount(0);
+  await expect(page.locator('[data-yunui="token-confidence"]')).toHaveCount(0);
   await expect(page.getByTestId("conf-unavailable")).toHaveCount(0);
   expect(bodies[0]).not.toHaveProperty("logprobs");
 });
@@ -143,5 +143,5 @@ test("token confidence: asked for but not returned says so, honestly", async ({
   await install(page, withoutLogprobs, bodies);
   await ask(page, true);
   await expect(page.getByTestId("conf-unavailable")).toBeVisible();
-  await expect(page.getByTestId("token-confidence")).toHaveCount(0);
+  await expect(page.locator('[data-yunui="token-confidence"]')).toHaveCount(0);
 });

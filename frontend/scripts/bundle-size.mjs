@@ -33,17 +33,26 @@ export const TARGET_KB = 250;
 // chunk (SPEC-48 Playground + Ask AI on ChatHeader / AgentTimeline / ChatAttachment / ContextCards) and the
 // FloatingPanel scroll fix; measured Dashboard 314.2, Settings 315.2, entry 277.3 KB. The Playground route itself
 // carries the chat composition: its own budget below. All return with YunUI's per-module output.
-export const BUDGET_KB = 316;
-export const ENTRY_BUDGET_KB = 278;
+// +1 KB routes / +1 KB entry (SPEC-55, 2026-12-17, temporary like the lines above): the YunUI build that merges feat/chat-sources
+// (ChatSources, AgentChat) and the console components moved into YunUI; the shared chunk grew (measured entry 279.1, Settings 316.3 KB).
+// Returns with YunUI's per-module output.
+// +1 KB (2026-12-18): YunUI f87e737 (ShortcutSheet, chat edit / versions) in the shared chunk; measured entry 280.0, Settings 317.3 KB.
+export const BUDGET_KB = 318;
+export const ENTRY_BUDGET_KB = 281;
 // Playground: the whole YunUI chat composition (measured 326.2 KB on 12-15, user: 「playground直接整個都用yunui那邊的chat介面」).
-export const PLAYGROUND_BUDGET_KB = 328;
+// +2 KB (2026-12-17): YunUI's AgentChat / AgentReply / ChatSources replace the console's own chat layout (measured 329.3 KB, vendor fc6e72f).
+// +2 KB (2026-12-18): AgentReply's JsonView / token confidence and AgentCompare replace the console's compare grid and confidence panel (measured 331.1 KB, vendor 60bac22).
+// +3 KB (2026-12-18): edit and resend, version switcher, paste and drop (YunUI MessageEditor / MessageVersions / ChatComposer files) and the Playground's version state (measured 334.2 KB, vendor f87e737).
+// +2 KB (2026-12-18): several files per prompt, history search / rename / export and the version restore (measured 335.4 KB, vendor f87e737).
+export const PLAYGROUND_BUDGET_KB = 338;
 // Fumadocs and the OpenAPI playground are only loaded inside Docs. The shell
 // and all other routes retain their existing budgets. Docs carries fumadocs' own layout
 // (sidebar drawer, page tree, table of contents, footer; 328 KB measured 2026-10-28)
 // instead of the hand-written copies of them.
 export const DOCS_BUDGET_KB = Object.freeze({ ApiReference: 650, Docs: 340 });
 export const budgetForRoute = (name) =>
-  DOCS_BUDGET_KB[name] ?? (name === "Playground" ? PLAYGROUND_BUDGET_KB : BUDGET_KB);
+  DOCS_BUDGET_KB[name] ??
+  (name === "Playground" ? PLAYGROUND_BUDGET_KB : BUDGET_KB);
 
 /** Static `import ... from "./x.js"` and `import "./x.js"` edges of one chunk (dynamic imports excluded). */
 export function staticImports(code) {

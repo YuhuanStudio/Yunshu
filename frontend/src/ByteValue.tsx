@@ -1,6 +1,7 @@
+import { UnitValue } from "@yuhuanowo/yunui";
 import { splitBytes } from "./byte-format.ts";
 
-/** A byte count, `3.3 GB`: the unit small and muted after one space. */
+/** A byte count, `3.3 GB`: maps the bytes to YunUI's UnitValue (figure, then the unit small and muted). */
 export function ByteValue({
   bytes,
   className = "",
@@ -9,15 +10,5 @@ export function ByteValue({
   className?: string;
 }) {
   const { value, unit } = splitBytes(bytes);
-  return (
-    <span className={`tabular-nums ${className}`}>
-      {value}
-      {unit && (
-        <span className="text-xs font-normal text-muted-foreground">
-          {" "}
-          {unit}
-        </span>
-      )}
-    </span>
-  );
+  return <UnitValue value={value} unit={unit} className={className} />;
 }

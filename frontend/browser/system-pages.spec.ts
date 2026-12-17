@@ -136,9 +136,8 @@ test("settings groups connection, appearance, retention and shortcuts", async ({
     settings.getByRole("button", { name: "儲存並連線" }),
   ).toBeVisible();
   await page.goto("/console/#/settings/appearance");
-  await expect(
-    settings.getByRole("switch", { name: "深色介面" }),
-  ).toBeVisible();
+  // the appearance card has the theme picker (a dropdown button), not a dark-mode switch
+  await expect(settings.locator("[data-theme-toggle] button")).toBeVisible();
   await page.goto("/console/#/settings/models");
   await expect(
     settings.getByRole("combobox", { name: "閒置保留時間" }),

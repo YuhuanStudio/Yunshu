@@ -4,29 +4,21 @@ import { ModelInline } from "./ModelName";
 import { prefixHit, prefixHitWindow } from "./request-kpi";
 import { gbTotalText } from "./byte-format";
 import { LiveNumber } from "./LiveNumber";
-import { HugWidth } from "./HugWidth";
-import { HeldText } from "./HeldText";
-import { SkeletonSwap } from "./motion/SkeletonSwap.tsx";
-import { rangeSeconds, sinceStartId, useRangeHistory } from "./useRangeHistory";
-import { MetricChartGroup } from "@yuhuanowo/yunui";
-import type {
-  MetricBand,
-  MetricMarker,
-  MetricSeries,
-} from "@yuhuanowo/yunui/charts";
-import { PrefillBar } from "./PrefillBar";
-import { SegmentedTray } from "./SegmentedTray";
-import { useFlip } from "./motion/flip";
-import { mayAnimate } from "./motion/burst-core";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AnimatedNumber,
   Button,
   Card,
   EmptyState,
+  EmptyValue,
+  HeldText,
+  HugWidth,
+  mayAnimate,
+  MetricChartGroup,
   ScrollFade,
   SegmentedBar,
+  SegmentedTray,
   Skeleton,
+  SkeletonSwap,
   Sparkline,
   StatusIndicator,
   Table,
@@ -36,6 +28,15 @@ import {
   Thead,
   Tr,
 } from "@yuhuanowo/yunui";
+import { rangeSeconds, sinceStartId, useRangeHistory } from "./useRangeHistory";
+import type {
+  MetricBand,
+  MetricMarker,
+  MetricSeries,
+} from "@yuhuanowo/yunui/charts";
+import { PrefillBar } from "./PrefillBar";
+import { useFlip } from "./motion/flip";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   Check,
@@ -74,7 +75,6 @@ import {
   StateStrip,
   TotalsLine,
 } from "./OverviewParts";
-import { NoValue } from "./NoValue";
 import { useSignals } from "./signals";
 import type { Connection, RequestRow } from "./api";
 import {
@@ -795,11 +795,17 @@ export function Dashboard({
                   value={
                     <span title={t("overview.tip.ttft")}>
                       {last?.ttft_ms == null ? (
-                        <NoValue testId="ttft-none">
-                          {last
-                            ? t("overview.stats.notReported")
-                            : t("overview.stats.noneYet")}
-                        </NoValue>
+                        <EmptyValue
+                          className="text-base font-semibold"
+                          data-testid="ttft-none"
+                          label={
+                            <>
+                              {last
+                                ? t("overview.stats.notReported")
+                                : t("overview.stats.noneYet")}
+                            </>
+                          }
+                        />
                       ) : (
                         <StatValue text={formatMs(last.ttft_ms)} />
                       )}
@@ -827,9 +833,11 @@ export function Dashboard({
                       }
                     >
                       {hit.pct == null ? (
-                        <NoValue testId="hit-none">
-                          {t("overview.stats.noneYet")}
-                        </NoValue>
+                        <EmptyValue
+                          className="text-base font-semibold"
+                          data-testid="hit-none"
+                          label={<>{t("overview.stats.noneYet")}</>}
+                        />
                       ) : (
                         `${number(hit.pct, 0)}%`
                       )}
@@ -1235,7 +1243,10 @@ export function Dashboard({
                 }
               >
                 {!memory ? (
-                  <NoValue>{t("overview.health.checking")}</NoValue>
+                  <EmptyValue
+                    className="text-base font-semibold"
+                    label={<>{t("overview.health.checking")}</>}
+                  />
                 ) : (
                   <p className="text-2xl font-semibold tabular-nums">
                     <HugWidth>

@@ -18,6 +18,8 @@ export interface ConfigRow {
   minimum: number | null;
   /** The server will not write this over HTTP (it can run host code / touch host paths). */
   readOnly: boolean;
+  /** Writable, but it widens what the console can do: saving a change asks for a confirmation. */
+  sensitive: boolean;
 }
 
 export interface ConfigPayload {
@@ -64,6 +66,7 @@ export function parseConfig(payload: unknown): ConfigPayload | null {
       applies: typeof item.applies === "string" ? item.applies : "",
       minimum: typeof item.minimum === "number" ? item.minimum : null,
       readOnly: item.read_only === true,
+      sensitive: item.sensitive === true,
     });
   }
   return {

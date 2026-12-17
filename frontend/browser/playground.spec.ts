@@ -275,7 +275,11 @@ async function installCompareSse(page: Page) {
     const state = ((
       window as unknown as {
         __cmp?: {
-          calls: Array<{ model: string; temperature: number }>;
+          calls: Array<{
+            model: string;
+            temperature: number;
+            body: Record<string, unknown>;
+          }>;
           active: number;
           maxActive: number;
         };
@@ -298,6 +302,7 @@ async function installCompareSse(page: Page) {
       state.calls.push({
         model: payload.model,
         temperature: payload.temperature,
+        body: payload,
       });
       state.active += 1;
       state.maxActive = Math.max(state.maxActive, state.active);
@@ -355,6 +360,10 @@ async function openPlayground(
   api: ReturnType<typeof createApiFixture>,
 ) {
   await installCompareSse(page);
+  // Web search is on by default; these specs start from the switch off and turn it on themselves.
+  await page.addInitScript(() =>
+    localStorage.setItem("yunshu.console.playground.webSearch", "0"),
+  );
   // Hash navigation, not the nav labels: the phone layout has no left nav (the same helper serves 390 px).
   // The live pill only exists from 640 px up; narrower, the engine's own answer is the signal.
   const pill = (page.viewportSize()?.width ?? 1280) >= 640;
@@ -515,7 +524,7 @@ test("a request page opens the Playground on the model that served it", async ({
     .toBe("#/playground");
 });
 
-test("reply stats sit on the model-name line; copy/regenerate appear on hover or focus only", async ({
+test("reply stats sit on the model-name line; copy/regenerate sit in the row under the answer", async ({
   page,
 }) => {
   const api = createApiFixture();
@@ -542,14 +551,8 @@ test("reply stats sit on the model-name line; copy/regenerate appear on hover or
   ).toBeLessThan(12);
   expect(sb!.x).toBeGreaterThan(nb!.x + nb!.width - 1);
   await expect(turn.locator('[data-yunui="generation-stats"]')).toHaveCount(0);
-  const actions = turn.locator("[data-chat-actions]");
-  await expect(actions).toHaveCSS("opacity", "0");
-  await turn.hover();
-  await expect(actions).toHaveCSS("opacity", "1");
-  await page.mouse.move(2, 2);
-  await expect(actions).toHaveCSS("opacity", "0");
-  await actions.getByRole("button").first().focus();
-  await expect(actions).toHaveCSS("opacity", "1");
+  // YunUI's answer row: copy and retry are always there, under the answer (no hover reveal).
+  await expect(turn.getByRole("button", { name: "複製回覆" })).toBeVisible();
   await verifyClean();
 });
 
@@ -943,11 +946,14 @@ for (const [dialect, label, path, text] of [
     expect(captured[0].body.model).toBe("Qwen3.8-27B");
     expect(captured[0].body.stream).toBe(true);
     if (dialect === "responses") {
-      expect(captured[0].body.max_output_tokens).toBe(512);
+      // no limit set: the model's own limit applies
+      expect(captured[0].body).not.toHaveProperty("max_output_tokens");
       expect(JSON.stringify(captured[0].body.input)).toContain("dialect check");
       expect(captured[0].body.messages).toBeUndefined();
     } else {
-      expect(captured[0].body.max_tokens).toBe(512);
+      if (dialect === "messages")
+        expect(captured[0].body.max_tokens).toBe(32768);
+      else expect(captured[0].body).not.toHaveProperty("max_tokens");
       expect(captured[0].body.messages[0]).toEqual({
         role: "user",
         content: "dialect check",
@@ -978,7 +984,8 @@ test("view code reproduces the current request in curl, Python and JavaScript", 
   await expect(curl).toContainText("/v1/responses");
   await expect(curl).toContainText("Qwen3.8-27B");
   await expect(curl).toContainText("show me the code");
-  await expect(curl).toContainText("max_output_tokens");
+  await expect(curl).toContainText("temperature");
+  await expect(curl).not.toContainText("max_output_tokens");
   await expect(curl).not.toContainText(api.token);
   // CodeBlock must keep one line per source line (it flattened in the patterns build).
   await expect
@@ -1608,12 +1615,14 @@ async function openWebSearchPanel(page: Page) {
   );
 }
 
-async function shotIf(page: Page, name: string) {
+async function shotIf(page: Page, name: string, only?: Locator) {
   const dir = process.env.S48_SHOTS;
   if (!dir) return;
   const { mkdirSync } = await import("node:fs");
   mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: `${dir}/${name}.png` });
+  const path = `${dir}/${name}.png`;
+  if (only) await only.screenshot({ path });
+  else await page.screenshot({ path });
 }
 
 for (const [dialect, label, path] of [
@@ -1852,8 +1861,8 @@ for (const [dialect, label, path] of [
     await playground.locator("textarea").first().fill("查詢今日台北天氣");
     await page.getByRole("button", { name: "傳送測試", exact: true }).click();
     await expect(playground).toContainText("今天台北多雲");
-    await expect(playground).toContainText("已搜尋「台北天氣」");
-    const sources = playground.getByTestId("web-sources");
+    await expect(playground).toContainText(/搜尋\s*台北天氣/);
+    const sources = playground.getByTestId("agent-reply-sources");
     await expect(sources).toContainText("中央氣象署 台北市");
     await expect(sources).toContainText("cwa.gov.tw");
     if (dialect === "chat") {
@@ -1876,6 +1885,21 @@ for (const [dialect, label, path] of [
     await shotIf(
       page,
       `web-search-${dialect}-${widthTag}-${process.env.S48_THEME ?? "default"}`,
+    );
+    // the cited pages are one collapsed "N sources" control; it opens to a compact list
+    const toggle = sources.getByRole("button", { name: /1 個來源/ });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      sources.getByRole("link", { name: /中央氣象署 台北市/ }),
+    ).toBeVisible();
+    // Chat gives the span of the [n] mark; Responses and Messages get the chip at the end of a sentence
+    await expect(playground.locator("[data-inline-citation]")).toHaveCount(1);
+    await page.waitForTimeout(600);
+    await shotIf(
+      page,
+      `web-search-open-${dialect}-${widthTag}-${process.env.S48_THEME ?? "default"}`,
     );
     await verifyClean();
   });
@@ -2167,4 +2191,436 @@ test("shots: the model menu and compare mode", async ({ page }) => {
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   await expect(playground.getByTestId("compare-col-b")).toContainText("tok/s");
   await shotIf(page, `ui-compare-${tag}`);
+});
+
+test("the Playground sends no max_tokens until the user sets one", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  await playground.locator("textarea").first().fill("hello");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground).toContainText("The answer is four.");
+  const calls = await page.evaluate(
+    () =>
+      (window as unknown as { __cmp: { calls: Array<{ body: object }> } }).__cmp
+        .calls,
+  );
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body).not.toHaveProperty("max_tokens");
+});
+
+/** Chat states for the side-by-side with YunUI's /docs/chat demo: the same 768 px column, light and dark. */
+for (const theme of ["light", "dark"] as const)
+  for (const state of ["idle", "streaming", "tool", "sources"] as const)
+    test(`shots: Playground chat ${state} (${theme})`, async ({ page }) => {
+      test.skip(
+        !process.env.S48_SHOTS,
+        "set S48_SHOTS=<dir> to take the shots",
+      );
+      await page.setViewportSize({ width: 1344, height: 900 });
+      await page.addInitScript(
+        (t) => localStorage.setItem("yunshu.console.theme", t),
+        theme,
+      );
+      const api = createApiFixture();
+      await api.attach(page);
+      const playground = await openPlayground(page, api);
+      await page.evaluate((mode) => {
+        const native = window.fetch.bind(window);
+        const enc = new TextEncoder();
+        const frame = (delta: unknown, extra: object = {}, finish?: string) =>
+          enc.encode(
+            `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish ?? null }], ...extra })}\n\n`,
+          );
+        window.fetch = async (input, init) => {
+          const url = String(input instanceof Request ? input.url : input);
+          if (!url.endsWith("/v1/chat/completions")) return native(input, init);
+          const reasoning =
+            "The user asks for Taipei's weather today. I should check the Central Weather Administration page and keep the answer to one sentence.";
+          const body = new ReadableStream({
+            start(c) {
+              if (mode === "streaming") {
+                c.enqueue(frame({ reasoning_content: reasoning }));
+                return; // never closes: the shot is taken mid-stream
+              }
+              c.enqueue(
+                frame(
+                  {},
+                  {
+                    x_yunshu: {
+                      web_search: { status: "searching", query: "台北天氣" },
+                    },
+                  },
+                ),
+              );
+              if (mode === "tool") return;
+              c.enqueue(frame({ reasoning_content: reasoning }));
+              c.enqueue(
+                frame(
+                  {},
+                  {
+                    x_yunshu: {
+                      web_search: { status: "completed", query: "台北天氣" },
+                    },
+                  },
+                ),
+              );
+              c.enqueue(
+                frame({
+                  content:
+                    "今天台北多雲，氣溫約 24 到 28 度，傍晚有短暫陣雨 [1]。",
+                }),
+              );
+              c.enqueue(
+                frame({
+                  annotations: [
+                    {
+                      type: "url_citation",
+                      url_citation: {
+                        url: "https://www.cwa.gov.tw/V8/C/W/Town/Town.html",
+                        title: "中央氣象署 台北市",
+                        start_index: 29,
+                        end_index: 32,
+                      },
+                    },
+                  ],
+                }),
+              );
+              c.enqueue(frame({}, {}, "stop"));
+              c.enqueue(
+                enc.encode(
+                  'data: {"choices":[],"usage":{"prompt_tokens":24,"completion_tokens":58}}\n\ndata: [DONE]\n\n',
+                ),
+              );
+              c.close();
+            },
+          });
+          return new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        };
+      }, state);
+      const chat = playground.getByTestId("playground-chat");
+      if (state !== "idle") {
+        await playground.locator("textarea").first().fill("今天台北天氣如何？");
+        await page
+          .getByRole("button", { name: "傳送測試", exact: true })
+          .click();
+        if (state === "sources") {
+          await expect(playground).toContainText("今天台北多雲");
+          await page.waitForTimeout(900);
+        } else await page.waitForTimeout(1500);
+      } else await page.waitForTimeout(600);
+      await shotIf(page, `pg-${state}-${theme}`, chat);
+    });
+
+test("a prompt can be edited and resent, regenerated replies and edited prompts keep versions, Up Arrow opens the last prompt", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const verifyClean = await installDiagnostics(
+    page,
+    api.expectedResponses,
+    "edit-versions",
+  );
+  const playground = await openPlayground(page, api);
+  await page.evaluate(() => {
+    const nativeFetch = window.fetch.bind(window);
+    const w = window as unknown as { __bodies: unknown[] };
+    w.__bodies = [];
+    window.fetch = async (input, init = {}) => {
+      const raw =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (new URL(raw, location.href).pathname.endsWith("/v1/chat/completions"))
+        w.__bodies.push(JSON.parse(String(init.body ?? "{}")));
+      return nativeFetch(input, init);
+    };
+  });
+  const lastPrompt = () =>
+    page.evaluate(() => {
+      const bodies = (window as unknown as { __bodies: any[] }).__bodies;
+      const msgs = bodies.at(-1)?.messages ?? [];
+      return msgs.filter((m: any) => m.role === "user").map((m: any) => m.content);
+    });
+  await playground.locator("textarea").first().fill("first prompt");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground).toContainText("is four.");
+  // No versions yet: no switcher.
+  await expect(playground.getByRole("group", { name: "回覆版本" })).toHaveCount(0);
+  // Regenerate keeps the first reply as version 1 of 2.
+  await playground.getByRole("button", { name: "重新生成" }).click();
+  const replies = playground.getByRole("group", { name: "回覆版本" });
+  await expect(replies).toContainText("2 / 2");
+  await replies.getByRole("button", { name: "上一個版本" }).click();
+  await expect(replies).toContainText("1 / 2");
+  // Up Arrow in the empty composer opens the editor on the last prompt.
+  await playground.locator("textarea").first().click();
+  await page.keyboard.press("ArrowUp");
+  const editor = playground.getByRole("textbox", { name: "編輯訊息" });
+  await expect(editor).toHaveValue("first prompt");
+  await expect(playground.getByRole("button", { name: "儲存並送出" })).toBeDisabled();
+  // Escape cancels the editor and does nothing else.
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  // Edit and resend: the edited text is what the engine receives.
+  await playground.getByRole("button", { name: "編輯訊息" }).click();
+  await playground.getByRole("textbox", { name: "編輯訊息" }).fill("second prompt");
+  await playground.getByRole("button", { name: "儲存並送出" }).click();
+  await expect.poll(lastPrompt).toEqual(["second prompt"]);
+  const prompts = playground.getByRole("group", { name: "提示版本" });
+  await expect(prompts).toContainText("2 / 2");
+  await expect(playground).not.toContainText("first prompt");
+  // Back to the first prompt: its reply versions return with it.
+  await prompts.getByRole("button", { name: "上一個版本" }).click();
+  await expect(prompts).toContainText("1 / 2");
+  await expect(playground).toContainText("first prompt");
+  await expect(replies).toContainText("1 / 2");
+  await verifyClean();
+});
+
+test("a pasted or dropped image attaches to the prompt", async ({ page }) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  await expect(playground.locator("textarea").first()).toBeVisible();
+  const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const attachVia = async (kind: "paste" | "drop") => {
+    await page.evaluate(
+      ({ kind, png }) => {
+        const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], "pixel.png", { type: "image/png" }));
+        const target =
+          kind === "paste"
+            ? document.querySelector('[data-testid="playground"] textarea')!
+            : document.querySelector('[data-yunui="chat-composer"]')!;
+        const init = { bubbles: true, cancelable: true };
+        if (kind === "paste")
+          target.dispatchEvent(
+            Object.assign(new Event("paste", init), { clipboardData: dt }),
+          );
+        else {
+          target.dispatchEvent(Object.assign(new Event("dragenter", init), { dataTransfer: dt }));
+          target.dispatchEvent(Object.assign(new Event("drop", init), { dataTransfer: dt }));
+        }
+      },
+      { kind, png },
+    );
+  };
+  await attachVia("paste");
+  await expect(playground.getByTestId("image-pending")).toBeVisible();
+  await playground.getByRole("button", { name: "移除圖片" }).click();
+  await expect(playground.getByTestId("image-pending")).toHaveCount(0);
+  await attachVia("drop");
+  await expect(playground.getByTestId("image-pending")).toBeVisible();
+});
+
+// Design-review shots (off unless S48_SHOTS=<dir>): reply versions, the open editor, the drop hint.
+test("shots: edit, versions and drop hint", async ({ page }) => {
+  test.skip(!process.env.S48_SHOTS, "set S48_SHOTS=<dir> to take the shots");
+  const width = Number(process.env.S48_WIDTH ?? 1344);
+  const theme = process.env.S48_THEME ?? "light";
+  await page.setViewportSize({ width, height: 900 });
+  await page.addInitScript(
+    (t) => localStorage.setItem("yunshu.console.theme", t),
+    theme,
+  );
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  const tag = `parity-${theme}-${width}`;
+  await playground.locator("textarea").first().fill("Summarise the release notes.");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground).toContainText("is four.");
+  await playground.getByRole("button", { name: "重新生成" }).click();
+  await expect(
+    playground.getByRole("group", { name: "回覆版本" }),
+  ).toContainText("2 / 2");
+  await shotIf(page, `${tag}-versions`);
+  await playground.getByRole("button", { name: "編輯訊息" }).click();
+  await playground
+    .getByRole("textbox", { name: "編輯訊息" })
+    .fill("Summarise the release notes in one line.");
+  await shotIf(page, `${tag}-editing`);
+  await playground.getByRole("button", { name: "儲存並送出" }).click();
+  await expect(
+    playground.getByRole("group", { name: "提示版本" }),
+  ).toContainText("2 / 2");
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["x"], "notes.png", { type: "image/png" }));
+    document
+      .querySelector('[data-yunui="chat-composer"]')!
+      .dispatchEvent(
+        Object.assign(new Event("dragenter", { bubbles: true, cancelable: true }), {
+          dataTransfer: dt,
+        }),
+      );
+  });
+  await shotIf(page, `${tag}-drop`);
+});
+
+test("history: search, rename (kept after resume), export Markdown and JSON, versions saved with the conversation", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  await playground.locator("textarea").first().fill("alpha question");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground).toContainText("is four.");
+  await playground.getByRole("button", { name: "重新生成" }).click();
+  await expect(playground.getByRole("group", { name: "回覆版本" })).toContainText("2 / 2");
+  await page.getByRole("button", { name: "新測試" }).click();
+  await playground.locator("textarea").first().fill("beta question");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground).toContainText("is four.");
+  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  const library = page.getByTestId("playground-library");
+  await library.getByRole("tab", { name: "紀錄" }).click();
+  const list = library.getByTestId("history-list");
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  // Search.
+  await library.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await library.getByRole("searchbox", { name: "搜尋對話" }).fill("zzz");
+  await expect(library.getByTestId("history-no-match")).toBeVisible();
+  await library.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
+  // Rename, then export both formats.
+  await list.getByRole("button", { name: /^重新命名 / }).click();
+  await library.getByRole("textbox", { name: "對話標題" }).fill("Renamed alpha");
+  await library.getByRole("button", { name: "儲存名稱" }).click();
+  await expect(list).toContainText("Renamed alpha");
+  await list.getByRole("button", { name: /^重新命名 / }).click();
+  const md = page.waitForEvent("download");
+  await library.getByRole("button", { name: "Markdown" }).click();
+  const mdFile = await md;
+  expect(mdFile.suggestedFilename()).toMatch(/\.md$/);
+  const { readFileSync } = await import("node:fs");
+  const mdText = readFileSync((await mdFile.path())!, "utf8");
+  expect(mdText).toContain("# Renamed alpha");
+  expect(mdText).toContain("alpha question");
+  const js = page.waitForEvent("download");
+  await library.getByRole("button", { name: "JSON" }).click();
+  const jsFile = await js;
+  const exported = JSON.parse(readFileSync((await jsFile.path())!, "utf8"));
+  expect(exported.kind).toBe("yunshu.conversation");
+  expect(Object.keys(exported.conversation.branches ?? {})).toHaveLength(1);
+  // Resume: the version switcher and the typed title come back.
+  await list.getByRole("button", { name: "繼續" }).click();
+  await expect(playground.getByRole("group", { name: "回覆版本" })).toContainText(/\d \/ 2/);
+  await page.getByRole("button", { name: "新測試" }).click();
+  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await library.getByRole("tab", { name: "紀錄" }).click();
+  await expect(list).toContainText("Renamed alpha");
+});
+
+test("several files attach to one prompt: images and documents, each removable, sent together", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  for (const m of api.models) (m as { kind: string }).kind = "vlm";
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  await expect(playground.locator("textarea").first()).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as { __bodies: unknown[] };
+    w.__bodies = [];
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (input, init = {}) => {
+      const raw = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new URL(raw, location.href).pathname.endsWith("/v1/chat/completions"))
+        w.__bodies.push(JSON.parse(String(init.body ?? "{}")));
+      return nativeFetch(input, init);
+    };
+    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([png], "one.png", { type: "image/png" }));
+    dt.items.add(new File([png], "two.png", { type: "image/png" }));
+    dt.items.add(new File(["hello"], "notes.txt", { type: "text/plain" }));
+    dt.items.add(new File(["x"], "movie.mov", { type: "video/quicktime" }));
+    document.querySelector('[data-testid="playground"] textarea')!.dispatchEvent(
+      Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: dt }),
+    );
+  });
+  const pending = playground.getByRole("list", { name: "待傳送的檔案" });
+  await expect(pending.getByRole("listitem")).toHaveCount(3);
+  // The unsupported file is reported, the rest attached.
+  await expect(playground).toContainText("PDF、TXT");
+  await pending.getByRole("button", { name: "移除圖片" }).first().click();
+  await expect(pending.getByRole("listitem")).toHaveCount(2);
+  await playground.locator("textarea").first().fill("look at these");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground).toContainText("is four.");
+  const parts = await page.evaluate(() => {
+    const b = (window as unknown as { __bodies: any[] }).__bodies.at(-1);
+    return b.messages.at(-1).content.map((p: any) => p.type);
+  });
+  expect(parts.sort()).toEqual(["file", "image_url", "text"]);
+});
+
+test("the shortcuts sheet lists the Playground's editing keys", async ({ page }) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  await expect(playground.locator("textarea").first()).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("?");
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toContainText("在空輸入框編輯上一則提示");
+  await expect(sheet).toContainText("儲存編輯後的提示並重新送出");
+  await expect(sheet).toContainText("提示換行");
+});
+
+// Design-review shots (off unless S48_SHOTS=<dir>): history library with search and rename, several files, the shortcuts sheet.
+test("shots: history library, several files, shortcuts", async ({ page }) => {
+  test.skip(!process.env.S48_SHOTS, "set S48_SHOTS=<dir> to take the shots");
+  const width = Number(process.env.S48_WIDTH ?? 1344);
+  const theme = process.env.S48_THEME ?? "light";
+  await page.setViewportSize({ width, height: 900 });
+  await page.addInitScript((t) => localStorage.setItem("yunshu.console.theme", t), theme);
+  const api = createApiFixture();
+  for (const m of api.models) (m as { kind: string }).kind = "vlm";
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  const tag = `parity2-${theme}-${width}`;
+  for (const q of ["alpha question", "beta question"]) {
+    await playground.locator("textarea").first().fill(q);
+    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await expect(playground).toContainText("is four.");
+    await page.getByRole("button", { name: "新測試" }).click();
+  }
+  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  const library = page.getByTestId("playground-library");
+  await library.getByRole("tab", { name: "紀錄" }).click();
+  await library.getByRole("searchbox", { name: "搜尋對話" }).fill("question");
+  await library.getByRole("button", { name: /^重新命名 / }).first().click();
+  await shotIf(page, `${tag}-library`);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([png], "diagram.png", { type: "image/png" }));
+    dt.items.add(new File(["x"], "notes.txt", { type: "text/plain" }));
+    dt.items.add(new File(["x"], "report.pdf", { type: "application/pdf" }));
+    document.querySelector('[data-testid="playground"] textarea')!.dispatchEvent(
+      Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: dt }),
+    );
+  });
+  await expect(playground.getByRole("list", { name: "待傳送的檔案" }).getByRole("listitem")).toHaveCount(3);
+  await shotIf(page, `${tag}-files`);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("?");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.waitForTimeout(700);
+  await shotIf(page, `${tag}-shortcuts`);
 });

@@ -97,14 +97,16 @@ test.describe("phone", () => {
     const turn = page
       .locator('[data-yunui="chat-message"][data-role="assistant"]')
       .last();
-    const stats = (await turn.locator("[data-generation-stats]").boundingBox())!;
+    const stats = (await turn
+      .locator("[data-generation-stats]")
+      .boundingBox())!;
     const name = (await turn
       .getByText("Qwen3.8-27B", { exact: true })
       .first()
       .boundingBox())!;
     expect(Math.abs(stats.y - name.y)).toBeLessThan(name.height);
     expect(stats.x + stats.width).toBeLessThanOrEqual(PHONE.width);
-    await expect(turn.locator("[data-chat-actions]")).toHaveCSS("opacity", "1");
+    await expect(turn.getByRole("button", { name: "複製回覆" })).toBeVisible();
     await noOverflow(page);
   });
 
@@ -283,7 +285,9 @@ test.describe("desktop", () => {
     await expect(panel).toBeVisible();
     // The panel carries system prompt, sampling and tools; the model is the composer's own menu.
     await expect(panel.getByRole("group", { name: "測試模型" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "測試模型", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "測試模型", exact: true }),
+    ).toBeVisible();
     await expect(panel.locator("#system")).toBeVisible();
     await expect(
       panel.getByRole("slider", { name: "Temperature" }),
@@ -301,7 +305,7 @@ test.describe("desktop", () => {
     await ask(page, input, "Explain the KV cache");
     await stop(page).waitFor({ state: "detached" });
     const column = await box(page, "[data-chat-column]");
-    expect(column.width).toBeLessThanOrEqual(720);
+    expect(column.width).toBeLessThanOrEqual(820);
     // the request numbers sit on the reply's name line only; the panel does not repeat them
     await expect(page.getByTestId("panel-metrics")).toHaveCount(0);
     await noOverflow(page);

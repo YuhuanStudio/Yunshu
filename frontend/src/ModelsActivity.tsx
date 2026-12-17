@@ -1,8 +1,12 @@
-import { Button, EmptyValue } from "@yuhuanowo/yunui";
+import {
+  Button,
+  Card,
+  EmptyValue,
+  StatusIndicator,
+} from "@yuhuanowo/yunui";
 import { Play, Square } from "lucide-react";
 import { ModelName } from "./ModelName";
 import { useMemo, useState } from "react";
-import { Card, StatusIndicator } from "@yuhuanowo/yunui";
 import { ByteValue } from "./ByteValue";
 import type { EngineModelStatus, EngineStatus } from "./api";
 import { has, t, tr } from "./i18n/index.ts";

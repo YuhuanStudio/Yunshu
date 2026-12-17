@@ -62,8 +62,10 @@ test("paused with nothing saved: the Playground picker is disabled and says why"
   await expect(page.getByTestId("outage-calm")).toBeVisible({
     timeout: 25_000,
   });
-  const picker = page.getByTestId("picker-unavailable").first();
-  await expect(picker).toContainText("因量測暫停");
-  await expect(picker).toHaveAttribute("aria-disabled", "true");
+  // The composer's model menu (YunUI's ChatComposer) has no model to offer: opened, it says why.
+  await page.locator("[data-model-trigger]").click();
+  await expect(
+    page.getByRole("status", { name: "測試模型" }).filter({ hasText: "因量測暫停" }),
+  ).toBeVisible();
   await expect(page.getByTestId("playground")).not.toContainText("選擇模型");
 });

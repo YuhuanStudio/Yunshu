@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, StatusIndicator } from "@yuhuanowo/yunui";
+import {
+  Button,
+  HeldText,
+  StatusIndicator,
+} from "@yuhuanowo/yunui";
 import {
   StatusIsland,
   StatusPill,
@@ -45,7 +49,6 @@ function placeIsland(capsule: Element, anchor: Element | null, phone: boolean) {
   root.style.setProperty("--island-ph", String(c.height));
 }
 import { LiveNumber } from "./LiveNumber";
-import { HeldText } from "./HeldText";
 import { useHostTelemetry } from "./host-hook";
 
 /** Width in em of the widest phase word of the current language (CJK counts 1 em, Latin 0.62 em, semibold). */

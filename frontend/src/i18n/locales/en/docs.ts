@@ -5,7 +5,6 @@ const docs: Shape<typeof zh> = {
   "ask.retry": "Check again",
   "ask.title": "Ask AI",
   "ask.subtitle": "Answers from your local Yunshu engine",
-  "ask.answers": "Documentation answers",
   "ask.welcome": "Ask anything about Yunshu",
   "ask.local": "Retrieved from these docs. Generated on your attached engine.",
   "ask.waiting": "Reading the docs…",

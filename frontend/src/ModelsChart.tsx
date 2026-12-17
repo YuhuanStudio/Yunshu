@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
-import { Chip } from "@yuhuanowo/yunui";
+import {
+  Chip,
+  SegmentedTray,
+} from "@yuhuanowo/yunui";
 import type { MetricSeries } from "@yuhuanowo/yunui/charts";
 import { ChartCard, SeriesChart } from "./AnalyticsPanels";
-import { SegmentedTray } from "./SegmentedTray";
 import type { EngineStatus } from "./api";
 import { t } from "./i18n/index.ts";
 import {

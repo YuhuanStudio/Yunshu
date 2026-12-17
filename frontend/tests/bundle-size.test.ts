@@ -31,10 +31,10 @@ test("the closure follows static edges only and survives cycles", () => {
 
 // A docs dependency must never silently relax the dashboard or shared entry.
 test("only deferred docs routes have the Fumadocs size allowance", () => {
-  assert.equal(ENTRY_BUDGET_KB, 278); // 273 + 4 KB YunUI MediaGallery (SPEC-43) + 1 KB YunUI chat composition (SPEC-48, 12-15)
+  assert.equal(ENTRY_BUDGET_KB, 281); // SPEC-55: +2 KB (feat/chat-sources merge, console components in YunUI); 273 + 4 KB YunUI MediaGallery (SPEC-43) + 1 KB YunUI chat composition (SPEC-48, 12-15)
   for (const name of ["Dashboard", "Requests", "orama", "data"])
-    assert.equal(budgetForRoute(name), 316); // temporary: ThemeToggle (309), MediaGallery (313), YunUI main pin (314), chat composition (316); back to 305 with YunUI's per-module output
-  assert.equal(budgetForRoute("Playground"), 328); // the whole YunUI chat composition (SPEC-48, measured 326.2 KB on 12-15)
+    assert.equal(budgetForRoute(name), 318); // temporary: ThemeToggle (309), MediaGallery (313), YunUI main pin (314), chat composition (316); back to 305 with YunUI's per-module output
+  assert.equal(budgetForRoute("Playground"), 338); // +2 KB several files / history library (335.4 KB, 12-18); +3 KB edit / versions / files (334.2 KB, 12-18); +2 KB AgentReply JsonView / confidence / AgentCompare (331.1 KB, 12-18); the whole YunUI chat composition (SPEC-48, 326.2 KB on 12-15) and AgentChat (measured 329.3 KB on 12-17)
   assert.equal(budgetForRoute("Docs"), 340); // fumadocs layout replaces the hand-written sidebar/TOC: 328 KB (2026-10-28)
   assert.equal(budgetForRoute("ApiReference"), 650);
 });

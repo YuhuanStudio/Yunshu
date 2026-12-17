@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { mayAnimate } from "./motion/burst-core.ts";
+import { mayAnimate } from "@yuhuanowo/yunui";
 
 /**
  * Which rows arrived after the list was first shown. The first non-empty batch is the baseline

@@ -126,8 +126,8 @@ export const AUDIT_SCRIPT = `((scope) => {
   for (const el of all.filter((e) => e.matches("span[title]") && / · /.test(e.getAttribute("title") || "") && e.querySelector("img, svg, [data-icon-slot]") && !e.closest("[data-yunui=model-entity]")))
     out.push({ check: "model-inline", where: label(el), detail: text(el) });
 
-  // 6. free-text inputs that look like a model id (a picker should be used)
-  for (const el of all.filter((e) => e.matches("input:not([type=checkbox]):not([type=radio]):not([type=search]), textarea"))) {
+  // 6. free-text inputs that look like a model id (a picker should be used); a number field (max tokens, "model cap") is not one
+  for (const el of all.filter((e) => e.matches("input:not([type=checkbox]):not([type=radio]):not([type=search]):not([type=number]), textarea"))) {
     const hint = (el.getAttribute("placeholder") || "") + " " + (el.getAttribute("aria-label") || "");
     if (/搜尋|搜索|search|filter|篩選|筛选/i.test(hint)) continue;
     if (/model|模型|repo|alias|別名|别名/i.test(hint)) out.push({ check: "free-text-id", where: label(el), detail: hint.trim().slice(0, 60) });

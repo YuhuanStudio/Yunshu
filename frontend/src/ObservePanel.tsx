@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Card,
   EmptyState,
+  Presence,
   Switch,
   Table,
   Tbody,
@@ -15,7 +16,6 @@ import { t, useLocale } from "./i18n/index.ts";
 import { ApiError, type Connection } from "./api";
 import { requestServerJson } from "./management-api";
 import type { Row } from "./RequestTrace";
-import { Presence } from "./motion/Presence";
 import {
   anyDiffers,
   compareRequest,

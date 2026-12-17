@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import { mayAnimate } from "./burst-core";
-import { reducedMotion } from "./ticker";
+import {
+  mayAnimate,
+  reducedMotion,
+} from "@yuhuanowo/yunui";
 
 /**
  * FLIP for a live list: when rows are inserted or removed above others, the rows below are moved to

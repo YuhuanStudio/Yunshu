@@ -16,7 +16,7 @@ import {
   type SearchProviderRow,
   type SearchTestResult,
 } from "./search-providers-api";
-import { StackRow } from "./stack-row";
+import { SettingRow } from "@yuhuanowo/yunui/patterns";
 import { SectionCard, UnavailableNotice } from "./ui";
 import { number } from "./i18n/format.ts";
 
@@ -92,7 +92,8 @@ function ProviderRow({
   }
   return (
     <div data-testid={`search-provider-${row.id}`}>
-      <StackRow
+      <SettingRow
+        divider={false}
         title={
           <span className="flex flex-wrap items-center gap-2">
             {row.label}

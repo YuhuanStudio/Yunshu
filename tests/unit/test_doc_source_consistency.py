@@ -138,6 +138,8 @@ def test_documented_endpoints_exist(path, routes):
             "/v1/yunshu/console": "console process",
             "/v1/yunshu/metrics/history": "console process",
         },
+        # The embedded agent's routes are the console process's too.
+        "EMBEDDED_AGENT.md": {"/v1/yunshu/agent/": "console process"},
     }.get(path.name, {})
     mentions = endpoint_mentions(text)
     for endpoint, explanation in exceptions.items():

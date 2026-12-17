@@ -4,6 +4,7 @@ import {
   FileDropzone,
   IconButton,
   Input,
+  SegmentedTray,
   Select,
   SelectContent,
   SelectItem,
@@ -12,13 +13,13 @@ import {
   Sheet,
 } from "@yuhuanowo/yunui";
 import { Download, GitBranch, Pencil, Trash2, Upload } from "lucide-react";
-import { SegmentedTray } from "./SegmentedTray";
 import { fixed, number } from "./ui";
 import { relative } from "./i18n/format.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import {
   BUILTIN_PRESETS,
   newId,
+  searchHistory,
   type HistoryEntry,
   type Preset,
 } from "./playground-library.ts";
@@ -48,6 +49,8 @@ export function PlaygroundLibrary({
   onRename,
   onOverwrite,
   onBranch,
+  onRenameHistory,
+  onExportConversation,
   onExport,
   onImport,
 }: {
@@ -68,6 +71,8 @@ export function PlaygroundLibrary({
   onRename: (id: string, name: string) => void;
   onOverwrite: (id: string) => void;
   onBranch: (entry: HistoryEntry, keep: number) => void;
+  onRenameHistory: (id: string, title: string) => void;
+  onExportConversation: (entry: HistoryEntry, format: "md" | "json") => void;
   onExport: () => void;
   onImport: (file: File) => void;
 }) {
@@ -78,6 +83,10 @@ export function PlaygroundLibrary({
   const [editName, setEditName] = useState("");
   const [branching, setBranching] = useState<string | null>(null);
   const [branchKeep, setBranchKeep] = useState("");
+  const [query, setQuery] = useState("");
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const shown = searchHistory(history, query);
   const save = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -146,10 +155,14 @@ export function PlaygroundLibrary({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{p.name}</span>
                     <span className="block text-xs tabular-nums text-muted-foreground">
-                      {t("playground.library.preset.summary", {
-                        temperature: fixed(p.temperature, 1),
-                        tokens: number(p.maxTokens, 0),
-                      })}
+                      {p.maxTokens == null
+                        ? t("playground.library.preset.summaryAuto", {
+                            temperature: fixed(p.temperature, 1),
+                          })
+                        : t("playground.library.preset.summary", {
+                            temperature: fixed(p.temperature, 1),
+                            tokens: number(p.maxTokens, 0),
+                          })}
                     </span>
                   </span>
                   <Button size="sm" variant="ghost" onClick={() => onApply(p)}>
@@ -242,9 +255,26 @@ export function PlaygroundLibrary({
           </>
         ) : (
           <>
-            {history.length ? (
+            {history.length > 1 && (
+              <Input
+                type="search"
+                aria-label={t("playground.library.history.search")}
+                placeholder={t("playground.library.history.search")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            )}
+            {history.length && !shown.length ? (
+              <p
+                role="status"
+                className="text-xs text-muted-foreground"
+                data-testid="history-no-match"
+              >
+                {t("playground.library.history.noMatch")}
+              </p>
+            ) : history.length ? (
               <ul className="space-y-1" data-testid="history-list">
-                {history.map((h) => (
+                {shown.map((h) => (
                   <li
                     key={h.id}
                     className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-2"
@@ -269,6 +299,16 @@ export function PlaygroundLibrary({
                       {t("playground.library.history.resume")}
                     </Button>
                     <IconButton
+                      icon={<Pencil size={14} />}
+                      label={t("playground.library.history.rename", {
+                        title: h.title,
+                      })}
+                      onClick={() => {
+                        setRenaming(renaming === h.id ? null : h.id);
+                        setRenameTitle(h.title);
+                      }}
+                    />
+                    <IconButton
                       icon={<GitBranch size={14} />}
                       label={t("playground.library.history.branch", {
                         title: h.title,
@@ -285,6 +325,54 @@ export function PlaygroundLibrary({
                       })}
                       onClick={() => onDeleteHistory(h.id)}
                     />
+                    {renaming === h.id && (
+                      <form
+                        className="flex w-full basis-full flex-wrap items-center gap-2"
+                        data-testid="history-editor"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!renameTitle.trim()) return;
+                          onRenameHistory(h.id, renameTitle.trim());
+                          setRenaming(null);
+                        }}
+                      >
+                        <Input
+                          className="min-w-0 flex-1"
+                          aria-label={t("playground.library.history.renameField")}
+                          value={renameTitle}
+                          maxLength={120}
+                          onChange={(e) => setRenameTitle(e.target.value)}
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          variant="ghost"
+                          disabled={
+                            !renameTitle.trim() || renameTitle.trim() === h.title
+                          }
+                        >
+                          {t("playground.library.preset.renameSave")}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onExportConversation(h, "md")}
+                        >
+                          <Download size={13} />
+                          {t("playground.library.history.exportMd")}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onExportConversation(h, "json")}
+                        >
+                          <Download size={13} />
+                          {t("playground.library.history.exportJson")}
+                        </Button>
+                      </form>
+                    )}
                     {branching === h.id && (
                       <div
                         className="flex w-full basis-full flex-wrap items-center gap-2"

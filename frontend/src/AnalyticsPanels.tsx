@@ -8,14 +8,17 @@ import {
   type ReactNode,
 } from "react";
 import { Activity } from "lucide-react";
-import { Card, EmptyState } from "@yuhuanowo/yunui";
+import {
+  Card,
+  EmptyState,
+  reducedMotion,
+} from "@yuhuanowo/yunui";
 import type {
   ColumnChartProps,
   MetricChartProps,
 } from "@yuhuanowo/yunui/charts";
 import { t, useLocale } from "./i18n/index.ts";
 import { initialAxis, nextAxis } from "./motion/axis-core";
-import { reducedMotion } from "./motion/ticker";
 
 // The chart code (YunUI MetricChart, ColumnChart, SparklineTip) is its own chunk: no route's first load
 // carries it, and a chart reserves its final height while the chunk arrives.

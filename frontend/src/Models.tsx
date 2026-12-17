@@ -14,22 +14,23 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
+  CustomSelect,
   Dialog,
   DialogContent,
-  DialogTitle,
-  CustomSelect,
   DialogDescription,
+  DialogTitle,
   EmptyState,
   Progress,
   SearchInput,
+  SegmentedTray,
   Sheet,
   StatusIndicator,
   Table,
-  Thead,
   Tbody,
-  Tr,
-  Th,
   Td,
+  Th,
+  Thead,
+  Tr,
 } from "@yuhuanowo/yunui";
 import { DashboardPage, SectionRow } from "@yuhuanowo/yunui/patterns";
 import {
@@ -64,7 +65,6 @@ import { LoadingElapsed } from "./loading-clock";
 import { ModelManagement } from "./ModelManagement";
 import { ModelActions, type Perform } from "./ModelActions";
 import { modelState, retention } from "./model-state";
-import { SegmentedTray } from "./SegmentedTray";
 import { ModelRowTools } from "./ModelRowTools";
 import {
   SORTS,
@@ -445,7 +445,10 @@ export function Models({
                       label={t("models.list.col.size")}
                       className={`hidden xl:table-cell ${NUM_CELL}`}
                     >
-                      <ModelSize gb={model.size_gb} />
+                      {/* a table cell ignores min-width: the box inside keeps the column as wide as "11.2 GB" at its widest, so a size that appears or goes away does not move its neighbours */}
+                      <span className="inline-block min-w-[3.75rem] text-right">
+                        <ModelSize gb={model.size_gb} />
+                      </span>
                     </Td>
                     <Td label={t("models.list.col.activity")}>
                       <ModelActivityCell model={model} />

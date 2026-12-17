@@ -1,0 +1,170 @@
+{"type": "status", "state": "starting", "seq": 1, "ts": 1797526154.978622}
+{"type": "status", "state": "idle", "seq": 2, "ts": 1797526155.44866}
+{"type": "user", "text": "calc.py has a bug: add() subtracts. Fix it, then run: python3 -c 'import calc; print(calc.add(2,3))'", "seq": 3, "ts": 1797526155.450007}
+{"type": "status", "state": "running", "seq": 4, "ts": 1797526155.450009}
+{"type": "status", "state": "running", "seq": 5, "ts": 1797526155.451355}
+{"type": "reasoning", "id": "m1-0", "delta": "The", "seq": 6, "ts": 1797526156.03903}
+{"type": "reasoning", "id": "m1-0", "delta": " user", "seq": 7, "ts": 1797526156.079604}
+{"type": "reasoning", "id": "m1-0", "delta": " wants", "seq": 8, "ts": 1797526156.091448}
+{"type": "reasoning", "id": "m1-0", "delta": " me", "seq": 9, "ts": 1797526156.103262}
+{"type": "reasoning", "id": "m1-0", "delta": " to", "seq": 10, "ts": 1797526156.1153731}
+{"type": "reasoning", "id": "m1-0", "delta": " fix", "seq": 11, "ts": 1797526156.1268759}
+{"type": "reasoning", "id": "m1-0", "delta": " a", "seq": 12, "ts": 1797526156.1386938}
+{"type": "reasoning", "id": "m1-0", "delta": " bug", "seq": 13, "ts": 1797526156.1513112}
+{"type": "reasoning", "id": "m1-0", "delta": " in", "seq": 14, "ts": 1797526156.162612}
+{"type": "reasoning", "id": "m1-0", "delta": " calc", "seq": 15, "ts": 1797526156.174322}
+{"type": "reasoning", "id": "m1-0", "delta": ".py", "seq": 16, "ts": 1797526156.186157}
+{"type": "reasoning", "id": "m1-0", "delta": " where", "seq": 17, "ts": 1797526156.1980858}
+{"type": "reasoning", "id": "m1-0", "delta": " add", "seq": 18, "ts": 1797526156.209787}
+{"type": "reasoning", "id": "m1-0", "delta": "()", "seq": 19, "ts": 1797526156.2217312}
+{"type": "reasoning", "id": "m1-0", "delta": " is", "seq": 20, "ts": 1797526156.2336519}
+{"type": "reasoning", "id": "m1-0", "delta": " incorrectly", "seq": 21, "ts": 1797526156.245316}
+{"type": "reasoning", "id": "m1-0", "delta": " subtract", "seq": 22, "ts": 1797526156.25716}
+{"type": "reasoning", "id": "m1-0", "delta": "ing", "seq": 23, "ts": 1797526156.269539}
+{"type": "reasoning", "id": "m1-0", "delta": " instead", "seq": 24, "ts": 1797526156.280632}
+{"type": "reasoning", "id": "m1-0", "delta": " of", "seq": 25, "ts": 1797526156.292417}
+{"type": "reasoning", "id": "m1-0", "delta": " adding", "seq": 26, "ts": 1797526156.304288}
+{"type": "reasoning", "id": "m1-0", "delta": ".", "seq": 27, "ts": 1797526156.3159099}
+{"type": "reasoning", "id": "m1-0", "delta": " First", "seq": 28, "ts": 1797526156.327631}
+{"type": "reasoning", "id": "m1-0", "delta": ",", "seq": 29, "ts": 1797526156.339535}
+{"type": "reasoning", "id": "m1-0", "delta": " I", "seq": 30, "ts": 1797526156.3513658}
+{"type": "reasoning", "id": "m1-0", "delta": " need", "seq": 31, "ts": 1797526156.3633049}
+{"type": "reasoning", "id": "m1-0", "delta": " to", "seq": 32, "ts": 1797526156.375535}
+{"type": "reasoning", "id": "m1-0", "delta": " read", "seq": 33, "ts": 1797526156.3870878}
+{"type": "reasoning", "id": "m1-0", "delta": " the", "seq": 34, "ts": 1797526156.398978}
+{"type": "reasoning", "id": "m1-0", "delta": " file", "seq": 35, "ts": 1797526156.410507}
+{"type": "reasoning", "id": "m1-0", "delta": " to", "seq": 36, "ts": 1797526156.422297}
+{"type": "reasoning", "id": "m1-0", "delta": " see", "seq": 37, "ts": 1797526156.434103}
+{"type": "reasoning", "id": "m1-0", "delta": " the", "seq": 38, "ts": 1797526156.44607}
+{"type": "reasoning", "id": "m1-0", "delta": " current", "seq": 39, "ts": 1797526156.457675}
+{"type": "reasoning", "id": "m1-0", "delta": " code", "seq": 40, "ts": 1797526156.469423}
+{"type": "reasoning", "id": "m1-0", "delta": ".", "seq": 41, "ts": 1797526156.480363}
+{"type": "reasoning", "id": "m1-0", "delta": "\n", "seq": 42, "ts": 1797526156.49336}
+{"type": "text", "id": "m1-1", "delta": "\n\n", "seq": 43, "ts": 1797526156.529217}
+{"type": "usage", "input": 1631, "output": 64, "seq": 44, "ts": 1797526156.8283148}
+{"type": "tool", "id": "call_4ce495d49a2e4a84b5300", "name": "read", "title": "read calc.py", "status": "running", "input": {"path": "calc.py"}, "file": "calc.py", "seq": 45, "ts": 1797526156.8284318}
+{"type": "tool", "id": "call_4ce495d49a2e4a84b5300", "name": "read", "title": "read calc.py", "status": "done", "input": {"path": "calc.py"}, "output": "def add(a, b):\n    return a - b\n", "file": "calc.py", "seq": 46, "ts": 1797526156.831203}
+{"type": "reasoning", "id": "m2-0", "delta": "I", "seq": 47, "ts": 1797526156.8666189}
+{"type": "reasoning", "id": "m2-0", "delta": " can", "seq": 48, "ts": 1797526156.895125}
+{"type": "reasoning", "id": "m2-0", "delta": " see", "seq": 49, "ts": 1797526156.906833}
+{"type": "reasoning", "id": "m2-0", "delta": " the", "seq": 50, "ts": 1797526156.919661}
+{"type": "reasoning", "id": "m2-0", "delta": " bug", "seq": 51, "ts": 1797526156.930662}
+{"type": "reasoning", "id": "m2-0", "delta": " -", "seq": 52, "ts": 1797526156.942539}
+{"type": "reasoning", "id": "m2-0", "delta": " it", "seq": 53, "ts": 1797526156.954203}
+{"type": "reasoning", "id": "m2-0", "delta": "'s", "seq": 54, "ts": 1797526156.966181}
+{"type": "reasoning", "id": "m2-0", "delta": " using", "seq": 55, "ts": 1797526156.977794}
+{"type": "reasoning", "id": "m2-0", "delta": " subtraction", "seq": 56, "ts": 1797526156.989389}
+{"type": "reasoning", "id": "m2-0", "delta": " `-", "seq": 57, "ts": 1797526157.001204}
+{"type": "reasoning", "id": "m2-0", "delta": "`", "seq": 58, "ts": 1797526157.013003}
+{"type": "reasoning", "id": "m2-0", "delta": " instead", "seq": 59, "ts": 1797526157.0246131}
+{"type": "reasoning", "id": "m2-0", "delta": " of", "seq": 60, "ts": 1797526157.036448}
+{"type": "reasoning", "id": "m2-0", "delta": " addition", "seq": 61, "ts": 1797526157.0481548}
+{"type": "reasoning", "id": "m2-0", "delta": " `", "seq": 62, "ts": 1797526157.060619}
+{"type": "reasoning", "id": "m2-0", "delta": "+", "seq": 63, "ts": 1797526157.072352}
+{"type": "reasoning", "id": "m2-0", "delta": "`.", "seq": 64, "ts": 1797526157.084321}
+{"type": "reasoning", "id": "m2-0", "delta": " I", "seq": 65, "ts": 1797526157.095993}
+{"type": "reasoning", "id": "m2-0", "delta": " need", "seq": 66, "ts": 1797526157.108716}
+{"type": "reasoning", "id": "m2-0", "delta": " to", "seq": 67, "ts": 1797526157.120099}
+{"type": "reasoning", "id": "m2-0", "delta": " fix", "seq": 68, "ts": 1797526157.131975}
+{"type": "reasoning", "id": "m2-0", "delta": " this", "seq": 69, "ts": 1797526157.1436312}
+{"type": "reasoning", "id": "m2-0", "delta": " by", "seq": 70, "ts": 1797526157.1553931}
+{"type": "reasoning", "id": "m2-0", "delta": " changing", "seq": 71, "ts": 1797526157.167732}
+{"type": "reasoning", "id": "m2-0", "delta": " `-", "seq": 72, "ts": 1797526157.1794949}
+{"type": "reasoning", "id": "m2-0", "delta": "`", "seq": 73, "ts": 1797526157.1914618}
+{"type": "reasoning", "id": "m2-0", "delta": " to", "seq": 74, "ts": 1797526157.2032158}
+{"type": "reasoning", "id": "m2-0", "delta": " `", "seq": 75, "ts": 1797526157.21514}
+{"type": "reasoning", "id": "m2-0", "delta": "+", "seq": 76, "ts": 1797526157.227052}
+{"type": "reasoning", "id": "m2-0", "delta": "`.", "seq": 77, "ts": 1797526157.2387571}
+{"type": "reasoning", "id": "m2-0", "delta": "\n", "seq": 78, "ts": 1797526157.2506602}
+{"type": "text", "id": "m2-1", "delta": "\n\n", "seq": 79, "ts": 1797526157.286315}
+{"type": "usage", "input": 28, "output": 110, "seq": 80, "ts": 1797526158.186923}
+{"type": "tool", "id": "call_cc923eb6c1a942a88a520", "name": "edit", "title": "edit calc.py", "status": "running", "input": {"path": "calc.py", "edits": [{"oldText": "def add(a, b):\n    return a - b", "newText": "def add(a, b):\n    return a + b"}]}, "diff": "--- calc.py\n+++ calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b+    return a + b", "file": "calc.py", "seq": 81, "ts": 1797526158.187062}
+{"type": "approval", "id": "a2ec8b85-dde4-4e2f-9538-a280d44b00b9", "kind": "edit", "title": "Edit calc.py", "detail": "calc.py", "diff": "--- calc.py\n+++ calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b+    return a + b", "file": "calc.py", "options": ["once", "always", "reject"], "seq": 82, "ts": 1797526158.187467, "tool": "call_cc923eb6c1a942a88a520"}
+{"type": "status", "state": "waiting_approval", "seq": 83, "ts": 1797526158.1874712}
+{"type": "approval_done", "id": "a2ec8b85-dde4-4e2f-9538-a280d44b00b9", "decision": "once", "seq": 84, "ts": 1797526158.189624}
+{"type": "status", "state": "running", "seq": 85, "ts": 1797526158.189627}
+{"type": "tool", "id": "call_cc923eb6c1a942a88a520", "name": "edit", "title": "edit calc.py", "status": "done", "input": {"path": "calc.py", "edits": [{"oldText": "def add(a, b):\n    return a - b", "newText": "def add(a, b):\n    return a + b"}]}, "output": "Successfully replaced 1 block(s) in calc.py.", "diff": "--- calc.py\n+++ calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b+    return a + b", "file": "calc.py", "seq": 86, "ts": 1797526158.191365}
+{"type": "reasoning", "id": "m3-0", "delta": "Now", "seq": 87, "ts": 1797526158.588588}
+{"type": "reasoning", "id": "m3-0", "delta": " I", "seq": 88, "ts": 1797526158.625833}
+{"type": "reasoning", "id": "m3-0", "delta": " need", "seq": 89, "ts": 1797526158.638782}
+{"type": "reasoning", "id": "m3-0", "delta": " to", "seq": 90, "ts": 1797526158.650051}
+{"type": "reasoning", "id": "m3-0", "delta": " run", "seq": 91, "ts": 1797526158.662324}
+{"type": "reasoning", "id": "m3-0", "delta": " the", "seq": 92, "ts": 1797526158.673901}
+{"type": "reasoning", "id": "m3-0", "delta": " test", "seq": 93, "ts": 1797526158.685809}
+{"type": "reasoning", "id": "m3-0", "delta": " command", "seq": 94, "ts": 1797526158.697991}
+{"type": "reasoning", "id": "m3-0", "delta": " to", "seq": 95, "ts": 1797526158.709756}
+{"type": "reasoning", "id": "m3-0", "delta": " verify", "seq": 96, "ts": 1797526158.722687}
+{"type": "reasoning", "id": "m3-0", "delta": " the", "seq": 97, "ts": 1797526158.733505}
+{"type": "reasoning", "id": "m3-0", "delta": " fix", "seq": 98, "ts": 1797526158.745087}
+{"type": "reasoning", "id": "m3-0", "delta": " works", "seq": 99, "ts": 1797526158.7571762}
+{"type": "reasoning", "id": "m3-0", "delta": ".", "seq": 100, "ts": 1797526158.769192}
+{"type": "reasoning", "id": "m3-0", "delta": "\n", "seq": 101, "ts": 1797526158.781472}
+{"type": "text", "id": "m3-1", "delta": "\n\n", "seq": 102, "ts": 1797526158.817018}
+{"type": "usage", "input": 27, "output": 59, "seq": 103, "ts": 1797526159.3118641}
+{"type": "tool", "id": "call_530fa28fe33647e3939d0", "name": "bash", "title": "bash python3 -c 'import calc; print(calc.add(2,3))'", "status": "running", "input": {"command": "python3 -c 'import calc; print(calc.add(2,3))'"}, "seq": 104, "ts": 1797526159.311929}
+{"type": "approval", "id": "7ebe78f0-6971-4aa8-b384-256921d37612", "kind": "shell", "title": "Run python3 -c 'import calc; print(calc.add(2,3))'", "detail": "python3 -c 'import calc; print(calc.add(2,3))'", "options": ["once", "always", "reject"], "seq": 105, "ts": 1797526159.3121028, "tool": "call_530fa28fe33647e3939d0"}
+{"type": "status", "state": "waiting_approval", "seq": 106, "ts": 1797526159.312107}
+{"type": "approval_done", "id": "7ebe78f0-6971-4aa8-b384-256921d37612", "decision": "once", "seq": 107, "ts": 1797526159.312948}
+{"type": "status", "state": "running", "seq": 108, "ts": 1797526159.312951}
+{"type": "tool", "id": "call_530fa28fe33647e3939d0", "name": "bash", "title": "bash python3 -c 'import calc; print(calc.add(2,3))'", "status": "done", "input": {"command": "python3 -c 'import calc; print(calc.add(2,3))'"}, "output": "5\n", "seq": 109, "ts": 1797526159.3309782}
+{"type": "reasoning", "id": "m4-0", "delta": "The", "seq": 110, "ts": 1797526159.64258}
+{"type": "reasoning", "id": "m4-0", "delta": " fix", "seq": 111, "ts": 1797526159.67593}
+{"type": "reasoning", "id": "m4-0", "delta": " worked", "seq": 112, "ts": 1797526159.687465}
+{"type": "reasoning", "id": "m4-0", "delta": "!", "seq": 113, "ts": 1797526159.6993852}
+{"type": "reasoning", "id": "m4-0", "delta": " The", "seq": 114, "ts": 1797526159.711244}
+{"type": "reasoning", "id": "m4-0", "delta": " output", "seq": 115, "ts": 1797526159.723254}
+{"type": "reasoning", "id": "m4-0", "delta": " is", "seq": 116, "ts": 1797526159.7355242}
+{"type": "reasoning", "id": "m4-0", "delta": " 5", "seq": 117, "ts": 1797526159.759231}
+{"type": "reasoning", "id": "m4-0", "delta": ",", "seq": 118, "ts": 1797526159.772581}
+{"type": "reasoning", "id": "m4-0", "delta": " which", "seq": 119, "ts": 1797526159.783467}
+{"type": "reasoning", "id": "m4-0", "delta": " is", "seq": 120, "ts": 1797526159.7955909}
+{"type": "reasoning", "id": "m4-0", "delta": " the", "seq": 121, "ts": 1797526159.807234}
+{"type": "reasoning", "id": "m4-0", "delta": " correct", "seq": 122, "ts": 1797526159.818965}
+{"type": "reasoning", "id": "m4-0", "delta": " result", "seq": 123, "ts": 1797526159.830754}
+{"type": "reasoning", "id": "m4-0", "delta": " of", "seq": 124, "ts": 1797526159.842432}
+{"type": "reasoning", "id": "m4-0", "delta": " 2", "seq": 125, "ts": 1797526159.866287}
+{"type": "reasoning", "id": "m4-0", "delta": "+", "seq": 126, "ts": 1797526159.878061}
+{"type": "reasoning", "id": "m4-0", "delta": "3", "seq": 127, "ts": 1797526159.8896809}
+{"type": "reasoning", "id": "m4-0", "delta": ".", "seq": 128, "ts": 1797526159.901535}
+{"type": "reasoning", "id": "m4-0", "delta": " I", "seq": 129, "ts": 1797526159.913541}
+{"type": "reasoning", "id": "m4-0", "delta": " should", "seq": 130, "ts": 1797526159.925587}
+{"type": "reasoning", "id": "m4-0", "delta": " summarize", "seq": 131, "ts": 1797526159.938411}
+{"type": "reasoning", "id": "m4-0", "delta": " what", "seq": 132, "ts": 1797526159.9493299}
+{"type": "reasoning", "id": "m4-0", "delta": " was", "seq": 133, "ts": 1797526159.961222}
+{"type": "reasoning", "id": "m4-0", "delta": " done", "seq": 134, "ts": 1797526159.9729788}
+{"type": "reasoning", "id": "m4-0", "delta": ".", "seq": 135, "ts": 1797526159.984683}
+{"type": "reasoning", "id": "m4-0", "delta": "\n", "seq": 136, "ts": 1797526159.9966762}
+{"type": "text", "id": "m4-1", "delta": "\n\nFixed", "seq": 137, "ts": 1797526160.032278}
+{"type": "text", "id": "m4-1", "delta": "!", "seq": 138, "ts": 1797526160.044039}
+{"type": "text", "id": "m4-1", "delta": " Changed", "seq": 139, "ts": 1797526160.0556521}
+{"type": "text", "id": "m4-1", "delta": " `", "seq": 140, "ts": 1797526160.067801}
+{"type": "text", "id": "m4-1", "delta": "return", "seq": 141, "ts": 1797526160.079637}
+{"type": "text", "id": "m4-1", "delta": " a", "seq": 142, "ts": 1797526160.0927858}
+{"type": "text", "id": "m4-1", "delta": " -", "seq": 143, "ts": 1797526160.103603}
+{"type": "text", "id": "m4-1", "delta": " b", "seq": 144, "ts": 1797526160.1156569}
+{"type": "text", "id": "m4-1", "delta": "`", "seq": 145, "ts": 1797526160.127581}
+{"type": "text", "id": "m4-1", "delta": " to", "seq": 146, "ts": 1797526160.139271}
+{"type": "text", "id": "m4-1", "delta": " `", "seq": 147, "ts": 1797526160.152035}
+{"type": "text", "id": "m4-1", "delta": "return", "seq": 148, "ts": 1797526160.1632519}
+{"type": "text", "id": "m4-1", "delta": " a", "seq": 149, "ts": 1797526160.174907}
+{"type": "text", "id": "m4-1", "delta": " +", "seq": 150, "ts": 1797526160.1869388}
+{"type": "text", "id": "m4-1", "delta": " b", "seq": 151, "ts": 1797526160.198818}
+{"type": "text", "id": "m4-1", "delta": "`.", "seq": 152, "ts": 1797526160.210537}
+{"type": "text", "id": "m4-1", "delta": " Now", "seq": 153, "ts": 1797526160.22348}
+{"type": "text", "id": "m4-1", "delta": " `", "seq": 154, "ts": 1797526160.234525}
+{"type": "text", "id": "m4-1", "delta": "calc", "seq": 155, "ts": 1797526160.246189}
+{"type": "text", "id": "m4-1", "delta": ".add", "seq": 156, "ts": 1797526160.257976}
+{"type": "text", "id": "m4-1", "delta": "(", "seq": 157, "ts": 1797526160.2699862}
+{"type": "text", "id": "m4-1", "delta": "2", "seq": 158, "ts": 1797526160.2823749}
+{"type": "text", "id": "m4-1", "delta": ",", "seq": 159, "ts": 1797526160.293685}
+{"type": "text", "id": "m4-1", "delta": " 3", "seq": 160, "ts": 1797526160.317409}
+{"type": "text", "id": "m4-1", "delta": ")`", "seq": 161, "ts": 1797526160.329231}
+{"type": "text", "id": "m4-1", "delta": " correctly", "seq": 162, "ts": 1797526160.341075}
+{"type": "text", "id": "m4-1", "delta": " returns", "seq": 163, "ts": 1797526160.3535879}
+{"type": "text", "id": "m4-1", "delta": " 5", "seq": 164, "ts": 1797526160.376655}
+{"type": "text", "id": "m4-1", "delta": " instead", "seq": 165, "ts": 1797526160.388941}
+{"type": "text", "id": "m4-1", "delta": " of", "seq": 166, "ts": 1797526160.400308}
+{"type": "text", "id": "m4-1", "delta": " 1", "seq": 167, "ts": 1797526160.424511}
+{"type": "text", "id": "m4-1", "delta": ".", "seq": 168, "ts": 1797526160.436258}
+{"type": "usage", "input": 17, "output": 67, "seq": 169, "ts": 1797526160.4588}
+{"type": "status", "state": "idle", "seq": 170, "ts": 1797526160.459373}

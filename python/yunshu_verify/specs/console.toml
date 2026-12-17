@@ -164,6 +164,14 @@ kind = "playwright"
 spec = "browser/playground.spec.ts"
 project = "chromium"
 
+[cell.console_page_agent]
+tiers = ["quick", "merge", "release", "nightly"]
+covers = ["ui:page/agent"]
+level = "L1"
+kind = "playwright"
+spec = "browser/agent.spec.ts"
+project = "chromium"
+
 [cell.console_page_studio]
 tiers = ["quick", "merge", "release", "nightly"]
 covers = ["ui:page/studio"]

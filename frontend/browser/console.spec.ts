@@ -507,7 +507,10 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
   await qwenSmall.getByRole("button", { name: "載入", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("驗證失敗");
   await qwenSmall.getByRole("button", { name: "載入", exact: true }).click();
-  await expect(qwenSmall.getByText("已載入", { exact: true })).toBeVisible();
+  // The state column is an icon whose accessible name is the state.
+  await expect(
+    qwenSmall.getByRole("img", { name: "已載入", exact: true }),
+  ).toBeVisible();
   await qwenSmall.getByRole("button", { name: /的更多操作/ }).click();
   await page.getByRole("menuitem", { name: "預熱", exact: true }).click();
   await expect(
@@ -524,14 +527,18 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
   await unloadDialog.getByRole("button", { name: "卸載", exact: true }).click();
   // The zh-TW line is the alert; the backend text sits behind 詳細資訊.
   await expect(page.getByRole("alert")).toContainText("狀態衝突");
-  await expect(qwenSmall.getByText("已載入", { exact: true })).toBeVisible();
+  await expect(
+    qwenSmall.getByRole("img", { name: "已載入", exact: true }),
+  ).toBeVisible();
   await qwenSmall.getByRole("button", { name: /的更多操作/ }).click();
   await page.getByRole("menuitem", { name: "卸載", exact: true }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "卸載", exact: true })
     .click();
-  await expect(qwenSmall.getByText("未載入", { exact: true })).toBeVisible();
+  await expect(
+    qwenSmall.getByRole("img", { name: "未載入", exact: true }),
+  ).toBeVisible();
 
   await page.getByRole("link", { name: "請求與效能", exact: true }).click();
   const activeRow = page.getByRole("row").filter({ hasText: "qa-active-1" });

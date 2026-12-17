@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, Progress, Slider, Switch, Textarea } from "@yuhuanowo/yunui";
+import {
+  Button,
+  Card,
+  Input,
+  Progress,
+  SegmentedTray,
+  Slider,
+  Switch,
+  Textarea,
+} from "@yuhuanowo/yunui";
 import { Download, RotateCcw, Trash2, X } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
-import { SegmentedTray } from "../SegmentedTray";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {
@@ -19,7 +27,6 @@ import {
   useStudioHistory,
   useStudioModels,
 } from "./studio-parts";
-import { Card } from "@yuhuanowo/yunui";
 import { clock, etaSeconds, parseVideoJob } from "./studio-lib";
 import { deleteJson, getBlob, getJson, postJson } from "./studio-net";
 import type { StudioEntry } from "./studio-history";

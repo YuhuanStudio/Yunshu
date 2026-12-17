@@ -182,3 +182,66 @@ test("after upgrading, the synchronous copy is migrated once; the store wins whe
     migrate: false,
   });
 });
+
+import {
+  conversationExport,
+  conversationMarkdown,
+  renameHistory,
+  searchHistory,
+} from "../src/playground-library.ts";
+
+const fullEntry = (over: Partial<HistoryEntry> = {}): HistoryEntry => ({
+  id: "c1",
+  title: "Release notes",
+  at: Date.UTC(2026, 11, 18),
+  model: "Qwen3.8-27B",
+  messages: [
+    { id: "u1", role: "user", content: "Summarise the notes" },
+    { id: "a1", role: "assistant", content: "Here is a summary." },
+  ],
+  ...over,
+});
+
+test("search matches every word in the title or any message, case-insensitively", () => {
+  const list = [fullEntry(), fullEntry({ id: "c2", title: "Other", messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "world" }] })];
+  assert.deepEqual(searchHistory(list, "").map((h) => h.id), ["c1", "c2"]);
+  assert.deepEqual(searchHistory(list, "SUMMARY notes").map((h) => h.id), ["c1"]);
+  assert.deepEqual(searchHistory(list, "hello world").map((h) => h.id), ["c2"]);
+  assert.deepEqual(searchHistory(list, "nothing here"), []);
+});
+
+test("rename marks the title as typed so the next save keeps it", () => {
+  const [renamed] = renameHistory([fullEntry()], "c1", "My title");
+  assert.equal(renamed.title, "My title");
+  assert.equal(renamed.custom, true);
+});
+
+test("a stored conversation keeps ids and versions; broken versions are dropped", () => {
+  const withBranches = fullEntry({
+    branches: {
+      u1: { at: 1, list: [[{ id: "a1", role: "assistant", content: "one" }], [{ id: "a2", role: "assistant", content: "two" }]] },
+    },
+  });
+  const [back] = parseLibrary(JSON.stringify({ presets: [], history: [withBranches] })).history;
+  assert.equal(back.messages[0].id, "u1");
+  assert.equal(back.branches?.u1.at, 1);
+  assert.equal(back.branches?.u1.list.length, 2);
+  const bad = { ...withBranches, branches: { u1: { at: 5, list: [[], []] }, x: { at: 0, list: [] } } };
+  assert.equal(parseLibrary(JSON.stringify({ history: [bad] })).history[0].branches, undefined);
+});
+
+test("Markdown export has a heading and one section per turn", () => {
+  const md = conversationMarkdown(fullEntry(), { you: "You", assistant: "Qwen3.8-27B" });
+  assert.match(md, /^# Release notes/);
+  assert.match(md, /Model: Qwen3.8-27B/);
+  assert.match(md, /## You\n\nSummarise the notes/);
+  assert.match(md, /## Qwen3.8-27B\n\nHere is a summary\./);
+});
+
+test("a single-conversation export imports back; another schema is refused", () => {
+  const file = conversationExport(fullEntry(), 0);
+  assert.equal(file.kind, "yunshu.conversation");
+  const lib = parseExport(JSON.parse(JSON.stringify(file)));
+  assert.equal(lib?.history[0].id, "c1");
+  assert.equal(parseExport({ ...file, schema: 99 }), null);
+});

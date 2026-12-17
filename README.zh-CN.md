@@ -30,7 +30,7 @@ Yunshu 针对 Qwen3.8-27B、Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 做过调优，
 - 支持工具调用、JSON schema、stop 字符串、logprobs、推理输出和取消请求。
 - 用 `yunshu launch` 即可直接使用 Claude Code、Codex 和 opencode。
 - 支持图像、音频和视频输入；语音转文字、文字转语音、OCR、图像生成和 embeddings 可另外安装扩展包。
-- 本地网页 Console，可查看实时请求、模型、缓存、日志和 API 密钥。
+- 本地网页 Console，可查看实时请求、模型、缓存、日志和 API 密钥，并有聊天 Playground，以及在你的项目里运行编程代理的 Agent 页面。
 - 会管理内存：内存不足时请求会等待，或附上原因直接拒绝，不会把 Mac 推进 swap。
 - 默认保护隐私：不收集使用分析，诊断信息也不会包含提示词。
 
@@ -128,7 +128,9 @@ yunshu serve -m <model>
 open http://127.0.0.1:8100/console/
 ```
 
-每个页面的说明见 [Console 指南](docs/CONSOLE.md)。
+Playground 与加载的模型聊天：回答会附上网页来源，可以编辑已发送的消息再重发、重新生成并在各版本间切换、一次附加多个文件、搜索并导出过去的对话，按 `?` 可查看键盘快捷键。Agent 页面可在项目文件夹里运行 opencode、pi、Codex 或 DeepSeek Harness，并在每次改文件或执行命令前先询问。
+
+每个页面的说明见 [Console 指南](docs/CONSOLE.md)，编程代理见 [Agent 指南](docs/guides/EMBEDDED_AGENT.md)。
 
 ## 文档
 

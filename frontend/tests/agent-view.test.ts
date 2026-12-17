@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import type { AgentEvent } from "../src/agent/api.ts";
+import { parseDiff, replay } from "../src/agent/view.ts";
+
+const load = (name: string): AgentEvent[] =>
+  readFileSync(
+    new URL(`../../tests/fixtures/agent/${name}`, import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+
+test("a real opencode session folds into one turn: reasoning, text, an edit and a shell command, each asked first", () => {
+  const view = replay(load("session_opencode_real.jsonl"));
+  assert.equal(view.state, "idle");
+  assert.equal(view.turns.length, 1);
+  const turn = view.turns[0];
+  assert.match(turn.user, /calc\.py has a bug/);
+  assert.ok(turn.reasoning.length > 0);
+  assert.match(turn.text, /Fixed and verified/);
+  assert.deepEqual(
+    turn.approvals.map((a) => a.kind),
+    ["edit", "shell"],
+  );
+  assert.ok(turn.approvals.every((a) => a.decision === "once"));
+  const edit = turn.tools.find((t) => t.name === "edit");
+  assert.equal(edit?.status, "done");
+  assert.match(edit?.diff ?? "", /\+\s*return a \+ b/);
+  assert.equal(turn.tools.find((t) => t.name === "bash")?.status, "done");
+  // rows keep the order they appeared in
+  assert.equal(turn.order[0].kind, "tool");
+});
+
+test("the same view comes from a real pi session", () => {
+  const view = replay(load("session_pi_real.jsonl"));
+  assert.equal(view.state, "idle");
+  assert.deepEqual(
+    view.turns[0].approvals.map((a) => a.kind),
+    ["edit", "shell"],
+  );
+  assert.match(view.turns[0].text, /calc\.add\(2, 3\)/);
+});
+
+test("events are applied once and in order; an old seq is ignored", () => {
+  const events = load("session_pi_real.jsonl");
+  const once = replay(events);
+  const twice = replay([...events, ...events]);
+  assert.equal(twice.turns[0].text, once.turns[0].text);
+});
+
+test("a unified diff becomes timeline lines with counts", () => {
+  const d = parseDiff(
+    "--- /dev/null\n+++ a.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n",
+    "a.txt",
+  );
+  assert.equal(d.file, "a.txt");
+  assert.equal(d.additions, 2);
+  assert.deepEqual(
+    d.lines.map((l) => [l.tone, l.text]),
+    [
+      ["add", "one"],
+      ["add", "two"],
+    ],
+  );
+});
+
+test("an approval tied to a tool call folds into that call's row; the path is relative to the project", async () => {
+  const { relPath, timelineEntries } = await import("../src/agent/timeline.ts");
+  const view = replay(load("session_opencode_real.jsonl"));
+  const turn = view.turns[0];
+  const entries = timelineEntries(turn, "/Volumes/P5Plus/yunshu-build/sonnet-agent-run/shots-root/calc-demo");
+  // no separate approval block: each tool row that needed a decision carries it
+  assert.equal(entries.filter((e) => e.kind === "approval").length, 0);
+  const rows = entries.filter((e) => e.kind === "tool");
+  assert.equal(rows.filter((r) => "approval" in r && r.approval).length, 2);
+  assert.equal(relPath("/a/b/calc.py", "/a/b"), "calc.py");
+  assert.equal(relPath("/a/b/src/x.py", "/a/b/"), "src/x.py");
+  assert.equal(relPath("/elsewhere/dir/x.py", "/a/b"), "dir/x.py");
+});
+
+test("an approval the harness does not tie to a call stays a block of its own", async () => {
+  const { timelineEntries } = await import("../src/agent/timeline.ts");
+  const events = load("session_pi_real.jsonl").map((e) => (e.type === "approval" ? { ...e, tool: undefined } : e));
+  const entries = timelineEntries(replay(events).turns[0]);
+  assert.equal(entries.filter((e) => e.kind === "approval").length, 2);
+});

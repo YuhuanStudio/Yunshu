@@ -30,7 +30,7 @@ It is tuned for Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B, and runs othe
 - Tools, JSON schema, stop strings, logprobs, reasoning output and request cancellation. Tools and a JSON schema work in the same request: the reply is a tool call or schema-valid JSON.
 - Claude Code, Codex and opencode work out of the box with `yunshu launch`.
 - Image, audio and video input; speech to text, text to speech, OCR, image generation and embeddings with optional extras.
-- A local web console with live requests, models, cache, logs and API keys.
+- A local web console with live requests, models, cache, logs and API keys, a chat Playground and an Agent page that runs a coding agent in your project.
 - Memory-aware: a request waits, or is refused with a reason, instead of pushing the Mac into swap.
 - Private by default: no analytics, and diagnostics never contain prompts.
 
@@ -128,7 +128,9 @@ yunshu serve -m <model>
 open http://127.0.0.1:8100/console/
 ```
 
-See the [Console guide](docs/CONSOLE.md) for every page.
+The Playground chats with the loaded model: answers cite their web sources, you can edit a sent message and resend it, regenerate and flip between versions, attach several files, search and export past chats, and press `?` for the keyboard shortcuts. The Agent page runs opencode, pi, Codex or DeepSeek Harness in a project folder and asks before every file change or command.
+
+See the [Console guide](docs/CONSOLE.md) for every page and the [Agent guide](docs/guides/EMBEDDED_AGENT.md) for the coding agent.
 
 ## Documentation
 

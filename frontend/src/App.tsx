@@ -54,6 +54,7 @@ import {
   Stethoscope,
   Sun,
   BookOpen,
+  Bot,
 } from "lucide-react";
 import { useEngine } from "./useEngine";
 import { LivePill } from "./LivePill";
@@ -137,6 +138,9 @@ const Diagnostics = lazyPage(() =>
 const Playground = lazyPage(() =>
   import("./Playground").then((m) => ({ default: m.Playground })),
 );
+const Agent = lazyPage(() =>
+  import("./Agent").then((m) => ({ default: m.Agent })),
+);
 const Studio = lazyPage(async () => {
   const [module] = await Promise.all([
     import("./Studio"),
@@ -161,6 +165,7 @@ const Qa = lazyPage(() => import("./Qa"));
   diagnostics: Diagnostics,
   playground: Playground,
   studio: Studio,
+  agent: Agent,
   downloads: Downloads,
   cache: Cache,
   keys: Keys,
@@ -273,6 +278,7 @@ const ENGINE_PAGES = new Set<string>([
   "keys",
   "playground",
   "studio",
+  "agent",
 ]);
 /** The pages that are only numbers from the engine: dimmed while those numbers are stale (the overview dims itself). */
 const DIM_PAGES = new Set<string>([
@@ -887,6 +893,11 @@ export default function App() {
                     href: "/studio",
                     icon: Sparkles,
                   },
+                  {
+                    label: t("shell.page.agent"),
+                    href: "/agent",
+                    icon: Bot,
+                  },
                   // wide screens have the docs link in the top bar
                   ...(wide
                     ? []
@@ -1126,7 +1137,9 @@ export default function App() {
               <div key={revision} className="flex min-h-0 flex-1 flex-col">
                 <PageBoundary page={page} onDocs={() => navigate("docs")}>
                   <Suspense fallback={<PageFallback title={pageTitle(page)} />}>
-                    {page === "playground" ? (
+                    {page === "agent" ? (
+                      <Agent connection={connection} />
+                    ) : page === "playground" ? (
                       <div className="flex min-h-0 flex-1 flex-col pt-(--bar-clear)">
                         <Playground
                           connection={connection}

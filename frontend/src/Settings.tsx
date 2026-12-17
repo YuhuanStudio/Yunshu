@@ -6,15 +6,14 @@ import {
   Input,
   Kbd,
   PasswordInput,
+  StableHeight,
   Switch,
   ThemeToggle,
 } from "@yuhuanowo/yunui";
-import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
+import { Banner, SettingRow, DashboardPage } from "@yuhuanowo/yunui/patterns";
 import { Keyboard, Link2, Palette, ShieldCheck } from "lucide-react";
-import { StackRow } from "./stack-row";
 import { t, useLocale } from "./i18n/index.ts";
 import { LanguageSwitch } from "./LanguageSwitch";
-import { StableHeight } from "./StableHeight";
 import { ConfigView } from "./ConfigView";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./route";
 import { CorsSection, NetworkSection, ServiceSection } from "./Service";
@@ -111,7 +110,8 @@ export function Settings({
               className="scroll-mt-4"
               bodyClassName="px-4 pb-4"
             >
-              <StackRow
+              <SettingRow
+                divider={false}
                 title={
                   <label htmlFor="base-url">
                     {t("settings.connection.url")}
@@ -131,7 +131,8 @@ export function Settings({
                   />
                 }
               />
-              <StackRow
+              <SettingRow
+                divider={false}
                 title={
                   <label htmlFor="access-token">
                     {t("settings.connection.token")}
@@ -153,7 +154,8 @@ export function Settings({
                   />
                 }
               />
-              <StackRow
+              <SettingRow
+                divider={false}
                 title={t("settings.connection.remember")}
                 description={t("settings.connection.rememberHelp")}
                 control={
@@ -184,7 +186,8 @@ export function Settings({
               className="scroll-mt-4"
               bodyClassName="px-4"
             >
-              <StackRow
+              <SettingRow
+                divider={false}
                 title={t("settings.appearance.dark")}
                 description={t("settings.appearance.darkHelp")}
                 control={
@@ -193,7 +196,8 @@ export function Settings({
                   </span>
                 }
               />
-              <StackRow
+              <SettingRow
+                divider={false}
                 title={t("settings.appearance.language")}
                 description={t("settings.appearance.languageHelp")}
                 control={<LanguageSwitch variant="pill" />}

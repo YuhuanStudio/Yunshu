@@ -266,6 +266,7 @@ def create_app(
                 await poller.aclose()
             if store is not None:
                 store.close()
+            await app.state.agent.shutdown()
             if owns_client:
                 await http.aclose()
 
@@ -287,6 +288,13 @@ def create_app(
     app.state.http = http
     app.state.engine_url = engine_url
     app.state.discovery = discovery
+
+    # ── the embedded coding agent (admin only; before the catch-all proxy) ──
+    from .agent.routes import build_router as agent_router
+
+    agent = agent_router(lambda: app.state.engine_url, engine_token)
+    app.include_router(agent)
+    app.state.agent = agent.state  # type: ignore[attr-defined]
 
     # ── local answers (work with the engine down) ───────────────────────
     @app.get("/v1/yunshu/console")

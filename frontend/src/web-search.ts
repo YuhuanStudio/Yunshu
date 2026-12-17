@@ -54,3 +54,8 @@ export function sourceHost(url: string): string {
     return url;
   }
 }
+
+/** The icon of a cited page. Undefined until the engine's favicon route lands (SPEC-53): the one place its URL plugs in. */
+export function faviconUrl(_pageUrl: string): string | undefined {
+  return undefined;
+}

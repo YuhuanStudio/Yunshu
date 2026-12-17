@@ -15,6 +15,7 @@ import {
   EmptyState,
   IconButton,
   Input,
+  SegmentedTray,
 } from "@yuhuanowo/yunui";
 import { DashboardPage } from "@yuhuanowo/yunui/patterns";
 import {
@@ -34,7 +35,6 @@ import {
   streamLogs,
   type LogRecord,
 } from "./admin-logs-api";
-import { SegmentedTray } from "./SegmentedTray";
 import { saveBlob } from "./save-blob";
 import { has, t, tr } from "./i18n/index.ts";
 import { UnavailableNotice, clock, dateTime, number } from "./ui";

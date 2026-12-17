@@ -218,8 +218,8 @@ for (const [locale, title] of [
       new URL(`../docs/guides/benchmarks${suffix}.mdx`, import.meta.url),
       "utf8",
     );
-    // Authored tables write each comparison as "Yunshu vs competitor" (see
-    // docs/BENCHMARKS.md); take the first three such pairs from the first table.
+    // The first table has one row per cell with the measured figures in their own columns (ours, oMLX,
+    // Splash, the two deltas): take the first three data rows' "ours" and "oMLX" figures.
     const lines = source.split("\n");
     const tableStart = lines.findIndex((line) => line.startsWith("|"));
     const tableLines = [];
@@ -231,17 +231,18 @@ for (const [locale, title] of [
       if (!lines[i].startsWith("|")) break;
       tableLines.push(lines[i]);
     }
-    const pairs = [
-      ...tableLines.join("\n").matchAll(/\d+(?:\.\d+)?\s+vs\s+\d+(?:\.\d+)?/g),
-    ]
-      .slice(0, 3)
-      .map((m) => m[0]);
+    const figures = tableLines
+      .slice(2, 5)
+      .flatMap((line) => line.split("|").slice(2, 4))
+      .map((cell) => cell.trim())
+      .filter((cell) => /^\d+(?:\.\d+)?$/.test(cell));
     expect(
-      pairs,
-      `${locale}: expected 3 "N vs N" pairs in the first table`,
-    ).toHaveLength(3);
+      figures,
+      `${locale}: expected 6 figures (ours, oMLX) in the first three rows of the first table`,
+    ).toHaveLength(6);
     await expect(article(page).getByRole("table").first()).toBeVisible();
-    for (const pair of pairs) await expect(article(page)).toContainText(pair);
+    for (const figure of figures)
+      await expect(article(page).getByRole("table").first()).toContainText(figure);
     expect(errors).toEqual([]);
   });
 }
