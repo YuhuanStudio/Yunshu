@@ -263,8 +263,8 @@ def _restore_usage() -> None:
 
 def _identity(provider) -> str:
     # Credential/config changes get a new circuit without disclosing the key.
-    return (
-        provider.name
+    return str(provider.name) + (
+        ""
         + ":"
         + hashlib.sha256(
             str((getattr(provider, "base", ""), getattr(provider, "key", ""))).encode()
