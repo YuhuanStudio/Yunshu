@@ -126,7 +126,9 @@ def _cpu_blocker(job: dict, gate: ServingGate):
         reason = f"quiet window {now - job['quiet_since']:.0f}/{cfg['window_s']:g}s"
     job["quiet_hold_reason"] = reason
     if blocked:
-        job["quiet_last_blocker"] = reason  # what held it last: the interfering process, for the deferral note
+        job["quiet_last_blocker"] = (
+            reason  # what held it last: the interfering process, for the deferral note
+        )
     if not blocked:
         job["cpu_admission_sample"] = sample
     _patch_job(
@@ -244,7 +246,9 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
 RESERVE_S = float(os.environ.get("GPUQ_RESERVE_S", 2 * 3600))
 RESERVE_MAX_S = float(os.environ.get("GPUQ_RESERVE_MAX_S", 3 * 3600))
 RESERVE_WINDOW_S = float(os.environ.get("GPUQ_RESERVE_WINDOW_S", 12 * 3600))
-RESERVE_MIN_GB = float(os.environ.get("GPUQ_RESERVE_MIN_GB", 60))  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
+RESERVE_MIN_GB = float(
+    os.environ.get("GPUQ_RESERVE_MIN_GB", 60)
+)  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
 
 
 def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
@@ -253,32 +257,64 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
     pending = [
         j
         for j in jobs
-        if j.get("state") == "pending" and not j.get("cancel") and j["id"] in blockers and blockers[j["id"]] in (None, "mem") and _need_gb(j) >= RESERVE_MIN_GB
+        if j.get("state") == "pending"
+        and not j.get("cancel")
+        and j["id"] in blockers
+        and blockers[j["id"]] in (None, "mem")
+        and _need_gb(j) >= RESERVE_MIN_GB
     ]
     reserved = {}
-    for j in pending:  # an active reservation (kept across daemon restarts by the stamp on the job)
+    for j in (
+        pending
+    ):  # an active reservation (kept across daemon restarts by the stamp on the job)
         t = j.get("reserve_started")
         if t is not None and now - float(t) < RESERVE_MAX_S:
             reserved.setdefault(_lane(j), j)
     for j in pending:
         t = j.get("reserve_started")
-        if t is not None and now - float(t) >= RESERVE_MAX_S and not j.get("reserve_ended"):
+        if (
+            t is not None
+            and now - float(t) >= RESERVE_MAX_S
+            and not j.get("reserve_ended")
+        ):
             j["reserve_ended"] = now
             _patch_job(paths.jobs / f"{j['id']}.json", reserve_ended=now)
             _dlog("drain reservation expired", job=j["id"], label=j.get("label"))
-    for j in sorted(pending, key=lambda x: (float(x.get("submitted", now)), -int(x.get("priority", 0)))):
+    for j in sorted(
+        pending,
+        key=lambda x: (float(x.get("submitted", now)), -int(x.get("priority", 0))),
+    ):
         lane = _lane(j)
-        if lane in reserved or now - float(j.get("submitted", now)) < RESERVE_S or (j.get("reserve_started") is not None and not j.get("reserve_ended")):
+        if (
+            lane in reserved
+            or now - float(j.get("submitted", now)) < RESERVE_S
+            or (j.get("reserve_started") is not None and not j.get("reserve_ended"))
+        ):
             continue
-        if any(o.get("reserve_started") is not None and _lane(o) == lane and now - float(o["reserve_started"]) < RESERVE_WINDOW_S for o in jobs):
+        if any(
+            o.get("reserve_started") is not None
+            and _lane(o) == lane
+            and now - float(o["reserve_started"]) < RESERVE_WINDOW_S
+            for o in jobs
+        ):
             continue  # this lane has had its reservation for the window
         j.update(reserve_started=now, reserve_ended=None)
-        _patch_job(paths.jobs / f"{j['id']}.json", reserve_started=now, reserve_ended=None)
-        _dlog("drain reservation start", job=j["id"], label=j.get("label"), mem_gb=j.get("mem_gb"))
+        _patch_job(
+            paths.jobs / f"{j['id']}.json", reserve_started=now, reserve_ended=None
+        )
+        _dlog(
+            "drain reservation start",
+            job=j["id"],
+            label=j.get("label"),
+            mem_gb=j.get("mem_gb"),
+        )
         reserved[lane] = j
     for lane, r in reserved.items():
         if blockers.get(r["id"]) is None and (winner is None or _lane(winner) == lane):
-            return r, set()  # it fits: the reservation hands it the lane ahead of priority order
+            return (
+                r,
+                set(),
+            )  # it fits: the reservation hands it the lane ahead of priority order
     if winner is not None and _lane(winner) in reserved:
         return None, set(reserved)
     return winner, set(reserved)
@@ -349,11 +385,7 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
         lambda j: (
             j["id"] in blockers
             and blockers[j["id"]] is None
-            and (
-                preempt
-                or j is starved
-                or not _backlog_grace_hold(jobs, j, now)
-            )
+            and (preempt or j is starved or not _backlog_grace_hold(jobs, j, now))
         ),
         interleave=not preempt,
     )
@@ -365,7 +397,11 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
             _release_quiet_hold(job, now)
         why = blockers[job["id"]]
         if why is None and job is not winner:
-            why = "drain" if _lane(job) in drained and blockers.get(job["id"]) is None else "slot"
+            why = (
+                "drain"
+                if _lane(job) in drained and blockers.get(job["id"]) is None
+                else "slot"
+            )
         if job is winner and gate.cpu is not None and requires_quiet(job):
             if job.get("quiet_hold_started") is None:
                 cap = float(os.environ.get("GPUQ_QUIET_HOLD_MAX_S", 300))
@@ -417,12 +453,21 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
 MAX_QUIET_DEFERRALS = int(os.environ.get("GPUQ_QUIET_DEFERRALS", 3))
 
 
-def _defer_for_quiet(winner: dict, pending: list[dict], blockers: dict, now: float) -> dict | None:
-    if not (requires_quiet(winner) and winner.get("quiet_timeout")) or winner.get("quiet_deferrals", 0) >= MAX_QUIET_DEFERRALS:
+def _defer_for_quiet(
+    winner: dict, pending: list[dict], blockers: dict, now: float
+) -> dict | None:
+    if (
+        not (requires_quiet(winner) and winner.get("quiet_timeout"))
+        or winner.get("quiet_deferrals", 0) >= MAX_QUIET_DEFERRALS
+    ):
         return None
     cands = [
-        j for j in pending
-        if j is not winner and blockers.get(j["id"]) is None and j.get("device", "m5") in {"m5", "any"} and not j.get("quiet_timeout")
+        j
+        for j in pending
+        if j is not winner
+        and blockers.get(j["id"]) is None
+        and j.get("device", "m5") in {"m5", "any"}
+        and not j.get("quiet_timeout")
     ]
     if not cands:
         return None  # nothing else to run: waiting would idle the GPU, start (flagged) as before
@@ -430,7 +475,8 @@ def _defer_for_quiet(winner: dict, pending: list[dict], blockers: dict, now: flo
     n = winner.get("quiet_deferrals", 0) + 1
     winner.update(
         quiet_deferrals=n,
-        quiet_defer_reason=winner.get("quiet_last_blocker") or winner.get("quiet_hold_reason"),
+        quiet_defer_reason=winner.get("quiet_last_blocker")
+        or winner.get("quiet_hold_reason"),
         quiet_timeout=False,
         quiet_since=None,
         quiet_wait_started=now,
@@ -447,7 +493,13 @@ def _defer_for_quiet(winner: dict, pending: list[dict], blockers: dict, now: flo
         quiet_hold_started=None,
         waiting="cpu",
     )
-    _dlog("quiet deferral", job=winner["id"], n=n, behind=cands[0]["id"], why=winner["quiet_defer_reason"])
+    _dlog(
+        "quiet deferral",
+        job=winner["id"],
+        n=n,
+        behind=cands[0]["id"],
+        why=winner["quiet_defer_reason"],
+    )
     return cands[0]
 
 
@@ -520,8 +572,17 @@ def commits_behind(sha: str, now: float) -> int | None:
     n = None
     try:
         r = subprocess.run(
-            ["git", "-C", str(Path(__file__).resolve().parents[2]), "rev-list", "--count", f"{sha}..main"],
-            capture_output=True, text=True, timeout=20,
+            [
+                "git",
+                "-C",
+                str(Path(__file__).resolve().parents[2]),
+                "rev-list",
+                "--count",
+                f"{sha}..main",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
         )
         if r.returncode == 0:
             n = int(r.stdout.strip())
@@ -548,7 +609,9 @@ def _newer_tree_index(jobs: list[dict]) -> dict:
     return idx
 
 
-def superseded_reason(job: dict, jobs: list[dict], now: float, index: dict | None = None) -> str | None:
+def superseded_reason(
+    job: dict, jobs: list[dict], now: float, index: dict | None = None
+) -> str | None:
     line, sha = _line(job), _tree_sha(job)
     if line:
         if index is None:
@@ -580,7 +643,9 @@ def reap_superseded(jobs: list[dict], now: float) -> None:
             if why:
                 j.update(cancel=True, cancel_reason="superseded: " + why)
                 _patch_job(
-                    paths.jobs / f"{j['id']}.json", cancel=True, cancel_reason=j["cancel_reason"]
+                    paths.jobs / f"{j['id']}.json",
+                    cancel=True,
+                    cancel_reason=j["cancel_reason"],
                 )
                 _dlog("starved job superseded", job=j["id"], why=why)
 
@@ -597,17 +662,27 @@ def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | Non
             if j.get("state") == "pending"
             and not j.get("cancel")
             and (
-                (j.get("priority", 0) >= 0 and _eff_priority(j, now, wt) < wt
-                 and now - j.get("submitted", now) >= AGE_STARVE_S)
+                (
+                    j.get("priority", 0) >= 0
+                    and _eff_priority(j, now, wt) < wt
+                    and now - j.get("submitted", now) >= AGE_STARVE_S
+                )
                 if aged
-                else (j.get("priority", 0) < 0 and now - j.get("submitted", now) >= STARVE_S)
+                else (
+                    j.get("priority", 0) < 0
+                    and now - j.get("submitted", now) >= STARVE_S
+                )
             )
         ]
         if not cands:
             continue
         job = min(cands, key=lambda j: j["submitted"])
         lane = _lane(job)
-        mark, window = ("aged_admit", AGE_STARVE_WINDOW_S) if aged else ("starved_admit", STARVE_WINDOW_S)
+        mark, window = (
+            ("aged_admit", AGE_STARVE_WINDOW_S)
+            if aged
+            else ("starved_admit", STARVE_WINDOW_S)
+        )
         for j in jobs:
             if j.get(mark) and _lane(j) == lane:
                 last = max(float(j.get("started") or 0), float(j.get("ended") or 0))
@@ -697,7 +772,9 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
     def eff(j):
         if j is starved:
             if j.get("priority", 0) >= 0:
-                return wt  # aged starvation admission: runs now, one per lane per window
+                return (
+                    wt  # aged starvation admission: runs now, one per lane per window
+                )
             return max(_eff_priority(j, now, wt), STARVE_PRIORITY)
         return _eff_priority(j, now, wt)
 
@@ -722,7 +799,9 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
                 "gate"
             ),  # --gate: a verdict job never waits behind a same-priority backlog
             j is not starved,
-            -max(j.get("priority", 0), 0),  # an aged job never ties a higher declared priority
+            -max(
+                j.get("priority", 0), 0
+            ),  # an aged job never ties a higher declared priority
             not _is_aged(j, now),
             j["submitted"] if _is_aged(j, now) else 0.0,
             not _is_short(j),
@@ -731,7 +810,9 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
         ),
     )
     if winner is starved:
-        winner["aged_admit" if winner.get("priority", 0) >= 0 else "starved_admit"] = True
+        winner["aged_admit" if winner.get("priority", 0) >= 0 else "starved_admit"] = (
+            True
+        )
     if interleave:
         every = [j for j in jobs if j["state"] == "pending" and not j.get("cancel")]
         if eligible is not None:
@@ -812,7 +893,12 @@ def _m3_eligible(j: dict) -> bool:
         not j.get("cancel")
         and not j.get("quiet")
         and not j.get("m3_refused")
-        and float(j["mem_requested_gb"] if j.get("mem_requested_gb") is not None else j.get("mem_gb", DEFAULT_MEM_GB)) <= 28
+        and float(
+            j["mem_requested_gb"]
+            if j.get("mem_requested_gb") is not None
+            else j.get("mem_gb", DEFAULT_MEM_GB)
+        )
+        <= 28
     )
 
 
@@ -870,7 +956,11 @@ def _workload(job: dict) -> str:
     """Stable key of the workload a job repeats: the label without shas / run counters, plus the submitter's
     ``workload`` (the model for verify A/B jobs). The first label token is NOT enough: every verify job is ``ab-...``,
     so one 27B A/B at 85 GB made 0.8B A/B jobs reserve 85 GB."""
-    toks = [t for t in (job.get("label") or "").split("-") if not (_SHA_TOK.match(t) or _NUM_TOK.match(t))]
+    toks = [
+        t
+        for t in (job.get("label") or "").split("-")
+        if not (_SHA_TOK.match(t) or _NUM_TOK.match(t))
+    ]
     if toks and (m := _SUFFIX_TOK.match(toks[-1])):
         toks[-1] = m[1]  # a trailing run counter (bigmoe-bisect-ds2 -> ds)
     stem = "-".join(toks)
@@ -881,7 +971,9 @@ def _workload(job: dict) -> str:
 def _learn(now: float) -> dict:
     """Largest peak and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
     jobs, cached 30 s (``_need_gb`` runs per pending job per poll)."""
-    if _LEARNED.pop("cold", False):  # a cold process (submit): reuse the daemon's recent result instead of parsing the archive
+    if _LEARNED.pop(
+        "cold", False
+    ):  # a cold process (submit): reuse the daemon's recent result instead of parsing the archive
         saved = _read(paths.root / "learned.json")
         try:
             saved_t = float(saved.get("t")) if isinstance(saved, dict) else None
@@ -897,7 +989,10 @@ def _learn(now: float) -> dict:
             # something to learn from that the file lacks: recompute
             and not any(
                 (j.get("ended") or 0) > saved_t
-                or (j.get("state") not in FINAL and (j.get("overrun_gb") or j.get("peak_gb")))
+                or (
+                    j.get("state") not in FINAL
+                    and (j.get("overrun_gb") or j.get("peak_gb"))
+                )
                 for j in _jobs()
             )
         ):
@@ -916,10 +1011,15 @@ def _learn(now: float) -> dict:
             ov = float(j.get("overrun_gb") or 0.0)
             if k and ov and t > last.get(k, (-1e18, 0.0))[0]:
                 last[k] = (t, ov)
-        floors = {k: round(v[1] * gpuq_overrun.OVERRUN_MARGIN, 1) for k, v in last.items()}
+        floors = {
+            k: round(v[1] * gpuq_overrun.OVERRUN_MARGIN, 1) for k, v in last.items()
+        }
         _LEARNED.update(t=now, peaks=peaks, floors=floors)
         try:
-            _write(paths.root / "learned.json", {"t": now, "peaks": peaks, "floors": floors})
+            _write(
+                paths.root / "learned.json",
+                {"t": now, "peaks": peaks, "floors": floors},
+            )
         except OSError:
             pass
     return _LEARNED
@@ -947,4 +1047,14 @@ def _need_gb(job: dict) -> float:
     raised = max(learned["peaks"].get(k, 0.0), learned["floors"].get(k, 0.0))
     if raised <= need:
         return need
-    return max(need, min(raised, gpuq_overrun.budget_gb(_reserve_gb())))
+    # a "peak" above the machine's physical memory is a measurement artefact, not a need (12-17: learned.json held
+    # 146.5 GB for the release ci-local and 139.6 GB for the gate's families stage on a 137 GB machine; raised to the
+    # 109 GB cap, neither could ever be admitted, and two windows held production paused for an hour each)
+    reserve = _reserve_gb()
+    budget = gpuq_overrun.budget_gb(reserve)
+    machine = (
+        budget / gpuq_overrun.ADMIT_SHARE + reserve
+    )  # the RAM the budget is derived from
+    if raised > machine:
+        return need
+    return max(need, min(raised, budget))

@@ -942,3 +942,18 @@ def test_a_requeued_verify_session_resumes_instead_of_restarting(q):
         )["cmd"].count("--skip-done")
         == 1
     )
+
+
+def test_a_learned_peak_above_physical_memory_is_ignored(q, monkeypatch):
+    """12-17: learned peaks of 146.5 / 139.6 GB on a 137 GB machine raised two release jobs to an unadmittable cap."""
+    now = 600_000.0
+    monkeypatch.setattr(q.clock, "now", lambda: now)
+    q.gpuq_policy._LEARNED.update(t=-1e18)
+    # the M5: 137 GB and a 16 GB production reserve make a 109.3 GB budget
+    monkeypatch.setattr(
+        q.gpuq_overrun, "budget_gb", lambda r: (137.4 - r) * q.gpuq_overrun.ADMIT_SHARE
+    )
+    job(q, "a", label="relx-gate-families", ended=now - 3600, peak_gb=139.6)
+    job(q, "b", label="relx-ci-local", ended=now - 3600, peak_gb=60.0)
+    assert q.gpuq_policy._need_gb(dict(label="relx-gate-families", mem_gb=90.0)) == 90.0
+    assert q.gpuq_policy._need_gb(dict(label="relx-ci-local", mem_gb=40.0)) == 60.0
