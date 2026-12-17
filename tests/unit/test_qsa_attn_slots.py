@@ -25,7 +25,10 @@ from yunshu_engine.arch.qwen4.kernels.qsa_index_capacity import SegmentedKV  # n
 Q_HEADS, KV_HEADS, D = 4, 2, 64
 TOPK, BLOCK = 32, 4  # SELECTED_LENGTH = 128
 SCALE = 0.125
-METAL = mx.metal.is_available()
+from yunshu_engine.utils.hardware import is_paravirtual_metal  # noqa: E402
+
+# the paravirtual runner caps a threadgroup at 896 threads; the slots kernel launches 1024 (0.1.9 release run)
+METAL = mx.metal.is_available() and not is_paravirtual_metal()
 
 
 def _rand(shape, seed):

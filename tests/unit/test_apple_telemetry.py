@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -90,7 +91,13 @@ def test_sampler_worker_owns_native_lifecycle_and_degrades():
         0.1, Energy, lambda: (_ for _ in ()).throw(RuntimeError("no HID")), lambda: []
     )
     host.start()
-    host._stop.wait(0.15)
+    # wait for the first failed reading instead of a fixed 0.15 s: the hosted release runner took longer (0.1.9 release)
+    deadline = time.monotonic() + 10
+    while (
+        host.snapshot().get("reason") != "fake counter failure"
+        and time.monotonic() < deadline
+    ):
+        time.sleep(0.02)
     host.close()
     assert thread_names == ["yunshu-host-telemetry"]
     assert closed == [True]

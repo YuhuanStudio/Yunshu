@@ -21,9 +21,13 @@ import pytest
 
 from yunshu_engine.arch.qwen4.kernels import qsa_fused_select as qfs
 from yunshu_engine.arch.qwen4.kernels import qsa_zen_select as qzs
+from yunshu_engine.utils.hardware import is_paravirtual_metal  # noqa: E402
 
 needs_metal = pytest.mark.skipif(
-    not mx.metal.is_available(), reason="needs a Metal GPU"
+    not mx.metal.is_available() or is_paravirtual_metal(),
+    # the hosted runner's paravirtual Metal cannot build these kernels: its SDK lacks
+    # MetalPerformancePrimitives (0.1.9 release run); the served Qwen4 path is not offered there either
+    reason="needs a physical Apple GPU",
 )
 
 TOPK, HI, DIM = 512, 4, 128
