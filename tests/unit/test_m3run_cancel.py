@@ -89,8 +89,13 @@ def test_a_signal_to_the_wrapper_kills_the_remote_run_and_the_local_pipeline(
         stderr=subprocess.STDOUT,
         text=True,
         # ci-local starts pytest as a background job of a non-interactive sh, which inherits SIGINT as ignored; the wrapper under test
-        # must see the default disposition (a user's Ctrl-C), or the SIGINT case never ends
-        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        # must see the default disposition (a user's Ctrl-C), or the SIGINT case never ends. SIGHUP too: a gpuq job's command
+        # runs with SIGHUP ignored (the job survives its terminal), so under the release ci-local job the wrapper never saw
+        # the hang-up and the [1-129] case timed out twice on 12-17 (it passes on the M3, where HUP keeps its default)
+        preexec_fn=lambda: (
+            signal.signal(signal.SIGINT, signal.SIG_DFL),
+            signal.signal(signal.SIGHUP, signal.SIG_DFL),
+        ),
     )
     wait_for(tmp / "runpid")
     run_pid = int((tmp / "runpid").read_text().split()[0])
