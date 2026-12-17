@@ -42,7 +42,10 @@ decode unchanged), so 0.1.9 keeps MLX 14dc9c673 and mlx-vlm 0.8.1 until the caus
 **Known gaps (release gate, maintainer's decision 2026-12-17):** Gemma 4 E2B decodes 3.4% below stock mlx-vlm on the
 gate's speed rows (geomean 0.966, the floor is 0.97; 0.1.8 measured 0.964). The Flash-Next row against stock mlx-vlm
 did not run: the stock reference returned empty replies and the harness recorded zeros instead of failing; Yunshu's
-own Flash-Next server matched its in-process engine (geomean 0.989). Both are fixed after this release.
+own Flash-Next server matched its in-process engine (geomean 0.989); the stock run failed because the harness's
+default port (18999) was taken by another local process. On Qwen3.8-27B with DFlash2, two of ten long-context items
+differ between speculation on and off (logprob deltas 0.064 and 0.006); the same items match 0.1.8 exactly, and since
+2026-12-05 the quality gate, not bit identity, is the release criterion. All three are fixed after this release.
 
 ### Highlights
 
