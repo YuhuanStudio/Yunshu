@@ -2076,6 +2076,20 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         count = 0
         framing_ids = getattr(self, "_message_framing_ids", None)
         in_header = False
+        # Harmony-style channel headers (the family's declared frame): the generation prompt may end inside a
+        # ``<|channel|>analysis<|message|>`` header, and each message the model writes opens with its own.
+        chan = getattr(self, "_channel_framing", None)
+        ch_state: str | None = None
+        ch_label = ""
+        tail_ids = [int(t) for t in input_ids[-16:]] if chan is not None else []
+        if chan is not None and tail_ids and tail_ids[-1] == chan[2]:
+            if chan[1] in tail_ids:
+                at = len(tail_ids) - 1 - tail_ids[::-1].index(chan[1])
+                try:
+                    label = self._tokenizer.decode(tail_ids[at + 1 : -1])
+                except Exception:
+                    label = ""
+                in_think = chan[4].get(label.strip()) == "reasoning_content"
         tool_marker = (
             self._tool_call_marker_id() if (tool_spec or tools_declared) else None
         )
@@ -2168,6 +2182,21 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 # recipient between them only mark the frame; the tool kind marker stays in the text as the call's start.
                 swallow = False
                 forced_text: str | None = None
+                if chan is not None:
+                    if token == chan[0]:
+                        ch_state, ch_label, swallow = "role", "", True
+                    elif token == chan[1]:
+                        ch_state, ch_label, swallow = "label", "", True
+                    elif token == chan[2]:
+                        if ch_state == "label" and ch_label.strip() in chan[4]:
+                            in_think = chan[4][ch_label.strip()] == "reasoning_content"
+                        ch_state, swallow = None, True
+                    elif chan[3] is not None and token == chan[3]:
+                        ch_state, swallow = None, True
+                    elif ch_state is not None:
+                        swallow = True
+                        if ch_state == "label":
+                            ch_label += self._tokenizer.decode([token])
                 if framing_ids is not None:
                     if token == framing_ids[0]:
                         in_header = swallow = True

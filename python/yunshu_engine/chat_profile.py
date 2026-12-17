@@ -44,6 +44,12 @@ class MessageFrame:
     header: str | None
     kinds: dict[str, tuple[str, ...]]
     close: str | None
+    # Harmony-style channel headers (gpt-oss, Yunmo-Next): ``<|start|>role<|channel|>LABEL<|message|>``. The kind of a message is
+    # ordinary text between two shared special tokens, so ``labels`` maps that text to a field (``reasoning_content`` /
+    # ``content``); ``channel`` and ``message`` are the tokens around the label.
+    channel: str | None = None
+    message: str | None = None
+    labels: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -349,6 +355,11 @@ def derive(tokenizer: Any, model_path: Any = None) -> ChatProfile:
         except Exception as exc:  # a rung must never take a load down
             p.misses.append(repr(exc)[:80])
             logger.debug("chat profile rung failed", exc_info=True)
+    # a family whose release ships no template declares its frame on the tokenizer (its chat encoder's install)
+    declared = getattr(tokenizer, "_yunshu_message_frame", None)
+    if p.frame is None and isinstance(declared, MessageFrame):
+        p.frame = declared
+        p.source["frame"] = "family chat encoder"
     return p
 
 

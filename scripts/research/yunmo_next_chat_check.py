@@ -27,24 +27,36 @@ PROMPTS = [
     "請用繁體中文簡單介紹一下你自己。",
     "台灣最高的山是什麼？",
 ]
-BAD = ("<|return|>", "<|end|>", "<|start|>", "\nUser:", "\nAssistant:")
+BAD = (
+    "<|return|>",
+    "<|end|>",
+    "<|start|>",
+    "<|channel|>",
+    "<|message|>",
+    "\nUser:",
+    "\nAssistant:",
+)
 
 
-def ask(port: int, text: str, temperature: float) -> str:
-    body = json.dumps(
-        {
-            "model": "m",
-            "messages": [{"role": "user", "content": text}],
-            "max_tokens": 160,
-            "temperature": temperature,
-            "seed": 1234,
-        }
-    ).encode()
+def ask(port: int, text: str, temperature: float, effort: str | None = None) -> dict:
+    payload = {
+        "model": "m",
+        "messages": [{"role": "user", "content": text}],
+        "max_tokens": 160 if effort is None else 2048,  # a reply with reasoning needs room for the answer after it
+        "temperature": temperature,
+        "seed": 1234,
+    }
+    if effort is not None:
+        payload["reasoning_effort"] = effort
+    body = json.dumps(payload).encode()
     req = urllib.request.Request(
-        f"http://127.0.0.1:{port}/v1/chat/completions", body, {"Content-Type": "application/json"}
+        f"http://127.0.0.1:{port}/v1/chat/completions",
+        body,
+        {"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=600) as r:
-        return json.loads(r.read())["choices"][0]["message"]["content"] or ""
+        choice = json.loads(r.read())["choices"][0]
+        return {**choice["message"], "finish_reason": choice.get("finish_reason")}
 
 
 def main() -> int:
@@ -82,10 +94,26 @@ def main() -> int:
             return 1
         for t in (0.0, 0.7):
             for q in PROMPTS:
-                out = ask(a.port, q, t)
-                bad = [b for b in BAD if b in out] or ([] if out.strip() else ["empty"])
-                failures += bool(bad)
-                print(f"[t={t}] {q!r} -> {out[:300]!r}" + (f"  FAIL {bad}" if bad else ""), flush=True)
+                for effort in (None, "low", "high"):
+                    msg = ask(a.port, q, t, effort)
+                    out = msg.get("content") or ""
+                    reasoning = msg.get("reasoning_content") or ""
+                    bad = [b for b in BAD if b in out or b in reasoning]
+                    if not out.strip():
+                        bad.append("empty answer")
+                    if effort is None and reasoning:
+                        bad.append("unexpected reasoning")
+                    if effort is not None and not reasoning.strip():
+                        bad.append("empty reasoning")
+                    if effort is not None and msg.get("finish_reason") == "length":
+                        # a 1B model can reason past the budget: not a protocol failure, but the answer never came
+                        bad = [b for b in bad if b != "empty answer"]
+                    failures += bool(bad)
+                    print(
+                        f"[t={t} effort={effort}] {q!r} finish={msg.get('finish_reason')} -> answer={out[:300]!r} reasoning={reasoning[:120]!r}...{reasoning[-80:]!r}"
+                        + (f"  FAIL {bad}" if bad else ""),
+                        flush=True,
+                    )
     finally:
         os.killpg(p.pid, signal.SIGKILL)
     print("RESULT", "PASS" if failures == 0 else f"FAIL ({failures})")

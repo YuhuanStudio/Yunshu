@@ -29,3 +29,37 @@ def test_effort_on_a_template_without_it_is_not_rendered():
     eng = _engine("{{ messages }}")
     kwargs = {"reasoning_effort": "medium"}
     assert eng._template_effort_extra(kwargs) is None
+
+
+def test_yunmo_next_effort_reaches_encoder():
+    from yunshu_engine.arch.yunmo_next import yunmo_next_chat
+
+    eng = _engine(yunmo_next_chat.TEMPLATE_MARKERS)
+    for effort, level in (("low", "低"), ("high", "高")):
+        kwargs = {"reasoning_effort": effort}
+        extra = eng._template_effort_extra(kwargs)
+        assert extra == {"reasoning_effort": effort}
+        prompt = yunmo_next_chat.render(
+            [{"role": "user", "content": "hi"}],
+            add_generation_prompt=True,
+            **extra,
+        )
+        assert f"推理強度：{level}" in prompt
+        assert prompt.endswith("<|start|>assistant<|channel|>analysis<|message|>")
+    assert yunmo_next_chat.render([], add_generation_prompt=True).endswith(
+        "<|start|>assistant<|channel|>final<|message|>"
+    )
+
+
+def test_yunmo_next_effort_beats_the_wrappers_default_thinking_false():
+    from yunshu_engine.arch.yunmo_next import yunmo_next_chat
+
+    msgs = [{"role": "user", "content": "hi"}]
+    low = yunmo_next_chat.render(
+        msgs, add_generation_prompt=True, enable_thinking=False, reasoning_effort="low"
+    )
+    assert "推理強度：低" in low and low.endswith("<|channel|>analysis<|message|>")
+    off = yunmo_next_chat.render(
+        msgs, add_generation_prompt=True, enable_thinking=False
+    )
+    assert "推理強度：無" in off and off.endswith("<|channel|>final<|message|>")

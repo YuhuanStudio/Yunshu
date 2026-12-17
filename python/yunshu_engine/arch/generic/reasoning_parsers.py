@@ -12,6 +12,7 @@ from yunshu_engine.reasoning_parser import (
     _THINK_CLOSE,
     _THINK_OPEN,
     GenericReasoningParser,
+    ReasoningOutput,
     ReasoningParser,
 )
 
@@ -54,13 +55,74 @@ class GLMReasoningParser(ReasoningParser):
 
 
 class HarmonyReasoningParser(ReasoningParser):
-    """Harmony/gpt_oss: [REASONING]...[/REASONING] markers."""
+    """Harmony (gpt-oss, Yunmo-Next): ``<|start|>assistant<|channel|>analysis<|message|>...<|end|>`` then the ``final`` channel.
+
+    ``analysis`` is reasoning, every other channel is the answer. A reply that starts inside the analysis channel (the
+    generation prompt opened it) carries only the closing ``<|end|>``; a stop inside a header leaves a partial header at the
+    end, which is dropped. Text without channel tokens falls back to the older ``[REASONING]...[/REASONING]`` markers."""
 
     _OPEN_RE = _REASONING_OPEN
     _CLOSE_RE = _REASONING_CLOSE
+    _HEADER = re.compile(
+        r"(?:<\|start\|>[^<]*)?<\|channel\|>([A-Za-z_]+)[^<]*?<\|message\|>"
+    )
+    _BOUNDARY = re.compile(
+        r"<\|end\|>|<\|return\|>|<\|call\|>|<\|start\|>|<\|channel\|>"
+    )
+    _DANGLING = re.compile(
+        r"(?:<\|start\|>[^<]*)?(?:<\|channel\|>[^<]*)?(?:<\|?[a-z]*)?$"
+    )
+    _FRAMED = re.compile(r"<\|(?:channel|message|start|end|return|call)\|>")
 
     def family_name(self) -> str:
         return "harmony"
+
+    _TOKENS = (
+        "<|start|>",
+        "<|channel|>",
+        "<|message|>",
+        "<|end|>",
+        "<|return|>",
+        "<|call|>",
+    )
+
+    def _drop_partial_token(self, text: str) -> str:
+        """A stream cut inside a protocol token (``<|ret``) leaves its first characters at the end."""
+        for n in range(min(len(text), 11), 1, -1):
+            tail = text[-n:]
+            if any(t.startswith(tail) and t != tail for t in self._TOKENS):
+                return text[:-n]
+        return text
+
+    def parse(self, text: str) -> ReasoningOutput:
+        text = self._drop_partial_token(text)
+        if not self._FRAMED.search(text):
+            return super().parse(text)
+        text = self._DANGLING.sub("", text) if not text.endswith("|>") else text
+        reasoning: list[str] = []
+        content: list[str] = []
+        headers = list(self._HEADER.finditer(text))
+        lead = text[: headers[0].start()] if headers else text
+        if headers and lead.strip():
+            # the prompt opened the analysis channel: its text runs to the first end token
+            cut = self._BOUNDARY.search(lead)
+            reasoning.append((lead[: cut.start()] if cut else lead).strip())
+        elif not headers:
+            cut = self._BOUNDARY.search(lead)
+            content.append(lead[: cut.start()] if cut else lead)
+        for m in headers:
+            stop = self._BOUNDARY.search(text, m.end())
+            body = text[m.end() : stop.start() if stop else len(text)]
+            (reasoning if m.group(1) == "analysis" else content).append(
+                body.strip() if m.group(1) == "analysis" else body
+            )
+        reasoning_text = "\n".join(r for r in reasoning if r)
+        answer = self._FRAMED.sub("", "".join(content)).strip()
+        return ReasoningOutput(
+            content=answer,
+            reasoning=reasoning_text or None,
+            reasoning_tokens=max(1, len(reasoning_text) // 4) if reasoning_text else 0,
+        )
 
 
 class GemmaReasoningParser(ReasoningParser):
@@ -145,7 +207,7 @@ _MODEL_FAMILY_HINTS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"deepseek", re.IGNORECASE), "deepseek"),
     (re.compile(r"glm", re.IGNORECASE), "glm"),
     (re.compile(r"gemma", re.IGNORECASE), "gemma"),
-    (re.compile(r"harmony|gpt.?oss", re.IGNORECASE), "harmony"),
+    (re.compile(r"harmony|gpt.?oss|yunmo", re.IGNORECASE), "harmony"),
     (re.compile(r"mistral|codestral|mixtral|pixtral", re.IGNORECASE), "mistral"),
     (re.compile(r"phi[-_.]?[34]", re.IGNORECASE), "phi"),
     (re.compile(r"command[-_.]?r|cohere", re.IGNORECASE), "cohere"),

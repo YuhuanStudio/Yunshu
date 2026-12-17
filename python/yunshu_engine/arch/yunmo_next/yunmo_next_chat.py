@@ -29,11 +29,26 @@ EFFORT = {
     "max": "高",
 }
 TEMPLATE_MARKERS = (
+    "{{ reasoning_effort }} "
     "<|start|>system<|channel|>analysis<|message|>推理強度：{effort}<|end|>"
 )
 CARD_TEMPLATE = TEMPLATE_MARKERS
 # <|return|> ends a final answer, <|call|> a tool call; <|end|> also closes the reasoning message, so it is not a stop
 STOP_TOKENS = ("<|return|>", "<|call|>")
+
+
+def message_frame():
+    """The output frame: Harmony-style channel headers, ``analysis`` is reasoning and ``final`` the answer (the engine resolves the tokens)."""
+    from yunshu_engine.chat_profile import MessageFrame
+
+    return MessageFrame(
+        header="<|start|>",
+        kinds={},
+        close="<|end|>",
+        channel="<|channel|>",
+        message="<|message|>",
+        labels={"analysis": "reasoning_content", "final": "content"},
+    )
 
 
 def _text(content) -> str:
@@ -72,7 +87,9 @@ def render(
     level = EFFORT.get(reasoning_effort or "")
     if level is None:
         level = "中" if enable_thinking is True else "無"
-    if enable_thinking is False:
+    # the tokenizer wrapper fills an absent enable_thinking with False for a template that has no think tag, so a False
+    # beside an explicit effort is that default: the effort decides ("none" / "minimal" arrive as enable_thinking=False alone)
+    if enable_thinking is False and reasoning_effort is None:
         level = "無"
     system_extra = [
         _text(m.get("content"))
@@ -116,5 +133,6 @@ def install(tokenizer, processor=None):
     tokenizer._chat_template = render
     tokenizer._thinking_kwarg = "enable_thinking"
     tokenizer.has_chat_template = True
+    tokenizer._yunshu_message_frame = message_frame()
     tokenizer.chat_template = TEMPLATE_MARKERS
     return True

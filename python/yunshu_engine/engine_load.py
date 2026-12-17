@@ -959,6 +959,10 @@ class LoadMixin:
         if _enc is not None:
             if _enc.install(self._tokenizer, self._processor):
                 logger.info(f"{_enc.__name__}: installed the family's chat encoder")
+                # the encoder may declare the output frame (a release with no template): read the profile again
+                self.__dict__.pop("_chat_profile_cache", None)
+                self.__dict__.pop("_reasoning_markers_cache", None)
+                self._resolve_reasoning_channel_ids()
 
         # Large VLMs (e.g. 30B-MoE) GPU-hang under sustained load unless the MLX
         # buffer pool is released between requests. Use the on-disk weight size
@@ -1091,6 +1095,10 @@ class LoadMixin:
         self._reasoning_channel_ids: tuple[int | None, int | None] = (None, None)
         self._reasoning_channel_names = ("<|channel>", "<channel|>", True)
         self._message_framing_ids: tuple[int, frozenset[int], int | None] | None = None
+        # Harmony-style channel headers: (header id, channel id, message id, end id or None, label -> field)
+        self._channel_framing: (
+            tuple[int, int, int, int | None, dict[str, str]] | None
+        ) = None
         tok = getattr(self, "_tokenizer", None)
         if tok is None:
             return
@@ -1147,6 +1155,27 @@ class LoadMixin:
                 ),
                 None,
             )
+            ch, msg = _single(frame.channel or ""), _single(frame.message or "")
+            if (
+                header is not None
+                and ch is not None
+                and msg is not None
+                and frame.labels
+            ):
+                self._channel_framing = (
+                    header,
+                    ch,
+                    msg,
+                    _single(frame.close or ""),
+                    dict(frame.labels),
+                )
+                logger.info(
+                    "Channel-framed output from the %s: %s<role>%sLABEL%s",
+                    profile.source.get("frame", "checkpoint"),
+                    frame.header,
+                    frame.channel,
+                    frame.message,
+                )
             if header is not None and kinds:
                 self._message_framing_ids = (header, kinds, tool)
                 logger.info(
