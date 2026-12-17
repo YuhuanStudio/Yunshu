@@ -39,6 +39,11 @@ SSD prefix cache and restore it faster; and Qwen4 prefill is 11-12% faster with 
 raised Qwen4 prefill KL divergence against the fp32 reference from 0.0183 to 0.0235 (top-1 agreement -0.7 points;
 decode unchanged), so 0.1.9 keeps MLX 14dc9c673 and mlx-vlm 0.8.1 until the cause is found.
 
+**Known gaps (release gate, maintainer's decision 2026-12-17):** Gemma 4 E2B decodes 3.4% below stock mlx-vlm on the
+gate's speed rows (geomean 0.966, the floor is 0.97; 0.1.8 measured 0.964). The Flash-Next row against stock mlx-vlm
+did not run: the stock reference returned empty replies and the harness recorded zeros instead of failing; Yunshu's
+own Flash-Next server matched its in-process engine (geomean 0.989). Both are fixed after this release.
+
 ### Highlights
 
 - **MiniMax H3 text-to-video with audio on `POST /v1/videos`.** The output is an MP4. On an M5 Max, a 512x288, 56-frame,
