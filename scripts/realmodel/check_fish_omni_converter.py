@@ -67,11 +67,20 @@ def main():
                 assert same, f"{proj} {label} differs from mx.quantize"
             restored = mx.dequantize(*got, group_size=64, bits=4)
             error = np.abs(np.array(restored) - expected)
-            step = np.array(got[1])
+            step = np.abs(np.array(got[1]))
+            # mx.quantize may clip the end of the range (it keeps the larger edge exact); the packed bytes above are
+            # already identical to it, so here only bound the rest: inside the representable range the error is
+            # half a step, and clipped elements are rare
+            low = np.array(got[2])
+            high = low + 15 * np.array(got[1])
+            lo, hi = np.minimum(low, high), np.maximum(low, high)
+            inside = (expected >= lo - 1e-6) & (expected <= hi + 1e-6)
             print(
-                f"{proj} max quantization error {error.max():.6f}, max step {np.abs(step).max():.6f}"
+                f"{proj} max error {error.max():.6f} max step {step.max():.6f} "
+                f"clipped {int((~inside).sum())}/{inside.size}"
             )
-            assert np.all(error <= np.abs(step) * 0.5 + 1e-6), "error above half a step"
+            assert np.all(error[inside] <= step.repeat(64, -1)[inside] * 0.5 + 1e-6)
+            assert (~inside).mean() < 0.01
         assert loaded["audio_encoder.conv2d1.weight"].shape == (2, 3, 3, 1)
         assert "mtp.layers.0.mlp.experts.0.down_proj.weight" in loaded
     print("complete")
