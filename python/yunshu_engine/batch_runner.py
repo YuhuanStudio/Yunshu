@@ -2233,6 +2233,76 @@ class BatchRunner(SliceHost):
             fallbacks.record("apc_prefetch_check_failed", repr(exc))
             return False
 
+    def _restore_wait(self, job: _Job, running: list[_Job]) -> bool:
+        """Hold ``job`` while the padded arrays of its big SSD checkpoint are built one chunk per round (``apc_restore``).
+
+        Only beside running rows: a restore on a lone request blocks nobody and runs at full speed as one block. The ticket
+        is begun once per job; ``_step_restore`` gives the oldest one a unit each slice. A ticket that ended (done, failed)
+        admits the job: done, the lookup inside ``driver.add`` takes the finished arrays over; failed, it restores or goes cold
+        on its own, exactly as without tickets. Any failure here admits."""
+        ticket = job.__dict__.get("_restore_ticket")
+        if ticket is not None:
+            return not ticket.ended
+        manager = getattr(self, "apc_manager", None)
+        driver = getattr(self, "driver", None)
+        if (
+            "_restore_tried" in job.__dict__
+            or manager is None
+            or driver is None
+            or not running
+            or POLICY.is_auxiliary(job.priority)
+            or (job.cache_plan is not None and job.cache_plan.get("writes") == [])
+            or not hasattr(manager, "restore_begin")
+        ):
+            return False
+        job.__dict__["_restore_tried"] = True
+        try:
+            extra = int(self._driver_extra_hash(job))
+            salts = [
+                driver.apc_salt(extra, d, n)
+                for n in ((False, True) if job.ngram else (False,))
+                for d in (True, False)
+            ]
+            ticket = manager.restore_begin(job.ids, salts)
+        except Exception as exc:
+            logger.warning(
+                "APC restore begin failed (%s); admitting",
+                type(exc).__name__,
+                exc_info=True,
+            )
+            fallbacks.record("apc_restore_begin_failed", repr(exc))
+            return False
+        if ticket is None:
+            return False
+        job.__dict__["_restore_ticket"] = ticket
+        tickets = self.__dict__.setdefault("_restore_tickets", [])
+        if ticket not in tickets:
+            tickets.append(ticket)
+        logger.info(
+            "APC restore ticket: %d-token checkpoint, %d row(s) running, restoring one chunk per round",
+            ticket.n,
+            len(running),
+        )
+        return True
+
+    def _restore_release(self, job: _Job) -> None:
+        ticket = job.__dict__.pop("_restore_ticket", None)
+        if ticket is not None:
+            ticket.release()
+
+    def _step_restore(self) -> None:
+        """At most one restore unit per slice, for the oldest running ticket: the share one prefill chunk of another row takes
+        in the same slice. Cancelled and finished jobs release their tickets first."""
+        tickets = self.__dict__.get("_restore_tickets")
+        if not tickets:
+            return
+        for ticket in list(tickets):
+            if ticket.ended:
+                tickets.remove(ticket)
+        for ticket in tickets:
+            ticket.step()
+            break
+
     def _prefix_wait(self, job: _Job) -> bool:
         """Wait only for existing, exact hybrid checkpoint positions.
 
@@ -2362,6 +2432,7 @@ class BatchRunner(SliceHost):
                     for j in [*active, *self._pending, *pending]
                 )
             for job in cancelled_pending:
+                self._restore_release(job)
                 engagement.count("cancel")
                 job.stats.finish_reason = (
                     "cancel"
@@ -2387,6 +2458,7 @@ class BatchRunner(SliceHost):
                 cancelled = job.cancel_event is not None and job.cancel_event.is_set()
                 if job.abandoned or cancelled:
                     # Never prefill a request nobody is waiting for.
+                    self._restore_release(job)
                     job.stats.finish_reason = "cancel" if cancelled else None
                     engagement.count("cancel")
                     self._emit(job, _DONE)
@@ -2403,17 +2475,28 @@ class BatchRunner(SliceHost):
                     pending.remove(job)
                     continue
                 try:
-                    if self._disk_prefetch_wait(job, [*active, *admitted]) or (
-                        self._prefix_wait(job)
-                    ):
+                    if (
+                        self._restore_wait(job, [*active, *admitted])
+                        if "_restore_ticket" in job.__dict__
+                        else (
+                            self._disk_prefetch_wait(job, [*active, *admitted])
+                            or self._restore_wait(job, [*active, *admitted])
+                        )
+                    ) or self._prefix_wait(job):
                         waiting.append(job)
                         pending.remove(job)
                         continue
                     admitted.append(job)
-                    self._admit(job, alone)
+                    try:
+                        self._admit(job, alone)
+                    finally:
+                        self._restore_release(
+                            job
+                        )  # the lookup in ``driver.add`` has taken the arrays over (or not)
                     self._track_prefix_producer(job)
                 except Exception as exc:
                     logger.exception("batch runner admission failed")
+                    self._restore_release(job)
                     self._emit(job, exc)
                 pending.remove(job)
             if waiting:
@@ -2428,11 +2511,13 @@ class BatchRunner(SliceHost):
                     "pressure shedding failed (%s)", type(exc).__name__, exc_info=True
                 )
                 fallbacks.record("pressure_shed_failed", repr(exc))
+            self._step_restore()
             if self._driver_jobs:
                 self._step_driver(primary)
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
             for job in [*pending, *waiting]:
+                self._restore_release(job)
                 self._emit(job, exc)
             for job in self._driver_jobs.values():
                 self._emit(job, exc)

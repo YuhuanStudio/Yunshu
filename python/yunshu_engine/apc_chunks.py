@@ -327,3 +327,28 @@ class ChunkRefs:
     def referenced(self, cid: str) -> bool:
         with self.lock:
             return self.counts.get(cid, 0) > 0
+
+    def pin(self, ids: list[str], present) -> bool:
+        """Keep ``ids`` alive for a reader that will take them over several steps (a resumable restore): every chunk is
+        checked with ``present(cid)`` and pinned in one step under the lock that ``_delete_chunks`` holds around its
+        unlink, so a chunk is either still there and pinned, or the whole pin is refused (nothing stays pinned). The pin
+        is the ``pending`` count a write in progress uses: ``_delete_chunks`` and ``_evict_chunk`` both honour it."""
+        with self.lock:
+            if not all(present(cid) for cid in ids):
+                return False
+            for cid in ids:
+                self.pending[cid] += 1
+            return True
+
+    def unpin(self, ids: list[str]) -> list[str]:
+        """Release a pin; returns the chunks nothing references any more (their checkpoint went while they were pinned):
+        the caller deletes them."""
+        orphans = []
+        with self.lock:
+            for cid in ids:
+                self.pending[cid] -= 1
+                if self.pending[cid] <= 0:
+                    del self.pending[cid]
+                    if self.counts.get(cid, 0) <= 0:
+                        orphans.append(cid)
+        return orphans

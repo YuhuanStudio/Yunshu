@@ -196,6 +196,12 @@ def _phase(name: str):
         acc[name] = acc.get(name, 0.0) + time.perf_counter() - t0
 
 
+# Bytes of finished restore tickets the running lookup is about to take over: their arrays are allocated already, so the
+# lookup's own memory admission (``_make_room(2 * restore_bytes)``, written for a restore that has allocated nothing) must
+# not count them as used.
+_PREPAID: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "yunshu_apc_prepaid", default=0
+)
 _DISK_RESTORE: contextvars.ContextVar[list | None] = contextvars.ContextVar(
     "yunshu_apc_disk_restore", default=None
 )
@@ -588,6 +594,14 @@ def _fsync_file_and_dir(path) -> None:
             os.close(fd)
 
 
+class _ChunkMissingError(Exception):
+    """A chunk file a checkpoint references is not on the disk."""
+
+    def __init__(self, cid: str) -> None:
+        super().__init__(cid)
+        self.cid = cid
+
+
 class _ChunkSpaceRefusedError(Exception):
     """A chunked write's next new file would eat into the disk reserve: the checkpoint is not saved."""
 
@@ -708,6 +722,8 @@ class SpillDiskStore(DiskBlockStore):
             return self._evict_chunk(path, refs)
         if path in self._in_flight_paths():
             return False
+        if getattr(self, "_leases", {}).get(path, 0) > 0:
+            return False  # a resumable restore is reading it (apc_restore)
         try:
             size = path.stat().st_size
         except OSError:
@@ -1192,6 +1208,117 @@ class SpillDiskStore(DiskBlockStore):
             return scope[1]
         return super()._open_shard_header(shard_path)
 
+    # ── resumable restore (apc_restore.RestoreTicket) ───────────────────────────────────────────────────────
+    def _lease(self, path) -> None:
+        """A file being read is not deleted under the reader (``TieredDiskStore`` keeps the counts)."""
+
+    def _release(self, path) -> None:
+        pass
+
+    def _staged_tickets(self) -> dict:
+        staged: dict = self.__dict__.setdefault("_staged", {})
+        return staged
+
+    def _stage(self, ticket) -> None:
+        """A finished ticket waits here for the lookup that takes its arrays over."""
+        self._staged_tickets()[ticket.path] = ticket
+
+    def _unstage(self, ticket) -> None:
+        staged = self._staged_tickets()
+        key = ticket.path
+        if staged.get(key) is ticket:
+            del staged[key]
+        live = self.__dict__.get("_live_tickets")
+        if live is not None:
+            live.discard(ticket)
+
+    def _take_staged(self, path, info, min_capacity):
+        """The finished ticket for ``path`` when it was built for exactly this checkpoint and capacity; taken out of the table
+        (a second lookup finds the RAM entry the first one stored, or restores on its own)."""
+        staged = self.__dict__.get("_staged")
+        ticket = staged.get(path) if staged else None
+        if ticket is None or not ticket.done:
+            return None
+        if (
+            ticket.info["ids"] != info["ids"]
+            or int(ticket.info["n"]) != int(info["n"])
+            or ticket.min_capacity != min_capacity
+        ):
+            return None
+        del staged[path]
+        _PREPAID.set(0)  # the arrays are in the allocator's count from here
+        return ticket
+
+    def _unpin_chunks(self, ids) -> None:
+        refs = self._chunks
+        if refs is not None and ids:
+            self._delete_chunks(refs.unpin(list(ids)))
+
+    def live_tickets(self) -> list:
+        return list(self.__dict__.get("_live_tickets", ()))
+
+    def restore_begin(self, path, tokens, extra_hash, min_capacity=None):
+        """A ticket that builds the padded arrays of the chunked checkpoint at ``path`` in steps, or None when the restore
+        is better done by the plain lookup: no chunk references, an unreadable header, a chunk already gone, or a file
+        that is not a chunked checkpoint. The ticket holds the pins and the lease from here until it ends."""
+        import mlx.core as mx
+
+        refs = self._chunks
+        if refs is None:
+            return None
+        for live in self.live_tickets():
+            if live.path == path and live.state == "running":
+                live.holders += 1
+                return live
+        parsed = self._open_shard_header(path)
+        if parsed is None:
+            return None
+        entries, metadata, _start = parsed
+        if metadata.get("layout") != "exact_cache_v1":
+            return None
+        info = apc_chunks.read_info(metadata)
+        if info is None or not info["ids"]:
+            return None
+        self._lease(path)
+        pinned = list(info["ids"])
+        if not refs.pin(
+            pinned, lambda cid: apc_chunks.chunk_path(self.dir, cid).exists()
+        ):
+            self._release(path)
+            return None
+        try:
+            arrays = cast("dict[str, Any]", mx.load(str(path), format="safetensors"))
+            steps = self._chunked_arrays_steps(
+                path, entries, arrays, info, metadata, min_capacity
+            )
+        except Exception:
+            self._unpin_chunks(pinned)
+            self._release(path)
+            logger.warning(
+                "APC restore ticket: could not open %s", path.name, exc_info=True
+            )
+            return None
+        from .apc_restore import RestoreTicket
+
+        ticket = RestoreTicket(
+            self,
+            path,
+            info,
+            steps,
+            arrays,
+            pinned,
+            tokens=tuple(map(int, tokens)),
+            extra_hash=int(extra_hash),
+            min_capacity=min_capacity,
+        )
+        self.__dict__.setdefault("_live_tickets", set()).add(ticket)
+        return ticket
+
+    def staged_headroom_adjust(self) -> int:
+        """Bytes the in-progress tickets will still allocate (not yet in the allocator's count), to keep out of the headroom
+        other requests see."""
+        return sum(t.unallocated() for t in self.__dict__.get("_live_tickets", ()))
+
     def _chunked_arrays(
         self, path, entries, arrays, info, metadata=None, min_capacity=None
     ):
@@ -1201,7 +1328,35 @@ class SpillDiskStore(DiskBlockStore):
         Each array is allocated once at its padded capacity (``min_capacity`` rounded up to the entry's step, never below the
         logical length) and evaluated first; then each chunk is read (one eval) and copied into its slice of every array (one
         eval), so a command buffer holds one chunk (far under the Metal watchdog that one 800K-token concatenate tripped,
-        SPEC-58) and the upstream capacity pad finds the capacity met and copies nothing."""
+        SPEC-58) and the upstream capacity pad finds the capacity met and copies nothing.
+
+        A restore that ran in steps beside other rows (``restore_begin``) has built these arrays already: they are taken
+        over here, the same bytes the loop below would have produced."""
+        staged = self._take_staged(path, info, min_capacity)
+        if staged is not None:
+            for name in info["axes"]:
+                arrays[name] = staged.arrays[name]
+            logical = staged.logical
+            staged.close()
+            return logical
+        steps = self._chunked_arrays_steps(
+            path, entries, arrays, info, metadata, min_capacity
+        )
+        try:
+            while True:
+                next(steps)
+        except StopIteration as stop:
+            return stop.value
+        except _ChunkMissingError as exc:
+            self.quarantine(path, f"shared chunk {exc.cid[:12]} missing")
+            return None
+
+    def _chunked_arrays_steps(
+        self, path, entries, arrays, info, metadata=None, min_capacity=None
+    ):
+        """``_chunked_arrays`` as a generator: yields ``(kind, bytes)`` after every MLX eval it makes (kind ``plan`` with the
+        padded bytes once, ``zero`` per allocated array, ``load`` and ``copy`` per chunk); its return value is the result of
+        ``_chunked_arrays``. A missing chunk raises ``_ChunkMissingError``."""
         import mlx.core as mx
 
         parts = []
@@ -1211,8 +1366,7 @@ class SpillDiskStore(DiskBlockStore):
         for cid in info["ids"]:
             cpath = apc_chunks.chunk_path(self.dir, cid)
             if not cpath.exists():
-                self.quarantine(path, f"shared chunk {cid[:12]} missing")
-                return None
+                raise _ChunkMissingError(cid)
             parts.append(mx.load(str(cpath), format="safetensors"))
             with contextlib.suppress(OSError):
                 os.utime(cpath, None)
@@ -1242,6 +1396,7 @@ class SpillDiskStore(DiskBlockStore):
             name: mx.zeros(tuple(shape), dtype=pieces[0].dtype)
             for name, _ax, _e, pieces, shape, _c in plans
         }
+        yield "plan", sum(int(f.nbytes) for f in fulls.values())
 
         # The padded arrays are evaluated (allocated and zeroed, one array per eval) BEFORE any chunk is copied in: a
         # slice-update of a still-lazy array cannot run in place, so every update copied its whole 0.8 GB array (production
@@ -1258,9 +1413,14 @@ class SpillDiskStore(DiskBlockStore):
 
         for full in fulls.values():
             timed(full)
+            yield "zero", int(full.nbytes)
         offsets = {name: 0 for name in fulls}
         for k in range(len(parts) + 1):
+            piece_bytes = sum(
+                int(pieces[k].nbytes) for _n, _a, _e, pieces, _s, _c in plans
+            )
             timed([pieces[k] for _n, _a, _e, pieces, _s, _c in plans])
+            yield "load", 0
             for name, ax, _e, pieces, shape, _c in plans:
                 piece = pieces[k]
                 width = int(piece.shape[ax])
@@ -1273,6 +1433,7 @@ class SpillDiskStore(DiskBlockStore):
             timed(list(fulls.values()))
             if k < len(parts):
                 parts[k] = {}
+            yield "copy", piece_bytes
         for name, ax, entry, _p, _s, capacity in plans:
             full = fulls[name]
             nbytes = int(full.nbytes) * n // capacity
@@ -4851,7 +5012,9 @@ class YunshuAPCManager(APCManager):
             # (exactly as long as the inline write would have) -- make-room must not count
             # those bytes as free, or the handoff would exceed the RAM bound it respects.
             room -= disk.handoff_outstanding_bytes()
-        return room
+            # a resumable restore allocates its padded arrays over many rounds: what it has still to allocate is spoken for
+            room -= disk.staged_headroom_adjust()
+        return room + _PREPAID.get()
 
     def _make_room(self, allocation_bytes: int = 0, *, retain_bytes: int = 0) -> bool:
         """Evict anchors before anything else, so they never raise the peak of a big request.
@@ -5256,6 +5419,22 @@ class YunshuAPCManager(APCManager):
         finally:
             _RESTORE_STORAGE.reset(reuse)
 
+    def _prepaid_bytes(self, token_ids, args, kwargs) -> int:
+        """Allocated bytes of a finished restore ticket that covers this prompt: the lookup is about to take them over, so its
+        memory admission must not count them against the headroom (see ``_PREPAID``)."""
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore):
+            return 0
+        staged = disk.__dict__.get("_staged")
+        if not staged:
+            return 0
+        extra = int(self._extra_of(args, kwargs))
+        return sum(
+            t.allocated
+            for t in list(staged.values())
+            if t.done and t.covers(token_ids, extra)
+        )
+
     def _lookup_exact_cache(self, token_ids, *args, **kwargs):
         refresh_retention = kwargs.pop("refresh_retention", True)
         self._expire_boundaries()
@@ -5331,10 +5510,12 @@ class YunshuAPCManager(APCManager):
         scope_token = _DISK_RESTORE.set([None])
         phases: dict = {}
         phase_token = _LOOKUP_PHASES.set(phases)
+        prepaid_token = _PREPAID.set(self._prepaid_bytes(token_ids, args, kwargs))
         t_super = time.perf_counter()
         try:
             cache, n = super().lookup_exact_cache(token_ids, *args, **kwargs)
         finally:
+            _PREPAID.reset(prepaid_token)
             _LOOKUP_PHASES.reset(phase_token)
             _DISK_RESTORE.reset(scope_token)
         if phases.get("load"):
@@ -5461,13 +5642,12 @@ class YunshuAPCManager(APCManager):
             and tuple(entry.token_ids) == tuple(map(int, token_ids))
         )
 
-    def disk_hit_files(self, token_ids, extra_hash, maximum=None) -> list:
-        """The files a lookup of ``token_ids`` would read from the SSD tier (the checkpoint file and its shared chunks),
-        read from the index and headers only; empty when RAM or the WARM tier holds an equal or longer prefix, or nothing
-        on the SSD matches. No restore, no promotion."""
+    def _disk_hit(self, token_ids, extra_hash, maximum=None):
+        """``((cache_hash, prefix_len), path)`` of the SSD checkpoint a lookup of ``token_ids`` would restore, from the index
+        and headers only; None when RAM or the WARM tier holds an equal or longer prefix or nothing on the SSD matches."""
         disk = self.disk
         if not isinstance(disk, SpillDiskStore):
-            return []
+            return None
         limit = (
             len(token_ids) - 1 if maximum is None else min(len(token_ids) - 1, maximum)
         )
@@ -5482,16 +5662,63 @@ class YunshuAPCManager(APCManager):
             block_size=self.block_size,
         )
         if found is None:
-            return []
+            return None
         path = disk._shard_path_of(found[0])
-        if path is None:
+        return None if path is None else (found, path)
+
+    def disk_hit_files(self, token_ids, extra_hash, maximum=None) -> list:
+        """The files a lookup of ``token_ids`` would read from the SSD tier (the checkpoint file and its shared chunks),
+        read from the index and headers only; empty when RAM or the WARM tier holds an equal or longer prefix, or nothing
+        on the SSD matches. No restore, no promotion."""
+        disk = self.disk
+        hit = self._disk_hit(token_ids, extra_hash, maximum)
+        if hit is None:
             return []
+        path = hit[1]
         files = [path]
         parsed = disk._open_shard_header(path)
         info = apc_chunks.read_info(parsed[1]) if parsed is not None else None
         if info is not None:
             files += [apc_chunks.chunk_path(disk.dir, cid) for cid in info["ids"]]
         return files
+
+    def restore_begin(self, token_ids, extra_hashes, min_bytes: int = 64 << 20):
+        """A ``RestoreTicket`` for the big chunked SSD checkpoint a lookup of ``token_ids`` would restore, or None (RAM hit,
+        no hit, a small or unchunked file, a lower tier, no room: the plain lookup then does what it always did, including
+        its refusals and their stats). Admission is the lookup's own (``_make_room(2 * restore_bytes)`` under the restore
+        scope, and the low-RAM check). The caller steps the ticket once per scheduler round and releases it when its job
+        ends; the lookup that follows takes the finished arrays over (``SpillDiskStore._take_staged``)."""
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore) or disk._chunks is None:
+            return None
+        hit = None
+        for extra in extra_hashes:
+            hit = self._disk_hit(token_ids, extra)
+            if hit is not None:
+                break
+        if hit is None:
+            return None
+        (cache_hash, n), path = hit
+        if getattr(disk, "_where", {}).get(cache_hash) is not None:
+            return None
+        size = int(disk.exact_cache_bytes(cache_hash))
+        if size < min_bytes:
+            return None
+        free = (
+            _upstream_apc._free_ram_bytes() if self._disk_min_free_ram_bytes else None
+        )
+        if free is not None and free < self._disk_min_free_ram_bytes:
+            return None
+        scope = _DISK_RESTORE.set([None])
+        try:
+            if not self._make_room(2 * size):
+                return None
+        finally:
+            _DISK_RESTORE.reset(scope)
+        # At the capacity the plain disk load uses (the stored rows, no padding): the validator and the cache build read the
+        # row count as the offset, and the reserve pad runs after them. A ticket padded to the prompt's capacity made Qwen4's
+        # validator drop the checkpoint (beside-decode5: "offset 194560, rows 194560, tokens 192512") and the request went cold.
+        return disk.restore_begin(path, token_ids[:n], extra)
 
     def prefetch_ready(
         self, token_ids, extra_hashes, min_bytes: int = 64 << 20
