@@ -1215,8 +1215,12 @@ class SpillDiskStore(DiskBlockStore):
             if entry is None or tail is None or any(name not in p for p in parts):
                 return None
             t0 = time.perf_counter()
-            full = mx.concatenate([p[name] for p in parts] + [tail], axis=ax)
-            mx.eval(full)
+            # On the CPU stream: a byte copy needs no GPU kernel, and one GPU command buffer that concatenates an
+            # 800K-token conversation hit the Metal watchdog when the GPU was busy (12-18 15:33 production
+            # "Caused GPU Timeout Error" in this eval; SPEC-58). Unified memory: the result serves the GPU as is.
+            with mx.stream(mx.cpu):
+                full = mx.concatenate([p[name] for p in parts] + [tail], axis=ax)
+                mx.eval(full)
             t_cat += time.perf_counter() - t0
             if int(full.shape[ax]) != info["n"]:
                 return None
