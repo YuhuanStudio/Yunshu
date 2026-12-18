@@ -12,6 +12,16 @@ from gpuq_contention import job_lock
 from gpuq_state import _read, _write, clock, paths
 
 DEFAULT_MEM_GB = 24.0
+# --serving-ok means "may run beside production": only a job that fits beside it. 12-18 22:34 an 85 GB serving-ok capture
+# started while a deploy had production unloaded; production reloaded under a 695K-token prompt, swap reached 165 GB and
+# the host was reset by the watchdog at 22:46. A bigger job runs in a lead window (production paused), never beside it.
+SERVING_OK_MAX_GB = float(os.environ.get("GPUQ_SERVING_OK_MAX_GB", DEFAULT_MEM_GB))
+
+
+def serving_ok(job: dict) -> bool:
+    """The job may bypass the production-idle gate: it asked to, and its declared memory fits beside production."""
+    need = max(float(job.get("mem_gb") or 0), float(job.get("mem_requested_gb") or 0))
+    return bool(job.get("serving_ok")) and need <= SERVING_OK_MAX_GB
 
 # Short-job lane: a job declaring --timeout <= SHORT_MIN minutes may run between the cells of a
 # long suite (see _interleave_choice). Env: GPUQ_SHORT_MIN, GPUQ_SHORT_WAIT_S, GPUQ_SHORT_SHARE.

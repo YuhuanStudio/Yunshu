@@ -28,6 +28,7 @@ from gpuq_jobs import (
     _owner,
     _patch_job,
     _run_s,
+    serving_ok,
 )
 from gpuq_serving import ServingGate, free_memory_gb, timing_job
 from gpuq_state import _dlog, _read, _write, clock, paths
@@ -95,7 +96,7 @@ def _blocker(job: dict, gate: ServingGate, free=free_memory_gb, cpu=True) -> str
     """Why a pending job may not start now: 'idle' (production busy / not idle long enough), 'mem', or None."""
     if (
         gate.enabled
-        and not job.get("serving_ok")
+        and not serving_ok(job)
         and not gate.may_start(strict=timing_job(job))
     ):
         return "idle"
@@ -935,7 +936,7 @@ def _preempt_blocker(job: dict, gate: ServingGate, cpu=True) -> str | None:
             return "mem"
     if (
         gate.enabled
-        and not job.get("serving_ok")
+        and not serving_ok(job)
         and not gate.may_start(strict=timing_job(job))
     ):
         return "idle"

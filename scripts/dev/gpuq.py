@@ -207,6 +207,11 @@ def submit(
         mem_gb = 0.0 if serving_ok else DEFAULT_MEM_GB
     if not math.isfinite(mem_gb) or mem_gb < 0:
         raise ValueError("mem_gb must be finite and nonnegative")
+    if serving_ok and mem_gb > gpuq_jobs.SERVING_OK_MAX_GB:
+        raise ValueError(
+            f"--serving-ok with --mem-gb {mem_gb:g} refused: a job beside production may declare at most "
+            f"{gpuq_jobs.SERVING_OK_MAX_GB:g} GB; a bigger one runs in a lead window without --serving-ok"
+        )
     if device != "m5" and mem_gb > 28:
         raise ValueError("M3 admission: maximum 28 GB (36 GB minus 8 GB user reserve)")
     # The laptop takes only its allowlisted checkpoints (gpuq_remote.M3_MODELS). A device=m3
@@ -569,7 +574,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     job["waiting"] = None
     _write(path, job)
     pauser = Pauser(job, path)
-    serving_ok = bool(job.get("serving_ok"))
+    serving_ok = gpuq_jobs.serving_ok(job)
     rc, why = None, None
     last_size, last_growth = -1, clock.now()
     while rc is None:
@@ -752,7 +757,7 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     gate = gate or ServingGate()
     pid = job.get("pid")
     pauser = Pauser(job, path)
-    serving_ok = bool(job.get("serving_ok"))
+    serving_ok = gpuq_jobs.serving_ok(job)
     monitor = ContentionMonitor(job, path, paths.logs, _write, _read)
     last_sample = flag_sample_time(_read(monitor.flag))
     if (
