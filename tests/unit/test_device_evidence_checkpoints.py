@@ -45,3 +45,14 @@ def test_checkpoint_dir_is_not_stamped_but_results_are(tmp_path):
     stamped = json.loads(result.read_text())
     assert stamped["execution_device"] == "m5"
     assert stamped["rows"][0]["execution_device"] == "m5"
+
+
+def test_json_file_holding_json_lines_is_stamped_not_failed(tmp_path):
+    # 12-19: a probe wrote rows to int8ab-on.json; json.loads raised "Extra data" and gpuq marked the finished job failed
+    de = _mod()
+    out = tmp_path / "rows.json"
+    out.write_text('{"type": "start"}\n{"type": "complete", "success": true}\n')
+    de.stamp_output(out, "m5")
+    rows = [json.loads(x) for x in out.read_text().splitlines()]
+    assert [r["type"] for r in rows] == ["start", "complete"]
+    assert all(r["execution_device"] == "m5" for r in rows)
