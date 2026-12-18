@@ -49,17 +49,27 @@ def main():
             ("down", down),
         ):
             prefix = f"language_model.model.layers.0.mlp.switch_mlp.{proj}_proj"
-            restored = mx.dequantize(
-                loaded[prefix + ".weight"],
-                loaded[prefix + ".scales"],
-                loaded[prefix + ".biases"],
-                group_size=64,
-                bits=4,
-            )
+            # exact check: the converter's packed weights, scales and biases equal mx.quantize on the same
+            # tensor, byte for byte (a copy forces a contiguous layout, as the converter's split slice is not)
+            want = mx.quantize(mx.array(expected), group_size=64, bits=4)
+            got = tuple(loaded[prefix + s] for s in (".weight", ".scales", ".biases"))
+            for label, w, g in zip(("weight", "scales", "biases"), want, got):
+                same = (
+                    w.dtype == g.dtype
+                    and w.shape == g.shape
+                    and bool(mx.array_equal(w, g))
+                )
+                print(
+                    f"{proj} {label}: dtype {g.dtype} shape {g.shape} identical {same}"
+                )
+                assert same, f"{proj} {label} differs from mx.quantize"
+            restored = mx.dequantize(*got, group_size=64, bits=4)
             error = np.abs(np.array(restored) - expected)
-            step = np.array(loaded[prefix + ".scales"])
-            print(f"{proj} max quantization error: {error.max():.6f}")
-            assert np.all(error <= np.abs(step) * 0.501 + 1e-6)
+            step = np.array(got[1])
+            print(
+                f"{proj} max quantization error {error.max():.6f}, max step {np.abs(step).max():.6f}"
+            )
+            assert np.all(error <= np.abs(step) * 0.5 + 1e-6), "error above half a step"
         assert loaded["audio_encoder.conv2d1.weight"].shape == (2, 3, 3, 1)
         assert "mtp.layers.0.mlp.experts.0.down_proj.weight" in loaded
     print("complete")
