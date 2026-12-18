@@ -53,7 +53,9 @@ def main():
             # tensor, byte for byte (a copy forces a contiguous layout, as the converter's split slice is not)
             want = mx.quantize(mx.array(expected), group_size=64, bits=4)
             got = tuple(loaded[prefix + s] for s in (".weight", ".scales", ".biases"))
-            for label, w, g in zip(("weight", "scales", "biases"), want, got):
+            for label, w, g in zip(
+                ("weight", "scales", "biases"), want, got, strict=True
+            ):
                 same = (
                     w.dtype == g.dtype
                     and w.shape == g.shape
