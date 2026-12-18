@@ -1,0 +1,68 @@
+"""Smoke-test Thinker tensor conversion with a synthetic checkpoint on gpuq."""
+
+import importlib.util
+import json
+import tempfile
+from pathlib import Path
+
+import mlx.core as mx
+import numpy as np
+
+
+def main():
+    path = Path(__file__).resolve().parents[1] / "convert_fish_omni.py"
+    spec = importlib.util.spec_from_file_location("fish_converter", path)
+    assert spec and spec.loader
+    converter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(converter)
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "source"
+        destination = Path(directory) / "output"
+        source.mkdir()
+        rng = np.random.default_rng(41)
+        gate_up = rng.normal(size=(2, 128, 64)).astype(np.float32)
+        down = rng.normal(size=(2, 64, 64)).astype(np.float32)
+        tensors = {
+            "model.language_model.layers.0.mlp.experts.gate_up_proj": mx.array(gate_up),
+            "model.language_model.layers.0.mlp.experts.down_proj": mx.array(down),
+            "mtp.layers.0.mlp.experts.0.down_proj.weight": mx.ones((64, 64)),
+            "audio_encoder.conv2d1.weight": mx.ones((2, 1, 3, 3)),
+        }
+        mx.save_safetensors(str(source / "model-00001.safetensors"), tensors)
+        (source / "model.safetensors.index.json").write_text(
+            json.dumps(
+                {"weight_map": dict.fromkeys(tensors, "model-00001.safetensors")}
+            )
+        )
+        (source / "config.json").write_text("{}")
+        (source / "LICENSE").write_text("synthetic fixture")
+        converter.convert(source, destination, 4)
+        index = json.loads((destination / "model.safetensors.index.json").read_text())[
+            "weight_map"
+        ]
+        loaded = {}
+        for filename in set(index.values()):
+            loaded.update(mx.load(str(destination / filename)))
+        for proj, expected in (
+            ("gate", gate_up[:, :64]),
+            ("up", gate_up[:, 64:]),
+            ("down", down),
+        ):
+            prefix = f"language_model.model.layers.0.mlp.switch_mlp.{proj}_proj"
+            restored = mx.dequantize(
+                loaded[prefix + ".weight"],
+                loaded[prefix + ".scales"],
+                loaded[prefix + ".biases"],
+                group_size=64,
+                bits=4,
+            )
+            error = np.max(np.abs(np.array(restored) - expected))
+            print(f"{proj} max quantization error: {error:.6f}")
+            assert error < 0.35
+        assert loaded["audio_encoder.conv2d1.weight"].shape == (2, 3, 3, 1)
+        assert "mtp.layers.0.mlp.experts.0.down_proj.weight" in loaded
+    print("complete")
+
+
+if __name__ == "__main__":
+    main()
