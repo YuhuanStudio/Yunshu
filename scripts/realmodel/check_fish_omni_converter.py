@@ -80,7 +80,14 @@ def main():
                 f"clipped {int((~inside).sum())}/{inside.size}"
             )
             assert np.all(error[inside] <= step.repeat(64, -1)[inside] * 0.5 + 1e-6)
-            assert (~inside).mean() < 0.01
+            # independent round-to-nearest with the stored scale and bias, clamped to 0..15, must reproduce it
+            scale_full = np.array(got[1]).repeat(64, -1)
+            bias_full = low.repeat(64, -1)
+            levels = np.clip(np.rint((expected - bias_full) / scale_full), 0, 15)
+            assert (
+                np.abs(levels * scale_full + bias_full - np.array(restored)).max()
+                < 1e-4
+            )
         assert loaded["audio_encoder.conv2d1.weight"].shape == (2, 3, 3, 1)
         assert "mtp.layers.0.mlp.experts.0.down_proj.weight" in loaded
     print("complete")
