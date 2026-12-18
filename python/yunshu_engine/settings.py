@@ -84,12 +84,21 @@ class Setting:
     applies: str = ""
     # Where the default comes from, as "<kind>: <evidence>" with kind one of
     # DEFAULT_SOURCE_KINDS ("off: unset = no limit", "card: Qwen3.5 generation_config",
-    # "measured: PERF_TREND 2026-11-02"). Empty = no source recorded yet; the unit test
-    # keeps the list of such settings from growing.
+    # "measured: PERF_TREND 2026-11-02", "ruling: lead 12-18 (rsi/READY-S51.md §8)").
+    # Empty = no source recorded yet; the unit test keeps the list of such settings
+    # from growing.
     default_source: str = ""
 
 
-DEFAULT_SOURCE_KINDS = ("off", "spec", "card", "measured", "platform", "design")
+DEFAULT_SOURCE_KINDS = (
+    "off",
+    "spec",
+    "card",
+    "measured",
+    "platform",
+    "design",
+    "ruling",
+)
 
 REGISTRY: dict[str, Setting] = {}
 
@@ -352,7 +361,8 @@ _add("YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE", "bool", False, "Let the MCP connector
 _add("YUNSHU_MCP_CONNECTOR_TIMEOUT", "float", 30.0, "Seconds an MCP connector call (initialize, tools/list, tools/call) may take, DNS included.", "server-tools", minimum=1.0)
 _add("YUNSHU_MCP_CONNECTOR_MAX_BYTES", "int", 8 * 1024 * 1024, "Largest single reply (JSON body, or one SSE event) an MCP connector server may send, after decompression.", "server-tools", minimum=1024)
 _add("YUNSHU_SERVER_TOOL_DEADLINE", "float", 300.0, "Wall-clock seconds one server-side tool call (web search / fetch, MCP connector, code execution, shell) may take in total, whatever its own timeouts do. Past it the call ends with a typed error (`unavailable`, or `execution_time_exceeded` for code tools) that the model reads, and the request carries on.", "server-tools", minimum=1.0)
-_add("YUNSHU_SERVER_TOOL_MAX_ITERATIONS", "int", 8, "Most generate, run-tool, continue rounds one request may take.", "server-tools", minimum=1)
+_add("YUNSHU_SERVER_TOOL_MAX_ITERATIONS", "int", 8, "Most generate, run-tool, continue rounds one request may take. The round that reaches it runs without the server tools, so the model answers from what it gathered.", "server-tools", minimum=1)
+_add("YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET", "int", 4, "Most web_search / web_fetch (open_page) calls one request may execute; past the budget the round runs without the web tools (the other server tools stay), so the model answers from what it gathered. 0 = no budget. The announce-retry guard does not fire once the budget is spent — a forced call could not run.", "server-tools", minimum=0, default_source="ruling: lead 12-18 (rsi/READY-S51.md §8): 8 searches ending in finish=length with 0 chars is worse for the user than no search; start at 4, the effect is measured on the 139-row labelled set (recall must not drop)")
 _add("YUNSHU_MODEL_ALIASES", "json", None, "Multi-model mode: map the model names agents ask for (claude-sonnet-4-5, opus, gpt-5) onto a served model, as a JSON object {pattern: served model id}; patterns are exact names, prefix* or * (first match wins; a real model name always wins). Single-model mode answers to every name already.", "server-tools", default_source="off: unset: single-model mode answers every name, no aliasing")
 
 # ── observability ──────────────────────────────────────────────────────
@@ -502,6 +512,7 @@ _LIVE = frozenset(
         "YUNSHU_MCP_CONNECTOR_MAX_BYTES",
         "YUNSHU_SERVER_TOOL_DEADLINE",
         "YUNSHU_SERVER_TOOL_MAX_ITERATIONS",
+        "YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET",
         "YUNSHU_MODEL_ALIASES",
         "YUNSHU_LOG_MAX_MB",
         "YUNSHU_LOG_ROTATE_HOURS",

@@ -45,11 +45,11 @@ from .runtime import (
     CODE_PY_SCHEMA,
     WEB_FETCH_DESC,
     WEB_FETCH_SCHEMA,
-    WEB_SEARCH_DESC,
     WEB_SEARCH_SCHEMA,
     ServerToolDef,
     ServerToolRuntime,
     ToolOutcome,
+    announced_search,
     decode_result,
     encode_result,
     explicit_tool_request,
@@ -59,6 +59,7 @@ from .runtime import (
     python_tool_description,
     run_all,
     safe_fname,
+    web_search_desc,
 )
 from .search import Passage, SearchResult
 
@@ -214,7 +215,7 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 ServerToolDef(
                     "web_search",
                     "web_search",
-                    WEB_SEARCH_DESC,
+                    web_search_desc("anthropic"),
                     WEB_SEARCH_SCHEMA,
                     spec=t,
                 )
@@ -978,9 +979,19 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
     rt = setup.rt
     assert rt is not None
     max_iter = int(settings.get("YUNSHU_SERVER_TOOL_MAX_ITERATIONS"))
+    # lead ruling 12-18 (§8): the per-request web-call budget; 0 = no budget
+    web_budget = int(settings.get("YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET"))
     fn_tools = [
         {"name": d.fname, "description": d.description, "input_schema": d.schema}
         for d in setup.defs
+    ]
+    # lead ruling 12-18 (§8): a spent web-call budget strips the WEB tools only (web_fetch is the
+    # open_page analogue on this surface); the other server tools stay — the budget is web-specific.
+    _WEB_KINDS = ("web_search", "web_fetch")
+    nonweb_fn_tools = [
+        {"name": d.fname, "description": d.description, "input_schema": d.schema}
+        for d in setup.defs
+        if d.kind not in _WEB_KINDS
     ]
     sources: list[SearchResult] = []
     history = normalize_history(setup.messages or req.messages, sources=sources)
@@ -1063,20 +1074,42 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     }
                 else:
                     history.append({"role": "user", "content": [tr]})
+        # SPEC-51 follow-up guard state (lead 12-18), the /v1/messages mirror of responses_loop
+        web_search_fname = next(
+            (d.fname for d in setup.defs if d.kind == "web_search"), None
+        )
+        guard_used = False
+        force_next: str | None = None
+        # lead ruling 12-18 (§8): web_search / web_fetch calls executed this request — the
+        # per-request web-call budget counts these
+        web_calls = 0
         for rnd in range(0 if paused else max_iter):
             used = int(total.d.get("output_tokens") or 0)
             if used >= req.max_tokens:
                 stop_reason = "max_tokens"
                 break
             stats["rounds"] += 1
+            # lead ruling 12-18 (§8): the round that reaches the tool-iteration cap runs with the
+            # server tools removed, so the model answers from what it gathered; a spent web-call
+            # budget strips the web tools the same way (the other server tools stay).
+            final_round = rnd == max_iter - 1
+            web_spent = web_budget > 0 and web_calls >= web_budget
+            if final_round:
+                round_tools = setup.client_tools
+            elif web_spent:
+                round_tools = setup.client_tools + nonweb_fn_tools
+            else:
+                round_tools = setup.client_tools + fn_tools
             inner_req = _inner_request(
                 req,
                 history,
-                setup.client_tools + fn_tools,
+                round_tools,
                 rnd == 0,
                 setup.defs,
                 used_output=used,
+                force=force_next,
             )
+            force_next = None
             src = await engine_round(inner_req, request)
             inner_body = src  # closed on every exit so generation stops
             resp = src.response
@@ -1285,10 +1318,38 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     calls.append(tb)
             client_calls = [tb for tb in tool_blocks.values() if not tb["server"]]
             if not calls:
+                # SPEC-51 follow-up guard (lead 12-18), the /v1/messages mirror: announce-and-stop
+                # retries that round once with the tool forced (runtime.announced_search). The
+                # forced retry only makes sense while the next round still offers the tool: a spent
+                # web budget or the iteration-cap round runs without it (lead ruling 12-18 §8).
+                round_text = "".join(
+                    b.get("text", "") for b in model_turn if b.get("type") == "text"
+                )
+                if (
+                    not guard_used
+                    and web_search_fname
+                    and announced_search(round_text)
+                    and not web_spent
+                    and rnd < max_iter - 2
+                ):
+                    guard_used = True
+                    logger.info(
+                        "announce-retry guard: forcing web_search after an announce-only reply"
+                    )
+                    history = history + [
+                        {"role": "assistant", "content": list(model_turn)}
+                    ]
+                    force_next = web_search_fname
+                    continue
                 stop_reason = turn_stop
                 break
             outcomes = await run_all(
                 rt, [(tb["def"].fname, tb["exec_args"]) for tb in calls]
+            )
+            # lead ruling 12-18 (§8): web_search / web_fetch calls count against the per-request
+            # web-call budget (web_fetch is the open_page analogue on this surface)
+            web_calls += sum(
+                1 for tb in calls if tb["def"].kind in ("web_search", "web_fetch")
             )
             assistant_blocks = [b for b in model_turn]
             result_msgs = []
@@ -1448,11 +1509,14 @@ def _inner_request(
     first: bool,
     defs=(),
     used_output: int = 0,
+    force: str | None = None,
 ):
     """A fresh request for one generation round: the running history, function-style tools.
 
     ``tool_choice`` only shapes the first round (a forced tool would otherwise loop): later rounds are
-    ``auto``, and an explicit "search the web ..." in the last user turn steers round one to the tool.
+    ``auto`` and an explicit "fetch <url>" in the last user turn steers round one to the tool. The
+    SPEC-51 search keyword steer is deleted (lead 12-18 ruling on the F verdict, rsi/READY-S51.md
+    §9): whether to search is the model's decision, guided by the sharper tool description.
     """
     from ..wire.parsers.anthropic import AnthropicMessage, AnthropicTool
 
@@ -1476,10 +1540,15 @@ def _inner_request(
         want = explicit_tool_request(_last_user_text(history), defs)
         if want:
             tc = {"type": "tool", "name": want}
+    if force is not None:
+        # the announce-retry guard (lead 12-18): this round re-runs with the tool forced
+        tc = {"type": "tool", "name": force}
+    system = req.system
     return req.model_copy(
         update={
             # the caller's cap covers the whole outward response, not each round
             "max_tokens": max(1, req.max_tokens - used_output),
+            "system": system,
             "messages": [
                 AnthropicMessage(role=m["role"], content=m["content"]) for m in history
             ],

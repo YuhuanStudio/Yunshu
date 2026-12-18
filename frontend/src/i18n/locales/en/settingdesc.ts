@@ -320,7 +320,9 @@ const settingdesc = {
   YUNSHU_MCP_CONNECTOR_MAX_BYTES:
     "Largest single reply (JSON body, or one SSE event) an MCP connector server may send, after decompression.",
   YUNSHU_SERVER_TOOL_MAX_ITERATIONS:
-    "Most generate, run-tool, continue rounds one request may take.",
+    "Most generate, run-tool, continue rounds one request may take. The round that reaches it runs without the server tools, so the model answers from what it gathered.",
+  YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET:
+    "Most web_search / web_fetch (open_page) calls one request may execute; past the budget the round runs without the web tools (the other server tools stay), so the model answers from what it gathered. 0 = no budget. The announce-retry guard does not fire once the budget is spent — a forced call could not run.",
   YUNSHU_MODEL_ALIASES:
     "Multi-model mode: map model names agents ask for (`claude-sonnet-4-5`, `opus`, `gpt-5`) onto a served model, as a JSON object of pattern to served model id; patterns are exact names, `prefix*` or `*` (first match wins; a real model name always wins). Single-model mode answers to every name already.",
   YUNSHU_LOG_LEVEL:

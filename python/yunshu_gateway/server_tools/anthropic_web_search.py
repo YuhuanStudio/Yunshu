@@ -156,14 +156,18 @@ async def maybe_handle_anthropic_web_search(req, request):
         return None
 
     from .runtime import (
-        WEB_SEARCH_DESC,
         WEB_SEARCH_SCHEMA,
         ServerToolDef,
         ServerToolRuntime,
+        web_search_desc,
     )
 
     d = ServerToolDef(
-        "web_search", "web_search", WEB_SEARCH_DESC, WEB_SEARCH_SCHEMA, spec=spec
+        "web_search",
+        "web_search",
+        web_search_desc("anthropic"),
+        WEB_SEARCH_SCHEMA,
+        spec=spec,
     )
     rt = ServerToolRuntime(
         [d], request.app.state.registry if request is not None else None

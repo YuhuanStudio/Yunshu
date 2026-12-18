@@ -44,18 +44,19 @@ from .runtime import (
     FILE_SEARCH_SCHEMA,
     IMAGE_GEN_DESC,
     IMAGE_GEN_SCHEMA,
-    RESPONSES_WEB_DESC,
     RESPONSES_WEB_SCHEMA,
     SHELL_DESC,
     SHELL_SCHEMA,
     ServerToolDef,
     ServerToolRuntime,
+    announced_search,
     format_search_text,
     mcp_tool_to_def,
     parse_tool_args,
     run_all,
     safe_fname,
     web_action,
+    web_search_desc,
 )
 from .search import SearchResult
 
@@ -578,7 +579,7 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 ServerToolDef(
                     "web_search",
                     "web_search",
-                    RESPONSES_WEB_DESC,
+                    web_search_desc("responses"),
                     RESPONSES_WEB_SCHEMA,
                     spec=spec,
                 )
@@ -943,6 +944,9 @@ class _Run:
         self.status = "completed"
         self.incomplete_reason: str | None = None
         self.total_calls = 0
+        # lead ruling 12-18 (§8): web_search / web_fetch calls executed this request — the
+        # per-request web-call budget (YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET) counts these
+        self.web_calls = 0
 
     def ev(self, _t: str, **fields) -> bytes:
         self.seq += 1
@@ -1079,6 +1083,7 @@ def _inner_request(
     first: bool,
     defs=(),
     used_output: int = 0,
+    force: str | None = None,
 ):
     from ..wire.parsers.responses import ResponseInputText, ResponseTool
 
@@ -1087,7 +1092,9 @@ def _inner_request(
         base = [ResponseInputText(type="message", role="user", content=req.input)]
     tc = req.tool_choice
     if first and tc in (None, "auto"):
-        # an explicit "search the web ..." / "fetch <url>" in the last user turn steers round one
+        # an explicit "fetch <url>" in the last user turn always steers round one; the SPEC-51
+        # search keyword steer is deleted (lead 12-18 ruling on the F verdict): whether to search
+        # is the model's decision, guided by the sharper tool description
         from .runtime import explicit_tool_request
 
         last = ""
@@ -1115,6 +1122,9 @@ def _inner_request(
         tc = {"type": "function", "name": tc["type"]}
     elif isinstance(tc, dict) and tc.get("type") == "mcp":
         tc = "auto"
+    if force is not None:
+        # the announce-retry guard (lead 12-18): this round re-runs with the tool forced
+        tc = {"type": "function", "name": force}
     upd: dict = {}
     if req.max_output_tokens is not None:
         # the caller's cap covers the whole outward response, not each round
@@ -1136,6 +1146,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
     rt = setup.rt
     assert rt is not None
     max_iter = int(settings.get("YUNSHU_SERVER_TOOL_MAX_ITERATIONS"))
+    # lead ruling 12-18 (§8): the per-request web-call budget; 0 = no budget
+    web_budget = int(settings.get("YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET"))
     cap = req.max_tool_calls
     include_sources = "web_search_call.action.sources" in (req.include or [])
     hist: list[dict] = []
@@ -1148,6 +1160,21 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
         {"name": d.fname, "description": d.description, "parameters": d.schema}
         for d in setup.defs
     ]
+    # lead ruling 12-18 (§8): a spent web-call budget strips the WEB tools only (open_page counts
+    # where it is offered — it is a web_search action here, web_fetch a def of its own); the other
+    # server tools stay, the budget is web-specific.
+    _WEB_KINDS = ("web_search", "web_fetch")
+    nonweb_fn_tools = [
+        {"name": d.fname, "description": d.description, "parameters": d.schema}
+        for d in setup.defs
+        if d.kind not in _WEB_KINDS
+    ]
+    # SPEC-51 follow-up guard state (lead 12-18): the announce-retry fires at most once per request
+    web_search_fname = next(
+        (d.fname for d in setup.defs if d.kind == "web_search"), None
+    )
+    guard_used = False
+    force_next: str | None = None
     try:
         yield run.ev(
             "response.created", response=run.envelope("in_progress", [], False)
@@ -1229,7 +1256,17 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 break
             run.stats["rounds"] += 1
             capped = cap is not None and run.total_calls >= cap
-            tools = setup.client_tools + ([] if capped else fn_tools)
+            # lead ruling 12-18 (§8): the round that reaches the tool-iteration cap runs with the
+            # server tools removed, so the model answers from what it gathered; a spent web-call
+            # budget strips the web tools the same way (the other server tools stay).
+            final_round = rnd == max_iter - 1
+            web_spent = web_budget > 0 and run.web_calls >= web_budget
+            if final_round or capped:
+                tools = setup.client_tools
+            elif web_spent:
+                tools = setup.client_tools + nonweb_fn_tools
+            else:
+                tools = setup.client_tools + fn_tools
             inner_req = _inner_request(
                 req,
                 hist,
@@ -1237,7 +1274,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 first=(rnd == 0 and not hist),
                 defs=setup.defs,
                 used_output=used,
+                force=force_next,
             )
+            force_next = None
             with contextlib.suppress(Exception):
                 request.state._forced_response_id = run.id
             src = await engine_round(inner_req, request)
@@ -1399,6 +1438,32 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             calls = [swallowed[k] for k in sorted(swallowed)]
             has_client_call = client_call
             if not calls:
+                # SPEC-51 follow-up guard (lead 12-18): with thinking off the model can announce
+                # a search and stop without calling the tool (the 12-15 failure class, reproduced
+                # in the production deploy check). Retry that round once with the tool forced —
+                # narrow announce patterns only (runtime.announced_search). The forced retry only
+                # makes sense while the next round still offers the tool: a spent web budget or the
+                # iteration-cap round runs without it (lead ruling 12-18 §8).
+                if (
+                    not guard_used
+                    and web_search_fname
+                    and announced_search(round_text)
+                    and not web_spent
+                    and rnd < max_iter - 2
+                ):
+                    guard_used = True
+                    logger.info(
+                        "announce-retry guard: forcing web_search after an announce-only reply"
+                    )
+                    hist.append(
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": round_text}],
+                        }
+                    )
+                    force_next = web_search_fname
+                    continue
                 break
 
             # ── announce, execute, finish this round's server calls ──────────────────────
@@ -1642,6 +1707,11 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 rt, [(c["def"].fname, c["args_obj"]) for c in to_run]
             )
             run.total_calls += len(to_run)
+            # lead ruling 12-18 (§8): web_search / web_fetch calls (open_page included where it is
+            # offered — a web_search action here) count against the per-request web-call budget
+            run.web_calls += sum(
+                1 for c in to_run if c["def"].kind in ("web_search", "web_fetch")
+            )
             for c, oc in zip(to_run, outcomes, strict=True):
                 d = c["def"]
                 item, idx = c["item"], c["idx"]
