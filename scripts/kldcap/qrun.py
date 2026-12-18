@@ -243,6 +243,7 @@ def main(argv=None) -> int:
     rows, _ = qplan.corpus()
     k, n = (int(x) for x in a.shard.split("/"))
     groups: list = []
+    kinds: list[str] = []
     if a.server == "ref":
         groups = qplan.shard(qplan.reference_group(tok, rows), k, n)
     else:
@@ -349,6 +350,7 @@ def main(argv=None) -> int:
         arm=a.arm,
         server=a.server,
         variants=variants,
+        kinds=kinds,
         groups=len(groups),
         load_s=round(loaded, 1),
         wall_s=round(time.perf_counter() - t0, 1),

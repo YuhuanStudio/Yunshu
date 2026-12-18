@@ -175,11 +175,28 @@ def _argv(
     return [*argv, *extra]
 
 
-def _done(out: Path, server: str, shard: str, variants: tuple) -> bool:
+def _done(
+    out: Path,
+    server: str,
+    shard: str,
+    variants: tuple,
+    kinds: tuple | None = None,
+    full: bool = True,
+) -> bool:
+    """A finished capture covers the request: its variants, and (when ``kinds`` names a subset of the server's paths) those kinds.
+    A marker without ``kinds`` (written before they were recorded) came from a full-server run: it covers a request for all of the
+    server's paths (``full``) and no subset, as before."""
     f = out / f"_done.{server}.{shard}.json"
     if not f.is_file():
         return False
-    return set(variants) <= set(json.loads(f.read_text()).get("variants", ["id"]))
+    d = json.loads(f.read_text())
+    if not set(variants) <= set(d.get("variants", ["id"])):
+        return False
+    if kinds is None:
+        return True
+    if "kinds" not in d:
+        return full
+    return set(kinds) <= set(d["kinds"])
 
 
 def queued(gq: Gpuq, label: str) -> str | None:
@@ -233,7 +250,7 @@ def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> None:
         if not kinds:
             continue
         out = base / server
-        if _done(out, server, "0of1", spec.variants) and not only:
+        if _done(out, server, "0of1", spec.variants, tuple(kinds), full=not only):
             continue
         label = f"quality-{spec.name}-{server}-{base.name[:6]}-{ctx.model.name}"[:60]
         extra = ["--paths", ",".join(kinds)]

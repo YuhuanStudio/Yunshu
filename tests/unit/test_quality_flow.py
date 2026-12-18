@@ -217,3 +217,55 @@ def test_a_candidate_pinning_another_mlx_than_its_venv_is_refused(
         mlxpin, "venv_mlx", lambda python=None: ("0.33.0.dev20261214", "9898e992")
     )
     quality.refuse_dependency_mismatch(None, cand)  # its own venv matches: accepted
+
+
+def test_done_marker_covers_only_the_kinds_it_holds(tmp_path):
+    out = tmp_path / "A"
+    out.mkdir()
+    marker = out / "_done.A.0of1.json"
+    ids = ("id",)
+    assert not quality._done(out, "A", "0of1", ids, ("plain",))
+    marker.write_text(json.dumps({"variants": ["id"], "kinds": ["plain"]}))
+    assert quality._done(out, "A", "0of1", ids, ("plain",), full=False)
+    assert not quality._done(out, "A", "0of1", ids, ("plain", "rows"))
+    marker.write_text(json.dumps({"variants": ["id"], "kinds": ["plain", "rows"]}))
+    assert quality._done(out, "A", "0of1", ids, ("plain",), full=False)
+    assert quality._done(out, "A", "0of1", ids, ("plain", "rows"))
+    assert not quality._done(out, "A", "0of1", ("id", "v2"), ("plain",))
+
+
+def test_done_marker_without_kinds_is_a_full_run(tmp_path):
+    out = tmp_path / "A"
+    out.mkdir()
+    (out / "_done.A.0of1.json").write_text(json.dumps({"variants": ["id"]}))
+    ids = ("id",)
+    assert quality._done(out, "A", "0of1", ids, ("plain", "rows"), full=True)
+    assert not quality._done(out, "A", "0of1", ids, ("plain",), full=False)
+
+
+def test_ensure_skips_a_finished_capture_that_covers_the_request(tmp_path):
+    base = tmp_path / "armdir"
+    out = base / "A"
+    out.mkdir(parents=True)
+    (out / "_done.A.0of1.json").write_text(
+        json.dumps({"variants": ["id"], "kinds": ["plain"]})
+    )
+    spec = SimpleNamespace(name="cand", variants=("id",), skip=(), dir=lambda ctx: base)
+    ctx = SimpleNamespace(jobs={}, model=Path("m"), timeout=5)
+    submitted = []
+
+    class QP:
+        GROUPS = {"A": ["plain", "rows"]}
+
+    orig = (quality.SERVERS, quality._modules, quality.submit_once, quality._argv)
+    try:
+        quality.SERVERS = ("A",)
+        quality._modules = lambda: (None, QP, None)
+        quality.submit_once = lambda *a, **k: submitted.append(a)
+        quality._argv = lambda *a, **k: []
+        quality.ensure(ctx, spec, only=("plain",))
+        assert submitted == []
+        quality.ensure(ctx, spec, only=("rows",))
+        assert len(submitted) == 1
+    finally:
+        quality.SERVERS, quality._modules, quality.submit_once, quality._argv = orig
