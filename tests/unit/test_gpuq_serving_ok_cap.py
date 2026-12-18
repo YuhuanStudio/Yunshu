@@ -30,7 +30,7 @@ def test_big_serving_ok_job_does_not(jobs):
     )
     # an overrun raise counts too
     assert not jobs.serving_ok(
-        {"serving_ok": True, "mem_gb": 10.0, "mem_requested_gb": 45.0}
+        {"serving_ok": True, "mem_gb": 10.0, "mem_requested_gb": 70.0}
     )
 
 

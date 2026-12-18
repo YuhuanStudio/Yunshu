@@ -15,7 +15,8 @@ DEFAULT_MEM_GB = 24.0
 # --serving-ok means "may run beside production": only a job that fits beside it. 12-18 22:34 an 85 GB serving-ok capture
 # started while a deploy had production unloaded; production reloaded under a 695K-token prompt, swap reached 165 GB and
 # the host was reset by the watchdog at 22:46. A bigger job runs in a lead window (production paused), never beside it.
-SERVING_OK_MAX_GB = float(os.environ.get("GPUQ_SERVING_OK_MAX_GB", DEFAULT_MEM_GB))
+# 60 GB: the quality tool's teacher-forced captures (54 GB, user 12-11: they run beside production) stay allowed.
+SERVING_OK_MAX_GB = float(os.environ.get("GPUQ_SERVING_OK_MAX_GB", 60))
 
 
 def serving_ok(job: dict) -> bool:
