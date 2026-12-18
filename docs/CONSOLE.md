@@ -280,6 +280,11 @@ Chat with the loaded model and watch the answer stream in, with the reasoning sh
 
 One page with a section for every modality the engine serves, each a full flow with a model picker (only models of that kind, an unloaded one loads when you run), the request's real options, live progress, a cancel button, a result view and a history that stays in this browser (IndexedDB; **Clear history** empties it, and the page works without storage):
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/console/en/studio-dark.webp">
+  <img src="images/console/en/studio-light.webp" alt="Studio page">
+</picture>
+
 - **Image**: text to image (with step previews while it generates), edit with up to ten reference images (drop or paste), a transparent-background option shown on a checkerboard, size, steps, seed and count; any result can become a reference or get a variation.
 - **Video**: text to video with sound on `/v1/videos`. Jobs run for minutes, so the job list is kept in the browser and checked again on reload; progress, time left, cancel and the Turbo toggle (about 8 times less computing, lower quality) are on each job. Remix is not offered: the engine answers 501.
 - **Speech**: text to speech that plays while it generates (or a whole WAV/MP3), a voice list with previews, a waveform, and voice cloning from a recording with the consent step. The engine does not design voices from a prompt.
@@ -291,6 +296,11 @@ One page with a section for every modality the engine serves, each a full flow w
 ### Agent
 
 A coding agent that works in a project folder on your Mac, against the model you are serving. Pick opencode, pi, Codex or DeepSeek Harness, pick a project, say what to do, and watch it read, edit and run commands. Before it changes a file or runs a command it shows what it will do (a diff for edits) and waits for **Allow**, **Allow edits this session** or **Deny**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/console/en/agent-dark.webp">
+  <img src="images/console/en/agent-light.webp" alt="Agent page">
+</picture>
 
 It only works inside the folders listed in Settings under `YUNSHU_AGENT_ROOTS` (default `~/Projects`). Any signed-in admin can use it from any device: open the page on another device and the running session follows live, and either device can answer an approval. The harnesses are installed by you; the page lists what it finds. Full details are in the [Agent guide](guides/EMBEDDED_AGENT.md).
 

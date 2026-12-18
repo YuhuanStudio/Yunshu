@@ -16,7 +16,7 @@ async function session(eng, opts, scheme) {
 }
 const desktop = { viewport: { width: 1440, height: 900 } };
 const phone = { ...devices["iPhone 15 Pro"], viewport: { width: 402, height: 874 } };
-const pages = process.env.PAGES ? process.env.PAGES.split(",") : ["overview", "requests", "logs", "diagnostics", "models", "downloads", "cache", "playground", "api", "keys", "settings"];
+const pages = process.env.PAGES ? process.env.PAGES.split(",") : ["overview", "requests", "logs", "diagnostics", "models", "downloads", "cache", "playground", "studio", "agent", "api", "keys", "settings"];
 for (const scheme of ["light", "dark"]) {
   const { b, pg } = await session(chromium, desktop, scheme);
   for (const name of pages) {

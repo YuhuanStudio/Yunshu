@@ -46,7 +46,7 @@ def main(base: str) -> int:
             pngs = sorted(Path(tmp).glob("*.png"))
             expected = {p.stem for p in dest.glob("*.webp")}
             actual = {p.stem for p in pngs}
-            if not expected or actual != expected:
+            if not expected or not expected <= actual:
                 raise SystemExit(
                     f"{lang}: missing/unexpected captures: {expected ^ actual}"
                 )
