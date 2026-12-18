@@ -74,9 +74,11 @@ class TestSessionConfig:
         )
         assert "turn_detection" in changed
         assert config.turn_detection["threshold"] == 0.7
-        # an unsupported type is still rejected (existing behavior preserved)
+        # semantic_vad is accepted (the ATD detector); an unknown type is still rejected
         changed2 = config.update({"turn_detection": {"type": "semantic_vad"}})
-        assert "turn_detection" not in changed2
+        assert "turn_detection" in changed2
+        changed3 = config.update({"turn_detection": {"type": "bogus_vad"}})
+        assert "turn_detection" not in changed3
 
 
 class TestConversation:

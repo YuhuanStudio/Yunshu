@@ -84,6 +84,21 @@
    "gpt-oss"
   ],
   [
+   "fish_drama3",
+   "Fish Audio",
+   "Drama-3"
+  ],
+  [
+   "fish_omni",
+   "Fish Audio",
+   "Realtime1 Mini"
+  ],
+  [
+   "fish_atd",
+   "Fish Audio",
+   "Realtime1 Mini ATD"
+  ],
+  [
    "kokoro",
    "Hexgrad",
    "Kokoro"
@@ -156,6 +171,7 @@
   "google": "Google",
   "zai-org": "Z.ai",
   "tongyi-mai": "Tongyi Lab (Alibaba)",
+  "fishaudio": "Fish Audio",
   "hexgrad": "Hexgrad",
   "hexagrad": "Hexgrad",
   "openai": "OpenAI",

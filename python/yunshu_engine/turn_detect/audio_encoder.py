@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: Apache-2.0
+# Upstream (derived): fishaudio/realtime1-mini-atd (Apache-2.0) audio_encoder_fish_atd.py @ 3fd38d6f911f669452215168e4f97811acee70f7
+# Adapted from Fish Audio Realtime1-Mini-ATD audio_encoder_fish_atd.py.
+"""Fish causal audio encoder for complete 100-frame convolution blocks.
+
+The checkpoint re-encodes each window: convolution blocks are independent, while
+attention spans all 39 resulting frames and is causal.
+"""
+
+import mlx.core as mx
+import mlx.nn as nn
+
+
+class AudioAttention(nn.Module):
+    def __init__(self, width: int, heads: int, left: int = 255):
+        super().__init__()
+        self.heads = heads
+        self.head_dim = width // heads
+        self.left = left
+        self.q_proj = nn.Linear(width, width)
+        self.k_proj = nn.Linear(width, width)
+        self.v_proj = nn.Linear(width, width)
+        self.out_proj = nn.Linear(width, width)
+
+    def __call__(self, x):
+        length = x.shape[1]
+
+        def project(layer):
+            return (
+                layer(x)
+                .reshape(1, length, self.heads, self.head_dim)
+                .transpose(0, 2, 1, 3)
+            )
+
+        q, k, v = project(self.q_proj), project(self.k_proj), project(self.v_proj)
+        # Fish caches the interleaved RoPE cos/sin in bfloat16 before applying it.
+        positions = mx.arange(length, dtype=mx.float32)
+        freq = 1.0 / (
+            10000.0
+            ** (mx.arange(0, self.head_dim, 2, dtype=mx.float32) / self.head_dim)
+        )
+        angles = positions[:, None] * freq[None, :]
+        cos = mx.cos(angles).astype(mx.bfloat16).astype(mx.float32)[None, None, :, :]
+        sin = mx.sin(angles).astype(mx.bfloat16).astype(mx.float32)[None, None, :, :]
+
+        def rotate(t):
+            dtype = t.dtype
+            pairs = t.astype(mx.float32).reshape(1, self.heads, length, -1, 2)
+            a, b = pairs[..., 0], pairs[..., 1]
+            return (
+                mx.stack((a * cos - b * sin, a * sin + b * cos), axis=-1)
+                .reshape(t.shape)
+                .astype(dtype)
+            )
+
+        q, k = rotate(q), rotate(k)
+        idx = mx.arange(length)
+        allowed = (idx[None, :] <= idx[:, None]) & (
+            idx[None, :] >= idx[:, None] - self.left
+        )
+        mask = mx.where(allowed, 0.0, -float("inf")).astype(q.dtype)
+        y = mx.fast.scaled_dot_product_attention(
+            q, k, v, scale=self.head_dim**-0.5, mask=mask
+        )
+        return self.out_proj(y.transpose(0, 2, 1, 3).reshape(1, length, -1))
+
+
+class AudioEncoderLayer(nn.Module):
+    def __init__(self, width: int, heads: int, ffn: int):
+        super().__init__()
+        self.self_attn = AudioAttention(width, heads)
+        self.self_attn_layer_norm = nn.LayerNorm(width)
+        self.fc1 = nn.Linear(width, ffn)
+        self.fc2 = nn.Linear(ffn, width)
+        self.final_layer_norm = nn.LayerNorm(width)
+
+    def __call__(self, x):
+        x = x + self.self_attn(self.self_attn_layer_norm(x))
+        return x + self.fc2(nn.gelu(self.fc1(self.final_layer_norm(x))))
+
+
+class AudioEncoder(nn.Module):
+    def __init__(
+        self, width=1280, heads=20, ffn=5120, layers=32, channels=480, output_dim=2560
+    ):
+        super().__init__()
+        self.conv2d1 = nn.Conv2d(1, channels, 3, stride=2, padding=1)
+        self.conv2d2 = nn.Conv2d(channels, channels, 3, stride=2, padding=1)
+        self.conv2d3 = nn.Conv2d(channels, channels, 3, stride=2, padding=1)
+        self.conv_out = nn.Linear(channels * 16, width, bias=False)
+        self.layers = [AudioEncoderLayer(width, heads, ffn) for _ in range(layers)]
+        self.ln_post = nn.LayerNorm(width)
+        self.proj1 = nn.Linear(width, width)
+        self.proj2 = nn.Linear(width, output_dim)
+
+    def __call__(self, mel):
+        if (
+            mel.ndim != 2
+            or mel.shape[0] != 128
+            or mel.shape[1] == 0
+            or mel.shape[1] % 100
+        ):
+            raise ValueError("expected 128 mel bins and complete 100-frame blocks")
+        blocks = mel.shape[1] // 100
+        # The reference splits the time axis into separate 100-frame CNN blocks.
+        x = (
+            mel.astype(self.conv2d1.weight.dtype)
+            .reshape(128, blocks, 100)
+            .transpose(1, 0, 2)[..., None]
+        )
+        x = nn.gelu(self.conv2d1(x))
+        x = nn.gelu(self.conv2d2(x))
+        x = nn.gelu(self.conv2d3(x))
+        # Match PyTorch's (batch, time, channel, frequency) flatten order.
+        x = x.transpose(0, 2, 3, 1).reshape(1, blocks * 13, -1)
+        x = self.conv_out(x)
+        for layer in self.layers:
+            x = layer(x)
+        return self.proj2(nn.gelu(self.proj1(self.ln_post(x))))

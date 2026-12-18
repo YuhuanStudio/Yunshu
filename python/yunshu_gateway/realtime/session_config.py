@@ -228,7 +228,7 @@ class SessionConfig:
         """The turn_detection dict with every field validated, or an error text. A field that is not
         the type the VAD does arithmetic with would raise on every later audio append."""
         td_type = value.get("type")
-        if td_type is not None and td_type != "server_vad":
+        if td_type is not None and td_type not in ("server_vad", "semantic_vad"):
             return None, f"turn_detection.type {td_type!r} is not supported"
         out = dict(value)
         idle = out.get("idle_timeout_ms")

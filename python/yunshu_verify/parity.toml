@@ -1266,3 +1266,15 @@ note = "SPEC-11: tools plus response_format on every protocol (forced choice is 
 legacy = "route_checks.video_served"
 tests = ["tests/unit/test_videos_route.py::test_create_poll_download", "tests/unit/test_videos_route.py::test_delete_cancels_a_running_job", "tests/unit/test_videos_route.py::test_bad_requests_are_400"]
 note = "the real-model check needs the 33B H3 checkpoint and a production window (python scripts/research/m3sweep_jobs.py routes --media video=<H3 dir>); the unit tests drive the real router with a fake engine over create, poll, download, delete and the 400s"
+
+[[keep]]
+legacy = "realmodel.check_fish_atd"
+reason = "Fish ATD fixture parity and timing need a future model-specific verify cell and a user-supplied checkpoint"
+
+[[keep]]
+legacy = "realmodel.check_fish_atd_encoder"
+reason = "Fish causal encoder reference comparison needs a future model-specific verify cell and GPU"
+
+[[keep]]
+legacy = "realmodel.check_fish_drama3"
+reason = "Drama-3 first-audio and real-time-factor measurement needs a future TTS verify cell and user-supplied checkpoint"

@@ -1,0 +1,252 @@
+"""semantic_vad: scripted ATD events drive speech events, barge-in and held drafts (no model, no MLX)."""
+
+from __future__ import annotations
+
+import asyncio
+import struct
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from tests.support.gateway_registry import registry
+from yunshu_engine.turn_detect.decode_chain import (
+    BG_SILENT,
+    EV_BACKCHANNEL,
+    EV_EAGER,
+    EV_RESUMED,
+    EV_TAKEN,
+    EV_TURN_END,
+)
+from yunshu_gateway.realtime import events, semantic_turn
+from yunshu_gateway.realtime import session as rt
+from yunshu_gateway.realtime.conversation import ConversationItem
+
+
+class FakeDetector:
+    def __init__(self, script):
+        self.script = list(script)
+        self.calls: list[bool] = []
+
+    def append(self, samples, playing):
+        self.calls.append(playing)
+        token = self.script.pop(0) if self.script else BG_SILENT
+        return [SimpleNamespace(decoded=token, rule=None)]
+
+
+def _pcm(ms=100):
+    n = 24 * ms
+    return struct.pack(f"<{n}h", *([1000] * n))
+
+
+@pytest.fixture(autouse=True)
+def _inline_mlx(monkeypatch):
+    async def run(fn, *args):
+        return fn(*args)
+
+    monkeypatch.setattr(semantic_turn.executor, "run_on_mlx", run)
+
+
+def _session(script):
+    ws = MagicMock()
+    ws.send_json = AsyncMock()
+    s = rt.RealtimeSession(ws, registry())
+    s.session.turn_detection = {"type": "semantic_vad"}
+    det = FakeDetector(script)
+    s._semantic = semantic_turn.SemanticTurn(s, detector_factory=lambda: det)
+    s._detector = det
+    s.wire = lambda: [c.args[0]["type"] for c in ws.send_json.call_args_list]
+    return s
+
+
+def _fake_generation(s, *, hold_open=None):
+    """Replace the ASR commit and the generation with scripted events through the real send path."""
+
+    async def commit(event, vad_trim=False):
+        audio, item_id = event.pop("_snapshot")
+        await s.send_event(
+            events._event("input_audio_buffer.committed", item_id=item_id)
+        )
+        item = ConversationItem(
+            item_id, "message", role="user", content=[{"type": "text", "text": "hi"}]
+        )
+        s.conversation.add_item(item)
+        await s.send_event(
+            events._event("conversation.item.created", item=item.to_dict())
+        )
+        return True
+
+    async def create(event):
+        await s.send_event(
+            events._event(
+                "response.created",
+                response={
+                    "id": "resp_1",
+                    "modalities": ["audio"],
+                    "status": "in_progress",
+                },
+            )
+        )
+
+        async def gen():
+            try:
+                await s.send_event(
+                    events._event(
+                        "response.audio.delta", delta="AAAA", response_id="resp_1"
+                    )
+                )
+                if hold_open is not None:
+                    await hold_open.wait()
+                await s.send_event(
+                    events._event(
+                        "response.done",
+                        response={"id": "resp_1", "status": "completed"},
+                    )
+                )
+            finally:
+                s._active_response = None
+
+        s._active_response = asyncio.create_task(gen())
+        s._active_modalities = ["audio"]
+
+    s._handle_input_audio_buffer_commit = commit
+    s._handle_response_create = create
+
+
+async def _feed(s, n=1):
+    for _ in range(n):
+        chunk = _pcm()
+        s._audio_buffer.extend(chunk)
+        assert await s._semantic.ensure()
+        await s._semantic.feed(chunk)
+
+
+async def _settle(s):
+    while s._lane_busy():
+        await asyncio.wait({s._lane})
+    await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_eager_holds_everything_until_turn_end():
+    s = _session([EV_TAKEN, EV_EAGER, EV_TURN_END])
+    _fake_generation(s)
+    await _feed(s)
+    assert s.wire() == ["input_audio_buffer.speech_started"]
+    await _feed(s)  # eager: draft built, nothing visible
+    await _settle(s)
+    assert s.wire() == ["input_audio_buffer.speech_started"]
+    assert any(
+        it.role == "user" for it in s.conversation.items
+    )  # the draft is in the conversation, unseen
+    await _feed(s)  # turn end
+    await _settle(s)
+    wire = s.wire()
+    assert wire[:4] == [
+        "input_audio_buffer.speech_started",
+        "input_audio_buffer.speech_stopped",
+        "input_audio_buffer.committed",
+        "conversation.item.created",
+    ]
+    assert (
+        wire.index("response.created")
+        < wire.index("response.audio.delta")
+        < wire.index("response.done")
+    )
+    assert len(s._audio_buffer) == 0 and s._semantic._hold is None
+
+
+@pytest.mark.asyncio
+async def test_resumed_drops_the_draft_without_a_trace():
+    gate = (
+        asyncio.Event()
+    )  # the draft's generation is still running when the user resumes
+    s = _session([EV_TAKEN, EV_EAGER, EV_RESUMED])
+    _fake_generation(s, hold_open=gate)
+    await _feed(s)
+    await _feed(s)
+    await _settle(s)
+    assert s._active_response is not None
+    buffered = len(s._audio_buffer)
+    await _feed(s)  # resumed
+    await _settle(s)
+    assert s.wire() == ["input_audio_buffer.speech_started"]
+    assert not s.conversation.items
+    assert s._active_response is None
+    assert len(s._audio_buffer) >= buffered  # the audio stays for the real turn end
+    assert s._semantic._hold is None and s._semantic.draft is None
+
+
+@pytest.mark.asyncio
+async def test_backchannel_while_playing_changes_nothing():
+    s = _session([EV_BACKCHANNEL])
+    _fake_generation(s)
+    s._semantic._play_until = 10**12  # a reply is playing
+    cancel = AsyncMock()
+    s._handle_response_cancel = cancel
+    await _feed(s)
+    assert s.wire() == []
+    cancel.assert_not_called()
+    assert s._detector.calls == [True]
+
+
+@pytest.mark.asyncio
+async def test_turn_start_interrupts_only_an_active_response():
+    s = _session([EV_TAKEN])
+    cancel = AsyncMock()
+    s._handle_response_cancel = cancel
+    await _feed(s)
+    cancel.assert_not_called()  # nothing to cancel: no response_cancel_not_active error
+    s2 = _session([EV_TAKEN])
+    s2._handle_response_cancel = cancel
+    resp = MagicMock()
+    resp.done.return_value = False
+    s2._active_response = resp
+    await _feed(s2)
+    cancel.assert_awaited_once()
+    assert s2.wire() == ["input_audio_buffer.speech_started"]
+
+
+@pytest.mark.asyncio
+async def test_turn_end_without_draft_generates_once():
+    s = _session([EV_TAKEN, EV_TURN_END])
+    seen = []
+
+    async def respond(snapshot=None, *, respond=True):
+        seen.append((len(snapshot[0]), respond))
+
+    s._auto_commit_and_respond = respond
+    await _feed(s, 2)
+    await _settle(s)
+    assert seen and seen[0][1] is True
+    assert s.wire() == [
+        "input_audio_buffer.speech_started",
+        "input_audio_buffer.speech_stopped",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_create_response_false_commits_without_generating():
+    s = _session([EV_TAKEN, EV_TURN_END])
+    s.session.turn_detection = {"type": "semantic_vad", "create_response": False}
+    seen = []
+
+    async def respond(snapshot=None, *, respond=True):
+        seen.append(respond)
+
+    s._auto_commit_and_respond = respond
+    await _feed(s, 2)
+    await _settle(s)
+    assert seen == [False]
+
+
+def test_playing_clock_follows_audio_deltas_and_cancel():
+    s = _session([])
+    sem = s._semantic
+    assert not sem.playing()
+    sem.observe(
+        {"type": "response.audio.delta", "delta": "A" * 4800}
+    )  # 3600 bytes = 75 ms at 24 kHz
+    assert sem.playing()
+    sem.observe({"type": "response.done", "response": {"status": "cancelled"}})
+    assert not sem.playing()

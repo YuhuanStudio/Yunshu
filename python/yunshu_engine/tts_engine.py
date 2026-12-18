@@ -173,6 +173,8 @@ class TTSEngine(ModalityEngine):
         if "ref_audio" not in inspect.signature(model.generate).parameters:
             return "This TTS model cannot clone voices; choose a model with ref_audio support or a built-in voice"
         config = getattr(model, "config", None)
+        if getattr(config, "model_type", None) == "fish_drama3" and not ref_text:
+            return "Drama-3 requires ref_text for each reference recording"
         if getattr(config, "model_type", None) == "qwen3_tts":
             if getattr(config, "tts_model_type", "base") != "base":
                 return "Qwen3-TTS CustomVoice/VoiceDesign ignore reference cloning; choose a Base model"
@@ -246,25 +248,38 @@ class TTSEngine(ModalityEngine):
         # Route parameters based on model's generate() signature
         gen_params = inspect.signature(model.generate).parameters
         has_instruct_param = "instruct" in gen_params
+        is_drama = (
+            getattr(getattr(model, "config", None), "model_type", None) == "fish_drama3"
+        )
 
-        if voice is not None:
+        if (
+            is_drama
+            and voice
+            and voice.lower() != "alloy"
+            and not kwargs.get("ref_audio")
+        ):
+            raise ValueError(
+                "Drama-3 has no named voice packs; provide reference audio and ref_text"
+            )
+
+        if voice is not None and not is_drama:
             if "voice" in gen_params:
                 gen_kwargs["voice"] = voice
             elif has_instruct_param:
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs:
+        elif has_instruct_param and "instruct" not in gen_kwargs and not is_drama:
             # VoiceDesign models require instruct — provide sensible default
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
-        if speed != 1.0 and "speed" in gen_params:
+        if speed != 1.0 and "speed" in gen_params and not is_drama:
             gen_kwargs["speed"] = speed
         if temperature is not None and "temperature" in gen_params:
             gen_kwargs["temperature"] = temperature
         _max_tokens = _tts_default_max_tokens(
             getattr(self, "_model_path", ""), gen_params
         )
-        if _max_tokens is not None:
+        if _max_tokens is not None and not is_drama:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
 
@@ -396,26 +411,41 @@ class TTSEngine(ModalityEngine):
 
         gen_params = inspect.signature(model.generate).parameters
         has_instruct_param = "instruct" in gen_params
+        is_drama = (
+            getattr(getattr(model, "config", None), "model_type", None) == "fish_drama3"
+        )
 
-        if voice is not None:
+        if (
+            is_drama
+            and voice
+            and voice.lower() != "alloy"
+            and not kwargs.get("ref_audio")
+        ):
+            raise ValueError(
+                "Drama-3 has no named voice packs; provide reference audio and ref_text"
+            )
+
+        if voice is not None and not is_drama:
             if "voice" in gen_params:
                 gen_kwargs["voice"] = voice
             elif has_instruct_param:
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs:
+        elif has_instruct_param and "instruct" not in gen_kwargs and not is_drama:
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
-        if speed != 1.0 and "speed" in gen_params:
+        if speed != 1.0 and "speed" in gen_params and not is_drama:
             gen_kwargs["speed"] = speed
         if temperature is not None and "temperature" in gen_params:
             gen_kwargs["temperature"] = temperature
         _max_tokens = _tts_default_max_tokens(
             getattr(self, "_model_path", ""), gen_params
         )
-        if _max_tokens is not None:
+        if _max_tokens is not None and not is_drama:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
+        if is_drama:
+            gen_kwargs["stream"] = True
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was

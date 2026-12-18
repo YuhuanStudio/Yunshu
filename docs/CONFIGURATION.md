@@ -253,6 +253,7 @@ still wins at runtime (reported as `overridden`).
 | `YUNSHU_REALTIME_BARGE_IN_MS` | int | 120 |  | live | Sustained speech needed to interrupt the model mid-reply, in ms. |
 | `YUNSHU_REALTIME_VAD_THRESHOLD` | float | 0.5 | spec: OpenAI Realtime server_vad threshold default 0.5 | live | Server VAD speech-detection threshold. |
 | `YUNSHU_REALTIME_PREFIX_PADDING_MS` | int | 300 | spec: OpenAI Realtime server_vad prefix_padding_ms default 300 | live | Server VAD: audio kept before detected speech, in ms. |
+| `YUNSHU_REALTIME_TURN_MODEL` | path | unset | off: unset = no ATD checkpoint, the energy VAD answers | live | Converted Fish ATD checkpoint (scripts/convert_fish_atd.py): turn_detection.type=semantic_vad uses it for turn start, end, backchannel and held drafts. Unset: semantic_vad runs on the energy VAD. |
 | `YUNSHU_REALTIME_VAD` | `energy` \| `silero` | energy | design: energy VAD needs no model download or dependency | live | Server VAD implementation: 'energy' or 'silero'. |
 | `YUNSHU_REALTIME_VAD_MODEL` | str | mlx-community/silero-vad | card: mlx-community silero-vad MLX conversion of Silero VAD | live | Silero VAD model id when YUNSHU_REALTIME_VAD=silero. |
 | `YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES` | int | 10485760 (10 MiB) |  | live | Realtime: largest buffered input audio, in bytes. |

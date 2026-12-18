@@ -45,6 +45,8 @@ export interface EngineModelStatus {
   keep_alive_s?: number | null;
   expires_in_s?: number | null;
   error?: string | null;
+  /** Source licence notice for a loaded Fish Audio checkpoint. */
+  fish_audio_notice?: string | null;
   /** Human identity from the engine (model_identity.py): "Gemma 4 E2B IT", "Google", "Gemma". Absent on an older engine. */
   display_name?: string;
   developer?: string | null;

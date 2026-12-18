@@ -41,6 +41,7 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/cohere_steps.py": "Cohere Transcribe 2's stepped generator: the speech-to-text modality's module for one family",
     "yunshu_engine/stt_steps.py": "the stepped speech-to-text registry: the one place that names its family modules",
     "yunshu_engine/workspace_estimates.py": "measured working sets keyed by the mlx-audio module of a modality family",
+    "yunshu_engine/turn_detect/": "Fish ATD turn detector owns its Qwen3.5 backbone and audio model implementation",
     "yunshu_engine/omni_engine.py": "Qwen3-Omni utils import: the omni speech modality engine",
     "yunshu_engine/scoring_engine.py": "xlm-roberta reranker class names: scoring is a modality, not an arch",
     "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",

@@ -120,7 +120,7 @@ and the session shape at the socket boundary. Also implemented: `?model=`, the `
 Verified with the official SDK by `scripts/dev/realtime_conformance.py` (unit test with a fake engine;
 real-model smoke in `scripts/dev/transport_smoke.py`). Known differences from api.openai.com:
 
-- `semantic_vad` is served as `server_vad` (`eagerness` is ignored).
+- `semantic_vad` uses the Fish ATD turn detector when `YUNSHU_REALTIME_TURN_MODEL` names a converted checkpoint: speech start and stop, barge-in without a debounce, backchannels while the reply plays are ignored, and an eager turn end starts a held draft reply that is released at the real turn end or dropped if the user resumes. Without the setting it is served as `server_vad`. `eagerness` is ignored.
 - `turn_detection.idle_timeout_ms`: that long after a completed response (plus the playback time of its
   audio) without user speech, the server sends `input_audio_buffer.timeout_triggered`, commits the empty
   buffer as a silent user turn and answers.
@@ -136,6 +136,10 @@ real-model smoke in `scripts/dev/transport_smoke.py`). Known differences from ap
   `item_reference`s; `[]` clears it); combine with `conversation: "none"` to keep it out of the history.
 - Spoken replies carry `output_audio` content parts with the `transcript` (`audio` in the beta dialect).
 - Pass-through of unsupported session fields is silent (no `invalid_request_error`).
+
+### Fish Audio checkpoints
+
+The experimental ATD converter requires a user-supplied Fish Audio checkpoint; Yunshu does not bundle Fish weights or select them by default. Converted checkpoints retain the source licence and Notice. Fish Audio's Hosted-Service restriction applies: running a model for your own use is distinct from making it available to other people; serving others may require a separate Fish licence. Consult the licence accompanying your checkpoint, including its permitted uses and exceptions. Do not use Fish model outputs as training or RSI data.
 
 ### WebRTC (optional)
 

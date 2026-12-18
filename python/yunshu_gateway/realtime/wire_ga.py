@@ -81,9 +81,8 @@ def _session_from_ga(s: dict) -> dict:
         td = inp["turn_detection"]
         if isinstance(td, dict):
             td = dict(td)
-            # semantic_vad has no separate implementation here: serve it as server_vad.
-            if td.get("type") == "semantic_vad":
-                td["type"] = "server_vad"
+            # semantic_vad is the Fish ATD detector; without YUNSHU_REALTIME_TURN_MODEL the session serves it
+            # with the energy VAD.
             td.pop(
                 "eagerness", None
             )  # create_response / interrupt_response are honoured by the VAD

@@ -1,3 +1,4 @@
+import { FishAudioNotice } from "./FishAudioNotice";
 import type { ReactNode } from "react";
 import { StatusIndicator } from "@yuhuanowo/yunui";
 import { isKnownCapability } from "@yuhuanowo/yunui/model";
@@ -50,6 +51,7 @@ export default function ModelCards({
               }
               onClick={() => open(model.id)}
             />
+            <FishAudioNotice model={model} />
             <div className="absolute right-3 top-3 z-10">{tools(model.id)}</div>
           </div>
         );

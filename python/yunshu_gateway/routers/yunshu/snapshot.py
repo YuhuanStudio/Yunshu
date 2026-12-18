@@ -216,6 +216,12 @@ def _models(
                 }
             )
             if e.is_loaded:
+                from yunshu_engine.fish_notice import fish_audio_notice
+
+                fish_path = getattr(e, "model_path", None)
+                rows[-1]["fish_audio_notice"] = (
+                    fish_audio_notice(fish_path) if fish_path else None
+                )
                 rows[-1]["memory"] = _model_memory(e.engine, e.estimated_bytes)
                 rows[-1]["activity"] = _activity_by_model(
                     active, rows[-1]["kind"], e.model_id
@@ -246,6 +252,10 @@ def _models(
         )
         mid = rows[-1]["id"]
         if rows[-1]["loaded"]:
+            from yunshu_engine.fish_notice import fish_audio_notice
+
+            path = getattr(engine, "_model_path", None)
+            rows[-1]["fish_audio_notice"] = fish_audio_notice(path) if path else None
             rows[-1]["memory"] = _model_memory(engine, None)
             rows[-1]["activity"] = _activity_by_model(active, rows[-1]["kind"], mid)
     return rows

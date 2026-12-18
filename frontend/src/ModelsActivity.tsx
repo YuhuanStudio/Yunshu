@@ -1,9 +1,5 @@
-import {
-  Button,
-  Card,
-  EmptyValue,
-  StatusIndicator,
-} from "@yuhuanowo/yunui";
+import { FishAudioNotice } from "./FishAudioNotice";
+import { Button, Card, EmptyValue, StatusIndicator } from "@yuhuanowo/yunui";
 import { Play, Square } from "lucide-react";
 import { ModelName } from "./ModelName";
 import { useMemo, useState } from "react";
@@ -154,6 +150,7 @@ export function ModelCard({
           />
         }
       />
+      <FishAudioNotice model={model} />
       <div>
         <div className="mt-2 flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
           <span>

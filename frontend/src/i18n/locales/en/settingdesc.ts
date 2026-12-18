@@ -270,6 +270,8 @@ const settingdesc = {
   YUNSHU_REALTIME_VAD: "Server VAD implementation: `energy` or `silero`.",
   YUNSHU_REALTIME_VAD_MODEL:
     "Silero VAD model id when `YUNSHU_REALTIME_VAD=silero`.",
+  YUNSHU_REALTIME_TURN_MODEL:
+    "Converted Fish ATD checkpoint: `semantic_vad` turn detection (turn start/end, backchannels, held drafts) uses it. Unset: `semantic_vad` runs on the energy VAD.",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime: largest buffered input audio, in bytes.",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

@@ -1,6 +1,7 @@
 import { lazyPart } from "./lazy-page";
 import { isCalm } from "./outage-view";
 import { PageHead } from "./PageHead";
+import { FishAudioNotice } from "./FishAudioNotice";
 import { ModelName } from "./ModelName";
 import { ModelModalities } from "./ModelModalities";
 import { identityOf, useModelDirectory } from "./model-directory";
@@ -291,6 +292,7 @@ export function Models({
                       </span>
                       <span>{retention(model)}</span>
                     </div>
+                    <FishAudioNotice model={model} />
                     {model.loaded && <ModelActivityCell model={model} />}
                     {model.error && (
                       <p className="mt-1 break-words text-xs text-error">
@@ -368,6 +370,7 @@ export function Models({
                             modalities
                             className="wrap-name"
                           />
+                          <FishAudioNotice model={model} />
                           {model.error && (
                             <p
                               className="mt-1 text-xs text-error [overflow-wrap:anywhere]"

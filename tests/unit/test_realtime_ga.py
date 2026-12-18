@@ -36,7 +36,7 @@ def test_session_update_from_ga():
         "input_audio_format": "g711_ulaw",
         "output_audio_format": "pcm16",
         "voice": "marin",
-        "turn_detection": {"type": "server_vad"},
+        "turn_detection": {"type": "semantic_vad"},
     }
 
 

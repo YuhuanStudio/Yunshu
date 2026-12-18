@@ -78,7 +78,7 @@ DIFFUSION_ARCH_KEYWORDS: tuple[str, ...] = ("Transformer2D", "Lance", "DepthAnyt
 
 # Exact model_types per speech modality.
 ASR_TYPES: tuple[str, ...] = ("whisper", "qwen3_asr", "parakeet", "qwen2_audio")
-TTS_TYPES: tuple[str, ...] = ("qwen3_tts", "kokoro", "chatterbox")
+TTS_TYPES: tuple[str, ...] = ("qwen3_tts", "kokoro", "chatterbox", "fish_drama3")
 
 # Substring rules on a model_type, tried in this order: first match wins.
 TYPE_KEYWORD_RULES: tuple[tuple[tuple[str, ...], str], ...] = (

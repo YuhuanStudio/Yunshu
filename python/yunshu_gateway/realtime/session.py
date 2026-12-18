@@ -29,6 +29,7 @@ from . import (
     executor,
     response_omni,
     response_text,
+    semantic_turn,
     session_config,
     vad,
     wire_ga,
@@ -53,6 +54,10 @@ class RealtimeSession:
     _AUDIO_CHUNK_BYTES = 960
     # Bytes that left the front of the input buffer so far (class default: sessions built without __init__).
     _audio_origin = 0
+
+    # semantic_vad (Fish ATD) state; sessions built without __init__ (tests) read the class defaults.
+    _semantic: semantic_turn.SemanticTurn | None = None
+    _atd_lin_state: tuple | None = None
 
     # Engine/model preloaded at connect time (lazy-load handoff).
     _initial_engine: Any = None
@@ -175,6 +180,9 @@ class RealtimeSession:
         self._g711_resample_remainder = b""
         # VAD state
         self._vad_speaking = False
+        # semantic_vad (Fish ATD): created on the first audio append of such a session.
+        self._semantic: semantic_turn.SemanticTurn | None = None
+        self._atd_lin_state: tuple | None = None
         self._vad_silence_bytes: int = (
             0  # silence window in AUDIO bytes, not wall-clock
         )
@@ -230,6 +238,11 @@ class RealtimeSession:
         return {"type": "text", "text": text}
 
     async def send_event(self, event: dict) -> None:
+        if self._semantic is not None and self._semantic.hold_event(event):
+            return  # a held semantic draft: released or dropped with its turn
+        await self._send_unheld(event)
+
+    async def _send_unheld(self, event: dict) -> None:
         await self._send_wire(event)
         await self._observe(event)
 
@@ -237,6 +250,8 @@ class RealtimeSession:
         """Session bookkeeping driven by what was just sent: rate limits, the output audio
         buffer lifecycle and the idle timeout. Never raises."""
         t = event.get("type")
+        if self._semantic is not None:
+            self._semantic.observe(event)
         try:
             if t == "response.created":
                 resp = event.get("response") or {}
@@ -373,7 +388,7 @@ class RealtimeSession:
         without user speech, the server answers by itself (OpenAI ``idle_timeout_ms``)."""
         td = self.session.turn_detection
         idle = td.get("idle_timeout_ms") if isinstance(td, dict) else None
-        if not idle or td.get("type") != "server_vad":
+        if not idle or not semantic_turn.is_vad_type(td):
             return
         self._cancel_idle_timer()
         fmt = self.session.output_audio_format
@@ -393,7 +408,7 @@ class RealtimeSession:
         ):
             return
         td = self.session.turn_detection
-        if not (isinstance(td, dict) and td.get("type") == "server_vad"):
+        if not semantic_turn.is_vad_type(td):
             return
         bytes_per_ms = 16 if "g711" in str(self.session.input_audio_format) else 48
         pos_ms = len(self._audio_buffer) // bytes_per_ms
@@ -2501,6 +2516,9 @@ class RealtimeSession:
             chunk = audio_codec.decode_g711_ulaw(chunk)
         elif fmt == "g711_alaw":
             chunk = audio_codec.decode_g711_alaw(chunk)
+        raw_chunk = (
+            chunk  # the semantic detector hears the input before noise reduction
+        )
         chunk = self._denoise(chunk)
 
         self._audio_buffer.extend(chunk)
@@ -2518,8 +2536,9 @@ class RealtimeSession:
                             "cleared. Commit more frequently"
                             + (
                                 "."
-                                if (self.session.turn_detection or {}).get("type")
-                                == "server_vad"
+                                if semantic_turn.is_vad_type(
+                                    self.session.turn_detection
+                                )
                                 else " or enable server VAD."
                             )
                         ),
@@ -2536,12 +2555,22 @@ class RealtimeSession:
             self._vad_speech_bytes = 0
             self._barge_in_fired = False
             self._reset_silero()
+            if self._semantic is not None:
+                self._semantic.reset()
             return
 
-        # Server-side VAD: energy-based detection
+        # Server-side VAD: energy-based detection, or the semantic detector (ATD) for semantic_vad
         turn_detection = self.session.turn_detection
-        if turn_detection and turn_detection.get("type") == "server_vad":
-            await self._run_vad(chunk)
+        if semantic_turn.is_vad_type(turn_detection):
+            if turn_detection.get("type") == "semantic_vad":
+                if self._semantic is None:
+                    self._semantic = semantic_turn.SemanticTurn(self)
+                if await self._semantic.ensure():
+                    await self._semantic.feed(raw_chunk)
+                else:
+                    await self._run_vad(chunk)
+            else:
+                await self._run_vad(chunk)
             # An always-open mic: while nobody is speaking, idle silence has no
             # use beyond the prefix_padding_ms pre-roll the next utterance keeps, so
             # drop the rest instead of letting it fill the cap (overflow error ~3.5 min).
@@ -2575,6 +2604,10 @@ class RealtimeSession:
         ).lower()
         _sr = 8000 if "g711" in _in_fmt else 24000
         _pad_ms = int(turn_detection.get("prefix_padding_ms", 300))
+        if turn_detection.get("type") == "semantic_vad":
+            _pad_ms = max(
+                _pad_ms, semantic_turn.LEAD_MS + 300
+            )  # the detector flags a turn chunks late
         keep = max(int(_pad_ms / 1000 * _sr) * 2, 2)
         # Trim in batches (at 2x the pre-roll) so the front delete isn't per chunk.
         if len(self._audio_buffer) > 2 * keep:
@@ -3074,6 +3107,8 @@ class RealtimeSession:
         self._vad_silence_bytes = 0
         self._pending_user_item_id = None
         self._reset_silero()
+        if self._semantic is not None:
+            self._semantic.reset()
         await self.send_event(events._event("input_audio_buffer.cleared"))
 
     async def _auto_commit_and_respond(

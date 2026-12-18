@@ -257,6 +257,8 @@ const settingdesc = {
   YUNSHU_REALTIME_VAD: "服务端 VAD 实现：`energy` 或 `silero`。",
   YUNSHU_REALTIME_VAD_MODEL:
     "`YUNSHU_REALTIME_VAD=silero` 时使用的 Silero VAD 模型 id。",
+  YUNSHU_REALTIME_TURN_MODEL:
+    "已转换的 Fish ATD 检查点：`semantic_vad` 回合检测（回合开始与结束、附和语、暂存草稿回复）使用它。未设置时 `semantic_vad` 使用能量 VAD。",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime：可缓冲的输入音频大小上限（字节）。",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
