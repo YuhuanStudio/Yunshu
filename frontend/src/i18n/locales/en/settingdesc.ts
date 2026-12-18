@@ -452,6 +452,8 @@ const settingdesc = {
     "Memory bound of one decoded video in MiB of 8-bit RGB frames; the sampled frame count is cut so the clip fits.",
   YUNSHU_MLX_MAX_OPS_PER_BUFFER:
     "Metal command-buffer op cap (4-400). Unset: the loading family's declared value, or MLX's own. Read once before the first GPU op, so it holds for the first model a process loads.",
+  YUNSHU_MLX_INT8_QMM:
+    "MLX's int8 activation path for quantized matmul on prefill. Off (default) keeps full-precision activations: bit-identical to the earlier MLX and faster on Qwen4 prefill; on is MLX's lossy int8 path; auto follows the environment, else MLX's own default. Read once before the first GPU op.",
   YUNSHU_MLX_MAX_MB_PER_BUFFER:
     "Metal command-buffer size cap in MB. MLX commits a command buffer once the inputs bound to it pass this size, so a MoE layer's stacked expert weights ended one per layer. Unset: the environment's value, else 65536 (no size commits). Read once before the first GPU op, so it holds for the first model a process loads. Scheduling only.",
   YUNSHU_ESTREAM_PRUNE_MODE:

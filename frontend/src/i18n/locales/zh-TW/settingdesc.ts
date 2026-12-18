@@ -432,6 +432,8 @@ const settingdesc = {
     "單一解碼後影片的記憶體上限（8 位元 RGB 影格，單位 MiB）；取樣影格數會被裁到剛好放得下。",
   YUNSHU_MLX_MAX_OPS_PER_BUFFER:
     "Metal 命令緩衝區的運算數上限（4-400）。未設定：採用載入模型家族宣告的值，否則用 MLX 預設。於第一個 GPU 運算前讀取一次，僅對行程載入的第一個模型有效。",
+  YUNSHU_MLX_INT8_QMM:
+    "MLX 在預填階段對量化矩陣乘法使用 int8 激活的路徑。關閉（預設）保留完整精度激活：與較早的 MLX 位元一致，且 Qwen4 預填更快；開啟為 MLX 有損的 int8 路徑；auto 採用環境變數，否則為 MLX 預設值。於第一個 GPU 運算前讀取一次。",
   YUNSHU_MLX_MAX_MB_PER_BUFFER:
     "Metal 命令緩衝區的大小上限（MB）。MLX 在綁定的輸入超過此大小時就提交命令緩衝區，MoE 每層堆疊的專家權重因此每層各結束一個緩衝區。未設定：採用環境變數的值，否則 65536（不因大小提交）。於第一個 GPU 運算前讀取一次，僅對行程載入的第一個模型有效。只影響排程。",
   YUNSHU_ESTREAM_PRUNE_MODE:

@@ -677,6 +677,7 @@ class LoadMixin:
 
         mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
         mlx_env.apply_mb_cap()
+        mlx_env.apply_int8_qmm()
         # Before the first Metal call of the load: the AGX driver reads the
         # watchdog variable when it opens the device (mlx_env.relax_gpu_watchdog).
         mlx_env.relax_gpu_watchdog()

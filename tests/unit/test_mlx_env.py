@@ -89,3 +89,23 @@ def test_mb_cap_defaults_to_the_large_value_and_the_operator_env_wins(monkeypatc
     monkeypatch.setattr(settings, "get", lambda k, *a: 200)
     assert mlx_env.apply_mb_cap() == "200"
     assert os.environ["MLX_MAX_MB_PER_BUFFER"] == "200"
+
+
+def test_int8_qmm_option(monkeypatch):
+    import os
+
+    monkeypatch.delenv("MLX_ENABLE_INT8_QMM", raising=False)
+    monkeypatch.setattr(mlx_env, "_int8_applied", [])
+    monkeypatch.setattr(settings, "get", lambda k, *a: "auto")
+    assert mlx_env.apply_int8_qmm() is None
+    monkeypatch.setenv("MLX_ENABLE_INT8_QMM", "1")
+    assert mlx_env.apply_int8_qmm() == "1"
+    monkeypatch.setattr(settings, "get", lambda k, *a: "off")
+    assert mlx_env.apply_int8_qmm() == "0"
+    assert os.environ["MLX_ENABLE_INT8_QMM"] == "0"
+    monkeypatch.setattr(settings, "get", lambda k, *a: "on")
+    assert mlx_env.apply_int8_qmm() == "0"  # the first value of the process stays
+
+
+def test_int8_qmm_default_is_off():
+    assert settings.REGISTRY["YUNSHU_MLX_INT8_QMM"].default == "off"

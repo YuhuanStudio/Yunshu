@@ -292,3 +292,7 @@ reason = "SSD-tier read-ahead off the MLX thread (lossless: file bytes are read 
 [[allow]]
 name = "YUNSHU_SHARED_PREFIX"
 reason = "experimental (SPEC-32): shared prefix K/V of restored checkpoints; judged by tests/unit/test_apc_shared_restore.py, test_qsa_shared_prefix.py, test_shared_prefix_conc.py, the concurrent-prefix cells and yunshu-verify quality; no standing cell"
+
+[[allow]]
+name = "YUNSHU_MLX_INT8_QMM"
+reason = "MLX int8 activation path for quantized matmul: judged by the MLX bisect KLD (rsi/SONNET_QUEUE row 3) and the prefill speed A/B; no verify cell sets it"

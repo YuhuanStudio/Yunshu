@@ -5552,3 +5552,24 @@ kind = "legacy-exempt"
 reason = "Fish ATD / Thinker / Drama-3 checkpoint checks run on a user-supplied converted Fish checkpoint (never bundled); each is a gpuq job of the fish-realtime line and the M3 parity test skips when the checkpoint is absent"
 owner = "line-fish-realtime"
 expires = 2027-03-31
+
+[[exclude]]
+id = "setting:YUNSHU_MLX_INT8_QMM=auto"
+kind = "unimplemented-gap"
+reason = "new 2026-12-19: judged by the MLX bisect (int8 on = prefill KLD 0.02347 vs 0.01825; off = bit-identical) and the prefill A/B (off 20-25% faster); no served verify cell sets the setting"
+owner = "lead"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_MLX_INT8_QMM=on"
+kind = "unimplemented-gap"
+reason = "new 2026-12-19: judged by the MLX bisect (int8 on = prefill KLD 0.02347 vs 0.01825; off = bit-identical) and the prefill A/B (off 20-25% faster); no served verify cell sets the setting"
+owner = "lead"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_MLX_INT8_QMM=off"
+kind = "unimplemented-gap"
+reason = "new 2026-12-19: judged by the MLX bisect (int8 on = prefill KLD 0.02347 vs 0.01825; off = bit-identical) and the prefill A/B (off 20-25% faster); no served verify cell sets the setting"
+owner = "lead"
+expires = 2027-01-31
