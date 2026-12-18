@@ -1199,9 +1199,9 @@ class SpillDiskStore(DiskBlockStore):
         entries that describe them at their logical length; None when a chunk is missing or does not match.
 
         Each array is allocated once at its padded capacity (``min_capacity`` rounded up to the entry's step, never below the
-        logical length) and every chunk and the tail are copied into their slice on the GPU stream, one ``mx.eval`` per piece:
-        a command buffer holds one chunk (far under the Metal watchdog that one 800K-token concatenate tripped, SPEC-58), the
-        copy runs at GPU speed, and the upstream capacity pad then finds the capacity met and copies nothing."""
+        logical length) and evaluated first; then each chunk is read (one eval) and copied into its slice of every array (one
+        eval), so a command buffer holds one chunk (far under the Metal watchdog that one 800K-token concatenate tripped,
+        SPEC-58) and the upstream capacity pad finds the capacity met and copies nothing."""
         import mlx.core as mx
 
         parts = []
@@ -1220,11 +1220,12 @@ class SpillDiskStore(DiskBlockStore):
                 self.budget.note_written(cpath)
         logical = dict(entries)
         virtual = max((int(e["data_offsets"][1]) for e in entries.values()), default=0)
+        n = int(info["n"])
+        plans = []
         for name, ax in info["axes"].items():
             entry, tail = entries.get(name), arrays.get(name)
             if entry is None or tail is None or any(name not in p for p in parts):
                 return None
-            n = int(info["n"])
             capacity = n
             if min_capacity is not None and int(min_capacity) > n:
                 step = int((metadata or {}).get(name.rsplit("_", 1)[0] + "_step", 256))
@@ -1236,19 +1237,44 @@ class SpillDiskStore(DiskBlockStore):
                 return None
             shape = list(pieces[0].shape)
             shape[ax] = capacity
-            full = mx.zeros(tuple(shape), dtype=pieces[0].dtype)
-            at = 0
-            for piece in pieces:
+            plans.append((name, ax, entry, pieces, shape, capacity))
+        fulls = {
+            name: mx.zeros(tuple(shape), dtype=pieces[0].dtype)
+            for name, _ax, _e, pieces, shape, _c in plans
+        }
+
+        # The padded arrays are evaluated (allocated and zeroed, one array per eval) BEFORE any chunk is copied in: a
+        # slice-update of a still-lazy array cannot run in place, so every update copied its whole 0.8 GB array (production
+        # 12-19: 7.8-12 s for 21 GB, 2.7 GB/s; the phases alone sum to 1.3 s: raw read 0.9, zero fill 0.4, load 0.6, copy 0.2).
+        # Then per chunk: one eval materialises that chunk's arrays (file read), one eval copies all of them into the padded
+        # arrays (the chunk is released afterwards, so only one is resident at a time).
+        def timed(items) -> None:
+            nonlocal t_cat, t_max
+            t0 = time.perf_counter()
+            mx.eval(items)
+            dt = time.perf_counter() - t0
+            t_cat += dt
+            t_max = max(t_max, dt)
+
+        for full in fulls.values():
+            timed(full)
+        offsets = {name: 0 for name in fulls}
+        for k in range(len(parts) + 1):
+            timed([pieces[k] for _n, _a, _e, pieces, _s, _c in plans])
+            for name, ax, _e, pieces, shape, _c in plans:
+                piece = pieces[k]
                 width = int(piece.shape[ax])
+                at = offsets[name]
                 index = [slice(None)] * len(shape)
                 index[ax] = slice(at, at + width)
-                t0 = time.perf_counter()
-                full[tuple(index)] = piece
-                mx.eval(full)
-                dt = time.perf_counter() - t0
-                t_cat += dt
-                t_max = max(t_max, dt)
-                at += width
+                fulls[name][tuple(index)] = piece
+                offsets[name] = at + width
+                pieces[k] = None
+            timed(list(fulls.values()))
+            if k < len(parts):
+                parts[k] = {}
+        for name, ax, entry, _p, _s, capacity in plans:
+            full = fulls[name]
             nbytes = int(full.nbytes) * n // capacity
             logical_shape = [int(d) for d in entry["shape"]]
             logical_shape[ax] = n
