@@ -731,3 +731,61 @@ def test_memory_blocked_head_holds_a_free_lane_briefly(q, prod, monkeypatch):
     )  # bounded: memory never freed, one small job runs
     assert big.get("mem_hold_started") is None  # and the next release holds again
     assert q._admit(jobs, g) is None
+
+
+def test_background_actors_do_not_count_as_serving(q):
+    """12-18: the RSI worker agents kept production busy all day and p<0 jobs never started. Requests from the
+    configured background actors do not hold the gate; the operator's own, unattributed rows and queued work do."""
+    fg = sys.modules["gpuq_serving"]._foreground
+    bg = frozenset({"key:rsi1", "key:rsi2"})
+    worker = {
+        "active": 2,
+        "queued": 0,
+        "items": [{"actor": "key:rsi1"}, {"actor": "key:rsi2"}],
+    }
+    assert fg(worker, bg) is False
+    assert fg(worker, frozenset()) is True  # no list configured: every request counts
+    assert (
+        fg({**worker, "items": [{"actor": "key:rsi1"}, {"actor": "owner"}]}, bg) is True
+    )
+    assert (
+        fg({**worker, "items": [{"actor": "key:rsi1"}, {}]}, bg) is True
+    )  # unattributed row fails closed
+    assert (
+        fg({**worker, "items": [{"actor": "key:rsi1"}]}, bg) is True
+    )  # fewer rows than active: fail closed
+    assert fg({**worker, "queued": 1}, bg) is True  # queued work always counts
+    assert fg({"active": 0, "queued": 0, "items": []}, bg) is False
+
+
+def test_gate_passes_background_list_only_when_configured(q):
+    seen = []
+
+    def fake(url, key, **kw):
+        seen.append(kw)
+        return False
+
+    g = sys.modules["gpuq_serving"].ServingGate(fetch=fake)
+    g.configure({"urls": ["http://x"]})
+    g.poll(now=0.0)
+    g.configure({"urls": ["http://x"], "background_actors": ["key:rsi1"]})
+    g.poll(now=1.0)
+    assert seen == [{}, {"background": frozenset({"key:rsi1"})}]
+
+
+def test_timing_jobs_keep_the_strict_clock(q):
+    """Worker-agent traffic lets ordinary jobs start but never a timing job (--quiet / '-speed')."""
+    srv = sys.modules["gpuq_serving"]
+    g = srv.ServingGate(
+        fetch=lambda url, key, **kw: (True, False)
+    )  # only background requests active
+    g.configure(
+        {"urls": ["http://x"], "background_actors": ["key:rsi"], "idle_start_s": 10}
+    )
+    g.poll(now=0.0)
+    g.poll(now=20.0)
+    assert g.may_start(now=20.0, strict=False) is True
+    assert g.may_start(now=20.0, strict=True) is False
+    assert g.is_busy(strict=True) and not g.is_busy(strict=False)
+    assert srv.timing_job({"quiet": True}) and srv.timing_job({"label": "x-speed"})
+    assert not srv.timing_job({"label": "quality-ref0"})

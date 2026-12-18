@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from gpuq_contention import job_lock
-from gpuq_serving import ServingGate
+from gpuq_serving import ServingGate, timing_job
 from gpuq_state import _read, _write, paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
@@ -160,12 +160,13 @@ class Pauser:
 
     def step(self, gate: ServingGate, serving_ok: bool, now: float) -> None:
         """Stop on production traffic; continue after the idle-resume window."""
+        strict = timing_job(self.job)
         if serving_ok or not gate.enabled:
             self.resume(now)
         elif self.paused:
-            if gate.may_resume(now):
+            if gate.may_resume(now, strict=strict):
                 self.resume(now)
-        elif gate.busy:
+        elif gate.is_busy(strict):
             self.pause(now)
         if self.paused:
             gate.acknowledge(self.stopped())

@@ -262,6 +262,11 @@ def _requests(engine_registry: EngineRegistry) -> list[dict[str, Any]]:
             row["model_alias"] = alias
         row["path"] = info.path
         row["stream"] = info.stream
+        # who sent it (``owner`` or ``key:<id>``, never the key itself): lets a background scheduler tell the
+        # operator's own requests from its worker agents' (gpuq ``background_actors``)
+        actor = (getattr(info, "scope_state", None) or {}).get("actor")
+        if actor:
+            row["actor"] = actor
         gen = info.gen
         if gen is not None:
             row["engine_request_id"] = gen.request_id

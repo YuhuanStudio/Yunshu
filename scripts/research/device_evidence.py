@@ -43,8 +43,27 @@ def require_same_device(*arms, performance=False):
     return device
 
 
+CHECKPOINT_WEIGHTS = (".safetensors", ".gguf", ".npz")
+
+
+def in_checkpoint(path) -> bool:
+    """A file inside a model checkpoint directory (one holding weight files): never evidence, never stamped.
+
+    12-18: a conversion / tiny-build job's --out is a model directory, and stamping wrote device keys into its
+    config.json, model.safetensors.index.json and tokenizer files (the 4-bit ATD then failed to load)."""
+    parent = Path(path).parent
+    try:
+        return any(c.name.endswith(CHECKPOINT_WEIGHTS) for c in parent.iterdir())
+    except OSError:
+        return False
+
+
 def _json_files(p):
-    return [c for c in p.rglob("*") if c.is_file() and c.suffix in {".json", ".jsonl"}]
+    return [
+        c
+        for c in p.rglob("*")
+        if c.is_file() and c.suffix in {".json", ".jsonl"} and not in_checkpoint(c)
+    ]
 
 
 def _sig(child):
@@ -80,7 +99,7 @@ def stamp_output(path, device, host=None, before=None):
                 continue
             stamp_output(child, device, host)
         return
-    if not p.exists() or p.suffix not in {".json", ".jsonl"}:
+    if not p.exists() or p.suffix not in {".json", ".jsonl"} or in_checkpoint(p):
         return
 
     def stamp(value):

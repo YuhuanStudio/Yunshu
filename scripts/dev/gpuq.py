@@ -112,6 +112,7 @@ from gpuq_process import (  # noqa: E402
 from gpuq_serving import (  # noqa: E402
     ServingGate,
     load_serving_config,
+    timing_job,
 )
 from gpuq_state import (  # noqa: E402
     POLL_S,
@@ -1060,9 +1061,7 @@ def _adoption_order(jobs: list[dict]) -> list[dict]:
 PAUSE_FILE = paths.root / "console-pause.json"
 
 
-def _timing_job(job: dict) -> bool:
-    """A timing measurement: --quiet, or a '-speed' label. The console must not poll one arm's engine meanwhile."""
-    return bool(job.get("quiet")) or "-speed" in (job.get("label") or "")
+_timing_job = timing_job  # one definition (gpuq_serving): timing jobs wait for a fully idle production
 
 
 def sync_console_pause(jobs: list[dict], path: Path | None = None) -> None:

@@ -17,6 +17,12 @@ from gpuq_state import _read, _write, clock, paths
 DEFAULT_RESERVE_GB = 16.0
 
 
+def timing_job(job: dict) -> bool:
+    """A timing measurement (--quiet, or a '-speed' label): it waits for production to be idle of every request,
+    worker agents' included, and the console must not poll one arm's engine meanwhile."""
+    return bool(job.get("quiet")) or "-speed" in (job.get("label") or "")
+
+
 def load_serving_config() -> dict:
     """Serving settings: $GPUQ_DIR/serving.json (re-read every loop) overridden by GPUQ_* env vars.
 
@@ -42,8 +48,32 @@ def load_serving_config() -> dict:
     return cfg
 
 
-def _fetch_busy(url: str, key: str | None, timeout: float = 2.0) -> bool:
+def _foreground(reqs: dict, background: frozenset[str]) -> bool:
+    """Active or queued work that is not only from ``background`` actors (worker agents' API keys).
+
+    Without a background list, or when a row carries no actor, every request counts (fail closed)."""
+    if int(reqs.get("queued") or 0) > 0:
+        return True
+    if not background:
+        return int(reqs.get("active") or 0) > 0
+    items = reqs.get("items")
+    if not isinstance(items, list) or len(items) < int(reqs.get("active") or 0):
+        return int(reqs.get("active") or 0) > 0
+    return any(
+        not isinstance(r, dict) or r.get("actor") not in background for r in items
+    )
+
+
+def _fetch_busy(
+    url: str,
+    key: str | None,
+    timeout: float = 2.0,
+    background: frozenset[str] = frozenset(),
+) -> bool:
     """True if the production server has active or queued requests. Reads counts only (never prompts).
+
+    ``background``: actors (``key:<id>``) whose requests do not count as serving (12-18: the RSI worker agents
+    kept production busy all day, so p<0 jobs never started; the operator's own requests still pause jobs).
 
     Connection refused = server down = nobody is being served = idle. Any other failure (timeout, 5xx, bad
     JSON) is treated as busy: an unresponsive server may well be mid-request, so fail closed."""
@@ -53,7 +83,12 @@ def _fetch_busy(url: str, key: str | None, timeout: float = 2.0) -> bool:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             reqs = json.loads(r.read()).get("requests") or {}
-        return int(reqs.get("active") or 0) > 0 or int(reqs.get("queued") or 0) > 0
+        if background:
+            busy_all = (
+                int(reqs.get("active") or 0) > 0 or int(reqs.get("queued") or 0) > 0
+            )
+            return busy_all, _foreground(reqs, background)
+        return _foreground(reqs, background)
     except urllib.error.URLError as e:
         return not isinstance(e.reason, ConnectionRefusedError)
     except ConnectionRefusedError:
@@ -70,11 +105,14 @@ class ServingGate:
         self.cpu = None
         self.fetch = fetch or _fetch_busy
         self.idle_since: float | None = None
+        # idle clock that ignores the background actors (worker agents); equals idle_since without a list
+        self.fg_idle_since: float | None = None
 
     def configure(self, cfg: dict) -> None:
         self.cfg = cfg
         if not self.enabled:
             self.idle_since = None
+            self.fg_idle_since = None
 
     @property
     def enabled(self) -> bool:
@@ -101,8 +139,16 @@ class ServingGate:
         now = clock.now() if now is None else now
         key = self.cfg.get("api_key")
         busy = False
+        bg = frozenset(self.cfg.get("background_actors") or ())
+        fg_busy = False
         for url in self.cfg.get("urls", []):
-            busy = self.fetch(url, key) or busy
+            if bg:
+                r = self.fetch(url, key, background=bg)
+                b_all, b_fg = r if isinstance(r, tuple) else (r, r)
+            else:
+                b_all = b_fg = bool(self.fetch(url, key))
+            busy = b_all or busy
+            fg_busy = b_fg or fg_busy
         for filename in self.cfg.get("activity_files", []):
             try:
                 activity = json.loads(Path(filename).read_text())
@@ -111,10 +157,17 @@ class ServingGate:
                     busy = True
             except (OSError, ValueError, KeyError, TypeError):
                 busy = True  # missing / corrupt local handshake fails closed
+            fg_busy = (
+                fg_busy or busy
+            )  # local handshakes carry no actor: they always count
         if busy:
             self.idle_since = None
         elif self.idle_since is None:
             self.idle_since = now
+        if fg_busy:
+            self.fg_idle_since = None
+        elif self.fg_idle_since is None:
+            self.fg_idle_since = now
         return busy
 
     def acknowledge(self, safe: bool) -> None:
@@ -137,20 +190,29 @@ class ServingGate:
             except (OSError, ValueError, TypeError):
                 pass
 
+    # ``strict``: count every request (timing jobs: a worker agent's decode beside a measurement corrupts it).
+    # Non-strict: requests from ``background_actors`` do not count (12-18: the RSI agents kept production busy
+    # all day and p<0 jobs never started); without that list both clocks are the same.
+    def is_busy(self, strict: bool = True) -> bool:
+        return (
+            self.enabled and (self.idle_since if strict else self.fg_idle_since) is None
+        )
+
     @property
     def busy(self) -> bool:
-        return self.enabled and self.idle_since is None
+        return self.is_busy(True)
 
-    def idle_for(self, now: float | None = None) -> float:
-        if self.idle_since is None:
+    def idle_for(self, now: float | None = None, strict: bool = True) -> float:
+        since = self.idle_since if strict else self.fg_idle_since
+        if since is None:
             return 0.0
-        return (clock.now() if now is None else now) - self.idle_since
+        return (clock.now() if now is None else now) - since
 
-    def may_start(self, now: float | None = None) -> bool:
-        return (not self.enabled) or self.idle_for(now) >= self.idle_start_s
+    def may_start(self, now: float | None = None, strict: bool = True) -> bool:
+        return (not self.enabled) or self.idle_for(now, strict) >= self.idle_start_s
 
-    def may_resume(self, now: float | None = None) -> bool:
-        return (not self.enabled) or self.idle_for(now) >= self.idle_resume_s
+    def may_resume(self, now: float | None = None, strict: bool = True) -> bool:
+        return (not self.enabled) or self.idle_for(now, strict) >= self.idle_resume_s
 
 
 def free_memory_gb() -> float | None:
