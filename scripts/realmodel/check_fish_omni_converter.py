@@ -59,10 +59,7 @@ def main():
             error = np.abs(np.array(restored) - expected)
             step = np.array(loaded[prefix + ".scales"])
             print(f"{proj} max quantization error: {error.max():.6f}")
-            # scales/biases are stored in reduced precision, so the bound is one step, not half a step;
-            # a wrong split or axis gives errors of several steps and a mean near the data scale
-            assert np.all(error <= np.abs(step) * 1.05 + 1e-6)
-            assert error.mean() < np.abs(step).mean() * 0.5
+            assert np.all(error <= np.abs(step) * 0.501 + 1e-6)
         assert loaded["audio_encoder.conv2d1.weight"].shape == (2, 3, 3, 1)
         assert "mtp.layers.0.mlp.experts.0.down_proj.weight" in loaded
     print("complete")
