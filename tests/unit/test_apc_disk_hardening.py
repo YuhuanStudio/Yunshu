@@ -362,6 +362,9 @@ def test_exact_load_refreshes_mtime_for_the_budget_lru(tmp_path):
         OSError(12, "Cannot allocate memory"),
         OSError(4, "Interrupted system call"),
         RuntimeError("[metal::malloc] Unable to allocate 4096 bytes"),
+        RuntimeError(
+            "[METAL] Command buffer execution failed: Caused GPU Timeout Error"
+        ),
     ],
 )
 def test_transient_load_errors_keep_the_file(tmp_path, monkeypatch, exc):

@@ -23,6 +23,7 @@ import json
 import os
 import struct
 import threading
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any, cast
@@ -159,6 +160,69 @@ def read_info(metadata: dict) -> dict | None:
         return info
     except (TypeError, ValueError, KeyError):
         return None
+
+
+def _span(path: Path) -> tuple[int | None, int | None, str]:
+    """(size, size its own header demands, a log line) of a safetensors file; None for what could not be read."""
+    try:
+        st = path.stat()
+    except OSError as exc:
+        return None, None, f"{path.name}: {type(exc).__name__} {exc.strerror or exc}"
+    want = None
+    try:
+        with open(path, "rb") as f:
+            (hlen,) = struct.unpack("<Q", f.read(8))
+            header = json.loads(f.read(hlen))
+        end = max(
+            (
+                int(v["data_offsets"][1])
+                for k, v in header.items()
+                if k != "__metadata__" and isinstance(v, dict)
+            ),
+            default=0,
+        )
+        want = 8 + hlen + end
+    except (OSError, struct.error, ValueError, KeyError, TypeError, IndexError):
+        pass
+    age = max(0.0, time.time() - st.st_mtime)
+    return (
+        st.st_size,
+        want,
+        f"{path.name}: size={st.st_size} header_wants={want} ino={st.st_ino} age={age:.1f}s",
+    )
+
+
+def read_failure_report(
+    directory: Path, path: Path, metadata: dict | None = None
+) -> str:
+    """Everything a failed lazy read can be attributed from: the checkpoint and each chunk file it references (existence,
+    size against its header, inode, age) and the process's open files against its limit."""
+    lines = [_span(path)[2]]
+    info = read_info(metadata) if metadata else None
+    if info is None and path.exists():
+        try:
+            with open(path, "rb") as f:
+                (hlen,) = struct.unpack("<Q", f.read(8))
+                meta = json.loads(f.read(hlen)).get("__metadata__") or {}
+            info = read_info(meta)
+        except (OSError, struct.error, ValueError):
+            info = None
+    bad = 0
+    for cid in info["ids"] if info else ():
+        size, want, line = _span(chunk_path(directory, cid))
+        if size is None or size != want:
+            bad += 1
+            lines.append("  chunk " + line)
+    if info:
+        lines.append(f"  {len(info['ids'])} chunk(s) referenced, {bad} not whole")
+    try:
+        import resource
+
+        soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+        lines.append(f"  open files {len(os.listdir('/dev/fd'))} of soft limit {soft}")
+    except (OSError, ValueError, ImportError):
+        pass
+    return "\n".join(lines)
 
 
 class ChunkLineage:

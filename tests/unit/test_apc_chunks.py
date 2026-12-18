@@ -81,7 +81,7 @@ def _same(loaded, base, n):
     assert mx.array_equal(
         kv.values[..., :n, :], mx.array(v[:, :, :n]).astype(mx.bfloat16)
     )
-    assert mx.array_equal(ac.cache[0], mx.array(idx[:, :n]).astype(mx.int32))
+    assert mx.array_equal(ac.cache[0][:, :n], mx.array(idx[:, :n]).astype(mx.int32))
 
 
 def test_a_chunked_checkpoint_restores_bit_for_bit(tmp_path):
@@ -91,6 +91,22 @@ def test_a_chunked_checkpoint_restores_bit_for_bit(tmp_path):
     got_tokens, extra, cache = store.load_exact_cache(key, prefix_len=len(tokens))
     assert got_tokens == tokens and extra == 0
     _same(cache, base, 300)
+
+
+def test_a_chunked_restore_is_built_at_its_padded_capacity(tmp_path):
+    store, base = _store(tmp_path), _base()
+    key, tokens = _put(store, 300, base)
+    _, _, cache = store.load_exact_cache(
+        key, prefix_len=len(tokens), min_capacity_tokens=300 + 100
+    )
+    _same(cache, base, 300)
+    kv = cache[1]
+    assert (
+        kv.keys.shape[2] == 512 and kv.values.shape[2] == 512
+    )  # (300 + 100) rounded up to the step
+    assert not bool(
+        mx.any(kv.keys[..., 300:, :] != 0).item()
+    )  # the pad is zeros, as the upstream pad would be
 
 
 def test_the_next_turn_writes_only_its_new_ranges(tmp_path):

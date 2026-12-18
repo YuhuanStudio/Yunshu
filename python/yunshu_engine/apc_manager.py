@@ -39,6 +39,7 @@ import threading
 import time
 import weakref
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -512,6 +513,7 @@ def _is_transient_load_error(e: BaseException) -> bool:
             or "out of memory" in text
             or "insufficient memory" in text
             or "outofmemory" in text
+            or "gpu timeout error" in text
         )
     return False
 
@@ -1190,14 +1192,22 @@ class SpillDiskStore(DiskBlockStore):
             return scope[1]
         return super()._open_shard_header(shard_path)
 
-    def _chunked_arrays(self, path, entries, arrays, info):
-        """The full-length per-token arrays of a chunked checkpoint (chunks + tail, concatenated and evaluated one array
-        at a time) and the header entries that describe them; None when a chunk is missing or does not match."""
+    def _chunked_arrays(
+        self, path, entries, arrays, info, metadata=None, min_capacity=None
+    ):
+        """The per-token arrays of a chunked checkpoint (chunks + tail) at the capacity the restore will need, and the header
+        entries that describe them at their logical length; None when a chunk is missing or does not match.
+
+        Each array is allocated once at its padded capacity (``min_capacity`` rounded up to the entry's step, never below the
+        logical length) and every chunk and the tail are copied into their slice on the GPU stream, one ``mx.eval`` per piece:
+        a command buffer holds one chunk (far under the Metal watchdog that one 800K-token concatenate tripped, SPEC-58), the
+        copy runs at GPU speed, and the upstream capacity pad then finds the capacity met and copies nothing."""
         import mlx.core as mx
 
         parts = []
         t_load = time.perf_counter()
         t_cat = 0.0
+        t_max = 0.0
         for cid in info["ids"]:
             cpath = apc_chunks.chunk_path(self.dir, cid)
             if not cpath.exists():
@@ -1214,30 +1224,46 @@ class SpillDiskStore(DiskBlockStore):
             entry, tail = entries.get(name), arrays.get(name)
             if entry is None or tail is None or any(name not in p for p in parts):
                 return None
-            t0 = time.perf_counter()
-            # On the CPU stream: a byte copy needs no GPU kernel, and one GPU command buffer that concatenates an
-            # 800K-token conversation hit the Metal watchdog when the GPU was busy (12-18 15:33 production
-            # "Caused GPU Timeout Error" in this eval; SPEC-58). Unified memory: the result serves the GPU as is.
-            with mx.stream(mx.cpu):
-                full = mx.concatenate([p[name] for p in parts] + [tail], axis=ax)
-                mx.eval(full)
-            t_cat += time.perf_counter() - t0
-            if int(full.shape[ax]) != info["n"]:
+            n = int(info["n"])
+            capacity = n
+            if min_capacity is not None and int(min_capacity) > n:
+                step = int((metadata or {}).get(name.rsplit("_", 1)[0] + "_step", 256))
+                capacity = int(min_capacity)
+                if step > 0:
+                    capacity = -(-capacity // step) * step
+            pieces = [p[name] for p in parts] + [tail]
+            if sum(int(x.shape[ax]) for x in pieces) != n:
                 return None
-            shape = [int(d) for d in entry["shape"]]
-            shape[ax] = info["n"]
-            nbytes = full.nbytes
+            shape = list(pieces[0].shape)
+            shape[ax] = capacity
+            full = mx.zeros(tuple(shape), dtype=pieces[0].dtype)
+            at = 0
+            for piece in pieces:
+                width = int(piece.shape[ax])
+                index = [slice(None)] * len(shape)
+                index[ax] = slice(at, at + width)
+                t0 = time.perf_counter()
+                full[tuple(index)] = piece
+                mx.eval(full)
+                dt = time.perf_counter() - t0
+                t_cat += dt
+                t_max = max(t_max, dt)
+                at += width
+            nbytes = int(full.nbytes) * n // capacity
+            logical_shape = [int(d) for d in entry["shape"]]
+            logical_shape[ax] = n
             # offsets past the file's own data: the bounds check sees a consistent span, and no reader seeks there
             logical[name] = dict(
-                entry, shape=shape, data_offsets=[virtual, virtual + nbytes]
+                entry, shape=logical_shape, data_offsets=[virtual, virtual + nbytes]
             )
             virtual += nbytes
             arrays[name] = full
         logger.info(
-            "APC disk restore (chunked): %d chunk file(s) opened in %.0f ms, concatenate+eval %.0f ms",
+            "APC disk restore (chunked): %d chunk file(s) opened in %.0f ms, padded build %.0f ms (longest eval %.0f ms)",
             len(parts),
             (time.perf_counter() - t_load - t_cat) * 1000,
             t_cat * 1000,
+            t_max * 1000,
         )
         return logical
 
@@ -1502,7 +1528,14 @@ class SpillDiskStore(DiskBlockStore):
         arrays = cast("dict[str, Any]", mx.load(str(path), format="safetensors"))
         info = apc_chunks.read_info(metadata)
         if info is not None:
-            logical = self._chunked_arrays(path, entries, arrays, info)
+            logical = self._chunked_arrays(
+                path,
+                entries,
+                arrays,
+                info,
+                metadata,
+                kwargs.get("min_capacity_tokens"),
+            )
             if logical is None:
                 return None
             entries = logical
@@ -1512,7 +1545,13 @@ class SpillDiskStore(DiskBlockStore):
             bounds = _upstream_apc._safetensors_tensor_bounds(entry)
             if array is None or bounds is None:
                 return None
-            if tuple(array.shape) != tuple(entry["shape"]):
+            axis = (info or {}).get("axes", {}).get(name)
+            want = list(entry["shape"])
+            if axis is not None and len(array.shape) == len(want):
+                want[axis] = array.shape[
+                    axis
+                ]  # a chunked array is built at its padded capacity
+            if tuple(array.shape) != tuple(want):
                 return None
             key = (tuple(entry["data_offsets"]), tuple(entry["shape"]), entry["dtype"])
             mapped[key] = array
@@ -1536,6 +1575,13 @@ class SpillDiskStore(DiskBlockStore):
                 _LOGICAL_HEADER.reset(header)
             _EXACT_DISK_ARRAYS.reset(token)
 
+    def _read_failure_report(self, path) -> str:
+        """Which file was short when a lazy read fails (MLX names none): see apc_chunks.read_failure_report."""
+        try:
+            return apc_chunks.read_failure_report(self.dir, Path(path))
+        except Exception as exc:  # a diagnostic never replaces the failure it describes
+            return f"(no read report: {type(exc).__name__}: {exc})"
+
     def load_exact_cache(self, cache_hash, **kwargs):
         with self._index_lock:
             path = self._exact_index.get(cache_hash)
@@ -1550,10 +1596,11 @@ class SpillDiskStore(DiskBlockStore):
             elif path is not None:
                 # the drop must say why: the bare exception class hid the cause of every RuntimeError drop
                 logger.warning(
-                    "APC disk: load of %s raised %s: %s",
+                    "APC disk: load of %s raised %s: %s\n%s",
                     getattr(path, "name", path),
                     type(e).__name__,
                     e,
+                    self._read_failure_report(path),
                     exc_info=True,
                 )
                 self.quarantine(path, f"load raised {type(e).__name__}: {e}")

@@ -528,6 +528,23 @@ def test_a_file_being_read_is_not_deleted_under_the_reader(tmp_path):
     del keys
 
 
+def test_mover_defers_primary_unlink_until_reader_finishes(tmp_path):
+    from yunshu_engine import apc_chunks
+
+    s = _store(tmp_path)
+    k = _put(s, _toks(1500, 9), 9)
+    path = s._exact_index[k]
+    s._chunks = apc_chunks.ChunkRefs()
+    chunk = apc_chunks.chunk_path(s.dir, "abc")
+    chunk.write_bytes(b"chunk")
+    s._chunks.set(path, ["abc"])
+    s._lease(path)
+    s._evict_primary(k, path)
+    assert k not in s._exact_index and path.exists() and chunk.exists()
+    s._release(path)
+    assert not path.exists() and not chunk.exists()
+
+
 def test_a_read_that_cannot_complete_never_deletes_a_good_file(tmp_path, monkeypatch):
     s = _store(tmp_path, soft_mb=0.2, lower=[(1e9, "raw")])
     for i in range(3):
@@ -790,3 +807,15 @@ def test_reader_releasing_during_remove_primary_does_not_orphan_the_file(tmp_pat
         t.join()
     assert not path.exists(), "no lease is left to unlink it: the file is orphaned"
     assert path not in s._deferred
+
+
+def test_quarantine_preserves_checkpoint_until_other_readers_finish(tmp_path):
+    s = _store(tmp_path, soft_mb=0.2, lower=[(1e9, "raw")])
+    key = _put(s, _toks(1500, 5), 5)
+    path = s._exact_index[key]
+    s._lease(path)
+    s.quarantine(path, "invalid checkpoint")
+    assert key not in s._exact_index
+    assert path.exists()
+    s._release(path)
+    assert not path.exists()
