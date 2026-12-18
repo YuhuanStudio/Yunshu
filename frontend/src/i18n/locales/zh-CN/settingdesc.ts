@@ -307,8 +307,6 @@ const settingdesc = {
     "MCP 连接器服务器单次回复（JSON 体或单个 SSE 事件）解压缩后的大小上限。",
   YUNSHU_SERVER_TOOL_MAX_ITERATIONS:
     "单个请求最多可进行的“生成、运行工具、继续”回合数。到达上限的该回合不再提供服务器工具，模型会从已收集的结果作答。",
-  YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET:
-    "单个请求最多可执行几次 web_search／web_fetch（open_page）调用；超过预算后，该回合不再提供网页工具（其他服务器工具保留），模型会从已收集的结果作答。0 = 不设预算。预算用尽后 announce-retry 守卫不再触发（强制调用已无法执行）。",
   YUNSHU_MODEL_ALIASES:
     "多模型模式：将代理请求的模型名称（`claude-sonnet-4-5`、`opus`、`gpt-5`）映射到实际提供的模型，格式为“模式到模型 id”的 JSON 对象；模式可为完整名称、`prefix*` 或 `*`（先匹配者优先；真实模型名称始终优先）。单模型模式本来就会响应所有名称。",
   YUNSHU_LOG_LEVEL: "Yunshu日志记录器的日志级别（第三方记录器保持 WARNING）。",

@@ -481,55 +481,6 @@ def format_search_text(query: str, results: list[SearchResult], start: int = 1) 
     return "\n".join(lines).strip()
 
 
-_FETCH_ASK = re.compile(
-    r"\b(?:fetch|open|read|visit|retrieve)\b[^\n]{0,80}https?://", re.I
-)
-
-
-def explicit_tool_request(text: str, defs) -> str | None:
-    """The server tool the user explicitly asked for ("fetch <url>").
-
-    When the last user message plainly asks for a fetch, the first round is steered to that tool
-    (tool_choice) and every later round is free again. Requests that only declare the tool leave
-    the choice to the model.
-
-    The SPEC-51 search keyword steer is deleted (lead 12-18 ruling on the F verdict,
-    rsi/READY-S51.md §9): the sharper tool description won the thinking-off measurement —
-    recall 0.847 against the steer's 0.819 with false-search 0.030 against its 0.373 — so
-    whether to search is the model's decision, guided by the description, never forced by a
-    keyword. The fetch steer is explicit user intent and stays ungated.
-    """
-    names: dict[str, str] = {
-        d.kind: d.fname for d in defs if d.kind in ("web_search", "web_fetch")
-    }
-    if "web_fetch" in names and _FETCH_ASK.search(text or ""):
-        return names["web_fetch"]
-    return None
-
-
-# SPEC-51 follow-up (lead 12-18): with thinking off the no-steer model can announce a search and
-# stop without calling the tool — "好的，我來為您搜尋…" + end (the 12-15 failure class, reproduced
-# in the production deploy check). The narrow guard retries that round once with the tool forced;
-# the patterns are deliberately tight announce statements — the clarifying asks ("为了帮您查到…您
-# 能否告诉我"), the refusals ("I can't provide real-time") and the offers ("I'd be happy to help
-# you find") observed among the thinking-off misses get no retry: they are not the announce class.
-_ANNOUNCED_SEARCH = re.compile(
-    # zh: 我來為您搜尋 / 我來幫你查詢 / 这就帮您找 / 现在为您搜索 …
-    r"(我|這就|这就)(來|来|就)?(幫|帮|為|为)(您|你)(搜尋|搜索|查詢|查询|查一下|查一查|找)"
-    # en: let me search / I'll search / I will search / let me look up / I'll look up / I'll check
-    r"|(let me|i'll|i will)\s+(search|look\s+(?:it|this|that\s+)?up|look\s+up|check|find\s+out)"
-    # ja: 検索します / 調べます / 検索してみます (an announce of action)
-    r"|(検索します|調べます|検索してみます)",
-    re.I,
-)
-
-
-def announced_search(text: str | None) -> bool:
-    """True when a reply with no tool call commits to searching — the announce-retry guard's
-    trigger (SPEC-51 follow-up). Narrow on purpose: announce statements only."""
-    return bool(_ANNOUNCED_SEARCH.search(text or ""))
-
-
 def safe_fname(s: str) -> str:
     """A function name the model APIs accept (``[A-Za-z0-9_-]``, 64 chars). A name that is already valid is
     unchanged; one that had to be rewritten or cut carries a hash of the original, so two different MCP tools

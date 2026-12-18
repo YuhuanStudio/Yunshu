@@ -199,15 +199,12 @@ def test_extra_fields_are_forwarded_and_unsupported_parts_refused():
     assert e.value.status_code == 400
 
 
-def test_web_search_options_leaves_the_choice_to_the_model_and_the_loop_stops_steering_searches():
+def test_web_search_options_leaves_the_choice_to_the_model():
     """12-17: forcing round one made every message search (the console turns web search on by default). The chat
-    bridge leaves tool_choice to the model, and the SPEC-51 verdict (lead 12-18 ruling on the F result,
-    rsi/READY-S51.md §9) deletes the keyword steer outright: a freshness or explicit ask
-    ("查詢今日台北天氣") is the model's decision in every thinking mode, guided by the sharper
-    tool description (measured: recall 0.847 vs the steer's 0.819, false-search 0.030 vs 0.373).
-    A client tool_choice is still honoured."""
-    from yunshu_gateway.server_tools.runtime import explicit_tool_request
-
+    bridge leaves tool_choice to the model, and SPEC-63 (lead 12-19) deletes every remaining
+    server-invented steer: a freshness or explicit ask ("查詢今日台北天氣") is the model's
+    decision in every thinking mode, guided by the tool description; no forcing machinery
+    exists to steer it (rsi/STUDY-63.md §7). A client tool_choice is still honoured."""
     req = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "查詢今日台北天氣"}],
@@ -215,19 +212,6 @@ def test_web_search_options_leaves_the_choice_to_the_model_and_the_loop_stops_st
     )
     rr = to_responses_request(req, extract_messages(req.messages))
     assert rr.tool_choice in (None, "auto")
-    from yunshu_gateway.server_tools.runtime import ServerToolDef
-
-    defs = [ServerToolDef("web_search", "web_search", "", {})]
-    for ask in (
-        "查詢今日台北天氣",
-        "今天台北天氣如何",
-        "what's the weather in Taipei today",
-        "最新的新聞",
-    ):
-        # every mode: the model decides, guided by the description
-        assert explicit_tool_request(ask, defs) is None, ask
-    for plain in ("hi", "幫我寫一首詩", "explain recursion"):
-        assert explicit_tool_request(plain, defs) is None, plain
     req2 = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "x"}],

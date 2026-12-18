@@ -4,10 +4,10 @@ The model-level numbers (recall on need-search, false-search rate, refusals per 
 Qwen4-35B-A3B-oQ4e-mtp) live in rsi/READY-S51.md and the commit message, not here: they need a
 served model and are not deterministic. What is tested here is the machinery those numbers stand
 on — the labelled trigger set as committed data, and the deterministic prompt assembly after the
-ship decision (lead 12-18 mode split): the search keyword steer follows the request's thinking
-mode (thinking ON — the model decides; thinking OFF — the steer steers round one), an explicit
-"fetch <url>" always steers, no surface injects a date/usage note, and the announce-retry guard
-fires unconditionally on announce-without-call turns.
+ship decision (lead 12-18 mode split) and the SPEC-63 alignment (lead 12-19): every
+server-invented forcing is gone — the search keyword steer, the "fetch <url>" steer, the
+announce-retry guard and the web-call budget — the client's tool_choice is the only forcing
+(rsi/STUDY-63.md §7), no surface injects a date/usage note.
 """
 
 from __future__ import annotations
@@ -69,29 +69,21 @@ def _defs(*kinds: str):
     return [ServerToolDef(fname=k, kind=k, description="", schema={}) for k in kinds]
 
 
-def test_the_search_keyword_steer_is_gone():
-    """SPEC-51 verdict (lead 12-18 ruling on the F result, rsi/READY-S51.md §9): the sharper
-    tool description won both thinking worlds — on the thinking-off 139 rows F reached recall
-    0.847 against the keyword steer's 0.819 with false-search 0.030 against its 0.373 — so the
-    keyword steer is deleted: whether to search is the model's decision, guided by the
-    description, in every mode. The "fetch <url>" steer is explicit intent and stays ungated.
-    The C-variant note stays deleted."""
+def test_every_server_invented_forcing_is_gone():
+    """SPEC-51 deleted the keyword steer (lead 12-18 F ruling); SPEC-63 (lead 12-19) deletes the
+    rest: the "fetch <url>" steer, the announce-retry guard and the web-call budget — no
+    reference engine forces a search (rsi/STUDY-63.md §7), the client's tool_choice is the only
+    forcing. The deleted machinery stays deleted."""
+    from yunshu_engine import settings
     from yunshu_gateway.server_tools import runtime
 
-    defs = _defs("web_search", "web_fetch")
-    asks = (
-        "今天台北的天氣怎麼樣?",
-        "search the web for the latest AI news",
-        "查詢今日台北天氣",
-    )
-    for ask in asks:
-        assert runtime.explicit_tool_request(ask, defs) is None, ask
-    assert (
-        runtime.explicit_tool_request("fetch https://example.com/news", defs)
-        == "web_fetch"
-    )
-    assert runtime.explicit_tool_request("write a poem about autumn", defs) is None
-    # the deleted machinery stays deleted
+    # SPEC-63 deletions (lead 12-19 rulings 1-2)
+    assert not hasattr(runtime, "explicit_tool_request")
+    assert not hasattr(runtime, "_FETCH_ASK")
+    assert not hasattr(runtime, "announced_search")
+    assert not hasattr(runtime, "_ANNOUNCED_SEARCH")
+    assert "YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET" not in settings.REGISTRY
+    # the SPEC-51 deletion stays deleted
     assert not hasattr(runtime, "_SEARCH_ASK")
     assert not hasattr(runtime, "_FRESH_ASK")
     assert not hasattr(runtime, "search_steer_wanted")
@@ -125,17 +117,19 @@ def test_the_responses_surface_injects_no_note_after_spec51():
     even with web search declared."""
     from yunshu_gateway.server_tools.responses_loop import _inner_request
 
-    defs = _defs("web_search")
     req = _responses_req()
     tools = [
         {"type": "function", "name": "web_search", "description": "", "parameters": {}}
     ]
 
-    out = _inner_request(req, [], tools, True, defs=defs)
+    out = _inner_request(req, [], tools, True)
     assert _first_input(out)["role"] == "user"
 
-    # a fetch-only declaration is unchanged too
-    out = _inner_request(req, [], tools, True, defs=_defs("web_fetch"))
+    # a fetch-style declaration is unchanged too
+    fetch_tools = [
+        {"type": "function", "name": "web_fetch", "description": "", "parameters": {}}
+    ]
+    out = _inner_request(req, [], fetch_tools, True)
     assert _first_input(out)["role"] == "user"
 
 
@@ -165,43 +159,16 @@ def test_the_anthropic_surface_leaves_the_system_field_untouched_after_spec51():
     assert run(base).system == base
 
 
-# ── the announce-retry guard (SPEC-51 follow-up, lead 12-18) ───────────────
+# ── no server-invented forcing (SPEC-63, lead 12-19) ───────────────────────
 
 
-def test_the_announce_guard_patterns_are_narrow():
-    """With thinking off the no-steer model can announce a search and stop without calling the
-    tool (the 12-15 failure class; the production deploy check reproduced it). The guard retries
-    that round once with the tool forced — the patterns catch announce statements only: the
-    observed announce texts fire, the clarifying asks and refusals that merely mention searching
-    (also observed among the thinking-off misses) do not."""
-    from yunshu_gateway.server_tools.runtime import announced_search
-
-    # announces (observed in the thinking-off B run + the lead's production deploy check)
-    assert announced_search("好的，我來為您搜尋台積電（TSMC）最近的重要新聞。")
-    assert announced_search("好的，我來幫你查詢今日台北的天氣！")
-    assert announced_search(
-        "最新のPythonのバージョンを確認するために、公式情報や信頼できるソースを検索します。"
-    )
-    assert announced_search("Let me search for the latest release notes.")
-    assert announced_search("I'll look up today's score for you.")
-    # not announces: clarifying asks, refusals and offers that mention searching
-    assert not announced_search(
-        "I'd be happy to help you find information about ceasefire talks, "
-        "but I need a bit more context."
-    )
-    assert not announced_search("很抱歉，我无法实时获取昨晚的最新体育比赛结果。")
-    assert not announced_search("为了帮您查到准确的信息，您能否告诉我昨晚是几月几号？")
-    assert not announced_search("I can't provide real-time sports scores or results.")
-    assert not announced_search("write a poem about autumn")
-
-
-def test_the_inner_request_force_overrides_the_round_choice():
-    """The guard's retry re-runs a round with the tool forced: force wins over the later-round
-    "auto" (and over the first-round fetch steer)."""
+def test_the_inner_request_never_invents_a_forcing():
+    """SPEC-63 (lead 12-19, ruling 1): the round's tool_choice is the client's — a first round
+    with no tool_choice keeps no tool_choice even when the user text names a URL to fetch (the
+    fetch steer is deleted), and later rounds are "auto" (no force parameter exists)."""
     from yunshu_gateway.server_tools.responses_loop import _inner_request
     from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
-    defs = _defs("web_search")
     tools = [
         {"name": "web_search", "description": "", "parameters": {"type": "object"}}
     ]
@@ -210,10 +177,12 @@ def test_the_inner_request_force_overrides_the_round_choice():
         input=[{"type": "message", "role": "user", "content": "hi"}],
         tools=[{"type": "web_search"}],
     )
-    hist = [{"type": "message", "role": "user", "content": "查詢今日台北天氣"}]
-    out = _inner_request(req, hist, tools, False, defs=defs, force="web_search")
-    assert out.tool_choice == {"type": "function", "name": "web_search"}
-    out = _inner_request(req, hist, tools, False, defs=defs)
+    hist = [
+        {"type": "message", "role": "user", "content": "fetch https://example.com/news"}
+    ]
+    out = _inner_request(req, hist, tools, True, used_output=0)
+    assert out.tool_choice is None  # the client's choice stands; no fetch steer
+    out = _inner_request(req, hist, tools, False, used_output=0)
     assert out.tool_choice == "auto"
 
 
@@ -221,7 +190,8 @@ def test_the_sharp_wording_is_the_standard_description():
     """The F verdict shipped (lead 12-18 ruling, rsi/READY-S51.md §9): the sharper web_search
     description IS the standard wording on both surfaces — the usage rules that target the
     measured thinking-off miss classes (memory answers, refusals, clarifying asks) carry no
-    flag; the measurement flags are deleted. The fetch steer is never gated."""
+    flag; the measurement flags are deleted. (SPEC-63 arms this wording against the reference
+    style on the 139 rows; the measurement clause decides what ships.)"""
     from yunshu_gateway.server_tools import runtime
 
     desc_r = runtime.web_search_desc("responses")
@@ -240,14 +210,3 @@ def test_the_sharp_wording_is_the_standard_description():
 
     assert "YUNSHU_WEB_SEARCH_SHARP_DESC" not in settings.REGISTRY
     assert "YUNSHU_WEB_SEARCH_STEER" not in settings.REGISTRY
-
-    # and the keyword steer stays deleted (the verdict's other half)
-    defs = _defs("web_search")
-    assert runtime.explicit_tool_request("查詢今日台北天氣", defs) is None
-    # the fetch steer is never gated
-    assert (
-        runtime.explicit_tool_request(
-            "fetch https://example.com/news", _defs("web_search", "web_fetch")
-        )
-        == "web_fetch"
-    )

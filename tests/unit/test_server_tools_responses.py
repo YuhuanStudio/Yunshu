@@ -579,29 +579,6 @@ def test_final_round_runs_without_server_tools(make, monkeypatch):
     assert inner.requests[1].tool_choice is None
 
 
-def test_web_call_budget_strips_web_tools(make, monkeypatch):
-    """Lead ruling 12-18 (§8): web_search / web_fetch calls are budgeted per request
-    (YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET, start at 4); past the budget the round runs without
-    the web tools (the other server tools stay — the budget is web-specific) and the model
-    answers from what it gathered."""
-    monkeypatch.setenv("YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET", "2")
-    search.set_provider_for_tests(fake := FakeSearch())
-    c, inner = make(
-        [
-            [call("web_search", {"query": "a"})],
-            [call("web_search", {"query": "b"})],
-            [text("兩筆結果都指向 22°C [1].")],
-        ]
-    )
-    m = c.post("/v1/responses", json=body([WS])).json()
-    assert m["status"] == "completed"
-    assert types(m) == ["web_search_call", "web_search_call", "message"]
-    assert len(fake.calls) == 2  # only the two budgeted searches ran
-    # rounds one and two still offered the web tool; the spent-budget round did not
-    assert [t.name for t in inner.requests[0].tools] == ["web_search"]
-    assert inner.requests[2].tools is None
-
-
 def test_request_max_tool_calls(make):
     search.set_provider_for_tests(fake := FakeSearch())
     c, inner = make([[call("web_search", {"query": "a"})], [text("done")]])
@@ -789,14 +766,12 @@ def test_openai_sdk_parses_stream(make):
     assert openai
 
 
-def test_explicit_fetch_request_steers_only_the_first_round_responses():
+def test_no_server_invented_forcing_responses():
+    """SPEC-63 (lead 12-19, ruling 1): the fetch steer and the keyword steer are deleted — the
+    first round keeps the client's tool_choice even when the user text names a URL to fetch,
+    later rounds are "auto", and a client that forces a tool keeps its forcing."""
     from yunshu_gateway.server_tools import responses_loop
-    from yunshu_gateway.server_tools.runtime import ServerToolDef
 
-    defs = [
-        ServerToolDef("web_search", "web_search", "", {}),
-        ServerToolDef("web_fetch", "web_fetch", "", {}),
-    ]
     tools = [
         {"name": "web_search", "description": "", "parameters": {"type": "object"}},
         {"name": "web_fetch", "description": "", "parameters": {"type": "object"}},
@@ -806,56 +781,29 @@ def test_explicit_fetch_request_steers_only_the_first_round_responses():
         input="Please fetch https://example.com/news",
         tools=[{"type": "web_fetch"}],
     )
-    first = responses_loop._inner_request(req, [], tools, True, defs)
-    assert first.tool_choice == {"type": "function", "name": "web_fetch"}
-    later = responses_loop._inner_request(req, [], tools, False, defs)
+    first = responses_loop._inner_request(req, [], tools, True)
+    assert first.tool_choice is None  # the client's choice stands; no fetch steer
+    later = responses_loop._inner_request(req, [], tools, False)
     assert later.tool_choice == "auto"
-    # SPEC-51 verdict (lead 12-18 ruling on the F result, rsi/READY-S51.md §9): the keyword
-    # steer is deleted — a search ask is the model's decision in EVERY mode (the sharper
-    # description guides it: recall 0.847 vs the steer's 0.819, false-search 0.030 vs 0.373)
-    search_req = ResponsesRequest(
-        model="m",
-        input="Please search the web for yunshu",
-        tools=[{"type": "web_search"}],
+    # the client's own forcing survives (tool_choice is the only forcing channel)
+    forced = req.model_copy(
+        update={"tool_choice": {"type": "function", "name": "web_fetch"}}
     )
-    assert (
-        responses_loop._inner_request(
-            search_req, [], tools[:1], True, defs[:1]
-        ).tool_choice
-        is None
-    )
-    quiet = ResponsesRequest(model="m", input="hello", tools=[{"type": "web_search"}])
-    assert (
-        responses_loop._inner_request(quiet, [], tools[:1], True, defs[:1]).tool_choice
-        is None
-    )
+    out = responses_loop._inner_request(forced, [], tools, True)
+    assert out.tool_choice == {"type": "function", "name": "web_fetch"}
 
 
-def test_the_announce_guard_retries_once_with_the_tool_forced(make):
-    """SPEC-51 follow-up (lead 12-18): a reply that announces a search but calls no tool —
-    the thinking-off failure class from the production deploy check — is retried once with
-    web_search forced, and the guard fires at most once per request. The chat surface goes
-    through this same loop (chat_bridge); /v1/messages mirrors the guard in anthropic_loop
-    (test_server_tools_anthropic.py)."""
+def test_an_announce_only_reply_ends_the_request(make):
+    """SPEC-63 (lead 12-19, ruling 1): the announce-retry guard is deleted — a reply that
+    announces a search but calls no tool ends the request as-is; no round is retried with the
+    tool forced."""
     announce = "好的，我來幫你查詢今日台北的天氣！"
     search.set_provider_for_tests(FakeSearch())
-    c, inner = make(
-        [
-            [text(announce)],
-            [call("web_search", {"query": "台北 今日 天氣"})],
-            [text("今日台北陰時有雨 [1].")],
-        ]
-    )
+    c, inner = make([[text(announce)]])
     m = c.post("/v1/responses", json=body([WS])).json()
-    assert types(m) == ["message", "web_search_call", "message"]
-    # the retry round went out with the tool forced (it overrides the later-round "auto")
-    assert inner.requests[1].tool_choice == {"type": "function", "name": "web_search"}
-    assert m["x_yunshu"]["server_tools"]["rounds"] == 3
-
-    # at most once per request: a second announce-only round ends the request (guard_used)
-    c, inner = make([[text(announce)], [text("我來幫你搜尋最新消息。")]])
-    m = c.post("/v1/responses", json=body([WS])).json()
-    assert len(inner.requests) == 2
+    assert m["status"] == "completed"
+    assert types(m) == ["message"]
+    assert len(inner.requests) == 1  # no forced retry round
 
 
 @pytest.mark.parametrize("action", ["open_page", "find_in_page"])

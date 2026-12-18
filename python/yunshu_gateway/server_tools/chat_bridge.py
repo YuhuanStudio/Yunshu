@@ -189,13 +189,11 @@ def to_responses_request(req, messages: list[dict], *, web_search: bool = True):
         body["logit_bias"] = {str(k): v for k, v in req.logit_bias.items()}
     tc = _tool_choice(req.tool_choice)
     # web_search_options leaves the choice to the model (12-17: forcing round one made every message search, and the
-    # console turns web search on by default). The SPEC-51 search keyword steer is deleted (lead
-    # 12-18 ruling on the F verdict, rsi/READY-S51.md §9): the sharper tool description won the
-    # thinking-off measurement (recall 0.847 vs the steer's 0.819, false-search 0.030 vs 0.373),
-    # so whether to search is the model's decision in both thinking modes. An explicit "fetch
-    # <url>" still steers round one. That all happens in responses_loop's explicit_tool_request;
-    # the bridge carries enable_thinking through for the generation side (the wire parser folds
-    # chat_template_kwargs into it).
+    # console turns web search on by default). SPEC-63 (lead 12-19): every server-invented steer
+    # is gone — the keyword steer (SPEC-51), the fetch steer and the announce-retry guard — the
+    # client's tool_choice is the only forcing (rsi/STUDY-63.md §7); the bridge carries
+    # enable_thinking through for the generation side (the wire parser folds chat_template_kwargs
+    # into it).
     if tc is not None:
         body["tool_choice"] = tc
     tf = _text_format(req.response_format)

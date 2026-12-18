@@ -343,28 +343,6 @@ def test_final_round_runs_without_server_tools(make, monkeypatch):
     assert inner.requests[1].tool_choice is None
 
 
-def test_web_call_budget_strips_web_tools(make, monkeypatch):
-    """The /v1/messages mirror: the per-request web-call budget (web_search + web_fetch, the
-    open_page analogue on this surface) strips the web tools past the budget, and the model
-    answers from what it gathered."""
-    monkeypatch.setenv("YUNSHU_SERVER_TOOL_WEB_CALL_BUDGET", "2")
-    search.set_provider_for_tests(fake := FakeSearch())
-    ask = {"role": "user", "content": "查詢今日台北天氣"}
-    c, inner = make(
-        [
-            ([call("web_search", {"query": "a"})], "tool_use"),
-            ([call("web_search", {"query": "b"})], "tool_use"),
-            ([text("兩筆結果都指向 22°C。")], "end_turn"),
-        ]
-    )
-    r = c.post("/v1/messages", json=body([WS], messages=[ask]))
-    assert r.status_code == 200
-    assert r.json()["stop_reason"] == "end_turn"
-    assert len(fake.calls) == 2  # only the two budgeted searches ran
-    assert len(inner.requests) == 3
-    assert inner.requests[2].tools is None
-
-
 def test_history_round_trip_of_server_blocks(make):
     """A later request carries the earlier server_tool_use / result blocks; the model sees plain turns."""
     search.set_provider_for_tests(FakeSearch())
@@ -751,55 +729,32 @@ def test_mid_conversation_system_message_with_image_request_does_not_crash(monke
     )  # reached engine resolution: the system lift did not crash
 
 
-def test_explicit_fetch_request_steers_only_the_first_round(make):
-    """SPEC-51 verdict (lead 12-18 ruling on the F result, rsi/READY-S51.md §9): the search
-    keyword steer is deleted — a search ask is the model's decision in EVERY thinking mode
-    (with and without a ``thinking`` block), guided by the sharper tool description. An
-    explicit "fetch <url>" ask always steers round one (explicit intent, not in the study).
+def test_no_server_invented_forcing(make):
+    """SPEC-63 (lead 12-19, ruling 1): the fetch steer and the keyword steer are deleted —
+    round one keeps the client's tool_choice whatever the user text says (a search ask in
+    either thinking mode, a URL-named fetch ask alike), and a client that forces a tool keeps
+    its forcing.
 
     Claude Code's exact WebSearch prompt shape is the exception — it is answered
     directly by the provider with no model round at all (see
-    test_anthropic_web_search_shortcut.py), so steering is checked with another
-    ask shape here."""
+    test_anthropic_web_search_shortcut.py), so this is checked with another ask shape."""
     search.set_provider_for_tests(FakeSearch())
-    # a search ask without a thinking block: the model decides (the steer is gone)
-    c, inner = make([([text("done")], "end_turn")])
-    r = c.post(
-        "/v1/messages",
-        json={
-            "model": "m",
-            "max_tokens": 50,
-            "tools": [WS],
-            "messages": [
-                {
-                    "role": "user",
-                    "content": "search the web for yunshu",
-                }
-            ],
-        },
-    )
-    assert r.status_code == 200
-    assert inner.requests[0].tool_choice is None
-    # the same ask with thinking enabled: also the model decides
-    c, inner = make([([text("done")], "end_turn")])
-    r = c.post(
-        "/v1/messages",
-        json={
-            "model": "m",
-            "max_tokens": 2048,
-            "tools": [WS],
-            "thinking": {"type": "enabled", "budget_tokens": 1024},
-            "messages": [
-                {
-                    "role": "user",
-                    "content": "search the web for yunshu",
-                }
-            ],
-        },
-    )
-    assert r.status_code == 200
-    assert inner.requests[0].tool_choice is None
-    # an explicit "fetch <url>" steers round one
+    # a search ask, thinking off and on: the model decides in both modes
+    for extra in ({}, {"thinking": {"type": "enabled", "budget_tokens": 1024}}):
+        c, inner = make([([text("done")], "end_turn")])
+        r = c.post(
+            "/v1/messages",
+            json={
+                "model": "m",
+                "max_tokens": 2048,
+                "tools": [WS],
+                **extra,
+                "messages": [{"role": "user", "content": "search the web for yunshu"}],
+            },
+        )
+        assert r.status_code == 200
+        assert inner.requests[0].tool_choice is None
+    # an explicit "fetch <url>" ask: also the model decides (the fetch steer is deleted)
     fetch_tool = {"type": "web_fetch_20250910", "name": "web_fetch"}
     c, inner = make([([text("done")], "end_turn")])
     r = c.post(
@@ -812,72 +767,36 @@ def test_explicit_fetch_request_steers_only_the_first_round(make):
         },
     )
     assert r.status_code == 200
-    assert inner.requests[0].tool_choice == {"type": "tool", "name": "web_fetch"}
+    assert inner.requests[0].tool_choice is None
+    # the client's own forcing survives (tool_choice is the only forcing channel)
+    c, inner = make([([text("done")], "end_turn")])
+    r = c.post(
+        "/v1/messages",
+        json={
+            "model": "m",
+            "max_tokens": 50,
+            "tools": [WS],
+            "tool_choice": {"type": "tool", "name": "web_search"},
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+    assert r.status_code == 200
+    assert inner.requests[0].tool_choice == {"type": "tool", "name": "web_search"}
 
 
-def test_the_announce_guard_retries_once_with_the_tool_forced(make):
-    """The /v1/messages mirror of the SPEC-51 announce-retry guard (lead 12-18): an
-    announce-only reply is retried once with the tool forced, and the guard fires at most
-    once per request."""
+def test_an_announce_only_reply_ends_the_turn(make):
+    """SPEC-63 (lead 12-19, ruling 1): the announce-retry guard is deleted — an announce-only
+    reply ends the turn as-is; no round is retried with the tool forced."""
     announce = "好的，我來幫你查詢今日台北的天氣！"
     ask = {"role": "user", "content": "查詢今日台北天氣"}
     search.set_provider_for_tests(FakeSearch())
-    c, inner = make(
-        [
-            ([text(announce)], "end_turn"),
-            ([call("web_search", {"query": "台北 今日 天氣"})], "tool_use"),
-            ([text("今日台北陰時有雨。")], "end_turn"),
-        ]
-    )
+    c, inner = make([([text(announce)], "end_turn")])
     r = c.post("/v1/messages", json=body([WS], messages=[ask]))
     assert r.status_code == 200
-    assert inner.requests[1].tool_choice == {"type": "tool", "name": "web_search"}
+    assert r.json()["stop_reason"] == "end_turn"
     kinds = [b["type"] for b in r.json()["content"]]
-    assert "server_tool_use" in kinds and "web_search_tool_result" in kinds
-
-    # at most once per request: a second announce-only round ends the request (guard_used)
-    c, inner = make(
-        [([text(announce)], "end_turn"), ([text("我來幫你搜尋最新消息。")], "end_turn")]
-    )
-    r = c.post("/v1/messages", json=body([WS], messages=[ask]))
-    assert r.status_code == 200
-    assert len(inner.requests) == 2
-
-
-def test_explicit_fetch_request_patterns():
-    from yunshu_gateway.server_tools.runtime import ServerToolDef, explicit_tool_request
-
-    defs = [
-        ServerToolDef("web_search", "web_search", "", {}),
-        ServerToolDef("web_fetch", "web_fetch", "", {}),
-    ]
-    for ask in (
-        "fetch https://example.com/a and summarize",
-        "open https://example.com/a",
-        "read https://example.com/a",
-        "visit https://example.com/a",
-        "retrieve https://example.com/a",
-    ):
-        assert explicit_tool_request(ask, defs) == "web_fetch", ask
-    # SPEC-51's measured winner: search asks — freshness words and explicit asks alike — are
-    # the model's decision, never forced (12-17's "今天台北天氣" got "I cannot browse" with the
-    # steer on; the labelled set measured the no-steer behaviour as the winner)
-    for ask in (
-        "Please search the web for mlx news",
-        "Perform a web search for the query: x",
-        "查詢今日台北天氣",
-        "幫我搜尋最新的 MLX 版本",
-        "上网查一下明天的天气",
-        "東京の天気を検索して",
-        "台北今天天氣如何？",
-    ):
-        assert explicit_tool_request(ask, defs) is None, ask
-    assert explicit_tool_request("幫我寫一首關於秋天的詩", defs) is None
-    assert explicit_tool_request("what is a web server?", defs) is None
-    assert explicit_tool_request("tell me about https://example.com", defs) is None
-    assert (
-        explicit_tool_request("search the web", defs[1:]) is None
-    )  # tool not declared
+    assert kinds == ["text"]
+    assert len(inner.requests) == 1  # no forced retry round
 
 
 def test_web_fetch_wrong_key_is_recovered_and_missing_url_is_actionable(
