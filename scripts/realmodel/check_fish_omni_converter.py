@@ -56,9 +56,10 @@ def main():
                 group_size=64,
                 bits=4,
             )
-            error = np.max(np.abs(np.array(restored) - expected))
-            print(f"{proj} max quantization error: {error:.6f}")
-            assert error < 0.35
+            error = np.abs(np.array(restored) - expected)
+            step = np.array(loaded[prefix + ".scales"])
+            print(f"{proj} max quantization error: {error.max():.6f}")
+            assert np.all(error <= np.abs(step) * 0.501 + 1e-6)
         assert loaded["audio_encoder.conv2d1.weight"].shape == (2, 3, 3, 1)
         assert "mtp.layers.0.mlp.experts.0.down_proj.weight" in loaded
     print("complete")
