@@ -125,8 +125,9 @@ def parallel_read_rows(table, row_ids, threads: int, dtypes: dict):
 
 def interleaved_columns(table, dtypes: dict, raw: np.ndarray) -> list:
     """Split ``raw`` [n, row_stride] interleaved records into the table's tensors, as upstream's
-    ``_read_rows`` does for the ``interleaved_q4`` layout."""
-    packed = table.row_width // 2
+    ``_read_rows`` does for the interleaved affine layouts (any bit width: ``_packed_bytes`` is
+    ``row_width * bits // 8`` upstream since mlx-vlm 0.8.4)."""
+    packed = table._packed_bytes
     columns, offset = [], 0
     for name, dtype_name in table._tensor_layout:
         width = (

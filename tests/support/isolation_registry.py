@@ -46,7 +46,6 @@ GATED: dict[str, str] = {
     "expert_stream.py::__init__": "expert-stream instance weights",
     "expert_stream.py::_on_stack": "expert-stream instance weights",
     "expert_stream.py::attach": "expert-stream instance weights",
-    "image_processor_fixes.py::_fix_merge_kwargs": "EmbeddingGemma2Processor._merge_kwargs only: supplies the family's own kwargs class when the caller passes none, no arithmetic",
     "image_processor_fixes.py::install": "gemma4 / embedding_gemma2 image processor modules only, non-arithmetic",
     "kernels/cache_restore.py::install": "exact KV restore, falls through to the original",
     "blocks/rewind.py::install": "ArraysCache.update_window records the window only inside a rewind scope (an interior prompt checkpoint); otherwise the upstream call, unchanged",
@@ -261,10 +260,6 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     ),
     "spec_metrics.py::install": (STATELESS, "counters only"),
     "penalty_context.py::install": (STATELESS, "sampler input only, family-neutral"),
-    "image_processor_fixes.py::_fix_merge_kwargs": (
-        STATELESS,
-        "kwargs-class default for one processor method, non-arithmetic",
-    ),
     "image_processor_fixes.py::install": (
         STATELESS,
         "upstream image-processor bug fixes, non-arithmetic",

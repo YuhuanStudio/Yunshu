@@ -142,7 +142,7 @@ def _full_text(**over):
     return base
 
 
-def test_mlx_vlm_rejects_the_raw_indexed_name_and_accepts_the_normalised_one():
+def test_mlx_vlm_and_our_normalisation_agree_on_the_indexed_name():
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
     cfg_mod = None
@@ -153,8 +153,8 @@ def test_mlx_vlm_rejects_the_raw_indexed_name_and_accepts_the_normalised_one():
     except ImportError:
         pytest.skip("no mlx-vlm Qwen4 config")
     text = _full_text(layer_types=["linear_attention"] * 3 + ["indexed_attention"])
-    with pytest.raises(ValueError, match="Unsupported Qwen4-Exp layer types"):
-        cfg_mod.TextConfig(**text)
+    # mlx-vlm 0.8.4 maps transformers' `indexed_attention` itself; our normalisation must agree with it
+    assert cfg_mod.TextConfig(**dict(text)).layer_types[-1] == cg.SPARSE_LAYER
     c = {"text_config": text}
     cg.normalize_config(c)
     assert cfg_mod.TextConfig(**c["text_config"]).layer_types[-1] == cg.SPARSE_LAYER

@@ -218,5 +218,10 @@
   "match": "anthropic * /v1/user_profiles*",
   "status": "not_applicable",
   "reason": "Hosted end-user profiles of the Managed Agents platform."
+ },
+ {
+  "match": "anthropic * /v1/compliance/*",
+  "status": "not_applicable",
+  "reason": "Organization compliance review (cases, items, notices, responses) of hosted workspaces; Yunshu is a single-user local server with no organization or review workflow."
  }
 ]

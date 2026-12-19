@@ -47,6 +47,7 @@ ACCEPTED_IGNORED = {
         "image": "request-level image options (openai 3.50) for the hosted image_generation tool; none apply locally",
         "prompt": "stored prompt templates live on the hosted platform; KNOWN GAP",
         "background_options": "options of hosted background responses (openai 3.58); background runs are not offered locally",
+        "storage_routing": "routing for customer-hosted PSP storage of stored responses on the hosted platform; responses are stored locally",
     },
     "messages": {
         "speed": "fast-mode tier of the hosted API",

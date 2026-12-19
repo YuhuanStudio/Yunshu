@@ -51,8 +51,11 @@ def encode_wav(wav_bytes: bytes, fmt: str) -> bytes:
         stream = cast(
             "av.AudioStream", out.add_stream(codec, rate=out_rate, layout=layout)
         )
+        sample_fmt = stream.codec_context.format
+        # an opened audio encoder always has a sample format
+        assert sample_fmt is not None
         resampler = av.AudioResampler(
-            format=stream.codec_context.format.name,
+            format=sample_fmt.name,
             layout=layout,
             rate=out_rate,
             frame_size=stream.codec_context.frame_size or None,

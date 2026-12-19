@@ -75,6 +75,9 @@ _CALL_PARAMS = frozenset(
         "position_ids",
         "shared_kv",
         "offset",
+        # lfm3 (mlx-vlm 0.8.4): an optional chunked-window path for a call without mask or cache; the model's own forward
+        # never passes it (it builds a windowed mask), and native() refuses a non-None value
+        "sliding_window",
     )
 )
 
@@ -430,9 +433,14 @@ class StagedGQA:
         offset: Any = None,
         position_ids: Any = None,
         position_embeddings: Any = None,
+        sliding_window: Any = None,
     ) -> Any:
         """The model's own per-row call (``module(x, mask, cache)``; ``shared_kv`` / ``offset`` and the ``(output, (keys, values),
         offset)`` return for a module of the tuple convention): the module's projections, norms, rope, native cache and sdpa."""
+        if sliding_window is not None:
+            raise NotImplementedError(
+                "attention block: the chunked sliding-window call (no mask, no cache) is not served"
+            )
         if self.mrope:
             return self._native_mrope(x, mask, cache, position_ids, position_embeddings)
         import sys

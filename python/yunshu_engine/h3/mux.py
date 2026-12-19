@@ -50,10 +50,10 @@ def mux_mp4(
             frame = av.AudioFrame.from_ndarray(chunk, format="fltp", layout="stereo")
             frame.sample_rate = sample_rate
             frame.pts = off
-            for pkt in as_.encode(frame):
-                out.mux(pkt)
-        for pkt in as_.encode():
-            out.mux(pkt)
+            for apkt in as_.encode(frame):
+                out.mux(apkt)
+        for apkt in as_.encode():
+            out.mux(apkt)
     tmp.replace(dest)
     return dest
 

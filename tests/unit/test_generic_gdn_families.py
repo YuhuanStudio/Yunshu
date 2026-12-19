@@ -14,6 +14,7 @@ DECLARED_GENERIC_GDN = {
     "glm5_next",
     "kimi_k3",
     "kimi_linear",
+    "omoikane",  # mlx-vlm 0.8.4: new GDN family, generic layer (own forward) until measured
     "qwen3_next",
     "raon1_mini",
 }
