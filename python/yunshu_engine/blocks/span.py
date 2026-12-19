@@ -4,7 +4,8 @@ Two plans exist, one function: ``span_end(aligned=False)`` the absolute atom gri
 nothing else (layers whose prefill is not split-invariant, so a cold run and a hit run the same spans);
 ``aligned=True`` split-invariant prefill, atoms that merge into one segment up to a checkpoint or the 64-aligned
 tail of the prompt.
-Pure functions of the row's prompt length and checkpoints; no MLX.
+Pure functions of the row's prompt length and checkpoints; no MLX. The one side effect: ``span_end`` counts
+``prefill_span_bounded`` in the engagement counters when the beside-decode cap truncates a span (SPEC-65).
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
+
+from yunshu_engine import engagement
 
 if TYPE_CHECKING:
     import mlx.core as mx
@@ -152,10 +155,19 @@ def span_end(
     row: Any, start: int, budget: int, atom: Callable[[int], int], *, aligned: bool
 ) -> int:
     """End of the prompt segment that starts at ``start``. Not ``aligned``: one atom (layers whose prefill is not
-    split-invariant). ``aligned``: consecutive atoms (as many as ``budget`` takes, one atom size) become ONE
+    split-invariant), capped at ``budget`` so a decode round runs between spans while other rows stream (SPEC-65:
+    the driver passes the decode budget -- the chunk, capped at the default ``CHUNK`` -- when rows decode, and the
+    idle budget, never below one atom, when it does not, so an alone prefill is never capped; the cap floors to
+    ``TAIL_ALIGN``, keeping every cut on the
+    64 grid, and never skips a checkpoint: a shorter checkpoint cut still wins, the checkpoint is reached one span
+    later). ``aligned``: consecutive atoms (as many as ``budget`` takes, one atom size) become ONE
     segment; a run stops at a checkpoint and before the prompt's tail."""
     if not aligned:
-        return cut(row, start, atom, tail=False)
+        end = cut(row, start, atom, tail=False)
+        if end - start > budget:
+            end = start + max((budget // TAIL_ALIGN) * TAIL_ALIGN, TAIL_ALIGN)
+            engagement.count("prefill_span_bounded")
+        return end
     end = cut(row, start, atom, tail=True)
     n = len(row.req.ids)
     limit = n if getattr(row, "inline_at", 0) else (n - 1) // TAIL_ALIGN * TAIL_ALIGN

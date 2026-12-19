@@ -747,3 +747,56 @@ def test_forced_runs_use_windows_on_every_flash_layer(
         assert results[1] < results[0]
     finally:
         restore()
+
+
+def test_the_decode_budget_caps_spans_beside_a_streaming_row(tiny):
+    """SPEC-65: a driver on the 2048-atom grid (Qwen4's APC stride) prefills an idle prompt in
+    whole atoms -- the cap can never fire, the counter stays silent -- but while another row
+    decodes every span is capped at CHUNK, so a decode round runs between spans and the planner
+    counts each capped span."""
+    from yunshu_engine import engagement
+    from yunshu_engine.round_driver import driver as drv
+
+    lm, _ = tiny
+    driver = RoundDriver(
+        SimpleNamespace(language_model=lm),
+        layer=layer_for(SimpleNamespace(language_model=lm)),
+        chunk=2048,
+        plain_verify=True,
+        stop_tokens=set(),
+    )
+    assert (
+        driver.atom(0) == 2048
+    )  # chunk != CHUNK: the atom is the chunk at every position
+    assert driver._prefill_budget(True) == drv.CHUNK == 512
+    assert driver._prefill_budget(False) == driver.idle_budget == 2048
+    engagement.reset()
+
+    long_ids = [(7 * i + 3) % 60 for i in range(10_000)]
+    driver.add(Request(long_ids, 1, handle="long"))
+    for _ in driver.step():  # idle: one whole 2048 atom, no cap
+        pass
+    long_row = next(r for r in driver.rows if r.req.handle == "long")
+    assert long_row.done == 2048
+    assert "prefill_span_bounded" not in engagement.snapshot()
+
+    driver.add(Request([(5 * i + 1) % 60 for i in range(20)], 60, handle="stream"))
+    capped_steps = 0
+    steps = 0
+    while driver.busy() and steps < 300:
+        decoding = bool(driver.batch.rows)
+        before = long_row.done
+        for _ in driver.step():
+            pass
+        steps += 1
+        grew = long_row.done - before
+        if decoding and len(long_ids) - before > driver.atom(before):
+            # far from its end: one span per step, and the span is capped
+            assert grew <= drv.CHUNK
+            capped_steps += grew > 0
+    assert capped_steps >= 6
+    # every fourth 512 span lands exactly on the 2048 atom boundary (cut_len == budget, no cap
+    # needed), so the counter fires on ~3 of the 4 advancing steps -- and it fires at all
+    assert (
+        engagement.snapshot()["prefill_span_bounded"]["count"] >= capped_steps * 3 // 4
+    )

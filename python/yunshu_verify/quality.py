@@ -13,7 +13,9 @@ restore). Reference: the BASE tree's engine with dense fp32 attention and an exa
     yunshu-verify quality MODEL --base REF --calibrate           capture the neutral arms and derive the critical value for (model, corpus)
     yunshu-verify quality MODEL --base REF --controls            positive and negative controls: the detection power
 
-Captures are cached per (source key, checkpoint, runtime, corpus, arm mode), so a warm candidate costs only its own jobs. Fail closed: a
+Captures are cached per (source key, checkpoint, runtime, corpus, plan, arm mode), so a warm candidate costs only its own jobs. The plan
+fingerprint is the qplan source: editing the plan (a STEPS count, a window) invalidates every stale capture instead of judging arms that
+scored different tokens. Fail closed: a
 missing record, a failed job, a path that did not engage, or a missing calibration is INCONCLUSIVE, never PASS.
 """
 
@@ -111,6 +113,9 @@ class Ctx:
     priority: int = 1
     timeout: float = JOB_TIMEOUT_MIN
     ref_shards: int = REF_SHARDS
+    plan_sha: str = (
+        ""  # fingerprint of the qplan source; part of every run id (see run())
+    )
     jobs: dict = field(default_factory=dict)  # job id -> description
 
 
@@ -133,6 +138,7 @@ class ArmSpec:
                 self.mode,
                 sorted(self.env.items()),
                 ctx.corpus_sha,
+                ctx.plan_sha,
             ]
         )
         return hashlib.sha256(blob.encode()).hexdigest()[:20]
@@ -277,6 +283,7 @@ def ensure_ref(ctx: Ctx, base: Arm) -> Path:
                     refcache.runtime_id(base.python),
                     ctx.corpus_sha,
                     ctx.ref_shards,
+                    ctx.plan_sha,
                 ]
             ).encode()
         ).hexdigest()[:20]
@@ -514,6 +521,10 @@ def run(a) -> int:
         print(f"INCONCLUSIVE: no capture hooks for this model: {why}")
         return EXIT["INCONCLUSIVE"]
     rows, corpus_sha = qplan.corpus()
+    # the plan fingerprint goes into every run id: a STEPS/window edit must not reuse captures that
+    # scored a different set of tokens (both arms run this one plan -- the harness comes from the
+    # submitting tree -- so the id changes for ref, base and cand alike)
+    plan_sha = hashlib.sha256(Path(qplan.__file__).read_bytes()).hexdigest()[:16]
     ctx = Ctx(
         model,
         abkld.checkpoint_identity(model),
@@ -522,6 +533,7 @@ def run(a) -> int:
         a.mem_gb or mem_gb(model),
         a.priority,
         a.timeout,
+        plan_sha=plan_sha,
     )
     base_arm = resolve_arm("base", a.base)
     base = ArmSpec(
@@ -629,6 +641,7 @@ def calibrate_and_controls(
         corpus=ctx.corpus_sha,
         tool=TOOL_VERSION,
         base=base.arm.key,
+        plan=ctx.plan_sha,
         arms=names,
         pair_tmax={f"{x}|{y}": v for (x, y), v in pairs.items()},
         **cal,
@@ -725,6 +738,16 @@ def judge_candidate(
         return EXIT["INCONCLUSIVE"]
     cal = json.loads(cal_file.read_text())
     c = float(cal["c"])
+    plan = cal.get("plan")
+    if plan != ctx.plan_sha:
+        # the envelope is a scale constant over arithmetic-only noise; reusing it across a plan edit is
+        # disclosed, not blocked (recalibrating re-captures every neutral arm). A doc without the field
+        # predates plan tracking: its plan is unknown, which is disclosed too.
+        print(
+            f"note: calibration envelope c={c:.2f} was derived under plan "
+            + (plan or "(untracked, predates plan fingerprints)")
+            + f"; the current plan is {ctx.plan_sha} (envelope reused, disclosed)"
+        )
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
     shared = tree_has_shared_prefix(cand_tree)

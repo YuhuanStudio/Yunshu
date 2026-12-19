@@ -8,8 +8,12 @@ See docs/guides/ROUND_DRIVER.md. Each step is one forward of one kind:
   state arrays);
 - a **prefill step**: fixed ``chunk``-token chunks of waiting prompts —
   several prompts in one forward, each on its own caches — up to
-  ``idle_budget`` tokens when no row decodes, one chunk while rows
-  decode. A prompt that completes joins the decode batch.
+  ``idle_budget`` tokens when no row decodes, and one capped chunk while rows
+  decode (SPEC-65: the cap is the default ``CHUNK``, so a span beside decoding
+  rows can never be a whole long atom's forward — a decode round runs between
+  spans; the atom grid itself is unchanged, and alone the idle budget is never
+  below one atom, so a alone prefill plans exactly the spans it always did).
+  A prompt that completes joins the decode batch.
 
 While rows decode and prompts wait, prefill and decode steps alternate
 one-to-one, so the chunk size sets the trade between the waiting prompt's
@@ -1352,6 +1356,16 @@ class RoundDriver:
         """Atom size of the prompt span that starts at ``pos``."""
         return self.long_chunk if pos >= self.long_from else self.chunk
 
+    def _prefill_budget(self, decoding: bool) -> int:
+        """Tokens the planner may spend on one prefill span. While rows decode the span is capped
+        at the default ``CHUNK``: a longer atom (Qwen4's 2048, the APC grid) ran as one ~460 ms
+        forward and froze the streaming rows beside it (READY-65 Stage A), so a decode round must
+        run between spans -- a small atom keeps a decoding row running beside a long prompt (the
+        27B measurement behind ``_round_prefill_chunk``). Alone, ``idle_budget`` (never below one
+        atom) is passed, so the cap never fires and an alone prefill plans exactly the spans it
+        always did (SPEC-65; the engagement counter is ``prefill_span_bounded``)."""
+        return min(self.chunk, CHUNK) if decoding else self.idle_budget
+
     def _store_window(self, row: _Row, end: int) -> None:
         if self.dflash is None or not self.dflash.can_draft:
             return
@@ -2274,8 +2288,8 @@ class RoundDriver:
         try:
             pf = self.layer.ple_prefetch(self.lm)
             if pf is not None:
-                budget = (
-                    self.chunk if self.batch.rows else self.idle_budget
+                budget = self._prefill_budget(
+                    bool(self.batch.rows)
                 )  # as the step picks it
                 end = self.layer.span_end(row, row.done, budget, atom=self.atom)
                 pf.submit_span(ids, row.done, end)
@@ -2283,7 +2297,7 @@ class RoundDriver:
             logger.warning("PLE prefetch at admission failed", exc_info=True)
             fallbacks.record("ple_prefetch_failed", lambda exc=exc: repr(exc))
 
-    def _ple_lookahead(self, pf, items: list, budget: int) -> None:
+    def _ple_lookahead(self, pf, items: list, budget: int, decoding: bool) -> None:
         """Start reading the PLE rows of the spans this prompt prefills next (a wrong guess costs
         a synchronous read of the missed rows, never a different value)."""
         last = items[-1]
@@ -2295,7 +2309,7 @@ class RoundDriver:
             if start >= len(ids):
                 break
             end = self.layer.span_end(
-                row, start, max(budget, self.chunk), atom=self.atom
+                row, start, max(budget, self._prefill_budget(decoding)), atom=self.atom
             )
             pf.submit_span(ids, start, end)
             start = end
@@ -2454,7 +2468,7 @@ class RoundDriver:
             "prefill"
         )  # a prefill is not steady decode: no window spans it
         items: list[Item] = []
-        budget = self.chunk if decoding else self.idle_budget
+        budget = self._prefill_budget(decoding)
         budget_at_start = budget
         at = 0
         blocked = False
@@ -2646,7 +2660,7 @@ class RoundDriver:
                                 taps[j](0, None)
                     if pf is not None:
                         pf.end_span()
-                        self._ple_lookahead(pf, items, budget)
+                        self._ple_lookahead(pf, items, budget, decoding)
                     span_t.append(time.perf_counter())
                     if not self.layer.caps.per_token_rows:
                         # rows of ``hidden`` are the logits of the prompts finished this step: an item

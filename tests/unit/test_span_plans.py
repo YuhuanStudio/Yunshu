@@ -8,8 +8,20 @@ from typing import Any, cast
 
 import pytest
 
-from tests.support.span_plans_support import _atoms, _row, aligned_cut, aligned_run  # noqa: F401,F811
+from tests.support.span_plans_support import (  # noqa: F401,F811
+    TAIL_ALIGN,
+    _atoms,
+    _row,
+    aligned_cut,
+    aligned_run,
+)
+from yunshu_engine import engagement
 from yunshu_engine.blocks import span
+
+
+def production_atom(p: int) -> int:
+    """The round driver's atom(): 512 below LONG_FROM, 2048 beyond."""
+    return 512 if p < 16384 else 2048
 
 
 def grid_cut(row: Any, start: int, atom: Callable[[int], int]) -> int:
@@ -50,12 +62,60 @@ def test_span_end_equals_the_old_grid_and_run_plans(n, ckpts, atom_item) -> None
     row = _row(n, ckpts)
     for start in sorted({0, 64, 128, 512, 1024, 2048} & set(range(n))):
         for budget in (1, 512, 1024, 2048, 8192):
-            assert span.span_end(row, start, budget, atom, aligned=False) == grid_cut(
-                row, start, atom
-            )
+            want = grid_cut(row, start, atom)
+            if want - start > budget:
+                # SPEC-65: the beside-decode cap truncates the atom, floored to the 64 grid
+                want = start + max((budget // TAIL_ALIGN) * TAIL_ALIGN, TAIL_ALIGN)
+            assert span.span_end(row, start, budget, atom, aligned=False) == want
+            if budget >= atom(start):
+                # frozen: a budget of at least one atom never caps -- an alone prefill
+                # keeps the old plan exactly (single-stream TTFT unchanged)
+                assert span.span_end(
+                    row, start, budget, atom, aligned=False
+                ) == grid_cut(row, start, atom)
             assert span.span_end(row, start, budget, atom, aligned=True) == aligned_run(
                 row, start, budget, atom
             )
+
+
+def test_beside_decode_cap_props() -> None:
+    """SPEC-65: while other rows decode the cap keeps every span on the 64 grid, never past the
+    checkpoint cut, and the checkpoint beyond a capped span is reached one span later."""
+    engagement.reset()
+    atom = production_atom
+    n = 50_000
+    row = _row(n, [])
+    start = 16_384  # a 2048 atom
+    for budget in (1, 63, 64, 100, 512):
+        end = span.span_end(row, start, budget, atom, aligned=False)
+        assert end - start == max((budget // TAIL_ALIGN) * TAIL_ALIGN, TAIL_ALIGN)
+        assert end % TAIL_ALIGN == start % TAIL_ALIGN == 0
+    # a checkpoint cut shorter than the budget wins; the cap does not fire
+    ck = _row(n, [start + 300])
+    assert span.span_end(ck, start, 512, atom, aligned=False) == start + 300
+    # the cap floors to one TAIL_ALIGN, never below
+    assert span.span_end(row, start, 0, atom, aligned=False) == start + TAIL_ALIGN
+    # a checkpoint beyond the capped span is cut at the next span
+    ck2 = _row(n, [start + 600])
+    capped = span.span_end(ck2, start, 512, atom, aligned=False)
+    assert capped == start + 512
+    assert span.span_end(ck2, capped, 512, atom, aligned=False) == start + 600
+    # alone (idle budget >= one atom): the old plan exactly, and no counter
+    engagement.reset()
+    assert span.span_end(row, start, 2048, atom, aligned=False) == start + 2048
+    assert span.span_end(row, 0, 2048, atom, aligned=False) == 512
+    assert "prefill_span_bounded" not in engagement.snapshot()
+
+
+def test_beside_decode_cap_counts_engagement() -> None:
+    """The counter proves the cap engaged: once per capped span, never for an alone prefill."""
+    engagement.reset()
+    atom = production_atom
+    row = _row(50_000, [])
+    span.span_end(row, 16_384, 512, atom, aligned=False)
+    span.span_end(row, 16_896, 512, atom, aligned=False)
+    span.span_end(row, 0, 512, atom, aligned=False)  # a 512 atom fits: no cap
+    assert engagement.snapshot()["prefill_span_bounded"]["count"] == 2
 
 
 def test_each_layer_declares_the_plan_it_had() -> None:
