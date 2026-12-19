@@ -118,8 +118,9 @@ def test_follow_up_resumes_and_its_retry_is_bit_identical(tiny, mode, draft):
 
 
 def test_republished_restore_point_owns_the_row_buffers(tiny):
-    """``stand``: the restore point is the follow-up's own prefill buffers (their capacity, rows past the
-    restore point zeroed), stored once, held by no restore pool too."""
+    """``stand``: the restore point is the follow-up's own prefill buffers (their capacity; the rows
+    past the restore point keep the row's values — they are never read, every serialize path slices
+    ``keys[..., :offset, :]``, SPEC-64), stored once, held by no restore pool too."""
     from mlx_vlm.models.cache import KVCache
 
     from yunshu_engine.apc_manager import _sequence_hash
@@ -142,6 +143,9 @@ def test_republished_restore_point_owns_the_row_buffers(tiny):
         assert c.offset == prefix
         # a copy would hold just the rows; this is the row's buffer, reserved for the whole prompt
         assert c.keys.shape[-2] >= len(turn2) > prefix
-        assert not mx.any(c.keys[..., prefix:, :]).item()
-        assert not mx.any(c.values[..., prefix:, :]).item()
+        # SPEC-64: the tail past the restore point is the row's own decoded values, not zeros —
+        # zeroing it materialised the whole buffer at every release, and nothing reads it
+        # (the tiny model is seeded, so "non-zero" is deterministic here)
+        assert mx.any(c.keys[..., prefix:, :]).item()
+        assert mx.any(c.values[..., prefix:, :]).item()
         assert id(c.keys) not in pooled and id(c.values) not in pooled

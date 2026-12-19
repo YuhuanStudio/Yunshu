@@ -1243,8 +1243,12 @@ class RoundDriver:
 
     def _republish_reference(self, row: _Row, caches: list) -> None:
         """Store the checkpoint ``_reference_capture`` took, made of the row's prefill K/V buffers (``caches``: the decode batch has just
-        copied them and dropped its references) and the captured states. The buffers move: K/V rows from the checkpoint on are zeroed
-        (the prefill went on writing them) and ``offset`` is the checkpoint's, as a restored entry has."""
+        copied them and dropped its references) and the captured states. The buffers move as they are and ``offset`` is the checkpoint's,
+        as a restored entry has: the K/V rows from the checkpoint on are never read (every serialize path slices ``keys[..., :offset, :]``
+        — upstream's exact branch, ``QSAKVCache.state``, ``detach_for_writer``'s spare-capacity slice — and a chunk file holds the stored
+        rows only), so there is nothing to zero. Zeroing the tail here materialised the WHOLE K/V buffer at the eval below (the SPEC-58b
+        class: production's 2.1-3.2 s release stalls at 220-643K-token prompts, decomposed in READY-64; the stored bytes are the same
+        either way)."""
         point, row.reference_point = row.reference_point, None
         if point is None or row.apc is None:
             return
@@ -1261,7 +1265,7 @@ class RoundDriver:
             )  # an entry of this very state exists: nothing to republish
             return
         out: list = []
-        zeroed: list = []
+        moved: list = []
         for c, cap in zip(caches[:n], captured, strict=True):
             if isinstance(cap, ArraysCache):
                 out.append(cap)
@@ -1270,19 +1274,17 @@ class RoundDriver:
                 return
             kv = type(c)()
             kv.keys, kv.values, c.keys, c.values = c.keys, c.values, None, None
-            end = min(int(c.offset), int(kv.keys.shape[-2]))
-            if end > prefix:
-                kv.keys[..., prefix:end, :] = 0
-                kv.values[..., prefix:end, :] = 0
-                zeroed += [kv.keys, kv.values]
+            moved += [kv.keys, kv.values]
             kv.offset = prefix
             for name, value in cap.items():
                 if hasattr(kv, name):
                     setattr(kv, name, value)
             out.append(kv)
         out += heads
-        if zeroed or targets:
-            mx.eval(*zeroed, *targets)
+        # The moved buffers stay evaluated (a lazy buffer parked in the RAM tier pins its whole
+        # capture graph); on the evaluated arrays production's release sees this is a no-op.
+        if moved or targets:
+            mx.eval(*moved, *targets)
         try:
             ok = row.apc.defer_reference_checkpoint(
                 row.req.ids[:prefix], out, extra_hash=row.salt
@@ -1302,8 +1304,11 @@ class RoundDriver:
     def _republish_restore(self, row: _Row, caches: list) -> None:
         """Store the state ``row`` resumed from, made of its own prefill buffers (``caches``,
         the K/V the decode batch just copied and released) and the recurrent snapshots taken
-        at the restore: K/V rows from the restore point on are zeroed (the restore copy's
-        padding), and the buffers move into the checkpoint, their only holder (no copy)."""
+        at the restore: the buffers move into the checkpoint, their only holder (no copy), and
+        ``offset`` is the restore point's. The K/V rows past it are never read (every serialize
+        path slices ``keys[..., :offset, :]``, as in ``_republish_reference`` — READY-64), so
+        there is nothing to zero; zeroing them here materialised the whole buffer at every
+        standing resume's release (the SPEC-58b class)."""
         point, row.restore_point = row.restore_point, None
         if point is None or row.apc is None:
             return
@@ -1313,7 +1318,7 @@ class RoundDriver:
         if len(caches) != len(snaps):
             return
         out: list = []
-        zeroed: list = []
+        moved: list = []
         for c, snap in zip(caches, snaps, strict=True):
             if snap is not None:
                 out.append(snap)
@@ -1321,17 +1326,14 @@ class RoundDriver:
             if type(c) is not KVCache or c.keys is None or c.values is None:
                 return
             kv = KVCache()
-            # moved, not shared: the zeroing below writes the buffer in place
             kv.keys, kv.values, c.keys, c.values = c.keys, c.values, None, None
-            end = min(int(c.offset), int(kv.keys.shape[-2]))
-            if end > prefix:
-                kv.keys[..., prefix:end, :] = 0
-                kv.values[..., prefix:end, :] = 0
-                zeroed += [kv.keys, kv.values]
+            moved += [kv.keys, kv.values]
             kv.offset = prefix
             out.append(kv)
-        if zeroed:
-            mx.eval(*zeroed)
+        # The moved buffers stay evaluated (a lazy buffer parked in the RAM tier pins its whole
+        # capture graph); on the evaluated arrays this is a no-op.
+        if moved:
+            mx.eval(*moved)
         try:
             ok = row.apc.republish_restore_point(
                 row.req.ids[:prefix], out, extra_hash=row.salt

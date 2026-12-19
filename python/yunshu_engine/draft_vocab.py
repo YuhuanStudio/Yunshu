@@ -92,6 +92,9 @@ class DraftVocab:
         self.extra_ids: mx.array | None = None
         self.extra_rows: tuple | None = None
         self._seen: set[int] = set()
+        # extra_ids' ids in array order, on the host: the escalation's keep-filter reads this
+        # instead of round-tripping the mx array (SPEC-64: admission never syncs)
+        self._extra_host: list[int] = []
         self.fallback: Any = None  # the drafter's own full-vocabulary readout
         # Media placeholder ids (image/video/audio pads, vision start/end): not text, so they
         # neither judge the prompt's script nor join the searched set. Without this an image
@@ -146,24 +149,31 @@ class DraftVocab:
         if self.script_ids is not None and self._script_share(high) >= SCRIPT_SHARE:
             self.script = True
             if self._script is None:
+                # lazy like the extension (SPEC-64): the first draft's eval materialises them
                 ids = mx.array(self.script_ids.astype(np.uint32))
                 rows = self._rows(ids)
-                mx.eval(ids, *rows)
                 self._script = (ids, rows)
             if self.extra_ids is not None and self.extra_rows is not None:
-                keep = ~np.isin(np.array(self.extra_ids), self.script_ids)
+                # the host mirror in extra_ids' order — no np.array() of the mx array (a GPU
+                # round-trip on the admission path; SPEC-64 requirement (a))
+                host = np.asarray(self._extra_host, dtype=np.int64)
+                keep = ~np.isin(host, self.script_ids)
                 if not keep.all():
-                    idx = mx.array(np.nonzero(keep)[0].astype(np.uint32))
-                    if keep.any():
+                    pos = np.nonzero(keep)[0]
+                    if pos.size:
+                        idx = mx.array(pos.astype(np.uint32))
                         self.extra_ids = mx.take(self.extra_ids, idx)
                         self.extra_rows = tuple(
                             mx.take(a, idx, axis=0) for a in self.extra_rows
                         )
+                        self._extra_host = [self._extra_host[i] for i in pos.tolist()]
                     else:
                         self.extra_ids = self.extra_rows = None
+                        self._extra_host = []
             return
         self.full = True  # a non-Latin script: search everything
         self.extra_ids = self.extra_rows = None
+        self._extra_host = []
 
     def _add(self, wanted: list[int]) -> int:
         if isinstance(wanted, np.ndarray):
@@ -190,15 +200,22 @@ class DraftVocab:
                 for a, b in zip(self.extra_rows, rows, strict=True)
             )
         self._seen.update(new)
+        self._extra_host.extend(new)
         return len(new)
 
     def set_context(self, token_ids: list[int]) -> int:
         """Start a request: the extension holds the ids its prompt uses that the
         base set lacks; returns how many. Call before the request's first draft
-        (host thread)."""
+        (host thread). It never evaluates (SPEC-64): the gathered rows stay lazy and
+        the row's first draft step materialises them inside its round's eval — a draft
+        only proposes, so the bits are the same. The eval that used to end this call was
+        the first sync point after admission and drained the whole MLX stream behind it:
+        production's 2.2-2.6 s admission stalls and the 72.9 s turn-stage vocab max were
+        that wait, not this request's own few milliseconds (READY-64 §3)."""
         self.extra_ids = None
         self.extra_rows = None
         self._seen = set()
+        self._extra_host = []
         self.full = False
         self.script = False
         self._high = self._total = 0
@@ -212,14 +229,12 @@ class DraftVocab:
             self._escalate(self._high_of(ids))
         if self.full:
             return 0
-        count = self._add(ids)
-        if count:
-            mx.eval(self.extra_ids, *self.extra_rows)
-        return count
+        return self._add(ids)
 
     def add_context(self, token_ids: list[int]) -> int:
         """Another request joins while others run: its prompt's ids join the
-        extension (``set_context`` would drop the running requests')."""
+        extension (``set_context`` would drop the running requests'). Lazy like
+        ``set_context`` (SPEC-64): no eval on the joining request's admission."""
         ids = self._text(token_ids)
         if self.full:
             return 0
@@ -232,10 +247,7 @@ class DraftVocab:
             self._escalate(self._high_of(ids))
             if self.full:
                 return 0
-        count = self._add(ids)
-        if count and self.extra_ids is not None and self.extra_rows is not None:
-            mx.eval(self.extra_ids, *self.extra_rows)
-        return count
+        return self._add(ids)
 
     def _high_of(self, ids) -> np.ndarray:
         arr = np.asarray(ids, dtype=np.int64)
