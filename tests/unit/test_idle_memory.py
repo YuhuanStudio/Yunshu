@@ -409,3 +409,20 @@ def test_runner_holders_are_released_by_the_runners_service(monkeypatch):
     monkeypatch.setattr(replay, "clear", lambda: calls.append("replay"))
     assert batch_runner.release_idle_holders() == 42
     assert calls == ["ane", "replay", "spares"]
+
+
+def test_recommended_wired_limit_asks_the_gpu_even_when_the_default_device_is_the_cpu(
+    monkeypatch,
+):
+    """A CPU default device reports no working set (the zero-adapt census runs on it): the GPU's figure is the one asked for."""
+    import mlx.core as mx
+
+    from yunshu_engine import idle_memory
+
+    def info(device=None):
+        if device is mx.gpu:
+            return {"max_recommended_working_set_size": 123}
+        return {"architecture": "x"}  # the CPU default: no working-set keys
+
+    monkeypatch.setattr(mx, "device_info", info, raising=False)
+    assert idle_memory.recommended_wired_limit() == 123

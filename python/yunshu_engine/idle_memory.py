@@ -298,7 +298,8 @@ def recommended_wired_limit() -> int:
     """The system's max recommended working set: the wired limit that keeps weights resident."""
     import mlx.core as mx
 
-    return int(mx.device_info()["max_recommended_working_set_size"])
+    # The GPU's figure, whatever the default device is: a CPU default (the zero-adapt census runs on it) reports no working set.
+    return int(mx.device_info(mx.gpu)["max_recommended_working_set_size"])
 
 
 def _wired_cap(limit: int) -> int:
