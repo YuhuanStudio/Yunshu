@@ -5017,7 +5017,12 @@ class YunshuAPCManager(APCManager):
         return room + _PREPAID.get()
 
     def _make_room(self, allocation_bytes: int = 0, *, retain_bytes: int = 0) -> bool:
-        """Evict anchors before anything else, so they never raise the peak of a big request.
+        """Evict anchors protectively before anything else, so they never raise the peak of a big
+        request: the anchor pass drops RAM entries only (``forget=False``) and only for anchors the
+        SSD tier can restore from (``require_disk=True``), so a budget-evicted branch point stays
+        restorable instead of being forgotten everywhere (upstream kapitsa d36d71f8's slot rule,
+        SPEC-46 L090). Anchors without a disk copy are left to the upstream LRU pass below, so
+        eviction never stalls into a refusal.
 
         The free-memory reading (a system query) is taken once per call and shared with the
         upstream pass: dropping anchors moves resident and headroom by the same bytes, so the
@@ -5061,7 +5066,11 @@ class YunshuAPCManager(APCManager):
                                 resident + self._headroom_memo - required,
                             ),
                         )
-                    if resident <= target or not self._drop_anchor():
+                    # protective drop first (SPEC-46 L090): RAM only, registration kept — the SSD
+                    # copy stays restorable; no disk copy, no drop (the LRU pass below decides)
+                    if resident <= target or not self._drop_anchor(
+                        forget=False, require_disk=True
+                    ):
                         break
                     dropped += 1
                 if dropped:

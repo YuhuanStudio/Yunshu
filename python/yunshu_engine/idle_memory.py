@@ -301,6 +301,36 @@ def recommended_wired_limit() -> int:
     return int(mx.device_info()["max_recommended_working_set_size"])
 
 
+def _wired_cap(limit: int) -> int:
+    """Clamp a raised wired limit to the live load room — upstream mlx-serve a605f3a4's wiredCap
+    (SPEC-46 L099): never promise more than what is already resident (the active memory) plus what
+    the OS can actually give right now (the admission gate's own available-bytes reading, beyond the
+    macOS reserve — the same measurement YUNSHU_MEMORY_ADMISSION holds requests on, so the wired
+    policy and the admission gate never disagree about the room). A failed OS query leaves ``limit``
+    unchanged: the clamp is a guard against pressure, not a new dependency. One-shot at the raise,
+    like the upstream apply-time policy."""
+    import mlx.core as mx
+
+    from . import memory_admission, settings
+
+    try:
+        total = memory_admission.total_memory_bytes()
+        avail = memory_admission.available_bytes()
+        if not total or avail is None:
+            return limit
+        reserve_gb = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+        reserve = (
+            int(reserve_gb * 2**30)
+            if reserve_gb
+            else memory_admission.default_reserve_bytes(total)
+        )
+        room = max(0, avail - reserve)
+        return min(limit, mx.get_active_memory() + room)
+    except Exception:  # noqa: BLE001
+        logger.debug("wired cap clamp failed — using the static limit", exc_info=True)
+        return limit
+
+
 def wants_wired_limit(model_bytes: int, limit: int) -> bool:
     """Whether a model is above half the working set. Since SPEC-49 (measured 2026-12-16: the hold
     pays for itself below that line too) this sizes the hold rather than gating it."""
@@ -364,8 +394,11 @@ def hold_wired_for_generation(
 
     global _WIRED_BEFORE
     if _WIRED_BEFORE is None:
-        _WIRED_BEFORE = mx.set_wired_limit(recommended_wired_limit())
-        logger.info("wired limit raised for %s", reason)
+        target = _wired_cap(recommended_wired_limit())
+        _WIRED_BEFORE = mx.set_wired_limit(target)
+        logger.info(
+            "wired limit raised for %s (capped to the live load room: %.1f GiB)", reason, target / 2**30
+        )
 
 
 def _beat() -> None:

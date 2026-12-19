@@ -28,6 +28,8 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 
 def gaps(stamps: list[float], t_from: float, t_to: float) -> dict:
@@ -293,7 +295,7 @@ def main(argv=None) -> int:
     ap.add_argument("--reply-tokens", type=int, default=4000)
     ap.add_argument("--settle", type=float, default=20.0)
     ap.add_argument("--port", type=int, default=18991)
-    ap.add_argument("--dir", default="/Volumes/P5Plus/yunshu-build/s58c-probe")
+    ap.add_argument("--dir", default=str(host.BUILD_ROOT / "s58c-probe"))
     ap.add_argument("--out", required=True, help="result file, JSON lines (.jsonl)")
     a = ap.parse_args(argv)
     if not a.out.endswith(".jsonl"):

@@ -27,6 +27,62 @@ def supported(model: Any) -> bool:
     )
 
 
+def warm(model: Any, processor: Any) -> bool:
+    """Compile the vision tower's kernels at load time on a small image (upstream splash 38cb725a's
+    ``preparePipelines``, SPEC-46 L115): the first real image then finds every kernel compiled
+    instead of paying the pipeline-creation stall (upstream measured 60-130 ms on Qwen4 vision;
+    the stepped path, SPEC-34, slices the tower's WORK but the first image still pays its
+    COMPILATION). Runs the same calls as ``glm_ocr_vision_steps`` — patch_embed, rot_pos_emb,
+    every block, post_layernorm, downsample, merger — unsliced and evaluated, so every kernel
+    family dispatches once. The image size is the one proven to yield pixel_values on the real
+    checkpoint (scripts/research/glm_ocr_processor_check.py: 448x112 -> (256, 1176)); a processor
+    that yields no pixel_values returns False (nothing warmable). The caller treats any failure
+    as a log line, never a load breaker."""
+    if not supported(model):
+        return False
+    import mlx.core as mx
+    from mlx_vlm.utils import prepare_inputs
+    from PIL import Image
+
+    vt = model.vision_tower
+    raw = prepare_inputs(
+        processor,
+        images=[Image.new("RGB", (448, 112), (255, 255, 255))],
+        prompts="",
+        image_token_index=getattr(model.config, "image_token_index", None),
+        add_special_tokens=True,
+    )
+    if raw.get("pixel_values") is None:
+        return False
+    pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
+    grid_thw = raw["image_grid_thw"]
+    hidden_states = vt.patch_embed(pixel_values)
+    position_embeddings, _ = vt.rot_pos_emb(grid_thw)
+    seq_lens = grid_thw[:, 1] * grid_thw[:, 2]
+    repeats = grid_thw[:, 0]
+    repeated_values: list[int] = []
+    for seq_len, repeat_count in zip(seq_lens.tolist(), repeats.tolist(), strict=True):
+        repeated_values.extend([seq_len] * repeat_count)
+    cu_seqlens = mx.array(repeated_values).cumsum(axis=0)
+    cu_seqlens = mx.pad(cu_seqlens, (1, 0), constant_values=0)
+    mx.eval(hidden_states, position_embeddings, cu_seqlens)
+    for blk in vt.blocks:
+        hidden_states = blk(
+            hidden_states,
+            cu_seqlens=cu_seqlens,
+            position_embeddings=position_embeddings,
+        )
+        mx.eval(hidden_states)
+    hidden_states = vt.post_layernorm(hidden_states)
+    hidden_states = hidden_states.reshape(
+        -1, vt.spatial_merge_size, vt.spatial_merge_size, hidden_states.shape[-1]
+    )
+    hidden_states = vt.downsample(hidden_states).reshape(-1, vt.config.out_hidden_size)
+    out = vt.merger(hidden_states)
+    mx.eval(out)
+    return True
+
+
 def glm_ocr_vision_steps(
     vt: Any, pixel_values: Any, grid_thw: Any, *, slice_s: float
 ) -> Generator[None, None, Any]:

@@ -27,6 +27,12 @@ from pathlib import Path
 
 TFLOPS_REF = 65.0  # bf16 tensor-op reference used by coldttft_categories.py
 GBPS_REF = 522.0  # lead-measured M5 Max stream bandwidth
+# tfbench Srv sends the serve subprocess's stdout to DEVNULL and captures only its stderr into
+# server-<tag>.log (tfbench.py:591/:597) — the marker lines must travel on stderr to be readable
+# by the driver, so stdout is redirected process-wide (the driver's own output is captured the
+# same way by gpuq; the redirects sit outside the measured regions).
+sys.stdout = sys.stderr
+
 PREFIX = "FNPREFILL_PROFILE "
 
 
@@ -358,6 +364,17 @@ def driver(args) -> dict:
                 "--serve-plain" if args.plain else "--serve",
                 *command[1:],
             ]
+        elif command and len(command) >= 3 and command[1] == "-m":
+            # tfbench rewrites the yunshu launch to [own_py, "-m", MODULE, *args] before Popen
+            # (tfbench.py:498-503) — command[0] is no longer named "yunshu", so the check above
+            # misses and the real engine would serve unprofiled (the v1-v4 failures). The args
+            # after the module are the engine's own; serve through the script instead.
+            command = [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--serve-plain" if args.plain else "--serve",
+                *command[3:],
+            ]
         return popen(command, *a, **kw)
 
     subprocess.Popen = launch
@@ -383,6 +400,9 @@ def driver(args) -> dict:
             row = t.send(srv.url, t.req(srv.model, prompt, 4), timeout=1800)
             text = srv.log.read_bytes()[start:].decode(errors="replace")
             lines = parse_log(text)
+            # debug (SPEC-46 L067/L068 v4): make the next failure self-explaining — what the
+            # request returned and what the log slice held
+            print(f"DBG ctx={ctx} row={row} lines={len(lines)} logbytes={len(text)}", flush=True)
             out["runs"][str(ctx)] = dict(
                 ttft_s=row["ttft_s"],
                 prompt_tokens=row["pt"],

@@ -1163,7 +1163,10 @@ async def count_input_tokens(request: Request):
     )
     return {
         "object": "response.input_tokens",
-        "input_tokens": rd.rendered_prompt_tokens(
+        # render + encode off the event loop: a long prompt's CPU-bound chat-template
+        # render and encode would stall every other stream (omlx c1aa36c1).
+        "input_tokens": await asyncio.to_thread(
+            rd.rendered_prompt_tokens,
             tok,
             prepared_messages(registry, req.model or "", messages),
             native,

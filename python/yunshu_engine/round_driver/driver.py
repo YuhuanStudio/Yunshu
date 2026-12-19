@@ -1600,9 +1600,20 @@ class RoundDriver:
     def remove(self, handle: Any) -> None:
         gone = [r for r in self.rows if r.req.handle is handle]
         self._drop_ahead(gone)
-        for r in gone:  # a cancelled prefill drops its captures, as the runner does
-            apc = getattr(r, "apc", None)
-            if apc is not None and apc in self._deferred_apcs:
+        # A cancelled prefill commits what its completed spans forwarded (upstream mlx-serve
+        # 385c3957/218c7664, SPEC-46 L075): the row's deferred captures are flushed — the same
+        # evaluate-and-publish machinery the step end uses, exception-guarded per apc — BEFORE
+        # the release frees their cache state, so a retry of the prompt resumes from the last
+        # forwarded boundary instead of re-prefilling. Whatever fails (or nothing) is then
+        # dropped, exactly as before.
+        pending = [
+            apc
+            for r in gone
+            if (apc := getattr(r, "apc", None)) is not None and apc in self._deferred_apcs
+        ]
+        if pending:
+            self._flush_pending(pending)
+            for apc in pending:
                 apc.discard_deferred_checkpoints()
                 self._deferred_apcs.remove(apc)
         self.rows = [r for r in self.rows if r.req.handle is not handle]

@@ -23,14 +23,19 @@ from __future__ import annotations
 
 import logging
 import time
+from enum import StrEnum
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-RUNNING = "running"
-DONE = "done"
-FAILED = "failed"
-CLOSED = "closed"
+
+class TicketState(StrEnum):
+    """A ticket's lifecycle; the values compare equal to their plain strings ("running", ...)."""
+
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    CLOSED = "closed"
 
 
 class RestoreTicket:
@@ -56,7 +61,7 @@ class RestoreTicket:
         self.min_capacity = min_capacity
         self.arrays = arrays
         self.logical: dict | None = None
-        self.state = RUNNING
+        self.state = TicketState.RUNNING
         self.reason = ""
         self.holders = 1
         self._steps = steps
@@ -80,8 +85,8 @@ class RestoreTicket:
 
         A unit is one MLX eval of ``_chunked_arrays_steps`` (zero-fill of one padded array, the read of one chunk, its
         copy); zero-fill and copy count their bytes, so a step is about one chunk of work whatever the unit mix.
-        Never raises: any failure ends the ticket as FAILED with the cause in ``reason`` and everything released."""
-        if self.state != RUNNING:
+        Never raises: any failure ends the ticket as TicketState.FAILED with the cause in ``reason`` and everything released."""
+        if self.state != TicketState.RUNNING:
             return self.state
         t0 = time.perf_counter()
         spent = 0
@@ -123,7 +128,7 @@ class RestoreTicket:
             return
         self.logical = logical
         self._release_pins()
-        self.state = DONE
+        self.state = TicketState.DONE
         self._steps = None
         self.store._stage(self)
         logger.info(
@@ -147,7 +152,7 @@ class RestoreTicket:
         from . import fallbacks
 
         fallbacks.record("apc_restore_step_failed", reason)
-        self.close(FAILED)
+        self.close(TicketState.FAILED)
 
     # -- ownership ------------------------------------------------------------------------------------------------
 
@@ -162,13 +167,13 @@ class RestoreTicket:
         if self.holders <= 0:
             self.close()
 
-    def close(self, state: str = CLOSED) -> None:
+    def close(self, state: TicketState = TicketState.CLOSED) -> None:
         """End the ticket: staged arrays dropped (unevaluated or evaluated, they free with their last reference), pins and the
         file lease released. Idempotent; safe at any step boundary (cancel)."""
         if self._closed:
             return
         self._closed = True
-        if self.state != FAILED:
+        if self.state != TicketState.FAILED:
             self.state = state
         self._steps = None
         self.arrays = {}
@@ -181,15 +186,19 @@ class RestoreTicket:
 
     @property
     def done(self) -> bool:
-        return self.state == DONE
+        return self.state == TicketState.DONE
 
     @property
     def ended(self) -> bool:
-        return self.state != RUNNING
+        return self.state != TicketState.RUNNING
 
     def unallocated(self) -> int:
         """Bytes the build will still allocate: kept out of other requests' memory headroom."""
-        return max(0, self.reserved - self.allocated) if self.state == RUNNING else 0
+        return (
+            max(0, self.reserved - self.allocated)
+            if self.state == TicketState.RUNNING
+            else 0
+        )
 
     def covers(self, token_ids: Any, extra_hash: int) -> bool:
         n = self.n
