@@ -1,3 +1,4 @@
+import { IconConnection } from "./icon-connection";
 import {
   Fragment,
   Suspense,
@@ -819,6 +820,7 @@ export default function App() {
     return true;
   }
   return (
+    <IconConnection.Provider value={connection}>
     <YunUIProvider adapters={adapters}>
       <SignalsProvider value={signals}>
         <Toaster position="bottom-center" offset={56} />
@@ -1298,6 +1300,7 @@ export default function App() {
         </div>
       </SignalsProvider>
     </YunUIProvider>
+    </IconConnection.Provider>
   );
 }
 

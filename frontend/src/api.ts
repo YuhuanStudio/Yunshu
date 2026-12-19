@@ -50,6 +50,7 @@ export interface EngineModelStatus {
   /** Human identity from the engine (model_identity.py): "Gemma 4 E2B IT", "Google", "Gemma". Absent on an older engine. */
   display_name?: string;
   developer?: string | null;
+  developer_hf_owner?: string | null;
   family_name?: string | null;
   parameters?: number | null;
   quantization?: { bits?: number | null; group_size?: number | null } | null;

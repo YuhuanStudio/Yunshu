@@ -12,6 +12,7 @@ const settingdesc = {
     "多模型模式：探索 `YUNSHU_MODELS_DIR` 下的模型並依需求載入；設定 `YUNSHU_MODEL` 時忽略。",
   YUNSHU_MODELS_DIR:
     "多模型模式的模型資料夾目錄（資料夾名稱即模型 id）；未設定時為 `~/.yunshu/models`，也是 `yunshu pull` 的下載位置。",
+  YUNSHU_ICON_LOOKUP: "從公開網站取得缺少的模型和供應商圖示，並快取於本機。",
   YUNSHU_HF_CACHE_MODELS:
     "多模型模式：同時提供 Hugging Face 快取中已有的模型（名稱衝突時以模型目錄為準）；`yunshu serve -m org/name` 無論如何都會使用快取副本。",
   YUNSHU_MODEL_TTL_SECONDS:

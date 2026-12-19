@@ -1,3 +1,4 @@
+import { useSiteIcons } from "./icon-connection";
 import { lazyPart } from "./lazy-page";
 import { createDeltaBatcher } from "./delta-batch.ts";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
@@ -97,7 +98,6 @@ import {
   withMime,
 } from "./playground-files";
 import {
-  faviconUrl,
   mergeSearch,
   mergeSources,
   sourceHost,
@@ -502,6 +502,7 @@ const renderAnswer = (run: Run): AgentReplyProps["renderContent"] =>
 function replyProps(
   run: Run,
   streaming: boolean,
+  siteIcon: (domain: string) => string | undefined,
 ): Omit<AgentReplyProps, "actions" | "className"> {
   const thinkingNow = streaming && !run.content;
   const thinkMs =
@@ -565,7 +566,7 @@ function replyProps(
       name: src.title,
       domain: sourceHost(src.url),
       href: src.url,
-      image: faviconUrl(src.url),
+      image: siteIcon(sourceHost(src.url)),
     })),
     sourcesLabels: {
       summary: t("playground.web.sourceSummary", {
@@ -632,6 +633,7 @@ export function Playground({
   initialModel: string;
 }) {
   useLocale();
+  const siteIcon = useSiteIcons();
   const wide = useMinWidth(1280);
   // A phone: the per-column pickers and sampling fold behind one summary line, the results table becomes cards.
   const phone = !useMinWidth(640);
@@ -1963,7 +1965,7 @@ export function Playground({
             })()}
         </>
       ),
-      reply: run ? replyProps(run, loading && !run.timing?.endAt) : undefined,
+      reply: run ? replyProps(run, loading && !run.timing?.endAt, siteIcon) : undefined,
       placeholder: loading
         ? t("playground.compare.queued")
         : t("playground.compare.notRun"),
@@ -2295,7 +2297,7 @@ export function Playground({
               status: replyStatus(m, loading && lastId === m.id, now),
               badges: <ReplyStats run={m} now={now} />,
               actions: replyActions(m),
-              ...replyProps(m, loading && lastId === m.id),
+              ...replyProps(m, loading && lastId === m.id, siteIcon),
             };
       });
 

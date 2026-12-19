@@ -14,8 +14,8 @@ Access follows the inference endpoints: open on a default local server, gated by
 
 from fastapi import APIRouter
 
-from . import bundle, cache, config, maintenance, model_ops, requests, status
+from . import bundle, cache, config, icons, maintenance, model_ops, requests, status
 
 router = APIRouter(tags=["yunshu"])
-for _part in (status, config, requests, model_ops, cache, bundle, maintenance):
+for _part in (status, config, icons, requests, model_ops, cache, bundle, maintenance):
     router.include_router(_part.router)

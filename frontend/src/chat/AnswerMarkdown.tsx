@@ -1,7 +1,8 @@
 import { SourceFavicon } from "@yuhuanowo/yunui/chat";
 import { InlineCitation, MarkdownRenderer } from "@yuhuanowo/yunui/content";
 import type { WebSource } from "../stream";
-import { faviconUrl, sourceHost } from "../web-search";
+import { useSiteIcons } from "../icon-connection";
+import { sourceHost } from "../web-search";
 
 const CITE = "#cite-";
 const MARK = /^\[\d+(?:\s*,\s*\d+)*\]$/;
@@ -89,6 +90,7 @@ export default function AnswerMarkdown({
   streaming?: boolean;
   sources?: readonly WebSource[];
 }) {
+  const siteIcon = useSiteIcons();
   return (
     <MarkdownRenderer
       streaming={streaming}
@@ -103,7 +105,7 @@ export default function AnswerMarkdown({
             label={host}
             title={src.title}
             meta={host}
-            icon={<SourceFavicon src={faviconUrl(src.url)} size={14} />}
+            icon={<SourceFavicon src={siteIcon(host)} size={14} />}
             onOpen={() => window.open(src.url, "_blank", "noopener,noreferrer")}
           />
         );

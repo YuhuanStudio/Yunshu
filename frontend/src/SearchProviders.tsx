@@ -1,3 +1,6 @@
+import { Suspense } from "react";
+import { lazyPart } from "./lazy-page";
+const LocalProviderIcon = lazyPart(() => import("./LocalProviderIcon"));
 import { useEffect, useState } from "react";
 import { Badge, Button, Input, PasswordInput, Switch } from "@yuhuanowo/yunui";
 import { Globe } from "lucide-react";
@@ -96,6 +99,7 @@ function ProviderRow({
         divider={false}
         title={
           <span className="flex flex-wrap items-center gap-2">
+            <Suspense fallback={null}><LocalProviderIcon id={row.id} /></Suspense>
             {row.label}
             <Badge variant="secondary">
               {row.keyless
