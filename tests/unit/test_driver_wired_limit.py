@@ -57,7 +57,9 @@ def test_a_small_model_also_holds_the_limit(wired, monkeypatch):
         lambda: {"max_recommended_working_set_size": 10**12},
         raising=False,
     )
-    monkeypatch.setattr(idle_memory, "_wired_cap", lambda limit: limit)  # the clamp has its own tests below
+    monkeypatch.setattr(
+        idle_memory, "_wired_cap", lambda limit: limit
+    )  # the clamp has its own tests below
     runner = BatchRunner(model=nn.Linear(2, 2), processor=None)
     runner._drive_slice(resubmit=False)
     assert wired == [10**12]

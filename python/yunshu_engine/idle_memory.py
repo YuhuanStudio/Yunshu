@@ -397,7 +397,9 @@ def hold_wired_for_generation(
         target = _wired_cap(recommended_wired_limit())
         _WIRED_BEFORE = mx.set_wired_limit(target)
         logger.info(
-            "wired limit raised for %s (capped to the live load room: %.1f GiB)", reason, target / 2**30
+            "wired limit raised for %s (capped to the live load room: %.1f GiB)",
+            reason,
+            target / 2**30,
         )
 
 

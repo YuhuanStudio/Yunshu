@@ -1609,7 +1609,8 @@ class RoundDriver:
         pending = [
             apc
             for r in gone
-            if (apc := getattr(r, "apc", None)) is not None and apc in self._deferred_apcs
+            if (apc := getattr(r, "apc", None)) is not None
+            and apc in self._deferred_apcs
         ]
         if pending:
             self._flush_pending(pending)
