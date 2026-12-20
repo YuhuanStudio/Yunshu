@@ -220,6 +220,9 @@ def queued(gq: Gpuq, label: str) -> str | None:
     return None
 
 
+BESIDE_PRODUCTION_GB = 32.0
+
+
 def submit_once(
     ctx: Ctx, label: str, what: str, argv: list[str], timeout: float
 ) -> None:
@@ -236,8 +239,10 @@ def submit_once(
             priority=ctx.priority,
             cwd=REPO_ROOT,
             # teacher-forced logits do not depend on timing: captures run beside production (user 2026-12-11:
-            # only speed measurements wait for an idle server)
-            serving_ok=True,
+            # only speed measurements wait for an idle server) when they are small enough to fit beside it. 12-20 19:26 and
+            # 19:35: 54 GB Qwen4 captures beside an 812K-token production turn ran the host out of Metal memory and failed the
+            # user's turn twice, so a capture above BESIDE_PRODUCTION_GB waits for an idle server or a lead window.
+            serving_ok=ctx.mem <= BESIDE_PRODUCTION_GB,
         )
         print(f"{what}: submitted {jid}", flush=True)
     ctx.jobs[jid] = what
