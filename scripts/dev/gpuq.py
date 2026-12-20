@@ -81,7 +81,6 @@ from gpuq_contention import (  # noqa: E402
 from gpuq_jobs import (  # noqa: E402
     DEFAULT_MEM_GB,
     SHORT_MIN,
-    _archived,
     _archived_recent,
     _cap_priority,
     _jobs,
@@ -93,13 +92,16 @@ from gpuq_jobs import (  # noqa: E402
     archive_old,
 )
 from gpuq_policy import (  # noqa: E402
+    PARENT_ENV,
+    PARENT_MEM_GB,
     _admit,
     _claim,
-    _eff_priority,
     _m3_eligible,
     _pick,
     _preempting,
     _release_quiet_hold,
+    is_verify_parent,
+    waiting_parent,
 )
 from gpuq_process import (  # noqa: E402
     Pauser,
@@ -144,13 +146,6 @@ STALL_S = 600  # a job whose log stops growing this long is stopped as "stalled"
 # A verification parent (yunshu-verify / yv quality) prints nothing while its capture children run (an hour or more): 12-20 19:14 a
 # quality parent died by the 10-minute stall and its 13 children kept running. Its default stall is long; an explicit --stall wins.
 PARENT_STALL_S = 3 * 3600
-PARENT_TOOLS = {"yunshu-verify", "yunshu_verify", "yv"}
-
-
-def is_verify_parent(cmd: list[str]) -> bool:
-    """True for a ``yunshu-verify quality`` / ``yv quality`` command (also ``-m yunshu_verify quality``)."""
-    names = [os.path.basename(c) for c in cmd]
-    return "quality" in names and any(n in PARENT_TOOLS for n in names)
 
 
 def default_stall_min(cmd: list[str]) -> float:
@@ -223,6 +218,16 @@ def submit(
         mem_gb = 0.0 if serving_ok else DEFAULT_MEM_GB
     if not math.isfinite(mem_gb) or mem_gb < 0:
         raise ValueError("mem_gb must be finite and nonnegative")
+    if is_verify_parent(cmd):
+        # a verification parent only waits for its capture children: a few GB, never the children's memory, and it must not wait for an
+        # idle production before it can submit them
+        serving_ok = True
+        if mem_gb > PARENT_MEM_GB:
+            print(
+                f"gpuq: verification parent declared {PARENT_MEM_GB:g} GB (asked {mem_gb:g}: that is its children's memory)",
+                file=sys.stderr,
+            )
+            mem_gb = PARENT_MEM_GB
     if serving_ok and mem_gb > gpuq_jobs.SERVING_OK_MAX_GB:
         raise ValueError(
             f"--serving-ok with --mem-gb {mem_gb:g} refused: a job beside production may declare at most "
@@ -473,8 +478,16 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
     """
     if gate.busy:
         return False  # resident requests outrank every research priority
+    yielding = False
+    all_jobs: list[dict] = []
     if pauser.job.get("priority", 0) >= 0:
-        return False  # only backlog (raw p<=-1) work is ever paused for priority
+        # only backlog (raw p<=-1) work, or a verification parent that only waits for its children, is ever paused for priority
+        if not is_verify_parent(pauser.job.get("cmd") or []):
+            return False
+        all_jobs = [j for j in _jobs() if j.get("device", "m5") in {"m5", "any"}]
+        yielding = waiting_parent(pauser.job, all_jobs)
+        if not yielding:
+            return False
     if pauser.job.get("interleaved"):
         # An interleaved short job was started instead of the waiting long job and
         # is bounded by the short timeout: pausing it for that same job would leave
@@ -484,8 +497,9 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
         return False  # being stopped for a requeue: the cancel path finishes it
     if _draining():
         return False  # a restart is waiting: start nothing new
-    jobs = [j for j in _jobs() if j.get("device", "m5") in {"m5", "any"}]
-    pending = _preempting(jobs)
+    jobs = all_jobs or [j for j in _jobs() if j.get("device", "m5") in {"m5", "any"}]
+    yielding = yielding or waiting_parent(pauser.job, jobs)
+    pending = _preempting(jobs, jobs)
     high = _admit(jobs, gate, preempt=True)
     # A p>=0 job does not fit in memory. A stopped backlog job is resident but makes
     # no progress, and research labels (capped in priority_caps.json) never hold
@@ -496,6 +510,7 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
     if (
         any(j.get("waiting") == "mem" for j in pending)
         and (pauser.paused or research)
+        and not yielding  # a waiting parent is paused, never stopped: stopping it would cancel its children
         and pauser.job.get("requeues", 0) < MAX_REQUEUES
     ):
         _requeue(pauser.job, pauser.path)
@@ -520,8 +535,10 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
         # soak, which swapped 15 GB). Only short work may run over a stopped job.
         long_preemptor = any(_long(j) for j in pending if j.get("waiting") != "mem")
         if (
-            requires_quiet(pauser.job) and not pauser.paused or long_preemptor
-        ) and pauser.job.get("requeues", 0) < MAX_REQUEUES:
+            (requires_quiet(pauser.job) and not pauser.paused or long_preemptor)
+            and not yielding
+            and pauser.job.get("requeues", 0) < MAX_REQUEUES
+        ):
             # A timing job measures wall time: once stopped, its numbers are void, and
             # its resident server plus the priority job overcommit memory and swap
             # (two 27B replykv timing runs swapped 1.4-2 GB under gate jobs). Stop it
@@ -965,7 +982,6 @@ def _stem(label: str) -> str:
         label = cut
 
 
-PARENT_ENV = "GPUQ_PARENT_JOB"
 TERMINAL_STATES = {"done", "failed", "timeout", "stalled", "cancelled", "lost"}
 
 

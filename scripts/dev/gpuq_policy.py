@@ -385,7 +385,7 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
         for j in jobs
         if j["state"] == "pending"
         and not j.get("cancel")
-        and (not preempt or j in _preempting([j]))
+        and (not preempt or j in _preempting([j], jobs))
     ]
     blocker = _preempt_blocker if preempt else _blocker
     blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
@@ -950,14 +950,49 @@ def _preempt_blocker(job: dict, gate: ServingGate, cpu=True) -> str | None:
     return _cpu_blocker(job, gate) if cpu else None
 
 
-def _preempting(jobs: list[dict]) -> list[dict]:
+PARENT_ENV = "GPUQ_PARENT_JOB"
+PARENT_TOOLS = {"yunshu-verify", "yunshu_verify", "yv"}
+# A verification parent (yunshu-verify / yv quality) is a waiter: it holds a few GB while its capture children (the real GPU work)
+# run. Its declared memory is the CHILDREN'S (12-21 01:04: a 45 GB parent whose real footprint was 6.4 GB held the single m5 lane
+# while its 17 children and the lead window's p9 jobs waited behind it: a deadlock until the lead cancelled the parent).
+PARENT_MEM_GB = float(os.environ.get("GPUQ_PARENT_MEM_GB", 4))
+
+
+def is_verify_parent(cmd: list[str]) -> bool:
+    """True for a ``yunshu-verify quality`` / ``yv quality`` command (also ``-m yunshu_verify quality``)."""
+    names = [os.path.basename(c) for c in cmd]
+    return "quality" in names and any(n in PARENT_TOOLS for n in names)
+
+
+def waiting_parent(job: dict, jobs: list[dict]) -> bool:
+    """A running verification parent with at least one child (``GPUQ_PARENT_JOB`` = its id) pending or running: it only waits, so
+    anything pending may pause it and run on the lane (its children included), at any priority."""
+    if job.get("state") != "running" or not is_verify_parent(job.get("cmd") or []):
+        return False
+    return any(
+        j["state"] in ("pending", "running")
+        and not j.get("cancel")
+        and (j.get("env") or {}).get(PARENT_ENV) == job["id"]
+        for j in jobs
+    )
+
+
+def _preempting(jobs: list[dict], all_jobs: list[dict] | None = None) -> list[dict]:
     """Pending jobs allowed to pause a running backlog job. Raw priority, not aged:
     an aged backlog job must never preempt another backlog job (each nested job
-    would pause the previous one and start the next, stacking resident jobs)."""
+    would pause the previous one and start the next, stacking resident jobs).
+
+    A running verification parent that only waits for children (``waiting_parent``) yields the lane to everything pending: its own
+    children, whatever their priority, join the p>=0 jobs as preemptors (``all_jobs``: the queue they are judged against)."""
+    parents = {j["id"] for j in (all_jobs or ()) if waiting_parent(j, all_jobs or [])}
     return [
         j
         for j in jobs
-        if j["state"] == "pending" and j.get("priority", 0) >= 0 and not j.get("cancel")
+        if j["state"] == "pending"
+        and not j.get("cancel")
+        and (
+            j.get("priority", 0) >= 0 or (j.get("env") or {}).get(PARENT_ENV) in parents
+        )
     ]
 
 
