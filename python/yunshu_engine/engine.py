@@ -1532,6 +1532,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if lower_specs:
             self._attach_lower_tiers(disk, path, lower_specs)
         logger.info("APC disk tier at %s (cap %.0f GiB, root-wide)", disk.dir, max_gb)
+        disk.warm_exact_meta()
         try:
             from yunshu_engine.blocks import window_store
 

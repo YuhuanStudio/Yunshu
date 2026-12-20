@@ -576,6 +576,14 @@ def _compact(tokens) -> np.ndarray:
     return np.fromiter(tokens, dtype=np.int32)
 
 
+def _tokens_from_header(text: str) -> np.ndarray:
+    """The int32 token list of a checkpoint header's comma-separated ``token_ids`` (C parse: 3.6 ms for 360K tokens, 20 ms through
+    ``int()`` per item; the first lookup after a restart parses every stored checkpoint's list)."""
+    if not text:
+        return np.zeros(0, dtype=np.int32)
+    return np.fromstring(text, dtype=np.int32, sep=",")
+
+
 def _match_len(prompt, stored, max_len, block_size, trimmable) -> int:
     """Upstream ``_checkpoint_match_len`` on int32 arrays: the whole checkpoint when it is a prefix of the prompt within
     ``max_len``; else, for a trimmable one, the complete blocks before the first difference."""
@@ -1815,6 +1823,15 @@ class SpillDiskStore(DiskBlockStore):
         got = metas.get(cache_hash)
         if got is not None and got[0] == path:
             return got[1]
+        with self.__dict__.setdefault("_meta_parse_lock", threading.Lock()):
+            got = metas.get(
+                cache_hash
+            )  # the warm-up thread may have parsed it while this call waited
+            if got is not None and got[0] == path:
+                return got[1]
+            return self._parse_exact_meta(metas, cache_hash, path)
+
+    def _parse_exact_meta(self, metas, cache_hash, path):
         parsed = self._open_shard_header(path)
         meta = None
         if parsed is not None and parsed[1].get("layout") == "exact_cache_v1":
@@ -1823,9 +1840,7 @@ class SpillDiskStore(DiskBlockStore):
                 tokens = (
                     kept[0]
                     if kept is not None
-                    else _compact(
-                        int(x) for x in parsed[1].get("token_ids", "").split(",") if x
-                    )
+                    else _tokens_from_header(parsed[1].get("token_ids", ""))
                 )
                 meta = (
                     tokens,
@@ -1836,6 +1851,24 @@ class SpillDiskStore(DiskBlockStore):
                 meta = None
         metas[cache_hash] = (path, meta)
         return meta
+
+    def warm_exact_meta(self) -> threading.Thread:
+        """Parse every indexed exact checkpoint's header and token list on a background thread, so the first long lookup after a restart
+        compares tokens instead of reading and parsing every stored file on the MLX thread (12-21 02:44: the first 257K-token request
+        after a deploy stalled the MLX thread 2.4 s in this scan). Safe beside lookups: a row is parsed once, by whoever gets there first."""
+
+        def run() -> None:
+            with self._index_lock:
+                entries = list(self._exact_index.items())
+            for cache_hash, path in entries:
+                try:
+                    self._exact_meta(cache_hash, path)
+                except Exception:  # noqa: BLE001 - a bad file is the lookup's problem, not the warm-up's
+                    logger.debug("APC meta warm-up skipped %s", path, exc_info=True)
+
+        t = threading.Thread(target=run, name="apc-meta-warm", daemon=True)
+        t.start()
+        return t
 
     def exact_meta_bytes(self) -> int:
         """Bytes of token arrays this store keeps for its checkpoints (4 per token, shared by both caches)."""
