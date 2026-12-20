@@ -65,7 +65,11 @@ def test_span_end_equals_the_old_grid_and_run_plans(n, ckpts, atom_item) -> None
             want = grid_cut(row, start, atom)
             if want - start > budget:
                 # SPEC-65: the beside-decode cap truncates the atom, floored to the 64 grid
-                want = start + max((budget // TAIL_ALIGN) * TAIL_ALIGN, TAIL_ALIGN)
+                # ... but never past the atom's own cut (the prompt's end, a checkpoint)
+                want = min(
+                    want,
+                    start + max((budget // TAIL_ALIGN) * TAIL_ALIGN, TAIL_ALIGN),
+                )
             assert span.span_end(row, start, budget, atom, aligned=False) == want
             if budget >= atom(start):
                 # frozen: a budget of at least one atom never caps -- an alone prefill
@@ -155,3 +159,19 @@ def test_layer_span_end_equals_the_old_layer_rules(scoring: bool) -> None:
         if scoring:
             want = min(want, start + 32)
         assert gen.span_end(row, start, 4096, atom=atom, scoring=scoring) == want
+
+
+def test_the_cap_never_ends_a_span_past_the_prompt_or_a_checkpoint() -> None:
+    """A 38-token prompt that gets the leftover of a step's budget (< 64) used to end at start + 64 = 64 > 38: the row's ``done``
+    passed its prompt length, it never counted as waiting for prefill nor as decoding, and the runner spun on it forever
+    (the intermittent hang of test_batched_row_equals_the_row_alone_and_a_dead_end_fails_only_its_row, 4 of 20 runs)."""
+    atom = production_atom
+    for n in (1, 38, 63, 64, 100):
+        row = _row(n, [])
+        for budget in (0, 1, 10, 63):
+            for start in range(0, n, 7):
+                end = span.span_end(row, start, budget, atom, aligned=False)
+                assert start < end <= n, (n, start, budget, end)
+    ck = _row(200, [90])
+    for budget in (0, 10, 63):
+        assert span.span_end(ck, 64, budget, atom, aligned=False) <= 90

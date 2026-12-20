@@ -165,7 +165,10 @@ def span_end(
     if not aligned:
         end = cut(row, start, atom, tail=False)
         if end - start > budget:
-            end = start + max((budget // TAIL_ALIGN) * TAIL_ALIGN, TAIL_ALIGN)
+            # never past the cut: with less than one TAIL_ALIGN of budget left in the step, ``start + TAIL_ALIGN`` can lie beyond the
+            # prompt's end (a 38-token prompt got done = 64, so it was never "waiting" and never decoded: a livelock of the runner
+            # thread, seen as a hang in test_batched_row_equals_the_row_alone_and_a_dead_end_fails_only_its_row) or past a checkpoint
+            end = min(end, start + max((budget // TAIL_ALIGN) * TAIL_ALIGN, TAIL_ALIGN))
             engagement.count("prefill_span_bounded")
         return end
     end = cut(row, start, atom, tail=True)
