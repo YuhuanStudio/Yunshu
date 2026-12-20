@@ -210,7 +210,10 @@ def test_lone_row_checkpoints_are_deferred_then_flushed(tiny):
     d.add(Request(DOC, N, handle=0))
     flushed = []
     real = d.flush_checkpoints
-    d.flush_checkpoints = lambda: (flushed.append(len(d._deferred_apcs)), real())
+    d.flush_checkpoints = lambda apcs=None: (
+        flushed.append(len(d._deferred_apcs)),
+        real(apcs),
+    )
     out = []
     while d.busy():
         out += [e.token for e in d.step()]
@@ -333,6 +336,159 @@ def test_deferred_checkpoints_stay_lazy_while_the_row_prefills(tiny):
     )  # a checkpoint was captured and kept lazy mid-prefill
     d.step()  # the first token was handed out: this step start flushes
     assert not d._deferred_apcs
+
+
+def test_a_newcomer_defers_its_stores_beside_a_streaming_row(tiny):
+    """SPEC-65b Q2: a row's checkpoint stores defer beside ANY other row, not only a lone one.
+    The old len(rows)==1 restriction paid the copy synchronously on the driver thread between
+    spans (the 1107 ms store; production 00:23's row-end store 3438 ms)."""
+    from yunshu_engine.apc_manager import YunshuAPCManager
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    lm, _ = tiny
+    d = RoundDriver(
+        lm,
+        layer=layer_for(lm),
+        stop_tokens=set(),
+        chunk=128,
+        apc=YunshuAPCManager(
+            num_blocks=64,
+            block_size=16,
+            overrides={
+                "memory_max_gb": 1,
+                "checkpoint_entries": 4,
+                "checkpoint_interval_tokens": 256,
+            },
+        ),
+    )
+    d.add(Request(DOC[:64], 400, handle="B"))  # the streaming row
+    for _ in range(6):
+        d.step()  # B prefills and starts decoding
+    d.add(Request(DOC, 8, handle="A"))  # the newcomer beside it
+    # Beside another row the newcomer's stores must go through the defer path (lazy captures),
+    # not the synchronous copy the old len(rows)==1 restriction forced between spans. A's
+    # captures stay lazy from its first planned checkpoint until its own first-token gate; we
+    # observe that lazy state while B (the other row) is present. Whether A is mid-prefill or has
+    # just emitted at that instant is pacing-dependent (M3 and M5 differ), so we do not pin A's
+    # pending state -- only that its captures are lazy beside a second row.
+    a_apc = None
+    deferred_beside = 0
+    steps = 0
+    while d.busy() and steps < 2500:
+        d.step()
+        steps += 1
+        row_a = next((r for r in d.rows if r.req.handle == "A"), None)
+        row_b = next((r for r in d.rows if r.req.handle == "B"), None)
+        if row_a is None or row_b is None:
+            continue
+        a_apc = a_apc if a_apc is not None else row_a.apc
+        if a_apc in d._deferred_apcs:  # lazy beside B, not copied synchronously
+            deferred_beside += 1
+            break
+    assert deferred_beside, (
+        f"A's stores never deferred beside the streaming row in {steps} steps"
+    )
+
+
+def test_a_rows_captures_publish_at_its_own_first_token_beside_a_still_prefilling_row(
+    tiny,
+):
+    """SPEC-65b Q2: the per-row flush point. A's deferred captures publish when A hands out its
+    first token even while C is still prefilling -- the old all-rows gate stayed closed and
+    pinned both rows' capture graphs for the whole concurrent prefill. The published
+    checkpoints still hit afterwards. B (streaming) makes the prefill multi-span, so A and C
+    are still prefilling when each hands out its first token."""
+    from yunshu_engine.apc_manager import YunshuAPCManager
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    lm, _ = tiny
+    apc = YunshuAPCManager(
+        num_blocks=64,
+        block_size=16,
+        overrides={
+            "memory_max_gb": 1,
+            # three rows store ~9 checkpoints between them; the default cap of 4 would evict
+            # the very entries the final hit check reads (and C's four land in ONE flush)
+            "checkpoint_entries": 16,
+            "checkpoint_interval_tokens": 256,
+        },
+    )
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
+    # C's prompt is disjoint from DOC's: a shared prefix would make C's longer checkpoints
+    # legitimately supersede A's on the same prefix line, and the final hit check reads A's
+    long_c = [(13 * i + 5) % 500 for i in range(1400)]
+    d.add(Request(DOC[:64], 150, handle="B"))  # streams through both prefills
+    for _ in range(6):
+        d.step()
+    d.add(Request(DOC, 8, handle="A"))  # 700 tokens: ~6 capped spans beside B
+    d.add(Request(long_c, 4, handle="C"))  # 1400 tokens: ~11 capped spans beside B
+    a_apc = c_apc = None
+    moment = 0
+    steps = 0
+    while d.busy() and steps < 2500:
+        d.step()
+        steps += 1
+        row_a = next((r for r in d.rows if r.req.handle == "A"), None)
+        row_c = next((r for r in d.rows if r.req.handle == "C"), None)
+        if row_a is None or row_c is None:
+            continue
+        a_apc = a_apc if a_apc is not None else row_a.apc
+        c_apc = c_apc if c_apc is not None else row_c.apc
+        if (
+            moment == 0
+            and a_apc is not None
+            and row_a.pending is not None  # A handed out its first token
+            and row_c.pending is None  # C is still prefilling
+            and a_apc in d._deferred_apcs
+        ):
+            deferred_before = list(d._deferred_apcs)
+            d.step()  # this step's start runs the per-row gate
+            moment = steps
+            assert a_apc not in d._deferred_apcs, (
+                "A's captures must publish at A's own first token"
+            )
+            row_c = next((r for r in d.rows if r.req.handle == "C"), None)
+            assert row_c is not None and row_c.pending is None, (
+                "C must still be prefilling to prove the point"
+            )
+            if c_apc in deferred_before:
+                assert c_apc in d._deferred_apcs, (
+                    "C's own captures stay lazy until C emits"
+                )
+            break
+    assert moment, f"A never emitted beside a still-prefilling C in {steps} steps"
+    while d.busy() and steps < 4000:
+        d.step()
+        steps += 1
+    assert not d._deferred_apcs  # everything published by the end
+    # the concurrent run's checkpoints are in the prefix cache: a repeat hits them
+    again = d.add(Request(DOC, 4, handle="D"))
+    assert again >= len(DOC) - 1
+
+
+def test_flush_checkpoints_publishes_only_the_coordinators_given(tiny):
+    """The per-row flush point's subset semantics (SPEC-65b Q2): flush_checkpoints(apcs)
+    publishes exactly those rows' captures; None publishes all of them (the admission lookup,
+    the preempted-row path and the runner's single-job protocol)."""
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    lm, _ = tiny
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64)
+
+    class FakeApc:
+        def __init__(self):
+            self.flushed = 0
+
+        def flush_deferred_checkpoints(self):
+            self.flushed += 1
+
+    a1, a2 = FakeApc(), FakeApc()
+    d._deferred_apcs = [a1, a2]
+    d.flush_checkpoints([a1])
+    assert a1.flushed == 1 and a2.flushed == 0
+    assert d._deferred_apcs == [a2]
+    d.flush_checkpoints()
+    assert a2.flushed == 1 and d._deferred_apcs == []
 
 
 def test_a_prompt_without_media_tokens_skips_the_media_scans(tiny, monkeypatch):

@@ -118,7 +118,9 @@ def test_oversized_spill_is_handed_to_the_writer(tmp_path, gated_writer):
     # nothing was written inline (no file yet, the writer is still gated)
     assert spill_ms < 100, f"_spill blocked ({spill_ms:.1f} ms) -- inline write?"
     assert disk.handoff_outstanding_bytes() > 0
-    assert disk._handoff[1][big] == disk.handoff_outstanding_bytes()
+    assert (
+        disk._handoff[1][big][0] == disk.handoff_outstanding_bytes()
+    )  # (size, n_tokens, event)
     assert big not in disk._exact_index  # not on disk yet
     assert all(t != "MainThread" for _, t in calls), calls
 

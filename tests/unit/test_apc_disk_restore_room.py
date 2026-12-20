@@ -132,7 +132,9 @@ def test_an_eviction_handoff_of_a_checkpoint_already_on_disk_leaves_no_outstandi
     key = _sequence_hash(tuple(TOKENS), 0, 16)
     cache = _cache(len(TOKENS))
     assert disk.write_now(key, tuple(TOKENS), 0, cache, True)  # on disk already
-    disk._mark_handoff(key, int(_cache_nbytes(cache)))  # what the eviction handoff does
+    disk._mark_handoff(  # what the eviction handoff does (bytes + the checkpoint's token length)
+        key, int(_cache_nbytes(cache)), len(TOKENS)
+    )
     assert disk.write_now(key, tuple(TOKENS), 0, cache, False)
     disk.flush()
     assert disk.handoff_outstanding_bytes() == 0
@@ -141,7 +143,9 @@ def test_an_eviction_handoff_of_a_checkpoint_already_on_disk_leaves_no_outstandi
 def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(
     tmp_path, monkeypatch
 ):
-    """The next turn arrives while its checkpoint is still being written: the lookup waits for the writer."""
+    """The next turn arrives while its checkpoint is still being written: the lookup waits for
+    that file -- the 12-12 incident class, kept covered by SPEC-65b Q1's SCOPED wait (the mark
+    carries the checkpoint's token length, so the lookup can tell it is the covering file)."""
     import time as _time
 
     from mlx_vlm.apc import _cache_nbytes, _sequence_hash
@@ -161,7 +165,7 @@ def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(
     m.disk = disk
     cache = _cache(len(TOKENS))
     key = _sequence_hash(tuple(TOKENS), 0, m.block_size)
-    disk._mark_handoff(key, int(_cache_nbytes(cache)))
+    disk._mark_handoff(key, int(_cache_nbytes(cache)), len(TOKENS))
     assert disk.write_now(
         key, tuple(TOKENS), 0, cache, False
     )  # queued: the writer is still on it

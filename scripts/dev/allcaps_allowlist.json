@@ -720,6 +720,7 @@
   "yunshu_engine/apc_chunks.py:META_KEY": "safetensors metadata key holding the chunk list (format constant)",
   "yunshu_engine/apc_chunks.py:PREFIX": "file name prefix of shared checkpoint chunks (format constant)",
   "yunshu_engine/apc_manager.py:HANDOFF_WAIT_MIN_TOKENS": "prompt length from which a lookup waits for pending SSD handoffs: below it a cold prefill is cheaper than the writer wait (scheduling threshold, not a user tunable)",
+  "yunshu_engine/apc_manager.py:HANDOFF_WAIT_MAX_S": "SPEC-65b Q1: ceiling on the scoped SSD-handoff wait a long lookup makes for just the files its hit needs beyond RAM (bounded so a lookup never blocks unreasonably); a wait bound, not a user setting",
   "yunshu_engine/memory_admission.py:SWAP_WINDOW_S": "window of the swap-growth floor in memory admission (a measured hold had to forget growth older than this; scheduling constant)",
   "yunshu_engine/stall_reporter.py:TICK_S": "stall reporter sampling period (observability, not an engine tunable)",
   "yunshu_engine/stall_reporter.py:STALL_S": "stall reporter threshold for logging a stuck MLX thread (observability)",

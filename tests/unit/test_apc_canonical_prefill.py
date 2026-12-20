@@ -78,11 +78,11 @@ def test_eviction_cannot_fall_back_to_an_arbitrary_guard(monkeypatch):
     choose = manager._canonical_bounds
 
     def evict(*args):
-        n = choose(*args)
+        n, ram = choose(*args)
         for key, entry in list(manager._exact_cache.items()):
             if len(entry.token_ids) == n:
                 del manager._exact_cache[key]
-        return n
+        return n, ram
 
     monkeypatch.setattr(manager, "_canonical_bounds", evict)
     assert lookup(_coordinator(manager), ids + [999]) is None
@@ -103,7 +103,8 @@ def test_disk_metadata_skips_noncanonical_frontiers():
 
     manager.disk = SimpleNamespace(find_exact_prefix=find)
     policy = (id(manager), 64, 512, 0, frozenset(), 0)
-    assert manager._canonical_bounds(tuple(range(513)), 7, 512, 0, policy) == 320
+    # (the boundary chosen, the RAM-only boundary: nothing is resident here, so 0)
+    assert manager._canonical_bounds(tuple(range(513)), 7, 512, 0, policy) == (320, 0)
     assert bounds == [(512, 0), (320, 0)]
 
 

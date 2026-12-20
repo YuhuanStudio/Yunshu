@@ -1471,10 +1471,15 @@ class RoundDriver:
                 logger.warning("APC checkpoint store failed", exc_info=True)
                 fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
             return
-        # A lone row captures its checkpoint as lazy detached arrays and the copy is
-        # evaluated by flush_checkpoints after its first token is out (the runner's
-        # single-job protocol): the copy no longer sits on the first-token path.
-        defer = len(self.rows) == 1 and hasattr(apc, "flush_deferred_checkpoints")
+        # A row captures its checkpoint as lazy detached arrays and the copy is evaluated by
+        # flush_checkpoints after ITS first token is out -- per row (SPEC-65b Q2). The old
+        # all-rows gate (flush only when every row has emitted) stayed closed while a newcomer
+        # prefilled for minutes, so a capture could not defer beside another row and the copy
+        # was paid synchronously on the driver thread between spans (the 1107 ms store;
+        # production 00:23's row-end store 3438 ms). Deferring for every row and flushing per
+        # row keeps the pin window the lone-row protocol always had: capture -> that row's own
+        # first token, never the whole batch's.
+        defer = hasattr(apc, "flush_deferred_checkpoints")
         # The row's own caches lead the checkpoint and are never trimmed during decode, so their
         # K/V may be aliased instead of copied (_alias_or_clone). The MTP head caches the driver
         # appends after them ARE trimmed during decode and stay on the copying path. Exact for both
@@ -1584,9 +1589,18 @@ class RoundDriver:
                 return r.salt, list(r.ckpts)
         return None
 
-    def flush_checkpoints(self) -> None:
-        """Evaluate and publish the captured checkpoints (after the step's tokens were emitted)."""
-        pending, self._deferred_apcs = self._deferred_apcs, []
+    def flush_checkpoints(self, apcs: list | None = None) -> None:
+        """Evaluate and publish the captured checkpoints (after the tokens were emitted).
+        ``apcs``: only those coordinators -- the per-row flush point (SPEC-65b Q2). None: all of
+        them (a lookup must see what earlier requests captured; a preempted row's captures are
+        published before the rows leave; the runner's single-job protocol)."""
+        if apcs is None:
+            pending, self._deferred_apcs = self._deferred_apcs, []
+        else:
+            pending = [a for a in self._deferred_apcs if any(a is x for x in apcs)]
+            self._deferred_apcs = [
+                a for a in self._deferred_apcs if not any(a is x for x in apcs)
+            ]
         t0 = time.perf_counter()
         try:
             self._flush_pending(pending)
@@ -2043,12 +2057,21 @@ class RoundDriver:
             self.layer.clear_verify_state()  # the layer's verify kernels' per-forward tables (no leak per step)
 
     def _step_impl(self) -> list[Event]:
-        # The previous step's tokens have been handed out: publish the captured checkpoints. While a
-        # row is still prefilling nothing has been handed out yet and the capture stays lazy (the
-        # runner flushes after the first token, as for the batch path): flushing at every prefill
-        # step start put a 32K checkpoint copy (~45 ms) in the middle of a rehearsal's prefill.
-        if all(r.pending is not None for r in self.rows):
-            self.flush_checkpoints()
+        # The previous step's tokens have been handed out: publish the captured checkpoints --
+        # per row (SPEC-65b Q2): a row's captures are published when THAT row has handed out its
+        # first token. The old all-rows gate stayed closed while a newcomer prefilled, pinning
+        # the deferred captures' whole graph exactly when concurrent prefill needed the memory.
+        # While a row is still prefilling its own capture stays lazy (the runner flushes after
+        # the first token, as for the batch path): flushing at every prefill step start put a
+        # 32K checkpoint copy (~45 ms) in the middle of a rehearsal's prefill.
+        if self._deferred_apcs:
+            due = [
+                a
+                for a in self._deferred_apcs
+                if any(r.apc is a and r.pending is not None for r in self.rows)
+            ]
+            if due:
+                self.flush_checkpoints(due)
         if any(r.ahead is not None for r in self.rows) and not all(
             r.ahead is not None for r in self.rows
         ):

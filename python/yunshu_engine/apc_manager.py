@@ -174,9 +174,15 @@ _LOGICAL_HEADER: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
 # Here the reserve runs one entry at a time, so the peak is the checkpoint once plus one entry, and after the load only
 # the growth past the loaded bytes is new. Production 12-11: every 660-690K-token Qwen4 turn failed the second check
 # (35.6 GiB asked with 26 free, the checkpoint already loaded) and re-prefilled cold, 400-490 s each.
-# A lookup at least this long waits for pending SSD handoffs before it runs (YunshuAPCManager._lookup_exact_cache): below
+# A lookup at least this long waits for the SSD handoffs its hit can actually use before it runs
+# (YunshuAPCManager._lookup_exact_cache, SPEC-65b Q1 -- scoped, not the whole writer queue): below
 # it a cold prefill is cheaper than a writer wait that holds the MLX thread.
 HANDOFF_WAIT_MIN_TOKENS = 32768
+# The bound on that wait: the useful production waits ran 0.3-4.0 s (a deep checkpoint's file at
+# SSD speed); past this the lookup proceeds with what is findable now instead of freezing every
+# streaming row for a file that may not land (the unbounded join is what put 2.3-4.0 s stalls --
+# and a 35.8 s lookup -- on the driver thread).
+HANDOFF_WAIT_MAX_S = 15.0
 #: seconds spent in each phase of one SSD-tier lookup (load, reserve pad, storage clone), logged once per lookup
 _LOOKUP_PHASES: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
     "yunshu_apc_lookup_phases", default=None
@@ -667,13 +673,66 @@ class SpillDiskStore(DiskBlockStore):
             return 0
         lock, marks = state
         with lock:
-            return sum(marks.values())
+            return sum(m[0] for m in marks.values())
 
-    def _mark_handoff(self, cache_hash: int, size: int) -> None:
+    def _mark_handoff(self, cache_hash: int, size: int, n_tokens: int = 0) -> None:
+        """Mark one handed-off checkpoint: its bytes, its token length and an event every
+        completion path sets (``_unmark_finished`` pops the mark -- written, failed, dropped,
+        deduplicated -- so the event fires exactly when the file is no longer in flight).
+        SPEC-65b Q1: the token length is what scopes a lookup's wait to the files its hit can
+        use; the event is what waits for those files instead of the whole writer queue."""
         state = self.__dict__.setdefault("_handoff", (threading.Lock(), {}))
         lock, marks = state
         with lock:
-            marks[int(cache_hash)] = int(size)
+            marks[int(cache_hash)] = (int(size), int(n_tokens), threading.Event())
+
+    def handoff_marks_beyond(
+        self, min_tokens: int, exact: int | None = None
+    ) -> dict[int, tuple[int, int]]:
+        """{cache_hash: (size, n_tokens)} of the in-flight handoffs longer than ``min_tokens``
+        (or of exactly ``exact`` -- an exact-boundary lookup can only be served from that file
+        when RAM does not hold the boundary itself). Empty when RAM already covers everything
+        in flight: the writes then finish behind the hit instead of blocking it."""
+        state = self.__dict__.get("_handoff")
+        if state is None:
+            return {}
+        lock, marks = state
+        with lock:
+            return {
+                h: (m[0], m[1])
+                for h, m in marks.items()
+                if m[1] > min_tokens or (exact is not None and m[1] == exact)
+            }
+
+    def wait_handoffs(
+        self, hashes, timeout_s: float = HANDOFF_WAIT_MAX_S
+    ) -> tuple[float, list[int]]:
+        """Wait for the given handoff hashes' writes to finish -- those files only, never the
+        whole queue (the join is what froze the driver thread on writes a hit never needed).
+        Returns (waited ms, hashes still in flight at the bound)."""
+        state = self.__dict__.get("_handoff")
+        if state is None:
+            return 0.0, []
+        lock, marks = state
+        t0 = time.perf_counter()
+        deadline = time.monotonic() + timeout_s
+        with lock:
+            waits = [(h, marks[h][2]) for h in hashes if h in marks]
+        pending = []
+        for h, ev in waits:
+            if ev.is_set():
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                ev.wait(remaining)
+            if not ev.is_set():
+                with lock:
+                    # the mark may have been replaced (a re-handoff of the same hash): the
+                    # current mark governs; only a hash still marked is outstanding
+                    gone = h not in marks
+                if not gone:
+                    pending.append(h)
+        return (time.perf_counter() - t0) * 1000, pending
 
     def _unmark_finished(self, block_hashes) -> None:
         state = self.__dict__.get("_handoff")
@@ -682,7 +741,9 @@ class SpillDiskStore(DiskBlockStore):
         lock, marks = state
         with lock:
             for h in block_hashes:
-                marks.pop(int(h), None)
+                entry = marks.pop(int(h), None)
+                if entry is not None:
+                    entry[2].set()
 
     def _enqueue_shard(self, shard_id, block_hashes, payload, **kw):
         """Upstream's enqueue, then a handoff mark is cleared when nothing is being written for the entry.
@@ -1838,7 +1899,7 @@ class SpillDiskStore(DiskBlockStore):
             from mlx_vlm.apc import _cache_nbytes
 
             size = int(_cache_nbytes(prompt_cache))
-            self._mark_handoff(cache_hash, size)
+            self._mark_handoff(cache_hash, size, len(token_ids))
             with self.alone_in_queue(int(self.pending_bytes) + size):
                 queued = self.write_now(
                     cache_hash, token_ids, extra_hash, prompt_cache, False
@@ -3797,7 +3858,7 @@ class YunshuAPCManager(APCManager):
                         with disk.alone_in_queue(int(disk.pending_bytes) + size):
                             # mark-before-write_now stays: the writer could complete between
                             # enqueue and mark; a late mark would survive _finish_write's pop.
-                            disk._mark_handoff(key, size)
+                            disk._mark_handoff(key, size, len(entry.token_ids))
                             if not disk.write_now(
                                 key,
                                 entry.token_ids,
@@ -5364,6 +5425,9 @@ class YunshuAPCManager(APCManager):
                     and starts_with(tokens, entry.token_ids)
                 ):
                     best = n
+        # what the RAM tier alone covers (SPEC-65b Q1): the warm/disk scans below can only
+        # extend ``best``, so the RAM loop's result is the RAM-only boundary
+        ram_best = best
         if self.warm is not None:
             limit = maximum
             while limit > max(minimum, best):
@@ -5392,7 +5456,7 @@ class YunshuAPCManager(APCManager):
                     best = max(best, n)
                     break
                 limit = previous(n)
-        return best
+        return best, ram_best
 
     def _log_lookup(self, token_ids, chosen: int, stage: str) -> None:
         """One INFO line per long lookup: what the cache held for this prompt and what it chose
@@ -5455,6 +5519,7 @@ class YunshuAPCManager(APCManager):
             )
             return None, 0
         policy = _CANONICAL_LOOKUP.get()
+        ram_grid = None  # the RAM-only boundary of the canonical scan (SPEC-65b Q1's wait scope)
         if policy is not None and policy[0] == id(self):
             names = ("extra_hash", "max_prefix_tokens", "min_prefix_tokens")
             defaults = (0, None, 0)
@@ -5465,7 +5530,7 @@ class YunshuAPCManager(APCManager):
             maximum = len(token_ids) - 1
             if vals[1] is not None and vals[1] > 0:
                 maximum = min(maximum, int(vals[1]))
-            n = self._canonical_bounds(
+            n, ram_grid = self._canonical_bounds(
                 tuple(token_ids), int(vals[0]), maximum, int(vals[2]), policy
             )
             if not n:
@@ -5509,13 +5574,67 @@ class YunshuAPCManager(APCManager):
             # its 488K checkpoint was handed off found only an older one, then skipped even that for memory and
             # prefilled cold). Waiting for the writer costs seconds (shared chunks: only the new ranges are written);
             # a cold prefill of a long prompt costs minutes.
-            t_wait = time.perf_counter()
-            disk.flush()
-            logger.info(
-                "APC: waited %.0f ms for %d-token lookup's pending SSD handoffs",
-                (time.perf_counter() - t_wait) * 1000,
-                len(token_ids),
+            #
+            # SPEC-65b Q1 -- scope the wait to the boundary this lookup can actually use. The boundary the hit needs
+            # is ``need`` (the canonical path's n -- kwargs above carry it -- or the exact boundary a caller demands,
+            # a decode-tail lookup); what the RAM tier alone covers is ``ram_best``. A wait helps only when some
+            # in-flight handoff is longer than what RAM already covers: that file is the covering file for a longer
+            # hit (the 12-12 class), and its bytes eat the headroom an SSD restore of ``need`` needs (the other half
+            # of the same incident) -- or when it is exactly the demanded boundary. Everything else finishes behind
+            # the hit. The old unscoped join stalled the driver thread 2.3-4.0 s on 12-19 23:18/23:48 (333K-365K-token
+            # lookups waiting for handoffs the hit could not use; worst on record: a 35.8 s lookup), and the clean
+            # after2 probe's case (a) waited 2085 ms for its predecessor's 114688/190464-token files while a 190464
+            # RAM hit already existed before the lookup ran.
+            names = ("extra_hash", "max_prefix_tokens", "min_prefix_tokens")
+            defaults = (0, None, 0)
+            vals = [
+                kwargs.get(k, args[i] if i < len(args) else d)
+                for i, (k, d) in enumerate(zip(names, defaults, strict=True))
+            ]
+            need = vals[1]
+            if ram_grid is not None:
+                ram_best = ram_grid
+                covered = need is not None and ram_best >= int(need)
+            else:
+                # a non-canonical lookup: the longest prefix entry RAM holds (no boundary grid applies)
+                tokens = tuple(map(int, token_ids))
+                with self.lock:
+                    lengths = {
+                        len(e.token_ids)
+                        for e in self._exact_cache.values()
+                        if e.extra_hash == int(vals[0])
+                        and starts_with(tokens, e.token_ids)
+                    }
+                ram_best = max(lengths, default=0)
+                covered = need is not None and int(need) in lengths
+            targets = disk.handoff_marks_beyond(
+                ram_best, None if need is None else int(need)
             )
+            if covered:
+                _engagement.count("apc_lookup_wait_ram_covered")
+                logger.debug(
+                    "APC: %d-token lookup's boundary %s is RAM-covered; %d handoff byte(s) finish behind it",
+                    len(token_ids),
+                    need,
+                    disk.handoff_outstanding_bytes(),
+                )
+            elif not targets:
+                _engagement.count("apc_lookup_wait_no_target")
+            else:
+                waited_ms, pending = disk.wait_handoffs(sorted(targets))
+                logger.info(
+                    "APC: waited %.0f ms for %d-token lookup's %d in-flight handoff(s) beyond "
+                    "%d RAM-covered tokens%s",
+                    waited_ms,
+                    len(token_ids),
+                    len(targets),
+                    ram_best,
+                    f"; {len(pending)} still in flight at the {HANDOFF_WAIT_MAX_S:.0f} s bound"
+                    if pending
+                    else "",
+                )
+                if pending:
+                    _engagement.count("apc_lookup_wait_timeout")
         scope_token = _DISK_RESTORE.set([None])
         phases: dict = {}
         phase_token = _LOOKUP_PHASES.set(phases)

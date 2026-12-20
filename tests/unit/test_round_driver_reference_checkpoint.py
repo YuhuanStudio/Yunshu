@@ -93,7 +93,15 @@ def test_a_reference_checkpoint_serves_the_same_tokens_as_a_copied_one(tiny, dra
     assert copied[1] == copied[0]
 
 
-def test_the_reference_checkpoint_holds_the_rows_buffers_with_the_rest_zeroed(tiny):
+def test_the_reference_checkpoint_holds_the_rows_own_buffer_unzeroed(tiny):
+    """SPEC-64 (89fe7d00a): a reference checkpoint holds the row's OWN prefill buffer at the join
+    (nothing is copied), and the tail past the checkpoint is NO LONGER zeroed. The zeroing
+    materialised the whole K/V buffer at every release (the SPEC-58b class stall) and nothing reads
+    the tail -- every serialize path slices keys[..., :offset, :]. This pins the integration-level
+    ownership: offset is the checkpoint's and the buffer is the row's own capacity, not a copy cut
+    to the prefix. The tail's contents are not promised (and never read): tokens-identical is
+    pinned by test_a_reference_checkpoint_serves_the_same_tokens_as_a_copied_one, and
+    byte-identical serialization with and without the zeroing by test_round_driver_republish."""
     from mlx_vlm.models.cache import KVCache
 
     from yunshu_engine.apc_manager import _sequence_hash
@@ -109,10 +117,6 @@ def test_the_reference_checkpoint_holds_the_rows_buffers_with_the_rest_zeroed(ti
     assert kv
     for c in kv:
         assert c.offset == prefix
-        assert (
-            c.keys.shape[-2] >= prefix
-        )  # the row's own buffer (its capacity), not a copy cut to the prefix
-        assert not mx.any(
-            c.keys[..., prefix:, :]
-        ).item()  # rows the prefill wrote past the checkpoint are zeroed
-        assert not mx.any(c.values[..., prefix:, :]).item()
+        # the row's own buffer (its capacity), not a copy cut to the prefix
+        assert c.keys.shape[-2] >= prefix
+        assert c.values.shape[-2] >= prefix
