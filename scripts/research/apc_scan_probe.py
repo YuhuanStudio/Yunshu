@@ -49,7 +49,7 @@ def main() -> int:
     head = rng.integers(1, 150000, 4000, dtype=np.int32)  # a shared system-prompt head
     block = 16
     store = SpillDiskStore(root, namespace="ns", num_workers=1)
-    for i in range(a.entries):
+    for _i in range(a.entries):
         toks = np.concatenate(
             [head, rng.integers(1, 150000, a.tokens - len(head), dtype=np.int32)]
         )
