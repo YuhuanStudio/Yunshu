@@ -20,8 +20,8 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine.apc_manager import _first_mismatch, _ids_window  # noqa: E402
 from tests.support.apc_manager_support import _mgr  # noqa: E402
+from yunshu_engine.apc_manager import _first_mismatch, _ids_window  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -40,9 +40,7 @@ def info_logs(caplog):
 
 def _diag_lines(caplog):
     return [
-        r.getMessage()
-        for r in caplog.records
-        if "APC miss diagnosis" in r.getMessage()
+        r.getMessage() for r in caplog.records if "APC miss diagnosis" in r.getMessage()
     ]
 
 
@@ -67,7 +65,9 @@ def test_ids_window_brackets_the_position():
 # --- the diagnosis itself -----------------------------------------------------------------
 
 
-def test_a_longer_same_namespace_tip_that_diverges_is_reported_with_its_position(info_logs):
+def test_a_longer_same_namespace_tip_that_diverges_is_reported_with_its_position(
+    info_logs,
+):
     manager = _mgr()
     n = 5000
     diverge = 1500
@@ -199,9 +199,7 @@ def test_the_wrapper_diagnoses_a_partial_hit_and_not_a_full_one(monkeypatch):
     manager = _mgr()
     calls = []
     monkeypatch.setattr(manager, "_lookup_exact_cache", lambda *a, **k: (None, 5))
-    monkeypatch.setattr(
-        manager, "_diagnose_prefix_miss", lambda *a: calls.append(a)
-    )
+    monkeypatch.setattr(manager, "_diagnose_prefix_miss", lambda *a: calls.append(a))
     manager.lookup_exact_cache(list(range(100)), extra_hash=7)
     assert calls == [(list(range(100)), 7, 5)]
     calls.clear()

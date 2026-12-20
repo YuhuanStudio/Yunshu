@@ -24,18 +24,16 @@ import threading
 import time
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.apc_manager_support import _mgr  # noqa: E402
 from yunshu_engine.apc_manager import (  # noqa: E402
     FRESH_TIP_WINDOW_S,
     SpillDiskStore,
-    YunshuAPCManager,
 )
 from yunshu_engine.cache_observation import Observation, ObservedCache  # noqa: E402
-from tests.support.apc_manager_support import _mgr  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +59,9 @@ def test_popitem_takes_the_first_unprotected_key_not_the_front():
     protected = {"fresh", "newest"}
     cache.protect = lambda k: k in protected
     key, _ = cache.popitem(last=False)
-    assert key == "old"  # the front ("fresh") is protected; the unprotected one goes first
+    assert (
+        key == "old"
+    )  # the front ("fresh") is protected; the unprotected one goes first
     assert list(cache) == ["fresh", "newest"] or list(cache) == ["newest", "fresh"]
 
 
@@ -71,7 +71,9 @@ def test_popitem_with_everything_protected_still_makes_progress():
     cache["b"] = _entry([2])
     cache.protect = lambda k: True
     key, _ = cache.popitem(last=False)
-    assert key == "a"  # last resort: the front goes (the eviction loop's target stays reachable)
+    assert (
+        key == "a"
+    )  # last resort: the front goes (the eviction loop's target stays reachable)
     assert len(cache) == 1
 
 

@@ -649,6 +649,8 @@
   "yunshu_verify/publicdata.py:METHOD": "verify tool: the method text printed with every published number",
   "yunshu_verify/publicdata.py:MIN_PAIRS": "verify tool: public bar, minimum interleaved pairs",
   "yunshu_verify/publicdata.py:MIN_REPS": "verify tool: public bar for cross-engine rows, minimum reps",
+  "yunshu_verify/quality.py:BESIDE_PRODUCTION_GB": "the memory ceiling for running a quality capture beside production (main 8048c4d7a, after the 12-20 orphaned-capture OOM incident): bigger captures wait for an idle server or a lead window; a safety bound, not a tuning knob",
+  "yunshu_verify/gpuq.py:PARENT_ENV": "verify tool: the env name gpuq reads to cancel a child job whose parent ended (12-20 orphaned-capture incident); a protocol name, not a tuning knob",
   "yunshu_verify/quality.py:CONTROL_HOST": "verification tool, not an engine tuning knob: the neutral arm whose forward also carries the output-side positive controls",
   "yunshu_verify/quality.py:JOB_TIMEOUT_MIN": "verification tool, not an engine tuning knob: gpuq timeout of one quality-gate capture job",
   "yunshu_verify/quality.py:REF_SHARDS": "verification tool, not an engine tuning knob: how many gpuq jobs the reference arm's windows are split over",
