@@ -773,7 +773,9 @@ class SpillDiskStore(DiskBlockStore):
                 if entry is not None:
                     entry[2].set()
 
-    def queued_useful_writes(self, prompt_tokens, extra_hash, min_tokens, max_tokens=None):
+    def queued_useful_writes(
+        self, prompt_tokens, extra_hash, min_tokens, max_tokens=None
+    ):
         """``(n_tokens, event)`` of the in-flight write-behind writes a lookup can still serve.
 
         SPEC-66: an exact-cache checkpoint whose persist write is still in the writer queue —
@@ -813,16 +815,16 @@ class SpillDiskStore(DiskBlockStore):
             if extra != int(extra_hash) or not min_tokens < n <= ceiling:
                 continue
             try:
-                if not np.array_equal(
-                    prompt[:n], np.asarray(toks[:n], dtype=np.int64)
-                ):
+                if not np.array_equal(prompt[:n], np.asarray(toks[:n], dtype=np.int64)):
                     continue
             except (TypeError, ValueError):
                 continue
             out.append((n, ev))
         return out
 
-    def wait_scoped(self, handoff_hashes, prefix_targets, timeout_s: float = HANDOFF_WAIT_MAX_S):
+    def wait_scoped(
+        self, handoff_hashes, prefix_targets, timeout_s: float = HANDOFF_WAIT_MAX_S
+    ):
         """ONE bounded wait over the union a lookup scoped to itself (lead 08:4x): the
         handoff files' events (SPEC-65b Q1's ``wait_handoffs`` set) plus the queued prefix
         writes' events (SPEC-66). Returns ``(waited ms, still in flight at the bound)``."""
@@ -5656,7 +5658,11 @@ class YunshuAPCManager(APCManager):
             _RESTORE_STORAGE.reset(reuse)
         # the (cache, n) contract; a stubbed _lookup_exact_cache (the _RESTORE_STORAGE wiring
         # test returns a bool) is not subscriptable and gets no diagnosis
-        if isinstance(result, tuple) and len(result) == 2 and result[1] < len(token_ids):
+        if (
+            isinstance(result, tuple)
+            and len(result) == 2
+            and result[1] < len(token_ids)
+        ):
             # SPEC-66 Stage A: the hit length alone cannot say WHERE consecutive prompts of one
             # conversation diverge (production 12-19 22:00-22:40: tips stored every turn with 0
             # hits, cached_tokens pinned at 121104 while prompts grew to 283K). The miss
@@ -5710,13 +5716,12 @@ class YunshuAPCManager(APCManager):
                 ]
             disk = self.disk
             if isinstance(disk, SpillDiskStore):
-                try:
+                # the write-behind thread rebinds the dict
+                with contextlib.suppress(RuntimeError):
                     entries += [
                         (len(toks), toks, h, extra, "ssd")
                         for h, (toks, extra) in disk._tok_cache().items()
                     ]
-                except RuntimeError:  # the write-behind thread rebinds the dict
-                    pass
             same_ns = [e for e in entries if e[3] == extra_hash and e[0] > hit_len]
             stray = None
             for length, toks, key, extra, tier in entries:
@@ -5776,8 +5781,7 @@ class YunshuAPCManager(APCManager):
                     f"tip_mismatch={n_tip}",
                 ]
                 windows.append(
-                    f"tip_ids[{n_tip - 16}:{n_tip + 16}]="
-                    f"{_ids_window(tip_toks, n_tip)}"
+                    f"tip_ids[{n_tip - 16}:{n_tip + 16}]={_ids_window(tip_toks, n_tip)}"
                 )
                 anchor_n = n_tip
             if prev is not None:
@@ -5785,9 +5789,7 @@ class YunshuAPCManager(APCManager):
                 fields += [f"prev={len(prev_toks)}", f"prev_mismatch={n_prev}"]
                 if anchor_n is None:
                     anchor_n = n_prev
-                if tip is None or not np.array_equal(
-                    prev_toks, np.asarray(tip[1])
-                ):
+                if tip is None or not np.array_equal(prev_toks, np.asarray(tip[1])):
                     windows.append(
                         f"prev_ids[{n_prev - 16}:{n_prev + 16}]="
                         f"{_ids_window(prev_toks, n_prev)}"
