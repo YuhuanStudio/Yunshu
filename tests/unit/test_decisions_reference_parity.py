@@ -109,3 +109,45 @@ def test_encoding_matches_the_reference_token_for_token():
         assert g.question_span == w.question_span
         assert g.option_spans == w.option_spans
         assert g.option_ids == w.option_ids
+
+
+def test_tiny_clef_tokenizer_encodes_a_decision_record():
+    from tokenizers import Tokenizer
+
+    root = Path(os.environ.get("M3_MODELS", host.MODELS_SECONDARY))
+    path = root / "tiny" / "clef" / "tokenizer.json"
+    if not path.is_file():
+        pytest.skip("tiny/clef is not installed")
+    tokenizer = Tokenizer.from_file(str(path))
+    question = Question(
+        "predicate",
+        "paid",
+        "Paid twice?",
+        (Option("true", True), Option("false", False)),
+    )
+    encode = lambda text: tokenizer.encode(text, add_special_tokens=False).ids  # noqa: E731
+    record = de.encode_record(encode, "Charged twice.", [question])
+    assert record.input_ids
+    assert record.questions[0].option_ids == ("true", "false")
+    reference_path = path.parent / "clef_mlx.py"
+    assert reference_path.is_file()
+    spec = importlib.util.spec_from_file_location("tiny_clef_reference", reference_path)
+    assert spec and spec.loader
+    ref = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = ref
+    spec.loader.exec_module(ref)
+    from transformers import AutoTokenizer
+
+    hf_tokenizer = AutoTokenizer.from_pretrained(str(path.parent))
+    expected = ref.encode_record(
+        hf_tokenizer,
+        {
+            "state": "Charged twice.",
+            "questions": {"paid": {"type": "noul", "instructions": "Paid twice?"}},
+        },
+    )
+    assert tuple(expected.input_ids) == record.input_ids
+    assert expected.questions[0].option_spans == record.questions[0].option_spans
+    assert all(
+        0 <= a < b <= len(record.input_ids) for a, b in record.questions[0].option_spans
+    )

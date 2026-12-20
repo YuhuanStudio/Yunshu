@@ -18,7 +18,9 @@ import json
 import re
 import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, cast
 
@@ -33,6 +35,8 @@ MTP_PREFIXES = ("mtp.", "language_model.mtp.")
 PROFILES: dict[str, dict] = {
     "flashnext": {
         "source": str(paths.MODELS_SECONDARY) + "/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        "hf_repo": "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        "revision": "3c64bf1fad66c7cbdf9c1ac45a46efe11964a260",
         "drafter": "qwen4",
         "mtp_prefix": "mtp.",
         "logit_gain": 40.0,
@@ -47,6 +51,8 @@ PROFILES: dict[str, dict] = {
     # the same Flash-Next architecture with no PLE layer (an empty ``ple_layer_ids``, a Qwen4 that dropped the n-gram embedding)
     "flashnext_nople": {
         "source": str(paths.MODELS_SECONDARY) + "/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        "hf_repo": "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        "revision": "3c64bf1fad66c7cbdf9c1ac45a46efe11964a260",
         "drafter": "qwen4",
         "mtp_prefix": "mtp.",
         "logit_gain": 40.0,
@@ -65,6 +71,8 @@ PROFILES: dict[str, dict] = {
     # the generic dense text path (mlx-lm Qwen2 class, tied head); 4 layers are enough, the head is the final norm's gain
     "generic": {
         "source": str(paths.MODELS_PRIMARY) + "/Qwen2.5-3B-Instruct-4bit",
+        "hf_repo": "mlx-community/Qwen2.5-3B-Instruct-4bit",
+        "revision": "4f83f8f146fdf28b512a06562b671d7af4fab457",
         "builder": "text",
         "logit_gain": 40.0,
         "gain_via": "final_norm",
@@ -82,6 +90,8 @@ PROFILES: dict[str, dict] = {
     # the generic dense text path with QK-norm (mlx-lm Qwen3 class: q_norm / k_norm, no qkv bias): the Qwen2.5-3B shapes under the qwen3 model type
     "qwen3dense": {
         "source": str(paths.MODELS_PRIMARY) + "/Qwen2.5-3B-Instruct-4bit",
+        "hf_repo": "mlx-community/Qwen2.5-3B-Instruct-4bit",
+        "revision": "4f83f8f146fdf28b512a06562b671d7af4fab457",
         "builder": "text",
         "logit_gain": 40.0,
         "gain_via": "final_norm",
@@ -96,6 +106,8 @@ PROFILES: dict[str, dict] = {
     # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
     "gemma4": {
         "source": str(paths.MODELS_PRIMARY) + "/gemma-4-e4b-it-bf16",
+        "hf_repo": "mlx-community/gemma-4-e4b-it-bf16",
+        "revision": "eec12d0899edea9b738ab1009af9159cdfd70d71",
         "vision": {"num_hidden_layers": 2},
         "audio": {"num_hidden_layers": 2},
         "logit_gain": 40.0,
@@ -106,6 +118,8 @@ PROFILES: dict[str, dict] = {
     # is left out of this one (see ``glm5_mtp`` for the same checkpoint with its head): spec-off structure only.
     "glm5": {
         "source": str(paths.MODELS_PRIMARY) + "/Jundot/GLM-5.3-Flash-oQ2e-mtp",
+        "hf_repo": "Jundot/GLM-5.3-Flash-oQ2e-mtp",
+        "revision": "1ded42263305c0389534aa9a0f8905d373ef1e19",
         "builder": "header",
         "ignore": ("language_model.mtp.",),
         "vision": {"depth": 2},
@@ -121,6 +135,8 @@ PROFILES: dict[str, dict] = {
     # Same MTP/DSpark note as glm5.
     "dsv4": {
         "source": str(paths.MODELS_PRIMARY) + "/DeepSeek-V4-Flash-0731-oQ2e-mtp",
+        "hf_repo": "Jundot/DeepSeek-V4-Flash-0731-oQ2e-mtp",
+        "revision": "ec46734e00b9248a56f8bf5f7b6dc5b52bb9bcd2",
         "builder": "header",
         "lm_head_key": "lm_head",
         "ignore": ("mtp.",),
@@ -132,8 +148,56 @@ PROFILES: dict[str, dict] = {
             "dspark_target_layer_ids": [5, 6, 7],
         },
     },
+    "clef": {
+        "source": str(paths.MODELS_PRIMARY) + "/Clef-MLX/Clef-MLX-4bit",
+        "hf_repo": "mlx-community/clef-4bit",
+        "revision": "b973b6f405d02f8e9b83208c7e82ddf43a742eb6",
+        "separate_joint_head": True,
+        "vision": {
+            "depth": 2,
+            "hidden_size": 256,
+            "intermediate_size": 512,
+            "num_heads": 4,
+            "out_hidden_size": 1024,
+        },
+        "text": {
+            "num_hidden_layers": 4,
+            "hidden_size": 1024,
+            "intermediate_size": 2048,
+        },
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+    },
+    "lfm2_vl": {
+        "source": str(paths.MODELS_PRIMARY) + "/D1/d1-3B",
+        "sanitize_header": True,
+        "hf_repo": "LiquidAI/d1-3B",
+        "revision": "05b80faf55536582ad5ffb2da7456f6a653acf71",
+        "vision": {
+            "num_hidden_layers": 2,
+            "hidden_size": 256,
+            "intermediate_size": 512,
+            "num_attention_heads": 4,
+        },
+        "text": {
+            "num_hidden_layers": 3,
+            "hidden_size": 512,
+            "block_dim": 512,
+            "conv_dim": 512,
+            "intermediate_size": 1024,
+            "block_ffn_dim": 1024,
+            "num_attention_heads": 8,
+            "num_heads": 8,
+            "num_key_value_heads": 2,
+        },
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "final_norm_key": "language_model.model.embedding_norm.weight",
+    },
     "qwen35": {
         "source": str(paths.MODELS_PRIMARY) + "/Jundot/Qwen3.8-27B-oQ4e-mtp",
+        "hf_repo": "Jundot/Qwen3.8-27B-oQ4e-mtp",
+        "revision": "836759eefbef7ef588a5ffd44cc59a640808f944",
         "drafter": "qwen3_5",
         "mtp_prefix": "language_model.mtp.",
         "logit_gain": 40.0,
@@ -155,7 +219,31 @@ PROFILES["glm5_mtp"] = {
 PROFILES["qwen4_moe"] = {
     **PROFILES["flashnext"],
     "source": str(paths.MODELS_PRIMARY) + "/mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+    "hf_repo": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+    "revision": "b2ba2a33a33b9885ec2795ad418bcf54735499d1",
     "text": {**PROFILES["flashnext"]["text"], "ngram_vocab_size_base": 40000},
+}
+# A few hundred MB: the same Qwen4 layout with synthetic weights from the real header (hidden 512, 32 experts routed 8 of 32 (the router's top-k kernel needs at least 32), one vision block
+# projecting to 512, a 1000-row n-gram table). Eight layers stay: the norm convention gate wants at least eight, and the MTP head is kept.
+PROFILES["qwen4_moe_small"] = {
+    **PROFILES["qwen4_moe"],
+    "builder": "header",
+    "text": {
+        **PROFILES["qwen4_moe"]["text"],
+        "num_experts": 32,
+        "ngram_vocab_size_base": 1000,
+        "split_ngram_parts": 4,
+        "hidden_size": 512,
+        "intermediate_size": 1024,
+    },
+    "vision": {"depth": 1, "out_hidden_size": 512},
+    "ple_constants": True,
+    "narrow": {
+        "hidden": [2048, 512],
+        "ngram_rows": 4224,
+        "wide": ["hyper_connection", ".ple.", "pre_fc_norm_hidden"],
+        "skip_in": [".ple."],
+    },
 }
 PROFILES["flashnext_idx8"] = {
     **PROFILES["flashnext"],
@@ -198,17 +286,17 @@ def read_headers(model_dir: Path) -> dict[str, tuple[str, list[int]]]:
 
 
 _LAYER = re.compile(r"\.layers\.(\d+)\.")
-_BLOCK = re.compile(r"^vision_(?:tower|model)\.blocks\.(\d+)\.")
+_BLOCK = re.compile(r"^vision_(?:tower|model)\.(?:blocks|encoder\.layers)\.(\d+)\.")
 _SHARD = re.compile(r"\.shards\.\d+\.")
 
 
 def normalize_key(key: str, layers: int, blocks: int = 10**9) -> str | None:
     """A key with its layer index kept when below ``layers`` (None when the layer is dropped) and the n-gram shard number folded."""
+    b = _BLOCK.search(key)
+    if b:
+        return None if int(b.group(1)) >= blocks else _SHARD.sub(".shards.*.", key)
     m = _LAYER.search(key)
     if m and int(m.group(1)) >= layers and not key.startswith(MTP_PREFIXES):
-        return None
-    b = _BLOCK.search(key)
-    if b and int(b.group(1)) >= blocks:
         return None
     return _SHARD.sub(".shards.*.", key)
 
@@ -452,7 +540,14 @@ def _write_adapter(spec: dict, shapes: dict, out: Path, seed: int) -> None:
     mx.save_safetensors(str(d / "adapters.safetensors"), tensors)
 
 
-def _write(profile: dict, cfg: dict, weights: dict, out: Path) -> dict:
+def _write(
+    profile: dict,
+    cfg: dict,
+    weights: dict,
+    out: Path,
+    *,
+    real_header: dict | None = None,
+) -> dict:
     import mlx.core as mx
 
     src = Path(profile["source"])
@@ -483,13 +578,36 @@ def _write(profile: dict, cfg: dict, weights: dict, out: Path) -> dict:
             if f.stat().st_size < 64 * 2**20:
                 shutil.copy2(f, out / f.name)
     tiny_header = read_header(out / "model.safetensors")
-    blocks = int((profile.get("vision") or {}).get("depth", 10**9))
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parents[2],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        commit = "unknown"
+    metadata = {
+        "source_repo": profile.get("hf_repo"),
+        "revision": profile.get("revision"),
+        # a Hub-fetched build reads its headers from a scratch dir that is deleted afterwards: record the repo@revision instead
+        "source": profile.get("source_label") or profile["source"],
+        "weights": "synthetic",
+        "text": profile["text"],
+        "vision": profile.get("vision"),
+        "builder_commit": commit,
+        "weights_bytes": (out / "model.safetensors").stat().st_size,
+        "revision_note": "Hub pin; a local source revision is not independently verified",
+    }
+    (out / "TINY.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    vision = profile.get("vision") or {}
+    blocks = int(vision.get("depth", vision.get("num_hidden_layers", 10**9)))
     return {
         "tensors": len(tiny_header),
         "bytes": (out / "model.safetensors").stat().st_size,
         "diffs": check_against_real(
             tiny_header,
-            read_headers(src),
+            real_header if real_header is not None else read_headers(src),
             layers,
             blocks,
             tuple(profile.get("ignore", ())),
@@ -506,6 +624,9 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     src = Path(profile["source"])
     cfg = tiny_config(json.loads((src / "config.json").read_text()), profile)
     real = read_headers(src)
+    if profile.get("separate_joint_head"):
+        for key in read_header(src / "joint_head.safetensors"):
+            real.pop(key, None)
     realq = {k[: -len(".scales")] for k in real if k.endswith(".scales")}
     quant = cfg.get("quantization") or {}
 
@@ -539,7 +660,28 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
         key = f"language_model.model.layers.{lid - 1}.ple.ple_embedding.ngram_embedding.weight_scale"
         if key not in weights:
             weights[key] = mx.ones((1,), dtype=mx.bfloat16)
-    return _write(profile, cfg, weights, out)
+    real_header = model.sanitize(real) if profile.get("sanitize_header") else real
+    report = _write(profile, cfg, weights, out, real_header=real_header)
+    if profile.get("separate_joint_head"):
+        from yunshu_engine.decision_engine import expected_head_shapes
+
+        head_cfg = {
+            "hidden_size": int(_text(cfg)["hidden_size"]),
+            "width": 64,
+            "routing_layers": 1,
+            "layers": 1,
+            "heads": 4,
+            "feedforward": 128,
+        }
+        head_weights = {
+            k: mx.random.normal(shape) * 0.02
+            for k, shape in expected_head_shapes(head_cfg).items()
+        }
+        mx.save_safetensors(str(out / "joint_head.safetensors"), head_weights)
+        (out / "joint_head_config.json").write_text(
+            json.dumps(head_cfg, indent=2) + "\n"
+        )
+    return report
 
 
 def build_text_lm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
@@ -625,6 +767,51 @@ def tiny_shape(
     return list(shape)
 
 
+_NGRAM_SHARD = re.compile(r"ngram_embedding\.shards\.(\d+)\.")
+
+
+def _beyond_ngram_parts(key: str, parts: int | None) -> bool:
+    """True for an n-gram table shard a smaller ``split_ngram_parts`` no longer has."""
+    m = _NGRAM_SHARD.search(key)
+    return bool(parts and m and int(m.group(1)) >= int(parts))
+
+
+def narrow_headers(
+    headers: dict[str, tuple[str, list[int]]], spec: dict, group_of
+) -> dict[str, list[int]]:
+    """Shapes after shrinking the hidden width (``spec``: ``hidden = [real, tiny]``, ``ngram_rows``, ``wide`` and ``skip_in`` key parts).
+
+    An axis of the real hidden width becomes the tiny one and of four times it (the hyper-connection stream) four times the tiny one. A
+    quantized module's last axis (packed words, scales, biases) shrinks by the same ratio only when the module reads the hidden stream:
+    its input features, the scales' width times the group size, equal the real hidden (or four times it); a ``skip_in`` key part (the
+    PLE projections read their own table width) keeps its input. An n-gram table shard keeps its width and takes ``ngram_rows`` rows."""
+    real, tiny = spec["hidden"]
+    ratio = real // tiny
+
+    def axis(d: int, wide: bool) -> int:
+        return tiny if d == real else 4 * tiny if wide and d == 4 * real else d
+
+    out: dict[str, list[int]] = {}
+    for key, (_dtype, shape) in headers.items():
+        if "ngram_embedding.shards" in key and spec.get("ngram_rows"):
+            out[key] = [spec["ngram_rows"], *shape[1:]]
+            continue
+        module, _, leaf = key.rpartition(".")
+        wide = any(part in key for part in spec.get("wide", ()))
+        scales = headers.get(module + ".scales")
+        if leaf in ("weight", "scales", "biases") and scales is not None:
+            in_features = scales[1][-1] * group_of(module)
+            reads_hidden = (
+                in_features == real or (wide and in_features == 4 * real)
+            ) and not any(part in key for part in spec.get("skip_in", ()))
+            new = [axis(d, wide) for d in shape[:-1]]
+            new.append(shape[-1] // ratio if reads_hidden else shape[-1])
+            out[key] = new
+        else:
+            out[key] = [axis(d, wide) for d in shape]
+    return out
+
+
 def build_from_header(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     """A tiny checkpoint synthesized from the real safetensors header: every kept tensor has the real key, dtype and rank, so the layout is
     exact by construction and the engine's own ``sanitize`` runs on it (families whose classes fuse projections at load and cannot be saved
@@ -642,12 +829,107 @@ def build_from_header(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     n = int(_text(cfg).get("n_routed_experts") or _text(cfg).get("num_experts") or 0)
     ignore = tuple(profile.get("ignore", ()))
     weights = {}
-    for i, (k, (dt, shape)) in enumerate(sorted(read_headers(src).items())):
-        if k.startswith(ignore) or normalize_key(k, layers, blocks) is None:
-            continue
-        weights[k] = synth_tensor(k, dt, tiny_shape(k, shape, real_n, n), n, seed + i)
+    headers = read_headers(src)
+    kept = {
+        k: (dt, tiny_shape(k, shape, real_n, n))
+        for k, (dt, shape) in headers.items()
+        if not k.startswith(ignore)
+        and normalize_key(k, layers, blocks) is not None
+        and not _beyond_ngram_parts(k, _text(cfg).get("split_ngram_parts"))
+    }
+    shapes = {k: v[1] for k, v in kept.items()}
+    if profile.get("narrow"):
+        quant = real_cfg.get("quantization") or {}
+
+        def group_of(module: str) -> int:
+            entry = quant.get(module)
+            return int(
+                (entry if isinstance(entry, dict) else quant).get("group_size", 64)
+            )
+
+        shapes = narrow_headers(kept, profile["narrow"], group_of)
+    for i, k in enumerate(sorted(kept)):
+        weights[k] = synth_tensor(k, kept[k][0], shapes[k], n, seed + i)
+    if profile.get("ple_constants"):
+        _fill_ple_constants(weights, cfg)
     _sharpen(weights, profile)
     return _write(profile, cfg, weights, out)
+
+
+def _fill_ple_constants(weights: dict, cfg: dict) -> None:
+    """Overwrite the PLE hash constants (multipliers, per-head vocab sizes and offsets) with the values the engine's config gate rebuilds
+    from the tiny config: random words there fail the gate, and the table shards are indexed by them."""
+    import mlx.core as mx
+
+    from yunshu_engine.arch.qwen4.config_gate import _PLE_KEY, expected_ple_constants
+
+    text = _text(cfg)
+    ids = sorted(set(text.get("ple_layer_ids") or ()))
+    for key in sorted(weights):
+        m = _PLE_KEY.search(key)
+        if not m or int(m.group(1)) + 1 not in ids:
+            continue
+        want = expected_ple_constants(text, ids.index(int(m.group(1)) + 1))[m.group(2)]
+        if weights[key].size != len(want):
+            raise ValueError(
+                f"{key}: {weights[key].size} entries, the config gate expects {len(want)}"
+            )
+        weights[key] = (
+            mx.array(want).astype(weights[key].dtype).reshape(weights[key].shape)
+        )
+
+
+def fetch_header_source(profile: dict, dest: Path) -> None:
+    """Fetch metadata and safetensors headers, never the weight payload, from a pinned Hub revision."""
+    from huggingface_hub import HfApi, hf_hub_url, snapshot_download
+    from huggingface_hub.utils import get_session
+
+    repo, revision = profile["hf_repo"], profile["revision"]
+    files = HfApi().list_repo_files(repo, revision=revision, token=False)
+    shards = sorted(f for f in files if f.endswith(".safetensors") and "/" not in f)
+    if not shards:
+        raise ValueError(f"{repo}@{revision}: no root safetensors shards")
+    snapshot_download(
+        repo,
+        revision=revision,
+        token=False,
+        local_dir=dest,
+        allow_patterns=["*.json", "*.model", "*.txt", "*.jinja", "*.py", "*.tiktoken"],
+    )
+    session = get_session()
+    for shard in shards:
+        url = hf_hub_url(repo, shard, revision=revision)
+
+        def read_range(end: int) -> bytes:
+            with session.stream(
+                "GET", url, headers={"Range": f"bytes=0-{end}"}, timeout=60
+            ) as response:
+                response.raise_for_status()
+                if response.status_code != 206:
+                    raise ValueError(f"Hub did not honor Range for {shard}")
+                data = bytearray()
+                for chunk in response.iter_bytes():
+                    data.extend(chunk)
+                    if len(data) > end + 1:
+                        raise ValueError(f"oversized range response for {shard}")
+                if len(data) != end + 1:
+                    raise ValueError(f"truncated header for {shard}")
+                return bytes(data)
+
+        prefix = read_range(7)
+        size = struct.unpack("<Q", prefix)[0]
+        if size > 100 * 2**20:
+            raise ValueError(
+                f"unreasonable safetensors header size for {shard}: {size}"
+            )
+        header = read_range(7 + size)
+        json.loads(header[8:])  # reject a corrupt or non-safetensors response
+        (dest / shard).write_bytes(header)
+
+
+def scratch_root() -> Path:
+    """Where a Hub-fetched header source is staged (deleted after the build); on the external disk, never the internal one."""
+    return paths.MODELS_SECONDARY.parent / "tmp" / "tiny-src"
 
 
 def build(arch: str, out: Path | None = None) -> dict:
@@ -660,11 +942,23 @@ def build(arch: str, out: Path | None = None) -> dict:
     if arch in mods:
         return cast("dict[str, Any]", mods[arch].build(mods[arch].PROFILE, out))
     prof = PROFILES[arch]
-    return {
+    builder = {
         "vlm": build_quantized_vlm,
         "text": build_text_lm,
         "header": build_from_header,
-    }[prof.get("builder", "vlm")](prof, out)
+    }[prof.get("builder", "vlm")]
+    if Path(prof["source"]).is_dir():
+        return builder(prof, out)
+    if not prof.get("hf_repo") or not prof.get("revision"):
+        raise FileNotFoundError(
+            f"{arch}: source absent and no pinned Hub source configured"
+        )
+    scratch = scratch_root()
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"{arch}-", dir=scratch) as tmp:
+        fetch_header_source(prof, Path(tmp))
+        label = f"hf://{prof['hf_repo']}@{prof['revision']}"
+        return builder({**prof, "source": tmp, "source_label": label}, out)
 
 
 def resolve(alias: str) -> Path:

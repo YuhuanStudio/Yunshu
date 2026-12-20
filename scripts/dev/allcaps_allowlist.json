@@ -708,6 +708,8 @@
   "yunshu_verify/sources/ui.py:ROUTE": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/store/schema.py:SCHEMA_VERSION": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/target.py:PIN_DEPTH_CODE": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_verify/tinyarch/cohere_asr.py:ARCH": "the architecture alias a tinyarch module declares (tinyckpt.discovered reads it)",
+  "yunshu_verify/tinyarch/qwen_image21.py:ARCH": "the architecture alias a tinyarch module declares (tinyckpt.discovered reads it)",
   "yunshu_verify/tinyarch/inkling2.py:ARCH": "the architecture alias a tinyarch module declares (tinyckpt.discovered reads it)",
   "yunshu_verify/tinyckpt.py:SEED": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/tokensize.py:CLOSE_ENOUGH": "unreviewed: PM-SWEEP-411 baseline",

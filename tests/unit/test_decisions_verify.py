@@ -116,3 +116,20 @@ def test_a_parent_folder_of_checkpoints_fails_before_any_server_starts(tmp_path)
 def test_every_check_announces_itself(capsys):
     dv.progress("check 1: x")
     assert "check 1: x" in capsys.readouterr().out
+
+
+def test_tiny_clef_head_matches_the_real_file_schema():
+    import os
+    from pathlib import Path
+
+    from yunshu_engine.decision_engine import expected_head_shapes, read_head_config
+    from yunshu_verify import paths
+    from yunshu_verify.tinyckpt import read_header
+
+    root = Path(os.environ.get("M3_MODELS", paths.MODELS_SECONDARY))
+    model = root / "tiny" / "clef"
+    if not (model / "joint_head.safetensors").is_file():
+        pytest.skip("tiny/clef is not installed")
+    expected = expected_head_shapes(read_head_config(model))
+    actual = read_header(model / "joint_head.safetensors")
+    assert {key: tuple(shape) for key, (_, shape) in actual.items()} == expected
