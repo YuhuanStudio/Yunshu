@@ -316,10 +316,26 @@ def test_the_runner_holds_a_job_one_unit_per_slice_and_admits_when_it_ends():
     assert ticket.released == 1  # once
 
 
-def test_a_lone_request_restores_synchronously():
-    manager = types.SimpleNamespace(restore_begin=lambda ids, salts: _FakeTicket())
+def test_a_lone_request_also_restores_through_the_ticket():
+    """SPEC-65c Q1: the empty-batch refusal is gone. Production 12-20: the memory-held requests
+    released at the moment the last row finished met `not running`, got no ticket, and ran the
+    whole plain loop on the MLX thread (4-14 s; one cold chunk eval up to 2780 ms) with every
+    arrival inside the window waiting behind the busy executor. A lone job is held and stepped
+    like any other: one unit per slice, the slice loop alive through the held job, the lookup
+    takes the finished arrays over."""
+    ticket = _FakeTicket(units=3)
+    manager = types.SimpleNamespace(restore_begin=lambda ids, salts: ticket)
     runner = _runner(manager)
-    assert runner._restore_wait(_job(), []) is False
+    job = _job()
+    assert runner._restore_wait(job, []) is True
+    runner._step_restore()
+    assert ticket.steps == 1
+    runner._step_restore()
+    runner._step_restore()
+    assert ticket.ended
+    assert runner._restore_wait(job, []) is False  # admit: the lookup takes over
+    runner._restore_release(job)
+    assert ticket.released == 1
 
 
 def test_one_restore_unit_per_slice_across_tickets():
@@ -359,19 +375,38 @@ def _manager_over(store):
 
 
 def test_the_manager_begins_steps_and_the_lookup_takes_the_arrays_over(tmp_path):
+    from yunshu_engine import engagement
+
+    def cnt(name):
+        return engagement.snapshot().get(name, {}).get("count", 0)
+
     store, base = _store(tmp_path), _base()
     key, tokens = _put(store, 300, base)
+    plain_before = cnt("apc_restore_plain_chunked")
     _t, _e, want = store.load_exact_cache(key, prefix_len=300)
+    # the engagement proof of SPEC-65c Q1: the plain whole-loop build is counted, the ticketed
+    # paths are not
+    assert cnt("apc_restore_plain_chunked") == plain_before + 1
     m = _manager_over(store)
     m._memory_headroom = lambda: 1 << 40
     prompt = list(tokens) + [7, 8]
+    begun_before, done_before = (
+        cnt("apc_restore_ticket"),
+        cnt("apc_restore_ticket_done"),
+    )
     ticket = m.restore_begin(prompt, [0], min_bytes=0)
     assert ticket is not None and ticket.n == 300
+    assert cnt("apc_restore_ticket") == begun_before + 1
     _run(ticket)
+    assert cnt("apc_restore_ticket_done") == done_before + 1
     assert ticket.done and store._staged_tickets()
+    plain_mid = cnt("apc_restore_plain_chunked")
     cache, n = m.lookup_exact_cache(prompt, extra_hash=0)
     assert n == 300
     _same(cache, want, 300)
+    assert (
+        cnt("apc_restore_plain_chunked") == plain_mid
+    )  # the staged arrays were taken over
     assert not store._staged_tickets() and not store._chunks.pending
     assert m.stats.disk_hits == 1  # counted once, by the lookup
 

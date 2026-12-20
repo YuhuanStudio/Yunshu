@@ -131,6 +131,9 @@ class RestoreTicket:
         self.state = TicketState.DONE
         self._steps = None
         self.store._stage(self)
+        from . import engagement
+
+        engagement.count("apc_restore_ticket_done")
         logger.info(
             "APC restore ticket done: %d tokens, %d step(s), %.0f ms of steps (longest %.0f ms), %.1f ms per step, %.2f s since begin",
             self.n,

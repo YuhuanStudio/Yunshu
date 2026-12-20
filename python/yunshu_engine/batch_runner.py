@@ -2185,10 +2185,14 @@ class BatchRunner(SliceHost):
     PREFETCH_HOLD_S = 60.0
 
     def _disk_prefetch_wait(self, job: _Job, running: list[_Job]) -> bool:
-        """Hold ``job`` while its prefix-cache hit on the SSD tier is read into memory by the prefetch thread, but only when
-        other rows are decoding: the restore's file read would otherwise run on this (the MLX) thread and freeze every one
-        of them (production 12-14: 2.3-2.5 s per long checkpoint). With nothing running there is nobody to stall, so the
-        job is admitted at once. Never holds past ``PREFETCH_HOLD_S``; any failure admits."""
+        """Hold ``job`` while its prefix-cache hit on the SSD tier is read into memory by the prefetch thread: the
+        restore's file read would otherwise run on this (the MLX) thread and freeze every row behind it (production
+        12-14: 2.3-2.5 s per long checkpoint). An empty batch is no longer a reason to admit at once (SPEC-65c Q1):
+        production 12-20 showed the 4-14 s whole-restore blocks were the memory-held requests released at the moment
+        the last row finished -- the gates saw ``not running``, refused the hold, and the plain restore then blocked
+        the executor so every arrival inside the window waited behind it. A lone job is held like any other: its own
+        TTFT pays for the off-thread read, the MLX thread stays free for the arrivals the read overlaps, and the
+        slice loop stays alive through the held job. Never holds past ``PREFETCH_HOLD_S``; any failure admits."""
         from .settings import get as _get
 
         manager = self.apc_manager
@@ -2196,7 +2200,6 @@ class BatchRunner(SliceHost):
         if (
             manager is None
             or driver is None
-            or not running
             or POLICY.is_auxiliary(job.priority)
             or not _get("YUNSHU_APC_DISK_PREFETCH")
             or (job.cache_plan is not None and job.cache_plan.get("writes") == [])
@@ -2236,10 +2239,14 @@ class BatchRunner(SliceHost):
     def _restore_wait(self, job: _Job, running: list[_Job]) -> bool:
         """Hold ``job`` while the padded arrays of its big SSD checkpoint are built one chunk per round (``apc_restore``).
 
-        Only beside running rows: a restore on a lone request blocks nobody and runs at full speed as one block. The ticket
-        is begun once per job; ``_step_restore`` gives the oldest one a unit each slice. A ticket that ended (done, failed)
-        admits the job: done, the lookup inside ``driver.add`` takes the finished arrays over; failed, it restores or goes cold
-        on its own, exactly as without tickets. Any failure here admits."""
+        Beside running rows AND on an empty batch alike (SPEC-65c Q1): a lone request's restore used to run as one
+        full-speed block, and production 12-20 showed that block (4-14 s, one cold chunk eval up to 2780 ms) is what
+        the stall reporter caught -- every arrival inside the window waited behind the busy executor. Stepped, the
+        job costs the thread one bounded unit (~13-23 ms) per slice and the arrivals interleave; the slice loop stays
+        alive through the held job (it sits in ``_pending``). The ticket is begun once per job; ``_step_restore``
+        gives the oldest one a unit each slice. A ticket that ended (done, failed) admits the job: done, the lookup
+        inside ``driver.add`` takes the finished arrays over; failed, it restores or goes cold on its own, exactly as
+        without tickets. Any failure here admits."""
         ticket = job.__dict__.get("_restore_ticket")
         if ticket is not None:
             return not ticket.ended
@@ -2249,7 +2256,6 @@ class BatchRunner(SliceHost):
             "_restore_tried" in job.__dict__
             or manager is None
             or driver is None
-            or not running
             or POLICY.is_auxiliary(job.priority)
             or (job.cache_plan is not None and job.cache_plan.get("writes") == [])
             or not hasattr(manager, "restore_begin")
@@ -2278,6 +2284,10 @@ class BatchRunner(SliceHost):
         tickets = self.__dict__.setdefault("_restore_tickets", [])
         if ticket not in tickets:
             tickets.append(ticket)
+        if not running:
+            # the empty-batch engagement proof (SPEC-65c Q1): the ticket now steps where the
+            # plain whole-loop restore used to run
+            engagement.count("apc_restore_ticket_lone")
         logger.info(
             "APC restore ticket: %d-token checkpoint, %d row(s) running, restoring one chunk per round",
             ticket.n,

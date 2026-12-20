@@ -1510,6 +1510,9 @@ class SpillDiskStore(DiskBlockStore):
             logical = staged.logical
             staged.close()
             return logical
+        # the whole plain loop runs on this (the MLX) thread -- the counter is the engagement
+        # proof the stepped path did NOT run (SPEC-65c Q1)
+        _engagement.count("apc_restore_plain_chunked")
         steps = self._chunked_arrays_steps(
             path, entries, arrays, info, metadata, min_capacity
         )
@@ -3228,14 +3231,10 @@ class _Coordinator(APCCoordinator):
             state = self.manager._state_bytes
             size = min(size, FORK_STATE_ASSUMED if state is None else state)
         pending_bytes = getattr(self, "_deferred_bytes", 0)
-        # Captures are outside the manager's resident accounting until flush.
-        # Keep their combined footprint inside the same APC budget; a full
-        # tier falls back to upstream eviction / reserve checks before copying.
-        resident = self.manager.resident_bytes() if can_defer else 0
-        if (
-            not can_defer
-            or resident + pending_bytes + size > self.manager.memory_max_bytes
-        ):
+        if not can_defer:
+            # Multi-row extraction and custom contracts stay on the upstream immediate path
+            # (see can_defer above): they cannot build a lazy snapshot, so they keep the
+            # synchronous store.
             ok = self._store_unfenced(
                 token_ids, prompt_cache, extra_hash=extra_hash, batch_idx=batch_idx
             )
@@ -3247,6 +3246,21 @@ class _Coordinator(APCCoordinator):
                 if share is not None:
                     share(tokens, extra_hash)
             return ok
+        # SPEC-65c Q2 (lead 12-20 16:3x): a capturable store ALWAYS defers, over the RAM tier
+        # or not -- it is never written inline on the driver thread. The old budget gate
+        # (resident + pending + size > memory_max_bytes -> _store_unfenced) sent over-budget
+        # interval captures to upstream's synchronous serialization: before10 measured it -- a
+        # 249856-token checkpoint (6280 MiB over a 2 GiB tier) held the driver thread 3386 ms
+        # ("deferred=True, other rows 1") and silenced the streaming row 4429.6 ms. The lazy
+        # snapshot pins only the row's own live buffers (the leading K/V is aliased: immutable
+        # MLX arrays, append-only caches, never trimmed during decode; the trimmed MTP caches
+        # stay on the copying path), so deferring retains nothing the row's own lifetime does not
+        # already retain -- and the in-budget defer path has always flushed live-row captures
+        # through the owned write-behind handoff (the reference path's route since 12-11). The
+        # per-row flush (SPEC-65b Q2) publishes after the row's first token; a cancelled row
+        # flushes and discards. The deferred footprint stays tracked in _deferred_bytes below:
+        # the tier budget no longer refuses it, and the handoff's outstanding-bytes accounting
+        # (make-room subtracts it) is the pressure valve.
         targets: list[Any] = []
         snapshot = [
             _alias_or_clone(
@@ -6200,7 +6214,10 @@ class YunshuAPCManager(APCManager):
         # At the capacity the plain disk load uses (the stored rows, no padding): the validator and the cache build read the
         # row count as the offset, and the reserve pad runs after them. A ticket padded to the prompt's capacity made Qwen4's
         # validator drop the checkpoint (beside-decode5: "offset 194560, rows 194560, tokens 192512") and the request went cold.
-        return disk.restore_begin(path, token_ids[:n], extra)
+        ticket = disk.restore_begin(path, token_ids[:n], extra)
+        if ticket is not None:
+            _engagement.count("apc_restore_ticket")
+        return ticket
 
     def prefetch_ready(
         self, token_ids, extra_hashes, min_bytes: int = 64 << 20

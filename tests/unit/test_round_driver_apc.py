@@ -342,29 +342,43 @@ def test_a_newcomer_defers_its_stores_beside_a_streaming_row(tiny):
     """SPEC-65b Q2: a row's checkpoint stores defer beside ANY other row, not only a lone one.
     The old len(rows)==1 restriction paid the copy synchronously on the driver thread between
     spans (the 1107 ms store; production 00:23's row-end store 3438 ms)."""
+    import logging
+
+    from yunshu_engine import engagement
     from yunshu_engine.apc_manager import YunshuAPCManager
+    from yunshu_engine.round_driver import replay
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     lm, _ = tiny
-    d = RoundDriver(
-        lm,
-        layer=layer_for(lm),
-        stop_tokens=set(),
-        chunk=128,
-        apc=YunshuAPCManager(
-            num_blocks=64,
-            block_size=16,
-            overrides={
-                "memory_max_gb": 1,
-                "checkpoint_entries": 4,
-                "checkpoint_interval_tokens": 256,
-            },
-        ),
+    apc = YunshuAPCManager(
+        num_blocks=64,
+        block_size=16,
+        overrides={
+            "memory_max_gb": 1,
+            "checkpoint_entries": 4,
+            "checkpoint_interval_tokens": 256,
+        },
     )
+    # D16 (the support _manager() carries the same stub): the host's free memory is what
+    # admission and the store refusals read, and on a helper running twelve xdist workers
+    # that reading is noise. This test is about the defer path beside a streaming row, not
+    # about the host's memory. SPEC-65c Q3: the test failed 3/3 under the full suite at
+    # -n 12 ("never deferred in 404 steps") and passed in isolation; the two mechanisms
+    # reproducible in one process (a 1 MiB headroom, a leaked YUNSHU_APC_MEMORY_GB) were
+    # ruled out by a forced-mechanism repro -- both deferred fine. The stub removes the
+    # documented host-memory variance class; the assert message below names the state if a
+    # future run still misses the observation.
+    apc._memory_headroom = lambda: 64 << 30
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
     d.add(Request(DOC[:64], 400, handle="B"))  # the streaming row
     for _ in range(6):
         d.step()  # B prefills and starts decoding
     d.add(Request(DOC, 8, handle="A"))  # the newcomer beside it
+    store_counters = ("apc_store_dropped_store_failed", "apc_reference_capture")
+    counters_before = {
+        name: (engagement.snapshot().get(name) or {}).get("count", 0)
+        for name in store_counters
+    }
     # Beside another row the newcomer's stores must go through the defer path (lazy captures),
     # not the synchronous copy the old len(rows)==1 restriction forced between spans. A's
     # captures stay lazy from its first planned checkpoint until its own first-token gate; we
@@ -374,19 +388,79 @@ def test_a_newcomer_defers_its_stores_beside_a_streaming_row(tiny):
     a_apc = None
     deferred_beside = 0
     steps = 0
-    while d.busy() and steps < 2500:
-        d.step()
-        steps += 1
-        row_a = next((r for r in d.rows if r.req.handle == "A"), None)
-        row_b = next((r for r in d.rows if r.req.handle == "B"), None)
-        if row_a is None or row_b is None:
-            continue
-        a_apc = a_apc if a_apc is not None else row_a.apc
-        if a_apc in d._deferred_apcs:  # lazy beside B, not copied synchronously
-            deferred_beside += 1
-            break
+    row_a = row_b = None
+    # SPEC-65c Q3 (the flake recurred at -n 12 on the Q2 tip with the same "never deferred
+    # in 404 steps" signature): the end-state fields below read AFTER the rows are gone
+    # (row_a None -> every field blank), so the deciding state is latched WHILE A is alive,
+    # every _deferred_apcs append is recorded (the driver may rebind the list at a full
+    # flush), and the round driver's own log lines plus any WARNING+ are captured -- the
+    # failed run's logs were never preserved, which is what kept the mechanism unconfirmed.
+    latched = None
+
+    class _AppendRecorder(list):
+        def __init__(self, inner):
+            super().__init__(inner)
+            self.events: list = []
+
+        def append(self, x):
+            self.events.append((len(self), id(x)))
+            super().append(x)
+
+    recorder = _AppendRecorder(d._deferred_apcs)
+    d._deferred_apcs = recorder
+    captured: list = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record):
+            if record.levelno >= logging.WARNING or record.name.startswith(
+                "yunshu_engine.round_driver"
+            ):
+                captured.append(
+                    f"{record.name.split('.')[-1]}:{record.levelno}:{record.getMessage()[:150]}"
+                )
+                if len(captured) > 300:
+                    del captured[:-150]
+
+    handler = _Capture()
+    logging.getLogger().addHandler(handler)
+    try:
+        while d.busy() and steps < 2500:
+            d.step()
+            steps += 1
+            row_a = next((r for r in d.rows if r.req.handle == "A"), None)
+            row_b = next((r for r in d.rows if r.req.handle == "B"), None)
+            if row_a is None or row_b is None:
+                continue
+            latched = {
+                "step": steps,
+                "apc_none": row_a.apc is None,
+                "cache_store": getattr(row_a.req, "cache_store", None),
+                "ckpts": list(row_a.ckpts or ()),
+                "reference_only": getattr(row_a.req, "reference_only", None),
+                "reference_point": row_a.reference_point is not None,
+                "deferred_pending": len(
+                    getattr(row_a.apc, "_deferred_checkpoints", None) or ()
+                ),
+            }
+            a_apc = a_apc if a_apc is not None else row_a.apc
+            if a_apc in d._deferred_apcs:  # lazy beside B, not copied synchronously
+                deferred_beside += 1
+                break
+    finally:
+        logging.getLogger().removeHandler(handler)
+    # SPEC-65c Q3: the failure message names the state that decides the defer path, so a
+    # future full-suite miss self-diagnoses instead of costing another instrumented run.
     assert deferred_beside, (
-        f"A's stores never deferred beside the streaming row in {steps} steps"
+        f"A's stores never deferred beside the streaming row in {steps} steps: "
+        f"latched={latched} "
+        f"final_ckpts={list(row_a.ckpts) if row_a is not None else None} "
+        f"final_apc_none={row_a is not None and row_a.apc is None} "
+        f"deferred_apcs={len(d._deferred_apcs)} "
+        f"recorder_events={recorder.events[-6:]} "
+        f"replay_entries={len(replay._STORE)} "
+        f"store_counter_deltas="
+        f"{ {k: (engagement.snapshot().get(k) or {}).get('count', 0) - v for k, v in counters_before.items()} } "
+        f"captured_log={captured[-8:]}"
     )
 
 

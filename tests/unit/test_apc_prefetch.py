@@ -90,7 +90,7 @@ def _job():
 _job_obj = _job
 
 
-def test_job_waits_only_while_other_rows_decode_and_the_read_is_pending(monkeypatch):
+def test_job_waits_while_the_read_is_pending_even_when_nothing_decodes(monkeypatch):
     from yunshu_engine import settings
 
     monkeypatch.setattr(settings, "get", lambda k, *a, **kw: True)
@@ -98,8 +98,11 @@ def test_job_waits_only_while_other_rows_decode_and_the_read_is_pending(monkeypa
     job = _job_obj()
     assert BatchRunner._disk_prefetch_wait(runner, job, [object()]) is True
     assert calls and calls[0][1] == (11, 10)
-    # nobody is decoding: nobody to stall, admit at once
-    assert BatchRunner._disk_prefetch_wait(runner, _job_obj(), []) is False
+    # SPEC-65c Q1: an empty batch is no longer a reason to admit at once -- production 12-20's
+    # 4-14 s whole-restore blocks were exactly the lone admissions this refusal let through.
+    # The lone job is held while the prefetch thread reads (off the MLX thread); the slice
+    # loop stays alive through the held job and arrivals interleave.
+    assert BatchRunner._disk_prefetch_wait(runner, _job_obj(), []) is True
     # the read finished
     runner2, _ = _stub(ready=True)
     assert BatchRunner._disk_prefetch_wait(runner2, _job_obj(), [object()]) is False
