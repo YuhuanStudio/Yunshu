@@ -136,3 +136,8 @@ def test_the_oldest_blocked_job_gets_the_one_reservation(q):
     assert (
         jobs[0].get("reserve_started") == NOW and jobs[1].get("reserve_started") is None
     )
+
+
+def test_a_window_job_is_not_drained_by_another_jobs_reservation(q):
+    jobs = [mk("big", -3, wait=3 * H, mem_gb=100), mk("win", 9, wait=30)]
+    assert admit(q, jobs)["id"] == "win"

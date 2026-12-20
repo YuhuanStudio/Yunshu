@@ -251,6 +251,9 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
 RESERVE_S = float(os.environ.get("GPUQ_RESERVE_S", 2 * 3600))
 RESERVE_MAX_S = float(os.environ.get("GPUQ_RESERVE_MAX_S", 3 * 3600))
 RESERVE_WINDOW_S = float(os.environ.get("GPUQ_RESERVE_WINDOW_S", 12 * 3600))
+# A lead speed window raises its jobs to this priority after pausing production for them; a reservation held by a job outside the
+# window must not idle the freed machine (12-20 window 235: a 100 GB p-3 job's reservation drained the lane for the whole window).
+WINDOW_PRIORITY = int(os.environ.get("GPUQ_WINDOW_PRIORITY", 9))
 RESERVE_MIN_GB = float(
     os.environ.get("GPUQ_RESERVE_MIN_GB", 60)
 )  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
@@ -320,7 +323,11 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
                 r,
                 set(),
             )  # it fits: the reservation hands it the lane ahead of priority order
-    if winner is not None and _lane(winner) in reserved:
+    if (
+        winner is not None
+        and _lane(winner) in reserved
+        and int(winner.get("priority", 0)) < WINDOW_PRIORITY
+    ):
         return None, set(reserved)
     return winner, set(reserved)
 
