@@ -96,6 +96,7 @@ from gpuq_policy import (  # noqa: E402
     PARENT_MEM_GB,
     _admit,
     _claim,
+    _eff_priority,  # noqa: F401  (tests read it via gpuq)
     _m3_eligible,
     _pick,
     _preempting,
