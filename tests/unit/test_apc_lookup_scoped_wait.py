@@ -32,16 +32,27 @@ def _disk(marks):
         {h: (s, n, threading.Event()) for h, (s, n) in marks.items()},
     )
     disk.waits = []
+    disk.prefix_waits = []
     disk.flushes = 0
 
     def wait_handoffs(hashes, timeout_s=apc_manager.HANDOFF_WAIT_MAX_S):
         disk.waits.append(sorted(hashes))
         return 0.0, []
 
+    def wait_scoped(hands, prefix_targets, timeout_s=apc_manager.HANDOFF_WAIT_MAX_S):
+        # SPEC-66 integration (lead 08:4x): the lookup's ONE bounded wait now goes through
+        # wait_scoped -- the handoff files (SPEC-65b Q1) plus the queued prefix writes
+        # (SPEC-66) in a single deadline. Record both sets instead of waiting on the real
+        # (never-set) events.
+        disk.waits.append(sorted(hands))
+        disk.prefix_waits.append(sorted(n for n, _ev in prefix_targets))
+        return 0.0, 0
+
     def flush():
         disk.flushes += 1
 
     disk.wait_handoffs = wait_handoffs
+    disk.wait_scoped = wait_scoped
     disk.flush = flush
     disk.find_exact_prefix = lambda *a, **k: None
     return disk
@@ -84,6 +95,24 @@ def test_open_ended_lookup_waits_only_for_files_beyond_ram(miss_lookup):
     # 102 (35000 > the RAM tier's 30000) is the covering file; 101 (20000 <= 30000) finishes
     # behind the hit -- the old code waited for the whole queue, including 101
     assert disk.waits == [[102]] and disk.flushes == 0
+
+
+def test_a_beyond_need_handoff_is_not_waited(miss_lookup):
+    # lead 09:5x ruling: a file LONGER than the lookup's own need cannot serve its hit (the
+    # restore is bounded by need) — waiting for it only buys restore headroom, which is
+    # admission's job (SPEC-67), not a driver-thread stall. Post-deploy evidence: 6.6 s and
+    # 1.3 s stalls; a 356048-hit waiting an 892224-token write. Only n_tokens in
+    # (ram_best, need] is waited for.
+    ids = list(range(BIG))
+    manager = _manager_with_ram(ids, 30000)
+    disk = _disk({102: (1 << 30, 35000)})
+    manager.disk = disk
+    with engagement.untraced():
+        before = engagement._counts.get("apc_lookup_wait_no_target", 0)
+        manager._lookup_exact_cache(ids, extra_hash=7, max_prefix_tokens=32000)
+        assert engagement._counts.get("apc_lookup_wait_no_target", 0) == before + 1
+    # 35000 > need 32000: the covering file cannot serve the hit -- no wait at all
+    assert disk.waits == [] and disk.flushes == 0
 
 
 def test_exact_boundary_file_is_waited_even_under_a_longer_ram_entry(miss_lookup):

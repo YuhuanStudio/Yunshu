@@ -1432,19 +1432,21 @@ class RoundDriver:
             return
         if snap is None and final is None and self._reference_capture(row, end):
             return
-        if (
+        reference_only_final = (
             snap is None
             and final is None
             and getattr(row.req, "reference_only", False)
             and end == max(row.ckpts, default=0)
-        ):
-            # the request was admitted without the room a copy of this checkpoint needs: no copy, no checkpoint
-            engagement.count("apc_store_dropped_reference_unavailable")
-            logger.info(
-                "APC checkpoint at %d dropped: no reference snapshot and no room for a copy",
-                end,
-            )
-            return
+        )
+        # SPEC-66 (lead 04:4x): this used to DROP the final checkpoint of a reference_only
+        # request here ("no reference snapshot and no room for a copy") — the admission that
+        # marked the request declined the room for the copy. The tip is the single most
+        # valuable checkpoint: the conversation's next turn needs it. Fall through to the
+        # ordinary store instead — the manager's eviction takes older UNPROTECTED entries
+        # first (the fresh-tip guard) and write-behinds them to SSD, which is what keeps the
+        # memory protection intact. Only when the store itself refuses is the checkpoint
+        # dropped, and that is logged. No reservation at admission: that taxes every request
+        # for the rare case.
         if (
             final is not None
         ):  # the target and head entries as they were at ``end`` (``_inline_caches``)
@@ -1502,12 +1504,21 @@ class RoundDriver:
         try:
             if defer:
                 apc.defer_checkpoint_stores = True
-            apc.store_checkpoint(
+            stored = apc.store_checkpoint(
                 row.req.ids[:end],
                 caches,
                 extra_hash=row.salt,
                 **({"alias_leading": alias_leading} if takes_alias else {}),
             )
+            if reference_only_final and not stored:
+                # the one remaining drop: the store refused even with the older unprotected
+                # entries evictable first (SPEC-66) — log it, the tip is gone for this turn
+                engagement.count("apc_store_dropped_reference_unavailable")
+                logger.info(
+                    "APC checkpoint at %d dropped: no reference snapshot and the store "
+                    "refused even with the older unprotected entries evictable first",
+                    end,
+                )
             if end >= 32768:
                 logger.info(
                     "APC checkpoint store at %d tokens: %.0f ms on the driver thread (deferred=%s, other rows %d)",

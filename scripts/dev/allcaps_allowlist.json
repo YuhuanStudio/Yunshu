@@ -806,5 +806,6 @@
   "yunshu_engine/turn_detect/decode_chain.py:RESET_QUIET_CHUNKS": "Fish ATD checkpoint frontend or streaming contract, not an operator tuning setting",
   "yunshu_engine/turn_detect/decode_chain.py:SOFT_RESET_CHUNKS": "Fish ATD checkpoint frontend or streaming contract, not an operator tuning setting",
   "yunshu_gateway/realtime/semantic_turn.py:DETECTOR_RATE": "Fish ATD checkpoint takes 16 kHz audio: a model property, not an operator tuning setting",
-  "yunshu_gateway/realtime/semantic_turn.py:LEAD_MS": "audio kept ahead of the point where Fish ATD flags a turn (it decides per 320 ms chunk, a few chunks after speech began): a model property, not an operator tuning setting"
+  "yunshu_gateway/realtime/semantic_turn.py:LEAD_MS": "audio kept ahead of the point where Fish ATD flags a turn (it decides per 320 ms chunk, a few chunks after speech began): a model property, not an operator tuning setting",
+  "yunshu_engine/apc_manager.py:FRESH_TIP_WINDOW_S": "how long a conversation's newest checkpoint stays protected from budget eviction (the SPEC-66 fresh-tip guard) — a protection window, not a tuning knob"
 }
