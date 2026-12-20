@@ -63,8 +63,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpuq_jobs  # noqa: E402,F401  (tests reach the split modules through gpuq.<module>)
-import gpuq_policy  # noqa: E402,F401
 import gpuq_overrun  # noqa: E402,F401
+import gpuq_policy  # noqa: E402,F401
 import gpuq_preflight  # noqa: E402
 import gpuq_process  # noqa: E402,F401
 import gpuq_views  # noqa: E402,F401
@@ -81,16 +81,16 @@ from gpuq_contention import (  # noqa: E402
 from gpuq_jobs import (  # noqa: E402
     DEFAULT_MEM_GB,
     SHORT_MIN,
-    _cap_priority,
     _archived,
     _archived_recent,
+    _cap_priority,
     _jobs,
-    archive_old,
     _lane_short,
     _long,
     _patch_job,
     _priority_caps,
     _reprioritize,
+    archive_old,
 )
 from gpuq_policy import (  # noqa: E402
     _admit,
@@ -141,6 +141,20 @@ IDLE_EXIT_S = 600
 
 
 STALL_S = 600  # a job whose log stops growing this long is stopped as "stalled"
+# A verification parent (yunshu-verify / yv quality) prints nothing while its capture children run (an hour or more): 12-20 19:14 a
+# quality parent died by the 10-minute stall and its 13 children kept running. Its default stall is long; an explicit --stall wins.
+PARENT_STALL_S = 3 * 3600
+PARENT_TOOLS = {"yunshu-verify", "yunshu_verify", "yv"}
+
+
+def is_verify_parent(cmd: list[str]) -> bool:
+    """True for a ``yunshu-verify quality`` / ``yv quality`` command (also ``-m yunshu_verify quality``)."""
+    names = [os.path.basename(c) for c in cmd]
+    return "quality" in names and any(n in PARENT_TOOLS for n in names)
+
+
+def default_stall_min(cmd: list[str]) -> float:
+    return (PARENT_STALL_S if is_verify_parent(cmd) else STALL_S) / 60
 
 
 WAKE_POLL_S = 0.125  # a power of two, so chunked sleeps sum exactly to POLL_S
@@ -174,7 +188,7 @@ def submit(
     label: str,
     timeout_min: float,
     priority: int,
-    stall_min: float = STALL_S / 60,
+    stall_min: float | None = None,
     serving_ok: bool = False,
     mem_gb: float | None = None,
     outputs: list[str] | None = None,
@@ -195,6 +209,8 @@ def submit(
         refusals += gpuq_preflight.spaced_arg_problems(cmd, os.getcwd())
     if refusals:
         raise ValueError("refused:\n  - " + "\n  - ".join(refusals))
+    if stall_min is None:
+        stall_min = default_stall_min(cmd)
     if short:
         timeout_min = min(timeout_min, SHORT_MIN)
     if device not in {"m5", "m3", "any"}:
@@ -949,6 +965,37 @@ def _stem(label: str) -> str:
         label = cut
 
 
+PARENT_ENV = "GPUQ_PARENT_JOB"
+TERMINAL_STATES = {"done", "failed", "timeout", "stalled", "cancelled", "lost"}
+
+
+def _cancel_orphans(tick: list[dict]) -> list[str]:
+    """A child job (env GPUQ_PARENT_JOB = the submitting job's id) whose parent has ended in any way (done, failed, stalled, cancelled,
+    timeout, lost) is cancelled, pending or running: nothing is waiting for its result any more (12-20 19:14: a quality parent died
+    by stall and its 13 capture children, 54 GB each, ran on beside production)."""
+    states = {j["id"]: j["state"] for j in tick}
+    out = []
+    for j in tick:
+        if j["state"] not in ("pending", "running") or j.get("cancel"):
+            continue
+        parent = (j.get("env") or {}).get(PARENT_ENV)
+        if not parent or parent == j["id"]:
+            continue
+        pstate = states.get(parent)
+        if pstate is None:
+            rec = _read(paths.jobs / f"{parent}.json")
+            pstate = rec.get("state") if rec else None
+        if pstate in TERMINAL_STATES:
+            _patch_job(
+                paths.jobs / f"{j['id']}.json",
+                cancel=True,
+                cancel_reason=f"parent {parent} {pstate}",
+            )
+            j["cancel"] = True
+            out.append(j["id"])
+    return out
+
+
 def _cancel_siblings(job: dict) -> list[str]:
     """A failed rep usually fails the same way in its siblings (same label stem,
     submitted within an hour of it): cancel those still pending instead of letting
@@ -1190,6 +1237,11 @@ def daemon() -> None:
         if gate.enabled and "m5" not in workers:
             gate.poll()
             gate.acknowledge(True)
+        for orphan in _cancel_orphans(tick):
+            print(
+                f"{time.strftime('%H:%M:%S')} cancel {orphan} (parent ended)",
+                flush=True,
+            )
         for j in tick:
             if j["state"] == "pending" and j.get("cancel"):
                 _release_quiet_hold(j, clock.now())
@@ -1277,8 +1329,8 @@ def main() -> int:
             "--stall-min",
             dest="stall",
             type=float,
-            default=STALL_S / 60,
-            help="minutes without log output before the job is killed as stalled (default 10; 0 disables)",
+            default=None,
+            help="minutes without log output before the job is killed as stalled (default 10, 180 for a yunshu-verify quality parent; 0 disables)",
         )
         p.add_argument(
             "--serving-ok",

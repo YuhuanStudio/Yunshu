@@ -63,6 +63,15 @@ def _output_issues(job: dict) -> list[str]:
     return output_issues(job)
 
 
+def requeue_note(j: dict) -> str:
+    """A job that was stopped to make room (memory for p>=0 work) and queued again under a new id: loud, because waiting on the old id
+    would otherwise read as a failure and the work continues elsewhere."""
+    if not j.get("requeued_as"):
+        return ""
+    why = j.get("cancel_reason") or "requeued"
+    return f"REQUEUED as {j['requeued_as']} ({why}): wait on {j['requeued_as']}"
+
+
 def wait(ids: list[str], max_seconds: float | None = None) -> int:
     deadline = None if max_seconds is None else time.monotonic() + max_seconds
     while True:
@@ -91,6 +100,10 @@ def wait(ids: list[str], max_seconds: float | None = None) -> int:
                 state in FINAL and (state != "done" or j.get("rc") != 0 or bool(issues))
             )
         )
+    for jid, j in jobs:
+        if j and (note := requeue_note(j)):
+            print(f"gpuq: {jid} {note}", file=sys.stderr)
+            print(f"{jid}: {note}")
     if pending:
         unfinished = [jid for jid, j in jobs if j and j.get("state") not in FINAL]
         print(
@@ -323,6 +336,8 @@ def status() -> None:
         age = (j.get("ended") or now) - t0
         np = len(j.get("pauses", []))
         extra = f"  pauses={np}" if np else ""
+        if note := requeue_note(j):
+            extra += f"  {note}"
         if j.get("peak_gb"):
             extra += f"  peak={j['peak_gb']:g}G/{float(j.get('mem_gb') or 0):g}G"
         if j.get("overrun_gb"):
