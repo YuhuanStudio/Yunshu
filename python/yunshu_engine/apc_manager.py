@@ -2810,10 +2810,12 @@ class _Coordinator(APCCoordinator):
             return self._lookup_canonical(token_ids, **kwargs)
         # the previous reply's decode cache first, on this path too (a 32K follow-up
         # carries a checkpoint plan and missed it: 30720 cached of 33303)
-        tail = self._lookup_decode_tail(token_ids, **kwargs)
+        with hit_stages.stage("dtail"):
+            tail = self._lookup_decode_tail(token_ids, **kwargs)
         if tail is not None:
             return tail
-        points = self.checkpoint_lengths(token_ids, set(), begin=False)
+        with hit_stages.stage("points"):
+            points = self.checkpoint_lengths(token_ids, set(), begin=False)
         whole = ids_array(token_ids)  # converted once; each probe hashes a view of it
         candidates = policy.get("lookup_points", [n for n, _ in policy["points"]])
         maximum = max(candidates, default=0)
@@ -2835,9 +2837,10 @@ class _Coordinator(APCCoordinator):
 
         while maximum > 0:
             # Decide on the candidate before restoring it: a restore copies the whole KV.
-            probed = self.manager.probe_exact_length(
-                token_ids, extra_hash, maximum, minimum
-            )
+            with hit_stages.stage("probe"):
+                probed = self.manager.probe_exact_length(
+                    token_ids, extra_hash, maximum, minimum
+                )
             if probed:
                 pkey = _sequence_hash(
                     whole[:probed] if whole is not None else tuple(token_ids[:probed]),
@@ -2847,13 +2850,14 @@ class _Coordinator(APCCoordinator):
                 if not acceptable(probed, pkey):
                     maximum = probed - 1
                     continue
-            cache, n = self.manager.lookup_exact_cache(
-                token_ids,
-                extra_hash=extra_hash,
-                max_prefix_tokens=maximum,
-                min_prefix_tokens=minimum,
-                refresh_retention=False,
-            )
+            with hit_stages.stage("exact"):
+                cache, n = self.manager.lookup_exact_cache(
+                    token_ids,
+                    extra_hash=extra_hash,
+                    max_prefix_tokens=maximum,
+                    min_prefix_tokens=minimum,
+                    refresh_retention=False,
+                )
             if cache is None or not n:
                 return None
             key = _sequence_hash(
@@ -2862,7 +2866,8 @@ class _Coordinator(APCCoordinator):
                 self.manager.block_size,
             )
             if acceptable(n, key):
-                self.manager.touch_boundary(token_ids[:n], extra_hash)
+                with hit_stages.stage("touch"):
+                    self.manager.touch_boundary(token_ids[:n], extra_hash)
                 return {
                     "matched_blocks": [],
                     "warm_cache": cache,

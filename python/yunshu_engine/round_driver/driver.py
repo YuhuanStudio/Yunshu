@@ -332,6 +332,9 @@ class Request:
     speech_tap: SpeechTap | None = None
 
 
+_REPUBLISH_EVAL_LOG_S = 0.2  # a row-end republish eval slower than this is logged with its split (SPEC-69 part 2)
+
+
 @dataclass(eq=False)
 class _Row:
     req: Request
@@ -1288,7 +1291,26 @@ class RoundDriver:
         # The moved buffers stay evaluated (a lazy buffer parked in the RAM tier pins its whole
         # capture graph); on the evaluated arrays production's release sees this is a no-op.
         if moved or targets:
-            mx.eval(*moved, *targets)
+            # Timed in two parts: production stalled the MLX thread 2.3 s here at a row's end (12-21 07:53) while every probe measured
+            # 33-69 ms, so a slow one must say which half (the moved K/V buffers or the MTP-head clones) and how much it moved.
+            t_eval = time.perf_counter()
+            mx.eval(*moved)
+            t_moved = time.perf_counter()
+            mx.eval(*targets)
+            t_done = time.perf_counter()
+            if t_done - t_eval > _REPUBLISH_EVAL_LOG_S:
+                logger.warning(
+                    "reference republish eval %.0f ms (moved K/V %.0f ms for %.2f GiB in %d arrays, MTP-head clones %.0f ms for %d arrays, "
+                    "prefix=%d tokens, mode=%s)",
+                    (t_done - t_eval) * 1000,
+                    (t_moved - t_eval) * 1000,
+                    sum(a.nbytes for a in moved) / 2**30,
+                    len(moved),
+                    (t_done - t_moved) * 1000,
+                    len(targets),
+                    prefix,
+                    _mode,
+                )
         try:
             ok = row.apc.defer_reference_checkpoint(
                 row.req.ids[:prefix], out, extra_hash=row.salt
