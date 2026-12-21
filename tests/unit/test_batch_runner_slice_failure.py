@@ -42,3 +42,31 @@ def test_slice_failure_handler_survives_remove_raising(caplog):
     assert (
         "driver.remove failed" in caplog.text
     )  # the suppressed failure leaves a trace
+
+
+def test_slice_failure_finishes_cancelled_jobs_popped_before_the_failure():
+    """A stopped job leaves ``_pending`` first; if releasing the first one raises, every stopped job still gets a terminal
+    (a consumer waiting on its output must not hang)."""
+    runner = object.__new__(BatchRunner)
+    runner._lock = threading.Lock()
+    stopped = [SimpleNamespace(driver=None, name=n, stopped=True) for n in ("x", "y")]
+    runner._pending = list(stopped)
+    runner._driving = True
+    runner._driver_jobs = {}
+    runner.driver = None
+    emitted = []
+    runner._emit = lambda job, item: emitted.append((job.name, item))
+    runner._stopped = lambda j: j.stopped
+
+    def release(job):
+        raise RuntimeError("release failed")
+
+    runner._restore_release = release
+    runner._drained = lambda: None
+    runner._schedule = lambda: None
+    runner.inflight = lambda: 0
+
+    runner._drive_slice_body(True)
+
+    assert sorted(n for n, _ in emitted) == ["x", "y"]
+    assert all(isinstance(item, RuntimeError) for _, item in emitted)

@@ -213,6 +213,8 @@ const settingdesc = {
     "Responses 后台串流：每条串流保留在内存中、供重新连接的 SSE frame 数（默认可覆盖 64K token 的回复）。超过上限时丢弃最旧的 frame，比它更早的重新连接会收到 410 错误。",
   YUNSHU_BG_STREAMS_MAX_LIVE:
     "可同时运行的 Responses 后台串流数；达到上限时新的后台串流会收到 429 错误。",
+  YUNSHU_STREAM_STALL_S:
+    "单次响应写入可被阻塞的秒数，超过即视为客户端已断开（客户端保持连接但不再读取）。该请求随即走正常的断开流程：取消其 row 并释放 KV。每次写入都在上限内完成的慢速客户端不会被切断；0 = 不设上限。",
   YUNSHU_SDPA_CHUNK:
     "M1–M4、head_dim 256：将原生长 prefill 注意力的后备路径按查询行分块，使分数张量保持在 1 GiB 以下（选用：与原生路径不完全逐位相同，因果遮罩约差 1 个 bf16 ulp）。",
   YUNSHU_JUMP_FORWARD:

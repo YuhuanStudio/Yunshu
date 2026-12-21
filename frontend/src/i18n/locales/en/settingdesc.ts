@@ -223,6 +223,8 @@ const settingdesc = {
     "Responses background streams: SSE frames kept per stream for a reconnect (default covers a 64K-token reply). Past the cap the oldest frames go and a reconnect older than them gets a 410 error.",
   YUNSHU_BG_STREAMS_MAX_LIVE:
     "Responses background streams that may run at once; a new one at the cap is refused with a 429 error.",
+  YUNSHU_STREAM_STALL_S:
+    "Seconds one response write may stay blocked before the client counts as disconnected (a client that holds its socket open but stops reading). The request then takes the normal disconnect path: its row is cancelled and its KV released. A slow client whose writes finish under the bound is never cut; 0 = no bound.",
   YUNSHU_SDPA_CHUNK:
     "M1-M4, head_dim 256: chunk the stock long-prefill attention fallback by query rows so its score tensor stays under 1 GiB (opt-in: not bit-identical on causal masks, about 1 bf16 ulp).",
   YUNSHU_JUMP_FORWARD:

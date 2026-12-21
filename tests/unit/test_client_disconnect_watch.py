@@ -93,3 +93,80 @@ def test_connected_client_is_not_reported_gone():
         return seen
 
     assert asyncio.run(go()) == []
+
+
+def test_a_client_that_stops_reading_counts_as_disconnected(monkeypatch):
+    """A send that stays blocked past YUNSHU_STREAM_STALL_S (the client holds its socket open and reads nothing) is a disconnect:
+    the app sees the signal, the blocked write is released and later writes are dropped."""
+    from yunshu_engine import settings
+
+    monkeypatch.setattr(
+        settings,
+        "get_float",
+        lambda name: 0.3 if name == "YUNSHU_STREAM_STALL_S" else None,
+    )
+
+    async def go():
+        seen: list = []
+        sent: list = []
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send(
+                {"type": "http.response.body", "body": b"a", "more_body": True}
+            )  # blocks
+            seen.append("write returned")
+            seen.append("gone" if scope["yunshu.client_gone"].is_set() else "alive")
+            await send({"type": "http.response.body", "body": b"b", "more_body": True})
+
+        async def receive():
+            await asyncio.sleep(3600)
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                await asyncio.sleep(3600)  # a socket whose peer never reads
+            sent.append(message)
+
+        mw = DisconnectWatchMiddleware(app)
+        t0 = asyncio.get_running_loop().time()
+        await asyncio.wait_for(mw(_scope(), receive, send), 5)
+        return seen, asyncio.get_running_loop().time() - t0
+
+    seen, took = asyncio.run(go())
+    assert seen == ["write returned", "gone"]
+    assert 0.25 <= took < 2.0
+
+
+def test_a_slow_reader_under_the_bound_is_not_cut(monkeypatch):
+    from yunshu_engine import settings
+
+    monkeypatch.setattr(
+        settings,
+        "get_float",
+        lambda name: 0.5 if name == "YUNSHU_STREAM_STALL_S" else None,
+    )
+
+    async def go():
+        flags: list = []
+        sent: list = []
+
+        async def app(scope, receive, send):
+            for _ in range(4):
+                await send(
+                    {"type": "http.response.body", "body": b"x", "more_body": True}
+                )
+            flags.append(scope["yunshu.client_gone"].is_set())
+
+        async def receive():
+            await asyncio.sleep(3600)
+
+        async def send(message):
+            await asyncio.sleep(0.2)  # slow, but each write drains under the bound
+            sent.append(message)
+
+        await asyncio.wait_for(
+            DisconnectWatchMiddleware(app)(_scope(), receive, send), 5
+        )
+        return flags, len(sent)
+
+    assert asyncio.run(go()) == ([False], 4)

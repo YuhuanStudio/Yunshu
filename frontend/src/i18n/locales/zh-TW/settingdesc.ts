@@ -213,6 +213,8 @@ const settingdesc = {
     "Responses 背景串流：每條串流保留在記憶體中、供重新連線的 SSE frame 數（預設可涵蓋 64K token 的回覆）。超過上限時丟掉最舊的 frame，比它更早的重新連線會收到 410 錯誤。",
   YUNSHU_BG_STREAMS_MAX_LIVE:
     "可同時執行的 Responses 背景串流數；達到上限時新的背景串流會收到 429 錯誤。",
+  YUNSHU_STREAM_STALL_S:
+    "單一回應寫入可被阻塞的秒數，超過即視為用戶端已斷線（用戶端保持連線但不再讀取）。該請求隨即走正常的斷線流程：取消其 row 並釋放 KV。每次寫入都在上限內完成的慢速用戶端不會被切斷；0 = 不設上限。",
   YUNSHU_SDPA_CHUNK:
     "M1–M4、head_dim 256：將原生長 prefill 注意力的後備路徑依查詢列分塊，讓分數張量維持在 1 GiB 以下（選用：與原生路徑不完全逐位相同，因果遮罩約差 1 個 bf16 ulp）。",
   YUNSHU_JUMP_FORWARD:

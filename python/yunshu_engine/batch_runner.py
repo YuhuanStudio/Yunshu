@@ -2417,6 +2417,7 @@ class BatchRunner(SliceHost):
         # admitted or re-queued; the failure handler below must still reach them.
         pending: list[_Job] = []
         waiting: list[_Job] = []
+        cancelled_pending: list[_Job] = []
         try:
             with self._lock:
                 cancelled_pending = [j for j in self._pending if self._stopped(j)]
@@ -2526,8 +2527,15 @@ class BatchRunner(SliceHost):
                 self._step_driver(primary)
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
-            for job in [*pending, *waiting]:
-                self._restore_release(job)
+            for job in [*cancelled_pending, *pending, *waiting]:
+                # a stopped job popped before the failure, and the job whose own release raised, still get their terminal
+                try:
+                    self._restore_release(job)
+                except Exception as exc2:
+                    logger.warning(
+                        "restore release failed while failing a request", exc_info=True
+                    )
+                    fallbacks.record("restore_release_failed_on_fail", repr(exc2))
                 self._emit(job, exc)
             for job in self._driver_jobs.values():
                 self._emit(job, exc)
