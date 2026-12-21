@@ -811,5 +811,6 @@
   "yunshu_engine/turn_detect/decode_chain.py:SOFT_RESET_CHUNKS": "Fish ATD checkpoint frontend or streaming contract, not an operator tuning setting",
   "yunshu_gateway/realtime/semantic_turn.py:DETECTOR_RATE": "Fish ATD checkpoint takes 16 kHz audio: a model property, not an operator tuning setting",
   "yunshu_gateway/realtime/semantic_turn.py:LEAD_MS": "audio kept ahead of the point where Fish ATD flags a turn (it decides per 320 ms chunk, a few chunks after speech began): a model property, not an operator tuning setting",
-  "yunshu_engine/apc_manager.py:FRESH_TIP_WINDOW_S": "how long a conversation's newest checkpoint stays protected from budget eviction (the SPEC-66 fresh-tip guard) — a protection window, not a tuning knob"
+  "yunshu_engine/apc_manager.py:FRESH_TIP_WINDOW_S": "how long a conversation's newest checkpoint stays protected from budget eviction (the SPEC-66 fresh-tip guard) — a protection window, not a tuning knob",
+  "yunshu_engine/arch/qwen4/flashnext_dflash.py:SURE_FLOOR": "DFlash2 draft depth floor: a drafted chain is verified only while the running product of the drafter's per-position sureness stays at or above 0.35 (SPEC-42 floor sweep 0.1/0.2/0.35/0.5/0.7: 0.35 best on prose, within noise on code and math); drafts only decide how much a round commits, so the output is unchanged; a measured model constant, not an operator tuning setting"
 }

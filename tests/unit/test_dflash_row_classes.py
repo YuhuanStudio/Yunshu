@@ -39,24 +39,28 @@ def test_the_class_relations():
 def test_flash_next_overrides_only_what_differs():
     over = _methods(_cls("arch/qwen4/flashnext_dflash.py", "FlashNextDFlash"))
     base = _methods(_cls("arch/qwen35/dflash.py", "DFlashBatch"))
-    assert over - base == {
-        "positions",
-        "_copyable",
-        "_chain",
-        "_queue_next",
-        # the plain-or-lane mode and the drafter ring's deferred catch-up (a plain step drafts nothing)
-        "wants_plain",
-        "_left_plain",
-        "cap",
-        "depth",
-        "_file_period",
-        "forward",
-        "drop_open",
-        "_defer_head",
-        "sync_head",
-        "_defer_ring",
-        "_flush_ring",
-    }  # new in Flash-Next
+    assert (
+        over - base
+        == {
+            "positions",
+            "_copyable",
+            "_chain",
+            "_queue_next",
+            # the plain-or-lane mode and the drafter ring's deferred catch-up (a plain step drafts nothing)
+            "wants_plain",
+            "_left_plain",
+            "cap",
+            "depth",
+            "_file_period",
+            "_calibrate",  # profile runs: the drafter's sureness against what was accepted (SPEC-42)
+            "forward",
+            "drop_open",
+            "_defer_head",
+            "sync_head",
+            "_defer_ring",
+            "_flush_ring",
+        }
+    )  # new in Flash-Next
     assert over & base == {
         "abort_window",
         "commit_window",

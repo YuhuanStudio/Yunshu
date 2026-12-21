@@ -2755,6 +2755,19 @@
     {
       "kind": "inspired",
       "path": "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
+      "repo": "https://github.com/jundot/omlx",
+      "clone": "reference/omlx",
+      "upstream_paths": [
+        "omlx/speculative/dflash/kernels.py",
+        "omlx/speculative/dflash/depth.py"
+      ],
+      "commit": "8460f8d2",
+      "license": "Apache-2.0",
+      "why": "the drafter reports its sureness per position (kernels.py _SELECT_SOURCE `sure`, depth.py ConfidenceSizer); a chain is verified only as deep as that sureness supports. Own code (a running product of the sureness against a floor, read on the host from the already queued chain); oMLX's GPU-chosen live-window verify and its cost model are not ported."
+    },
+    {
+      "kind": "inspired",
+      "path": "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "upstream_paths": [

@@ -62,10 +62,11 @@ def test_the_chain_equals_the_drafters_own_selector_walk(seed):
     mx.random.seed(100 + seed)
     dh = mx.random.normal((1, 7, 16))
     anchor = mx.array([int(seed) + 3], dtype=mx.int32)
-    got = fd.selector_chain(draft, dh, anchor)
+    got, sure = fd.selector_chain(draft, dh, anchor)
     want = _upstream_select(draft, dh, anchor).reshape(-1)
-    mx.eval(got, want)
+    mx.eval(got, sure, want)
     assert got.dtype == mx.int32 and got.shape == (7,)
+    assert sure.shape == (7,)
     assert got.tolist() == want.tolist()
 
 
@@ -73,7 +74,7 @@ def test_the_edge_term_changes_the_chain_from_the_plain_argmax():
     draft = _drafter(seed=5)
     mx.random.seed(9)
     dh = mx.random.normal((1, 7, 16)) * 3
-    chain = fd.selector_chain(draft, dh, mx.array([4], dtype=mx.int32))
+    chain, _ = fd.selector_chain(draft, dh, mx.array([4], dtype=mx.int32))
     plain = mx.argmax(draft._logits(dh)[0], axis=-1)
     mx.eval(chain, plain)
     assert chain.tolist() != plain.tolist()
