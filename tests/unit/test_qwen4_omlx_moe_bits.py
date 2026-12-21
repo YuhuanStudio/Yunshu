@@ -129,3 +129,29 @@ def test_verify_window_matches_the_stock_block(bits):
         bool(mx.array_equal(got, want)),
     )
     assert err <= 0.02 * scale + 1e-3, (err, scale)
+
+
+@pytest.mark.parametrize("rows", [2, 8, 9, 12, 16])
+@pytest.mark.parametrize("bits", [2, 4])
+def test_a_verify_pack_wider_than_8_rows_is_bit_equal_to_per_row_decode(rows, bits):
+    """omlx c74dada8 (12-21): their fused router took 8 rows while the routed kernels took 16, so a 9..16-row verify window changed greedy output. Ours
+    runs a wider pack in chunks of 8 through the same fused router: every row of a 2..16-row pack must equal the one-token decode of that row, bit for bit."""
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as hc
+
+    b = block(bits)
+    mx.random.seed(1)
+    x = mx.random.normal((rows, HIDDEN)).astype(mx.bfloat16)
+    got = hc.chunked_window_moe(b, x)
+    assert got is not None, (od.blocker_of(b), od._fold_blockers(b))
+    want = mx.concatenate(
+        [
+            od.decode_moe(b, x[r : r + 1].reshape(1, 1, -1)).reshape(1, HIDDEN)
+            for r in range(rows)
+        ],
+        axis=0,
+    )
+    mx.eval(got, want)
+    assert got.shape == want.shape == (rows, HIDDEN)
+    assert bool(mx.array_equal(got, want)), float(
+        mx.max(mx.abs(got.astype(mx.float32) - want.astype(mx.float32)))
+    )
