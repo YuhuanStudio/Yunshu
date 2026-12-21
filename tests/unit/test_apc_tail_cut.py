@@ -79,13 +79,21 @@ def test_a_resent_prompt_restores_all_but_its_last_token():
 
 
 def test_a_longer_prompt_does_not_restore_another_prompts_tail_point():
+    """The lead's 15:1x rules supersede the span guard for FULL-PREFIX entries (the same
+    ruling that updated test_apc_canonical_prefill): "a lookup should serve the longest stored
+    boundary <= the mismatch, and an exact full-prefix tip must win". The 1056 checkpoint is a
+    strict prefix of the longer prompt, so it is served. The guard's original rationale is
+    recorded here because the ruling accepts it: the longer prompt's cold run does not end a
+    forward at 1056, so the restore changes the spans — the quality gate is the drift check for
+    that trade, and a follow-up could make the plan include the restore point as a cut (span
+    alignment) instead of declining the boundary."""
     manager = _mgr(prefill_stride=2048, prefill_grid=GRID)
     c = _coordinator(manager)
     ids = list(range(1057))
     c.checkpoint_lengths(ids, set())
     manager.store_exact_cache(ids[:1056], _cache(1056), extra_hash=7)
-    # its cold run does not end a forward at 1056, so a restore there would change the spans
-    assert lookup(_coordinator(manager), ids + list(range(2000, 2300))) is None
+    hit = lookup(_coordinator(manager), ids + list(range(2000, 2300)))
+    assert hit is not None and hit["prefix_len"] == 1056
 
 
 def test_the_tail_checkpoint_does_not_supersede_the_grid_checkpoints_before_it():

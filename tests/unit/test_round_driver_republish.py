@@ -1,7 +1,11 @@
 """The republish paths move the row's buffers as they are: no whole-buffer zeroing (SPEC-64 —
 the zeroed tail past the checkpoint is never read, every serialize path slices keys[..., :offset, :];
 zeroing it materialised the whole K/V buffer at every release, the SPEC-58b class). Pinned here:
-the tail keeps its decoded values, the buffers are moved (not copied), offset is the checkpoint's."""
+the tail keeps its decoded values, the buffers are moved (not copied), offset is the checkpoint's.
+The one exception (OPTION A, SPEC-67): the END-mode reference is padded to logical +
+REFERENCE_HEADROOM_TOKENS at publish — the row is finishing and the adoption guard needs the
+capacity for the conversation's next turn; the pad is new zero rows BEYOND the buffer, so the
+no-zeroing invariant stands."""
 
 from types import SimpleNamespace
 
@@ -64,9 +68,20 @@ def _row(apc, point_attr, point):
 
 
 def test_republish_reference_moves_the_buffers_and_leaves_the_tail_unzeroed():
+    """OPTION A (SPEC-67): the end-mode reference is the one place the reference path copies —
+    the K/V is padded to logical + REFERENCE_HEADROOM_TOKENS so the adoption guard (capacity >=
+    the next prompt) passes (replay-b3: 13/13 verdicts "capacity < prompt", 0 adoptions — the
+    decode commits trim the capacity to the logical length). The SPEC-58b invariant stands:
+    nothing is zeroed over the row's data — the tail past the checkpoint keeps its written
+    values, and the pad is new rows BEYOND the buffer (never read: serialize slices :offset)."""
+    from yunshu_engine.round_driver.driver import REFERENCE_HEADROOM_TOKENS
+
     apc = _FakeAPC()
     kv = _cache()
-    keys, values = kv.keys, kv.values
+    keys = kv.keys
+    capacity = int(
+        keys.shape[-2]
+    )  # update_and_fetch pads the buffer to its step boundary
     row = _row(apc, "reference_point", (PREFIX, [{}], [], [], "end"))
     RoundDriver._republish_reference(None, row, [kv])
     assert apc.flushed == 1
@@ -74,12 +89,17 @@ def test_republish_reference_moves_the_buffers_and_leaves_the_tail_unzeroed():
     assert ids == tuple(range(PREFIX)) and extra_hash == 7
     entry = entries[0]
     assert entry.offset == PREFIX
-    assert entry.keys is keys and entry.values is values  # moved, not copied
+    # Option A: the end-mode publish pads — a copy carrying the next-turn headroom
+    assert entry.keys is not keys
+    assert tuple(entry.keys.shape) == (1, 1, capacity + REFERENCE_HEADROOM_TOKENS, 4)
+    assert tuple(entry.values.shape) == (1, 1, capacity + REFERENCE_HEADROOM_TOKENS, 4)
     assert kv.keys is None and kv.values is None  # the row's cache gave them up
     # the tail past the checkpoint (rows [PREFIX, N): what the old zeroing wiped) keeps its
     # written values: zeroing it was the stall, and nothing reads it (serialize slices :offset)
     assert float(mx.mean(entry.keys[..., PREFIX:N, :])) == pytest.approx(5.0)
     assert float(mx.mean(entry.values[..., PREFIX:N, :])) == pytest.approx(7.0)
+    # the pad is new rows BEYOND the buffer: zeros, never read
+    assert float(mx.mean(entry.keys[..., capacity:, :])) == 0.0
 
 
 def test_republish_restore_moves_the_buffers_and_leaves_the_tail_unzeroed():

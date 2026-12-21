@@ -46,7 +46,8 @@ def _disk(marks):
         # (never-set) events.
         disk.waits.append(sorted(hands))
         disk.prefix_waits.append(sorted(n for n, _ev in prefix_targets))
-        return 0.0, 0
+        # The tests that judge what happens AFTER a landed wait set disk.wait_result.
+        return getattr(disk, "wait_result", (0.0, 0))
 
     def flush():
         disk.flushes += 1
@@ -183,6 +184,60 @@ def test_canonical_path_uses_its_own_ram_grid_coverage(monkeypatch, miss_lookup)
     finally:
         _CANONICAL_LOOKUP.reset(token)
     assert disk2.waits == [] and disk2.flushes == 0
+
+
+def test_a_queued_tip_write_alone_opens_the_wait(miss_lookup):
+    """SPEC-66 defect 2 (prod 12-20 12:37:47): the tip's persist is a NORMAL write-behind
+    queue write with no handoff mark — the outstanding-bytes gate alone let the lookup miss
+    the queued tip and serve an older entry while the prefetch ticket had already built its
+    arrays. A queued prefix write opens the wait by itself."""
+    ids = list(range(BIG))
+    manager = _manager_with_ram(ids, 30000)
+    disk = _disk({})  # no handoff marks: outstanding bytes = 0
+    manager.disk = disk
+    disk.queued_write_count = lambda: 1
+    disk.queued_useful_writes = lambda *a, **k: [(35000, threading.Event())]
+    manager._lookup_exact_cache(ids, extra_hash=7, max_prefix_tokens=BIG - 1)
+    assert disk.prefix_waits == [[35000]] and disk.flushes == 0
+
+
+def test_the_wait_extends_the_canonical_boundary(monkeypatch, miss_lookup):
+    """The canonical boundary locks BEFORE the wait ("require this exact boundary"), so a wait
+    that lands the file could not extend the served boundary (prod 12-20 12:37:47: the lookup
+    served 184635 while the ticket had just built the 190592 tip). After a landed wait the
+    canonical bounds are re-scanned and the locked boundary EXTENDED — never shrunk."""
+    from yunshu_engine.apc_manager import _CANONICAL_LOOKUP
+
+    ids = list(range(BIG))
+    manager = _manager_with_ram(ids, 30000)
+    policy = (id(manager), 64, 0, 0, frozenset(), 0)
+    disk = _disk({})
+    manager.disk = disk
+    disk.queued_write_count = lambda: 1
+    disk.queued_useful_writes = lambda *a, **k: [(35000, threading.Event())]
+    disk.wait_result = (12.0, 0)  # the wait landed
+    seen = {}
+
+    def rec_lookup(self, *a, **k):
+        seen.update(k)
+        return (None, 0)
+
+    monkeypatch.setattr(apc_manager.APCManager, "lookup_exact_cache", rec_lookup)
+    calls = {"n": 0}
+
+    def bounds(*a, **k):
+        calls["n"] += 1
+        return (30000, 30000) if calls["n"] == 1 else (38000, 30000)
+
+    monkeypatch.setattr(manager, "_canonical_bounds", bounds)
+    token = _CANONICAL_LOOKUP.set(policy)
+    try:
+        manager._lookup_exact_cache(ids, extra_hash=7, max_prefix_tokens=BIG - 1)
+    finally:
+        _CANONICAL_LOOKUP.reset(token)
+    assert calls["n"] == 2  # re-scanned after the wait
+    assert seen.get("max_prefix_tokens") == 38000
+    assert seen.get("min_prefix_tokens") == 37999
 
 
 # ---- the mark machinery itself -------------------------------------------------------------

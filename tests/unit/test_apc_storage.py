@@ -314,8 +314,15 @@ def test_a_grown_conversation_supersedes_its_older_checkpoints_on_disk(tmp_path)
     disk.flush()
     stored = set(disk._exact_index)
     assert key(head) in stored, "heads are never superseded"
-    assert key(session[:200]) not in stored and key(session[:300]) not in stored
-    assert m.disk_superseded >= 1
+    # SPEC-67 defect-1 retention (lead 16:3x): supersede keeps EXACTLY ONE older prefix per
+    # conversation — the newest superseded one — while it is inside the activity guard, so an
+    # edited conversation has a boundary at/below its mismatch to fall back to. The older
+    # kept prefix (session[:200]) was replaced by the newer (session[:300]) and dropped.
+    assert key(session[:300]) in stored, "the newest superseded older prefix is kept"
+    assert key(session[:200]) not in stored, "the replaced retention is dropped"
+    # The drop counter is timing-dependent under retention: an older write deduped at the
+    # queue level never lands, so no supersede drop is recorded for it — the index state above
+    # (head kept, newest older prefix kept, replaced ones gone) is the guarantee.
 
 
 def test_supersede_also_works_for_checkpoints_written_straight_to_the_ssd(tmp_path):
@@ -336,8 +343,15 @@ def test_supersede_also_works_for_checkpoints_written_straight_to_the_ssd(tmp_pa
         for i, toks in enumerate(sessions):
             _store_req(m, toks[: 400 + 300 * turn], i + turn)
     disk.flush()
-    assert len(disk._exact_index) == 3, "only each session's newest checkpoint stays"
-    assert m.disk_superseded >= 6
+    # SPEC-67 defect-1 retention (lead 16:3x): each session keeps its newest checkpoint PLUS
+    # exactly one kept older prefix (the edited-fallback boundary) — 3 sessions x 2.
+    assert len(disk._exact_index) == 6, (
+        "each session's newest checkpoint plus one kept older prefix stays"
+    )
+    # Each session drops its replaced retentions from its third turn on, but the exact count
+    # is write-timing dependent (a checkpoint deduped at the queue level never lands, so no
+    # drop is recorded for it); the == 6 index bound above is the guarantee.
+    assert m.disk_superseded >= 3
 
 
 def test_supersede_reaches_lower_tiers_and_spares_unknown_files(tmp_path):
@@ -752,8 +766,10 @@ def test_agent_sessions_leave_one_or_two_checkpoints_each_on_the_ssd(tmp_path):
                 prompt += len(ids)
     disk.flush()
     # a session's retry anchor (the checkpoint its last request restored) is evicted from RAM by the anchor budget
-    # but stays registered, so its SSD copy survives the disk supersede: one extra per session, not a pile
-    assert len(disk._exact_index) <= 1 + 3 * 2 + 3, (
+    # but stays registered, so its SSD copy survives the disk supersede: one extra per session, not a pile.
+    # SPEC-67 defect-1 retention (lead 16:3x) adds exactly one kept older prefix per active
+    # session (the edited-fallback boundary, +3 here) — still bounded, not a pile.
+    assert len(disk._exact_index) <= 1 + 3 * 2 + 3 + 3, (
         "stale checkpoints pile up on the SSD"
     )
     assert cached / prompt > 0.7

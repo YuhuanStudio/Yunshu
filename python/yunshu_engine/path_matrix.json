@@ -2117,7 +2117,7 @@
     },
     "qwen4_moe_prefill_fused": {
       "module": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py",
-      "what": "Rapid-MLX-derived fused MoE prefill installed on the served block itself: install() wraps Qwen4ExpSparseMoeBlock.__call__ (the raw model layer loop's self.mlp(mixed)), and admitted spans replace the stock sorted-gather SwitchGLU call with a 256-bin counting sort, M5 grouped affine q4 g64 GEMMs (probed bit-identical to the sorted gather_qmm) and one fused combine launch; above a measured route floor (MIN_FUSED_ROUTES=2048 \u2014 below it the sorted gather changes reduction strategy and the two diverge by a few ulps, so a prompt's tail segment stays stock); engages only on NAX-qualified M5-class hardware, every other shape and device falls through to the stock block call byte for byte (the GEMM is qwen4_moe_grouped_gemm.py)",
+      "what": "Rapid-MLX-derived fused MoE prefill installed on the served block itself: install() wraps Qwen4ExpSparseMoeBlock.__call__ (the raw model layer loop's self.mlp(mixed)), and admitted spans replace the stock sorted-gather SwitchGLU call with a 256-bin counting sort, M5 grouped affine q4 g64 GEMMs (probed bit-identical to the sorted gather_qmm) and one fused combine launch; above a measured route floor (MIN_FUSED_ROUTES=2048 — below it the sorted gather changes reduction strategy and the two diverge by a few ulps, so a prompt's tail segment stays stock); engages only on NAX-qualified M5-class hardware, every other shape and device falls through to the stock block call byte for byte (the GEMM is qwen4_moe_grouped_gemm.py)",
       "cells": {
         "batch": {
           "s": "engaged",
@@ -2970,7 +2970,8 @@
     "YUNSHU_MLX_INT8_QMM": "text-only: process-wide, every path: MLX int8 activation path of affine quantized matmul (MLX_ENABLE_INT8_QMM), read by MLX once per process; off = lossless default (12-19: bit-identical prefill and 20-25% faster on Qwen4)",
     "YUNSHU_DECODE_ATTN_QUANT": "family-only: inkling2: decode-only 8 / 6-bit side copies of the Inkling-2 attention projections (lossy opt-in, off by default); no other family has dense bf16 attention under this option, and Inkling-2 is served by the generic layer",
     "YUNSHU_APC_REFERENCE_MIN_GB": "apc_prefix_cache",
-    "YUNSHU_QWEN4_OMLX_DECODE": "qwen4_fused_hc"
+    "YUNSHU_QWEN4_OMLX_DECODE": "qwen4_fused_hc",
+    "YUNSHU_APC_CONVERSATION_IDLE_S": "apc_prefix_cache"
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
