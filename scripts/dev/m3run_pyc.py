@@ -23,7 +23,12 @@ BASE = 1_000_000_000  # a pyc header holds a 32-bit mtime; content-derived value
 
 
 def pin_mtimes(top: Path) -> int:
-    out = subprocess.run(["git", "ls-files", "-z", "--", "*.py"], cwd=top, capture_output=True, check=True).stdout
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.py"],
+        cwd=top,
+        capture_output=True,
+        check=True,
+    ).stdout
     n = 0
     for rel in out.decode().split("\0"):
         if not rel.endswith(".py") or not rel.startswith(ROOTS):
@@ -47,6 +52,29 @@ def rsync(src: Path, dst: Path, only_pycache: bool) -> None:
     subprocess.run([*cmd, f"{src}/", f"{dst}/"], check=False, stderr=subprocess.DEVNULL)
 
 
+def prune_orphans(seed: Path, top: Path) -> int:
+    """Drop byte-code trees whose package is gone from this checkout, in the worktree and in the seed. The seed outlives every
+    checkout, so without this a deleted package (python/yunshu_gateway/engine, 11-16) came back as a ``__pycache__``-only directory
+    in every fresh worktree and failed test_no_gateway_engine_module_and_no_module_level_engine_global on every M3 run."""
+    import shutil
+
+    n = 0
+    for r in ROOTS:
+        for cache in (
+            sorted((top / r).rglob("__pycache__")) if (top / r).is_dir() else []
+        ):
+            parent = cache.parent
+            if any(parent.glob("*.py")):
+                continue
+            rel = parent.relative_to(top)
+            for d in (top / rel, seed / rel):
+                shutil.rmtree(d / "__pycache__", ignore_errors=True)
+                if d.is_dir() and not any(d.iterdir()):
+                    d.rmdir()
+            n += 1
+    return n
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 3 or argv[1] not in ("prep", "save"):
         print(__doc__, file=sys.stderr)
@@ -55,7 +83,11 @@ def main(argv: list[str]) -> int:
     if argv[1] == "prep":
         n = pin_mtimes(top)
         rsync(seed, top, only_pycache=False)
-        print(f"m3run_pyc: pinned {n} mtimes, seed restored", file=sys.stderr)
+        gone = prune_orphans(seed, top)
+        print(
+            f"m3run_pyc: pinned {n} mtimes, seed restored, {gone} orphan byte-code trees pruned",
+            file=sys.stderr,
+        )
     else:
         # only the three roots: the venv and .git are never copied
         for r in ROOTS:
