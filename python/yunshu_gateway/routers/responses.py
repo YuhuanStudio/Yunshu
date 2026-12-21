@@ -882,16 +882,27 @@ async def _stream_response(
     """
     from ..streaming import with_sse_keepalive
 
-    rnd = _open_response_stream(
-        engine,
-        req,
-        messages,
-        response_id,
-        json_schema,
-        loaded_adapter,
-        request,
-        own_input_messages,
-    )
+    try:
+        rnd = _open_response_stream(
+            engine,
+            req,
+            messages,
+            response_id,
+            json_schema,
+            loaded_adapter,
+            request,
+            own_input_messages,
+        )
+    except (
+        Exception
+    ) as open_exc:  # the 200 header is out: the failure is an error event
+        from ._chat_shared import release_lora_adapter
+
+        logger.error("Responses stream open failed", exc_info=True)
+        release_lora_adapter(engine, loaded_adapter)
+        for frame in rd.open_failure_frames(open_exc):
+            yield frame
+        return
     enc, events, _cancel_evt = rnd.encoder, rnd.events, rnd.meta.cancel_event
     try:
 

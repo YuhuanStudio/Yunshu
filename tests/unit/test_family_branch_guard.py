@@ -59,6 +59,10 @@ FAMILY_OWNED: dict[str, str] = {
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
+    "yunshu_engine/rope_scaling.py": (
+        4,
+        "SPEC-71: the table of the five mlx-vlm text classes that build a plain nn.RoPE (stablelm, phi, starcoder2, gemma, cohere); it goes away when mlx-vlm applies rope_scaling itself",
+    ),
     "yunshu_engine/h3/bundle.py": (
         4,
         "SPEC-41: the H3 bundle loader names the MiniMax-H3 checkpoint layout and its model_index class names; a video-engine choice, not an LLM arch branch",

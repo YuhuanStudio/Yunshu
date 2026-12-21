@@ -36,7 +36,7 @@ from yunshu_engine.tool_format import tool_formats
 
 from ..auth_guard import check_permission as _check_permission
 from ..continuous_usage import update_usage, with_continuous_usage
-from ..error_envelope import EngineStreamError, server_error_body, server_error_sse
+from ..error_envelope import EngineStreamError, server_error_body
 from ..streaming import (
     ClosingStreamingResponse,
     format_openai_done,
@@ -964,18 +964,23 @@ async def _stream_vlm_response_multi(
 
     async def pump(i: int) -> None:
         sub = req.model_copy(update={"n": 1, "seed": per_choice_seed(req.seed, i)})
-        rnd = _open_chat_stream(
-            engine,
-            messages,
-            sub,
-            completion_id,
-            json_schema,
-            native_tools,
-            index=i,
-            include_usage=True,
-            tracker_id=f"{completion_id}-{i}",
-            track_usage=False,
-        )
+        try:
+            rnd = _open_chat_stream(
+                engine,
+                messages,
+                sub,
+                completion_id,
+                json_schema,
+                native_tools,
+                index=i,
+                include_usage=True,
+                tracker_id=f"{completion_id}-{i}",
+                track_usage=False,
+            )
+        except Exception as open_exc:  # a pump that dies silently would hang the merge
+            await queue.put((i, open_exc))
+            await queue.put((i, None))
+            return
         enc, events = rnd.encoder, cast(Any, rnd.events)
         try:
             async for ev in events:
@@ -1016,11 +1021,7 @@ async def _stream_vlm_response_multi(
                     live -= 1
                     continue
                 if isinstance(frame, Exception):
-                    yield server_error_sse(
-                        str(frame)
-                        if isinstance(frame, EngineStreamError)
-                        else "Internal server error"
-                    )
+                    yield openai_error_sse(frame)
                     break
                 if isinstance(frame, bytes):
                     yield frame
@@ -1076,9 +1077,17 @@ async def _stream_vlm_response(
     native_tools: list[dict] | None = None,
 ) -> AsyncIterator[bytes]:
     """SSE streaming for VLM engine ."""
-    rnd = _open_chat_stream(
-        engine, messages, req, completion_id, json_schema, native_tools
-    )
+    try:
+        rnd = _open_chat_stream(
+            engine, messages, req, completion_id, json_schema, native_tools
+        )
+    except (
+        Exception
+    ) as open_exc:  # the 200 header is out: the failure is a frame, not a cut
+        logger.error("VLM stream open failed", exc_info=True)
+        yield openai_error_sse(open_exc)
+        yield format_openai_done().encode()
+        return
     enc, events = rnd.encoder, rnd.events
     cancel_evt = cast(Any, rnd.meta).cancel_event
     done_emitted = False

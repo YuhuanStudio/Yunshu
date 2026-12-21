@@ -1176,6 +1176,27 @@ def abort_frames(enc, exc: Exception) -> list[bytes]:
     return [to_sse(d).encode("utf-8") for d in events] + [b"data: [DONE]\n\n"]
 
 
+def open_failure_frames(exc: Exception) -> list[bytes]:
+    """The terminal frames of a stream that failed before it had an encoder (its open raised, the
+    200 header is already out): the Responses ``error`` event, then [DONE]."""
+    import json
+
+    from .errors import openai_error, public_failure
+
+    err = openai_error(public_failure(exc))[1]["error"]
+    event = {
+        "type": "error",
+        "code": err.get("code") or err.get("type"),
+        "message": err["message"],
+        "param": err.get("param"),
+        "sequence_number": 0,
+    }
+    return [
+        f"event: error\ndata: {json.dumps(event)}\n\n".encode(),
+        b"data: [DONE]\n\n",
+    ]
+
+
 def count_request(body) -> ResponsesRequest:
     """The Responses request of an ``/input_tokens`` body (400 on a body that is not a valid request)."""
     from pydantic import ValidationError

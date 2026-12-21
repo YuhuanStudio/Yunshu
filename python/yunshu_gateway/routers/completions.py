@@ -700,7 +700,12 @@ async def _stream_completion(
 
     metrics_recorded = False
     _done_emitted = False
-    loaded_adapter = apply_lora_adapter(engine, req.lora_adapter)
+    try:
+        loaded_adapter = apply_lora_adapter(engine, req.lora_adapter)
+    except Exception as adapter_exc:  # the 200 header is out: the failure is a frame
+        yield openai_error_sse(adapter_exc)
+        yield format_openai_done().encode()
+        return
     # Register with request tracker for cancellation support
     _tracker = None
     _tracker_gen = None

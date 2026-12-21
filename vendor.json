@@ -608,6 +608,31 @@
   "derived": [
     {
       "kind": "derived",
+      "path": "python/yunshu_engine/rope_scaling.py",
+      "repo": "https://github.com/ml-explore/mlx-lm",
+      "clone": "reference/mlx-lm",
+      "upstream_paths": [
+        "mlx_lm/models/phi/layers.py",
+        "mlx_lm/models/stablelm/layers.py",
+        "mlx_lm/models/starcoder2/layers.py",
+        "mlx_lm/models/gemma/layers.py",
+        "mlx_lm/models/cohere/layers.py"
+      ],
+      "commit": "c99e51b51c2914022b053df4c9dab71de7cfe123",
+      "license": "MIT",
+      "local_changes": [
+        "mlx-lm builds initialize_rope(dims, base, traditional, rope_scaling, max_position_embeddings) in each attention constructor; Yunshu serves these families through mlx-vlm's own text classes (nn.RoPE built in the constructor), so the same call is applied once after the model is built: every nn.RoPE of the five families is replaced with mlx-vlm's initialize_rope from the dims / base / traditional it already had plus the checkpoint's rope_scaling",
+        "mixtral is not ported: mlx-vlm's mixtral class already calls initialize_rope"
+      ],
+      "why": "a checkpoint declaring rope_scaling (linear / dynamic / llama3 / yarn) ran with unscaled positions on stablelm, phi, starcoder2, gemma and cohere",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten for mlx-vlm's classes, no 1:1 file; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_rope_scaling.py"
+      ]
+    },
+    {
+      "kind": "derived",
       "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_zen_select.py",
       "repo": "https://github.com/ZenCompute/ZenQSA-Metal",
       "clone": "reference/zenqsa-metal",

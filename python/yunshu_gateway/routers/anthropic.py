@@ -562,7 +562,17 @@ async def _stream_anthropic(
     lora_adapter=None,
 ) -> AsyncIterator[bytes]:
     """Anthropic SSE streaming with keepalive, disconnect detection, and tool-use deltas."""
-    rnd = _open_stream(engine, messages, req, stop, temp_files, lora_adapter)
+    try:
+        rnd = _open_stream(engine, messages, req, stop, temp_files, lora_adapter)
+    except (
+        Exception
+    ) as open_exc:  # the 200 header is out: the failure is an error event
+        logger.error("Anthropic stream open failed", exc_info=True)
+        release_lora_adapter(engine, lora_adapter)
+        unlink_staged(temp_files or [])
+        status, body = anthropic_error(public_failure(open_exc))
+        yield f"event: error\ndata: {json.dumps(body)}\n\n".encode()
+        return
     enc, events = rnd.encoder, rnd.events
 
     async def _token_source():
