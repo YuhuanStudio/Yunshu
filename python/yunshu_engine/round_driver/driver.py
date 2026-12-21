@@ -2150,18 +2150,27 @@ class RoundDriver:
         # the cache after it), so a prompt's last atoms arrive one step apart and
         # its first token waited a whole multi-row step per atom (8 x 1K: 8.3 s for
         # a prefill that ended at 4.7 s). Rows within a chunk of their end run
-        # those atoms now: the same spans, so the same bits.
-        for _ in range(FINISH_STEPS):
-            near = [
-                r
-                for r in self.rows
-                if r.pending is None
-                and r.done > 0
-                and 0 < len(r.req.ids) - r.done <= self.atom(r.done)
-            ]
-            if not near:
-                break
-            out += self._prefill_step(near, decoding)
+        # those atoms now: the same spans, so the same bits. SPEC-68: only when
+        # nothing decodes -- the loop's entry window is atom() (LONG_CHUNK=2048 at
+        # long positions), so beside a decoding row it spent up to FINISH_STEPS+1
+        # capped spans inside ONE step and starved that row's decode for the step's
+        # whole wall time (after2's 890 ms: five 512-spans of the cold 250K row back
+        # to back while the streaming row emitted nothing). The per-span cap (65b)
+        # bounds each span; this loop multiplied the cap per step -- vLLM's decode-
+        # first rule (decode before any prefill chunk each iteration) is what the
+        # step owes a streaming row. Alone, the trailing atoms still run now.
+        if not decoding:
+            for _ in range(FINISH_STEPS):
+                near = [
+                    r
+                    for r in self.rows
+                    if r.pending is None
+                    and r.done > 0
+                    and 0 < len(r.req.ids) - r.done <= self.atom(r.done)
+                ]
+                if not near:
+                    break
+                out += self._prefill_step(near, decoding)
         self._credit_prefill(time.perf_counter() - prefill_started, decoding)
         return out
 

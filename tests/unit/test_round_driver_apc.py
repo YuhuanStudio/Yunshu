@@ -341,7 +341,15 @@ def test_deferred_checkpoints_stay_lazy_while_the_row_prefills(tiny):
 def test_a_newcomer_defers_its_stores_beside_a_streaming_row(tiny):
     """SPEC-65b Q2: a row's checkpoint stores defer beside ANY other row, not only a lone one.
     The old len(rows)==1 restriction paid the copy synchronously on the driver thread between
-    spans (the 1107 ms store; production 00:23's row-end store 3438 ms)."""
+    spans (the 1107 ms store; production 00:23's row-end store 3438 ms).
+
+    Deterministic beside the streaming row (it failed under the full 12-worker suite and passed
+    serial -- the -n 12 pacing is the race): the decode credit is ``decode_quantum(wall time of
+    the prefill step)``, so twelve concurrent workers stretched the prefill/decode cadence and
+    moved A's checkpoint-crossing spans around relative to the observation window. The credit
+    is pinned to zero after every step, so the cadence is explicit -- A's capped prefill rounds
+    interleave one-for-one with B's decode rounds -- B's 400-token length finish lands far
+    past A's whole prefill, and the loop ends on the observation, never on pacing."""
     import logging
 
     from yunshu_engine import engagement
@@ -371,8 +379,12 @@ def test_a_newcomer_defers_its_stores_beside_a_streaming_row(tiny):
     apc._memory_headroom = lambda: 64 << 30
     d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
     d.add(Request(DOC[:64], 400, handle="B"))  # the streaming row
-    for _ in range(6):
-        d.step()  # B prefills and starts decoding
+    warmup = 0
+    while not d.batch.rows and warmup < 20:
+        d.step()  # B prefills, hands out its first token and joins the decode batch
+        d._decode_credit = 0.0  # the explicit cadence covers the warmup too
+        warmup += 1
+    assert d.batch.rows, "B never joined the decode batch"
     d.add(Request(DOC, 8, handle="A"))  # the newcomer beside it
     store_counters = ("apc_store_dropped_store_failed", "apc_reference_capture")
     counters_before = {
@@ -426,6 +438,10 @@ def test_a_newcomer_defers_its_stores_beside_a_streaming_row(tiny):
     try:
         while d.busy() and steps < 2500:
             d.step()
+            d._decode_credit = (
+                0.0  # pin the cadence: credit = decode_quantum(wall) made the
+            )
+            # prefill/decode interleaving load-dependent (the -n 12 flake class)
             steps += 1
             row_a = next((r for r in d.rows if r.req.handle == "A"), None)
             row_b = next((r for r in d.rows if r.req.handle == "B"), None)
