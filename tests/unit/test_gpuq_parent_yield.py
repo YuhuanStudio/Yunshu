@@ -141,3 +141,33 @@ def test_verify_parent_inside_sh_c_string(q):
         q.default_stall_min(["/bin/sh", "-c", "python -m yunshu_verify gate /m"]) == 10
     )
     assert q.default_stall_min(["/bin/sh", "-c", "echo 'unbalanced quality yv"]) == 180
+
+
+def test_hold_filter_keeps_children_on_their_parents_line(q):
+    pol = q.gpuq_policy
+    now = q.clock.now()
+    parent = {
+        "id": "p1",
+        "state": "running",
+        "paused": True,
+        "device": "m5",
+        "priority": 9,
+        "timeout_s": 14400.0,
+        "label": "s68-quality3",
+        "cwd": "/x/yunshu-build/rsi-wt-s68",
+        "started": now - 60,
+        "submitted": now - 120,
+        "env": {},
+    }
+    child = {
+        "id": "c1",
+        "state": "pending",
+        "device": "m5",
+        "priority": 1,
+        "timeout_s": 1200.0,
+        "label": "quality-ref0-abc",
+        "cwd": "/x/yunshu-build/snapshots/c7ba029f6c44",
+        "submitted": now - 30,
+        "env": {pol.PARENT_ENV: "p1"},
+    }
+    assert pol._hold_filter([parent, child], [child], now) == [child]

@@ -869,6 +869,15 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
     owner, tenure, idle, last_prio = held
     if tenure >= HOLD_MAX_S:
         return pending
+    # 12-21 17:19-17:3x: a verification parent's capture children run from a snapshot tree, so _owner made them another
+    # line; the paused p9 parent held the lane for its own line and its p1 children were held out of it: nothing ran.
+    # A child belongs to its parent's line.
+    by_id = {j["id"]: j for j in jobs}
+
+    def _line(j: dict) -> str:
+        parent = by_id.get((j.get("env") or {}).get(PARENT_ENV))
+        return _owner(parent) if parent is not None else _owner(j)
+
     longs = [
         j
         for j in pending
@@ -878,12 +887,12 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
     # (2026-11-17: a GLM job waited 2.6 h behind one line's sweep). Another line's job that has waited
     # HOLD_WAIT_MAX_S ends the hold; aging then orders the lane.
     if any(
-        _owner(j) != owner and now - j.get("submitted", now) >= HOLD_WAIT_MAX_S
+        _line(j) != owner and now - j.get("submitted", now) >= HOLD_WAIT_MAX_S
         for j in longs
     ):
         return pending
     wt = _waiting_top(pending)
-    mine = [_eff_priority(j, now, wt) for j in longs if _owner(j) == owner]
+    mine = [_eff_priority(j, now, wt) for j in longs if _line(j) == owner]
     if mine:
         ceiling = max(mine)
     elif idle < HOLD_GAP_S:
@@ -894,7 +903,7 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
         j
         for j in pending
         if not (
-            j in longs and _owner(j) != owner and _eff_priority(j, now, wt) <= ceiling
+            j in longs and _line(j) != owner and _eff_priority(j, now, wt) <= ceiling
         )
     ]
 
