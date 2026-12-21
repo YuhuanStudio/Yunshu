@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import shlex
 import subprocess
 import threading
 from pathlib import Path
@@ -960,7 +961,15 @@ PARENT_MEM_GB = float(os.environ.get("GPUQ_PARENT_MEM_GB", 4))
 
 def is_verify_parent(cmd: list[str]) -> bool:
     """True for a ``yunshu-verify quality`` / ``yv quality`` command (also ``-m yunshu_verify quality``)."""
-    names = [os.path.basename(c) for c in cmd]
+    # 12-21: rsi-1 submitted `sh -c "cd wt && .venv/bin/python -m yunshu_verify quality ..."` (one shell string): the per-element
+    # check missed it, the parent got the 10-minute stall and died at 13:06 while its 17 children waited (all cancelled).
+    words: list[str] = []
+    for c in cmd:
+        try:
+            words += shlex.split(c) if " " in c else [c]
+        except ValueError:
+            words += c.split()
+    names = [os.path.basename(w) for w in words]
     return "quality" in names and any(n in PARENT_TOOLS for n in names)
 
 

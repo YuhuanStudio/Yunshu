@@ -128,3 +128,16 @@ def test_a_quality_parent_is_declared_small_and_runs_beside_production(q):
     assert rec_["serving_ok"] is True
     other = q.submit(["true"], "plain-x", 20, 1, mem_gb=45)
     assert q._read(q.paths.jobs / f"{other}.json")["mem_gb"] == 45
+
+
+def test_verify_parent_inside_sh_c_string(q):
+    cmd = [
+        "/bin/sh",
+        "-c",
+        "cd /wt && PYTHONPATH=python .venv/bin/python -m yunshu_verify quality /m --base a --cand b",
+    ]
+    assert q.default_stall_min(cmd) == 180
+    assert (
+        q.default_stall_min(["/bin/sh", "-c", "python -m yunshu_verify gate /m"]) == 10
+    )
+    assert q.default_stall_min(["/bin/sh", "-c", "echo 'unbalanced quality yv"]) == 180
