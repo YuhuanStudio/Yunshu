@@ -23,7 +23,7 @@ from rich.table import Table
 from yunshu_engine import paths
 from yunshu_engine.settings import mask_url_userinfo
 
-from .._client import Gateway, http_kwargs
+from .._client import Gateway, GatewayError, http_kwargs
 from .._output import auth_headers, client_key, fail
 from .agent_config import (
     ModelInfo,
@@ -455,7 +455,17 @@ def launch_tool(
         raise typer.Exit(1) from None
 
     # Resolve model
-    resolved_model = model or Gateway(url, api_key=api_key).default_model()
+    resolved_model = model
+    if not resolved_model:
+        try:
+            resolved_model = Gateway(url, api_key=api_key).resolve_model()
+        except GatewayError as exc:
+            hint = (
+                " Pass --api-key or export YUNSHU_API_KEY."
+                if exc.status in (401, 403)
+                else ""
+            )
+            fail(f"The server did not give its model list: {exc.detail}.{hint}")
     if not resolved_model:
         console.print("[red]No model available.[/]")
         raise typer.Exit(1)

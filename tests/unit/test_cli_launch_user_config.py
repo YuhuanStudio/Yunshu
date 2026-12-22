@@ -308,3 +308,21 @@ def test_a_project_status_line_is_not_replaced(tmp_path, monkeypatch):
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/settings.local.json").write_text('{"statusLine": {"x": 1}}')
     assert integrations._claude_user_settings({})["statusLine"] == {"x": 1}
+
+
+def test_a_refused_key_is_not_reported_as_no_model(home, monkeypatch):
+    import httpx
+    from typer.testing import CliRunner
+
+    def get(url, **kw):
+        code = 200 if url.endswith("/health") else 401
+        return httpx.Response(
+            code, json={"detail": "bad key"}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx, "get", get)
+    r = CliRunner().invoke(
+        integrations.launch_app, ["claude", "--dry-run", "-u", "http://127.0.0.1:18999"]
+    )
+    assert r.exit_code == 1 and "No model" not in r.output
+    assert "--api-key" in " ".join(r.output.split()), r.output
