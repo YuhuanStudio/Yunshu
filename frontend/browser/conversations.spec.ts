@@ -133,3 +133,19 @@ test("a reload comes back to the open chat, with the part that had arrived (FE-0
   await expect(page.getByTestId("playground")).toContainText("hello again");
   await expect(page.getByTestId("playground")).toContainText("word20");
 });
+
+test("New test leaves the old chat's versions behind (FE-06)", async ({
+  page,
+}) => {
+  await installEngine(page, { current: { words: 3, every: 5 } });
+  await page.goto(PLAYGROUND);
+  const chat = page.getByTestId("playground");
+  await send(page, "first prompt", "word2");
+  await chat.getByRole("button", { name: "編輯訊息" }).click();
+  await chat.getByRole("textbox", { name: "編輯訊息" }).fill("edited prompt");
+  await chat.getByRole("button", { name: "儲存並送出" }).click();
+  await expect(chat.getByRole("group", { name: "提示版本" })).toBeVisible();
+  await page.getByRole("button", { name: "新測試" }).click();
+  await send(page, "unrelated chat", "word2");
+  await expect(chat.getByRole("group", { name: "提示版本" })).toHaveCount(0);
+});

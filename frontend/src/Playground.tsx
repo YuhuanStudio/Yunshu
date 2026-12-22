@@ -1428,6 +1428,8 @@ function PlaygroundPage({
   }
   function resume(entry: HistoryEntry) {
     if (loading) return;
+    // an Undo of "New test" offered before this would now write over the resumed conversation
+    toast.dismiss(UNDO_TOAST_ID);
     conversationId.current = entry.id;
     openConversation(connection.baseUrl, entry.id);
     setMode("chat");
@@ -1471,6 +1473,8 @@ function PlaygroundPage({
   const restore = useRef(resume);
   restore.current = resume;
   function newTest() {
+    // One chat is one state: messages, its other versions and its place in history leave and return together.
+    const id = conversationId.current;
     if (messages.length || pairPrompt)
       toast.info(t("playground.header.cleared"), undefined, {
         id: UNDO_TOAST_ID,
@@ -1478,6 +1482,9 @@ function PlaygroundPage({
         action: {
           label: t("playground.header.undo"),
           onClick: () => {
+            conversationId.current = id;
+            openConversation(connection.baseUrl, id);
+            setBranches(branches);
             setMessages(messages);
             setPair(pair);
             setPairPrompt(pairPrompt);
@@ -1485,6 +1492,8 @@ function PlaygroundPage({
         },
       });
     setMessages([]);
+    setBranches({});
+    setEditingId(null);
     setPair([null, null]);
     setPairPrompt(null);
     setError("");
