@@ -25,6 +25,7 @@ from ..evals_grading import METRICS
 from ..evals_store import get_store, new_id, page, public
 from ..files_store import FileStoreError
 from ..ownership import may_access
+from ..security import outward
 from .conversations import (
     conversation_error_response,
     conversation_int_param,
@@ -353,6 +354,7 @@ async def create_run(request: Request, eval_id: str):
         for k, v in request.headers.items()
         if k.lower() in ("authorization", "x-api-key")
     }
+    headers.update(outward.forward_headers())
     evals_runner.start(store, rec["id"], request.app, headers)
     return public(rec)
 

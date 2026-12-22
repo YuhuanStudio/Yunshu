@@ -1,4 +1,7 @@
 {
+  "yunshu_gateway/security/outward.py:HEADER": "protocol header name of a call made for a LAN caller; not an engine tunable",
+  "yunshu_gateway/security/outward.py:ACTOR": "the owner name of a LAN caller in open mode; not an engine tunable",
+  "yunshu_gateway/security/outward.py:REFUSED": "error text; not an engine tunable",
   "yunshu_engine/apc/disk_budget.py:WRITTEN_FILE": "file name of the written-per-day total",
   "yunshu_engine/apc/disk_budget.py:WRITTEN_DAYS": "days of the written-per-day total kept for cache status; not a tunable of the engine",
   "yunshu_engine/runner_build.py:PERSIST_MIN_GAIN_TOKENS": "SSD rewrite threshold (R3-STORAGE S4): replay of logged writes 12-16..12-22, estimated 54% fewer bytes, a kill re-prefills at most this many tokens",
