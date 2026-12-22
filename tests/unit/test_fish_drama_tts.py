@@ -222,3 +222,18 @@ async def test_a_listener_that_stops_reading_does_not_hold_up_the_next_one():
     finally:
         engine._executor.shutdown(wait=True)
     assert other.startswith(b"RIFF") and len(rest) == 4
+
+
+@pytest.mark.asyncio
+async def test_after_a_cancel_nothing_read_ahead_is_handed_out():
+    engine = engine_for(SharedCodecStub())
+    cancel = asyncio.Event()
+    try:
+        stream = engine.synthesize_stream("a", voice="alloy", cancel_event=cancel)
+        await anext(stream)
+        await asyncio.sleep(0.2)  # the rest is made and waits
+        cancel.set()
+        rest = [chunk async for chunk in stream]
+    finally:
+        engine._executor.shutdown(wait=True)
+    assert [c for c in rest if c.get("audio")] == []

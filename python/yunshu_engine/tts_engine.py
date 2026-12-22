@@ -612,6 +612,8 @@ class TTSEngine(ModalityEngine):
                 made = _read_ahead(made)
             async with contextlib.aclosing(made) as chunks:
                 async for chunk in chunks:
+                    if _cancelled():
+                        break  # what was read ahead is not wanted either
                     _produced = True
                     yield chunk
             if not _produced and not _cancelled():
