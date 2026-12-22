@@ -1118,6 +1118,11 @@ class BatchRunner(SliceHost):
             pending, self._pending = self._pending, []
             drivers, self._driver_jobs = self._driver_jobs, {}
             self._driving = False
+        for job in pending:
+            # its restored arrays and disk lease would stay until another request reaches this runner
+            with contextlib.suppress(Exception):
+                self._restore_release(job)
+        self.__dict__.pop("_restore_tickets", None)
         for job in drivers.values():
             if self.driver is not None:
                 with contextlib.suppress(Exception):
@@ -1131,8 +1136,6 @@ class BatchRunner(SliceHost):
         """The engine is unloading under running requests: end every queued and running one with an error (their
         consumers wait on a terminal with no timeout) and refuse later ones. On the MLX thread: it removes rows."""
         self._stopping = True
-        for job in list(self._pending):
-            self._restore_release(job)
         # the rows are healthy: nothing of them failed, so their caches are kept for apc.close() to save
         self._fail_all(EngineStoppedError(_STOPPED), failed=False)
 
@@ -1888,9 +1891,10 @@ class BatchRunner(SliceHost):
         self._committed_owner = owner
         self.ledger.register_running_source(
             owner,
-            lambda: any(
-                self.__dict__.get(n)
-                for n in ("_driver_jobs", "_restore_tickets", "_admitting")
+            lambda: bool(
+                self.__dict__.get("_driver_jobs")
+                or self.__dict__.get("_admitting")
+                or any(not t.ended for t in self.__dict__.get("_restore_tickets", ()))
             ),
         )
 
