@@ -109,3 +109,48 @@ def test_guard_refuses_inference_but_keeps_models_route():
 def test_guard_passes_inference_when_not_paused():
     c = _app(None)
     assert c.post("/v1/chat/completions", json={}).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_pause_ends_by_itself_and_survives_a_restart(tmp_path, monkeypatch):
+    from yunshu_engine import model_manager as mm
+
+    now = [1_000_000.0]
+    monkeypatch.setattr(mm.time, "time", lambda: now[0])
+    state = tmp_path / "pause.json"
+    mgr, _ = _mgr()
+    mgr.keep_pause_in(state)
+    await mgr.pause_serving("gpu window", drain_timeout_s=1, max_s=60)
+
+    # a restarted server comes back paused, with the reload list
+    again, eng = _mgr()
+    again.keep_pause_in(state)
+    assert again.paused["reason"] == "gpu window"
+    with pytest.raises(ServingPausedError):
+        await again.get_engine("m")
+
+    # posting the pause again renews it
+    now[0] += 50
+    await again.pause_serving("gpu window", drain_timeout_s=1, max_s=60)
+    now[0] += 50
+    assert again.expire_pause() == [] and again.paused is not None
+    now[0] += 11
+    assert again.paused is None  # nobody is refused after the end
+    assert again.expire_pause() == ["m"]
+    assert not state.exists() and again.expire_pause() == []
+
+    stale = _mgr()[0]
+    state.write_text('{"reason": "x", "until": 1, "retry_after_s": 5, "reload": []}')
+    stale.keep_pause_in(state)
+    assert stale.paused is None and not state.exists()
+
+
+@pytest.mark.asyncio
+async def test_resume_removes_the_saved_pause(tmp_path):
+    state = tmp_path / "pause.json"
+    mgr, _ = _mgr()
+    mgr.keep_pause_in(state)
+    await mgr.pause_serving("w", drain_timeout_s=1)
+    assert state.exists()
+    mgr.resume_serving()
+    assert not state.exists()

@@ -14,6 +14,7 @@ from yunshu_engine.exceptions import ModelLoadError
 from yunshu_engine.model_discovery import hf_repo_id_for, resolve_model_ref
 from yunshu_engine.paths import models_dir
 
+from . import pause_file
 from .guards import active
 from .health import ServerState
 
@@ -250,6 +251,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             max_memory_bytes=max_bytes if max_bytes > 0 else None,
             models_dir=MODELS_DIR,
         )
+
+        pause_file.apply(manager)
 
         # One background loop: the ledger's eviction policy over the residency budget, then keep-alive / TTL.
         manager.ttl_seconds = settings.get("YUNSHU_MODEL_TTL_SECONDS")
