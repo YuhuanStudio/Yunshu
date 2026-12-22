@@ -100,9 +100,12 @@ class Model(nn.Module):
         if pixel_values is not None:
             raise ValueError("this model takes audio and text, not images")
         embeds = self.language_model.model.embed_tokens(input_ids)
-        position_ids, rope_deltas = self.language_model.get_rope_index(
-            input_ids, attention_mask=kwargs.get("mask")
+        # one position per token; the served path takes a media prompt's mRoPE triple (time, height, width)
+        position_ids = mx.broadcast_to(
+            mx.arange(input_ids.shape[1], dtype=mx.int32)[None, None, :],
+            (3, *input_ids.shape),
         )
+        rope_deltas = mx.zeros((input_ids.shape[0], 1), dtype=mx.int32)
         if input_features is not None:
             audio = encode_clips(
                 self.audio_encoder, input_features, kwargs["feature_attention_mask"]
