@@ -149,7 +149,6 @@ def parse(
         logprobs=req.logprobs,
         top_logprobs=req.top_logprobs,
         spec_decode=req.spec_decode,
-        priority=req.priority,
         timeout=req.timeout,
         json_schema=resolve_json_schema(req),
         tool_kwargs=native_kwargs(req),
@@ -248,7 +247,6 @@ class AnthropicMessagesRequest(RequestCommon):
     min_tokens: int = Field(default=0, ge=0)
     ignore_eos: bool = False
     suppress_tokens: list[int] | None = None
-    priority: int = Field(default=0, ge=0, le=100)
     json_schema: dict | None = None
     logprobs: bool = False
     top_logprobs: int | None = Field(default=None, ge=0, le=20)

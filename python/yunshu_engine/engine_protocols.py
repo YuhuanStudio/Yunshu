@@ -89,7 +89,6 @@ class EngineGeneration(Protocol):
         enable_thinking: bool | None = None,
         logprobs: bool = False,
         top_logprobs: int | None = None,
-        priority: int = 0,
         **kwargs: Any,
     ) -> dict[str, Any]: ...
 

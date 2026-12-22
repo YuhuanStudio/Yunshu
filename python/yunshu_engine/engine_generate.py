@@ -176,7 +176,6 @@ class GenerateMixin:
         enable_thinking: bool | None = None,
         logprobs: bool = False,
         top_logprobs: int | None = None,
-        priority: int = 0,
         **kwargs,
     ) -> dict[str, Any]:
         """Non-streaming generation. Supports image input for VLM models."""

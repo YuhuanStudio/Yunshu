@@ -41,7 +41,6 @@ _VOLATILE = frozenset(
         "cancel_event",
         "timeout_seconds",
         "timeout",
-        "priority",
         "prompt_cache_key",
         "prompt_cache_retention",
         "prompt_cache_options",

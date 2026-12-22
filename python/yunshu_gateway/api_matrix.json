@@ -5815,37 +5815,32 @@
    }
   },
   "engine_options": {
-   "what": "engine switches as request fields: spec_decode, priority, timeout, lora_adapter",
+   "what": "engine switches as request fields: spec_decode, timeout, lora_adapter",
    "fields": {
     "c": [
      "spec_decode",
-     "priority",
      "timeout",
      "lora_adapter"
     ],
     "r": [
      "spec_decode",
-     "priority",
      "timeout",
      "lora_adapter",
      "generate"
     ],
     "m": [
      "spec_decode",
-     "priority",
      "timeout",
      "lora_adapter"
     ],
     "p": [
      "spec_decode",
-     "priority",
      "timeout",
      "lora_adapter"
     ]
    },
    "probes": [
     "spec_decode",
-    "priority",
     "timeout",
     "lora_adapter"
    ],
