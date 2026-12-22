@@ -1304,7 +1304,12 @@ export function Playground({
     const toStored = (list: Message[]): HistoryMessage[] =>
       list
         .filter((m) => !m.incomplete && m.content.trim())
-        .map((m) => ({ id: m.id, role: m.role, content: m.content }));
+        .map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          ...(m.files?.length ? { files: m.files } : {}),
+        }));
     const stored: Record<string, HistoryBranch> = {};
     for (const [key, slot] of Object.entries(branches).slice(0, MAX_BRANCHES)) {
       const i = key === "root" ? 0 : messages.findIndex((m) => m.id === key) + 1;
@@ -1316,17 +1321,31 @@ export function Playground({
       if (list.length > 1 && list[slot.at]?.length)
         stored[key] = { at: slot.at, list };
     }
-    updateLibrary({
+    const next = {
       ...current,
       history: upsertHistory(current.history, {
         id: conversationId.current,
         at: Date.now(),
         model,
         messages: toStored(done),
+        settings: {
+          system,
+          temperature,
+          maxTokens,
+          thinking:
+            thinking === "on" || thinking === "off" ? thinking : "auto",
+          format: jsonMode === "json" ? "json" : "text",
+        },
         ...(kept?.custom ? { title: kept.title, custom: true } : {}),
         ...(Object.keys(stored).length ? { branches: stored } : {}),
       }),
-    });
+    };
+    const dropped = current.history.filter(
+      (h) => !next.history.some((n) => n.id === h.id),
+    ).length;
+    if (dropped)
+      toast.info(t("playground.library.history.trimmed", { count: dropped }));
+    updateLibrary(next);
     // The list is read, not watched: only a changed conversation writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, loading]);
@@ -1356,12 +1375,21 @@ export function Playground({
     setPairPrompt(null);
     setError("");
     setEditingId(null);
+    const kept = entry.settings;
+    if (kept) {
+      setSystem(kept.system);
+      setTemperature(kept.temperature);
+      setMaxTokens(kept.maxTokens);
+      setThinking(kept.thinking);
+      setJsonMode(kept.format);
+    }
     const asMessage = (m: HistoryMessage): Message => ({
       id: m.id ?? newId(),
       role: m.role,
       content: m.content,
       model: entry.model || model,
-      temperature,
+      temperature: kept?.temperature ?? temperature,
+      ...(m.files ? { files: m.files } : {}),
     });
     setBranches(
       Object.fromEntries(
@@ -1373,15 +1401,7 @@ export function Playground({
     );
     if (entry.model && models.some((m) => m.id === entry.model))
       setModel(entry.model);
-    setMessages(
-      entry.messages.map((m) => ({
-        id: m.id ?? newId(),
-        role: m.role,
-        content: m.content,
-        model: entry.model || model,
-        temperature,
-      })),
-    );
+    setMessages(entry.messages.map(asMessage));
     setLibraryOpen(false);
   }
   function newTest() {

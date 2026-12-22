@@ -308,6 +308,7 @@ const playground: Shape<typeof zh> = {
   "message.editSave": "保存并发送",
   "message.editCancel": "取消",
   "composer.drop": "拖放图片或文档以附加",
+  "library.history.trimmed": "记录已满：已移除最早的 {count} 段对话",
   "library.history.search": "搜索对话",
   "library.history.noMatch": "没有符合的对话。",
   "library.history.rename": "重命名 {title}",

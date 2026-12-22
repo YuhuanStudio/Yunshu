@@ -42,3 +42,29 @@ test("two tabs keep each other's conversations (FE-02)", async ({
   await expect(list).toContainText("first tab question");
   await expect(list).toContainText("second tab question");
 });
+
+test("a resumed conversation still has its long answer and its attachment (FE-03)", async ({
+  page,
+}) => {
+  await installEngine(page, {
+    current: { words: 5, every: 5, tail: ` ${"long ".repeat(5000)}ENDMARK` },
+  });
+  await page.goto(PLAYGROUND);
+  await page.getByRole("button", { name: "加入文件" }).click();
+  await page
+    .locator('input[type="file"]')
+    .last()
+    .setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("the secret is 42"),
+    });
+  await expect(page.getByTestId("doc-pending")).toContainText("notes.txt");
+  await send(page, "read the notes", "ENDMARK");
+  await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0);
+  await page.reload();
+  const list = await history(page);
+  await list.getByRole("button", { name: "繼續" }).click();
+  await expect(page.getByTestId("playground")).toContainText("ENDMARK");
+  await expect(page.getByTestId("playground")).toContainText("notes.txt");
+});

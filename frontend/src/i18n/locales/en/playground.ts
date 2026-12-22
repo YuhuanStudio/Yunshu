@@ -333,6 +333,7 @@ const playground: Shape<typeof zh> = {
   "message.editSave": "Save and send",
   "message.editCancel": "Cancel",
   "composer.drop": "Drop an image or document to attach",
+  "library.history.trimmed": "Storage is full: {count, plural, one {# oldest conversation was removed} other {# oldest conversations were removed}}",
   "library.history.search": "Search conversations",
   "library.history.noMatch": "No conversation matches.",
   "library.history.rename": "Rename {title}",

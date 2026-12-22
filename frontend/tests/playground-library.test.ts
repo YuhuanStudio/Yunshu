@@ -4,6 +4,9 @@ import {
   MAX_HISTORY,
   deleteHistory,
   deletePreset,
+  diffLibrary,
+  parseLibraryData,
+  undoImport,
   libraryKey,
   parseLibrary,
   savePreset,
@@ -244,4 +247,64 @@ test("a single-conversation export imports back; another schema is refused", () 
   const lib = parseExport(JSON.parse(JSON.stringify(file)));
   assert.equal(lib?.history[0].id, "c1");
   assert.equal(parseExport({ ...file, schema: 99 }), null);
+});
+
+test("a saved conversation is never cut: long replies, many turns, attachments and settings survive", () => {
+  const messages = Array.from({ length: 80 }, (_, i) => ({
+    id: `m${i}`,
+    role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
+    content: i === 1 ? "x".repeat(25_000) : `message ${i}`,
+    ...(i === 0
+      ? { files: [{ kind: "doc" as const, name: "a.txt", url: "data:text/plain,hi" }] }
+      : {}),
+  }));
+  const settings = {
+    system: "be brief",
+    temperature: 0.2,
+    maxTokens: null,
+    thinking: "off" as const,
+    format: "text" as const,
+  };
+  const stored = upsertHistory([], {
+    id: "c",
+    at: 1,
+    model: "m",
+    messages,
+    settings,
+  });
+  const back = parseLibraryData({ history: stored }).history[0];
+  assert.equal(back.messages.length, 80);
+  assert.equal(back.title, "message 0");
+  assert.equal(back.messages[1].content.length, 25_000);
+  assert.equal(back.messages[0].files?.[0].url, "data:text/plain,hi");
+  assert.deepEqual(back.settings, settings);
+});
+
+test("a tab's changes name only what it touched; undoing an import keeps later work", () => {
+  const entry = (id: string, at: number) => ({
+    id,
+    title: id,
+    at,
+    model: "m",
+    messages: [{ role: "user" as const, content: id }],
+  });
+  const a = entry("a", 1),
+    b = entry("b", 2);
+  const before = { presets: [], history: [a] };
+  assert.deepEqual(diffLibrary(before, { presets: [], history: [b, a] }), {
+    putHistory: [b],
+    deleteHistory: [],
+    putPresets: [],
+    deletePresets: [],
+  });
+  const imported = { presets: [], history: [entry("a", 5), entry("imp", 4)] };
+  const merged = mergeLibraries(before, imported);
+  const later = { presets: [], history: [entry("new", 9), ...merged.history] };
+  assert.deepEqual(
+    undoImport(later, before, imported).history.map((h) => [h.id, h.at]),
+    [
+      ["new", 9],
+      ["a", 1],
+    ],
+  );
 });

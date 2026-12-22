@@ -20,7 +20,19 @@ export interface HistoryMessage {
   id?: string;
   role: "user" | "assistant";
   content: string;
+  /** Images and documents sent with a prompt (data URLs). */
+  files?: HistoryFile[];
 }
+export interface HistoryFile {
+  kind: "image" | "doc";
+  name: string;
+  url: string;
+}
+/** The system prompt and sampling a conversation was run with. */
+export type HistorySettings = Pick<
+  Preset,
+  "system" | "temperature" | "maxTokens" | "thinking" | "format"
+>;
 /** The versions of one place in a conversation: every list entry is the conversation from that place on. */
 export interface HistoryBranch {
   at: number;
@@ -34,6 +46,7 @@ export interface HistoryEntry {
   at: number;
   model: string;
   messages: HistoryMessage[];
+  settings?: HistorySettings;
   /** The title was typed by the user: it is no longer derived from the first prompt. */
   custom?: boolean;
   /** Other versions of replies and prompts, keyed by the id of the message before the place ("root" = the start). */
@@ -100,10 +113,9 @@ export function undoImport(
 }
 
 export const MAX_PRESETS = 30;
-export const MAX_HISTORY = 40;
-/** A conversation longer than this is cut when stored (the newest messages are kept). */
-export const MAX_HISTORY_MESSAGES = 60;
-const MAX_TEXT = 20_000;
+/** Nothing inside a conversation is ever cut; only whole old conversations go, past this count or size. */
+export const MAX_HISTORY = 500;
+export const MAX_HISTORY_CHARS = 200_000_000;
 
 export const emptyLibrary = (): Library => ({ presets: [], history: [] });
 export const libraryKey = (baseUrl: string) =>
@@ -111,7 +123,7 @@ export const libraryKey = (baseUrl: string) =>
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const str = (v: unknown, max = MAX_TEXT) =>
+const str = (v: unknown, max = Infinity) =>
   typeof v === "string" ? v.slice(0, max) : "";
 
 function parsePreset(v: unknown): Preset | null {
@@ -134,6 +146,30 @@ function parsePreset(v: unknown): Preset | null {
     model: str(v.model, 200),
   };
 }
+function parseFiles(v: unknown): { files?: HistoryFile[] } {
+  const files = (Array.isArray(v) ? v : []).flatMap((f): HistoryFile[] =>
+    isRecord(f) &&
+    (f.kind === "image" || f.kind === "doc") &&
+    typeof f.url === "string" &&
+    f.url.startsWith("data:")
+      ? [{ kind: f.kind, name: str(f.name, 200), url: f.url }]
+      : [],
+  );
+  return files.length ? { files } : {};
+}
+function parseSettings(v: unknown): HistorySettings | undefined {
+  if (!isRecord(v)) return undefined;
+  const p = parsePreset({ ...v, id: "-", name: "-" });
+  return p
+    ? {
+        system: p.system,
+        temperature: p.temperature,
+        maxTokens: p.maxTokens,
+        thinking: p.thinking,
+        format: p.format,
+      }
+    : undefined;
+}
 function parseMessages(list: unknown): HistoryMessage[] {
   return (Array.isArray(list) ? list : []).flatMap((m): HistoryMessage[] =>
     isRecord(m) &&
@@ -143,7 +179,8 @@ function parseMessages(list: unknown): HistoryMessage[] {
           {
             ...(typeof m.id === "string" ? { id: str(m.id, 40) } : {}),
             role: m.role,
-            content: m.content.slice(0, MAX_TEXT),
+            content: m.content,
+            ...parseFiles(m.files),
           },
         ]
       : [],
@@ -167,12 +204,14 @@ function parseEntry(v: unknown): HistoryEntry | null {
   const messages = parseMessages(v.messages);
   if (!messages.length || typeof v.at !== "number") return null;
   const branches = parseBranches(v.branches);
+  const settings = parseSettings(v.settings);
   return {
     id: v.id,
     title: str(v.title, 120),
     at: v.at,
     model: str(v.model, 200),
     messages,
+    ...(settings ? { settings } : {}),
     ...(v.custom === true ? { custom: true } : {}),
     ...(branches ? { branches } : {}),
   };
@@ -197,8 +236,7 @@ export function parseLibraryData(data: unknown): Library {
         .slice(0, MAX_PRESETS),
       history: (Array.isArray(data.history) ? data.history : [])
         .map(parseEntry)
-        .filter((e): e is HistoryEntry => e !== null)
-        .slice(0, MAX_HISTORY),
+        .filter((e): e is HistoryEntry => e !== null),
     };
   } catch {
     return emptyLibrary();
@@ -248,17 +286,40 @@ export function upsertHistory(
   history: HistoryEntry[],
   entry: Omit<HistoryEntry, "title"> & { title?: string },
 ): HistoryEntry[] {
-  const messages = entry.messages.slice(-MAX_HISTORY_MESSAGES);
+  const messages = entry.messages;
   if (!messages.length) return history.filter((h) => h.id !== entry.id);
   const stored: HistoryEntry = {
     ...entry,
     messages,
     title: entry.title ?? titleOf(messages),
   };
-  return [stored, ...history.filter((h) => h.id !== entry.id)].slice(
-    0,
-    MAX_HISTORY,
-  );
+  return trimHistory([stored, ...history.filter((h) => h.id !== entry.id)]);
+}
+
+/** Characters a stored conversation takes (its text and attachments, versions included). */
+const sizeOf = (e: HistoryEntry) => {
+  const lists = [
+    e.messages,
+    ...Object.values(e.branches ?? {}).flatMap((b) => b.list),
+  ];
+  let n = 0;
+  for (const list of lists)
+    for (const m of list) {
+      n += m.content.length;
+      for (const f of m.files ?? []) n += f.url.length;
+    }
+  return n;
+};
+/** Newest first: the oldest conversations go when there are too many or too much. The newest always stays. */
+export function trimHistory(history: HistoryEntry[]): HistoryEntry[] {
+  let total = 0;
+  const out: HistoryEntry[] = [];
+  for (const e of history.slice(0, MAX_HISTORY)) {
+    total += sizeOf(e);
+    if (out.length && total > MAX_HISTORY_CHARS) break;
+    out.push(e);
+  }
+  return out;
 }
 export const renameHistory = (
   history: HistoryEntry[],
@@ -345,12 +406,12 @@ export function mergeLibraries(current: Library, imported: Library): Library {
       ...imported.presets,
       ...current.presets.filter((p) => !presetIds.has(p.id)),
     ].slice(0, MAX_PRESETS),
-    history: [
-      ...imported.history,
-      ...current.history.filter((h) => !historyIds.has(h.id)),
-    ]
-      .sort((a, b) => b.at - a.at)
-      .slice(0, MAX_HISTORY),
+    history: trimHistory(
+      [
+        ...imported.history,
+        ...current.history.filter((h) => !historyIds.has(h.id)),
+      ].sort((a, b) => b.at - a.at),
+    ),
   };
 }
 
