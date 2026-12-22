@@ -146,7 +146,8 @@ async def load_media_engine(manager, model: str):
             status_code=507, detail=f"Not enough memory to load '{model}': {e}"
         ) from None
     except KeyError as e:
-        if manager.get_entry(model) is None:
+        entry_of = getattr(manager, "get_entry", None)
+        if entry_of is None or entry_of(model) is None:
             return None
         failure: Exception = e
     except Exception as e:
