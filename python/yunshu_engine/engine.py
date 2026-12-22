@@ -1830,7 +1830,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         prompt_list: list[int] = []
         round_trip = None
         with contextlib.suppress(Exception):
-            from .roundtrip_capture import RoundTripTracker, flatten_ids
+            from .roundtrip_capture import (
+                RoundTripTracker,
+                append_capture,
+                flatten_ids,
+            )
 
             prompt_list = flatten_ids(input_ids)
             tracker = getattr(self, "_roundtrip_tracker", None)
@@ -1856,13 +1860,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     "finish": finish,
                     "round_trip": round_trip,
                 }
-                os.makedirs(
-                    os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True
-                )
-                # generated text: readable by this user only
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-                with os.fdopen(fd, "a") as fh:
-                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                append_capture(path, row)
                 self._roundtrip_tracker.add(prompt_list, ids)
 
     def _count_prefix_cache(self, cached_tokens: int) -> None:
