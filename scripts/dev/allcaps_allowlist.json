@@ -1,4 +1,5 @@
 {
+  "yunshu_engine/tool_format.py:UNDECLARED": "label of a filtered call in the parser's lost list, not a tunable",
   "yunshu_engine/tool_format.py:AMBIGUOUS": "marker of a dropped ambiguous call in the parser's lost list; a label, not a tunable",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:LOG_EVERY": "log cadence of the engagement counter line (observability, not an engine tunable)",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:MIN_TOKENS": "shortest request judged by the engagement check (warm-ups are shorter); a measurement rule, not an engine tunable",
