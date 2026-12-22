@@ -214,6 +214,10 @@ _BACKGROUND: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 
 
+def on_background_row() -> bool:
+    return _BACKGROUND.get()
+
+
 @contextlib.contextmanager
 def background_row(on: bool = True):
     token = _BACKGROUND.set(on)

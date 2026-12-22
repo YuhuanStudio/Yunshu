@@ -151,6 +151,7 @@ class Policy:
 class _Runner(Protocol):
     def interactive_work(self) -> bool: ...
     def memory_wanted(self) -> bool: ...
+    def holds_background(self) -> bool: ...
 
 
 class _Count:
@@ -226,6 +227,11 @@ class Presence:
         with self._lock:
             runners = list(self._runners)
         return any(r.memory_wanted() for r in runners)
+
+    def background_holds_memory(self) -> bool:
+        with self._lock:
+            runners = list(self._runners)
+        return any(r.holds_background() for r in runners)
 
     def take_yield(self) -> bool:
         """True for the one runner that may give up a background row now."""

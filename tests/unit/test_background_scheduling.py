@@ -511,20 +511,165 @@ def test_the_next_row_is_given_up_only_after_a_new_host_reading(
     assert [j.terminal for j in rows] == [False, True]
 
 
-def test_waiting_background_requests_are_not_work_in_progress(runner, presence):
-    """A request that waited for them to end would wait for ever (review H24 B). A paused row still counts: until its
-    memory is back, the held request must be held, not refused as on an idle server."""
-    bg = job(-1)
+def test_only_rows_are_work_in_progress_not_waiting_requests(runner, presence):
+    """The ledger's one definition (``working``): a waiting request of either class is none, a paused row still is (its
+    memory comes back), and so is the request being admitted (review H26 D)."""
+    ledger = runner.ledger
+    runner.register_committed_source("llm:test")
+    others = ledger.working(exclude="llm:test")
+    seen = []
+    admit = runner._background_driver.add
+    runner._background_driver.add = lambda req: (
+        seen.append(ledger.working()),
+        admit(req),
+    )[1]
+    try:
+        bg = job(-1)
+        bg.max_tokens = 50
+        runner._submit(bg)
+        assert ledger.working() == others and runner.busy()
+        runner._drive_slice(resubmit=False)
+        assert seen == [True]
+        with presence.enter():
+            assert ledger.working()
+    finally:
+        runner.close()
+
+
+class PlanningDriver(FakeDriver):
+    """A driver whose rows store one checkpoint at 150 tokens with their first token (``publish``)."""
+
+    def __init__(self, stored, publish=True):
+        super().__init__()
+        self.stored, self.publish = stored, publish
+
+    def planned_checkpoints(self, handle):
+        return 7, [150]
+
+    def step(self):
+        if not self.publish:
+            return []
+        for row in self.rows:
+            self.stored.add(tuple(row[0].ids[:150]))
+        return super().step()
+
+
+def _single_flight(runner):
+    stored = set()
+    runner.singleflight = runner.prefix_invariant = True
+    runner.apc_manager = SimpleNamespace(
+        checkpoint_ready=lambda ids, salt: tuple(ids) in stored,
+        take_lookup=lambda *a, **k: None,
+    )
+    runner.driver = PlanningDriver(stored)
+    runner._background_driver = PlanningDriver(stored, publish=False)
+
+    def request(priority, tail):
+        j = job(priority)
+        j.ids = list(range(150)) + [tail] * 50
+        return j
+
+    return request
+
+
+def _slices(runner, done, limit=50):
+    for _ in range(limit):
+        runner._drive_slice(resubmit=False)
+        if done():
+            return
+    raise AssertionError(f"not done after {limit} slices")
+
+
+def test_chat_does_not_wait_for_a_paused_rows_checkpoint(runner):
+    """The row pauses because the chat is here; waiting for its checkpoint hung the chat for good (review H26 A1)."""
+    request = _single_flight(runner)
+    bg, chat = request(-1, 900), request(0, 901)
     runner._submit(bg)
-    assert runner.progressing()
-    with presence.enter():
-        assert runner.busy() and not runner.progressing()
-        runner._submit(job(0))
-        assert runner.progressing()
-    runner._pending = [bg]
     runner._drive_slice(resubmit=False)
-    with presence.enter():
-        assert bg in runner._driver_jobs.values() and runner.progressing()
+    assert [x[0] for x in runner._prefix_producers] == [bg]
+    runner._submit(chat)
+    _slices(runner, lambda: chat.terminal)
+    assert chat.stats.generated == 2
+
+
+def test_a_requeued_row_does_not_wait_for_its_own_checkpoint(runner, presence):
+    """Review H26 A2."""
+    request = _single_flight(runner)
+    bg = request(-1, 900)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    with presence.hold():
+        runner._drive_slice(resubmit=False)
+    assert bg in runner._pending and runner._prefix_producers == []
+    runner._background_driver.publish = True
+    _slices(runner, lambda: bg.terminal)
+    assert bg.stats.generated == 2
+
+
+def test_a_restore_shared_with_a_chat_goes_on(runner):
+    steps = []
+    ticket = SimpleNamespace(ended=False, step=lambda: steps.append(1))
+    bg, chat = job(-1), job(0)
+    for j in (bg, chat):
+        j.__dict__["_restore_ticket"] = ticket
+    runner._pending = [bg, chat]
+    runner._restore_tickets = [ticket]
+    runner._step_restore(True)
+    assert steps == [1]
+    runner._pending = []
+
+
+def test_a_held_chat_over_a_paused_row_leaves_the_thread_alone(
+    runner, presence, monkeypatch
+):
+    """Empty slices back to back would keep the one MLX thread from every other model."""
+    _hold_while_background_runs(runner, monkeypatch)
+    presence.YIELD_EVERY_S = 60.0
+    presence.take_yield()
+    bg, chat = job(-1), job(0)
+    bg.max_tokens = 50
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert not runner._resting
+    runner._submit(chat)
+    runner._drive_slice(resubmit=False)
+    assert runner._resting
+
+
+def test_background_memory_never_turns_a_chat_away(runner, presence):
+    bg = job(-1)
+    bg.max_tokens = 50
+    runner.register_committed_source("llm:test")
+    try:
+        runner._background_driver.live_kv_bytes = lambda: (5 << 30, 0)
+        assert not runner.yield_background() and runner.background_bytes() == 0
+        runner._submit(bg)
+        runner._drive_slice(resubmit=False)
+        assert runner.yield_background()
+        assert runner.ledger.yieldable_bytes() == 5 << 30
+        with presence.hold():
+            runner._drive_slice(resubmit=False)
+        assert not runner.yield_background() and runner.background_bytes() == 0
+    finally:
+        runner.close()
+
+
+def test_a_background_request_does_not_drop_a_conversations_held_reply(
+    runner, monkeypatch
+):
+    from yunshu_engine.apc_manager import background_row
+
+    stored = []
+    monkeypatch.setattr(
+        vbr.BatchRunner,
+        "_flush_decode_cache",
+        lambda self: stored.append(self.__dict__.pop("_decode_pending")[1]),
+    )
+    chat = job(0)
+    runner._decode_pending = (None, chat, [], None)
+    with background_row():
+        assert runner.release_held_decode() == 0
+    assert stored == [chat]
 
 
 @pytest.mark.asyncio

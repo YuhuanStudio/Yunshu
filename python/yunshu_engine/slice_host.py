@@ -39,7 +39,7 @@ class SliceHost:
         self.clear_on_idle = False
         # The process memory ledger: one busy flag over every host and the one idle-return timer.
         self.ledger = get_ledger()
-        _self_ref = weakref.WeakMethod(self.progressing)
+        _self_ref = weakref.WeakMethod(self.busy)
         self._busy_token = self.ledger.add_busy_source(
             lambda: bool((fn := _self_ref()) and fn())
         )
@@ -65,11 +65,6 @@ class SliceHost:
     def busy(self) -> bool:
         with self._lock:
             return bool(self._has_work() or self._driving)
-
-    def progressing(self) -> bool:
-        """What the memory ledger counts as work that will end and give its memory back. Requests that
-        wait themselves are no such work: whoever waited for them would wait for ever."""
-        return self.busy()
 
     def _claim_slice_locked(self) -> bool:
         """With the lock held after queueing work: True when the caller must now schedule the slice (none is queued
