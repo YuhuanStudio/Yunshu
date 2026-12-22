@@ -218,6 +218,7 @@ class RealtimeSession:
         False  # active response speaks: content parts carry the audio shape
     )
     _resp_audio_bytes: int = 0  # encoded audio sent for the active response
+    _resp_fmt: str | None = None  # its output_audio_format, when the response set one
     _obuf_started: bool = False  # output_audio_buffer.started sent
     _obuf_cleared: bool = False  # the audio was cut (cancel / barge-in / clear)
     # Text generated so far for the active response (and whether it is out-of-band):
@@ -386,6 +387,23 @@ class RealtimeSession:
             task.cancel()
         self._idle_task = None
 
+    def _audio_bytes_per_ms(self) -> int:
+        fmt = self._resp_fmt or self.session.output_audio_format
+        return 8 if "g711" in str(fmt) else 48
+
+    def _spoken_ms(self, text: str, *, complete: bool) -> int:
+        """How long the reply ``text`` plays, what conversation.item.truncate cuts against: the
+        audio sent. A character rate stands in when none was counted, and bounds a reply whose
+        synthesis was cut (its audio covers only part of the text)."""
+        estimate = sum(
+            220 if "\u3040" <= c <= "\u9fff" or "\uac00" <= c <= "\ud7af" else 70
+            for c in text
+        )
+        sent = self._resp_audio_bytes // self._audio_bytes_per_ms()
+        if sent <= 0:
+            return max(1, estimate)
+        return sent if complete else max(sent, estimate)
+
     def _arm_idle_timer(self) -> None:
         """After a completed response: idle_timeout_ms past the end of its audio playback
         without user speech, the server answers by itself (OpenAI ``idle_timeout_ms``)."""
@@ -394,9 +412,7 @@ class RealtimeSession:
         if not idle or not semantic_turn.is_vad_type(td):
             return
         self._cancel_idle_timer()
-        fmt = self.session.output_audio_format
-        bytes_per_ms = 8 if "g711" in str(fmt) else 48
-        playback_s = self._resp_audio_bytes / bytes_per_ms / 1000.0
+        playback_s = self._resp_audio_bytes / self._audio_bytes_per_ms() / 1000.0
         self._idle_task = asyncio.create_task(
             self._idle_timeout_run(playback_s + idle / 1000.0)
         )
@@ -1389,6 +1405,7 @@ class RealtimeSession:
             _snap_out_fmt = config.get("output_audio_format")
             if _snap_out_fmt not in self.session.SUPPORTED_AUDIO_FORMATS:
                 _snap_out_fmt = self.session.output_audio_format
+            self._resp_fmt = _snap_out_fmt
 
             # sampling is read from the live session here, BEFORE the send_event awaits below: a
             # session.update landing during them must not change this in-flight response.
@@ -1601,14 +1618,13 @@ class RealtimeSession:
             # → after a barge-in the model re-saw the FULL reply. _build_messages
             # already reads the transcript from audio parts, and truncate trims it
             # proportionally to audio_end_ms — so this single change makes barge-in
-            # truncation actually work. (duration_ms is a speech-rate estimate; only
-            # a non-zero duration is needed for the proportional trim.)
+            # truncation actually work. (duration_ms is the audio sent: _spoken_ms.)
             if "audio" in modalities and _visible_text:
                 content_parts = [
                     {
                         "type": "audio",
                         "transcript": _visible_text,
-                        "duration_ms": max(1, len(_visible_text) * 70),
+                        "duration_ms": self._spoken_ms(_visible_text, complete=True),
                     }
                 ]
             else:
@@ -1868,6 +1884,7 @@ class RealtimeSession:
             _snap_out_fmt = config.get("output_audio_format")
             if _snap_out_fmt not in self.session.SUPPORTED_AUDIO_FORMATS:
                 _snap_out_fmt = self.session.output_audio_format
+            self._resp_fmt = _snap_out_fmt
             _oob = config.get("conversation") == "none"
             # SNAPSHOT the tool set / choice for this response (mirrors the cascade's
             # _snap_tools rationale — a concurrent session.update must not change the
@@ -2074,7 +2091,7 @@ class RealtimeSession:
                     {
                         "type": "audio",
                         "transcript": _visible_text,
-                        "duration_ms": max(1, len(_visible_text) * 70),
+                        "duration_ms": self._spoken_ms(_visible_text, complete=True),
                     }
                 ]
             else:
@@ -2288,7 +2305,7 @@ class RealtimeSession:
             part = {
                 "type": "audio",
                 "transcript": text,
-                "duration_ms": max(1, len(text) * 70),
+                "duration_ms": self._spoken_ms(text, complete=False),
             }
         else:
             part = {"type": "text", "text": text}
