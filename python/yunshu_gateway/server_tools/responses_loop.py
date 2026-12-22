@@ -233,9 +233,7 @@ def _json_text(v: Any) -> str:
     return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
 
 
-def input_item_to_messages(
-    item: dict, texts: dict | None = None, before: list[dict] | None = None
-) -> list[dict]:
+def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
     """Chat messages for a Responses item that is not a plain message / function_call(_output):
     a ``web_search_call`` / ``mcp_call`` / custom tool call becomes an assistant tool call plus its
     tool result (when the item carries enough), everything else contributes nothing."""
@@ -260,11 +258,8 @@ def input_item_to_messages(
         ]
 
     if ty in replay_texts.ITEM_TYPES:
-        owner = replay_texts.actor()
-        hit = replay_texts.get(owner, iid) if iid else None
-        if hit is None and before is not None:
-            hit = replay_texts.get(owner, replay_texts.position_key(before, item))
-        if hit is not None:
+        hit = replay_texts.get(replay_texts.actor(), iid) if iid else None
+        if hit is not None and hit.mark == replay_texts.item_mark(item):
             iid = hit.call_id
             return pair(hit.name, hit.args, hit.text)
     if ty == "computer_call":
@@ -1041,14 +1036,12 @@ class _Run:
         return r
 
     def history_pair(
-        self, item: dict, idx: int, call_id: str, name: str, args: str, text: str
+        self, item: dict, call_id: str, name: str, args: str, text: str
     ) -> list[dict]:
         """The call and result the model reads next, kept for the turns that send ``item`` back."""
-        owner = replay_texts.actor()
-        entry = replay_texts.Replay(text, call_id, name, args)
-        before = _input_items(self.req) + self.output[:idx]
-        replay_texts.put(owner, item["id"], entry)
-        replay_texts.put(owner, replay_texts.position_key(before, item), entry)
+        mark = replay_texts.item_mark(item)
+        entry = replay_texts.Replay(text, call_id, name, args, mark=mark)
+        replay_texts.put(replay_texts.actor(), item["id"], entry)
         return _pair(call_id, name, args, text)
 
     def add_item(self, item: dict) -> int:
@@ -1238,7 +1231,6 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     yield b
             hist += run.history_pair(
                 run.output[idx],
-                idx,
                 call["id"],
                 fname,
                 call["arguments"],
@@ -1895,7 +1887,6 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 )
                 hist += run.history_pair(
                     run.output[c["idx"]],
-                    c["idx"],
                     item.get("call_id") or item["id"],
                     d.fname,
                     _args_str(c["args_obj"]),
@@ -1918,9 +1909,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     item = {**item, "status": "failed", "error": msg}
                 run.output[idx] = item
                 yield run.ev("response.output_item.done", output_index=idx, item=item)
-                hist += run.history_pair(
-                    item, idx, item["id"], c["def"].fname, "{}", msg
-                )
+                hist += run.history_pair(item, item["id"], c["def"].fname, "{}", msg)
 
             if paused or has_client_call:
                 break

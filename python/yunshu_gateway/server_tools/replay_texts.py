@@ -18,7 +18,7 @@ from typing import Any, NamedTuple
 from yunshu_engine.request_tracker import current_actor
 
 MAX_ENTRIES = 4096
-MAX_CHARS = 32 * 1024 * 1024
+MAX_BYTES = 32 * 1024 * 1024
 # Responses items whose pair (call, result) is rebuilt from here; shell and client tools are not.
 ITEM_TYPES = (
     "web_search_call",
@@ -40,14 +40,18 @@ class Replay(NamedTuple):
 
 _lock = threading.Lock()
 _entries: OrderedDict[tuple[str, str], Replay] = OrderedDict()
-_chars = 0
+_bytes = 0
+
+
+def _size(entry: Replay) -> int:
+    return len(entry.text.encode()) + len(entry.args.encode())
 
 
 def clear() -> None:
-    global _chars
+    global _bytes
     with _lock:
         _entries.clear()
-        _chars = 0
+        _bytes = 0
 
 
 def actor() -> str:
@@ -57,13 +61,13 @@ def actor() -> str:
 
 
 def put(owner: str, key: str, entry: Replay) -> None:
-    global _chars
+    global _bytes
     with _lock:
         old = _entries.pop((owner, key), None)
-        _chars += len(entry.text) - (len(old.text) if old else 0)
+        _bytes += _size(entry) - (_size(old) if old else 0)
         _entries[(owner, key)] = entry
-        while _entries and (len(_entries) > MAX_ENTRIES or _chars > MAX_CHARS):
-            _chars -= len(_entries.popitem(last=False)[1].text)
+        while _entries and (len(_entries) > MAX_ENTRIES or _bytes > MAX_BYTES):
+            _bytes -= _size(_entries.popitem(last=False)[1])
 
 
 def get(owner: str, key: str) -> Replay | None:
@@ -87,42 +91,8 @@ def block_mark(content: Any) -> str:
     ).hexdigest()
 
 
-def _signature(item: dict) -> str:
-    action = item.get("action") or {}
-    return json.dumps(
-        [
-            item.get("type"),
-            [action.get(k) for k in ("type", "query", "url", "pattern")],
-            item.get("queries"),
-            item.get("code"),
-            item.get("name"),
-            item.get("arguments"),
-            item.get("revised_prompt"),
-        ],
-        sort_keys=True,
+def item_mark(item: dict) -> str:
+    """The result a Responses item carries: a client that cleared or edited it gets its own."""
+    return block_mark(
+        {k: item.get(k) for k in ("output", "outputs", "results", "result", "error")}
     )
-
-
-def _user_text(item: dict) -> str | None:
-    if (item.get("type") or "message") != "message" or item.get("role") != "user":
-        return None
-    content = item.get("content")
-    if isinstance(content, str):
-        return content
-    return "\n".join(
-        str(p.get("text", "")) for p in content or [] if isinstance(p, dict)
-    )
-
-
-def position_key(before: list[dict], item: dict) -> str:
-    """A key for an item sent back without its id (Codex drops ids): what it asks for, the user
-    messages ahead of it, and how often the same call was already made since the last one."""
-    sig, users, nth = _signature(item), [], 0
-    for prior in before:
-        text = _user_text(prior)
-        if text is not None:
-            users.append(text)
-            nth = 0
-        elif prior.get("type") == item.get("type") and _signature(prior) == sig:
-            nth += 1
-    return "at:" + hashlib.sha256(json.dumps([users, sig, nth]).encode()).hexdigest()
