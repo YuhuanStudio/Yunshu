@@ -50,7 +50,7 @@ window; the cost line is Claude Code's own arithmetic and cannot be corrected fr
 | `POST /v1/responses`, `stream: true`, `store: false` | every turn. Body: `instructions` (~17 KB), `input` items (`developer` and `user` messages with `input_text`, `function_call`, `function_call_output`, `reasoning`), `tools` of type `function`, `namespace` (`multi_agent_v1`, with nested `tools`) and `web_search`, `parallel_tool_calls`, `reasoning: {effort?, summary: "auto"}`, `include: ["reasoning.encrypted_content"]`, `prompt_cache_key`, `client_metadata`. Headers `originator: codex_exec`, `session-id`, `thread-id`, `x-codex-*` | served; the `namespace` and `web_search` tools used to be a 422 (the tool model required a `name`); fixed |
 | `GET /v1/responses` with `Upgrade: websocket`, `OpenAI-Beta: responses_websockets=2026-02-06` | only when the provider sets `supports_websockets = true`; three attempts, then POST | `WS /v1/responses` exists (see TRANSPORTS.md) |
 | compaction | local: an ordinary `POST /v1/responses` with `tools: []`, `parallel_tool_calls: false` and the summary prompt; **no** `/responses/compact` for a custom provider | served |
-| model metadata | **never** fetched from a custom provider (no `GET /models`); without a catalog Codex prints "Model metadata not found", sends no reasoning effort and offers only its built-in OpenAI models in `/model` | `yunshu launch codex` writes `model_catalog_json` |
+| model metadata | **never** fetched from a custom provider (no `GET /models`); without a catalog Codex prints "Model metadata not found", sends no reasoning effort and offers only its built-in OpenAI models in `/model` | `yunshu launch codex` passes `model_catalog_json` |
 | `web_search` (`web_search = "live"`) | adds a `{type: "web_search"}` tool; expects `web_search_call` items | implemented |
 | MCP servers | client-side (function tools) | nothing to serve |
 
@@ -59,7 +59,7 @@ window; the cost line is Claude Code's own arithmetic and cannot be corrected fr
 | Request | When | Yunshu |
 |---|---|---|
 | `POST /v1/chat/completions`, `stream_options: {include_usage: true}`, `max_tokens: 32000` | every turn; 9 function tools; title generation runs a first request with `reasoning_effort: "low"`; headers `x-session-id`, `x-session-affinity` | served |
-| `/models` | not fetched (`OPENCODE_DISABLE_MODELS_FETCH`); limits come from `provider.*.models.*.limit` | `yunshu launch opencode` writes them |
+| `/models` | not fetched (`OPENCODE_DISABLE_MODELS_FETCH`); limits come from `provider.*.models.*.limit` | `yunshu launch opencode` passes them |
 
 ## Drift against the latest CLIs
 
@@ -224,8 +224,8 @@ would otherwise guess wrong; `--dry-run` prints it.
 | Agent | What is set |
 |---|---|
 | Claude Code | `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, every model alias -> the served model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the real window), `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`, optional `CLAUDE_CODE_EFFORT_LEVEL` (`--effort`), and a `--settings` status line running `yunshu statusline` (live prefill progress, decode speed, last cache hit, context %; skipped when you have your own `statusLine`, off with `--no-statusline`). Environment and flags only: `~/.claude` is not written. |
-| Codex | `~/.codex/config.toml` (`model_provider`, `model_context_window`, `model_auto_compact_token_limit`, `web_search = "live"` when a provider is configured) and `~/.codex/yunshu-models.json` (`model_catalog_json`: window, reasoning levels, modalities, a compact `base_instructions`). |
-| opencode | `provider.yunshu` in `opencode.json` with `limit.context` / `limit.output`, `reasoning`, `tool_call`, `modalities`. |
+| Codex | `-c` overrides on the command line (`model_provider`, `model_providers.yunshu.*`, `model_context_window`, `model_auto_compact_token_limit`, `web_search = "live"` when a provider is configured) and the catalog `~/.yunshu/launch/codex-models.json` (`model_catalog_json`: window, reasoning levels, modalities, a compact `base_instructions`). `~/.codex` is not written. |
+| opencode | `OPENCODE_CONFIG_CONTENT` with `provider.yunshu` (`limit.context` / `limit.output`, `reasoning`, `tool_call`, `modalities`) and `--model`. `opencode.json` is not written. |
 
 The batch runner maps Claude `cache_control` markers through conversion and the
 actual chat template, including native tool definitions and message text. It
