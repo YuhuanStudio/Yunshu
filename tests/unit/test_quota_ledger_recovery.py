@@ -62,3 +62,25 @@ def test_a_damaged_usage_file_is_kept_aside_with_the_history(path, bad):
     ledger.admit("k", Q, time.time())
     ledger.flush()
     assert ledger.usage({"k": "n"})[0]["requests"] == 9
+
+
+def test_a_missing_usage_file_keeps_the_archived_history(path):
+    archive = path.with_name("keys-usage-days.jsonl")
+    line = json.dumps({"key": "k", "day": "2026-01-01", "move": 4, "requests": 9})
+    archive.write_text(line + "\n")
+    ledger = _ledger(path)
+    assert archive.read_text() == line + "\n"
+    ledger.admit("k", Q, time.time())
+    assert ledger.usage({"k": "n"})[0]["requests"] == 9
+
+
+def test_the_writer_gets_copies(path, monkeypatch):
+    ledger = _ledger(path)
+    ledger.admit("k", Q, time.time())
+    written = []
+    monkeypatch.setattr(ledger, "_write", lambda p, payload: written.append(payload))
+    ledger.flush()
+    state = ledger._state["k"]
+    row = written[0]["keys"]["k"]
+    assert row["buckets"][0] is not state.buckets[0]
+    assert all(row["days"][d] is not state.days[d] for d in row["days"])
