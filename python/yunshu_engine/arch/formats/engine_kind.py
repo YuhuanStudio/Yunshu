@@ -276,12 +276,34 @@ def speech_kind_from_architectures(architectures: Any) -> str | None:
     return None
 
 
+# names mlx-audio shares with chat models: the config's architectures decide those, not the model_type
+CHAT_AND_AUDIO_TYPES: frozenset[str] = frozenset(
+    {"glm", "mimo", "llama", "qwen3", "dense"}
+)
+_AUDIO_KINDS = {"tts": "TTS", "stt": "ASR", "sts": "STS"}
+
+
+def audio_library_kind(model_type: str) -> str | None:
+    """What the installed mlx-audio serves ``model_type`` as (its registry is import-free), so a new family needs no
+    list here. None for names it shares with chat models, and for codecs, VAD and the other helper kinds."""
+    if not model_type or model_type in CHAT_AND_AUDIO_TYPES:
+        return None
+    try:
+        from mlx_audio.registry import classify_model
+    except ImportError:
+        return None
+    return _AUDIO_KINDS.get(classify_model(model_type))
+
+
 def kind_from_model_type(model_type: str) -> str | None:
-    """Speech / video kind from the (normalised) config model_type: exact names, then keyword rules, then video."""
+    """Speech / video kind from the (normalised) config model_type: exact names, mlx-audio's registry, then keyword
+    rules, then video."""
     if model_type in ASR_TYPES:
         return "ASR"
     if model_type in TTS_TYPES:
         return "TTS"
+    if (kind := audio_library_kind(model_type)) is not None:
+        return kind
     for keywords, kind in TYPE_KEYWORD_RULES:
         if any(k in model_type for k in keywords):
             return kind
