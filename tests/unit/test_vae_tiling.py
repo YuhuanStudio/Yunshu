@@ -118,14 +118,19 @@ class TestVAEEncodeTiled:
         assert np.all(np.isfinite(arr)), "NaN or Inf in tiled encode output"
 
 
-class TestAutoTilingThreshold:
-    """Test that _run_pipeline auto-selects tiled decode for large images."""
+@pytest.mark.parametrize(
+    "width,height,tiled", [(512, 512, False), (1024, 1024, False), (2048, 1024, True)]
+)
+def test_large_images_are_decoded_in_tiles(width, height, tiled):
+    from types import SimpleNamespace
 
-    def test_auto_tile_decision(self):
-        """Verify the auto-tile threshold logic (1024*1024)."""
-        # Small image: no tiling needed
-        assert 512 * 512 <= 1024 * 1024
-        assert 1024 * 1024 <= 1024 * 1024
-        # Large image: tiling needed
-        assert 2048 * 1024 > 1024 * 1024
-        assert 2048 * 2048 > 1024 * 1024
+    from yunshu_engine.image_engine import ImageGenEngine
+
+    took = []
+    engine = ImageGenEngine.__new__(ImageGenEngine)
+    engine._vae = SimpleNamespace(
+        decode=lambda latents: took.append("whole"),
+        decode_tiled=lambda latents, **kw: took.append("tiled"),
+    )
+    engine._decode_latents(object(), width, height)
+    assert took == ["tiled" if tiled else "whole"]

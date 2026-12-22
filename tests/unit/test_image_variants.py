@@ -1,7 +1,5 @@
 """Tests for image variation and edit endpoints."""
 
-import pytest
-
 
 class TestImageVariationsRequest:
     def test_defaults(self):
@@ -71,33 +69,3 @@ class TestImageSizeValidation:
 
         req = ImageGenerateRequest(prompt="test", size="64x64")
         assert req.size == "64x64"
-
-    def test_parse_size(self):
-        """Size string parsing logic."""
-        size = "512x768"
-        width, height = map(int, size.split("x"))
-        assert width == 512
-        assert height == 768
-
-    def test_not_multiple_of_64(self):
-        """100x100 is not a valid dimension (not multiple of 64)."""
-        width, height = 100, 100
-        assert width % 64 != 0
-        assert height % 64 != 0
-
-    def test_too_small_dimension(self):
-        """32x32 is below minimum (64)."""
-        width, height = 32, 32
-        assert width < 64
-        assert height < 64
-
-    def test_too_large_dimension(self):
-        """4096x4096 is above maximum (2048)."""
-        width, height = 4096, 4096
-        assert width > 2048
-        assert height > 2048
-
-    def test_invalid_size_format(self):
-        """Non-numeric size format."""
-        with pytest.raises(ValueError):
-            width, height = map(int, ["abc", "def"])

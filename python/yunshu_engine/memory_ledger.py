@@ -179,6 +179,11 @@ class MemoryLedger:
         self._leases: list[Lease] = []
         self._sources: dict[str, _Source] = {}
         self._busy_sources: dict[int, Callable[[], bool]] = {}
+        self._running_sources: dict = {}
+        self._admitting = (
+            0  # non-LLM requests between their admit verdict and their workspace lease
+        )
+        self._yieldable: dict = {}  # owner -> bytes background rows hold and would give up
         self._committed: dict[str, Callable[[], int]] = {}
         self._scopes = 0
         self._read = read
@@ -393,13 +398,14 @@ class MemoryLedger:
         any_active: bool,
         host: HostAdmission | None = None,
         repeat: bool = False,
+        waited_s: float = 0.0,
     ) -> Decision:
         """The one admission decision of the process. ``host`` is the arithmetic of a host that owns an
         estimator (the LLM runner's ``MemoryGate``); the default is the ledger's own view. Every host, LLM or
         not, is judged here, so a refusal is counted and worded in one place. ``repeat``: a re-check of a request
         already held, which is not counted again (verdicts count requests, not polls)."""
         decision = (host or self.admission()).decide(
-            int(estimate), committed, any_active
+            int(estimate), committed, any_active, waited_s
         )
         kind = "refuse" if decision.refuse else "admit" if decision.admit else "hold"
         with self._lock:
@@ -417,12 +423,13 @@ class MemoryLedger:
         host: HostAdmission | None = None,
     ) -> bool:
         """Whether ``judge`` would refuse this estimate now, without counting a verdict (a request that may drop an optional part of its
-        estimate asks before it judges)."""
-        return bool(
-            (host or self.admission())
-            .decide(int(estimate), committed, any_active)
-            .refuse
-        )
+        estimate asks before it judges). With nothing running, a shortfall releasing our caches cannot cover counts too."""
+        gate = host or self.admission()
+        d = gate.decide(int(estimate), committed, any_active)
+        if d.idle:
+            # over what is free even with our caches released
+            return d.short_bytes > max(0, int(gate.apc_resident())) + gate.held_bytes()
+        return d.refuse
 
     def pressure_refusal(self, in_flight: int) -> float | None:
         """The pressure ratio when a new generation request must be refused (503) for it, else None: the
@@ -432,15 +439,26 @@ class MemoryLedger:
         if threshold <= 0 or in_flight <= 0:
             return None
         pressure = self.pressure()
+        limit = self.working_set_bytes()
+        if pressure is not None and limit:
+            pressure -= self.yieldable_bytes() / float(limit)
         return pressure if pressure is not None and pressure >= threshold else None
 
-    def admit(self, owner: str, estimate: int, repeat: bool = False) -> Decision:
+    def admit(
+        self, owner: str, estimate: int, repeat: bool = False, waited_s: float = 0.0
+    ) -> Decision:
         """One admission decision for ``estimate`` bytes of transient work by ``owner`` (any non-LLM host).
         Admit, hold (``reason == "memory"``) or refuse (``refuse``): a refusal only when nothing else is
         running and the work cannot fit even alone, exactly the LLM gate's rule."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION") or estimate <= 0:
             return Decision(True)
-        return self.judge(estimate, self.committed_bytes(), self.busy(), repeat=repeat)
+        return self.judge(
+            estimate,
+            self.committed_bytes(),
+            self.working(),
+            repeat=repeat,
+            waited_s=waited_s,
+        )
 
     @contextlib.asynccontextmanager
     async def request(self, owner: str, estimate: int):
@@ -451,14 +469,28 @@ class MemoryLedger:
         lease = None
         held_logged = False
         held_at = 0.0
+        idle_at = None  # first hold with nothing else running
         try:
             while True:
-                decision = self.admit(owner, estimate, repeat=held_logged)
+                decision = self.admit(
+                    owner,
+                    estimate,
+                    repeat=held_logged,
+                    waited_s=0.0 if idle_at is None else self._clock() - idle_at,
+                )
                 if decision.admit:
                     break
+                if decision.refuse and decision.busy:
+                    self.busy_refusals += 1
+                    raise MemoryBusyError(decision.detail, self.RETRY_AFTER_S)
                 if decision.refuse:
                     raise MemoryAdmissionError(decision.detail)
+                if not decision.idle:
+                    idle_at = None
+                elif idle_at is None:
+                    idle_at = self._clock()
                 if await self.areclaim(int(estimate)) > 0:
+                    self.admission().forget()
                     continue
                 if not held_logged:
                     held_logged = True
@@ -477,8 +509,14 @@ class MemoryLedger:
                     self.last_busy_reason, self.last_busy_t = str(busy), time.time()
                     raise busy
                 await asyncio.sleep(self.HOLD_POLL_S)
-            await self._make_room(int(estimate))
-            lease = self.reserve(owner, Kind.WORKSPACE, estimate)
+            with self._lock:
+                self._admitting += 1
+            try:
+                await self._make_room(int(estimate))
+                lease = self.reserve(owner, Kind.WORKSPACE, estimate)
+            finally:
+                with self._lock:
+                    self._admitting -= 1
             with self.activity():
                 try:
                     yield lease
@@ -578,7 +616,48 @@ class MemoryLedger:
         with self._lock:
             self._busy_sources.pop(token, None)
 
-    def busy(self, exclude: str | None = None) -> bool:
+    def register_running_source(self, owner: str, running: Callable[[], bool]) -> None:
+        """A host with its own queue reports whether it has work in progress (queued requests do not count)."""
+        with self._lock:
+            self._running_sources[owner] = running
+
+    def unregister_running_source(self, owner: str) -> None:
+        with self._lock:
+            self._running_sources.pop(owner, None)
+
+    def register_yieldable(self, owner: str, nbytes: Callable[[], int]) -> None:
+        """Memory held by work that gives it up for an interactive request (background rows): it never makes one be
+        refused."""
+        with self._lock:
+            self._yieldable[owner] = nbytes
+
+    def unregister_yieldable(self, owner: str) -> None:
+        with self._lock:
+            self._yieldable.pop(owner, None)
+
+    def yieldable_bytes(self) -> int:
+        with self._lock:
+            sources = list(self._yieldable.values())
+        return sum(max(0, int(fn())) for fn in sources)
+
+    def working(self, exclude: str | None = None) -> bool:
+        """The one definition of work in progress for admission: something but ``exclude`` is executing or is being
+        admitted right now. A request held for memory is not (two hosts that each hold one would wait for each other).
+        :meth:`busy` is only for the idle trim."""
+        with self._lock:
+            if (
+                self._scopes > 0
+                or self._admitting > 0
+                or any(
+                    lz.kind == Kind.WORKSPACE and lz.owner != exclude
+                    for lz in self._leases
+                )
+            ):
+                return True
+            sources = [s for k, s in self._running_sources.items() if k != exclude]
+        return any(_safe_busy(s) for s in sources)
+
+    def busy(self, exclude: str | None = None, but: int | None = None) -> bool:
         """True while any host is working: an open :meth:`activity` scope, a workspace lease of someone else, or
         a registered runner that says it is."""
         with self._lock:
@@ -588,7 +667,7 @@ class MemoryLedger:
                 lz.kind == Kind.WORKSPACE and lz.owner != exclude for lz in self._leases
             ):
                 return True
-            sources = list(self._busy_sources.values())
+            sources = [s for k, s in self._busy_sources.items() if k != but]
         return any(_safe_busy(s) for s in sources)
 
     def idle(self) -> IdleMemory:

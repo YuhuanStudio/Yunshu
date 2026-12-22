@@ -161,6 +161,11 @@ def complete(
         },
         human=lambda: typer.echo(text),
     )
+    if choice.get("finish_reason") == "length":
+        note = f"The answer stopped at the {max_tokens}-token limit (--max-tokens raises it)"
+        if not text and choice.get("message", {}).get("reasoning_content"):
+            note += "; all of it went to reasoning, so there is no answer text"
+        typer.echo(note + ".", err=True)
 
 
 def tokenize(

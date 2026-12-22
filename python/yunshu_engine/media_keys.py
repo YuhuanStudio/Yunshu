@@ -63,7 +63,7 @@ def layout_digest(raw: dict) -> bytes:
         value = raw[name]
         if name in CONTENT_FIELDS or value is None:
             continue
-        shape = getattr(value, "shape", ())
+        shape: tuple[int, ...] = getattr(value, "shape", ())
         per_medium = name.endswith("_grid_thw") or name == "image_sizes"
         if not per_medium and len(shape) >= 2 and shape[1] == length:
             continue

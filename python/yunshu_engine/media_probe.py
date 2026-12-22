@@ -89,10 +89,10 @@ def compare_head(a: dict, b: dict, head: int, tokens: int) -> str:
                 return "positions"
         elif name in PER_MEDIUM and x.ndim >= 1:
             if differ(x[:1], y[:1]):
-                return name
+                return str(name)
         elif name in PER_POSITION and x.ndim >= 2 and x.shape[1] == tokens:
             if differ(x[:, :head], y[:, :head]):
-                return "embeddings" if name == "inputs_embeds" else name
+                return "embeddings" if name == "inputs_embeds" else str(name)
         else:
             return f"unknown input {name}"
     return passed
@@ -179,7 +179,7 @@ def _cut(features: dict, head: int, tokens: int, length: int) -> dict:
     two-image one compare position by position (``head`` of them are looked at)."""
     out = {}
     for name, x in features.items():
-        shape = getattr(x, "shape", ())
+        shape: tuple[int, ...] = getattr(x, "shape", ())
         if name in PER_MEDIUM:
             out[name] = x
         elif len(shape) == 4 and shape[-1] == tokens:

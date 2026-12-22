@@ -1649,7 +1649,7 @@ def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
     text = body.strip().removeprefix("<|python_tag|>").strip()
     candidates = _json_units(text)
     ends: set[int] = set()
-    closers = _UNIT_CLOSERS
+    closers: tuple[str, ...] = _UNIT_CLOSERS
     if fmt.parse is _families.pythonic:
         closers = (")",)
     for closer in closers:

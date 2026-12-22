@@ -77,6 +77,7 @@ def _job(max_tokens=100):
         mem_held_at=0.0,
         terminal=False,
         shared_tokens=0,
+        adopted_tokens=0,
     )
 
 
@@ -195,4 +196,4 @@ def test_an_idle_runner_does_not_refuse_a_job_for_its_own_ticket():
     hard = estimate - ARRAYS // 2  # what is free now, the ticket's arrays already out
     r.memory_gate._ceiling_free = lambda: hard
     job._restore_ticket = _ticket(job.ids)
-    assert r._memory_wait(job, []) is False
+    assert r._memory_wait(job, []) is False  # it fits: nothing of ours runs, no wait

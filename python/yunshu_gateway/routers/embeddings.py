@@ -30,6 +30,7 @@ from .models import check_model_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -641,19 +642,10 @@ async def _resolve_embedding_engine(registry: EngineRegistry, model_id: str):
             return entry.engine
 
         # Try loading
-        try:
-            engine = await manager.get_engine(model_id)
+        # a registered model that fails to load raises: another model's vectors would be silently wrong
+        engine = await load_media_engine(manager, model_id)
+        if engine is not None:
             return engine
-        except KeyError:
-            logger.debug(f"Model not registered: {model_id}")
-            # Not registered — fall through to single-engine only if manager
-            # has no entries at all (single-engine mode with manager stub)
-        except Exception:
-            logger.warning(f"Failed to load engine for {model_id}", exc_info=True)
-            # Do NOT fall through to single-engine — the user asked for a
-            # specific model via the manager, and serving embeddings from a
-            # different model would be silently incorrect.
-            return None
 
     # Single engine
     engine = registry.get_engine()
@@ -711,7 +703,12 @@ async def _generate_embeddings(
     """
     # ── Explicit pooling override → engine.pool() (skips ANE/embed auto-detect) ──
     if pooling_type and hasattr(engine, "pool"):
-        vecs = await engine_run_on_mlx(engine, lambda: engine.pool(texts, pooling_type))
+        # one engine task per slice, as embed(): a large batch must not hold the main model until it is done
+        from yunshu_engine.engine_work import run_sliced
+
+        vecs = await run_sliced(
+            engine, lambda part: engine.pool(part, pooling_type), texts
+        )
         # pool() returns UN-normalized vectors, but embed() (the
         # auto-detect path) returns L2-normalized ones and the OpenAI/vLLM
         # contract is unit vectors. L2-normalize here so the override doesn't

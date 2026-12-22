@@ -525,3 +525,34 @@ def test_awaiting_a_prefetch_queued_behind_another_spans_read_does_not_deadlock(
         "the MLX thread is stuck awaiting a prefetch that is queued behind a read waiting for it"
     )
     assert len(out) == 1 and len(out[0][0]) == len(row_ids)
+
+
+def test_a_scaled_table_is_read_through_the_row_reader(tmp_path):
+    """``ple_scale`` swaps the table's class for one made in its own module (review H46 M2, B-492): the reader found
+    ``_DTYPES`` through the class and a Qwen4 checkpoint with table scales did not load when its table is on the SSD."""
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen4 import ple_scale
+
+    reference, table = _pair(tmp_path)
+    model = SimpleNamespace(
+        model=SimpleNamespace(
+            layers=[
+                SimpleNamespace(
+                    ple=SimpleNamespace(
+                        ple_embedding=SimpleNamespace(ngram_embedding=table)
+                    )
+                )
+            ]
+        )
+    )
+    assert ple_scale.apply_table_scales(model, {0: 2.0}) == 1
+    try:
+        ids = np.arange(0, 40, dtype=np.int64)
+        reader = pp._RowReader(table)
+        rows = reader.read(ids, threading.Event())
+        reader.close()
+        for got, want in zip(rows, reference._read_rows(ids), strict=True):
+            assert mx.array_equal(got, want).item()
+    finally:
+        ple_scale.uninstall()

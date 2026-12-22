@@ -253,6 +253,7 @@ class DFlashBatch(DecodeSet):
             self.rings.pop(id(row), None)
             self.hidden.pop(id(row), None)
             self.tails.pop(id(row), None)
+            self._held.pop(id(row), None)  # an open window holds the row's cache
             self.walk_rows.pop(id(row), None)
             self.prebuilt.pop(id(row), None)
             gone_budget = self.budgets.pop(id(row), None)

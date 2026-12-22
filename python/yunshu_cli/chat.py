@@ -12,6 +12,8 @@ import sys
 
 import typer
 
+from yunshu_engine.settings import mask_url_userinfo
+
 from ._client import url_option
 
 chat_app = typer.Typer(help="Interactive chat.", no_args_is_help=False)
@@ -37,7 +39,7 @@ def chat(
     """
     from rich.console import Console
 
-    from ._client import Gateway, GatewayError, pick_model
+    from ._client import Gateway, GatewayError
     from ._output import fail, is_json
     from .chat_repl import repl, run_turn
     from .chat_session import Session
@@ -53,7 +55,7 @@ def chat(
     resolved = model
     if not resolved:
         try:
-            resolved = pick_model(Gateway(url).models())
+            resolved = Gateway(url).resolve_model()
         except GatewayError as exc:
             if exc.connect or exc.status == 0:
                 from ._client import unreachable
@@ -82,12 +84,12 @@ def chat(
             raise typer.Exit(0)
         session.add_user(text)
         out = run_turn(session, console, plain=True)
-        raise typer.Exit(1 if out.refill else 0)
+        raise typer.Exit(1 if out.failed else 0)
 
     from .chat_input import make_reader
 
     console.print(
-        f"[bold]Yunshu chat[/] · [cyan]{resolved}[/] · [dim]{url} · /help for commands, Esc+Enter for a new line[/]"
+        f"[bold]Yunshu chat[/] · [cyan]{resolved}[/] · [dim]{mask_url_userinfo(url)} · /help for commands, Esc+Enter for a new line[/]"
     )
     repl(session, console, make_reader(session))
     console.print("[dim]Goodbye.[/]")

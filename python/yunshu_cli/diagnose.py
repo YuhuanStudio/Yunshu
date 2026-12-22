@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 
 # `yunshu doctor` is the system check; `diagnose system` stays as its alias.
+from yunshu_engine.settings import mask_url_userinfo
+
 from .doctor import doctor as _doctor  # noqa: E402
 
 diagnose_app.command("system", hidden=True)(_doctor)
@@ -89,7 +91,12 @@ def diagnose_server(
     from ._output import emit, fail, is_json
 
     gw = Gateway(url)
-    info: dict = {"url": url, "healthy": False, "engine": {}, "models": []}
+    info: dict = {
+        "url": mask_url_userinfo(url),
+        "healthy": False,
+        "engine": {},
+        "models": [],
+    }
     try:
         data = gw.health()
     except GatewayError as e:
@@ -108,7 +115,7 @@ def diagnose_server(
         emit(info)
         return
 
-    console.print(f"[bold]Server Diagnostics[/] — {url}\n")
+    console.print(f"[bold]Server Diagnostics[/] — {mask_url_userinfo(url)}\n")
     if info["healthy"]:
         console.print(f"[green]✓ Server healthy[/] — status: {info.get('status')}")
         if info["engine"]:

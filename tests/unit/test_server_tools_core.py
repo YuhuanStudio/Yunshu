@@ -632,3 +632,27 @@ def test_urls_the_user_did_not_type_stay_unknown():
     )
     for url in ("https://example.com/x", "https://example.org", "https://example.net"):
         assert not rt.url_known(url)
+
+
+@pytest.mark.asyncio
+async def test_web_fetch_reads_a_pdf(site, monkeypatch):
+    from yunshu_gateway import anthropic_documents
+    from yunshu_gateway.server_tools.anthropic_loop import _render_result_block
+    from yunshu_gateway.server_tools.runtime import ServerToolDef, ServerToolRuntime
+
+    monkeypatch.setenv("YUNSHU_WEB_FETCH_ALLOW_PRIVATE", "1")
+    monkeypatch.setattr(
+        anthropic_documents,
+        "run_pdf_worker",
+        lambda *a: {"pages": ["page one", "page two"]},
+    )
+    d = ServerToolDef("web_fetch", "web_fetch", "", {})
+    rt = ServerToolRuntime([d])
+    url = f"{site}/pdf"
+    rt.note_messages([{"role": "user", "content": url}])
+    out = await rt.execute("web_fetch", {"url": url})
+    await rt.aclose()
+    assert not out.is_error, out.text
+    assert "page one\n\npage two" in out.text
+    source = _render_result_block(d, "srvtoolu_1", out)["content"]["content"]["source"]
+    assert source["type"] == "text" and source["media_type"] == "text/plain"

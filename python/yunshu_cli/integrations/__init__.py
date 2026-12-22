@@ -22,8 +22,8 @@ from rich.table import Table
 
 from yunshu_engine import paths
 
-from .._client import Gateway, http_kwargs
-from .._output import auth_headers, fail
+from .._client import Gateway, GatewayError, http_kwargs
+from .._output import auth_headers, client_key, fail, token_withheld
 from .agent_config import (
     ModelInfo,
     claude_code_env,
@@ -58,9 +58,8 @@ class Integration:
     def is_installed(self) -> bool:
         return shutil.which(self.install_check) is not None
 
-    def launch(
-        self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
-    ) -> None:
+    def launch(self, base_url: str, api_key: str, model: str, **kwargs) -> None:
+        """Start the tool against ``base_url`` (the server's address without ``/v1``)."""
         raise NotImplementedError
 
     def preview(self, base_url: str, api_key: str, info: ModelInfo, **kwargs) -> str:
@@ -99,9 +98,7 @@ class CodexIntegration(Integration):
             + json.dumps(codex_catalog(info), indent=2)
         )
 
-    def launch(
-        self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
-    ) -> None:
+    def launch(self, base_url: str, api_key: str, model: str, **kwargs) -> None:
         info = kwargs.get("info") or ModelInfo(id=model)
         replace_file(
             self.catalog_path(), json.dumps(codex_catalog(info), indent=2) + "\n"
@@ -109,7 +106,7 @@ class CodexIntegration(Integration):
         env = os.environ.copy()
         env["YUNSHU_API_KEY"] = api_key or "yunshu"
         console.print(f"[bold]Launching[/] Codex with model {model}...")
-        os.execvpe("codex", self.command(f"http://{host}:{port}", info), env)
+        os.execvpe("codex", self.command(base_url, info), env)
 
 
 # ── Claude Code Integration ──
@@ -126,9 +123,6 @@ class ClaudeCodeIntegration(Integration):
             install_hint="npm install -g @anthropic-ai/claude-code",
         )
 
-    def env(self, port, api_key, host, info, effort=None) -> dict[str, str]:
-        return claude_code_env(info, f"http://{host}:{port}", api_key, effort)
-
     def preview(self, base_url: str, api_key: str, info: ModelInfo, **kwargs) -> str:
         env = claude_code_env(info, base_url, api_key, kwargs.get("effort"))
         text = "\n".join(f"export {k}={v}" for k, v in env.items())
@@ -141,9 +135,7 @@ class ClaudeCodeIntegration(Integration):
                 text += f"\n# claude --settings '{settings}'"
         return text
 
-    def launch(
-        self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
-    ) -> None:
+    def launch(self, base_url: str, api_key: str, model: str, **kwargs) -> None:
         info = kwargs.get("info") or ModelInfo(id=model)
         env = os.environ.copy()
         # A stray key or Bedrock / Vertex switch in the shell would send requests elsewhere.
@@ -153,10 +145,10 @@ class ClaudeCodeIntegration(Integration):
             "CLAUDE_CODE_USE_VERTEX",
         ):
             env.pop(k, None)
-        env.update(self.env(port, api_key, host, info, kwargs.get("effort")))
+        env.update(claude_code_env(info, base_url, api_key, kwargs.get("effort")))
         args = ["claude"]
         if kwargs.get("statusline", True):
-            cmd = _statusline_command(f"http://{host}:{port}")
+            cmd = _statusline_command(base_url)
             settings = claude_statusline_settings(cmd, _claude_user_settings(env))
             if settings:
                 if api_key:
@@ -174,13 +166,23 @@ def _statusline_command(url: str) -> str:
 
 
 def _claude_user_settings(env: dict[str, str]) -> dict:
-    """The user's Claude Code settings.json (read-only), to see whether they have their own status line."""
+    """The user's and this project's Claude Code settings (read-only), to see whether they have their
+    own status line."""
     base = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    try:
-        data = json.loads((base / "settings.json").read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    project = Path.cwd() / ".claude"
+    merged: dict = {}
+    for path in (
+        base / "settings.json",
+        project / "settings.json",
+        project / "settings.local.json",
+    ):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            merged.update(data)
+    return merged
 
 
 # ── OpenCode Integration ──
@@ -226,11 +228,9 @@ class OpenCodeIntegration(Integration):
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(cfg)
         return env
 
-    def launch(
-        self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
-    ) -> None:
+    def launch(self, base_url: str, api_key: str, model: str, **kwargs) -> None:
         info = kwargs.get("info") or ModelInfo(id=model)
-        env = self.env(f"http://{host}:{port}", api_key, info)
+        env = self.env(base_url, api_key, info)
         console.print(f"[bold]Launching[/] OpenCode with model {model}...")
         os.execvpe("opencode", ["opencode", "--model", f"yunshu/{info.id}"], env)
 
@@ -252,26 +252,17 @@ class PiIntegration(Integration):
             install_hint="npm install -g @mariozechner/pi-coding-agent",
         )
 
-    def configure(
-        self,
-        port: int,
-        api_key: str,
-        model: str,
-        host: str = "127.0.0.1",
-        info: ModelInfo | None = None,
-    ) -> None:
-        info = info or ModelInfo(id=model or "default")
-        provider: dict = {
-            "baseUrl": f"http://{host}:{port}/v1",
+    @staticmethod
+    def provider(base_url: str, api_key: str, info: ModelInfo) -> dict:
+        return {
+            "baseUrl": f"{base_url}/v1",
             "api": "openai-completions",
             "apiKey": api_key or "yunshu",
             "authHeader": True,
-        }
-        if model:
-            provider["models"] = [
+            "models": [
                 {
-                    "id": model,
-                    "name": info.display_name or model,
+                    "id": info.id,
+                    "name": info.display_name or info.id,
                     # Without these Pi assumes a 128K window and compacts at the wrong point.
                     "contextWindow": info.context,
                     "maxTokens": info.max_output,
@@ -279,23 +270,30 @@ class PiIntegration(Integration):
                     "input": ["text", "image"] if info.vision else ["text"],
                     "cost": {"input": 0, "output": 0},
                 }
-            ]
+            ],
+        }
+
+    def preview(self, base_url: str, api_key: str, info: ModelInfo, **kwargs) -> str:
+        entry = {"providers": {"yunshu": self.provider(base_url, api_key, info)}}
+        return (
+            f"# {self.MODELS_PATH} (only this entry is added or updated)\n"
+            f"{json.dumps(entry, indent=2)}\n# pi --model yunshu/{info.id}"
+        )
+
+    def configure(self, base_url: str, api_key: str, info: ModelInfo) -> None:
         changed = set_json_entry(
             self.MODELS_PATH,
             ("providers", "yunshu"),
-            provider,
+            self.provider(base_url, api_key, info),
             private=bool(api_key),
         )
         if changed:
             console.print(f"[green]✓[/] Config updated: {self.MODELS_PATH}")
 
-    def launch(
-        self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
-    ) -> None:
-        self.configure(port, api_key, model, host, info=kwargs.get("info"))
-        args = ["pi"]
-        if model:
-            args.extend(["--model", f"yunshu/{model}"])
+    def launch(self, base_url: str, api_key: str, model: str, **kwargs) -> None:
+        info = kwargs.get("info") or ModelInfo(id=model)
+        self.configure(base_url, api_key, info)
+        args = ["pi", "--model", f"yunshu/{info.id}"]
         console.print(f"[bold]Launching[/] Pi with model {model}...")
         os.execvpe("pi", args, os.environ.copy())
 
@@ -316,9 +314,7 @@ def _fetch_info(url: str, model: str, api_key: str | None = None) -> ModelInfo:
     defaults (a 131K window instead of the model's own), so that fallback is said out loud."""
     import httpx
 
-    headers = auth_headers()
-    if api_key:
-        headers = {**headers, "Authorization": f"Bearer {api_key}"}
+    headers = auth_headers(url, api_key)
     status = None
     try:
         resp = httpx.get(
@@ -391,7 +387,13 @@ def launch_tool(
         envvar="YUNSHU_GATEWAY_URL",
         help="Server URL.",
     ),
-    api_key: str | None = typer.Option(None, "--api-key", "-k", help="API key."),
+    api_key: str | None = typer.Option(
+        None,
+        "--api-key",
+        "-k",
+        help="API key. Default: YUNSHU_API_KEY, then, for a server on this Mac, "
+        "YUNSHU_AUTH_TOKEN.",
+    ),
     effort: str | None = typer.Option(
         None, "--effort", help="Claude Code reasoning effort (low, medium, high, ...)."
     ),
@@ -434,9 +436,18 @@ def launch_tool(
 
     from .._client import check_url
 
-    parts = urlsplit(check_url(url))
-    host = parts.hostname or "127.0.0.1"
-    port = parts.port or (443 if parts.scheme == "https" else 80)
+    # The tool gets the address as given (scheme, IPv6 brackets, a reverse proxy's path), not one
+    # rebuilt from host and port. Each tool adds /v1 itself.
+    url = check_url(url).rstrip("/").removesuffix("/v1")
+    if "@" in urlsplit(url).netloc:
+        fail(
+            "--url carries a user:password, which would end up in the tool's process arguments and "
+            "config file. Remove it and pass the key with --api-key.",
+            code=2,
+        )
+    if note := token_withheld(url, api_key):
+        console.print(f"[yellow]{note}[/]")
+    api_key = client_key(url, api_key)
 
     try:
         resp = httpx.get(f"{url}/health", timeout=5, **http_kwargs(url))
@@ -454,7 +465,17 @@ def launch_tool(
         raise typer.Exit(1) from None
 
     # Resolve model
-    resolved_model = model or Gateway(url).default_model()
+    resolved_model = model
+    if not resolved_model:
+        try:
+            resolved_model = Gateway(url, api_key=api_key).resolve_model()
+        except GatewayError as exc:
+            hint = (
+                " Pass --api-key or export YUNSHU_API_KEY."
+                if exc.status in (401, 403)
+                else ""
+            )
+            fail(f"The server did not give its model list: {exc.detail}.{hint}")
     if not resolved_model:
         console.print("[red]No model available.[/]")
         raise typer.Exit(1)
@@ -463,7 +484,7 @@ def launch_tool(
     if dry_run:
         console.print(
             integration.preview(
-                f"http://{host}:{port}",
+                url,
                 "<your API key>" if api_key else "",  # never print the real one
                 info,
                 effort=effort,
@@ -474,10 +495,9 @@ def launch_tool(
         return
     try:
         integration.launch(
-            port=port,
-            api_key=api_key or "",
-            model=resolved_model,
-            host=host,
+            url,
+            api_key,
+            resolved_model,
             info=info,
             effort=effort,
             statusline=statusline,

@@ -7,8 +7,8 @@ Three pieces, all scheduling only (no output ever changes, only when and where w
   message only when even the minimum does not fit.
 * :class:`MemoryGate` - per-request admission against the *live* host headroom (macOS free +
   inactive + purgeable pages, MLX's reclaimable buffer cache, the kernel pressure level and
-  swap growth). A request that does not fit waits in the queue with a reason; the first request
-  of an idle server is always admitted (nothing to wait for).
+  swap growth). One rule, idle or busy: a request that does not fit waits in the queue with a reason.
+  With nothing running, a shortage other programs cause ends in a retryable refusal after ``IDLE_WAIT_S``.
 * the pressure signal that tells the runner to shed APC RAM entries (to SSD where configured)
   before the kernel starts swapping.
 """
@@ -450,7 +450,18 @@ class Decision:
     detail: str = ""
     refuse: bool = False
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
+    idle: bool = False  # held with nothing of ours running: the bounded wait counts
+    busy: bool = False  # a refusal because other programs hold the memory: retry (503), never "prompt too long"
+    short_bytes: int = 0  # held with nothing of ours running: bytes short (release idle caches, then re-judge)
 
+
+# How long a request with nothing else of ours running waits for memory another program holds before it is refused as
+# busy. Our own caches are released at once, so this covers memory being given back right now (a job that is exiting).
+IDLE_WAIT_S = 5.0
+
+# Longest an interactive request is held for memory running requests hold before it is refused as busy (503). The longest
+# wait in a week of production was 473 s (lead/DESIGN_WORKSTATION_CORE.md, decision 3).
+HELD_MAX_S = 600.0
 
 # Flush bytes per prompt token as a multiple of the KV bytes per token. The end-of-prefill flush copies the checkpoint below
 # the final one as well as the final one (the near-final skip is gone): Qwen3.8-27B memory_ladder, peak above the active
@@ -529,6 +540,11 @@ class HostAdmission:
         need = int(estimate * (1 + ESTIMATE_MARGIN))
         return hard is not None and held > 0 and hard - held < need <= hard
 
+    @property
+    def read_at(self) -> float:
+        """When the cached host reading was taken."""
+        return self._cached_at
+
     def forget(self) -> None:
         """Read the host again at the next look: something was just allocated or released."""
         with self._lock:
@@ -546,9 +562,13 @@ class HostAdmission:
             limits.append(cap)
         return min(limits) if limits else None
 
-    def decide(self, estimate: int, committed: int, any_active: bool) -> Decision:
-        """Admit the request or hold it. ``committed`` is the not-yet-materialized part of the
-        requests already running (their KV will still grow into the headroom)."""
+    def decide(
+        self, estimate: int, committed: int, any_active: bool, waited_s: float = 0.0
+    ) -> Decision:
+        """One rule, idle or busy: admit what leaves the reserve free on a calm host, else hold. ``committed`` is the
+        not-yet-materialized part of what is already admitted anywhere in this process. With nothing running a prompt
+        over the working set is refused at once; a shortage other programs cause is held for ``IDLE_WAIT_S``
+        (``waited_s``) and then refused as busy."""
         host = self.host()
         avail = self.available()
         hard = self.hard_free()
@@ -564,10 +584,17 @@ class HostAdmission:
                 refuse=True,
                 limit_bytes=hard,
             )
-        if avail is None or (not any_active):
-            self.last = {"available": avail, "estimate": estimate, "idle_admit": True}
+        if avail is None:
+            self.last = {"available": avail, "estimate": estimate, "unread": True}
             return Decision(True)
         live = avail - committed
+        self.last = {"available": avail, "committed": committed, "estimate": estimate}
+        if not any_active:
+            # nothing of ours is running: waiting can only help a request that does not fit, so what fits (without the
+            # reserve, whatever pressure and swap say) is served at once, as an idle server always served it
+            if estimate <= live:
+                return Decision(True)
+            return self._idle_short(estimate, live, waited_s)
         why = None
         if host is not None and host.level >= LEVEL_CRITICAL:
             why = "host memory pressure is critical"
@@ -582,11 +609,38 @@ class HostAdmission:
                 f"needs {estimate / GIB:.2f} GiB, headroom {max(0, live) / GIB:.2f} GiB "
                 f"(keeping {self.reserve / GIB:.1f} GiB free)"
             )
-        self.last = {"available": avail, "committed": committed, "estimate": estimate}
         if why is None:
             return Decision(True)
         self.hold_checks += 1
         return Decision(False, "memory", why)
+
+    def _idle_short(self, estimate: int, live: int, waited_s: float) -> Decision:
+        """A request that does not fit what is free while nothing of ours runs: release what we keep (``short_bytes``),
+        wait ``IDLE_WAIT_S`` for other programs, then refuse as busy."""
+        self.hold_checks += 1
+        short = estimate - live
+        why = f"needs {estimate / GIB:.2f} GiB, {max(0, live) / GIB:.2f} GiB free"
+        if waited_s < IDLE_WAIT_S:
+            return Decision(
+                False,
+                "memory",
+                f"{why}; waiting up to {IDLE_WAIT_S:.0f} s for other programs",
+                idle=True,
+                short_bytes=short,
+            )
+        # what fits once our own releasable caches go (another host's admission releases them after the verdict)
+        if short <= max(0, int(self.apc_resident())) + self.held_bytes():
+            return Decision(True)
+        return Decision(
+            False,
+            "memory_busy",
+            f"{why} after waiting {IDLE_WAIT_S:.0f} s; other programs hold the memory, "
+            "retry when they are done",
+            refuse=True,
+            idle=True,
+            busy=True,
+            short_bytes=short,
+        )
 
     def pressure_shortfall(self) -> int:
         """Bytes to free from reclaimable caches so the host is back above its reserve (0 when

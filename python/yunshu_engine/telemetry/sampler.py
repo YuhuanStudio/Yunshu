@@ -12,6 +12,7 @@ import math
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from typing import Any
 
 from . import apple
@@ -110,7 +111,7 @@ class HostSampler:
         interval: float = 1.0,
         energy_factory=apple.EnergySampler,
         temperature_factory=apple.TemperatureSampler,
-        table_factory=apple.gpu_frequency_table_mhz,
+        table_factory: Callable[[], list[int]] = apple.gpu_frequency_table_mhz,
     ):
         if not math.isfinite(interval) or interval < 0.1:
             raise ValueError("interval must be finite and >= 0.1")

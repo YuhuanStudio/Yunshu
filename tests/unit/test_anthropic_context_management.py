@@ -285,3 +285,40 @@ def test_compaction_trigger_below_minimum_is_400(server):  # noqa: F811
         "/v1/messages", json=_big(trigger={"type": "input_tokens", "value": 1000})
     )
     assert r.status_code == 400
+
+
+def test_the_task_survives_the_turn_after_a_compaction(server, monkeypatch):  # noqa: F811
+    """The block replaces everything before it on the next request, so its summary covers all of
+    the compacting request, also the part that turn still sent verbatim."""
+    from yunshu_gateway import responses_context
+
+    async def transcript(request, model, entries, *a, **k):
+        lines = [responses_context._transcript_line(m) for _, ms in entries for m in ms]
+        return "\n".join(x.replace("word ", "") for x in lines), {}
+
+    monkeypatch.setattr(responses_context, "summarize_history", transcript)
+    client, captured = server
+    body = _big(trigger={"type": "input_tokens", "value": 50000})
+    call = {"type": "tool_use", "id": "toolu_1", "name": "read", "input": {}}
+    result = {"type": "tool_result", "tool_use_id": "toolu_1", "content": "FIRSTRESULT"}
+    body["messages"] += [
+        {"role": "assistant", "content": [call]},
+        {"role": "user", "content": [result]},
+    ]
+    r = client.post("/v1/messages", json=body)
+    assert r.status_code == 200, r.text
+    block = r.json()["content"][0]
+    second = {"type": "tool_use", "id": "toolu_2", "name": "read", "input": {}}
+    body["messages"] += [
+        {"role": "assistant", "content": [block, second]},
+        {
+            "role": "user",
+            "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_2", "content": "SECOND"}
+            ],
+        },
+    ]
+    r = client.post("/v1/messages", json=body)
+    assert r.status_code == 200, r.text
+    sent = json.dumps(captured["messages"])
+    assert "LASTTURN" in sent and "FIRSTRESULT" in sent and "SECOND" in sent
