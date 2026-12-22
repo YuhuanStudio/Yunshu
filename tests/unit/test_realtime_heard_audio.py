@@ -11,6 +11,7 @@ import pytest
 from yunshu_gateway.realtime import heard_audio
 from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
 from yunshu_gateway.realtime.session import RealtimeSession
+from yunshu_gateway.realtime.session_config import SessionConfig
 
 PCM = b"\x01\x00" * 2400
 
@@ -42,6 +43,7 @@ class Asr:
 def session(chat, asr=None, transcription=None):
     s = RealtimeSession.__new__(RealtimeSession)
     s.session = SimpleNamespace(
+        input_audio_mode="direct",
         input_audio_format="pcm16",
         input_audio_transcription=transcription,
         instructions="be brief",
@@ -145,3 +147,27 @@ def test_a_client_audio_item_is_heard():
     assert parts(s._build_messages(audio="all"))[1] == ["input_audio"]
     # a model switched to text mid-session: the turn still happened
     assert parts(s._build_messages())[1] == heard_audio.GONE
+
+
+@pytest.mark.asyncio
+async def test_without_the_choice_a_hearing_model_still_gets_the_transcript():
+    s = session(engine(), Asr(None), transcription={})
+    s.session.input_audio_mode = None
+    assert await commit(s, "item_1")
+    assert s.conversation.items[0].wav is None
+    assert parts(s._build_messages(audio=s._hears(engine()))) == [
+        "be brief",
+        "hello there",
+    ]
+
+
+def test_the_session_choice_beats_the_server_choice():
+    assert heard_audio.chosen(None, "auto") == "transcript"
+    assert heard_audio.chosen(None, "direct") == "direct"
+    assert heard_audio.chosen("transcript", "direct") == "transcript"
+    assert heard_audio.chosen("auto", "direct") == "transcript"
+    config = SessionConfig()
+    config.update({"input_audio_mode": "direct"})
+    assert config.input_audio_mode == "direct"
+    config.update({"input_audio_mode": "loud"})
+    assert config.last_errors and config.input_audio_mode == "direct"

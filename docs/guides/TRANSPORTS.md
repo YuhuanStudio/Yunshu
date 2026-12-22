@@ -169,8 +169,10 @@ Limits:
   `/v1/audio/voices` (send `ref_text`, its transcript), then name the returned id: `"voice": "voice_..."` (or
   `{"id": "voice_..."}`) in `/v1/audio/speech` and in the Realtime session (`session.audio.output.voice`). Without
   one, a Realtime session keeps the speaker of its first complete reply (1 to 60 s of audio).
-- **Audio straight to the model.** When the session's chat model declares audio input (the Thinker, Gemma 4 E2B,
-  ...), a committed turn goes to it as audio, not as an ASR transcript; text-only models keep the ASR cascade. With
+- **Audio straight to the model (opt-in).** `YUNSHU_REALTIME_AUDIO_INPUT=direct`, or `input_audio_mode: "direct"`
+  in `session.update`, gives a chat model that declares audio input (the Thinker, Gemma 4 E2B, ...) the committed turn
+  as audio instead of an ASR transcript. The default `auto` is `transcript` until a measurement supports hearing;
+  text-only models keep the ASR cascade either way. With
   `input_audio_transcription` set and an ASR model loaded, the transcript events follow after the reply. A session
   keeps about 20 minutes of audio (six `YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES`); older turns fall back to their
   transcript. Earlier clips are reused from the prefix cache where the model passes the load-time audio probe.

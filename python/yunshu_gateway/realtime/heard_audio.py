@@ -32,6 +32,21 @@ def audio_mode(engine: Any) -> str | None:
     return "all" if many else "last"
 
 
+# what a client or the server may choose; ``auto`` is what a measurement supports for the model's declared inputs.
+MODES = ("auto", "direct", "transcript")
+
+
+def chosen(session_choice: object, server_choice: object) -> str:
+    """``direct`` or ``transcript``: the session's choice, else the server's. ``auto`` is ``transcript``: no
+    measurement has yet shown that hearing answers better or sooner (scripts/research/realtime_audio_modes.py)."""
+    for choice in (session_choice, server_choice):
+        if choice in ("direct", "transcript"):
+            return str(choice)
+        if choice == "auto":
+            break
+    return "transcript"
+
+
 def wav_of(pcm: bytes, rate: int) -> bytes:
     out = io.BytesIO()
     with wave.open(out, "wb") as w:

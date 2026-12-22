@@ -1306,7 +1306,7 @@ class RealtimeSession:
             messages = self._build_messages(
                 instructions_override=_instr_override,
                 input_items=config.get("input"),
-                audio=heard_audio.audio_mode(self._resolve_engine()),
+                audio=self._hears(self._resolve_engine()),
             )
             if not messages:
                 await self.send_event(
@@ -3063,7 +3063,7 @@ class RealtimeSession:
         if (
             self._secret_kind != "transcription"
             and not response_omni._omni_realtime_active(self.registry)
-            and heard_audio.audio_mode(engine)
+            and self._hears(engine)
         ):
             if not await self._check_key():
                 return False
@@ -3616,6 +3616,14 @@ class RealtimeSession:
                     }
                 )
         return messages
+
+    def _hears(self, engine) -> str | None:
+        """``heard_audio.audio_mode`` of ``engine`` when this session sends it the audio itself, else None."""
+        choice = heard_audio.chosen(
+            getattr(self.session, "input_audio_mode", None),
+            settings.get("YUNSHU_REALTIME_AUDIO_INPUT"),
+        )
+        return heard_audio.audio_mode(engine) if choice == "direct" else None
 
     def _item_wav(self, item: ConversationItem) -> bytes | None:
         """The audio a user item carries: a committed turn's, or a client item's base64 ``audio`` part."""

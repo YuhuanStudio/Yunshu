@@ -122,6 +122,8 @@ class SessionConfig:
         self.model = "default"
         self.modalities = ["text"]
         self.voice = Voice.ALLOY
+        # auto / direct / transcript; None takes YUNSHU_REALTIME_AUDIO_INPUT
+        self.input_audio_mode: str | None = None
         self.speed = 1.0  # spoken-reply speed, GA audio.output.speed
         self.input_audio_format = "pcm16"
         self.output_audio_format = "pcm16"
@@ -177,6 +179,7 @@ class SessionConfig:
             "input_audio_noise_reduction",
             "truncation",
             "input_audio_transcription",
+            "input_audio_mode",
             "max_response_output_tokens",
             "temperature",
             "tools",
@@ -256,6 +259,9 @@ class SessionConfig:
         if key in ("input_audio_format", "output_audio_format"):
             if value not in self.SUPPORTED_AUDIO_FORMATS:
                 return None, f"unsupported audio format {value!r}"
+        elif key == "input_audio_mode":
+            if value is not None and value not in ("auto", "direct", "transcript"):
+                return None, "input_audio_mode must be auto, direct or transcript"
         elif key == "voice":
             value = voices.voice_id(value)
             # a saved voice's existence and owner are checked by the session
