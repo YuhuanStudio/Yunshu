@@ -51,13 +51,20 @@ def is_text_mime(mime: str) -> bool:
     return mime.startswith("text/") or mime in _TEXT_MIME
 
 
-def pdf_text_block(
-    name: str, raw: bytes, max_chars: int | None = None
-) -> tuple[str, int]:
+def text_of(raw: bytes) -> str:
+    """A text file's content, within the one document bound."""
+    from .anthropic_documents import check_length
+
+    text = raw.decode("utf-8", errors="replace")
+    check_length(len(text))
+    return text
+
+
+def pdf_text_block(name: str, raw: bytes) -> tuple[str, int]:
     """``(text, pages)``: the text layer, one ``[Page n]`` section per page; empty text when the PDF has none."""
     from .anthropic_documents import pdf_text
 
-    pages = pdf_text(raw, max_chars)
+    pages = pdf_text(raw)
     if not any(p.strip() for p in pages):
         return "", len(pages)
     body = "\n".join(f"[Page {i + 1}]\n{p.strip()}" for i, p in enumerate(pages))
@@ -70,7 +77,7 @@ def file_parts(name: str, raw: bytes, mime: str, *, vision: bool) -> list[dict]:
         return [
             {
                 "type": "text",
-                "text": f"[file: {name}]\n{raw.decode('utf-8', errors='replace')}",
+                "text": f"[file: {name}]\n{text_of(raw)}",
             }
         ]
     if mime == "application/pdf":

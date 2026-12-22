@@ -21,7 +21,9 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 _MAX_BYTES = 32 * 1024 * 1024
-_MAX_CHARS = 2 * 1024 * 1024
+# The text of one document, on every route: a resource bound above any context window. Whether it fits the model is
+# the context check's answer, which carries the exact token counts.
+_MAX_CHARS = 8 * 1024 * 1024
 _MARK = re.compile(r"\[\[cite:(\d+):(\d+):(\d+)\]\]")
 
 
@@ -135,19 +137,22 @@ def _http_error(what: str, exc: PdfError) -> HTTPException:
     return HTTPException(exc.status, f"{what}: {exc}", headers=headers)
 
 
-def pdf_text(data, max_chars=None):
-    """The text of each page. A document longer than ``max_chars`` is a 413, never a silent cut."""
-    max_chars = _MAX_CHARS if max_chars is None else max_chars
+def check_length(chars: int) -> None:
+    if chars > _MAX_CHARS:
+        raise HTTPException(
+            413, f"Extracted document exceeds {_MAX_CHARS} characters of text"
+        )
+
+
+def pdf_text(data):
+    """The text of each page. A document past the bound is a 413, never a silent cut."""
     try:
-        out = run_pdf_worker("text", data, 100, max_chars)
+        out = run_pdf_worker("text", data, 100, _MAX_CHARS)
         if out["page_count"] > 100:
             raise PdfError("PDF must contain at most 100 pages")
     except PdfError as exc:
         raise _http_error("Cannot read PDF", exc) from exc
-    if sum(map(len, out["pages"])) > max_chars:
-        raise HTTPException(
-            413, f"Extracted document exceeds {max_chars} characters of text"
-        )
+    check_length(sum(map(len, out["pages"])))
     return out["pages"]
 
 
@@ -228,8 +233,7 @@ async def read_document(block, index, render_pdf_images=False):
         start = len(text)
         text += part
         spans.append((start, len(text)))
-        if len(text) > _MAX_CHARS:
-            raise HTTPException(413, "Extracted document exceeds 2 million characters")
+        check_length(len(text))
     return Document(
         index,
         block.get("title"),

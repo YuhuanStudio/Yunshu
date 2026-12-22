@@ -107,7 +107,9 @@ def input_file_text(block: dict) -> str:
         "application/xml",
         "application/x-yaml",
     ):
-        return f"[file: {name}]\n{raw.decode('utf-8', errors='replace')}"
+        from ...file_ingest import text_of
+
+        return f"[file: {name}]\n{text_of(raw)}"
     if mime == "application/pdf":
         parsed = _PARSED.get()
         done = None if parsed is None else parsed.get(hashlib.sha256(raw).digest())

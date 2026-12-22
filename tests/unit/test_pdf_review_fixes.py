@@ -41,7 +41,34 @@ def test_a_long_document_is_refused_not_cut(monkeypatch):
     with pytest.raises(HTTPException) as err:
         file_ingest.pdf_text_block("a.pdf", _pdf(100, lines=50))
     assert err.value.status_code == 413
-    assert file_ingest.pdf_text_block("a.pdf", _pdf(3, lines=500), 10**6)[1] == 3
+    assert file_ingest.pdf_text_block("a.pdf", _pdf(1))[1] == 1
+
+
+def test_every_route_has_the_same_bound(monkeypatch):
+    assert docs._MAX_CHARS == 8 * 1024 * 1024
+    monkeypatch.setattr(docs, "_MAX_CHARS", 100)
+    big = b"x" * 101
+    url = "data:text/plain;base64," + base64.b64encode(big).decode()
+    calls = [
+        lambda: file_ingest.file_parts("a.txt", big, "text/plain", vision=False),
+        lambda: rm.input_file_text({"type": "input_file", "file_data": url}),
+        lambda: asyncio.run(
+            docs.read_document(
+                {
+                    "source": {
+                        "type": "text",
+                        "media_type": "text/plain",
+                        "data": big.decode(),
+                    }
+                },
+                0,
+            )
+        ),
+    ]
+    for call in calls:
+        with pytest.raises(HTTPException) as err:
+            call()
+        assert err.value.status_code == 413
 
 
 def _hold_every_slot():
