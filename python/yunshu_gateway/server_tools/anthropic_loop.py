@@ -36,7 +36,7 @@ from yunshu_engine.mcp_connection import McpError
 from yunshu_engine.sse_frames import SSEFramer
 
 from ..auth_guard import is_admin as _is_admin
-from ..x_yunshu import stamp_event
+from ..x_yunshu import count_earlier_rounds, stamp_event
 from .round_stream import RoundStream
 from .runtime import (
     CODE_BASH_DESC,
@@ -989,6 +989,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
     history = normalize_history(setup.messages or req.messages, sources=sources)
     rt.note_messages(setup.messages or req.messages)
     total = _Usage()
+    earlier_prompt = last_prompt = 0
     out_index = 0
     started = False
     stop_reason = "end_turn"
@@ -1269,6 +1270,17 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     yield _sse("error", ev)
                     return
             total.add(round_usage)
+            earlier_prompt += last_prompt
+            last_prompt = sum(
+                round_usage.get(k) or 0
+                for k in (
+                    "input_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                )
+            )
+            # usage stays cumulative (Anthropic's own definition); only the key's charge needs this
+            count_earlier_rounds(earlier_prompt)
             # Per-round prompt accounting: a continuation should read the shared prefix from the
             # cache (cache_read_input_tokens) and prefill only the new turn (input_tokens).
             stats["round_usage"].append(
