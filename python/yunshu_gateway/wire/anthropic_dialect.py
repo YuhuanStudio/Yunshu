@@ -323,17 +323,31 @@ def _text(m) -> str:
     )
 
 
+def _user_words(m) -> str:
+    """What the user typed in a message, also beside a tool result; the client's own
+    ``<system-reminder>`` blocks are not the user's words."""
+    if not isinstance(m.content, list):
+        return m.content or ""
+    return "\n".join(
+        b.get("text", "")
+        for b in m.content
+        if isinstance(b, dict)
+        and b.get("type") == "text"
+        and not str(b.get("text", "")).lstrip().startswith("<system-reminder>")
+    )
+
+
 def _current_task(messages: list, summary_prefix: str, fits) -> str:
-    """The user's own words for the current task: the newest user messages that are not tool
-    results, as many as ``fits``, the newest always. An earlier summary hands on what it carried."""
+    """The user's own words for the current task: the newest ones, also those beside a tool
+    result, as many as ``fits``, the newest always. An earlier summary hands on what it carried."""
     from ..responses_context import carried_task
 
     out: list[str] = []
     for m in reversed(messages):
-        if not _plain_user(m):
+        if m.role != "user":
             continue
-        text = _text(m)
-        summary = text.startswith(summary_prefix)
+        text = _user_words(m)
+        summary = _plain_user(m) and text.startswith(summary_prefix)
         if summary:
             text = carried_task(text)
         if text:

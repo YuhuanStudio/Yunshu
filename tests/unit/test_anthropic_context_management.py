@@ -576,3 +576,15 @@ def test_the_newest_result_is_sent_once(server, summarizer):  # noqa: F811
     made, sent = _compact(client, captured, [old, *_use("t1", "NEWEST-RESULT")])
     assert made and sent.count("NEWEST-RESULT") == 1
     assert "NEWEST-RESULT" in made[0]["content"]  # the next turn still has it
+
+
+def test_words_beside_a_result_reach_the_next_turn(server, summarizer):  # noqa: F811
+    client, captured = server
+    old = {"role": "user", "content": "OLD " + "word " * 60000}
+    words = [
+        {"type": "text", "text": "STOP, do B"},
+        {"type": "text", "text": "<system-reminder>noise</system-reminder>"},
+    ]
+    made, _ = _compact(client, captured, [old, *_use("t1", "ok", words)])
+    block = made[0]["content"]
+    assert "STOP, do B" in block and "noise" not in block
