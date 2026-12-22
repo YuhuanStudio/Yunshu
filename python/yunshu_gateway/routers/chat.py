@@ -64,7 +64,13 @@ from ..wire.encoders.chat import (
     to_sse,
     usage_numbers_of,
 )
-from ..wire.errors import engine_refusal, openai_error, openai_error_sse, public_failure
+from ..wire.errors import (
+    engine_refusal,
+    openai_error,
+    openai_error_sse,
+    public_failure,
+    retry_headers,
+)
 from ..wire.parsers.openai_chat import ChatCompletionRequest
 from ..wire.parsers.openai_chat import parse as _parse_chat
 from ..wire.parsers.openai_messages import (
@@ -759,7 +765,9 @@ async def _chat_non_stream(
         if not isinstance(exc, (MemoryError, ValueError, EngineStreamError)):
             logger.error("VLM engine inference failed", exc_info=True)
         status, content = openai_error(public_failure(exc))
-        return JSONResponse(status_code=status, content=content)
+        return JSONResponse(
+            status_code=status, content=content, headers=retry_headers(exc)
+        )
     finally:
         if tracker is not None:
             with contextlib.suppress(Exception):

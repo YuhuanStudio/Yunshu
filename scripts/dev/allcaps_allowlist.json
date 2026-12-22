@@ -275,6 +275,8 @@
   "yunshu_engine/memory_admission.py:APC_FLUSH_KV_FACTOR": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:ESTIMATE_MARGIN": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:HOST_READ_COPIES": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/memory_admission.py:BUSY_RETRY_S": "the Retry-After of a prompt other work's memory kept out (same seconds as MemoryLedger.RETRY_AFTER_S); not a tunable",
+  "yunshu_engine/memory_admission.py:MEMORY_BUSY_MARK": "wire mark of a busy refusal in the engine's error text, like MEMORY_LIMIT_MARK",
   "yunshu_engine/memory_admission.py:MEMORY_LIMIT_MARK": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:MIN_CONTEXT_TOKENS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:MIN_WORKING_GIB": "unreviewed: PM-SWEEP-411 baseline",

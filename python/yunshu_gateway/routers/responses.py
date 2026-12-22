@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 
 from ..wire import responses_dialect as rd
-from ..wire.errors import openai_error, public_failure
+from ..wire.errors import openai_error, public_failure, retry_headers
 from ..wire.parsers.responses import (
     ResponseInputText,
     ResponsesRequest,
@@ -712,7 +712,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         status, body = openai_error(
             e if isinstance(e, rd.ForcedCallMissingError) else public_failure(e)
         )
-        return JSONResponse(status_code=status, content=body)
+        return JSONResponse(status_code=status, content=body, headers=retry_headers(e))
     finally:
         release_lora_adapter(engine, loaded_adapter)
         if _ns_tracker is not None:

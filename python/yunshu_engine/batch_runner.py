@@ -26,7 +26,7 @@ import queue
 import threading
 import time
 import weakref
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -2020,6 +2020,17 @@ class BatchRunner(SliceHost):
         running = [j for j in list(self._driver_jobs.values()) if not j.terminal]
         return self._committed_bytes(running) + self.handover_bytes()
 
+    # this model's own weights lease in the ledger (runner_build wires the engine's)
+    weights_lease: Callable[[], Any] | None = None
+
+    def _other_bytes(self) -> int:
+        """Ledger bytes this model does not own: other models' weights and caches, other work."""
+        lease = self.weights_lease() if self.weights_lease else None
+        if lease is None:
+            return 0
+        own = {lease.owner, *self._ledger_owners}
+        return sum(r["bytes"] for r in self.ledger.snapshot() if r["owner"] not in own)
+
     def _memory_wait(self, job: _Job, active: list) -> bool:
         """Hold ``job`` in the queue (True) while the host has no headroom for it. The first
         request of an idle runner is always admitted; the reason is reported through
@@ -2153,15 +2164,19 @@ class BatchRunner(SliceHost):
             fallbacks.record("memory_gate_failed", repr(exc))
             return False
         if decision.refuse:
-            from .memory_admission import MemoryAdmissionError, PromptTooLongError
+            from .memory_admission import MemoryAdmissionError, prompt_refusal
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
-            n = len(job.ids)
-            if decision.limit_bytes is not None:
-                fits = gate.max_prompt_tokens(n, job.max_tokens, decision.limit_bytes)
-                if fits < n:
-                    raise PromptTooLongError(n, fits, decision.detail)
-            raise MemoryAdmissionError(decision.detail)
+            if decision.limit_bytes is None:
+                raise MemoryAdmissionError(decision.detail)
+            raise prompt_refusal(
+                gate,
+                len(job.ids),
+                job.max_tokens,
+                decision.limit_bytes,
+                self._other_bytes(),
+                decision.detail,
+            )
         if decision.admit:
             if job.mem_held_at:
                 job.stats.extra["memory_wait_ms"] = round(

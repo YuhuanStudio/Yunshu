@@ -345,6 +345,9 @@ def plan_load(
 # ---------------------------------------------------------------- admission gate
 MEMORY_LIMIT_MARK = "[memory_limit] "
 PROMPT_TOO_LONG_MARK = "[prompt_too_long] "
+MEMORY_BUSY_MARK = "[memory_busy] "
+# seconds a client waits before retrying a prompt that other work's memory kept out
+BUSY_RETRY_S = 5
 
 
 def memory_limit_error(text: str) -> MemoryError | None:
@@ -352,6 +355,9 @@ def memory_limit_error(text: str) -> MemoryError | None:
     reports failures as text through its output queue)."""
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
+    if text.startswith(MEMORY_BUSY_MARK):
+        seconds, _, detail = text[len(MEMORY_BUSY_MARK) :].partition(" ")
+        return MemoryBusyError(detail, int(seconds))
     if text.startswith(PROMPT_TOO_LONG_MARK):
         parts = text[len(PROMPT_TOO_LONG_MARK) :].split(" ", 2)
         n, m = int(parts[0]), int(parts[1])
@@ -363,6 +369,8 @@ def refusal_text(exc: BaseException) -> str:
     """The engine error string for an admission refusal (``memory_limit_error`` reads it back)."""
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
+    if isinstance(exc, MemoryBusyError):
+        return f"{MEMORY_BUSY_MARK}{exc.retry_after_s} {exc}"
     return MEMORY_LIMIT_MARK + str(exc)
 
 
@@ -769,6 +777,37 @@ class MemoryGate(HostAdmission):
             else:
                 hi = mid - 1
         return lo
+
+
+def prompt_refusal(
+    gate: MemoryGate,
+    prompt_tokens: int,
+    max_tokens: int,
+    limit_bytes: int,
+    other_bytes: int,
+    detail: str,
+) -> MemoryAdmissionError:
+    """What a refused LLM request is told. "Too long" makes an agent compact its conversation,
+    which cannot be undone, so it is said only when the prompt is too large for this model by
+    itself: ``other_bytes`` is what other models and running work hold, and a prompt that fits
+    without it is answered as busy (retryable). A shortage that no shorter prompt would cure
+    keeps the plain memory refusal."""
+    if gate.max_prompt_tokens(prompt_tokens, max_tokens, limit_bytes) >= prompt_tokens:
+        return MemoryAdmissionError(detail)
+    alone = gate.max_prompt_tokens(
+        prompt_tokens + 1, max_tokens, limit_bytes + max(0, other_bytes)
+    )
+    if alone >= prompt_tokens:
+        return MemoryBusyError(
+            f"other models or requests hold the memory this prompt needs ({detail}); "
+            f"retry in {BUSY_RETRY_S} s",
+            BUSY_RETRY_S,
+        )
+    return (
+        PromptTooLongError(prompt_tokens, alone, detail)
+        if alone > 0
+        else MemoryAdmissionError(detail)
+    )
 
 
 # ---------------------------------------------------------------- engine glue

@@ -87,6 +87,12 @@ def public_failure(exc: BaseException) -> BaseException:
     return exc
 
 
+def retry_headers(exc: BaseException) -> dict[str, str]:
+    """``Retry-After`` of a refusal that says when to come back."""
+    seconds = getattr(exc, "retry_after_s", None)
+    return {"Retry-After": str(seconds)} if seconds else {}
+
+
 def engine_refusal(message: str) -> Exception:
     """The exception an engine error event becomes: a memory refusal keeps its memory error type, any
     other failure is an engine stream error (never a clean "stop")."""
@@ -174,6 +180,11 @@ def anthropic_error(exc: BaseException) -> tuple[int, dict]:
         body = anthropic_prompt_too_long(exc)
         assert body is not None
         return 400, body
+    if info.kind == "memory_busy":
+        return 503, {
+            "type": "error",
+            "error": {"type": "overloaded_error", "message": info.message},
+        }
     if info.kind in ("memory_limit", "oom"):
         return 507, {
             "type": "error",

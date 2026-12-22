@@ -52,7 +52,7 @@ from ..wire.encoders.anthropic import (
     AnthropicEncoder,
 )
 from ..wire.encoders.anthropic import to_sse as anthropic_sse
-from ..wire.errors import anthropic_error, public_failure
+from ..wire.errors import anthropic_error, public_failure, retry_headers
 from ..wire.parsers.anthropic import (
     AnthropicCountTokensRequest,
     AnthropicMessage,
@@ -441,7 +441,7 @@ async def _non_stream(
         if not isinstance(e, MemoryError):
             logger.error(f"Anthropic generation error: {e}", exc_info=True)
         status, err = anthropic_error(public_failure(e))
-        return JSONResponse(status_code=status, content=err)
+        return JSONResponse(status_code=status, content=err, headers=retry_headers(e))
     finally:
         await rnd.aclose()
 

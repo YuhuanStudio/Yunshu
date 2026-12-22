@@ -25,6 +25,7 @@ from typing import Any
 
 from yunshu_engine.tool_format import output_was_cut
 
+from .errors import engine_refusal
 from .events import MAX_TEXT_BUFFER, TRUNCATE_KEEP, Event, OutputState
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,8 @@ class OutputEvents:
     ``want_logprobs``  with a tool streamer, a target report is split off as its own event.
     ``keep_all_text``  keep the whole visible text (final json_schema validation needs it).
     ``drop_tool_calls``  tool_choice "none": the streamer strips call markup but no call event is emitted.
-    ``on_error``       maps an engine error string to the exception to raise.
+    ``on_error``       maps an engine error string to the exception to raise (a memory
+                   refusal keeps its type, so every dialect words it right).
     """
 
     def __init__(
@@ -47,7 +49,7 @@ class OutputEvents:
         tool_streamer: Any = None,
         want_logprobs: bool = False,
         keep_all_text: bool = False,
-        on_error: Callable[[str], Exception] | None = None,
+        on_error: Callable[[str], Exception] = engine_refusal,
         on_output: Callable[[OutputState], None] | None = None,
         drop_tool_calls: bool = False,
     ):
@@ -104,7 +106,7 @@ class OutputEvents:
         async for out in self._stream:
             if getattr(out, "error", None):
                 err = str(out.error)
-                raise (self._on_error(err) if self._on_error else _engine_error(err))
+                raise self._on_error(err)
             reasoning = self._fold(out)
             text = out.new_text or ""
             final = out.finish_reason is not None
@@ -193,9 +195,3 @@ class OutputEvents:
             yield Event(
                 "tool_call", tool=so.tool_call, final=final, flushed=flushed, output=out
             )
-
-
-def _engine_error(message: str) -> Exception:
-    from ..error_envelope import EngineStreamError
-
-    return EngineStreamError(message)

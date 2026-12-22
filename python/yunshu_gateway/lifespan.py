@@ -205,7 +205,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 timeout=startup_timeout,
             )
             # the single-model server's weights, measured (no manager estimates them)
-            _ledger.reserve(
+            engine.weights_lease = _ledger.reserve(
                 f"model:{DEFAULT_MODEL}",
                 Kind.WEIGHTS,
                 max(0, _ledger.active_bytes() - _active_before),
