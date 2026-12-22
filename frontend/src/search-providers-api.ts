@@ -150,6 +150,28 @@ export function setProviderEnabled(
   });
 }
 
+/**
+ * The switches of one list share one setting. Each write is computed from what the switches say now
+ * (not from the last load) and sent after the one before it.
+ */
+export function providerToggles(
+  connection: Connection,
+  loaded: readonly SearchProviderRow[],
+  write = setProviderEnabled,
+) {
+  let rows = loaded;
+  let queue: Promise<unknown> = Promise.resolve();
+  return (id: string, enabled: boolean) => {
+    const before = rows;
+    rows = rows.map((r) =>
+      r.id === id ? { ...r, enabled, disabled: !enabled } : r,
+    );
+    const sent = queue.then(() => write(connection, before, id, enabled));
+    queue = sent.catch(() => undefined);
+    return sent;
+  };
+}
+
 export function setProviderKey(
   connection: Connection,
   settingName: string,
