@@ -219,3 +219,15 @@ def test_query_extraction_only_the_exact_prompt():
     )
     assert _search_query([AnthropicMessage(role="assistant", content=PROMPT)]) == ""
     assert _search_query([]) == ""
+
+
+def test_the_query_stays_out_of_the_log(make, caplog):
+    import logging
+
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make([])
+    ask = {"role": "user", "content": "Perform a web search for the query: very private matter"}
+    with caplog.at_level(logging.INFO):
+        assert c.post("/v1/messages", json=body([ask])).status_code == 200
+    assert "web_search shortcut" in caplog.text
+    assert "very private matter" not in caplog.text

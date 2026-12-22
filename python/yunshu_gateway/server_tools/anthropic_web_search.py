@@ -217,8 +217,8 @@ async def maybe_handle_anthropic_web_search(req, request):
         },
     }
     logger.info(
-        "anthropic web_search shortcut: query=%r results=%d error=%s",
-        query,
+        "anthropic web_search shortcut: query_chars=%d results=%d error=%s",
+        len(query),  # the text itself stays out of the log, as in search.py
         len(out.results),
         out.error_code,
     )
