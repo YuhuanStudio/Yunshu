@@ -10,7 +10,9 @@ import pytest
 from tests.support.vlm_runner_batching_support import FakeDriver  # noqa: F401
 from tests.support.vlm_runner_batching_support import runner as _runner  # noqa: F401
 from yunshu_engine import batch_runner as vbr
+from yunshu_engine import memory_ledger
 from yunshu_engine.memory_admission import MemoryBusyError
+from yunshu_engine.serving.work_scheduler import Presence
 from yunshu_gateway import admission
 
 
@@ -40,6 +42,16 @@ def test_near_matches_stay_interactive(title, change):
     else:
         title["max_tokens"] = 1
     assert not admission.title_request(title)
+
+
+@pytest.fixture(autouse=True)
+def presence(monkeypatch):
+    """This test's own view of the process: runners other tests left behind do not count."""
+    fresh = Presence()
+    fresh.YIELD_EVERY_S = 0.0
+    monkeypatch.setattr(vbr, "PRESENCE", fresh)
+    monkeypatch.setattr(memory_ledger, "PRESENCE", fresh)
+    return fresh
 
 
 @pytest.fixture
@@ -481,3 +493,61 @@ def test_restore_of_a_background_request_pauses(runner):
     runner._step_restore(False)
     assert steps == [1]
     runner._pending = []
+
+
+def test_the_next_row_is_given_up_only_after_a_new_host_reading(
+    runner, presence, monkeypatch
+):
+    """One stale reading must not cost every background row (review H24 E)."""
+    presence.YIELD_EVERY_S = 60.0
+    rows = [job(-1), job(-1)]
+    for j in rows:
+        j.max_tokens = 50
+        runner._submit(j)
+        runner._drive_slice(resubmit=False)
+    with presence.hold():
+        for _ in range(4):
+            runner._drive_slice(resubmit=False)
+    assert [j.terminal for j in rows] == [False, True]
+
+
+def test_waiting_background_requests_are_not_work_in_progress(runner, presence):
+    """A request that waited for them to end would wait for ever (review H24 B). A paused row still counts: until its
+    memory is back, the held request must be held, not refused as on an idle server."""
+    bg = job(-1)
+    runner._submit(bg)
+    assert runner.progressing()
+    with presence.enter():
+        assert runner.busy() and not runner.progressing()
+        runner._submit(job(0))
+        assert runner.progressing()
+    runner._pending = [bg]
+    runner._drive_slice(resubmit=False)
+    with presence.enter():
+        assert bg in runner._driver_jobs.values() and runner.progressing()
+
+
+@pytest.mark.asyncio
+async def test_held_image_request_takes_a_background_rows_memory(runner, presence):
+    """Non-text requests are held in the ledger, not in a runner; the paused row must give way to them too."""
+    from yunshu_engine.memory_admission import Decision
+
+    bg = job(-1)
+    bg.max_tokens = 50
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    ledger = memory_ledger.MemoryLedger()
+    ledger.HOLD_POLL_S = 0.0
+
+    def admit(owner, estimate, repeat=False):
+        if repeat:
+            runner._drive_slice(resubmit=False)  # the runner's own next slice
+        return Decision(not runner._driver_jobs, "memory")
+
+    async def nothing_to_reclaim(want):
+        return 0
+
+    ledger.admit, ledger.areclaim = admit, nothing_to_reclaim
+    with presence.enter():
+        async with ledger.request("image", 1 << 30):
+            assert bg.terminal and not presence.memory_wanted()

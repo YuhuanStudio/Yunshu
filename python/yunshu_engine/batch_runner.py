@@ -2479,11 +2479,13 @@ class BatchRunner(SliceHost):
         for ticket in list(tickets):
             if ticket.ended:
                 tickets.remove(ticket)
-        paused = {
-            id(j.__dict__.get("_restore_ticket"))
-            for j in self._pending
-            if interactive and POLICY.is_background(j.priority)
-        }
+        paused = set()
+        if interactive:
+            paused = {
+                id(j.__dict__.get("_restore_ticket"))
+                for j in self._pending
+                if POLICY.is_background(j.priority)
+            }
         for ticket in tickets:
             if id(ticket) in paused:
                 continue
@@ -2591,6 +2593,15 @@ class BatchRunner(SliceHost):
             for j in [*self._pending, *list(self._driver_jobs.values())]
         )
 
+    def progressing(self) -> bool:
+        """Busy, and not only with queued background requests that wait for the process's interactive work to end.
+        A paused background row counts: its memory comes back (``_yield_background``) to the request that waits."""
+        return self.busy() and (
+            bool(self._driver_jobs)
+            or self.interactive_work()
+            or not PRESENCE.interactive_present()
+        )
+
     def memory_wanted(self) -> bool:
         """An interactive request here is held for memory (``PRESENCE`` asks every runner)."""
         return any(
@@ -2600,7 +2611,7 @@ class BatchRunner(SliceHost):
 
     def _yield_background(self) -> None:
         """An interactive request somewhere in the process is held for memory: give it what background requests hold
-        here, their restores first, then the newest row, one per slice (the held request is judged again before the next).
+        here, their restores first, then the newest row, one at a time (the held request is judged again before the next).
         A row that has produced nothing goes back to the queue and starts again from its last stored checkpoint; one
         whose client already has tokens ends with a retryable error."""
         for job in list(self._pending):
@@ -2610,7 +2621,7 @@ class BatchRunner(SliceHost):
         rows = [
             j for j in self._driver_jobs.values() if POLICY.is_background(j.priority)
         ]
-        if not rows:
+        if not rows or not PRESENCE.take_yield():
             return
         job = max(rows, key=lambda j: j.queued)
         del self._driver_jobs[id(job)]
@@ -2723,7 +2734,7 @@ class BatchRunner(SliceHost):
                 selected_ids = {id(j) for j in pending}
                 self._pending = [j for j in self._pending if id(j) not in selected_ids]
                 for j in pending:
-                    if j.stats.queue_reason == "background":
+                    if POLICY.is_background(j.priority):
                         j.stats.queue_reason = j.stats.queue_detail = None
                 for j in self._pending:
                     j.stats.queue_reason = "background"

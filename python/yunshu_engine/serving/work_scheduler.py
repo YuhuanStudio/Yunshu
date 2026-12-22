@@ -10,6 +10,7 @@ delivery before FIFO protection resumes; new arrivals cannot repeat the bypass.
 from __future__ import annotations
 
 import threading
+import time
 import weakref
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -146,16 +147,29 @@ class _Runner(Protocol):
     def memory_wanted(self) -> bool: ...
 
 
-class _Held:
-    """One interactive request being served; ``leave`` may be called twice (a request found to be background)."""
+class _Count:
+    """How many interactive requests are in one state now."""
 
-    def __init__(self, presence: Presence) -> None:
-        self._presence: Presence | None = presence
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.n = 0
+
+    def add(self, k: int) -> None:
+        with self._lock:
+            self.n += k
+
+
+class _Held:
+    """One request counted; ``leave`` may be called twice (a request found to be background)."""
+
+    def __init__(self, count: _Count) -> None:
+        self._count: _Count | None = count
+        count.add(1)
 
     def leave(self) -> None:
-        presence, self._presence = self._presence, None
-        if presence is not None:
-            presence._leave()
+        count, self._count = self._count, None
+        if count is not None:
+            count.add(-1)
 
     def __enter__(self) -> _Held:
         return self
@@ -169,27 +183,31 @@ class Presence:
     (any model, any modality), or one is held for memory. Each loaded model has its own runner, and all of them share
     one GPU and one memory."""
 
+    # A held request is judged on a host reading up to 0.5 s old: the next row is given up only after a reading
+    # that shows what the last one gave back.
+    YIELD_EVERY_S = 1.0
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._interactive = 0
+        self._served, self._held = _Count(), _Count()
+        self._yielded_at = float("-inf")
         # runners also answer for rows no HTTP request stands behind (realtime, detached responses, embedding use)
         self._runners: weakref.WeakSet[_Runner] = weakref.WeakSet()
 
     def enter(self) -> _Held:
-        with self._lock:
-            self._interactive += 1
-        return _Held(self)
+        """An interactive request is served from now until ``leave``."""
+        return _Held(self._served)
 
-    def _leave(self) -> None:
-        with self._lock:
-            self._interactive -= 1
+    def hold(self) -> _Held:
+        """An interactive request that is no row of a runner waits for memory until ``leave``."""
+        return _Held(self._held)
 
     def add_runner(self, runner: _Runner) -> None:
         with self._lock:
             self._runners.add(runner)
 
     def interactive_present(self) -> bool:
-        if self._interactive > 0:
+        if self._served.n > 0:
             return True
         with self._lock:
             runners = list(self._runners)
@@ -197,9 +215,20 @@ class Presence:
 
     def memory_wanted(self) -> bool:
         """An interactive request is held for memory somewhere: background rows give theirs up."""
+        if self._held.n > 0:
+            return True
         with self._lock:
             runners = list(self._runners)
         return any(r.memory_wanted() for r in runners)
+
+    def take_yield(self) -> bool:
+        """True for the one runner that may give up a background row now."""
+        now = time.monotonic()
+        with self._lock:
+            if now - self._yielded_at < self.YIELD_EVERY_S:
+                return False
+            self._yielded_at = now
+            return True
 
 
 POLICY = Policy()
