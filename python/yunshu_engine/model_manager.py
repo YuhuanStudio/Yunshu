@@ -1163,6 +1163,8 @@ class ModelManager:
             except Exception as e:
                 logger.warning(f"Error stopping engine for {model_id}: {e}")
             entry.engine = None
+            # Our own references would keep the model alive through the settle barrier below.
+            model_obj = lora_mgr = _stop_result = None
 
         # Clear load_error so a subsequent load gets a clean slate
         entry.load_error = None

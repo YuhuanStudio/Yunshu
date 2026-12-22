@@ -51,6 +51,13 @@ def clear() -> None:
         _STATS[k] = 0
 
 
+def drop(models: set[int]) -> None:
+    """Forget the blocks of the language models with these ids (the first item of every key). Call it on the MLX
+    thread: the store is shared by every loaded engine."""
+    for key in [k for k in _STORE if k[0] in models]:
+        del _STORE[key]
+
+
 def _owned(a):
     return None if a is None else a * 1
 
