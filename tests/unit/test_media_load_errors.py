@@ -34,10 +34,10 @@ def test_an_unknown_model_is_none():
     ("exc", "status", "text"),
     [
         (MemoryError("Cannot free enough memory"), 507, "Cannot free enough memory"),
-        (ModelLoadError("needs mflux"), 500, "needs mflux"),
-        (ImportError("No module named 'misaki'"), 500, "misaki"),
-        (RuntimeError("/private/path broke"), 500, "RuntimeError"),
-        (KeyError("weight"), 500, "KeyError"),
+        (ModelLoadError("needs mflux"), 503, "needs mflux"),
+        (ImportError("No module named 'misaki'"), 503, "misaki"),
+        (RuntimeError("/private/path broke"), 503, "RuntimeError"),
+        (KeyError("weight"), 503, "KeyError"),
     ],
 )
 def test_a_failed_load_is_not_not_found(exc, status, text):

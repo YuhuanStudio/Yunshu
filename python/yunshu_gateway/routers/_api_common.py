@@ -125,7 +125,7 @@ def file_access_for(request: Request):
 
 async def load_media_engine(manager, model: str):
     """``manager.get_engine(model)`` for the media routes. None when no such model is registered (the route's 404);
-    a load that failed says why: 507 for memory, 503 paused or busy (their handlers), 500 otherwise. Reporting every
+    a load that failed says why: 507 for memory, 503 otherwise, as for a chat model (``registry.resolution_error``). Reporting every
     failure as "not found" hid the commonest one on a full Mac."""
     from yunshu_engine.exceptions import (
         MemoryError as EngineMemoryError,
@@ -160,5 +160,5 @@ async def load_media_engine(manager, model: str):
         else type(failure).__name__
     )
     raise HTTPException(
-        status_code=500, detail=f"Model '{model}' failed to load: {why}"
+        status_code=503, detail=f"Model '{model}' failed to load: {why}"
     ) from None
