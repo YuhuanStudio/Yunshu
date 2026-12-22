@@ -4,13 +4,18 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import numpy as np
+import pytest
+
 from tests.support.apc_manager_support import _cache, _coordinator, _mgr
 from yunshu_engine.apc_manager import _sequence_hash
 from yunshu_engine.media_keys import (
     cut_outside_spans,
+    describe,
     file_digest,
     image_key_ids,
     key_media_ids,
+    layout_digest,
 )
 
 PAD = 100  # the image placeholder
@@ -428,3 +433,36 @@ def test_videos_of_another_shape_or_time_step_get_other_keys():
     assert keys(black, [1.0]) == keys(black, [1.0])
     assert keys(black, [1.0]) != keys(wide, [1.0])
     assert keys(black, [1.0]) != keys(black, [2.0])
+
+
+def _turn_keys_of(runner, ids, image_paths=(), digests=None, **media):
+    """Keys of a prompt whose processor also returns a per-position output, as long as the prompt."""
+    raw = {
+        "input_ids": np.zeros((1, len(ids))),
+        "mm_token_type_ids": np.zeros((1, len(ids))),
+    }
+    return runner._media_key_ids(_Ids(ids), list(image_paths), raw, digests, **media)[0]
+
+
+def test_the_next_turn_of_a_prompt_keyed_as_a_whole_keeps_its_keys(tmp_path):
+    """Token types as long as the prompt follow from the token ids; in the name they changed every key each turn."""
+    first = [1, 2, PAD, PAD, 3]
+    second = [*first, 4, 5, 6]
+    video = [[[0.0] * 4] * 2]
+    runner = _runner()
+    one = _turn_keys_of(runner, first, videos=[video])
+    assert _turn_keys_of(runner, second, videos=[video])[: len(one)] == one
+    path = tmp_path / "a.png"
+    path.write_bytes(b"A" * 10)
+    refused = _runner(scope="embeddings")
+    digests = [file_digest(str(path))]
+    one = _turn_keys_of(refused, first, [str(path)], digests)
+    assert one[0] < 0
+    assert _turn_keys_of(refused, second, [str(path)], digests)[: len(one)] == one
+
+
+def test_an_output_that_cannot_be_named_is_never_reused():
+    raw = {"input_ids": np.zeros((1, 4)), "extra": np.array([object()], dtype=object)}
+    assert layout_digest(raw) != layout_digest(raw)
+    with pytest.raises(TypeError):
+        describe(np.array([object()], dtype=object))

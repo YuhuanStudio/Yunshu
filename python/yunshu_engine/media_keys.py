@@ -13,6 +13,7 @@ A model whose state at token n depends on media after n (``media_probe``) keys e
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Sequence
 from typing import Any
 
@@ -44,16 +45,31 @@ def describe(value: Any) -> bytes:
     if isinstance(value, str | int | float | bool | type(None)):
         return repr(value).encode()
     array = np.asarray(value)
+    if array.dtype == object:
+        # its bytes are addresses, which another object can have later
+        raise TypeError("an object array has no content to name")
     return f"{array.dtype}{array.shape}:".encode() + array.tobytes()
 
 
 def layout_digest(raw: dict) -> bytes:
-    """Every processor output that is not the media itself (grids, sizes, lengths, seconds per grid): the same bytes
-    in another shape or time step are another prompt state."""
+    """Every processor output that is neither the media itself nor laid out along the prompt (grids, sizes, lengths,
+    seconds per grid): the same bytes in another shape or time step are another prompt state. Token types and masks as
+    long as the prompt follow from the token ids, which the keys hold position by position; in the name they would give
+    every longer turn of a conversation other keys."""
+    ids = raw.get("input_ids")
+    length = None if ids is None else int(ids.shape[-1])
     h = hashlib.sha256()
     for name in sorted(raw):
-        if name not in CONTENT_FIELDS and raw[name] is not None:
-            h.update(name.encode() + describe(raw[name]))
+        value = raw[name]
+        if name in CONTENT_FIELDS or value is None:
+            continue
+        shape = getattr(value, "shape", ())
+        if len(shape) >= 2 and shape[1] == length:
+            continue
+        try:
+            h.update(name.encode() + describe(value))
+        except TypeError:
+            h.update(os.urandom(32))  # cannot be named: never reused
     return h.digest()
 
 
