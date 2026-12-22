@@ -1245,6 +1245,7 @@ class SpillDiskStore(DiskBlockStore):
         refs = self._chunks
         if refs is None or not ids:
             return
+        gone = []
         with refs.lock:
             for cid in ids:
                 if refs.counts.get(cid, 0) > 0 or refs.pending.get(cid, 0) > 0:
@@ -1254,8 +1255,12 @@ class SpillDiskStore(DiskBlockStore):
                 lineage = self.__dict__.get("_lineage")
                 if lineage is not None:
                     lineage.forget_chunk(cid)
-                if self.budget is not None:
-                    self.budget.forget(p)
+                gone.append(p)
+        # the lock order is budget, then refs (enforce holds the budget lock and takes refs.lock to evict a chunk): tell the
+        # budget only after refs.lock is released, or two threads wait on each other for good
+        if self.budget is not None:
+            for p in gone:
+                self.budget.forget(p)
 
     def _evict_chunk(self, path, refs) -> bool:
         """The budget picked a chunk (least recently used): the checkpoints that need it go with it."""
