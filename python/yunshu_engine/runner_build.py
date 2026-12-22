@@ -564,7 +564,7 @@ def build_batch_runner(eng: Any, model_path: str):
         runner._media_scope()  # here, not in the first image request (logs what it found and how long it took)
     if apc is not None:
         runner.register_ledger_source(
-            f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1
+            f"apc_ram:{owner}", apc.evictable_bytes, apc.shed_ram, order=1
         )
     if (
         runner.memory_gate is not None
@@ -574,7 +574,7 @@ def build_batch_runner(eng: Any, model_path: str):
         gate = runner.memory_gate
         # APC RAM entries are evictable before a prefill, so admission counts them as free room;
         # and (unless the user fixed it) a store keeps what the next turn of that conversation needs.
-        gate.apc_resident = apc.resident_bytes
+        gate.apc_resident = apc.evictable_bytes
         if settings.get("YUNSHU_APC_RESERVE_GB") is None and hasattr(
             apc, "reserve_policy"
         ):

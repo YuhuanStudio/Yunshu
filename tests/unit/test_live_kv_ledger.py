@@ -111,20 +111,7 @@ def _rows(d, Request, tag: int):
     assert len(d.rows) == 2
 
 
-@pytest.mark.parametrize(
-    "draft",
-    [
-        pytest.param(
-            True,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="5 MB not visible to Python: lazy-graph temporaries suspected, MS row (the step order is pinned: one decode "
-                "step per prefill step; with the wall-clock decode credit the gap came and went with timing)",
-            ),
-        ),
-        False,
-    ],
-)
+@pytest.mark.parametrize("draft", [True, False])
 def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
     """Warm-up request first (one-time allocations belong to no row), then two identical rounds of two rows: each round's
     held bytes equal the allocator's delta for it (the prompt-end replay blocks are not KV)."""

@@ -28,6 +28,12 @@ CONFIG = {
 }
 
 
+class _Prev:
+    """The job of a held reply (weakly referenceable, as ``_Job`` is)."""
+
+    ids, generated = [7], [8]
+
+
 def host(avail_gib, swap_gib=0.0, level=1, total=128):
     return ma.HostMemory(total * GIB, int(avail_gib * GIB), int(swap_gib * GIB), level)
 
@@ -298,7 +304,7 @@ def _pending_reply(r, nbytes):
     cache = _Cache(nbytes)
     r._decode_pending = (
         SimpleNamespace(),
-        SimpleNamespace(ids=[7], generated=[8]),
+        _Prev(),
         [cache],
         None,
     )
@@ -369,7 +375,7 @@ def test_the_release_frees_a_reply_cache_while_its_idle_timer_is_still_pending(
     ref = weakref.ref(cache)
     r._defer_decode_cache(
         SimpleNamespace(gen=SimpleNamespace(apc=None)),
-        SimpleNamespace(ids=[7], generated=[8]),
+        _Prev(),
         caches=[cache],
     )
     del cache
@@ -813,7 +819,7 @@ def test_held_bytes_count_the_arrays_of_a_cache_without_nbytes():
     r = _runner(gate)
     r._decode_pending = (
         SimpleNamespace(),
-        SimpleNamespace(ids=[7], generated=[8]),
+        _Prev(),
         [_KVOnly()],
         None,
     )
@@ -857,7 +863,7 @@ def test_the_store_the_finished_reply_still_owes_is_committed_to_every_other_hos
     assert r.ledger.committed_bytes() == 0
     r._decode_pending = (
         SimpleNamespace(),
-        SimpleNamespace(ids=[7], generated=[8]),
+        _Prev(),
         [_KV()],
         None,
     )
