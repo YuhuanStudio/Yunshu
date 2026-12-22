@@ -532,6 +532,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     def _forget_modules(self) -> None:
         """Drop what the family's kernels keep per module (plans holding weights) for the model and its drafters."""
+        from .round_driver import replay
+
         hooks = self._family_hooks()
         runner = self._batch_runner
         for module in (
@@ -541,6 +543,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         ):
             if module is not None:
                 hooks.forget(module)
+        replay.clear()  # prompt-end blocks of this model's arrays (up to 768 MiB)
 
     async def stop(self) -> None:
         """Stop and release resources.

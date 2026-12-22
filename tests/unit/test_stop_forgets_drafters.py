@@ -9,6 +9,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from yunshu_engine.engine import Engine
+from yunshu_engine.round_driver import replay
 
 
 def test_model_and_drafter_heads_are_forgotten():
@@ -18,8 +19,10 @@ def test_model_and_drafter_heads_are_forgotten():
     engine._model = model
     engine._batch_runner = SimpleNamespace(drafter=drafter, head_drafter=head)
     engine._family_hooks = lambda: SimpleNamespace(forget=forgotten.append)
+    replay._STORE["k"] = SimpleNamespace(nbytes=1)
     engine._forget_modules()
     assert forgotten == [model, drafter, head]
+    assert not replay._STORE
 
     forgotten.clear()
     engine._batch_runner = None
