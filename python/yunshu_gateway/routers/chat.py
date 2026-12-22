@@ -481,7 +481,7 @@ async def _prepare_vlm_chat(
         if load_error is not None:
             raise HTTPException(
                 status_code=503,
-                detail=f"Model '{req.model}' failed to load: {load_error}",
+                detail=f"Model '{req.model}' failed to load; see the server log",
             )
         raise HTTPException(
             status_code=400,

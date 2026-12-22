@@ -28,7 +28,7 @@ def model_path_for(registry: EngineRegistry, model: str | None) -> str | None:
     try:
         manager = registry.model_manager
         if manager is not None and model:
-            entry = manager.get_entry(model)
+            entry = manager.get_entry(registry.canonical_id(model))
             if entry is not None and getattr(entry, "model_path", None):
                 return as_dir(entry.model_path)
         eng = registry.engine  # not get_engine(): no lease side effects

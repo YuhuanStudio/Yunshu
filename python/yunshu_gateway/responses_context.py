@@ -598,8 +598,14 @@ def _finish(
 
 
 def _append(conv_id: str, own_items: list[dict], body: dict) -> None:
+    from . import stored_responses
+
     items = [i for i in own_items if i.get("type") != "item_reference"]
-    if body.get("status") in ("completed", "incomplete"):
+    stored = stored_responses.get_stored_response(body.get("id") or "") or {}
+    if (
+        body.get("status") in ("completed", "incomplete")
+        and stored.get("status") != "cancelled"
+    ):
         items += list(body.get("output") or [])
     try:
         get_store().add_items(conv_id, items)

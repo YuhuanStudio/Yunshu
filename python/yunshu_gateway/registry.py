@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from yunshu_engine import settings
 from yunshu_engine.engine_protocols import ModelPool
+from yunshu_engine.exceptions import ServingPausedError
 from yunshu_engine.model_manager import ModelManager
 
 logger = logging.getLogger(__name__)
@@ -100,11 +101,17 @@ class EngineRegistry:
 
     def resolution_error(self, model_id: str, exc: BaseException) -> HTTPException:
         """Why :meth:`get_engine_for_model` failed: an unknown name is 404 (retrying will not
-        help), a model that could not be loaded is 503 with the reason."""
+        help), a model that could not be loaded is 503. The exception's own text (local paths)
+        stays in the server log; only a memory refusal's words are shown. A paused server raises
+        through to its own handler, which keeps ``Retry-After``."""
+        if isinstance(exc, ServingPausedError):
+            raise exc
+        logger.warning("model %s could not be loaded: %s", model_id, exc)
         manager = self.model_manager
         if manager is None or manager.resolve_model_id(model_id) is None:
             return HTTPException(404, f"Model '{model_id}' not found")
-        return HTTPException(503, f"Model '{model_id}' failed to load: {exc}")
+        why = f": {exc}" if isinstance(exc, MemoryError) else "; see the server log"
+        return HTTPException(503, f"Model '{model_id}' failed to load{why}")
 
     async def get_engine_for_model(self, model_id: str) -> Engine:
         """Acquire/start a model and record the lease boundary for both serving modes."""

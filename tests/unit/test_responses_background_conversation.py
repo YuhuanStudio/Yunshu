@@ -87,3 +87,27 @@ async def test_a_background_request_for_no_such_conversation_is_refused(
             },
         )
     assert r.status == 404, r.text
+
+
+def test_a_cancel_is_final_and_nothing_of_the_reply_is_appended(conversations):
+    from yunshu_gateway import responses_context, stored_responses
+
+    stored_responses.clear_stored_responses()
+    cid = cs.get_store().create(metadata={}, items=[])["id"]
+    stored_responses.store_response("resp-1", {"id": "resp-1", "status": "cancelled"})
+    body = {
+        "id": "resp-1",
+        "status": "completed",
+        "output": [
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "late"}],
+            }
+        ],
+    }
+    stored_responses.store_response("resp-1", body)
+    assert stored_responses.get_stored_response("resp-1")["status"] == "cancelled"
+    question = {"type": "message", "role": "user", "content": "q"}
+    responses_context._append(cid, [question], body)
+    assert [i["role"] for i in cs.get_store().all_items(cid)] == ["user"]

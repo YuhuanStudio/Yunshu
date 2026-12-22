@@ -75,7 +75,7 @@ async def test_a_failed_load_is_503_with_the_reason(monkeypatch, dialect):
     app = _manager(monkeypatch, load_error="not enough memory to load")
     r = await _post(app, path, body)
     assert r.status == 503, r.text
-    assert "not enough memory to load" in r.text
+    assert "failed to load" in r.text and "not enough memory to load" not in r.text
 
 
 @pytest.mark.parametrize("path", ["/v1/messages", "/v1/messages/count_tokens"])
@@ -98,3 +98,30 @@ async def test_a_document_is_read_in_multi_model_mode(monkeypatch, path):
         del body["max_tokens"]
     r = await _post(_manager(monkeypatch), path, body)
     assert r.status == 200, r.text
+
+
+async def test_an_alias_takes_the_served_models_sampling_defaults(
+    monkeypatch, tmp_path
+):
+    from yunshu_gateway.sampling_defaults import model_path_for
+
+    monkeypatch.setenv("YUNSHU_MODEL_ALIASES", json.dumps({"claude-*": NAME}))
+    _manager(monkeypatch)
+    entry = registry().model_manager.get_entry(NAME)
+    entry.model_path = str(tmp_path)
+    for asked in (NAME, "claude-x", "org/Served-Model"):
+        assert model_path_for(registry(), asked) == str(tmp_path)
+
+
+async def test_a_paused_server_keeps_its_retry_after(monkeypatch):
+    from yunshu_engine.exceptions import ServingPausedError
+
+    app = _manager(monkeypatch)
+
+    async def paused(*a, **k):
+        raise ServingPausedError("serving is paused")
+
+    monkeypatch.setattr(registry().model_manager, "get_engine", paused)
+    path, body = _request("anthropic", False, NAME)
+    r = await _post(app, path, body)
+    assert r.status == 503 and "retry-after" in r.headers, r.text
