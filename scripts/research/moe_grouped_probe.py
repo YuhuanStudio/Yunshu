@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 PARTS = ("up_proj", "gate_proj", "down_proj")
@@ -69,7 +70,9 @@ def probe(model_dir: Path) -> dict:
     sw, hidden, experts = load_switch(model_dir)
     out = {"model": model_dir.name, "experts": experts, "hidden": hidden}
     out["floor"] = floor = moe_prefill.route_floor(experts)
+    t0 = time.perf_counter()
     out["refused"] = moe_prefill.certify(sw)
+    out["self_test_s"] = round(time.perf_counter() - t0, 3)
     if out["refused"] is not None:
         return out
     owned.own(sw, mlp_experts.FusedSwitch)

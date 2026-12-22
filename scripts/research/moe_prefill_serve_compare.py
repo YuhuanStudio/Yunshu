@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -74,6 +75,7 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"differs": bad, "prompts": list(PROMPTS)}))
         return int(bool(bad))
     os.environ.setdefault("YUNSHU_APC_DISK", "0")
+    logging.basicConfig(level=logging.INFO)  # the load log carries the self-test time
     out = asyncio.run(run(argv[0]))
     Path(argv[1]).write_text(json.dumps(out, default=str))
     return 0 if all(v.get("text") for v in out.values()) else 1
