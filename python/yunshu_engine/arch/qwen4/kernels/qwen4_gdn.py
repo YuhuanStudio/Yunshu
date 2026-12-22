@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -276,7 +276,9 @@ _STACKS = "_yunshu_gdn_stacks"
 
 def _memo(layer: Any) -> dict[int, tuple[list, Any]]:
     memo = module_cache.get(layer, _STACKS)
-    return memo if memo is not None else module_cache.put(layer, _STACKS, {})
+    if memo is None:
+        memo = module_cache.put(layer, _STACKS, {})
+    return cast("dict[int, tuple[list, Any]]", memo)
 
 
 def forget(model: Any) -> None:

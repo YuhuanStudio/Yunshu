@@ -83,7 +83,8 @@ def _module_ok(module: Any, dtype: Any) -> bool:
         )
     except Exception:  # noqa: BLE001 - an odd pack keeps upstream's loop
         ok = False
-    return module_cache.put(module, _OK, ok)
+    module_cache.put(module, _OK, ok)
+    return ok
 
 
 def _eps(module: Any) -> mx.array:

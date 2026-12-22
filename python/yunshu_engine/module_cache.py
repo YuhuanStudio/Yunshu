@@ -40,4 +40,4 @@ def drop(model: Any, *slots: str) -> None:
 def token(obj: Any) -> str:
     """A name for this object that no later object gets, for keys of process-wide stores (never ``id()``)."""
     found = get(obj, _TOKEN)
-    return found if found is not None else put(obj, _TOKEN, uuid.uuid4().hex)
+    return str(found if found is not None else put(obj, _TOKEN, uuid.uuid4().hex))

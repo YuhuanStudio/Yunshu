@@ -93,7 +93,7 @@ def row_cap(layer: Any) -> int:
             if m is not layer and moe_rows.is_sparse_moe(m)
         ]
         cap = module_cache.put(layer, _CAP, min([MAX_ROWS, *caps]))
-    return cap
+    return int(cap)
 
 
 def _signature(cls: type) -> Any:

@@ -190,7 +190,7 @@ class RestoreTicket:
         self.arrays = {}
         self.logical = None
         self._release_pins()
-        if self._held:
+        if self._held and self._budget is not None:
             self._budget.unhold(self._held)
             self._held = []
         if self._leased:
