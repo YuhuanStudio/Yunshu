@@ -34,6 +34,9 @@ current_request_info: ContextVar[object | None] = ContextVar(
 # The scheduling class of work no request record follows (a detached Responses run): set by the gateway's class layer.
 current_priority: ContextVar[int] = ContextVar("yunshu_current_priority", default=0)
 
+# True when the client gets its reply in one piece: until then a generation may start over unseen.
+whole_reply: ContextVar[bool] = ContextVar("yunshu_whole_reply", default=False)
+
 
 @dataclass
 class ActiveGeneration:
@@ -100,6 +103,7 @@ class RequestTracker:
         info = current_request_info.get()
         gen.priority = getattr(info, "scheduling_priority", current_priority.get())
         gen.cancel_event.scheduling_priority = gen.priority  # type: ignore[attr-defined]
+        gen.cancel_event.whole_reply = whole_reply.get()  # type: ignore[attr-defined]
         if info is not None:
             try:
                 # X-Yunshu-Cache-Store: off. The engines read it from the cancel event they

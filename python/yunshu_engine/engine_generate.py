@@ -20,17 +20,20 @@ import mlx.core as mx
 
 from . import (
     answer_now,
+    engagement,
     next_turn,
 )
 from .engine_media import _request_temp_files
 from .exceptions import EngineStoppedError
 from .memory_admission import (
+    BackgroundYieldedError,
     MemoryAdmissionError,
     memory_limit_error,
     metal_oom_refusal,
     refusal_text,
 )
 from .request import RequestOutput
+from .serving.work_scheduler import POLICY
 
 logger = logging.getLogger("yunshu_engine.engine")
 
@@ -205,7 +208,9 @@ class GenerateMixin:
         # one generation core: the reply is the fold of the stream (a retry that arrives non-streaming can adopt a
         # streamed orphan and the reverse, instead of recomputing it)
         return await self._generate_collect(
-            messages, _params, self._orphan_key(messages, _params)
+            messages,
+            _params,
+            self._orphan_key(messages, _params, _params.get("cancel_event")),
         )
 
     async def _generate_collect(
@@ -291,21 +296,22 @@ class GenerateMixin:
             "matched_stop": matched,
         }
 
-    def _orphan_key(self, messages, params: dict) -> str | None:
+    def _orphan_key(self, messages, params: dict, cancel_event: Any) -> str | None:
         from . import orphan_adoption, settings
 
         if settings.get("YUNSHU_ORPHAN_GRACE_SECONDS") <= 0:
             return None
+        if POLICY.is_background(getattr(cancel_event, "scheduling_priority", 0)):
+            # an interactive retry must not wait for a row that pauses for it
+            params = {**params, "class": "background"}
         return orphan_adoption.request_key(self.model_name, messages, params)
 
-    async def generate_stream(
+    def generate_stream(
         self, prompt=None, messages=None, cancel_event=None, orphan_key=_UNSET, **kwargs
     ) -> AsyncIterator[RequestOutput]:
         """Streaming generation. A client that vanishes mid-way parks the generation
         for ``YUNSHU_ORPHAN_GRACE_SECONDS``; an identical request adopts it (see
         ``orphan_adoption``)."""
-        from . import orphan_adoption, settings
-
         if isinstance(prompt, str):
             msgs = [{"role": "user", "content": prompt}]
         else:
@@ -314,7 +320,41 @@ class GenerateMixin:
             cancel_event = threading.Event()
         # ``generate`` already derived the key of the identical request: hash the
         # conversation once, not once per layer.
-        key = self._orphan_key(msgs, kwargs) if orphan_key is _UNSET else orphan_key
+        key = (
+            self._orphan_key(msgs, kwargs, cancel_event)
+            if orphan_key is _UNSET
+            else orphan_key
+        )
+        if getattr(cancel_event, "whole_reply", False) and POLICY.is_background(
+            getattr(cancel_event, "scheduling_priority", 0)
+        ):
+            return self._whole_background_reply(msgs, cancel_event, key, kwargs)
+        return self._adoptable_stream(msgs, cancel_event, key, kwargs)
+
+    async def _whole_background_reply(
+        self, msgs, cancel_event, key, kwargs: dict
+    ) -> AsyncIterator[RequestOutput]:
+        """A background reply its client gets in one piece: nothing leaves before it is complete, so a run that gave its
+        memory to an interactive request starts again and the client (and its token account) sees one reply."""
+        while True:
+            outs: list[RequestOutput] = []
+            async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
+                self._adoptable_stream(msgs, cancel_event, key, kwargs)
+            ) as stream:
+                async for out in stream:
+                    outs.append(out)
+            failure = memory_limit_error(str(outs[-1].error or "")) if outs else None
+            if not isinstance(failure, BackgroundYieldedError):
+                break
+            engagement.count("background_reply_restarted")
+            self._num_requests_processed -= 1  # still the same request
+        for out in outs:
+            yield out
+
+    async def _adoptable_stream(
+        self, msgs, cancel_event, key, kwargs: dict
+    ) -> AsyncIterator[RequestOutput]:
+        from . import orphan_adoption, settings
 
         def start(real_cancel):
             return self._generate_stream_impl(

@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine.output_limits import (
     SOURCE_REQUEST,
 )
+from yunshu_engine.request_tracker import whole_reply
 from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import tool_formats
@@ -118,6 +119,7 @@ async def create_chat_completion(req: ChatCompletionRequest, request: Request):
     from ..sampling_defaults import resolve_sampling
 
     resolve_sampling(registry, req)
+    whole_reply.set(not req.stream)
     if not req.store:
         return await _create_chat_completion(req, request)
     from yunshu_gateway.chat_store import check_metadata
