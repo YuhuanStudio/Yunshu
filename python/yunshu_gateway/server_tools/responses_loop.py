@@ -1952,6 +1952,41 @@ def _persist(req, request, run: _Run):
     stored_responses.store_response(run.id, payload)
 
 
+# A client's idle timer counts parsed events, not SSE comments (Codex gives up after 300 s),
+# and a round can queue, prefill or run a tool for longer than that.
+KEEPALIVE_SECONDS = 10.0
+
+
+async def _with_live_events(gen, request, run: _Run):
+    """``gen`` with a real ``response.in_progress`` whenever it has sent no event for a while
+    (engine queue and prefill, running tools, rounds whose own status events are folded away)."""
+    from ..streaming import with_sse_keepalive
+
+    async def events_only():
+        try:
+            async for frame in gen:
+                if not frame.startswith(b":"):
+                    yield frame
+        finally:
+            await gen.aclose()
+
+    def alive():
+        if run.seq < 0:  # response.created is not out yet
+            return b": keep-alive\n\n"
+        return run.ev(
+            "response.in_progress",
+            response=run.envelope("in_progress", [], False),
+        )
+
+    async for chunk in with_sse_keepalive(
+        events_only(),
+        http_request=request,
+        interval=KEEPALIVE_SECONDS,
+        keepalive=alive,
+    ):
+        yield chunk.encode() if isinstance(chunk, str) else chunk
+
+
 async def create_with_server_tools_responses(req, request):
     """Entry point from the Responses handler; returns a Response."""
     setup = await _setup(req, request)
@@ -1961,7 +1996,9 @@ async def create_with_server_tools_responses(req, request):
     gen = run_stream(req, request, setup, run)
     if req.stream:
         return StreamingResponse(
-            gen, media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+            _with_live_events(gen, request, run),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
         )
     async for _ in gen:
         pass

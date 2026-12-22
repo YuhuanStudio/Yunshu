@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -851,3 +852,50 @@ def test_search_round_spends_the_budget_then_the_response_says_incomplete(make):
     assert m["status"] == "incomplete"
     assert m["incomplete_details"] == {"reason": "max_output_tokens"}
     assert len(inner.requests) == 1
+
+
+# ── a waiting stream sends real events ────────────────────────────────────────
+def _event_names(raw: str) -> list[str]:
+    return [n for n, _ in parse_sse(raw)]
+
+
+def test_keepalive_is_a_real_event_while_the_round_waits(make, monkeypatch):
+    """Clients with an idle timer (Codex: 300 s) count parsed events only, not SSE comments."""
+    monkeypatch.setattr(responses_loop, "KEEPALIVE_SECONDS", 0.05)
+    c, _ = make([[text("hi")]])
+    inner_round = responses_loop.engine_round
+
+    async def slow(req, request):
+        await asyncio.sleep(0.2)  # admission / prefill: nothing from the engine yet
+        return await inner_round(req, request)
+
+    monkeypatch.setattr(responses_loop, "engine_round", slow)
+    search.set_provider_for_tests(FakeSearch())
+    raw = c.post("/v1/responses", json=body([WS], stream=True)).text
+    events = parse_sse(raw)
+    names = [n for n, _ in events]
+    before = names[: names.index("response.output_item.added")]
+    assert before.count("response.in_progress") >= 3  # the first one plus two waiting
+    seqs = [d["sequence_number"] for _, d in events]
+    assert seqs == sorted(set(seqs))
+    assert names[0] == "response.created" and names[-1] == "response.completed"
+
+
+def test_keepalive_while_a_server_tool_runs(make, monkeypatch):
+    monkeypatch.setattr(responses_loop, "KEEPALIVE_SECONDS", 0.05)
+
+    class SlowSearch(FakeSearch):
+        async def search(self, *a, **kw):
+            await asyncio.sleep(0.2)
+            return await super().search(*a, **kw)
+
+    search.set_provider_for_tests(SlowSearch())
+    c, _ = make([[call("web_search", {"query": "yunshu"})], [text("done [1].")]])
+    raw = c.post("/v1/responses", json=body([WS], stream=True)).text
+    names = _event_names(raw)
+    start = names.index("response.web_search_call.searching")
+    end = names.index("response.web_search_call.completed")
+    assert names[start:end].count("response.in_progress") >= 2
+    # the merged JSON answer is unaffected
+    c, _ = make([[call("web_search", {"query": "yunshu"})], [text("done [1].")]])
+    assert c.post("/v1/responses", json=body([WS])).json()["status"] == "completed"
