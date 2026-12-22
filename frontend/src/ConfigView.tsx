@@ -364,6 +364,7 @@ export function ConfigView({
             <Table
               scrollLabel={t("diagnostics.config.table.aria")}
               className={TABLE_CLASS}
+              responsive
             >
               <Thead>
                 <Tr>
@@ -497,7 +498,7 @@ function ConfigRowView({
       data-changed={isChanged(row) ? "true" : undefined}
       className={edited ? "bg-muted/60" : undefined}
     >
-      <Td label={t("diagnostics.config.table.name")} className={ENTITY_CELL}>
+      <Td label={t("diagnostics.config.table.name")} className={`${ENTITY_CELL} max-md:max-w-none`}>
         <div
           className="min-w-0"
           title={`${row.name} · ${t("diagnostics.config.table.default")} ${formatConfigValue(row.default)}`}
