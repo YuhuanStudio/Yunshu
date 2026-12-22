@@ -1809,6 +1809,9 @@ class RoundDriver:
                     if r.apc in self._deferred_apcs:
                         self._deferred_apcs.remove(r.apc)
                 r.cache = r.mtp_cache = None
+                # a row that emitted its last token in the failed step must not reach the decode-tail store, which cuts its
+                # cache back out of the shared slots
+                r.finished = False
         self._drop_ahead(gone)
         # A cancelled prefill commits what its completed spans forwarded (upstream mlx-serve
         # 385c3957/218c7664, SPEC-46 L075): the row's deferred captures are flushed — the same
