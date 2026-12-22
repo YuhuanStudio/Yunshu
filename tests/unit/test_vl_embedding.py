@@ -56,7 +56,10 @@ def test_plain_qwen3_vl_still_vlm(tmp_path):
 def test_text_embedding_name_without_vision_not_hijacked(tmp_path):
     # "embedding" in the name but no vision → NOT a VL embedder (text embedder path)
     p = _write_config(tmp_path, "bge-embedding-base", {"model_type": "bert"})
-    assert _detect_model_type(p) != ModelType.EMBEDDING
+    from yunshu_engine.model_manager import _embedding_engine_spec
+
+    assert _detect_model_type(p) == ModelType.EMBEDDING
+    assert _embedding_engine_spec(p) == ("encoder_embedding_engine", "EncoderEmbeddingEngine")
 
 
 # ── input normalization ────────────────────────────────────────────

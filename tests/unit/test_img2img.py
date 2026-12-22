@@ -8,7 +8,7 @@ from yunshu_engine.image_engine import ImageGenEngine
 
 
 @pytest.fixture
-def engine(monkeypatch):
+def engine(monkeypatch, without_memory_admission):
     """An image engine whose two pipelines record what they were asked and return fixed bytes."""
     eng = ImageGenEngine("/models/test-image")
     eng._transformer = object()

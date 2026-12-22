@@ -54,7 +54,7 @@ def _model() -> Path | None:
 
 
 @pytest.mark.skipif(_model() is None, reason="Qwen3.5-0.8B-MLX-bf16 is not installed")
-def test_two_engines_with_the_same_prompt(tmp_path, monkeypatch):
+def test_two_engines_with_the_same_prompt(tmp_path, monkeypatch, without_memory_admission):
     from yunshu_engine.engine import Engine
 
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
