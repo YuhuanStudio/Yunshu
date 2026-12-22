@@ -44,6 +44,8 @@ import weakref
 from collections.abc import Callable
 from typing import Any, cast
 
+from . import power
+
 logger = logging.getLogger(__name__)
 
 COLLECT_AFTER_S = 2.0
@@ -68,6 +70,7 @@ class IdleMemory:
     ) -> None:
         self._submit = submit
         self._busy = busy
+        self._awake = power.SleepGuard()
         # idle releasers of the engines (name -> fn returning the bytes it let go): run by the trim stage, before the
         # buffer pool is cleared, so what they drop is returned by the same trim
         self._releasers: dict[str, Callable[[], int | None]] = {}
@@ -166,6 +169,7 @@ class IdleMemory:
 
     def close(self) -> None:
         """The runner is going away: cancel the pending timers (each holds the runner and, through it, the model) for good."""
+        self._awake.release()
         with self._lock:
             self._closed = True
             self._beats_open = False
@@ -176,6 +180,7 @@ class IdleMemory:
 
     def drained(self) -> None:
         """The runner has no work left: start the idle schedule."""
+        self._awake.release()
         with self._lock:
             if self._closed:
                 return
@@ -185,7 +190,8 @@ class IdleMemory:
         self._arm_beat(self._beats_per_idle)
 
     def activity(self) -> None:
-        """A request arrived: cancel what is pending (the pool stays)."""
+        """A request arrived: cancel what is pending (the pool stays) and keep the Mac awake until drained."""
+        self._awake.hold()
         with self._lock:
             self._beats_open = False
             for timer in (self._timer, self._beat_timer):

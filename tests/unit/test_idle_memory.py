@@ -426,3 +426,28 @@ def test_recommended_wired_limit_asks_the_gpu_even_when_the_default_device_is_th
 
     monkeypatch.setattr(mx, "device_info", info, raising=False)
     assert idle_memory.recommended_wired_limit() == 123
+
+
+def test_the_mac_is_kept_awake_from_the_first_request_until_drained(monkeypatch):
+    from yunshu_engine.power import SleepGuard
+
+    log = []
+    guard = SleepGuard(
+        take=lambda: log.append("take") or 7,
+        give=lambda i: log.append(f"give {i}"),
+    )
+    idle = _make({"busy": False}, [])
+    idle._awake = guard
+    idle.activity()
+    idle.activity()
+    idle.drained()
+    idle.drained()
+    assert log == ["take", "give 7"]
+    idle.activity()
+    idle.close()
+    assert log[-2:] == ["take", "give 7"]
+
+    monkeypatch.setenv("YUNSHU_PREVENT_SLEEP", "0")
+    log.clear()
+    guard.hold()
+    assert log == []
