@@ -2517,7 +2517,9 @@ class BatchRunner(SliceHost):
             return False
         mine = job.mem_est or gate.estimate(len(job.ids), job.max_tokens)
         need = int((blocker.mem_est + mine) * (1 + ESTIMATE_MARGIN))
-        return need <= room + sum(j.mem_est for j in running) - gate.reserve
+        # they give back what they hold now; what they have not allocated yet is still part of the room
+        given_back = sum(j.mem_est for j in running) - self._committed_bytes(running)
+        return need <= room + given_back - gate.reserve
 
     def _promised_bytes(self, running: list) -> int:
         """What is admitted but not yet allocated: our rows, and every other host of this process."""
