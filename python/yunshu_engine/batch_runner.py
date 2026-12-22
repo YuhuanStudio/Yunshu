@@ -634,8 +634,8 @@ class BatchRunner(SliceHost):
         digests: list | None,
         audio: list | None = None,
         videos: list | None = None,
-    ) -> list:
-        """The cache key ids of a media prompt. ``digests``: of the image files before the processor read them.
+    ) -> tuple[list, bool]:
+        """``(key ids, span scope)`` of a media prompt. ``digests``: of the image files before the processor read them.
 
         Images alone are keyed at their own positions on a model the probe passed; otherwise (audio or video, which
         the probe does not cover, a refused model, placeholders that do not line up) every medium counts at every
@@ -672,12 +672,12 @@ class BatchRunner(SliceHost):
         if span and self._media_scope() == media_probe.passed:
             keys = media_keys.image_key_ids(*arguments, by_span=True)
             if keys is not None:
-                return keys
+                return keys, True
             fallbacks.record(
                 "media_keys_unaligned",
                 "image placeholders do not line up with the images: all media key the prompt together",
             )
-        return cast(list, media_keys.image_key_ids(*arguments, by_span=False))
+        return cast(list, media_keys.image_key_ids(*arguments, by_span=False)), False
 
     def prepare_media(
         self,
@@ -758,7 +758,7 @@ class BatchRunner(SliceHost):
         kwargs = {**data, **{k: v for k, v in embed.to_dict().items() if v is not None}}
         if self.apc_manager is not None:
             # the text namespace: the keys name the media
-            kwargs["yunshu_key_ids"] = self._media_key_ids(
+            kwargs["yunshu_key_ids"], kwargs["yunshu_span_keys"] = self._media_key_ids(
                 input_ids, image_paths or [], raw, digests, audio, videos
             )
         return input_ids[0], kwargs, None
@@ -1238,6 +1238,7 @@ class BatchRunner(SliceHost):
         rd = pkw.get("rope_deltas")
         return {
             "key_ids": media_keys.prompt_keys(pkw),
+            "span_keys": media_keys.span_scope(pkw),
             "embeds": embeds[0],
             "position_ids": None if pos is None else pos[:, 0, :],
             "rope_delta": 0
@@ -1255,13 +1256,15 @@ class BatchRunner(SliceHost):
             pkw = self.model.get_input_embeddings(
                 mx.array(job.ids)[None], None, mask=None
             ).to_dict()
-        keys = media_keys.prompt_keys(pkw)
-        if keys is not None:  # the cache's ids, not an input of the model
-            pkw = {k: v for k, v in pkw.items() if k != "yunshu_key_ids"}
+        keys, span = media_keys.prompt_keys(pkw), media_keys.span_scope(pkw)
+        if keys is not None:  # the cache's ids, not inputs of the model
+            cache_only = ("yunshu_key_ids", "yunshu_span_keys")
+            pkw = {k: v for k, v in pkw.items() if k not in cache_only}
         return {
             "prompt_kwargs": pkw,
             "media": job.prompt_kwargs is not None,
             "key_ids": keys,
+            "span_keys": span,
         }
 
     def _driver_extra_hash(self, job: _Job) -> int:

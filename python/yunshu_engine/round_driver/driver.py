@@ -396,6 +396,8 @@ class Request:
     # A media prompt keyed by content (``media_keys``): ``ids`` with each image's placeholders replaced by ids of its
     # content. Only the prefix cache reads them.
     key_ids: list | None = None
+    # the keys name each medium at its own position: a restored prefix may end in front of a later medium
+    span_keys: bool = False
 
 
 def _keys(req: Any) -> list:
@@ -1035,7 +1037,7 @@ class RoundDriver:
         runs (the coordinator's own media rule also asks for a text-only suffix, which would keep every cut behind the
         newest image); the coordinator moves them before it records what it may store."""
         keys = _keys(row.req)
-        if getattr(row.req, "key_ids", None) is None:
+        if not getattr(row.req, "span_keys", False):
             return coordinator.checkpoint_lengths(keys, media, **kwargs)
         manager = coordinator.manager
         align = (
@@ -1138,7 +1140,7 @@ class RoundDriver:
             # media placeholders, whose embeddings are computed per request, lie inside the cached part), and no
             # checkpoint cuts a media span (main: PromptProcessingBatch callbacks). Content keys (``media_keys``)
             # need no such rule: the row brings the embeddings of its whole prompt and the keys bind each image.
-            keyed = getattr(row.req, "key_ids", None) is not None
+            keyed = bool(getattr(row.req, "span_keys", False))
             t_lookup = time.perf_counter()
             hit = row.apc.lookup(
                 ids,

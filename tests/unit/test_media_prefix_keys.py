@@ -166,7 +166,7 @@ def test_the_runner_keys_images_by_file_content_only_where_declared(tmp_path):
     def key(path, runner=None, before=None, **media):
         runner = runner or _runner()
         before = before or runner._image_digests([str(path)])
-        return runner._media_key_ids(ids, [str(path)], raw, before, **media)
+        return runner._media_key_ids(ids, [str(path)], raw, before, **media)[0]
 
     keys_a, keys_b = key(a), key(b)
     assert keys_a != keys_b and len(keys_a) == len(ids.ids)
@@ -198,7 +198,7 @@ def test_the_driver_reads_content_keys_for_cache_cuts_and_media_marks():
     )
     req = Request(ids=[1] * 6 + _image(8) + [2] * 6, max_tokens=1, sampling=None)
     assert _keys(req) is req.ids
-    req.key_ids = keys
+    req.key_ids, req.span_keys = keys, True
     assert _keys(req) is keys
 
     driver = RoundDriver.__new__(RoundDriver)
@@ -280,7 +280,7 @@ def _engine_plan(monkeypatch, *, keyed: bool):
     engine._apc_backend = _mgr(prefill_stride=2048, prefill_alignment=64)
     engine._apply_vlm_template_with_cache = lambda *a, **k: "prompt"
     plan = {"markers": {"M": 300}, "tools": {}, "messages": [], "protocol": "anthropic"}
-    pkw = {"yunshu_key_ids": keys} if keyed else {}
+    pkw = {"yunshu_key_ids": keys, "yunshu_span_keys": True} if keyed else {}
     resolved = engine._resolve_prompt_cache_plan(plan, [], ids, pkw, False, None)
     image_one = (ids.index(PAD), ids.index(PAD) + 620)
     image_two = (ids.index(PAD, image_one[1]), ids.index(PAD, image_one[1]) + 620)
@@ -385,3 +385,20 @@ def test_the_scope_of_a_refused_model_matches_only_the_same_media_set():
     assert first[0] != other[0]  # a later image changes the key at position 0
     assert first[:4] != _turns(one)[:4]  # and no text-only prefix is shared with it
     assert keys(_turns(one, two), one, two, by_span=True)[:4] == _turns(one)[:4]
+
+
+def test_a_refused_models_prompt_keeps_the_text_only_suffix_rule():
+    from yunshu_engine.media_keys import span_scope
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    keys = image_key_ids([1, 2, PAD, 3], {PAD}, [b"a" * 32], None, 1, by_span=False)
+    assert not span_scope({"yunshu_key_ids": keys, "yunshu_span_keys": False})
+    req = Request(ids=[1, 2, PAD, 3], max_tokens=1, sampling=None, key_ids=keys)
+    driver = RoundDriver.__new__(RoundDriver)
+    driver._media_ids = {PAD}
+    asked = {}
+    coordinator = SimpleNamespace(
+        checkpoint_lengths=lambda ids, media, **kw: asked.update(kw=kw) or [3]
+    )
+    assert driver._checkpoints(coordinator, SimpleNamespace(req=req), set()) == [3]
+    assert "cut" not in asked["kw"]  # the coordinator's own media rule decides

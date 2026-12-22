@@ -27,6 +27,11 @@ def prompt_keys(prompt_kwargs: Any) -> list[int] | None:
     return (prompt_kwargs or {}).get("yunshu_key_ids")
 
 
+def span_scope(prompt_kwargs: Any) -> bool:
+    """True when a prepared media prompt's keys name each medium at its own position (``media_probe``)."""
+    return bool((prompt_kwargs or {}).get("yunshu_span_keys"))
+
+
 def spans_of(ids: Sequence[int], media_ids: set[int]) -> list[tuple[int, int]]:
     """Half-open runs of media placeholder ids, in prompt order."""
     spans: list[tuple[int, int]] = []
