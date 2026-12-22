@@ -309,7 +309,8 @@ def completion_from_response(resp: dict, model: str) -> dict:
             }
         ],
         "usage": _usage(resp.get("usage")),
-        "x_yunshu": {"web_search": searches},
+        # the usage is the context held; the sums over the search rounds are under server_tools
+        "x_yunshu": {**(resp.get("x_yunshu") or {}), "web_search": searches},
     }
 
 
