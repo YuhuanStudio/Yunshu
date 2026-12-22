@@ -206,17 +206,17 @@ async def read_lines(
         handle(line.decode("utf-8", "replace").rstrip("\n"))
 
 
-async def stop_tree(proc: asyncio.subprocess.Process, grace: float = 6.0) -> None:
+async def stop_tree(proc: asyncio.subprocess.Process, grace: float = 3.0) -> None:
     """End a harness and everything it started (npx and node wrappers leave children): its whole process group.
 
-    Harnesses are spawned with ``start_new_session=True``, so the group id is the pid."""
-    if proc.returncode is not None:
-        return
-    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5.0)):
+    Harnesses are spawned with ``start_new_session=True``, so the group id is the pid. The group is killed even when
+    the leader has already exited or left in time: its children may not have."""
+    if proc.returncode is None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(proc.pid, sig)
-        try:
-            await asyncio.wait_for(proc.wait(), wait)
-            return
-        except TimeoutError:
-            continue
+            os.killpg(proc.pid, signal.SIGTERM)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(proc.wait(), grace)
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(proc.wait(), 2.0)

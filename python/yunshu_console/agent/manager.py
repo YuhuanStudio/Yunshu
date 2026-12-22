@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import events
+from . import events, orphans
 from .harness import Adapter, Detection, HarnessError, HarnessProcess, SessionSpec
 from .workspace import resolve_project
 
@@ -136,6 +136,8 @@ class AgentManager:
         try:
             session.process = adapter.create(spec, session.emit)
             await session.process.start()
+            if proc := getattr(session.process, "proc", None):
+                await asyncio.to_thread(orphans.record, proc.pid)
         except Exception as e:
             session.emit(events.error(str(e)))
             session.emit(events.status("error"))
@@ -191,11 +193,15 @@ class AgentManager:
         if session.process is not None:
             with contextlib.suppress(Exception):
                 await session.process.close()
+            if proc := getattr(session.process, "proc", None):
+                await asyncio.to_thread(orphans.forget, proc.pid)
         session.emit(events.status("closed"))
         for q in list(session.subscribers):
             q.put_nowait(None)
 
     async def shutdown(self) -> None:
-        for s in list(self.sessions.values()):
-            await self._finish(s)
+        await asyncio.gather(
+            *(self._finish(s) for s in list(self.sessions.values())),
+            return_exceptions=True,
+        )
         self.sessions.clear()
