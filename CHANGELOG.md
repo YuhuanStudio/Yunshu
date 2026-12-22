@@ -20,6 +20,9 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- `yunshu eval` has no accuracy any more: `--json` drops `accuracy`, `average_accuracy` and `category_scores` (it says `smoke_check`, `correct`, `total`), and `--quick` is gone.
+- `yunshu status --json` replaces `system` and `engine` with `status`, `serving_paused` and `details_error`.
+
 - Dependencies move to MLX main 9898e9925 and mlx-vlm 0.8.4. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
 - Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 - Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
@@ -54,6 +57,16 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
+
+- `yunshu eval` no longer reports the 5 to 20 bundled questions per set as MMLU / GSM8K / HumanEval accuracy: it is a smoke check that prints correct / total. `--quick` (which changed nothing) is gone and `eval all` honors `--sample 0`.
+
+- `yunshu config set` no longer prints a secret value.
+
+- `yunshu chat` keeps the conversation when the connection drops mid-answer or `/save` cannot write, and `chat` / `complete` say when the answer stopped at the token limit. Thinking off is now sent to the server, so a model whose template thinks by default stops thinking.
+
+- `yunshu status` reads `/v1/yunshu/status` (the debug routes it used are off by default), says when serving is paused instead of "Healthy", and says when the server refuses the key; `top` and the status line show the pause too.
+
+- `yunshu launch` and the other clients send the key from `YUNSHU_API_KEY` (or, to a server on this Mac, `YUNSHU_AUTH_TOKEN`), pick the loaded chat model when none is named, and pass the server's address on as given (`https`, proxy path, IPv6). A project's Claude Code status line is kept, and `launch pi --dry-run` prints the entry.
 
 - A config file that is not valid TOML: every `yunshu` command now says so in one line and exits 2 instead of printing a traceback, and a running server keeps the settings it has instead of failing a request while the file is being edited.
 - Stopping the server: the whole stop has one bound and the service definition allows for it (run `yunshu service install` again on an existing installation; `service status` and `doctor` say so); replies still running get a retryable 503; downloads and tuning jobs no longer keep the process alive or outlive it.
