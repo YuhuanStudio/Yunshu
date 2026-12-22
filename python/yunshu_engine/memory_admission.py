@@ -347,6 +347,7 @@ def plan_load(
 MEMORY_LIMIT_MARK = "[memory_limit] "
 PROMPT_TOO_LONG_MARK = "[prompt_too_long] "
 STOPPED_MARK = "[engine_stopped] "
+BUSY_MARK = "[memory_busy] "
 
 
 def memory_limit_error(text: str) -> Exception | None:
@@ -354,6 +355,9 @@ def memory_limit_error(text: str) -> Exception | None:
     reports failures as text through its output queue)."""
     if text.startswith(STOPPED_MARK):
         return EngineStoppedError(text[len(STOPPED_MARK) :])
+    if text.startswith(BUSY_MARK):
+        retry, detail = text[len(BUSY_MARK) :].split(" ", 1)
+        return MemoryBusyError(detail, int(retry))
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
     if text.startswith(PROMPT_TOO_LONG_MARK):
@@ -367,6 +371,8 @@ def refusal_text(exc: BaseException) -> str:
     """The engine error string for an admission refusal or a stop (``memory_limit_error`` reads it back)."""
     if isinstance(exc, EngineStoppedError):
         return STOPPED_MARK + str(exc)
+    if isinstance(exc, MemoryBusyError):
+        return f"{BUSY_MARK}{exc.retry_after_s} {exc}"
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
     return MEMORY_LIMIT_MARK + str(exc)
@@ -425,6 +431,10 @@ class Decision:
     refuse: bool = False
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
 
+
+# Longest an interactive request is held for memory running requests hold before it is refused as busy (503). The longest
+# wait in a week of production was 473 s (lead/DESIGN_WORKSTATION_CORE.md, decision 3).
+HELD_MAX_S = 600.0
 
 # Flush bytes per prompt token as a multiple of the KV bytes per token. The end-of-prefill flush copies the checkpoint below
 # the final one as well as the final one (the near-final skip is gone): Qwen3.8-27B memory_ladder, peak above the active

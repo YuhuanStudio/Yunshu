@@ -36,6 +36,7 @@ import mlx.core as mx
 from . import engagement, fallbacks, hit_stages, settings, token_prefix
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
+from .memory_admission import HELD_MAX_S, MemoryBusyError
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -2303,6 +2304,14 @@ class BatchRunner(SliceHost):
             except Exception:
                 engagement.count("apc_admission_diagnostic_failed")
                 logger.debug("admission diagnostic failed", exc_info=True)
+        held_s = time.perf_counter() - job.mem_held_at
+        if held_s >= HELD_MAX_S and not POLICY.is_auxiliary(job.priority):
+            # bounded: the client is told to retry rather than waiting for good (auxiliary work has no bound)
+            raise MemoryBusyError(
+                f"waited {held_s:.0f} s for memory held by running requests ({decision.detail}); "
+                f"retry in {self.ledger.RETRY_AFTER_S} s",
+                self.ledger.RETRY_AFTER_S,
+            )
         job.stats.queue_reason = decision.reason
         job.stats.queue_detail = decision.detail
         return True
@@ -2624,6 +2633,7 @@ class BatchRunner(SliceHost):
                 if not j.terminal and not j.stats.t_first
             ]
             admitted: list[_Job] = []
+            blocked = False  # an earlier request has waited for memory long enough that nothing passes it
             for job in list(pending):
                 # A job leaves ``pending`` once it is admitted, parked in ``waiting`` or
                 # terminal, so the failure handler below only reaches jobs not yet handled.
@@ -2636,6 +2646,14 @@ class BatchRunner(SliceHost):
                     self._emit(job, _DONE)
                     pending.remove(job)
                     continue
+                if blocked:
+                    job.stats.queue_reason = "memory"
+                    job.stats.queue_detail = (
+                        "waiting behind an earlier request that is held for memory"
+                    )
+                    waiting.append(job)
+                    pending.remove(job)
+                    continue
                 try:
                     memory_hold = self._memory_wait(job, [*active, *admitted])
                 except MemoryError as exc:  # refused: cannot fit even alone
@@ -2646,6 +2664,9 @@ class BatchRunner(SliceHost):
                     pending.remove(job)
                     continue
                 if memory_hold:
+                    blocked = POLICY.blocks_later(
+                        job.priority, time.perf_counter() - job.mem_held_at
+                    )
                     waiting.append(job)
                     pending.remove(job)
                     continue
