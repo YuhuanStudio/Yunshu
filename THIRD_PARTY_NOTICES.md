@@ -323,6 +323,7 @@ copy of the upstream license text.
 |---|---|---|---|
 | `tests/fixtures/priorfix/qwen3_reranker.jinja` (line 373), `reference/Qwen3-Reranker-0.6B-4bit` (line 3968) | `mlx-community/Qwen3-Reranker-0.6B-4bit`: MLX 4-bit conversion of Qwen/Qwen3-Reranker-0.6B; the vendored file is its `chat_template.jinja` | Apache-2.0 | `vendor.json` entry field; Hugging Face model card `License: apache-2.0` (both repos) |
 | `https://huggingface.co/openjev/openjev-MLX` (line 4313) | `openjev/openjev-MLX`: 8-bit MLX conversion of openjev/openjev, text-only, about 27 GB | cc-by-nc-4.0 (non-commercial) | `vendor.json` entry field; model card `License: cc-by-nc-4.0`. Kind `discovery-only`: nothing is copied into the repo |
+| `tests/fixtures/chat_templates/glm_ocr.json` | the `chat_template.jinja` of `mlx-community/GLM-OCR-bf16` (MLX conversion of zai-org/GLM-OCR), in the fixture JSON | MIT | `vendor.json` entry field; Hugging Face model card `license: mit` |
 | spark-bench | no source in the repo or `vendor.json` | unknown | none. The owner must name the upstream (task row: find the upstream, then add it to `vendor.json` with its license) |
 
 The Qwen3-Reranker license (Apache-2.0) is reproduced by the upstream repository; the vendored chat template keeps its
