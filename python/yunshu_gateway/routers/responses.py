@@ -134,6 +134,7 @@ from ..wire.encoders.responses import (
 )
 from ..wire.parsers.responses_messages import (
     convert_to_messages,
+    extract_input_files,
 )
 from ._api_common import file_access_for
 from ._api_common import record_metrics as _record_metrics
@@ -367,6 +368,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     from ..sampling_defaults import resolve_sampling
 
+    await extract_input_files(req.input)
     set_request_echo(chat_echoes_reasoning(convert_to_messages(req)))
 
     resolve_sampling(registry, req)
@@ -400,6 +402,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     req, refusal = rd.resolve_input_file_refs(req, lambda: file_access_for(request))
     if refusal is not None:
         return JSONResponse(status_code=refusal[0], content=refusal[1])
+    await extract_input_files(req.input)  # file_id references are inline now
     if req.generate is False:
         return await _prewarm_response(req, request)
     # OpenAI background mode: return a queued response immediately and run the
@@ -419,7 +422,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         # The engine sees named functions; the outward custom schema is preserved.
         req = req.model_copy(update={"tools": _fn_tools})
     messages = convert_to_messages(req)
-    _own_input_messages = rd.own_input_messages(messages)
+    _own_input_messages = rd.own_input_messages(messages, req.instructions)
 
     # previous_response_id chaining: replay prior turns when store=true on
     # the predecessor. The Responses API contract says the chain provides
@@ -772,9 +775,9 @@ def _open_response_stream(
 
     _tok = getattr(engine, "_tokenizer", None)
 
-    def _resolve_calls(text, finish_reason):
+    def _resolve_calls(text, finish_reason, matched_stop=None):
         return rd.resolve_tool_calls(
-            req, engine, _resp_tool_streamer, text, finish_reason
+            req, engine, _resp_tool_streamer, text, finish_reason, matched_stop
         )
 
     def _logprobs_of(ev):
@@ -1163,6 +1166,7 @@ async def count_input_tokens(request: Request):
     fn_tools = function_tools(req.tools)
     if fn_tools != req.tools:
         req = req.model_copy(update={"tools": fn_tools})
+    await extract_input_files(req.input)
     try:
         messages = rd.apply_previous_response_chain(
             req, convert_to_messages(req), request

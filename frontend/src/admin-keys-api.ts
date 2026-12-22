@@ -101,16 +101,43 @@ export function parseUsage(payload: unknown): UsageDay[] {
   return out;
 }
 
+/** The engine could not read its key file (keys stay required until it is repaired). */
+export interface KeyStoreProblem {
+  reason: "unreadable" | "missing";
+  path: string;
+}
+
+export function parseKeyProblem(payload: unknown): KeyStoreProblem | null {
+  const problem = isRecord(payload) ? payload.problem : null;
+  if (!isRecord(problem) || typeof problem.path !== "string") return null;
+  const { reason, path } = problem;
+  return reason === "unreadable" || reason === "missing"
+    ? { reason, path }
+    : null;
+}
+
+export async function getKeyList(
+  c: Connection,
+  signal?: AbortSignal,
+): Promise<{ keys: ApiKey[]; problem: KeyStoreProblem | null }> {
+  const payload = await adminRequest<unknown>(
+    c,
+    "GET",
+    "/yunshu/keys",
+    undefined,
+    signal,
+  );
+  const keys = parseKeyList(payload);
+  if (!keys)
+    throw new AdminError(200, "shape", t("settings.admin.error.shape"));
+  return { keys, problem: parseKeyProblem(payload) };
+}
+
 export async function listKeys(
   c: Connection,
   signal?: AbortSignal,
 ): Promise<ApiKey[]> {
-  const keys = parseKeyList(
-    await adminRequest<unknown>(c, "GET", "/yunshu/keys", undefined, signal),
-  );
-  if (!keys)
-    throw new AdminError(200, "shape", t("settings.admin.error.shape"));
-  return keys;
+  return (await getKeyList(c, signal)).keys;
 }
 
 export async function getUsage(

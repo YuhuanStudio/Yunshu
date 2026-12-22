@@ -154,3 +154,14 @@ async def test_resume_removes_the_saved_pause(tmp_path):
     assert state.exists()
     mgr.resume_serving()
     assert not state.exists()
+
+
+@pytest.mark.parametrize("path", ["/v1/messages", "/v1/chat/completions"])
+def test_wire_retry_after_never_exceeds_60(path):
+    """Clients stop retrying and show the error when asked to wait longer than a minute."""
+    from yunshu_gateway.guards import paused_response
+
+    r = paused_response(path, "benchmark", 600)
+    assert r.status_code == 503 and r.headers["retry-after"] == "60"
+    assert b"benchmark" in r.body
+    assert paused_response(path, "benchmark", 20).headers["retry-after"] == "20"

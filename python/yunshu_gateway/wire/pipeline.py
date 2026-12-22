@@ -23,6 +23,8 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
+from yunshu_engine.tool_format import output_was_cut
+
 from .events import MAX_TEXT_BUFFER, TRUNCATE_KEEP, Event, OutputState
 
 logger = logging.getLogger(__name__)
@@ -125,7 +127,12 @@ class OutputEvents:
             for ev in self._visible(out, text, lp, final):
                 yield ev
         if self._streamer is not None:
-            for so in self._streamer.flush():
+            cut = output_was_cut(s.finish_reason, s.matched_stop)
+            tail = self._streamer.flush(cut=cut)
+            # a dropped call never looks like a normal end, however the model stopped
+            if self._streamer.lost_call and not (s.matched_stop or self._drop_tools):
+                s.call_cut = True
+            for so in tail:
                 for ev in self._tool_event(so, flushed=True):
                     yield ev
 

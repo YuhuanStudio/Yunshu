@@ -18,7 +18,7 @@ comment. Summary of upstreams and licenses:
 | vllm-project/vllm, vllm-omni | Apache-2.0 | derived `gemma4_assistant.py`; inspired Qwen3 reasoning ends at a tool-call marker (`engine.py`), `structured_outputs` request field and entrypoint request-validation / route checks (`schemas/structured_outputs.py`, `scripts/research/route_checks_vllm.py`), n-gram / suffix proposers, block pool, mRoPE state |
 | Cloudflare/clef (model + reference `joint_schema_model.py`) | Apache-2.0 | derived `decision_engine.py` (joint schema head and record encoding re-implemented in MLX) |
 | Qwen/Qwen4-35B-A3B (official release files) | Apache-2.0 | vendored `_vendor/qwen4/encoding.py` (the chat protocol encoder); derived `arch/qwen4/qwen4_chat.py`; inspired `arch/qwen4/tokenizer_compat.py` (tokenizer.json from tiktoken.model) |
-| huggingface/transformers | Apache-2.0 | inspired EmbeddingGemma 2 text tower (`embedding_gemma2.py`; the vision / audio towers are imported from mlx-vlm gemma4) |
+| huggingface/transformers | Apache-2.0 | inspired EmbeddingGemma 2 text tower (`embedding_gemma2.py`; the vision / audio towers are imported from mlx-vlm gemma4); patched `remote_code.py` (checkpoint code is imported only with `YUNSHU_TRUST_REMOTE_CODE`), `template_limit.py` (time limit on chat-template rendering) |
 | ggml-org/llama.cpp | MIT | inspired n-gram hash pool |
 | waybarrios/vllm-mlx | Apache-2.0 | inspired warm-prompt preloading (`warm_prompts.py`) |
 | incoai/splash | Apache-2.0 | inspired lossless (batch-invariant) speculative decoding; credited inside the vendored oMLX kernels |

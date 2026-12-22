@@ -20,9 +20,11 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+import sqlite3
 import time as _time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket
@@ -36,6 +38,7 @@ from starlette.responses import (
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from .agent import orphans
 from .discovery import Discovery
 from .pause import Pause
 from .poller import FIELDS, Poller
@@ -156,7 +159,7 @@ def proxy_url(base: str, path: str, query: bytes = b"") -> httpx.URL:
     return httpx.URL(base).copy_with(path="/" + path.lstrip("/"), query=query or None)
 
 
-def proxy_headers(request: Request) -> list[tuple[str, str]]:
+def proxy_headers(request: Request | WebSocket) -> list[tuple[str, str]]:
     """Shared caller-auth forwarding policy for proxy and local docs inference."""
     headers = [
         (k, v)
@@ -170,7 +173,30 @@ def proxy_headers(request: Request) -> list[tuple[str, str]]:
         chain.append(request.client.host)
     if chain:
         headers.append(("x-forwarded-for", ", ".join(chain)))
+    if _unvouched_loopback(request):
+        # Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
+        headers.append(("forwarded", "for=unknown"))
     return headers
+
+
+def _unvouched_loopback(request: Request | WebSocket) -> bool:
+    """A loopback caller whose Host or Origin a web page could have chosen (DNS rebinding, another
+    site's page): the engine must not take it for the person at this Mac."""
+    from yunshu_gateway.middleware.host_guard import rebind_proof
+    from yunshu_gateway.net.loopback import is_loopback_peer
+
+    if not request.client or not is_loopback_peer(request.client.host):
+        return False  # a remote caller is already named by x-forwarded-for
+    host = request.headers.get("host")
+    if host and not rebind_proof(host):
+        return True
+    origin = request.headers.get("origin")
+    if not origin:
+        return False
+    parts = urlsplit(origin)
+    if parts.scheme not in ("http", "https", ""):
+        return False  # app://, vscode-webview://: not a page a DNS name can serve
+    return not (parts.netloc and rebind_proof(parts.netloc))
 
 
 class StampConsole:
@@ -207,8 +233,11 @@ def create_app(
     client: httpx.AsyncClient | None = None,
     discovery: Discovery | None = None,
     engine_token: str | None = None,
+    bind_host: str = "127.0.0.1",
 ) -> FastAPI:
     """Build the app. ``poll=False`` serves and proxies without the recorder (tests).
+
+    ``bind_host``: the address this console listens on; the Host check follows it, not the engine's.
 
     ``engine_token``: the console's own engine credential. The person at this Mac (``local_operator``) who
     presents none gets it on proxied requests, so the Playground and Studio work on a keyed engine without
@@ -237,6 +266,7 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        await asyncio.to_thread(orphans.sweep)
         if store is not None:
             store.start()
         task = None
@@ -252,6 +282,8 @@ def create_app(
         try:
             yield
         finally:
+            # first: they can still edit files, and this process may not be given long
+            await app.state.agent.shutdown()
             if found is not None:
                 found.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -266,7 +298,6 @@ def create_app(
                 await poller.aclose()
             if store is not None:
                 store.close()
-            await app.state.agent.shutdown()
             if owns_client:
                 await http.aclose()
 
@@ -282,7 +313,7 @@ def create_app(
     # rebinding page from the console UI: refuse it here, at the browser-facing port.
     from yunshu_gateway.middleware.host_guard import HostGuardMiddleware, origin_ok
 
-    app.add_middleware(HostGuardMiddleware)
+    app.add_middleware(HostGuardMiddleware, bind=bind_host)
     app.state.store = store
     app.state.poller = poller
     app.state.http = http
@@ -556,6 +587,12 @@ async def _proxy_websocket(
     }
     if lend:
         extra["authorization"] = f"Bearer {lend}"
+    # the same caller address the HTTP proxy sends
+    extra.update(
+        (k, v)
+        for k, v in proxy_headers(websocket)
+        if k in ("x-forwarded-for", "forwarded")
+    )
     try:
         upstream = await websockets.connect(
             ws_url,
@@ -603,6 +640,11 @@ async def _proxy_websocket(
             await task
 
 
+def _damaged(exc: Exception) -> bool:
+    text = str(exc)
+    return "not a database" in text or "malformed" in text
+
+
 def open_store(path: Path | None = None) -> HistoryStore | None:
     """The history store from settings, or None when ``YUNSHU_CONSOLE_HISTORY`` is off or the disk
     refuses (the console still serves and proxies)."""
@@ -612,23 +654,45 @@ def open_store(path: Path | None = None) -> HistoryStore | None:
         return None
     try:
         configured = settings.get("YUNSHU_CONSOLE_DB")
-        return HistoryStore(
+        db = Path(
             path
             or (Path(str(configured)).expanduser() if configured else None)
-            or paths.home() / "console-history.sqlite",
-            FIELDS,
-            retention_days=float(settings.get("YUNSHU_CONSOLE_RETENTION_DAYS") or 30),
-            max_bytes=int(
+            or paths.home() / "console-history.sqlite"
+        )
+        kw: dict[str, Any] = {
+            "retention_days": float(
+                settings.get("YUNSHU_CONSOLE_RETENTION_DAYS") or 30
+            ),
+            "max_bytes": int(
                 float(settings.get("YUNSHU_CONSOLE_DB_MAX_MB") or 64) * 1048576
             ),
-        )
+        }
+        try:
+            return HistoryStore(db, FIELDS, **kw)
+        except sqlite3.DatabaseError as exc:
+            if not _damaged(exc):
+                raise  # locked, full or unwritable: the file may be fine
+            aside = f"{db.name}.damaged-{int(_time.time())}"
+            logger.error(
+                "console history %s is damaged (%s): kept as %s, starting a new one",
+                db,
+                exc,
+                aside,
+            )
+            for suffix in ("", "-wal", "-shm"):
+                part = db.with_name(db.name + suffix)
+                if part.exists():
+                    part.rename(db.with_name(aside + suffix))
+            return HistoryStore(db, FIELDS, **kw)
     except Exception:
         logger.warning("console history store unavailable", exc_info=True)
         return None
 
 
 def build_from_settings(
-    engine_url: str | None = None, static_dir: str | Path | None = None
+    engine_url: str | None = None,
+    static_dir: str | Path | None = None,
+    bind_host: str | None = None,
 ) -> FastAPI:
     """The app as ``yunshu console`` runs it: settings decide the engine, token, store and cadence."""
     from yunshu_engine import settings
@@ -681,6 +745,7 @@ def build_from_settings(
         static_dir=Path(static_dir) if static_dir else None,
         discovery=discovery,
         engine_token=token,
+        bind_host=bind_host or settings.get("YUNSHU_CONSOLE_HOST") or "127.0.0.1",
     )
 
 

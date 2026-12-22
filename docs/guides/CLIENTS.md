@@ -95,9 +95,22 @@ yunshu launch opencode --dry-run
 yunshu launch claude                # set the environment and start Claude Code
 ```
 
-Without `--dry-run`, Codex (`~/.codex/config.toml` and a model catalog), opencode
-(`~/.config/opencode/opencode.json`) and Pi (`~/.pi/agent/`) get their config files written, the old
-file backed up first; Claude Code gets environment variables only and nothing under `~/.claude` is written.
+A launch changes only that session; your tools keep their own default provider and model:
+
+- Claude Code gets environment variables; nothing under `~/.claude` is written.
+- Codex gets `-c` overrides on its command line. The model catalog is written to
+  `~/.yunshu/launch/codex-models.json`; nothing under `~/.codex` is written.
+- opencode gets `OPENCODE_CONFIG_CONTENT`; `opencode.json` is not written.
+- Pi has no per-launch provider option, so the `yunshu` entry under `providers` in
+  `~/.pi/agent/models.json` is added or updated (the model is chosen with `--model`). Everything else in the
+  file, comments included, is kept; the previous version is saved as `models.json.yunshu-bak`. A file that
+  does not parse is left alone and the launch stops.
+
+Yunshu 0.1.9 and earlier wrote into the tools' own config files. If `codex`, `opencode` or `pi` started
+without Yunshu still goes to it, restore the oldest backup next to the file (`config.<time>.bak`,
+`opencode.<time>.bak`, `settings.<time>.bak`), or delete the lines Yunshu added: in
+`~/.codex/config.toml` the `model*` and `web_search` keys above the first table, in `opencode.json` the
+`model` key, in Pi's `settings.json` `defaultProvider` and `defaultModel`.
 
 By hand:
 

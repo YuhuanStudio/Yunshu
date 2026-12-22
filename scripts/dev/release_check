@@ -16,6 +16,7 @@ import subprocess
 import time
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
@@ -67,13 +68,23 @@ def reusable_passes(
             continue
         for name in REUSABLE:
             row = (v.get("checks") or {}).get(name) or {}
-            if row.get("status") == "PASS":
+            if row.get("status") == "PASS" and not row.get("waived"):
                 found[name] = {
                     "status": "PASS",
                     "evidence": row.get("evidence", ""),
                     "reused_from": other,
                 }
     return found
+
+
+def waivers(path) -> list:
+    """The signed waivers a gate verdict lists (yunshu-verify gate --waive): a PASS that carries one is for its own
+    commit only."""
+    try:
+        v = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return []
+    return list(v.get("waived") or []) if isinstance(v, dict) else []
 
 
 def plan(sha, tree, out, prefix, priority=2):
@@ -133,6 +144,8 @@ def checklist(rows):
             )
             + (" (non-blocking)" if name == "agentbench" else "")
         )
+        for w in r.get("waived") or []:
+            print(f"      WAIVED {w.get('name')} by {w.get('by')}: {w.get('reason')}")
 
 
 def main(argv=None):
@@ -252,7 +265,9 @@ def main(argv=None):
             GPUQ_OWNER=os.environ.get("GPUQ_OWNER", a.label_prefix),
             VERIFY_LABEL_PREFIX=a.label_prefix,
             # the stage tree is a plain clone with no venv: machine paths (YVP_PYTHON) resolve to the main checkout
-            VERIFY_MAIN_CHECKOUT=os.environ.get("VERIFY_MAIN_CHECKOUT", str(host.MAIN_CHECKOUT)),
+            VERIFY_MAIN_CHECKOUT=os.environ.get(
+                "VERIFY_MAIN_CHECKOUT", str(host.MAIN_CHECKOUT)
+            ),
             GPUQ_DIR=os.environ.get("GPUQ_DIR", host.GPUQ_DIR_DEFAULT),
             YV_GPUQ=str(Path(host.MAIN_CHECKOUT) / "scripts/dev/gpuq"),
             YV_ROOT=str(out / "verify"),
@@ -302,6 +317,8 @@ def main(argv=None):
                     "status": judge(rc, vp) if vp else "FAIL",
                     "evidence": str(vp or out / f"{name}.log"),
                 }
+                if vp and waivers(vp):
+                    rows[name]["waived"] = waivers(vp)
     checklist(rows)
     success = all(rows[n]["status"] == "PASS" for n in rows if n != "agentbench")
     (out / "verdict.json").write_text(

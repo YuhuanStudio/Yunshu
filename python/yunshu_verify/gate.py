@@ -7,8 +7,10 @@ have no FAIL / CONTENDED, at least one PASS, and the job exited 0.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import hashlib
+import io
 import json
 import math
 import os
@@ -16,7 +18,6 @@ import socket
 import subprocess
 import time
 import tomllib
-import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -109,10 +110,13 @@ def _load_stage_table() -> tuple[dict[str, tuple[str, float, int, int]], list[st
 
 
 # prefix of a stage's check rows, timeout (min), memory (GB), stall (min): python/yunshu_verify/gate_stages.toml, the one
-# stage table gate.sh reads too. "long" is not a gate.sh stage: `yunshu-verify ab --suite long-gate` (its own gpuq jobs).
+# stage table gate.sh reads too. "long" is not a gate.sh stage: `yunshu-verify quality` (its own gpuq jobs).
 GATE_STAGES, DEFAULT_STAGES = _load_stage_table()
-# identity + APC + concurrent sub-agents at 32K-128K; speed is per line, not a release blocker
-LONG_SUITE = "long-gate"
+# what the long stage does NOT check, written into its report, the verdict and the log so nobody reads it as covered
+LONG_NOT_COVERED = (
+    "NOT COVERED: contexts above 65K (the quality corpus ends at 65K windows); "
+    "64K-128K is unverified by this stage"
+)
 
 
 def _free_port(first: int = 18990, last: int = 18998) -> int:
@@ -229,66 +233,44 @@ def _after_mlx_pin(repo: Path, ref: str) -> str:
     return ref
 
 
-def judge_long(verdict: dict | None, planned: list) -> tuple[bool, list]:
-    """Fail closed: the long verdict must exist, be PASS / exit 0, and every planned stage PASS
-    (a missing, NOT_RUN or skipped cell is a failure, never a pass). Pure; unit-tested."""
-    if not verdict:
-        return False, ["no verdict.json from yunshu-verify ab --suite long-gate"]
-    bad = []
-    if verdict.get("overall") != "PASS" or verdict.get("exit_code") != 0:
-        bad.append(
-            f"ab verdict {verdict.get('overall')} exit {verdict.get('exit_code')}"
-            + (
-                f": {verdict['infra_error'][:120]}"
-                if verdict.get("infra_error")
-                else ""
-            )
-        )
-    got = {s.get("name"): s for s in verdict.get("stages", [])}
-    for name in planned:
-        s = got.get(name)
-        if s is None:
-            bad.append(f"{name}: missing from verdict")
-        elif s.get("status") != "PASS":
-            bad.append(
-                f"{name}: {s.get('status')} {'; '.join(map(str, s.get('reasons', [])[:2]))[:160]}"
-            )
-    return not bad, bad
+def run_long_stage(a, log, runs, priority) -> tuple[bool, list, str]:
+    """The quality gate (user decision 2026-12-05; token identity is not a gate): candidate = the commit under test, base = long_base.
+    Its own gpuq capture jobs, waited for; only exit 0 (PASS) passes: FAIL, INCONCLUSIVE (a missing calibration, a failed job, a path
+    that did not engage) and an infra error all fail the stage."""
+    from . import quality
 
-
-def run_long_stage(
-    a, gq, log, runs, repo, priority, label_prefix="infra"
-) -> tuple[bool, list, str]:
-    """Run the long suite (candidate = the commit under test, base = long_base) and judge it."""
-    from . import ab, abrun
-
-    commit = git("rev-parse", "HEAD", cwd=repo)
-    ns = abrun.ab_args(
-        base=git("rev-parse", a["base"] + "^{commit}", cwd=repo),
-        cand=commit,
-        suite=LONG_SUITE,
-        label=f"{label_prefix}-gate-long-{commit[:8]}-{uuid.uuid4().hex[:12]}",
-        no_base_reuse=True,
-        no_spec_off=True,
+    ns = argparse.Namespace(  # the `yunshu-verify quality` defaults
         model=a["model"],
+        base=a["base"],
+        cand=a["cand"],
+        cand_mode="base",
+        cand_env=[],
+        calibrate=False,
+        controls=False,
+        paths="",
+        no_wait=False,
+        boot=1000,
+        mem_gb=0.0,
+        timeout=20.0,
         priority=priority,
-        # the release documents the turn-2 drift against the previous release
-        followup_drift_ok=True,
-        results=str(runs) if runs else None,
     )
-    rn = abrun.Runner(
-        ns, gq=gq, log=log, results=Path(ns.results) if ns.results else None
-    )
-    rc = rn.run()
-    vp = getattr(rn, "dir", Path("/nonexistent")) / "verdict.json"
+    out = io.StringIO()
     try:
-        v = json.loads(vp.read_text())
-    except (OSError, ValueError):
-        v = None
-    ok, why = judge_long(v, ab.parse_suite(LONG_SUITE)[1])
-    if rc != 0 and ok:
-        ok, why = False, [f"ab exit {rc}"]
-    return ok, why, str(vp.parent)
+        with contextlib.redirect_stdout(out):
+            rc = quality.run(ns)
+    except InfraError as exc:
+        out.write(f"infra error: {exc}\n")
+        rc = quality.EXIT["INCONCLUSIVE"]
+    text = out.getvalue().rstrip() + "\n" + LONG_NOT_COVERED + "\n"
+    report = Path(runs or RUNS) / f"quality-long-{a['cand'][:12]}.txt"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(text)
+    log(text.rstrip())
+    if rc == 0:
+        return True, [], str(report)
+    verdict = {v: k for k, v in quality.EXIT.items()}.get(rc, f"exit {rc}")
+    tail = [x for x in out.getvalue().splitlines() if x.strip()][-1:]
+    return False, [f"quality {verdict}", *tail], str(report)
 
 
 def read_stage_rows(out_dir: Path) -> list:
@@ -309,7 +291,12 @@ def run_gate(
     priority: int = 0,
     label_prefix: str | None = None,
     cell_timeout_min: float | None = None,
+    waive: dict | None = None,
+    waived_by: str = "",
 ) -> int:
+    """Every requested stage runs even after another failed, so one run reports them all; a rerun on the same commit reuses the
+    stages that passed. ``waive`` = {stage: reason}, signed by ``waived_by``, records that a stage is not run or judged for this
+    commit; the verdict lists every waiver."""
     if cell_timeout_min is not None and (
         not math.isfinite(cell_timeout_min) or cell_timeout_min <= 0
     ):
@@ -330,6 +317,13 @@ def run_gate(
     unknown = [s for s in stages if s not in GATE_STAGES]
     if unknown:
         raise InfraError(f"unknown gate stage {unknown}; {sorted(GATE_STAGES)}")
+    waive = dict(waive or {})
+    if waive:
+        bad = sorted(set(waive) - set(stages))
+        if bad:
+            raise InfraError(f"cannot waive a stage that is not requested: {bad}")
+        if not waived_by.strip() or not all(str(v).strip() for v in waive.values()):
+            raise InfraError("a waiver needs a reason and who grants it")
     commit = git("rev-parse", "HEAD", cwd=repo)
     if git("status", "--porcelain", "--untracked-files=no", cwd=repo):
         log(
@@ -344,9 +338,26 @@ def run_gate(
     gate_root = env.setdefault("GATE_ROOT", str(default_root().parent / "gate-root"))
     marker = Path(gate_root) / ".verify-install-commit"
     results = []
-    failed = None
     for name in stages:
         prefix, timeout, mem, stall = GATE_STAGES[name]
+        if name in waive:
+            rd.append(
+                name,
+                {
+                    "ev": "waived",
+                    "reason": waive[name],
+                    "by": waived_by,
+                    "ts": time.time(),
+                },
+            )
+        stored = [r for r in rd.rows(name) if r.get("ev") == "waived"]
+        if stored and (resume or name in waive):
+            w = stored[-1]
+            results.append(
+                {"name": name, "status": "WAIVED", "reason": w["reason"], "by": w["by"]}
+            )
+            log(f"gate {name}: WAIVED by {w['by']}: {w['reason']}")
+            continue
         if cell_timeout_min is not None and name != "long":
             timeout = cell_timeout_min
         prior = [r for r in rd.rows(name) if r.get("ev") == "stage_complete"]
@@ -378,6 +389,25 @@ def run_gate(
                     "job": prior[-1].get("job"),
                 }
             )
+            continue
+        if not fresh and name != "install":
+            # the tools under $GATE_ROOT are another commit's (install failed, was waived or was not run): a stage
+            # would test that old wheel and record its PASS for this commit
+            reasons = [
+                f"no install of {commit[:12]} under {gate_root}: run the install stage"
+            ]
+            rd.append(
+                name,
+                {
+                    "ev": "stage_complete",
+                    "passed": False,
+                    "reasons": reasons,
+                    "job": "-",
+                    "fp": fp,
+                },
+            )
+            results.append({"name": name, "status": "NOT_RUN", "reasons": reasons})
+            log(f"gate {name}: NOT_RUN {reasons[0]}")
             continue
         if name == "blocks":
             from . import blocksrun
@@ -419,16 +449,11 @@ def run_gate(
                 }
             )
             log(f"gate blocks: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
-            if not ok:
-                failed = name
-                break
             continue
         if name == "long":
             model = env.get("M", "")
             base = env.get("GATE_LONG_BASE") or long_base(repo)
-            log(
-                f"gate long: ab --suite {LONG_SUITE} base {base} cand HEAD {commit[:12]}"
-            )
+            log(f"gate long: yunshu-verify quality base {base} cand HEAD {commit[:12]}")
             if not model or not Path(model).is_dir():
                 ok, reasons, where = (
                     False,
@@ -437,13 +462,10 @@ def run_gate(
                 )
             else:
                 ok, reasons, where = run_long_stage(
-                    {"base": base, "model": model},
-                    gq,
+                    {"base": base, "model": model, "cand": commit},
                     log,
                     runs,
-                    repo,
                     priority,
-                    label_prefix,
                 )
             rd.append(
                 name,
@@ -464,9 +486,6 @@ def run_gate(
                 }
             )
             log(f"gate long: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
-            if not ok:
-                failed = name
-                break
             continue
         out_dir = rd.path / f"gate-{name}"
         out_dir.mkdir(exist_ok=True)
@@ -539,13 +558,8 @@ def run_gate(
             }
         )
         log(f"gate {name}: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
-        if not ok:
-            failed = name
-            break
-    done = {r["name"] for r in results}
-    for s in stages:
-        if s not in done:
-            results.append({"name": s, "status": "NOT_RUN"})
+    failed = [r["name"] for r in results if r["status"] in ("FAIL", "NOT_RUN")]
+    waived = [r for r in results if r["status"] == "WAIVED"]
     overall = "FAIL" if failed else "PASS"
     v: dict[str, Any] = {
         "schema": 1,
@@ -554,6 +568,8 @@ def run_gate(
         "overall": overall,
         "exit_code": 1 if failed else 0,
         "stages": results,
+        "failed": failed,
+        "waived": waived,
         "ended": time.time(),
     }
     write_json_atomic(rd.path / "verdict.json", v)
@@ -561,6 +577,7 @@ def run_gate(
     for r in results:
         md.append(
             f"- {r['name']}：{r['status']}"
+            + (f"（{r['by']}：{r['reason']}）" if r["status"] == "WAIVED" else "")
             + (
                 f"（{'；'.join(r.get('reasons', []))[:200]}）"
                 if r.get("reasons")
@@ -568,6 +585,8 @@ def run_gate(
             )
             + (" [沿用先前結果]" if r.get("reused") else "")
         )
+        if r["name"] == "long":
+            md.append(f"  - {LONG_NOT_COVERED}")
     md += (
         ["", "```", f"release gate {commit[:12]}: {overall}"]
         + [f"  {r['name']}: {r['status']} job {r.get('job', '-')}" for r in results]
