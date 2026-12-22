@@ -726,7 +726,11 @@ class BatchRunner(SliceHost):
             span = not videos and not (audio and image_paths)
         for item in (*(audio or ()), *(videos or ())):
             digests.append(hashlib.sha256(media_keys.describe(item)).digest())
-        if not span:
+        scope = None
+        if span:
+            scope = self._audio_scope() if audio else self._media_scope()
+        # a refused audio (or video) prompt keeps the layout in its key, as before clips were keyed by place
+        if not span or (audio and scope != media_probe.passed):
             digests.append(media_keys.layout_digest(raw))
         grid = raw.get("image_grid_thw")
         vision = getattr(getattr(self.model, "config", None), "vision_config", None)
@@ -738,9 +742,6 @@ class BatchRunner(SliceHost):
             getattr(vision, "spatial_merge_size", 1),
             processor.encode(),
         )
-        scope = None
-        if span:
-            scope = self._audio_scope() if audio else self._media_scope()
         if scope == media_probe.passed:
             keys = media_keys.image_key_ids(*arguments, by_span=True)
             if keys is not None:
