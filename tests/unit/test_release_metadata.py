@@ -46,3 +46,14 @@ def test_verify_reports_every_difference_and_a_missing_package():
     assert len(problems) == 2
     assert any("installed 9.9.9" in p for p in problems)
     assert any("installed nothing" in p for p in problems)
+
+
+def test_the_gate_installs_the_versions_the_published_package_pins():
+    lock = rm.lock_versions(LOCK)
+    want = {f"{n}=={lock[n]}" for n in rm.VERIFIED}
+    assert set(rm.constraints(LOCK).split()) == want
+    gate = (
+        ROOT / "scripts/release/gate.sh"
+    ).read_text()  # source-scan: shell stage, no shell run in unit tests
+    assert "release_metadata.py constraints" in gate
+    assert "--constraints $OUT/install-constraints.txt" in gate

@@ -1,6 +1,7 @@
 """Published metadata that installs what was tested.
 
     python scripts/release/release_metadata.py pin                      # rewrite pyproject.toml in the build checkout
+    python scripts/release/release_metadata.py constraints              # the same exact versions as an installer constraints file
     python scripts/release/release_metadata.py verify --python VENV_PY  # an installed environment against uv.lock
 
 ``pin`` makes mlx-vlm, mlx-lm and mlx-audio exact (``==`` the uv.lock version, and mlx-audio beside every mlx-vlm extra,
@@ -70,6 +71,15 @@ def pinned_pyproject(text: str, lock_text: str) -> str:
     return out
 
 
+def constraints(lock_text: str) -> str:
+    """The published requirements' exact versions, for an install of an unpinned local build (the release gate)."""
+    lock = lock_versions(lock_text)
+    missing = [n for n in VERIFIED if n not in lock]
+    if missing:
+        raise ValueError(f"uv.lock has no version for {missing}")
+    return "".join(f"{n}=={lock[n]}\n" for n in VERIFIED)
+
+
 def version_problems(installed: dict[str, str | None], lock_text: str) -> list[str]:
     lock = lock_versions(lock_text)
     problems = []
@@ -102,7 +112,7 @@ def installed_versions(python: str) -> dict[str, str | None]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("cmd", choices=["pin", "verify"])
+    ap.add_argument("cmd", choices=["pin", "constraints", "verify"])
     ap.add_argument("--python", help="interpreter of the environment to verify")
     a = ap.parse_args(argv)
     lock = (ROOT / "uv.lock").read_text()
@@ -110,6 +120,9 @@ def main(argv: list[str] | None = None) -> int:
         path = ROOT / "pyproject.toml"
         path.write_text(pinned_pyproject(path.read_text(), lock))
         print("pinned " + ", ".join(PINNED))
+        return 0
+    if a.cmd == "constraints":
+        sys.stdout.write(constraints(lock))
         return 0
     if not a.python:
         ap.error("verify needs --python")
