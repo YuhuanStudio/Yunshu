@@ -1,0 +1,108 @@
+"""A long conversation keeps no copy of its K/V per turn (12-23: a 20-turn chat grew from 35 to 100 GB).
+
+One conversation of twelve turns with long "tool results" on a tiny Qwen4, the collector off as the server's deferred
+policy leaves it between full collections. After every turn what Metal holds beyond the weights must be what the engine
+says it holds (prefix cache, standing reply, held reply, restore pool, writes in flight), plus a fixed overhead: growth of
+the unexplained part above the first turn's stays under one checkpoint of the conversation.
+"""
+
+from __future__ import annotations
+
+import gc
+import os
+import random
+import time
+from pathlib import Path
+
+import pytest
+
+from yunshu_verify import paths
+
+mx = pytest.importorskip("mlx.core")
+pytest.importorskip("mlx_vlm")
+
+TURNS = 12
+STEP = 2000
+
+
+def _model() -> Path | None:
+    root = Path(os.environ.get("M3_MODELS", paths.MODELS_SECONDARY))
+    for p in (root / "tiny" / "qwen4_moe_small", root / "qwen4_moe_small"):
+        if (p / "config.json").is_file():
+            return p
+    return None
+
+
+def _nbytes(rows) -> int:
+    from yunshu_engine.round_driver.contracts import cache_buffers
+
+    return sum(a.nbytes for c in rows for a in cache_buffers([c]))
+
+
+@pytest.mark.parametrize("budget_gb", [0.02, 1.0], ids=["over-budget", "in-ram"])
+def test_a_long_conversation_keeps_no_copy_per_turn(budget_gb, monkeypatch, tmp_path):
+    import asyncio
+
+    from yunshu_engine.batch_runner import RunStats
+    from yunshu_engine.engine import Engine
+    from yunshu_engine.kernels import buffer_cache
+
+    model = _model()
+    if model is None:
+        pytest.skip("tiny/qwen4_moe_small is not installed")
+    monkeypatch.setenv("YUNSHU_APC_DISK_DIR", str(tmp_path / "apc"))
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", str(budget_gb))
+    monkeypatch.setenv("YUNSHU_APC_REFERENCE_MIN_GB", "0.001")
+    # a small helper under load sheds the entries the accounting is about
+    monkeypatch.setattr(
+        "yunshu_engine.batch_runner.BatchRunner._shed_under_pressure", lambda self: None
+    )
+    rng = random.Random(1)
+
+    async def run() -> list[tuple[int, int, int]]:
+        engine = Engine(str(model))
+        await engine.start()
+        runner = engine._batch_runner
+        apc = runner.apc_manager
+        per_token = runner.memory_gate.kv_per_token
+        mx.synchronize()
+        mx.clear_cache()
+        base = mx.get_active_memory()
+        ids = [rng.randrange(10, 900) for _ in range(STEP)]
+        seen = []
+        try:
+            for _ in range(TURNS):
+                out = list(runner.iter_tokens(ids, max_tokens=8, stats=RunStats()))
+                time.sleep(0.6)  # past the idle store of the finished reply
+                engine._executor.submit(lambda: None).result()
+                if apc.disk is not None:
+                    apc.disk.flush()
+                mx.synchronize()
+                mx.clear_cache()
+                standing = apc.__dict__.get("_standing")
+                known = (
+                    apc.resident_bytes()
+                    + (_nbytes(standing[1]) if standing else 0)
+                    + runner.held_decode_bytes()
+                    + buffer_cache.restore_buffer_bytes()
+                )
+                unknown = mx.get_active_memory() - base - known
+                seen.append((len(ids), int(unknown), len(ids) * per_token))
+                fresh = [rng.randrange(10, 900) for _ in range(STEP)]
+                ids = ids + [int(t) for t in out] + fresh
+        finally:
+            await engine.stop()
+        return seen
+
+    gc.collect()
+    gc.disable()
+    try:
+        seen = asyncio.run(run())
+    finally:
+        gc.enable()
+    first = seen[1][1]  # after the second turn: every lazily built table exists
+    for tokens, unknown, checkpoint in seen[2:]:
+        assert unknown - first < checkpoint, (
+            f"{(unknown - first) >> 20} MiB nobody accounts for at {tokens} tokens "
+            f"(one checkpoint is {checkpoint >> 20} MiB): {[(t, u >> 20) for t, u, _ in seen]}"
+        )
