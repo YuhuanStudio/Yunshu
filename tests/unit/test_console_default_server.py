@@ -49,7 +49,9 @@ def test_console_reads_work_without_a_token(default_server, path):
 
 @pytest.mark.parametrize("path", NEEDS_TOKEN)
 def test_management_reads_ask_for_a_token(default_server, path):
-    assert default_server.get(path).status_code == 401
+    # the person at this Mac is the other list; a caller from the network is asked
+    lan = TestClient(default_server.app, client=("192.0.2.9", 50000))
+    assert lan.get(path).status_code == 401
 
 
 def test_bad_recent_limit_is_a_400(default_server):
