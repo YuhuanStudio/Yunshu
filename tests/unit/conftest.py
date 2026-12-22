@@ -277,6 +277,9 @@ def _no_user_config(tmp_path, monkeypatch):
     monkeypatch.setattr(
         settings, "user_config_path", lambda: tmp_path / "user-config.toml"
     )
+    # and never the values an earlier test's file left in the cache
+    for name in ("_file_values", "_file_path_loaded", "_file_checked"):
+        monkeypatch.setattr(settings, name, None)
 
 
 @pytest.fixture(autouse=True)

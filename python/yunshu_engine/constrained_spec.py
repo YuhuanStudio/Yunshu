@@ -127,6 +127,26 @@ def masks_every_row(guide) -> bool:
     return False
 
 
+def _visit_tree(guide, toks, kids, out, node: int) -> None:
+    try:
+        out[node] = guide.mask()
+    except GrammarDeadEndError as exc:
+        if node:  # a draft led there: nothing below it can be accepted
+            out[node] = 0
+        else:  # the row's own state: that request fails, the step goes on
+            guide.fault = exc
+        return
+    for child in kids[node]:
+        tok = int(toks[child])
+        if (out[node, tok >> 5] >> (tok & 31)) & 1:
+            saved = guide.checkpoint()
+            try:
+                guide.feed(tok)
+                _visit_tree(guide, toks, kids, out, child)
+            finally:
+                guide.restore(saved)
+
+
 def plan_tree(guide, toks, parents):
     """Per-node token masks ``[nodes, words]`` of a draft tree (``parents[0] == -1`` is the
     pending root; ``toks[0]`` its token). Row ``n`` is the mask of the distribution after the
@@ -138,19 +158,7 @@ def plan_tree(guide, toks, parents):
     for i in range(1, n):
         kids[parents[i]].append(i)
 
-    def visit(node):
-        out[node] = guide.mask()
-        for child in kids[node]:
-            tok = int(toks[child])
-            if (out[node, tok >> 5] >> (tok & 31)) & 1:
-                saved = guide.checkpoint()
-                try:
-                    guide.feed(tok)
-                    visit(child)
-                finally:
-                    guide.restore(saved)
-
-    visit(0)
+    _visit_tree(guide, toks, kids, out, 0)
     return out
 
 
@@ -354,7 +362,13 @@ class ConstraintGuide:
         out = np.full((n_pos, self.words), -1, dtype=np.int32)
         try:
             for i in range(n_pos):
-                out[i] = self.mask()
+                try:
+                    out[i] = self.mask()
+                except GrammarDeadEndError:
+                    if not i:
+                        raise  # the row's own state: ``_draw`` fails that request
+                    out[i] = 0  # a draft led there: nothing after it can be accepted
+                    break
                 if i == len(drafts):
                     break
                 tok = drafts[i]
@@ -373,6 +387,18 @@ class CombinedGuide:
         self.guides = (text, tool)
         self.words = text.words
         self.lane_rounds = 0
+
+    # a dead end one of the guides recorded (a forced call) is this guide's: the runner reads it here
+    _fault: BaseException | None = None
+
+    @property
+    def fault(self) -> BaseException | None:
+        inner = (getattr(g, "fault", None) for g in self.guides)
+        return self._fault or next((f for f in inner if f is not None), None)
+
+    @fault.setter
+    def fault(self, exc: BaseException) -> None:
+        self._fault = exc
 
     @property
     def constrained(self):

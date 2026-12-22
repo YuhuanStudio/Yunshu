@@ -190,6 +190,34 @@ class FileStore:
             self._total = total
         return self._total
 
+    def held_bytes(self) -> int:
+        """Bytes held by uploads and batch files, counting hard links only once."""
+        total = self.total_bytes()
+        seen = set()
+        for p in (self.root / "batches").glob("*.jsonl"):
+            try:
+                st = p.stat()
+                key = (st.st_dev, st.st_ino)
+                if key in seen:
+                    continue
+                seen.add(key)
+                rec = self.load_batch(p.name.split(".")[0])
+                fid = (
+                    rec.get("input_file_id")
+                    if rec and p.name.endswith(".in.jsonl")
+                    else None
+                )
+                if (
+                    fid
+                    and self._blob(fid).exists()
+                    and self._blob(fid).stat().st_ino == st.st_ino
+                ):
+                    continue
+                total += st.st_size
+            except OSError:
+                continue
+        return total
+
     def _blob_gone(self, fid: str) -> None:
         """Unlink a blob and take its size off the running total."""
         try:
@@ -247,7 +275,11 @@ class FileStore:
 
         def stale(p: Path) -> bool:
             try:
-                return p.stat().st_mtime < old
+                stat = p.stat()
+                # a batch input is a hard link and keeps the upload's age: its ctime says when the link was made
+                linked = p.name.endswith(".in.jsonl")
+                born = max(stat.st_mtime, stat.st_ctime) if linked else stat.st_mtime
+                return born < old
             except OSError:
                 return False
 
@@ -360,9 +392,9 @@ class FileStore:
             meta["owner"] = owner
         with _lock:
             if self.max_total_bytes:
-                if self.total_bytes() + len(data) > self.max_total_bytes:
+                if self.held_bytes() + len(data) > self.max_total_bytes:
                     self.gc()  # reap expired files before refusing
-                if self.total_bytes() + len(data) > self.max_total_bytes:
+                if self.held_bytes() + len(data) > self.max_total_bytes:
                     raise FileStoreError(
                         413,
                         f"File store is full (limit {self.max_total_bytes} bytes)",
@@ -488,15 +520,12 @@ class FileStore:
     def write_batch_input(self, bid: str, data: bytes) -> None:
         """A new batch's request file, under the same limits as an uploaded file."""
         with _lock:
-
-            def held() -> int:
-                return self.total_bytes() + sum(
-                    p.stat().st_size for p in (self.root / "batches").glob("*.jsonl")
-                )
-
-            if self.max_total_bytes and held() + len(data) > self.max_total_bytes:
+            if (
+                self.max_total_bytes
+                and self.held_bytes() + len(data) > self.max_total_bytes
+            ):
                 self.gc()
-                if held() + len(data) > self.max_total_bytes:
+                if self.held_bytes() + len(data) > self.max_total_bytes:
                     raise FileStoreError(
                         413,
                         f"File store is full (limit {self.max_total_bytes} bytes)",

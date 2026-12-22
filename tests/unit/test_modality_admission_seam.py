@@ -13,6 +13,7 @@ from yunshu_engine.modality_engine import ModalityEngine
 
 # Public coroutines that only call a decorated entry point of the same engine (admitted there, once) or refuse.
 DELEGATES = {
+    "TTSEngine.prepare_language",  # a download on a worker thread, no model memory
     "GemmaEmbeddingEngine.embed",  # -> embed_with_usage
     "GemmaEmbeddingEngine.rerank",  # raises NotImplementedError
     "TextScoringEngine.rerank",  # -> score_pairs

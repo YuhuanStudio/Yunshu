@@ -245,10 +245,13 @@ def test_summary_does_not_promote_incomplete_or_short_streams():
         dict(r, usage={"completion_tokens": 32}) if r["rep"] == 0 else r for r in rows
     ]
     assert "decode_tps" not in summary.build_summary(changed)["cells"][0]["medians"]
-    assert not summary.build_summary(rows + [{"complete": True, "failures": 1}])[
-        "complete"
-    ]
-    assert summary.build_summary(rows + [{"complete": True, "failures": 0}])["complete"]
     assert not summary.build_summary(
-        rows + [{"complete": True}, {"error": "interrupted"}]
+        rows + [{"complete": True, "failures": 1, "device": "m5"}]
+    )["complete"]
+    assert summary.build_summary(
+        rows + [{"complete": True, "failures": 0, "device": "m5"}]
+    )["complete"]
+    assert not summary.build_summary(
+        rows
+        + [{"complete": True, "device": "m5"}, {"error": "interrupted", "device": "m5"}]
     )["complete"]

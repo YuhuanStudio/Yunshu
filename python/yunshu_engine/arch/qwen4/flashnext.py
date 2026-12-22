@@ -1263,6 +1263,17 @@ class FlashNextBatch(DecodeSet):
     def begin_window(self, row: Any, n: int) -> None:
         return None
 
+    def leave(self, gone: list) -> None:
+        last = getattr(self, "_last", None)
+        if last is not None:
+            # a row that leaves with its window open (a failed step) takes the transaction, which holds its whole
+            # cache, with it; the others keep theirs, still in row order
+            ids = {id(r) for r in gone}
+            self._last = [
+                t for r, t in zip(self.rows, last, strict=True) if id(r) not in ids
+            ] or None
+        super().leave(gone)
+
     def _open_for(self, row: Any) -> tuple[int, Any]:
         assert self._last is not None
         b = next(i for i, r in enumerate(self.rows) if r is row)
@@ -1277,7 +1288,11 @@ class FlashNextBatch(DecodeSet):
         row.n += len(path)
 
     def abort_window(self, row: Any) -> None:
+        if self._last is None:
+            return  # the forward raised before it opened anything: keep that error
         b, transaction = self._open_for(row)
+        if transaction is None:
+            return
         transaction.abort()
         self._last[b] = None  # type: ignore[index]
 

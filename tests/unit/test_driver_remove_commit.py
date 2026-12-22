@@ -42,6 +42,7 @@ def _driver_with(rows: list, deferred: list) -> RoundDriver:
     drv = RoundDriver.__new__(RoundDriver)
     drv.rows = rows
     drv._deferred_apcs = deferred
+    drv._pending_join = []
     drv.dflash = None
     drv._drop_ahead = lambda gone: None
     drv._release = lambda gone: None

@@ -34,6 +34,11 @@ def records(path: str) -> list[dict]:
                     out.append(json.loads(line))
                 except json.JSONDecodeError:
                     out.append({"corrupt": True})
+    from device_evidence import evidence_device
+
+    device = evidence_device(path)
+    for row in out:
+        row.setdefault("device", device)
     return out
 
 

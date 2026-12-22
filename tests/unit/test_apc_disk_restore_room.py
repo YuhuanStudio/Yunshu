@@ -62,9 +62,9 @@ def test_the_restored_cache_is_the_stored_one_with_capacity(tmp_path):
     assert n == len(TOKENS)
     kv = cache[1]
     assert kv.offset == len(TOKENS) and kv.keys.shape[2] >= len(TOKENS)
-    assert mx.array_equal(
-        kv.keys[..., : len(TOKENS), :], mx.ones((1, 1, len(TOKENS), 4))
-    )
+    original = _cache(len(TOKENS))[1]
+    assert mx.array_equal(kv.keys[..., : len(TOKENS), :], original.keys)
+    assert mx.array_equal(kv.values[..., : len(TOKENS), :], original.values)
 
 
 def test_an_owned_checkpoint_over_the_ram_budget_goes_to_the_writer(

@@ -31,6 +31,7 @@ from ._limits import require_text
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -543,16 +544,11 @@ async def create_speech(request: Request) -> Response:
 
     if tts_engine is None and manager is not None:
         # Try loading by model name
-        try:
-            tts_engine = await manager.get_engine(req.model)
-        except (KeyError, Exception) as e:
-            logger.error(f"TTS model '{req.model}' load failed: {e}", exc_info=True)
-            if (failure := registry.resolution_error(req.model, e)).status_code != 404:
-                raise failure from None
+        tts_engine = await load_media_engine(manager, req.model)
+        if tts_engine is None:
             raise HTTPException(
-                status_code=404,
-                detail=f"TTS model '{req.model}' not found.",
-            ) from None
+                status_code=404, detail=f"TTS model '{req.model}' not found."
+            )
 
     from yunshu_engine.tts_engine import TTSEngine
 
@@ -692,6 +688,15 @@ async def stream_speech(req: TTSRequest, request: Request):
 
     with file_access_for(request):
         req = resolve_voice(req, tts_engine)
+
+    # Check before the streaming response commits its status.
+    try:
+        if hasattr(tts_engine, "prepare_language"):
+            await tts_engine.prepare_language(req.input, req.voice, req.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     # advertise the model's REAL output rate (was hardcoded 24000
     # in both the SSE header event and X-Sample-Rate — non-24k models like dia=44100
@@ -969,16 +974,11 @@ async def create_transcription(
             )
 
     if asr_engine is None and manager is not None:
-        try:
-            asr_engine = await manager.get_engine(model)
-        except (KeyError, Exception) as e:
-            logger.error(f"ASR model '{model}' load failed: {e}", exc_info=True)
-            if (failure := registry.resolution_error(model, e)).status_code != 404:
-                raise failure from None
+        asr_engine = await load_media_engine(manager, model)
+        if asr_engine is None:
             raise HTTPException(
-                status_code=404,
-                detail=f"ASR model '{model}' not found.",
-            ) from None
+                status_code=404, detail=f"ASR model '{model}' not found."
+            )
 
     if not isinstance(asr_engine, ASREngine):
         raise HTTPException(
@@ -1101,8 +1101,7 @@ async def create_translation(
 
     asr_engine = _select_audio_engine(registry, manager, model, ASREngine)
     if asr_engine is None and manager is not None:
-        with contextlib.suppress(Exception):
-            asr_engine = await manager.get_engine(model)
+        asr_engine = await load_media_engine(manager, model)
     if not isinstance(asr_engine, ASREngine):
         raise HTTPException(
             status_code=404,

@@ -20,7 +20,7 @@ def _arm(path, rows, tps, sha="a", *, complete=True, contended=False):
     ]
     if complete:
         recs.append({"complete": True, "mode": "mtp", "contended": contended})
-    path.write_text("\n".join(json.dumps(r) for r in recs))
+    path.write_text("\n".join(json.dumps({**r, "device": "m5"}) for r in recs))
 
 
 def test_copy_table_flags_digest_changes_and_rejects_bad_arms(tmp_path):
@@ -46,6 +46,7 @@ def test_requires_a_final_successful_record_and_proved_mode():
             [
                 {
                     "complete": True,
+                    "device": "m5",
                     "mode": ["Speculative decoding: mtp (checkpoint MTP head)"],
                 }
             ],
@@ -73,7 +74,7 @@ def test_conv_arms_are_never_pooled_into_one_median(tmp_path):
         for compiled, rate in [(False, 100), (True, 110)]
     ]
     rows.append({"complete": True, "parity": True})
-    output.write_text("\n".join(json.dumps(row) for row in rows))
+    output.write_text("\n".join(json.dumps({**row, "device": "m5"}) for row in rows))
     lines, rejected = dt.draft_table([str(output)])
     assert not rejected
     assert len(lines) == 3
@@ -90,17 +91,21 @@ def test_copy_cost_and_fixed_widths_are_distinct_and_parent_failures_reject(tmp_
     assert "16: 80.0 (1)" in lines[1]
     assert "16-cost: 85.0 (1)" in lines[1]
     Path(stem + ".jsonl").write_text(
-        json.dumps({"complete": True, "success": False, "contended": True})
+        json.dumps(
+            {"complete": True, "success": False, "contended": True, "device": "m5"}
+        )
     )
     lines, rejected = dt.copy_table([stem])
     assert len(lines) == 1 and len(rejected) == 1
 
 
 def test_reclassified_queue_evidence_overrides_only_old_contention():
-    job = dict(state="done", rc=0, contended=False, reclassified="new threshold")
+    job = dict(
+        state="done", rc=0, contended=False, reclassified="new threshold", device="m5"
+    )
     rows = [
-        {"tps": 70, "contended": True},
-        {"complete": True, "success": False, "contended": True},
+        {"tps": 70, "contended": True, "device": "m5"},
+        {"complete": True, "success": False, "contended": True, "device": "m5"},
     ]
     assert dt.verdict(rows, None, job) is None
     assert dt.verdict(rows, None)
@@ -156,7 +161,7 @@ def test_different_source_snapshots_are_not_pooled(tmp_path):
         path = tmp_path / (sha + ".jsonl")
         path.write_text(
             "\n".join(
-                json.dumps(r)
+                json.dumps({**r, "device": "m5"})
                 for r in [
                     dict(part="snapshot", python_sha256=sha),
                     dict(

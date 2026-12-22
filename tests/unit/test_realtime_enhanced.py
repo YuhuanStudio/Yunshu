@@ -23,6 +23,15 @@ from yunshu_gateway.realtime.session import RealtimeSession
 from yunshu_gateway.realtime.session_config import SessionConfig
 
 
+@pytest.fixture(autouse=True)
+def _a_speech_model_is_loaded(monkeypatch):
+    """These sessions speak through a stand-in; without a loaded speech model a session answers in text."""
+    monkeypatch.setattr(
+        "yunshu_gateway.realtime.session.RealtimeSession._voice_available",
+        lambda self: True,
+    )
+
+
 class TestVAD:
     """Test Voice Activity Detection in RealtimeSession."""
 

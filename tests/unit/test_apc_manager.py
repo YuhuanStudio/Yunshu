@@ -489,7 +489,7 @@ def test_branch_inside_a_grown_conversation_hits_a_retained_turn_boundary():
     _, n = m.lookup_exact_cache(branch)
     # a radix cache would hit ~mid; superseding everything leaves only the head
     assert n >= mid - 12000, (n, mid)
-    assert n % 16 == 0 or n
+    assert n % 16 == 0, n
 
 
 def test_retained_anchors_are_thinned_and_bounded():

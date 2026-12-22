@@ -11,7 +11,6 @@ Tests:
 - Endpoint-level integration via FastAPI TestClient
 """
 
-import json
 from unittest.mock import patch
 
 import pytest
@@ -318,65 +317,6 @@ class TestMessageConversion:
 class TestAnthropicResponseFormat:
     """Test the Anthropic response format structure."""
 
-    def test_non_stream_response_structure(self):
-        """Verify the expected structure of non-streaming Anthropic response."""
-
-        # The response should have these fields
-        expected_fields = {
-            "id",
-            "type",
-            "role",
-            "content",
-            "model",
-            "stop_reason",
-            "stop_sequence",
-            "usage",
-        }
-        # Build a mock response to validate structure
-        mock_response = {
-            "id": "msg_test123",
-            "type": "message",
-            "role": "assistant",
-            "content": [{"type": "text", "text": "Hello!"}],
-            "model": "claude-3",
-            "stop_reason": "end_turn",
-            "stop_sequence": None,
-            "usage": {"input_tokens": 5, "output_tokens": 3},
-        }
-
-        assert expected_fields == set(mock_response.keys())
-        assert mock_response["type"] == "message"
-        assert mock_response["role"] == "assistant"
-        assert isinstance(mock_response["content"], list)
-        assert mock_response["content"][0]["type"] == "text"
-        assert "input_tokens" in mock_response["usage"]
-        assert "output_tokens" in mock_response["usage"]
-
-    def test_message_id_format(self):
-        """Message IDs should follow msg_ prefix convention."""
-        import uuid
-
-        message_id = f"msg_{uuid.uuid4().hex[:24]}"
-        assert message_id.startswith("msg_")
-        assert len(message_id) == 28  # "msg_" (4) + 24 hex chars
-
-    def test_content_block_text_type(self):
-        """Content blocks should have type 'text' and 'text' field."""
-        block = {"type": "text", "text": "response text"}
-        assert block["type"] == "text"
-        assert isinstance(block["text"], str)
-
-    def test_thinking_content_block(self):
-        """Thinking content block should have type 'thinking' and signature."""
-        block = {
-            "type": "thinking",
-            "thinking": "reasoning content",
-            "signature": "yunshu-reasoning",
-        }
-        assert block["type"] == "thinking"
-        assert isinstance(block["thinking"], str)
-        assert "signature" in block
-
     def test_stop_reason_mapping(self):
         """Internal finish reasons should map to Anthropic stop_reason values."""
         from yunshu_gateway.wire.encoders.anthropic import (
@@ -390,17 +330,6 @@ class TestAnthropicResponseFormat:
         assert _map_stop_reason(None, has_tool_calls=True) == "tool_use"
         assert _map_stop_reason(None) == "end_turn"
         assert _map_stop_reason("unknown") == "end_turn"
-
-    def test_usage_has_cache_fields(self):
-        """Usage should include cache_creation_input_tokens and cache_read_input_tokens."""
-        usage = {
-            "input_tokens": 100,
-            "output_tokens": 50,
-            "cache_creation_input_tokens": 80,
-            "cache_read_input_tokens": 20,
-        }
-        assert "cache_creation_input_tokens" in usage
-        assert "cache_read_input_tokens" in usage
 
 
 # ── Streaming Event Tests ──
@@ -456,23 +385,6 @@ class TestAnthropicStreamingEvents:
         for field in required_fields:
             assert field in event, f"{event_type} missing required field: {field}"
 
-    def test_message_start_usage_has_tokens(self):
-        """message_start.usage must have input_tokens."""
-        event = {
-            "type": "message_start",
-            "message": {
-                "id": "msg_test",
-                "type": "message",
-                "role": "assistant",
-                "content": [],
-                "model": "claude-3",
-                "stop_reason": None,
-                "usage": {"input_tokens": 42, "output_tokens": 0},
-            },
-        }
-        assert isinstance(event["message"]["usage"]["input_tokens"], int)
-        assert event["message"]["usage"]["input_tokens"] >= 0
-
     @pytest.mark.parametrize(
         "block_type,expected_inner_field",
         [
@@ -514,95 +426,6 @@ class TestAnthropicStreamingEvents:
             "tool_use",
         }
 
-    def test_sse_event_sequence_no_thinking(self):
-        """Verify correct SSE event sequence for normal (no thinking) response.
-
-        Expected sequence:
-        1. message_start
-        2. content_block_start (text, index 0)
-        3. content_block_delta (text_delta) x N
-        4. content_block_stop (index 0)
-        5. message_delta (stop_reason + usage)
-        6. message_stop
-        """
-        events = [
-            "message_start",
-            "content_block_start",
-            "content_block_delta",
-            "content_block_delta",
-            "content_block_stop",
-            "message_delta",
-            "message_stop",
-        ]
-        # Verify the sequence has correct start/end
-        assert events[0] == "message_start"
-        assert events[-1] == "message_stop"
-        # content_block_start comes before content_block_stop
-        assert events.index("content_block_start") < events.index("content_block_stop")
-        # message_delta is after content_block_stop and before message_stop
-        delta_idx = events.index("message_delta")
-        stop_idx = events.index("content_block_stop")
-        end_idx = events.index("message_stop")
-        assert delta_idx > stop_idx
-        assert delta_idx < end_idx
-
-    def test_sse_event_sequence_with_thinking(self):
-        """Verify correct SSE event sequence for thinking response.
-
-        Expected sequence:
-        1. message_start
-        2. content_block_start (thinking, index 0)
-        3. content_block_delta (thinking_delta) x N
-        4. content_block_stop (index 0)
-        5. content_block_start (text, index 1)
-        6. content_block_delta (text_delta) x N
-        7. content_block_stop (index 1)
-        8. message_delta (stop_reason + usage)
-        9. message_stop
-        """
-        events = [
-            "message_start",
-            "content_block_start",  # thinking, index 0
-            "content_block_delta",  # thinking_delta
-            "content_block_stop",  # index 0
-            "content_block_start",  # text, index 1
-            "content_block_delta",  # text_delta
-            "content_block_stop",  # index 1
-            "message_delta",
-            "message_stop",
-        ]
-        # Two content_block_start events (thinking + text)
-        starts = [i for i, e in enumerate(events) if e == "content_block_start"]
-        assert len(starts) == 2
-        # Two content_block_stop events
-        stops = [i for i, e in enumerate(events) if e == "content_block_stop"]
-        assert len(stops) == 2
-        # Each start has matching stop
-        assert starts[0] < stops[0]
-        assert starts[1] < stops[1]
-
-    def test_sse_format_encoding(self):
-        """Verify SSE events are properly encoded as 'event: type\\ndata: json\\n\\n'."""
-        msg_start = {
-            "type": "message_start",
-            "message": {
-                "id": "msg_test",
-                "type": "message",
-                "role": "assistant",
-                "content": [],
-                "model": "test",
-                "usage": {"input_tokens": 0, "output_tokens": 0},
-            },
-        }
-        encoded = f"event: message_start\ndata: {json.dumps(msg_start)}\n\n".encode()
-        assert encoded.startswith(b"event: message_start\n")
-        assert b"data: " in encoded
-        assert encoded.endswith(b"\n\n")
-        # Verify the data is valid JSON
-        data_line = encoded.decode("utf-8").split("data: ", 1)[1].strip()
-        parsed = json.loads(data_line)
-        assert parsed["type"] == "message_start"
-
 
 # ── Endpoint-Level Integration Tests ──
 
@@ -626,6 +449,28 @@ def _client():
     return TestClient(create_app(), raise_server_exceptions=False)
 
 
+@pytest.fixture
+def answers(_setup_engine, monkeypatch):
+    """The served engine answers "ok"; the returned list holds what each generation was asked."""
+    from tests.support.engine_stub import result
+
+    calls: list = []
+
+    async def generate(*args, **kwargs):
+        calls.append(kwargs)
+        return result(
+            text="ok",
+            new_text="ok",
+            prompt_tokens=1,
+            completion_tokens=1,
+            finished=True,
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(_setup_engine, "generate", generate)
+    return calls
+
+
 class TestAnthropicEndpoint:
     """Test the /v1/messages endpoint via FastAPI TestClient."""
 
@@ -646,7 +491,7 @@ class TestAnthropicEndpoint:
                 "max_tokens": 100,
             },
         )
-        assert resp.status_code in (404, 503)
+        assert resp.status_code == 503, resp.text
 
     def test_messages_endpoint_validates_required_fields(self, _setup_engine):
         """Should return 400 or 422 when required fields are missing."""
@@ -680,7 +525,7 @@ class TestAnthropicEndpoint:
         )
         assert resp.status_code in (400, 422)
 
-    def test_messages_endpoint_accepts_all_params(self, _setup_engine):
+    def test_messages_endpoint_accepts_all_params(self, _setup_engine, answers):
         """Should accept all valid Anthropic parameters without 422."""
         client = _client()
         resp = client.post(
@@ -700,7 +545,9 @@ class TestAnthropicEndpoint:
             },
         )
         # May fail with 404/500 due to engine internals, but should NOT be 422
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200
+        assert resp.json()["content"][-1]["text"] == "ok"
+        assert answers
 
     def test_system_actually_reaches_engine(self, _setup_engine, monkeypatch):
         """Regression : the top-level `system` field AND role="system"
@@ -769,7 +616,7 @@ class TestAnthropicEndpoint:
             m.get("content", "") for m in sys_msgs
         )
 
-    def test_messages_endpoint_with_tool_choice_string(self, _setup_engine):
+    def test_messages_endpoint_with_tool_choice_string(self, _setup_engine, answers):
         """Should accept tool_choice as string."""
         client = _client()
         resp = client.post(
@@ -782,7 +629,9 @@ class TestAnthropicEndpoint:
                 "tool_choice": "auto",
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200
+        assert resp.json()["content"][-1]["text"] == "ok"
+        assert answers
 
     @pytest.mark.parametrize(
         "bad",
@@ -827,7 +676,7 @@ class TestAnthropicEndpoint:
         assert resp.status_code == 400
         assert "Cannot guarantee forced tool_choice" in resp.text
 
-    def test_messages_endpoint_no_prefix_route(self, _setup_engine):
+    def test_messages_endpoint_no_prefix_route(self, _setup_engine, answers):
         """Anthropic SDK sends to /messages without /v1 prefix — both routes should work."""
         client = _client()
         # /v1/messages
@@ -849,8 +698,9 @@ class TestAnthropicEndpoint:
             },
         )
         # Both should be accepted (not 404 from routing)
-        assert resp1.status_code in (200, 404, 500, 503)
-        assert resp2.status_code in (200, 404, 500, 503)
+        assert resp1.status_code == 200
+        assert resp2.status_code == 200
+        assert len(answers) == 2
 
 
 class TestAnthropicTokenCount:
@@ -866,13 +716,13 @@ class TestAnthropicTokenCount:
                 "messages": [{"role": "user", "content": "Hello world"}],
             },
         )
-        assert resp.status_code in (404, 503)
+        assert resp.status_code == 503, resp.text
 
 
 class TestAnthropicStreamingEndpoint:
     """Test streaming response from the Anthropic endpoint."""
 
-    def test_streaming_response_headers(self, _setup_engine):
+    def test_streaming_response_headers(self, _setup_engine, answers):
         """Streaming response should have correct SSE headers."""
         client = _client()
         # Mock the engine to produce a simple response
@@ -894,9 +744,10 @@ class TestAnthropicStreamingEndpoint:
                 },
             )
             # Should be streaming response
-            assert resp.status_code in (200, 404, 500, 503)
+            assert resp.status_code == 200
+            assert resp.headers["content-type"].startswith("text/event-stream")
 
-    def test_stream_request_accepted(self, _setup_engine):
+    def test_stream_request_accepted(self, _setup_engine, answers):
         """Stream=true requests should be accepted without schema errors."""
         client = _client()
         resp = client.post(
@@ -908,7 +759,8 @@ class TestAnthropicStreamingEndpoint:
                 "stream": True,
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200
+        assert "event: message_stop" in resp.text
 
     def test_streaming_bad_logit_bias_returns_clean_error_not_broken_stream(
         self, _setup_engine
@@ -947,74 +799,6 @@ class TestAnthropicStreamingEndpoint:
 
 
 # ── tool_use streaming event ordering ──
-
-
-class TestToolUseStreamingOrder:
-    """lock in the fix that ensures content_block_stop
-    for tool_use blocks fires BEFORE message_delta. previously the
-    safety-close path emitted content_block_stop AFTER message_delta,
-    violating Anthropic streaming spec."""
-
-    def test_tool_use_sequence_content_block_stop_before_message_delta(self):
-        """Anthropic spec: ALL content_block_stop events MUST precede
-        the single message_delta event in a stream."""
-        # Expected sequence when tool_use is the only block:
-        events = [
-            "message_start",
-            "content_block_start",  # tool_use block
-            "content_block_delta",  # input_json_delta x N
-            "content_block_delta",
-            "content_block_stop",  # ← fix moved this
-            "message_delta",  # ← BEFORE message_delta
-            "message_stop",
-        ]
-        # Locate the indices
-        delta_idx = events.index("message_delta")
-        # ALL content_block_stop indices must be < delta_idx
-        cbs_indices = [i for i, e in enumerate(events) if e == "content_block_stop"]
-        for cbs_idx in cbs_indices:
-            assert cbs_idx < delta_idx, (
-                f"content_block_stop at index {cbs_idx} must precede "
-                f"message_delta at index {delta_idx}"
-            )
-
-    def test_mixed_text_and_tool_use_ordering(self):
-        """If both text and tool_use blocks emit, both content_block_stop
-        events must precede message_delta."""
-        events = [
-            "message_start",
-            "content_block_start",  # text (index 0)
-            "content_block_delta",
-            "content_block_stop",  # text closes
-            "content_block_start",  # tool_use (index 1)
-            "content_block_delta",  # input_json_delta
-            "content_block_stop",  # ← fix: tool_use closes here
-            "message_delta",  # ← AFTER both content_block_stop
-            "message_stop",
-        ]
-        delta_idx = events.index("message_delta")
-        cbs_indices = [i for i, e in enumerate(events) if e == "content_block_stop"]
-        assert len(cbs_indices) == 2, "expected 2 content_block_stop events"
-        for cbs_idx in cbs_indices:
-            assert cbs_idx < delta_idx
-
-    def test_no_message_delta_before_message_stop(self):
-        """message_delta must always come before message_stop, never after."""
-        events = [
-            "message_start",
-            "content_block_start",
-            "content_block_delta",
-            "content_block_stop",
-            "message_delta",
-            "message_stop",
-        ]
-        delta_idx = events.index("message_delta")
-        stop_idx = events.index("message_stop")
-        assert delta_idx < stop_idx
-        # Also: message_delta appears EXACTLY ONCE
-        assert events.count("message_delta") == 1
-        # And: message_stop is the LAST event
-        assert stop_idx == len(events) - 1
 
 
 class TestAnthropicStreamingStopSequence:

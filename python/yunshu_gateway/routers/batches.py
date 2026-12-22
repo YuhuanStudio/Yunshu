@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -103,6 +104,7 @@ class BatchJobRunner:
         self.autostart = True
         self.yield_seconds = 0.05
         self._task: asyncio.Task | None = None
+        self._gc_task: asyncio.Task | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
 
@@ -117,13 +119,24 @@ class BatchJobRunner:
         self._loop = loop
         self._wake = asyncio.Event()
         self._task = loop.create_task(self._run(), name="yunshu-batch-runner")
+        self._gc_task = loop.create_task(self._gc_loop(), name="yunshu-batch-gc")
 
     async def stop(self) -> None:
-        task, self._task = self._task, None
-        if task is not None and not task.done():
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
+        tasks = (self._task, self._gc_task)
+        self._task = self._gc_task = None
+        for task in tasks:
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+
+    async def _gc_loop(self) -> None:
+        while True:
+            try:
+                await asyncio.to_thread(get_store().gc)
+            except Exception:
+                logger.exception("batch cleanup error")
+            await asyncio.sleep(600)
 
     async def _run(self) -> None:
         while True:
@@ -185,9 +198,27 @@ class BatchJobRunner:
         rec = store.load_batch(bid)
         if rec is None or rec["status"] not in ACTIVE:
             return
-        lines = store.read_lines(bid, "in")
+        lines = await asyncio.to_thread(store.read_lines, bid, "in")
+        if len(lines) < rec["total"]:
+            store.update_batch(
+                bid,
+                status="failed",
+                failed_at=int(time.time()),
+                errors={
+                    "object": "list",
+                    "data": [
+                        {
+                            "code": "invalid_input_file",
+                            "message": "Batch input is missing or has fewer valid lines than expected.",
+                        }
+                    ],
+                },
+            )
+            return
         done = {
-            ln["custom_id"] for k in ("out", "err") for ln in store.read_lines(bid, k)
+            ln["custom_id"]
+            for k in ("out", "err")
+            for ln in await asyncio.to_thread(store.read_lines, bid, k)
         }
         if rec["status"] == "finalizing":  # interrupted while storing the results
             await self._end(store, rec, lines, rec.get("ending") or "completed")
@@ -381,7 +412,8 @@ class BatchJobRunner:
                 # written after all (the sync failed): appending again would double it
                 cid = out["custom_id"]
                 if any(
-                    x.get("custom_id") == cid for x in store.read_lines(rec["id"], kind)
+                    x.get("custom_id") == cid
+                    for x in await asyncio.to_thread(store.read_lines, rec["id"], kind)
                 ):
                     return True
             cur = store.load_batch(rec["id"])
@@ -468,6 +500,7 @@ def start_runner(app: Any = None) -> None:
     if app is not None:
         runner.app = app
     try:
+        runner.ensure_started()  # also runs periodic expiration when no batch is active
         # any unfinished one, also one still inside its retry wait (next_batch skips those)
         if any(
             r["status"] in ACTIVE
@@ -543,6 +576,13 @@ def _write_input(store: FileStore, rec: dict, lines: list[dict]) -> None:
     )
 
 
+def _link_input(store: FileStore, rec: dict, fid: str, lines: list[dict]) -> None:
+    try:
+        os.link(store.blob_path(fid), store.batch_file(rec["id"], "in"))
+    except OSError:
+        _write_input(store, rec, lines)
+
+
 async def _json_body(request: Request, anthropic: bool):
     try:
         body = await request.json()
@@ -602,7 +642,12 @@ def _validate_openai_input(raw: bytes, endpoint: str) -> tuple[list[dict], list[
             errors.append({"code": code, "message": msg, "param": param, "line": n})
 
     n = 0
-    for n, text in enumerate(raw.decode("utf-8", errors="replace").split("\n"), 1):
+    for n, raw_line in enumerate(raw.split(b"\n"), 1):
+        try:
+            text = raw_line.decode("utf-8")
+        except UnicodeDecodeError:
+            bad(n, "invalid_utf8", "This line is not valid UTF-8.")
+            continue
         if not text.strip():
             continue
         if len(lines) >= (limit := _cap(MAX_OPENAI_LINES)):
@@ -716,7 +761,7 @@ async def create_batch(request: Request):
                 "input_file_id",
                 False,
             )
-        raw = store.read(fid)
+        raw = await asyncio.to_thread(store.read, fid)
     except FileStoreError as exc:
         return error_response(
             request, 400, exc.message, exc.code, "input_file_id", False
@@ -733,7 +778,7 @@ async def create_batch(request: Request):
         store.save_batch(rec)
         return openai_batch(rec)
     try:
-        await asyncio.to_thread(_write_input, store, rec, lines)
+        await asyncio.to_thread(_link_input, store, rec, fid, lines)
     except FileStoreError as exc:
         return error_response(
             request, exc.status, exc.message, exc.code, anthropic=False

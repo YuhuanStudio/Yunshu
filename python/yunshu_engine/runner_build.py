@@ -17,6 +17,10 @@ logger = logging.getLogger(
     "yunshu_engine.engine"
 )  # the engine's log channel (the load lines scripts read)
 
+# YUNSHU_APC_PERSIST=store: a tip that adds fewer tokens than this to what is on disk is not rewritten (a crash
+# re-prefills at most this many; estimated from a replay of a week of logged writes to save 54% of the bytes written; not measured)
+PERSIST_MIN_GAIN_TOKENS = 8192
+
 
 def note_missing_mtp_head(problem: str | None) -> None:
     """A speculative family whose checkpoint has no usable MTP head (and no DFlash drafter) decodes plain: logged and
@@ -427,6 +431,7 @@ def build_batch_runner(eng: Any, model_path: str):
                 persist_on_store=(
                     not plan_only and settings.get("YUNSHU_APC_PERSIST") == "store"
                 ),
+                persist_min_gain=PERSIST_MIN_GAIN_TOKENS,
                 prefill_turn_boundary=(
                     settings.get("YUNSHU_NEXT_TURN_PREFILL") in ("boundary", "exact")
                 ),
@@ -559,7 +564,7 @@ def build_batch_runner(eng: Any, model_path: str):
         runner._media_scope()  # here, not in the first image request (logs what it found and how long it took)
     if apc is not None:
         runner.register_ledger_source(
-            f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1
+            f"apc_ram:{owner}", apc.evictable_bytes, apc.shed_ram, order=1
         )
     if (
         runner.memory_gate is not None
@@ -569,7 +574,7 @@ def build_batch_runner(eng: Any, model_path: str):
         gate = runner.memory_gate
         # APC RAM entries are evictable before a prefill, so admission counts them as free room;
         # and (unless the user fixed it) a store keeps what the next turn of that conversation needs.
-        gate.apc_resident = apc.resident_bytes
+        gate.apc_resident = apc.evictable_bytes
         if settings.get("YUNSHU_APC_RESERVE_GB") is None and hasattr(
             apc, "reserve_policy"
         ):
