@@ -60,6 +60,15 @@ request against the key's quotas, and so is each turn of a transcription session
 
 Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
 
+### What other machines on your network can do
+
+With the engine and console bound beyond this Mac:
+
+- **With a token or keys.** An admin credential manages the server from anywhere. An `infer` key lists models, sends requests, reads its own requests and a status without the machine's details; memory, host state, history, downloads and the local model inventory answer `403`. The console's coding agent answers only this Mac, even to an admin key, unless `YUNSHU_AGENT_FROM_LAN=1`.
+- **With neither (open mode).** A caller from the network can use the models, but what it stores is its own, not yours, and it cannot use paid web search, code execution or MCP tools unless `YUNSHU_OPEN_LAN_TOOLS=1`.
+
+The console records history with an admin key it makes for itself (`~/.yunshu/console-collector-token`), which is never sent for a browser and never given to the agent; those get an `infer` key.
+
 ## Writing settings
 
 `GET /v1/yunshu/config` lists every setting with value, default, source and when a change applies
