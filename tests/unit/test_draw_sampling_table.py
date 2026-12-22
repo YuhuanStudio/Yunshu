@@ -147,11 +147,17 @@ def _reference(combo, sampler, generated, lg):
     return int(sampler.sample_positions(lp, [generated]).item())
 
 
-@pytest.mark.parametrize("sampled", [False, True], ids=["greedy", "sampled"])
-@pytest.mark.parametrize("path", ["plain", "mtp", "ngram", "guided", "dflash"])
+# n-gram rows are greedy only (RoundDriver.ngram_ok), so that pair does not exist
+@pytest.mark.parametrize(
+    ("path", "sampled"),
+    [
+        pytest.param(p, s, id=f"{p}-{'sampled' if s else 'greedy'}")
+        for p in ("plain", "mtp", "ngram", "guided", "dflash")
+        for s in (False, True)
+        if not (p == "ngram" and s)
+    ],
+)
 def test_every_combination_is_applied(path, sampled):
-    if path == "ngram" and sampled:
-        pytest.skip("n-gram rows are greedy only (RoundDriver.ngram_ok)")
     params = (
         vbr.RowParams(temperature=0.8, top_p=1.0, top_k=0, min_p=0.0)
         if sampled

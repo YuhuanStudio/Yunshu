@@ -76,6 +76,8 @@ def _templates() -> dict[str, Any]:
 
 
 TEMPLATES = _templates()
+# text models among the fixtures: nothing to compare. Named, so a template that stops rendering fails the test below
+TEXT_ONLY = {"qwen2_5"}
 
 
 def _engine(tok: Any) -> Engine:
@@ -171,12 +173,26 @@ def _places_images(tok: Any) -> bool:
     return bool(PLACEHOLDER.search(text))
 
 
-@pytest.mark.parametrize("name", sorted(TEMPLATES))
-def test_media_render_is_the_text_render_plus_placeholders(name):
+def _tok_of(name: str) -> Any:
     template = TEMPLATES[name]
-    tok = _qwen4_tok() if template is None else _Tok(template)
-    if not _places_images(tok):
-        pytest.skip("this template has no image placeholder")
+    return _qwen4_tok() if template is None else _Tok(template)
+
+
+def test_the_templates_without_an_image_placeholder_are_the_known_ones():
+    fixtures = {n for n in TEMPLATES if not n.startswith("/")}
+    assert {n for n in fixtures if not _places_images(_tok_of(n))} == TEXT_ONLY
+
+
+@pytest.mark.parametrize(
+    "name",
+    sorted(
+        n
+        for n in set(TEMPLATES) - TEXT_ONLY
+        if not n.startswith("/") or _places_images(_tok_of(n))
+    ),
+)
+def test_media_render_is_the_text_render_plus_placeholders(name):
+    tok = _tok_of(name)
     checked = 0
     for seed in range(40):
         messages = _conversation(seed)
