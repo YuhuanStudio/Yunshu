@@ -168,14 +168,10 @@ class RealtimeSession:
         # the flat schema (OpenAI-Beta: realtime=v1, and the legacy /realtime path).
         self.dialect = dialect
         self.session = SessionConfig()
-        # GA's default output_modalities is ["audio"]; without a voice the session replies in text
-        # and says why with its first reply.
-        self._no_voice = False
+        # Advertise the available output modality in session.created and session.updated.
         if dialect == "ga":
             if self._voice_available():
                 self.session.modalities = ["audio"]
-            else:
-                self._no_voice = True
         self.conversation = Conversation(f"conv_{uuid.uuid4().hex[:16]}")
         self._active_response: asyncio.Task | None = None
         self._cancel_event: asyncio.Event | None = None
@@ -795,8 +791,7 @@ class RealtimeSession:
           - silence_duration_ms: int — silence duration before speech_stopped
         """
         session_data = event.get("session", {})
-        if "modalities" in self.session.update(session_data):
-            self._no_voice = False  # the client chose
+        self.session.update(session_data)
         for field, reason in self.session.last_errors:
             await self._client_error(
                 f"Invalid session.{field}: {reason}",
@@ -1128,20 +1123,6 @@ class RealtimeSession:
         self._cancel_idle_timer()
 
         modalities = response_config.get("modalities", self.session.modalities)
-        if self._no_voice and "modalities" not in response_config:
-            self._no_voice = False  # once
-            await self.send_event(
-                events._event(
-                    RealtimeEvent.ERROR,
-                    error={
-                        "type": "invalid_request_error",
-                        "code": "voice_unavailable",
-                        "message": "No speech model is loaded, so replies are text; load a TTS "
-                        "model for audio output.",
-                    },
-                )
-            )
-
         # Validate modalities
         valid_modalities = {"text", "audio"}
         if not isinstance(modalities, list):
