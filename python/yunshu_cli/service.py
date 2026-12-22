@@ -71,7 +71,13 @@ def _plist() -> Path:
 
 # Passed through to the service when set in the installing shell, so the
 # service finds the same Hugging Face cache and endpoint.
-_PASSTHROUGH_ENV = ("HF_HOME", "HF_HUB_CACHE", "HF_ENDPOINT", "HF_HUB_OFFLINE")
+_PASSTHROUGH_ENV = (
+    "HF_HOME",
+    "HF_HUB_CACHE",
+    "HF_ENDPOINT",
+    "HF_HUB_OFFLINE",
+    "YUNSHU_HOME",  # read from the environment only: the job must get it too
+)
 _PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 

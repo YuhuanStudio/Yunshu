@@ -396,7 +396,7 @@ _add("YUNSHU_CONSOLE_HOST", "str", None, "Bind host of the console process. Unse
 _add("YUNSHU_CONSOLE_ENGINE", "str", None, "Engine URL the console process watches and proxies to. Unset: the engine that started it, else http://127.0.0.1:8000. Point it at a LAN or remote engine to watch that one. `auto` follows whichever local engine is running (see YUNSHU_CONSOLE_DISCOVER_PORTS).", "console", default_source="off: unset: engine that started it, else http://127.0.0.1:8000")
 _add("YUNSHU_CONSOLE_DISCOVER_PORTS", "str", "all", "Where the console looks for Yunshu engines with `--engine auto` (or YUNSHU_CONSOLE_ENGINE=auto). `all` (default): every TCP port listening on this Mac (read in-process, refreshed every 10 s), minus console processes; one engine reached through a proxy port is listed once. Or comma-separated ports and ranges on 127.0.0.1, e.g. `8000,18990-18999`. A port counts only when its /health answers like a Yunshu engine; a port that answered as something else is re-probed after 60 s. The console keeps the engine it follows while that one is healthy, then follows the most recently started one; pin one in the status island.", "console", default_source="design: all local listening ports, health-probed so only real Yunshu engines count")
 _add("YUNSHU_CONSOLE_DISCOVER_S", "float", 2.0, "Seconds between the console's engine discovery probes in `--engine auto` mode (short-timeout GET /health on each candidate, asynchronous).", "console", minimum=0.5)
-_add("YUNSHU_HOME", "path", None, "State directory: API keys, console tokens, stored conversations, files and logs. A second instance with its own value leaves the first one's state alone.", "server", host_access=True, default_source="platform: ~/.yunshu")
+_add("YUNSHU_HOME", "path", None, "State directory: API keys, console tokens, stored conversations, files and logs. Environment only (not the config file or the console). A second instance with its own value leaves the first one's state alone.", "server", host_access=True, default_source="platform: ~/.yunshu")
 _add("YUNSHU_OPEN_LAN_TOOLS", "bool", False, "With no token and no API key (open mode): let callers from other machines use paid web search, code execution and MCP servers. Off: those are for this Mac only.", "auth", host_access=True, default_source="off: off by default (they spend money or act from this Mac)")
 _add("YUNSHU_AGENT_FROM_LAN", "bool", False, "Let a caller on another machine drive the console's coding agent with the admin token or an admin-scope key. Off: the agent answers only this Mac (the agent edits files and runs shell commands here).", "console", host_access=True, default_source="off: off by default (the agent acts on this Mac)")
 _add("YUNSHU_AGENT_ROOTS", "list", ("~/Projects",), "Directories the console's embedded coding agent may work in, comma-separated. The agent opens a project inside one of them and can touch nothing outside (symlinks and `..` are resolved before the check). Listing a directory here lets any console user with the admin scope read and, after approving each write or shell command, change files under it. Directories that do not exist are ignored; with none left the agent refuses to start.", "console", sensitive=True, default_source="design: the home Projects folder; the operator lists the directories an agent may work in")
@@ -764,15 +764,23 @@ def _invalidate_file_cache() -> None:
     _file_checked = None
 
 
-def _state_dir() -> Path:
-    """``paths.home()`` for this module (which cannot read a setting to find the config file)."""
+# read from the environment only: the state directory decides which config file and key file are read, so a
+# value inside it (or written by the console) would split the state, and a server would start with no keys
+ENV_ONLY = {
+    "YUNSHU_HOME": "YUNSHU_HOME is read from the environment only (export it for the server, or before the "
+    "service is installed); a config file or the console cannot set it",
+}
+
+
+def state_dir() -> Path:
+    """The state directory: ``YUNSHU_HOME`` of the environment, else ``~/.yunshu``."""
     configured = os.environ.get("YUNSHU_HOME")
     return Path(configured).expanduser() if configured else Path.home() / ".yunshu"
 
 
 def user_config_path() -> Path:
     """The per-user config file (``yunshu config set`` writes it)."""
-    return _state_dir() / "config.toml"
+    return state_dir() / "config.toml"
 
 
 def _config_path() -> str | None:
@@ -809,6 +817,9 @@ def load_config_file(path: str | os.PathLike | None) -> dict[str, str]:
                 flat[_normalize_key(key)] = _to_text(value)
 
     walk(data)
+    for name in ENV_ONLY.keys() & flat.keys():
+        logger.warning("%s: %s is ignored. %s", path, name, ENV_ONLY[name])
+        del flat[name]
     return flat
 
 
@@ -896,6 +907,8 @@ def write_config_values(
     values = load_config_file(target) if target.is_file() else {}
     for name, value in changes.items():
         s = _setting(name)
+        if value is not None and s.name in ENV_ONLY:
+            raise SettingError(ENV_ONLY[s.name])
         if value is None:
             values.pop(name, None)
         else:
@@ -930,7 +943,7 @@ def write_config_value(name: str, value: Any | None, path: Path | None = None) -
 
 
 def _observe_values() -> dict[str, str]:
-    base = str(_state_dir() / "logs")
+    base = str(state_dir() / "logs")
     return {
         "YUNSHU_DEBUG_ROUTES": "1",
         "YUNSHU_TELEMETRY": "on",
