@@ -64,6 +64,8 @@ def test_with_no_auth_a_lan_caller_cannot_move_the_console(monkeypatch, tmp_path
     lan = TestClient(app, client=("192.168.1.9", 5000), base_url="http://192.168.1.2")
     assert lan.post("/v1/yunshu/console/engines", json={"url": None}).status_code == 403
     assert lan.get("/v1/yunshu/console/engines").status_code == 200  # reading stays
+    # the request history the engine refuses to the LAN
+    assert lan.get("/v1/yunshu/requests/history").status_code == 403
     here = TestClient(app, client=("127.0.0.1", 5000), base_url="http://127.0.0.1")
     # past the gate: this console follows a fixed engine
     assert (

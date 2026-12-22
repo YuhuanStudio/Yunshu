@@ -155,14 +155,17 @@ def check_access(request: Request) -> None:
 
 
 def _require_operator_when_open(request: Request) -> None:
-    """With no token and no key the console answers reads to whoever reaches it; changes stay on this Mac."""
+    """With no token and no key, changes and the request history (which the engine refuses to others) stay on
+    this Mac."""
     from yunshu_engine import settings
     from yunshu_gateway.local_operator import local_operator
 
     if settings.get("YUNSHU_AUTH_DISABLED") or settings.get("YUNSHU_AUTH_TOKEN"):
         return  # disabled on purpose, or check_access already asked for the credential
     if not _key_reader().has_keys() and not local_operator(request):
-        raise HTTPException(403, "Only the person at this Mac can change this.")
+        raise HTTPException(
+            403, "Only the person at this Mac can do this without a key."
+        )
 
 
 def proxy_url(base: str, path: str, query: bytes = b"") -> httpx.URL:
@@ -400,6 +403,7 @@ def create_app(
     ) -> dict:
         """Finished requests, newest first, from the recorded log (metadata only)."""
         check_access(request)
+        _require_operator_when_open(request)  # as the engine answers this path
         if not 1 <= limit <= 512:
             raise HTTPException(400, "limit must be between 1 and 512")
         if store is None:
