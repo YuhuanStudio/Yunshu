@@ -441,3 +441,31 @@ def test_sampler_retry_delay_doubles_up_to_the_cap():
     gaps = [b - a for a, b in zip(opened_at, opened_at[1:], strict=False)]
     assert gaps[:7] == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0]
     assert set(gaps[6:]) == {sm.RETRY_MAX_S}
+
+
+def test_a_temperature_reader_that_breaks_after_opening_is_opened_again(monkeypatch):
+    from yunshu_engine.telemetry import sampler as sm
+
+    monkeypatch.setattr(sm, "RETRY_FIRST_S", 0.0)
+    opened, closed = [], []
+
+    class Reader:
+        def die_summary(self):
+            if len(opened) == 1:
+                raise OSError("HID client lost")
+            return {"die_max_c": 50.0}
+
+        def close(self):
+            closed.append(self)
+
+    def factory():
+        opened.append(1)
+        return Reader()
+
+    sensor = sm._Sensor(factory)
+    readings = []
+    for now in range(sm.READ_FAILURES_BEFORE_REOPEN + 1):
+        sensor.get(float(now))
+        readings.append(sm.HostSampler._temperatures(sensor))
+    assert len(opened) == 2 and len(closed) == 1
+    assert readings[-1] == {"state": "ok", "die_max_c": 50.0}

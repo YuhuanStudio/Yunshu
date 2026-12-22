@@ -5735,7 +5735,7 @@
       "reason": "2.3.1 escapes underscores in extracted markdown (CODE_01_RIVER becomes CODE\\_01\\_RIVER), failing tests/unit/test_websearch_eval.py gold-answer fixtures; keep the ==2.1.0 pin until the extraction wrapper normalizes or upstream restores it. Expires when the pin or either version changes."
     },
     "mlx": {
-      "installed_version": "0.33.0.dev20261214+9898e992",
+      "installed_version": "0.33.0.dev20261219+9898e992",
       "latest_version": "0.33.0",
       "blocked_by": [
         "pyproject"
