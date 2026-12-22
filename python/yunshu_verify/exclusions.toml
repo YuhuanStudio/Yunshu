@@ -5592,3 +5592,11 @@ tests = [
   "tests/unit/test_vision_feature_cache.py::test_the_default_bound_follows_the_models_feature_width",
   "tests/unit/test_vision_feature_cache.py::test_a_new_turn_encodes_only_its_new_image",
 ]
+
+[[exclude]]
+id = "setting:YUNSHU_VISION_CACHE_GB=min"
+kind = "unit-tested"
+reason = "zero keeps no features: the store is bounded in bytes and gives back the oldest first"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_vision_feature_cache.py::test_the_store_is_bounded_in_bytes_and_gives_back_oldest_first"]
