@@ -389,7 +389,7 @@ export function HealthLine({
       role="status"
       data-testid="health-verdict"
       data-level={away ? "away" : checking ? "checking" : level}
-      className="flex min-h-8 min-w-0 flex-nowrap items-center gap-x-3 text-sm"
+      className={`flex min-h-8 min-w-0 flex-nowrap items-center gap-x-3 text-sm ${servingPaused ? "max-sm:flex-wrap max-sm:gap-y-2" : ""}`}
     >
       <StatusIndicator
         status={
@@ -418,7 +418,6 @@ export function HealthLine({
       </span>
       {/* The action sits before the truncating reason text: placed after it, the button rode the
           width of the uptime/clock text beside this line and moved under live load. */}
-      {servingPaused && resume}
       {!checking && !away && !servingPaused && level !== "ok" && target && (
         <Button
           className="w-20 shrink-0"
@@ -436,6 +435,9 @@ export function HealthLine({
       >
         <HeldText text={text} />
       </span>
+      {servingPaused && (
+        <div className="shrink-0 max-sm:basis-full">{resume}</div>
+      )}
     </div>
   );
 }

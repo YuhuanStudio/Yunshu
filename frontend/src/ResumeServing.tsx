@@ -26,7 +26,7 @@ export function ResumeServing({ connection }: { connection: Connection }) {
       <Button
         className="shrink-0"
         size="sm"
-        variant="ghost"
+        variant="outline"
         onClick={() => {
           setError(null);
           setOpen(true);

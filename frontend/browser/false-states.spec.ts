@@ -57,3 +57,95 @@ test("refused key usage is not shown as no usage", async ({ page }) => {
   await expect(usage).toContainText("需要管理員權杖");
   await expect(usage).not.toContainText("沒有用量紀錄");
 });
+
+test("an ended request is not shown as decoding", async ({ page }) => {
+  const row = {
+    request_id: "live_1",
+    elapsed_s: 2,
+    phase: "decode",
+    completion_tokens: 12,
+  };
+  await engine(page, {
+    "/v1/yunshu/status": {
+      json: {
+        ...status,
+        requests: { active: 1, queued: 0, prefill: 0, decode: 1, items: [row] },
+      },
+    },
+    "/v1/requests/live_1": { json: { ...row, phase: "done" } },
+  });
+  await page.goto("/console/#/requests");
+  await page.getByRole("button", { name: "詳情" }).first().click();
+  const panel = page.getByRole("complementary").or(page.getByRole("dialog"));
+  await expect(panel.first()).toContainText("已結束");
+  await expect(page.getByRole("list", { name: "請求階段" })).toHaveCount(0);
+});
+
+test("a 503 reply says why and that it can be retried", async ({ page }) => {
+  await engine(page, ok);
+  await page.route("**/v1/chat/completions", (route) =>
+    route.fulfill({
+      status: 503,
+      headers: { "retry-after": "60" },
+      json: { error: { message: "Serving is paused for maintenance" } },
+    }),
+  );
+  await page.goto("/console/#/playground");
+  const box = page.locator('[data-yunui="chat-composer"] textarea');
+  await box.fill("hi");
+  await box.press("Enter");
+  const view = page.getByTestId("playground");
+  await expect(view).toContainText("Serving is paused for maintenance");
+  await expect(view).toContainText("60 秒後可重試");
+  await expect(view).not.toContainText("引擎內部錯誤");
+});
+
+test("the Resume button follows the reason, at the end of the line", async ({
+  page,
+}) => {
+  await engine(page, {
+    "/v1/yunshu/status": {
+      json: {
+        ...status,
+        serving_paused: { reason: "window", since: 1, retry_after_s: 60 },
+      },
+    },
+  });
+  await page.goto("/console/#/overview");
+  const verdict = page.getByTestId("health-verdict");
+  const reason = await verdict.getByText("window").boundingBox();
+  const button = await verdict
+    .getByRole("button", { name: "恢復服務" })
+    .boundingBox();
+  expect(button!.x).toBeGreaterThan(reason!.x);
+});
+
+test("a setting's value can be read and edited on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 402, height: 874 });
+  await engine(page, {
+    ...ok,
+    "/v1/yunshu/config": {
+      json: {
+        settings: [
+          {
+            name: "YUNSHU_ALLOWED_HOSTS",
+            value: ["mac.local", "studio.local"],
+            default: [],
+            source: "file",
+            stability: "stable",
+            category: "auth",
+            type: "list",
+            applies: "live",
+          },
+        ],
+        warnings: [],
+      },
+    },
+  });
+  await page.goto("/console/#/settings/config");
+  const box = page.getByRole("textbox", { name: /YUNSHU_ALLOWED_HOSTS/ });
+  await expect(box.first()).toBeVisible();
+  expect((await box.first().boundingBox())!.width).toBeGreaterThan(200);
+});
