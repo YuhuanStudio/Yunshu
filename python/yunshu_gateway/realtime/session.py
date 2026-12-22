@@ -63,6 +63,7 @@ class RealtimeSession:
     # semantic_vad (Fish ATD) state; sessions built without __init__ (tests) read the class defaults.
     _semantic: semantic_turn.SemanticTurn | None = None
     _atd_lin_state: tuple | None = None
+    _access: tuple[str, bool] = ("", False)  # whose stored files it may use
 
     # Engine/model preloaded at connect time (lazy-load handoff).
     _initial_engine: Any = None

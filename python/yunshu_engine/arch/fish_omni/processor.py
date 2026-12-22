@@ -74,7 +74,7 @@ class FishThinkerProcessor:
         return cls(AutoTokenizer.from_pretrained(path, **kwargs))
 
     def to_dict(self) -> dict:
-        return self.feature_extractor.to_dict()
+        return dict(self.feature_extractor.to_dict())
 
     @property
     def chat_template(self):

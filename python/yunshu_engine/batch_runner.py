@@ -421,6 +421,7 @@ class BatchRunner(SliceHost):
     feature_store: Any = None
     # renders the probe prompt of the images given (runner_build: the engine's media template)
     probe_render: Any = None
+    probe_render_audio: Any = None
 
     singleflight = True
 
