@@ -94,6 +94,12 @@ def test_stream_events_split_reasoning_content_tools_and_stats(server):
     assert server.requests[0]["stream_options"] == {"include_usage": True}
 
 
+def test_stream_without_done_is_an_error(server):
+    server.default = [chunk({"content": "partial"})]
+    with pytest.raises(ChatError, match=r"without the \[DONE\] end mark"):
+        list(stream_turn(server.url, {"model": "m", "messages": []}, Turn()))
+
+
 def test_error_status_is_a_chat_error_with_the_server_message(server):
     server.fail_status = 503
     with pytest.raises(ChatError) as exc:

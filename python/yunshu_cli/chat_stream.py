@@ -144,6 +144,10 @@ def stream_turn(
                     if turn.t_first is None:
                         turn.t_first = time.perf_counter()
                     yield ev
+            else:
+                raise ChatError(
+                    "the server closed the stream without the [DONE] end mark"
+                )
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
         raise ChatError(f"cannot connect to {url}", connect=True) from exc
     except httpx.RemoteProtocolError as exc:
