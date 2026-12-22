@@ -1143,6 +1143,7 @@ class RealtimeSession:
 
         Shared by the cascade (``_generate_response``) and the native-omni
         (``_generate_response_omni``) paths so both emit tool calls identically.
+        The caller stores the reply's message item and then these (``_store_calls``).
         ``visible_text`` is what gets stored as the transcript / spoken / fed into
         the next turn's prompt — with ``<think>`` chains and ``<tool_call>`` markup
         removed so neither leaks. Each function_call item gets a fresh call_id and
@@ -1189,12 +1190,15 @@ class RealtimeSession:
                     arguments=tc.arguments,
                 )
                 fc_item.status = "completed"
-                # out-of-band (conversation="none") tool calls are still streamed to
-                # the client (via the output_item events) but NOT persisted.
-                if not oob:
-                    self.conversation.add_item(fc_item)
                 fc_items.append(fc_item)
         return fc_items, visible_text
+
+    def _store_calls(self, fc_items: list[ConversationItem], oob: bool) -> None:
+        """Into history after the reply's own message, as the model wrote them. Out-of-band
+        (conversation="none") calls reach the client but are not stored."""
+        if not oob:
+            for item in fc_items:
+                self.conversation.add_item(item)
 
     async def _emit_tool_call_items(
         self,
@@ -1649,6 +1653,7 @@ class RealtimeSession:
             # events below still deliver the assistant turn to the client.
             if not _oob:
                 self.conversation.add_item(assistant_item)
+                self._store_calls(_fc_items, _oob)
                 await self.send_event(
                     events._event(
                         "conversation.item.created",
@@ -2114,6 +2119,7 @@ class RealtimeSession:
             assistant_item.status = "completed"
             if not _oob:
                 self.conversation.add_item(assistant_item)
+                self._store_calls(_fc_items, _oob)
                 await self.send_event(
                     events._event(
                         "conversation.item.created",
@@ -3302,22 +3308,21 @@ class RealtimeSession:
             # dropped, so tool calling over realtime never saw its results). Map the
             # OpenAI-Realtime item types to chat-template messages.
             if item.item_type == "function_call":
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "id": item.call_id or item.item_id,
-                                "type": "function",
-                                "function": {
-                                    "name": item.name or "",
-                                    "arguments": item.arguments or "{}",
-                                },
-                            }
-                        ],
-                    }
-                )
+                call = {
+                    "id": item.call_id or item.item_id,
+                    "type": "function",
+                    "function": {
+                        "name": item.name or "",
+                        "arguments": item.arguments or "{}",
+                    },
+                }
+                prev = messages[-1] if messages else None
+                if prev is not None and prev.get("role") == "assistant":
+                    prev.setdefault("tool_calls", []).append(call)  # one turn
+                else:
+                    messages.append(
+                        {"role": "assistant", "content": "", "tool_calls": [call]}
+                    )
                 continue
             if item.item_type == "function_call_output":
                 messages.append(

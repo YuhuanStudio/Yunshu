@@ -371,3 +371,22 @@ def test_omni_tools_prompt_honors_tool_choice():
     assert "must NOT call" in none_p and "<tool_call>" not in none_p
     # empty tools → empty string (no injection)
     assert response_omni._omni_tools_prompt([], "auto") == ""
+
+
+@pytest.mark.asyncio
+async def test_tool_call_history_keeps_the_turn_the_model_wrote(monkeypatch):
+    """The reply text and its call are one assistant turn, with the result right after it."""
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmniToolEngine())
+    session, _ws = _session_with_user_turn()
+    session.session.tools = [_WEATHER_TOOL]
+    await session._generate_response_omni("resp_1", "item_1", ["text"], {})
+    call = next(i for i in session.conversation.items if i.item_type == "function_call")
+    session.conversation.add_item(
+        conversation.ConversationItem(
+            "item_out", "function_call_output", call_id=call.call_id, output="sunny"
+        )
+    )
+    messages = session._build_messages()
+    assert [m["role"] for m in messages[-3:]] == ["user", "assistant", "tool"]
+    assert messages[-2]["content"].strip() == "Let me check."
+    assert messages[-2]["tool_calls"][0]["id"] == call.call_id
