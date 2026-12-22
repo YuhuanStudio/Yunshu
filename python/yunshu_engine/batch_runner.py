@@ -1655,7 +1655,7 @@ class BatchRunner(SliceHost):
         group = SimpleNamespace(
             gen=SimpleNamespace(apc=row.apc), driver_salt=int(row.salt or 0)
         )
-        if getattr(job.driver, "dflash", None) is not None:
+        if getattr(getattr(job, "driver", None), "dflash", None) is not None:
             # the drafter window is keyed by the target too (window_store.target_salt)
             group.window_salt, group.window_target = job.driver.window_salt(
                 group.driver_salt
