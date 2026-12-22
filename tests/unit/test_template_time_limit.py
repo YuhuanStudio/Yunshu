@@ -51,3 +51,30 @@ def test_a_render_that_ends_on_time_is_never_interrupted(monkeypatch):
             _render("x")
     for _ in range(100000):  # a stray exception would surface here
         pass
+
+
+def test_the_message_names_the_long_conversation_too():
+    text = str(template_limit.TemplateTimeoutError())
+    assert "too many messages" in text and "broken" not in text
+
+
+def test_an_exception_landing_after_the_render_still_unregisters(monkeypatch):
+    thread_id = template_limit.threading.get_ident()
+    real = template_limit._lock
+
+    class Interrupted:
+        hits = 0
+
+        def __enter__(self):
+            Interrupted.hits += 1
+            if Interrupted.hits == 1:
+                raise template_limit.TemplateTimeoutError
+            return real.__enter__()
+
+        def __exit__(self, *exc):
+            return real.__exit__(*exc)
+
+    template_limit._deadlines[thread_id] = 0.0
+    monkeypatch.setattr(template_limit, "_lock", Interrupted())
+    template_limit._finish(thread_id)
+    assert thread_id not in template_limit._deadlines
