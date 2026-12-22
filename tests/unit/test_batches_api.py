@@ -998,3 +998,14 @@ def test_batch_copies_input_when_hard_links_unsupported(env, monkeypatch):
         files_store.get_store().load_batch(result.json()["id"])["status"] == "completed"
     )
     assert len(calls) == 1
+
+
+def test_batch_rejects_non_utf8_input_line(env):
+    client, calls, _ = env
+    raw = jsonl(chat_line("a"), chat_line("b")).replace(b"hi", b"\xff", 1)
+    result = create(client, upload_batch_file(client, raw)).json()
+    assert result["status"] == "failed"
+    assert result["errors"]["data"][0]["line"] == 1
+    assert result["errors"]["data"][0]["code"] == "invalid_utf8"
+    drain()
+    assert not calls

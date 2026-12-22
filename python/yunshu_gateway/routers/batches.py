@@ -642,7 +642,12 @@ def _validate_openai_input(raw: bytes, endpoint: str) -> tuple[list[dict], list[
             errors.append({"code": code, "message": msg, "param": param, "line": n})
 
     n = 0
-    for n, text in enumerate(raw.decode("utf-8", errors="replace").split("\n"), 1):
+    for n, raw_line in enumerate(raw.split(b"\n"), 1):
+        try:
+            text = raw_line.decode("utf-8")
+        except UnicodeDecodeError:
+            bad(n, "invalid_utf8", "This line is not valid UTF-8.")
+            continue
         if not text.strip():
             continue
         if len(lines) >= (limit := _cap(MAX_OPENAI_LINES)):
