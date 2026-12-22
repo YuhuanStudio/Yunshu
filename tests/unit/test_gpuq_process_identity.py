@@ -249,3 +249,14 @@ def test_restart_replaces_the_running_daemon(tmp_path):
     finally:
         if pid:
             os.kill(int(pid), signal.SIGTERM)
+
+
+@pytest.mark.parametrize("old", [True, False])
+def test_a_restart_waits_for_a_paused_job_the_next_daemon_could_not_continue(
+    q, stranger, monkeypatch, old
+):
+    monkeypatch.setattr(q, "POLL_S", 0.01)
+    start = {} if old else {"pid_start": q.proc_start(stranger.pid)}
+    now = {"started": time.time(), "paused": True, "pauses": [[time.time(), None]]}
+    _record(q, "paused", pid=stranger.pid, **now, **start)
+    assert q.restart(max_wait_s=0.2) == (1 if old else 0)

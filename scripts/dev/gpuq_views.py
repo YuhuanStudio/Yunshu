@@ -230,7 +230,9 @@ def timeout_warnings(jobs: list[dict], limit: int = 5) -> list[str]:
 
 
 def restart_blockers(jobs: list[dict], alive, daemon_up: bool = False) -> list[dict]:
-    """Running jobs a daemon restart must wait for: local (non-m3) unpaused jobs whose own process lives (``alive(job)``).
+    """Running jobs a daemon restart must wait for: local (non-m3) jobs whose own process lives (``alive(job)``). A
+    paused one is skipped, the next daemon continues it; but not one without ``pid_start`` (old version), which that daemon could
+    never continue: it would be lost at once, with its process stopped in memory.
     Under a running daemon a job without a pid is being started this moment: a restart now would leave a record nobody can follow.
     Remote m3 jobs are never waited for (see remote_running): a drain could not end them sooner."""
     return [
@@ -238,7 +240,7 @@ def restart_blockers(jobs: list[dict], alive, daemon_up: bool = False) -> list[d
         for j in jobs
         if j["state"] == "running"
         and j.get("device", "m5") != "m3"
-        and not j.get("paused")
+        and not (j.get("paused") and j.get("pid_start") is not None)
         and (alive(j) if j.get("pid") else daemon_up)
     ]
 
