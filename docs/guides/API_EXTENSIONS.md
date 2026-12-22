@@ -68,8 +68,8 @@ prompts.
 
 ### Overload, deadlines and cancel
 
-Nothing waits without bound. A generation request (chat, completions, messages, responses) that
-arrives while `YUNSHU_QUEUE_LIMIT` (default 64) requests are in flight gets `429` at once, with
+Nothing interactive waits without bound. A generation request (chat, completions, messages, responses) that
+arrives while `YUNSHU_QUEUE_LIMIT` (default 64) interactive requests are in flight gets `429` at once, with
 `Retry-After` (the queue's estimated wait, 1-60 s) and `error.x_yunshu` = `{reason: "queue_full",
 queue_depth, queue_limit, retry_after_s}`; while MLX memory is above `YUNSHU_MEMORY_PRESSURE_REJECT`
 (default 0.95 of the Metal working set) *and other requests are running* it gets `503`
@@ -85,6 +85,10 @@ header next to `X-Request-Id`. Past the deadline the generation is cancelled and
 terminal error event (`data: {"error": ...}` + `[DONE]`, `event: error`) ends it. The existing
 `timeout` field is different: it ends *generation* with a partial answer (`finish_reason: "length"`,
 `stop_reason: "max_tokens"`, `status: "incomplete"`).
+
+`X-Yunshu-Class: background` marks a request that runs only while no interactive request is served
+([Request classes](REQUEST_CLASSES.md)). It can only lower a request; an unknown value is a `400`.
+`x_yunshu.class` reports the class.
 
 `X-Yunshu-Cache-Store: off` (any case) is for one-shot callers (summaries, titles, classifiers) whose
 prompt is never resent: the request still reuses any cached prefix, but its own prompt is not stored

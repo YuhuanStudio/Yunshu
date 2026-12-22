@@ -12,7 +12,8 @@ const settingdesc = {
     "Multi-model mode: discover models under `YUNSHU_MODELS_DIR` and load them on demand. Ignored when `YUNSHU_MODEL` is set.",
   YUNSHU_MODELS_DIR:
     "Directory of model folders for multi-model mode (folder name is the model id). Unset: `~/.yunshu/models`, which is also where `yunshu pull` downloads to.",
-  YUNSHU_ICON_LOOKUP: "Fetch missing model and provider icons from public sites and cache them locally.",
+  YUNSHU_ICON_LOOKUP:
+    "Fetch missing model and provider icons from public sites and cache them locally.",
   YUNSHU_HF_CACHE_MODELS:
     "Multi-model mode: also offer models already in the Hugging Face cache (the models directory wins on name clashes). `yunshu serve -m org/name` uses a cached copy either way.",
   YUNSHU_MODEL_TTL_SECONDS:
@@ -28,10 +29,8 @@ const settingdesc = {
     "TOML config file with `YUNSHU_*` settings (lower precedence than the environment).",
   YUNSHU_DECODE_TAIL_SHARE:
     "Share of GPU time owed to running replies after each prefill atom of a newcomer (once they are past their first 48 tokens). Higher keeps a running reply faster; lower gives the newcomer its first token sooner. Measured on the 27B: 0.25 gave 5.0 tok/s, 0.5 (default) 7.6 tok/s, for a first token about 0.8 s later at 4K.",
-  YUNSHU_AUXILIARY_SCHEDULING:
-    "Deprioritize captured opencode title requests: interactive VLM jobs run first, and auxiliary rows pause between GPU slices and never read or write the APC. On by default only with qualified batch-invariant kernels; other backends need explicit opt-in. In-flight GPU operations cannot be interrupted.",
   YUNSHU_QUEUE_LIMIT:
-    "Generation requests in flight at once, running and waiting together; the next one is refused at once with 429, `Retry-After` and the queue depth in `error.x_yunshu`. 0 = no limit.",
+    "Interactive generation requests in flight at once, running and waiting together (background requests are not counted); the next one is refused at once with 429, `Retry-After` and the queue depth in `error.x_yunshu`. 0 = no limit.",
   YUNSHU_ORPHAN_GRACE_SECONDS:
     "When a client disconnects mid-generation (an agent timing out a long streamed reply), keep that generation running for this many seconds. An identical request in the window, streaming or not, is attached to it: tokens already generated replay at once and the rest follow live, so the work is not repeated. Unadopted generations are cancelled when the window ends; an explicit cancel stops at once. 0 = cancel at disconnect.",
   YUNSHU_ORPHAN_MAX:

@@ -190,6 +190,7 @@ test("createKey trims the name, cleans quotas and returns the one-time secret", 
         name: "  dev ",
         scopes: ["infer"],
         quotas: noQuota,
+        requestClass: "background",
         expires: null,
       });
       assert.equal(r.secret, "ys-secret");
@@ -203,7 +204,24 @@ test("createKey trims the name, cleans quotas and returns the one-time secret", 
           max_concurrent: null,
         },
         expires: null,
+        class: "background",
       });
+    },
+  );
+});
+
+test("a key's class is read from the engine and patched under its wire name", async () => {
+  assert.equal(parseKey(rawKey)?.requestClass, "interactive");
+  assert.equal(
+    parseKey({ ...rawKey, class: "background" })?.requestClass,
+    "background",
+  );
+  await withFetch(
+    () => json({ ...rawKey, class: "background" }),
+    async (calls) => {
+      const k = await patchKey(c, "k1", { requestClass: "background" });
+      assert.equal(k.requestClass, "background");
+      assert.deepEqual(calls[0].body, { class: "background" });
     },
   );
 });
@@ -213,7 +231,13 @@ test("createKey and rotateKey reject an answer without a secret", async () => {
     () => json(rawKey),
     async () => {
       await assert.rejects(
-        createKey(c, { name: "a", scopes: [], quotas: noQuota, expires: null }),
+        createKey(c, {
+          name: "a",
+          scopes: [],
+          quotas: noQuota,
+          requestClass: "interactive",
+          expires: null,
+        }),
         (e: AdminError) => e.code === "shape",
       );
       await assert.rejects(

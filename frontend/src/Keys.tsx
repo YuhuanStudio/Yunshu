@@ -47,16 +47,12 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import {
-  ENTITY_CELL,
-  Entity,
-  NUM_CELL,
-  TABLE_CLASS,
-} from "./table-parts";
+import { ENTITY_CELL, Entity, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { Columns } from "./AnalyticsPanels";
 import type { Connection } from "./api";
 import { AdminError } from "./admin-settings-api";
 import {
+  KEY_CLASSES,
   QUOTA_FIELDS,
   SCOPES,
   createKey,
@@ -71,6 +67,7 @@ import {
   rotateKey,
   type ApiKey,
   type CreatedKey,
+  type KeyClass,
   type KeyDraft,
   type Quotas,
   type KeyStoreProblem,
@@ -466,6 +463,9 @@ function KeyCard({
             {t(`keys.scope.${s}`)}
           </Tag>
         ))}
+        {k.requestClass === "background" && (
+          <Tag className="whitespace-nowrap">{t("keys.class.background")}</Tag>
+        )}
       </span>
       <div className="grid grid-cols-2 gap-4">
         <QuotaCell
@@ -559,15 +559,28 @@ function KeyRow({
             </IconTile>
           }
           name={k.name}
-          badges={k.scopes.map((s) => (
-            <Badge
-              key={s}
-              variant={s === "admin" ? "warning" : "secondary"}
-              className="shrink-0 whitespace-nowrap"
-            >
-              {t(`keys.scope.${s}`)}
-            </Badge>
-          ))}
+          badges={[
+            ...k.scopes.map((s) => (
+              <Badge
+                key={s}
+                variant={s === "admin" ? "warning" : "secondary"}
+                className="shrink-0 whitespace-nowrap"
+              >
+                {t(`keys.scope.${s}`)}
+              </Badge>
+            )),
+            ...(k.requestClass === "background"
+              ? [
+                  <Badge
+                    key="background"
+                    variant="secondary"
+                    className="shrink-0 whitespace-nowrap"
+                  >
+                    {t("keys.class.background")}
+                  </Badge>,
+                ]
+              : []),
+          ]}
           id={<IDBadge text={`${k.prefix}…`} truncate />}
         />
       </Td>
@@ -674,6 +687,9 @@ function KeyForm({
   const [name, setName] = useState(key?.name ?? ""),
     [scopes, setScopes] = useState<Scope[]>(key?.scopes ?? ["infer"]),
     [quotas, setQuotas] = useState<Quotas>(key?.quotas ?? emptyQuotas()),
+    [requestClass, setRequestClass] = useState<KeyClass>(
+      key?.requestClass ?? "interactive",
+    ),
     [expires, setExpires] = useState(epochToLocal(key?.expires ?? null)),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -687,7 +703,13 @@ function KeyForm({
     setBusy(true);
     setError("");
     try {
-      await onSubmit({ name, scopes, quotas, expires: localToEpoch(expires) });
+      await onSubmit({
+        name,
+        scopes,
+        quotas,
+        requestClass,
+        expires: localToEpoch(expires),
+      });
     } catch (e) {
       setError(
         e instanceof AdminError ? e.message : t("settings.admin.error.network"),
@@ -766,6 +788,18 @@ function KeyForm({
         <p className="text-xs text-muted-foreground">
           {t("keys.form.quotaHelp")}
         </p>
+        <div className="space-y-1.5 text-xs text-muted-foreground">
+          <span className="block">{t("keys.form.class")}</span>
+          <SegmentedSelect
+            options={KEY_CLASSES.map((c) => ({
+              value: c,
+              label: t(`keys.class.${c}`),
+            }))}
+            value={requestClass}
+            onChange={setRequestClass}
+          />
+          <p>{t("keys.class.help")}</p>
+        </div>
         <label className="block text-xs text-muted-foreground">
           {t("keys.form.expires")}
           <Input
