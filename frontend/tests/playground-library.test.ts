@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  branchEntry,
+  conversationExport,
+  conversationMarkdown,
+  exportLibrary,
+  mergeLibraries,
+  parseExport,
+  undoImport,
+} from "../src/playground-transfer.ts";
+import {
   MAX_HISTORY,
   deleteHistory,
   deletePreset,
   diffLibrary,
   parseLibraryData,
-  undoImport,
   libraryKey,
   parseLibrary,
   savePreset,
@@ -114,10 +122,6 @@ test("the title is the first user line, one line, shortened", () => {
 });
 
 import {
-  branchEntry,
-  exportLibrary,
-  mergeLibraries,
-  parseExport,
   reconcile,
   updatePreset,
 } from "../src/playground-library.ts";
@@ -188,8 +192,6 @@ test("after upgrading, the synchronous copy is migrated once; the store wins whe
 });
 
 import {
-  conversationExport,
-  conversationMarkdown,
   renameHistory,
   searchHistory,
 } from "../src/playground-library.ts";

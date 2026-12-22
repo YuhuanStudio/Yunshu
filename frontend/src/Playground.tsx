@@ -134,7 +134,6 @@ import {
 import { isCalm } from "./outage-view.ts";
 import { compareOutputs, runStats, type RunTiming } from "./playground-metrics";
 import { ocrCapable } from "./ocr-capable";
-import { saveBlob } from "./save-blob";
 import {
   libraryChannel,
   readStoredLibrary,
@@ -145,12 +144,7 @@ import {
   deletePreset,
   loadLibrary,
   reconcile,
-  branchEntry,
-  exportLibrary,
-  mergeLibraries,
   diffLibrary,
-  undoImport,
-  parseExport,
   updatePreset,
   removeLocalLibrary,
   newId,
@@ -159,8 +153,6 @@ import {
   sentHistory,
   upsertHistory,
   renameHistory,
-  conversationMarkdown,
-  conversationExport,
   MAX_BRANCHES,
   BUILTIN_PRESETS,
   type HistoryBranch,
@@ -646,6 +638,8 @@ type PlaygroundProps = {
   onInitialModel: () => void;
 };
 /** Hidden pages are not re-rendered by the engine polls (their own stream still updates them). */
+/** Export, import and branching: fetched when the library dialog asks. */
+const transfer = () => import("./playground-transfer");
 const OPEN_KEY = "yunshu.console.playground.open:";
 /** The conversation on screen, per service address and browser tab: a reload comes back to it. */
 function openConversation(baseUrl: string, id?: string | null): string | null {
@@ -2783,17 +2777,19 @@ function PlaygroundPage({
               toast.success(t("playground.library.preset.updated", { name }));
             }}
             onBranch={(entry, keep) => {
-              const branch = branchEntry(entry, keep);
-              updateLibrary({
-                ...library,
-                history: upsertHistory(library.history, {
-                  ...branch,
-                  title: t("playground.library.history.branchTitle", {
-                    title: entry.title,
+              void transfer().then(({ branchEntry }) => {
+                const now = libraryRef.current;
+                updateLibrary({
+                  ...now,
+                  history: upsertHistory(now.history, {
+                    ...branchEntry(entry, keep),
+                    title: t("playground.library.history.branchTitle", {
+                      title: entry.title,
+                    }),
                   }),
-                }),
+                });
+                toast.success(t("playground.library.history.branched"));
               });
-              toast.success(t("playground.library.history.branched"));
             }}
             onRenameHistory={(id, title) =>
               updateLibrary({
@@ -2801,69 +2797,19 @@ function PlaygroundPage({
                 history: renameHistory(library.history, id, title),
               })
             }
-            onExportConversation={(entry, format) => {
-              const base = `yunshu-chat-${new Date(entry.at).toISOString().slice(0, 10)}-${entry.id.slice(-4)}`;
-              if (format === "md")
-                saveBlob(
-                  `${base}.md`,
-                  new Blob(
-                    [
-                      conversationMarkdown(entry, {
-                        you: t("playground.export.you"),
-                        assistant: entry.model || t("playground.export.assistant"),
-                      }),
-                    ],
-                    { type: "text/markdown" },
-                  ),
-                );
-              else
-                saveBlob(
-                  `${base}.json`,
-                  new Blob(
-                    [JSON.stringify(conversationExport(entry), null, 2)],
-                    { type: "application/json" },
-                  ),
-                );
-            }}
-            onExport={() =>
-              saveBlob(
-                "yunshu-playground.json",
-                new Blob([JSON.stringify(exportLibrary(library), null, 2)], {
-                  type: "application/json",
-                }),
+            onExportConversation={(entry, format) =>
+              void transfer().then((x) =>
+                x.downloadConversation(entry, format),
               )
             }
-            onImport={(file) => {
-              void file
-                .text()
-                .then((text) => parseExport(JSON.parse(text)))
-                .catch(() => null)
-                .then((imported) => {
-                  if (!imported) {
-                    toast.error(t("playground.library.transfer.rejected"));
-                    return;
-                  }
-                  const before = libraryRef.current;
-                  updateLibrary(mergeLibraries(before, imported));
-                  toast.info(
-                    t("playground.library.transfer.imported", {
-                      presets: imported.presets.length,
-                      history: imported.history.length,
-                    }),
-                    undefined,
-                    {
-                      duration: UNDO_WINDOW_MS,
-                      action: {
-                        label: t("playground.library.transfer.undo"),
-                        onClick: () =>
-                          updateLibrary(
-                            undoImport(libraryRef.current, before, imported),
-                          ),
-                      },
-                    },
-                  );
-                });
-            }}
+            onExport={() =>
+              void transfer().then((x) => x.downloadLibrary(library))
+            }
+            onImport={(file) =>
+              void transfer().then((x) =>
+                x.importLibrary(file, () => libraryRef.current, updateLibrary),
+              )
+            }
             onResume={resume}
             onDeleteHistory={(id) =>
               updateLibrary({
