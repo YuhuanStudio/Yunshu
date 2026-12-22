@@ -8,6 +8,8 @@ from typing import Any, cast
 
 from yunshu_engine import settings
 
+from . import voice as voices
+
 logger = logging.getLogger(__name__)
 
 
@@ -255,7 +257,9 @@ class SessionConfig:
             if value not in self.SUPPORTED_AUDIO_FORMATS:
                 return None, f"unsupported audio format {value!r}"
         elif key == "voice":
-            if not _is_valid_realtime_voice(value):
+            value = voices.voice_id(value)
+            # a saved voice's existence and owner are checked by the session
+            if not (voices.is_saved(value) or _is_valid_realtime_voice(value)):
                 return None, f"unsupported voice {value!r}"
         elif key == "speed":
             if not self._is_number(value, 0.25, 1.5):

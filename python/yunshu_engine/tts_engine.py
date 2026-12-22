@@ -193,6 +193,11 @@ class TTSEngine(ModalityEngine):
         return not _is_drama(self._model)
 
     @property
+    def has_named_voices(self) -> bool:
+        """False for a model whose speaker is whatever it samples unless it is given a reference recording."""
+        return not _is_drama(self._model)
+
+    @property
     def splits_long_text(self) -> bool:
         """True for a model that chunks long text itself and carries the speaker from chunk to chunk: splitting it
         outside would give every piece a new speaker."""

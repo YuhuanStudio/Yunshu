@@ -38,6 +38,7 @@ from . import (
     vad,
     wire_ga,
 )
+from . import voice as voices
 from .conversation import Conversation, ConversationItem
 from .events import RealtimeEvent, _ResponseCancel
 from .session_config import SessionConfig
@@ -592,6 +593,8 @@ class RealtimeSession:
             self._audio_buffer = bytearray()
             self.conversation.items.clear()
             self.session.tools = []
+            if kept := self.__dict__.get("_kept_voice"):
+                kept.close()
             self._active_response = None
             self._active_modalities = []
             self._cancel_event = None
@@ -739,7 +742,13 @@ class RealtimeSession:
           - silence_duration_ms: int — silence duration before speech_stopped
         """
         session_data = event.get("session", {})
+        previous = self.session.voice
         self.session.update(session_data)
+        if self.session.voice != previous and voices.is_saved(self.session.voice):
+            problem = self._saved_voice_problem(self.session.voice)
+            if problem:
+                self.session.voice = previous
+                self.session.last_errors.append(("voice", problem))
         for field, reason in self.session.last_errors:
             await self._client_error(
                 f"Invalid session.{field}: {reason}",
@@ -1406,7 +1415,9 @@ class RealtimeSession:
             # writes + the conversation.item.created signal are suppressed.
             _oob = config.get("conversation") == "none"
             _snap_model = self.session.model
-            _snap_voice = config.get("voice") or self.session.voice
+            _snap_voice = cast(
+                str, voices.voice_id(config.get("voice") or self.session.voice)
+            )
             # per-response output_audio_format override (a documented OpenAI Realtime
             # per-response field), snapshotted like voice. _encode_output_audio used to read
             # self.session.output_audio_format LIVE, so a per-response override (e.g. session
@@ -2499,7 +2510,15 @@ class RealtimeSession:
                         # The response's cancel event (set by a barge-in or response.cancel
                         # before the task is cancelled) reaches the engine so its thread
                         # stops at the next chunk.
-                        _tts_kw: dict = {"voice": voice}
+                        name, reference = self._reference_for(engine, voice)
+                        _tts_kw: dict = {"voice": name, **reference}
+                        # the first reply of a model without voices becomes the session's
+                        _spoken: list[bytes] | None = (
+                            []
+                            if not reference
+                            and voices.SessionVoice.wanted(engine, voice)
+                            else None
+                        )
                         if self.session.speed != 1.0:
                             _tts_kw["speed"] = self.session.speed
                         if (
@@ -2509,6 +2528,8 @@ class RealtimeSession:
                         ):
                             _tts_kw["cancel_event"] = self._cancel_event
                         async for chunk in engine.synthesize_stream(text, **_tts_kw):
+                            if chunk.get("error"):
+                                _spoken = None
                             if chunk.get("is_final"):
                                 continue
                             audio = chunk.get("audio", b"")
@@ -2518,6 +2539,8 @@ class RealtimeSession:
                             if not _hdr_stripped:
                                 audio = audio_codec._strip_wav_header(audio)
                                 _hdr_stripped = True
+                            if _spoken is not None:
+                                _spoken.append(audio)
                             # Convert to the negotiated output format (g711 → 8 kHz μ/A-law).
                             audio, _csz = self._encode_output_audio(
                                 audio, _in_rate, fmt=out_fmt
@@ -2538,6 +2561,13 @@ class RealtimeSession:
                                     )
                                 )
                                 offset += _csz
+                        if _spoken is not None and not (
+                            self._cancel_event is not None
+                            and self._cancel_event.is_set()
+                        ):
+                            self._session_voice().keep(
+                                b"".join(_spoken), _in_rate, text
+                            )
                     else:
                         _raw_rate = getattr(engine, "sample_rate", 24000)
                         _in_rate = (
@@ -3602,6 +3632,39 @@ class RealtimeSession:
                     self._bound_heard_audio()
                     break
         return item.wav
+
+    def _saved_voice_problem(self, identifier: str) -> str | None:
+        """Why this session may not speak with the saved voice ``identifier``, else None."""
+        from fastapi import HTTPException
+
+        from ..files_store import file_access
+        from ..routers.voices import get_record
+
+        try:
+            with file_access(*self.__dict__.get("_access", ("", False))):
+                get_record(get_record(identifier, "voice_")["_consent"], "cons_")
+        except HTTPException as exc:
+            return str(exc.detail)
+        return None
+
+    def _reference_for(self, engine, voice: str | None) -> tuple[str | None, dict]:
+        """``(voice name, reference arguments)`` for one synthesis."""
+        if voices.is_saved(voice):
+            from ..files_store import file_access
+            from ..routers.voices import reference_of
+
+            with file_access(*self.__dict__.get("_access", ("", False))):
+                path, text = reference_of(voice, engine)
+            return "alloy", {"ref_audio": path, "ref_text": text}
+        if voices.SessionVoice.wanted(engine, voice):
+            return voice, self._session_voice().arguments()
+        return voice, {}
+
+    def _session_voice(self) -> voices.SessionVoice:
+        kept = self.__dict__.get("_kept_voice")
+        if kept is None:
+            kept = self._kept_voice = voices.SessionVoice()
+        return kept
 
     def _resolve_engine(self):
         """Resolve the inference engine for this session."""
