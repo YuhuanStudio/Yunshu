@@ -464,8 +464,8 @@ def test_a_temperature_reader_that_breaks_after_opening_is_opened_again(monkeypa
 
     sensor = sm._Sensor(factory)
     readings = []
-    for now in range(sm.READ_FAILURES_BEFORE_REOPEN + 1):
-        sensor.get(float(now))
+    for _ in range(sm.READ_FAILURES_BEFORE_REOPEN + 1):
+        sensor.get(time.monotonic())  # the clock drop() reads
         readings.append(sm.HostSampler._temperatures(sensor))
     assert len(opened) == 2 and len(closed) == 1
     assert readings[-1] == {"state": "ok", "die_max_c": 50.0}
