@@ -255,6 +255,89 @@ def _close_parameters(text: str) -> str:
     return "".join(out)
 
 
+_FUNCTION_OPEN = re.compile(r"<function=([^>\n]*)>")
+_PARAM_OPEN = re.compile(r"\s*<parameter=([^>\n]*)>")
+_VALUE_TOKEN = re.compile(r"<parameter=([^>\n]*)>|</parameter>")
+# what follows a </parameter> that really closes a value
+# (``<[\w/]*\Z``: the output stopped inside the next marker)
+_AFTER_VALUE = re.compile(
+    r"\s*(?:<parameter=|</function>\s*(?:<function=|</tool_call>|<[\w/]*\Z|\Z)|<[\w/]*\Z|\Z)"
+)
+_AFTER_LAST_VALUE = re.compile(r"\s*</function>\s*(?:<function=|<[\w/]*\Z|\Z)")
+_BEFORE_EXAMPLE_PARAM = re.compile(r"(?:</parameter>|<function=[^>\n]*>)\s*$")
+_VALUE_MARKS = (
+    "</tool_call>",
+    "</function>",
+    "</parameter>",
+    "<parameter=",
+    "<function=",
+)
+
+
+def _value_end(body: str, start: int, declared: set[str]) -> int | None:
+    """Where the value that opens at ``start`` ends: the ``</parameter>`` that closes it, counting
+    example calls quoted inside it. None when it has no closer of its own (the repair reader)."""
+    depth, closers = 1, []
+    boundary = False  # a declared parameter name opened before the value closed
+    for token in _VALUE_TOKEN.finditer(body, start):
+        if token[1] is not None:
+            depth += 1
+            # an opener in the middle of text ends a value whose closer was dropped; after a
+            # closer or a <function=> header it belongs to a quoted example
+            boundary = boundary or (
+                token[1].strip() in declared
+                and not _BEFORE_EXAMPLE_PARAM.search(body, start, token.start())
+            )
+        elif _AFTER_VALUE.match(body, token.end()):
+            depth -= 1
+            closers.append(token)
+            if depth == 0:
+                return token.start()
+    if boundary:  # a dropped </parameter> before the next one of the tool's parameters
+        return None
+    # a lone <parameter=x> quoted in the value
+    for token in closers:
+        if _AFTER_LAST_VALUE.match(body, token.end()):
+            return token.start()
+    return None
+
+
+def _quoting_calls(module: Any, body: str, tools: Any) -> list[Call] | None:
+    """The calls of a body whose values quote the format's own markers (a shell command, a file
+    that shows the format), read value by value; None for every other body, which the upstream
+    reader handles."""
+    config_of = getattr(module, "_get_arguments_config", None)
+    convert = getattr(module, "_convert_param_value", None)
+    calls: list[Call] = []
+    quoted = False
+    at = 0
+    while head := _FUNCTION_OPEN.search(body, at):
+        name = head[1].strip()
+        config = config_of(name, tools) if config_of else {}
+        declared = set(config) | {
+            p
+            for t in tools or []
+            if t.get("function", {}).get("name") == name
+            for p in (t["function"].get("parameters") or {}).get("properties", {})
+        }
+        arguments: dict[str, Any] = {}
+        at = head.end()
+        while opened := _PARAM_OPEN.match(body, at):
+            end = _value_end(body, opened.end(), declared)
+            if end is None:
+                return None
+            key = opened[1].strip()
+            value = body[opened.end() : end].removeprefix("\n").removesuffix("\n")
+            quoted = quoted or any(m in value for m in _VALUE_MARKS)
+            try:
+                arguments[key] = convert(value, key, config) if convert else value
+            except (ValueError, SyntaxError, TypeError):
+                arguments[key] = value
+            at = end + len("</parameter>")
+        calls.append(_call(name, arguments))
+    return calls if quoted else None
+
+
 def _parse_function_xml(module: Any, body: str, tools: Any) -> list[Call]:
     """Read ``<function=name><parameter=k>v</parameter></function>`` calls.
 
@@ -264,6 +347,8 @@ def _parse_function_xml(module: Any, body: str, tools: Any) -> list[Call]:
     type. Each function span is closed and parsed on its own; a span whose
     typed conversion fails is read again with plain string values (the
     request-schema coercion downstream still types what it can)."""
+    if quoting := _quoting_calls(module, body, tools):
+        return quoting
     calls: list[Call] = []
     for span in _FUNCTION_SPAN.findall(body):
         text = _close_parameters(span.rstrip())
@@ -974,6 +1059,44 @@ def _inside_string(text: str, *, pythonic: bool = False) -> bool:
     return bool(_scan_string(text, 0, "", len(text), pythonic=pythonic)[1])
 
 
+# the closers that end a value: on their own lines as Qwen's template writes them, or directly in
+# sequence. A closing marker anywhere else is part of the value.
+_STRUCTURAL_END = re.compile(
+    r"(?:\n</parameter>(?:\s*</function>)?|</parameter>\s*</function>)\s*$"
+)
+_TOOL_CALL_OPEN = "<tool_call>"
+# a whole example call quoted in a value
+_EXAMPLE_OPEN = re.compile(r"<tool_call>\s*<function=")
+_EXAMPLE_CLOSE = re.compile(r"</function>\s*</tool_call>")
+_CLOSER_BEFORE = re.compile(r"</(?:parameter|function)>\s*$")
+
+
+def _in_xml_value(text: str, body_start: int, idx: int) -> bool | None:
+    """Whether the ``</tool_call>`` at ``idx`` is text inside a ``<parameter=`` value (Qwen XML).
+    None: not decidable until more text arrives."""
+    before = text[body_start:idx]
+    if not before.lstrip().startswith("<function="):
+        return False
+    opener = before.rfind("<parameter=")
+    if opener < 0:
+        return False
+    # an example call quoted in the value is still open: this closes the example
+    if len(_EXAMPLE_OPEN.findall(before)) > len(_EXAMPLE_CLOSE.findall(before)):
+        return True
+    if _STRUCTURAL_END.search(before, opener):
+        return False
+    after = text[idx + len("</tool_call>") :].lstrip()
+    if after.startswith(_TOOL_CALL_OPEN):
+        if _CLOSER_BEFORE.search(before):
+            return False
+        # both closers missing: over when the next call really is a call
+        rest = after[len(_TOOL_CALL_OPEN) :].lstrip()
+        if rest.startswith("<function="):
+            return False
+        return None if "<function=".startswith(rest) else True
+    return None if _TOOL_CALL_OPEN.startswith(after) else True
+
+
 def _span_end(
     text: str, fmt: ToolFormat, body_start: int, memo: dict | None = None
 ) -> tuple[int, int] | None:
@@ -1002,6 +1125,11 @@ def _span_end(
                         text, st[1], st[2], idx, pythonic=rule.quote == "pythonic"
                     )
                     quoted = bool(st[2])
+                if marker == "</tool_call>" and not quoted:
+                    inside = _in_xml_value(text, body_start, idx)
+                    if inside is None:
+                        break  # what follows decides: look again with more text
+                    quoted = inside
                 if rule.raw_parameter:
                     prefix = text[body_start:idx]
                     quoted = prefix.rfind(rule.raw_parameter[0]) > prefix.rfind(
@@ -1085,6 +1213,9 @@ _VALUE_MARKERS = (
     (re.compile(r"<\|open\|>argument"), "<|close|>argument<|sep|>"),
     (re.compile(r"<\|open\|>json"), "<|close|>json<|sep|>"),
 )
+_FUNCTION_DONE = re.compile(
+    r"(?:\n</parameter>\s*|</parameter>\n\s*|<function=[^>\n]*>\s*)</function>$"
+)
 _BLOCK_CLOSERS = (
     "</function>",
     "</invoke>",
@@ -1102,7 +1233,16 @@ def _open_value(body: str) -> bool:
     closed_block = max(body.rfind(c) for c in _BLOCK_CLOSERS)
     for opener, closer in _VALUE_MARKERS:
         found = [m.start() for m in opener.finditer(body)]
-        if not found or found[-1] < max(body.rfind(closer), closed_block):
+        if not found:
+            continue
+        if opener.pattern.startswith("<parameter"):
+            tail = body[found[-1] :].rstrip()
+            if re.search(
+                r"\n</(?:parameter|function)>$|</parameter>(?:\n\s*|\s*\n)</function>",
+                tail,
+            ):
+                continue
+        elif found[-1] < max(body.rfind(closer), closed_block):
             continue
         # a garbled key (``<parameter=file_path": /x"}``, seen from Claude Code's models)
         # whose value shows its own closing quote is finished
@@ -1159,6 +1299,13 @@ def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
         ends.update(m.end() for m in re.finditer(re.escape(closer), text))
     for end in sorted(ends, reverse=True):
         head = text[:end]
+        rest = text[end:].strip()
+        if head.endswith("</function>"):
+            if rest and not rest.startswith("<function="):
+                continue
+            # a Qwen call that ran to its end, not closing markers quoted in a value
+            if "<parameter=" in head and not _FUNCTION_DONE.search(head):
+                continue
         if any(len(o.findall(head)) != head.count(c) for o, c in _VALUE_MARKERS):
             continue  # the closer is text inside a value that is still open
         if closers == (")",) and head.startswith("["):
@@ -1227,6 +1374,16 @@ def parse_block(
     for fmt in group:
         body_start = marker_at + len(fmt.start)
         span = _span_end(text, fmt, body_start, memo)
+        if span is None and final and not cut:
+            end = text.rstrip()
+            if (
+                fmt.end == "</tool_call>"
+                # on its own line or right after a closer, with a value before it
+                and re.search(r"(?:\n|</parameter>|</function>)</tool_call>$", end)
+                and not re.search(r"<parameter=[^>\n]*>\s*</tool_call>$", end)
+                and text[body_start:].lstrip().startswith("<function=")
+            ):
+                span = (len(end) - len(fmt.end), len(end))
         if span is None:
             if not final:
                 open_span = True
