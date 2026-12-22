@@ -748,7 +748,7 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:SpillDiskStore._serve_capture": "inflight_serve",
     "apc_manager:_owned_cells": "queued_write",
     "apc_manager:own_cache": "queued_write",
-    "apc_manager:own_cache.own": "queued_write",
+    "apc_manager:_own_value": "queued_write",
     "apc_manager:detach_for_writer": "queued_write",
     "apc_manager:YunshuAPCManager._promote_warm": "warm_demotion",
     "apc_manager:YunshuAPCManager._settle_warm": DROPS,
