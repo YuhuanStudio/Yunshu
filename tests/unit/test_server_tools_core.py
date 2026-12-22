@@ -379,7 +379,7 @@ async def test_run_search_validation_and_filters():
     try:
         with pytest.raises(search.SearchError) as e:
             await search.run_search("")
-        assert e.value.code == "invalid_input"
+        assert e.value.code == "invalid_tool_input"
         with pytest.raises(search.SearchError) as e:
             await search.run_search("x" * 500)
         assert e.value.code == "query_too_long"

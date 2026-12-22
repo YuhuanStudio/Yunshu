@@ -30,7 +30,7 @@ SEARCH_PROMPT_PREFIX = "Perform a web search for the query:"
 # Anthropic's web_search_tool_result_error enum for the client (the loop's own
 # codes are model-facing); anything unmapped answers "unavailable" like omlx.
 _ERROR_CODES = {
-    "invalid_input": "invalid_tool_input",
+    "invalid_tool_input": "invalid_tool_input",
     "query_too_long": "invalid_tool_input",
     "invalid_arguments": "invalid_tool_input",
     "rate_limited": "too_many_requests",

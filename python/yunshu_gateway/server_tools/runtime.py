@@ -764,7 +764,7 @@ class ServerToolRuntime:
                 "find_in_page",
             ):
                 return ToolOutcome(
-                    "web_search", "Error: invalid action", True, "invalid_input"
+                    "web_search", "Error: invalid action", True, "invalid_tool_input"
                 )
             from .research.pipeline import open_page
 
@@ -779,7 +779,7 @@ class ServerToolRuntime:
                     "web_search",
                     "Error: url and find pattern required",
                     True,
-                    "invalid_input",
+                    "invalid_tool_input",
                 )
             if len(pattern) > MAX_QUERY_LEN:
                 return ToolOutcome(

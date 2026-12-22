@@ -226,7 +226,10 @@ def test_the_query_stays_out_of_the_log(make, caplog):
 
     search.set_provider_for_tests(FakeSearch())
     c, _ = make([])
-    ask = {"role": "user", "content": "Perform a web search for the query: very private matter"}
+    ask = {
+        "role": "user",
+        "content": "Perform a web search for the query: very private matter",
+    }
     with caplog.at_level(logging.INFO):
         assert c.post("/v1/messages", json=body([ask])).status_code == 200
     assert "web_search shortcut" in caplog.text

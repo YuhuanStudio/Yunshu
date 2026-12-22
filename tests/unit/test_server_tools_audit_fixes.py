@@ -426,3 +426,15 @@ async def test_approved_mcp_calls_respect_max_tool_calls():
         )
     ]
     assert "response.mcp_call.failed" in out and Run.output[0]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args", [{"action": "nope"}, {"action": "open_page"}, {"query": ""}]
+)
+async def test_bad_web_search_arguments_use_the_documented_error_code(args):
+    from yunshu_gateway.server_tools.runtime import ServerToolDef, ServerToolRuntime
+
+    d = ServerToolDef("web_search", "web_search", "", {}, spec={"page_actions": True})
+    out = await ServerToolRuntime([d]).execute("web_search", args)
+    assert out.error_code == "invalid_tool_input"
