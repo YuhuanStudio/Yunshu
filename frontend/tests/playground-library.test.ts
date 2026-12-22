@@ -304,7 +304,7 @@ test("a tab's changes name only what it touched; undoing an import keeps later w
   const merged = mergeLibraries(before, imported);
   const later = { presets: [], history: [entry("new", 9), ...merged.history] };
   assert.deepEqual(
-    undoImport(later, before, imported).history.map((h) => [h.id, h.at]),
+    undoImport(later, before, merged).history.map((h) => [h.id, h.at]),
     [
       ["new", 9],
       ["a", 1],
@@ -319,6 +319,29 @@ test("a stopped reply is sent on; a prompt that got nothing is not sent twice", 
     content,
     incomplete,
   });
+
+test("undoing an import keeps turns added after it, and an older copy is not imported over a newer one", () => {
+  const entry = (at: number, content: string) => ({
+    id: "a",
+    title: "a",
+    at,
+    model: "m",
+    messages: [{ role: "user" as const, content }],
+  });
+  const lib = (e: ReturnType<typeof entry>) => ({ presets: [], history: [e] });
+  const before = lib(entry(1, "old"));
+  const merged = mergeLibraries(before, lib(entry(2, "imported")));
+  const continued = lib(entry(3, "continued"));
+  assert.equal(
+    undoImport(continued, before, merged).history[0].messages[0].content,
+    "continued",
+  );
+  assert.equal(
+    mergeLibraries(lib(entry(5, "newer")), lib(entry(2, "imported")))
+      .history[0].messages[0].content,
+    "newer",
+  );
+});
   const partial = [m("user", "a"), m("assistant", "half", true)];
   assert.deepEqual(sentHistory([...partial, m("user", "go on")]), [
     ...partial,

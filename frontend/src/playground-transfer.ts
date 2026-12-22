@@ -19,12 +19,13 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * Take an import back: what it added goes, what it overwrote returns, and anything saved since stays.
+ * Take an import back: what it added goes and what it overwrote returns, unless it was changed or added
+ * to since; everything else saved since stays.
  */
 export function undoImport(
   now: Library,
   before: Library,
-  imported: Library,
+  merged: Library,
 ): Library {
   const undo = <T extends { id: string }>(
     current: T[],
@@ -32,16 +33,22 @@ export function undoImport(
     added: T[],
   ) => {
     const was = new Map(old.map((x) => [x.id, x]));
-    const theirs = new Set(added.map((x) => x.id));
-    const out = current.flatMap((x) =>
-      theirs.has(x.id) ? (was.has(x.id) ? [was.get(x.id)!] : []) : [x],
+    const imported = new Map(
+      after.filter((x) => was.get(x.id) !== x).map((x) => [x.id, x]),
+    );
+    const untouched = (x: T) => {
+      const theirs = imported.get(x.id);
+      return !!theirs && JSON.stringify(theirs) === JSON.stringify(x);
+    };
+    return current.flatMap((x) =>
+      untouched(x) ? (was.has(x.id) ? [was.get(x.id)!] : []) : [x],
     );
     const have = new Set(out.map((x) => x.id));
     return [...out, ...old.filter((x) => !have.has(x.id))];
   };
   return {
-    presets: undo(now.presets, before.presets, imported.presets),
-    history: undo(now.history, before.history, imported.history).sort(
+    presets: undo(now.presets, before.presets, merged.presets),
+    history: undo(now.history, before.history, merged.history).sort(
       (a, b) => b.at - a.at,
     ),
   };
@@ -99,7 +106,12 @@ export function parseExport(raw: unknown): Library | null {
  */
 export function mergeLibraries(current: Library, imported: Library): Library {
   const presetIds = new Set(imported.presets.map((p) => p.id));
-  const historyIds = new Set(imported.history.map((h) => h.id));
+  const newer = new Map(current.history.map((h) => [h.id, h.at]));
+  // of two copies of one conversation the newer is kept
+  const incoming = imported.history.filter(
+    (h) => !(newer.get(h.id)! > h.at),
+  );
+  const historyIds = new Set(incoming.map((h) => h.id));
   return {
     presets: [
       ...imported.presets,
@@ -107,7 +119,7 @@ export function mergeLibraries(current: Library, imported: Library): Library {
     ].slice(0, MAX_PRESETS),
     history: trimHistory(
       [
-        ...imported.history,
+        ...incoming,
         ...current.history.filter((h) => !historyIds.has(h.id)),
       ].sort((a, b) => b.at - a.at),
     ),
@@ -185,7 +197,8 @@ export async function importLibrary(
     return;
   }
   const before = current();
-  update(mergeLibraries(before, imported));
+  const merged = mergeLibraries(before, imported);
+  update(merged);
   toast.info(
     t("playground.library.transfer.imported", {
       presets: imported.presets.length,
@@ -196,7 +209,7 @@ export async function importLibrary(
       duration: UNDO_WINDOW_MS,
       action: {
         label: t("playground.library.transfer.undo"),
-        onClick: () => update(undoImport(current(), before, imported)),
+        onClick: () => update(undoImport(current(), before, merged)),
       },
     },
   );
