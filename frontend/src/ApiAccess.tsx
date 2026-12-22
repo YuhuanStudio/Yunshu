@@ -9,10 +9,7 @@ import {
   SelectValue,
 } from "@yuhuanowo/yunui";
 import { CodeBlock } from "./LazyCodeBlock";
-import {
-  DashboardPage,
-  SectionRow,
-} from "@yuhuanowo/yunui/patterns";
+import { DashboardPage, SectionRow } from "@yuhuanowo/yunui/patterns";
 import {
   Bot,
   Code2,
@@ -30,7 +27,13 @@ import {
   buildIntegrations,
   serviceRoot,
 } from "./integrations";
-import { CopyField, SectionCard, modelLabel, type Engine } from "./ui";
+import {
+  CopyField,
+  SectionCard,
+  modelLabel,
+  supportsChat,
+  type Engine,
+} from "./ui";
 
 const integrationIcon: Record<string, LucideIcon> = {
   "claude-code": Bot,
@@ -54,12 +57,14 @@ export function ApiView({
   const status = engine.status;
   useEffect(() => {
     if (!status) return;
-    const ids = status.models.map((item) => item.id);
+    // only a model that can hold a chat goes into a client's setup: not a speech or image one
+    const chat = status.models.filter(supportsChat);
+    const ids = chat.map((item) => item.id);
     setModels(ids);
     setModel(
       (current) =>
         (ids.includes(current) ? current : undefined) ??
-        status.models.find((item) => item.loaded)?.id ??
+        chat.find((item) => item.loaded)?.id ??
         ids[0] ??
         "",
     );

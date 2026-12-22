@@ -149,3 +149,27 @@ test("a setting's value can be read and edited on a phone", async ({
   await expect(box.first()).toBeVisible();
   expect((await box.first().boundingBox())!.width).toBeGreaterThan(200);
 });
+
+test("client setup is never written for a model that cannot chat (B-037)", async ({
+  page,
+}) => {
+  const model = (id: string, kind: string) => ({
+    id,
+    kind,
+    loaded: false,
+    loading: false,
+    pinned: false,
+  });
+  await engine(page, {
+    "/v1/yunshu/status": {
+      json: {
+        ...status,
+        models: [model("speech-asr", "asr"), model("chat-model", "vlm")],
+      },
+    },
+  });
+  await page.goto("/console/#/api");
+  const view = page.getByTestId("api");
+  await expect(view).toContainText("ANTHROPIC_MODEL=chat-model");
+  await expect(view).not.toContainText("speech-asr");
+});
