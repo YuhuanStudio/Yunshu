@@ -90,7 +90,8 @@ DAY = 86400.0
 
 
 @pytest.mark.parametrize("ahead", [400 * DAY, 2 * DAY])
-def test_a_clock_that_was_ahead_does_not_lock_the_key(path, ahead):
+def test_a_clock_that_was_ahead_does_not_lock_the_key(path, ahead, monkeypatch):
+    monkeypatch.setattr(quota, "_BEHIND_CONFIRM_S", 0.0)
     ledger = _ledger(path)
     now = 1_800_000_000.0
     ledger.admit("k", Q, now + ahead)  # one request while the clock was wrong
@@ -100,7 +101,8 @@ def test_a_clock_that_was_ahead_does_not_lock_the_key(path, ahead):
         ledger.release("k")
 
 
-def test_a_saved_future_bucket_is_counted_now_and_ages_out(path):
+def test_a_saved_future_bucket_is_counted_now_and_ages_out(path, monkeypatch):
+    monkeypatch.setattr(quota, "_BEHIND_CONFIRM_S", 0.0)
     ledger = _ledger(path)
     now = time.time()
     for _ in range(Q["requests_per_day"]):
@@ -111,3 +113,23 @@ def test_a_saved_future_bucket_is_counted_now_and_ages_out(path):
     with pytest.raises(quota.QuotaExceededError):
         ledger.admit("k", Q, time.time())  # what was counted still counts
     ledger.admit("k", Q, time.time() + 1.1 * DAY)  # for one day, not for ever
+
+
+def test_a_clock_turned_back_and_forth_resets_nothing(path, monkeypatch):
+    ledger = _ledger(path)
+    now = time.time()
+    for _ in range(Q["requests_per_day"]):
+        ledger.admit("k", Q, now)
+        ledger.release("k")
+    with pytest.raises(quota.QuotaExceededError):
+        ledger.admit("k", Q, now - 2 * DAY)  # turned back
+    with pytest.raises(quota.QuotaExceededError):
+        ledger.admit("k", Q, now + 60)  # and right again
+    clock = [1000.0]
+    monkeypatch.setattr(quota.time, "monotonic", lambda: clock[0])
+    with pytest.raises(quota.QuotaExceededError):
+        ledger.admit("k", Q, now - 2 * DAY)
+    clock[0] += quota._BEHIND_CONFIRM_S + 1  # it stayed back: count the usage from here
+    with pytest.raises(quota.QuotaExceededError):
+        ledger.admit("k", Q, now - 2 * DAY + 360)
+    ledger.admit("k", Q, now - DAY + 3600)

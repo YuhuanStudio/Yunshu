@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 BUCKET_S = 300
 N_BUCKETS = 288  # 24 h
 FLUSH_S = 30.0
+# how long the clock has to stay behind the recorded usage before that usage is moved: a clock turned back and
+# forth again must not take the window with it
+_BEHIND_CONFIRM_S = 300.0
 # days newer than this stay in keys-usage.json; older ones are appended to keys-usage-days.jsonl once
 HOT_DAYS = 2
 
@@ -44,6 +47,7 @@ class _State:
     """Mutable counters of one key (guarded by the ledger lock)."""
 
     __slots__ = (
+        "behind_since",
         "buckets",
         "days",
         "inflight",
@@ -57,6 +61,7 @@ class _State:
     def __init__(self) -> None:
         self.buckets: list[list[int]] = []  # [bucket_idx, requests, tokens], ascending
         self.newest = 0  # the highest bucket index held
+        self.behind_since: float | None = None  # monotonic: the clock is behind that
         self.req_sum = 0
         self.tok_sum = 0
         # tokens held by running requests (their max_tokens) until they settle
@@ -66,8 +71,13 @@ class _State:
         self.days: dict[str, dict[str, int]] = {}
 
     def prune(self, now_idx: int) -> None:
-        if self.newest > now_idx + 1:
+        if self.newest <= now_idx + 1:
+            self.behind_since = None
+        elif self.behind_since is None:
+            self.behind_since = time.monotonic()
+        elif time.monotonic() - self.behind_since >= _BEHIND_CONFIRM_S:
             self._clock_was_ahead(now_idx)
+            self.behind_since = None
         cutoff = now_idx - N_BUCKETS + 1
         while self.buckets and self.buckets[0][0] < cutoff:
             _, r, t = self.buckets.pop(0)
