@@ -23,6 +23,7 @@ from .audio_wav import (
     materialize_ref_audio,
 )
 from .modality_engine import ModalityEngine
+from .tts_language import set_language
 from .types import EngineConfig
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
@@ -282,6 +283,7 @@ class TTSEngine(ModalityEngine):
         if _max_tokens is not None and not is_drama:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
+        set_language(gen_kwargs, gen_params, voice, text)
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was
@@ -444,6 +446,7 @@ class TTSEngine(ModalityEngine):
         if _max_tokens is not None and not is_drama:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
+        set_language(gen_kwargs, gen_params, voice, text)
         if is_drama:
             gen_kwargs["stream"] = True
 

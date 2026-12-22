@@ -624,6 +624,10 @@ async def create_speech(request: Request) -> Response:
         # bad-input ValueError → 400 not 500
         logger.warning(f"TTS validation: {e}")
         raise HTTPException(status_code=400, detail=str(e)) from None
+    except ImportError as e:
+        # a text package of this model's language is not installed: say which, a retry cannot help
+        logger.error(f"TTS package missing: {e}")
+        raise HTTPException(status_code=503, detail=str(e)) from None
     except Exception as e:
         logger.error(f"TTS synthesis error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Speech synthesis failed") from None
