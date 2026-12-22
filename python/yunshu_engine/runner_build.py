@@ -574,6 +574,12 @@ def build_batch_runner(eng: Any, model_path: str):
         and eng._processor is not None
     ):
         runner._media_scope()  # here, not in the first image request (logs what it found and how long it took)
+    if (
+        runner.apc_manager is not None
+        and getattr(eng, "_has_audio", False) is True
+        and eng._processor is not None
+    ):
+        runner._audio_scope()
     if apc is not None:
         runner.register_ledger_source(
             f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1
