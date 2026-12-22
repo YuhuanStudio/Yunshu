@@ -85,7 +85,7 @@ def test_a_request_that_fits_never_waits():
 
 
 def test_our_idle_cache_is_released_first_and_the_request_runs_at_once():
-    r, job, _, state = _setup(cached=4 * GIB)
+    r, job, need, state = _setup(cached=4 * GIB)
     state["free"] = need - 2 * GIB  # does not fit even without the reserve
     assert r._memory_wait(job, []) is False
     assert r.apc_manager.shed and not job.idle_held_at
