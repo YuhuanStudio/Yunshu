@@ -128,7 +128,11 @@ import { isCalm } from "./outage-view.ts";
 import { compareOutputs, runStats, type RunTiming } from "./playground-metrics";
 import { ocrCapable } from "./ocr-capable";
 import { saveBlob } from "./save-blob";
-import { readStoredLibrary, writeStoredLibrary } from "./library-store";
+import {
+  libraryChannel,
+  readStoredLibrary,
+  writeLibraryChanges,
+} from "./library-store";
 import {
   deleteHistory,
   deletePreset,
@@ -137,6 +141,8 @@ import {
   branchEntry,
   exportLibrary,
   mergeLibraries,
+  diffLibrary,
+  undoImport,
   parseExport,
   updatePreset,
   removeLocalLibrary,
@@ -1240,14 +1246,23 @@ export function Playground({
     };
   })();
   // Presets and history: browser-local, per service address, never required.
-  function updateLibrary(next: Library) {
+  /** The newest library this tab holds: changes are written as the difference from it. */
+  const libraryRef = useRef(library);
+  const channel = useRef<BroadcastChannel | null>(null);
+  function showLibrary(next: Library) {
+    libraryRef.current = next;
     setLibrary(next);
+  }
+  function updateLibrary(next: Library) {
+    const changes = diffLibrary(libraryRef.current, next);
+    showLibrary(next);
     const base = connection.baseUrl;
     // IndexedDB first (no 5 MB cap); the localStorage copy is only the fallback when it refuses.
-    void writeStoredLibrary(base, next).then((ok) => {
+    void writeLibraryChanges(base, changes).then((ok) => {
       if (ok) {
         removeLocalLibrary(base);
         setLibraryStored(true);
+        channel.current?.postMessage("changed");
       } else setLibraryStored(saveLibrary(base, next));
     });
   }
@@ -1255,17 +1270,27 @@ export function Playground({
     // After upgrading, the localStorage copy moves to IndexedDB once; afterwards the store wins.
     let live = true;
     const base = connection.baseUrl;
+    const none: Library = { presets: [], history: [] };
+    const refresh = () =>
+      readStoredLibrary(base).then((stored) => {
+        if (live && stored) showLibrary(stored);
+      });
     void readStoredLibrary(base).then((stored) => {
       if (!live) return;
       const { library: next, migrate } = reconcile(loadLibrary(base), stored);
-      setLibrary(next);
+      showLibrary(next);
       if (migrate)
-        void writeStoredLibrary(base, next).then(
+        void writeLibraryChanges(base, diffLibrary(none, next)).then(
           (ok) => ok && removeLocalLibrary(base),
         );
     });
+    // Another tab saved or deleted something: show what is stored now.
+    channel.current = libraryChannel(base);
+    if (channel.current) channel.current.onmessage = () => void refresh();
     return () => {
       live = false;
+      channel.current?.close();
+      channel.current = null;
     };
   }, [connection.baseUrl]);
   useEffect(() => {
@@ -1273,7 +1298,8 @@ export function Playground({
     if (loading || compare) return;
     const done = messages.filter((m) => !m.incomplete && m.content.trim());
     if (done.length < 2) return;
-    const kept = library.history.find((h) => h.id === conversationId.current);
+    const current = libraryRef.current;
+    const kept = current.history.find((h) => h.id === conversationId.current);
     // Versions: the one on screen is read from the live messages; the others were stored when switched away from.
     const toStored = (list: Message[]): HistoryMessage[] =>
       list
@@ -1291,8 +1317,8 @@ export function Playground({
         stored[key] = { at: slot.at, list };
     }
     updateLibrary({
-      ...library,
-      history: upsertHistory(library.history, {
+      ...current,
+      history: upsertHistory(current.history, {
         id: conversationId.current,
         at: Date.now(),
         model,
@@ -2717,8 +2743,8 @@ export function Playground({
                     toast.error(t("playground.library.transfer.rejected"));
                     return;
                   }
-                  const before = library;
-                  updateLibrary(mergeLibraries(library, imported));
+                  const before = libraryRef.current;
+                  updateLibrary(mergeLibraries(before, imported));
                   toast.info(
                     t("playground.library.transfer.imported", {
                       presets: imported.presets.length,
@@ -2729,7 +2755,10 @@ export function Playground({
                       duration: UNDO_WINDOW_MS,
                       action: {
                         label: t("playground.library.transfer.undo"),
-                        onClick: () => updateLibrary(before),
+                        onClick: () =>
+                          updateLibrary(
+                            undoImport(libraryRef.current, before, imported),
+                          ),
                       },
                     },
                   );

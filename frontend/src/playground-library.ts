@@ -44,6 +44,61 @@ export interface Library {
   history: HistoryEntry[];
 }
 
+/** What one tab changed, so it can be written without touching anything else. */
+export interface LibraryChanges {
+  putHistory: HistoryEntry[];
+  deleteHistory: string[];
+  putPresets: Preset[];
+  deletePresets: string[];
+}
+function changed<T extends { id: string }>(before: T[], after: T[]) {
+  const old = new Map(before.map((x) => [x.id, x]));
+  const kept = new Set(after.map((x) => x.id));
+  return {
+    put: after.filter((x) => old.get(x.id) !== x),
+    del: before.filter((x) => !kept.has(x.id)).map((x) => x.id),
+  };
+}
+export function diffLibrary(before: Library, after: Library): LibraryChanges {
+  const h = changed(before.history, after.history),
+    p = changed(before.presets, after.presets);
+  return {
+    putHistory: h.put,
+    deleteHistory: h.del,
+    putPresets: p.put,
+    deletePresets: p.del,
+  };
+}
+
+/**
+ * Take an import back: what it added goes, what it overwrote returns, and anything saved since stays.
+ */
+export function undoImport(
+  now: Library,
+  before: Library,
+  imported: Library,
+): Library {
+  const undo = <T extends { id: string }>(
+    current: T[],
+    old: T[],
+    added: T[],
+  ) => {
+    const was = new Map(old.map((x) => [x.id, x]));
+    const theirs = new Set(added.map((x) => x.id));
+    const out = current.flatMap((x) =>
+      theirs.has(x.id) ? (was.has(x.id) ? [was.get(x.id)!] : []) : [x],
+    );
+    const have = new Set(out.map((x) => x.id));
+    return [...out, ...old.filter((x) => !have.has(x.id))];
+  };
+  return {
+    presets: undo(now.presets, before.presets, imported.presets),
+    history: undo(now.history, before.history, imported.history).sort(
+      (a, b) => b.at - a.at,
+    ),
+  };
+}
+
 export const MAX_PRESETS = 30;
 export const MAX_HISTORY = 40;
 /** A conversation longer than this is cut when stored (the newest messages are kept). */
