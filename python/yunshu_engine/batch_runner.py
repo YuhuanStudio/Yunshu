@@ -28,7 +28,7 @@ import queue
 import threading
 import time
 import weakref
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
@@ -474,6 +474,14 @@ class BatchRunner(SliceHost):
         self._ledger_owners: list[str] = []
         self._idle_owner = f"llm-runner:{id(self):x}"
         self.ledger.register_idle_releaser(self._idle_owner, release_idle_holders)
+        # the slice loop sheds under memory pressure only while it runs; an idle runner needs its own look
+        self._pressure_stop = threading.Event()
+        threading.Thread(
+            target=_watch_idle_pressure,
+            args=(weakref.ref(self), self._pressure_stop),
+            name="yunshu-apc-pressure",
+            daemon=True,
+        ).start()
         self.gc_guard: Any = None  # gc_policy.TtftGcGuard when YUNSHU_GC_POLICY=defer
         # Requests the engine has accepted, including ones still being
         # prepared (templating, image encoding) — the runner alone cannot see
@@ -1110,12 +1118,14 @@ class BatchRunner(SliceHost):
         return bool(self._pending or self._driver_jobs)
 
     def _submit(self, job: _Job) -> None:
+        if self.__dict__.get(
+            "_stopping"
+        ):  # before activity(): a refused request keeps nothing awake
+            self._emit(job, EngineStoppedError(_STOPPED))
+            return
         self.ledger.idle().activity()
         if self.gc_guard is not None:
             self.gc_guard.begin(id(job))
-        if self.__dict__.get("_stopping"):
-            self._emit(job, EngineStoppedError(_STOPPED))
-            return
         with self._lock:
             job.queued = job.last_service = time.perf_counter()
             self._pending.append(job)
@@ -1748,7 +1758,7 @@ class BatchRunner(SliceHost):
         group = SimpleNamespace(
             gen=SimpleNamespace(apc=row.apc), driver_salt=int(row.salt or 0)
         )
-        if getattr(job.driver, "dflash", None) is not None:
+        if getattr(getattr(job, "driver", None), "dflash", None) is not None:
             # the drafter window is keyed by the target too (window_store.target_salt)
             group.window_salt, group.window_target = job.driver.window_salt(
                 group.driver_salt
@@ -1848,6 +1858,8 @@ class BatchRunner(SliceHost):
 
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
+        if (stop := self.__dict__.get("_pressure_stop")) is not None:
+            stop.set()
         self.ledger.remove_busy_source(self._busy_token)
         self.ledger.unregister_idle_releaser(self._idle_owner)
         for owner in self._ledger_owners:
@@ -2227,6 +2239,17 @@ class BatchRunner(SliceHost):
         running = [j for j in list(self._driver_jobs.values()) if not j.terminal]
         return self._committed_bytes(running) + self.handover_bytes()
 
+    # this model's own weights lease in the ledger (runner_build wires the engine's)
+    weights_lease: Callable[[], Any] | None = None
+
+    def _other_bytes(self) -> int:
+        """Ledger bytes this model does not own: other models' weights and caches, other work."""
+        lease = self.weights_lease() if self.weights_lease else None
+        if lease is None:
+            return 0
+        own = {lease.owner, *self._ledger_owners}
+        return sum(r["bytes"] for r in self.ledger.snapshot() if r["owner"] not in own)
+
     @staticmethod
     def _ticket_held_bytes(job: _Job, gate: Any) -> int:
         """Bytes of the job's own SSD restore ticket that the host reading already counts (its padded arrays are
@@ -2366,18 +2389,28 @@ class BatchRunner(SliceHost):
             fallbacks.record("memory_gate_failed", repr(exc))
             return False
         if decision.refuse:
-            from .memory_admission import MemoryAdmissionError, PromptTooLongError
+            from .memory_admission import (
+                ESTIMATE_MARGIN,
+                MemoryAdmissionError,
+                prompt_refusal,
+            )
+            from .memory_ledger import Kind
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
-            n = len(job.ids)
-            if decision.limit_bytes is not None:
+            if decision.limit_bytes is None:
+                raise MemoryAdmissionError(decision.detail)
+            raise prompt_refusal(
+                gate,
+                len(job.ids),
+                job.max_tokens,
                 # the job's own ticket is released with the refusal: its bytes are room again
-                fits = gate.max_prompt_tokens(
-                    n, job.max_tokens, decision.limit_bytes + own
-                )
-                if fits < n:
-                    raise PromptTooLongError(n, fits, decision.detail)
-            raise MemoryAdmissionError(decision.detail)
+                decision.limit_bytes + own,
+                self._other_bytes(),
+                decision.detail,
+                needed_bytes=int(job.mem_est * (1 + ESTIMATE_MARGIN)),
+                other_running=self.ledger.total(Kind.WORKSPACE) > 0
+                or self.ledger.committed_bytes() > 0,
+            )
         if decision.admit:
             if job.mem_held_at:
                 job.stats.extra["memory_wait_ms"] = round(
@@ -2455,6 +2488,33 @@ class BatchRunner(SliceHost):
                 freed / (1 << 30),
                 want / (1 << 30),
             )
+
+    def _idle_pressure_check(self) -> None:
+        """On the watch thread: hand a shed to the MLX thread when the runner is idle and the host is short (R2-MEMORY M14:
+        a conversation ends, a heavy app opens, and the RAM tier stayed although it was already on the SSD)."""
+        gate = self.memory_gate
+        if gate is None or self.apc_manager is None or self._executor is None:
+            return
+        with self._lock:
+            busy = bool(self._pending or self._driver_jobs)
+        if busy or gate.pressure_shortfall() <= 0:
+            self._idle_shed = None  # a running slice loop sheds by itself
+            return
+        # the host's warning level asks for memory whatever is available: stop once shedding does not help
+        host = gate.host()
+        available = host.available if host is not None else 0
+        futile = 0
+        if (last := self.__dict__.get("_idle_shed")) is not None:
+            was, shed_before, futile = last
+            shed = gate.shed_bytes - shed_before
+            if shed > 0:
+                futile = 0 if available - was >= shed // 2 else futile + 1
+                last = (available, gate.shed_bytes, futile)
+        if futile >= 2:
+            self._idle_shed = last
+            return
+        self._idle_shed = (available, gate.shed_bytes, futile)
+        self._executor.submit(self._shed_under_pressure)
 
     #: longest a job waits for its SSD checkpoint to be read into memory before it is admitted anyway
     PREFETCH_HOLD_S = 60.0
@@ -2831,6 +2891,22 @@ class BatchRunner(SliceHost):
                         fallbacks.record("driver_remove_failed", repr(exc2))
             self._driver_jobs.clear()
         self._after_slice(resubmit)
+
+
+PRESSURE_WATCH_S = 2.0
+
+
+def _watch_idle_pressure(ref: weakref.ref, stop: threading.Event) -> None:
+    """The idle runner's pressure watch; holds the runner weakly, so it never keeps a dropped engine alive."""
+    while not stop.wait(PRESSURE_WATCH_S):
+        runner = ref()
+        if runner is None:
+            return
+        try:
+            runner._idle_pressure_check()
+        except Exception as exc:  # noqa: BLE001
+            fallbacks.record("idle_pressure_check_failed", repr(exc))
+        del runner
 
 
 def release_idle_holders() -> int:

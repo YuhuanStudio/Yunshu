@@ -164,6 +164,7 @@ _add("YUNSHU_MAX_PREFILL_TOKENS", "int", 0, "Reject prompts longer than this man
 _add("YUNSHU_STARTUP_TIMEOUT", "float", 300.0, "Seconds to wait for the model to load before startup fails.", "server", minimum=0.0)
 _add("YUNSHU_DRAIN_TIMEOUT", "float", 30.0, "Seconds to wait for in-flight requests on shutdown.", "server", minimum=0.0)
 _add("YUNSHU_KEEP_ALIVE_TIMEOUT", "int", 5, "Seconds an idle HTTP connection stays open.", "server", minimum=0, default_source="card: 5 s = uvicorn timeout_keep_alive default")
+_add("YUNSHU_PREVENT_SLEEP", "bool", True, "Keep the Mac from idle-sleeping while a request is being generated (an IOKit assertion, released when the engine is idle; the display may still sleep). 0 disables.", "server", default_source="design: a sleeping Mac cuts a remote client's reply")
 _add("YUNSHU_UDS", "path", None, "Serve on this Unix domain socket instead of a TCP port (same app; curl --unix-socket, httpx uds=).", "server", default_source="off: unset = serve on TCP port")
 _add("YUNSHU_WS_MAX_INFLIGHT", "int", 16, "Text WebSocket (/v1/stream, wss /v1/responses): maximum concurrent requests per connection.", "server", minimum=1)
 _add("YUNSHU_WS_PING_INTERVAL", "float", 15.0, "Text WebSocket: seconds between server heartbeat pings (0 disables).", "server", minimum=0.0)
@@ -622,6 +623,7 @@ _RESTART = frozenset(
         "YUNSHU_STARTUP_TIMEOUT",
         "YUNSHU_DRAIN_TIMEOUT",
         "YUNSHU_KEEP_ALIVE_TIMEOUT",
+        "YUNSHU_PREVENT_SLEEP",
         "YUNSHU_UDS",
         "YUNSHU_MAX_REQUEST_SIZE",
         "YUNSHU_SLOW_REQUEST_THRESHOLD",

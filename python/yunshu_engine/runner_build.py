@@ -550,6 +550,7 @@ def build_batch_runner(eng: Any, model_path: str):
         runner.register_ledger_source(
             f"image_features:{owner}", store.nbytes, store.reclaim, order=0
         )
+    runner.weights_lease = lambda: getattr(eng, "weights_lease", None)
     if apc is not None:
         runner.register_ledger_source(
             f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1

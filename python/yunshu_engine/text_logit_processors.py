@@ -171,6 +171,7 @@ def _in_range(ids, vocab: int) -> list[int]:
 
 
 class LogitBias:
+    context_free = True
     """``logits[t] += bias[t]``; out-of-range ids are ignored (OpenAI ignores them)."""
 
     def __init__(self, biases: dict[int, float]):
@@ -203,6 +204,11 @@ class TokenBan:
         self._n_prompt = n_prompt
         self._vocab = -1
         self._mask: mx.array | None = None
+
+    @property
+    def context_free(self) -> bool:
+        """A ban without a token floor never reads the token history."""
+        return self._floor is None
 
     def set_prompt_len(self, n: int) -> None:
         self._n_prompt = int(n)

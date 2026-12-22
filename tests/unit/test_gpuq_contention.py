@@ -511,7 +511,7 @@ def test_adopted_pre_q02_job_is_untrustworthy_without_restarting_live_daemon(
 ):
     h = helper()
     monkeypatch.setattr(h.CpuSampler, "sample", lambda *a, **kw: sample(20, 100))
-    monkeypatch.setattr(q, "_alive", lambda _: False)
+    monkeypatch.setattr(q, "job_alive", lambda _: False)
     jid = "pre-q02"
     path = q.paths.jobs / (jid + ".json")
     job = dict(id=jid, pid=123, state="running", started=90, priority=0, quiet=True)
@@ -613,7 +613,7 @@ def test_adoption_marks_a_gap_even_when_old_cpu_samples_exist(q, monkeypatch):
     (q.paths.logs / (jid + ".contention.json")).write_text(
         json.dumps(dict(contended=False, events=[], last_sample=sample(20, 100)))
     )
-    monkeypatch.setattr(q, "_alive", lambda _: False)
+    monkeypatch.setattr(q, "job_alive", lambda _: False)
     monkeypatch.setattr(q.clock, "now", lambda: 130)
     monkeypatch.setattr(h.CpuSampler, "sample", lambda *a, **kw: sample(20, 130))
     q._adopt(job, path)
@@ -646,7 +646,7 @@ def test_adoption_survives_structurally_invalid_flag(q, monkeypatch, payload):
     q._write(path, job)
     (q.paths.logs / (jid + ".rc")).write_text("0")
     (q.paths.logs / (jid + ".contention.json")).write_text(payload)
-    monkeypatch.setattr(q, "_alive", lambda _: False)
+    monkeypatch.setattr(q, "job_alive", lambda _: False)
     monkeypatch.setattr(h.CpuSampler, "sample", lambda *a, **kw: sample(20, 130))
     q._adopt(job, path)
     assert job["contended"] and job["state"] == "done"
@@ -866,6 +866,7 @@ def test_priority_pause_reserves_quiet_winner(q, monkeypatch):
     low = q.submit(["true"], "low", 1, -1)
     lp = q.paths.jobs / (low + ".json")
     q._patch_job(lp, state="running", pid=4242, started=90)
+    monkeypatch.setattr(q.gpuq_process, "job_owned", lambda job: True)
     quiet = q.submit(["true"], "quiet", 1, 0, quiet=True, cpu_config=dict(max_wait_s=6))
     q.submit(["true"], "regular", 1, 0)
     gate = q.ServingGate()

@@ -27,6 +27,8 @@ class _OneShotStreamer:
         return []
 
     lost_call = False
+    not_delivered: tuple = ()
+    delivered_call = True
 
     def flush(self, *, cut=False):
         call = SimpleNamespace(id="call_1", name="f", arguments='{"x": 1}')

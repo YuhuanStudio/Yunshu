@@ -20,6 +20,14 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Non-streaming Chat Completions no longer executes a tool call whose name a server-configured MCP server also has
+  (the call ran on the server and was also returned, so the client ran it again). `mcp_tool_results` is gone. To have
+  the server run an MCP tool, send it as a hosted MCP tool: `{"type": "mcp", ...}` on Responses or `mcp_servers` on
+  Messages. There is no setting that restores the old behaviour.
+- `/v1/images/edits` with a `mask` is a 400: it was dropped and the whole image changed.
+- A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
+  function the client declared.
+
 - Dependencies move to MLX main 9898e9925 and mlx-vlm 0.8.4. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
 - Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 - Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
@@ -73,7 +81,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
-- Prompt cache: a system or developer message that arrives mid-conversation (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the whole conversation is no longer prefilled again. The model now reads it as a `[System note]` block at the end of the preceding user or tool message (its own user turn after an assistant turn). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
+- Prompt cache: a system or developer message that arrives after a user or assistant turn (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the conversation is no longer prefilled again. After a user turn the model reads it as a `<system-reminder>` block at the end of that turn, after an assistant turn as a `[System note]` user turn. After tool results it is placed as before (its own turn when the model answers next, else the system prompt). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
 
 ### Security
 

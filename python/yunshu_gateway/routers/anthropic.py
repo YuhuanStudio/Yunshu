@@ -52,7 +52,7 @@ from ..wire.encoders.anthropic import (
     AnthropicEncoder,
 )
 from ..wire.encoders.anthropic import to_sse as anthropic_sse
-from ..wire.errors import anthropic_error, public_failure
+from ..wire.errors import anthropic_error, public_failure, retry_headers
 from ..wire.parsers.anthropic import (
     AnthropicCountTokensRequest,
     AnthropicMessage,
@@ -438,7 +438,7 @@ async def _non_stream(
         if not isinstance(e, MemoryError):
             logger.error(f"Anthropic generation error: {e}", exc_info=True)
         status, err = anthropic_error(public_failure(e))
-        return JSONResponse(status_code=status, content=err)
+        return JSONResponse(status_code=status, content=err, headers=retry_headers(e))
     finally:
         await rnd.aclose()
 
@@ -756,10 +756,6 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
                     ]
                 }
             )
-    if has_documents([m.content for m in req.messages]):
-        req, _ = await prepare_documents(
-            req, bool(getattr(registry.get_engine(), "has_vision", False))
-        )
     fill_client_tool_schemas(req.tools)
     try:
         engine = await ad.resolve_engine(registry, req.model)
@@ -768,6 +764,11 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
             e.status_code,
             "not_found_error" if e.status_code == 404 else "api_error",
             e.detail,
+        )
+    if has_documents([m.content for m in req.messages]):
+        # the served model decides whether page images count (multi-model mode has no global engine)
+        req, _ = await prepare_documents(
+            req, bool(getattr(engine, "has_vision", False))
         )
 
     tokenizer = getattr(engine, "_tokenizer", None)

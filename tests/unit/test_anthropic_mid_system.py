@@ -26,7 +26,9 @@ def test_trailing_system_note_stays_at_the_end(_engine, monkeypatch, model):
     assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
     assert "TOP_SYSTEM" in msgs[0]["content"] and "LEADING_NOTE" in msgs[0]["content"]
     assert "TURN_NOTE" not in msgs[0]["content"]
-    assert msgs[3]["content"] == "more\n\n[System note]\nTURN_NOTE\n[/System note]"
+    assert (
+        msgs[3]["content"] == "more\n\n<system-reminder>\nTURN_NOTE\n</system-reminder>"
+    )
 
 
 def test_changing_note_preserves_everything_before_it(_engine, monkeypatch):

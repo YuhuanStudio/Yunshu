@@ -54,7 +54,7 @@ def _grounding(
     chunks: list[dict] = []
     index: dict[str, int] = {}
     supports: list[dict] = []
-    for shift, part in text_parts:
+    for part_index, part in text_parts:
         text = part.get("text", "")
         for a in part.get("annotations") or []:
             if a.get("type") != "url_citation":
@@ -69,9 +69,11 @@ def _grounding(
                 continue  # an end-of-text anchor (no [n] marker): the chunk lists the source
             supports.append(
                 {
+                    # offsets are bytes from the start of the part (Gemini Segment)
                     "segment": {
-                        "startIndex": shift + s,
-                        "endIndex": shift + e,
+                        **({"partIndex": part_index} if part_index else {}),
+                        "startIndex": len(text[:s].encode()),
+                        "endIndex": len(text[:e].encode()),
                         "text": text[s:e],
                     },
                     "groundingChunkIndices": [i],
@@ -103,15 +105,13 @@ def gemini_parts(resp: dict) -> tuple[list[dict], dict, dict | None]:
     """``(parts, groundingMetadata, urlContextMetadata)`` of a finished Responses object."""
     parts: list[dict] = []
     text_parts: list[tuple[int, dict]] = []
-    length = 0
     for it in resp.get("output") or []:
         ty = it.get("type")
         if ty == "message":
             for p in it.get("content") or []:
                 if p.get("type") == "output_text" and p.get("text"):
+                    text_parts.append((len(parts), p))
                     parts.append({"text": p["text"]})
-                    text_parts.append((length, p))
-                    length += len(p["text"])
         elif ty == "code_interpreter_call":
             if it.get("code"):
                 parts.append(

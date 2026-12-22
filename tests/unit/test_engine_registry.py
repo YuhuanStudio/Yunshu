@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from yunshu_engine.model_manager import ModelManager
 from yunshu_gateway.registry import EngineRegistry
 
 GATEWAY = Path(__file__).resolve().parents[2] / "python" / "yunshu_gateway"
@@ -53,6 +54,13 @@ class FakeManager:
 
     async def get_engine(self, model_id):
         return self.entries[model_id].engine
+
+    def resolve_model_id(self, model_id):
+        # the real rule (exact, case, provider prefix, aliases) over these entries
+        self._entries = self.entries
+        return ModelManager.resolve_model_id(self, model_id)
+
+    _resolve_alias = ModelManager._resolve_alias
 
 
 def test_single_engine_mode_and_display_id():
