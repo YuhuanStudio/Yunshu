@@ -281,6 +281,30 @@ class FileStore:
                     removed += 1
             if removed:
                 self._total = None  # recomputed by the next quota check
+            removed += self._expire_batches(now)
+        return removed
+
+    def _expire_batches(self, now: float) -> int:
+        """Ended batches go after the files' own lifetime (``ttl_days``; kept when unset)."""
+        if not self.ttl_days:
+            return 0
+        removed = 0
+        for p in list((self.root / "batches").glob("*.json")):
+            try:
+                rec = json.loads(p.read_text())
+            except (OSError, ValueError):
+                continue
+            ended = max(
+                (
+                    rec.get(k) or 0
+                    for k in ("completed_at", "cancelled_at", "expired_at", "failed_at")
+                ),
+                default=0,
+            )
+            if rec.get("status") in ("completed", "cancelled", "expired", "failed"):
+                if ended and ended + self.ttl_days * 86400 <= now:
+                    self.delete_batch(rec["id"])
+                    removed += 1
         return removed
 
     # -- paths -------------------------------------------------------------
@@ -440,6 +464,29 @@ class FileStore:
     def delete_batch(self, bid: str) -> None:
         for suffix in (".json", ".in.jsonl", ".out.jsonl", ".err.jsonl"):
             self._bpath(bid, suffix).unlink(missing_ok=True)
+
+    def write_batch_input(self, bid: str, data: bytes) -> None:
+        """A new batch's request file, under the same limits as an uploaded file."""
+        with _lock:
+
+            def held() -> int:
+                return self.total_bytes() + sum(
+                    p.stat().st_size for p in (self.root / "batches").glob("*.jsonl")
+                )
+
+            if self.max_total_bytes and held() + len(data) > self.max_total_bytes:
+                self.gc()
+                if held() + len(data) > self.max_total_bytes:
+                    raise FileStoreError(
+                        413,
+                        f"File store is full (limit {self.max_total_bytes} bytes)",
+                        "storage_quota_exceeded",
+                    )
+            if self._below_reserve(len(data)):
+                self.gc()
+                if self._below_reserve(len(data)):
+                    raise StoreFullError(max(1, self._reserve_shortfall(len(data))))
+            atomic_write(self.batch_file(bid, "in"), data)
 
     def batch_file(self, bid: str, kind: str) -> Path:
         """kind: in | out | err."""

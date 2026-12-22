@@ -810,3 +810,14 @@ def test_a_restart_inside_the_retry_wait_resumes_the_batch(env, monkeypatch):
     )
     batches_router.start_runner()
     assert started
+
+
+def test_a_finished_openai_batch_keeps_only_its_result_files(env):
+    client, _calls, _state = env
+    bid = _openai_batch_of_one(client)
+    drain()
+    got = client.get(f"/v1/batches/{bid}").json()
+    assert got["status"] == "completed" and got["output_file_id"]
+    store = files_store.get_store()
+    assert not any(store.batch_file(bid, k).exists() for k in ("in", "out", "err"))
+    assert client.get(f"/v1/files/{got['output_file_id']}/content").status_code == 200

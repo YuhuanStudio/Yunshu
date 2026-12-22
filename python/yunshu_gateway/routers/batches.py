@@ -451,6 +451,9 @@ class BatchJobRunner:
                 }
             ),
         )
+        if rec["api"] == "openai":  # the results are files now
+            for kind in ("in", "out", "err"):
+                store.batch_file(rec["id"], kind).unlink(missing_ok=True)
 
 
 runner = BatchJobRunner()
@@ -530,9 +533,9 @@ def _new_record(api: str, prefix: str, request: Request, total: int) -> dict[str
 
 
 def _write_input(store: FileStore, rec: dict, lines: list[dict]) -> None:
-    p = store.batch_file(rec["id"], "in")
-    p.write_bytes(
-        b"".join(json.dumps(x, separators=(",", ":")).encode() + b"\n" for x in lines)
+    store.write_batch_input(
+        rec["id"],
+        b"".join(json.dumps(x, separators=(",", ":")).encode() + b"\n" for x in lines),
     )
 
 
@@ -725,7 +728,12 @@ async def create_batch(request: Request):
         )
         store.save_batch(rec)
         return openai_batch(rec)
-    _write_input(store, rec, lines)
+    try:
+        _write_input(store, rec, lines)
+    except FileStoreError as exc:
+        return error_response(
+            request, exc.status, exc.message, exc.code, anthropic=False
+        )
     store.save_batch(rec)
     runner.app = request.app
     runner.ensure_started()
@@ -927,7 +935,10 @@ async def create_message_batch(request: Request):
     store = get_store()
     rec = _new_record("anthropic", "msgbatch", request, len(lines))
     rec["status"] = "in_progress"
-    _write_input(store, rec, lines)
+    try:
+        _write_input(store, rec, lines)
+    except FileStoreError as exc:
+        return _aerr(request, exc.status, exc.message)
     store.save_batch(rec)
     runner.app = request.app
     runner.ensure_started()
