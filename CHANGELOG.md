@@ -11,8 +11,6 @@ Changes on main after 0.1.9; not part of a published package yet.
 
 ### Highlights
 
-- Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
-
 ### Upgrade notes / breaking changes
 
 ### Performance
@@ -25,6 +23,8 @@ Changes on main after 0.1.9; not part of a published package yet.
 - Playground: edit a sent prompt and resend it, switch between regenerated replies and edited prompts with a "2 / 3" control, paste or drop an image or document onto the composer, and press Up Arrow in an empty composer to edit the last prompt. Built in YunUI (`AgentChat` `edit` / `versions`, `ChatComposer` `onFiles` / `onEditLast`). The history library searches, renames and exports a conversation to Markdown or JSON, and a saved conversation keeps its versions. One prompt carries up to eight images and documents (paste, drop or pick several), and the shortcuts sheet (`?`) lists the Playground's editing keys.
 
 ### Changed
+
+- Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
 
 - Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
 
@@ -54,7 +54,6 @@ differ between speculation on and off (logprob deltas 0.064 and 0.006); the same
 2026-12-05 the quality gate, not bit identity, is the release criterion. All three are fixed after this release.
 
 ### Highlights
-
 - **MiniMax H3 text-to-video with audio on `POST /v1/videos`.** The output is an MP4. On an M5 Max, a 512x288, 56-frame,
   20-step clip takes 51 s end to end, against 95 s for the reference implementation. SSD block streaming keeps the
   transformer's peak near 27 GiB and gives the same output as keeping it resident. The 6-step Turbo option does not match
