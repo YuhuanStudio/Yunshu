@@ -32,3 +32,9 @@ def test_ordinary_answers_are_not_calls():
     said = [{"type": "text", "text": "I will read the next chapter (2) now."}]
     assert not check.text_call(said)
     assert check.text_call([{"type": "text", "text": "Called read with {}."}])
+
+
+def test_more_written_out_calls_with_compaction_is_a_failure():
+    assert check.verdict({"text_calls": 2}, {"text_calls": 0}) != 0
+    assert check.verdict({"text_calls": 1}, {"text_calls": 1}) == 0
+    assert check.verdict({"text_calls": 0}, {"text_calls": 3}) == 0

@@ -116,6 +116,18 @@ def run_loop(post, *, turns: int, words: int, compact: bool, trigger: int) -> di
     return out
 
 
+def verdict(compacted: dict, control: dict) -> int:
+    """Nonzero when compaction made the model write more calls out as text."""
+    more = compacted["text_calls"] > control["text_calls"]
+    if more:
+        print(
+            f"written-out calls: {compacted['text_calls']} with compaction, "
+            f"{control['text_calls']} without",
+            flush=True,
+        )
+    return 1 if more else 0
+
+
 def _request(url: str, body: dict | None = None) -> dict:
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(
@@ -186,7 +198,7 @@ def main() -> int:
             if compact and result[name]["compactions"] < 3:
                 print("fewer than 3 compactions: the check did not engage", flush=True)
                 return 1
-        return 0
+        return verdict(result["compacted"], result["control"])
     finally:
         os.killpg(server.pid, signal.SIGKILL)
 
