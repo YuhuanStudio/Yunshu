@@ -35,6 +35,8 @@ def cpu_arrays():
     mx.set_default_device(device)
 
 
+from mlx_vlm.models.cache import _BaseCache  # noqa: E402
+
 from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
 
@@ -42,7 +44,7 @@ N = 5_000  # the prompt length in these tests
 GIB = 1 << 30
 
 
-class _FakeKVCell:
+class _FakeKVCell(_BaseCache):
     """A HyV4-shaped cell: capacity-padded keys/values (shape[2] = capacity), an offset, and
     the nbytes contract cache_nbytes reads."""
 
@@ -56,7 +58,7 @@ class _FakeKVCell:
         return int(self.keys.nbytes + self.values.nbytes)
 
 
-class _NoCapacityCell:
+class _NoCapacityCell(_BaseCache):
     """A recurrent/state cell: no capacity dimension, no nbytes — skipped by both guards."""
 
     @property

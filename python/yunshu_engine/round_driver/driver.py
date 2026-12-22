@@ -153,7 +153,7 @@ def _affordable_headroom(
             if a is None or getattr(a, "ndim", 0) < 3:
                 continue
             per_row = a.nbytes / max(1, a.shape[-2])
-            size = int(per_row * (prefix + headroom))
+            size = int(per_row * max(a.shape[-2], prefix + headroom))
             padded += size
             growth += max(0, size - a.nbytes)
             largest = max(largest, size)
@@ -1401,8 +1401,11 @@ class RoundDriver:
                         lambda: "int8 KV: the reference publishes without headroom",
                     )
                 else:
-                    kv.keys = _padded_rows(kv.keys, headroom)
-                    kv.values = _padded_rows(kv.values, headroom)
+                    # a buffer that already carries headroom (an adopted tip put back) is not padded again
+                    short = max(0, prefix + headroom - kv.keys.shape[-2])
+                    if short:
+                        kv.keys = _padded_rows(kv.keys, short)
+                        kv.values = _padded_rows(kv.values, short)
                     # one layer at a time: the old buffer is free before the next layer's padded one exists
                     mx.eval(kv.keys, kv.values)
             moved += [kv.keys, kv.values]
@@ -1414,8 +1417,10 @@ class RoundDriver:
             values = getattr(head_cell, "values", None)
             if headroom and keys is not None and values is not None:
                 if getattr(head_cell, "k_scales", None) is None:
-                    head_cell.keys = _padded_rows(keys, headroom)
-                    head_cell.values = _padded_rows(values, headroom)
+                    short = max(0, prefix + headroom - keys.shape[-2])
+                    if short:
+                        head_cell.keys = _padded_rows(keys, short)
+                        head_cell.values = _padded_rows(values, short)
                     moved.extend((head_cell.keys, head_cell.values))
             head_cell._yunshu_apc_head = True
         out += heads
@@ -1792,8 +1797,18 @@ class RoundDriver:
                 logger.warning("APC deferred checkpoint flush failed", exc_info=True)
                 fallbacks.record("apc_flush_failed", lambda exc=exc: repr(exc))
 
-    def remove(self, handle: Any) -> None:
+    def remove(self, handle: Any, *, failed: bool = False) -> None:
+        """Take a row out of the batch. ``failed``: its step raised, so its buffers are not trustworthy (the failed
+        command may have been the copy of them): nothing of it is stored, and an adopted tip is dropped."""
         gone = [r for r in self.rows if r.req.handle is handle]
+        if failed:
+            for r in gone:
+                r.reference_point = r.adopted_point = r.restore_point = None
+                if r.apc is not None:
+                    r.apc.discard_deferred_checkpoints()
+                    if r.apc in self._deferred_apcs:
+                        self._deferred_apcs.remove(r.apc)
+                r.cache = r.mtp_cache = None
         self._drop_ahead(gone)
         # A cancelled prefill commits what its completed spans forwarded (upstream mlx-serve
         # 385c3957/218c7664, SPEC-46 L075): the row's deferred captures are flushed — the same
@@ -1867,8 +1882,14 @@ class RoundDriver:
                     # cancelled or failed: the tip this row took over goes back at its own length
                     r.reference_point = r.adopted_point
                     r.adopted_point = None
-                    self._republish_reference(r, list(r.cache))
-                    r.cache = None
+                    try:  # putting a tip back must never stop the release of the row's slots
+                        self._republish_reference(r, list(r.cache))
+                    except Exception as exc:
+                        logger.warning(
+                            "APC: the adopted tip could not be put back", exc_info=True
+                        )
+                        fallbacks.record("apc_adopted_tip_unprotected", repr(exc))
+                    r.cache = r.reference_point = None
                     continue
                 r.adopted_point = None
             if (

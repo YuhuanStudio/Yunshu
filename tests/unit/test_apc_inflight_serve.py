@@ -38,6 +38,8 @@ import logging
 import threading
 from types import SimpleNamespace
 
+from mlx_vlm.models.cache import _BaseCache  # noqa: E402
+
 from tests.support.apc_manager_support import _mgr  # noqa: E402
 from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.apc_manager import (  # noqa: E402
@@ -50,7 +52,7 @@ PAYLOAD_N = PROMPT_N - 500  # the in-flight write covers most of the prompt
 PROMPT = list(range(PROMPT_N))
 
 
-class _Cell:
+class _Cell(_BaseCache):
     """A cache entry stand-in: an nbytes contract (the writer's size accounting) and a tag."""
 
     nbytes = 4096
@@ -145,7 +147,7 @@ def test_enqueue_captures_the_payload_and_finish_pops_it(tmp_path):
             cache_hash=777,
             token_ids=tuple(range(100)),
             extra_hash=0,
-            prompt_cache=[SimpleNamespace(nbytes=4096)],
+            prompt_cache=[_Cell()],
         )
         gate = threading.Event()
         entered = threading.Event()
