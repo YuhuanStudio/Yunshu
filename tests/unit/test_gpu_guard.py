@@ -69,3 +69,26 @@ def test_cpu_report_tools_pass_but_their_gpu_actions_do_not():
         is None
     )
     assert guard.verdict("python3 scripts/research/gaptable.py run --cells 1")
+
+
+def test_git_path_arguments_are_not_a_run():
+    # "python" is a directory and the research script a path: nothing is executed
+    for cmd in (
+        "git commit -q -F /tmp/m -- python tests/unit/test_x.py scripts/research/reload_census.py",
+        "git add python scripts/research/bench_x.py",
+        "git -C ../wt diff main -- python scripts/research/soak_y.py 2>&1",
+    ):
+        assert guard.verdict(cmd) is None, cmd
+
+
+def test_git_that_runs_something_is_still_blocked():
+    run = "python scripts/research/memory_ab.py"
+    for cmd in (
+        f"git bisect run {run}",
+        f'git commit -m "$({run})"',
+        f"git status & {run}",
+        f"git status && {run}",
+        f"git status | {run}",
+        "git add scripts/research/memory_ab.py; python scripts/research/memory_ab.py",
+    ):
+        assert guard.verdict(cmd), cmd
