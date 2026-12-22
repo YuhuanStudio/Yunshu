@@ -410,6 +410,7 @@
   "yunshu_gateway/realtime/client_secrets.py:MIN_TTL_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_gateway/realtime/vad.py:SILERO_VAD_RATE": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_gateway/realtime/webrtc.py:MAX_CALLS": "protocol bound: concurrent WebRTC calls (each holds a peer connection and a session)",
+  "yunshu_gateway/responses_context.py:TOOL_OUTPUT_NOTE": "a line of the compaction text, not a tuning value",
   "yunshu_gateway/responses_context.py:TASK_HEADER": "a section heading of the compaction text, not a tuning value",
   "yunshu_gateway/responses_context.py:PAIRS_HEADER": "a section heading of the compaction text, not a tuning value",
   "yunshu_gateway/responses_context.py:COMPACT_PROMPT": "unreviewed: PM-SWEEP-411 baseline",

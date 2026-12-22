@@ -137,7 +137,7 @@ def test_compact_endpoint_shape(env):
     assert cmp_["id"].startswith("cmp_")
     assert cmp_["encrypted_content"].startswith("yunshu1c:")
     sealed = unseal_compaction(cmp_["encrypted_content"])
-    assert sealed.startswith(SUMMARY) and "-> print(1)" in sealed
+    assert sealed.startswith(SUMMARY) and "> print(1)" in sealed
     (call,) = summaries
     assert call["instr"] == "keep file names" and call["model"] == "m"
     t = call["transcript"]
@@ -979,6 +979,6 @@ def test_responses_keeps_the_newest_results_word_for_word_across_compactions(
         block = r.json()["output"][0]
         assert block["type"] == "compaction", n
         sent = json.dumps(convert_to_messages(inner.calls[-1]))
-        assert "THETASK" in sent and f"-> OUT{n}" in sent
+        assert "THETASK" in sent and f"> OUT{n}" in sent
         history.append(block)
     assert len(summaries) == 3
