@@ -30,7 +30,8 @@ import shutil
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -271,6 +272,9 @@ class DiskBudget:
         self._protected: dict[str, Callable[[], set[Path]]] = {}
         self.evictions = 0
         self.dropped_writes = 0
+        # files a restore is about to read: cleanup leaves them. A leaf lock: nothing is taken under it
+        self._holds: Counter[Path] = Counter()
+        self._hold_lock = threading.Lock()
 
     # ── bookkeeping ─────────────────────────────────────────────────────
     def register_owner(
@@ -284,6 +288,20 @@ class DiskBudget:
                 self._owners[ns] = _weak(evict)
             if protected is not None:
                 self._protected[ns] = _weak(protected)
+
+    def hold(self, paths: Iterable[Path]) -> None:
+        """Keep ``paths`` (and their namespace) out of cleanup until ``unhold``."""
+        with self._hold_lock:
+            self._holds.update(paths)
+
+    def unhold(self, paths: Iterable[Path]) -> None:
+        with self._hold_lock:
+            self._holds.subtract(paths)
+            self._holds = +self._holds
+
+    def held(self) -> set[Path]:
+        with self._hold_lock:
+            return set(self._holds)
 
     def _install(self, entries: list[_Entry]) -> None:
         """Replace the table with ``entries`` (a full scan, or what is left after a namespace removal)."""
@@ -438,7 +456,8 @@ class DiskBudget:
                     for p in self.root.iterdir()
                     if p.is_dir() and not _BUCKET.match(p.name)
                 )
-            for ns in sorted(names - {ROOT_NS} - set(keep)):
+            in_use = {_ns_of(self.root, p) for p in self.held()}
+            for ns in sorted(names - {ROOT_NS} - set(keep) - in_use):
                 d = self.root / ns
                 reason = namespace_orphaned(d)
                 if reason is None and self.stale_days > 0:
@@ -480,7 +499,7 @@ class DiskBudget:
                 return before - self.used()
             self._ensure()
             if self._total > cap:
-                busy = set(protect)
+                busy = set(protect) | self.held()
                 for fn in self._protected.values():
                     with contextlib.suppress(Exception):
                         busy |= fn() or set()
@@ -494,6 +513,13 @@ class DiskBudget:
                     )
                     if e is None or e.mtime != item[0]:
                         continue  # superseded or already gone: a stale heap item
+                    with contextlib.suppress(OSError):
+                        touched = e.path.stat().st_mtime
+                        if touched > e.mtime:  # used since it was listed
+                            e.mtime = touched
+                            self._seq += 1
+                            heapq.heappush(self._heap, (touched, self._seq, e.path))
+                            continue
                     if e.path in busy:
                         kept.append(item)
                         continue

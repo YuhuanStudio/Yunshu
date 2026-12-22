@@ -20,6 +20,7 @@ ORDER = (
     "serve",  # payloads served from the writer's memory
     "meta_parse",  # the header parse cache
     # leaf locks: nothing else is taken while one of these is held
+    "hold",  # DiskBudget._hold_lock: files a restore will read
     "lease",  # TieredDiskStore._lease_lock: read leases and deferred deletes
     "file_tier",  # FileTier._lock
     "profiles",  # ProfileStore._lock
@@ -37,7 +38,7 @@ SITES: dict[str, tuple[str, ...]] = {
     "apc_warm.py": ("warm",),
     "apc_prefetch.py": ("prefetch",),
     "apc_cache_check.py": ("cache_check",),
-    "apc/disk_budget.py": ("budget", "registry"),
+    "apc/disk_budget.py": ("budget", "hold", "registry"),
 }
 
 

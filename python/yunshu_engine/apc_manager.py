@@ -1510,10 +1510,18 @@ class SpillDiskStore(DiskBlockStore):
 
     # ── resumable restore (apc_restore.RestoreTicket) ───────────────────────────────────────────────────────
     def _lease(self, path) -> None:
-        """A file being read is not deleted under the reader (``TieredDiskStore`` keeps the counts)."""
+        """A file being read is not deleted under the reader: ``_evict_path`` (cleanup and superseding
+        writes) refuses a leased one. MLX thread only; ``TieredDiskStore`` also defers deletes."""
+        leases = self.__dict__.setdefault("_leases", {})
+        leases[path] = leases.get(path, 0) + 1
 
     def _release(self, path) -> None:
-        pass
+        leases = self.__dict__.get("_leases", {})
+        left = leases.get(path, 0) - 1
+        if left > 0:
+            leases[path] = left
+        else:
+            leases.pop(path, None)
 
     def _staged_tickets(self) -> dict:
         staged: dict = self.__dict__.setdefault("_staged", {})

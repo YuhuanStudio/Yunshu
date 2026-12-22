@@ -1,0 +1,148 @@
+"""SSD-tier findings of the 12-22 storage review (R3-STORAGE): S3, S5, S7. CPU only: plain files, no model."""
+
+from __future__ import annotations
+
+import os
+import time
+import types
+
+import numpy as np
+
+from yunshu_engine import apc_chunks
+from yunshu_engine.apc import disk_budget
+from yunshu_engine.apc_restore import RestoreTicket
+
+
+def _budget(root, cap=0):
+    return disk_budget.DiskBudget(
+        root, cap_bytes=cap, reserve_pct=0.0, reserve_min_bytes=0
+    )
+
+
+def _file(path, size=64, age=0.0):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * size)
+    if age:
+        t = time.time() - age
+        os.utime(path, (t, t))
+    return path
+
+
+# ── S3: cleanup must not delete a checkpoint that is waiting to be restored ──────────────────────
+
+
+def _ticket(tmp_path, budget):
+    ns = tmp_path / "ns"
+    path = _file(ns / "exact_aa.safetensors", age=100)
+    chunk = _file(apc_chunks.chunk_path(ns, "c1"), age=100)
+    store = types.SimpleNamespace(
+        dir=ns,
+        budget=budget,
+        _unpin_chunks=lambda ids: None,
+        _release=lambda p: None,
+        _unstage=lambda t: None,
+    )
+    ticket = RestoreTicket(
+        store,
+        path,
+        {"n": 4, "ids": ["c1"]},
+        iter(()),
+        {},
+        [],
+        tokens=(1, 2, 3, 4),
+        extra_hash=0,
+        min_capacity=None,
+    )
+    return ticket, path, chunk
+
+
+def test_the_budget_does_not_evict_a_checkpoint_being_restored(tmp_path):
+    budget = _budget(tmp_path, cap=1)
+    ticket, path, chunk = _ticket(tmp_path, budget)
+    budget.enforce(keep={"ns"})
+    assert path.exists() and chunk.exists()
+    ticket.close()
+    budget.enforce(keep={"ns"})
+    assert not path.exists() and not chunk.exists()
+
+
+def test_a_namespace_with_a_restore_in_it_is_not_pruned_as_stale(tmp_path):
+    budget = _budget(tmp_path)
+    ticket, path, _ = _ticket(tmp_path, budget)
+    assert budget.prune_stale(now=time.time() + 30 * 86400) == []
+    assert path.exists()
+    ticket.close()
+
+
+def test_eviction_honours_a_newer_file_time(tmp_path):
+    old = _file(tmp_path / "ns" / "exact_aa.safetensors", age=200)
+    new = _file(tmp_path / "ns" / "exact_bb.safetensors", age=100)
+    budget = _budget(tmp_path, cap=64)
+    budget.used()
+    os.utime(old, None)  # a queued request matched it
+    budget.enforce(keep={"ns"})
+    assert old.exists() and not new.exists()
+
+
+def test_a_memory_held_request_keeps_its_checkpoint_recent(tmp_path):
+    from yunshu_engine.batch_runner import BatchRunner
+
+    path = _file(tmp_path / "exact_aa.safetensors", age=1000)
+    runner = types.SimpleNamespace(
+        apc_manager=types.SimpleNamespace(disk_hit_files=lambda ids, salt: [path]),
+        driver=types.SimpleNamespace(apc_salt=lambda extra, d, n: (extra, d, n)),
+        _driver_extra_hash=lambda job: 0,
+    )
+    job = types.SimpleNamespace(ids=[1, 2, 3], ngram=False, priority=0)
+    BatchRunner._keep_restore_source(runner, job)
+    assert time.time() - path.stat().st_mtime < 5
+
+
+# ── the real store and real cache classes ──
+
+
+def _store(tmp_path, monkeypatch):
+    from yunshu_engine.apc_manager import SpillDiskStore
+
+    monkeypatch.setattr(apc_chunks, "CHUNK_TOKENS", 64)
+    store = SpillDiskStore(tmp_path, namespace="ns", num_workers=1)
+    store.attach_budget(_budget(tmp_path))
+    store.enable_chunks()
+    return store
+
+
+def _cache(n):
+    import mlx.core as mx
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    rng = np.random.default_rng(0)
+    k = rng.standard_normal((1, 2, 400, 8)).astype(np.float32)[:, :, :n]
+    kv = KVCache()
+    kv.keys = mx.array(k).astype(mx.bfloat16)
+    kv.values = mx.array(k + 1).astype(mx.bfloat16)
+    kv.offset = n
+    ac = ArraysCache(2)
+    ac.cache = [mx.arange(n, dtype=mx.int32)[None], mx.ones((1, 2, 2, 2))]
+    return [ac, kv]
+
+
+def _put(store, n):
+    from mlx_vlm.apc import _sequence_hash
+
+    tokens = tuple(range(1, n + 1))
+    key = _sequence_hash(tokens, 0, 16)
+    assert store.write_now(key, tokens, 0, _cache(n), True)
+    store.flush()
+    return key, tokens
+
+
+def test_a_superseding_write_does_not_drop_a_checkpoint_being_restored(
+    tmp_path, monkeypatch
+):
+    store = _store(tmp_path, monkeypatch)
+    key, tokens = _put(store, 300)
+    path = store._shard_path_of(key)
+    ticket = store.restore_begin(path, tokens, 0)
+    assert store.drop_exact(key) is False and path.exists()
+    ticket.close()
+    assert store.drop_exact(key) is True and not path.exists()
