@@ -251,8 +251,12 @@ def _case(path, sampling, logprobs, guided, combo, generated):
 @pytest.mark.parametrize("logprobs", [False, True], ids=["silent", "logprobs"])
 @pytest.mark.parametrize(
     "path, sampling, guided",
-    [(path, sampling, guided) for path, sampling in ROWS for guided in (False, True)
-     if path != "dflash" or not guided],
+    [
+        (path, sampling, guided)
+        for path, sampling in ROWS
+        for guided in (False, True)
+        if path != "dflash" or not guided
+    ],
 )
 def test_every_processor_is_applied_once(path, sampling, guided, logprobs):
     wrong = []

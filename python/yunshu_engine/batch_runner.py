@@ -2067,7 +2067,9 @@ class BatchRunner(SliceHost):
         if memo is None or memo[0] is not pending:
             prev = pending[1]
             head = list(_keys(prev)) + list(prev.generated[:1])
-            follows = len(_keys(job)) > len(head) and list(_keys(job)[: len(head)]) == head
+            follows = (
+                len(_keys(job)) > len(head) and list(_keys(job)[: len(head)]) == head
+            )
             memo = job.__dict__["_follows"] = (pending, follows)
         return memo[1]
 

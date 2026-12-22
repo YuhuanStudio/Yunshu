@@ -132,9 +132,19 @@ def test_every_table_key_is_covered():
     assert engine_kind.VISION_TYPES == OLD_VISION
     assert engine_kind.VISION_ARCH_KEYWORDS == OLD_ARCH_KEYWORDS
     assert engine_kind.DIFFUSION_TYPES == OLD_DIFFUSION
-    assert set(engine_kind.EMBEDDING_ENGINES) == {OLD_EMBEDDING, "bert", "roberta", "xlm-roberta", "xlm_roberta", "modernbert"}
+    assert set(engine_kind.EMBEDDING_ENGINES) == {
+        OLD_EMBEDDING,
+        "bert",
+        "roberta",
+        "xlm-roberta",
+        "xlm_roberta",
+        "modernbert",
+    }
     for model_type in ("bert", "roberta", "xlm-roberta", "xlm_roberta", "modernbert"):
-        assert engine_kind.embedding_engine(model_type) == ("encoder_embedding_engine", "EncoderEmbeddingEngine")
+        assert engine_kind.embedding_engine(model_type) == (
+            "encoder_embedding_engine",
+            "EncoderEmbeddingEngine",
+        )
 
 
 def test_embedding_engine_module_and_class():
