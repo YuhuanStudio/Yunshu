@@ -11,6 +11,7 @@ import contextlib
 import inspect
 import json
 import logging
+import math
 import time
 import uuid
 from collections.abc import Callable
@@ -218,6 +219,7 @@ class RealtimeSession:
         False  # active response speaks: content parts carry the audio shape
     )
     _resp_audio_bytes: int = 0  # encoded audio sent for the active response
+    _vad_last_speech: bool = False  # Silero's verdict on the last full window
     _resp_fmt: str | None = None  # its output_audio_format, when the response set one
     _obuf_started: bool = False  # output_audio_buffer.started sent
     _obuf_cleared: bool = False  # the audio was cut (cancel / barge-in / clear)
@@ -2691,11 +2693,12 @@ class RealtimeSession:
         self._silero_state = None
         self._silero_leftover = None
         self._silero_lin_state = None
+        self._vad_last_speech = False
 
     def _silero_speech_prob(self, audio_chunk: bytes) -> float | None:
-        """Speech probability [0,1] for this PCM16 chunk via Silero, or None when
-        the backend is disabled/unavailable or there isn't yet a full 32 ms window
-        to score. Maintains streaming state (resampler + LSTM + leftover) so windows
+        """Speech probability [0,1] for this PCM16 chunk via Silero, NaN while there isn't yet a
+        full 32 ms window to score (the last decision stands), or None when the backend is
+        disabled or unavailable (energy decides). Maintains streaming state (resampler + LSTM + leftover) so windows
         are continuous across the arbitrarily-sized append chunks."""
         model = vad._get_silero_vad()
         if model is None:
@@ -2711,7 +2714,7 @@ class RealtimeSession:
                 audio_chunk, in_rate, vad.SILERO_VAD_RATE, "_silero_lin_state"
             )
             if not pcm16_16k:
-                return None
+                return math.nan
             samples = np.frombuffer(pcm16_16k, "<i2").astype(np.float32) / 32767.0
             if self._silero_leftover is not None and len(self._silero_leftover):
                 samples = np.concatenate([self._silero_leftover, samples])
@@ -2726,7 +2729,7 @@ class RealtimeSession:
                 max_prob = prob if max_prob is None else max(max_prob, prob)
                 i += cs
             self._silero_leftover = samples[i:]  # carry the unscored remainder
-            return max_prob
+            return math.nan if max_prob is None else max_prob
         except Exception:
             logger.debug(
                 "Silero VAD scoring failed; falling back to energy", exc_info=True
@@ -2762,7 +2765,10 @@ class RealtimeSession:
         else:
             _silero_prob = self._silero_speech_prob(audio_chunk)
         if _silero_prob is not None:
-            speech = _silero_prob >= threshold
+            if math.isnan(_silero_prob):  # no full window in this chunk
+                speech = self._vad_last_speech
+            else:
+                speech = self._vad_last_speech = _silero_prob >= threshold
         else:
             import struct
 
