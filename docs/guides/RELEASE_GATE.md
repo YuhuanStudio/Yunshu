@@ -8,7 +8,9 @@ A version ships only when `scripts/release/gate.sh` passes on the commit being r
 `long` stage (32K-128K against the previous release, run by `scripts/dev/yunshu-verify gate`) passes. The gate
 tests Yunshu the way a user gets it: built into a wheel, installed with `uv tool install` into a
 clean environment, and driven over HTTP with the official OpenAI and Anthropic SDKs. Every check
-prints `PASS`, `FAIL` or `SKIP`. The run ends with a table and exits 1 if anything failed.
+prints `PASS`, `FAIL` or `SKIP`. The run ends with a table and exits 1 if anything failed. A failed stage does not stop the later
+stages; rerunning the same commit reuses the passed ones, and `yunshu-verify gate --waive STAGE=REASON --waived-by WHO` records a
+signed waiver that the verdict lists.
 
 Run the public entry point through `yunshu-verify gate`, which queues every model stage:
 
