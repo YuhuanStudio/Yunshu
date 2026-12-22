@@ -732,3 +732,48 @@ def test_a_compacted_conversation_stays_bounded(env, monkeypatch):
         )
     assert max(sizes) <= 6100, sizes
     assert 3 <= made[-1] <= 7, made
+
+
+def test_a_compacted_conversation_with_images_stays_bounded(env, monkeypatch):
+    """The budget counts what is sent: an image is not the word "[image]"."""
+    client, inner, summaries = env
+
+    def tokens(_registry, messages):
+        total = 0
+        for m in messages:
+            content = m.get("content")
+            parts = content if isinstance(content, list) else [{"text": content}]
+            for p in parts:
+                total += 1000 if p.get("type") == "image_url" else 0
+                total += len(str(p.get("text") or "")) // 4
+        return total
+
+    monkeypatch.setattr(ctx, "_count_tokens", tokens)
+    cid = client.post("/v1/conversations", json={}).json()["id"]
+    sizes = []
+    for _ in range(20):
+        r = client.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "input": [
+                    {
+                        "type": "message",
+                        "role": "user",
+                        "content": [
+                            {"type": "input_text", "text": "look"},
+                            {
+                                "type": "input_image",
+                                "image_url": "data:image/png;base64,AAAA",
+                            },
+                        ],
+                    }
+                ],
+                "conversation": cid,
+                "context_management": _threshold(5000),
+            },
+        )
+        assert r.status_code == 200, r.text
+        sizes.append(tokens(None, convert_to_messages(inner.calls[-1])))
+    assert max(sizes) <= 6100, sizes
+    assert len(summaries) <= 7, len(summaries)

@@ -51,3 +51,45 @@ def test_disabled_and_short_histories_are_left_alone(session):
 def test_bad_truncation_is_refused(session, bad):
     assert session.session.update({"truncation": bad}) == []
     assert session.session.last_errors
+
+
+def _long(extra):
+    return [
+        {"role": "system", "content": "rules"},
+        {"role": "user", "content": "old " * 400},
+        {"role": "assistant", "content": "answer " * 200},
+        *extra,
+    ]
+
+
+def test_a_call_is_never_parted_from_its_result(session):
+    call = {"id": "call_1", "type": "function", "function": {"name": "f"}}
+    history = _long(
+        [
+            {"role": "user", "content": "run it " + "word " * 100},
+            {"role": "assistant", "content": "", "tool_calls": [call]},
+            {"role": "user", "content": "and hurry up " + "word " * 300},
+            {"role": "tool", "tool_call_id": "call_1", "content": "done"},
+        ]
+    )
+    kept = session._fit_to_window(history, 200, None)
+    assert len(kept) < len(history)
+    called = {c["id"] for m in kept for c in m.get("tool_calls") or []}
+    assert all(m["tool_call_id"] in called for m in kept if m["role"] == "tool")
+
+
+def test_system_messages_the_client_added_stay(session):
+    note = {"role": "system", "content": "the client's note"}
+    kept = session._fit_to_window(
+        _long(
+            [
+                note,
+                {"role": "user", "content": "x " * 900},
+                {"role": "user", "content": "last"},
+            ]
+        ),
+        200,
+        None,
+    )
+    assert kept[0]["content"] == "rules" and note in kept
+    assert kept[-1]["content"] == "last" and len(kept) < 6

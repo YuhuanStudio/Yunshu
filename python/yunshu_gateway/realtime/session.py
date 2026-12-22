@@ -3379,13 +3379,16 @@ class RealtimeSession:
         if isinstance(setting, dict):
             room = int(room * setting["retention_ratio"])
         head = 1 if messages[0].get("role") == "system" else 0
-        # a turn starts at a user message, so a call is never parted from its result
-        turns = [
-            i for i in range(head + 1, len(messages)) if messages[i]["role"] == "user"
-        ]
+        # cut only at a user message no tool call is still waiting across (the user may speak
+        # while a tool runs); system messages in the dropped part stay
+        from ..responses_context import safe_boundaries
+
         kept = messages
-        for start in turns:
-            kept = messages[:head] + messages[start:]
+        for start in safe_boundaries([(None, [m]) for m in messages]):
+            if start <= head:
+                continue
+            notes = [m for m in messages[head:start] if m.get("role") == "system"]
+            kept = messages[:head] + notes + messages[start:]
             if count_message_tokens(kept, tok) <= room:
                 break
         return kept

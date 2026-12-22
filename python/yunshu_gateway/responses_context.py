@@ -148,9 +148,7 @@ def _kept_within(
     out, full, newest = [], False, True
     for it in reversed(items):
         if it.get("role") == "user":
-            room -= _count_tokens(
-                registry, [{"role": "user", "content": _text_of(it.get("content"))}]
-            )
+            room -= _count_tokens(registry, _to_messages([it]))  # images included
             full = full or (room < 0 and not newest)
             newest = False
             if full:
