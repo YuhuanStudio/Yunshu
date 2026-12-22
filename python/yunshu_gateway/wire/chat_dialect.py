@@ -260,6 +260,11 @@ def vlm_tool_plan(req, engine: GatewayEngine, messages: list[dict]):
     )
 
 
+def _leading_system_index(messages: list) -> int | None:
+    """The system message the prompt starts with; a later one is a note and stays as it is."""
+    return 0 if messages and messages[0].get("role") == "system" else None
+
+
 def inject_tool_system_prompt(
     messages: list[dict],
     tools: list[ToolDefinition],
@@ -288,11 +293,7 @@ def inject_tool_system_prompt(
             "Respond to the user directly using your own knowledge.\n"
         )
         messages = list(messages)
-        system_idx = None
-        for i, msg in enumerate(messages):
-            if msg.get("role") == "system":
-                system_idx = i
-                break
+        system_idx = _leading_system_index(messages)
         if system_idx is not None:
             existing = messages[system_idx].get("content", "")
             messages[system_idx]["content"] = f"{existing}\n\n{tool_prompt}"
@@ -351,11 +352,7 @@ def inject_tool_system_prompt(
     messages = list(messages)  # copy
 
     # Find existing system message and append
-    system_idx = None
-    for i, msg in enumerate(messages):
-        if msg.get("role") == "system":
-            system_idx = i
-            break
+    system_idx = _leading_system_index(messages)
 
     if system_idx is not None:
         existing = messages[system_idx].get("content", "")

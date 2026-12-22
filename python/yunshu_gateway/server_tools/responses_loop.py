@@ -1944,9 +1944,9 @@ def _persist(req, request, run: _Run):
     from ..wire.parsers.responses_messages import convert_to_messages
 
     payload = dict(run.final)
-    payload["_input_messages"] = [
-        m for m in convert_to_messages(req) if m.get("role") != "system"
-    ]
+    payload["_input_messages"] = convert_to_messages(
+        req.model_copy(update={"instructions": None})
+    )
     payload["_owner"] = _resolve_owner(request)
     payload["_server_tool_texts"] = dict(run.tool_texts)
     stored_responses.store_response(run.id, payload)

@@ -9,14 +9,18 @@ from yunshu_engine.message_adapter import adapt_messages
 
 
 @pytest.mark.parametrize("model_name", ["/tmp/tiny-q4-mtp", "Qwen3.8-27B"])
-def test_renamed_checkpoint_hoists_all_instruction_roles_without_mutation(model_name):
+def test_renamed_checkpoint_keeps_later_instructions_in_place_without_mutation(
+    model_name,
+):
     messages = [
         {"role": "user", "content": "hello"},
         {"role": "system", "content": "reminder"},
         {"role": "developer", "content": [{"type": "text", "text": "policy"}]},
     ]
     out = adapt_messages(messages, model_name)
-    assert out == [{"role": "system", "content": "reminder\n\npolicy"}, messages[0]]
+    note = "[System note]\nreminder\n\npolicy\n[/System note]"
+    assert out == [{"role": "user", "content": f"hello\n\n{note}"}]
+    assert messages[0]["content"] == "hello"
     assert messages[2]["role"] == "developer"
 
 
@@ -55,5 +59,7 @@ def test_system_first_families_receive_one_instruction_block(model):
     ]
     out = adapt_messages(source, model)
     assert [m["role"] for m in out] == ["system", "user"]
-    assert out[0]["content"] == "base\n\nreminder\n\npolicy"
+    assert out[0]["content"] == "base"
+    note = "[System note]\nreminder\n\npolicy\n[/System note]"
+    assert out[1]["content"] == f"task\n\n{note}"
     assert source[2]["role"] == "system" and source[3]["role"] == "developer"

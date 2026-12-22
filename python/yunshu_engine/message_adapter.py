@@ -146,65 +146,63 @@ def _note_text(content) -> str:
     return "" if content is None else str(content)
 
 
-def post_tool_note_indexes(messages: list[dict]) -> set[int]:
-    """Indexes of instruction messages that sit in a run right after a tool result and
-    before the next assistant turn (or the end). Those stay in place as user notes
-    (omlx 5a0a15a7); every other instruction message is hoisted. Token counters never
-    count (they are dropped)."""
-    out: set[int] = set()
-    prev_role: str | None = None
-    i, n = 0, len(messages)
-    while i < n:
-        if not _is_instruction(messages[i]):
-            prev_role = messages[i].get("role")
-            i += 1
-            continue
-        j = i
-        while j < n and _is_instruction(messages[j]):
-            j += 1
-        if prev_role == "tool" and (j >= n or messages[j].get("role") == "assistant"):
-            out.update(
-                k for k in range(i, j) if not is_token_counter_message(messages[k])
-            )
-        i = j
-    return out
+def _append_note(message: dict, block: str) -> dict:
+    """``message`` with ``block`` at the end of its content; media parts survive.
 
-
-def _hoist_system(messages: list[dict]) -> list[dict]:
-    """Canonical instruction block for templates that only accept it first.
-
-    Exception (omlx 5a0a15a7): a system/developer note that arrives right after a tool
-    result and before the next assistant turn (or at the end) stays in place as its own
-    ``[System note]`` user turn. Claude Code sends hook/reminder notes there every turn;
-    hoisting them into the leading block rewrites the front of the prompt and re-prefills
-    the whole conversation each time. A note between a tool call and its results, or
-    between two tool results, is still hoisted (a user turn there breaks tool pairing).
+    A trailing text part takes the block itself, so a turn that the client sent as one text
+    block renders the same bytes as the same turn sent as a string.
     """
-    notes = post_tool_note_indexes(messages)
+    content = message.get("content")
+    if isinstance(content, list):
+        last = content[-1] if content else None
+        if isinstance(last, dict) and last.get("type") == "text":
+            text = last.get("text", "")
+            joined = f"{text}\n\n{block}" if text else block
+            return dict(message, content=[*content[:-1], dict(last, text=joined)])
+        return dict(message, content=[*content, {"type": "text", "text": block}])
+    return dict(message, content=f"{content}\n\n{block}" if content else block)
+
+
+def place_instructions(messages: list[dict]) -> list[dict]:
+    """The one rule for instruction (``system`` / ``developer``) messages, on every route.
+
+    The leading run becomes the single system message. A later one stays where the client put
+    it, as a ``[System note]`` block: moving it to the front rewrites the prompt's start and
+    prefills the whole conversation again. After a user or tool message the block is appended
+    to that message, so no new user turn appears (templates such as Qwen3.5's and Gemma 4's
+    drop earlier reasoning at every new user turn, and system-first templates refuse a system
+    role there); after an assistant turn it is a user turn of its own. A note between a tool
+    call and its results, or between parallel results, goes after the last result.
+    Token counters are dropped. Applying the function twice changes nothing.
+    """
     systems: list[dict] = []
     turns: list[dict] = []
     pending: list[str] = []
 
     def flush() -> None:
-        if pending:
-            note = "[System note]\n" + "\n\n".join(pending) + "\n[/System note]"
-            turns.append({"role": "user", "content": note})
-            pending.clear()
-
-    for idx, m in enumerate(messages):
-        if not _is_instruction(m):
-            flush()
-            turns.append(dict(m))
+        if not pending:
+            return
+        block = "[System note]\n" + "\n\n".join(pending) + "\n[/System note]"
+        pending.clear()
+        turns[:] = order_tool_results(turns)
+        if turns and turns[-1].get("role") in ("user", "tool"):
+            turns[-1] = _append_note(turns[-1], block)
         else:
-            kept = strip_token_counter(m)
-            if kept is None or is_token_counter_message(kept):
-                continue
-            if idx in notes:
-                text = _note_text(kept.get("content"))
-                if text:
-                    pending.append(text)
-            else:
-                systems.append(dict(kept, role="system"))
+            turns.append({"role": "user", "content": block})
+
+    for m in messages:
+        if not _is_instruction(m):
+            if m.get("role") != "tool":
+                flush()
+            turns.append(dict(m))
+            continue
+        kept = strip_token_counter(m)
+        if kept is None or is_token_counter_message(kept):
+            continue
+        if not turns:
+            systems.append(dict(kept, role="system"))
+        elif text := _note_text(kept.get("content")):
+            pending.append(text)
     flush()
     return _merge_leading_system(systems) + turns
 
@@ -213,7 +211,7 @@ class GenericMessageAdapter(MessageAdapter):
     """Generic: pass-through with minimal cleanup."""
 
     def adapt(self, messages: list[dict]) -> list[dict]:
-        return _hoist_system(messages)
+        return place_instructions(messages)
 
     def family_name(self) -> str:
         return "generic"
@@ -235,14 +233,6 @@ def get_message_adapter(model_name: str | None = None) -> MessageAdapter:
                 adapter_cls = families._REGISTRY.get(family, GenericMessageAdapter)
                 return adapter_cls()
     return GenericMessageAdapter()
-
-
-def keeps_mid_conversation_system(model_name: str | None = None) -> bool:
-    """No adapter lowers instruction messages to user turns for prefix reuse.
-
-    The gateway hoists instruction content before rendering system-first templates.
-    """
-    return False
 
 
 def order_tool_results(messages: list[dict]) -> list[dict]:
@@ -283,7 +273,7 @@ def order_tool_results(messages: list[dict]) -> list[dict]:
 def adapt_messages(messages: list[dict], model_name: str | None = None) -> list[dict]:
     """Convenience: adapt messages for a model in one call."""
     adapter = get_message_adapter(model_name)
-    return adapter.adapt(order_tool_results(_hoist_system(messages)))
+    return adapter.adapt(order_tool_results(place_instructions(messages)))
 
 
 def register_message_adapter(family: str, adapter_cls: type[MessageAdapter]) -> None:
