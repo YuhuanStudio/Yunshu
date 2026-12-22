@@ -390,6 +390,25 @@ def run_gate(
                 }
             )
             continue
+        if not fresh and name != "install":
+            # the tools under $GATE_ROOT are another commit's (install failed, was waived or was not run): a stage
+            # would test that old wheel and record its PASS for this commit
+            reasons = [
+                f"no install of {commit[:12]} under {gate_root}: run the install stage"
+            ]
+            rd.append(
+                name,
+                {
+                    "ev": "stage_complete",
+                    "passed": False,
+                    "reasons": reasons,
+                    "job": "-",
+                    "fp": fp,
+                },
+            )
+            results.append({"name": name, "status": "NOT_RUN", "reasons": reasons})
+            log(f"gate {name}: NOT_RUN {reasons[0]}")
+            continue
         if name == "blocks":
             from . import blocksrun
 
@@ -539,7 +558,7 @@ def run_gate(
             }
         )
         log(f"gate {name}: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
-    failed = [r["name"] for r in results if r["status"] == "FAIL"]
+    failed = [r["name"] for r in results if r["status"] in ("FAIL", "NOT_RUN")]
     waived = [r for r in results if r["status"] == "WAIVED"]
     overall = "FAIL" if failed else "PASS"
     v: dict[str, Any] = {

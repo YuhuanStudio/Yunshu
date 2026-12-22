@@ -278,7 +278,8 @@ def test_batched_row_equals_the_row_alone_and_a_dead_end_fails_only_its_row(
             "schema": {"type": "integer", "minimum": 10, "maximum": 5},
         },
     }
-    with serve(model_dir, **COLD) as (client, _):
+    # no admission gate: on a host short of memory it rightly queues the rows this test needs together
+    with serve(model_dir, **COLD, YUNSHU_MEMORY_ADMISSION=0) as (client, _):
         widest = [0]
         step = RoundDriver._decode_step
 

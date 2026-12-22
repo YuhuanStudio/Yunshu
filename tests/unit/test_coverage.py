@@ -323,7 +323,7 @@ class TestAnthropicMapStopReason:
         )
 
         assert _map_stop_reason("stop", has_tool_calls=True) == "tool_use"
-        assert _map_stop_reason("length", has_tool_calls=True) == "tool_use"
+        assert _map_stop_reason("length", has_tool_calls=True) == "max_tokens"
 
     def test_matched_stop_overrides_has_tool_calls(self):
         """When both matched_stop and has_tool_calls, tool_use wins."""

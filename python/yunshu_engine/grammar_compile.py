@@ -77,6 +77,12 @@ class ArtifactCache:
             self._entries.move_to_end(key)
             return True
 
+    def discard(self, matches: Callable[[tuple], bool]) -> None:
+        """Drop the completed artifacts whose key ``matches``."""
+        with self._lock:
+            for key in [k for k in self._entries if matches(k)]:
+                self._bytes -= self._entries.pop(key)[1]
+
     def clear(self) -> None:
         """Clear completed artifacts (for CPU measurements, never cancel owners)."""
         with self._lock:

@@ -242,3 +242,7 @@ def is_resource_count_failure(error: BaseException | str) -> bool:
     must restart. Answered as a 507 with that guidance, never an opaque 500."""
     text = str(error)
     return RESOURCE_COUNT_MARK in text and "metal" in text.lower()
+
+
+class EngineStoppedError(RuntimeError):
+    """The engine was stopped (forced unload, shutdown) while this request was queued or running: retry it (503)."""

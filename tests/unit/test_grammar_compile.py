@@ -87,7 +87,9 @@ def test_tokenizer_identity_and_compact_options_are_separate(tok):
 
     schema = {"type": "string", "enum": ["yes", "no"]}
     one = LlgJsonSchemaConstraint(schema, tok)
-    two = LlgJsonSchemaConstraint(schema, deepcopy(tok))
+    other = deepcopy(tok)
+    other.add_tokens(["<another-vocabulary>"])
+    two = LlgJsonSchemaConstraint(schema, other)
     compact = LlgJsonSchemaConstraint(schema, tok, compact=True)
     assert one._llt is not two._llt
     assert one._make_grammar() != compact._make_grammar()

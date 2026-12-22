@@ -38,6 +38,8 @@ import logging
 import threading
 from types import SimpleNamespace
 
+from mlx_vlm.models.cache import _BaseCache  # noqa: E402
+
 from tests.support.apc_manager_support import _mgr  # noqa: E402
 from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.apc_manager import (  # noqa: E402
@@ -50,7 +52,7 @@ PAYLOAD_N = PROMPT_N - 500  # the in-flight write covers most of the prompt
 PROMPT = list(range(PROMPT_N))
 
 
-class _Cell:
+class _Cell(_BaseCache):
     """A cache entry stand-in: an nbytes contract (the writer's size accounting) and a tag."""
 
     nbytes = 4096
@@ -145,7 +147,7 @@ def test_enqueue_captures_the_payload_and_finish_pops_it(tmp_path):
             cache_hash=777,
             token_ids=tuple(range(100)),
             extra_hash=0,
-            prompt_cache=[SimpleNamespace(nbytes=4096)],
+            prompt_cache=[_Cell()],
         )
         gate = threading.Event()
         entered = threading.Event()
@@ -347,3 +349,16 @@ def test_the_canonical_locked_boundary_yields_to_a_longer_payload(caplog):
     assert n == PAYLOAD_N and cache is not None  # the payload beats the locked boundary
     assert key in mgr._exact_cache  # the indexed entry is not retired by the serve
     assert f"serving {PAYLOAD_N} tokens from the in-flight write" in caplog.text
+
+
+def test_the_serve_honours_the_callers_maximum_and_minimum():
+    """A refused boundary comes back with a lower maximum (``_Coordinator.lookup``); serving the same payload again spun
+    the MLX thread until the file landed (R2-MEMORY M8)."""
+    disk = _FakeWaitDisk(serve={555: (tuple(PROMPT[:PAYLOAD_N]), [_Cell()], 0)})
+    mgr = _manager_with_disk(disk)
+    cache, n = mgr._lookup_exact_cache(PROMPT, max_prefix_tokens=PAYLOAD_N - 1)
+    assert not n and cache is None
+    cache, n = mgr._lookup_exact_cache(PROMPT, min_prefix_tokens=PAYLOAD_N + 1)
+    assert not n and cache is None
+    cache, n = mgr._lookup_exact_cache(PROMPT, max_prefix_tokens=PAYLOAD_N)
+    assert n == PAYLOAD_N

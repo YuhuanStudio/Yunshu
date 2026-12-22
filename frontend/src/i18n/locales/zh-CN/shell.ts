@@ -208,7 +208,7 @@ const shell: Shape<typeof zh> = {
   "island.mem.reserveTip":
     "Metal 已向系统保留、当前空闲的内存，可复用，压力大时也会释放。",
   "island.host.busy": "GPU 忙碌",
-  "island.host.power": "GPU / 合计功耗",
+  "island.host.power": "GPU / 四域合计",
   "island.nav.requests": "请求",
   "island.nav.requestsActive": "{n} 个进行中",
   "island.nav.models": "模型库",

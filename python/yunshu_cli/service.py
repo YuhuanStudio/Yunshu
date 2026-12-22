@@ -10,20 +10,23 @@ root and nothing outside those two paths is touched.
 
 from __future__ import annotations
 
+import json
 import os
 import plistlib
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import typer
 from rich.console import Console
 
 from yunshu_common.launchd import parse_print
-from yunshu_engine import paths, settings
+from yunshu_engine import paths, settings, stop_budget
 
 from ._output import emit, fail, is_json
+from .integrations.config_edit import ConfigError, replace_file
 
 console = Console()
 service_app = typer.Typer(
@@ -84,12 +87,24 @@ def log_file() -> Path:
     return (_state_dir if _state_dir else paths.log_dir()) / "yunshu.log"
 
 
+def _console_label() -> str:
+    return paths.CONSOLE_SERVICE_LABEL + ("." + _instance if _instance else "")
+
+
+def _console_plist() -> Path:
+    return (
+        (_state_dir / (_console_label() + ".plist"))
+        if _state_dir
+        else paths.console_launch_agent_plist()
+    )
+
+
 def console_log_file() -> Path:
-    return paths.log_dir() / "console.log"
+    return (_state_dir if _state_dir else paths.log_dir()) / "console.log"
 
 
 def _console_target() -> str:
-    return f"{_domain()}/{paths.CONSOLE_SERVICE_LABEL}"
+    return f"{_domain()}/{_console_label()}"
 
 
 def serve_args(
@@ -187,7 +202,7 @@ def ensure_console_token() -> Path | None:
 
     path = default_path()
     reader = KeyFileReader(path)
-    if not reader.has_keys():
+    if not reader.has_keys() or reader.locked:  # never write over a damaged key file
         return None
     existing = read_console_token(path)
     if existing and reader.has_scope(existing, "admin"):
@@ -199,6 +214,82 @@ def ensure_console_token() -> Path | None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     write_private(dest, (secret + "\n").encode())
     return dest
+
+
+# Never taken from the shell: each widens who can call the server or what a request can do on this Mac,
+# so a variable left over in a developer's shell must not become a login item's setting. So is every
+# `host_access` switch (trust_remote_code, local files, code execution, ...).
+_NEVER_COPIED = frozenset(
+    {
+        "YUNSHU_AUTH_DISABLED",
+        "YUNSHU_ADMIN_WRITE_EXEC_SETTINGS",
+        "YUNSHU_AGENT_ROOTS",
+        "YUNSHU_ALLOWED_HOSTS",
+        "YUNSHU_CODE_EXECUTION_NETWORK_ALLOW",
+        "YUNSHU_CODE_EXECUTION_ROOT",
+        "YUNSHU_CONSOLE_HOST",
+        "YUNSHU_CORS_ORIGINS",
+        "YUNSHU_DEBUG_ROUTES",
+        "YUNSHU_HOST",
+        "YUNSHU_MCP_CONFIG",
+        "YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE",
+        "YUNSHU_MEDIA_DIR",
+        "YUNSHU_MEDIA_INSECURE_SSL",
+        "YUNSHU_TRUSTED_PROXIES",
+        "YUNSHU_WEB_FETCH_ALLOW_PRIVATE",
+    }
+)
+
+
+def shell_settings() -> tuple[dict[str, str], list[str]]:
+    """``(settings to save, names left out)`` among the ``YUNSHU_*`` variables of the installing shell:
+    launchd starts the service without them. Left out: secrets and the settings that lower protection.
+    ``YUNSHU_CONFIG`` becomes ``--config``."""
+    copied: dict[str, str] = {}
+    refused: list[str] = []
+    for name, spec in settings.REGISTRY.items():
+        value = os.environ.get(name, "").strip()
+        if not value or spec.secret or name == "YUNSHU_CONFIG":
+            continue
+        if name in _NEVER_COPIED or (spec.host_access and spec.type != "path"):
+            refused.append(name)
+            continue
+        if spec.type == "path":
+            p = Path(value).expanduser()
+            if p.exists() or value.startswith("~"):  # otherwise a Hugging Face repo id
+                value = str(p.resolve())
+        copied[name] = value
+    return copied, refused
+
+
+def shell_only_secrets(in_file: dict[str, str]) -> list[str]:
+    """Secret settings this shell has and the service will not."""
+    return [
+        name
+        for name, spec in settings.REGISTRY.items()
+        if spec.secret and os.environ.get(name, "").strip() and name not in in_file
+    ]
+
+
+def read_config(path: Path) -> dict[str, str]:
+    """The settings in a config file (empty when there is none); a broken file is a usage error."""
+    try:
+        return dict(settings.load_config_file(path)) if path.is_file() else {}
+    except (OSError, ValueError) as exc:  # TOMLDecodeError is a ValueError
+        fail(f"Cannot read {path}: {exc}. Fix the file, then try again.", code=2)
+
+
+def config_with(path: Path, values: dict[str, str]) -> str:
+    """The config file's text with ``values`` added at the end; what was there stays byte for byte."""
+    old = path.read_text() if path.is_file() else ""
+    lines = [f"{k} = {json.dumps(v)}" for k, v in sorted(values.items())]
+    head = old.rstrip("\n") + "\n" if old.strip() else ""
+    return (
+        head
+        + "# Added by `yunshu service install` from the shell\n"
+        + "\n".join(lines)
+        + "\n"
+    )
 
 
 def build_plist(
@@ -220,8 +311,8 @@ def build_plist(
         # The engine restarts after a crash, not after a clean stop; the console whenever it ends.
         "KeepAlive": True if keep_alive_always else {"SuccessfulExit": False},
         "ThrottleInterval": 10,
-        # Let the engine drain queued APC writes on SIGTERM before launchd kills it.
-        "ExitTimeOut": 120,
+        # Longer than the whole bounded stop (drain, cache writes) so launchd does not cut it.
+        "ExitTimeOut": stop_budget.exit_timeout_seconds(),
         "WorkingDirectory": str(Path.home()),
         "EnvironmentVariables": env,
         "StandardOutPath": log,
@@ -239,6 +330,33 @@ def _loaded() -> bool:
 
 def _console_loaded() -> bool:
     return _launchctl("print", _console_target()).returncode == 0
+
+
+def _wait_until_up(url: str, seconds: float) -> tuple[bool, str | None]:
+    """Watch a just-started engine: ``(healthy, exit code if it died)``."""
+    deadline = time.monotonic() + seconds
+    while True:
+        if _healthy(url):
+            return True, None
+        r = _launchctl("print", _target())
+        code = parse_print(r.stdout).get("last_exit_code") if not r.returncode else None
+        if code and code not in ("0", "(never exited)"):
+            return False, code
+        if time.monotonic() >= deadline:
+            return False, None
+        time.sleep(1.0)
+
+
+def _log_tail(lines: int = 15) -> str:
+    from yunshu_engine.log_rotation import redact
+
+    try:
+        with open(log_file(), "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 16384))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    return redact("\n".join(text.splitlines()[-lines:]))
 
 
 def _installed_console_address(plist_path: Path) -> tuple[str, int] | None:
@@ -292,6 +410,17 @@ def install(
     console_port: int = typer.Option(
         8100, "--console-port", help="Port of the console job (YUNSHU_CONSOLE_PORT)."
     ),
+    allow_unauthenticated: bool = typer.Option(
+        False,
+        "--allow-unauthenticated",
+        help="Serve beyond this Mac (a non-loopback --host) with no auth token and no API keys.",
+    ),
+    wait: float = typer.Option(
+        60.0,
+        "--wait",
+        min=0,
+        help="Seconds to wait for the started engine to answer before returning.",
+    ),
 ):
     """Install the launchd agents: the engine and, as its own job, the console; both start at login
     and restart on a crash. The console keeps serving and recording while the engine restarts."""
@@ -299,20 +428,18 @@ def install(
         fail("`yunshu service` uses launchd and runs on macOS only.", code=2)
     if _instance and not 18990 <= port <= 18999:
         fail("Isolated services use development ports 18990–18999 only.", code=2)
-    if not model and not models_dir and not settings.get("YUNSHU_MODEL"):
+    if _instance and not no_console and not 18990 <= console_port <= 18999:
         fail(
-            "Say what to serve: --model <path or repo id> or --models-dir <dir> "
-            "(or put YUNSHU_MODEL in the --config file).",
+            "An isolated service needs its own console port: --console-port 18990–18999, "
+            "or --no-console.",
             code=2,
         )
-    if model:
-        from .doctor import check_model
-
-        bad = [c for c in check_model(model, {}) if c.status == "fail"]
-        if bad:
-            fail(f"{bad[0].detail}. {bad[0].fix}", code=2)
     if config and not Path(config).expanduser().is_file():
         fail(f"Config file not found: {config}", code=2)
+    try:
+        config = config or settings.get("YUNSHU_CONFIG") or None
+    except settings.ConfigFileError as exc:
+        fail(str(exc), code=2)
 
     secrets_set = secret_set_items(set_)
     if secrets_set:
@@ -322,15 +449,112 @@ def install(
             "file of your own passed with --config).",
             code=2,
         )
-    plist = build_plist(serve_args(model, models_dir, host, port, config, set_))
+    # The service reads the config file, not this shell: what the shell sets and the file does not is
+    # saved there, where `yunshu config set` and the console can still change it. An isolated instance
+    # never writes the user's file.
+    config_path = Path(config).expanduser() if config else settings.user_config_path()
+    in_file = read_config(config_path)
+    shell, refused = shell_settings()
+    given = {settings._normalize_key(item.partition("=")[0]) for item in set_}
+    added = {
+        k: v
+        for k, v in shell.items()
+        if k not in in_file and k not in given and not _instance
+    }
+    differs = sorted(k for k, v in shell.items() if k in in_file and in_file[k] != v)
+
+    # Whatever the server would refuse to start with is checked here: under launchd a refusal is a
+    # silent crash loop.
+    values = {**in_file, **added}
+    for item in set_:
+        key, _, value = item.partition("=")
+        values[settings._normalize_key(key)] = value
+    on = ("1", "true", "yes", "on")
+    served = model or values.get("YUNSHU_MODEL")
+    multi = values.get("YUNSHU_MULTI_MODEL", "").lower() in on
+    if not (served or models_dir or values.get("YUNSHU_MODELS_DIR") or multi):
+        fail(
+            "Say what to serve: --model <path or repo id> or --models-dir <dir> "
+            "(or put YUNSHU_MODEL in the --config file).",
+            code=2,
+        )
+    if served:
+        from .doctor import check_model
+
+        bad = [c for c in check_model(served, {}) if c.status == "fail"]
+        if bad:
+            fail(f"{bad[0].detail}. {bad[0].fix}", code=2)
+    from yunshu_common.keys import KeyFileReader, default_path
+
+    from .serve import _check_bind_address, exposed_without_auth
+
+    shell_only = shell_only_secrets(values)
+    if (
+        not allow_unauthenticated
+        and not values.get("YUNSHU_UDS")
+        and exposed_without_auth(
+            host,
+            values.get("YUNSHU_AUTH_TOKEN"),
+            KeyFileReader(default_path()).has_keys(),
+            values.get("YUNSHU_AUTH_DISABLED", "").lower() in on,
+        )
+    ):
+        note = (
+            " (YUNSHU_AUTH_TOKEN is set in this shell only; the service would not see it.)"
+            if "YUNSHU_AUTH_TOKEN" in shell_only
+            else ""
+        )
+        fail(
+            f"Refusing to install a service on {host} without authentication: anyone who can reach "
+            "the port could use the model. Save a token with `yunshu config set YUNSHU_AUTH_TOKEN "
+            "<token>` or create an API key in the console; to serve open on purpose, add "
+            f"--allow-unauthenticated; to serve this Mac only, drop --host.{note}",
+            code=2,
+        )
+    if not is_json():
+        for name in shell_only:
+            console.print(
+                f"[yellow]Warning:[/] {name} is set in this shell only, and the service will not "
+                f"have it. Save it with `yunshu config set {name} <value>`."
+            )
+        for name in refused:
+            if name not in given and name not in in_file:
+                console.print(
+                    f"[yellow]Not copied:[/] {name} lowers protection. To run the service with it, "
+                    f"pass --set {name}=<value>."
+                )
+        for name in differs:
+            console.print(
+                f"[yellow]Not copied:[/] {name} differs from the value in {config_path}, which the "
+                "service keeps."
+            )
+        if _instance and shell:
+            console.print(
+                f"[yellow]Not copied:[/] {', '.join(sorted(shell))} (an isolated instance takes --set)."
+            )
+        if added:
+            verb = "Would add" if dry_run else "Adding"
+            console.print(
+                f"{verb} to {config_path} from this shell: {', '.join(sorted(added))}",
+                markup=False,
+                soft_wrap=True,
+            )
+    args = serve_args(model, models_dir, host, port, config, set_)
+    if allow_unauthenticated:
+        args.append("--allow-unauthenticated")
+    plist = build_plist(args)
     dest = _plist()
     console_plist = build_plist(
         console_args(host, port, console_port, config),
-        label=paths.CONSOLE_SERVICE_LABEL,
+        label=_console_label(),
         log_path=console_log_file(),
         keep_alive_always=True,
     )
-    console_dest = paths.console_launch_agent_plist()
+    if _state_dir:  # its own history file, not the one the main console records into
+        console_plist["EnvironmentVariables"]["YUNSHU_CONSOLE_DB"] = str(
+            _state_dir / "console-history.sqlite"
+        )
+    console_dest = _console_plist()
     if dry_run:
         text = plistlib.dumps(plist).decode()
         out: dict = {"path": str(dest), "plist": plist}
@@ -345,13 +569,33 @@ def install(
             "`yunshu service uninstall` first.",
             code=1,
         )
-    if dest.exists() and _loaded():
+    running = dest.exists() and _loaded()
+    console_running = console_dest.exists() and _console_loaded()
+    if not no_start:
+        wanted = [] if running else [port]
+        if not (no_console or console_running):
+            wanted.append(console_port)
+        for p in wanted:
+            try:
+                _check_bind_address(host, p)
+            except OSError as exc:
+                fail(
+                    f"Cannot listen on {host}:{p}: {exc}. Stop what is using it (a `yunshu serve` "
+                    "you started yourself?) or choose another port.",
+                    code=2,
+                )
+    if running:
         _launchctl("bootout", _target())
-    if console_dest.exists() and _console_loaded():
+    if console_running:
         _launchctl("bootout", _console_target())
     dest.parent.mkdir(parents=True, exist_ok=True)
     log_file().parent.mkdir(parents=True, exist_ok=True)
-    token_file = None if no_console else ensure_console_token()
+    if added:
+        try:
+            replace_file(config_path, config_with(config_path, added), private=True)
+        except ConfigError as exc:
+            fail(f"Nothing was installed: {exc}.", code=1)
+    token_file = None if no_console or _instance else ensure_console_token()
     if token_file and not is_json():
         console.print(f"Console credential written to {token_file} (0600).")
     write_private(dest, plistlib.dumps(plist))
@@ -371,11 +615,35 @@ def install(
                 )
         started = True
     shown = "127.0.0.1" if host == "0.0.0.0" else host
+    healthy = False
+    if started:
+        healthy, died = _wait_until_up(f"http://{shown}:{port}", wait)
+        if died:
+            fail(
+                f"Installed {dest}, but the engine does not stay up (exit code {died}); launchd "
+                "keeps restarting it. `yunshu service uninstall` removes it. Last lines of "
+                f"{log_file()}:\n{_log_tail()}",
+                code=1,
+                path=str(dest),
+                log=str(log_file()),
+            )
+    if healthy:
+        state = "Started and answering; it"
+    elif started:
+        state = (
+            f"Started, but not answering after {wait:g}s (still loading? "
+            "`yunshu service logs -f`); it"
+        )
+    else:
+        state = "It"
     emit(
         {
             "path": str(dest),
             "log": str(log_file()),
             "started": started,
+            "healthy": healthy,
+            "config_added": sorted(added),
+            "not_copied": sorted({*refused, *differs, *shell_only}),
             "console": None
             if no_console
             else {
@@ -386,7 +654,7 @@ def install(
         },
         human=lambda: console.print(
             f"[green]✓ Installed[/] {dest}\n"
-            f"  {'Started; it' if started else 'It'} runs at login on "
+            f"  {state} runs at login on "
             f"http://{host}:{port} and restarts after a crash.\n"
             f"  Logs: {log_file()}  (yunshu service logs -f)"
             + (
@@ -403,7 +671,7 @@ def install(
 def uninstall():
     """Stop the service and remove the launchd agent (models and logs are kept)."""
     dest = _plist()
-    console_dest = paths.console_launch_agent_plist()
+    console_dest = _console_plist()
     if _console_loaded():
         _launchctl("bootout", _console_target())
     if console_dest.exists():
@@ -422,13 +690,33 @@ def uninstall():
     )
 
 
+def outdated_agents() -> list[str]:
+    """One warning for each installed definition (engine, console) that would cut a stop short."""
+    return [
+        why
+        for dest in (_plist(), _console_plist())
+        if (why := stop_budget.stale_exit_timeout(dest))
+    ]
+
+
+def _done(key: str, text: str) -> None:
+    stale = outdated_agents()
+
+    def human() -> None:
+        console.print(f"[green]✓ {text}[/]")
+        for why in stale:
+            console.print(f"[yellow]Outdated:[/] {why}")
+
+    emit({key: True, **({"outdated": stale} if stale else {})}, human=human)
+
+
 @service_app.command("start")
 def start():
     """Start the installed service now."""
     dest = _plist()
     if not dest.exists():
         fail("Not installed. Run `yunshu service install --model <model>` first.")
-    console_dest = paths.console_launch_agent_plist()
+    console_dest = _console_plist()
     if console_dest.exists() and not _console_loaded():
         _launchctl("bootstrap", _domain(), str(console_dest))
     r = (
@@ -438,7 +726,7 @@ def start():
     )
     if r.returncode != 0:
         fail(f"launchctl: {r.stderr.strip() or r.stdout.strip()}")
-    emit({"started": True}, human=lambda: console.print("[green]✓ Started[/]"))
+    _done("started", "Started")
 
 
 @service_app.command("stop")
@@ -460,7 +748,7 @@ def restart():
     r = _launchctl("kickstart", "-k", _target())
     if r.returncode != 0:
         fail(f"launchctl: {r.stderr.strip()}")
-    emit({"restarted": True}, human=lambda: console.print("[green]✓ Restarted[/]"))
+    _done("restarted", "Restarted")
 
 
 @service_app.command("status")
@@ -476,11 +764,14 @@ def status():
     info["loaded"] = r.returncode == 0
     if info["loaded"]:
         info.update(parse_print(r.stdout))
+    stale = outdated_agents()
+    if stale:
+        info["outdated"] = stale
     addr = _installed_address(dest) if dest.exists() else None
     if addr:
         info["url"] = f"http://{addr[0]}:{addr[1]}"
         info["healthy"] = _healthy(info["url"])
-    console_dest = paths.console_launch_agent_plist()
+    console_dest = _console_plist()
     if console_dest.exists():
         cr = _launchctl("print", _console_target())
         c: dict = {
@@ -514,6 +805,8 @@ def status():
         mark = "[green]healthy[/]" if info["healthy"] else "[yellow]not answering[/]"
         console.print(f"Server: {info['url']} {mark}")
     console.print(f"Agent: {dest}\nLogs: {log_file()}")
+    for why in stale:
+        console.print(f"[yellow]Outdated:[/] {why}")
     c = info.get("console")
     if c:
         cstate = "running" if c.get("pid") else ("loaded" if c["loaded"] else "stopped")

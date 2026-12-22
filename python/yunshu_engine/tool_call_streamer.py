@@ -25,11 +25,13 @@ from yunshu_engine.arch import formats as format_table
 from .tool_arguments import coerce_tool_arguments, tool_schemas
 from .tool_format import (
     ToolFormat,
+    cut_whole_message,
     fallback_formats,
     next_start,
     openai_tools,
     parse_block,
     record_tool_outcome,
+    whole_calls,
 )
 
 
@@ -102,6 +104,9 @@ class ToolCallStreamer:
         self._counter = 0
         self._accepted = 0
         self._failed_blocks = 0
+        self._cut = False
+        # calls dropped because the output ended inside them
+        self._lost: list[str] = []
         # an open call whose end is the end of its JSON value (Mistral)
         self._json_open = False
 
@@ -133,7 +138,15 @@ class ToolCallStreamer:
             return []
         return self._drain(final=False)
 
-    def flush(self) -> list[StreamOutput]:
+    @property
+    def lost_call(self) -> bool:
+        """An unfinished call was dropped at the end of the output."""
+        return bool(self._lost)
+
+    def flush(self, *, cut: bool = False) -> list[StreamOutput]:
+        """The end of the output. ``cut``: it stopped short of the model's own stop, so an open
+        call is dropped, never repaired (:func:`tool_format.output_was_cut`)."""
+        self._cut = cut
         out = self._drain(final=True)
         record_tool_outcome(self._accepted, self._failed_blocks)
         return out
@@ -149,13 +162,15 @@ class ToolCallStreamer:
             if head.startswith(self._whole_prefixes) and not final:
                 return out  # the message may be a JSON call: hold it
             if head.startswith(self._whole_prefixes):
-                for fmt in self._formats:
-                    if not fmt.whole:
-                        continue
-                    try:
-                        calls = fmt.parse(self._buf, self._tools)
-                    except Exception:  # noqa: BLE001
-                        continue
+                calls = whole_calls(
+                    self._buf, self._formats, self._tools, cut=self._cut
+                )
+                if calls is None and self._cut:
+                    if cut_whole_message(self._buf, self._tools):
+                        self._lost.append("whole")
+                        self._failed_blocks += 1
+                        calls = []
+                if calls is not None:
                     self._buf = ""
                     self._span_memo.clear()
                     for call in calls:
@@ -180,7 +195,14 @@ class ToolCallStreamer:
                 self._span_memo.clear()
             self._state = StreamState.TOOL_CALL
             parsed = parse_block(
-                self._buf, 0, group, self._tools, final=final, memo=self._span_memo
+                self._buf,
+                0,
+                group,
+                self._tools,
+                final=final,
+                memo=self._span_memo,
+                cut=self._cut,
+                lost=self._lost,
             )
             self._json_open = parsed is None and all(
                 f.span.json_end and not f.end for f in group

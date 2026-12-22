@@ -18,7 +18,7 @@ comment. Summary of upstreams and licenses:
 | vllm-project/vllm, vllm-omni | Apache-2.0 | derived `gemma4_assistant.py`; inspired Qwen3 reasoning ends at a tool-call marker (`engine.py`), `structured_outputs` request field and entrypoint request-validation / route checks (`schemas/structured_outputs.py`, `scripts/research/route_checks_vllm.py`), n-gram / suffix proposers, block pool, mRoPE state |
 | Cloudflare/clef (model + reference `joint_schema_model.py`) | Apache-2.0 | derived `decision_engine.py` (joint schema head and record encoding re-implemented in MLX) |
 | Qwen/Qwen4-35B-A3B (official release files) | Apache-2.0 | vendored `_vendor/qwen4/encoding.py` (the chat protocol encoder); derived `arch/qwen4/qwen4_chat.py`; inspired `arch/qwen4/tokenizer_compat.py` (tokenizer.json from tiktoken.model) |
-| huggingface/transformers | Apache-2.0 | inspired EmbeddingGemma 2 text tower (`embedding_gemma2.py`; the vision / audio towers are imported from mlx-vlm gemma4) |
+| huggingface/transformers | Apache-2.0 | inspired EmbeddingGemma 2 text tower (`embedding_gemma2.py`; the vision / audio towers are imported from mlx-vlm gemma4); patched `remote_code.py` (checkpoint code is imported only with `YUNSHU_TRUST_REMOTE_CODE`), `template_limit.py` (time limit on chat-template rendering) |
 | ggml-org/llama.cpp | MIT | inspired n-gram hash pool |
 | waybarrios/vllm-mlx | Apache-2.0 | inspired warm-prompt preloading (`warm_prompts.py`) |
 | incoai/splash | Apache-2.0 | inspired lossless (batch-invariant) speculative decoding; credited inside the vendored oMLX kernels |
@@ -321,6 +321,7 @@ copy of the upstream license text.
 |---|---|---|---|
 | `tests/fixtures/priorfix/qwen3_reranker.jinja` (line 373), `reference/Qwen3-Reranker-0.6B-4bit` (line 3968) | `mlx-community/Qwen3-Reranker-0.6B-4bit`: MLX 4-bit conversion of Qwen/Qwen3-Reranker-0.6B; the vendored file is its `chat_template.jinja` | Apache-2.0 | `vendor.json` entry field; Hugging Face model card `License: apache-2.0` (both repos) |
 | `https://huggingface.co/openjev/openjev-MLX` (line 4313) | `openjev/openjev-MLX`: 8-bit MLX conversion of openjev/openjev, text-only, about 27 GB | cc-by-nc-4.0 (non-commercial) | `vendor.json` entry field; model card `License: cc-by-nc-4.0`. Kind `discovery-only`: nothing is copied into the repo |
+| `tests/fixtures/chat_templates/glm_ocr.json` | the `chat_template.jinja` of `mlx-community/GLM-OCR-bf16` (MLX conversion of zai-org/GLM-OCR), in the fixture JSON | MIT | `vendor.json` entry field; Hugging Face model card `license: mit` |
 | spark-bench | no source in the repo or `vendor.json` | unknown | none. The owner must name the upstream (task row: find the upstream, then add it to `vendor.json` with its license) |
 
 The Qwen3-Reranker license (Apache-2.0) is reproduced by the upstream repository; the vendored chat template keeps its

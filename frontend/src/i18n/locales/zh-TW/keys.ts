@@ -71,6 +71,10 @@ const keys = {
   "usage.keyAria": "選擇金鑰",
   "usage.allKeys": "全部金鑰",
   "usage.days": "{count} 天",
+  "problem.unreadable": "無法讀取金鑰檔",
+  "problem.missing": "找不到金鑰檔",
+  "problem.recover":
+    "修復之前仍然需要 API 金鑰。請還原 {path}，或在此建立新金鑰（損壞的檔案會另存於旁邊）。",
   "usage.empty": "這段期間沒有用量紀錄。",
   "usage.requests": "請求數",
   "usage.tokens": "輸入加輸出 token",

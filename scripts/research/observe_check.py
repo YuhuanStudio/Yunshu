@@ -46,7 +46,6 @@ OBSERVED = (
     "YUNSHU_SERVE_LOG",
     "YUNSHU_AUDIT_LOG_FILE",
     "YUNSHU_REPLAY_TOKEN_IDS",
-    "YUNSHU_DEBUG_STREAM_CAPTURE",
 )
 YUNSHU = str(Path(host.MAIN_CHECKOUT) / ".venv/bin/yunshu")
 
@@ -106,8 +105,6 @@ def verify(
         )
     if not (logs / "audit.log").exists():
         bad.append("audit.log was not created")
-    if count_lines(logs / "stream_capture.jsonl") < 1:
-        bad.append("stream_capture.jsonl has no line")
     ids = [
         t.get("token_id")
         for c in logprobs_body.get("choices", [])

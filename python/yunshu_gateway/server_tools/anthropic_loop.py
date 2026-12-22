@@ -19,6 +19,7 @@ prefix and a continuation only prefills the new tokens. Usage is summed over the
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -727,6 +728,9 @@ def normalize_history(
 
 
 # ── SSE plumbing ──────────────────────────────────────────────────────────────
+KEEPALIVE_SECONDS = 10.0  # a tool run sends nothing else, and clients time streams out
+
+
 def _sse(name: str, data: dict) -> bytes:
     stamp_event(data)
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
@@ -1300,9 +1304,15 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 # client's tool_choice is the only forcing (rsi/STUDY-63.md §7.1).
                 stop_reason = turn_stop
                 break
-            outcomes = await run_all(
-                rt, [(tb["def"].fname, tb["exec_args"]) for tb in calls]
+            running = asyncio.ensure_future(
+                run_all(rt, [(tb["def"].fname, tb["exec_args"]) for tb in calls])
             )
+            try:
+                while not (await asyncio.wait({running}, timeout=KEEPALIVE_SECONDS))[0]:
+                    yield _sse("ping", {"type": "ping"})
+            finally:
+                running.cancel()  # a no-op once done; stops the tools on disconnect
+            outcomes = running.result()
             assistant_blocks = [b for b in model_turn]
             result_msgs = []
             waiting = None
