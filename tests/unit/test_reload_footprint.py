@@ -49,6 +49,7 @@ def _check(rows: list[dict]) -> None:
 
 def _run(model: Path) -> None:
     from scripts.research.reload_census import measure
+
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
     from yunshu_engine.blocks import window_store
     from yunshu_engine.round_driver import replay
