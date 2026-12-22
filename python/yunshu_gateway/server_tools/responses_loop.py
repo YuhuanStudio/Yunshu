@@ -36,6 +36,7 @@ from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
 from ..x_yunshu import stamp_event
+from . import replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -232,7 +233,9 @@ def _json_text(v: Any) -> str:
     return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
 
 
-def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
+def input_item_to_messages(
+    item: dict, texts: dict | None = None, before: list[dict] | None = None
+) -> list[dict]:
     """Chat messages for a Responses item that is not a plain message / function_call(_output):
     a ``web_search_call`` / ``mcp_call`` / custom tool call becomes an assistant tool call plus its
     tool result (when the item carries enough), everything else contributes nothing."""
@@ -256,6 +259,14 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             {"role": "tool", "tool_call_id": iid, "content": result},
         ]
 
+    if ty in replay_texts.ITEM_TYPES:
+        owner = replay_texts.actor()
+        hit = replay_texts.get(owner, iid) if iid else None
+        if hit is None and before is not None:
+            hit = replay_texts.get(owner, replay_texts.position_key(before, item))
+        if hit is not None:
+            iid = hit.call_id
+            return pair(hit.name, hit.args, hit.text)
     if ty == "computer_call":
         computer_args = {
             "actions": item.get("actions")
@@ -1029,6 +1040,17 @@ class _Run:
                 r["incomplete_details"] = {"reason": self.incomplete_reason}
         return r
 
+    def history_pair(
+        self, item: dict, idx: int, call_id: str, name: str, args: str, text: str
+    ) -> list[dict]:
+        """The call and result the model reads next, kept for the turns that send ``item`` back."""
+        owner = replay_texts.actor()
+        entry = replay_texts.Replay(text, call_id, name, args)
+        before = _input_items(self.req) + self.output[:idx]
+        replay_texts.put(owner, item["id"], entry)
+        replay_texts.put(owner, replay_texts.position_key(before, item), entry)
+        return _pair(call_id, name, args, text)
+
     def add_item(self, item: dict) -> int:
         self.output.append(item)
         return len(self.output) - 1
@@ -1214,8 +1236,13 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     why = f"{why} Reason: {dec['reason']}"
                 async for b in _fail_mcp(run, idx, call, why):
                     yield b
-            hist += _pair(
-                call["id"], fname, call["arguments"], run.tool_texts[call["id"]]
+            hist += run.history_pair(
+                run.output[idx],
+                idx,
+                call["id"],
+                fname,
+                call["arguments"],
+                run.tool_texts[call["id"]],
             )
 
         for rnd in range(max_iter):
@@ -1866,7 +1893,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                         **({"hint": oc.hint} if oc.hint else {}),
                     }
                 )
-                hist += _pair(
+                hist += run.history_pair(
+                    run.output[c["idx"]],
+                    c["idx"],
                     item.get("call_id") or item["id"],
                     d.fname,
                     _args_str(c["args_obj"]),
@@ -1889,7 +1918,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     item = {**item, "status": "failed", "error": msg}
                 run.output[idx] = item
                 yield run.ev("response.output_item.done", output_index=idx, item=item)
-                hist += _pair(item["id"], c["def"].fname, "{}", msg)
+                hist += run.history_pair(
+                    item, idx, item["id"], c["def"].fname, "{}", msg
+                )
 
             if paused or has_client_call:
                 break

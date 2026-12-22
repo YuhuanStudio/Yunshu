@@ -254,6 +254,10 @@ Responses object (`response.completed` / the JSON body) reports what the server-
 While such a stream waits (queue, prefill, a running tool) it keeps sending events (`response.in_progress` on
 Responses, `ping` on Messages while a tool runs), since some clients ignore SSE comments in their idle timers.
 
+On a later turn the model reads each hosted result exactly as it did the first time, also when the client sends the
+call back without it (Responses with `store: false`, including items without ids) or as result blocks (Messages).
+The texts are held in memory per API key; after a restart they are rebuilt from what the client sends.
+
 `GET /v1/models` items carry `yunshu.server_tools` (`web_search.available` / `provider` / `setup`, `web_fetch`,
 `mcp_connector`) so a client or `yunshu launch` knows what the server can run before it sends a request.
 

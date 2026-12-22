@@ -14,12 +14,14 @@ if TYPE_CHECKING:
     from .responses import ResponsesRequest
 
 
-def _input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
+def _input_item_to_messages(
+    item: dict, texts: dict | None = None, before: list | None = None
+) -> list[dict]:
     # Non-message items (web_search_call, mcp_call, custom tool calls) are converted by the server-tool
     # module; imported lazily so the wire package never loads server_tools at import time.
     from ...server_tools.responses_loop import input_item_to_messages
 
-    return input_item_to_messages(item, texts)
+    return input_item_to_messages(item, texts, before)
 
 
 # PDFs of this request's input, parsed once and off the event loop: the conversion below runs several
@@ -253,7 +255,7 @@ def convert_to_messages(req: ResponsesRequest) -> list[dict]:
     if isinstance(req.input, str):
         messages.append({"role": "user", "content": req.input})
     elif isinstance(req.input, list):
-        for item in req.input:
+        for i, item in enumerate(req.input):
             # Accept both dicts and pydantic ResponseInputText models.
             _get = (
                 item.get
@@ -272,7 +274,11 @@ def convert_to_messages(req: ResponsesRequest) -> list[dict]:
                 # web_search_call / mcp_call / custom tool calls become a tool-call pair; reasoning,
                 # mcp_list_tools, approvals, compaction, item_reference ... are skipped.
                 converted = _input_item_to_messages(
-                    item.model_dump() if hasattr(item, "model_dump") else dict(item)
+                    item.model_dump() if hasattr(item, "model_dump") else dict(item),
+                    before=[
+                        x.model_dump() if hasattr(x, "model_dump") else dict(x)
+                        for x in req.input[:i]
+                    ],
                 )
                 messages.extend(_take_reasoning(m) for m in converted)
                 continue
