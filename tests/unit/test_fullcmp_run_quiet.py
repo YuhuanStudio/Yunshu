@@ -102,6 +102,10 @@ def test_busy_host_refuses_the_batch_before_anything_is_submitted(
     monkeypatch.setattr(run, "gpuq_status_text", lambda: "")
     # provenance (binary sha, census) runs before the quiet gate; this test is about the gate only
     monkeypatch.setattr(run.fp, "dry_run_problems", lambda *a, **k: [])
+    # so does the per-engine table preflight, which reads this host's census and pin files
+    import fullcmp_engine_tables
+
+    monkeypatch.setattr(fullcmp_engine_tables, "check_all", lambda *a, **k: [])
     monkeypatch.setattr(
         run.fullcmp_quiet,
         "gate",
@@ -141,3 +145,8 @@ def test_cell_env_without_a_label_sets_no_job_label():
     env = run.cell_env("yunshu", PIN)
     assert not any(e.startswith("TFB_JOB_LABEL=") for e in env)
     assert f"GPUQ_DIR={run.GPUQ_DIR_DEFAULT}" in env
+
+
+def test_cell_commands_skip_the_idle_memory_wait():
+    jobs = run.plan_jobs({1: [row("yunshu", "B1.a")]}, ["yunshu"], PIN, "B1")
+    assert "--idle-s 0" in jobs[0].script

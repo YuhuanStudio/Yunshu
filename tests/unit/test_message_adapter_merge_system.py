@@ -22,7 +22,7 @@ def test_consecutive_leading_system_messages_are_merged():
     assert out[0]["content"] == "instructions\n\ndeveloper: permissions"
 
 
-def test_later_system_messages_are_hoisted():
+def test_later_system_messages_stay_in_place():
     out = QwenMessageAdapter().adapt(
         [
             {"role": "system", "content": "a"},
@@ -32,16 +32,8 @@ def test_later_system_messages_are_hoisted():
         ]
     )
     assert roles(out) == ["system", "user", "user"]
-    assert out[0]["content"] == "a\n\nb"
-    out = QwenMessageAdapter().adapt(
-        [
-            {"role": "user", "content": "u"},
-            {"role": "system", "content": "a"},
-            {"role": "system", "content": "b"},
-        ]
-    )
-    assert roles(out) == ["system", "user"]
-    assert out[0]["content"] == "a\n\nb"
+    assert out[0]["content"] == "a"
+    assert out[1]["content"] == "u1\n\n[System note]\nb\n[/System note]"
 
 
 def test_list_content_and_single_system_untouched():

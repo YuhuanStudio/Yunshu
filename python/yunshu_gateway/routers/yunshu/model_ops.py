@@ -32,7 +32,9 @@ async def warmup(req: WarmupRequest, request: Request) -> dict:
     """Load the model, run one tiny generation (kernel compile, allocator warm-up) and, when
     ``prompt`` / ``messages`` is given, leave that prefix in the prompt cache."""
     registry = request.app.state.registry
-    _check_permission(request, "can_infer")
+    _check_permission(
+        request, "can_load_models"
+    )  # it loads and pins, as /models/load does
     try:
         keep_alive = parse_keep_alive(req.keep_alive)
     except ValueError as exc:

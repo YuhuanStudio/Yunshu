@@ -116,17 +116,10 @@ def bg_gap_frame() -> bytes:
     return f"event: error\ndata: {json.dumps(err)}\n\n".encode()
 
 
-def account_background_usage(key_id: str, response_id: str) -> None:
-    """Release a background generation's concurrency slot and account its final usage to the key."""
-    from .. import stored_responses
+def account_background_usage(key_id: str, charges: dict) -> None:
+    """Release a background generation's concurrency slot and charge its generations to the key."""
     from ..security import key_store
+    from ..x_yunshu import account_rounds
 
-    usage = (stored_responses.get_stored_response(response_id) or {}).get("usage") or {}
-    store = key_store.get_store()
-    store.release(key_id)
-    store.account(
-        key_id,
-        int(usage.get("input_tokens") or 0),
-        int(usage.get("output_tokens") or 0),
-        int((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0),
-    )
+    key_store.get_store().release(key_id)
+    account_rounds(charges)

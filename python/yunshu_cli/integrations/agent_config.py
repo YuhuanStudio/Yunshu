@@ -10,6 +10,7 @@ network; ``ModelInfo.from_models_item`` takes the JSON ``/v1/models`` already re
 from __future__ import annotations
 
 import json
+import tomllib
 from dataclasses import dataclass, field
 
 # A compact coding-agent prompt for Codex's ``base_instructions``. Codex's own default is ~17K characters
@@ -80,6 +81,7 @@ def claude_code_env(
     - Every model alias (opus / sonnet / haiku / small-fast) resolves to the served model.
     - ``CLAUDE_CODE_MAX_CONTEXT_TOKENS`` is the real window: for an id it does not know Claude Code assumes
       200K and compacts too late (with it, ``/context`` shows the real window and auto-compact fires below it).
+      ``CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT`` is never set: it turns that auto-compaction off.
     - ``CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`` fills ``/model`` from ``/v1/models``.
     """
     env = {
@@ -92,9 +94,6 @@ def claude_code_env(
         "ANTHROPIC_DEFAULT_HAIKU_MODEL": info.id,
         "CLAUDE_CODE_SUBAGENT_MODEL": info.id,
         "CLAUDE_CODE_MAX_CONTEXT_TOKENS": str(info.context),
-        # Claude Code 2.1.33x keeps a model id it does not know within an assumed 131K window regardless of the
-        # variable above; this lets the served window apply (/context then shows 1m for Qwen4)
-        "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT": "1",
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(min(info.max_output, 32000)),
         "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
         "DISABLE_TELEMETRY": "1",
@@ -200,6 +199,16 @@ def codex_provider_toml(
     if websockets:
         provider.append("supports_websockets = true")
     return "\n".join(lines + provider) + "\n"
+
+
+def codex_overrides(info: ModelInfo, base_url: str, catalog_path: str) -> list[str]:
+    """``codex_provider_toml`` as ``-c key=value`` overrides for one launch."""
+    block = tomllib.loads(codex_provider_toml(info, base_url, catalog_path))
+    provider = block.pop("model_providers")["yunshu"]
+    block.update({f"model_providers.yunshu.{k}": v for k, v in provider.items()})
+    block.pop("model")  # passed as -m
+    # JSON strings, numbers and booleans read the same as TOML values.
+    return [f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in block.items()]
 
 
 # ── opencode ──────────────────────────────────────────────────────────────────

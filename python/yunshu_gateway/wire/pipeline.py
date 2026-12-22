@@ -25,6 +25,7 @@ from typing import Any
 
 from yunshu_engine.tool_format import output_was_cut
 
+from ..x_yunshu import note_round
 from .events import MAX_TEXT_BUFFER, TRUNCATE_KEEP, Event, OutputState
 
 logger = logging.getLogger(__name__)
@@ -50,8 +51,10 @@ class OutputEvents:
         on_error: Callable[[str], Exception] | None = None,
         on_output: Callable[[OutputState], None] | None = None,
         drop_tool_calls: bool = False,
+        charge_prompt: bool = True,
     ):
         self._drop_tools = drop_tool_calls
+        self._charge_prompt = charge_prompt
         self._stream = stream
         self._streamer = tool_streamer
         self._want_lp = want_logprobs
@@ -101,6 +104,7 @@ class OutputEvents:
     async def __aiter__(self):
         s = self.state
         started = False
+        note_round(s, charge_prompt=self._charge_prompt)
         async for out in self._stream:
             if getattr(out, "error", None):
                 err = str(out.error)

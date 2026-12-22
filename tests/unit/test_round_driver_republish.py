@@ -2,7 +2,7 @@
 the zeroed tail past the checkpoint is never read, every serialize path slices keys[..., :offset, :];
 zeroing it materialised the whole K/V buffer at every release, the SPEC-58b class). Pinned here:
 the tail keeps its decoded values, the buffers are moved (not copied), offset is the checkpoint's.
-The one exception (OPTION A, SPEC-67): the END-mode reference is padded to logical +
+The one exception (OPTION A, SPEC-67): the END-mode reference is padded to the checkpoint length +
 REFERENCE_HEADROOM_TOKENS at publish — the row is finishing and the adoption guard needs the
 capacity for the conversation's next turn; the pad is new zero rows BEYOND the buffer, so the
 no-zeroing invariant stands."""
@@ -91,8 +91,8 @@ def test_republish_reference_moves_the_buffers_and_leaves_the_tail_unzeroed():
     assert entry.offset == PREFIX
     # Option A: the end-mode publish pads — a copy carrying the next-turn headroom
     assert entry.keys is not keys
-    assert tuple(entry.keys.shape) == (1, 1, capacity + REFERENCE_HEADROOM_TOKENS, 4)
-    assert tuple(entry.values.shape) == (1, 1, capacity + REFERENCE_HEADROOM_TOKENS, 4)
+    assert tuple(entry.keys.shape) == (1, 1, PREFIX + REFERENCE_HEADROOM_TOKENS, 4)
+    assert tuple(entry.values.shape) == (1, 1, PREFIX + REFERENCE_HEADROOM_TOKENS, 4)
     assert kv.keys is None and kv.values is None  # the row's cache gave them up
     # the tail past the checkpoint (rows [PREFIX, N): what the old zeroing wiped) keeps its
     # written values: zeroing it was the stall, and nothing reads it (serialize slices :offset)

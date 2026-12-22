@@ -306,8 +306,8 @@ def apply_previous_response_chain(req, messages: list[dict], request) -> list[di
             )
     chain = coalesce_assistant_turns(chain, drop_trailing_empty=True)
     if chain:
-        # Inject chain after any system message but before the new user input
-        if messages and messages[0].get("role") == "system":
+        # Inject chain after the instructions but before the new input
+        if req.instructions and messages and messages[0].get("role") == "system":
             messages = [messages[0]] + chain + messages[1:]
         else:
             messages = chain + messages
@@ -987,7 +987,7 @@ def with_storage_keys(
 
 
 def stream_stored_payload(
-    req, enc, response_id: str, own_input_messages, messages: list, owner: str
+    req, enc, response_id: str, own_inputs, messages: list, owner: str
 ) -> dict:
     """The stored payload of a finished streamed response (the encoder's final state)."""
     return {
@@ -1009,9 +1009,13 @@ def stream_stored_payload(
         # Stash the raw input + predecessor id so previous_response_id
         # chaining can rebuild the full conversation on follow-up.
         "_input_messages": (
-            own_input_messages
-            if own_input_messages is not None
-            else [m for m in messages if m.get("role") not in ("assistant", "system")]
+            own_inputs
+            if own_inputs is not None
+            else [
+                m
+                for m in own_input_messages(messages, req.instructions)
+                if m.get("role") != "assistant"
+            ]
         ),
         "previous_response_id": req.previous_response_id,
         "_owner": owner,
@@ -1148,25 +1152,22 @@ async def fold_response_choice(rnd: Round, body: ResponsesBody, tok) -> None:
         await rnd.aclose()
 
 
-def own_input_messages(messages: list[dict]) -> list[dict]:
+def own_input_messages(messages: list[dict], instructions=None) -> list[dict]:
     """This hop's own input, before ``previous_response_id`` chaining mutates ``messages``."""
     # Snapshot THIS hop's own input before previous_response_id chaining mutates
     # `messages` (MED). Storing the post-chain `messages` as
     # `_input_messages` made multi-hop chains replay older turns twice (the
     # walk-back both read this hop's stored input AND followed previous_response_id
     # to the same older response). We persist only this hop's new user input.
-    # System/instructions are excluded so they don't reappear mid-conversation
-    # when a later hop replays this turn.
-    # The old filter ALSO stripped `assistant`, which silently
-    # dropped a client-supplied assistant turn carrying `tool_calls` — leaving its
-    # `tool` result ORPHANED on chain replay (a tool message with no preceding
-    # assistant tool_calls), which corrupts the chat template (raise → plaintext
-    # fallback / 500) or makes the model answer a call it never saw. It also lost
-    # plain multi-turn assistant context. Keep this hop's own conversation turns
-    # (user/assistant/tool); only system/instructions are excluded. This hop's own
-    # input assistant turns are distinct from this response's GENERATED `output`
-    # (replayed separately below), so keeping them cannot double-count.
-    return [m for m in messages if m.get("role") != "system"]
+    # Only the request's `instructions` are excluded (they apply to one response and must
+    # not reappear when a later hop replays this turn). System/developer items of the input
+    # are conversation items: the replayed prompt has to carry them where this one did.
+    # The assistant turns of the input stay too: dropping one that carries `tool_calls`
+    # left its `tool` result orphaned on chain replay. They are distinct from this
+    # response's generated `output` (replayed separately), so nothing is counted twice.
+    if instructions and messages and messages[0].get("role") == "system":
+        return list(messages[1:])
+    return list(messages)
 
 
 def abort_frames(enc, exc: Exception) -> list[bytes]:

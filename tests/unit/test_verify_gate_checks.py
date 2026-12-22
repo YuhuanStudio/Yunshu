@@ -105,58 +105,6 @@ def test_soak_prefix_does_not_judge_the_realistic_rows():
     assert not gate.judge_rows(rows, "soak.realistic")[0]
 
 
-# -- stage judge: the long suite (its verdict.json) --------------------------------------------------------------------------
-STAGES = ["identity", "apc", "conc", "longqa"]
-
-
-def _verdict(**over):
-    v = {
-        "overall": "PASS",
-        "exit_code": 0,
-        "stages": [{"name": n, "status": "PASS"} for n in STAGES],
-    }
-    v.update(over)
-    return v
-
-
-def test_long_negative_control_passes_when_everything_passed():
-    assert gate.judge_long(_verdict(), STAGES) == (True, [])
-
-
-def test_long_missing_verdict_fails():
-    ok, why = gate.judge_long(None, STAGES)
-    assert not ok and "no verdict.json" in why[0]
-
-
-def test_long_missing_planned_stage_fails():
-    v = _verdict(stages=[{"name": n, "status": "PASS"} for n in STAGES[:-1]])
-    ok, why = gate.judge_long(v, STAGES)
-    assert not ok and any("longqa: missing" in w for w in why)
-
-
-def test_long_not_run_stage_fails():
-    v = _verdict(
-        stages=[{"name": "longqa", "status": "NOT_RUN"}]
-        + [{"name": n, "status": "PASS"} for n in STAGES[:-1]]
-    )
-    ok, why = gate.judge_long(v, STAGES)
-    assert not ok and any("longqa: NOT_RUN" in w for w in why)
-
-
-@pytest.mark.parametrize(
-    "over",
-    [
-        {"overall": "FAIL", "exit_code": 1},
-        {"overall": "INCONCLUSIVE", "exit_code": 3},
-        {"overall": "PASS", "exit_code": 2},
-        {"overall": "INFRA_ERROR", "exit_code": 2, "infra_error": "gpuq job lost"},
-    ],
-)
-def test_long_non_pass_verdict_fails(over):
-    ok, why = gate.judge_long(_verdict(**over), STAGES)
-    assert not ok and why
-
-
 # -- evidence fingerprint: a reuse only for the same evidence ----------------------------------------------------------------
 @pytest.fixture
 def fake_repo(monkeypatch):

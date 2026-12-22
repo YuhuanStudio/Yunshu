@@ -100,6 +100,15 @@ def cache_buffers(cache: list) -> list:
     return out
 
 
+def static_rows(processors, penalty, generated: int, logits: mx.array) -> mx.array:
+    """The static bans and biases of a row on the device fast paths: every processor but ``penalty`` (applied per window
+    row by its own arithmetic), in list order, on every row of ``logits``."""
+    for p in processors or ():
+        if p is not penalty:
+            logits = p.pure_at(generated, logits)
+    return logits
+
+
 def _row_path(tokens, parents, j) -> list:
     """Window tokens on the root-to-``j`` path (root first, ``j`` included)."""
     if parents is None:

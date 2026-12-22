@@ -228,7 +228,7 @@ def test_genconfig_sampling_stub_run(tmp_path):
     assert rows, "no genconfig rows in the real manifest"
     row = next(r for r in rows if r["ctx_tokens"] == 1024)
     row = dict(row, id=row["id"] + ".stubrun", out_len=16)
-    argv = fr.cell_command(row, 0, pin)
+    argv = _need_recorded_tree(fr.cell_command(row, 0, pin))
     assert argv is not None and "--sampling" in argv
     assert argv[argv.index("--sampling") + 1] == "genconfig"
     env = dict(
@@ -263,6 +263,16 @@ def _pin(fr) -> dict:
     return json.loads(fr.PIN_PATH.read_text())
 
 
+def _need_recorded_tree(argv: list[str]) -> list[str]:
+    """The stub run checks the runner's real command against the host's recorded yunshu worktree (provenance refuses any
+    other tree). That worktree is host state a disk cleanup removes: without it there is nothing to run."""
+    for a in argv:
+        key, _, src = a.partition("=")
+        if key == "TFB_YUNSHU_SRC" and not (Path(src) / "yunshu_engine").is_dir():
+            pytest.skip(f"the recorded fullcmp yunshu tree is gone: {src}")
+    return argv
+
+
 def _first_line(path: Path) -> dict:
     return json.loads(path.read_text().splitlines()[0])
 
@@ -277,7 +287,7 @@ def test_log_usage_sample_records_the_raw_usage_chunk_through_the_stub(tmp_path)
     pin = _pin(fr)
     row = next(r for r in real_manifest_rows() if r.get("ctx_tokens") == 1024)
     row = dict(row, id=row["id"] + ".usagesample", out_len=16)
-    argv = fr.cell_command(row, 0, pin) + ["--log-usage-sample"]
+    argv = _need_recorded_tree(fr.cell_command(row, 0, pin)) + ["--log-usage-sample"]
     env = dict(
         os.environ,
         GPUQ_JOB_ID="2026-110301-01-fullcmp-SMOKE",

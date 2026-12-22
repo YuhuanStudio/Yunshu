@@ -276,3 +276,25 @@ def test_dev_release_runs_ci_local_only(monkeypatch, tmp_path):
     assert not any(
         w in c for c in mine for w in ("yunshu-verify", "agentcompat", "m3sweep")
     )
+
+
+def test_waivers_are_listed_and_a_waived_pass_is_not_reused(tmp_path, capsys):
+    waived = [{"name": "long", "by": "lead", "reason": "no calibration"}]
+    gate_verdict = tmp_path / "gate.json"
+    gate_verdict.write_text(json.dumps({"overall": "PASS", "waived": waived}))
+    assert rc.waivers(gate_verdict) == waived
+    assert rc.judge(0, gate_verdict) == "PASS"
+    rows = {
+        n: {"status": "PASS"}
+        for n in ("ci-local", "gate", "m3sweep", "agentcompat", "agentbench")
+    }
+    rows["gate"]["waived"] = waived
+    rc.checklist(rows)
+    assert "WAIVED long by lead: no calibration" in capsys.readouterr().out
+    old = tmp_path / "releases" / "a" / "verdict.json"
+    old.parent.mkdir(parents=True)
+    old.write_text(
+        json.dumps({"commit": "a" * 40, "code_identity": "i", "checks": rows})
+    )
+    found = rc.reusable_passes("i", "b" * 40, root=tmp_path / "releases")
+    assert "gate" not in found and "m3sweep" in found

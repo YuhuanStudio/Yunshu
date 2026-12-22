@@ -428,15 +428,20 @@ async def _load_or_unload(request: Request, body: dict, *, generate: bool):
     except ValueError as exc:
         raise OllamaError(400, str(exc)) from exc
     unload = seconds == 0
+    # the permission of /v1/models/unload and /load: an unload that is not allowed is refused, a load is not done
+    # (the next chat loads the model as any request does, with the server's own idle time)
+    from ..auth_guard import check_permission, is_admin
+
     if unload:
+        check_permission(request, "can_unload_models")
         manager = registry.model_manager
         if manager is not None and manager.get_entry(mid) is not None:
             await manager.unload_model(mid)
-    else:
+    elif is_admin(request):
         await registry.get_engine_for_model(mid)
         from ..x_yunshu import apply_keep_alive
 
-        apply_keep_alive(registry, mid, body.get("keep_alive"))
+        apply_keep_alive(registry, mid, body.get("keep_alive"), request)
     reason = "unload" if unload else "load"
     out: dict[str, Any] = {"model": model, "created_at": _now(), "done": True}
     if generate:
@@ -699,7 +704,7 @@ async def embed(request: Request):
         from ..x_yunshu import apply_keep_alive
 
         apply_keep_alive(
-            registry, _native_model_id(registry, model), body["keep_alive"]
+            registry, _native_model_id(registry, model), body["keep_alive"], request
         )
     t0 = time.perf_counter()
     async with _client(request) as c:
