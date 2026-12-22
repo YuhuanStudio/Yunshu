@@ -94,3 +94,26 @@ def test_manual_commit_then_clear_still_transcribes_the_committed_audio():
     got, left = asyncio.run(run())
     assert got == [200 * 48]  # exactly the audio present at commit time
     assert left == 100 * 48  # later audio belongs to the next turn
+
+
+def test_speech_during_a_reply_that_is_not_interrupted_becomes_the_next_turn():
+    async def run():
+        s, seen = _session()
+        s.session.turn_detection["interrupt_response"] = False
+        done = asyncio.get_running_loop().create_future()
+        s._active_response = done  # the assistant is still answering
+        for _ in range(20):
+            await s._handle_input_audio_buffer_append(_append(_pcm(50, 16000)))
+        for _ in range(30):  # speech_stopped, then plenty of idle silence
+            await s._handle_input_audio_buffer_append(_append(_pcm(50, 0)))
+        await asyncio.sleep(0.05)
+        during = len(seen)  # its item must not land before the running reply's
+        done.set_result(None)
+        await asyncio.sleep(0.05)
+        return during, seen
+
+    during, seen = asyncio.run(run())
+    assert during == 0
+    assert len(seen) == 1
+    audio, item_id = seen[0]
+    assert len(audio) // 48 >= 1000 and item_id

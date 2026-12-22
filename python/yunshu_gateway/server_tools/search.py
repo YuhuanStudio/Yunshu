@@ -701,7 +701,7 @@ async def run_search(
 ) -> tuple[str, list[SearchResult]]:
     """Run one search. Returns (provider name, filtered results) or raises :class:`SearchError`."""
     if not isinstance(query, str) or not query.strip():
-        raise SearchError("invalid_input", "query is required")
+        raise SearchError("invalid_tool_input", "query is required")
     if len(query) > max_query_len:
         raise SearchError(
             "query_too_long", f"query longer than {max_query_len} characters"

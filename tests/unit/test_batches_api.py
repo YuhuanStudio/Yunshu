@@ -641,3 +641,172 @@ def test_a_503_without_retry_after_still_fails_the_line(env):
     drain()
     got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
     assert got["request_counts"]["errored"] == 1
+
+
+def test_a_503_that_never_clears_fails_the_line_after_a_bounded_wait(env, monkeypatch):
+    client, _calls, state = env
+    monkeypatch.setattr(batches_router, "BUSY_GIVE_UP_SECONDS", 0.05)
+    sent: list[int] = []
+
+    def busy(request):
+        sent.append(1)
+        return httpx.Response(
+            503, headers={"Retry-After": "0.02"}, json={"error": {"message": "busy"}}
+        )
+
+    state["handler"] = busy
+    bid = _batch_of(client, "one", "two")
+    drain()
+    got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
+    assert got["processing_status"] == "ended"
+    assert got["request_counts"]["errored"] == 2
+    assert 2 < len(sent) < 20
+
+
+@pytest.mark.parametrize("ending", ["completed", "cancelled"])
+def test_disk_full_while_finalizing_is_retried(env, monkeypatch, ending):
+    client, _calls, _state = env
+    monkeypatch.setattr(batches_router, "FINALIZE_RETRY_SECONDS", 0)
+    line = b'{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":{}}\n'
+    two = line + line.replace(b'"1"', b'"2"')
+    fid = client.post(
+        "/v1/files",
+        data={"purpose": "batch"},
+        files={"file": ("in.jsonl", two, "application/jsonl")},
+    ).json()["id"]
+    bid = client.post(
+        "/v1/batches",
+        json={
+            "input_file_id": fid,
+            "endpoint": "/v1/chat/completions",
+            "completion_window": "24h",
+        },
+    ).json()["id"]
+    store = files_store.get_store()
+    put, fails = store.put, [OSError(28, "No space left on device")]
+
+    def full_once(*a, **kw):
+        if fails:
+            raise fails.pop()
+        return put(*a, **kw)
+
+    monkeypatch.setattr(store, "put", full_once)
+    if ending == "cancelled":  # after the first line, so there is a result to store
+        answer = _state["handler"]
+
+        def cancel_then_answer(request):
+            client.post(f"/v1/batches/{bid}/cancel")
+            return answer(request)
+
+        _state["handler"] = cancel_then_answer
+    drain()
+    got = client.get(f"/v1/batches/{bid}").json()
+    assert got["status"] == ending and not fails
+    if ending == "completed":
+        assert (
+            client.get(f"/v1/files/{got['output_file_id']}/content").text.count(
+                "custom_id"
+            )
+            == 2
+        )
+
+
+def _openai_batch_of_one(client):
+    line = b'{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":{}}\n'
+    fid = client.post(
+        "/v1/files",
+        data={"purpose": "batch"},
+        files={"file": ("in.jsonl", line, "application/jsonl")},
+    ).json()["id"]
+    return client.post(
+        "/v1/batches",
+        json={
+            "input_file_id": fid,
+            "endpoint": "/v1/chat/completions",
+            "completion_window": "24h",
+        },
+    ).json()["id"]
+
+
+def test_a_result_file_refused_for_room_keeps_the_answers(env, monkeypatch):
+    client, _calls, _state = env
+    bid = _openai_batch_of_one(client)
+    later = _openai_batch_of_one(client)
+    store = files_store.get_store()
+    store.max_total_bytes = 1  # no room for any result file
+    monkeypatch.setattr(store, "gc", lambda: None)
+    monkeypatch.setattr(files_store, "get_store", lambda: store)
+    monkeypatch.setattr(batches_router, "get_store", lambda: store)
+    drain()  # returns: a blocked batch does not hold up the queue
+    for b in (bid, later):
+        got = client.get(f"/v1/batches/{b}").json()
+        assert got["status"] == "finalizing"
+        assert got["errors"]["data"][0]["code"] == "storage_quota_exceeded"
+        assert "cancel" in got["errors"]["data"][0]["message"]
+    # room again: the retry stores the answers
+    store.max_total_bytes = 0
+    store.update_batch(bid, retry_at=0)
+    drain()
+    got = client.get(f"/v1/batches/{bid}").json()
+    assert got["status"] == "completed" and got["errors"] is None
+    assert "custom_id" in client.get(f"/v1/files/{got['output_file_id']}/content").text
+    # or the user gives the other one up
+    r = client.post(f"/v1/batches/{later}/cancel")
+    assert r.status_code == 200 and r.json()["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("fails_after_writing", [False, True])
+def test_an_answer_that_cannot_be_written_is_not_generated_again(
+    env, monkeypatch, fails_after_writing
+):
+    client, calls, _state = env
+    monkeypatch.setattr(batches_router, "FINALIZE_RETRY_SECONDS", 0)
+    bid = _batch_of(client, "one")
+    store = files_store.get_store()
+    append, fails = store.append_line, [1, 1]
+
+    def full_twice(*a):
+        if not fails:
+            return append(*a)
+        fails.pop()
+        if fails_after_writing:  # e.g. the fsync failed
+            append(*a)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(store, "append_line", full_twice)
+    drain()
+    got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
+    assert got["request_counts"]["succeeded"] == 1
+    assert len(calls) == 1
+    results = client.get(f"/v1/messages/batches/{bid}/results", headers=ANTH).text
+    assert results.count('"custom_id"') == 1
+
+
+def test_counts_come_from_the_stored_answers(env, monkeypatch):
+    client, _calls, _state = env
+    bid = _batch_of(client, "one", "two")
+    store = files_store.get_store()
+    update = store.update_batch
+
+    def lose_counts(batch_id, **fields):
+        if set(fields) == {"counts"}:
+            raise OSError(28, "No space left on device")
+        return update(batch_id, **fields)
+
+    monkeypatch.setattr(store, "update_batch", lose_counts)
+    drain()
+    got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
+    assert got["request_counts"]["succeeded"] == 2
+
+
+def test_a_restart_inside_the_retry_wait_resumes_the_batch(env, monkeypatch):
+    client, _calls, _state = env
+    bid = _batch_of(client, "one")
+    store = files_store.get_store()
+    store.update_batch(bid, status="finalizing", retry_at=time.time() + 30)
+    started = []
+    monkeypatch.setattr(
+        batches_router.runner, "ensure_started", lambda: started.append(1)
+    )
+    batches_router.start_runner()
+    assert started
