@@ -323,7 +323,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     tavily_service = getattr(app.state, "tavily_service", None)
     if tavily_service is not None:
-        await tavily_service.close()
+        try:
+            await asyncio.wait_for(tavily_service.close(), 5)
+        except Exception:
+            logger.warning("Tavily service close failed", exc_info=True)
 
     # ═══ Graceful shutdown ═══
     logger.info(
@@ -350,16 +353,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from .realtime.webrtc import close_all
 
     await close_all()
-
-    # Disconnect MCP client manager
-    try:
-        from yunshu_engine.mcp_client import get_mcp_client_manager
-
-        mcp = get_mcp_client_manager()
-        if mcp is not None:
-            await mcp.disconnect_all()
-    except Exception:
-        logger.debug("MCP client shutdown failed", exc_info=True)
 
     await _history.stop()
 
@@ -392,6 +385,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await manager.shutdown()
         except Exception:
             logger.warning("Model manager shutdown failed", exc_info=True)
+
+    # External tool servers last: nothing they do may keep the caches above from being saved
+    try:
+        from yunshu_engine.mcp_client import get_mcp_client_manager
+
+        mcp = get_mcp_client_manager()
+        if mcp is not None:
+            await asyncio.wait_for(mcp.disconnect_all(), 10)
+    except Exception:
+        logger.warning("MCP client shutdown failed", exc_info=True)
 
     logger.info(
         "Shutdown complete (%.1fs uptime)",
