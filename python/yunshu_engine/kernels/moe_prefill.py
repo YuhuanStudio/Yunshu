@@ -147,6 +147,50 @@ def layout_reason(mlp: Any) -> str | None:
     return None
 
 
+def _three_way(sw: Any) -> bool:
+    """``sw`` holds gate / up / down projections with one stacked matrix per expert."""
+    return all(
+        getattr(getattr(getattr(sw, name, None), "weight", None), "ndim", 0) == 3
+        for name in ("gate_proj", "up_proj", "down_proj")
+    )
+
+
+def _looks_routed(value: Any) -> bool:
+    """A routed-expert call by its shape (the gate / up / down trio), or a ``Switch*`` call that has another shape and
+    so has to be counted as refused. A single switch projection is neither."""
+    if not callable(value):
+        return False
+    names = [c.__name__ for c in type(value).__mro__]
+    if any("SwitchLinear" in n for n in names):
+        return False
+    return _three_way(value) or any("Switch" in n for n in names)
+
+
+def routed_modules(language_model: Any) -> list[tuple[Any, Any]]:
+    """``(holder, switch)`` for every routed-expert call hanging on a module of ``language_model``, whatever the
+    attribute is called (``switch_mlp``, ``switch_glu``, ``experts``, ...)."""
+    found: list[tuple[Any, Any]] = []
+    seen: set[int] = set()
+    for _, holder in getattr(language_model, "named_modules", lambda: [])():
+        values = list(vars(holder).values())
+        if isinstance(holder, dict):  # an mlx module keeps its submodules as items
+            values += list(holder.values())
+        for value in values:
+            if id(value) not in seen and _looks_routed(value):
+                seen.add(id(value))
+                found.append((holder, value))
+    return found
+
+
+def _stock_call(mlp: Any) -> bool:
+    """The call is upstream's own ``SwitchGLU.__call__``: the one the grouped path reproduces."""
+    from mlx_lm.models.switch_layers import SwitchGLU as TextSwitch
+    from mlx_vlm.models.switch_layers import SwitchGLU
+
+    call = base_class(type(mlp)).__call__
+    return call is SwitchGLU.__call__ or call is TextSwitch.__call__
+
+
 def decline_reason(
     mlp: Any, x: mx.array, num_experts: int, k: int, *, probe: bool = True
 ) -> str | None:
@@ -230,9 +274,22 @@ def _self_test_inputs(
 def certify(mlp: Any) -> str | None:
     """Mark ``mlp`` for the grouped prefill path if it equals the module's own call bit for bit on this machine with
     the module's own weights, at the route floor, just above it and at twice it; else the reason it is not."""
+    setattr(mlp, _CERTIFIED, False)  # an earlier pass never outlives a later refusal
     reason = layout_reason(mlp)
     if reason is not None:
         return reason
+    if not _stock_call(mlp):
+        return "own_call"
+    try:
+        reason = _self_test(mlp)
+    except Exception as e:  # a path nobody asked for never ends a load
+        return f"self_test_error:{type(e).__name__}"
+    if reason is None:
+        setattr(mlp, _CERTIFIED, True)
+    return reason
+
+
+def _self_test(mlp: Any) -> str | None:
     experts = int(mlp.up_proj.num_experts)
     floor = route_floor(experts)
     width = int(mlp.up_proj.input_dims)
@@ -253,7 +310,6 @@ def certify(mlp: Any) -> str | None:
         mx.eval(want, out)
         if out.dtype != want.dtype or not mx.array_equal(out, want).item():
             return "self_test_differs"
-    setattr(mlp, _CERTIFIED, True)
     return None
 
 
@@ -267,30 +323,28 @@ def _shape_key(mlp: Any) -> tuple:
         )
         for p in (mlp.up_proj, mlp.gate_proj, mlp.down_proj)
     )
-    return (*projections, type(mlp.activation).__name__)
+    return (*projections, type(mlp.activation).__name__, base_class(type(mlp)))
 
 
 def certify_model(language_model: Any) -> dict[str, Any]:
-    """``certify`` the first routed module of every distinct projection shape and give the others of that shape its
-    verdict; ``{"certified": n, "refused": {reason: modules}}``."""
+    """``certify`` the first routed module of every distinct projection shape (with its activation and class) and give the others of
+    that shape its verdict; ``{"certified": n, "refused": {reason: modules}}``."""
     t0 = time.perf_counter()
     verdicts: dict[tuple, str | None] = {}
     passed = 0
     refused: dict[str, int] = {}
-    for _, module in getattr(language_model, "named_modules", lambda: [])():
-        mlp = getattr(module, "switch_mlp", None)
-        if mlp is None:
-            continue
+    for _, mlp in routed_modules(language_model):
         reason = layout_reason(mlp)
         if reason is None:
             shape = _shape_key(mlp)
             if shape not in verdicts:
                 verdicts[shape] = certify(mlp)
             reason = verdicts[shape]
+        setattr(mlp, _CERTIFIED, reason is None)
         if reason is None:
-            setattr(mlp, _CERTIFIED, True)
             passed += 1
         else:
             refused[reason] = refused.get(reason, 0) + 1
+            engagement.count(f"moe_prefill_grouped.refused.{reason}")
     seconds = round(time.perf_counter() - t0, 3)
     return {"certified": passed, "refused": refused, "seconds": seconds}

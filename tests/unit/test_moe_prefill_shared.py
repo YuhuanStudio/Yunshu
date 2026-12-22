@@ -182,3 +182,83 @@ def test_a_tiny_moe_checkpoint_gets_a_verdict_at_load_and_serves(monkeypatch):
     assert asyncio.run(run())
     assert verdicts and verdicts[0]["certified"] + sum(verdicts[0]["refused"].values())
     assert "self_test_differs" not in verdicts[0]["refused"]
+
+
+class _Holder:
+    """A block that hangs its routed experts on ``switch_glu`` (Gemma 4 MoE)."""
+
+    def __init__(self, sw):
+        self.switch_glu = sw
+
+
+def _gelu_switch():
+    import mlx.nn as nn
+
+    class GeGLU(nn.Module):
+        def __call__(self, up, gate):
+            return nn.gelu(gate) * up
+
+    sw = _switch()
+    sw.activation = GeGLU()
+    return sw
+
+
+@metal
+def test_a_module_is_found_by_its_shape_and_another_activation_takes_the_grouped_path(
+    monkeypatch, admitted
+):
+    sw = _gelu_switch()
+    lm = SimpleNamespace(named_modules=lambda: [("m", _Holder(sw))])
+    monkeypatch.setattr(moe_prefill, "routed_rows", _stock_rows)
+    got = moe_prefill.certify_model(lm)
+    assert (got["certified"], got["refused"]) == (1, {})
+    try:
+        # the short kernels refuse the activation; the certified module is owned for the long path all the same
+        found = mlp_experts.install(lm)
+        assert found == {"fused_experts": 0, "refused": {"activation": 1}}
+        assert owned.is_owned(sw)
+        used = []
+        monkeypatch.setattr(
+            moe_prefill, "switch_outputs", lambda *a: used.append(1) or None
+        )
+        x = mx.zeros((1, 64, 64), mx.bfloat16)
+        sw(x, mx.zeros((1, 64, 8), mx.uint32))
+        assert used
+    finally:
+        owned.disown(sw)
+
+
+@metal
+def test_what_cannot_enter_is_counted_with_its_reason(monkeypatch, admitted):
+    from yunshu_engine import engagement
+
+    class SwitchMLP:  # two projections, no gate
+        def __call__(self, x, inds):
+            return x
+
+    raising = _switch()
+
+    def boom(*a):
+        raise TypeError("needs weights")
+
+    class DeepseekSwitch(type(_switch())):
+        def __call__(self, x, indices, weights):
+            return x
+
+    own = _switch()
+    own.__class__ = DeepseekSwitch
+    holders = [_Holder(SwitchMLP()), _Holder(own), _Holder(raising)]
+    lm = SimpleNamespace(
+        named_modules=lambda: [(str(i), h) for i, h in enumerate(holders)]
+    )
+    monkeypatch.setattr(moe_prefill, "routed_rows", boom)
+    engagement.reset()
+    got = moe_prefill.certify_model(lm)
+    assert got["certified"] == 0
+    assert got["refused"] == {
+        "switch_layout": 1,
+        "own_call": 1,
+        "self_test_error:TypeError": 1,
+    }
+    assert engagement.snapshot()["moe_prefill_grouped.refused.own_call"]["count"] == 1
+    assert not moe_prefill.certified(raising)

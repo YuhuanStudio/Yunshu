@@ -351,11 +351,9 @@ class FusedSwitch:
         )  # mlx-vlm's SwitchGLU folds weights / shared / residual itself
         if int(indices.size) >= Tune.ROUTE_CAP:
             # a long span on the grouped GEMM, for a module whose load-time self-test passed
-            if (
-                residual is None
-                and moe_prefill.certified(self)
-                and not getattr(self, "training", False)
-            ):
+            if not moe_prefill.certified(self):
+                moe_prefill.note_decline("not_certified")
+            elif residual is None and not getattr(self, "training", False):
                 got = moe_prefill.switch_outputs(self, x, indices)
                 if got is not None:
                     return (
@@ -385,25 +383,23 @@ class FusedSwitch:
 
 
 def install(language_model: Any, short: bool = True) -> dict[str, Any]:
-    """Own every eligible ``switch_mlp`` of ``language_model``; ``{"fused_experts": n, "refused": {reason: count}}``.
-    ``short`` False (a layer with its own decode / verify expert paths): own only the modules certified for the
+    """Own every eligible routed-expert call of ``language_model``; ``{"fused_experts": n, "refused": {reason:
+    count}}`` (both about the short kernels). A module certified for the grouped prefill is owned even when ``rule``
+    refuses it. ``short`` False (a layer with its own decode / verify expert paths): own only the modules certified for the
     grouped prefill, and leave their short calls alone. A block that owns its routed span keeps its module."""
     n = 0
     refused: dict[str, int] = {}
-    for _, module in getattr(language_model, "named_modules", lambda: [])():
-        if not hasattr(module, "switch_mlp"):
+    for holder, sw in moe_prefill.routed_modules(language_model):
+        if getattr(holder, "OWNS_ROUTED_SPAN", False):
             continue
-        sw = module.switch_mlp
-        if getattr(module, "OWNS_ROUTED_SPAN", False) or (
-            not short and not moe_prefill.certified(sw)
-        ):
-            continue
-        why = rule(sw)
+        grouped = moe_prefill.certified(sw)
+        why = rule(sw) if short else None
         if why is not None:
             refused[why] = refused.get(why, 0) + 1
-        elif own(sw, FusedSwitch):
-            sw._yunshu_short_kernels = short
-            n += 1
+        fused = short and why is None  # ``rule`` limits the short kernels only
+        if (fused or grouped) and own(sw, FusedSwitch):
+            sw._yunshu_short_kernels = fused
+            n += fused
     return {"fused_experts": n, "refused": refused}
 
 

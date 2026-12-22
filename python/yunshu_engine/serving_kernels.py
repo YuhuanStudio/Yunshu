@@ -130,6 +130,17 @@ def _install_draft_vocab(c: _Setup, kernels: dict) -> None:
     kernels["draft_vocab"] = DRAFT_VOCAB if found else None
 
 
+def _report_grouped(what: str, result: dict) -> None:
+    if result["certified"] or result["refused"]:
+        logger.info(
+            "Grouped MoE prefill (%s): %d routed modules certified, refused %s, self-test %.3f s",
+            what,
+            result["certified"],
+            result["refused"],
+            result["seconds"],
+        )
+
+
 def _route_own_forward(c: _Setup) -> None:
     c.kernels, c.block = c.hooks.configure_serving(c.lm, c.drafter, c.block)
     if c.drafter is not None and c.draft_kind in ("mtp", "dflash"):
@@ -346,23 +357,16 @@ def install(
     # (invariant kernels), so spec on == spec off token-for-token.
     ROUTES[plan](setup)
     # the generic layer; the packed Qwen3.5 stack and Flash-Next's own forward keep their expert paths
-    # routed MoE prefill: every routed module is compared with its own call on its own weights before it may take
-    # the grouped GEMM, whatever the family
+    # routed MoE prefill: before a routed module may take the grouped GEMM, the first of its projection shape is
+    # compared with its own call on its own weights, whatever the family
     from .blocks import mlp_experts
     from .kernels import moe_prefill
 
-    grouped = moe_prefill.certify_model(lm)
+    _report_grouped("target", moe_prefill.certify_model(lm))
     if (
         drafter is not None
     ):  # a head with routed layers of its own (Flash-Next's MTP block) prefills through them too
-        moe_prefill.certify_model(drafter)
-    if grouped["certified"] or grouped["refused"]:
-        logger.info(
-            "Grouped MoE prefill: %d routed modules certified, refused %s, self-test %.3f s",
-            grouped["certified"],
-            grouped["refused"],
-            grouped["seconds"],
-        )
+        _report_grouped("drafter", moe_prefill.certify_model(drafter))
     if plan is ServingPlan.NONE:
         found = mlp_experts.install(lm)
         if found["fused_experts"] or found["refused"]:
