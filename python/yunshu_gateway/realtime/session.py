@@ -2832,7 +2832,18 @@ class RealtimeSession:
             if turn_detection.get("type") == "semantic_vad":
                 if self._semantic is None:
                     self._semantic = semantic_turn.SemanticTurn(self)
-                if await self._semantic.ensure():
+                busy = self._vad_speaking or (
+                    self._active_response is not None
+                    and not self._active_response.done()
+                )
+                rate = (
+                    8000
+                    if "g711" in str(self.session.input_audio_format).lower()
+                    else 24000
+                )
+                if self._semantic.sleeps(raw_chunk, rate, busy=busy):
+                    pass  # minutes of silence: nothing to detect
+                elif await self._semantic.ensure():
                     await self._semantic.feed(raw_chunk)
                 else:
                     await self._run_vad(chunk)
