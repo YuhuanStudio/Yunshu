@@ -625,6 +625,8 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
             )
         except subprocess.TimeoutExpired:
             now = clock.now()
+            if job.get("pid_start") is None:
+                _note_start(job, path, proc.pid)
             if gate.enabled:
                 gate.poll(now)
             cancelled = bool(_read(path).get("cancel"))
@@ -702,6 +704,17 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     job["summary"] = result_summary(paths.logs / f"{job['id']}.log")
     _write(path, job)
     _stamp_local_outputs(job)
+
+
+def _note_start(job: dict, path: Path, pid: int) -> None:
+    """The start time of our own running child could not be read at launch: without it the job cannot be paused. Read it again."""
+    start = proc_start(pid)
+    if not job.get("start_unread"):
+        job["start_unread"] = True
+        _dlog("process start time unread at launch", job=job["id"], pid=pid)
+    if start is not None:
+        job["pid_start"] = start
+        _patch_job(path, pid_start=start)
 
 
 def _output_snapshot(job):
@@ -898,7 +911,10 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
             size = 0
         if size != last_size or pauser.paused:
             last_size, last_growth = size, now
-        stalled = not why and _stalled(job, now - last_growth)
+        may_end = not known or job_owned(
+            job
+        )  # else its identity cannot be read now: tried again at the next poll
+        stalled = not why and may_end and _stalled(job, now - last_growth)
         if stalled:
             with open(log_path, "a") as lg:
                 lg.write(_stall_note(job) + "\n")
@@ -909,17 +925,15 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
                 f"process {pid} may still run: this record has no process start time, so the queue does not signal it; check it by hand"
             )
             break
-        if not why and ending:
+        if not why and ending and may_end:
             why = "cancelled" if cancelled else "stalled" if stalled else "timeout"
             sigint_at = now
-            if job_owned(job):
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(pid, signal.SIGINT)
-        elif sigint_at is not None and now - sigint_at > 30:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(pid, signal.SIGINT)
+        elif sigint_at is not None and may_end and now - sigint_at > 30:
             # Same escalation as _run_one: a job that ignores SIGINT must not hold the lane.
             sigint_at = now + 10**9
-            if job_owned(job):
-                _signal_tree(pid, signal.SIGKILL)
+            _signal_tree(pid, signal.SIGKILL)
         time.sleep(
             min(POLL_S, CPU_TICK_S, gate.poll_s)
             if gate.enabled
