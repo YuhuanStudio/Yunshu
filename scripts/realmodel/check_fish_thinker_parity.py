@@ -180,7 +180,7 @@ def main():
     encoder.compute = mx.float32  # as served
     ours32 = encode_clips(encoder, mx.array(features), mx.array(mask))
     errors = (
-        relative_error(np.array(ours32), want),
+        relative_error(np.array(ours32.astype(mx.float32)), want),
         relative_error(got, want),
         relative_error(torch16, want),
     )
