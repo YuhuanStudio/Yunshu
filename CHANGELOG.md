@@ -40,7 +40,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
-- Request classes: mark an API key as background on the Keys page, or send `X-Yunshu-Class: background`, and its requests run only while nobody interactive is being served, on any model. If a conversation needs their memory, they give it up and are retried.
+- Request classes: mark an API key as background on the Keys page, or send `X-Yunshu-Class: background`, and its requests run only while nobody interactive is being served, on any model. If a conversation needs their memory, they give it up and start again.
 - Playground: edit a sent prompt and resend it, switch between regenerated replies and edited prompts with a "2 / 3" control, paste or drop an image or document onto the composer, and press Up Arrow in an empty composer to edit the last prompt. Built in YunUI (`AgentChat` `edit` / `versions`, `ChatComposer` `onFiles` / `onEditLast`). The history library searches, renames and exports a conversation to Markdown or JSON, and a saved conversation keeps its versions. One prompt carries up to eight images and documents (paste, drop or pick several), and the shortcuts sheet (`?`) lists the Playground's editing keys.
 - Console Agent page: opencode, Codex, pi and DeepSeek Harness run against this engine, limited to the folders in `YUNSHU_AGENT_ROOTS`.
 - Realtime voice: semantic turn detection with barge-in, backchannels that do not interrupt a reply, and a reply held ready while the turn ends. Fish weights are never bundled; the licence notice is shown when a Fish model is loaded.

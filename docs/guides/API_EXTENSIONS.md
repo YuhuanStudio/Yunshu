@@ -69,7 +69,7 @@ prompts.
 ### Overload, deadlines and cancel
 
 Nothing interactive waits without bound. A generation request (chat, completions, messages, responses) that
-arrives while `YUNSHU_QUEUE_LIMIT` (default 64) interactive requests are in flight gets `429` at once, with
+arrives while `YUNSHU_QUEUE_LIMIT` (default 64) requests of its class are in flight gets `429` at once, with
 `Retry-After` (the queue's estimated wait, 1-60 s) and `error.x_yunshu` = `{reason: "queue_full",
 queue_depth, queue_limit, retry_after_s}`; while MLX memory is above `YUNSHU_MEMORY_PRESSURE_REJECT`
 (default 0.95 of the Metal working set) *and other requests are running* it gets `503`

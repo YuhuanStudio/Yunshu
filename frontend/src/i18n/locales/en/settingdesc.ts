@@ -30,7 +30,7 @@ const settingdesc = {
   YUNSHU_DECODE_TAIL_SHARE:
     "Share of GPU time owed to running replies after each prefill atom of a newcomer (once they are past their first 48 tokens). Higher keeps a running reply faster; lower gives the newcomer its first token sooner. Measured on the 27B: 0.25 gave 5.0 tok/s, 0.5 (default) 7.6 tok/s, for a first token about 0.8 s later at 4K.",
   YUNSHU_QUEUE_LIMIT:
-    "Interactive generation requests in flight at once, running and waiting together (background requests are not counted); the next one is refused at once with 429, `Retry-After` and the queue depth in `error.x_yunshu`. 0 = no limit.",
+    "Generation requests in flight at once, running and waiting together, for each request class on its own; the next one is refused at once with 429, `Retry-After` and the queue depth in `error.x_yunshu`. 0 = no limit.",
   YUNSHU_ORPHAN_GRACE_SECONDS:
     "When a client disconnects mid-generation (an agent timing out a long streamed reply), keep that generation running for this many seconds. An identical request in the window, streaming or not, is attached to it: tokens already generated replay at once and the rest follow live, so the work is not repeated. Unadopted generations are cancelled when the window ends; an explicit cancel stops at once. 0 = cancel at disconnect.",
   YUNSHU_ORPHAN_MAX:
