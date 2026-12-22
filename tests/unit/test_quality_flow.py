@@ -11,7 +11,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kldcap import metrics, qjudge, qstats  # noqa: E402
+from kldcap import metrics, qjudge, qrule  # noqa: E402
 
 from yunshu_verify import quality  # noqa: E402
 
@@ -76,7 +76,7 @@ def _arm(tmp, name, ref, noise, seed, variants=("id",), shifts=None):
     return root
 
 
-def test_calibration_and_controls_flow(tmp_path, capsys, monkeypatch):
+def test_noise_check_and_controls_flow(tmp_path, capsys, monkeypatch):
     rng = np.random.default_rng(0)
     ref = _ref(rng)
     dirs = {
@@ -96,23 +96,18 @@ def test_calibration_and_controls_flow(tmp_path, capsys, monkeypatch):
         neutral.append(quality.ArmSpec(name, SimpleNamespace(key="k"), "base", {}))
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
-    args = SimpleNamespace(boot=60, controls=False)
+    args = SimpleNamespace(boot=400, controls=False)
     base = quality.ArmSpec("base", SimpleNamespace(key="base"), "base", {})
-    code = quality.calibrate_and_controls(
-        args, ctx, ref, dirs, base, neutral, [], qjudge, qstats
-    )
+    code = quality.check_noise(args, ctx, ref, dirs, base, neutral, [], qjudge, qrule)
     out = capsys.readouterr().out
-    assert code == 0 and "critical value c" in out
-    cal = json.loads(quality.calibration_file(ctx).read_text())
-    assert cal["c"] >= cal["c0"] > 0 and set(cal["arms"]) == {
-        "base",
-        *(n[0] for n in quality.NEUTRAL),
-    }
-    # the same arms with a real shift on the logprobs of one path fail against that critical value
+    assert code == 0 and "must not FAIL" in out, out
+    doc = json.loads(quality.noise_file(ctx).read_text())
+    assert doc["ok"] and set(doc["arms"]) == {n[0] for n in quality.NEUTRAL}
+    # the same arms with a real shift on the logprobs of one path fail
     cmp = quality.compare_arms(
         ref, dirs, "base", "base", "id", "base", "scale0985", {}, qjudge, 60
     )
-    assert qstats.verdict_path(cmp["prefill"], cal["c"]) == "FAIL"
+    assert qrule.judge(cmp["prefill"], "prefill").verdict == "FAIL"
     # an arm bit-identical to the base on a path passes as such
     cmp = quality.compare_arms(
         ref, dirs, "base", "base", "id", "base", "id", {}, qjudge, 60
@@ -120,9 +115,7 @@ def test_calibration_and_controls_flow(tmp_path, capsys, monkeypatch):
     assert all(c["identical"] for c in cmp.values())
 
 
-def test_arms_that_do_not_differ_make_the_calibration_inconclusive(
-    tmp_path, capsys, monkeypatch
-):
+def test_arms_that_do_not_differ_say_nothing_about_noise(tmp_path, capsys, monkeypatch):
     rng = np.random.default_rng(3)
     ref = _ref(rng)
     dirs = {"base": _arm(tmp_path, "base", ref, 0.0, 1)}
@@ -133,7 +126,7 @@ def test_arms_that_do_not_differ_make_the_calibration_inconclusive(
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
     base = quality.ArmSpec("base", SimpleNamespace(key="base"), "base", {})
-    code = quality.calibrate_and_controls(
+    code = quality.check_noise(
         SimpleNamespace(boot=40, controls=False),
         ctx,
         ref,
@@ -142,11 +135,11 @@ def test_arms_that_do_not_differ_make_the_calibration_inconclusive(
         neutral,
         [],
         qjudge,
-        qstats,
+        qrule,
     )
     assert (
         code == quality.EXIT["INCONCLUSIVE"]
-        and "too few to calibrate" in capsys.readouterr().out
+        and "its noise is unknown" in capsys.readouterr().out
     )
 
 
@@ -155,6 +148,12 @@ def _spec(name, tree):
     return quality.ArmSpec(
         name, SimpleNamespace(key=name, path=tree, commit=name, dirty="", python=None)
     )
+
+
+def _noise_ok(ctx, ok=True):
+    f = quality.noise_file(ctx)
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps(dict(ok=ok, failed=[] if ok else ["n-a/prefill: t 9"])))
 
 
 def test_candidate_verdict_per_path_and_missing_paths_are_inconclusive(
@@ -166,22 +165,8 @@ def test_candidate_verdict_per_path_and_missing_paths_are_inconclusive(
     cand = _arm(tmp_path, "cand", ref, 0.01, 2)  # prefill and decode only
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
-    quality.calibration_file(ctx).parent.mkdir(parents=True)
-    quality.calibration_file(ctx).write_text(
-        json.dumps(
-            dict(
-                c=50.0,
-                c0=40.0,
-                loo_inflation=1.2,
-                draws=30,
-                arms=["base"],
-                model="x",
-                base="b",
-                corpus="corpus",
-                tool="1",
-            )
-        )
-    )
+    _noise_ok(ctx)
+    monkeypatch.setattr(qrule, "positive_controls", lambda *a, **k: {})
     a = SimpleNamespace(
         boot=60, paths="", base="base", cand="cand", cand_mode="base", model="m"
     )
@@ -191,7 +176,7 @@ def test_candidate_verdict_per_path_and_missing_paths_are_inconclusive(
         ref,
         {"base": base, "cand": cand},
         qjudge,
-        qstats,
+        qrule,
         base=_spec("base", tmp_path / "tb"),
         cand=_spec("cand", tmp_path / "tc"),
     )
@@ -285,7 +270,7 @@ def test_ensure_skips_a_finished_capture_that_covers_the_request(tmp_path):
         quality.SERVERS, quality._modules, quality.submit_once, quality._argv = orig
 
 
-def _verdict(tmp_path, monkeypatch, capsys, entered: bool):
+def _verdict(tmp_path, monkeypatch, capsys, entered: bool, sees=True, noise=True):
     """Two paths, records inside the envelope, a candidate whose engine gained one function; ``entered``: the captures ran it."""
     ref = _ref(np.random.default_rng(5))
     base = _arm(tmp_path, "base", ref, 0.01, 1)
@@ -293,10 +278,9 @@ def _verdict(tmp_path, monkeypatch, capsys, entered: bool):
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
     monkeypatch.setattr(qjudge, "PATHS", ("prefill", "decode"))
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="p")
-    quality.calibration_file(ctx).parent.mkdir(parents=True)
-    quality.calibration_file(ctx).write_text(
-        json.dumps(dict(c=2.0, draws=30, arms=["base"], model="x", base="b", plan="p"))
-    )
+    _noise_ok(ctx, ok=noise)
+    control = dict(failed=["prefill"] if sees else [], need=1, ok=sees)
+    monkeypatch.setattr(qrule, "positive_controls", lambda *a, **k: {"x": control})
     specs = {n: _spec(n, tmp_path / f"tree-{n}") for n in ("base", "cand")}
     src = specs["cand"].arm.path / "python" / "yunshu_engine" / "new.py"
     src.write_text("def added(x):\n    return x + 1\n")
@@ -315,7 +299,7 @@ def _verdict(tmp_path, monkeypatch, capsys, entered: bool):
         boot=60, paths="", base="b", cand="c", cand_mode="base", model="m"
     )
     code = quality.judge_candidate(
-        a, ctx, ref, {"base": base, "cand": cand}, qjudge, qstats, **specs
+        a, ctx, ref, {"base": base, "cand": cand}, qjudge, qrule, **specs
     )
     return code, capsys.readouterr().out, tmp_path / "cache" / "results" / "cand.json"
 
@@ -359,5 +343,17 @@ def test_a_capture_without_executed_lines_is_taken_beside_the_old_one(
     }
     (out / "_ran.json").write_text(json.dumps(trace))
     assert quality.untraced(None, spec, ("apc",)) == []  # the marker says nothing of it
-    spec.suffix = quality.TRACED
+    spec.suffix = ".ran"
     assert spec.dir(None) == tmp_path / "arm.ran"
+
+
+def test_a_verdict_whose_positive_control_is_missed_is_not_a_pass(
+    tmp_path, monkeypatch, capsys
+):
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, sees=False)
+    assert code == quality.EXIT["INCONCLUSIVE"] and "could not see a loss" in out
+
+
+def test_a_model_the_rule_does_not_hold_on_gets_no_pass(tmp_path, monkeypatch, capsys):
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, noise=False)
+    assert code == quality.EXIT["INCONCLUSIVE"] and "n-a/prefill: t 9" in out

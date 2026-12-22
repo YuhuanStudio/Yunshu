@@ -1,4 +1,4 @@
-"""Statistics of the quality gate (CPU, numpy only): paired per-token comparison, block bootstrap, calibrated critical value.
+"""Statistics of the quality gate (CPU, numpy only): paired per-token comparison, block bootstrap.
 
 The unit of evidence is one scored token: the arm's top-K logprob record at a position, joined by (window, absolute position) to the
 reference's record of the same position. Per token and arm: KLD(ref || arm), the regret ``nll_arm - nll_ref`` of the true next token and
@@ -15,11 +15,7 @@ Cells (the worse direction is positive):
 Tokens inside a window are correlated, so the bootstrap resamples BLOCKS of ``BLOCK`` consecutive positions (never single tokens, stratified by
 text domain): the same unit for 2K-token windows and for 64K-token windows. ``t = difference / bootstrap SE``.
 
-Calibration (``calibrate``): arithmetic-only variants of the base (a different reduction split, chunking, accumulation) are equal-quality by
-construction, so every ordered pair among {base, neutral arms} is a draw of "a change that only reorders arithmetic". The family-wide
-critical value ``c`` is the largest ``max over cells of t`` among those pairs, inflated by the factor that makes every leave-one-arm-out
-pair pass (``loo_inflation``); the family-wide maximum, not a per-cell level, is what is calibrated, so the number of cells does not create
-false FAILs. A candidate passes a path when the maximum ``t`` of its cells is at most ``c`` (an improvement has negative ``t``).
+What a comparison means (FAIL / PASS / INCONCLUSIVE) is ``qrule``'s.
 """
 
 from __future__ import annotations
@@ -34,7 +30,9 @@ MEAN_MIN_TOKENS = 1500  # fewer tokens in a cell: the cell is not testable
 P99_MIN_TOKENS = 8000  # >= 80 expected exceedances
 P999_MIN_TOKENS = 50000  # >= 50 expected exceedances
 MIN_BLOCKS = 6
-STRATUM_MIN_BLOCKS = 8  # fewer blocks in some text domain: the bootstrap pools the domains
+STRATUM_MIN_BLOCKS = (
+    8  # fewer blocks in some text domain: the bootstrap pools the domains
+)
 TOP_QUANTILES = (("p99", 0.99, P99_MIN_TOKENS), ("p999", 0.999, P999_MIN_TOKENS))
 SE_FLOOR = 1e-15
 
@@ -50,6 +48,9 @@ class ArmScores:
     stratum: np.ndarray  # integer text-domain label of each token
     keys: np.ndarray | None = (
         None  # structured (window, position) keys, for the join check
+    )
+    text: np.ndarray | None = (
+        None  # block of the source text, the same for every path that scores it
     )
 
     def __len__(self) -> int:
@@ -234,57 +235,3 @@ def autocorrelation(
             else float("nan")
         )
     return out
-
-
-# ---- calibration ----------------------------------------------------------------------------------------------------------------------
-
-
-def _pair_tmax(comparisons: dict[str, dict]) -> float:
-    """Family-wide statistic of one comparison over every path: the largest t of any cell."""
-    vals = [
-        c["tmax"]
-        for c in comparisons.values()
-        if not c["identical"] and c["tmax"] == c["tmax"]
-    ]
-    return max(vals) if vals else 0.0
-
-
-def calibrate(
-    pair_tmax: dict[tuple[str, str], float], arms: list[str], base: str
-) -> dict:
-    """The critical value from the null draws ``pair_tmax[(A, B)]`` (B compared against A as the base, B != A).
-
-    ``c0`` is the largest family-wide maximum over all ordered pairs. ``loo_inflation``: a new candidate is one more neutral arm compared with the
-    base, so each neutral arm in turn is left out (every pair that involves it) and the factor that lets its own comparison with the base pass
-    at the remaining pairs' maximum is taken; ``c = c0 * max(1, loo)``."""
-    draws = [v for v in pair_tmax.values() if v == v]
-    if not draws:
-        return dict(
-            c=float("nan"), c0=float("nan"), loo_inflation=float("nan"), draws=0
-        )
-    c0 = max(draws)
-    loo = 1.0
-    for arm in arms:
-        if arm == base:
-            continue
-        rest = [v for (a, b), v in pair_tmax.items() if arm not in (a, b) and v == v]
-        mine = pair_tmax.get((base, arm))
-        if rest and mine is not None and mine == mine and max(rest) > 0:
-            loo = max(loo, mine / max(rest))
-    return dict(
-        c=float(max(c0, 0.5) * loo),
-        c0=float(c0),
-        loo_inflation=float(loo),
-        draws=len(draws),
-        mean=float(np.mean(draws)),
-        sd=float(np.std(draws)),
-    )
-
-
-def verdict_path(cmp: dict, c: float) -> str:
-    """PASS / FAIL / INCONCLUSIVE of one path's comparison against the critical value."""
-    if cmp["identical"]:
-        return "PASS"
-    if not cmp["cells"] or cmp["tmax"] != cmp["tmax"]:
-        return "INCONCLUSIVE"
-    return "PASS" if cmp["tmax"] <= c else "FAIL"

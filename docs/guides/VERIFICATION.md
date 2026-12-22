@@ -821,7 +821,7 @@ not fail. One command decides:
 
 ```bash
 yunshu-verify quality <model-dir> --base <git ref> --cand <git ref or checkout>   # PASS 0 / FAIL 1 / INCONCLUSIVE 2 / jobs still pending 3 (--no-wait)
-yunshu-verify quality <model-dir> --base <ref> --calibrate                         # the neutral arms and the critical value for (model, corpus), once
+yunshu-verify quality <model-dir> --base <ref> --calibrate                         # the neutral arms: does the verdict rule hold on this model, once
 yunshu-verify quality <model-dir> --base <ref> --controls                          # positive / negative controls: the detection power
 ```
 
@@ -846,14 +846,14 @@ therefore changes four things at the root.
    mean and a few windows cannot own it the way they own a raw upper quantile; the quantiles themselves are reported). Per-domain means of KLD and regret
    too. A cell exists only when the tokens behind it can decide it (means 1,500 tokens, p99 8,000, p99.9 50,000, at least 6 blocks); a path without a
    testable cell is INCONCLUSIVE, never PASS.
-3. **The threshold is calibrated, not chosen.** Each cell is standardized, `t = difference / bootstrap SE` (worse direction positive, so an improvement is negative
-   and passes). Arithmetic-only variants of the base (lane K splits, the ragged attention chunk, the prefill attention and matmul kernels, dense QSA prefill) are equal quality by construction; every ordered pair among them and the base is a draw of
-   "a change that only reorders arithmetic", and the critical value `c` is the largest family-wide maximum of `t` (over all cells of all paths) among those pairs,
-   inflated by the factor that lets each neutral arm, left out in turn and compared with the base, pass at the remaining pairs' maximum. A family-wide maximum
-   is calibrated, not a per-cell level, so adding cells does not add false FAILs. A candidate passes a path when the maximum `t` of its cells is at most `c`.
-4. **Power is measured, not assumed.** `--controls` runs the positive controls (they must FAIL) and negative controls (they must PASS, each judged by the
-   critical value of the OTHER arms, so the check is not circular) and prints, per control, the paths it fails on. The detection power table below is the
-   last measurement.
+3. **A FAIL needs significance and size.** Each cell is standardized, `t = difference / bootstrap SE` (worse direction positive, so an improvement is negative and
+   passes). A path fails when a cell is worse by `t > 3.5` **and** by at least 0.3 % of the path's mean KLD. `t` alone says nothing about size: a variant that moves 0.5 % of
+   the tokens by 1e-8 nats still has cells at `t` = 4.
+4. **A PASS needs power.** "No significant loss seen" in too few tokens is INCONCLUSIVE. A path passes only when the 95 % upper limit of its loss, in KLD and in top-1
+   agreement, is under the path's margin, and the single-row decode paths that differ must also pass together under a tighter one. Every verdict prints both limits: what
+   it excludes, and the smallest loss it would have failed four times in five.
+5. **Every verdict carries its own positive control.** The base's own records with their logits scaled by 0.985 and 0.97 (computed from the stored top-K, no GPU) must
+   FAIL. If they do not, the comparison could not have seen a loss, and it is INCONCLUSIVE.
 
 A path whose records are bit-identical to the base's passes as such (no NaN from a zero variance).
 
@@ -905,38 +905,68 @@ between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becom
 The file must exist in the candidate and mention the function. It is printed and stored with the verdict, and it never excuses counters that are all 0. Comments, docstrings, formatting and a function moved unchanged are not changes. FAIL stands whatever ran.
 
 A candidate captured by an older tool has records but no trace: it is captured again beside them, in `<key>.ran`. The old directory is never changed
-(it can be another verdict's base), and bases and references are reused as they are. Every result file names the model, both commits, the plan, the calibration and the time.
+(it can be another verdict's base), and bases and references are reused as they are. Every result file names the model, both commits, the plan, the noise check and the time.
 
 ### Calibration, power, cost
 
-Measured on Qwen4-35B-A3B oQ4e (base 2802ed91c; the first model calibrated; other models need their own `--calibrate`). Neutral arms that
-move this model: lane K splits 2 / 4 / 8 and the dense-QSA prefill (the ragged-attention chunk, lane split 1, stock prefill attention and the lane prefill
-matmul are bit-identical to the base on Flash-Next and are reported as not engaging; at least four arms must differ from the base or the calibration is
-INCONCLUSIVE). Critical value **c = 2.77** (largest family-wide max t among 90 null pairs, leave-one-arm-out inflation 1.00).
+The rule is `scripts/kldcap/qrule.py`. Measured on stored captures of Qwen4-35B-A3B oQ4e (12-05 to 12-22).
 
-| negative control (neutral variant vs base, c from the other arms) | max t | c without it | verdict |
-|---|---|---|---|
-| n-lanesk2 / n-lanesk4 / n-lanesk8 | 1.60 / 1.26 / 1.48 | 2.77 / 2.77 / 3.30 | PASS |
-| n-qsa-dense | 2.14 | 2.34 | PASS |
-| ragged 64 / 256, lane split 1, stock prefill attention, lane prefill matmul | 0 (identical) | 2.77 | PASS |
-
-| positive control | max t (x c) | paths FAILed |
+| | significance | margin of a PASS (KLD / top-1 points) |
 |---|---|---|
-| logits x 0.97 | 18.0 (6.5) | 7 of 9 |
-| logits x 0.985 | 5.7 (2.1) | 4 of 9 (prefill, chunk, long_prefill, long_decode) |
-| logits x 0.995 | 0.6 (0.2) | 0: below the detection floor (reported, not enlarged) |
-| tie order reversed on equal top logits | 7.6 (2.7) | 6 of 9 |
-| logits rounded to a 0.25 grid (ties) | 34.0 (12.2) | 9 of 9 |
-| every norm eps 1e-3 | 3031 (1092) | 9 of 9 |
-| one middle layer's scales / biases rounded to 3 mantissa bits | 27.8 (10.0) | 9 of 9 |
+| prefill-type paths | t > 3.5 | 10 % / 1.0 |
+| single-row decode paths, each | t > 3.5 | 25 % / 2.0 |
+| single-row decode paths that differ, together (`decode_pooled`) | t > 3.5 | 10 % / 1.0 |
+| `rows`, `apc_shared_decode` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
 
-Detection floor: a logit scale of about 0.985 (1.5 %) is seen on the prefill-type paths and 0.97 on nearly all; 0.995 is not. The decode-type paths hold only 1.5K to 8K tokens each, so their tail cells are not tested (p99 needs 8,000 tokens, p99.9 50,000) and their power is lower than prefill's. The calibration rests on six engaged neutral arms: a synthetic Monte Carlo of this pipeline (`scripts/kldcap/qmontecarlo.py`) gives a false-FAIL rate of a neutral candidate of about 9 % on average (up to 37 % for an unlucky calibration) with five arms, so more neutral arms tighten it. Cost on a 35B-A3B: three capture jobs per arm of about 125 s, 83 s and 36 s (about 4 minutes), so a warm candidate is under 5 minutes.
+* **3.5.** About 110 cells at a 5 % false-FAIL rate need 3.3 if they are normal. On 420 ordered pairs of 21 neutral arms per path, 18 of 3,780 path comparisons fail (at
+  most 8 of 420 on one path, `apc_prefill`), and all 43 stored neutral captures pass every path against their base.
+* **SE x 1.6 for concurrent rows.** Which decode step the four rows join varies from run to run: 101 captures that agree bit for bit on the other paths hold 50 different
+  `rows` records, and two source trees captured twice gave two records each. The spread of their differences is up to 1.6 times the bootstrap SE. Of 2,450 such pairs none
+  fails and 84 are INCONCLUSIVE.
+* **The margins are a decision**, not a measurement: what a PASS promises. For scale, one middle layer's scales rounded to 3 mantissa bits costs 22 to 43 % KLD and 0.3 to 1.4 points.
+
+Until 12-22 the threshold was a critical value taken from the neutral arms: the largest `t` of any pair, times a factor computed from that same pair. One `rows` record that
+happened to score better than usual, used as the base, gave 4.81 x 1.79 = 8.63 for every path; this guide still said 2.77. Of the 26 PASS verdicts given at 8.63 none had a cell
+above 2.67, and all of them pass the statistics of the present rule.
+
+What a change that perturbs every token (another attention kernel, another numeric path) must lose to be failed four times in five, with the present number of tokens:
+
+| path | tokens | KLD | top-1 points |
+|---|---|---|---|
+| `long_prefill`, `apc_long_prefill`, `apc_ssd_prefill` | 80,462 / 40,462 | 5 to 6 % | 0.3 |
+| `prefill` | 53,732 | 8 % | 0.4 |
+| `chunk` | 24,564 | 12 % | 0.5 |
+| `apc_prefill` | 13,044 | 18 % | 0.7 |
+| `rows` | 8,192 | 17 % | 1.1 |
+| `spec` | 4,608 | 17 % | 1.1 |
+| `decode` | 3,584 | 34 % | 1.5 |
+| `long_decode` | 1,536 | 28 % | 2.1 |
+| `apc_decode` | 1,536 | 37 % | 2.4 |
+| `decode_pooled` | the above that differ | 10 to 13 % | 0.8 |
+
+A change that only reorders a reduction moves far fewer tokens and is seen at well under 1 %. More decode tokens (more windows, not more steps of the same two texts) are what
+lowers the decode rows of this table.
+
+| positive control | paths FAILed |
+|---|---|
+| logits x 0.97 | 6 of 9, and pooled |
+| logits x 0.985 | `prefill`, `long_prefill`. It is hardly a loss (mean KLD -0.2 % on `prefill`, +0.5 % on `long_prefill`): it shows precision, not power |
+| tie order reversed on equal top logits | `prefill`, `chunk`, `long_prefill`, and pooled |
+| logits rounded to a 0.25 grid | 9 of 9 |
+| one middle layer's scales / biases rounded to 3 mantissa bits | 8 of 9; `apc_decode` INCONCLUSIVE |
+| every norm eps 1e-3 | 9 of 9 |
+
+`--calibrate` checks the rule on another model: no neutral arm may FAIL, and at least one must move half of its tokens, or the model's noise is unknown and its verdicts are
+INCONCLUSIVE. `python -m kldcap.qrule` does the same on captures that are already stored. On Qwen3.8-Flash-Next the check does not hold yet (one arm, dense QSA prefill,
+fails `prefill` at t 3.6): it needs more neutral arms before that model can PASS. A synthetic Monte Carlo of the statistics is `scripts/kldcap/qmontecarlo.py`.
+
+Cost on a 35B-A3B: six capture jobs per candidate; the statistics take about ten seconds of CPU.
 
 ### Rules
 
-* PASS needs every path PASS. FAIL when any path's maximum `t` exceeds `c`. INCONCLUSIVE (does not ship) on a missing or contended or failed job, a missing
-  calibration, a path that did not engage, too few tokens, or a reference that is missing. Exit codes 0 / 1 / 2 (3: jobs still pending with `--no-wait`).
+* PASS needs every path PASS. FAIL when any path fails. INCONCLUSIVE (does not ship) on a loss that is not excluded, a missing or failed job, a missing or failed
+  noise check, a path that did not engage, too few tokens, or a reference that is missing. Exit codes 0 / 1 / 2 (3: jobs still pending with `--no-wait`).
 * Cost: six capture jobs per arm (A: plain / rows / chunk, B: long / spec, C: apc, D / E / F: the long APC cells above), each under 20 minutes; the reference (5 shards) and the base are cached
-  per (source key, checkpoint, runtime, corpus) and the calibration per (model, corpus), so a warm candidate pays only its own three jobs.
+  per (source key, checkpoint, runtime, corpus) and the noise check per (model, corpus), so a warm candidate pays only its own three jobs.
 * A candidate that is a patch of the base (a probe) is passed as `--cand base-ref --cand-mode MODE` (`scripts/kldcap/qhooks.py`).
 * The corpus is `scripts/data/quality_corpus.jsonl` (`scripts/data/build_quality_corpus.py`): 28 windows of 2,048 tokens and two long windows.

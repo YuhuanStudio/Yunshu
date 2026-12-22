@@ -365,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     cw.set_defaults(fn=C.cmd_cold_ab_worker)
     qu_ = sub.add_parser(
         "quality",
-        help="the quality gate: per-token KLD / regret / top-1 against a high-precision reference on every serving path, paired block bootstrap against the base, calibrated on arithmetic-only variants; PASS / FAIL / INCONCLUSIVE",
+        help="the quality gate: per-token KLD / regret / top-1 against a high-precision reference on every serving path, paired block bootstrap against the base; PASS / FAIL / INCONCLUSIVE",
     )
     qu_.add_argument(
         "model", help="checkpoint directory (or its name under the model roots)"
@@ -388,12 +388,12 @@ def main(argv: list[str] | None = None) -> int:
     qu_.add_argument(
         "--calibrate",
         action="store_true",
-        help="capture the neutral arithmetic variants of the base and derive the critical value for this model and corpus",
+        help="capture the neutral arithmetic variants of the base and check that the verdict rule holds on this model",
     )
     qu_.add_argument(
         "--controls",
         action="store_true",
-        help="positive and negative controls (calibrates first): the detection power of the gate",
+        help="positive and negative controls (runs --calibrate first): the detection power of the gate",
     )
     qu_.add_argument(
         "--paths",

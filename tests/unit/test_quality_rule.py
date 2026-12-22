@@ -1,0 +1,200 @@
+"""The verdict rule of the quality gate (scripts/kldcap/qrule.py): size as well as significance, no PASS without power, the noise of concurrent
+rows, decode paths judged together, and a positive control in every verdict."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from kldcap import metrics, qjudge, qrule, qstats  # noqa: E402
+from kldcap import qmontecarlo as mc  # noqa: E402
+
+KLD = 0.018
+
+
+def _cmp(kld=(0.0, 0.01), top1=(0.0, 0.001), **cells):
+    """A comparison by hand: each cell (difference, SE); KLD cells as shares of the path's KLD."""
+    out = {"kld": (kld[0] * KLD, kld[1] * KLD), "top1": top1, **cells}
+    made = {n: dict(diff=d, se=s, t=d / s, n=9999) for n, (d, s) in out.items()}
+    return dict(
+        identical=False,
+        cells=made,
+        tmax=max(c["t"] for c in made.values()),
+        base=dict(kld=KLD, top1=0.95),
+    )
+
+
+def test_a_significant_loss_fails_and_an_improvement_does_not():
+    assert qrule.judge(_cmp(kld=(0.05, 0.01)), "prefill").verdict == "FAIL"
+    assert qrule.judge(_cmp(kld=(-0.05, 0.01)), "prefill").verdict == "PASS"
+
+
+def test_a_loss_of_the_size_the_old_threshold_let_through_fails():
+    """R2-TRUST T1: at c = 8.63 a prefill loss of 16 % KLD (t 8.4) and a cache-restore loss of 37 % (t 7.66) passed their paths."""
+    assert qrule.judge(_cmp(kld=(0.16, 0.019)), "prefill").verdict == "FAIL"
+    assert qrule.judge(_cmp(kld=(0.37, 0.0483)), "apc_prefill").verdict == "FAIL"
+
+
+def test_a_huge_t_of_a_tiny_difference_is_not_a_fail():
+    tiny = _cmp(kld=(1e-5, 1e-6))
+    assert tiny["tmax"] == pytest.approx(10)
+    assert qrule.judge(tiny, "prefill").verdict == "PASS"
+
+
+def test_no_significant_loss_from_too_few_tokens_is_not_a_pass():
+    got = qrule.judge(_cmp(kld=(0.0, 0.2)), "decode")
+    assert got.verdict == "INCONCLUSIVE" and "not excluded" in got.reason
+    got = qrule.judge(_cmp(top1=(0.0, 0.02)), "decode")
+    assert got.verdict == "INCONCLUSIVE"
+    assert qrule.judge(_cmp(kld=(0.0, 0.08)), "decode").verdict == "PASS"
+
+
+def test_a_path_without_the_two_headline_cells_is_inconclusive():
+    c = _cmp()
+    del c["cells"]["top1"]
+    assert qrule.judge(c, "decode").verdict == "INCONCLUSIVE"
+    empty = dict(identical=False, cells={}, tmax=float("nan"), base=dict(kld=KLD))
+    assert qrule.judge(empty, "decode").verdict == "INCONCLUSIVE"
+
+
+def test_concurrent_rows_are_judged_against_their_own_spread():
+    c = _cmp(kld=(0.12, 0.024))  # t 5: batch composition alone reaches it
+    assert qrule.judge(c, "rows").verdict != "FAIL"
+    assert qrule.judge(c, "decode").verdict == "FAIL"
+
+
+def test_the_smallest_loss_a_path_would_fail_is_reported():
+    got = qrule.judge(_cmp(kld=(0.0, 0.02), top1=(0.0, 0.001)), "prefill")
+    assert got.detects == pytest.approx((0.0868, 0.00434), rel=1e-3)
+    assert got.upper == pytest.approx((0.0329, 0.001645), rel=1e-3)
+
+
+def _arm(rng, raw, noise, shift=0.0, text=None, n=None):
+    a = mc.make_arm(rng, raw, noise, shift)
+    cut = slice(0, n)
+    return qstats.ArmScores(
+        a.kld[cut], a.reg[cut], a.top1[cut], a.block[cut], a.stratum[cut],
+        np.arange(len(a.kld))[cut], (a.block if text is None else text)[cut],
+    )  # fmt: skip
+
+
+def test_decode_paths_together_see_a_loss_none_of_them_sees_alone():
+    rng = np.random.default_rng(3)
+    raw = mc.make_base(rng, 24)
+    raw["stratum"] = raw["stratum"] * 0
+    base = _arm(rng, raw, 0.0)
+    pairs, alone = {}, []
+    for i, p in enumerate(("decode", "long_decode", "spec", "apc_decode")):
+        cut = slice(i * 8192, (i + 1) * 8192)
+        b = qstats.ArmScores(*(getattr(base, f)[cut] for f in ("kld", "reg", "top1", "block", "stratum", "keys", "text")))  # fmt: skip
+        part = {k: v[cut] for k, v in raw.items() if hasattr(v, "shape") and len(v) == len(base)}  # fmt: skip
+        w = mc.make_arm(rng, {**raw, **part}, 0.9, 0.12)
+        c = qstats.ArmScores(w.kld, w.reg, w.top1, b.block, b.stratum, b.keys, b.text)
+        pairs[p] = (b, c)
+        alone.append(qrule.judge(qjudge.compare_scores(b, c, boot=300), p).t)
+    pooled = qrule.pooled(pairs, boot=300)
+    got = qrule.judge(pooled, qrule.POOLED)
+    assert pooled["tokens"] == 4 * 8192
+    assert got.t > max(alone)
+
+
+def test_the_pool_is_only_the_single_row_decode_paths_that_differ():
+    rng = np.random.default_rng(4)
+    raw = mc.make_base(rng, 8)
+    b, c = _arm(rng, raw, 0.0), _arm(rng, raw, 0.3)
+    assert qrule.pooled({"decode": (b, b), "prefill": (b, c), "rows": (b, c)}) is None
+    got = qrule.pooled({"decode": (b, b), "spec": (b, c)}, boot=50)
+    assert got["tokens"] == len(b)
+
+
+def test_the_same_text_scored_by_two_paths_is_one_block():
+    """Two paths over the same positions are not twice the evidence."""
+    rng = np.random.default_rng(5)
+    raw = mc.make_base(rng, 8)
+    b, c = _arm(rng, raw, 0.0), _arm(rng, raw, 0.3, 0.1)
+    one = qrule.pooled({"decode": (b, c)}, boot=400)["cells"]["kld"]
+    two = qrule.pooled({"decode": (b, c), "apc_decode": (b, c)}, boot=400)["cells"][
+        "kld"
+    ]
+    assert two["se"] == pytest.approx(one["se"], rel=0.15)
+
+
+def _records(rng, n=6000, k=32, vocab=400):
+    lg = rng.normal(size=(n, vocab)) * 2.5
+    lg[np.arange(n), rng.integers(0, vocab, n)] += 9
+    lp = lg - np.log(np.exp(lg).sum(1))[:, None]
+    ids = np.argsort(-lp, axis=1)[:, :k]
+    nxt = rng.integers(0, vocab, n)
+    at = np.arange(n)
+    return lp, dict(
+        pos=at.astype(np.int32),
+        ids=ids.astype(np.int32),
+        lp=np.take_along_axis(lp, ids, 1).astype(np.float32),
+        next_lp=lp[at, nxt].astype(np.float32),
+        tokens=nxt.astype(np.int32),
+        width=np.ones(n, np.int8),
+    )
+
+
+def test_a_scaled_record_is_what_scaled_logits_would_have_left():
+    lp, rec = _records(np.random.default_rng(6))
+    s = 0.97
+    want = s * lp - np.log(np.exp(s * lp).sum(1))[:, None]
+    got = qrule.scale_record(rec, s)
+    want_k = np.take_along_axis(want, rec["ids"].astype(int), 1)
+    assert np.abs(got["lp"] - want_k).max() < 0.01
+    assert (got["ids"] == rec["ids"]).all() and rec["lp"].max() <= 0
+
+
+def test_the_positive_control_is_missed_by_a_loose_threshold_and_by_too_few_tokens(
+    tmp_path, monkeypatch
+):
+    rng = np.random.default_rng(7)
+    ref = {}
+    for name, n in (("full", 6000), ("short", 200)):
+        for w in ("prose-0", "code-0", "math-0", "zh-0"):
+            _, rec = _records(rng, n)
+            ref[f"{w}{name}"] = metrics.Window(
+                rec["ids"], rec["lp"], rec["next_lp"], rec["tokens"]
+            )
+            served = rec["lp"] + rng.normal(0, 0.02, rec["lp"].shape)
+            for p in ("prefill", "chunk", "long_prefill"):
+                d = tmp_path / name / "A" / "id" / p
+                d.mkdir(parents=True, exist_ok=True)
+                np.savez(
+                    d / f"{w}{name}.npz",
+                    **{**rec, "lp": served.astype(np.float32)},
+                )
+    full = qrule.positive_controls(ref, tmp_path / "full", boot=200)
+    assert all(x["ok"] for x in full.values()), full
+    short = qrule.positive_controls(ref, tmp_path / "short", boot=200)
+    assert not any(x["ok"] for x in short.values()), short
+    monkeypatch.setattr(qrule, "C", 1e6)
+    loose = qrule.positive_controls(ref, tmp_path / "full", boot=200)
+    assert not any(x["ok"] for x in loose.values()), loose
+
+
+def test_the_noise_check_needs_an_arm_that_perturbs_and_none_that_fails():
+    quiet = {**_cmp(kld=(1e-7, 1e-7)), "moved": 0.005}
+    loud = {**_cmp(kld=(0.01, 0.02)), "moved": 0.99}
+    bad = {**_cmp(kld=(0.2, 0.02)), "moved": 0.99}
+    assert not qrule.noise_check({"n-a": {"prefill": quiet}})["ok"]
+    got = qrule.noise_check({"n-a": {"prefill": quiet}, "n-b": {"prefill": loud}})
+    assert got["ok"] and got["perturbing"] == ["n-b"]
+    got = qrule.noise_check({"n-b": {"prefill": loud}, "n-c": {"prefill": bad}})
+    assert not got["ok"] and got["failed"][0].startswith("n-c/prefill")
+
+
+def test_the_threshold_does_not_move_with_the_largest_neutral_arm():
+    """The old critical value took the largest neutral t and multiplied it by its own ratio to the rest: 4.81 x 4.81 / 2.68 = 8.63."""
+    arms = {
+        f"n{i}": {"rows": {**_cmp(kld=(0.01, 0.01)), "moved": 0.9}} for i in range(4)
+    }
+    outlier = {"rows": {**_cmp(kld=(0.0481 * 1.0, 0.01)), "moved": 0.9}}
+    qrule.noise_check({**arms, "n-qsa-dense": outlier})
+    assert qrule.C == 3.5

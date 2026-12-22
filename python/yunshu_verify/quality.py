@@ -2,21 +2,21 @@
 
 A change ships when it does not lower quality on ANY serving path. Quality is measured per scored token against a high-precision reference
 (teacher-forced KLD(ref || arm), regret of the true next token, top-1 agreement), the candidate is compared with the base on the same tokens
-(block bootstrap, paired), and the verdict compares the result with the envelope that arithmetic-only variants of the base produce. The method
-and its derivation are in docs/guides/VERIFICATION.md ("Quality gate") and the statistics in ``scripts/kldcap/qstats.py``.
+(block bootstrap, paired), and the rule in ``scripts/kldcap/qrule.py`` turns that into PASS, FAIL or INCONCLUSIVE. The method and its derivation are in
+docs/guides/VERIFICATION.md ("Quality gate"), the statistics in ``scripts/kldcap/qstats.py``.
 
 Paths (each is a category; every one must pass): prefill, decode, rows (concurrent rows), chunk (prefill chunking), long_prefill / long_decode
 (17K and 65K windows), spec (verify windows of T > 1 against an oracle draft), apc_prefill / apc_decode (the continuation after a prefix-cache
 restore). Reference: the BASE tree's engine with dense fp32 attention and an exact fp32 GatedDeltaNet recurrence, every window cold.
 
     yunshu-verify quality MODEL --base REF --cand REF            the verdict (PASS 0 / FAIL 1 / INCONCLUSIVE 2 / jobs still pending 3)
-    yunshu-verify quality MODEL --base REF --calibrate           capture the neutral arms and derive the critical value for (model, corpus)
+    yunshu-verify quality MODEL --base REF --calibrate           capture the neutral arms: does the verdict rule hold on this model
     yunshu-verify quality MODEL --base REF --controls            positive and negative controls: the detection power
 
 Captures are cached per (source key, checkpoint, runtime, corpus, plan, arm mode), so a warm candidate costs only its own jobs. The plan
 fingerprint is the qplan source: editing the plan (a STEPS count, a window) invalidates every stale capture instead of judging arms that
 scored different tokens. Fail closed: a
-missing record, a failed job, a path that did not engage, or a missing calibration is INCONCLUSIVE, never PASS.
+missing record, a failed job, a path that did not engage, too little data to exclude a loss, or a missing noise check is INCONCLUSIVE, never PASS.
 """
 
 from __future__ import annotations
@@ -279,9 +279,6 @@ def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> None:
         )
 
 
-TRACED = ".ran"
-
-
 def untraced(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> list[str]:
     """The servers whose finished capture in the arm's directory has no record of what it ran (``_ran.json``: captures of an older tool). A
     candidate with one is captured beside it, in ``<key>.ran``: the directory may be another verdict's base, so it is never touched. Asked of
@@ -396,13 +393,16 @@ def _modules():
     scripts = str(REPO_ROOT / "scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
-    from kldcap import qjudge, qplan, qstats
+    from kldcap import qjudge, qplan, qrule
 
-    return qjudge, qplan, qstats
+    return qjudge, qplan, qrule
 
 
-def calibration_file(ctx: Ctx) -> Path:
-    return ROOT / f"calibration-{ctx.ident}-{ctx.corpus_sha}-v{TOOL_VERSION}.json"
+def noise_file(ctx: Ctx) -> Path:
+    """Whether the verdict rule holds on this checkpoint (``qrule.noise_check``). The older ``calibration-*.json`` files hold a critical value
+    derived from one outlier; they are neither read nor changed."""
+    _, _, qrule = _modules()
+    return ROOT / f"noise-{ctx.ident}-{ctx.corpus_sha}-r{qrule.VERSION}.json"
 
 
 def engagement(arm_dir: Path) -> dict:
@@ -521,18 +521,6 @@ def compare_arms(ref, dirs, base, a, va, b, vb, cache, qjudge, boot) -> dict:
     return out
 
 
-def family_max(per_path: dict) -> float:
-    """The largest t of any cell of any path of one comparison (0 when every path is bit-identical)."""
-    return max(
-        (
-            c["tmax"]
-            for c in per_path.values()
-            if not c["identical"] and c["tmax"] == c["tmax"]
-        ),
-        default=0.0,
-    )
-
-
 def refuse_dependency_mismatch(*specs) -> None:
     """Fail closed on a dependency change (12-17: line/deps-sync pins MLX 9898e9925 + mlx-vlm 0.8.4; its captures ran in the
     shared venv's MLX 14dc9c673 / mlx-vlm 0.8.1 and judged bit-identical, a verdict about nothing). An arm whose tree pins
@@ -550,7 +538,7 @@ def refuse_dependency_mismatch(*specs) -> None:
 
 
 def run(a) -> int:
-    qjudge, qplan, qstats = _modules()
+    qjudge, qplan, qrule = _modules()
     model = model_dir(a.model)
     why = abkld.applicable(str(model), True)
     if why:
@@ -631,7 +619,7 @@ def run(a) -> int:
     ]
     only = tuple(a.paths.split(",")) if a.paths else ()
     if cand and untraced(ctx, cand, only):
-        cand.suffix = TRACED
+        cand.suffix = ".ran"
     ref_root = ensure_ref(ctx, base_arm)
     for spec in need:
         ensure(ctx, spec, only)
@@ -657,149 +645,103 @@ def run(a) -> int:
             f"capture jobs: {health['jobs']}, contended {health['contended']}, largest job swap {health['max_job_swap_mb']:.0f} MB"
         )
         if a.calibrate or a.controls:
-            return calibrate_and_controls(
-                a, ctx, ref, dirs, base, neutral, controls, qjudge, qstats
+            return check_noise(
+                a, ctx, ref, dirs, base, neutral, controls, qjudge, qrule
             )
         assert cand is not None  # only --calibrate / --controls run without one
-        return judge_candidate(a, ctx, ref, dirs, qjudge, qstats, base=base, cand=cand)
+        return judge_candidate(a, ctx, ref, dirs, qjudge, qrule, base=base, cand=cand)
     except (qjudge.RecordError, RuntimeError) as exc:
         print(f"INCONCLUSIVE: {exc}")
         return EXIT["INCONCLUSIVE"]
 
 
-def calibrate_and_controls(
-    a, ctx: Ctx, ref, dirs, base: ArmSpec, neutral, controls, qjudge, qstats
+def _failing(per: dict[str, dict], qrule) -> list[str]:
+    return [p for p, c in per.items() if qrule.judge(c, p).verdict == "FAIL"]
+
+
+def check_noise(
+    a, ctx: Ctx, ref, dirs, base: ArmSpec, neutral, controls, qjudge, qrule
 ) -> int:
+    """The arithmetic-only variants of the base against the base, under the verdict rule: none may FAIL (``qrule.noise_check``)."""
     cache: dict = {}
-    names = ["base", *(n.name for n in neutral)]
-    pairs = {}
-    per_pair = {}
-    for x in names:
-        for y in names:
-            if x != y:
-                per_pair[(x, y)] = compare_arms(
-                    ref, dirs, "base", x, "id", y, "id", cache, qjudge, a.boot
-                )
-                pairs[(x, y)] = family_max(per_pair[(x, y)])
-    cal = qstats.calibrate(pairs, names, "base")
-    engaged_arms = [n for n in names[1:] if pairs.get(("base", n), 0) > 0]
-    differing = len(engaged_arms)
+    per = {
+        n.name: compare_arms(
+            ref, dirs, "base", "base", "id", n.name, "id", cache, qjudge, a.boot
+        )
+        for n in neutral
+    }
     doc = dict(
         model=ctx.model.name,
         corpus=ctx.corpus_sha,
-        tool=TOOL_VERSION,
         base=base.arm.key,
         plan=ctx.plan_sha,
-        arms=names,
-        pair_tmax={f"{x}|{y}": v for (x, y), v in pairs.items()},
-        **cal,
+        at=time.strftime("%Y-%m-%d %H:%M:%S"),
+        **qrule.noise_check(per),
     )
-    if differing < 4 or cal["c"] != cal["c"]:
+    print(
+        f"noise check  model={ctx.model.name}  rule {qrule.VERSION}: FAIL above t {qrule.C} and {100 * qrule.FLOOR:.1f} % of the KLD"
+    )
+    print(
+        "NEGATIVE controls: arithmetic-only variants against the base (must not FAIL)"
+    )
+    for name, arm in doc["arms"].items():
+        t = max((j["t"] for j in arm["paths"].values()), default=0.0)
+        bad = [p for p, j in arm["paths"].items() if j["verdict"] == "FAIL"]
         print(
-            f"INCONCLUSIVE: only {differing} of {len(names) - 1} neutral arms differ from the base on this model ({engaged_arms}): too few to calibrate"
+            f"  {name:18} moves {100 * arm['moved']:5.1f} % of the tokens   largest t {t:5.2f}   {'FAIL on ' + ','.join(bad) if bad else 'ok'}"
+        )
+    if not doc["perturbing"]:
+        print(
+            "INCONCLUSIVE: no neutral arm really perturbs this model (half of the tokens on most paths): its noise is unknown"
         )
         return EXIT["INCONCLUSIVE"]
-    paths_seen = {p for r in per_pair.values() for p in r}
-    doc["per_path_max"] = {
-        p: max(
-            (
-                r[p]["tmax"]
-                for r in per_pair.values()
-                if p in r and not r[p]["identical"] and r[p]["tmax"] == r[p]["tmax"]
-            ),
-            default=0.0,
-        )
-        for p in paths_seen
-    }
-    calibration_file(ctx).parent.mkdir(parents=True, exist_ok=True)
-    calibration_file(ctx).write_text(json.dumps(doc, indent=1))
-    print(f"calibration  model={ctx.model.name}  arms={names}")
-    print(
-        f"critical value c = {cal['c']:.2f}  (largest family-wide max t among {cal['draws']} null pairs {cal['c0']:.2f} x leave-one-arm-out inflation {cal['loo_inflation']:.2f})"
-    )
-    print(
-        "null pairs, family max t:  "
-        + "  ".join(f"{x}->{y}={v:.1f}" for (x, y), v in sorted(pairs.items()) if v > 0)
-    )
-    print(
-        "largest t per path over the null pairs: "
-        + "  ".join(f"{p}={v:.1f}" for p, v in sorted(doc["per_path_max"].items()))
-    )
-    if not a.controls:
-        return 0
-    return controls_report(
-        ref, dirs, neutral, controls, cal, pairs, cache, qjudge, qstats, a.boot
-    )
-
-
-def controls_report(
-    ref, dirs, neutral, controls, cal, pairs, cache, qjudge, qstats, boot
-) -> int:
-    """Negative controls (the neutral arms against the base, each judged by the critical value of the OTHER arms) and positive controls
-    (known regressions that must FAIL), with the detection power: on how many paths each one fails."""
-    c = cal["c"]
-    names = [n.name for n in neutral]
-    print(
-        "\nNEGATIVE controls: neutral arithmetic variants against the base, critical value from the other arms (must PASS)"
-    )
-    neg = {}
-    for n in names:
-        rest = {k: v for k, v in pairs.items() if n not in k}
-        loo = qstats.calibrate(rest, [x for x in ["base", *names] if x != n], "base")
-        t = pairs.get(("base", n), 0.0)
-        neg[n] = "PASS" if t <= loo["c"] else "FAIL"
-        print(f"  {n:18} max t={t:6.2f}   c(without it)={loo['c']:6.2f}   {neg[n]}")
-    print(
-        f"\nPOSITIVE controls (must FAIL), critical value c = {c:.2f}; max t over the family and the paths that FAIL"
-    )
-    rows = []
-    for v in OUTPUT_CONTROLS:
-        for host in ("base", CONTROL_HOST):
-            res = compare_arms(
-                ref, dirs, "base", "base", "id", host, v, cache, qjudge, boot
-            )
-            rows.append((f"{v} on {host}", res, None))
-    for spec in controls:
-        res = compare_arms(
-            ref, dirs, "base", "base", "id", spec.name, "id", cache, qjudge, boot
-        )
-        rows.append((f"{spec.name} ({spec.mode})", res, spec))
-    for name, res, spec in rows:
-        t = family_max(res)
-        fails = [p for p, r in res.items() if qstats.verdict_path(r, c) == "FAIL"]
-        moved = [p for p, r in res.items() if not r["identical"]]
+    noise_file(ctx).parent.mkdir(parents=True, exist_ok=True)
+    noise_file(ctx).write_text(json.dumps(doc, indent=1))
+    if a.controls:
+        controls_report(ref, dirs, controls, cache, qjudge, qrule, a.boot)
+    if not doc["ok"]:
         print(
-            f"  {name:34} max t={t:9.1f} ({t / c:6.1f} x c)  FAIL on {len(fails)}/{len(moved)} paths it moves: {','.join(fails)}"
-            + ("" if spec is None else f"  (moved {len(moved)}/{len(res)} paths)")
+            "INCONCLUSIVE: the rule does not hold on this model: "
+            + "; ".join(doc["failed"])
         )
+        return EXIT["INCONCLUSIVE"]
     return 0
 
 
-def judge_candidate(
-    a, ctx: Ctx, ref, dirs, qjudge, qstats, base: ArmSpec, cand: ArmSpec
-) -> int:
-    cal_file = calibration_file(ctx)
-    if not cal_file.is_file():
+def controls_report(ref, dirs, controls, cache, qjudge, qrule, boot) -> None:
+    """Known regressions (must FAIL): on how many of the paths each one moves it fails."""
+    print("POSITIVE controls (must FAIL)")
+    rows = [
+        (f"{v} on {host}", host, v)
+        for v in OUTPUT_CONTROLS
+        for host in ("base", CONTROL_HOST)
+    ] + [(f"{c.name} ({c.mode})", c.name, "id") for c in controls]
+    for name, host, variant in rows:
+        res = compare_arms(
+            ref, dirs, "base", "base", "id", host, variant, cache, qjudge, boot
+        )
+        moved = [p for p, c in res.items() if not c["identical"]]
+        fails = _failing(res, qrule)
         print(
-            f"INCONCLUSIVE: no calibration for {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate` first"
+            f"  {name:34} FAIL on {len(fails)}/{len(moved)} paths it moves: {','.join(fails)}"
+        )
+
+
+def judge_candidate(
+    a, ctx: Ctx, ref, dirs, qjudge, qrule, base: ArmSpec, cand: ArmSpec
+) -> int:
+    noise = noise_file(ctx)
+    if not noise.is_file():
+        print(
+            f"INCONCLUSIVE: the verdict rule was never checked on {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate` first"
         )
         return EXIT["INCONCLUSIVE"]
-    cal = json.loads(cal_file.read_text())
-    c = float(cal["c"])
-    plan = cal.get("plan")
-    if plan != ctx.plan_sha:
-        # the envelope is a scale constant over arithmetic-only noise; reusing it across a plan edit is
-        # disclosed, not blocked (recalibrating re-captures every neutral arm). A doc without the field
-        # predates plan tracking: its plan is unknown, which is disclosed too.
-        print(
-            f"note: calibration envelope c={c:.2f} was derived under plan "
-            + (plan or "(untracked, predates plan fingerprints)")
-            + f"; the current plan is {ctx.plan_sha} (envelope reused, disclosed)"
-        )
+    checked = json.loads(noise.read_text())
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
     shared = tree_has_shared_prefix(cand.arm.path)
     per: dict = {}
+    pairs: dict = {}
     shared_on = any(
         kv.split("=", 1) == ["YUNSHU_SHARED_PREFIX", "1"]
         for kv in (getattr(a, "cand_env", None) or [])
@@ -818,16 +760,30 @@ def judge_candidate(
             )
             continue
         cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
-        v = qstats.verdict_path(cmp, c)
+        pairs[p] = (sb, sc)
+        j = qrule.judge(cmp, p)
         why = engaged(p, eng_c, need_shared=shared) or engaged(p, eng_b)
-        if why and v != "FAIL":
-            v = "INCONCLUSIVE"
-        worst = (
-            max(cmp["cells"].items(), key=lambda kv: kv[1]["t"])
-            if cmp["cells"]
-            else None
+        if why and j.verdict != "FAIL":
+            j.verdict, j.reason = "INCONCLUSIVE", why
+        per[p] = dict(verdict=j.verdict, cmp=cmp, reason=j.reason, judged=j.doc())
+    together = qrule.pooled(pairs, boot=a.boot)
+    if together is not None:
+        j = qrule.judge(together, qrule.POOLED)
+        per[qrule.POOLED] = dict(
+            verdict=j.verdict, cmp=together, reason=j.reason, judged=j.doc()
         )
-        per[p] = dict(verdict=v, cmp=cmp, reason=why or "", worst=worst)
+    reasons = []
+    if not checked["ok"]:
+        reasons.append(
+            "the verdict rule does not hold on this model: "
+            + "; ".join(checked["failed"] or ["no neutral arm perturbs it"])
+        )
+    controls = qrule.positive_controls(ref, dirs["base"], boot=a.boot)
+    reasons += [
+        f"the positive control {name} did not FAIL (on {len(x['failed'])} of the {x['need']} paths it must): this comparison could not see a loss"
+        for name, x in controls.items()
+        if not x["ok"]
+    ]
     overall = max((r["verdict"] for r in per.values()), key=lambda v: RANK[v])
     # PASS also needs the captures to have run the change (diffrun.py); FAIL stands whatever ran
     ran = diffrun.judge(
@@ -842,11 +798,17 @@ def judge_candidate(
         ),
         settings=tuple(sorted(cand.env)),
     )
-    if overall == "PASS" and not ran.ok:
+    blind = untraced(ctx, cand)
+    if blind and ran.reasons:
+        ran.reasons.append(
+            f"servers {','.join(blind)} have no record of what they ran (captured by an older tool)"
+        )
+    reasons += ran.reasons
+    if overall == "PASS" and reasons:
         overall = "INCONCLUSIVE"
-    report(a, ctx, cal, per, overall, eng_c)
+    report(a, ctx, per, overall, eng_c, controls, qrule)
     print("\n".join(diffrun.lines_of(ran)))
-    for why in ran.reasons:
+    for why in reasons:
         print(f"{overall}: {why}")
     out = ROOT / "results"
     out.mkdir(parents=True, exist_ok=True)
@@ -860,10 +822,13 @@ def judge_candidate(
                 cand_env=cand.env,
                 cand_mode=cand.mode,
                 plan=ctx.plan_sha,
-                calibration=cal_file.name,
+                noise=noise.name,
+                rule=qrule.VERSION,
+                reasons=reasons,
+                positive_controls=controls,
                 at=time.strftime("%Y-%m-%d %H:%M:%S"),
                 change=ran.doc(),
-                c=c,
+                c=qrule.C,
                 paths={
                     p: {k: v for k, v in r.items() if k != "cmp"}
                     | ({"cmp": _slim(r["cmp"])} if "cmp" in r else {})
@@ -881,35 +846,44 @@ def _slim(cmp: dict) -> dict:
     return {k: v for k, v in cmp.items() if k != "autocorr_kld"}
 
 
-def report(a, ctx: Ctx, cal: dict, per: dict, overall: str, eng: dict) -> None:
+def _loss(x) -> str:
+    return "" if x is None else f"{100 * x[0]:.1f}%/{100 * x[1]:.2f}"
+
+
+def report(
+    a, ctx: Ctx, per: dict, overall: str, eng: dict, controls: dict, qrule
+) -> None:
     print(
         f"quality {overall}  model={ctx.model.name}  base={a.base} cand={a.cand}{'+' + a.cand_mode if a.cand_mode != 'base' else ''}"
     )
     print(
-        f"critical value c = {cal['c']:.2f} (calibrated on {len(cal['arms'])} arms, {cal['draws']} null pairs; {cal['model']}, base {cal['base']})"
+        f"rule {qrule.VERSION}: FAIL above t {qrule.C} and {100 * qrule.FLOOR:.1f} % of the path's KLD; PASS only when the 95 % limit of the loss is under the margin"
     )
     print(
-        f"{'path':13}{'tokens':>8}{'KLD base':>11}{'KLD cand':>11}{'top1 base':>11}{'top1 cand':>11}{'max t':>8}  verdict   worst cell"
+        f"{'path':17}{'tokens':>8}{'KLD base':>10}{'KLD cand':>10}{'top1 base':>10}{'top1 cand':>10}{'t':>6}  {'loss below':>12}  {'would FAIL':>12}  verdict"
     )
-    for p, r in per.items():
-        if "cmp" not in r:
-            print(f"{p:13}{'':>60}  {r['verdict']:12} {r['reason']}")
+    print(f"{'':71}  {'(KLD/top-1 pt: 95 % limit, 4 in 5 times)':>26}")
+    for p, x in per.items():
+        if "cmp" not in x:
+            print(f"{p:17}{'':>82}  {x['verdict']:12} {x['reason']}")
             continue
-        m = r["cmp"]
-        if m["identical"]:
-            print(
-                f"{p:13}{m['tokens']:8d}{m['base']['kld']:11.5f}{m['cand']['kld']:11.5f}{m['base']['top1']:11.4f}{m['cand']['top1']:11.4f}{'':>8}  PASS      bit-identical to the base on every scored token"
-            )
-            continue
-        w = r["worst"]
-        cell = (
-            f"{w[0]} diff {w[1]['diff']:+.5f} se {w[1]['se']:.5f} t {w[1]['t']:+.2f}"
-            if w
-            else "-"
+        m, j = x["cmp"], x["judged"]
+        note = (
+            "bit-identical to the base on every scored token"
+            if m["identical"]
+            else f"{x['reason']}"
         )
         print(
-            f"{p:13}{m['tokens']:8d}{m['base']['kld']:11.5f}{m['cand']['kld']:11.5f}{m['base']['top1']:11.4f}{m['cand']['top1']:11.4f}{m['tmax']:8.2f}  {r['verdict']:12} {cell} {r['reason']}"
+            f"{p:17}{m['tokens']:8d}{m['base']['kld']:10.5f}{m['cand']['kld']:10.5f}{m['base']['top1']:10.4f}{m['cand']['top1']:10.4f}{j['t']:6.2f}"
+            f"  {_loss(j['upper']):>12}  {_loss(j['detects']):>12}  {x['verdict']:12} {note}"
         )
+    print(
+        "positive controls on the base's own records (must FAIL): "
+        + "; ".join(
+            f"{n} {'FAIL on ' + ','.join(c['failed']) if c['failed'] else 'missed'}"
+            for n, c in controls.items()
+        )
+    )
     print(
         f"engagement: rows sharing a batch in {eng.get('rows_shared_steps', 0)} steps, {eng.get('spec_windows', 0)} verify windows T>1, restored prefixes {sorted(v for v in (eng.get('restored') or {}).values() if isinstance(v, int))[:4]}..."
     )

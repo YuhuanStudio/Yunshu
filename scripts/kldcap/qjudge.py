@@ -57,7 +57,8 @@ def scores(
     ref: dict[str, metrics.Window], recs: dict[str, dict], strata: list[str] = STRATA
 ) -> qstats.ArmScores:
     """Per-token scores of one arm's records of one path against the reference, in (window id, position) order."""
-    klds, regs, top1s, blocks, labels, keys = [], [], [], [], [], []
+    klds, regs, top1s, blocks, labels, keys, texts = [], [], [], [], [], [], []
+    text_of = {w: i for i, w in enumerate(sorted(ref))}
     for wi, wid in enumerate(sorted(recs)):
         if ref_wid(wid) not in ref:
             raise RecordError(f"{wid}: no reference record")
@@ -88,6 +89,7 @@ def scores(
         blocks.append(wi * 1_000_000 + p_ok // qstats.BLOCK)
         labels.append(np.full(len(p_ok), strata.index(stratum_of(wid)), dtype=np.int64))
         keys.append(wi * 10_000_000 + p_ok)
+        texts.append(text_of[ref_wid(wid)] * 1_000_000 + p_ok // qstats.BLOCK)
     if not klds:
         raise RecordError("no records")
     return qstats.ArmScores(
@@ -97,6 +99,7 @@ def scores(
         np.concatenate(blocks),
         np.concatenate(labels),
         np.concatenate(keys),
+        np.concatenate(texts),
     )
 
 
@@ -117,7 +120,13 @@ def align(
         m = np.isin(s.keys, common)
         out.append(
             qstats.ArmScores(
-                s.kld[m], s.reg[m], s.top1[m], s.block[m], s.stratum[m], s.keys[m]
+                s.kld[m],
+                s.reg[m],
+                s.top1[m],
+                s.block[m],
+                s.stratum[m],
+                s.keys[m],
+                None if s.text is None else s.text[m],
             )
         )
     return out[0], out[1]
@@ -135,6 +144,7 @@ def compare_scores(
     out["cand"] = dict(
         kld=float(c.kld.mean()), top1=float(c.top1.mean()), nll=float(c.reg.mean())
     )
+    out["moved"] = float(np.mean(b.kld != c.kld))  # share of the tokens that differ
     out["autocorr_kld"] = qstats.autocorrelation(b.kld, b.block)
     return out
 
