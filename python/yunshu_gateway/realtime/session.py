@@ -810,6 +810,7 @@ class RealtimeSession:
         )
         if voice_unavailable:
             self.session.modalities = ["text"]
+        self._leave_turn_model()
         for field, reason in self.session.last_errors:
             await self._client_error(
                 f"Invalid session.{field}: {reason}",
@@ -830,6 +831,28 @@ class RealtimeSession:
             )
         )
         return not self.session.last_errors
+
+    def _leave_turn_model(self) -> None:
+        """A session that no longer asks for semantic_vad gives its place on the turn model back."""
+        turn = self.__dict__.get("_semantic")
+        detection = self.session.turn_detection or {}
+        if turn is not None and detection.get("type") != "semantic_vad":
+            turn.reset()
+            turn.close()
+            self._semantic = None
+
+    async def _energy_vad_notice(self, limit: int) -> None:
+        await self.send_event(
+            events._event(
+                RealtimeEvent.SESSION_UPDATED,
+                session=self.session.to_dict(),
+                x_yunshu_notice=(
+                    f"semantic_vad runs on the energy VAD for now: all {limit} places on the turn model "
+                    "are in use (YUNSHU_REALTIME_TURN_SESSIONS); barge-in, backchannels and held drafts "
+                    "are missing until one is free."
+                ),
+            )
+        )
 
     async def _handle_conversation_item_create(self, event: dict) -> None:
         """Handle conversation.item.create — add a message to conversation."""

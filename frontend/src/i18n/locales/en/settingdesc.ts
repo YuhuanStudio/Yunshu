@@ -286,7 +286,7 @@ const settingdesc = {
   YUNSHU_REALTIME_AUDIO_INPUT:
     "Realtime cascade, for a chat model that declares audio input: `direct` sends it the committed audio, `transcript` the ASR model's words. `auto` is `transcript` until a measurement supports hearing. A session may override it with `input_audio_mode`.",
   YUNSHU_REALTIME_TURN_SESSIONS:
-    "Realtime sessions that may use the turn model at once; further `semantic_vad` sessions use the energy VAD. Each holds up to about 0.65 GB and runs every 320 ms on the shared GPU thread.",
+    "Realtime sessions that may use the turn model at once, 0 for no limit; a session beyond the limit uses the energy VAD, is told so, and takes the next free place. Each holds up to about 0.65 GB and runs every 320 ms on the shared GPU thread.",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime: largest buffered input audio, in bytes.",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

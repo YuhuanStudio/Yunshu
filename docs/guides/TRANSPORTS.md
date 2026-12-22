@@ -176,8 +176,9 @@ Limits:
   `input_audio_transcription` set and an ASR model loaded, the transcript events follow after the reply. A session
   keeps about 20 minutes of audio (six `YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES`); older turns fall back to their
   transcript. Earlier clips are reused from the prefix cache where the model passes the load-time audio probe.
-- **Turn model capacity.** `YUNSHU_REALTIME_TURN_SESSIONS` (default 2) sessions use ATD at once; the rest use the
-  energy VAD.
+- **Turn model capacity.** No limit by default. With `YUNSHU_REALTIME_TURN_SESSIONS` set, the sessions beyond it
+  use the energy VAD, receive a `session.updated` with `x_yunshu_notice`, and take the next free place; a session
+  that leaves `semantic_vad` or ends frees its place.
 - The Thinker's mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships none).
 - **Memory.** Weights add up: about 48 GiB for all three, plus the ASR and any other model you keep loaded.
 

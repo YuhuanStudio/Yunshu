@@ -273,7 +273,7 @@ const settingdesc = {
   YUNSHU_REALTIME_AUDIO_INPUT:
     "Realtime 串接模式下，針對宣告支援音訊輸入的聊天模型：`direct` 直接把送出的音訊交給它，`transcript` 交給它 ASR 模型的文字。在量測支持直接聽之前，`auto` 等同 `transcript`。工作階段可用 `input_audio_mode` 覆寫。",
   YUNSHU_REALTIME_TURN_SESSIONS:
-    "可同時使用回合模型的 Realtime 工作階段數；超出的 `semantic_vad` 工作階段使用能量 VAD。每個工作階段最多占用約 0.65 GB，並在共用的 GPU 執行緒上每 320 ms 執行一次。",
+    "可同時使用回合模型的 Realtime 工作階段數，0 表示不限制；超出限制的工作階段使用能量 VAD、會收到通知，並在有空位時使用回合模型。每個工作階段最多占用約 0.65 GB，並在共用的 GPU 執行緒上每 320 ms 執行一次。",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime：可緩衝的輸入音訊大小上限（位元組）。",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

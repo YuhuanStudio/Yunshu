@@ -331,19 +331,50 @@ async def test_an_eager_end_while_a_reply_runs_is_answered_too():
 
 
 @pytest.mark.asyncio
-async def test_only_so_many_sessions_hold_the_turn_model(monkeypatch):
+async def test_a_place_on_the_turn_model_is_given_back_and_asked_for_again(
+    monkeypatch,
+):
     from yunshu_gateway.realtime import executor, semantic_turn
+    from yunshu_gateway.realtime.session import RealtimeSession
 
     async def run(fn):
         return fn()
 
     monkeypatch.setattr(executor, "run_on_mlx", run)
     monkeypatch.setattr(semantic_turn, "_users", set())
+
+    def session():
+        s = RealtimeSession.__new__(RealtimeSession)
+        s.session = SimpleNamespace(
+            turn_detection={"type": "semantic_vad"}, to_dict=dict
+        )
+        s.sent = []
+
+        async def send(event):
+            s.sent.append(event)
+
+        s.send_event = send
+        s._vad_speaking = False
+        s._semantic = semantic_turn.SemanticTurn(s, detector_factory=object)
+        return s
+
+    # no limit unless one is set
+    free = [session() for _ in range(4)]
+    assert all([await s._semantic.ensure() for s in free])
+    for s in free:
+        s._semantic.close()
     monkeypatch.setenv("YUNSHU_REALTIME_TURN_SESSIONS", "1")
-    first, second, third = (
-        semantic_turn.SemanticTurn(None, detector_factory=object) for _ in range(3)
-    )
-    assert await first.ensure() and not await second.ensure()
-    assert await first.ensure()  # it keeps its own place
-    first.close()
-    assert await third.ensure()
+    first, second = session(), session()
+    assert await first._semantic.ensure()
+    assert not await second._semantic.ensure()
+    assert not await second._semantic.ensure()
+    notices = [e for e in second.sent if "x_yunshu_notice" in e]
+    assert len(notices) == 1 and "energy VAD" in notices[0]["x_yunshu_notice"]
+    # the first one turns detection over to the energy VAD: its place is free
+    first.session.turn_detection = {"type": "server_vad"}
+    first._leave_turn_model()
+    assert first._semantic is None
+    second._vad_speaking = True
+    assert not await second._semantic.ensure()  # not within a turn
+    second._vad_speaking = False
+    assert await second._semantic.ensure()

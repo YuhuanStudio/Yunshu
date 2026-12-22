@@ -118,6 +118,7 @@ class SemanticTurn:
         self._factory = detector_factory
         self.detector: Any = None
         self.failed = False
+        self.refused = False  # no place was free; asked again between turns
         self.actions = SemanticActions()
         self.draft: Draft | None = None
         self._hold: list[dict] | None = None
@@ -132,14 +133,18 @@ class SemanticTurn:
             return True
         if self.failed:
             return False
+        if self.refused and self.s._vad_speaking:
+            return False  # not in the middle of a turn the energy VAD has begun
         limit = int(settings.get("YUNSHU_REALTIME_TURN_SESSIONS"))
-        if id(self) not in _users and len(_users) >= limit:
-            self.failed = True
-            logger.warning(
-                "semantic_vad: %d sessions already use the turn model "
-                "(YUNSHU_REALTIME_TURN_SESSIONS); this one uses the energy VAD",
-                len(_users),
-            )
+        if limit and id(self) not in _users and len(_users) >= limit:
+            if not self.refused:
+                self.refused = True
+                logger.warning(
+                    "semantic_vad: %d sessions already use the turn model "
+                    "(YUNSHU_REALTIME_TURN_SESSIONS); this one uses the energy VAD",
+                    len(_users),
+                )
+                await self.s._energy_vad_notice(limit)
             return False
         _users.add(id(self))
         det = await executor.run_on_mlx(self._factory)
