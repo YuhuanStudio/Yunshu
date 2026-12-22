@@ -1529,7 +1529,10 @@ class BatchRunner(SliceHost):
                 return False
             offer(tokens[:held], rows, extra_hash=salt)
             window = window_store.store_decode_window(
-                tokens[:held], salt, tail=window_tail
+                tokens[:held],
+                getattr(group, "window_salt", salt),
+                tail=window_tail,
+                target=getattr(group, "window_target", None),
             )
             logger.info(
                 "decode cache standing for its follow-up: %d prompt + %d reply tokens "
@@ -1554,7 +1557,10 @@ class BatchRunner(SliceHost):
 
             # the drafter's context window that ends at this cache (DFlash lane)
             window = window_store.store_decode_window(
-                tokens[:held], salt, tail=window_tail
+                tokens[:held],
+                getattr(group, "window_salt", salt),
+                tail=window_tail,
+                target=getattr(group, "window_target", None),
             )
         t2 = time.perf_counter()
         logger.info(
@@ -1655,6 +1661,11 @@ class BatchRunner(SliceHost):
         group = SimpleNamespace(
             gen=SimpleNamespace(apc=row.apc), driver_salt=int(row.salt or 0)
         )
+        if getattr(job.driver, "dflash", None) is not None:
+            # the drafter window is keyed by the target too (window_store.target_salt)
+            group.window_salt, group.window_target = job.driver.window_salt(
+                group.driver_salt
+            )
         # a Flash-Next head row stores its head's KV beside the target's (the drafting salt's layout)
         caches = (
             job.driver.layer.decode_caches(job.driver, row) if row.drafting else None
@@ -1788,6 +1799,9 @@ class BatchRunner(SliceHost):
         self.drafter = None
         self.head_drafter = None
         self.model = None
+        # both reach the engine, and a job left over from a slice can still hold this runner
+        self._apc_admit = None
+        self.inflight = lambda: 0
 
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""
