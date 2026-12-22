@@ -857,14 +857,24 @@ class RoundDriver:
             else:
                 vocab.set_context(req.ids)
         self.rows.append(row)
-        if req.adapter:
-            # one reference for the row's life (released in ``_release``): another request's adapter load
-            # cannot evict it mid-reply. Last in ``add`` so a failed admission holds nothing; the MLX thread
-            # runs one call at a time, so no load interleaves with the admission itself.
-            bank = getattr(self.lm, "row_adapters", None)
-            if bank is not None and bank.acquire_adapter(req.adapter):
-                row.adapter_bank = bank
-        self._ple_admit(row)
+        try:
+            if req.adapter:
+                # one reference for the row's life (released in ``_release``): another request's adapter load
+                # cannot evict it mid-reply. The MLX thread runs one call at a time, so no load interleaves
+                # with the admission itself.
+                bank = getattr(self.lm, "row_adapters", None)
+                if bank is not None:
+                    if not bank.acquire_adapter(req.adapter):
+                        # unregistered while the request was queued: it would raise inside step() and take every row
+                        raise ValueError(f"LoRA adapter {req.adapter!r} is not loaded")
+                    row.adapter_bank = bank
+            self._ple_admit(row)
+        except BaseException:
+            # the request fails, so its row must not stay: nobody would ever remove it, and every later step
+            # would run it (and raise again)
+            self.rows.remove(row)
+            self._release([row])
+            raise
         hit_stages.add("tail", time.perf_counter() - t_tail)
         return row.hit
 
