@@ -4045,9 +4045,9 @@ class YunshuAPCManager(APCManager):
         freed = 0
         with self.lock:
             while freed < want_bytes and self._exact_cache:
-                key = next(iter(self._exact_cache))
-                freed += _cache_nbytes(self._exact_cache[key].prompt_cache)
-                self._exact_cache.popitem(last=False)
+                # count what popitem evicted: it skips a protected front entry and takes the first unprotected one
+                _key, entry = self._exact_cache.popitem(last=False)
+                freed += _cache_nbytes(entry.prompt_cache)
                 self.stats.evictions += 1
                 self.stats.memory_evictions += 1
             while freed < want_bytes:
