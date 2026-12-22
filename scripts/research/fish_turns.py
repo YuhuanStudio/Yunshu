@@ -23,7 +23,8 @@ QUESTIONS = (
 
 def first_difference(a, b) -> int:
     return next(
-        (i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b))
+        (i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y),
+        min(len(a), len(b)),
     )
 
 
