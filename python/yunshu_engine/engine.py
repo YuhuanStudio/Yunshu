@@ -27,9 +27,7 @@ import asyncio
 import collections
 import contextlib
 import gc
-import json
 import logging
-import os
 import threading
 import time
 from pathlib import Path
@@ -42,6 +40,7 @@ from . import (
     gc_policy,
     next_turn,
     settings,
+    stop_budget,
 )
 from .arch import registry
 from .engine_generate import GenerateMixin, _RunnerCall
@@ -49,6 +48,7 @@ from .engine_load import LoadMixin
 from .engine_media import MediaMixin
 from .engine_prompt import PromptMixin, _VLMTextPromptCache
 from .engine_stats import StatsMixin
+from .exceptions import EngineStoppedError
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
 )
@@ -88,6 +88,15 @@ def clamp_to_context(model: Any, prompt_tokens: int, max_tokens: int) -> int:
     return max_tokens
 
 
+async def _end_on_stop(events):
+    """``events``, ended with an error when a server stop is about to cut the reply."""
+    async with contextlib.aclosing(events):
+        async for event in events:
+            if stop_budget.replies_must_end():
+                raise EngineStoppedError("the server is shutting down")
+            yield event
+
+
 class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     """Multimodal (mlx-vlm) model engine.
 
@@ -106,6 +115,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     )
     _kv_format = "bf16"  # the resolved KV storage format (load sets it); the default for an engine built without load
 
+    _media_refusal: str | None = None  # why this model takes no media (load)
     _text_only: bool = False  # set by load: model_manager classifies the checkpoint as a text model (ModelType.LLM)
     _split_prefill: bool  # set by runner_build: the load's split decision (the family install label)
 
@@ -531,11 +541,20 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         # to prevent use-after-free on _model during in-flight inference.
         import time as _time_mod
 
-        deadline = _time_mod.monotonic() + 10.0
+        deadline = _time_mod.monotonic() + stop_budget.limit(
+            stop_budget.ENGINE_WAIT_SECONDS
+        )
         while self.has_active_requests() and _time_mod.monotonic() < deadline:
             await asyncio.sleep(0.1)
         if self.has_active_requests():
             logger.warning("VLM stop(): active requests still pending after 10s wait")
+            runner = self._batch_runner
+            if runner is not None:
+                # end them with an error before anything is torn down (on the MLX thread, between two steps)
+                await asyncio.get_running_loop().run_in_executor(
+                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                    runner.fail_active,
+                )
         arenas = getattr(self, "_estream_arenas", None)
         if arenas:
             from . import expert_stream
@@ -1817,6 +1836,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     events = recover_tool_events(
                         events, observation_id=ids[0], formats=formats, tools=tools
                     )
+        events = _end_on_stop(events)
         path = settings.get_str("YUNSHU_DEBUG_STREAM_CAPTURE")
         if not path:
             async with contextlib.aclosing(events):
@@ -1829,7 +1849,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         prompt_list: list[int] = []
         round_trip = None
         with contextlib.suppress(Exception):
-            from .roundtrip_capture import RoundTripTracker, flatten_ids
+            from .roundtrip_capture import (
+                RoundTripTracker,
+                append_capture,
+                flatten_ids,
+            )
 
             prompt_list = flatten_ids(input_ids)
             tracker = getattr(self, "_roundtrip_tracker", None)
@@ -1855,13 +1879,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     "finish": finish,
                     "round_trip": round_trip,
                 }
-                os.makedirs(
-                    os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True
-                )
-                # generated text: readable by this user only
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-                with os.fdopen(fd, "a") as fh:
-                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                append_capture(path, row)
                 self._roundtrip_tracker.add(prompt_list, ids)
 
     def _count_prefix_cache(self, cached_tokens: int) -> None:
@@ -2377,6 +2395,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             )
         if self._batch_runner is None:
             raise RuntimeError("VLM engine has no batch runner (model not loaded)")
+        if (image_paths or audio_paths or videos) and self._media_refusal:
+            raise ValueError(self._media_refusal)
         if (image_paths or videos) and not self._has_vision:
             raise ValueError(
                 f"model {self.model_name!r} has no vision encoder; image input is "

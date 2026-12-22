@@ -223,7 +223,7 @@ would otherwise guess wrong; `--dry-run` prints it.
 
 | Agent | What is set |
 |---|---|
-| Claude Code | `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, every model alias -> the served model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the real window), `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`, optional `CLAUDE_CODE_EFFORT_LEVEL` (`--effort`), and a `--settings` status line running `yunshu statusline` (live prefill progress, decode speed, last cache hit, context %; skipped when you have your own `statusLine`, off with `--no-statusline`). Environment and flags only: `~/.claude` is not written. |
+| Claude Code | `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, every model alias -> the served model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the real window; Claude Code compacts below it), `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`, optional `CLAUDE_CODE_EFFORT_LEVEL` (`--effort`), and a `--settings` status line running `yunshu statusline` (live prefill progress, decode speed, last cache hit, context %; skipped when you have your own `statusLine`, off with `--no-statusline`). Environment and flags only: `~/.claude` is not written. |
 | Codex | `-c` overrides on the command line (`model_provider`, `model_providers.yunshu.*`, `model_context_window`, `model_auto_compact_token_limit`, `web_search = "live"` when a provider is configured) and the catalog `~/.yunshu/launch/codex-models.json` (`model_catalog_json`: window, reasoning levels, modalities, a compact `base_instructions`). `~/.codex` is not written. |
 | opencode | `OPENCODE_CONFIG_CONTENT` with `provider.yunshu` (`limit.context` / `limit.output`, `reasoning`, `tool_call`, `modalities`) and `--model`. `opencode.json` is not written. |
 

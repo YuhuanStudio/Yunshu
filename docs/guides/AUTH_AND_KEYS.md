@@ -38,10 +38,8 @@ usage (requests, prompt, completion and cached tokens, errors) is under `GET /v1
 Over a quota the answer is `429` in the route's own error dialect with `Retry-After`. Details:
 [API surface](API_SURFACE.md#api-keys-and-quotas).
 
-Limits: keys are not tenants. An infer key sees only the Files and Conversations it created (another
-key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. Stored
-completions and Evals data are still shared; there is no RBAC. The Realtime WebSocket accepts keys but
-does not count quotas.
+Limits: keys are not tenants. An infer key sees only what it created (files, conversations, stored completions and responses, videos, evals; another key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. There is no RBAC. Loading, unloading and pinning a model (the load and unload routes, warmup, `keep_alive`) is for admins: from anyone else `keep_alive` is ignored and the request is served, and an Ollama unload request (`keep_alive: 0` with an empty prompt) is refused. On the Realtime WebSocket each response is a
+request against the key's quotas, and so is each turn of a transcription session.
 
 ### What a key can see and spend
 

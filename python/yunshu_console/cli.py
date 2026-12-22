@@ -66,6 +66,7 @@ def parser() -> argparse.ArgumentParser:
 def run(args: argparse.Namespace) -> None:
     import uvicorn
 
+    from yunshu_common.keys import KeyFileReader
     from yunshu_engine import settings
 
     if args.config:
@@ -91,6 +92,15 @@ def run(args: argparse.Namespace) -> None:
         file=sys.stderr,
         flush=True,
     )
+    if bind_host not in ("127.0.0.1", "localhost", "::1") and not (
+        settings.get("YUNSHU_AUTH_TOKEN") or KeyFileReader().has_keys()
+    ):
+        print(
+            "Warning: no auth token and no API key: anyone on the network can read this console's history. "
+            "Set YUNSHU_AUTH_TOKEN or create a key.",
+            file=sys.stderr,
+            flush=True,
+        )
     # SIGTERM: open proxied streams get this long, then they are cancelled and the process exits
     # (uvicorn alone waits for them without limit, until launchd kills the job).
     drain = max(0, math.ceil(float(settings.get("YUNSHU_CONSOLE_DRAIN_TIMEOUT"))))

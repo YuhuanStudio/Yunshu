@@ -66,3 +66,19 @@ def test_the_state_gates_admit_the_layers_own_shapes_only(layer):
     other = prework._gdn_dims(PREVIEW if layer is OFFICIAL else OFFICIAL)
     assert not prework._qwen4_decode_state_eligible(row, states(other), dims)
     assert not prework._qwen4_verify_state_eligible(window, states(other), dims)
+
+
+def test_the_decode_state_gate_rejects_every_non_canonical_axis():
+    """11-12 triage row 319: rows, dtypes and left padding, one at a time."""
+    dims = prework._gdn_dims(OFFICIAL)
+    row = mx.zeros((1, 1, dims.hidden), dtype=mx.bfloat16)
+    ok = prework._qwen4_decode_state_eligible
+    assert ok(row, states(dims), dims)
+    assert not ok(mx.zeros((2, 1, dims.hidden), dtype=mx.bfloat16), states(dims), dims)
+    assert not ok(row.astype(mx.float32), states(dims), dims)
+    conv, recurrent = states(dims)
+    assert not ok(row, Cache([conv.astype(mx.float32), recurrent]), dims)
+    assert not ok(row, Cache([conv, recurrent.astype(mx.bfloat16)]), dims)
+    padded = states(dims)
+    padded.left_padding = mx.zeros((1,), dtype=mx.int32)
+    assert not ok(row, padded, dims)

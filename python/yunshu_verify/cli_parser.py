@@ -704,6 +704,14 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         help="hard timeout for gate.sh jobs (not the long suite); use measured runtimes",
     )
+    gt.add_argument(
+        "--waive",
+        action="append",
+        default=[],
+        metavar="STAGE=REASON",
+        help="do not run or judge this stage for this commit (repeatable; needs --waived-by; recorded in the run and the verdict)",
+    )
+    gt.add_argument("--waived-by", default="", help="who grants the --waive")
     gt.set_defaults(fn=C.cmd_gate)
     rl = sub.add_parser(
         "release",

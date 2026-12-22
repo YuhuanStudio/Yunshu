@@ -486,3 +486,22 @@ def test_a_ticket_that_does_not_match_leaves_the_lookup_its_synchronous_restore(
     cache, n = m.lookup_exact_cache(prompt, extra_hash=0)
     assert n == 300 and cache is not None
     ticket.close()
+
+
+def test_evicting_and_deleting_chunks_from_two_threads_does_not_deadlock(tmp_path):
+    """R3-STORAGE S2: enforce holds the budget lock and takes refs.lock to evict a chunk; _delete_chunks took them the
+    other way round."""
+    import threading
+
+    store = _store(tmp_path)
+    ids = [f"{i:032x}" for i in range(3000)]
+    for i in ids:
+        apc_chunks.chunk_path(store.dir, i).write_bytes(b"x" * 64)
+    store.budget.cap_bytes = 1
+    a = threading.Thread(target=lambda: store.budget.enforce(keep={"ns"}), daemon=True)
+    b = threading.Thread(target=lambda: store._delete_chunks(ids[::-1]), daemon=True)
+    a.start()
+    b.start()
+    a.join(20)
+    b.join(20)
+    assert not a.is_alive() and not b.is_alive()

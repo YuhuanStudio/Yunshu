@@ -35,7 +35,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
-from ..x_yunshu import count_earlier_rounds, stamp_event
+from ..x_yunshu import stamp_event
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -989,10 +989,6 @@ class _Run:
         v = (u.get("output_tokens_details") or {}).get("reasoning_tokens")
         if isinstance(v, int):
             out["output_tokens_details"]["reasoning_tokens"] += v
-        count_earlier_rounds(
-            self.stats["input_tokens"] - out["input_tokens"],
-            self.stats["cached_tokens"] - details["cached_tokens"],
-        )
 
     def echo_tools(self) -> list[dict]:
         out = []

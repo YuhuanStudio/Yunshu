@@ -80,7 +80,7 @@ Yunshu 在 `POST /v1/messages`（也可用 `POST /messages`）提供 Anthropic M
 | --- | --- | --- |
 | `text` | 純文字，可帶 `cache_control`。 | 支援 |
 | `image` | `source` 類型為 `base64`（png、jpeg、gif、webp）、`url`（會依 SSRF 規則檢查；私有位址與非 HTTP(S) 的 URL 是 `400`）或 `file`（[檔案](/docs/api/files) id）。需要視覺語言模型；純文字模型會回 `400`。 | 支援 |
-| `document` | `source` 類型為 `text`（`text/plain`）、`content`（文字與圖片區塊）、`base64` PDF（最大 32 MiB、100 頁、不得加密）、`url`（PDF；會擋掉私有位址）或 `file`。支援 `title`、`context` 與 `citations: {"enabled": true}`。會讀取文字層；視覺模型還會收到頁面影像，只有影像的 PDF 需要視覺模型。擷取出的文字上限為 200 萬字元。 | 支援 |
+| `document` | `source` 類型為 `text`（`text/plain`）、`content`（文字與圖片區塊）、`base64` PDF（最大 32 MiB、100 頁、不得設開啟密碼）、`url`（PDF；會擋掉私有位址）或 `file`。支援 `title`、`context` 與 `citations: {"enabled": true}`。會讀取文字層；視覺模型還會收到頁面影像，只有影像的 PDF 需要視覺模型。單一文件的文字上限為 800 萬字元（超過回 413）；放不放得進模型由上下文視窗決定。 | 支援 |
 | `tool_use`、`tool_result` | 用戶端工具往返。 | 支援 |
 | `thinking` | 推理模型會回傳；也接受放回助理回合。 | 支援 |
 | `server_tool_use`、`web_search_tool_result`、`web_fetch_tool_result`、`mcp_tool_use`、`mcp_tool_result` | 由伺服器端工具回傳；也接受放回歷史。 | 支援 |

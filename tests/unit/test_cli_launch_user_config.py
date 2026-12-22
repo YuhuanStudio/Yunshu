@@ -131,6 +131,9 @@ def test_pi_adds_its_provider_and_leaves_the_rest(home):
     data = parse_jsonc(new).value
     assert data["providers"]["yunshu"]["apiKey"] == "secret"
     assert data["providers"]["ollama"] == {"baseUrl": "http://o"}
+    (entry,) = data["providers"]["yunshu"]["models"]
+    assert entry["contextWindow"] == 262144 and entry["maxTokens"] == INFO.max_output
+    assert entry["reasoning"] is True
     assert stat.S_IMODE(models.stat().st_mode) == 0o600
     assert backup_path(models).read_text() == old
 
@@ -238,3 +241,23 @@ def test_launch_says_so_when_it_cannot_edit(home, monkeypatch):
     assert r.exit_code == 1, r.output
     assert "Nothing was changed" in " ".join(r.output.split())
     assert models.read_text() == "{broken"
+
+
+@pytest.mark.parametrize("tool", ["claude", "codex", "opencode", "pi"])
+def test_dry_run_never_prints_the_key(home, monkeypatch, tool):
+    import httpx
+    from typer.testing import CliRunner
+
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, **kw: httpx.Response(
+            200, json={"data": [{"id": "m"}]}, request=httpx.Request("GET", url)
+        ),
+    )
+    r = CliRunner().invoke(
+        integrations.launch_app,
+        [tool, "--dry-run", "-m", "m", "-k", "sk-REAL-SECRET", "-u", "http://h:1"],
+    )
+    assert r.exit_code == 0, r.output
+    assert "sk-REAL-SECRET" not in r.output

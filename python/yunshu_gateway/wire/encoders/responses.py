@@ -441,7 +441,7 @@ class ResponsesEncoder:
     """Stateful encoder of one streamed Responses object: ``start`` / ``feed`` / ``finish`` / ``abort``
     return event dicts (serialize each with ``to_sse``).
 
-    ``resolve_calls(text, finish_reason) -> (tool_calls | None, clean_text)`` is the route's tool-call
+    ``resolve_calls(text, finish_reason, matched_stop) -> (tool_calls | None, clean_text)`` is the route's tool-call
     extraction (it may raise to fail the response); ``format_logprobs(event) -> list | None`` shapes a
     text event's logprobs; ``seal(text) -> dict`` is the reasoning item's ``encrypted_content`` extra;
     ``cancelled() -> bool`` and ``truncated`` (finish reasons that mean ``max_output_tokens``) decide
@@ -720,7 +720,7 @@ class ResponsesEncoder:
         self.sync(st)
         last_finish = st.finish_reason
         out = self._close_reasoning()
-        tool_calls, clean_text = self._resolve(self.text, last_finish)
+        tool_calls, clean_text = self._resolve(self.text, last_finish, st.matched_stop)
         drop_msg = bool(tool_calls) and not clean_text.strip() and not self.item_added
         if not drop_msg:
             out.extend(self._ensure_msg_item())
@@ -838,7 +838,7 @@ class ResponsesEncoder:
             return out
         if self._cancelled():
             reason = "cancelled"
-        elif last_finish in self._truncated:
+        elif last_finish in self._truncated or st.call_cut:
             reason = "max_output_tokens"
         elif last_finish in _INTERRUPTED:
             reason = _INTERRUPTED[last_finish]
