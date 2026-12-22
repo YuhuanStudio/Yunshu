@@ -110,6 +110,7 @@ class QuotaLedger:
             data = json.loads(self.usage_path.read_text())
             state, committed = self._parse(data)
         except FileNotFoundError:
+            self._commit_every_archived_move()
             return
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             self._set_aside(exc)
@@ -146,7 +147,10 @@ class QuotaLedger:
             exc,
             aside,
         )
-        # without the main file every archived move counts as committed
+        self._commit_every_archived_move()
+
+    def _commit_every_archived_move(self) -> None:
+        """Without the main file nothing says which moves were committed: keep the whole history."""
         with contextlib.suppress(OSError):
             for ln in self.archive_path.read_text(encoding="ascii").splitlines():
                 with contextlib.suppress(ValueError, TypeError, AttributeError):
@@ -184,8 +188,9 @@ class QuotaLedger:
                     "keys": {
                         kid: {
                             "last_used": st.last_used,
-                            "days": st.days,
-                            "buckets": st.buckets,
+                            # copies: serialised outside the lock while counting goes on
+                            "days": {d: dict(row) for d, row in st.days.items()},
+                            "buckets": [list(b) for b in st.buckets],
                         }
                         for kid, st in self._state.items()
                         if kid in live
@@ -361,6 +366,22 @@ class QuotaLedger:
             day["requests"] = day.get("requests", 0) + 1
             self._dirty = True
         self._maybe_flush()
+
+    def check_tokens(self, key_id: str, quotas: dict, now: float) -> None:
+        """Raise ``QuotaExceededError`` when the key's daily tokens are spent; nothing is counted or held."""
+        tpd = quotas.get("tokens_per_day")
+        if not tpd:
+            return
+        idx = int(now // BUCKET_S)
+        with self._lock:
+            st = self._state.setdefault(key_id, _State())
+            st.prune(idx)
+            if st.tok_sum + st.reserved >= tpd:
+                raise QuotaExceededError(
+                    "tokens_per_day",
+                    f"Daily token quota exceeded for this API key (limit {tpd}).",
+                    self._retry(st, idx, now, 2),
+                )
 
     def reserve(self, key_id: str, quotas: dict, tokens: int, now: float) -> int:
         """Hold up to ``tokens`` (a request's max_tokens) against ``tokens_per_day`` until ``unreserve``: concurrent
