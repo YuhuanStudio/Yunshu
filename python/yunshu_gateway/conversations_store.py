@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import re
 import secrets
@@ -32,11 +33,13 @@ from .stores._jsonstore import (
     StoreError,
     atomic_write,
     atomic_write_json,
+    cut_torn_line,
 )
 from .stores._jsonstore import check_metadata as _check_metadata
 from .stores._jsonstore import new_id as _new_id
 
 _ID_RE = re.compile(r"^conv_[0-9a-f]{24}$")
+logger = logging.getLogger(__name__)
 _lock = threading.RLock()
 
 MAX_CREATE_ITEMS = 20
@@ -203,7 +206,7 @@ class ConversationStore:
                 try:
                     items.append(json.loads(line))
                 except ValueError:
-                    break  # torn last line from a crash
+                    logger.warning("conversation %s: skipped a damaged line", rec["id"])
         return items
 
     @staticmethod
@@ -324,6 +327,7 @@ class ConversationStore:
                 self._write_items(rec, rec["items"] + norm)
             else:
                 path = self._items_path(conv_id)
+                cut_torn_line(path)
                 size = path.stat().st_size if path.exists() else 0
                 try:  # a failed append (full disk) leaves the file as it was
                     with open(path, "ab") as fh:
