@@ -543,6 +543,7 @@ def test_the_summary_is_asked_to_describe_pictures(server, summarizer):  # noqa:
 def test_a_compaction_that_would_not_shrink_sends_the_request_as_it_is(
     server,
     summarizer,  # noqa: F811
+    monkeypatch,
 ):
     from yunshu_gateway import streaming
 
