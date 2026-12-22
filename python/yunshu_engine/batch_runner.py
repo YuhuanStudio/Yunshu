@@ -420,6 +420,7 @@ class BatchRunner(SliceHost):
     loop it runs on is ``SliceHost``'s."""
 
     feature_store: Any = None
+    audio_store: Any = None
     # renders the probe prompt of the images given (runner_build: the engine's media template)
     probe_render: Any = None
     probe_render_audio: Any = None
@@ -463,7 +464,7 @@ class BatchRunner(SliceHost):
         self.feature_store = (
             None  # encoded images by content (runner_build, feature_cache)
         )
-        self.audio_store = None  # the same store, for encoded audio clips
+        self.audio_store: Any = None  # the same store, for encoded audio clips
         self.apc_semantic_hash = apc_semantic_hash
         self.drafter = drafter
         self.head_drafter = (

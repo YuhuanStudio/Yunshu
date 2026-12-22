@@ -26,7 +26,7 @@ def clip_data(data: dict, clip: int, clips: int, start: int, stop: int, length: 
     runs along the prompt, the rest as it is."""
     out = {}
     for name, value in data.items():
-        shape = getattr(value, "shape", ())
+        shape: tuple = getattr(value, "shape", ())
         if name in PER_CLIP and shape and shape[0] == clips:
             value = value[clip : clip + 1]
         elif len(shape) >= 2 and shape[1] == length:
