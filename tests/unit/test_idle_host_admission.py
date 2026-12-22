@@ -191,3 +191,18 @@ def test_a_request_another_host_holds_for_memory_is_not_work():
     assert ledger.busy() and not ledger.working(exclude="llm:a")
     ledger.register_running_source("llm:b", lambda: True)
     assert ledger.working(exclude="llm:a") and not ledger.working(exclude="llm:b")
+
+
+def test_a_request_being_admitted_is_work_and_yieldable_memory_is_not_pressure(
+    monkeypatch,
+):
+    ledger = MemoryLedger()
+    assert not ledger.working()
+    ledger._admitting = 1
+    assert ledger.working()
+    monkeypatch.setenv("YUNSHU_MEMORY_PRESSURE_REJECT", "0.95")
+    ledger.active_bytes = lambda: 96 * GIB
+    ledger.working_set_bytes = lambda: 100 * GIB
+    assert ledger.pressure_refusal(1) is not None
+    ledger.register_yieldable("llm:bg", lambda: 10 * GIB)
+    assert ledger.pressure_refusal(1) is None
