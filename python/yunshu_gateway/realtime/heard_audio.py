@@ -20,7 +20,7 @@ GONE = "(earlier audio, no longer kept)"
 
 def audio_mode(engine: Any) -> str | None:
     """``engine.audio_input`` of a chat engine: ``all``, ``last`` or None (text only: the ASR cascade)."""
-    mode = getattr(engine, "audio_input", None)
+    mode: str | None = getattr(engine, "audio_input", None)
     if mode not in ("all", "last") or not hasattr(engine, "generate_stream"):
         return None
     return mode

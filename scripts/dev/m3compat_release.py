@@ -8,6 +8,7 @@ import json
 import runpy
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
@@ -19,7 +20,6 @@ DRAFT = host.FLAGSHIP_DRAFT
 
 def server(args):
     import mlx.core as mx
-    import mlx.nn as nn
 
     from yunshu_engine.batch_runner import BatchRunner
     from yunshu_engine.kernels import ragged_attention

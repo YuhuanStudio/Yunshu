@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "python"))
 hits: dict[str, set[str]] = {}
 
 
-class Blocked(ImportError):
+class BlockedError(ImportError):
     pass
 
 
@@ -39,7 +39,7 @@ class Finder:
                 break
             f = f.f_back
         hits.setdefault(importer, set()).add("yunshu_gateway")
-        raise Blocked(f"{name} is blocked for the engine")
+        raise BlockedError(f"{name} is blocked for the engine")
 
 
 def allowlist() -> dict[str, list[str]]:
