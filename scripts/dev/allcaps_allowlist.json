@@ -178,6 +178,7 @@
   "yunshu_engine/arch/registry.py:FALLBACK": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/audio_wav.py:DEFAULT_SAMPLE_RATE": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/batch_runner.py:DECODE_STORE_IDLE_S": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/batch_runner.py:PRESSURE_WATCH_S": "how often an idle runner looks at host memory pressure; not a user tunable",
   "yunshu_engine/batch_runner.py:OUT_LIMIT": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/batch_runner.py:STANDING_ROOM": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/blocks/attn_chain.py:GROUP": "unreviewed: PM-SWEEP-411 baseline",

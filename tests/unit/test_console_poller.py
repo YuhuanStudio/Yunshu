@@ -110,7 +110,7 @@ class FakeEngine:
                 200,
                 json={
                     "telemetry": {
-                        "watts": {"gpu": 12.5, "package": 20.0},
+                        "watts": {"gpu": 12.5, "reported_domains_sum": 20.0},
                         "gpu": {"frequency_mhz": 1200, "active_residency_ratio": 0.5},
                         "temperature": {"die_max_c": 61},
                     }
