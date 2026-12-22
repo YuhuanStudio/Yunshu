@@ -21,6 +21,9 @@ def test_questions_are_balanced_and_answers_scored():
     assert langs.count("en") == langs.count("zh") == 6
     assert run.right("It is Twelve.", ("12", "twelve"))
     assert not run.right("thirteen", ("12", "twelve"))
+    assert not run.right("A woman.", ("man", "male"))
+    assert not run.right("female", ("man", "male"))
+    assert run.right("是女的", ("女",)) and run.right("Man", ("man",))
 
 
 def test_noise_is_at_the_asked_level():
@@ -44,5 +47,10 @@ def test_summary():
         for r, ms in ((True, 100), (False, 300))
     ]
     assert run.summary(rows) == {
-        "direct en clean": {"right": 1, "of": 2, "first_audio_ms_median": 200}
+        "direct en clean": {
+            "right": 1,
+            "of": 2,
+            "failed": 0,
+            "first_audio_ms_median": 200,
+        }
     }

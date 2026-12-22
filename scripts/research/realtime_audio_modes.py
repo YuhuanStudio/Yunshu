@@ -11,6 +11,7 @@ import argparse
 import base64
 import io
 import json
+import re
 import statistics
 import sys
 import tempfile
@@ -38,11 +39,28 @@ QUESTIONS = (
     ("zh", "熟透的香蕉是什么颜色？", ("黄",)),
     ("zh", "我的会议在三点一刻，请问会议几点开始？", ("3:15", "三点一刻", "三点十五", "3点15", "3点一刻")),
 )  # fmt: skip
+# questions only the sound answers (a transcript does not say who speaks or in which language): the question's
+# language, words, the voice it is spoken in (VoiceDesign's instruct)
+SOUND_QUESTIONS = (
+    ("sound", "Am I a man or a woman? Answer in one word.", ("woman", "female"), "A young woman's voice"),
+    ("sound", "Am I a man or a woman? Answer in one word.", ("man", "male"), "An old man with a deep voice"),
+    ("sound", "请问我是男的还是女的？一个字回答。", ("女", "woman", "female"), "A young woman's voice"),
+    ("sound", "请问我是男的还是女的？一个字回答。", ("男", "man", "male"), "An old man with a deep voice"),
+    ("sound", "这句话我是用什么语言说的？Answer in English.", ("chinese", "mandarin"), "A young woman's voice"),
+    ("sound", "Which language am I speaking? 请用中文回答。", ("英语", "英文"), "A young woman's voice"),
+)  # fmt: skip
 NOISE_SNR_DB = 5.0
 
 
 def right(answer: str, words) -> bool:
-    return any(w in answer.lower() for w in words)
+    """A Latin word counts as a whole word ("man" is not found in "woman"), anything else anywhere."""
+    text = answer.lower()
+    return any(
+        re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", text)
+        if w[0].isascii()
+        else w in text
+        for w in words
+    )
 
 
 def add_noise(pcm: np.ndarray, snr_db: float, seed: int) -> np.ndarray:
@@ -125,8 +143,9 @@ def summary(rows: list[dict]) -> dict:
         key: {
             "right": sum(r["right"] for r in got),
             "of": len(got),
+            "failed": sum(bool(r.get("failed")) for r in got),
             "first_audio_ms_median": statistics.median(
-                r["first_audio_ms"] for r in got
+                [r["first_audio_ms"] for r in got if not r.get("failed")] or [0]
             ),
         }
         for key, got in out.items()
@@ -159,8 +178,11 @@ def serve(args, model: Path, omni: str):
 
 def speak_questions(client, url, tts: str) -> list[np.ndarray]:
     clips = []
-    for _, text, _ in QUESTIONS:
-        r = client.post(f"{url}/v1/audio/speech", json={"model": tts, "input": text})
+    for _, text, _, *voice in (*QUESTIONS, *SOUND_QUESTIONS):
+        body = {"model": tts, "input": text}
+        if voice:
+            body["instruct"] = voice[0]
+        r = client.post(f"{url}/v1/audio/speech", json=body)
         if r.status_code != 200:
             raise RuntimeError(f"speech: {r.status_code} {r.text[:300]}")
         clips.append(pcm24(r.content))
@@ -184,19 +206,35 @@ def measure(args, model: Path, modes: list[str], omni: str, clips: dict, rows: l
                 for i, pcm in enumerate(spoken):
                     clips[i, "clean"] = pcm
                     clips[i, "noisy"] = add_noise(pcm, NOISE_SNR_DB, i)
+                for (i, noise), pcm in clips.items():  # what was asked, to rerun a turn
+                    with wave.open(str(args.out / f"q{i:02d}-{noise}.wav"), "wb") as w:
+                        w.setnchannels(1)
+                        w.setsampwidth(2)
+                        w.setframerate(24000)
+                        w.writeframes(as_bytes(pcm))
         for mode in modes:  # one turn first: the first use of a path is not timed
             ask(srv.url, "modes-token", model.name, mode, as_bytes(clips[0, "clean"]))
-        for i, (lang, question, words) in enumerate(QUESTIONS):
-            for noise in ("clean", "noisy"):
+        for i, (lang, question, words, *_) in enumerate((*QUESTIONS, *SOUND_QUESTIONS)):
+            for noise in ("clean",) if lang == "sound" else ("clean", "noisy"):
                 tokens = {}
                 for mode in modes:
-                    row = ask(
-                        srv.url,
-                        "modes-token",
-                        model.name,
-                        mode,
-                        as_bytes(clips[i, noise]),
-                    )
+                    try:
+                        row = ask(
+                            srv.url,
+                            "modes-token",
+                            model.name,
+                            mode,
+                            as_bytes(clips[i, noise]),
+                        )
+                    except RuntimeError as e:
+                        if "no spoken reply" not in str(e):
+                            raise
+                        row = {
+                            "first_audio_ms": 0,
+                            "input_tokens": None,
+                            "answer": str(e)[:300],
+                            "failed": True,
+                        }
                     tokens[mode] = row["input_tokens"]
                     row.update(
                         model=model.name,
@@ -208,7 +246,11 @@ def measure(args, model: Path, modes: list[str], omni: str, clips: dict, rows: l
                     )
                     rows.append(row)
                     print(json.dumps(row, ensure_ascii=False), flush=True)
-                if "direct" in tokens and not tokens["direct"] > tokens["transcript"]:
+                if (
+                    None not in tokens.values()
+                    and "direct" in tokens
+                    and not tokens["direct"] > tokens["transcript"]
+                ):
                     raise RuntimeError(f"the direct turn carried no audio: {tokens}")
     finally:
         srv.kill()
