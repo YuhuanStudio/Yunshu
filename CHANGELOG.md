@@ -11,6 +11,15 @@ Changes on main after 0.1.9; not part of a published package yet. Long agent con
 their previous turn, restore from SSD without freezing other requests, and a long prefill no longer silences the streams
 beside it.
 
+### Changed: the server no longer runs tools on a client's behalf
+
+- Non-streaming Chat Completions no longer executes a tool call whose name a server-configured MCP server also has
+  (the call ran on the server and was also returned, so the client ran it again). `mcp_tool_results` is gone. To have
+  the server run an MCP tool, send it as a hosted MCP tool: `{"type": "mcp", ...}` on Responses or `mcp_servers` on
+  Messages. There is no setting that restores the old behaviour.
+- A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
+  function the client declared.
+
 ### Highlights
 
 - Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.

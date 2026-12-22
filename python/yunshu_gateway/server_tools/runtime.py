@@ -290,6 +290,33 @@ def parse_tool_args(raw) -> dict:
     return val if isinstance(val, dict) else {"__raw__": val}
 
 
+_UNPARSED = "__unparsed__"
+
+
+def mcp_args(raw) -> dict:
+    """The arguments an MCP tool is run with: exactly the JSON object the model wrote. Anything
+    else is marked, and the tool is not run (``parse_tool_args`` salvages truncated JSON, which
+    is fine for a search and not for a call with side effects)."""
+    if isinstance(raw, dict):
+        return raw
+    if raw is None or not str(raw).strip():
+        return {}
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        value = None
+    return value if isinstance(value, dict) else {_UNPARSED: True}
+
+
+def unused_fname(name: str, taken) -> str:
+    """``name``, or a variant of it no function in ``taken`` has: a tool the client declared
+    is the client's, so a server tool never takes its name."""
+    out, i = name, 2
+    while out in taken:
+        out, i = f"{name[:60]}_{i}", i + 1
+    return out
+
+
 def extract_fetch_url(args) -> tuple[str | None, str]:
     """(url, problem): the URL a web_fetch call means, tolerating the usual model
     slips (``uri`` / ``link`` key, a bare string, nested ``input``, markdown link,
@@ -1110,10 +1137,11 @@ class ServerToolRuntime:
             return ToolOutcome(
                 "mcp", "Error: MCP server is not connected.", True, "unavailable"
             )
+        if not isinstance(args, dict) or _UNPARSED in args:
+            why = "the arguments are not a JSON object, so the tool was not run"
+            return ToolOutcome("mcp", f"Error: {why}", True, "invalid_input", why)
         try:
-            r = await conn.call_tool(
-                d.tool_name or "", args if isinstance(args, dict) else {}
-            )
+            r = await conn.call_tool(d.tool_name or "", args)
         except McpError as e:
             return ToolOutcome(
                 "mcp", f"Error: {e.message}", True, "mcp_error", e.message

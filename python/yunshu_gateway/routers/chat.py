@@ -52,7 +52,6 @@ from ..wire.chat_dialect import (
     invalid_output_sse,
     json_output_error_logged,
     tool_schema_conflict,
-    try_execute_mcp_tools,
     validation_extension,
     vlm_tool_plan,
 )
@@ -784,29 +783,6 @@ async def _chat_non_stream(
         return JSONResponse(status_code=500, content=server_error_body())
 
     body = chat_body(completion_id, req.model, bodies)
-    # Server-side tool execution: a call that names a connected MCP tool is run here and its
-    # result rides in the body (client-side tools are skipped).
-    mcp_results: list[dict] = []
-    for choice in body["choices"]:
-        calls = choice["message"].get("tool_calls")
-        if not calls:
-            continue
-        try:
-            mcp_results += await try_execute_mcp_tools(
-                [
-                    {
-                        "id": t["id"],
-                        "name": t["function"]["name"],
-                        "arguments": t["function"]["arguments"],
-                    }
-                    for t in calls
-                ],
-                getattr(request.app.state, "mcp_client", None),
-            )
-        except Exception:
-            logger.debug("MCP tool execution failed", exc_info=True)
-    if mcp_results:
-        body["mcp_tool_results"] = mcp_results
     return JSONResponse(body)
 
 
