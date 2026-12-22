@@ -28,6 +28,7 @@ import collections
 import contextlib
 import gc
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -1411,7 +1412,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         """
         from mlx_vlm.apc_adapters import ADAPTER_SCHEMA_VERSION
 
-        from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc.fingerprint import (
+            arithmetic_extra,
+            checkpoint_fingerprint,
+        )
 
         prune = float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE"))
         # lossy expert pruning changes every hidden state: its cached states are not the unpruned model's (only when on,
@@ -1428,6 +1432,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model_path,
             extra={
                 **pruned,
+                **arithmetic_extra(settings.get, os.environ),
                 "kv_precision": self._kv_format,
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
                 "apc_layout": "exact_cache_v1",

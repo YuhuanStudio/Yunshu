@@ -451,6 +451,7 @@ class DiskBudget:
                 shutil.rmtree(d, ignore_errors=True)
                 removed.append((ns, reason, size))
                 self.evictions += sum(1 for e in entries if e.ns == ns)
+            self._prune_window_dirs(keep)
             if removed:
                 gone = {r[0] for r in removed}
                 self._install([e for e in entries if e.ns not in gone])
@@ -461,6 +462,20 @@ class DiskBudget:
                     sum(r[2] for r in removed) / GIB,
                 )
         return removed
+
+    def _prune_window_dirs(self, keep: AbstractSet[str]) -> None:
+        """The drafter windows live beside the root (``<root>.dflash-window/<namespace>``), outside this budget:
+        a window directory whose namespace is gone would stay for ever."""
+        windows = self.root.with_name(self.root.name + ".dflash-window")
+        with contextlib.suppress(OSError):
+            for d in windows.iterdir():
+                if d.name in keep or not d.is_dir() or (self.root / d.name).exists():
+                    continue
+                if all(
+                    p.is_file() and (p.name.endswith(".npy") or is_tmp(p.name))
+                    for p in d.iterdir()
+                ):
+                    shutil.rmtree(d, ignore_errors=True)
 
     def enforce(
         self,
