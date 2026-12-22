@@ -5581,3 +5581,22 @@ reason = "conversation-activity bound for the APC eviction guard (SPEC-67 B2, SG
 owner = "rsi-2"
 expires = 2027-01-31
 tests = ["tests/unit/test_apc_fresh_tip_and_queued_wait.py::test_manager_records_and_ages_fresh_tips", "tests/unit/test_apc_adoption_billing.py::test_the_probe_records_its_verdict_and_decline_reason", "tests/unit/test_apc_supersede_retention.py::test_the_newest_older_prefix_is_kept_while_the_conversation_is_active"]
+
+[[exclude]]
+id = "setting:YUNSHU_VISION_CACHE_GB=default"
+kind = "unit-tested"
+reason = "the default byte bound follows the feature width of the loaded model and a new turn encodes only its new image"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = [
+  "tests/unit/test_vision_feature_cache.py::test_the_default_bound_follows_the_models_feature_width",
+  "tests/unit/test_vision_feature_cache.py::test_a_new_turn_encodes_only_its_new_image",
+]
+
+[[exclude]]
+id = "setting:YUNSHU_VISION_CACHE_GB=min"
+kind = "unit-tested"
+reason = "zero keeps no features: the store is bounded in bytes and gives back the oldest first"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_vision_feature_cache.py::test_the_store_is_bounded_in_bytes_and_gives_back_oldest_first"]
