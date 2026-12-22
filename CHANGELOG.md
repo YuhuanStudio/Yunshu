@@ -60,6 +60,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A client that stops reading is disconnected after `YUNSHU_STREAM_STALL_S` (60 s) and frees its slot; a failed step ends every affected request with an error.
 - A stream that fails after the response has started ends with the protocol's error object instead of a cut connection.
 - Yunmo-Next replies no longer leak channel markers into the answer, and `reasoning_effort` reaches the prompt.
+- `yunshu launch claude` no longer switches Claude Code's automatic compaction off: a long session compacts below the served model's window instead of growing until the server refuses it. `launch pi` tells Pi the model's context window, output limit, reasoning and vision support.
+
 - `yunshu service install` no longer reports success for a service that cannot run: it carries the shell's `YUNSHU_*` settings into the agent, refuses an open network bind or a busy port, and waits for the engine to answer.
 - `yunshu transcribe` and `ocr` print the text (they printed an empty line); `complete`, `detokenize` and `rerank` print model text as it is, square brackets included.
 - `yunshu launch --dry-run` no longer prints the API key.

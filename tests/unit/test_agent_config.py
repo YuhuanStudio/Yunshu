@@ -150,3 +150,15 @@ def test_launch_dry_run_prints_the_config(monkeypatch):
         launch_app, ["claude", "--dry-run", "--effort", "medium", "-u", "http://h:1"]
     )
     assert "CLAUDE_CODE_EFFORT_LEVEL=medium" in r.output
+
+
+def test_claude_env_keeps_proactive_compaction():
+    """With CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT Claude Code compacts only after the server
+    refuses the conversation; the served window alone is enough for an id it does not know."""
+    env = claude_code_env(ModelInfo(id="Qwen4-35B", context=1_000_000), "http://x", "")
+    assert not {
+        "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT",
+        "DISABLE_COMPACT",
+        "DISABLE_AUTO_COMPACT",
+    } & set(env)
+    assert env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "1000000"

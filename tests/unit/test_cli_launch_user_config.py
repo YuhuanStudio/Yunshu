@@ -131,6 +131,9 @@ def test_pi_adds_its_provider_and_leaves_the_rest(home):
     data = parse_jsonc(new).value
     assert data["providers"]["yunshu"]["apiKey"] == "secret"
     assert data["providers"]["ollama"] == {"baseUrl": "http://o"}
+    (entry,) = data["providers"]["yunshu"]["models"]
+    assert entry["contextWindow"] == 262144 and entry["maxTokens"] == INFO.max_output
+    assert entry["reasoning"] is True
     assert stat.S_IMODE(models.stat().st_mode) == 0o600
     assert backup_path(models).read_text() == old
 
