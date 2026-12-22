@@ -563,7 +563,9 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
 def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     gate = gate or ServingGate()
     _release_quiet_hold(job, clock.now())
-    job.update(state="running", started=clock.now(), pid=None, pid_start=None)
+    job.update(
+        state="running", started=clock.now(), pid=None, pid_start=None, starting=True
+    )
     job["out_before"] = _output_snapshot(job)
     log = open(paths.logs / f"{job['id']}.log", "w")  # noqa: SIM115 - closed after the job ends
     pause_file = paths.logs / f"{job['id']}.pauses.json"
@@ -600,13 +602,13 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         )
     except OSError as e:
         log.write(f"gpuq: failed to start: {e}\n")
-        job.update(state="failed", rc=127, ended=clock.now())
+        job.update(state="failed", rc=127, ended=clock.now(), starting=False)
         monitor.record("end")
         log.write(monitor.summary() + "\n")
         _write(path, job)
         log.close()
         return
-    job.update(pid=proc.pid, pid_start=proc_start(proc.pid))
+    job.update(pid=proc.pid, pid_start=proc_start(proc.pid), starting=False)
     job["pauses"] = []
     job["waiting"] = None
     _write(path, job)
@@ -790,9 +792,58 @@ def _stall_note(job: dict) -> str:
     return f"\ngpuq: stalled: no output for {job.get('stall_s', STALL_S) / 60:g} min"
 
 
+def _adopt_unstarted(job: dict, path: Path) -> None:
+    """A running record without a pid: the daemon died while it was starting the job. The command may run already, so whatever
+    carries this job's GPUQ_RC in its environment is ended (only for a record of this version; else it is named); the job is lost."""
+    rc_file = str(paths.logs / f"{job['id']}.rc")
+    error = "the daemon died while starting this job; submit it again"
+    if "starting" in job:
+        if reaped := gpuq_preflight.reap(rc_file):
+            job["reaped_pids"] = reaped
+    elif left := gpuq_preflight.leftover_pids(rc_file):
+        error += f"; processes {left} may be its own, check them by hand"
+    job.update(
+        state="lost",
+        rc=None,
+        ended=clock.now(),
+        adopted=True,
+        starting=False,
+        error=error,
+    )
+    with open(paths.logs / f"{job['id']}.log", "a") as log:
+        log.write(f"\ngpuq: lost: {error}\n")
+    _write(path, job)
+
+
+def _adopt_safely(target, job: dict, path: Path, gate: ServingGate) -> None:
+    """One record that cannot be adopted is lost by itself; it must not end the daemon (2026-12-22: one record without a pid
+    killed every daemon that was started, and nothing ran until the file was edited by hand)."""
+    try:
+        target(job, path, gate)
+    except Exception as e:  # noqa: BLE001
+        print(
+            f"{time.strftime('%H:%M:%S')} adoption error {job['id']}: {e!r}", flush=True
+        )
+        if job_owned(job):  # never leave our own GPU process behind untracked
+            _signal_tree(job["pid"], signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            _patch_job(
+                path,
+                state="lost",
+                rc=None,
+                ended=clock.now(),
+                adopted=True,
+                paused=False,
+                starting=False,
+                error=f"adoption failed: {e!r}",
+            )
+
+
 def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     """Follow a job left running by an earlier daemon until it ends. Only a process proven to be the job's (``job_owned``) is
     ever signalled: after a reboot its pid may belong to anything, the production server included."""
+    if not job.get("pid"):
+        return _adopt_unstarted(job, path)
     gate = gate or ServingGate()
     pid = job.get("pid")
     known = (
@@ -1123,9 +1174,13 @@ def restart(max_wait_s: float = 4 * 3600, abandon_remote: bool = False) -> int:
     (paths.root / "drain").write_text(f"{os.getpid()} {clock.now()}")
     try:
         end = time.monotonic() + max_wait_s
+        clear = 0  # two looks a tick apart: a start that passed the drain check just before the flag was written shows up in the second
         while True:
-            busy = [j["id"] for j in restart_blockers(_jobs(), job_alive)]
-            if not busy:
+            busy = [
+                j["id"] for j in restart_blockers(_jobs(), job_alive, _daemon_running())
+            ]
+            clear = 0 if busy else clear + 1
+            if clear == 2:
                 break
             if time.monotonic() > end:
                 print(f"gpuq: still running after {max_wait_s:.0f}s: {busy}")
@@ -1261,7 +1316,7 @@ def daemon() -> None:
             def adopt_lane(lane, rows):
                 target = _adopt_remote if lane == "m3" else _adopt
                 for row in rows:
-                    target(row, paths.jobs / f"{row['id']}.json", gate)
+                    _adopt_safely(target, row, paths.jobs / f"{row['id']}.json", gate)
                     state = _read(paths.jobs / f"{row['id']}.json").get("state")
                     print(
                         f"{time.strftime('%H:%M:%S')} end {row['id']} {state} (adopted)",
