@@ -13,8 +13,8 @@ from collections import Counter
 from pathlib import Path
 
 from gpuq_contention import DEFAULTS
-from gpuq_swap import memory_verdict
 from gpuq_state import job_files
+from gpuq_swap import memory_verdict
 
 
 def review(job):
