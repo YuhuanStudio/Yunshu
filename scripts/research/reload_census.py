@@ -55,11 +55,26 @@ def holders(limit: int = 15) -> list[tuple[int, str]]:
                     totals[f"{name}.{attr}"] += obj.nbytes
                     continue
                 if isinstance(obj, types.FunctionType):
-                    stack.extend(c.cell_contents for c in obj.__closure__ or ())
+                    for cell in obj.__closure__ or ():
+                        try:
+                            stack.append(cell.cell_contents)
+                        except ValueError:  # an empty cell
+                            continue
                     stack.extend(obj.__defaults__ or ())
                     continue
                 stack.extend(gc.get_referents(obj))
     return [(n, root) for root, n in totals.most_common(limit)]
+
+
+def footprint_categories() -> str:
+    """The system's own split of the footprint (malloc zones, GPU buffers ...)."""
+    import os
+    import subprocess
+
+    out = subprocess.run(
+        ["/usr/bin/footprint", str(os.getpid())], capture_output=True, text=True
+    ).stdout
+    return "\n".join(out.splitlines()[:24])
 
 
 def type_counts() -> collections.Counter:
@@ -70,18 +85,23 @@ def type_counts() -> collections.Counter:
 
 async def cycle(manager, model_id: str) -> None:
     engine = await manager.get_engine(model_id)
-    await engine.generate("Count from one to ten: one two three", max_tokens=16)
+    prompt = "Count from one to ten: one two three"
+    await engine.generate(prompt, max_tokens=16, temperature=0.0)  # drafts
+    schema = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    await engine.generate(prompt, max_tokens=8, temperature=0.0, json_schema=schema)
     await asyncio.sleep(0.5)  # background prewarm
     if not await manager.unload_model(model_id):
         raise SystemExit("unload refused")
 
 
-async def measure(model_dir: str, cycles: int, verbose: bool = False) -> list[dict]:
+async def measure(
+    model_dir: str, cycles: int, verbose: bool = False, drop_tables: bool = False
+) -> list[dict]:
     """One row per cycle: ``active``, ``footprint``, ``tables`` (bytes) after the unload."""
     import mlx.core as mx
 
     from yunshu_engine import tool_call_grammar as tcg
-    from yunshu_engine.grammar_compile import _WORKERS
+    from yunshu_engine.grammar_compile import _WORKERS, ARTIFACTS
     from yunshu_engine.model_manager import ModelManager
 
     manager = ModelManager()
@@ -91,11 +111,24 @@ async def measure(model_dir: str, cycles: int, verbose: bool = False) -> list[di
     for i in range(cycles):
         await cycle(manager, "census")
         _WORKERS.submit(lambda: None).result()
+        if drop_tables:  # isolates what grows besides the grammar tables
+            tcg._TOKENIZERS.clear()
+            tcg._TOKENIZER_BYTES.clear()
+            ARTIFACTS.clear()
         gc.collect()
         mx.clear_cache()
         row = {
             "active": mx.get_active_memory(),
             "footprint": footprint_bytes(),
+            "heap": tcg._heap_pages_bytes(),
+            "tokenizers": sum(
+                "Tokenizer" in type(o).__name__ for o in gc.get_objects()
+            ),
+            "modules": sum(
+                type(o).__module__.startswith(("mlx", "yunshu"))
+                and hasattr(type(o), "parameters")
+                for o in gc.get_objects()
+            ),
             "tables": sum(tcg._TOKENIZER_BYTES.values()),
             "n_tables": len(tcg._TOKENIZERS),
         }
@@ -109,6 +142,7 @@ async def measure(model_dir: str, cycles: int, verbose: bool = False) -> list[di
             print(f"  {n / 2**20:9.2f} MiB  {root}")
         grown = type_counts() - first_types
         print("object types grown since cycle 1:", grown.most_common(25))
+        print(footprint_categories())
     return rows
 
 
@@ -116,5 +150,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("model")
     parser.add_argument("--cycles", type=int, default=5)
+    parser.add_argument("--drop-tables", action="store_true")
     args = parser.parse_args()
-    asyncio.run(measure(args.model, args.cycles, verbose=True))
+    asyncio.run(
+        measure(args.model, args.cycles, verbose=True, drop_tables=args.drop_tables)
+    )
