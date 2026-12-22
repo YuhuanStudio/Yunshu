@@ -2916,6 +2916,21 @@
   "patches": [
     {
       "kind": "patches",
+      "path": "python/yunshu_engine/remote_code.py",
+      "repo": "https://github.com/huggingface/transformers",
+      "clone": "reference/transformers",
+      "package": "transformers",
+      "module": "transformers.dynamic_module_utils",
+      "symbol": "get_cached_module_file",
+      "signature": "(pretrained_model_name_or_path: str | os.PathLike, module_file: str, cache_dir: str | os.PathLike | None=None, force_download: bool=False, proxies: dict[str, str] | None=None, token: bool | str | None=None, revision: str | None=None, local_files_only: bool=False, repo_type: str | None=None, **deprecated_kwargs)",
+      "license": "Apache-2.0",
+      "commit": "v5.24.1",
+      "why": "YUNSHU_TRUST_REMOTE_CODE gates every checkpoint code import; TIME_OUT_REMOTE_CODE=0 so nothing asks on a terminal",
+      "source_sha256": "e9622085b5a96607f754a7e05be8d0ed1a7d132c5fd061ec94e90f36b701a4c3",
+      "installed_version": "5.24.1"
+    },
+    {
+      "kind": "patches",
       "path": "python/yunshu_engine/blocks/kv.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
