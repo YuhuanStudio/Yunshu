@@ -390,3 +390,19 @@ async def test_tool_call_history_keeps_the_turn_the_model_wrote(monkeypatch):
     assert [m["role"] for m in messages[-3:]] == ["user", "assistant", "tool"]
     assert messages[-2]["content"].strip() == "Let me check."
     assert messages[-2]["tool_calls"][0]["id"] == call.call_id
+
+
+@pytest.mark.asyncio
+async def test_omni_reply_is_counted_and_has_only_message_parts(monkeypatch):
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmniToolEngine())
+    session, ws = _session_with_user_turn()
+    session.session.tools = [_WEATHER_TOOL]
+    await session._generate_response_omni("resp_1", "item_1", ["text"], {})
+    events = [c[0][0] for c in ws.send_json.call_args_list]
+    response = next(e for e in events if e["type"] == "response.done")["response"]
+    usage = response["usage"]
+    assert usage["input_tokens"] > 0 and usage["output_tokens"] > 0
+    assert usage["total_tokens"] == usage["input_tokens"] + usage["output_tokens"]
+    assert session._last_usage == (usage["input_tokens"], usage["output_tokens"])
+    message = response["output"][0]
+    assert {p["type"] for p in message["content"]} == {"text"}

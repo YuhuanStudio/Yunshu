@@ -1641,14 +1641,6 @@ class RealtimeSession:
                 ]
             else:
                 content_parts = [{"type": "text", "text": _visible_text}]
-            for _fc in _fc_items:
-                content_parts.append(
-                    {
-                        "type": "function_call",
-                        "name": _fc.name,
-                        "arguments": _fc.arguments,
-                    }
-                )
             assistant_item = ConversationItem(
                 item_id=item_id,
                 item_type="message",
@@ -2112,15 +2104,6 @@ class RealtimeSession:
                 ]
             else:
                 content_parts = [{"type": "text", "text": _visible_text}]
-            if _fc_items:
-                for _fc in _fc_items:
-                    content_parts.append(
-                        {
-                            "type": "function_call",
-                            "name": _fc.name,
-                            "arguments": _fc.arguments,
-                        }
-                    )
             assistant_item = ConversationItem(
                 item_id=item_id,
                 item_type="message",
@@ -2152,6 +2135,11 @@ class RealtimeSession:
             await self._emit_tool_call_items(
                 response_id, _fc_items, start_output_index=1
             )
+            # The omni engine reports no token counts: estimate them, so the reply is
+            # counted to the session key.
+            from ..x_yunshu import approx_tokens
+
+            self._last_usage = (approx_tokens(prompt), approx_tokens(full_text))
             await self.send_event(
                 events._event(
                     RealtimeEvent.RESPONSE_DONE,
@@ -2169,9 +2157,9 @@ class RealtimeSession:
                         "output": [assistant_item.to_dict()]
                         + [fi.to_dict() for fi in _fc_items],
                         "usage": {
-                            "total_tokens": 0,
-                            "input_tokens": 0,
-                            "output_tokens": 0,
+                            "total_tokens": sum(self._last_usage),
+                            "input_tokens": self._last_usage[0],
+                            "output_tokens": self._last_usage[1],
                         },
                     },
                 )
