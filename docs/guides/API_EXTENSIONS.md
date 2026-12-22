@@ -219,7 +219,10 @@ it, and pass a longer `max_s` for a long job. A server started by `yunshu serve`
 posted. `GET /v1/yunshu/maintenance` shows the pause in force. Like
 model load and unload, it needs the operator's access (a token, or the console on this machine).
 Batches wait out a pause (and any other `503` / `529` with `Retry-After`): no line is started while serving is paused,
-the batch stays `in_progress`, and it can still be cancelled or expire.
+the batch stays `in_progress`, and it can still be cancelled or expire. Outside a pause, a line that still gets `503` /
+`529` after 15 minutes is recorded as failed. An OpenAI batch whose result
+files cannot be stored (file store full, result over the file limit, disk full) stays `finalizing` with the reason in
+`errors` and is retried; cancelling it gives the results up.
 
 ### Errors that say what to do
 
@@ -252,6 +255,10 @@ Responses object (`response.completed` / the JSON body) reports what the server-
 
 While such a stream waits (queue, prefill, a running tool) it keeps sending events (`response.in_progress` on
 Responses, `ping` on Messages while a tool runs), since some clients ignore SSE comments in their idle timers.
+
+On a later turn the model reads each hosted result exactly as it did the first time, also when the client sends the
+call back without it (Responses with `store: false`, matched by item id) or as result blocks (Messages).
+The texts are held in memory per API key; after a restart they are rebuilt from what the client sends.
 
 `GET /v1/models` items carry `yunshu.server_tools` (`web_search.available` / `provider` / `setup`, `web_fetch`,
 `mcp_connector`) so a client or `yunshu launch` knows what the server can run before it sends a request.

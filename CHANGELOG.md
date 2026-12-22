@@ -81,7 +81,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
-- Prompt cache: a system or developer message that arrives mid-conversation (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the whole conversation is no longer prefilled again. The model now reads it as a `[System note]` block at the end of the preceding user or tool message (its own user turn after an assistant turn). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
+- Prompt cache: a system or developer message that arrives after a user or assistant turn (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the conversation is no longer prefilled again. After a user turn the model reads it as a `<system-reminder>` block at the end of that turn, after an assistant turn as a `[System note]` user turn. After tool results it is placed as before (its own turn when the model answers next, else the system prompt). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
 
 ### Security
 

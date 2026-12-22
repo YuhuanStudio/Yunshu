@@ -120,8 +120,12 @@ def _notes(rng, chance=0.5):
     ]
 
 
-def conversation(rng, *, images, multi_query):
-    """The message lists of consecutive requests of one conversation."""
+def conversation(rng, *, images, multi_query, tool_notes):
+    """The message lists of consecutive requests of one conversation.
+
+    Notes around tool calls are generated only where they keep their place: after the last result, with the reply
+    next. The other places move the note to the system message (test_note_around_calls_moves_to_the_front_once).
+    """
     head = [{"role": "system", "content": "You are an agent."}]
     messages = head + [{"role": "user", "content": _text(rng, "task", images)}]
     if rng.random() < 0.6:
@@ -145,15 +149,19 @@ def conversation(rng, *, images, multi_query):
                 for i in ids
             ]
         messages.append(reply)
+        noted = False
         if tools:
-            messages += _notes(rng, 0.2)  # between the call and its results
             for i in ids:
                 messages.append(
-                    {"role": "tool", "tool_call_id": i, "content": f"result of {i}"}
+                    {"role": "tool", "tool_call_id": i, "content": f"result {i}"}
                 )
-                messages += _notes(rng, 0.3)
-        if multi_query and (not tools or rng.random() < 0.3):
-            messages += _notes(rng, 0.4)
+            if tool_notes:
+                added = _notes(rng, 0.5)
+                noted = bool(added)
+                messages += added
+        if multi_query and not noted and (not tools or rng.random() < 0.3):
+            if not tools:  # after results, a note before a user turn is hoisted
+                messages += _notes(rng, 0.4)
             messages.append({"role": "user", "content": _text(rng, "more", images)})
             messages += _notes(rng)
         requests.append(list(messages))
@@ -184,7 +192,9 @@ def test_each_turn_is_a_prefix_of_the_next(family, route):
     encode = _ids(tokenizer_dir)
     for seed in range(150):
         rng = random.Random(seed)
-        requests = conversation(rng, images=images, multi_query=keeps)
+        # Qwen3.5 and Gemma 4 drop earlier reasoning at any new user turn, so also at a note's own turn after
+        # tool results; their conversations have no note there.
+        requests = conversation(rng, images=images, multi_query=keeps, tool_notes=keeps)
         for turn, (before, after) in enumerate(
             zip(requests, requests[1:], strict=False)
         ):
@@ -216,40 +226,86 @@ def test_every_note_reaches_the_prompt_once_and_in_place(family):
     assert text.count("note-one") == text.count("note-two") == 1
 
 
-def test_placement_shape():
+def _calls(*ids):
     call = {"type": "function", "function": {"name": "R", "arguments": {}}}
-    out = place_instructions(
-        [
-            {"role": "system", "content": "a"},
-            {"role": "developer", "content": "b"},
-            {"role": "user", "content": "u"},
-            {"role": "system", "content": "n1"},
-            {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [dict(call, id="x"), dict(call, id="y")],
-            },
-            {"role": "system", "content": "n2"},
-            {"role": "tool", "tool_call_id": "y", "content": "2"},
-            {"role": "system", "content": "n3"},
-            {"role": "tool", "tool_call_id": "x", "content": "1"},
-            {"role": "assistant", "content": "ok"},
-            {"role": "system", "content": "n4"},
-        ]
-    )
-    assert [(m["role"], m.get("tool_call_id")) for m in out] == [
-        ("system", None),
-        ("user", None),
-        ("assistant", None),
-        ("tool", "x"),
-        ("tool", "y"),
-        ("assistant", None),
-        ("user", None),
+    return {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [dict(call, id=i) for i in ids],
+    }
+
+
+def _result(i):
+    return {"role": "tool", "tool_call_id": i, "content": i}
+
+
+def _shape(messages):
+    return [(m["role"], m["content"]) for m in place_instructions(messages)]
+
+
+NOTE = {"role": "system", "content": "n"}
+USER = {"role": "user", "content": "u"}
+OWN_TURN = ("user", "[System note]\nn\n[/System note]")
+REMINDER = "u\n\n<system-reminder>\nn\n</system-reminder>"
+
+
+def test_placement_after_user_and_assistant_turns():
+    reply = {"role": "assistant", "content": "ok"}
+    assert _shape([USER, NOTE]) == [("user", REMINDER)]
+    assert _shape([USER, NOTE, reply]) == [("user", REMINDER), ("assistant", "ok")]
+    assert _shape([USER, reply, NOTE, USER]) == [
+        ("user", "u"),
+        ("assistant", "ok"),
+        OWN_TURN,
+        ("user", "u"),
     ]
-    assert out[0]["content"] == "a\n\nb"
-    assert out[1]["content"] == "u\n\n[System note]\nn1\n[/System note]"
-    assert out[4]["content"] == "2\n\n[System note]\nn2\n\nn3\n[/System note]"
-    assert out[6]["content"] == "[System note]\nn4\n[/System note]"
+
+
+def test_placement_around_tool_calls():
+    head = [USER, _calls("x")]
+    done = [("user", "u"), ("assistant", ""), ("tool", "x")]
+    assert _shape(head + [_result("x"), NOTE]) == done + [OWN_TURN]
+    reply = {"role": "assistant", "content": "ok"}
+    assert _shape(head + [_result("x"), NOTE, reply])[3] == OWN_TURN
+    # before a user turn, between a call and its result, between parallel results: the system message
+    assert _shape(head + [_result("x"), NOTE, USER]) == [("system", "n")] + done + [
+        ("user", "u")
+    ]
+    assert _shape(head + [NOTE, _result("x")]) == [("system", "n")] + done
+    out = _shape([USER, _calls("x", "y"), _result("y"), NOTE, _result("x"), reply])
+    assert [r for r, _ in out] == [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+    ]
+
+
+def test_note_around_calls_moves_to_the_front_once():
+    """A hoisted note rewrites the start of the prompt at the turn it arrives, and stays there."""
+    render = FAMILIES["qwen4"][1]
+    turns = [USER, _calls("x", "y"), _result("x"), NOTE, _result("y")]
+    later = turns + [_calls("z"), _result("z")]
+    last = later + [_calls("w"), _result("w")]
+    head = render(adapt_messages(list(later), "Qwen4"), False)
+    assert render(adapt_messages(list(last), "Qwen4"), True).startswith(head)
+
+
+def test_placing_twice_changes_nothing():
+    messages = [
+        {"role": "system", "content": "a"},
+        {"role": "developer", "content": "b"},
+        USER,
+        NOTE,
+        _calls("x"),
+        NOTE,
+        _result("x"),
+        NOTE,
+    ]
+    out = place_instructions(messages)
+    assert out[0]["content"] == "a\n\nb\n\nn"
     assert place_instructions(out) == out
 
 
@@ -264,7 +320,7 @@ def test_note_on_a_parts_message_renders_as_on_a_string_one():
         [{"role": "user", "content": [{"type": "image"}]}, note]
     )[0]
     assert media["content"][0] == {"type": "image"}
-    assert media["content"][1]["text"] == "[System note]\nn\n[/System note]"
+    assert media["content"][1]["text"] == "<system-reminder>\nn\n</system-reminder>"
 
 
 def test_tool_prompt_does_not_move_onto_a_later_note():

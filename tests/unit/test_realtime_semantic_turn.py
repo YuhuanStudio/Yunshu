@@ -250,3 +250,73 @@ def test_playing_clock_follows_audio_deltas_and_cancel():
     assert sem.playing()
     sem.observe({"type": "response.done", "response": {"status": "cancelled"}})
     assert not sem.playing()
+
+
+@pytest.mark.asyncio
+async def test_dropping_a_draft_keeps_what_the_client_added():
+    gate = asyncio.Event()
+    s = _session([EV_TAKEN, EV_EAGER, EV_RESUMED])
+    _fake_generation(s, hold_open=gate)
+    await _feed(s)
+    await _feed(s)
+    await _settle(s)
+    await s._handle_conversation_item_create(
+        {
+            "item": {
+                "id": "item_mine",
+                "type": "message",
+                "role": "system",
+                "content": [{"type": "input_text", "text": "note"}],
+            }
+        }
+    )
+    await _feed(s)  # resumed: the draft goes
+    await _settle(s)
+    assert [it.item_id for it in s.conversation.items] == ["item_mine"]
+
+
+@pytest.mark.asyncio
+async def test_releasing_a_draft_keeps_the_audio_after_the_turn_end():
+    s = _session([EV_TAKEN, EV_EAGER, EV_TURN_END])
+    _fake_generation(s)
+    await _feed(s)
+    await _feed(s)
+    await _settle(s)
+    blocker = asyncio.Event()
+    s._lane_run(blocker.wait())  # the lane is busy when the turn ends
+    await _feed(s)
+    later = _pcm(40)
+    s._audio_buffer.extend(later)  # the user goes on before the draft is released
+    blocker.set()
+    await _settle(s)
+    assert bytes(s._audio_buffer) == later
+
+
+@pytest.mark.asyncio
+async def test_a_turn_ending_while_a_reply_runs_is_answered_after_it():
+    s = _session([EV_TAKEN, EV_TURN_END])
+    s.session.turn_detection = {"type": "semantic_vad", "interrupt_response": False}
+    _fake_generation(s)
+    running = asyncio.get_running_loop().create_future()
+    s._active_response = running
+    await _feed(s, 2)
+    await asyncio.sleep(0.02)
+    assert "input_audio_buffer.committed" not in s.wire()
+    running.set_result(None)
+    await _settle(s)
+    assert "input_audio_buffer.committed" in s.wire()
+    assert "response.created" in s.wire()
+
+
+@pytest.mark.asyncio
+async def test_an_eager_end_while_a_reply_runs_is_answered_too():
+    s = _session([EV_TAKEN, EV_EAGER, EV_TURN_END])
+    s.session.turn_detection = {"type": "semantic_vad", "interrupt_response": False}
+    _fake_generation(s)
+    running = asyncio.get_running_loop().create_future()
+    s._active_response = running
+    await _feed(s, 3)
+    running.set_result(None)
+    await _settle(s)
+    assert "input_audio_buffer.committed" in s.wire()
+    assert "response.created" in s.wire()

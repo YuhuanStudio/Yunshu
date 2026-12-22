@@ -36,6 +36,7 @@ from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
 from ..x_yunshu import stamp_event
+from . import replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -258,6 +259,11 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             {"role": "tool", "tool_call_id": iid, "content": result},
         ]
 
+    if ty in replay_texts.ITEM_TYPES:
+        hit = replay_texts.get(replay_texts.actor(), iid) if iid else None
+        if hit is not None and hit.mark == replay_texts.item_mark(item):
+            iid = hit.call_id
+            return pair(hit.name, hit.args, hit.text)
     if ty == "computer_call":
         computer_args = {
             "actions": item.get("actions")
@@ -1034,6 +1040,15 @@ class _Run:
                 r["incomplete_details"] = {"reason": self.incomplete_reason}
         return r
 
+    def history_pair(
+        self, item: dict, call_id: str, name: str, args: str, text: str
+    ) -> list[dict]:
+        """The call and result the model reads next, kept for the turns that send ``item`` back."""
+        mark = replay_texts.item_mark(item)
+        entry = replay_texts.Replay(text, call_id, name, args, mark=mark)
+        replay_texts.put(replay_texts.actor(), item["id"], entry)
+        return _pair(call_id, name, args, text)
+
     def add_item(self, item: dict) -> int:
         self.output.append(item)
         return len(self.output) - 1
@@ -1219,8 +1234,12 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     why = f"{why} Reason: {dec['reason']}"
                 async for b in _fail_mcp(run, idx, call, why):
                     yield b
-            hist += _pair(
-                call["id"], fname, call["arguments"], run.tool_texts[call["id"]]
+            hist += run.history_pair(
+                run.output[idx],
+                call["id"],
+                fname,
+                call["arguments"],
+                run.tool_texts[call["id"]],
             )
 
         for rnd in range(max_iter):
@@ -1873,7 +1892,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                         **({"hint": oc.hint} if oc.hint else {}),
                     }
                 )
-                hist += _pair(
+                hist += run.history_pair(
+                    run.output[c["idx"]],
                     item.get("call_id") or item["id"],
                     d.fname,
                     _args_str(c["args_obj"]),
@@ -1896,7 +1916,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     item = {**item, "status": "failed", "error": msg}
                 run.output[idx] = item
                 yield run.ev("response.output_item.done", output_index=idx, item=item)
-                hist += _pair(item["id"], c["def"].fname, "{}", msg)
+                hist += run.history_pair(item, item["id"], c["def"].fname, "{}", msg)
 
             if paused or has_client_call:
                 break

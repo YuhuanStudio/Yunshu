@@ -374,6 +374,15 @@ def _log_failure(fname: str, args: Any, out: ToolOutcome) -> None:
 
 
 _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>\]\\)]+", re.I)
+# Chinese, Japanese and Korean write no space after a URL: CJK letters and full-width punctuation end one.
+_CJK = re.compile(
+    "[\u2018-\u2027\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]"
+)
+# "example.com/docs" without a scheme, as people type it (not the domain of an email address).
+_BARE_URL = re.compile(
+    r"(?<![A-Za-z0-9_@./:-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d+)?"
+    r"(?:/[A-Za-z0-9._~%!$&*+,;=:@/?#-]*)?(?![A-Za-z0-9_@-])"
+)
 
 
 def _url_key(url: str) -> str:
@@ -554,9 +563,13 @@ class ServerToolRuntime:
         ] = {}  # rel path -> container.file record, this request
 
     # ── fetch allow-list ─────────────────────────────────────────────────────
-    def note_text(self, text: str) -> None:
+    def note_text(self, text: str, *, bare: bool = False) -> None:
         for m in _URL_IN_TEXT.findall(text or ""):
-            self._known_urls.add(_url_key(m))
+            self._known_urls.add(_url_key(m))  # also the long form: it may be an IRI
+            self._known_urls.add(_url_key(_CJK.split(m, maxsplit=1)[0]))
+        if bare:
+            for m in _BARE_URL.findall(text or ""):
+                self._known_urls.add(_url_key("https://" + m))
 
     def note_messages(self, messages) -> None:
         """URLs the user wrote, and those in tool results already in the history (assistant text is not a source)."""
@@ -579,7 +592,7 @@ class ServerToolRuntime:
             role, content = m.get("role"), m.get("content")
             if role == "user":
                 for t in strings(content):
-                    self.note_text(t)
+                    self.note_text(t, bare=True)
             elif isinstance(content, list):
                 for b in content:
                     if isinstance(b, dict) and str(b.get("type", "")).endswith(
@@ -778,7 +791,7 @@ class ServerToolRuntime:
                 "find_in_page",
             ):
                 return ToolOutcome(
-                    "web_search", "Error: invalid action", True, "invalid_input"
+                    "web_search", "Error: invalid action", True, "invalid_tool_input"
                 )
             from .research.pipeline import open_page
 
@@ -793,7 +806,7 @@ class ServerToolRuntime:
                     "web_search",
                     "Error: url and find pattern required",
                     True,
-                    "invalid_input",
+                    "invalid_tool_input",
                 )
             if len(pattern) > MAX_QUERY_LEN:
                 return ToolOutcome(
@@ -876,7 +889,12 @@ class ServerToolRuntime:
                 "an earlier web search / fetch returned. Search first, or ask the user for the link."
             )
             return ToolOutcome(
-                "web_fetch", f"Error: {msg}", True, "url_not_allowed", msg, query=url
+                "web_fetch",
+                f"Error: {msg}",
+                True,
+                "url_not_in_prior_context",
+                msg,
+                query=url,
             )
         cap = None
         if d.spec.get("max_content_tokens"):
