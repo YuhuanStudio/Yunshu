@@ -215,7 +215,7 @@ const shell: Shape<typeof zh> = {
   "island.mem.reserveTip":
     "Memory Metal has reserved from the system and is not using right now; it is reused and released under pressure.",
   "island.host.busy": "GPU busy",
-  "island.host.power": "GPU / total power",
+  "island.host.power": "GPU / domain sum",
   "island.nav.requests": "Requests",
   "island.nav.requestsActive": "{n} active",
   "island.nav.models": "Models",

@@ -119,3 +119,22 @@ def test_reset_silero_clears_state(monkeypatch):
     assert s._silero_state is not None
     s._reset_silero()
     assert s._silero_state is None and s._silero_leftover is None
+
+
+@pytest.mark.asyncio
+async def test_a_chunk_without_a_full_window_keeps_the_last_decision(monkeypatch):
+    """20 ms frames: many chunks complete no 32 ms window, and loudness must not judge those."""
+    monkeypatch.setenv("YUNSHU_REALTIME_VAD", "silero")
+    monkeypatch.setattr(vad, "_get_silero_vad", lambda: _FakeSilero(prob=0.02))
+    s, _ws = _session()
+    loud = _pcm24k(480)  # 20 ms of loud noise that Silero rejects
+    started = []
+
+    async def send(event):
+        started.append(event["type"])
+
+    s.send_event = send
+    for _ in range(20):
+        s._audio_buffer.extend(loud)
+        await s._run_vad(loud)
+    assert not s._vad_speaking and not started

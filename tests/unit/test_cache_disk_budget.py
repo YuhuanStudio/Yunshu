@@ -168,7 +168,7 @@ def test_namespace_whose_checkpoint_is_gone_is_pruned(tmp_path, monkeypatch):
 
 def test_gc_reports_and_removes_stale_namespaces(tmp_path):
     ns = tmp_path / "oldns"
-    ns.mkdir()
+    disk_budget.write_marker(ns, None, None)
     f = ns / ("shard_" + "c" * 32 + ".safetensors")
     # a valid empty safetensors file: header "{}"
     f.write_bytes((2).to_bytes(8, "little") + b"{}")
@@ -251,6 +251,17 @@ def test_paused_budget_skips_writes_until_recheck(tmp_path, monkeypatch):
     assert budget.allow_write(1) is True
 
 
+def test_nothing_is_evicted_while_writes_are_paused_after_an_error(
+    tmp_path, monkeypatch
+):
+    ns = _full_of_checkpoints(tmp_path, 3, 1)
+    _volume(monkeypatch, tmp_path, 20 * GIB)
+    budget = _budget(tmp_path, reserve_min_bytes=20 * GIB, recheck_s=3600)
+    budget.record_failure(OSError(errno.ENOSPC, "No space left on device"))
+    assert budget.allow_write(CHUNK) is False
+    assert len(_files(ns)) == 3
+
+
 def test_apc_other_write_error_does_not_raise(tmp_path, monkeypatch):
     _free(monkeypatch, 900)
     budget = _budget(tmp_path)
@@ -268,7 +279,7 @@ def test_apc_other_write_error_does_not_raise(tmp_path, monkeypatch):
 @pytest.mark.parametrize("n", [0])
 def test_budget_status_lists_namespaces(tmp_path, n):
     for ns in ("nsa", "nsb"):
-        (tmp_path / ns).mkdir()
+        disk_budget.write_marker(tmp_path / ns, None, None)
         (tmp_path / ns / ("exact_" + "d" * 32 + ".safetensors")).write_bytes(b"x" * 100)
     st = _budget(tmp_path).status()
     assert st.namespaces == {"nsa": 100, "nsb": 100} and st.used == 200
@@ -297,7 +308,168 @@ def test_a_store_that_is_gone_is_not_kept_alive_by_the_budget_and_its_files_are_
     gc.collect()
     assert ref() is None
     leftover = tmp_path / "ns" / "x.safetensors"
-    leftover.parent.mkdir()
+    disk_budget.write_marker(leftover.parent, None, None)
     leftover.write_bytes(b"0" * 64)
     entry = next((e for e in budget._scan(force=True) if e.path == leftover), None)
     assert entry is not None and budget._drop(entry) is True and not leftover.exists()
+
+
+@pytest.mark.parametrize("above_reserve", [-0.1, 0.5])
+def test_the_caches_own_files_make_room_for_the_new_one(
+    tmp_path, monkeypatch, above_reserve
+):
+    """Other software filled the volume: the cache evicts its own files and the new checkpoint is written (R2-MEMORY M11,
+    review F4). ``above_reserve``: free space over the reserve before the write, in file sizes: under it, or over it by
+    less than the new file."""
+    reserve = 20 * GIB
+    budget = _budget(tmp_path, reserve_pct=0, reserve_min_bytes=reserve)
+    store = _apc_store(tmp_path, "ns", budget)
+    _free(monkeypatch, 500)
+    assert _apc_put(store, 1)[1] and _apc_put(store, 2)[1]
+    had = sum(f.stat().st_size for f in _files(tmp_path))
+    one = had // 2
+    base = (
+        reserve + had + int(above_reserve * one)
+    )  # free = base - what the cache holds
+
+    def usage(_p):
+        return Usage(10**15, 0, base - sum(f.stat().st_size for f in _files(tmp_path)))
+
+    monkeypatch.setattr(disk_budget, "disk_usage", usage)
+    assert _apc_put(store, 3)[1], "the new checkpoint must be written"
+    assert usage(None).free >= reserve
+    store.close()
+
+
+def test_a_write_that_can_never_fit_keeps_the_files_above_the_reserve(
+    tmp_path, monkeypatch
+):
+    """R2 second review S2: free 2 files over the reserve, 1 cached, a write of 20: nothing is deleted."""
+    reserve = 20 * GIB
+    budget = _budget(tmp_path, reserve_pct=0, reserve_min_bytes=reserve)
+    store = _apc_store(tmp_path, "ns", budget)
+    _free(monkeypatch, 500)
+    assert _apc_put(store, 1)[1]
+    one = _files(tmp_path)[0].stat().st_size
+    base = reserve + 3 * one
+
+    def usage(_p):
+        return Usage(10**15, 0, base - sum(f.stat().st_size for f in _files(tmp_path)))
+
+    monkeypatch.setattr(disk_budget, "disk_usage", usage)
+    assert not budget.allow_write(20 * one)
+    assert len(_files(tmp_path)) == 1
+    store.close()
+
+
+def _volume(monkeypatch, root, free_when_full, extra=lambda: 0):
+    """A simulated volume: free space shrinks by what lies under ``root`` and grows back when it is deleted."""
+    base = free_when_full + sum(f.stat().st_size for f in _files(root))
+    monkeypatch.setattr(
+        disk_budget,
+        "disk_usage",
+        lambda p: Usage(
+            10**15, 0, base - sum(f.stat().st_size for f in _files(root)) + extra()
+        ),
+    )
+
+
+CHUNK = 4096
+
+
+def _chunk(budget, ns, name):
+    """One chunk of a checkpoint, written the way the stores do: ask, write, note."""
+    if not budget.allow_write(CHUNK):
+        return False
+    path = ns / f"{name}.safetensors"
+    path.write_bytes(b"c" * CHUNK)
+    budget.note_written(path)
+    return True
+
+
+def _full_of_checkpoints(tmp_path, count, chunks):
+    ns = tmp_path / "ns"
+    disk_budget.write_marker(ns, None, None)
+    for i in range(count):
+        for j in range(chunks):
+            p = ns / f"old{i}_{j}.safetensors"
+            p.write_bytes(b"o" * CHUNK)
+            _age(p, (count - i) / 24)
+    return ns
+
+
+def test_a_longer_checkpoint_than_the_evicted_one_is_written_chunk_by_chunk(
+    tmp_path, monkeypatch
+):
+    """Old checkpoints of 4 chunks, new ones of 6, the volume at the reserve: a 30 s cooldown measured against the
+    free space before the eviction refused the fifth chunk and threw the written ones away."""
+    ns = _full_of_checkpoints(tmp_path, 10, 4)
+    reserve = 20 * GIB
+    _volume(monkeypatch, tmp_path, reserve)
+    budget = _budget(tmp_path, reserve_min_bytes=reserve, recheck_s=3600)
+    for turn in range(3):
+        written = [_chunk(budget, ns, f"new{turn}_{j}") for j in range(6)]
+        assert all(written), (turn, written)
+
+
+@pytest.mark.parametrize("leak", [0, 1])
+def test_space_that_does_not_show_up_costs_one_eviction_only(
+    tmp_path, monkeypatch, leak
+):
+    """Deleted space held by snapshots (free stays), also while another program frees ``leak`` bytes per look."""
+    ns = _full_of_checkpoints(tmp_path, 10, 1)
+    looks = [0]
+
+    def usage(_p):
+        looks[0] += leak
+        return Usage(10**15, 0, 20 * GIB - CHUNK + looks[0])
+
+    monkeypatch.setattr(disk_budget, "disk_usage", usage)
+    budget = _budget(tmp_path, reserve_min_bytes=20 * GIB, recheck_s=0.0)
+    for i in range(12):
+        _chunk(budget, ns, f"new{i}")
+    assert len(_files(tmp_path)) == 8
+
+
+# ── the cache directory is user-chosen: only our marked folders are touched ────
+def test_a_full_volume_never_takes_files_that_are_not_the_caches(tmp_path, monkeypatch):
+    """A model kept under the cache root was deleted by the eviction for the reserve: every *.safetensors below the
+    root counted as cache. Only folders with our marker are listed, and nothing is reached through a link."""
+    root = tmp_path / "cache"
+    outside = tmp_path / "outside"
+    mine = [
+        root / "my-model" / "model.safetensors",  # a foreign folder
+        root / "loose.safetensors",  # a foreign file
+        root
+        / "shards"
+        / "model-00001.safetensors",  # a folder a sweep could take whole
+        outside / "linked.safetensors",
+    ]
+    for p in mine:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"w" * 4096)
+        _age(p, 30)
+        _age(p.parent, 30)
+    disk_budget.write_marker(outside, None, None)
+    (root / "link").symlink_to(outside, target_is_directory=True)
+    ours = root / "ns"
+    disk_budget.write_marker(ours, None, None)
+    (ours / "shard_a.safetensors").write_bytes(b"c" * 4096)
+    (ours / "in").symlink_to(outside, target_is_directory=True)
+
+    _free(monkeypatch, 0)  # under the reserve: everything of the cache's own must go
+    budget = _budget(root, cap=1, stale_days=7, reserve_min_bytes=GIB)
+    assert [e.path for e in disk_budget.scan_root(root)] == [
+        ours / "shard_a.safetensors"
+    ]
+    budget.enforce()
+    budget.prune_stale(now=time.time() + 90 * 86400)
+    cache_gc.scan(root, max_bytes=1, apply=True, stale_days=7)
+    assert [p for p in mine if not p.exists()] == []
+    assert not (ours / "shard_a.safetensors").exists()
+
+
+def test_an_attached_store_marks_its_namespace(tmp_path):
+    store = _apc_store(tmp_path, "ns", _budget(tmp_path))
+    assert disk_budget.is_namespace(tmp_path / "ns")
+    store.close()

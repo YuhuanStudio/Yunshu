@@ -31,6 +31,7 @@ from gpuq_jobs import (
     _run_s,
     serving_ok,
 )
+from gpuq_process import _draining
 from gpuq_serving import ServingGate, free_memory_gb, timing_job
 from gpuq_state import _dlog, _read, _write, clock, paths
 
@@ -260,6 +261,31 @@ RESERVE_MIN_GB = float(
 )  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
 
 
+# speed_window.sh raises its jobs first, then drains and unloads production, and gives up when none started in START_S (600 s).
+WINDOW_OPENING_S = float(os.environ.get("GPUQ_WINDOW_OPENING_S", 600))
+
+
+def _mark_window(jobs: list[dict], gate: ServingGate, now: float) -> None:
+    """Mark the pending jobs a speed window is open for (``in_window``): window priority on the M5 lane, and either raised (or
+    submitted) within WINDOW_OPENING_S or production is off right now. A p9 job that merely waits outside a window is an
+    ordinary high-priority job (review H29 C: it switched the admission of long-waiting jobs off for hours)."""
+    for j in jobs:
+        if (
+            j.get("state") == "pending"
+            and not j.get("cancel")
+            and _lane(j) == "m5"
+            and int(j.get("priority", 0)) >= WINDOW_PRIORITY
+        ):
+            raised = float(j.get("raised") or j.get("submitted") or 0)
+            j["in_window"] = now - raised < WINDOW_OPENING_S or gate.production_off(now)
+
+
+def window_waiting(jobs: list[dict]) -> bool:
+    """A job of an open speed window waits for the M5 lane, for whatever reason (its memory may still be settling). Production is
+    paused for it, so no bounded favour to waiting jobs (drain reservation, aged admission, quiet deferral) may take the lane."""
+    return any(j.get("in_window") and j.get("state") == "pending" for j in jobs)
+
+
 def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
     """(winner, lanes): ``winner`` unless a drain reservation holds its lane (then None), and the lanes under reservation; starts / expires reservations."""
     # blocked by memory, or admissible but outranked / held (the BIGMOE jobs showed "slot", not "mem": the lane never went to them)
@@ -272,6 +298,14 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
         and blockers[j["id"]] in (None, "mem")
         and _need_gb(j) >= RESERVE_MIN_GB
     ]
+    if window_waiting(jobs):
+        # Only the window's own jobs may hold or start a reservation now. 2026-12-22: a p-3 job of 70 GB that had waited 2 h fitted
+        # the moment production was unloaded and took the first slot of the window; the others keep their stamp and their turn.
+        pending = [
+            j
+            for j in pending
+            if _lane(j) != "m5" or j.get("in_window")
+        ]
     reserved = {}
     for j in (
         pending
@@ -389,8 +423,9 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
         and (not preempt or j in _preempting([j], jobs))
     ]
     blocker = _preempt_blocker if preempt else _blocker
-    blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     now = clock.now()
+    _mark_window(pending, gate, now)
+    blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     starved = None if preempt else starved_job(jobs, pending, now)
     drained: set = set()
     winner = _pick(
@@ -481,6 +516,9 @@ def _defer_for_quiet(
         and blockers.get(j["id"]) is None
         and j.get("device", "m5") in {"m5", "any"}
         and not j.get("quiet_timeout")
+        and (
+            not winner.get("in_window") or j.get("in_window")
+        )
     ]
     if not cands:
         return None  # nothing else to run: waiting would idle the GPU, start (flagged) as before
@@ -691,6 +729,8 @@ def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | Non
             continue
         job = min(cands, key=lambda j: j["submitted"])
         lane = _lane(job)
+        if lane == "m5" and window_waiting(jobs):
+            continue
         mark, window = (
             ("aged_admit", AGE_STARVE_WINDOW_S)
             if aged
@@ -929,9 +969,16 @@ def _claim(job: dict, lane: str) -> bool:
     with CLAIM_LOCK:
         path = paths.jobs / f"{job['id']}.json"
         current = _read(path)
-        if current.get("state") != "pending" or current.get("cancel"):
+        if current.get("state") != "pending" or current.get("cancel") or _draining():
             return False
-        job.update(device=lane, state="running", started=clock.now(), remote_host=None)
+        # ``starting`` until the pid is on record: a daemon that finds the record in that state knows the job never got further
+        job.update(
+            device=lane,
+            state="running",
+            started=clock.now(),
+            remote_host=None,
+            starting=True,
+        )
         if lane == "m3":
             from gpuq_remote import config
 

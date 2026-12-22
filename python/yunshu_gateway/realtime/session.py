@@ -11,6 +11,7 @@ import contextlib
 import inspect
 import json
 import logging
+import math
 import time
 import uuid
 from collections.abc import Callable
@@ -218,6 +219,8 @@ class RealtimeSession:
         False  # active response speaks: content parts carry the audio shape
     )
     _resp_audio_bytes: int = 0  # encoded audio sent for the active response
+    _vad_last_speech: bool = False  # Silero's verdict on the last full window
+    _resp_fmt: str | None = None  # its output_audio_format, when the response set one
     _obuf_started: bool = False  # output_audio_buffer.started sent
     _obuf_cleared: bool = False  # the audio was cut (cancel / barge-in / clear)
     # Text generated so far for the active response (and whether it is out-of-band):
@@ -386,6 +389,23 @@ class RealtimeSession:
             task.cancel()
         self._idle_task = None
 
+    def _audio_bytes_per_ms(self) -> int:
+        fmt = self._resp_fmt or self.session.output_audio_format
+        return 8 if "g711" in str(fmt) else 48
+
+    def _spoken_ms(self, text: str, *, complete: bool) -> int:
+        """How long the reply ``text`` plays, what conversation.item.truncate cuts against: the
+        audio sent. A character rate stands in when none was counted, and bounds a reply whose
+        synthesis was cut (its audio covers only part of the text)."""
+        estimate = sum(
+            220 if "\u3040" <= c <= "\u9fff" or "\uac00" <= c <= "\ud7af" else 70
+            for c in text
+        )
+        sent = self._resp_audio_bytes // self._audio_bytes_per_ms()
+        if sent <= 0:
+            return max(1, estimate)
+        return sent if complete else max(sent, estimate)
+
     def _arm_idle_timer(self) -> None:
         """After a completed response: idle_timeout_ms past the end of its audio playback
         without user speech, the server answers by itself (OpenAI ``idle_timeout_ms``)."""
@@ -394,9 +414,7 @@ class RealtimeSession:
         if not idle or not semantic_turn.is_vad_type(td):
             return
         self._cancel_idle_timer()
-        fmt = self.session.output_audio_format
-        bytes_per_ms = 8 if "g711" in str(fmt) else 48
-        playback_s = self._resp_audio_bytes / bytes_per_ms / 1000.0
+        playback_s = self._resp_audio_bytes / self._audio_bytes_per_ms() / 1000.0
         self._idle_task = asyncio.create_task(
             self._idle_timeout_run(playback_s + idle / 1000.0)
         )
@@ -799,6 +817,8 @@ class RealtimeSession:
         # previous_item_id may be on the event or inside the item object.
         _prev_id = event.get("previous_item_id") or item_data.get("previous_item_id")
         self.conversation.add_item(item, previous_item_id=_prev_id)
+        if self._semantic is not None:
+            self._semantic.keep(item.item_id)
         await self.send_event(
             events._event(
                 "conversation.item.created",
@@ -1127,6 +1147,7 @@ class RealtimeSession:
 
         Shared by the cascade (``_generate_response``) and the native-omni
         (``_generate_response_omni``) paths so both emit tool calls identically.
+        The caller stores the reply's message item and then these (``_store_calls``).
         ``visible_text`` is what gets stored as the transcript / spoken / fed into
         the next turn's prompt — with ``<think>`` chains and ``<tool_call>`` markup
         removed so neither leaks. Each function_call item gets a fresh call_id and
@@ -1173,12 +1194,15 @@ class RealtimeSession:
                     arguments=tc.arguments,
                 )
                 fc_item.status = "completed"
-                # out-of-band (conversation="none") tool calls are still streamed to
-                # the client (via the output_item events) but NOT persisted.
-                if not oob:
-                    self.conversation.add_item(fc_item)
                 fc_items.append(fc_item)
         return fc_items, visible_text
+
+    def _store_calls(self, fc_items: list[ConversationItem], oob: bool) -> None:
+        """Into history after the reply's own message, as the model wrote them. Out-of-band
+        (conversation="none") calls reach the client but are not stored."""
+        if not oob:
+            for item in fc_items:
+                self.conversation.add_item(item)
 
     async def _emit_tool_call_items(
         self,
@@ -1389,6 +1413,7 @@ class RealtimeSession:
             _snap_out_fmt = config.get("output_audio_format")
             if _snap_out_fmt not in self.session.SUPPORTED_AUDIO_FORMATS:
                 _snap_out_fmt = self.session.output_audio_format
+            self._resp_fmt = _snap_out_fmt
 
             # sampling is read from the live session here, BEFORE the send_event awaits below: a
             # session.update landing during them must not change this in-flight response.
@@ -1446,6 +1471,7 @@ class RealtimeSession:
             _usage_pt = 0  # prompt tokens
             _usage_ct = 0  # completion tokens
 
+            messages = self._fit_to_window(messages, creq.max_tokens, engine)
             stream = engine.generate_stream(
                 prompt=messages,
                 **to_engine_kwargs(creq, cancel_event=self._engine_cancel()),
@@ -1510,7 +1536,12 @@ class RealtimeSession:
                         )
                     ):
                         await _send_text_delta(out.text)
-                    if _tool_streamer.lost_call and not pipeline.state.matched_stop:
+                    if (
+                        _tool_streamer.not_delivered
+                        and not _tool_streamer.delivered_call
+                        and (_tool_streamer.lost_call or not _streamed_text.strip())
+                        and not pipeline.state.matched_stop
+                    ):
                         _lost_calls.append("call")
             finally:
                 await pipeline.aclose()
@@ -1572,7 +1603,18 @@ class RealtimeSession:
 
             # Audio output: synthesize text to speech if audio modality is requested
             # .
+            _calls_sent = False
             if "audio" in modalities and _visible_text:
+                # Send the calls before the speech: the tool need not wait for it, and a
+                # barge-in during synthesis would leave a call the client never got.
+                # In history before the client has them: it may answer a call at once.
+                if _fc_items and not _oob:
+                    self.conversation.add_item(
+                        self._reply_in_progress(item_id, _visible_text)
+                    )
+                    self._store_calls(_fc_items, _oob)
+                _calls_sent = True
+                await self._emit_tool_call_items(response_id, _fc_items)
                 await self._synthesize_audio_response(
                     _visible_text,
                     response_id,
@@ -1601,26 +1643,17 @@ class RealtimeSession:
             # → after a barge-in the model re-saw the FULL reply. _build_messages
             # already reads the transcript from audio parts, and truncate trims it
             # proportionally to audio_end_ms — so this single change makes barge-in
-            # truncation actually work. (duration_ms is a speech-rate estimate; only
-            # a non-zero duration is needed for the proportional trim.)
+            # truncation actually work. (duration_ms is the audio sent: _spoken_ms.)
             if "audio" in modalities and _visible_text:
                 content_parts = [
                     {
                         "type": "audio",
                         "transcript": _visible_text,
-                        "duration_ms": max(1, len(_visible_text) * 70),
+                        "duration_ms": self._spoken_ms(_visible_text, complete=True),
                     }
                 ]
             else:
                 content_parts = [{"type": "text", "text": _visible_text}]
-            for _fc in _fc_items:
-                content_parts.append(
-                    {
-                        "type": "function_call",
-                        "name": _fc.name,
-                        "arguments": _fc.arguments,
-                    }
-                )
             assistant_item = ConversationItem(
                 item_id=item_id,
                 item_type="message",
@@ -1632,7 +1665,13 @@ class RealtimeSession:
             # out-of-band response (conversation="none"); the output_item.done + response.done
             # events below still deliver the assistant turn to the client.
             if not _oob:
-                self.conversation.add_item(assistant_item)
+                early = self.conversation.get_item(item_id)
+                if early is not None and early.status == "in_progress":
+                    early.content, early.status = assistant_item.content, "completed"
+                    assistant_item = early
+                else:
+                    self.conversation.add_item(assistant_item)
+                    self._store_calls(_fc_items, _oob)
                 await self.send_event(
                     events._event(
                         "conversation.item.created",
@@ -1652,7 +1691,8 @@ class RealtimeSession:
             self._response_item_open = False  # closed on the happy path
 
             # each function_call is its own output item, after the message item's done (monotonic output order)
-            await self._emit_tool_call_items(response_id, _fc_items)
+            if not _calls_sent:
+                await self._emit_tool_call_items(response_id, _fc_items)
 
             self._last_usage = (_usage_pt, _usage_ct)  # counted to the session key
             # response.done — include usage so metering clients get token counts.
@@ -1868,6 +1908,7 @@ class RealtimeSession:
             _snap_out_fmt = config.get("output_audio_format")
             if _snap_out_fmt not in self.session.SUPPORTED_AUDIO_FORMATS:
                 _snap_out_fmt = self.session.output_audio_format
+            self._resp_fmt = _snap_out_fmt
             _oob = config.get("conversation") == "none"
             # SNAPSHOT the tool set / choice for this response (mirrors the cascade's
             # _snap_tools rationale — a concurrent session.update must not change the
@@ -1934,12 +1975,15 @@ class RealtimeSession:
             # Talker would VOCALIZE the <tool_call>{…} JSON. Only fires for tool sessions
             # (gated on _snap_tools); the cleaned transcript still ships in transcript.done.
             _suppress_stream = False
+            _omni_cut = False
             async for ch in eng.stream(
                 prompt,
                 audio_path=_audio_path,
                 image_path=_image_path,
                 speaker=_snap_voice or None,
             ):
+                if ch.kind == "done" and isinstance(ch.data, dict):
+                    _omni_cut = ch.data.get("finish_reason") == "length"
                 if ch.kind == "text":
                     if not ch.data:
                         continue
@@ -2074,20 +2118,11 @@ class RealtimeSession:
                     {
                         "type": "audio",
                         "transcript": _visible_text,
-                        "duration_ms": max(1, len(_visible_text) * 70),
+                        "duration_ms": self._spoken_ms(_visible_text, complete=True),
                     }
                 ]
             else:
                 content_parts = [{"type": "text", "text": _visible_text}]
-            if _fc_items:
-                for _fc in _fc_items:
-                    content_parts.append(
-                        {
-                            "type": "function_call",
-                            "name": _fc.name,
-                            "arguments": _fc.arguments,
-                        }
-                    )
             assistant_item = ConversationItem(
                 item_id=item_id,
                 item_type="message",
@@ -2097,6 +2132,7 @@ class RealtimeSession:
             assistant_item.status = "completed"
             if not _oob:
                 self.conversation.add_item(assistant_item)
+                self._store_calls(_fc_items, _oob)
                 await self.send_event(
                     events._event(
                         "conversation.item.created",
@@ -2117,6 +2153,11 @@ class RealtimeSession:
             await self._emit_tool_call_items(
                 response_id, _fc_items, start_output_index=1
             )
+            # The omni engine reports no token counts: estimate them, so the reply is
+            # counted to the session key.
+            from ..x_yunshu import approx_tokens
+
+            self._last_usage = (approx_tokens(prompt), approx_tokens(full_text))
             await self.send_event(
                 events._event(
                     RealtimeEvent.RESPONSE_DONE,
@@ -2129,14 +2170,14 @@ class RealtimeSession:
                             and self._cancel_event.is_set()
                         )
                         else "incomplete"
-                        if _omni_lost
+                        if (_omni_lost and not _fc_items) or _omni_cut
                         else "completed",
                         "output": [assistant_item.to_dict()]
                         + [fi.to_dict() for fi in _fc_items],
                         "usage": {
-                            "total_tokens": 0,
-                            "input_tokens": 0,
-                            "output_tokens": 0,
+                            "total_tokens": sum(self._last_usage),
+                            "input_tokens": self._last_usage[0],
+                            "output_tokens": self._last_usage[1],
                         },
                     },
                 )
@@ -2271,6 +2312,23 @@ class RealtimeSession:
             )
             self._response_done_emitted = True  # (self-audit R2)
 
+    def _reply_in_progress(self, item_id: str, text: str) -> ConversationItem:
+        """The reply's item while it is still being spoken, ahead of the calls it made."""
+        item = ConversationItem(
+            item_id=item_id,
+            item_type="message",
+            role="assistant",
+            content=[
+                {
+                    "type": "audio",
+                    "transcript": text,
+                    "duration_ms": self._spoken_ms(text, complete=False),
+                }
+            ],
+        )
+        item.status = "in_progress"
+        return item
+
     async def _keep_interrupted_item(self, item_id: str, had_audio: bool) -> str:
         """Add the interrupted response's partial assistant item (status incomplete) to the
         conversation, as OpenAI keeps it, and return its text ("" when nothing was kept)."""
@@ -2282,21 +2340,28 @@ class RealtimeSession:
 
             with contextlib.suppress(Exception):
                 _, text = extract_thinking(text, self.session.model)
-        if not text or any(it.item_id == item_id for it in self.conversation.items):
+        early = self.conversation.get_item(item_id)
+        if not text or (early is not None and early.status != "in_progress"):
             return text
         if had_audio:
             part = {
                 "type": "audio",
                 "transcript": text,
-                "duration_ms": max(1, len(text) * 70),
+                "duration_ms": self._spoken_ms(text, complete=False),
             }
         else:
             part = {"type": "text", "text": text}
-        item = ConversationItem(
-            item_id=item_id, item_type="message", role="assistant", content=[part]
-        )
+        if early is not None:  # stored before the speech, its calls after it
+            # a part the client already truncated stays as truncated
+            if not any("audio_end_ms" in c for c in early.content):
+                early.content = [part]
+            item = early
+        else:
+            item = ConversationItem(
+                item_id=item_id, item_type="message", role="assistant", content=[part]
+            )
+            self.conversation.add_item(item)
         item.status = "incomplete"
-        self.conversation.add_item(item)
         await self._locked_send_event(
             events._event("conversation.item.created", item=item.to_dict())
         )
@@ -2661,11 +2726,12 @@ class RealtimeSession:
         self._silero_state = None
         self._silero_leftover = None
         self._silero_lin_state = None
+        self._vad_last_speech = False
 
     def _silero_speech_prob(self, audio_chunk: bytes) -> float | None:
-        """Speech probability [0,1] for this PCM16 chunk via Silero, or None when
-        the backend is disabled/unavailable or there isn't yet a full 32 ms window
-        to score. Maintains streaming state (resampler + LSTM + leftover) so windows
+        """Speech probability [0,1] for this PCM16 chunk via Silero, NaN while there isn't yet a
+        full 32 ms window to score (the last decision stands), or None when the backend is
+        disabled or unavailable (energy decides). Maintains streaming state (resampler + LSTM + leftover) so windows
         are continuous across the arbitrarily-sized append chunks."""
         model = vad._get_silero_vad()
         if model is None:
@@ -2681,7 +2747,7 @@ class RealtimeSession:
                 audio_chunk, in_rate, vad.SILERO_VAD_RATE, "_silero_lin_state"
             )
             if not pcm16_16k:
-                return None
+                return math.nan
             samples = np.frombuffer(pcm16_16k, "<i2").astype(np.float32) / 32767.0
             if self._silero_leftover is not None and len(self._silero_leftover):
                 samples = np.concatenate([self._silero_leftover, samples])
@@ -2696,7 +2762,7 @@ class RealtimeSession:
                 max_prob = prob if max_prob is None else max(max_prob, prob)
                 i += cs
             self._silero_leftover = samples[i:]  # carry the unscored remainder
-            return max_prob
+            return math.nan if max_prob is None else max_prob
         except Exception:
             logger.debug(
                 "Silero VAD scoring failed; falling back to energy", exc_info=True
@@ -2732,7 +2798,10 @@ class RealtimeSession:
         else:
             _silero_prob = self._silero_speech_prob(audio_chunk)
         if _silero_prob is not None:
-            speech = _silero_prob >= threshold
+            if math.isnan(_silero_prob):  # no full window in this chunk
+                speech = self._vad_last_speech
+            else:
+                speech = self._vad_last_speech = _silero_prob >= threshold
         else:
             import struct
 
@@ -2828,7 +2897,14 @@ class RealtimeSession:
                     )
                     # Auto-commit and trigger response (OpenAI behavior with server_vad);
                     # in the lane so the ASR does not stall the receive loop.
-                    if self._active_response is None or self._active_response.done():
+                    # While a reply runs, a real utterance (interrupt_response off) is taken
+                    # too and answered next; only a blip stays buffered for the next turn.
+                    if (
+                        self._active_response is None
+                        or self._active_response.done()
+                        or self._vad_speech_bytes / _bytes_per_ms
+                        >= turn_detection.get("barge_in_min_ms", 120)
+                    ):
                         snap = self._take_commit_snapshot(vad_trim=True)
                         self._lane_run(
                             self._auto_commit_and_respond(
@@ -3190,6 +3266,9 @@ class RealtimeSession:
             self._active_response is not None and not self._active_response.done()
         ):
             return
+        # A turn taken while a reply runs is committed after it: the reply's item comes first.
+        while self._active_response is not None and not self._active_response.done():
+            await asyncio.wait({self._active_response})
         # only fire the auto-response when the commit actually produced a user
         # item. A VAD false-trigger (noise/breath → empty transcript) or a missing ASR engine
         # creates no item; responding anyway would re-answer the PREVIOUS user turn (the new
@@ -3252,6 +3331,42 @@ class RealtimeSession:
             )
         return items
 
+    def _fit_to_window(
+        self, messages: list[dict], max_output: int, engine
+    ) -> list[dict]:
+        """``truncation``: once the prompt would not fit the context window, the oldest turns are
+        left out of it (the conversation keeps them), down to ``retention_ratio`` of the room."""
+        from yunshu_engine.tokens import count_message_tokens
+
+        from ..streaming import get_max_context_window
+
+        setting = self.session.truncation
+        if setting == "disabled":
+            return messages
+        window = get_max_context_window(self.session.model, engine)
+        if not window:
+            return messages
+        room = window - min(max_output, window // 4)
+        tok = getattr(engine, "_tokenizer", None) or getattr(engine, "tokenizer", None)
+        if count_message_tokens(messages, tok) <= room:
+            return messages
+        if isinstance(setting, dict):
+            room = int(room * setting["retention_ratio"])
+        head = 1 if messages[0].get("role") == "system" else 0
+        # cut only at a user message no tool call is still waiting across (the user may speak
+        # while a tool runs); system messages in the dropped part stay
+        from ..responses_context import safe_boundaries
+
+        kept = messages
+        for start in safe_boundaries([(None, [m]) for m in messages]):
+            if start <= head:
+                continue
+            notes = [m for m in messages[head:start] if m.get("role") == "system"]
+            kept = messages[:head] + notes + messages[start:]
+            if count_message_tokens(kept, tok) <= room:
+                break
+        return kept
+
     def _build_messages(
         self,
         instructions_override: str | None = None,
@@ -3285,22 +3400,21 @@ class RealtimeSession:
             # dropped, so tool calling over realtime never saw its results). Map the
             # OpenAI-Realtime item types to chat-template messages.
             if item.item_type == "function_call":
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "id": item.call_id or item.item_id,
-                                "type": "function",
-                                "function": {
-                                    "name": item.name or "",
-                                    "arguments": item.arguments or "{}",
-                                },
-                            }
-                        ],
-                    }
-                )
+                call = {
+                    "id": item.call_id or item.item_id,
+                    "type": "function",
+                    "function": {
+                        "name": item.name or "",
+                        "arguments": item.arguments or "{}",
+                    },
+                }
+                prev = messages[-1] if messages else None
+                if prev is not None and prev.get("role") == "assistant":
+                    prev.setdefault("tool_calls", []).append(call)  # one turn
+                else:
+                    messages.append(
+                        {"role": "assistant", "content": "", "tool_calls": [call]}
+                    )
                 continue
             if item.item_type == "function_call_output":
                 messages.append(

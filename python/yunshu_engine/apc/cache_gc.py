@@ -103,6 +103,27 @@ def _is_tmp(name: str) -> bool:
     return name.endswith(".tmp") or ".tmp." in name
 
 
+def _ours(root: Path, p: Path) -> bool:
+    """``p`` lies in a namespace of ours, or in a one-letter bucket of the removed text tier (only its own file
+    names are acted on there). Anything else under the cache directory belongs to someone else: never touched."""
+    from yunshu_engine.apc import disk_budget
+
+    parts = p.relative_to(root).parts
+    if len(parts) < 2:
+        return False
+    top = root / parts[0]
+    if top.is_symlink():
+        return False
+    if disk_budget.is_namespace(top):
+        return True
+    if len(parts) != 2 or not disk_budget._BUCKET.match(parts[0]):
+        return False
+    name = p.name.split(".")[0]
+    if len(name) == 64 and _HEX.match(name):
+        return True
+    return ".safetensors." in p.name and disk_budget.is_tmp(p.name)
+
+
 def scan(
     root: Path,
     *,
@@ -144,6 +165,9 @@ def scan(
         if p.suffix == SUFFIX and disk_budget._ns_of(root, p) in dead:
             continue
         if not p.is_file() or p.is_symlink():
+            continue
+        if not _ours(root, p):
+            rep.unrecognized += p.suffix == SUFFIX  # reported, never acted on
             continue
         try:
             st = p.stat()

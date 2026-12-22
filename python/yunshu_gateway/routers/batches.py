@@ -49,10 +49,15 @@ def _cap(hard: int) -> int:
 
 
 WINDOW_SECONDS = 86_400
-ACTIVE = ("validating", "in_progress", "cancelling")
+ACTIVE = ("validating", "in_progress", "cancelling", "finalizing")
+# Result files the store or the disk had no room for are tried again this often.
+FINALIZE_RETRY_SECONDS = 30.0
 _CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 # While serving is paused or a line waits to be retried, cancel and expiry are looked at this often.
 PAUSE_POLL_SECONDS = 1.0
+# Outside a pause, a line that keeps getting 503 / 529 fails after this long: every try counts
+# against the key's request quota and the batches behind it wait.
+BUSY_GIVE_UP_SECONDS = 900.0
 
 
 def _retry_delay(resp: httpx.Response) -> float | None:
@@ -142,7 +147,7 @@ class BatchJobRunner:
             r
             for api in ("openai", "anthropic")
             for r in store.list_batches(api)
-            if r["status"] in ACTIVE
+            if r["status"] in ACTIVE and r.get("retry_at", 0) <= time.time()
         ]
         if not active:
             return None
@@ -184,6 +189,9 @@ class BatchJobRunner:
         done = {
             ln["custom_id"] for k in ("out", "err") for ln in store.read_lines(bid, k)
         }
+        if rec["status"] == "finalizing":  # interrupted while storing the results
+            await self._end(store, rec, lines, rec.get("ending") or "completed")
+            return
         if rec["status"] != "cancelling":
             rec = (
                 store.update_batch(
@@ -211,7 +219,37 @@ class BatchJobRunner:
                     break
                 await self._run_one(store, rec, client, line)
                 await asyncio.sleep(self.yield_seconds)
-        self._finalize(store, rec, lines, end)
+        await self._end(store, rec, lines, end)
+
+    async def _end(
+        self, store: FileStore, rec: dict, lines: list[dict], end: str
+    ) -> None:
+        try:
+            self._finalize(store, rec, lines, end)
+        except (FileStoreError, OSError) as exc:
+            # The answers stay on disk and the batch "finalizing" (which the runner and a restart
+            # pick up again) until they are stored or the user cancels; other batches go on.
+            logger.warning("batch %s: could not store its results: %s", rec["id"], exc)
+            from yunshu_engine import fallbacks
+
+            fallbacks.record("batch_output_refused", lambda exc=exc: str(exc))
+            why = getattr(exc, "message", None) or str(exc)
+            with contextlib.suppress(OSError):
+                store.update_batch(
+                    rec["id"],
+                    retry_at=time.time() + FINALIZE_RETRY_SECONDS,
+                    errors={
+                        "object": "list",
+                        "data": [
+                            {
+                                "code": getattr(exc, "code", None)
+                                or "output_not_stored",
+                                "message": f"The results are kept but could not be stored ({why}). "
+                                "Free space (delete files) or cancel the batch.",
+                            }
+                        ],
+                    },
+                )
 
     @staticmethod
     def _headers(rec: dict[str, Any]) -> dict[str, str]:
@@ -245,14 +283,20 @@ class BatchJobRunner:
         payload: Any = None
         exc_msg = None
         try:
+            busy_since = None
             while True:
                 if self.paused():
+                    busy_since = None
                     if not await self._wait(store, rec, PAUSE_POLL_SECONDS):
                         return  # left unrun: _finalize marks it cancelled or expired
                     continue
                 resp = await client.post(line["url"], json=body)
                 if (delay := _retry_delay(resp)) is None:
                     break
+                if resp.status_code != 429 and not self.paused():
+                    busy_since = busy_since or time.monotonic()
+                    if time.monotonic() - busy_since >= BUSY_GIVE_UP_SECONDS:
+                        break
                 if not await self._wait(store, rec, delay):
                     return
             status = resp.status_code
@@ -308,17 +352,57 @@ class BatchJobRunner:
                     }
                 result = {"type": "errored", "error": err}
             out = {"custom_id": cid, "result": result}
-        store.append_line(
-            rec["id"], "out" if (ok or rec["api"] == "anthropic") else "err", out
-        )
+        kind = "out" if (ok or rec["api"] == "anthropic") else "err"
+        if not await self._write_answer(store, rec, kind, out):
+            return
         c["succeeded" if ok else "errored"] += 1
-        store.update_batch(rec["id"], counts=c)
+        with contextlib.suppress(OSError):  # _finalize counts from the answers
+            store.update_batch(rec["id"], counts=c)
+
+    async def _write_answer(
+        self, store: FileStore, rec: dict, kind: str, out: dict
+    ) -> bool:
+        """Append a finished answer, trying the write again for as long as it fails: the model
+        ran and the key paid once. False when the batch was deleted or cancelled meanwhile."""
+        warned = False
+        while True:
+            try:
+                store.append_line(rec["id"], kind, out)
+                return True
+            except OSError as exc:
+                if not warned:
+                    warned = True
+                    logger.warning(
+                        "batch %s: cannot write an answer: %s", rec["id"], exc
+                    )
+                await asyncio.sleep(FINALIZE_RETRY_SECONDS)
+            with contextlib.suppress(OSError):
+                # written after all (the sync failed): appending again would double it
+                cid = out["custom_id"]
+                if any(
+                    x.get("custom_id") == cid for x in store.read_lines(rec["id"], kind)
+                ):
+                    return True
+            cur = store.load_batch(rec["id"])
+            if cur is None or cur["status"] == "cancelling":
+                return False
+
+    @staticmethod
+    def _counted(store: FileStore, rec: dict) -> dict[str, int]:
+        c = dict.fromkeys(("succeeded", "errored", "canceled", "expired"), 0)
+        if rec["api"] == "anthropic":
+            for ln in store.read_lines(rec["id"], "out"):
+                c[ln["result"]["type"]] += 1
+        else:
+            c["succeeded"] = len(store.read_lines(rec["id"], "out"))
+            c["errored"] = len(store.read_lines(rec["id"], "err"))
+        return c
 
     def _finalize(
         self, store: FileStore, rec: dict, lines: list[dict], end: str
     ) -> None:
         now = int(time.time())
-        c = rec["counts"]
+        c = rec["counts"] = BatchJobRunner._counted(store, rec)
         if rec["api"] == "anthropic":
             done = {ln["custom_id"] for ln in store.read_lines(rec["id"], "out")}
             kind = {"cancelled": "canceled", "expired": "expired"}.get(end)
@@ -330,38 +414,23 @@ class BatchJobRunner:
                         {"custom_id": ln["custom_id"], "result": {"type": kind}},
                     )
                     c[kind] += 1
+                    store.update_batch(rec["id"], counts=c)
         else:
             rec["finalizing_at"] = now
-            store.update_batch(rec["id"], status="finalizing", finalizing_at=now)
+            store.update_batch(
+                rec["id"], status="finalizing", finalizing_at=now, ending=end
+            )
             for kind, key in (("out", "output_file_id"), ("err", "error_file_id")):
                 data = store.batch_file(rec["id"], kind)
                 if data.exists() and data.stat().st_size and not rec.get(key):
-                    try:
-                        rec[key] = store.put(
-                            data.read_bytes(),
-                            f"{rec['id']}_{'output' if kind == 'out' else 'error'}.jsonl",
-                            "batch_output" if kind == "out" else "batch_error",
-                            "application/x-jsonl",
-                            owner=rec.get("owner") or "",
-                        )["id"]
-                    except FileStoreError as exc:
-                        # a refused result file must end the batch visibly (it used to raise into the runner loop and retry
-                        # forever with the batch stuck in finalizing)
-                        from yunshu_engine import fallbacks
-
-                        fallbacks.record(
-                            "batch_output_refused", lambda exc=exc: str(exc)
-                        )
-                        store.update_batch(
-                            rec["id"],
-                            status="failed",
-                            failed_at=now,
-                            errors={
-                                "object": "list",
-                                "data": [{"code": exc.code, "message": exc.message}],
-                            },
-                        )
-                        return
+                    rec[key] = store.put(
+                        data.read_bytes(),
+                        f"{rec['id']}_{'output' if kind == 'out' else 'error'}.jsonl",
+                        "batch_output" if kind == "out" else "batch_error",
+                        "application/x-jsonl",
+                        owner=rec.get("owner") or "",
+                    )["id"]
+                    store.update_batch(rec["id"], **{key: rec[key]})
         ts_key = {
             "completed": "completed_at",
             "cancelled": "cancelled_at",
@@ -371,6 +440,8 @@ class BatchJobRunner:
             rec["id"],
             counts=c,
             status=end,
+            errors=None,
+            retry_at=0,
             **{ts_key: now},
             **(
                 {
@@ -390,7 +461,12 @@ def start_runner(app: Any = None) -> None:
     if app is not None:
         runner.app = app
     try:
-        if BatchJobRunner.next_batch(get_store()) is not None:
+        # any unfinished one, also one still inside its retry wait (next_batch skips those)
+        if any(
+            r["status"] in ACTIVE
+            for api in ("openai", "anthropic")
+            for r in get_store().list_batches(api)
+        ):
             runner.ensure_started()
     except Exception:
         logger.warning("could not resume batches", exc_info=True)
@@ -703,6 +779,11 @@ async def cancel_batch(batch_id: str, request: Request):
         store.save_batch(rec)
         runner.app = request.app
         runner.ensure_started()
+    elif rec["status"] == "finalizing" and rec.get("errors"):
+        # given up on storing the results
+        now = int(time.time())
+        rec.update(status="cancelled", cancelling_at=now, cancelled_at=now)
+        store.save_batch(rec)
     elif rec["status"] != "cancelling":
         return error_response(
             request,

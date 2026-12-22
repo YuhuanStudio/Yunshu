@@ -93,12 +93,13 @@ class _VLMTextPromptCache:
     def _compute_messages_hash(
         messages: list[dict], enable_thinking: bool | None = None
     ) -> str:
-        """Stable hash of message content for cache keying."""
+        """Stable hash of message content for cache keying. Key order is kept: a template writes a
+        dict (tool arguments, a schema) in its own order, so two orders are two prompts."""
         import hashlib
         import json
 
         h = hashlib.blake2b(digest_size=16)
-        h.update(json.dumps(messages, sort_keys=True, ensure_ascii=False).encode())
+        h.update(json.dumps(messages, ensure_ascii=False).encode())
         if enable_thinking is not None:
             h.update(str(enable_thinking).encode())
         return h.hexdigest()

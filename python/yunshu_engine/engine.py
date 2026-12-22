@@ -530,6 +530,58 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             except Exception:
                 logger.warning("Warm prompt prefill failed", exc_info=True)
 
+    def _forget_modules(self) -> None:
+        """Drop what the family's kernels keep per module (plans holding weights) for the model and its drafters."""
+        from .blocks import window_store
+        from .round_driver import replay
+
+        hooks = self._family_hooks()
+        runner = self._batch_runner
+        for module in (
+            self._model,
+            getattr(runner, "drafter", None),
+            getattr(runner, "head_drafter", None),
+        ):
+            if module is None:
+                continue
+            try:
+                hooks.forget(module)
+            except Exception:  # noqa: BLE001 - the rest of the cleanup must still run
+                logger.warning(
+                    "forgetting a model's kernel tables failed", exc_info=True
+                )
+        lms = [
+            getattr(getattr(runner, "driver", None), "lm", None),
+            getattr(self._model, "language_model", None),
+            self._model,
+        ]
+        # prompt-end blocks of this model (up to 768 MiB); other engines keep theirs
+        replay.drop({id(m) for m in lms if m is not None})
+        targets = {getattr(m, "_yunshu_window_target", None) for m in lms} - {None}
+        window_store.drop(targets)
+
+    async def _stop_step(self, what: str, fn) -> None:
+        """One of ``stop``'s jobs on the MLX thread. A failure is logged and never aborts the stop (the model
+        would stay held); with no MLX thread left to take it, the job runs here. A slow one is logged."""
+        began = time.monotonic()
+        try:
+            try:
+                job = asyncio.get_running_loop().run_in_executor(
+                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                    fn,
+                )
+            except (
+                RuntimeError
+            ):  # shut down or broken: nothing else can be using the tables
+                fn()
+            else:
+                await job
+        except Exception:  # noqa: BLE001
+            logger.warning("engine stop: %s failed", what, exc_info=True)
+        took = time.monotonic() - began
+        if took > stop_budget.ENGINE_WAIT_SECONDS or stop_budget.overdue():
+            logger.warning("engine stop: %s took %.1fs", what, took)
+
     async def stop(self) -> None:
         """Stop and release resources.
 
@@ -551,10 +603,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             runner = self._batch_runner
             if runner is not None:
                 # end them with an error before anything is torn down (on the MLX thread, between two steps)
-                await asyncio.get_running_loop().run_in_executor(
-                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-                    runner.fail_active,
-                )
+                await self._stop_step("ending active requests", runner.fail_active)
         arenas = getattr(self, "_estream_arenas", None)
         if arenas:
             from . import expert_stream
@@ -582,16 +631,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if apc is not None:
             # Persist resident checkpoints to the SSD tier (if any) before dropping them. close() decodes and
             # evaluates cache arrays, so it runs on the MLX thread like every other array work.
-            try:
-                await asyncio.get_running_loop().run_in_executor(
-                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-                    apc.close,
-                )
-            except Exception:  # noqa: BLE001
-                logger.warning(
-                    "APC close failed: SSD checkpoints not saved", exc_info=True
-                )
-        self._family_hooks().forget(self._model)
+            await self._stop_step("saving the prefix cache", apc.close)
+        # on the MLX thread: these tables are shared with engines that are serving
+        await self._stop_step("forgetting kernel tables", self._forget_modules)
         lm = getattr(self._model, "language_model", None)
         if lm is not None:
             from . import ane_ffn_runtime
@@ -625,14 +667,13 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             guard_counts.clear()
         self._backend_caps = None
 
+        # the embedder's method keeps the object that holds the model
+        self.__dict__.pop("embed", None)
+
         gc.collect()
-        loop = asyncio.get_running_loop()
         from .mlx_executor import sync_and_clear_cache
 
-        await loop.run_in_executor(
-            self._executor,  # type: ignore[arg-type]  # ScopedExecutor, not a concurrent.futures.Executor subclass
-            sync_and_clear_cache,
-        )
+        await self._stop_step("clearing the cache", sync_and_clear_cache)
 
     def resolve_model_id(self, model_id: str) -> bool:
         return model_id in {
@@ -701,10 +742,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return True
         try:
             tokens = tuple(input_ids.tolist())
+            # tokens only: the driver stores under its row salt (round_driver ``apc_salt``), which never equals the
+            # semantic hash, and admission does not know the row's salt yet. The lookup stays salted.
             with manager.lock:
                 return any(
-                    entry.extra_hash == self._apc_semantic_hash
-                    and len(entry.token_ids) >= 512
+                    len(entry.token_ids) >= 512
                     and len(entry.token_ids) < len(tokens)
                     and tokens[: len(entry.token_ids)] == entry.token_ids
                     for entry in manager._exact_cache.values()

@@ -200,7 +200,15 @@ def _head_kv_token_bytes(row: Any) -> int:
     """K and V bytes one position adds across the layers of a row's MTP-head cache (0 before it holds buffers)."""
     total = 0
     for c in row.mtp_cache or ():
-        k = getattr(c, "keys", None)
+        # ``keys`` of a segmented cache merges its tail (a full copy): only the shape is wanted here
+        buffers = c.kv_buffers() if hasattr(c, "kv_buffers") else None
+        k = (
+            buffers[0]
+            if buffers
+            else None
+            if buffers is not None
+            else getattr(c, "keys", None)
+        )
         if k is not None and len(k.shape) == 4:
             total += 2 * int(k.shape[1]) * int(k.shape[-1]) * int(k.dtype.size)
     return total
@@ -941,6 +949,9 @@ class RoundDriver:
             row.ngram.k, self.copy_rows.depth if self.copy_rows is not None else 0
         )
         if not self.batch.can_trim(widest + 1, row):
+            # this row can never draft: drop its drafter, so no hidden states are tapped or kept for it
+            fallbacks.record("spec_cache_cannot_trim", row.ngram.name)
+            row.ngram = None
             if not self._ngram_untrimmable_logged:
                 self._ngram_untrimmable_logged = True
                 logger.info(
@@ -1397,12 +1408,21 @@ class RoundDriver:
                 return
             kv = type(c)()
             kv.keys, kv.values, c.keys, c.values = c.keys, c.values, None, None
+            if (
+                getattr(c, "k_scales", None) is not None
+            ):  # int8 rows: the codes mean nothing without their scales
+                kv.k_scales, kv.v_scales, c.k_scales, c.v_scales = (
+                    c.k_scales,
+                    c.v_scales,
+                    None,
+                    None,
+                )
             kv.offset = prefix
             for name, value in cap.items():
                 if hasattr(kv, name):
                     setattr(kv, name, value)
             if headroom:
-                if getattr(c, "k_scales", None) is not None:
+                if getattr(kv, "k_scales", None) is not None:
                     # int8 KV: codes + scales — padding the scales needs the group layout;
                     # the row publishes without headroom (today's shape) and the guard
                     # declines it, as before.
@@ -1419,6 +1439,11 @@ class RoundDriver:
                     # one layer at a time: the old buffer is free before the next layer's padded one exists
                     mx.eval(kv.keys, kv.values)
             moved += [kv.keys, kv.values]
+            moved += [
+                a
+                for a in (getattr(kv, "k_scales", None), getattr(kv, "v_scales", None))
+                if a is not None
+            ]
             out.append(kv)
         for head_cell in heads:
             # Heads are independent snapshots, so reserve their next-turn capacity too.
@@ -1537,6 +1562,19 @@ class RoundDriver:
         always did (SPEC-65; the engagement counter is ``prefill_span_bounded``)."""
         return min(self.chunk, CHUNK) if decoding else self.idle_budget
 
+    def window_salt(self, salt: int) -> tuple[int, str]:
+        """(key salt, target name) of a row's drafter windows, from its cache ``salt``."""
+        from yunshu_engine.blocks import window_store as win
+
+        mixed = win.target_salt(self.lm, self.dflash.capture_ids, salt)
+        return mixed, self.lm._yunshu_window_target
+
+    def _window_key(self, salt: int, ids) -> tuple:
+        from yunshu_engine.blocks import window_store as win
+
+        mixed, target = self.window_salt(salt)
+        return win.key_for(mixed, ids, target)
+
     def _store_window(self, row: _Row, end: int) -> None:
         if self.dflash is None or not self.dflash.can_draft:
             return
@@ -1547,7 +1585,7 @@ class RoundDriver:
             if layers is None:
                 return
             win.put(
-                win.key_for(row.salt, _prefix(row.req.ids, end)),
+                self._window_key(row.salt, _prefix(row.req.ids, end)),
                 layers,
                 sum(int(x.nbytes) for x in layers),
             )
@@ -1562,7 +1600,7 @@ class RoundDriver:
             return
         from yunshu_engine.blocks import window_store as win
 
-        layers = win.get(win.key_for(row.salt, _prefix(row.req.ids, row.hit)))
+        layers = win.get(self._window_key(row.salt, _prefix(row.req.ids, row.hit)))
         if layers is None:
             return
         self.dflash.seed(row, layers)
@@ -2027,6 +2065,10 @@ class RoundDriver:
             elif _mlx_closure(p):
                 # mlx-lm's closures read at most the last PENALTY_CONTEXT tokens (``windowable``)
                 lg = p(mx.array(row.context[-PENALTY_CONTEXT:]), lg)
+            elif getattr(p, "context_free", False):
+                lg = p(
+                    mx.array([], dtype=mx.int32), lg
+                )  # reads no history: no per-token array of the context
             else:
                 lg = p(mx.array(row.context), lg)
         return lg

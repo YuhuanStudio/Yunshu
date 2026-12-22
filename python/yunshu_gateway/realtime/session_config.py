@@ -126,6 +126,8 @@ class SessionConfig:
         self.turn_detection = _default_turn_detection()
         # {"type": "near_field" | "far_field"} or None: input noise reduction before VAD / ASR.
         self.input_audio_noise_reduction: dict | None = None
+        # "auto" (None), "disabled" or {"type": "retention_ratio", ...}: a prompt past the window.
+        self.truncation: str | dict | None = None
         # {"model": ..., "language": ..., "prompt": ...} or None: which loaded ASR model
         # transcribes committed audio, and in which language.
         self.input_audio_transcription: dict | None = None
@@ -171,6 +173,7 @@ class SessionConfig:
             "output_audio_format",
             "turn_detection",
             "input_audio_noise_reduction",
+            "truncation",
             "input_audio_transcription",
             "max_response_output_tokens",
             "temperature",
@@ -274,6 +277,15 @@ class SessionConfig:
                 isinstance(value, dict) and supported(value.get("type"))
             ):
                 return None, "unsupported input_audio_noise_reduction"
+        elif key == "truncation":
+            ratio = value.get("retention_ratio") if isinstance(value, dict) else None
+            if value not in (None, "auto", "disabled") and not (
+                isinstance(ratio, (int, float)) and 0 < ratio <= 1
+            ):
+                return (
+                    None,
+                    "truncation must be auto, disabled or a retention_ratio object",
+                )
         elif key == "input_audio_transcription":
             if value is not None and not isinstance(value, dict):
                 return None, "input_audio_transcription must be an object or null"
@@ -362,5 +374,6 @@ class SessionConfig:
             "max_response_output_tokens": self.max_response_output_tokens,
             "temperature": self.temperature,
             "tools": self.tools,
+            **({"truncation": self.truncation} if self.truncation else {}),
             "instructions": self.instructions,
         }
