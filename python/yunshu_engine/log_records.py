@@ -20,6 +20,9 @@ class _LoggedError(Exception):
         super().__init__(text)
         self.shown = shown
 
+    def __reduce__(self) -> tuple:
+        return type(self), (str(self), self.shown)  # a kept record can be pickled
+
     def __repr__(self) -> str:
         return self.shown
 
@@ -51,7 +54,12 @@ def _textual(record: logging.LogRecord) -> None:
         record.msg = _stand_in(record.msg)
     record.args = _args(record.args)
     info = record.exc_info
-    if info and info[0] is not None and info[1] is not None:
+    if (
+        info
+        and info[0] is not None
+        and info[1] is not None
+        and not isinstance(info[1], _LoggedError)  # made by an earlier wrapper: keep it
+    ):
         # formatters print ``exc_text`` when it is set; ``exc_info`` stays truthy and still names the type
         record.exc_text = "".join(traceback.format_exception(*info)).rstrip("\n")
         record.exc_info = (info[0], _stand_in(info[1]), None)  # type: ignore[assignment]
@@ -65,7 +73,7 @@ def install() -> None:
 
     def factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
         record = previous(*args, **kwargs)
-        if record.name.startswith("yunshu"):
+        if (record.name or "").startswith("yunshu"):  # makeLogRecord passes None
             _textual(record)
         return record
 

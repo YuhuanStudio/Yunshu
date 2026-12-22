@@ -73,3 +73,30 @@ def test_the_printed_log_is_the_same_and_other_loggers_are_untouched():
         "someone_else", logging.ERROR, __file__, 1, "failed", (), info
     )
     assert other.exc_info is info or other.exc_info[2] is info[2]
+
+
+def test_make_log_record_pickle_and_a_second_wrapper():
+    import pickle
+
+    from yunshu_engine import log_records
+
+    assert logging.makeLogRecord({"msg": "x"}).msg == "x"  # passes name None
+    record = logging.getLogger("yunshu_engine.t").makeRecord(
+        "yunshu_engine.t", 40, __file__, 1, "%s", (KeyError("k"),), None
+    )
+    assert str(pickle.loads(pickle.dumps(record.args[0]))) == "'k'"
+    previous = logging.getLogRecordFactory()
+    try:
+        # somebody wraps ours; ours is installed over theirs again
+        logging.setLogRecordFactory(lambda *a, **k: previous(*a, **k))
+        log_records.install()
+        try:
+            raise ValueError("deep")
+        except ValueError as exc:
+            info = (type(exc), exc, exc.__traceback__)
+        made = logging.getLogger("yunshu_engine.t").makeRecord(
+            "yunshu_engine.t", 40, __file__, 1, "m", (), info
+        )
+        assert "Traceback" in made.exc_text and "raise ValueError" in made.exc_text
+    finally:
+        logging.setLogRecordFactory(previous)
