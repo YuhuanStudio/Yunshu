@@ -11,8 +11,10 @@ import base64
 import contextlib
 import contextvars
 import logging
+import math
 import os
 import shutil
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -134,6 +136,25 @@ class MediaMixin:
             return None
         many = getattr(processor, "supports_multiple_audio", False) is True
         return "all" if many else "last"
+
+    def audio_tokens(self, seconds: float) -> int:
+        """Prompt tokens a clip of ``seconds`` takes, by what the loaded processor declares: its own count, a
+        duration per token (capped where it cuts a clip), or its convolution geometry over 100 mel frames a
+        second. A processor that says none of these is counted at 25 a second, the densest one served."""
+        processor = getattr(self, "_processor", None)
+        own = getattr(processor, "audio_tokens", None)
+        if callable(own):
+            return int(own(int(seconds * 16000)))
+        per = getattr(processor, "audio_ms_per_token", None)
+        if isinstance(per, int | float) and per > 0:
+            count = math.ceil(seconds * 1000 / per)
+            most = getattr(processor, "audio_seq_length", None)
+            return min(count, most) if isinstance(most, int) else count
+        module = sys.modules.get(type(processor).__module__)
+        lengths = getattr(module, "_get_feat_extract_output_lengths", None)
+        if callable(lengths):
+            return int(lengths(int(seconds * 100)))
+        return math.ceil(seconds * 25)
 
     def _audio_arg(self, audio_paths: list[str]):
         """Convert audio file PATHS into loaded float32 sample arrays.

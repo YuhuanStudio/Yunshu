@@ -75,6 +75,17 @@ def keep_within(items: list, budget: int) -> None:
             return
 
 
+def part_seconds(part: dict) -> float | None:
+    """The length of an ``input_audio`` part's WAV, from its header; None when it is not one."""
+    try:
+        data = base64.b64decode(part["input_audio"]["data"])
+        with wave.open(io.BytesIO(data)) as w:
+            seconds: float = w.getnframes() / w.getframerate()
+            return seconds
+    except (KeyError, TypeError, ValueError, EOFError, wave.Error, ZeroDivisionError):
+        return None
+
+
 def audio_part(wav: bytes) -> dict:
     data = base64.b64encode(wav).decode()
     return {"type": "input_audio", "input_audio": {"data": data, "format": "wav"}}

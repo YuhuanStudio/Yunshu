@@ -73,6 +73,9 @@ class FishThinkerProcessor:
 
         return cls(AutoTokenizer.from_pretrained(path, **kwargs))
 
+    def audio_tokens(self, samples: int) -> int:
+        return audio_token_count(samples)
+
     def to_dict(self) -> dict:
         return dict(self.feature_extractor.to_dict())
 
