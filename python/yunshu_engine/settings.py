@@ -794,7 +794,13 @@ def load_config_file(path: str | os.PathLike | None) -> dict[str, str]:
 
 def _file() -> dict[str, str]:
     global _file_values, _file_path_loaded, _file_checked
-    inputs = (_overrides.get("YUNSHU_CONFIG"), os.environ.get("YUNSHU_CONFIG"))
+    # everything that decides which file is read: a change rechecks at once
+    inputs = (
+        _overrides.get("YUNSHU_CONFIG"),
+        os.environ.get("YUNSHU_CONFIG"),
+        os.environ.get("HOME"),
+        user_config_path,
+    )
     now = _now()
     if (
         _file_values is not None

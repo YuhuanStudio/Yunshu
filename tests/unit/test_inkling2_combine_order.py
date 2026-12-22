@@ -37,7 +37,7 @@ _SRC = r"""
 
 def test_report_which_accumulation_equals_the_stock_combine():
     if not _gpu():
-        return
+        pytest.skip("the kernels need the Metal GPU as default device")
     names = ["o_seq", "o_seq1", "o_rev", "o_pair", "o_pair2", "o_fma", "o_4x2"]
     kern = mx.fast.metal_kernel(
         name="combine_probe",
