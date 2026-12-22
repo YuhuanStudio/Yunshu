@@ -84,3 +84,30 @@ def test_the_writer_gets_copies(path, monkeypatch):
     row = written[0]["keys"]["k"]
     assert row["buckets"][0] is not state.buckets[0]
     assert all(row["days"][d] is not state.days[d] for d in row["days"])
+
+
+DAY = 86400.0
+
+
+@pytest.mark.parametrize("ahead", [400 * DAY, 2 * DAY])
+def test_a_clock_that_was_ahead_does_not_lock_the_key(path, ahead):
+    ledger = _ledger(path)
+    now = 1_800_000_000.0
+    ledger.admit("k", Q, now + ahead)  # one request while the clock was wrong
+    ledger.release("k")
+    for day in range(12):
+        ledger.admit("k", Q, now + day * 1.01 * DAY)
+        ledger.release("k")
+
+
+def test_a_saved_future_bucket_is_counted_now_and_ages_out(path):
+    ledger = _ledger(path)
+    now = time.time()
+    for _ in range(Q["requests_per_day"]):
+        ledger.admit("k", Q, now + 400 * DAY)
+        ledger.release("k")
+    ledger.flush()
+    ledger = _ledger(path)  # the clock is right again
+    with pytest.raises(quota.QuotaExceededError):
+        ledger.admit("k", Q, time.time())  # what was counted still counts
+    ledger.admit("k", Q, time.time() + 1.1 * DAY)  # for one day, not for ever

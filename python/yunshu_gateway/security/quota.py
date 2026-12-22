@@ -48,6 +48,7 @@ class _State:
         "days",
         "inflight",
         "last_used",
+        "newest",
         "req_sum",
         "reserved",
         "tok_sum",
@@ -55,6 +56,7 @@ class _State:
 
     def __init__(self) -> None:
         self.buckets: list[list[int]] = []  # [bucket_idx, requests, tokens], ascending
+        self.newest = 0  # the highest bucket index held
         self.req_sum = 0
         self.tok_sum = 0
         # tokens held by running requests (their max_tokens) until they settle
@@ -64,13 +66,32 @@ class _State:
         self.days: dict[str, dict[str, int]] = {}
 
     def prune(self, now_idx: int) -> None:
+        if self.newest > now_idx + 1:
+            self._clock_was_ahead(now_idx)
         cutoff = now_idx - N_BUCKETS + 1
         while self.buckets and self.buckets[0][0] < cutoff:
             _, r, t = self.buckets.pop(0)
             self.req_sum -= r
             self.tok_sum -= t
 
+    def _clock_was_ahead(self, now_idx: int) -> None:
+        """Buckets from the future would never leave the window, and would hold everything behind them in it:
+        count what they hold as used now."""
+        requests = tokens = 0
+        past = []
+        for b in sorted(self.buckets):
+            if b[0] > now_idx:
+                requests, tokens = requests + b[1], tokens + b[2]
+            else:
+                past.append(b)
+        if past and past[-1][0] == now_idx:
+            past[-1] = [now_idx, past[-1][1] + requests, past[-1][2] + tokens]
+        else:
+            past.append([now_idx, requests, tokens])
+        self.buckets, self.newest = past, now_idx
+
     def bucket(self, now_idx: int) -> list[int]:
+        self.newest = max(self.newest, now_idx)
         if self.buckets and self.buckets[-1][0] == now_idx:
             return self.buckets[-1]
         b = [now_idx, 0, 0]
@@ -130,6 +151,7 @@ class QuotaLedger:
             st.buckets = [list(map(int, b)) for b in d.get("buckets") or []]
             st.req_sum = sum(b[1] for b in st.buckets)
             st.tok_sum = sum(b[2] for b in st.buckets)
+            st.newest = max((b[0] for b in st.buckets), default=0)
             st.prune(int(time.time() // BUCKET_S))
         return state, int(data.get("last_move_id") or 0)
 
