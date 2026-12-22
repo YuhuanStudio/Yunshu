@@ -69,8 +69,27 @@ def reference_layer_weights(mx, source: Source, layer: int) -> list:
     return out
 
 
-def audio_reference(args, mel: np.ndarray) -> np.ndarray:
-    """Fish's torch encoder on CPU in float32 with the source weights."""
+def judge_audio(ours32: float, ours16: float, torch16: float) -> str:
+    """ "" when the tower is right: in float32 it is Fish's own, and in bfloat16 it is no further from the float32
+    reference than Fish's own bfloat16 run is."""
+    if ours32 > 0.005:
+        return f"float32 differs by {ours32:.5f}: a wrong weight or operation"
+    if ours16 > 1.5 * torch16 + 0.005:
+        return f"bfloat16 {ours16:.5f} against Fish's own bfloat16 {torch16:.5f}"
+    return ""
+
+
+def judge_layer(converted: float, stock: float, between: float) -> str:
+    """ "" when a 4-bit layer is what stock quantisation of the source gives: the same error, the same output."""
+    if between > 0.005:
+        return f"differs from stock quantisation of the source by {between:.5f}"
+    if converted > 1.2 * stock + 0.001:
+        return f"error {converted:.5f} against stock {stock:.5f}"
+    return ""
+
+
+def audio_reference(args, mel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Fish's torch encoder on CPU with the source weights, in float32 and in bfloat16."""
     import torch
 
     sys.path.insert(0, str(args.atd_code))
@@ -96,9 +115,13 @@ def audio_reference(args, mel: np.ndarray) -> np.ndarray:
                 state[key.removeprefix("audio_encoder.")] = f.get_tensor(key).float()
     model.float().load_state_dict(state, strict=True)
     model.eval()
-    with torch.no_grad():
-        out = model(torch.from_numpy(mel), torch.tensor([mel.shape[1]]))
-    return out.hidden_states.numpy()
+    outs = []
+    for dtype in (torch.float32, torch.bfloat16):
+        model.to(dtype)
+        with torch.no_grad():
+            out = model(torch.from_numpy(mel), torch.tensor([mel.shape[1]]))
+        outs.append(out.hidden_states.float().numpy())
+    return outs[0], outs[1]
 
 
 def main():
@@ -107,14 +130,13 @@ def main():
     parser.add_argument("converted", type=Path)
     parser.add_argument("--atd-code", type=Path, required=True)
     parser.add_argument("--wav", type=Path, required=True)
-    parser.add_argument("--audio-tolerance", type=float, default=0.02)
-    parser.add_argument("--layer-tolerance", type=float, default=0.15)
     parser.add_argument("--min-top1", type=float, default=0.85)
     args = parser.parse_args()
     sys.path.insert(0, str(REPO / "python"))  # this tree, not the installed one
 
     import mlx.core as mx
     import mlx.nn as nn
+    from mlx_vlm.models.cache import KVCache
     from mlx_vlm.utils import load_audio
 
     from yunshu_engine.arch import fish_omni
@@ -139,7 +161,7 @@ def main():
     pcm = np.asarray(load_audio(str(args.wav), sr=16000), dtype=np.float32)
     features, mask = clip_features([pcm])
     frames = int(mask.sum())
-    want = audio_reference(args, features[0, :, :frames])
+    want, torch16 = audio_reference(args, features[0, :, :frames])
     audio = config.audio_config
     encoder = AudioEncoder(
         width=audio.d_model,
@@ -154,12 +176,20 @@ def main():
     got = np.array(got_mx.astype(mx.float32))
     if got.shape != want.shape:
         raise SystemExit(f"audio tower: {got.shape} tokens against {want.shape}")
-    error = relative_error(got, want)
-    print(
-        f"audio tower: {want.shape[0]} tokens, relative error {error:.5f}", flush=True
+    encoder.set_dtype(mx.float32)
+    ours32 = encode_clips(encoder, mx.array(features), mx.array(mask))
+    errors = (
+        relative_error(np.array(ours32), want),
+        relative_error(got, want),
+        relative_error(torch16, want),
     )
-    if error > args.audio_tolerance:
-        bad.append("audio tower")
+    print(
+        f"audio tower: {want.shape[0]} tokens, relative error against Fish float32: ours float32 "
+        f"{errors[0]:.5f}, ours bf16 {errors[1]:.5f}, Fish bf16 {errors[2]:.5f}",
+        flush=True,
+    )
+    if why := judge_audio(*errors):
+        bad.append(f"audio tower: {why}")
 
     # ── text tower ──
     processor = FishThinkerProcessor.from_pretrained(str(args.converted))
@@ -217,21 +247,38 @@ def main():
 
         nn.quantize(layer, class_predicate=spec)
         layer.load_weights(list(weights.items()), strict=True)
-        attention = None if layer.is_linear else causal
-        out = ref_layer(reference, mask=attention)
-        alone = layer(reference, mask=attention)
-        chained = layer(chained, mask=attention)
-        mx.eval(out, alone, chained)
-        error = relative_error(
-            np.array(alone.astype(mx.float32)), np.array(out.astype(mx.float32))
+        # the source weights quantised by stock mx.quantize: what 4-bit costs on this layer
+        stock = Qwen3_5MoeDecoderLayer(text, i)
+        stock.load_weights(reference_layer_weights(mx, source, i), strict=True)
+        nn.quantize(stock, class_predicate=spec)
+
+        def run(module, hidden):
+            if module.is_linear:
+                return module(hidden)
+            return module(hidden, mask=causal, cache=KVCache())
+
+        out = run(ref_layer, reference)
+        alone = run(layer, reference)
+        quantised = run(stock, reference)
+        chained = run(layer, chained)
+        mx.eval(out, alone, quantised, chained)
+        out_np, alone_np, stock_np = (
+            np.array(x.astype(mx.float32)) for x in (out, alone, quantised)
         )
+        error = relative_error(alone_np, out_np)
+        baseline = relative_error(stock_np, out_np)
+        between = relative_error(alone_np, stock_np)
         worst = max(worst, error)
         kind = "gdn" if layer.is_linear else "attention"
-        print(f"layer {i} ({kind}): relative error {error:.5f}", flush=True)
-        if error > args.layer_tolerance:
-            bad.append(f"layer {i}")
+        print(
+            f"layer {i} ({kind}): converted {error:.5f}, stock 4-bit {baseline:.5f}, "
+            f"between them {between:.6f}",
+            flush=True,
+        )
+        if why := judge_layer(error, baseline, between):
+            bad.append(f"layer {i}: {why}")
         reference = out
-        del ref_layer, layer, weights
+        del ref_layer, layer, stock, weights
         mx.clear_cache()
 
     def head(hidden, norm_weight, lm_head):

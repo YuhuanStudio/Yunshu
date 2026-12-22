@@ -44,3 +44,12 @@ def test_the_reference_shifts_zero_centred_norms_only_and_splits_experts():
 def test_relative_error():
     assert check.relative_error(np.ones(4), np.ones(4)) == 0
     assert check.relative_error(np.zeros(4), np.ones(4)) == 1
+
+
+def test_the_verdicts():
+    assert check.judge_audio(0.001, 0.1, 0.09) == ""
+    assert "wrong" in check.judge_audio(0.1, 0.1, 0.1)
+    assert "bfloat16" in check.judge_audio(0.001, 0.1, 0.01)
+    assert check.judge_layer(0.039, 0.039, 0.0) == ""
+    assert "stock" in check.judge_layer(0.039, 0.02, 0.0)
+    assert "differs" in check.judge_layer(0.02, 0.02, 0.02)
