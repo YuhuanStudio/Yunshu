@@ -777,3 +777,18 @@ def test_a_compacted_conversation_with_images_stays_bounded(env, monkeypatch):
         sizes.append(tokens(None, convert_to_messages(inner.calls[-1])))
     assert max(sizes) <= 6100, sizes
     assert len(summaries) <= 7, len(summaries)
+
+
+def test_compaction_keeps_unanswered_call_when_result_arrives_later(env):
+    client, _, _ = env
+    call = {"type": "function_call", "call_id": "c1", "name": "read", "arguments": "{}"}
+    result = {"type": "function_call_output", "call_id": "c1", "output": "ok"}
+    response = client.post("/v1/responses/compact", json={"model": "m", "input": [_u("go"), call]})
+    assert response.status_code == 200
+    output = response.json()["output"]
+    assert any(x.get("call_id") == "c1" for x in output)
+    # In a stored conversation the result arrives after the compaction item.
+    history = [_u("go"), call, output[-1], result]
+    retained = ctx._drop_covered(registry(), history, None)
+    assert [x.get("type") for x in retained] == ["message", "function_call", "compaction", "function_call_output"]
+    assert not any(x.get("type") == "function_call" for x in ctx._items_to_keep([call, result]))

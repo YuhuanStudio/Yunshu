@@ -167,7 +167,7 @@ def _drop_covered(
         if items[i].get("type") == "compaction" and unseal_compaction(
             items[i].get("encrypted_content")
         ):
-            kept = [x for x in items[:i] if _kept_item(x)]
+            kept = _items_to_keep(items[:i])
             return _kept_within(registry, kept, threshold) + items[i:]
     return items
 
@@ -235,6 +235,14 @@ def _kept_item(item: dict) -> bool:
         "developer",
         "system",
     )
+
+
+def _items_to_keep(items: list[dict]) -> list[dict]:
+    """Keep unanswered calls alongside the messages that survive compaction."""
+    answered = {x.get("call_id") for x in items if x.get("type") == "function_call_output"}
+    return [x for x in items if _kept_item(x) or (
+        x.get("type") == "function_call" and x.get("call_id") not in answered
+    )]
 
 
 def _msg_to_item(msg: dict) -> dict | None:
@@ -339,6 +347,7 @@ def stored_chain_messages(prev_id: str, request: Request) -> list[dict]:
 def entries_from_items(items: list[dict]) -> list[tuple[dict | None, list[dict]]]:
     """(item to keep verbatim | None, chat messages for the transcript) per input item."""
     out: list[tuple[dict | None, list[dict]]] = []
+    kept_ids = {id(it) for it in _items_to_keep(items)}
     for it in items:
         if it.get("type") == "compaction":
             text = unseal_compaction(it.get("encrypted_content"))
@@ -348,7 +357,7 @@ def entries_from_items(items: list[dict]) -> list[tuple[dict | None, list[dict]]
         if it.get("type") == "reasoning":
             continue
         msgs = _to_messages([it])
-        out.append((it if _kept_item(it) else None, msgs))
+        out.append((it if id(it) in kept_ids else None, msgs))
     return out
 
 
