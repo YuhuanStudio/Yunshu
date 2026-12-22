@@ -41,6 +41,10 @@ def test_a_turn_with_a_new_image_restores_the_turns_before_it(monkeypatch):
     monkeypatch.setattr(
         "yunshu_engine.batch_runner.BatchRunner._shed_under_pressure", lambda self: None
     )
+    monkeypatch.setattr(
+        "yunshu_engine.apc_manager.YunshuAPCManager._memory_headroom",
+        lambda self: 64 << 30,
+    )
 
     from yunshu_engine.engine import Engine
 
