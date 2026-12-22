@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -19,7 +20,7 @@ def test_base64_with_slashes_becomes_a_file(prefix):
     assert "/" in text
     path, tmp = materialize_ref_audio(prefix + text)
     try:
-        assert path == tmp and open(path, "rb").read() == WAV
+        assert path == tmp and Path(path).read_bytes() == WAV
     finally:
         os.unlink(path)
 
