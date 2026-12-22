@@ -55,8 +55,8 @@ def _main_checkout() -> str:
 MAIN_CHECKOUT = _main_checkout()
 
 # Helper Mac (m3run / gpuq_remote). The helper keeps its Yunshu checkout at the same path as this machine's.
-M3_HOST = os.environ.get("M3_HOST", "yuhuan@192.168.50.55")
-M3_REPO = os.environ.get("M3_REPO", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+M3_HOST = os.environ.get("M3_HOST", "yuhuan@192.0.2.55")
+M3_REPO = os.environ.get("M3_REPO", "~/Yunshu")
 MODEL_ROOTS = (str(MODELS_PRIMARY), str(MODELS_SECONDARY))
 DATASETS = Path(os.environ.get("YV_DATASETS", "/Volumes/P5Plus/datasets"))
 TINY_ROOT = MODELS_SECONDARY / "tiny"  # `tiny://<arch>` resolves to TINY_ROOT/<arch>
@@ -93,7 +93,6 @@ FULLCMP_ROOT = Path(
 )
 COMPETITORS = BUILD_ROOT / "competitors"
 CODEX_DIR = BUILD_ROOT / "codex"
-MLXMAIN_WHEELS = BUILD_ROOT / "mlxmain-wheels"
 # SSD prefix-cache tier of the bench runs
 APC_ROOT = Path(
     os.environ.get("YV_APC_ROOT", str(MODELS_SECONDARY.parent / "yunshu-apc"))
@@ -123,7 +122,6 @@ def shell_exports() -> str:
         "YVP_REFERENCE_ROOT": REFERENCE_ROOT,
         "YVP_M_FLASHNEXT": GATE_FLASHNEXT,
         "YVP_M_GEMMA_E2B": GATE_GEMMA_E2B,
-        "YVP_MLXMAIN_WHEELS": MLXMAIN_WHEELS,
         "YVP_RESULTS": RESULTS,
         "YVP_FLAGSHIP_MODEL": FLAGSHIP_MODEL,
         "YVP_M3_HOST": M3_HOST,

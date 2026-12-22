@@ -9,7 +9,7 @@ from typing import Any, cast
 
 from .common import Check, _pkg, _sysctl, _vkey
 
-MIN_MACOS = (14, 0)
+MIN_MACOS = (15, 0)
 
 
 MIN_PYTHON = (3, 13)
@@ -53,7 +53,8 @@ def check_platform() -> list[Check]:
                 "macOS",
                 "fail",
                 f"macOS {ver}",
-                f"MLX needs macOS {MIN_MACOS[0]}.{MIN_MACOS[1]} or newer.",
+                f"MLX 0.33 needs macOS {MIN_MACOS[0]}.{MIN_MACOS[1]} or newer: update macOS. "
+                "Yunshu 0.1.9 is the last release that installs on macOS 14.",
             )
         )
     else:
@@ -168,7 +169,7 @@ def min_versions() -> dict[str, str]:
         if r.name not in CHECKED_PACKAGES:
             continue
         for spec in r.specifier:
-            if spec.operator == ">=":
+            if spec.operator in (">=", "=="):  # an exact requirement is a floor too
                 out[r.name] = spec.version
     return out
 
@@ -176,7 +177,7 @@ def min_versions() -> dict[str, str]:
 # Minimums mirror pyproject.toml; a lower version has known breakage (APC, MTP, llguidance
 # schemas), so it is a failure with the upgrade command, not a warning.
 MIN_VERSIONS = {
-    "mlx": "0.32.5.dev0",
+    "mlx": "0.33.0",
     "mlx-lm": "0.32.2",
     "mlx-vlm": "0.8.4",
     "mlx-audio": "0.6.10",

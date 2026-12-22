@@ -58,7 +58,7 @@ def test_fallback_minimums_mirror_pyproject():
     for line in reqs:
         r = Requirement(line)
         for spec in r.specifier:
-            if spec.operator == ">=":
+            if spec.operator in (">=", "=="):
                 floors[r.name] = spec.version
     for name, minimum in doctor_system.MIN_VERSIONS.items():
         assert floors[name] == minimum, name

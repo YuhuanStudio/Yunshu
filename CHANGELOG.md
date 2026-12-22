@@ -20,7 +20,8 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
-- Dependencies move to MLX main 9898e9925 and mlx-vlm 0.8.4. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
+- macOS 15 or newer is required (MLX 0.33.0 has no macOS 14 build). M5 Macs still need macOS 26.2 for the NAX kernels.
+- Dependencies move to the official MLX 0.33.0 and mlx-vlm 0.8.4; the published package requires exactly the versions it was tested with. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
 - Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 
 ### Performance

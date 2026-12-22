@@ -25,8 +25,6 @@ comment. Summary of upstreams and licenses:
 | bstnxbt/dflash-mlx, youssofal/MTPLX | Apache-2.0 | credited inside the vendored oMLX kernels |
 | raullenchai/Rapid-MLX | Apache-2.0 | derived `arch/qwen4/kernels/qwen4_moe_prefill.py`, `qwen4_moe_grouped_gemm.py` (Qwen4 MoE prefill: counting sort, fused combine, M5 grouped GEMM for the affine q4 experts) |
 
-Release builds also distribute `mlx` wheels (MIT, Apple copyright; the wheel carries mlx's own LICENSE) built unmodified from the upstream commit pyproject.toml pins, by `scripts/release/pinned_wheels.py`; no source patch is applied by the build.
-
 `nax_prefill.py` reuses installed MLX 0.32.3 Metal headers (Apple copyright, MIT) at tag `v0.32.3`, including `quantized_nax.h` and `steel/gemm/nax.h`. It preserves their dequantizer, NAX MAC and K accumulation, replacing only the global input loader for the lane layout and choosing measured M tiles. Runtime expansion preserves the original header copyright notices; source provenance is recorded in `vendor.json`.
 
 ## oMLX — `python/yunshu_engine/kernels/omlx/`

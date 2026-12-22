@@ -36,7 +36,7 @@ It is tuned for Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B, and runs othe
 
 ## Install
 
-Requires an Apple Silicon Mac with macOS 14 or later, Python 3.13 and [uv](https://docs.astral.sh/uv/).
+Requires an Apple Silicon Mac with macOS 15 or later, Python 3.13 and [uv](https://docs.astral.sh/uv/).
 M5-class Macs need macOS 26.2 or later for the NAX matrix-unit kernels; on older macOS Yunshu still runs, without them.
 
 ```bash runnable

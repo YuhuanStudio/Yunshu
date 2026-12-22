@@ -3989,7 +3989,7 @@
       "commit": "v0.32.3",
       "why": "marked generic-layer projections take one-row arithmetic per row inside a decode window (row-invariant spec verify)",
       "source_sha256": "b14e7627e4a3c55038ee2f53d0268b92282fd4e45b1fd234e109af974843c239",
-      "installed_version": "0.33.0.dev20261214+9898e992"
+      "installed_version": "0.33.0"
     },
     {
       "kind": "patches",
@@ -4004,7 +4004,7 @@
       "commit": "v0.32.3",
       "why": "tied quantized head takes one-row arithmetic per row inside a decode window",
       "source_sha256": "0015b18a84932514e7cfd999b2bda989576327f597a85de8430b05678689320a",
-      "installed_version": "0.33.0.dev20261214+9898e992"
+      "installed_version": "0.33.0"
     },
     {
       "kind": "patches",
@@ -4019,7 +4019,7 @@
       "commit": "v0.32.3",
       "why": "marked unquantized projections run one row at a time inside a decode window",
       "source_sha256": "b2685bc485781267a90ad061fa0d794b556454fd384cb15b3b20473611373fb9",
-      "installed_version": "0.33.0.dev20261214+9898e992"
+      "installed_version": "0.33.0"
     },
     {
       "kind": "patches",
@@ -4034,7 +4034,7 @@
       "commit": "v0.32.3",
       "why": "marked unquantized tied head runs one row at a time inside a decode window",
       "source_sha256": "0327b7fdcf840274b64c39586d7b170313b24000773995cbd246d7384240ff34",
-      "installed_version": "0.33.0.dev20261214+9898e992"
+      "installed_version": "0.33.0"
     },
     {
       "kind": "patches",
@@ -5633,13 +5633,11 @@
       "reason": "2.3.1 escapes underscores in extracted markdown (CODE_01_RIVER becomes CODE\\_01\\_RIVER), failing tests/unit/test_websearch_eval.py gold-answer fixtures; keep the ==2.1.0 pin until the extraction wrapper normalizes or upstream restores it. Expires when the pin or either version changes."
     },
     "mlx": {
-      "installed_version": "0.32.5.dev20261119+14dc9c673",
-      "latest_version": "0.32.4",
-      "blocked_by": [
-        "pyproject"
-      ],
-      "reviewed_date": "2026-11-19",
-      "reason": "Pinned to MLX main 14dc9c673 ([tool.uv.sources] in pyproject.toml; user decision 2026-11-19: port once to main instead of 0.32.4 plus cherry-picks). It carries the float32 g/beta fix in gated_delta_update (946077b5, #4760), staged / split-k NAX QMM and qmv_nax. PyPI has no release containing them yet; move the pin to the first release that does. Earlier finding (2026-10-15): 0.32.4 broke FP32 SSD APC == RAM/cold identity in test_apc_manager_e2e.py / test_apc_storage.py; re-check on the pinned commit (gate in docs/research/modv2/MLXMAIN.md)."
+      "installed_version": "0.33.0",
+      "latest_version": "0.33.0",
+      "blocked_by": [],
+      "reviewed_date": "2026-12-22",
+      "reason": "The official release, exact in pyproject.toml (user decision 2026-12-22). v0.33.0 is the earlier pin 9898e992 plus 33 commits; every patched symbol is the same source, steel_attention_nax.h and steel/gemm/nax.h are byte-identical and quantized_nax.h changes only the int8 activation path (off by default)."
     },
     "mlx-audio": {
       "installed_version": "0.6.4",

@@ -71,42 +71,13 @@ git push --delete origin v0.1.5 && git tag -d v0.1.5
 
 A version that reached PyPI cannot be re-uploaded. Fix forward with the next patch version.
 
-## Pinned upstream wheels (every release that moves a `[tool.uv.sources]` pin, and the first after a long gap)
+## What the published package requires
 
-**What `release.yml` does (2026-12-22):** before the build, `scripts/release/release_metadata.py pin` makes mlx-vlm,
-mlx-lm and mlx-audio exact (`==` their `uv.lock` versions) in the published metadata. After the build it installs the
-wheel from a fresh resolve into an empty venv, compares the installed MLX stack (mlx included) with `uv.lock`
-(`release_metadata.py verify`, fail closed) and serves a tiny model from that venv (`install_smoke.py`). While mlx is a
-git pin the published requirement is only `mlx>=0.32.5.dev0`, so the comparison FAILS and nothing is published: that is
-intended until the MLX requirement is decided. The pinned-wheel steps below are still run by hand.
-
-PyPI has no wheel for a pinned upstream commit and refuses direct-URL requirements, so the release ships its own
-(user decision 2026-11-22, design in `scripts/release/pinned_wheels.py`):
-
-```bash
-OUT=/Volumes/P5Plus/yunshu-build/pkg/wheels
-python scripts/release/pinned_wheels.py build  --out $OUT     # one wheel per pin (mlx: universal macosx_14_0 and NAX macosx_26_0)
-python scripts/release/pinned_wheels.py yunshu --out $OUT     # sdist + wheel with exact pins (see below)
-python scripts/release/pinned_wheels.py check  --out $OUT     # pins, wheel versions and requirements agree
-```
-
-The wheels go up as assets of a GitHub release tagged `deps-mlx-<sha8>` (they belong to the pin, not to a Yunshu
-version); users install with `--find-links https://github.com/YuhuanStudio/Yunshu/releases/expanded_assets/deps-mlx-<sha8>`
-and the Homebrew formula passes the same URL to its pip call. The exact `==X+sha` pin makes a missing find-links fail
-loudly instead of installing a different mlx. Uploading assets and publishing the Yunshu sdist need the maintainer's OK.
-
-Two mlx versions per pin: the universal wheel `X+<sha>` (macosx_14_0, no NAX) and the NAX wheel `X+<sha>.nax`
-(macosx_26_0 tag, deployment target 26.2). The NAX binaries carry minos 26.2, which dyld refuses on 26.0/26.1, and
-pip/uv cannot express a `macosx_26_2` tag, so the released requirement picks by marker:
-`mlx==X+<sha>.nax; platform_release >= '25.2'` and `mlx==X+<sha>; platform_release < '25.2'`.
-
-Released metadata also pins, from `uv.lock`, the exact version of every package `vendor.json` patches (mlx-lm,
-mlx-vlm, mlx-audio) and mlx-audio beside mlx-vlm in the vision/omni extras (mlx-vlm pulls it in): a release installs
-what the gate tested. `pyproject.toml` keeps ranges for development.
-
-Known risk: the marker assumes macOS 26.2 is Darwin 25.2 (Apple's macOS N = Darwin N-1 convention). It was checked
-only against the source and on a macOS 27 host, not on 26.x hardware. Before the first release, confirm on a 26.1 and
-a 26.2 Mac that the installer picks the universal and the NAX wheel respectively and that the mlx core module loads.
+mlx is the official PyPI release, exact in `pyproject.toml` (macOS 15 or newer: it ships no macOS 14 wheel). Before the
+build, `scripts/release/release_metadata.py pin` makes mlx-vlm, mlx-lm and mlx-audio exact (`==` their `uv.lock`
+versions) too. After the build `release.yml` installs the wheel from a fresh resolve into an empty venv, compares the
+installed MLX stack with `uv.lock` (`release_metadata.py verify`, fail closed) and serves a tiny model from that venv
+(`install_smoke.py`).
 
 ## After the release
 

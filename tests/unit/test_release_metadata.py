@@ -30,7 +30,7 @@ def test_the_real_pyproject_gets_exact_pins_everywhere():
         found = [r for r in _requirements(out) if r.split("=")[0].split(">")[0] == name]
         assert found, name
         assert all(r.startswith(f"{name}=={lock[name]}") for r in found), found
-    assert "mlx>=0.32.5.dev0" in _requirements(out)  # mlx is not decided here
+    assert f"mlx=={lock['mlx']}" in _requirements(out)
     project = tomllib.loads(out)["project"]
     for extra, reqs in project["optional-dependencies"].items():
         if any(r.startswith("mlx-vlm==") for r in reqs):

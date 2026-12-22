@@ -73,7 +73,7 @@ classifiers = [
 # mlx-embeddings) are OPTIONAL EXTRAS.
 dependencies = [
     # ── Apple ML Stack ──
-    # MLX main at a pinned commit (see [tool.uv.sources]); qmv copies select version-matched arithmetic (0.32.4 and later).
+    # The official PyPI release, exactly: the Metal kernels and ports are qualified against it.
     "mlx==0.33.0",
     # >=0.7.3: APC (semantic_extra_hash / resident_bytes) and speculative MTP, both used by the Qwen3.5/3.8 path.
     "mlx-vlm>=0.8.4",
@@ -220,10 +220,6 @@ dev = [
 # and mflux's Qwen-Image-2.1 code runs on it (SPEC-37 measured bit-identical output against mflux's own run), so the
 # pin is overridden instead of resolving a second MLX.
 override-dependencies = ["mlx==0.33.0"]
-
-[tool.uv.sources]
-# One MLX build for every platform path: main at 9898e9925 (g/beta float32 gated_delta_update, staged NAX QMM, qmv_nax),
-# built into a single wheel with Metal. Re-pin by changing rev, then update vendor.json and run just vendor-check.
 
 [tool.ruff]
 line-length = 88
