@@ -1,5 +1,5 @@
-"""One spoken question to the converted Fish Thinker on a throwaway server, then the same conversation's second
-turn: the short check before the long runs. Nonzero exit on an error, a wrong answer, or no prefix reuse."""
+"""One spoken question to the converted Fish Thinker on a throwaway server, then two more turns of the same
+conversation: the short check before the long runs. Nonzero exit on an error, a wrong answer, or no prefix reuse."""
 
 import argparse
 import json
@@ -32,32 +32,27 @@ def main():
     try:
         srv.wait_ready()
         with httpx.Client(timeout=600) as client:
-            first = ask(client, srv.url, srv.model_id, speech, question, 512)
-            print(json.dumps(first, ensure_ascii=False), flush=True)
-            past = [
-                user_turn(speech, question),
-                {"role": "assistant", "content": first["answer"]},
-            ]
-            second = ask(
-                client,
-                srv.url,
-                srv.model_id,
-                speech,
-                "And which day was it?",
-                512,
-                past,
-            )
-            print(json.dumps(second, ensure_ascii=False), flush=True)
+            # A checkpoint lies on a 64-token step and never inside a clip, so a short first turn may store
+            # nothing: the third turn is the one that has to find the history.
+            past, turns = [], []
+            for asked in (question, "And which day was it?", "Say that day again."):
+                row = ask(client, srv.url, srv.model_id, speech, asked, 512, past)
+                print(json.dumps(row, ensure_ascii=False), flush=True)
+                turns.append(row)
+                past += [
+                    user_turn(speech, asked),
+                    {"role": "assistant", "content": row["answer"]},
+                ]
     finally:
         srv.kill()
         args.out.with_suffix(".log").write_bytes(
             (home / "server.log").read_bytes()[-200_000:]
         )
-    args.out.write_text(json.dumps([first, second], ensure_ascii=False, indent=1))
-    if not right(first["answer"], words):
-        raise SystemExit(f"wrong answer: {first['answer']!r}")
-    if second["cached_tokens"] < 100:
-        raise SystemExit(f"the second turn reused {second['cached_tokens']} tokens")
+    args.out.write_text(json.dumps(turns, ensure_ascii=False, indent=1))
+    if not right(turns[0]["answer"], words):
+        raise SystemExit(f"wrong answer: {turns[0]['answer']!r}")
+    if turns[2]["cached_tokens"] < turns[0]["prompt_tokens"]:
+        raise SystemExit(f"the third turn reused {turns[2]['cached_tokens']} tokens")
 
 
 if __name__ == "__main__":

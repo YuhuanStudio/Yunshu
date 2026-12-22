@@ -201,6 +201,17 @@ def main():
                     row.update(case="second turn")
                     rows.append(row)
                     print(json.dumps(row, ensure_ascii=False), flush=True)
+                    # a checkpoint is never inside a clip: the third turn is the one that finds the history
+                    past += [
+                        user_turn(later, QUESTIONS["zh"][0]),
+                        {"role": "assistant", "content": row["answer"]},
+                    ]
+                    lead += 1
+                    last = build_clip(speech["en"], filler, 8, lead)
+                    row = ask(client, srv.url, srv.model_id, last, question, 512, past)
+                    row.update(case="third turn")
+                    rows.append(row)
+                    print(json.dumps(row, ensure_ascii=False), flush=True)
                     if row["cached_tokens"] < 100:  # the first clip alone is 104
                         bad.append(f"{draft} no audio prefix reuse")
                     for _ in range(args.reps):
