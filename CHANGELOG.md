@@ -44,6 +44,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Changed
 
+- A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.
 
 - Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
@@ -51,6 +52,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Stopping the server: the whole stop has one bound and the service definition allows for it (run `yunshu service install` again on an existing installation; `service status` and `doctor` say so); replies still running get a retryable 503; downloads and tuning jobs no longer keep the process alive or outlive it.
 - A request whose prompt was already almost entirely cached no longer waits in the queue as if it needed memory for all of it.
 - The next turn of a long conversation hits its previous turn instead of an old checkpoint.
 - Stalls of 2 to 3 s when a request was admitted or released are gone.

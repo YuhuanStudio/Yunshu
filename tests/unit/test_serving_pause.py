@@ -165,3 +165,39 @@ def test_wire_retry_after_never_exceeds_60(path):
     assert r.status_code == 503 and r.headers["retry-after"] == "60"
     assert b"benchmark" in r.body
     assert paused_response(path, "benchmark", 20).headers["retry-after"] == "20"
+
+
+@pytest.mark.asyncio
+async def test_an_expired_pause_cannot_be_renewed(monkeypatch):
+    from yunshu_engine import model_manager as mm
+
+    now = [1_000_000.0]
+    monkeypatch.setattr(mm.time, "time", lambda: now[0])
+    mgr, _ = _mgr()
+    await mgr.pause_serving("w", drain_timeout_s=1, max_s=60)
+    now[0] += 61  # expired, the sweep has not run: a model got loaded again
+    entry = mgr._entries["m"]
+    entry.engine, entry.is_loaded = _Engine(), True
+    out = await mgr.pause_serving("w", drain_timeout_s=1, max_s=60)
+    assert out["unloaded"] == ["m"] and mgr.paused["reload"] == ["m"]
+
+
+@pytest.mark.asyncio
+async def test_one_failed_reload_does_not_drop_the_others(monkeypatch):
+    mgr, _ = _mgr()
+    loaded = []
+
+    async def load(model_id, *a):
+        loaded.append(model_id)
+        if model_id == "bad":
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(mgr, "_get_engine", load)
+    monkeypatch.setattr(mgr, "expire_pause", lambda: ["bad", "good"])
+    task = asyncio.create_task(mgr.sweep_loop(100))
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        if len(loaded) == 2:
+            break
+    task.cancel()
+    assert loaded == ["bad", "good"]

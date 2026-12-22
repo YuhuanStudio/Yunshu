@@ -1406,7 +1406,14 @@ class ModelManager:
                     self._eviction_stats["pressure_evictions"] += len(evicted)
                 await self.check_ttl()
                 for model_id in self.expire_pause():
-                    await self._get_engine(model_id)
+                    try:
+                        await self._get_engine(model_id)
+                    except Exception:  # noqa: BLE001 - the model loads on demand instead
+                        logger.warning(
+                            "reload of %s after the pause failed",
+                            model_id,
+                            exc_info=True,
+                        )
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
@@ -1770,11 +1777,25 @@ class ModelManager:
 
         The pause ends by itself after ``max_s``, so a caller that dies cannot leave serving off; calling
         again while paused renews it."""
-        if self._paused is not None:
+        if self.paused is not None:
+            assert self._paused is not None
             self._paused["until"] = time.time() + max_s
             self._save_pause()
             return {"paused": self.paused, "unloaded": [], "forced": False}
-        reload = [m for m, e in self._entries.items() if e.is_loaded or e.is_loading]
+        # an expired pause the sweep has not ended yet is a new pause that still owes its reloads
+        owed = self._paused["reload"] if self._paused is not None else []
+        reload = list(
+            dict.fromkeys(
+                [
+                    *owed,
+                    *(
+                        m
+                        for m, e in self._entries.items()
+                        if e.is_loaded or e.is_loading
+                    ),
+                ]
+            )
+        )
         self._paused = {
             "reason": reason,
             "since": time.time(),
