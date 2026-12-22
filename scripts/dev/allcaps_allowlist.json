@@ -27,6 +27,7 @@
   "yunshu_cli/tune.py:READY_TIMEOUT_S": "the longest a measuring server may take to load a model before the tune run gives up (a wait bound, not a tuning knob)",
   "yunshu_common/keys.py:RELOAD_CHECK_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_common/keys.py:SECRET_PREFIX": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_console/store.py:CLOCK_SETTLE_S": "how long an implausibly late clock at start is given to be set right before the console history expires anything; not an engine tunable",
   "yunshu_console/cli.py:DEFAULT_ENGINE": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/discovery.py:DEFAULT_PORTS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/discovery.py:GPUQ_JOB_ENV": "name of the environment variable gpuq exports to its jobs; discovery skips engines that carry it (not a tuning knob)",

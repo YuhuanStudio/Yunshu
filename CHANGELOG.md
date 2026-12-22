@@ -20,6 +20,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- A Mac that starts with a clock far in the future no longer deletes the console's history at once: age-based retention waits an hour for the clock to be set right. (A wrong clock no longer locks an API key either.)
 - **The console has two keys.** On an engine with API keys, the console now makes an admin key of its own (`console-collector`, in `~/.yunshu/console-collector-token`, readable by you only) to record history. It is never sent for a browser and never given to the agent; what they get only has the `infer` scope. If your console key was admin-scope, a second `infer` key (`console-browser`) is made for them. The console's own pages on the Mac need no key. Nothing to do.
 - **Open mode (no token, no key): other machines are not you.** A caller from the network can still use the models, but its stored files, conversations and responses are its own (not the Mac user's), and it may not use paid web search, code execution or MCP tools. `YUNSHU_OPEN_LAN_TOOLS=1` allows those tools. Nothing changes when a token or a key is configured.
 - **Keys without the admin scope no longer read the machine.** An `infer` key still lists models, sends requests, reads its own requests and `/v1/yunshu/status` (without process id, bind address, engine internals or error texts). Memory, host, history, downloads, the local model inventory, cache tiers and tuning state answer 403, and the event stream offers only `status` and `requests`. Use an admin key for those (the console on the Mac itself needs none).

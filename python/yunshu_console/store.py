@@ -129,6 +129,10 @@ def request_row(entry: dict) -> dict[str, Any] | None:
     return out
 
 
+# how long after opening an implausibly late clock is given to be set right before anything expires
+CLOCK_SETTLE_S = 3600.0
+
+
 class HistoryStore:
     def __init__(
         self,
@@ -160,6 +164,11 @@ class HistoryStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=5)
         self._init()
+        self._opened = time.monotonic()
+        row = self._db.execute(
+            "SELECT MAX(t) FROM (SELECT MAX(t) AS t FROM m60 UNION ALL SELECT MAX(t) FROM requests)"
+        ).fetchone()
+        self._last_seen: float | None = row[0] if row else None
 
     # ── schema ──────────────────────────────────────────────────────────
     def _init(self) -> None:
@@ -324,9 +333,20 @@ class HistoryStore:
             (bucket, bucket + res),
         )
 
+    def _clock_suspect(self, now: float) -> bool:
+        """The clock is further past the newest record of earlier runs than anything is kept: a long pause, or a
+        wrong clock that would expire the whole history. Wait before deleting by age."""
+        return (
+            self._last_seen is not None
+            and now - self._last_seen > self.retention_days * 86400
+            and time.monotonic() - self._opened < CLOCK_SETTLE_S
+        )
+
     def _prune(self) -> None:
         now = self._clock()
         db = self._db
+        if self._clock_suspect(now):
+            return
         for name, _res, keep in TIERS:
             horizon = keep if keep is not None else self.retention_days * 86400
             db.execute(f"DELETE FROM {name} WHERE t < ?", (int(now - horizon),))
