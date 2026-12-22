@@ -1,4 +1,7 @@
-"""Cancelled sessions keep their process, so they keep their slot."""
+"""Cancelled sessions keep their process, so they keep their slot; slow event readers are cut off and
+resume from the log instead of queueing without bound."""
+
+import asyncio
 
 import pytest
 
@@ -75,3 +78,30 @@ async def test_failed_sessions_are_reaped_and_bounded(agent):
         (await new()).emit(events.status("error"))
     assert _running(adapter) <= 1
     assert len(mgr.sessions) <= manager.MAX_SESSIONS + 1
+
+
+async def test_a_slow_reader_is_cut_off_and_resumes_from_the_log(agent):
+    mgr, _adapter, new = agent
+    session = await new()
+    _backlog, q = session.subscribe(0)
+    seen = session.log[-1]["seq"]
+    for i in range(manager.MAX_QUEUED * 3):
+        session.emit(events.event("delta", text=str(i)))
+    assert q.qsize() <= manager.MAX_QUEUED
+    assert q not in session.subscribers
+    last = None
+    while not q.empty():
+        last = q.get_nowait()
+    assert last is None  # the stream ends, so the client reconnects
+    backlog, _ = session.subscribe(seen)
+    assert len(backlog) == manager.MAX_QUEUED * 3
+
+
+async def test_watchers_of_one_session_are_capped(agent):
+    _mgr, _adapter, new = agent
+    session = await new()
+    queues = [session.subscribe()[1] for _ in range(manager.MAX_SUBSCRIBERS * 2)]
+    assert len(session.subscribers) == manager.MAX_SUBSCRIBERS
+    assert queues[0].get_nowait() is None  # the oldest was ended
+    assert queues[-1] in session.subscribers
+    await asyncio.sleep(0)
