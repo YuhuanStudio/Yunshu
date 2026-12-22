@@ -701,10 +701,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return True
         try:
             tokens = tuple(input_ids.tolist())
+            # tokens only: the driver stores under its row salt (round_driver ``apc_salt``), which never equals the
+            # semantic hash, and admission does not know the row's salt yet. The lookup stays salted.
             with manager.lock:
                 return any(
-                    entry.extra_hash == self._apc_semantic_hash
-                    and len(entry.token_ids) >= 512
+                    len(entry.token_ids) >= 512
                     and len(entry.token_ids) < len(tokens)
                     and tokens[: len(entry.token_ids)] == entry.token_ids
                     for entry in manager._exact_cache.values()
