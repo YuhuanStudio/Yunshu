@@ -180,6 +180,10 @@ class MemoryLedger:
         self._sources: dict[str, _Source] = {}
         self._busy_sources: dict[int, Callable[[], bool]] = {}
         self._running_sources: dict = {}
+        self._admitting = (
+            0  # non-LLM requests between their admit verdict and their workspace lease
+        )
+        self._yieldable: dict = {}  # owner -> bytes background rows hold and would give up
         self._committed: dict[str, Callable[[], int]] = {}
         self._scopes = 0
         self._read = read
@@ -436,6 +440,9 @@ class MemoryLedger:
         if threshold <= 0 or in_flight <= 0:
             return None
         pressure = self.pressure()
+        limit = self.working_set_bytes()
+        if pressure is not None and limit:
+            pressure -= self.yieldable_bytes() / float(limit)
         return pressure if pressure is not None and pressure >= threshold else None
 
     def admit(
@@ -449,7 +456,7 @@ class MemoryLedger:
         return self.judge(
             estimate,
             self.committed_bytes(),
-            self.busy(),
+            self.working(),
             repeat=repeat,
             waited_s=waited_s,
         )
@@ -503,8 +510,14 @@ class MemoryLedger:
                     self.last_busy_reason, self.last_busy_t = str(busy), time.time()
                     raise busy
                 await asyncio.sleep(self.HOLD_POLL_S)
-            await self._make_room(int(estimate))
-            lease = self.reserve(owner, Kind.WORKSPACE, estimate)
+            with self._lock:
+                self._admitting += 1
+            try:
+                await self._make_room(int(estimate))
+                lease = self.reserve(owner, Kind.WORKSPACE, estimate)
+            finally:
+                with self._lock:
+                    self._admitting -= 1
             with self.activity():
                 try:
                     yield lease
@@ -613,12 +626,33 @@ class MemoryLedger:
         with self._lock:
             self._running_sources.pop(owner, None)
 
-    def working(self, exclude: str | None = None) -> bool:
-        """True while anything but ``exclude`` is executing: unlike :meth:`busy`, a request held for memory is not work,
-        so two hosts that each hold one do not wait for each other."""
+    def register_yieldable(self, owner: str, nbytes: Callable[[], int]) -> None:
+        """Memory held by work that gives it up for an interactive request (background rows): it never makes one be
+        refused."""
         with self._lock:
-            if self._scopes > 0 or any(
-                lz.kind == Kind.WORKSPACE and lz.owner != exclude for lz in self._leases
+            self._yieldable[owner] = nbytes
+
+    def unregister_yieldable(self, owner: str) -> None:
+        with self._lock:
+            self._yieldable.pop(owner, None)
+
+    def yieldable_bytes(self) -> int:
+        with self._lock:
+            sources = list(self._yieldable.values())
+        return sum(max(0, int(fn())) for fn in sources)
+
+    def working(self, exclude: str | None = None) -> bool:
+        """The one definition of work in progress for admission: something but ``exclude`` is executing or is being
+        admitted right now. A request held for memory is not (two hosts that each hold one would wait for each other).
+        :meth:`busy` is only for the idle trim."""
+        with self._lock:
+            if (
+                self._scopes > 0
+                or self._admitting > 0
+                or any(
+                    lz.kind == Kind.WORKSPACE and lz.owner != exclude
+                    for lz in self._leases
+                )
             ):
                 return True
             sources = [s for k, s in self._running_sources.items() if k != exclude]

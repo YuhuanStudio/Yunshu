@@ -1758,7 +1758,11 @@ class BatchRunner(SliceHost):
         self.ledger.register_committed_source(owner, self.committed_now)
         self._committed_owner = owner
         self.ledger.register_running_source(
-            owner, lambda: bool(self.__dict__.get("_driver_jobs"))
+            owner,
+            lambda: any(
+                self.__dict__.get(n)
+                for n in ("_driver_jobs", "_restore_tickets", "_admitting")
+            ),
         )
 
     def close(self) -> None:
@@ -2332,7 +2336,10 @@ class BatchRunner(SliceHost):
                 engagement.count("apc_admission_diagnostic_failed")
                 logger.debug("admission diagnostic failed", exc_info=True)
         held_s = time.perf_counter() - job.mem_held_at
-        if held_s >= HELD_MAX_S:
+        if held_s >= HELD_MAX_S and not (
+            not POLICY.is_auxiliary(job.priority)
+            and getattr(self, "yield_background", bool)()
+        ):
             # bounded: the client is told to retry rather than waiting for good
             raise MemoryBusyError(
                 f"waited {held_s:.0f} s for memory held by running requests ({decision.detail}); "
@@ -2358,6 +2365,11 @@ class BatchRunner(SliceHost):
         other = getattr(self.ledger, "committed_bytes", None)
         mine = self.__dict__.get("_committed_owner")
         return self._committed_bytes(running) + (other(exclude=mine) if other else 0)
+
+    def yield_background(self) -> bool:
+        """Ask background rows to give their memory back; True while they still hold some, and then an interactive
+        request is neither refused nor ended. The hook of the workstation core's background class (none here)."""
+        return False
 
     def _any_active(self, running: list) -> bool:
         """Whether anything of this process is working besides this admission."""
@@ -2456,6 +2468,8 @@ class BatchRunner(SliceHost):
             gate.forget()
         if not short():
             return None
+        if getattr(self, "yield_background", bool)():
+            return None  # what is missing is being given back
         detail = (
             f"memory ran short after {row.done} of {len(row.req.ids)} prompt tokens "
             f"(the next part needs {need / (1 << 30):.2f} GiB)"
@@ -2842,9 +2856,11 @@ class BatchRunner(SliceHost):
                         pending.remove(job)
                         continue
                     admitted.append(job)
+                    self.__dict__["_admitting"] = True
                     try:
                         self._admit(job, alone)
                     finally:
+                        self.__dict__["_admitting"] = False
                         self._restore_release(
                             job
                         )  # the lookup in ``driver.add`` has taken the arrays over (or not)

@@ -149,3 +149,11 @@ def test_fits_beside_counts_what_the_running_rows_will_give_back(small, passes):
         SimpleNamespace(mem_est=0, ids=[1], max_tokens=1),
     )
     assert r._fits_beside(job, blocker, [SimpleNamespace(mem_est=4000)]) is passes
+
+
+def test_background_memory_never_makes_an_interactive_request_busy():
+    r = _runner()
+    r.yield_background = lambda: True
+    assert r._memory_wait(_held_job(0, ma.HELD_MAX_S + 1), []) is True
+    with pytest.raises(ma.MemoryBusyError):  # a background request yields to nobody
+        r._memory_wait(_held_job(-1, ma.HELD_MAX_S + 1), [])
