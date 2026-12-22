@@ -8,6 +8,7 @@ The server_path judge is a release-gate script (scripts/release/check_server_pat
 from __future__ import annotations
 
 import importlib.util
+import json
 import socket
 import subprocess
 import sys
@@ -205,6 +206,8 @@ def test_gate_install_root_is_external_and_infra_is_exit_2(monkeypatch, capsys):
         label_prefix=None,
         root=None,
         cell_timeout_min=None,
+        waive=[],
+        waived_by="",
     )
     assert (
         cli.cmd_gate(ns) == 2 and "infra error: queue down" in capsys.readouterr().out
@@ -410,3 +413,73 @@ def test_long_gate_fresh_and_failed_stage_rerun(monkeypatch, tmp_path):
     assert gate.run_gate(**options) == 0
     assert gate.run_gate(**options) == 0 and len(calls) == 2  # PASS reused normally
     assert gate.run_gate(**options, resume=False) == 0 and len(calls) == 3
+
+
+def _gate_opts(monkeypatch, tmp_path, long_ok, blocks_ok):
+    from types import SimpleNamespace
+
+    from yunshu_verify import blocksrun, gate
+
+    calls = []
+    monkeypatch.setattr(gate, "git", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(gate, "stage_fingerprint", lambda *a: "same")
+    monkeypatch.setattr(gate, "local_env", lambda: {})
+
+    def run_long(*a):
+        calls.append("long")
+        return long_ok(), [], "q"
+
+    def run_blocks(*a, **k):
+        calls.append("blocks")
+        return blocks_ok, [], "b"
+
+    monkeypatch.setattr(gate, "run_long_stage", run_long)
+    monkeypatch.setattr(blocksrun, "run", run_blocks)
+    opts = dict(
+        stages=["long", "blocks"],
+        gq=SimpleNamespace(),
+        runs=tmp_path,
+        repo=tmp_path,
+        extra_env={"M": str(tmp_path), "GATE_LONG_BASE": "base"},
+        log=lambda _: None,
+    )
+    return gate, opts, calls
+
+
+def _verdict(tmp_path):
+    return json.loads(next(tmp_path.glob("gate-*/verdict.json")).read_text())
+
+
+def test_a_failed_stage_does_not_stop_the_later_ones_and_resume_reruns_only_it(
+    monkeypatch, tmp_path
+):
+    state = {"ok": False}
+    gate, opts, calls = _gate_opts(monkeypatch, tmp_path, lambda: state["ok"], True)
+    assert gate.run_gate(**opts) == 1
+    assert calls == ["long", "blocks"]
+    assert _verdict(tmp_path)["failed"] == ["long"]
+    state["ok"] = True
+    assert gate.run_gate(**opts) == 0
+    assert calls == ["long", "blocks", "long"]
+
+
+def test_a_waiver_is_signed_recorded_and_listed(monkeypatch, tmp_path):
+    from yunshu_verify.gpuq import InfraError
+
+    gate, opts, calls = _gate_opts(monkeypatch, tmp_path, lambda: False, True)
+    for bad in ({"waive": {"long": "x"}}, {"waive": {"long": " "}, "waived_by": "me"}):
+        with pytest.raises(InfraError):
+            gate.run_gate(**opts, **bad)
+    with pytest.raises(InfraError):
+        gate.run_gate(**opts, waive={"install": "x"}, waived_by="me")
+    assert not calls
+    assert (
+        gate.run_gate(**opts, waive={"long": "no calibration"}, waived_by="lead") == 0
+    )
+    assert calls == ["blocks"]
+    v = _verdict(tmp_path)
+    assert v["waived"] == [
+        {"name": "long", "status": "WAIVED", "reason": "no calibration", "by": "lead"}
+    ]
+    assert gate.run_gate(**opts) == 0 and calls == ["blocks"]  # kept for this commit
+    assert gate.run_gate(**opts, resume=False) == 1  # --fresh drops it

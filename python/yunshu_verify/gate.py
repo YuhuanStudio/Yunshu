@@ -286,7 +286,12 @@ def run_gate(
     priority: int = 0,
     label_prefix: str | None = None,
     cell_timeout_min: float | None = None,
+    waive: dict | None = None,
+    waived_by: str = "",
 ) -> int:
+    """Every requested stage runs even after another failed, so one run reports them all; a rerun on the same commit reuses the
+    stages that passed. ``waive`` = {stage: reason}, signed by ``waived_by``, records that a stage is not run or judged for this
+    commit; the verdict lists every waiver."""
     if cell_timeout_min is not None and (
         not math.isfinite(cell_timeout_min) or cell_timeout_min <= 0
     ):
@@ -307,6 +312,13 @@ def run_gate(
     unknown = [s for s in stages if s not in GATE_STAGES]
     if unknown:
         raise InfraError(f"unknown gate stage {unknown}; {sorted(GATE_STAGES)}")
+    waive = dict(waive or {})
+    if waive:
+        bad = sorted(set(waive) - set(stages))
+        if bad:
+            raise InfraError(f"cannot waive a stage that is not requested: {bad}")
+        if not waived_by.strip() or not all(str(v).strip() for v in waive.values()):
+            raise InfraError("a waiver needs a reason and who grants it")
     commit = git("rev-parse", "HEAD", cwd=repo)
     if git("status", "--porcelain", "--untracked-files=no", cwd=repo):
         log(
@@ -321,9 +333,26 @@ def run_gate(
     gate_root = env.setdefault("GATE_ROOT", str(default_root().parent / "gate-root"))
     marker = Path(gate_root) / ".verify-install-commit"
     results = []
-    failed = None
     for name in stages:
         prefix, timeout, mem, stall = GATE_STAGES[name]
+        if name in waive:
+            rd.append(
+                name,
+                {
+                    "ev": "waived",
+                    "reason": waive[name],
+                    "by": waived_by,
+                    "ts": time.time(),
+                },
+            )
+        stored = [r for r in rd.rows(name) if r.get("ev") == "waived"]
+        if stored and (resume or name in waive):
+            w = stored[-1]
+            results.append(
+                {"name": name, "status": "WAIVED", "reason": w["reason"], "by": w["by"]}
+            )
+            log(f"gate {name}: WAIVED by {w['by']}: {w['reason']}")
+            continue
         if cell_timeout_min is not None and name != "long":
             timeout = cell_timeout_min
         prior = [r for r in rd.rows(name) if r.get("ev") == "stage_complete"]
@@ -396,9 +425,6 @@ def run_gate(
                 }
             )
             log(f"gate blocks: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
-            if not ok:
-                failed = name
-                break
             continue
         if name == "long":
             model = env.get("M", "")
@@ -436,9 +462,6 @@ def run_gate(
                 }
             )
             log(f"gate long: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
-            if not ok:
-                failed = name
-                break
             continue
         out_dir = rd.path / f"gate-{name}"
         out_dir.mkdir(exist_ok=True)
@@ -511,13 +534,8 @@ def run_gate(
             }
         )
         log(f"gate {name}: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
-        if not ok:
-            failed = name
-            break
-    done = {r["name"] for r in results}
-    for s in stages:
-        if s not in done:
-            results.append({"name": s, "status": "NOT_RUN"})
+    failed = [r["name"] for r in results if r["status"] == "FAIL"]
+    waived = [r for r in results if r["status"] == "WAIVED"]
     overall = "FAIL" if failed else "PASS"
     v: dict[str, Any] = {
         "schema": 1,
@@ -526,6 +544,8 @@ def run_gate(
         "overall": overall,
         "exit_code": 1 if failed else 0,
         "stages": results,
+        "failed": failed,
+        "waived": waived,
         "ended": time.time(),
     }
     write_json_atomic(rd.path / "verdict.json", v)
@@ -533,6 +553,7 @@ def run_gate(
     for r in results:
         md.append(
             f"- {r['name']}：{r['status']}"
+            + (f"（{r['by']}：{r['reason']}）" if r["status"] == "WAIVED" else "")
             + (
                 f"（{'；'.join(r.get('reasons', []))[:200]}）"
                 if r.get("reasons")

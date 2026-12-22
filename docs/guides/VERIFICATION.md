@@ -605,7 +605,9 @@ judged). A rerun on the same commit skips a stage that passed with the same evid
 diff). The gate's check functions in `scripts/release/gate_checks.py` (`sdk`, `cancel`, `long`, `family`) run inside the
 `serve-27b` and `families` stages; `tests/unit/test_verify_gate_checks.py` asserts the judges fail closed and that gate.sh runs each
 check in the stage the parity row names. The gate's 11 legacy rows are `command` rows in `parity.toml`. The stage's own checks are
-still written in gate.sh; they are not reimplemented as cells.
+still written in gate.sh; they are not reimplemented as cells. A failed stage does not stop the later ones: one run reports them all,
+and a rerun on the same commit reruns only what did not pass. `--waive STAGE=REASON --waived-by WHO` records that a stage is not run
+or judged for that commit; the verdict lists every waiver, and `--fresh` drops them.
 
 ## Release gate entry point
 
