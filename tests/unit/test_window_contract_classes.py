@@ -13,6 +13,7 @@ CLASSES = {
     "GenericBatch": "round_driver/generic.py",
     "FlashNextBatch": "arch/qwen4/flashnext.py",
     "DecodeBatch": "arch/qwen35/decode_batch.py",
+    "DFlashBatch": "arch/qwen35/dflash.py",
 }
 # what a class gives the store in DecodeSet; ``_open_window`` only where a window is opened before the forward
 SIGNATURES = {
@@ -20,13 +21,8 @@ SIGNATURES = {
     "_abort_window": ["self", "row", "handle"],
 }
 OPEN = ["self", "row", "n"]
-# the classes still carrying their own begin / commit / abort (the list only shrinks)
-OWN_STORE: tuple[str, ...] = ()
-OWN_SIGNATURES = {
-    "begin_window": OPEN,
-    "commit_window": ["self", "row", "path"],
-    "abort_window": ["self", "row"],
-}
+# the store's own entry points: no batch class defines them
+STORE = ("begin_window", "commit_window", "abort_window", "end_window")
 
 
 def _class(rel: str, name: str) -> ast.ClassDef:
@@ -45,13 +41,11 @@ def test_every_batch_class_has_the_protocol_signatures_and_the_one_base():
         cls = _class(rel, name)
         assert [ast.unparse(b) for b in cls.bases] == ["DecodeSet"], name
         ms = _methods(cls)
-        wanted = OWN_SIGNATURES if name in OWN_STORE else SIGNATURES
-        for m, args in wanted.items():
+        for m, args in SIGNATURES.items():
             assert [a.arg for a in ms[m].args.args] == args, f"{name}.{m}"
         if "_open_window" in ms:
             assert [a.arg for a in ms["_open_window"].args.args] == OPEN, name
-        if name not in OWN_STORE:
-            assert not set(ms) & {*OWN_SIGNATURES, "end_window"}, name
+        assert not set(ms) & set(STORE), name
 
 
 def test_the_cache_each_class_commits_is_what_differs():
@@ -68,10 +62,7 @@ def test_the_cache_each_class_commits_is_what_differs():
     assert "start_speculative_cache" in gen and "trim" in gen and "txn.commit" in gen
     # Flash-Next: the transaction of the chain forward's result for the row
     assert "transaction.commit" in body("FlashNextBatch", "_commit_window")
-    bodies = [
-        body(n, "commit_window" if n in OWN_STORE else "_commit_window")
-        for n in CLASSES
-    ]
+    bodies = [body(n, "_commit_window") for n in CLASSES]
     assert len(set(bodies)) == len(bodies), (
         "two batch classes now share an identical commit_window body: merge them"
     )

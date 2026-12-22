@@ -172,17 +172,16 @@ class FlashNextDFlash(DFlashBatch):
         self.prebuilt.clear()  # a chain queued by the last lane round was drafted from a ring this step moves on
         results = flashnext.forward_packs(self, lens, tokens, self.capture_ids)
         for row, got in zip(self.rows, results, strict=True):
-            self.hold(row, got, "plain")
+            self.hold(row, (got, "plain"))
         parts = [got[0][0] for got in results]
         return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
 
     def drop_open(self) -> None:
         """Roll back the plain forward the driver queued and never committed."""
         for row in self.rows:
-            held = self._held.get(id(row))
+            held = self.windows.get(id(row))
             if held is not None and held[1] == "plain":
-                self._held.pop(id(row))
-                held[0][2].abort()
+                self.abort_window(row)
 
     # One answer per row per round: forced-window planning and the copy proposal have side effects (counters, the
     # forced-window count, copy back-off), and ``wants_plain`` and the lane round both need them.
@@ -277,15 +276,13 @@ class FlashNextDFlash(DFlashBatch):
             self.plain_steps += 1
         return plain
 
-    def abort_window(self, row) -> None:
-        """Undo the open window of the row: its speculative cache transaction is aborted."""
-        held = self._held.pop(id(row), None)
-        if held is not None:
-            held[0][2].abort()
+    def _abort_window(self, row, handle: tuple) -> None:
+        """The window's speculative cache transaction is aborted."""
+        handle[0][2].abort()
 
-    def commit_window(self, row, path) -> None:
+    def _commit_window(self, row, handle: tuple, path) -> None:
         """Keep the first ``len(path)`` positions: the window's speculative cache transaction commits them."""
-        res, prepared = self._held.pop(id(row))
+        res, prepared = handle
         res[2].commit(len(path))
         row.n += len(path)
         if prepared == "plain":
@@ -779,7 +776,7 @@ class FlashNextDFlash(DFlashBatch):
                     events,
                     stop_plain=b not in forced and _plain_guided(r),
                 )
-                self.hold(r, res, None)
+                self.hold(r, (res, None))
                 self.commit_window(r, range(used))
                 if self.head is not None and r.hslot is not None and not r.finished:
                     self._defer_head(r, committed[:used], res[0][0][:used])
@@ -813,7 +810,7 @@ class FlashNextDFlash(DFlashBatch):
         except BaseException:
             for r, res in zip(rows, results, strict=True):
                 if id(r) not in committed_rows:
-                    self.hold(r, res)
+                    self.hold(r, (res, None))
                     self.abort_window(r)
             raise
         gone = [r for r in rows if r.finished]

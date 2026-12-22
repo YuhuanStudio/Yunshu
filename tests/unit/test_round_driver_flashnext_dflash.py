@@ -348,7 +348,7 @@ def test_rounds_every_row_takes_plain_run_on_the_drivers_pipelined_path(
         assert got[0] == want
         assert driver.dflash.plain_steps > 0
         assert queued["n"] > 0  # plain steps queued the next before reading
-        assert not driver.dflash._stash and not driver.dflash._held
+        assert not driver.dflash._stash and not driver.dflash.windows
     together, driver = run_dflash(lm, dflash, PROMPTS, max_tokens=14)
     assert [together[i] for i in range(len(PROMPTS))] == plain
 

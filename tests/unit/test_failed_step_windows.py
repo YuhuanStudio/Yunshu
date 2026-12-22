@@ -53,9 +53,10 @@ def test_a_leaving_dflash_row_leaves_no_held_window():
     batch.prof = SimpleNamespace(finish=lambda key: None)
     for name in ("rings", "hidden", "tails", "walk_rows", "prebuilt", "budgets"):
         setattr(batch, name, {})
-    batch._held = {id(a): ("result", None), id(b): ("result", None)}
+    for row in (a, b):
+        batch.hold(row, ("result", None))
     batch.leave([a])
-    assert list(batch._held) == [id(b)]
+    assert list(batch.windows) == [id(b)]
 
 
 def test_the_failure_handler_aborts_the_windows_before_the_rows_go():
