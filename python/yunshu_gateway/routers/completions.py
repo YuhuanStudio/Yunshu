@@ -387,6 +387,7 @@ def _open_completion_stream(
     lora_adapter: str | None,
     select_logprobs: bool = False,
     on_output=None,
+    charge_prompt: bool = True,
 ) -> Round:
     """A prepared completion stream of one choice: the pipeline events and the ``CompletionsEncoder``.
 
@@ -423,6 +424,7 @@ def _open_completion_stream(
         engine.generate_stream(prompt=prompt, **kwargs),
         on_error=engine_refusal,
         on_output=on_output,
+        charge_prompt=charge_prompt,
     )
     return Round(
         events=events,
@@ -510,6 +512,7 @@ async def _completion_non_stream(
                     cancel_event=cancel_evt,
                     lora_adapter=loaded_adapter,
                     select_logprobs=select,
+                    charge_prompt=ci == 0,
                 )
                 try:
                     await _fold_completion(rnd, body)
@@ -643,6 +646,7 @@ async def _stream_completion(
             cancel_event=_comp_cancel_evt,
             lora_adapter=loaded_adapter,
             on_output=_fold,
+            charge_prompt=choice_idx == 0,
         )
         enc, events = rnd.encoder, cast(Any, rnd.events)
         try:
