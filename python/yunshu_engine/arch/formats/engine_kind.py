@@ -69,6 +69,11 @@ ASSISTANT_VLM_MARKER = "assistant"
 # Embedding model_type -> (module, class) of the engine that serves it; the module is imported when the engine is built.
 EMBEDDING_ENGINES: dict[str, tuple[str, str]] = {
     "embedding_gemma2": ("gemma_embedding_engine", "GemmaEmbeddingEngine"),
+    # sentence encoders (bge, e5, MiniLM, gte); a checkpoint with a classification head is routed before this table
+    **dict.fromkeys(
+        ("bert", "roberta", "xlm-roberta", "xlm_roberta", "modernbert"),
+        ("encoder_embedding_engine", "EncoderEmbeddingEngine"),
+    ),
 }
 
 # --- modality classification (the kind names are ModelType member names; model_manager maps them) ----------------------
