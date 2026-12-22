@@ -318,7 +318,10 @@ class SemanticTurn:
     def _begin_draft(self) -> None:
         s = self.s
         resp = s._active_response
-        if self.draft is not None or (resp is not None and not resp.done()):
+        if self.draft is not None:
+            return
+        if resp is not None and not resp.done():
+            self.actions.draft = False  # so the turn end generates, after the reply
             return
         audio, item_id = self._snapshot_copy()
         if not audio:

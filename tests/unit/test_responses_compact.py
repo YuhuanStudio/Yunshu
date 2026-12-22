@@ -237,7 +237,9 @@ def _threshold(n):
 
 def test_auto_compaction_over_threshold(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 5000)
+    monkeypatch.setattr(
+        ctx, "_count_tokens", lambda _r, msgs: 5000 if len(msgs) > 1 else 10
+    )
     r = client.post(
         "/v1/responses",
         json={
@@ -343,7 +345,7 @@ def test_threshold_uses_previous_response_chain(env, monkeypatch):
             "context_management": _threshold(5),
         },
     )
-    assert seen_counts == [2]
+    assert [n for n in seen_counts if n > 1] == [2]  # the rest size single messages
     assert "chain user" in summaries[0]["transcript"]
     assert inner.calls[0].previous_response_id is None
 
@@ -695,3 +697,38 @@ def test_rules_and_the_users_words_survive_the_next_turn(env):
         "Summary of the earlier conversation:\nsummary of then",
         "next",
     ]
+
+
+def test_a_compacted_conversation_stays_bounded(env, monkeypatch):
+    """The users' messages kept verbatim have a budget, or the history never shrinks and every
+    turn past the threshold pays another summary."""
+    client, inner, summaries = env
+
+    def tokens(_registry, messages):
+        return sum(len(str(m.get("content") or "")) for m in messages) // 4
+
+    monkeypatch.setattr(ctx, "_count_tokens", tokens)
+    cid = client.post(
+        "/v1/conversations", json={"items": [_u("DEV RULE", "developer")]}
+    ).json()["id"]
+    sizes, made = [], []
+    for n in range(20):
+        r = client.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "input": f"turn {n} " + "x" * 4000,  # about 1000 tokens
+                "conversation": cid,
+                "context_management": _threshold(5000),
+            },
+        )
+        assert r.status_code == 200, r.text
+        sent = convert_to_messages(inner.calls[-1])
+        sizes.append(tokens(None, sent))
+        made.append(len(summaries))
+        assert any(m["content"] == "DEV RULE" for m in sent)
+        assert sent[-1]["content"].startswith(f"turn {n} ") or any(
+            str(m["content"]).startswith(f"turn {n} ") for m in sent
+        )
+    assert max(sizes) <= 6100, sizes
+    assert 3 <= made[-1] <= 7, made

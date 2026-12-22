@@ -2347,7 +2347,10 @@ class RealtimeSession:
         else:
             part = {"type": "text", "text": text}
         if early is not None:  # stored before the speech, its calls after it
-            early.content, item = [part], early
+            # a part the client already truncated stays as truncated
+            if not any("audio_end_ms" in c for c in early.content):
+                early.content = [part]
+            item = early
         else:
             item = ConversationItem(
                 item_id=item_id, item_type="message", role="assistant", content=[part]

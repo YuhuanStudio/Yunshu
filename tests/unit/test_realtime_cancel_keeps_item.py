@@ -181,3 +181,37 @@ async def test_a_result_sent_back_at_once_follows_its_call(monkeypatch, ending):
     reply = next(i for i in s.conversation.items if i.role == "assistant")
     assert reply.status == ("incomplete" if ending == "interrupted" else "completed")
     assert _types(s).count("conversation.item.created") >= 1
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_after_a_truncate_keeps_the_truncated_text(monkeypatch):
+    s = _make_session()
+    s._initial_engine = _ToolLLM()
+    s._initial_model = s.session.model
+    s.session.modalities = ["audio", "text"]
+    s.session.tools = [{"type": "function", "name": "get_w", "parameters": {}}]
+    speaking = asyncio.Event()
+
+    async def speak(*a, **kw):
+        speaking.set()
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(s, "_synthesize_audio_response", speak)
+    s.conversation.add_item(
+        ConversationItem(
+            "item_user",
+            "message",
+            role="user",
+            content=[{"type": "input_text", "text": "hi"}],
+        )
+    )
+    await s._handle_response_create({})
+    await asyncio.wait_for(speaking.wait(), 5)
+    item_id = s._active_response._item_id
+    await s._handle_conversation_item_truncate(
+        {"item_id": item_id, "audio_end_ms": 100}
+    )
+    await s._handle_response_cancel({})
+    item = s.conversation.get_item(item_id)
+    assert item.status == "incomplete"
+    assert len(item.content[0]["transcript"]) < len("Checking.")
