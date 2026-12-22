@@ -3,11 +3,14 @@ one-clip-at-a-time prompt is the whole one."""
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
+import mlx.nn as nn  # noqa: E402
 import numpy as np  # noqa: E402
 
 from yunshu_engine import audio_features, media_probe  # noqa: E402
@@ -142,15 +145,23 @@ def save_checkpoint(path):
         "{% if add_generation_prompt %}<|im_start|> assistant {% endif %}"
     )
     tokenizer.save_pretrained(path)
+    # as a converted checkpoint is: bf16 (the packed layer's dtype) with a quantized text model
+    model = tiny()
+    model.set_dtype(mx.bfloat16)
+    nn.quantize(model.language_model, group_size=32, bits=4)
+    mx.eval(model.parameters())
     mx.save_safetensors(
-        str(path / "model.safetensors"), dict(tree_flatten(tiny().parameters()))
+        str(path / "model.safetensors"), dict(tree_flatten(model.parameters()))
     )
     config = dict(CONFIG, eos_token_id=2, pad_token_id=6)
     config["architectures"] = ["FishThinkerModel"]
+    config["quantization"] = {"group_size": 32, "bits": 4}
     (path / "config.json").write_text(json.dumps(config))
 
 
-def test_a_spoken_question_is_answered_through_the_engine(tmp_path, monkeypatch):
+def test_a_spoken_question_is_answered_through_the_engine(
+    tmp_path, monkeypatch, caplog
+):
     """The whole served path, which a forward of the model alone does not reach (the driver's media request)."""
     import asyncio
     import base64
@@ -158,6 +169,7 @@ def test_a_spoken_question_is_answered_through_the_engine(tmp_path, monkeypatch)
     import wave
 
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    caplog.set_level(logging.INFO)
     save_checkpoint(tmp_path)
     from yunshu_engine.engine import Engine
 
@@ -190,4 +202,5 @@ def test_a_spoken_question_is_answered_through_the_engine(tmp_path, monkeypatch)
 
     has_audio, loaded, first, second = asyncio.run(run())
     assert has_audio and loaded is not None
+    assert "Round driver layer: packed" in caplog.text  # the layer the real one uses
     assert first["completion_tokens"] and second["completion_tokens"]
