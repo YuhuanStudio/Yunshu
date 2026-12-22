@@ -125,7 +125,7 @@ async def measure(
                 "Tokenizer" in type(o).__name__ for o in gc.get_objects()
             ),
             "modules": sum(
-                type(o).__module__.startswith(("mlx", "yunshu"))
+                str(type(o).__module__).startswith(("mlx", "yunshu"))
                 and hasattr(type(o), "parameters")
                 for o in gc.get_objects()
             ),
