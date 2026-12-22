@@ -260,3 +260,80 @@ def test_a_restart_waits_for_a_paused_job_the_next_daemon_could_not_continue(
     now = {"started": time.time(), "paused": True, "pauses": [[time.time(), None]]}
     _record(q, "paused", pid=stranger.pid, **now, **start)
     assert q.restart(max_wait_s=0.2) == (1 if old else 0)
+
+
+def _unreadable(q, monkeypatch, readings):
+    """The start time cannot be read for the first ``readings`` calls (None: never)."""
+    real, left = q.proc_start, [readings]
+
+    def read(pid):
+        if left[0] is None or left[0] > 0:
+            left[0] = left[0] and left[0] - 1
+            return None
+        return real(pid)
+
+    monkeypatch.setattr(q.gpuq_process, "proc_start", read)
+    monkeypatch.setattr(q, "proc_start", read)
+
+
+def test_a_failed_reading_neither_loses_nor_kills_a_healthy_job(
+    q, stranger, monkeypatch
+):
+    job, path = _record(
+        q, "ours", pid=stranger.pid, pid_start=q.proc_start(stranger.pid)
+    )
+    job["started"], job["timeout_s"] = time.time(), 600
+    q._write(path, job)
+    sent = _signals(q, monkeypatch)
+    _unreadable(q, monkeypatch, 3)
+    follow = threading.Thread(target=q._adopt, args=(job, path), daemon=True)
+    follow.start()
+    follow.join(4)
+    assert follow.is_alive() and stranger.returncode is None and sent == []
+    (q.paths.logs / "ours.rc").write_text("0")
+    stranger.terminate()
+    follow.join(30)
+    assert not follow.is_alive() and q._read(path)["state"] == "done"
+
+
+def test_unknown_waits_and_a_dead_or_foreign_process_does_not(q, stranger, monkeypatch):
+    mine = {"pid": stranger.pid, "pid_start": q.proc_start(stranger.pid), "started": 1}
+    _unreadable(q, monkeypatch, None)
+    assert q.job_alive(mine) and not q.job_owned(mine)
+    _record(q, "run", **mine)
+    monkeypatch.setattr(q, "POLL_S", 0.01)
+    assert q.restart(max_wait_s=0.2) == 1
+
+    def denied(pid, sig):
+        raise PermissionError
+
+    with monkeypatch.context() as m:
+        m.setattr(q.os, "kill", denied)
+        assert not q.job_alive(mine)  # another user's process is not ours
+    assert not q.job_alive({**mine, "pid": 99999999})
+    zombie = subprocess.Popen(["true"])
+    time.sleep(0.5)
+    assert not q.job_alive({**mine, "pid": zombie.pid})
+    zombie.wait()
+
+
+def test_a_paused_job_stays_paused_until_it_can_be_continued(q, stranger, monkeypatch):
+    start = q.proc_start(stranger.pid)
+    job, path = _record(
+        q, "p", pid=stranger.pid, pid_start=start, pauses=[[1.0, None]], paused=True
+    )
+    pauser = q.Pauser(job, path)
+    sent = _signals(q, monkeypatch)
+    _unreadable(q, monkeypatch, 2)
+    pauser.resume(2.0)
+    assert pauser.paused and sent == []
+    pauser.resume(3.0)
+    assert not pauser.paused and sent == [signal.SIGCONT]
+
+
+def test_a_start_time_unread_at_launch_is_read_again(q, monkeypatch, capsys):
+    _unreadable(q, monkeypatch, 1)
+    job, path = _record(q, "real", state="pending", cmd=["sleep", "3"])
+    q._run_one(job, path)
+    assert job["state"] == "done" and q._read(path)["pid_start"] is not None
+    assert "start time unread at launch" in capsys.readouterr().out

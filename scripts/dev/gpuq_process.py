@@ -7,6 +7,7 @@ import ctypes
 import os
 import signal
 import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ from gpuq_serving import ServingGate, timing_job
 from gpuq_state import _read, _write, paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify.psrun import ps_stdout  # noqa: E402
+from yunshu_verify.psrun import ps_run, ps_stdout  # noqa: E402
 
 
 def proc_start(pid: int | None) -> float | None:
@@ -44,6 +45,21 @@ def proc_start(pid: int | None) -> float | None:
 LEGACY_START_S = 120.0
 
 
+def _present(pid: int | None) -> bool:
+    """A live process of this user has the pid, though its start time could not be read. Another user's process (permission
+    denied) and a zombie do not count."""
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        stat = ps_run(["ps", "-o", "stat=", "-p", str(pid)], timeout=5).stdout
+    except OSError:
+        return False
+    except subprocess.SubprocessError:
+        return True
+    return not stat.strip().startswith("Z")
+
+
 def job_owned(job: dict) -> bool:
     """The process ``job["pid"]`` is provably the one this job started. Only then may the queue signal it."""
     start = job.get("pid_start")
@@ -52,11 +68,14 @@ def job_owned(job: dict) -> bool:
 
 def job_alive(job: dict) -> bool:
     """The job's own process still runs; a stranger that got its pid does not count. A record without ``pid_start`` is judged
-    by its start time and is never signalled (``job_owned`` is False for it)."""
-    if job.get("pid_start") is not None:
-        return job_owned(job)
+    by its start time and is never signalled (``job_owned`` is False for it). A start time that cannot be read says nothing: the
+    job counts as alive, so it is followed and waited for, while ``job_owned`` keeps every signal back until the next reading."""
     start, began = proc_start(job.get("pid")), job.get("started")
-    if start is None or not began:
+    if start is None:
+        return _present(job.get("pid"))
+    if job.get("pid_start") is not None:
+        return start == job["pid_start"]
+    if not began:
         return False
     return -5.0 <= start - float(began) <= LEGACY_START_S
 
@@ -192,6 +211,12 @@ class Pauser:
     def resume(self, now: float) -> None:
         if not self.paused:
             return
+        if (
+            not getattr(self, "_stopped", None)
+            and not job_owned(self.job)
+            and job_alive(self.job)
+        ):
+            return  # its identity cannot be read now, so it would not be continued: still paused, tried again at the next poll
         self.pauses[-1][1] = now
         self.job["pause_reason"] = None
         self._signal(signal.SIGCONT)
@@ -273,5 +298,6 @@ def _draining() -> bool:
         return False
     if sys.platform == "darwin" and written is not None:
         start = proc_start(pid)
-        return start is not None and start <= written + 1.0
+        if start is not None:
+            return start <= written + 1.0
     return _alive(pid)
