@@ -2184,12 +2184,20 @@ class SpillDiskStore(DiskBlockStore):
             logger.warning("APC disk: block restore failed, going cold", exc_info=True)
             return None
 
+    # ``(token_ids, extra_hash) -> bool``: the manager's gain rule for a checkpoint too large for RAM
+    write_due: Any = None
+
     def save_exact_cache(
         self, cache_hash, token_ids, extra_hash, prompt_cache, *, synchronous=False
     ) -> bool:
         if not synchronous:
             return True  # kept in RAM for now; written on eviction
-        # synchronous: too large to retain in RAM, so this is the only copy. Upstream serializes it on the calling (MLX)
+        # synchronous: too large to retain in RAM. The same gain rule as for RAM entries: an older disk copy that is
+        # fewer tokens behind than the threshold serves the next turn and a restart (they prefill the difference)
+        # instead of rewriting GiB at every turn end; nothing else holds these arrays, so no later write happens
+        if self.write_due is not None and not self.write_due(token_ids, extra_hash):
+            return False
+        # Upstream serializes it on the calling (MLX)
         # thread because generation would mutate a live cache after the call. An owned snapshot (a reference checkpoint:
         # the finished row's own buffers) is never mutated again, so it goes to the writer the way an eviction handoff
         # does (the bound raised for this entry, its bytes counted as outstanding until written). Production 12-11: a
@@ -4159,6 +4167,8 @@ class YunshuAPCManager(APCManager):
             self.disk.on_exact_written = self._disk_superseded_by
             self.disk.on_writer_idle = lambda: self._drain_unpersisted(blocking=False)
             self.disk.observation = self.observation
+            if self.persist_on_store:
+                self.disk.write_due = self._write_due
             self.disk.event_origin = lambda key: self.__dict__.get(
                 "_console_generations", {}
             ).get(
@@ -4384,16 +4394,23 @@ class YunshuAPCManager(APCManager):
             if queued:
                 self.persist_queued += 1
 
-    def _persist_due(self, entry) -> bool:
+    def _write_due(self, token_ids, extra_hash) -> bool:
+        due = self._persist_due(token_ids, extra_hash)
+        if not due:
+            self.persist_deferred += 1
+            _engagement.count("apc_persist_deferred")
+        return due
+
+    def _persist_due(self, token_ids, extra_hash) -> bool:
         """Is this checkpoint worth an SSD write now? Only when it extends the longest one already on disk (or in
         the writer's queue) by ``persist_min_gain`` tokens: each write rewrites the recurrent state and the tail
         (hundreds of MiB), and a crash that loses the difference re-prefills fewer tokens than that. A deferred
-        checkpoint stays an ordinary RAM entry (nothing else holds its arrays): eviction and close() write it."""
+        RAM entry is written by eviction or close(); one too large for RAM is simply not written."""
         disk = self.disk
         if not self.persist_min_gain or not isinstance(disk, SpillDiskStore):
             return True
-        tokens = tuple(map(int, entry.token_ids))
-        n, extra = len(tokens), int(entry.extra_hash)
+        tokens = tuple(map(int, token_ids))
+        n, extra = len(tokens), int(extra_hash)
         found = disk.find_exact_prefix(
             tokens,
             extra_hash=extra,
@@ -4435,10 +4452,7 @@ class YunshuAPCManager(APCManager):
 
                 mx.eval(targets)
         try:
-            due = entry is None or self._persist_due(entry)
-            if not due:
-                self.persist_deferred += 1
-                _engagement.count("apc_persist_deferred")
+            due = entry is None or self._write_due(entry.token_ids, entry.extra_hash)
             with self._persist_lock:
                 if due:
                     self._unpersisted[key] = None

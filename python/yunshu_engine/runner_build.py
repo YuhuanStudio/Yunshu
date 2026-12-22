@@ -18,7 +18,7 @@ logger = logging.getLogger(
 )  # the engine's log channel (the load lines scripts read)
 
 # YUNSHU_APC_PERSIST=store: a tip that adds fewer tokens than this to what is on disk is not rewritten (a crash
-# re-prefills at most this many; replaying a week of production writes, it saves 54% of the bytes written)
+# re-prefills at most this many; estimated from a replay of a week of logged writes to save 54% of the bytes written; not measured)
 PERSIST_MIN_GAIN_TOKENS = 8192
 
 
