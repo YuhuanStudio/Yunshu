@@ -106,6 +106,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     )
     _kv_format = "bf16"  # the resolved KV storage format (load sets it); the default for an engine built without load
 
+    _media_refusal: str | None = None  # why this model takes no media (load)
     _text_only: bool = False  # set by load: model_manager classifies the checkpoint as a text model (ModelType.LLM)
     _split_prefill: bool  # set by runner_build: the load's split decision (the family install label)
 
@@ -2377,6 +2378,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             )
         if self._batch_runner is None:
             raise RuntimeError("VLM engine has no batch runner (model not loaded)")
+        if (image_paths or audio_paths or videos) and self._media_refusal:
+            raise ValueError(self._media_refusal)
         if (image_paths or videos) and not self._has_vision:
             raise ValueError(
                 f"model {self.model_name!r} has no vision encoder; image input is "

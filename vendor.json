@@ -2916,6 +2916,21 @@
   "patches": [
     {
       "kind": "patches",
+      "path": "python/yunshu_engine/remote_code.py",
+      "repo": "https://github.com/huggingface/transformers",
+      "clone": "reference/transformers",
+      "package": "transformers",
+      "module": "transformers.dynamic_module_utils",
+      "symbol": "resolve_trust_remote_code",
+      "signature": "(trust_remote_code, model_name, has_local_code, has_remote_code, error_message=None, upstream_repo=None)",
+      "license": "Apache-2.0",
+      "commit": "v5.24.1",
+      "why": "with YUNSHU_TRUST_REMOTE_CODE off a built-in class is used even where a caller passes True",
+      "source_sha256": "3eb97b784e41f605c0a0f6a3138985478698e65d458277275cacf5a44b6f174b",
+      "installed_version": "5.24.1"
+    },
+    {
+      "kind": "patches",
       "path": "python/yunshu_engine/template_limit.py",
       "repo": "https://github.com/huggingface/transformers",
       "clone": "reference/transformers",

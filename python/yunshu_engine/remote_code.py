@@ -1,14 +1,17 @@
-# Patches upstream (Apache-2.0): transformers dynamic_module_utils.get_cached_module_file (tracked in vendor.json).
+# Patches upstream (Apache-2.0): transformers dynamic_module_utils.get_cached_module_file and
+# resolve_trust_remote_code (tracked in vendor.json).
 """``YUNSHU_TRUST_REMOTE_CODE`` on every load path.
 
 A checkpoint can ship Python files for its tokenizer, processor or config. Yunshu passes the setting to the loaders
 it calls, but mlx-vlm and mlx-audio pass ``trust_remote_code=True`` on their own for some families, and transformers
-asks on the terminal when nobody passed anything. ``install`` closes both: the question is never asked, and every
-import of checkpoint code goes through one transformers function, which refuses while the setting is off.
+asks on the terminal when nobody passed anything. ``install`` closes both. The question is never asked. While the
+setting is off, transformers' own decision is made as if the caller had passed False, so a class it has built in is
+used instead of the checkpoint's file; and every import of checkpoint code goes through one function, which refuses.
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -35,6 +38,7 @@ def install() -> None:
     from transformers import dynamic_module_utils as dyn
 
     dyn.TIME_OUT_REMOTE_CODE = 0  # never ask: under launchd nobody answers
+    _gate_decision(dyn)
     original = dyn.get_cached_module_file
     if getattr(original, _FLAG, False):
         return
@@ -46,6 +50,26 @@ def install() -> None:
 
     setattr(get_cached_module_file, _FLAG, True)
     dyn.get_cached_module_file = get_cached_module_file
+
+
+def _gate_decision(dyn: Any) -> None:
+    decide = dyn.resolve_trust_remote_code
+    if getattr(decide, _FLAG, False):
+        return
+
+    def resolve_trust_remote_code(trust_remote_code: Any, *args: Any, **kwargs: Any):
+        return decide(trust_remote_code if trusted() else False, *args, **kwargs)
+
+    setattr(resolve_trust_remote_code, _FLAG, True)
+    dyn.resolve_trust_remote_code = resolve_trust_remote_code
+    # the auto classes imported it by name; the ones imported later take the new attribute
+    for name, module in list(sys.modules.items()):
+        if (
+            name.startswith("transformers.")
+            and getattr(module, "__dict__", {}).get("resolve_trust_remote_code")
+            is decide
+        ):
+            module.__dict__["resolve_trust_remote_code"] = resolve_trust_remote_code
 
 
 @contextmanager

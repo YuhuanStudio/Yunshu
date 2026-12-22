@@ -1,6 +1,7 @@
 """``YUNSHU_TRUST_REMOTE_CODE`` governs a checkpoint's own tokenizer code on every path, and never asks."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -100,3 +101,37 @@ def test_the_engine_loader_passes_the_setting(checkpoint):
         with remote_code.explained(model):
             load_tokenizer(model, {"trust_remote_code": remote_code.trusted()})
     assert not marker.exists()
+
+
+def test_a_built_in_class_is_used_even_where_the_caller_passes_true(checkpoint):
+    from tokenizers import Tokenizer, models
+    from transformers import PreTrainedTokenizerFast
+
+    model, marker = checkpoint
+    Tokenizer(models.WordLevel({"a": 0}, unk_token="a")).save(
+        str(model / "tokenizer.json")
+    )
+    cfg = json.loads((model / "tokenizer_config.json").read_text())
+    cfg["tokenizer_class"] = "PreTrainedTokenizerFast"
+    (model / "tokenizer_config.json").write_text(json.dumps(cfg))
+    # mlx-vlm and mlx-audio pass True themselves for some families
+    with remote_code.explained(model):
+        tok = AutoTokenizer.from_pretrained(model, trust_remote_code=True)
+    assert isinstance(tok, PreTrainedTokenizerFast)
+    assert not marker.exists()
+
+
+def test_media_is_refused_with_the_reason_while_text_is_served():
+    engine = pytest.importorskip("yunshu_engine.engine")
+    stub = SimpleNamespace(
+        _media_refusal="this model's images need its own code",
+        _batch_runner=object(),
+        _has_vision=True,
+        _processor=None,
+        model_name="m",
+        get_lora_manager=lambda: None,
+    )
+    check = engine.Engine._check_request_supported
+    check(stub, None, None, {})  # text
+    with pytest.raises(ValueError, match="own code"):
+        check(stub, ["x.png"], None, {})
