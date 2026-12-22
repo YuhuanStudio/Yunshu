@@ -833,6 +833,32 @@ def active_config_path() -> Path:
     return Path(path).expanduser() if path else user_config_path()
 
 
+def _list_items(text: str) -> tuple[str, ...]:
+    """A list setting's items: comma-separated, or a JSON array of strings. Before 12-22 the console saved
+    the JSON text of a list unchanged (``["a","b"]``), which the comma split read as ``["a"`` and ``"b"]``."""
+    stripped = text.strip()
+    if stripped.startswith("["):
+        try:
+            items = json.loads(stripped)
+        except ValueError:
+            items = None
+        if isinstance(items, list) and all(isinstance(i, str) for i in items):
+            return tuple(i.strip() for i in items if i.strip())
+    return tuple(p.strip() for p in stripped.split(",") if p.strip())
+
+
+def check_list_write(name: str, text: str) -> None:
+    """Refuse to store list items that carry quoting or half a bracket: they are a mistyped JSON list, not a
+    host, path or address (``[::1]`` is whole and allowed)."""
+    if _setting(name).type != "list":
+        return
+    for item in (p.strip() for p in text.split(",")):
+        if '"' in item or item.count("[") != item.count("]"):
+            raise SettingError(
+                f"{name}: {item!r} is not a list item. Separate items with commas, without brackets or quotes."
+            )
+
+
 def write_config_values(
     changes: Mapping[str, Any | None], path: Path | None = None
 ) -> Path:
@@ -847,6 +873,7 @@ def write_config_values(
             values.pop(name, None)
         else:
             text = _to_text(value)
+            check_list_write(s.name, text)
             _parse(s, text)  # raises SettingError on a bad value
             values[name] = text
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -956,7 +983,7 @@ def _parse(s: Setting, text: str) -> Any:
                 )
             return out
         elif s.type == "list":
-            return tuple(p.strip() for p in value.split(",") if p.strip())
+            return _list_items(value)
         elif s.type == "json":
             return json.loads(value)
         elif s.type == "path":

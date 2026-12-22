@@ -6,6 +6,8 @@ const requests: Shape<typeof zh> = {
   "phase.starting": "准备中",
   "phase.prefill": "预填充",
   "phase.decode": "解码",
+  "phase.ended": "已结束",
+  "phase.unknown": "状态不明",
   "phase.complete": "已结束",
   "outcome.completed": "完成",
   "outcome.cancelled": "已取消",

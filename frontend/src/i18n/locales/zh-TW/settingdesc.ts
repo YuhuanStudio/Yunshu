@@ -138,6 +138,10 @@ const settingdesc = {
     "在 APC 檢查點旁保留 DFlash 草稿模型上下文視窗的記憶體預算（GiB，每份約 0.1 GiB）。前綴命中時草稿模型直接使用保存的視窗，恢復接受率。無損：每個草稿都由主模型驗證。0 表示關閉。",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "Conversations remain active for this long, and the newest checkpoint (tip) within the window is protected from APC budget eviction: the most recent store or exact hit refreshes the bound. The default 1800 seconds covers production conversation gaps of 3-17 minutes; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_PREVENT_SLEEP:
+    "產生回覆時不讓 Mac 因閒置而睡眠，遠端客戶端的回覆才不會中斷；螢幕仍可關閉。設為 0 則停用。",
+  YUNSHU_VISION_CACHE_GB:
+    "已編碼圖片特徵的記憶體（GiB），依圖片內容保存：含圖片的對話每一輪只需編碼新的圖片。未設定時約可容納目前模型的 64 張截圖，且不超過實體記憶體的 2%；記憶體吃緊時最先釋放。設為 0 則每次請求都重新編碼所有圖片。",
   YUNSHU_APC_MEMORY_GB:
     "VLM 執行器前綴快取（APC）的記憶體預算（GiB）；0 表示停用。未設定時取扣除權重與系統／啟動值保留後剩餘記憶體的一半，上限為機器的四分之一與 32 GiB，剩餘不足 1 GiB 時關閉。27B 檢查點每個快取 token 約需 130 KiB。",
   YUNSHU_APC_DISK:

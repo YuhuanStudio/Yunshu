@@ -3,6 +3,8 @@ const requests = {
   "phase.starting": "準備中",
   "phase.prefill": "預填",
   "phase.decode": "解碼",
+  "phase.ended": "已結束",
+  "phase.unknown": "狀態不明",
   "phase.complete": "已結束",
   "outcome.completed": "完成",
   "outcome.cancelled": "已取消",
