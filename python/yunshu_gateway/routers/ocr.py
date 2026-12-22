@@ -7,7 +7,7 @@ import os
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from ..model_guards import wrong_modality_detail
-from ._api_common import load_media_engine
+from ._api_common import load_media_engine, resolved_model_id
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,8 @@ async def extract_text_from_image(
         # only when `model` is empty (legacy default).
         _first_ocr = None
         _first_ocr_id = None
-        _model_lower = model.lower() if model else ""
+        wanted = resolved_model_id(manager, model)
+        _model_lower = wanted.lower() if wanted else ""
         _entries = manager.list_entries() if manager is not None else ()
         for entry in _entries:
             if not (
@@ -114,7 +115,7 @@ async def extract_text_from_image(
             if _first_ocr is None:
                 _first_ocr, _first_ocr_id = entry.engine, entry.model_id
             if _model_lower and (
-                entry.model_id == model or entry.model_id.lower() == _model_lower
+                entry.model_id == wanted or entry.model_id.lower() == _model_lower
             ):
                 ocr_engine, ocr_model_id = entry.engine, entry.model_id
                 break
@@ -202,7 +203,7 @@ async def extract_text_from_image(
             # Prefer the explicitly requested model when it is a loaded VLM.
             for entry in _fallback_entries:
                 if (
-                    entry.model_id == model
+                    entry.model_id == wanted
                     and entry.is_loaded
                     and entry.model_type == ModelType.VLM
                     and isinstance(getattr(entry, "engine", None), Engine)

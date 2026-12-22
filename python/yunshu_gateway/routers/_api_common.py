@@ -123,6 +123,13 @@ def file_access_for(request: Request):
     return file_access(resolve_owner(request), is_admin(request))
 
 
+def resolved_model_id(manager, model: str) -> str:
+    """``model`` as the manager registers it (case, organisation prefix, alias), as the chat routes read it."""
+    resolve = getattr(manager, "resolve_model_id", None)
+    found = resolve(model) if model and callable(resolve) else None
+    return found if isinstance(found, str) else model
+
+
 async def load_media_engine(manager, model: str):
     """``manager.get_engine(model)`` for the media routes. None when no such model is registered (the route's 404);
     a load that failed says why: 507 for memory, 503 otherwise, as for a chat model (``registry.resolution_error``). Reporting every
@@ -136,6 +143,7 @@ async def load_media_engine(manager, model: str):
     )
     from yunshu_engine.memory_admission import MemoryBusyError
 
+    model = resolved_model_id(manager, model)
     try:
         return await manager.get_engine(model)
     except (ServingPausedError, MemoryBusyError):
