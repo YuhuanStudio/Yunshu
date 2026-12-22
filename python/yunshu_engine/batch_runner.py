@@ -350,7 +350,7 @@ def _holders(objs: list) -> list[str]:
             id(r) in own_lists for r in gc.get_referents(h)
         )
 
-    def up(o, depth: int) -> None:
+    def up(o, depth: int, walk) -> None:
         refs = gc.get_referrers(o)
         own_lists.add(id(refs))
         for h in refs:
@@ -370,7 +370,9 @@ def _holders(objs: list) -> list[str]:
                 continue
             if isinstance(h, plain):
                 if depth < 4:
-                    up(h, depth + 1)
+                    walk(
+                        h, depth + 1, walk
+                    )  # not by name: a self-calling closure is a cycle
             else:
                 names.add(type(h).__qualname__)
                 if (
@@ -394,7 +396,10 @@ def _holders(objs: list) -> list[str]:
                             )
 
     for o in objs:
-        up(o, 0)
+        up(o, 0, up)
+    del (
+        up
+    )  # it calls itself: the closure is a cycle holding the caches it was asked about
     return sorted(names)
 
 

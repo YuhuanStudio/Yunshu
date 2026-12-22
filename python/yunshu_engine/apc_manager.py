@@ -2253,6 +2253,29 @@ def _is_cache(value) -> bool:
     return isinstance(value, _BaseCache) or type(value).__name__.endswith("Cache")
 
 
+def _own_value(v, name, offset, views, owner: str):
+    """One attribute of a cache for ``own_cache``. A module function on purpose: a nested one that calls itself is a
+    reference cycle through its own closure, and that cycle held the whole cache until a full collection -- one copy
+    of the conversation's K/V kept per turn."""
+    import mlx.core as mx
+
+    if isinstance(v, mx.array):
+        if not views:
+            return v
+        return _own_array(v, offset if name in ("keys", "values") else None)
+    if isinstance(v, list):
+        return [_own_value(x, name, offset, views, owner) for x in v]
+    if type(v) is tuple:
+        return tuple(_own_value(x, name, offset, views, owner) for x in v)
+    if type(v) is dict:
+        return {k: _own_value(x, name, offset, views, owner) for k, x in v.items()}
+    if isinstance(v, (*_PLAIN, mx.Dtype)) or hasattr(v, "dtype"):
+        return v
+    if _is_cache(v):
+        return own_cache(v, views=views)
+    raise UnownedCacheError(f"{owner}.{name}: {type(v).__name__}")
+
+
 def own_cache(cache, *, views=True):
     """``cache`` with its own object, state lists and offsets, over the same buffers (no copy), through every container
     (``CacheList.caches``, a composite's inner cache). ``views=False`` keeps the array objects themselves (and their spare
@@ -2262,7 +2285,6 @@ def own_cache(cache, *, views=True):
     A shallow copy is not enough: ``ArraysCache`` keeps its recurrent states in a list the GDN step assigns into, and a
     ``KVCache`` is written in place into its spare capacity. Whoever reads a checkpoint later (the SSD writer thread, a
     second request served from the same write) must own all of that."""
-    import mlx.core as mx
     from mlx_vlm.models.cache import KVCache
 
     if type(cache) in (
@@ -2278,27 +2300,12 @@ def own_cache(cache, *, views=True):
         else None
     )
 
-    def own(name, v):
-        if isinstance(v, mx.array):
-            if not views:
-                return v
-            return _own_array(v, offset if name in ("keys", "values") else None)
-        if isinstance(v, list):
-            return [own(name, x) for x in v]
-        if type(v) is tuple:
-            return tuple(own(name, x) for x in v)
-        if type(v) is dict:
-            return {k: own(name, x) for k, x in v.items()}
-        if isinstance(v, (*_PLAIN, mx.Dtype)) or hasattr(v, "dtype"):
-            return v
-        if _is_cache(v):
-            return own_cache(v, views=views)
-        raise UnownedCacheError(f"{type(cache).__name__}.{name}: {type(v).__name__}")
-
     cls: Any = type(cache)
     out = cls.__new__(cls)
     for name, value in cache.__dict__.items():
-        out.__dict__[name] = own(name, value)
+        out.__dict__[name] = _own_value(
+            value, name, offset, views, type(cache).__name__
+        )
     return out
 
 
