@@ -895,6 +895,7 @@ def _open_chat_stream(
         on_error=engine_refusal,
         on_output=_sync_usage,
         drop_tool_calls=req.tool_choice == "none",
+        charge_prompt=index == 0,
     )
 
     def _close() -> None:

@@ -902,12 +902,8 @@ def test_keepalive_while_a_server_tool_runs(make, monkeypatch):
 
 
 def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
-    """Codex compacts on the reported total: it must be the context held, while the key still pays
-    for every round."""
-    charged = []
-    monkeypatch.setattr(
-        responses_loop, "count_earlier_rounds", lambda *a: charged.append(a)
-    )
+    """Codex compacts on the reported total: it must be the context held, while the sums over the
+    rounds are reported beside it (the key pays for every round: test_key_token_accounting)."""
     search.set_provider_for_tests(FakeSearch())
     c, _ = make([[call("web_search", {"query": "a"})], [text("done [1].")]])
     inner_round = responses_loop.engine_round
@@ -943,24 +939,3 @@ def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
     assert u["input_tokens_details"]["cached_tokens"] == 1000
     sums = m["x_yunshu"]["server_tools"]
     assert (sums["input_tokens"], sums["cached_tokens"]) == (2200, 1900)
-    assert charged[-1] == (1000, 900)
-
-
-def test_the_key_is_charged_for_the_earlier_rounds(monkeypatch):
-    from yunshu_gateway import x_yunshu
-    from yunshu_gateway.security import key_store
-
-    charged = []
-
-    class Ledger:
-        def account(self, *a, **kw):
-            charged.append(a)
-
-    monkeypatch.setattr(key_store, "get_store", Ledger)
-    info = x_yunshu.RequestInfo("req_x", "POST", "/v1/responses")
-    info.api_key_id = "k1"
-    info.earlier_prompt_tokens, info.earlier_cached_tokens = 1000, 900
-    x_yunshu.record_done(
-        info, {"prompt_tokens": 1200, "completion_tokens": 30, "cached_tokens": 1000}
-    )
-    assert charged == [("k1", 2200, 30, 1900)]
