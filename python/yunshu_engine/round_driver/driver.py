@@ -3360,7 +3360,9 @@ class RoundDriver:
             extra, row.ahead, row.ahead_extra = row.ahead_extra, None, None
             self.ahead_steps += 1
             self._emit(row, [tok], extra, events)
-        self._close_open(any(not r.finished for r in rows))
+        # kept whole, also for the rows that finished here: the queued forward's input is the token BEFORE the one just
+        # emitted, a position a normal finish holds (only _drop_ahead rolls a queued step back)
+        self._close_open(True)
         gone = [r for r in rows if r.finished]
         self.rows = [r for r in self.rows if not r.finished]
         self._release(gone)

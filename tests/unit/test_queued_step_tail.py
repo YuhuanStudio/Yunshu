@@ -120,9 +120,9 @@ def test_the_position_a_dropped_step_leaves_is_the_last_tokens_own(name, monkeyp
         "a queued step was dropped, or this test shows nothing"
     )
     tokens = stopped["prompt"] + stopped["generated"]
-    assert stopped["held"] in (len(tokens) - 1, len(tokens)), (
-        "stored ids match the offset"
-    )
+    # exact per layer: the generic row keeps the dropped step's position (the stop token), the dense slots copy row.n
+    kept = {"generic": len(tokens), "dense": len(tokens) - 1}[stopped["layer"]]
+    assert stopped["held"] == kept
     held = stopped["held"]
     assert long["held"] >= held
     for (k_stop, v_stop), (k_long, v_long) in zip(
