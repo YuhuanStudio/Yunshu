@@ -157,7 +157,7 @@ def proxy_url(base: str, path: str, query: bytes = b"") -> httpx.URL:
     return httpx.URL(base).copy_with(path="/" + path.lstrip("/"), query=query or None)
 
 
-def proxy_headers(request: Request) -> list[tuple[str, str]]:
+def proxy_headers(request: Request | WebSocket) -> list[tuple[str, str]]:
     """Shared caller-auth forwarding policy for proxy and local docs inference."""
     headers = [
         (k, v)
@@ -177,7 +177,7 @@ def proxy_headers(request: Request) -> list[tuple[str, str]]:
     return headers
 
 
-def _unvouched_loopback(request: Request) -> bool:
+def _unvouched_loopback(request: Request | WebSocket) -> bool:
     """A loopback caller whose Host or Origin a web page could have chosen (DNS rebinding, another
     site's page): the engine must not take it for the person at this Mac."""
     from yunshu_gateway.middleware.host_guard import rebind_proof
@@ -583,6 +583,12 @@ async def _proxy_websocket(
     }
     if lend:
         extra["authorization"] = f"Bearer {lend}"
+    # the same caller address the HTTP proxy sends
+    extra.update(
+        (k, v)
+        for k, v in proxy_headers(websocket)
+        if k in ("x-forwarded-for", "forwarded")
+    )
     try:
         upstream = await websockets.connect(
             ws_url,
