@@ -38,6 +38,7 @@ import mlx.core as mx
 from . import (
     fallbacks,
     gc_policy,
+    media_keys,
     next_turn,
     settings,
     stop_budget,
@@ -2598,6 +2599,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             fallbacks.record("cache_breakpoints_dropped", lambda exc=exc: str(exc))
             return None
         minimum = 0
+        # a content-keyed media prompt (media_keys): the row brings its whole prompt's embeddings, so an endpoint in
+        # front of an image is as good as any; it only may not end inside one (below)
+        keys = media_keys.prompt_keys(prompt_kwargs)
         if prompt_kwargs is not None:
             from .media_ids import media_token_ids
             from .prompt_caching import image_token_wrappers
@@ -2620,7 +2624,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 points["lookup_points"] = [n for n, _ in lookup]
                 from mlx_vlm.apc import media_safe_prefix_min
 
-                minimum = media_safe_prefix_min(ids, media)
+                minimum = 0 if keys is not None else media_safe_prefix_min(ids, media)
                 # Earlier system/text endpoints may precede a later image.
                 # The upstream restore contract requires a text-only suffix;
                 # keep safe endpoints instead of failing an otherwise valid turn.
@@ -2637,7 +2641,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 return None
         manager = getattr(self, "_apc_backend", None)
         aligned = bool(getattr(manager, "aligned_points", False))
-        if prompt_kwargs is None and plan.get("protocol") != "openai":
+        if (prompt_kwargs is None or keys is not None) and plan.get(
+            "protocol"
+        ) != "openai":
             # Anthropic breakpoints sit on content blocks, so the last one can end well before the prompt
             # (the first turn's task text follows Claude Code's last marker). The prompt's own tail is what
             # the next turn of an append-only conversation shares, so it is always a checkpoint too.
@@ -2657,6 +2663,23 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 maximum=len(ids) - manager.exact_cache_guard_tokens,
                 minimum=minimum,
             )
+        if keys is not None:
+            floor = manager.align_prefill_boundary if aligned else (lambda n: n)
+
+            def cut(n: int) -> int:
+                return media_keys.cut_outside_spans(keys, n, floor)
+
+            for key in ("points", "writes"):
+                merged: dict[int, int] = {}
+                for n, ttl in points[key]:
+                    if (m := cut(n)) > 0:
+                        merged[m] = max(
+                            ttl, merged.get(m, ttl)
+                        )  # as align_prefill_plan
+                points[key] = sorted(merged.items())
+            points["lookup_points"] = sorted(
+                {m for n in points["lookup_points"] if (m := cut(n)) > 0}
+            )
         plan.update(points)
         if plan.get("tail"):
             plan["tail"] = (
@@ -2664,6 +2687,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 if aligned
                 else plan["tail"]
             )
+            if keys is not None:
+                # it must name the checkpoint that is stored, or the next turn does not know it may restore it
+                plan["tail"] = cut(plan["tail"])
         plan["resolved"] = True
         logger.info("Prompt cache rendered token boundaries: %s", plan["points"])
         return plan

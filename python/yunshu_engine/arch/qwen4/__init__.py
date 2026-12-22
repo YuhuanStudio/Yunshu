@@ -18,7 +18,7 @@ FAMILY = Family(name="Qwen4", first_tier=((),))
 
 # the official release renders its chat protocol in Python (qwen4_chat); the preview checkpoints ship a Jinja template
 TRAITS["qwen4_moe"] = dataclasses.replace(
-    TRAITS["qwen4_moe"], chat_encoder="qwen4_chat"
+    TRAITS["qwen4_moe"], chat_encoder="qwen4_chat", media_span_keys=True
 )
 
 MANIFEST: dict[F, Support] = {
