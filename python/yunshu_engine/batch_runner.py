@@ -1543,7 +1543,7 @@ class BatchRunner(SliceHost):
         faulted: set[int] = set()
         for event in events:
             job = event.handle
-            fault = _row_fault(job)
+            fault = getattr(event, "fault", None) or _row_fault(job)
             if fault is not None:
                 # This row's grammar hit a dead end: its token is meaningless. Fail only
                 # this request; the other rows keep decoding (as in the batch path).

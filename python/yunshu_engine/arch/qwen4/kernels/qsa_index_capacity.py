@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import sys
 
 import mlx.core as mx
 
@@ -176,6 +177,20 @@ class SegmentedKV:
         return mx.concatenate([self.prefix, self.tail], axis=2)
 
 
+def _pair_readable(cache) -> bool:
+    """The attention ``cache``'s model calls goes through the dispatcher that reads ``SegmentedKV`` (a module attribute
+    that an uninstall puts back to upstream's, which takes arrays only)."""
+    from yunshu_engine.arch.qwen4.kernels import qsa_decode_strided
+
+    for cls in type(cache).__mro__:
+        dispatch = getattr(
+            sys.modules.get(cls.__module__), "dispatch_qsa_attention", None
+        )
+        if dispatch is not None:
+            return qsa_decode_strided.reads_segments(dispatch)
+    return False
+
+
 def _dense_rows(self, which: str):
     """The logical rows of K (``which`` ``"k"``) or V as one array, without rebinding the cache (a frozen entry)."""
     t = self._seg_t
@@ -259,6 +274,9 @@ def update_segments(self, keys, values):
         or k.shape[0] != 1
         or getattr(self, "left_padding", None) is not None
     ):
+        return None
+    if not _pair_readable(self):
+        engagement.bump("qsa.index_capacity.pair_unreadable")
         return None
     if shared and self._seg_t + n > seg_tail_max:
         _seg_merge(self)  # a tail this long is its own buffer: the row stops sharing

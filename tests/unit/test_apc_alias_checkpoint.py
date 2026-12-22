@@ -15,6 +15,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.qsa_segments import install_reader  # noqa: E402
 from yunshu_engine.apc_manager import _alias_or_clone, _extra_defer_types  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity as cap  # noqa: E402
 
@@ -27,6 +28,7 @@ def cpu_and_patch(monkeypatch):
     monkeypatch.setattr(cap, "seg_min", 16)
     monkeypatch.setattr(cap, "seg_tail", 8)
     monkeypatch.setattr(cap, "seg_rows_max", 2)
+    install_reader(monkeypatch)
     cap.install()
     yield
     cap.uninstall()

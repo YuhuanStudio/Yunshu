@@ -5583,9 +5583,10 @@ class YunshuAPCManager(APCManager):
         return int(max(0, super()._resident_bytes_locked() - saved + pinned + held))
 
     def evictable_bytes(self) -> int:
-        """What dropping the cache gives back for sure: the entries' own rows, a shared buffer once. Admission reads this.
+        """The entries' own rows, a shared buffer once: what admission counts on the cache to give back. It is not a
+        promise: the rows of a checkpoint whose buffer a running row still owns free nothing when the checkpoint goes.
         ``resident_bytes`` also counts the rest of the buffers the aliased checkpoints keep alive, for the cache's own
-        eviction only: a buffer a running row still owns frees nothing when its checkpoint goes."""
+        eviction only."""
         with self.lock:
             logical = super()._resident_bytes_locked()
             saved, pinned = self._share_accounting()
@@ -5791,6 +5792,8 @@ class YunshuAPCManager(APCManager):
                 0  # the buffers exist already: no new allocation to find room for
             )
         try:
+            # what was read, plus the bytes dropped since: the next pass's reading (None: it reads)
+            headroom_now: int | None = None
             if self._anchors:
                 headroom = self._memory_headroom()
                 required = self.memory_reserve_bytes + (
@@ -5799,16 +5802,19 @@ class YunshuAPCManager(APCManager):
                     else max(self._prefill_reserve_bytes, allocation_bytes)
                 )
                 dropped = 0
+                with self.lock:
+                    # once: recomputed from the shrinking resident bytes, a short headroom would never be met
+                    before = self._resident_bytes_locked()
+                    target = max(
+                        0,
+                        min(
+                            self.memory_max_bytes - retain_bytes,
+                            before + headroom - required,
+                        ),
+                    )
                 while True:
                     with self.lock:
                         resident = self._resident_bytes_locked()
-                        target = max(
-                            0,
-                            min(
-                                self.memory_max_bytes - retain_bytes,
-                                resident + headroom - required,
-                            ),
-                        )
                     # protective drop first (SPEC-46 L090): RAM only, registration kept — the SSD
                     # copy stays restorable; no disk copy, no drop (the LRU pass below decides)
                     if resident <= target or not self._drop_anchor(
@@ -5818,6 +5824,7 @@ class YunshuAPCManager(APCManager):
                     dropped += 1
                 if dropped:
                     release_freed_buffers(1 << 40)
+                headroom_now = headroom + before - resident
             # An SSD restore replaces the prefill it would otherwise run, and the batch runner's memory admission already
             # reserved that prefill's working set for this request: upstream's required = reserve + max(prefill reserve,
             # allocation) counted it a second time (and observe_cache sizes it for the whole prompt), so a 360K-token
@@ -5830,13 +5837,17 @@ class YunshuAPCManager(APCManager):
                     0,
                 )
             try:
+                headroom_then = self._evict_counting_again(
+                    allocation_bytes, retain_bytes, headroom_now
+                )
                 with self.lock:
                     # upstream counts the front entry and then popitem evicts the first unprotected one: line them up
                     self._exact_cache.protected_to_back()
-                ok = cast(
-                    bool,
-                    super()._make_room(allocation_bytes, retain_bytes=retain_bytes),
-                )
+                with self._first_headroom_read(headroom_then):
+                    ok = cast(
+                        bool,
+                        super()._make_room(allocation_bytes, retain_bytes=retain_bytes),
+                    )
             finally:
                 if saved_reserve is not None:
                     self._prefill_reserve_bytes = saved_reserve
@@ -5858,6 +5869,60 @@ class YunshuAPCManager(APCManager):
                 getattr(self, "_store_room_ms", 0.0)
                 + (time.perf_counter() - t_room) * 1e3
             )
+
+    @contextlib.contextmanager
+    def _first_headroom_read(self, value: int):
+        """The next ``_memory_headroom()`` answers ``value``; later ones read again."""
+        mine = self.__dict__.get("_memory_headroom")
+
+        def restore() -> None:
+            if mine is None:
+                self.__dict__.pop("_memory_headroom", None)
+            else:
+                self.__dict__["_memory_headroom"] = mine
+
+        def once() -> int:
+            restore()
+            return value
+
+        self.__dict__["_memory_headroom"] = once
+        try:
+            yield
+        finally:
+            restore()
+
+    def _evict_counting_again(
+        self, allocation_bytes: int, retain_bytes: int, headroom: int | None = None
+    ) -> int:
+        """Upstream's LRU pass, one checkpoint at a time with the resident bytes counted again after each: a shared
+        buffer is billed once, so upstream's running sum (less each entry's own rows) stays too high and empties the
+        cache. Returns the headroom that gives upstream's pass, run next, the same target: what was read, plus the bytes
+        dropped here. A second reading would not show bytes a running row still holds, and would evict for them again."""
+        required = self.memory_reserve_bytes + (
+            self._prefill_reserve_bytes + allocation_bytes
+            if retain_bytes
+            else max(self._prefill_reserve_bytes, allocation_bytes)
+        )
+        if headroom is None:
+            headroom = self._memory_headroom()
+        dropped = 0
+        with self.lock:
+            resident = before = self._resident_bytes_locked()
+            target = max(
+                0,
+                min(
+                    self.memory_max_bytes - retain_bytes, resident + headroom - required
+                ),
+            )
+            while resident > target and self._exact_cache:
+                self._exact_cache.popitem(last=False)
+                self.stats.evictions += 1
+                self.stats.memory_evictions += 1
+                dropped += 1
+                resident = self._resident_bytes_locked()
+        if dropped:
+            release_freed_buffers(1 << 40)
+        return headroom + before - resident
 
     def stored_donor(self, tokens, extra_hash: int, generation):
         """The longest stored checkpoint extending ``tokens`` (same extra hash), shaped like a pending flush entry, or None."""
@@ -6983,6 +7048,8 @@ class YunshuAPCManager(APCManager):
         extra = self._extra_of(args, kwargs)
         self._last_hit = (tuple(map(int, token_ids[:n])), extra) if n else None
         undo = None
+        # the hand-over ends with this lookup, hit or not: the slot holds an entry's buffers
+        retired = self.__dict__.pop("_adopt_retired", None)
         if self._last_hit is not None:
             deltas = {
                 f: getattr(self.stats, f, 0) - b
@@ -6992,7 +7059,6 @@ class YunshuAPCManager(APCManager):
             with self._plock:
                 eprior = list(self._entry_hits.get(ekey) or ()) or None
             undo = {"n": int(n), "deltas": deltas, "ekey": ekey, "eprior": eprior}
-            retired = self.__dict__.pop("_adopt_retired", None)
             if retired is not None and retired[0] == adopt_key:
                 # this hit IS the lookup's adoption: the undo record carries the retired
                 # entry, so a refusal (retract_lookup — the driver's acceptance can refuse

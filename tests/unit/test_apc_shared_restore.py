@@ -8,6 +8,7 @@ mx = pytest.importorskip("mlx.core")
 from mlx_vlm.apc import APCExactCacheEntry  # noqa: E402
 
 from tests.support.apc_manager_support import _mgr  # noqa: E402
+from tests.support.qsa_segments import install_reader  # noqa: E402
 from yunshu_engine import apc_manager as apm  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity as cap  # noqa: E402
 
@@ -20,6 +21,7 @@ def cpu_and_patch(monkeypatch):
     monkeypatch.setattr(cap, "seg_min", 16)
     monkeypatch.setattr(cap, "seg_tail", 8)
     monkeypatch.setattr(cap, "seg_rows_max", 2)
+    install_reader(monkeypatch)
     cap.install()
     yield
     cap.uninstall()
