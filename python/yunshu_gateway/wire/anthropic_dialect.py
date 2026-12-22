@@ -4,6 +4,7 @@ rules and the error envelope."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -405,7 +406,7 @@ def _guidance(instructions: str | None, messages: list) -> str | None:
 
 
 async def compact_context(
-    req: AnthropicMessagesRequest, request: Request, edit: dict, count
+    req: AnthropicMessagesRequest, request: Request, edit: dict, count, media=None
 ) -> dict | None:
     """`compact_20260112`: when the input crosses the trigger, the served model summarizes the
     earlier turns (the Responses compaction machinery) and the request continues from the
@@ -426,7 +427,7 @@ async def compact_context(
 
     trigger = (edit.get("trigger") or {}).get("value", COMPACT_DEFAULT_TRIGGER)
     raw = [{"role": m.role, "content": m.content} for m in req.messages]
-    size_before = tokens(raw, count)
+    size_before = await asyncio.to_thread(tokens, raw, count, media)
     if size_before <= trigger:
         return None
     covered = [m for m in req.messages if m.role != "system"]
@@ -486,10 +487,8 @@ async def compact_context(
         AnthropicMessage(role="user", content=SUMMARY_PREFIX + turn),
         *unseen,
     ]
-    if (
-        tokens([{"role": m.role, "content": m.content} for m in messages], count)
-        >= size_before
-    ):
+    sent_raw = [{"role": m.role, "content": m.content} for m in messages]
+    if await asyncio.to_thread(tokens, sent_raw, count, media) >= size_before:
         return None  # nothing gained: never a bigger request than the client's own
     req.messages = messages
     summary = block
@@ -514,11 +513,21 @@ async def apply_context_management(
         return None, None
     edits = validate_edits(req.context_management)
     count = estimate_tokens
+    media = None
     try:
         engine = await resolve_engine(registry, req.model)
         tok = getattr(engine, "_tokenizer", None)
         if tok is not None:
             count = lambda text: len(tok.encode(text))  # noqa: E731
+        processor = getattr(engine, "_processor", None)
+        if (
+            processor is not None
+        ):  # what this model's processor makes of a picture's size
+            from yunshu_engine.media_tokens import make_media_token_counter
+
+            media = make_media_token_counter(
+                processor, getattr(engine, "_config", None)
+            )
     except Exception:  # the estimate is enough; the generation path reports a bad model
         logger.debug("context edit: no tokenizer, estimating", exc_info=True)
     msgs, applied = apply_edits(
@@ -532,7 +541,7 @@ async def apply_context_management(
     compaction = None
     compact = next((e for e in edits if e["type"] == COMPACT_EDIT), None)
     if compact is not None and request is not None:
-        compaction = await compact_context(req, request, compact, count)
+        compaction = await compact_context(req, request, compact, count, media)
     return applied, compaction
 
 

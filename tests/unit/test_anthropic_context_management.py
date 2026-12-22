@@ -589,3 +589,17 @@ def test_words_beside_a_result_reach_the_next_turn(server, summarizer):  # noqa:
     made, _ = _compact(client, captured, [old, *_use("t1", "ok", words)])
     block = made[0]["content"]
     assert "STOP, do B" in block and "noise" not in block
+
+
+def test_pictures_and_pdfs_are_counted_by_what_they_cost(monkeypatch):
+    from yunshu_gateway import anthropic_context_edit as edit
+    from yunshu_gateway import anthropic_documents
+
+    monkeypatch.setattr(anthropic_documents, "pdf_text", lambda data: ["x" * 40] * 30)
+    pdf = {
+        "type": "document",
+        "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBE"},
+    }
+    messages = [{"role": "user", "content": [IMAGE, pdf]}]
+    total = edit.tokens(messages, lambda t: len(t) // 4, media=lambda block: 4000)
+    assert 4000 + 30 * edit.IMAGE_TOKEN_ESTIMATE <= total < 4000 + 30 * 600 + 100
