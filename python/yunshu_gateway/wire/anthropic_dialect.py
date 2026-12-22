@@ -292,37 +292,82 @@ def expand_compaction_blocks(req: AnthropicMessagesRequest) -> None:
         req.messages = out
 
 
-def _current_task(messages: list, summary_prefix: str) -> tuple[str, list]:
-    """(the text of the task being worked on, the messages still sent as they are). The task is
-    the last user message that is not a tool result; one that is an earlier summary hands on the
-    task it carried. A last message with images cannot be written as text and is sent too."""
+def _plain_user(m) -> bool:
+    return m.role == "user" and not (
+        isinstance(m.content, list)
+        and any(
+            isinstance(b, dict) and b.get("type") == "tool_result" for b in m.content
+        )
+    )
+
+
+def _text(m) -> str:
+    if not isinstance(m.content, list):
+        return m.content or ""
+    return "\n".join(
+        b.get("text", "")
+        for b in m.content
+        if isinstance(b, dict) and b.get("type") == "text"
+    )
+
+
+def _current_task(messages: list, summary_prefix: str, fits) -> str:
+    """The user's own words for the current task: the newest user messages that are not tool
+    results, as many as ``fits``, the newest always. An earlier summary hands on what it carried."""
     from ..responses_context import carried_task
 
-    def plain(m) -> bool:
-        return m.role == "user" and not (
-            isinstance(m.content, list)
-            and any(
-                isinstance(b, dict) and b.get("type") == "tool_result"
-                for b in m.content
-            )
-        )
+    out: list[str] = []
+    for m in reversed(messages):
+        if not _plain_user(m):
+            continue
+        text = _text(m)
+        summary = text.startswith(summary_prefix)
+        if summary:
+            text = carried_task(text)
+        if text:
+            if out and not fits("\n\n".join([text, *out])):
+                break
+            out.insert(0, text)
+        if summary:
+            break
+    return "\n\n".join(out)
 
-    last = next((m for m in reversed(messages) if plain(m)), None)
-    if last is None:
-        return "", []
-    parts = last.content if isinstance(last.content, list) else None
-    text = (
-        "\n".join(
-            b.get("text", "")
-            for b in parts
-            if isinstance(b, dict) and b.get("type") == "text"
+
+def _unseen(messages: list, summary_prefix: str) -> list:
+    """What the model has not read yet, sent as it is: the last assistant turn with its tool
+    results and everything after them (or what follows the last assistant turn), a prefill
+    included, and before it the last user message with an image."""
+    end = len(messages) - 1
+    while end >= 0 and messages[end].role == "assistant":
+        end -= 1  # a prefill
+    last = next((i for i in range(end, -1, -1) if messages[i].role == "assistant"), -1)
+    start = last if last >= 0 else 0
+    if not any(
+        isinstance(m.content, list)
+        and any(
+            isinstance(b, dict) and b.get("type") == "tool_result" for b in m.content
         )
-        if parts is not None
-        else last.content or ""
+        for m in messages[start + 1 :]
+    ):
+        start = last + 1
+    tail = messages[start:]
+    seen_image = next(
+        (
+            m
+            for m in reversed(messages[:start])
+            if _plain_user(m) and has_image_blocks(m.content)
+        ),
+        None,
     )
-    if text.startswith(summary_prefix):
-        return carried_task(text), []
-    return text, [last] if last is messages[-1] and has_image_blocks(parts) else []
+    if seen_image is not None and not any(
+        _plain_user(m) and has_image_blocks(m.content) for m in tail
+    ):
+        tail = [seen_image, *tail]
+    return [
+        m
+        for m in tail
+        if not (m.role == "user" and _text(m).startswith(summary_prefix))
+    ]
 
 
 async def compact_context(
@@ -351,6 +396,10 @@ async def compact_context(
     covered = [m for m in req.messages if m.role != "system"]
     if len(covered) < 2:
         return None  # only the current message: nothing a summary could shorten
+    if _text(covered[0]).startswith(SUMMARY_PREFIX) and not any(
+        m.role == "assistant" for m in covered
+    ):
+        return None  # nothing new since the last summary: compacting again cannot help
     converted, staged = convert_messages(
         covered, has_images=any(has_image_blocks(m.content) for m in covered)
     )
@@ -364,24 +413,23 @@ async def compact_context(
         )
     finally:
         unlink_staged(staged)
-    # The block's summary is all the next request keeps of these messages (the client may drop them
-    # too), so it carries the current task and the newest tool results word for word; this turn
-    # sends the same, and the prompt up to here stays byte for byte the same.
+    # The block's summary is all the next request keeps of these messages (the client may drop
+    # them too), so it carries the task and the newest tool results as text. The sections are
+    # always written, so only our own headings can be read back.
     room = kept_budget(trigger)
 
     def size(text: str) -> int:
         return count(text)
 
-    task, tail = _current_task(req.messages, SUMMARY_PREFIX)
-    if task:
-        summary += TASK_HEADER + cut_to(task, KEPT_USER_TOKENS, size)
+    task = _current_task(covered, SUMMARY_PREFIX, lambda t: size(t) <= KEPT_USER_TOKENS)
+    summary += TASK_HEADER + cut_to(task, KEPT_USER_TOKENS, size)
     pairs = latest_pairs(converted, room, size)
     if pairs:
         summary += PAIRS_HEADER + pairs
     req.messages = [
         AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary),
         *[m for m in req.messages if m.role == "system"],
-        *tail,
+        *_unseen(covered, SUMMARY_PREFIX),
     ]
     return {
         "content": summary,
