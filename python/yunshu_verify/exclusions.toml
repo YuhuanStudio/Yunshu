@@ -5573,3 +5573,11 @@ kind = "unimplemented-gap"
 reason = "new 2026-12-19: judged by the MLX bisect (int8 on = prefill KLD 0.02347 vs 0.01825; off = bit-identical) and the prefill A/B (off 20-25% faster); no served verify cell sets the setting"
 owner = "lead"
 expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_APC_CONVERSATION_IDLE_S=*"
+kind = "unit-tested"
+reason = "conversation-activity bound for the APC eviction guard (SPEC-67 B2, SGLang lock_ref model): the guard's aging, the billing probe's protected-tip prediction and the supersede retention's activity window are unit-tested; the replay diagnostic lines carry the guard's numbers in the production shape"
+owner = "rsi-2"
+expires = 2027-01-31
+tests = ["tests/unit/test_apc_fresh_tip_and_queued_wait.py::test_manager_records_and_ages_fresh_tips", "tests/unit/test_apc_adoption_billing.py::test_the_probe_records_its_verdict_and_decline_reason", "tests/unit/test_apc_supersede_retention.py::test_the_newest_older_prefix_is_kept_while_the_conversation_is_active"]

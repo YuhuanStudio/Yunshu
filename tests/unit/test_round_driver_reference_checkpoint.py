@@ -120,3 +120,149 @@ def test_the_reference_checkpoint_holds_the_rows_own_buffer_unzeroed(tiny):
         # the row's own buffer (its capacity), not a copy cut to the prefix
         assert c.keys.shape[-2] >= prefix
         assert c.values.shape[-2] >= prefix
+
+
+# ── OPTION A (SPEC-67, lead 21:1x + 02:45): the published end-mode reference carries the
+# next-turn headroom the adoption guard needs ─────────────────────────────────────────────────
+#
+# replay-b3's 13/13 billing-probe verdicts read "capacity < prompt" (KVCache.trim lowers the
+# capacity to the logical length at every commit), so the guard declined every adoption (0/0).
+# The end-mode publish pads the K/V to logical + REFERENCE_HEADROOM_TOKENS; join mode publishes
+# at the join (the first-token critical path) and keeps its shape. These drive the real
+# _republish_reference with recording fakes — no Metal, no driver run.
+
+
+class _RecordingAPC:
+    def __init__(self):
+        from types import SimpleNamespace
+
+        self.manager = SimpleNamespace()  # no holds_exact: the check is skipped
+        self.stored = None
+        self.flushed = 0
+
+    def defer_reference_checkpoint(self, ids, cache, extra_hash=0):
+        self.stored = (tuple(ids), cache, extra_hash)
+        return True
+
+    def flush_deferred_checkpoints(self):
+        self.flushed += 1
+
+
+def _row(apc, mode, prefix=6, ids=None):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        reference_point=(prefix, [{}], [], [], mode),
+        apc=apc,
+        req=SimpleNamespace(ids=ids if ids is not None else list(range(20))),
+        salt=11,
+    )
+
+
+def _kv_cell(logical):
+    from mlx_vlm.models.cache import KVCache
+
+    cell = KVCache()
+    cell.keys = mx.ones((1, 1, logical, 4))
+    cell.values = mx.ones((1, 1, logical, 4)) * 2
+    cell.offset = logical
+    return cell
+
+
+def test_the_end_mode_publish_pads_to_the_next_turn_headroom(caplog):
+    import logging
+
+    from yunshu_engine.round_driver.driver import (
+        REFERENCE_HEADROOM_TOKENS,
+        RoundDriver,
+    )
+
+    caplog.set_level(logging.INFO, logger="yunshu_engine.round_driver.driver")
+    apc = _RecordingAPC()
+    row = _row(apc, "end", prefix=6)
+    caches = [_kv_cell(10)]
+    RoundDriver._republish_reference(None, row, caches)
+    _ids, cache, _salt = apc.stored
+    assert apc.flushed == 1
+    assert cache[0].offset == 6  # the checkpoint boundary, as before
+    # the guard reads keys.shape[2]: logical + the headroom covers the next prompt
+    assert cache[0].keys.shape[-2] == 10 + REFERENCE_HEADROOM_TOKENS
+    assert cache[0].values.shape[-2] == 10 + REFERENCE_HEADROOM_TOKENS
+    # the pad tail is zeros and the logical rows are intact
+    assert float(cache[0].keys[0, 0, 9, 0]) == 1.0
+    assert float(cache[0].keys[0, 0, 10, 0]) == 0.0
+    assert f"{REFERENCE_HEADROOM_TOKENS} tokens of next-turn headroom" in caplog.text
+
+
+def test_the_join_mode_publish_keeps_the_shape():
+    """Join mode publishes at the join — the first-token critical path — and is not padded."""
+    from yunshu_engine.round_driver.driver import (
+        REFERENCE_HEADROOM_TOKENS,
+        RoundDriver,
+    )
+
+    apc = _RecordingAPC()
+    row = _row(apc, "join", prefix=6)
+    caches = [_kv_cell(10)]
+    RoundDriver._republish_reference(None, row, caches)
+    _ids, cache, _salt = apc.stored
+    assert cache[0].keys.shape[-2] == 10  # no pad
+    assert cache[0].keys.shape[-2] != 10 + REFERENCE_HEADROOM_TOKENS
+
+
+def test_int8_cells_publish_without_headroom():
+    """int8 KV (codes + scales): the pad is skipped (today's shape, the guard declines it) —
+    padding the scales would need the group layout."""
+    from yunshu_engine.kernels.int8_kv import Int8KVCache
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    apc = _RecordingAPC()
+    row = _row(apc, "end", prefix=6)
+    cell = Int8KVCache()
+    cell.keys = mx.zeros((1, 1, 10, 4), mx.int8)
+    cell.values = mx.zeros((1, 1, 10, 4), mx.int8)
+    cell.k_scales = mx.ones((1, 1, 2, 4))
+    cell.v_scales = mx.ones((1, 1, 2, 4))
+    cell.offset = 10
+    RoundDriver._republish_reference(None, row, [cell])
+    _ids, cache, _salt = apc.stored
+    assert cache[0].keys.shape[-2] == 10  # unpadded
+
+
+def test_padded_rows_pads_the_token_axis():
+    from yunshu_engine.round_driver.driver import _padded_rows
+
+    a = mx.ones((1, 2, 5, 4))
+    p = _padded_rows(a, 3)
+    assert tuple(p.shape) == (1, 2, 8, 4)
+    assert float(p[0, 0, 0, 0]) == 1.0 and float(p[0, 0, 7, 0]) == 0.0
+    b = mx.ones((2, 6, 4))
+    assert tuple(_padded_rows(b, 2).shape) == (2, 8, 4)
+
+
+def test_end_reference_head_is_padded_and_adoptable():
+    """A republished MTP head has room for the next turn in both guards."""
+    from types import SimpleNamespace
+
+    from tests.support.apc_manager_support import _mgr
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    apc = _RecordingAPC()
+    row = _row(apc, "end", prefix=6)
+    row.reference_point = (6, [{}], [_kv_cell(6)], [], "end")
+    RoundDriver._republish_reference(None, row, [_kv_cell(10)])
+    _, cache, _ = apc.stored
+    assert cache[0].keys.shape[-2] >= 20
+    assert cache[1].keys.shape[-2] >= 20
+    assert cache[1].values.shape[-2] == cache[1].keys.shape[-2]
+    mgr = _mgr()
+    key = 424242
+    mgr._exact_cache[key] = SimpleNamespace(
+        token_ids=tuple(range(6)), extra_hash=11, prompt_cache=cache
+    )
+    mgr._note_fresh_tip(key)
+    assert mgr.adoptable_protected_prefix(list(range(20)))[0] == 6
+    assert (
+        mgr._try_adopt_exact_entry(list(range(20)), (), {"extra_hash": 11}, 6)
+        is not None
+    )

@@ -136,6 +136,8 @@ const settingdesc = {
     "有損，預設關閉。MoE 專家串流：丟棄每層的冷門路由專家。數值是保留的專家必須涵蓋該層已記錄路由流量的比例（0.97 = 用量最高、合計承載 97% 選擇的專家）；0 = 關閉。被丟棄的專家會從路由器遮蔽（top-k 在保留的專家上重新正規化）且不再載入，權重因此變小。輸出不再等同於檢查點：請先量測 KL 散度。需要路由設定檔；雜湊路由層保持完整。",
   YUNSHU_APC_DRAFT_WINDOW_GB:
     "在 APC 檢查點旁保留 DFlash 草稿模型上下文視窗的記憶體預算（GiB，每份約 0.1 GiB）。前綴命中時草稿模型直接使用保存的視窗，恢復接受率。無損：每個草稿都由主模型驗證。0 表示關閉。",
+  YUNSHU_APC_CONVERSATION_IDLE_S:
+    "Conversations remain active for this long, and the newest checkpoint (tip) within the window is protected from APC budget eviction: the most recent store or exact hit refreshes the bound. The default 1800 seconds covers production conversation gaps of 3-17 minutes; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
   YUNSHU_APC_MEMORY_GB:
     "VLM 執行器前綴快取（APC）的記憶體預算（GiB）；0 表示停用。未設定時取扣除權重與系統／啟動值保留後剩餘記憶體的一半，上限為機器的四分之一與 32 GiB，剩餘不足 1 GiB 時關閉。27B 檢查點每個快取 token 約需 130 KiB。",
   YUNSHU_APC_DISK:

@@ -111,6 +111,34 @@ SHORT_STREAK_MAX = (
 IDLE_BUDGET = 2048  # prefill tokens per prefill step when no row decodes
 ACCEPT_PRIOR = 0.7  # per-depth draft acceptance before a row has history
 ACCEPT_EMA = 0.15
+
+# OPTION A (SPEC-67, lead 21:1x + 02:45): the headroom a published end-mode reference carries
+# for the conversation's next turn. Measured: replay-b3's 13/13 billing-probe verdicts read
+# "capacity < prompt" (e.g. "protected prefix 278912 capacity 278990 < prompt 295953") — the
+# decode commits trim the buffers (KVCache.trim lowers the capacity to the logical length), so
+# a reference published at row end carries no headroom and the adoption guard (capacity >= the
+# next prompt) declined every turn (replay-b2/b3: 0 adoptions, 0 billings). The pad is the
+# reference path's only copy: mx.pad allocates logical + allowance and copies the logical rows;
+# the row is finishing (its caches are consumed at the publish) and the old buffer frees right
+# after — the transient is ~2x for the copy's duration (~50 ms at a 19 GiB row, ~5 ms at a
+# typical sub-budget row), and the entry's RAM-tier accounting grows by the allowance (~3%).
+# 32768 tokens cover the next user turn (production edits observed at ~11.5K — a 2.8x margin;
+# the reply is already inside the end-mode logical length). The serialize paths slice
+# keys[..., :offset, :], so the pad tail never lands on disk; the guard reads keys.shape[2],
+# which the pad lifts above the next prompt. END mode only: join mode publishes at the join,
+# on the first-token critical path — padding there would stall TTFT (a separate measured call).
+REFERENCE_HEADROOM_TOKENS = 32768
+
+
+def _padded_rows(a, allowance):
+    """``a`` padded along its token axis (index -2) by ``allowance`` zero rows: the tail is
+    never read (every serialize path slices ``[:offset]``) and an adopted row's first append
+    writes within the capacity instead of regrowing (the zero-copy resume Option A buys)."""
+    width = [(0, 0)] * a.ndim
+    width[-2] = (0, int(allowance))
+    return mx.pad(a, width)
+
+
 probe_every = 8  # rounds between probes of an under-measured window width (lone row)
 reprobe_every = 128  # rounds between re-probes of the stalest window width (lone row), trusted or not
 # Observations a USABLE multi-row key may go unsampled before the staleness-triggered re-probe runs
@@ -1255,13 +1283,20 @@ class RoundDriver:
         — upstream's exact branch, ``QSAKVCache.state``, ``detach_for_writer``'s spare-capacity slice — and a chunk file holds the stored
         rows only), so there is nothing to zero. Zeroing the tail here materialised the WHOLE K/V buffer at the eval below (the SPEC-58b
         class: production's 2.1-3.2 s release stalls at 220-643K-token prompts, decomposed in READY-64; the stored bytes are the same
-        either way)."""
+        either way). OPTION A (SPEC-67): the end-mode reference's K/V is padded to
+        logical + REFERENCE_HEADROOM_TOKENS, so the adoption guard (capacity >= the next
+        prompt) passes for the conversation's own next turn — the decode commits trim the
+        capacity to the logical length, which is why replay-b3's verdicts all read
+        "capacity < prompt" and adoptions stayed 0."""
         point, row.reference_point = row.reference_point, None
         if point is None or row.apc is None:
             return
         from mlx_vlm.models.cache import ArraysCache, KVCache
 
         prefix, captured, heads, targets, _mode = point
+        # OPTION A: the end-mode reference carries next-turn headroom (the constant's evidence);
+        # join mode publishes at the join — the first-token critical path — and keeps its shape.
+        headroom = REFERENCE_HEADROOM_TOKENS if _mode == "end" else 0
         n = len(captured)
         if len(caches) < n:
             return
@@ -1281,12 +1316,35 @@ class RoundDriver:
                 return
             kv = type(c)()
             kv.keys, kv.values, c.keys, c.values = c.keys, c.values, None, None
-            moved += [kv.keys, kv.values]
             kv.offset = prefix
             for name, value in cap.items():
                 if hasattr(kv, name):
                     setattr(kv, name, value)
+            if headroom:
+                if getattr(c, "k_scales", None) is not None:
+                    # int8 KV: codes + scales — padding the scales needs the group layout;
+                    # the row publishes without headroom (today's shape) and the guard
+                    # declines it, as before.
+                    fallbacks.record(
+                        "apc_reference_headroom_skipped",
+                        lambda: "int8 KV: the reference publishes without headroom",
+                    )
+                else:
+                    kv.keys = _padded_rows(kv.keys, headroom)
+                    kv.values = _padded_rows(kv.values, headroom)
+            moved += [kv.keys, kv.values]
             out.append(kv)
+        for head_cell in heads:
+            # Heads are independent snapshots, so reserve their next-turn capacity too.
+            # Quantized cells require scale padding and retain the conservative fallback.
+            keys = getattr(head_cell, "keys", None)
+            values = getattr(head_cell, "values", None)
+            if headroom and keys is not None and values is not None:
+                if getattr(head_cell, "k_scales", None) is None:
+                    head_cell.keys = _padded_rows(keys, headroom)
+                    head_cell.values = _padded_rows(values, headroom)
+                    moved.extend((head_cell.keys, head_cell.values))
+            head_cell._yunshu_apc_head = True
         out += heads
         # The moved buffers stay evaluated (a lazy buffer parked in the RAM tier pins its whole
         # capture graph); on the evaluated arrays production's release sees this is a no-op.
@@ -1322,9 +1380,12 @@ class RoundDriver:
             fallbacks.record("reference_checkpoint_failed", lambda exc=exc: repr(exc))
             return
         logger.info(
-            "round driver: reference checkpoint %s (%d tokens, the row's own buffers, no copy)",
+            "round driver: reference checkpoint %s (%d tokens, %s)",
             "stored" if ok else "not stored",
             prefix,
+            f"the row's own buffers + {headroom} tokens of next-turn headroom"
+            if headroom
+            else "the row's own buffers, no copy",
         )
 
     def _republish_restore(self, row: _Row, caches: list) -> None:

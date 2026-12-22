@@ -296,3 +296,6 @@ reason = "experimental (SPEC-32): shared prefix K/V of restored checkpoints; jud
 [[allow]]
 name = "YUNSHU_MLX_INT8_QMM"
 reason = "MLX int8 activation path for quantized matmul: judged by the MLX bisect KLD (rsi/SONNET_QUEUE row 3) and the prefill speed A/B; no verify cell sets it"
+[[allow]]
+name = "YUNSHU_APC_CONVERSATION_IDLE_S"
+reason = "conversation-activity bound for the APC eviction guard (SPEC-67 B2, SGLang lock_ref model): judged by test_apc_fresh_tip_and_queued_wait.py, test_apc_adoption_billing.py, test_apc_supersede_retention.py and the replay diagnostic lines (the probe verdict carries the guard's numbers); a scheduling/protection bound, no standing cell"

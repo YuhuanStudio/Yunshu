@@ -2032,6 +2032,30 @@ class BatchRunner(SliceHost):
             if job.mem_est == 0:
                 job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
                 self._bill_shared_prefix(job, gate)
+                # SPEC-67 B2: the guard-protected resident tip the lookup will ADOPT in place
+                # (no clone — the request adds only its tail), so those bytes come off the
+                # estimate. Mutually exclusive with the shared-prefix discount above (that one
+                # models the flag-on shared restore); the counter pair (memory_admission_
+                # adopted vs apc_lookup_adopted) flags any prediction divergence. The probe is
+                # total (never raises), so this needs no handler of its own.
+                apc_adopt = getattr(self, "apc_manager", None)
+                adopt_probe = getattr(apc_adopt, "adoptable_protected_prefix", None)
+                if (
+                    adopt_probe is not None
+                    and not getattr(job, "shared_tokens", 0)
+                    and getattr(job, "use_apc", True)
+                ):
+                    tn, tbytes = adopt_probe(job.ids)
+                    if tn and tbytes:
+                        job.mem_est = max(0, job.mem_est - tbytes)
+                        engagement.count("memory_admission_adopted")
+                        logger.info(
+                            "Memory admission: %d of %d prompt tokens will be adopted in place "
+                            "from the protected resident tip (%.2f GiB not billed)",
+                            tn,
+                            len(job.ids),
+                            tbytes / (1 << 30),
+                        )
                 if len(job.ids) >= 8192:
                     logger.info(
                         "Memory admission: %d-token prompt (+%d max) estimated %.2f GiB, free under the working set %s",
@@ -2085,6 +2109,13 @@ class BatchRunner(SliceHost):
             if (
                 getattr(job, "cache_store", False)
                 and gate.flush_per_token
+                # A reference_only job's estimate ALREADY excludes the flush copy (its final
+                # checkpoint is the row's own buffers, no second copy) — subtracting the flush
+                # again would admit it flush-bytes under its real footprint and skip the very
+                # reference store the discount assumed. Production 12-20 09:56:56: a 961581-token
+                # turn lean-skipped "41.75 -> 5.64 GiB" (41.75 was already post-reference):
+                # 36 GiB of under-admission beside a swapping host, and the tip chain broken.
+                and not getattr(job, "reference_only", False)
                 and self.ledger.would_refuse(
                     job.mem_est, committed, bool(running), host=gate
                 )
@@ -2145,6 +2176,27 @@ class BatchRunner(SliceHost):
             logger.warning(
                 "Memory admission: request held in queue (%s)", decision.detail
             )
+            # SPEC-67 Stage A: one advisory line per held long turn — where the prompt's longest
+            # boundary lives (RAM / in-flight write-behind / SSD), the bytes each holds, and why
+            # the RAM tier gave the billing no discount. Namespace-blind: the driver derives the
+            # row's salt at row creation (apc_salt folds drafting/ngram + its arithmetic id), so
+            # admission cannot resolve it — the token prefix is the conversation's identity. Its
+            # own try: the hold branch sits outside the gate's admit-without-it fallback, so a
+            # diagnostic failure must never escape to _memory_wait's caller.
+            try:
+                apc_diag = getattr(
+                    getattr(self, "apc_manager", None), "admission_diagnostic", None
+                )
+                if apc_diag is not None:
+                    apc_diag(
+                        job.ids,
+                        mem_est=job.mem_est,
+                        shared_tokens=getattr(job, "shared_tokens", 0),
+                        detail=decision.detail,
+                    )
+            except Exception:
+                engagement.count("apc_admission_diagnostic_failed")
+                logger.debug("admission diagnostic failed", exc_info=True)
         job.stats.queue_reason = decision.reason
         job.stats.queue_detail = decision.detail
         return True

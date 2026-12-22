@@ -140,12 +140,15 @@ def test_an_eviction_handoff_of_a_checkpoint_already_on_disk_leaves_no_outstandi
     assert disk.handoff_outstanding_bytes() == 0
 
 
-def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(
+def test_a_long_lookup_serves_a_pending_handoff_from_the_in_flight_payload(
     tmp_path, monkeypatch
 ):
-    """The next turn arrives while its checkpoint is still being written: the lookup waits for
-    that file -- the 12-12 incident class, kept covered by SPEC-65b Q1's SCOPED wait (the mark
-    carries the checkpoint's token length, so the lookup can tell it is the covering file)."""
+    """The next turn arrives while its checkpoint is still being written: the lookup serves that
+    file's payload from the writer's memory instead of waiting for it (DEFECT-4 + scope note 2,
+    lead 02:45: the 15 s bound abandoned a 23.8 GiB write 2.1 s from landing and the 955K turn
+    re-prefilled cold — serving is immediate and the write finishes behind the hit). The 12-12
+    incident class (a lookup going cold on a pending checkpoint) stays covered: the served
+    boundary is the checkpoint's full length, and the mark clears once the writer finishes."""
     import time as _time
 
     from mlx_vlm.apc import _cache_nbytes, _sequence_hash
@@ -173,6 +176,8 @@ def test_a_long_lookup_waits_for_a_pending_handoff_of_its_checkpoint(
     m._prefill_reserve_bytes = 0
     _, n = m.lookup_exact_cache(TOKENS + [5, 6], extra_hash=0)
     assert n == len(TOKENS)
+    # the write finishes behind the hit: the flush joins the writer and the mark clears
+    disk.flush()
     assert disk.handoff_outstanding_bytes() == 0
 
 
