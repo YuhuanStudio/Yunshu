@@ -275,10 +275,9 @@ class SemanticTurn:
                 if done is not None:
                     s._lane_run(self._release(done))
             elif act == "generate":
-                resp = s._active_response
-                if resp is None or resp.done():
-                    snap = s._take_commit_snapshot(vad_trim=True)
-                    s._lane_run(s._auto_commit_and_respond(snap, respond=True))
+                # also while a reply runs (interrupt_response off): it is answered after it
+                snap = s._take_commit_snapshot(vad_trim=True)
+                s._lane_run(s._auto_commit_and_respond(snap, respond=True))
             elif (
                 act == "commit"
                 and "generate" not in acts

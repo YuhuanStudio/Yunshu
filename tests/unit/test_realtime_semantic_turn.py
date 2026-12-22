@@ -250,3 +250,19 @@ def test_playing_clock_follows_audio_deltas_and_cancel():
     assert sem.playing()
     sem.observe({"type": "response.done", "response": {"status": "cancelled"}})
     assert not sem.playing()
+
+
+@pytest.mark.asyncio
+async def test_a_turn_ending_while_a_reply_runs_is_answered_after_it():
+    s = _session([EV_TAKEN, EV_TURN_END])
+    s.session.turn_detection = {"type": "semantic_vad", "interrupt_response": False}
+    _fake_generation(s)
+    running = asyncio.get_running_loop().create_future()
+    s._active_response = running
+    await _feed(s, 2)
+    await asyncio.sleep(0.02)
+    assert "input_audio_buffer.committed" not in s.wire()
+    running.set_result(None)
+    await _settle(s)
+    assert "input_audio_buffer.committed" in s.wire()
+    assert "response.created" in s.wire()
