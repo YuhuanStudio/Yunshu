@@ -172,7 +172,8 @@ def test_real_watchdog_releases_a_stuck_hold():
     try:
         g.begin("never-emits")
         deadline = time.monotonic() + 3
-        while not gc.isenabled() and time.monotonic() < deadline:
+        # the count is the last thing the watchdog writes; the collector is on a moment before it
+        while not g.forced_releases and time.monotonic() < deadline:
             time.sleep(0.01)
         assert gc.isenabled() and g.forced_releases == 1
     finally:

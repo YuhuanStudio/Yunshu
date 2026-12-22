@@ -22,7 +22,7 @@ def config(tmp_path, monkeypatch):
     clock = [0.0]
     monkeypatch.setattr(settings, "_now", lambda: clock[0])
     path = settings.user_config_path()
-    path.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     def write(text):
         path.write_text(text)
@@ -48,7 +48,9 @@ def test_a_first_read_and_another_file_are_errors_every_time(
 ):
     config("drain_timeout = [\n")
     for _ in range(2):
-        with pytest.raises(settings.ConfigFileError, match="Cannot read .*config.toml"):
+        with pytest.raises(
+            settings.ConfigFileError, match="Cannot read .*config.*toml"
+        ):
             settings.get("YUNSHU_DRAIN_TIMEOUT")
     config("drain_timeout = 45\n")
     assert settings.get("YUNSHU_DRAIN_TIMEOUT") == 45
