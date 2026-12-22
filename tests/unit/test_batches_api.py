@@ -961,7 +961,7 @@ def test_gc_keeps_new_link_to_old_upload(env):
     store = files_store.get_store()
     old = time.time() - 3600
     os.utime(store.blob_path(fid), (old, old))
-    rec = {"id": "batch_fresh"}
+    rec = {"id": files_store.new_id("batch")}
     batches_router._link_input(store, rec, fid, [chat_line("a")])
     store.gc()
     assert store.batch_file(rec["id"], "in").exists()
