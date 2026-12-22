@@ -136,7 +136,7 @@ class Gateway:
         try:
             resp: httpx.Response = verb(
                 f"{self.url}{path}",
-                headers=auth_headers(self.api_key),
+                headers=auth_headers(self.url, self.api_key),
                 timeout=timeout or self.timeout,
                 **http_kwargs(self.url),
                 **kw,

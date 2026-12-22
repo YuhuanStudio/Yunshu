@@ -14,6 +14,8 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
+from yunshu_engine.settings import mask_url_userinfo
+
 from ._client import Gateway, GatewayError
 from .chat_render import PlainRenderer, StreamRenderer, format_stats
 from .chat_session import (
@@ -61,6 +63,7 @@ class Outcome:
     resend: bool = False  # /retry, /result: run the conversation again
     # text to put back in the input line (a question the server could not answer)
     refill: str = ""
+    failed: bool = False  # the server did not give a whole answer
 
 
 def is_command(line: str) -> bool:
@@ -69,7 +72,7 @@ def is_command(line: str) -> bool:
 
 
 def _err(console: Console, message: str) -> None:
-    console.print(Text(message, style="red"))
+    console.print(Text(mask_url_userinfo(message), style="red"))
 
 
 def _info(console: Console, message: str) -> None:
@@ -334,18 +337,18 @@ def run_turn(session: Session, console: Console, *, plain: bool = False) -> Outc
                 f"The answer was cut off ({exc}). The part above stays in the conversation; "
                 "/retry asks again.",
             )
-            return Outcome()
+            return Outcome(failed=True)
         text = session.drop_unanswered_user()
         if exc.connect:
             _err(
                 console,
-                f"Cannot reach the server at {session.url}. Start it with `yunshu serve`; your message is back in the input line.",
+                f"Cannot reach the server at {mask_url_userinfo(session.url)}. Start it with `yunshu serve`; your message is back in the input line.",
             )
         elif exc.status:
             _err(console, f"The server answered {exc.status}: {exc}")
         else:
             _err(console, str(exc))
-        return Outcome(refill=text)
+        return Outcome(refill=text, failed=True)
     session.record_turn(turn)
     if turn.finish_reason == "length":
         note = (

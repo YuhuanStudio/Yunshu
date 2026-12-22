@@ -35,20 +35,50 @@ def set_json_mode(enabled: bool) -> None:
         sys.stdout = sys.stderr
 
 
-def client_key(api_key: str | None = None) -> str:
-    """The key this client sends: the one given, else ``YUNSHU_API_KEY``, else the server's
-    ``YUNSHU_AUTH_TOKEN`` (the same machine, one variable). Empty for an open server."""
+def is_this_machine(url: str) -> bool:
+    """True when every address the URL's host resolves to is one of this Mac's own."""
+    import socket
+    from urllib.parse import urlsplit
+
+    try:
+        host = urlsplit(url).hostname or ""
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        found = socket.getaddrinfo(host, None, type=socket.SOCK_DGRAM)
+        for family, kind, proto, _, address in found:
+            with socket.socket(family, kind, proto) as probe:
+                probe.bind((address[0], 0, *address[2:]))  # only an own address binds
+    except (OSError, ValueError):
+        return False
+    return bool(found)
+
+
+def client_key(url: str, api_key: str | None = None) -> str:
+    """The key to send to ``url``: the one given, else ``YUNSHU_API_KEY``, else, for a server on
+    this Mac only, its ``YUNSHU_AUTH_TOKEN`` (the admin token never leaves the machine by itself)."""
+    key = api_key or settings.get("YUNSHU_API_KEY")
+    if (
+        not key
+        and (token := settings.get("YUNSHU_AUTH_TOKEN"))
+        and is_this_machine(url)
+    ):
+        key = token
+    return key or ""
+
+
+def token_withheld(url: str, api_key: str | None = None) -> str:
+    """Why no key is sent although ``YUNSHU_AUTH_TOKEN`` is set; "" when that is not the case."""
+    if client_key(url, api_key) or not settings.get("YUNSHU_AUTH_TOKEN"):
+        return ""
     return (
-        api_key
-        or settings.get("YUNSHU_API_KEY")
-        or settings.get("YUNSHU_AUTH_TOKEN")
-        or ""
+        "YUNSHU_AUTH_TOKEN is this Mac's server token and is not sent to another machine; "
+        "pass --api-key or export YUNSHU_API_KEY."
     )
 
 
-def auth_headers(api_key: str | None = None) -> dict[str, str]:
-    """``Authorization`` for a request to the server; empty when there is no key."""
-    tok = client_key(api_key)
+def auth_headers(url: str, api_key: str | None = None) -> dict[str, str]:
+    """``Authorization`` for a request to ``url``; empty when there is no key for it."""
+    tok = client_key(url, api_key)
     return {"Authorization": f"Bearer {tok}"} if tok else {}
 
 
@@ -79,6 +109,9 @@ def fail(message: str, code: int = 1, **extra: Any) -> Never:
     """
     import typer
 
+    # an address may carry user:password
+    message = settings.mask_url_userinfo(message)
+    extra = {k: settings.mask_url_userinfo(v) for k, v in extra.items()}
     if _json_mode:
         print(
             json.dumps({"error": message, **extra}, ensure_ascii=False, default=str),

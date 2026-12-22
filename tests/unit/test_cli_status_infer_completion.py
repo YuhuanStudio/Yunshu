@@ -101,7 +101,7 @@ def test_status_human_output_shows_a_summary_and_loaded_model(monkeypatch):
 
 
 def test_status_sends_the_bearer_token(monkeypatch):
-    monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "s3cret")
+    monkeypatch.setenv("YUNSHU_API_KEY", "s3cret")
     net = _install(monkeypatch, dict(STATUS_ROUTES))
     assert runner.invoke(app, ["status", "--url", URL]).exit_code == 0
     sent = {p: kw.get("headers") for p, kw in net.calls}

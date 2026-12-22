@@ -21,10 +21,9 @@ from rich.console import Console
 from rich.table import Table
 
 from yunshu_engine import paths
-from yunshu_engine.settings import mask_url_userinfo
 
 from .._client import Gateway, GatewayError, http_kwargs
-from .._output import auth_headers, client_key, fail
+from .._output import auth_headers, client_key, fail, token_withheld
 from .agent_config import (
     ModelInfo,
     claude_code_env,
@@ -315,7 +314,7 @@ def _fetch_info(url: str, model: str, api_key: str | None = None) -> ModelInfo:
     defaults (a 131K window instead of the model's own), so that fallback is said out loud."""
     import httpx
 
-    headers = auth_headers(api_key)
+    headers = auth_headers(url, api_key)
     status = None
     try:
         resp = httpx.get(
@@ -392,7 +391,8 @@ def launch_tool(
         None,
         "--api-key",
         "-k",
-        help="API key. Default: YUNSHU_API_KEY, then YUNSHU_AUTH_TOKEN.",
+        help="API key. Default: YUNSHU_API_KEY, then, for a server on this Mac, "
+        "YUNSHU_AUTH_TOKEN.",
     ),
     effort: str | None = typer.Option(
         None, "--effort", help="Claude Code reasoning effort (low, medium, high, ...)."
@@ -430,6 +430,8 @@ def launch_tool(
         raise typer.Exit(1)
 
     # Check server
+    from urllib.parse import urlsplit
+
     import httpx
 
     from .._client import check_url
@@ -437,7 +439,15 @@ def launch_tool(
     # The tool gets the address as given (scheme, IPv6 brackets, a reverse proxy's path), not one
     # rebuilt from host and port. Each tool adds /v1 itself.
     url = check_url(url).rstrip("/").removesuffix("/v1")
-    api_key = client_key(api_key)
+    if "@" in urlsplit(url).netloc:
+        fail(
+            "--url carries a user:password, which would end up in the tool's process arguments and "
+            "config file. Remove it and pass the key with --api-key.",
+            code=2,
+        )
+    if note := token_withheld(url, api_key):
+        console.print(f"[yellow]{note}[/]")
+    api_key = client_key(url, api_key)
 
     try:
         resp = httpx.get(f"{url}/health", timeout=5, **http_kwargs(url))
@@ -474,7 +484,7 @@ def launch_tool(
     if dry_run:
         console.print(
             integration.preview(
-                mask_url_userinfo(url),
+                url,
                 "<your API key>" if api_key else "",  # never print the real one
                 info,
                 effort=effort,

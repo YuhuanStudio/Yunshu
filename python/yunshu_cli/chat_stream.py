@@ -119,7 +119,7 @@ def stream_turn(
             "POST",
             f"{url.rstrip('/')}/v1/chat/completions",
             json=body,
-            headers=auth_headers(),
+            headers=auth_headers(url),
             timeout=httpx.Timeout(10.0, read=600.0),
             **http_kwargs(url),
         ) as resp:
@@ -162,7 +162,7 @@ def complete_turn(url: str, payload: dict[str, Any], turn: Turn) -> None:
         resp = httpx.post(
             f"{url.rstrip('/')}/v1/chat/completions",
             json={**payload, "stream": False},
-            headers=auth_headers(),
+            headers=auth_headers(url),
             timeout=600,
             **http_kwargs(url),
         )
@@ -185,7 +185,7 @@ def cancel_request(url: str, request_id: str) -> None:
         httpx.post(
             f"{url.rstrip('/')}/v1/cancel",
             json={"request_id": request_id},
-            headers=auth_headers(),
+            headers=auth_headers(url),
             timeout=3,
             **http_kwargs(url),
         )

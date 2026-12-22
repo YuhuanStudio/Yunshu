@@ -123,7 +123,9 @@ def config_set(
             f"{exc}. Check the value, path and permissions; see `yunshu config --all`.",
             code=2,
         )
-    shown = "***" if secret else value  # never on the screen or in scrollback
+    shown = (
+        "***" if secret else settings.mask_url_userinfo(value)
+    )  # never on the screen or in scrollback
     emit(
         {"name": name, "value": shown, "path": str(target)},
         human=lambda: console.print(

@@ -12,6 +12,8 @@ import sys
 
 import typer
 
+from yunshu_engine.settings import mask_url_userinfo
+
 from ._client import url_option
 
 chat_app = typer.Typer(help="Interactive chat.", no_args_is_help=False)
@@ -82,12 +84,12 @@ def chat(
             raise typer.Exit(0)
         session.add_user(text)
         out = run_turn(session, console, plain=True)
-        raise typer.Exit(1 if out.refill else 0)
+        raise typer.Exit(1 if out.failed else 0)
 
     from .chat_input import make_reader
 
     console.print(
-        f"[bold]Yunshu chat[/] · [cyan]{resolved}[/] · [dim]{url} · /help for commands, Esc+Enter for a new line[/]"
+        f"[bold]Yunshu chat[/] · [cyan]{resolved}[/] · [dim]{mask_url_userinfo(url)} · /help for commands, Esc+Enter for a new line[/]"
     )
     repl(session, console, make_reader(session))
     console.print("[dim]Goodbye.[/]")

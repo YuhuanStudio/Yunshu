@@ -13,6 +13,8 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from yunshu_engine.settings import mask_url_userinfo
+
 console = Console()
 # No `no_args_is_help` — status has a single invoke_without_command callback, so bare
 # `yunshu status` must RUN it (show status), not print the help screen.
@@ -72,7 +74,7 @@ def status(
         emit(
             {
                 "healthy": healthy,
-                "url": url,
+                "url": mask_url_userinfo(url),
                 "serving_paused": pause,
                 "details_error": refused,
                 "status": data,
@@ -97,7 +99,7 @@ def status(
                 else ""
             )
         )
-    lines.append(f"URL: {escape(url)}")
+    lines.append(f"URL: {escape(mask_url_userinfo(url))}")
     if refused:
         lines.append(f"[red]Details unavailable:[/] {escape(refused)}")
     if data.get("load_error"):

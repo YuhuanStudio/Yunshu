@@ -143,12 +143,12 @@ def statusline(
         "",
         "--api-key",
         "-k",
-        help="Bearer key. Default: YUNSHU_API_KEY, then YUNSHU_AUTH_TOKEN.",
+        help="Bearer key. Default: YUNSHU_API_KEY, then, on this Mac, YUNSHU_AUTH_TOKEN.",
     ),
 ) -> None:
     """Print one status line (reads Claude Code's session JSON from stdin when piped)."""
     from ._output import client_key, emit
 
-    status = fetch_status(url, client_key(api_key))
+    status = fetch_status(url, client_key(url, api_key))
     line = render(status, _read_session())
     emit({"status": status, "line": line}, human=lambda: typer.echo(line))
