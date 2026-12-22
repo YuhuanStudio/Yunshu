@@ -203,13 +203,6 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     )
 
 
-def set_aside(out: Path) -> Path:
-    """Move an arm's server directory to ``<store>/superseded/<arm>/<server>.<time>``: old records stay readable, out of every glob."""
-    to = out.parent.parent / "superseded" / out.parent.name
-    to.mkdir(parents=True, exist_ok=True)
-    return Path(shutil.move(out, to / f"{out.name}.{time.strftime('%m%d-%H%M%S')}"))
-
-
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--arm", required=True)
@@ -226,11 +219,6 @@ def main(argv=None) -> int:
     p.add_argument("--env", action="append", default=[])
     p.add_argument("--shard", default="0/1")
     p.add_argument(
-        "--fresh",
-        action="store_true",
-        help="move what this directory already holds to superseded/ (records captured before executed lines were)",
-    )
-    p.add_argument(
         "--limit",
         type=int,
         default=0,
@@ -246,8 +234,6 @@ def main(argv=None) -> int:
     from . import capture, qplan
 
     out = Path(a.out)
-    if a.fresh and out.is_dir():
-        set_aside(out)
     out.mkdir(parents=True, exist_ok=True)
     variants = a.variants.split(",")
     arch = capture.detect_arch(a.model, decode=True)
@@ -370,7 +356,6 @@ def main(argv=None) -> int:
         server=a.server,
         variants=variants,
         kinds=kinds,
-        ran=sorted(set(ran.load(out / ran.FILE)) - {ran.LOAD}),
         groups=len(groups),
         load_s=round(loaded, 1),
         wall_s=round(time.perf_counter() - t0, 1),

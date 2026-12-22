@@ -129,6 +129,7 @@ class ArmSpec:
     env: dict = field(default_factory=dict)
     variants: tuple = ("id",)
     skip: tuple = ()  # paths not captured (declared equal to the base)
+    suffix: str = ""  # a directory of its own beside the arm's (``untraced``)
 
     def key(self, ctx: Ctx) -> str:
         blob = json.dumps(
@@ -146,7 +147,7 @@ class ArmSpec:
         return hashlib.sha256(blob.encode()).hexdigest()[:20]
 
     def dir(self, ctx: Ctx) -> Path:
-        return ROOT / self.key(ctx)
+        return ROOT / (self.key(ctx) + self.suffix)
 
 
 # ---- jobs ---------------------------------------------------------------------------------------------------------------------------
@@ -190,19 +191,15 @@ def _done(
     variants: tuple,
     kinds: tuple | None = None,
     full: bool = True,
-    traced: bool = False,
 ) -> bool:
     """A finished capture covers the request: its variants, and (when ``kinds`` names a subset of the server's paths) those kinds.
     A marker without ``kinds`` (written before they were recorded) came from a full-server run: it covers a request for all of the
-    server's paths (``full``) and no subset, as before. ``traced``: the capture must also have recorded what each kind ran (a candidate's
-    verdict needs it; captures made before 12-22 have records only)."""
+    server's paths (``full``) and no subset, as before."""
     f = out / f"_done.{server}.{shard}.json"
     if not f.is_file():
         return False
     d = json.loads(f.read_text())
     if not set(variants) <= set(d.get("variants", ["id"])):
-        return False
-    if traced and not set(kinds or ()) <= set(d.get("ran", [])):
         return False
     if kinds is None:
         return True
@@ -254,9 +251,8 @@ def submit_once(
     ctx.jobs[jid] = what
 
 
-def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = (), traced: bool = False) -> None:
-    """Submit the capture jobs this arm still needs (idempotent: a finished server is not queued again). ``traced``: a finished server
-    that did not record what it ran is captured again from scratch."""
+def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> None:
+    """Submit the capture jobs this arm still needs (idempotent: a finished server is not queued again)."""
     _, qplan, _ = _modules()
     base = spec.dir(ctx)
     for server in SERVERS:
@@ -268,15 +264,12 @@ def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = (), traced: bool = False) -> N
         if not kinds:
             continue
         out = base / server
-        have = (out, server, "0of1", spec.variants, tuple(kinds))
-        if _done(*have, full=not only, traced=traced):
+        if _done(out, server, "0of1", spec.variants, tuple(kinds), full=not only):
             continue
         label = f"{ctx.label}-{spec.name}-{server}-{base.name[:6]}-{ctx.model.name}"[
             :60
         ]
         extra = ["--paths", ",".join(kinds)]
-        if traced and _done(*have, full=not only):
-            extra.append("--fresh")
         submit_once(
             ctx,
             label,
@@ -284,6 +277,32 @@ def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = (), traced: bool = False) -> N
             _argv(ctx, spec, server, out, extra),
             ctx.timeout,
         )
+
+
+TRACED = ".ran"
+
+
+def untraced(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> list[str]:
+    """The servers whose finished capture in the arm's directory has no record of what it ran (``_ran.json``: captures of an older tool). A
+    candidate with one is captured beside it, in ``<key>.ran``: the directory may be another verdict's base, so it is never touched. Asked of
+    the trace itself, not of the ``_done`` marker: an older tool's job on the same directory finds the records and rewrites the marker."""
+    from kldcap import qplan, ran
+
+    out = []
+    for server in SERVERS:
+        kinds = {
+            p
+            for p in qplan.GROUPS[server]
+            if p not in spec.skip and (not only or p in only)
+        }
+        d = spec.dir(ctx) / server
+        if (
+            kinds
+            and any(d.glob("_done.*.json"))
+            and not kinds <= set(ran.load(d / ran.FILE))
+        ):
+            out.append(server)
+    return out
 
 
 def ensure_ref(ctx: Ctx, base: Arm) -> Path:
@@ -610,14 +629,12 @@ def run(a) -> int:
         *(neutral if (a.calibrate or a.controls) else []),
         *controls,
     ]
+    only = tuple(a.paths.split(",")) if a.paths else ()
+    if cand and untraced(ctx, cand, only):
+        cand.suffix = TRACED
     ref_root = ensure_ref(ctx, base_arm)
     for spec in need:
-        ensure(
-            ctx,
-            spec,
-            tuple(a.paths.split(",")) if a.paths else (),
-            traced=spec is cand,
-        )
+        ensure(ctx, spec, only)
     if ctx.jobs and a.no_wait:
         print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
         return EXIT["PENDING"]

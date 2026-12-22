@@ -337,20 +337,25 @@ def test_the_same_records_pass_when_the_change_ran(tmp_path, monkeypatch, capsys
     assert "1 of 1 changed engine blocks ran" in out
 
 
-def test_a_candidate_capture_without_executed_lines_is_taken_again(tmp_path):
-    out = tmp_path / "A"
-    out.mkdir()
-    marker = out / "_done.A.0of1.json"
-    marker.write_text(json.dumps({"variants": ["id"], "kinds": ["plain", "rows"]}))
-    want = (out, "A", "0of1", ("id",), ("plain", "rows"))
-    assert quality._done(*want) and not quality._done(*want, traced=True)
-    marker.write_text(
-        json.dumps(
-            {
-                "variants": ["id"],
-                "kinds": ["plain", "rows"],
-                "ran": ["plain", "rows"],
-            }
-        )
-    )
-    assert quality._done(*want, traced=True)
+def test_a_capture_without_executed_lines_is_taken_beside_the_old_one(
+    tmp_path, monkeypatch
+):
+    """12-22: a traced recapture would have moved the records another verdict used as its base, because an older tool's job had rewritten the
+    ``_done`` marker of a capture that did have its trace."""
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: "arm")
+    spec = _spec("cand", tmp_path / "tree")
+    assert quality.untraced(None, spec, ("apc",)) == []  # nothing captured yet
+    out = tmp_path / "arm" / "C"
+    out.mkdir(parents=True)
+    (out / "_done.C.0of1.json").write_text(json.dumps({"kinds": ["apc"]}))
+    assert quality.untraced(None, spec, ("apc",)) == ["C"]
+    trace = {
+        "load": {"lines": {}},
+        "apc": {"lines": {}, "counters": {}},
+        "device": "m5",
+    }
+    (out / "_ran.json").write_text(json.dumps(trace))
+    assert quality.untraced(None, spec, ("apc",)) == []  # the marker says nothing of it
+    spec.suffix = quality.TRACED
+    assert spec.dir(None) == tmp_path / "arm.ran"

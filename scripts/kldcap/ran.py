@@ -26,7 +26,8 @@ POLL_S = 0.05
 def load(path: Path) -> dict:
     try:
         doc: dict = json.loads(path.read_text())
-        return doc
+        # gpuq adds plain fields (device, ...) to a finished job's JSON files
+        return {k: v for k, v in doc.items() if isinstance(v, dict) and "lines" in v}
     except FileNotFoundError:
         return {}
 
