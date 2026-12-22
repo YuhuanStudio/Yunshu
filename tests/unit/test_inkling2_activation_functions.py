@@ -40,7 +40,7 @@ _SRC = r"""
 @pytest.mark.parametrize("math_mode", ["safe", "fast"])
 def test_report_which_variants_equal_mlx(math_mode):
     if not _gpu():
-        return
+        pytest.skip("the kernels need the Metal GPU as default device")
     names = [
         "s0",
         "s1",

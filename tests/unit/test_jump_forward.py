@@ -47,8 +47,8 @@ def test_no_force_on_branch():
 def test_done_returns_empty():
     c = _c({"type": "string"})
     c.advance('"hi"')
-    if c.state == JsonState.DONE:
-        assert c.forced_continuation() == ""
+    assert c.state == JsonState.DONE
+    assert c.forced_continuation() == ""
 
 
 def test_no_mutation():

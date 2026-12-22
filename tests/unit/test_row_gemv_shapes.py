@@ -45,7 +45,7 @@ def test_rows_equal_the_one_row_stock_gemv_where_the_gate_admits(n, k):
     got = row_lockstep.rows_matmul(w, x) if row_lockstep.supported(n, k) else None
     mx.eval(ref)
     if got is None:
-        return  # declined: stock one-row call
+        pytest.skip("the gate declines this shape here: the stock one-row call is used")
     assert bool(mx.array_equal(got, ref)), (
         f"rows_matmul differs from the one-row GEMV at N={n} K={k}"
     )
