@@ -8,6 +8,7 @@ encoded in Gemini's shape (``wire/encoders/gemini.py``). Errors use Google's ``e
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -116,6 +117,7 @@ async def post_model_action(target: str, request: Request):
             opts.include_thoughts,
             sse=request.query_params.get("alt") == "sse",
             rnd=rnd,
+            request=request,
         )
     except GeminiRequestError as exc:
         return _error(ErrorInfo(400, str(exc)))
@@ -132,36 +134,73 @@ async def _hosted(
     """A request that declares googleSearch / urlContext / codeExecution: answered by the server tools."""
     from .. import gemini_tools
 
-    try:
-        full = await gemini_tools.run(body, model, request, kinds)
-    except gemini_tools._HostedToolError as exc:
+    def failure(exc) -> ErrorInfo:
         try:
             msg = json.loads(exc.body).get("error", {}).get("message") or exc.body
         except (ValueError, AttributeError):
             msg = exc.body
-        return _error(ErrorInfo(exc.status, str(msg)[:500]))
-    if not stream:
-        return JSONResponse(full)
-    chunks = gemini_tools.stream_chunks(full)
+        return ErrorInfo(exc.status, str(msg)[:500])
+
+    running = asyncio.ensure_future(gemini_tools.run(body, model, request, kinds))
+    if stream:
+        # a quick refusal still answers with its status; a long run starts the stream early
+        await asyncio.wait({running}, timeout=KEEPALIVE_SECONDS)
+    if not stream or running.done():
+        try:
+            full = await running
+        except gemini_tools._HostedToolError as exc:
+            return _error(failure(exc))
+        if not stream:
+            return JSONResponse(full)
     sse = request.query_params.get("alt") == "sse"
 
     async def gen() -> AsyncIterator[bytes]:
-        for i, obj in enumerate(chunks):
-            text = json.dumps(obj, ensure_ascii=False)
-            if sse:
-                yield f"data: {text}\r\n\r\n".encode()
-            else:
-                yield (("[" if i == 0 else ",\n") + text).encode()
-        if not sse:
-            yield b"]"
+        try:
+            try:
+                chunks = gemini_tools.stream_chunks(await running)
+            except gemini_tools._HostedToolError as exc:
+                chunks = [google_error(failure(exc))]
+            for i, obj in enumerate(chunks):
+                text = json.dumps(obj, ensure_ascii=False)
+                if sse:
+                    yield f"data: {text}\r\n\r\n".encode()
+                else:
+                    yield (("[" if i == 0 else ",\n") + text).encode()
+            if not sse:
+                yield b"]"
+        finally:
+            running.cancel()  # a client that left stops the run; a no-op once done
 
     return StreamingResponse(
-        gen(), media_type="text/event-stream" if sse else "application/json"
+        _kept_alive(gen(), request),
+        media_type="text/event-stream" if sse else "application/json",
     )
 
 
+# A stream with nothing to say yet (thinking without includeThoughts, a hosted tool running).
+KEEPALIVE_SECONDS = 10.0
+
+
+async def _kept_alive(source, request: Request) -> AsyncIterator[bytes]:
+    """``source`` with a blank line whenever it is silent: SSE and JSON both ignore one, and the
+    google-genai reader would take a comment line for part of a response."""
+    from ..streaming import with_sse_keepalive
+
+    opening = True  # the wrapper's own first comment
+    async for chunk in with_sse_keepalive(
+        source,
+        http_request=request,
+        interval=KEEPALIVE_SECONDS,
+        keepalive=lambda: b"\r\n",
+    ):
+        if opening:
+            opening = False
+            continue
+        yield cast(bytes, chunk)
+
+
 def _stream_response(
-    events, model: str, include_thoughts: bool, *, sse: bool, rnd
+    events, model: str, include_thoughts: bool, *, sse: bool, rnd, request: Request
 ) -> StreamingResponse:
     async def gen() -> AsyncIterator[bytes]:
         first = True
@@ -191,7 +230,8 @@ def _stream_response(
             await rnd.aclose()
 
     return StreamingResponse(
-        gen(), media_type="text/event-stream" if sse else "application/json"
+        _kept_alive(gen(), request),
+        media_type="text/event-stream" if sse else "application/json",
     )
 
 

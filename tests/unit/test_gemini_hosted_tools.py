@@ -244,3 +244,32 @@ def test_a_turn_with_code_execution_parts_can_be_sent_back():
     }
     assert msgs[2]["content"] == "42\n"
     assert msgs[3]["content"] == "It is 42."
+
+
+@pytest.mark.parametrize("sse", [True, False])
+def test_a_waiting_stream_sends_blank_lines(make, monkeypatch, sse):
+    """Nothing to say while the search runs or the model thinks: blank lines keep the stream
+    alive (the google-genai SSE reader skips them; it does not skip comment lines)."""
+    import asyncio
+
+    monkeypatch.setattr(gemini, "KEEPALIVE_SECONDS", 0.05)
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make([[text("Answer.")]])
+    inner_round = responses_loop.engine_round
+
+    async def slow(req, request):
+        await asyncio.sleep(0.2)
+        return await inner_round(req, request)
+
+    monkeypatch.setattr(responses_loop, "engine_round", slow)
+    url = "/v1beta/models/m:streamGenerateContent" + ("?alt=sse" if sse else "")
+    r = c.post(url, json=BODY)
+    assert r.status_code == 200, r.text
+    assert r.content.startswith(b"\r\n\r\n")
+    if sse:
+        [obj] = [json.loads(x[6:]) for x in r.text.split("\r\n") if x[:6] == "data: "][
+            -1:
+        ]
+    else:
+        obj = r.json()[-1]
+    assert obj["candidates"][0]["finishReason"] == "STOP"
