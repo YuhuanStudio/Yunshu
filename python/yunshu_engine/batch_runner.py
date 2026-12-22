@@ -672,6 +672,11 @@ class BatchRunner(SliceHost):
                             "audio_feature_lengths",
                             "audio_lengths",
                             "second_per_grid_ts",
+                            # further processor keys that carry media content
+                            "input_audio_embeds",
+                            "sound_clips",
+                            "video_pixel_values",
+                            "patch_pixel_values",
                         )
                     },
                 },
@@ -761,6 +766,12 @@ class BatchRunner(SliceHost):
             from .context_budget import require_non_empty_prompt
 
             require_non_empty_prompt(ids)
+        if prompt_kwargs and apc_semantic_hash is None and self.apc_manager is not None:
+            # Prepared prompt inputs carry media that the token ids do not identify; without their own salt the
+            # prefix cache would hand one clip's or image's checkpoint to another. Refuse, never serve it.
+            raise ValueError(
+                "a row with prompt inputs needs apc_semantic_hash (the media's prefix-cache salt)"
+            )
         from .request_tracker import current_request_id
 
         stats.request_id = (

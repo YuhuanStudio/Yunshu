@@ -203,7 +203,13 @@ def test_engine_runs_the_thinker_on_the_runner(monkeypatch):
     monkeypatch.setattr(
         eng,
         "_prepare_driver",
-        lambda conv: (prompt, [IM_START, USER, AUDIO, IM_START, ASSIST], None, tap),
+        lambda conv: (
+            prompt,
+            [IM_START, USER, AUDIO, IM_START, ASSIST],
+            None,
+            tap,
+            123456,
+        ),
     )
 
     class _Inline:
@@ -224,6 +230,7 @@ def test_engine_runs_the_thinker_on_the_runner(monkeypatch):
 
     got = asyncio.new_event_loop().run_until_complete(run())
     assert seen["kw"]["speech_tap"] is tap and seen["kw"]["temperature"] == 0.0
+    assert seen["kw"]["apc_semantic_hash"] == 123456
     assert got[0][0] == "text" and eng._prev_text_ids == [40, 41, 151645]
     audio = [x for x in got if x[0] == "audio"]
     assert [k for k, _ in got[: len(got) - len(audio)]] == ["text"] * (
@@ -252,7 +259,9 @@ def test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker(monkeypatch
     eng = OmniEngine(model=model, processor=_fake_proc(), runner=_Runner())
     prompt = mx.array([[IM_START, USER, 9, IM_START, ASSIST]])
     tap = omni_talker.speech_tap_for(model, [IM_START, USER, 9, IM_START, ASSIST])
-    monkeypatch.setattr(eng, "_prepare_driver", lambda conv: (prompt, [1], None, tap))
+    monkeypatch.setattr(
+        eng, "_prepare_driver", lambda conv: (prompt, [1], None, tap, None)
+    )
 
     class _Inline:
         def submit(self, fn, *a):
@@ -311,7 +320,9 @@ def test_a_cancel_between_talker_chunks_closes_the_generator(monkeypatch):
     prompt = mx.array([ids])
     tap = omni_talker.speech_tap_for(model, ids)
     tap.absorb(mx.ones((1, 5, D)), 0)
-    monkeypatch.setattr(eng, "_prepare_driver", lambda conv: (prompt, ids, None, tap))
+    monkeypatch.setattr(
+        eng, "_prepare_driver", lambda conv: (prompt, ids, None, tap, None)
+    )
 
     class _Inline:
         def submit(self, fn, *a):
@@ -351,7 +362,7 @@ def _engine(model, runner, monkeypatch, proc=None):
     tap = omni_talker.speech_tap_for(model, ids)
     tap.absorb(mx.ones((1, 5, D)), 0)
     monkeypatch.setattr(
-        eng, "_prepare_driver", lambda conv: (mx.array([ids]), ids, None, tap)
+        eng, "_prepare_driver", lambda conv: (mx.array([ids]), ids, None, tap, None)
     )
     monkeypatch.setattr(eng, "_get_executor", lambda: _Inline())
     return eng
