@@ -461,7 +461,12 @@ def start_runner(app: Any = None) -> None:
     if app is not None:
         runner.app = app
     try:
-        if BatchJobRunner.next_batch(get_store()) is not None:
+        # any unfinished one, also one still inside its retry wait (next_batch skips those)
+        if any(
+            r["status"] in ACTIVE
+            for api in ("openai", "anthropic")
+            for r in get_store().list_batches(api)
+        ):
             runner.ensure_started()
     except Exception:
         logger.warning("could not resume batches", exc_info=True)

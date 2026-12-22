@@ -797,3 +797,16 @@ def test_counts_come_from_the_stored_answers(env, monkeypatch):
     drain()
     got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
     assert got["request_counts"]["succeeded"] == 2
+
+
+def test_a_restart_inside_the_retry_wait_resumes_the_batch(env, monkeypatch):
+    client, _calls, _state = env
+    bid = _batch_of(client, "one")
+    store = files_store.get_store()
+    store.update_batch(bid, status="finalizing", retry_at=time.time() + 30)
+    started = []
+    monkeypatch.setattr(
+        batches_router.runner, "ensure_started", lambda: started.append(1)
+    )
+    batches_router.start_runner()
+    assert started
