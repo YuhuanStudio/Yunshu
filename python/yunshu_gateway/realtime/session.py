@@ -594,8 +594,8 @@ class RealtimeSession:
             self._audio_buffer = bytearray()
             self.conversation.items.clear()
             self.session.tools = []
-            if self.__dict__.get("_semantic") is not None:
-                self._semantic.close()
+            if semantic := self.__dict__.get("_semantic"):
+                semantic.close()
             if kept := self.__dict__.get("_kept_voice"):
                 kept.close()
             self._active_response = None
@@ -3644,7 +3644,7 @@ class RealtimeSession:
         from ..routers.voices import get_record
 
         try:
-            with file_access(*self.__dict__.get("_access", ("", False))):
+            with file_access(*self._access):
                 get_record(get_record(identifier, "voice_")["_consent"], "cons_")
         except HTTPException as exc:
             return str(exc.detail)
@@ -3656,7 +3656,7 @@ class RealtimeSession:
             from ..files_store import file_access
             from ..routers.voices import reference_of
 
-            with file_access(*self.__dict__.get("_access", ("", False))):
+            with file_access(*self._access):
                 path, text = reference_of(voice, engine)
             return "alloy", {"ref_audio": path, "ref_text": text}
         if voices.SessionVoice.wanted(engine, voice):
