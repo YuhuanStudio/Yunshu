@@ -47,12 +47,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import {
-  ENTITY_CELL,
-  Entity,
-  NUM_CELL,
-  TABLE_CLASS,
-} from "./table-parts";
+import { ENTITY_CELL, Entity, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { Columns } from "./AnalyticsPanels";
 import type { Connection } from "./api";
 import { AdminError } from "./admin-settings-api";
@@ -71,12 +66,12 @@ import {
   rotateKey,
   type ApiKey,
   type CreatedKey,
-import { ErrorNote } from "./error-note";
   type KeyDraft,
   type Quotas,
   type Scope,
   type UsageDay,
 } from "./admin-keys-api";
+import { ErrorNote } from "./error-note";
 import { t, useLocale } from "./i18n/index.ts";
 import {
   CopyField,
@@ -98,12 +93,12 @@ const emptyQuotas = (): Quotas => ({
 });
 
 /** Multiple API keys: create (secret shown once), rotate, disable, delete, edit quotas, per-key usage. */
-    [usageError, setUsageError] = useState<unknown>(null),
 export default function Keys({ connection }: { connection: Connection }) {
   const wide = useMinWidth(768);
   useLocale();
   const [keys, setKeys] = useState<ApiKey[]>([]),
     [usage, setUsage] = useState<UsageDay[]>([]),
+    [usageError, setUsageError] = useState<unknown>(null),
     [phase, setPhase] = useState<Phase>("loading"),
     [editing, setEditing] = useState<ApiKey | "new" | null>(null),
     [created, setCreated] = useState<{

@@ -351,5 +351,11 @@ const overview: Shape<typeof zh> = {
   "health.pausedDetail": "The console is paused for a measurement; health returns when it resumes.",
   "health.reconnectingDetail": "The engine is not answering; health returns once it is back.",
   "speed.prefillNone": "No prefill yet",
+  "health.reason.servingPaused": "Inference requests are refused ({reason})",
+  "resume.action": "Resume",
+  "resume.title": "Resume serving?",
+  "resume.description": "Someone paused it, usually for a measurement or an upgrade. Resuming ends that and reloads the models that were loaded.",
+  "resume.keep": "Stay paused",
+  "resume.failed": "Could not resume",
 };
 export default overview;

@@ -337,5 +337,11 @@ const overview = {
   "health.pausedDetail": "主控台因量測暫停；恢復後會重新判斷健康狀態。",
   "health.reconnectingDetail": "引擎沒有回應；恢復連線後會重新判斷健康狀態。",
   "speed.prefillNone": "尚無預填",
+  "health.reason.servingPaused": "推論請求一律拒絕（{reason}）",
+  "resume.action": "恢復服務",
+  "resume.title": "要恢復服務嗎？",
+  "resume.description": "這是有人刻意暫停的，通常是為了量測或升級。恢復後會中斷該工作，並重新載入暫停前的模型。",
+  "resume.keep": "保持暫停",
+  "resume.failed": "無法恢復服務",
 };
 export default overview;

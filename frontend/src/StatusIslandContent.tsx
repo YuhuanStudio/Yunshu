@@ -183,7 +183,13 @@ export function StatusIslandContent({
     <>
       <StatusIslandHeader
         indicator={<StatusIndicator status={dot} />}
-        title={first ? shortModelName(first.id) : t("shell.island.noModel")}
+        title={
+          status.serving_paused
+            ? t("shell.engine.live.paused")
+            : first
+              ? shortModelName(first.id)
+              : t("shell.island.noModel")
+        }
         tag={
           first && loaded.length > 1
             ? `+${loaded.length - 1}`
@@ -208,7 +214,11 @@ export function StatusIslandContent({
       {show("live") && (
         <StatusIslandCard
           title={t("shell.island.live.title")}
-          note={phaseLabels[a.phase]}
+          note={
+            status.serving_paused && a.phase === "idle"
+              ? t("shell.engine.live.paused")
+              : phaseLabels[a.phase]
+          }
           data-testid="island-live"
         >
           {/* Always present (— when nothing decodes): the card keeps its height when decoding starts or stops. */}

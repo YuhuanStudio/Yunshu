@@ -631,3 +631,32 @@ def test_offsets_name_admit_and_prefill_start_apart():
     off = x_yunshu.phase_offsets_ms(info)
     assert off["admit"] == pytest.approx(30, abs=1)
     assert off["prefill_start"] == pytest.approx(3200, abs=1)
+
+
+@pytest.mark.asyncio
+async def test_status_says_when_serving_is_paused_and_where_it_listens(monkeypatch):
+    """A paused engine is up but refuses inference: the console must not read it as healthy."""
+    from yunshu_engine import settings
+
+    pause = {"reason": "window", "since": 5.0, "retry_after_s": 60, "reload": ["m"]}
+    fake = _manager()
+    fake.paused = None
+    monkeypatch.setattr(registry(), "model_manager", fake)
+    monkeypatch.delenv("YUNSHU_HOST", raising=False)
+    async with _client() as c:
+        body = (await c.get("/v1/yunshu/status")).json()
+        assert body["serving_paused"] is None and body["bind_host"] is None
+        fake.paused = pause
+        settings.set_override("YUNSHU_HOST", "0.0.0.0")
+        try:
+            body = (await c.get("/v1/yunshu/status")).json()
+        finally:
+            settings.clear_overrides()
+    assert body["serving_paused"] == {
+        "reason": "window",
+        "since": 5.0,
+        "retry_after_s": 60,
+    }
+    assert body["bind_host"] == "0.0.0.0"
+
+

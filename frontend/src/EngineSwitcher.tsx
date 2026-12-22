@@ -9,8 +9,8 @@ import {
   type EngineList,
 } from "./api";
 import { t } from "./i18n/index.ts";
-import { shortModelName } from "./status-island";
 import { restartPushStream } from "./push";
+import { shortModelName } from "./status-island";
 import { uptimeText } from "./footer-status";
 
 /**
@@ -42,7 +42,7 @@ export function useEngineList(connection: Connection): {
           setPause(next.pause ?? null);
           setDenied(false);
         }
-      } catch {
+      } catch (e) {
         if (!controller.signal.aborted) {
           setList(null);
           setPause(null);
@@ -65,6 +65,8 @@ export function useEngineList(connection: Connection): {
       try {
         const next = await pinEngine(connection, url);
         setList(next.mode === "auto" ? next : null);
+        // the open change feed still belongs to the engine we were following
+        restartPushStream(connection);
       } catch {
         // The next poll shows the truth (the engine may have just gone away).
       }
@@ -73,8 +75,6 @@ export function useEngineList(connection: Connection): {
   );
   return { list, pause, denied, pin };
 }
-        // the open change feed still belongs to the engine we were following
-        restartPushStream(connection);
 
 /** Compact engine switcher: the engine being followed, the others discovered, pin / follow newest. */
 export function EngineSwitcher({

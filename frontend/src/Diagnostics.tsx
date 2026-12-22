@@ -171,14 +171,20 @@ export function healthChecks(
           key === "memory" ? { value: 0, total: 1, tone: "accent" } : undefined,
       });
   } else {
-    const running = ["running", "ready"].includes(status.state);
+    const paused = status.serving_paused;
+    const running = !paused && ["running", "ready"].includes(status.state);
     rows.push({
       key: "engine",
       name: t("diagnostics.health.engine.name"),
       status: status.load_error ? "offline" : running ? "online" : "away",
-      value: stateLabel(status.state),
+      value: paused
+        ? t("diagnostics.health.engine.paused")
+        : stateLabel(status.state),
       hint:
         status.load_error ??
+        (paused
+          ? t("diagnostics.health.engine.pausedHint", { reason: paused.reason })
+          : undefined) ??
         t("diagnostics.health.engine.versionHint", {
           version: status.version,
           uptime: elapsed(status.uptime_s),
@@ -190,8 +196,9 @@ export function healthChecks(
       name: t("diagnostics.health.models.name"),
       status: loaded > 0 ? "online" : "neutral",
       value: pairText(loaded, status.models.length),
-      hint:
-        loaded > 0
+      hint: paused
+        ? t("diagnostics.health.models.hintPaused")
+        : loaded > 0
           ? t("diagnostics.health.models.hintLoaded")
           : t("diagnostics.health.models.hintNone"),
     });
@@ -474,13 +481,6 @@ export function Diagnostics({
   // The resource tiles hold their place while /debug/system is still being read (and when the read fails): they arrived with the data
   // before and pushed the health checks 178 px down on every first load. Only a /debug that is switched off has no tiles.
   const hasSystem = system !== undefined || !debugOff;
-  return (
-    <DashboardPage data-testid="diagnostics">
-      <PageHead
-        title={t("diagnostics.page.title")}
-        description={t("diagnostics.page.description")}
-        actions={[
-          {
   const refused = systemState === "error" && denied(systemReason);
   // Under a tile with no number: refused and unreadable are different answers, and neither is zero.
   const unread =
@@ -489,6 +489,13 @@ export function Diagnostics({
         ? t("diagnostics.stat.denied")
         : t("diagnostics.stat.unread")
       : "—";
+  return (
+    <DashboardPage data-testid="diagnostics">
+      <PageHead
+        title={t("diagnostics.page.title")}
+        description={t("diagnostics.page.description")}
+        actions={[
+          {
             key: "copy",
             primary: true,
             icon: copied === "done" ? <Check size={13} /> : <Copy size={13} />,
@@ -591,9 +598,6 @@ export function Diagnostics({
                     })
                   : unread
               }
-              subtext={t("diagnostics.stat.memoryUsed", {
-                value: number(gb(at(system, "memory", "used_bytes"))),
-              })}
             />
           )}
           <StatCard

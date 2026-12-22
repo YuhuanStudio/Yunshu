@@ -338,5 +338,11 @@ const overview: Shape<typeof zh> = {
   "health.pausedDetail": "控制台因测量暂停；恢复后会重新判断健康状态。",
   "health.reconnectingDetail": "引擎没有响应；恢复连接后会重新判断健康状态。",
   "speed.prefillNone": "尚无预填",
+  "health.reason.servingPaused": "推理请求一律拒绝（{reason}）",
+  "resume.action": "恢复服务",
+  "resume.title": "要恢复服务吗？",
+  "resume.description": "这是有人刻意暂停的，通常是为了测量或升级。恢复后会中断该工作，并重新加载暂停前的模型。",
+  "resume.keep": "保持暂停",
+  "resume.failed": "无法恢复服务",
 };
 export default overview;
