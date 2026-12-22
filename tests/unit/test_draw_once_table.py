@@ -248,12 +248,13 @@ def _case(path, sampling, logprobs, guided, combo, generated):
     return None
 
 
-@pytest.mark.parametrize("guided", [False, True], ids=["free", "guided"])
 @pytest.mark.parametrize("logprobs", [False, True], ids=["silent", "logprobs"])
-@pytest.mark.parametrize("path, sampling", ROWS)
-def test_every_processor_is_applied_once(path, sampling, logprobs, guided):
-    if path == "dflash" and guided:
-        pytest.skip("the DFlash tree masks guided rows along each path (plan_tree)")
+@pytest.mark.parametrize(
+    "path, sampling, guided",
+    [(path, sampling, guided) for path, sampling in ROWS for guided in (False, True)
+     if path != "dflash" or not guided],
+)
+def test_every_processor_is_applied_once(path, sampling, guided, logprobs):
     wrong = []
     for combo, generated in itertools.product(TABLE, (0, 3)):
         if path == "dflash" and generated == 0:
