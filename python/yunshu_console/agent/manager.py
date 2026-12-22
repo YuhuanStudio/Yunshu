@@ -14,6 +14,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from yunshu_common import process_group
+
 from . import events, orphans
 from .harness import Adapter, Detection, HarnessError, HarnessProcess, SessionSpec
 from .workspace import resolve_project
@@ -39,6 +41,7 @@ class Session:
         default_factory=dict
     )  # approval id -> approval event
     process: HarnessProcess | None = None
+    group_watch: asyncio.Task[None] | None = None
     error: str | None = None
 
     def summary(self) -> dict[str, Any]:
@@ -138,6 +141,8 @@ class AgentManager:
             await session.process.start()
             if proc := getattr(session.process, "proc", None):
                 await asyncio.to_thread(orphans.record, proc.pid)
+                # a harness that dies by itself must not leave its children until the session is closed
+                session.group_watch = process_group.watch(proc)
         except Exception as e:
             session.emit(events.error(str(e)))
             session.emit(events.status("error"))

@@ -8,16 +8,16 @@ console's engine credential. An ``Adapter`` knows how to find and describe it (`
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import os
 import shutil
-import signal
 import subprocess
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from yunshu_common import process_group
 
 Emit = Callable[[dict[str, Any]], None]
 
@@ -209,14 +209,5 @@ async def read_lines(
 async def stop_tree(proc: asyncio.subprocess.Process, grace: float = 3.0) -> None:
     """End a harness and everything it started (npx and node wrappers leave children): its whole process group.
 
-    Harnesses are spawned with ``start_new_session=True``, so the group id is the pid. The group is killed even when
-    the leader has already exited or left in time: its children may not have."""
-    if proc.returncode is None:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(proc.pid, signal.SIGTERM)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(proc.wait(), grace)
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(proc.pid, signal.SIGKILL)
-    with contextlib.suppress(TimeoutError):
-        await asyncio.wait_for(proc.wait(), 2.0)
+    Harnesses are spawned with ``start_new_session=True``, so the group id is the pid."""
+    await process_group.stop(proc, grace, 2.0)

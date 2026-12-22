@@ -18,14 +18,13 @@ MCP client behavior:
 """
 
 import asyncio
-import contextlib
 import json
 import logging
-import os
-import signal
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from yunshu_common import process_group
 
 from . import settings
 
@@ -116,6 +115,7 @@ class MCPServerConnection:
                 limit=_STDIO_LINE_LIMIT,
                 start_new_session=True,  # so the whole tree can be ended
             )
+            self._group_watch = process_group.watch(self._process)
             self._connected = True
             await self._initialize()
             await self._discover_tools()
@@ -372,13 +372,7 @@ class MCPServerConnection:
         if process is None:
             return
         try:
-            with contextlib.suppress(ProcessLookupError):
-                process.terminate()
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(process.wait(), _STOP_GRACE_S)
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(process.pid, signal.SIGKILL)  # it, and what it left behind
-            await asyncio.wait_for(process.wait(), _STOP_GRACE_S)
+            await process_group.stop(process, _STOP_GRACE_S, _STOP_GRACE_S)
         except Exception:
             logger.warning("MCP server process did not end", exc_info=True)
 
