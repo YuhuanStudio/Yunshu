@@ -207,7 +207,7 @@ def test_store_json_response_with_memoryview_body(monkeypatch):
     response.body = memoryview(response.body)
     saved = []
     monkeypatch.setattr(
-        chat_mod, "_store_completion", lambda body, req: saved.append(body)
+        chat_mod, "_store_completion", lambda body, req, owner: saved.append(body)
     )
     assert chat_mod._tee_store(response, object()) is response
     assert saved == [completion]

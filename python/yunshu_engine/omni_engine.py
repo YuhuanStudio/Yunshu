@@ -510,7 +510,22 @@ class OmniEngine:
                 **{k: v for k, v in embed.to_dict().items() if v is not None},
             }
             mx.eval(list(pkw.values()))
-        return input_ids, ids, pkw, tap
+        salt = None
+        if mm:
+            # Placeholder token ids do not identify what was heard or seen: every processor media input goes into
+            # the APC namespace of this row (with the model / processor identity, as the served Engine's rows do).
+            from mlx_vlm.apc import semantic_extra_hash
+
+            salt = semantic_extra_hash(
+                media={
+                    **mm,
+                    "second_per_grid_ts": mi.get("second_per_grid_ts"),
+                    "yunshu_media_boundary_schema": "omni-media-v1",
+                },
+                model=self.model.thinker,
+                processor=self.processor,
+            )
+        return input_ids, ids, pkw, tap, salt
 
     async def transcribe(
         self,
@@ -540,7 +555,7 @@ class OmniEngine:
             with mx.stream(generation_stream()):
                 return self._prepare_driver(conv, with_tap=False)
 
-        _, ids, pkw, _ = await loop.run_in_executor(ex, _prep)
+        _, ids, pkw, _, salt = await loop.run_in_executor(ex, _prep)
         stops = set(
             self._runner.stop_tokens or {int(self.model.config.im_end_token_id)}
         )
@@ -552,6 +567,7 @@ class OmniEngine:
             max_tokens=max_new_tokens,
             temperature=0.0,
             prompt_kwargs=pkw,
+            apc_semantic_hash=salt,
             cancel_event=cancel,
             allow_draft=False,
             logits_processors=self._thinker_processors(),
@@ -583,7 +599,7 @@ class OmniEngine:
             with mx.stream(generation_stream()):
                 return self._prepare_driver(conv)
 
-        input_ids, ids, pkw, tap = await loop.run_in_executor(ex, _prep)
+        input_ids, ids, pkw, tap, salt = await loop.run_in_executor(ex, _prep)
         event = (
             threading.Event()
         )  # private: set on every exit so the row never decodes on for a gone consumer
@@ -598,6 +614,7 @@ class OmniEngine:
                     ids,
                     max_tokens=tmax,
                     prompt_kwargs=pkw,
+                    apc_semantic_hash=salt,
                     cancel_event=event,
                     speech_tap=tap,
                     allow_draft=False,

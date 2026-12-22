@@ -323,6 +323,12 @@ class AuthMiddleware:
 
         # Stored API keys: enabled / expiry, then quotas (429 + Retry-After).
         store = key_store.get_store()
+        if store.locked():
+            # no key can be checked: the person at this Mac keeps the console routes, to repair it
+            if local_console_route(request, auth_token):
+                _stamp_identity(request)
+                return None, None
+            return _auth_failed(request, key_store.locked_message, count=False), None
         if store.has_keys():
             try:
                 principal = (

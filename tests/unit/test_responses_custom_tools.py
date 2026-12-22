@@ -73,3 +73,19 @@ def test_namespace_custom_is_not_dropped():
     fn = function_tools(req.tools)
     assert fn[0].name == "apply_patch"
     assert fn[0].parameters["required"] == ["input"]
+
+
+def test_custom_call_without_name_takes_the_declared_tool_name():
+    # 388: a native call that arrives without a name still returns the declared freeform tool's name
+    from yunshu_gateway.responses_client_tools import call_item
+
+    item = {
+        "id": "fc_1",
+        "call_id": "call_1",
+        "status": "completed",
+        "arguments": json.dumps({"input": "*** Begin Patch"}),
+    }
+    out = call_item(item, {"type": "custom", "name": "apply_patch"})
+    assert out["type"] == "custom_tool_call"
+    assert out["name"] == "apply_patch"
+    assert out["input"] == "*** Begin Patch"

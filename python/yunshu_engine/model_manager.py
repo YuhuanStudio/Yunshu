@@ -619,6 +619,56 @@ class ModelManager:
         self._shutting_down = False
         # Maintenance pause: {"reason", "since", "retry_after_s", "reload"} while set (pause_serving / resume_serving)
         self._paused: dict | None = None
+        # where the pause is kept across restarts (None: it lives in this process only)
+        self._pause_file: Path | None = None
+
+    def keep_pause_in(self, path: Path) -> None:
+        """Save the maintenance pause in ``path`` and take up one saved there by an earlier process."""
+        self._pause_file = path
+        try:
+            saved = json.loads(path.read_text())
+            if float(saved["until"]) > time.time():
+                self._paused = {
+                    "reason": str(saved["reason"]),
+                    "since": float(saved.get("since", time.time())),
+                    "until": float(saved["until"]),
+                    "retry_after_s": int(saved["retry_after_s"]),
+                    "reload": [str(m) for m in saved["reload"]],
+                }
+                logger.warning(
+                    "Serving stays paused (%s) from before the restart",
+                    self._paused["reason"],
+                )
+            else:
+                path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.warning("unreadable maintenance pause file %s", path, exc_info=True)
+
+    def _save_pause(self) -> None:
+        if self._pause_file is None:
+            return
+        try:
+            if self._paused is None:
+                self._pause_file.unlink(missing_ok=True)
+            else:
+                self._pause_file.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self._pause_file.with_suffix(".tmp")
+                tmp.write_text(json.dumps(self._paused))
+                tmp.replace(self._pause_file)
+        except OSError:
+            logger.warning("maintenance pause not saved", exc_info=True)
+
+    def expire_pause(self) -> list[str]:
+        """End a pause nobody renewed in time; returns the models to load again."""
+        if self._paused is None or time.time() < self._paused["until"]:
+            return []
+        logger.warning(
+            "Maintenance pause (%s) was not renewed: serving again",
+            self._paused["reason"],
+        )
+        return self.resume_serving()
 
     @property
     def max_memory_bytes(self) -> int | None:
@@ -760,7 +810,7 @@ class ModelManager:
         """
         if self._shutting_down:
             raise RuntimeError("ModelManager is shutting down, cannot get engine")
-        if self._paused is not None:
+        if self.paused is not None:
             from .exceptions import ServingPausedError
 
             raise ServingPausedError(
@@ -1356,6 +1406,15 @@ class ModelManager:
                     evicted = await self._ledger.enforce(_Evictor(self, locked=False))
                     self._eviction_stats["pressure_evictions"] += len(evicted)
                 await self.check_ttl()
+                for model_id in self.expire_pause():
+                    try:
+                        await self._get_engine(model_id)
+                    except Exception:  # noqa: BLE001 - the model loads on demand instead
+                        logger.warning(
+                            "reload of %s after the pause failed",
+                            model_id,
+                            exc_info=True,
+                        )
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
@@ -1701,24 +1760,51 @@ class ModelManager:
     @property
     def paused(self) -> dict | None:
         """The maintenance pause in force (a copy), or None while serving."""
-        return dict(self._paused) if self._paused is not None else None
+        if self._paused is None or time.time() >= self._paused["until"]:
+            return None
+        return dict(self._paused)
 
     async def pause_serving(
-        self, reason: str, drain_timeout_s: float = 120.0, retry_after_s: int = 60
+        self,
+        reason: str,
+        drain_timeout_s: float = 120.0,
+        retry_after_s: int = 60,
+        max_s: float = 4 * 3600.0,
     ) -> dict:
         """Pause serving without stopping the process: refuse every new load, let in-flight requests
         finish (up to ``drain_timeout_s``, then force), and unload every model so its memory goes back
         to the machine. The gateway stays up: /v1/models, /health, /metrics and the console keep
-        answering, inference gets 503 + Retry-After. ``resume_serving`` reloads what was loaded."""
-        if self._paused is not None:
+        answering, inference gets 503 + Retry-After. ``resume_serving`` reloads what was loaded.
+
+        The pause ends by itself after ``max_s``, so a caller that dies cannot leave serving off; calling
+        again while paused renews it."""
+        if self.paused is not None:
+            assert self._paused is not None
+            self._paused["until"] = time.time() + max_s
+            self._save_pause()
             return {"paused": self.paused, "unloaded": [], "forced": False}
-        reload = [m for m, e in self._entries.items() if e.is_loaded or e.is_loading]
+        # an expired pause the sweep has not ended yet is a new pause that still owes its reloads
+        owed = self._paused["reload"] if self._paused is not None else []
+        reload = list(
+            dict.fromkeys(
+                [
+                    *owed,
+                    *(
+                        m
+                        for m, e in self._entries.items()
+                        if e.is_loaded or e.is_loading
+                    ),
+                ]
+            )
+        )
         self._paused = {
             "reason": reason,
             "since": time.time(),
+            "until": time.time() + max_s,
             "retry_after_s": int(retry_after_s),
             "reload": reload,
         }
+        self._save_pause()
         notify_state_change()
         logger.info("Serving paused (%s): draining %s", reason, reload)
         deadline = time.monotonic() + drain_timeout_s
@@ -1751,6 +1837,7 @@ class ModelManager:
             return []
         reload = list(self._paused.get("reload") or [])
         self._paused = None
+        self._save_pause()
         notify_state_change()
         logger.info("Serving resumed; reloading %s", reload)
         return reload

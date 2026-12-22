@@ -82,7 +82,10 @@ def test_non_stream_annotations(make):
         uc = a["url_citation"]
         assert a["type"] == "url_citation"
         assert msg["content"][uc["start_index"] : uc["end_index"]] in ("[1]", "[2]")
-    assert m["usage"]["prompt_tokens"] == 20 and m["usage"]["completion_tokens"] == 10
+    # two rounds of 10 + 5: the prompt is the context held (the last round's), the completion
+    # everything generated; the sums are under x_yunshu.server_tools
+    assert m["usage"]["prompt_tokens"] == 10 and m["usage"]["completion_tokens"] == 10
+    assert m["x_yunshu"]["server_tools"]["input_tokens"] == 20
     assert fake.calls[0]["query"] == "台北天氣"
     assert [t.name for t in inner.requests[0].tools] == ["web_search"]
 

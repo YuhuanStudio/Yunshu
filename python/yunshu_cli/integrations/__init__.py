@@ -7,14 +7,12 @@ to use a running Yunshu server.
 """
 
 
-import contextlib
 import json
 import logging
 import os
 import shlex
 import shutil
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,16 +20,19 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from yunshu_engine import paths
+
 from .._client import Gateway, http_kwargs
-from .._output import auth_headers
+from .._output import auth_headers, fail
 from .agent_config import (
     ModelInfo,
     claude_code_env,
     claude_statusline_settings,
     codex_catalog,
-    codex_provider_toml,
+    codex_overrides,
     opencode_provider,
 )
+from .config_edit import ConfigError, parse_jsonc, replace_file, set_json_entry
 
 console = Console()
 # Options may follow the tool name (`yunshu launch codex --dry-run -m x`).
@@ -57,16 +58,6 @@ class Integration:
     def is_installed(self) -> bool:
         return shutil.which(self.install_check) is not None
 
-    def configure(
-        self,
-        port: int,
-        api_key: str,
-        model: str,
-        host: str = "127.0.0.1",
-        info: ModelInfo | None = None,
-    ) -> None:
-        raise NotImplementedError
-
     def launch(
         self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
     ) -> None:
@@ -76,42 +67,12 @@ class Integration:
         """What ``launch`` would write / export, as text (``--dry-run``)."""
         return ""
 
-    def _write_json_config(self, config_path: Path, updater) -> None:
-        existing: dict = {}
-        if config_path.exists():
-            try:
-                existing = json.loads(config_path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                existing = {}
-            backup = config_path.with_suffix(f".{int(time.time())}.bak")
-            with contextlib.suppress(OSError):
-                shutil.copy2(config_path, backup)
-
-        updater(existing)
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(
-            json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-
 
 # ── Codex Integration ──
 
 
 class CodexIntegration(Integration):
-    """OpenAI Codex CLI — configures ~/.codex/config.toml and a model catalog."""
-
-    CONFIG_PATH = Path.home() / ".codex" / "config.toml"
-    CATALOG_PATH = Path.home() / ".codex" / "yunshu-models.json"
-    _TOP_KEYS = (
-        "model",
-        "model_provider",
-        "model_catalog_json",
-        "model_context_window",
-        "model_auto_compact_token_limit",
-        "web_search",
-        "model_reasoning_summary",
-    )
+    """OpenAI Codex CLI — configured per launch with ``-c`` overrides: ``~/.codex`` is not touched."""
 
     def __init__(self):
         super().__init__(
@@ -121,73 +82,34 @@ class CodexIntegration(Integration):
             install_hint="npm install -g @openai/codex",
         )
 
+    @staticmethod
+    def catalog_path() -> Path:
+        """Our own model catalog, in Yunshu's directory."""
+        return paths.home() / "launch" / "codex-models.json"
+
+    def command(self, base_url: str, info: ModelInfo) -> list[str]:
+        args = ["codex"]
+        for item in codex_overrides(info, base_url, str(self.catalog_path())):
+            args += ["-c", item]
+        return [*args, "-m", info.id]
+
     def preview(self, base_url: str, api_key: str, info: ModelInfo, **kwargs) -> str:
-        toml = codex_provider_toml(info, base_url, str(self.CATALOG_PATH))
-        return f"# {self.CONFIG_PATH}\n{toml}\n# {self.CATALOG_PATH}\n" + json.dumps(
-            codex_catalog(info), indent=2
+        return (
+            f"{shlex.join(self.command(base_url, info))}\n# {self.catalog_path()}\n"
+            + json.dumps(codex_catalog(info), indent=2)
         )
-
-    def configure(
-        self,
-        port: int,
-        api_key: str,
-        model: str,
-        host: str = "127.0.0.1",
-        info: ModelInfo | None = None,
-    ) -> None:
-        info = info or ModelInfo(id=model or "default")
-        config_path = self.CONFIG_PATH
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        self.CATALOG_PATH.write_text(
-            json.dumps(codex_catalog(info), indent=2) + "\n", encoding="utf-8"
-        )
-        block = codex_provider_toml(
-            info, f"http://{host}:{port}", str(self.CATALOG_PATH)
-        )
-        top, _, provider = block.partition("\n[model_providers.yunshu]")
-        top_lines = [ln for ln in top.splitlines() if ln.strip()]
-
-        existing = ""
-        if config_path.exists():
-            with contextlib.suppress(OSError):
-                existing = config_path.read_text(encoding="utf-8")
-            with contextlib.suppress(OSError):
-                shutil.copy2(
-                    config_path, config_path.with_suffix(f".{int(time.time())}.bak")
-                )
-
-        kept: list[str] = []
-        in_section = False
-        skipping = False
-        for line in existing.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                in_section = True
-                skipping = stripped == "[model_providers.yunshu]"
-            if skipping:
-                continue
-            if not in_section and "=" in stripped:
-                if stripped.split("=")[0].strip() in self._TOP_KEYS:
-                    continue
-            kept.append(line)
-        out = (
-            top_lines + kept + ["", "[model_providers.yunshu]"] + provider.splitlines()
-        )
-        config_path.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
-        console.print(f"[green]✓[/] Config updated: {config_path}")
-        console.print(f"[green]✓[/] Model catalog: {self.CATALOG_PATH}")
 
     def launch(
         self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
     ) -> None:
-        self.configure(port, api_key, model, host, info=kwargs.get("info"))
+        info = kwargs.get("info") or ModelInfo(id=model)
+        replace_file(
+            self.catalog_path(), json.dumps(codex_catalog(info), indent=2) + "\n"
+        )
         env = os.environ.copy()
         env["YUNSHU_API_KEY"] = api_key or "yunshu"
-        args = ["codex"]
-        if model:
-            args.extend(["-m", model])
         console.print(f"[bold]Launching[/] Codex with model {model}...")
-        os.execvpe("codex", args, env)
+        os.execvpe("codex", self.command(f"http://{host}:{port}", info), env)
 
 
 # ── Claude Code Integration ──
@@ -218,11 +140,6 @@ class ClaudeCodeIntegration(Integration):
             if settings:
                 text += f"\n# claude --settings '{settings}'"
         return text
-
-    def configure(self, port, api_key, model, host="127.0.0.1", info=None) -> None:
-        console.print(
-            "Claude Code needs environment variables only; use `yunshu launch claude`."
-        )
 
     def launch(
         self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
@@ -270,9 +187,8 @@ def _claude_user_settings(env: dict[str, str]) -> dict:
 
 
 class OpenCodeIntegration(Integration):
-    """OpenCode — configures ~/.config/opencode/opencode.json."""
-
-    CONFIG_PATH = Path.home() / ".config" / "opencode" / "opencode.json"
+    """OpenCode — configured per launch with ``OPENCODE_CONFIG_CONTENT``, which OpenCode merges over
+    its config files: ``opencode.json`` is not touched."""
 
     def __init__(self):
         super().__init__(
@@ -282,49 +198,51 @@ class OpenCodeIntegration(Integration):
             install_hint="curl -fsSL https://opencode.ai/install | bash",
         )
 
-    def preview(self, base_url: str, api_key: str, info: ModelInfo, **kwargs) -> str:
-        cfg = {
+    @staticmethod
+    def config(base_url: str, api_key: str, info: ModelInfo) -> dict:
+        return {
             "provider": {"yunshu": opencode_provider(info, base_url, api_key)},
             "model": f"yunshu/{info.id}",
         }
-        return f"# {self.CONFIG_PATH}\n" + json.dumps(cfg, indent=2)
 
-    def configure(
-        self,
-        port: int,
-        api_key: str,
-        model: str,
-        host: str = "127.0.0.1",
-        info: ModelInfo | None = None,
-    ) -> None:
-        info = info or ModelInfo(id=model or "default")
+    def preview(self, base_url: str, api_key: str, info: ModelInfo, **kwargs) -> str:
+        cfg = self.config(base_url, api_key, info)
+        return "# OPENCODE_CONFIG_CONTENT\n" + json.dumps(cfg, indent=2)
 
-        def updater(config: dict) -> None:
-            config.setdefault("provider", {})
-            config["provider"]["yunshu"] = opencode_provider(
-                info, f"http://{host}:{port}", api_key
-            )
-            config["model"] = f"yunshu/{info.id}"
-
-        self._write_json_config(self.CONFIG_PATH, updater)
-        console.print(f"[green]✓[/] Config updated: {self.CONFIG_PATH}")
+    def env(self, base_url: str, api_key: str, info: ModelInfo) -> dict[str, str]:
+        env = os.environ.copy()
+        cfg = self.config(base_url, api_key, info)
+        if env.get("OPENCODE_CONFIG_CONTENT", "").strip():
+            # The shell already passes inline config: ours goes on top of it.
+            try:
+                mine = parse_jsonc(env["OPENCODE_CONFIG_CONTENT"]).value
+                providers = {**mine.get("provider", {}), **cfg["provider"]}
+                cfg = {**mine, **cfg, "provider": providers}
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ConfigError(
+                    f"OPENCODE_CONFIG_CONTENT in this shell is not a JSON object ({exc}); "
+                    "unset it, then try again"
+                ) from exc
+        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(cfg)
+        return env
 
     def launch(
         self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
     ) -> None:
-        self.configure(port, api_key, model, host, info=kwargs.get("info"))
+        info = kwargs.get("info") or ModelInfo(id=model)
+        env = self.env(f"http://{host}:{port}", api_key, info)
         console.print(f"[bold]Launching[/] OpenCode with model {model}...")
-        os.execvpe("opencode", ["opencode"], os.environ.copy())
+        os.execvpe("opencode", ["opencode", "--model", f"yunshu/{info.id}"], env)
 
 
 # ── Pi Integration ──
 
 
 class PiIntegration(Integration):
-    """Pi coding agent — configures ~/.pi/agent/."""
+    """Pi coding agent — adds the ``yunshu`` provider to ``~/.pi/agent/models.json``; the model is
+    chosen with ``--model``, so Pi's own default provider and model stay as they were."""
 
     MODELS_PATH = Path.home() / ".pi" / "agent" / "models.json"
-    SETTINGS_PATH = Path.home() / ".pi" / "agent" / "settings.json"
 
     def __init__(self):
         super().__init__(
@@ -342,33 +260,34 @@ class PiIntegration(Integration):
         host: str = "127.0.0.1",
         info: ModelInfo | None = None,
     ) -> None:
-        def update_models(config: dict) -> None:
-            config.setdefault("providers", {})
-            provider_config: dict = {
-                "baseUrl": f"http://{host}:{port}/v1",
-                "api": "openai-completions",
-                "apiKey": api_key or "yunshu",
-                "authHeader": True,
-            }
-            if model:
-                provider_config["models"] = [
-                    {
-                        "id": model,
-                        "name": model,
-                        "input": ["text"],
-                        "cost": {"input": 0, "output": 0},
-                    }
-                ]
-            config["providers"]["yunshu"] = provider_config
-
-        def update_settings(config: dict) -> None:
-            config["defaultProvider"] = "yunshu"
-            if model:
-                config["defaultModel"] = model
-
-        self._write_json_config(self.MODELS_PATH, update_models)
-        self._write_json_config(self.SETTINGS_PATH, update_settings)
-        console.print(f"[green]✓[/] Config updated: {self.MODELS_PATH}")
+        info = info or ModelInfo(id=model or "default")
+        provider: dict = {
+            "baseUrl": f"http://{host}:{port}/v1",
+            "api": "openai-completions",
+            "apiKey": api_key or "yunshu",
+            "authHeader": True,
+        }
+        if model:
+            provider["models"] = [
+                {
+                    "id": model,
+                    "name": info.display_name or model,
+                    # Without these Pi assumes a 128K window and compacts at the wrong point.
+                    "contextWindow": info.context,
+                    "maxTokens": info.max_output,
+                    "reasoning": info.reasoning,
+                    "input": ["text", "image"] if info.vision else ["text"],
+                    "cost": {"input": 0, "output": 0},
+                }
+            ]
+        changed = set_json_entry(
+            self.MODELS_PATH,
+            ("providers", "yunshu"),
+            provider,
+            private=bool(api_key),
+        )
+        if changed:
+            console.print(f"[green]✓[/] Config updated: {self.MODELS_PATH}")
 
     def launch(
         self, port: int, api_key: str, model: str, host: str = "127.0.0.1", **kwargs
@@ -545,7 +464,7 @@ def launch_tool(
         console.print(
             integration.preview(
                 f"http://{host}:{port}",
-                api_key or "",
+                "<your API key>" if api_key else "",  # never print the real one
                 info,
                 effort=effort,
                 statusline=statusline,
@@ -553,12 +472,15 @@ def launch_tool(
             markup=False,
         )
         return
-    integration.launch(
-        port=port,
-        api_key=api_key or "",
-        model=resolved_model,
-        host=host,
-        info=info,
-        effort=effort,
-        statusline=statusline,
-    )
+    try:
+        integration.launch(
+            port=port,
+            api_key=api_key or "",
+            model=resolved_model,
+            host=host,
+            info=info,
+            effort=effort,
+            statusline=statusline,
+        )
+    except ConfigError as exc:
+        fail(f"Nothing was changed: {exc}.")

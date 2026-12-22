@@ -64,7 +64,7 @@ import {
   deleteKey,
   epochToLocal,
   getUsage,
-  listKeys,
+  getKeyList,
   localToEpoch,
   patchKey,
   quotaFill,
@@ -73,6 +73,7 @@ import {
   type CreatedKey,
   type KeyDraft,
   type Quotas,
+  type KeyStoreProblem,
   type Scope,
   type UsageDay,
 } from "./admin-keys-api";
@@ -101,6 +102,7 @@ export default function Keys({ connection }: { connection: Connection }) {
   const wide = useMinWidth(768);
   useLocale();
   const [keys, setKeys] = useState<ApiKey[]>([]),
+    [problem, setProblem] = useState<KeyStoreProblem | null>(null),
     [usage, setUsage] = useState<UsageDay[]>([]),
     [phase, setPhase] = useState<Phase>("loading"),
     [editing, setEditing] = useState<ApiKey | "new" | null>(null),
@@ -128,12 +130,13 @@ export default function Keys({ connection }: { connection: Connection }) {
   useEffect(() => {
     const controller = new AbortController();
     void Promise.all([
-      listKeys(connection, controller.signal),
+      getKeyList(connection, controller.signal),
       getUsage(connection, 30, controller.signal).catch(() => []),
     ])
       .then(([k, u]) => {
         if (controller.signal.aborted) return;
-        setKeys(k);
+        setKeys(k.keys);
+        setProblem(k.problem);
         setUsage(u);
         setPhase("ok");
       })
@@ -208,6 +211,16 @@ export default function Keys({ connection }: { connection: Connection }) {
         <p role="alert" className="text-sm text-error">
           {notice}
         </p>
+      )}
+      {phase === "ok" && problem && (
+        <div data-testid="keys-problem">
+          <Banner
+            tone="warning"
+            icon={<TriangleAlert size={16} />}
+            title={t(`keys.problem.${problem.reason}`)}
+            description={t("keys.problem.recover", { path: problem.path })}
+          />
+        </div>
       )}
       {phase === "ok" && (
         <>

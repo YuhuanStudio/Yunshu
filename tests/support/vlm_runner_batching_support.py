@@ -25,7 +25,7 @@ class FakeDriver:
         self.rows.append([req, 0, n])
         self.max_rows = max(self.max_rows, len(self.rows))
 
-    def remove(self, handle):
+    def remove(self, handle, *, failed=False):
         self.removed.append(handle)
         self.rows = [r for r in self.rows if r[0].handle is not handle]
 

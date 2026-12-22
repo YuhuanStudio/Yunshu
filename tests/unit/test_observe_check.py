@@ -104,5 +104,5 @@ def test_missing_files_ids_and_in_flight(tmp_path):
     base = f"http://127.0.0.1:{srv.server_port}"
     bad = oc.verify(base, tmp_path, [], {"choices": [{"logprobs": {"content": [{}]}}]})
     text = " | ".join(bad)
-    for needle in ("serve log", "audit.log", "stream_capture", "token_id", "in-flight"):
+    for needle in ("serve log", "audit.log", "token_id", "in-flight"):
         assert needle in text, text

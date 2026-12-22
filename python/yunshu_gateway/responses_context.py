@@ -754,6 +754,9 @@ async def run_stateful_response(req, request: Request, inner):
                 raise
         own_items = request_items(req)
         items = conv_items + own_items
+        from .wire.parsers.responses_messages import extract_input_files
+
+        await extract_input_files(items)  # before anything converts them on the loop
         prev_id = req.previous_response_id
         compaction = None
         thr = _threshold(req)

@@ -53,7 +53,9 @@ def cfg(monkeypatch):
             lambda k, *a: token if k == "YUNSHU_AUTH_TOKEN" else None,
         )
         monkeypatch.setattr(
-            key_store, "get_store", lambda: SimpleNamespace(has_keys=lambda: has_keys)
+            key_store,
+            "get_store",
+            lambda: SimpleNamespace(has_keys=lambda: has_keys, locked=lambda: False),
         )
 
     return _set

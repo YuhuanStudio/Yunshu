@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import cast
 
 from . import fallbacks
+from .exceptions import EngineStoppedError
 
 logger = logging.getLogger(__name__)
 
@@ -348,11 +349,14 @@ PROMPT_TOO_LONG_MARK = "[prompt_too_long] "
 MEMORY_BUSY_MARK = "[memory_busy] "
 # seconds a client waits before retrying a prompt that other work's memory kept out
 BUSY_RETRY_S = 5
+STOPPED_MARK = "[engine_stopped] "
 
 
-def memory_limit_error(text: str) -> MemoryError | None:
-    """The refusal rebuilt from an engine error string that carries the mark (the engine
+def memory_limit_error(text: str) -> Exception | None:
+    """The stop or refusal rebuilt from an engine error string that carries the mark (the engine
     reports failures as text through its output queue)."""
+    if text.startswith(STOPPED_MARK):
+        return EngineStoppedError(text[len(STOPPED_MARK) :])
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
     if text.startswith(MEMORY_BUSY_MARK):
@@ -366,7 +370,9 @@ def memory_limit_error(text: str) -> MemoryError | None:
 
 
 def refusal_text(exc: BaseException) -> str:
-    """The engine error string for an admission refusal (``memory_limit_error`` reads it back)."""
+    """The engine error string for an admission refusal or a stop (``memory_limit_error`` reads it back)."""
+    if isinstance(exc, EngineStoppedError):
+        return STOPPED_MARK + str(exc)
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
     if isinstance(exc, MemoryBusyError):
@@ -504,6 +510,11 @@ class HostAdmission:
         held = self.held_bytes()
         need = int(estimate * (1 + ESTIMATE_MARGIN))
         return hard is not None and held > 0 and hard - held < need <= hard
+
+    def forget(self) -> None:
+        """Read the host again at the next look: something was just allocated or released."""
+        with self._lock:
+            self._cached_at = -1e9
 
     def available(self) -> int | None:
         """Bytes the engine can still grow into: host available + reclaimable buffers, bounded

@@ -36,6 +36,7 @@ def classify(exc: BaseException) -> ErrorInfo:
     """The status and message a client should see for ``exc``."""
     from fastapi import HTTPException
 
+    from yunshu_engine.exceptions import EngineStoppedError
     from yunshu_engine.memory_admission import (
         MemoryAdmissionError,
         MemoryBusyError,
@@ -56,6 +57,8 @@ def classify(exc: BaseException) -> ErrorInfo:
             prompt_tokens=exc.prompt_tokens,
             fits_tokens=exc.fits_tokens,
         )
+    if isinstance(exc, EngineStoppedError):
+        return ErrorInfo(503, str(exc), True, kind="engine_stopped")
     if isinstance(exc, MemoryBusyError):
         return ErrorInfo(503, str(exc), True, kind="memory_busy")
     if isinstance(exc, MemoryAdmissionError):
@@ -189,6 +192,11 @@ def anthropic_error(exc: BaseException) -> tuple[int, dict]:
         return 507, {
             "type": "error",
             "error": {"type": "overloaded_error", "message": "Insufficient GPU memory"},
+        }
+    if info.status == 503:
+        return 503, {
+            "type": "error",
+            "error": {"type": "overloaded_error", "message": info.message},
         }
     return 500, {
         "type": "error",

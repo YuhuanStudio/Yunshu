@@ -6,6 +6,7 @@ result. One job at a time (it uses the GPU); the job's output files live in a te
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -16,6 +17,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+
+from yunshu_engine import paths
 
 _LOCK = threading.Lock()
 _JOB: TuneJob | None = None
@@ -48,6 +51,7 @@ class TuneJob:
             env={**os.environ, "YUNSHU_CONSOLE": "0"},
             start_new_session=True,
         )
+        remember(self.proc.pid)
 
     def state(self) -> str:
         code = self.proc.poll()
@@ -81,6 +85,24 @@ class TuneJob:
         }
 
 
+def record_path() -> Path:
+    return paths.home() / "tune-running.json"
+
+
+def remember(pid: int) -> None:
+    """Note the job's process, so a server killed outright leaves something to end it by."""
+    from yunshu_console.agent import orphans
+
+    orphans.record(pid, record_path())
+
+
+def sweep() -> int:
+    """End the jobs a server that no longer runs left behind."""
+    from yunshu_console.agent import orphans
+
+    return orphans.sweep(record_path())
+
+
 def current(model_path: Path) -> TuneJob | None:
     job = _JOB
     return job if job is not None and job.model_path == str(model_path) else None
@@ -94,3 +116,17 @@ def start(model_path: Path, args: list[str]) -> TuneJob:
             raise RuntimeError("a speculation tuning job is already running")
         _JOB = TuneJob(model_path, args)
         return _JOB
+
+
+def shutdown() -> None:
+    """Kill the running job with its server: it has its own session, so nothing else ends it."""
+    global _JOB
+    with _LOCK:
+        job, _JOB = _JOB, None
+    if job is not None and job.state() == "running":
+        job.cancel()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            job.proc.wait(5)
+        from yunshu_console.agent import orphans
+
+        orphans.forget(job.proc.pid, record_path())
