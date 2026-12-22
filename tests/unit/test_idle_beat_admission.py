@@ -38,7 +38,9 @@ class _FakeMx:
         self.raise_started = threading.Event()
         self.kernel_ran = threading.Event()
 
-    def device_info(self) -> dict:
+    gpu = object()  # the device the hold asks about
+
+    def device_info(self, device=None) -> dict:
         return {"max_recommended_working_set_size": 100}
 
     def set_wired_limit(self, value: int) -> int:
