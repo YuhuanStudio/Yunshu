@@ -49,3 +49,27 @@ def test_no_record_keeps_a_frame():
     assert "Traceback" in text[0] and "KeyError: 'lost'" in text[0]
     assert keep.records[0].exc_info[0] is KeyError
     assert text[2] == "three 'lost' / KeyError('lost')" and text[3] == "'lost'"
+
+
+def test_the_printed_log_is_the_same_and_other_loggers_are_untouched():
+    try:
+        try:
+            raise ValueError("cause")
+        except ValueError as cause:
+            raise KeyError("effect") from cause
+    except KeyError as exc:
+        info = (type(exc), exc, exc.__traceback__)
+
+    def printed(name: str) -> str:
+        record = logging.getLogger(name).makeRecord(
+            name, logging.ERROR, __file__, 1, "failed", (), info
+        )
+        out = logging.Formatter("%(message)s").format(record)
+        return out
+
+    ours, theirs = printed("yunshu_engine.x"), printed("someone_else")
+    assert ours == theirs and "ValueError: cause" in ours and "direct cause" in ours
+    other = logging.getLogger("someone_else").makeRecord(
+        "someone_else", logging.ERROR, __file__, 1, "failed", (), info
+    )
+    assert other.exc_info is info or other.exc_info[2] is info[2]
