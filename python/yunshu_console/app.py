@@ -23,6 +23,7 @@ import logging
 import time as _time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket
@@ -170,7 +171,30 @@ def proxy_headers(request: Request) -> list[tuple[str, str]]:
         chain.append(request.client.host)
     if chain:
         headers.append(("x-forwarded-for", ", ".join(chain)))
+    if _unvouched_loopback(request):
+        # Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
+        headers.append(("forwarded", "for=unknown"))
     return headers
+
+
+def _unvouched_loopback(request: Request) -> bool:
+    """A loopback caller whose Host or Origin a web page could have chosen (DNS rebinding, another
+    site's page): the engine must not take it for the person at this Mac."""
+    from yunshu_gateway.middleware.host_guard import rebind_proof
+    from yunshu_gateway.net.loopback import is_loopback_peer
+
+    if not request.client or not is_loopback_peer(request.client.host):
+        return False  # a remote caller is already named by x-forwarded-for
+    host = request.headers.get("host")
+    if host and not rebind_proof(host):
+        return True
+    origin = request.headers.get("origin")
+    if not origin:
+        return False
+    parts = urlsplit(origin)
+    if parts.scheme not in ("http", "https", ""):
+        return False  # app://, vscode-webview://: not a page a DNS name can serve
+    return not (parts.netloc and rebind_proof(parts.netloc))
 
 
 class StampConsole:
@@ -207,8 +231,11 @@ def create_app(
     client: httpx.AsyncClient | None = None,
     discovery: Discovery | None = None,
     engine_token: str | None = None,
+    bind_host: str = "127.0.0.1",
 ) -> FastAPI:
     """Build the app. ``poll=False`` serves and proxies without the recorder (tests).
+
+    ``bind_host``: the address this console listens on; the Host check follows it, not the engine's.
 
     ``engine_token``: the console's own engine credential. The person at this Mac (``local_operator``) who
     presents none gets it on proxied requests, so the Playground and Studio work on a keyed engine without
@@ -282,7 +309,7 @@ def create_app(
     # rebinding page from the console UI: refuse it here, at the browser-facing port.
     from yunshu_gateway.middleware.host_guard import HostGuardMiddleware, origin_ok
 
-    app.add_middleware(HostGuardMiddleware)
+    app.add_middleware(HostGuardMiddleware, bind=bind_host)
     app.state.store = store
     app.state.poller = poller
     app.state.http = http
@@ -628,7 +655,9 @@ def open_store(path: Path | None = None) -> HistoryStore | None:
 
 
 def build_from_settings(
-    engine_url: str | None = None, static_dir: str | Path | None = None
+    engine_url: str | None = None,
+    static_dir: str | Path | None = None,
+    bind_host: str | None = None,
 ) -> FastAPI:
     """The app as ``yunshu console`` runs it: settings decide the engine, token, store and cadence."""
     from yunshu_engine import settings
@@ -681,6 +710,7 @@ def build_from_settings(
         static_dir=Path(static_dir) if static_dir else None,
         discovery=discovery,
         engine_token=token,
+        bind_host=bind_host or settings.get("YUNSHU_CONSOLE_HOST") or "127.0.0.1",
     )
 
 
