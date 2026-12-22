@@ -171,7 +171,8 @@ def _shutdown_response(path: str) -> JSONResponse:
 def paused_response(path: str, reason: str, retry_after_s: int) -> JSONResponse:
     """503 + Retry-After for inference while serving is paused (``ModelManager.pause_serving``), in the caller's dialect."""
     msg = f"Serving is paused for maintenance ({reason}); retry later"
-    headers = {"Retry-After": str(retry_after_s)}
+    # Claude Code gives up at once on a longer wait; the body keeps the real estimate.
+    headers = {"Retry-After": str(min(retry_after_s, 60))}
     if path in ANTHROPIC_PATHS:
         return JSONResponse(
             status_code=503,
