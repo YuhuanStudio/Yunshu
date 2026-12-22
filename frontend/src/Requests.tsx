@@ -20,6 +20,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  useSyncExternalStore,
 } from "react";
 import { useFlip } from "./motion/flip";
 import { useCoalescedRows } from "./motion/useCoalescedRows";
@@ -56,8 +57,7 @@ import {
   StatCard,
   StatGrid,
   TableState,
-  WorkspaceLayout,
-} from "@yuhuanowo/yunui/patterns";
+  WorkspaceLayout, Banner } from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
   Copy,
@@ -110,7 +110,7 @@ import {
   StatValue,
 } from "./ui";
 import type { Perform } from "./Models";
-import { finishLabel, outcomeLabel } from "./recentRequests";
+import { finishLabel, historyLimited, outcomeLabel } from "./recentRequests";
 import { useSignals } from "./signals";
 import { isCalm } from "./outage-view";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
@@ -775,8 +775,15 @@ export function Requests({
     </div>
   ) : null;
   // The trend slot is reserved only once some tile has a trend to draw; before that the cards stay compact.
+  const partial = useSyncExternalStore(
+    historyLimited.subscribe,
+    historyLimited.get,
+  );
   return (
     <DashboardPage width="7xl" data-testid="requests">
+      {partial && (
+        <Banner tone="warning" title={t("requests.history.limited")} />
+      )}
       <PageHead
         title={t("requests.page.title")}
         description={t("requests.page.description")}

@@ -67,7 +67,7 @@ With the engine and console bound beyond this Mac:
 - **With a token or keys.** An admin credential manages the server from anywhere. An `infer` key lists models, sends requests, reads its own requests and a status without the machine's details; memory, host state, history, downloads and the local model inventory answer `403`. The console's coding agent answers only this Mac, even to an admin key, unless `YUNSHU_AGENT_FROM_LAN=1`.
 - **With neither (open mode).** A caller from the network can use the models, but what it stores is its own, not yours, and it cannot use paid web search, code execution or MCP tools unless `YUNSHU_OPEN_LAN_TOOLS=1`.
 
-The console records history with an admin key it makes for itself (`~/.yunshu/console-collector-token`), which is never sent for a browser and never given to the agent; those get an `infer` key.
+The console records history through its own routes with no key on this Mac, so there is no console admin key to lose. What it lends to a browser on the Mac and to the agent is an `infer` key.
 
 ## Writing settings
 

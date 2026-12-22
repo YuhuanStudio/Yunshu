@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.api_keys_support import H, make_app
-from yunshu_common import engine_record
 from yunshu_console import app as console
 from yunshu_console import credentials
 from yunshu_gateway.routers.yunshu import status
@@ -30,11 +29,8 @@ def setup(tmp_path, monkeypatch):
         # what an installed console has: the environment's infer key
         "console": store.create("console", ["infer"])[1],
     }
-    engine_record.write(8000)
-    creds = credentials.Credentials(keys["console"], None)
-    lent = creds.lent("http://127.0.0.1:8000")
+    lent = credentials.Credentials(keys["console"], None).lent()
     assert lent == keys["console"]
-    keys["collector"] = creds.collector("http://127.0.0.1:8000")
     engine = make_app()
     engine.include_router(status.router, prefix="/v1")
     upstream = httpx.AsyncClient(

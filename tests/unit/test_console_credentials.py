@@ -1,10 +1,9 @@
-"""The console's collector key has the admin scope, goes only to the engine of this state directory and is never
-lent; what a browser or the agent gets cannot administer anything, and the console's own pages need no key."""
+"""The console's recorder needs no key on a keyed engine of this Mac and writes none; what a browser or the agent
+gets cannot administer anything, and the console's own pages need no key."""
 
 import pytest
 from starlette.requests import Request
 
-from yunshu_common import engine_record
 from yunshu_common.keys import KeyFileReader
 from yunshu_console import app as console
 from yunshu_console import credentials
@@ -25,7 +24,7 @@ def keys(tmp_path, monkeypatch):
     return KeyStore(path), path
 
 
-def _conn(path: str, method="GET", peer="127.0.0.1", headers=()):
+def _conn(path: str, method="GET", peer="127.0.0.1"):
     host = b"127.0.0.1:8100" if peer == "127.0.0.1" else b"192.0.2.2:8100"
     return Request(
         {
@@ -33,58 +32,40 @@ def _conn(path: str, method="GET", peer="127.0.0.1", headers=()):
             "method": method,
             "path": path,
             "query_string": b"",
-            "headers": [(b"host", host), *headers],
+            "headers": [(b"host", host)],
             "client": (peer, 5000),
         }
     )
 
 
-def test_the_collector_is_made_for_the_engine_of_this_state_directory_only(keys):
+@pytest.mark.parametrize("scope", ["infer", "admin"])
+def test_the_recorder_sends_no_key_on_the_console_routes_and_writes_none(keys, scope):
     store, path = keys
-    _rec, infer = store.create("console", ["infer"])
-    creds = credentials.Credentials(infer, None)
+    _rec, configured = store.create("console", [scope])
+    creds = credentials.Credentials(configured, None)
     before = path.read_bytes()
-    assert creds.collector(URL) == infer  # no engine has recorded itself yet
-    engine_record.write(8000)
-    assert creds.collector("http://127.0.0.1:18990") == infer  # another port
-    assert creds.collector("http://192.0.2.7:8000") == infer
-    assert path.read_bytes() == before  # none of that wrote a key
-    collector = creds.collector(URL)
-    reader = KeyFileReader(path)
-    assert collector != infer and reader.has_scope(collector, "admin")
-    assert creds.collector(URL) == collector and creds.lent(URL) == infer
-    token = path.with_name(credentials.COLLECTOR_FILE)
-    assert token.stat().st_mode & 0o777 == 0o600
-
-
-def test_a_revoked_collector_key_is_replaced_while_running(keys):
-    store, path = keys
-    _rec, infer = store.create("console", ["infer"])
-    engine_record.write(8000)
-    creds = credentials.Credentials(infer, None)
-    first = creds.collector(URL)
-    admin = KeyStore(path)
-    admin.delete(
-        next(k["id"] for k in admin.list_keys() if k["name"] == "console-collector")
-    )
-    creds._reader._next_check = 0.0
-    second = creds.collector(URL)
-    assert second != first and KeyFileReader(path).has_scope(second, "admin")
+    for route in ("/v1/yunshu/status", "/v1/yunshu/requests/recent"):
+        assert creds.recorder(URL, route) is None, route
+    # elsewhere the configured key, unless it is an admin key
+    expected = configured if scope == "infer" else None
+    assert creds.recorder(URL, "/v1/models") == expected
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in path.parent.iterdir()) == ["keys.configured", "keys.json"]
 
 
 def test_an_admin_console_key_is_never_lent(keys):
     store, path = keys
     _rec, admin = store.create("console", ["admin"])
-    engine_record.write(8000)
     creds = credentials.Credentials(admin, None)
-    lent = creds.lent(URL)
-    assert lent not in (admin, creds.collector(URL))
-    assert not KeyFileReader(path).has_scope(lent, "admin")
+    lent = creds.lent()
+    reader = KeyFileReader(path)
+    assert lent != admin and reader.has_scope(lent, "infer")
+    assert not reader.has_scope(lent, "admin") and creds.lent() == lent
 
 
 def test_without_keys_or_with_a_static_token_nothing_changes(keys):
-    assert credentials.Credentials("t", "t").collector(URL) == "t"
-    assert credentials.Credentials(None, None).lent(URL) is None
+    assert credentials.Credentials("t", "t").recorder(URL, "/v1/yunshu/status") == "t"
+    assert credentials.Credentials(None, None).lent() is None
 
 
 def test_what_a_caller_without_a_key_may_reach_on_this_mac(keys):
@@ -110,3 +91,21 @@ def test_what_a_caller_without_a_key_may_reach_on_this_mac(keys):
         assert not local_console_route(_conn(path, method), ""), path
         if not path.startswith("/debug"):
             assert not console._lend_token(_conn(path, method), "secret"), path
+
+
+def test_the_recorder_says_when_it_sees_only_a_part(tmp_path):
+    from yunshu_console.poller import Poller
+
+    events = []
+
+    class Store:
+        def add_event(self, t, kind, detail=None):
+            events.append(kind)
+
+    poller = Poller("http://127.0.0.1:1", Store())
+    poller._note_view(1.0, {"pid": 42})
+    assert not poller.limited and not events
+    poller._note_view(2.0, {"pid": None})
+    poller._note_view(3.0, {"pid": None})
+    assert poller.limited and events == ["history_limited"]
+    assert poller.state()["history_limited"] is True

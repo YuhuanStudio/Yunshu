@@ -173,7 +173,7 @@ class Poller:
         engine_url: str,
         store: HistoryStore | None,
         *,
-        token: Any = None,  # a string, or callable(engine url)
+        token: Any = None,  # a string, or callable(engine url, path)
         interval_s: float = 1.0,
         client: httpx.AsyncClient | None = None,
         clock=time.time,
@@ -200,6 +200,9 @@ class Poller:
         self.boot_id: str | None = None
         self.seq: int | None = None
         self.requests_recorded = 0
+        self.limited = (
+            False  # the engine shows this credential only part of its history
+        )
         # finished requests the engine's ring dropped before this poller read them
         self.requests_missed = 0
         self._window: collections.deque[dict] = collections.deque()
@@ -242,13 +245,15 @@ class Poller:
         self.watch = DeploymentWatch()
 
     # ── http ────────────────────────────────────────────────────────────
-    def _headers(self) -> dict[str, str]:
-        token = self.token(self.engine_url) if callable(self.token) else self.token
+    def _headers(self, path: str) -> dict[str, str]:
+        token = (
+            self.token(self.engine_url, path) if callable(self.token) else self.token
+        )
         return {"Authorization": f"Bearer {token}"} if token else {}
 
     async def _get(self, path: str, **params: Any) -> Any:
         response = await self._client.get(
-            path, params=params or None, headers=self._headers()
+            path, params=params or None, headers=self._headers(path)
         )
         response.raise_for_status()
         return response.json()
@@ -262,6 +267,7 @@ class Poller:
             status = await self._get("/v1/yunshu/status")
             if target != self.engine_url:  # switched while the read was in flight
                 return
+            self._note_view(now, status)
         except httpx.HTTPStatusError as exc:
             self._down(
                 now, f"HTTP {exc.response.status_code}", exc.response.status_code
@@ -454,8 +460,22 @@ class Poller:
         if self._owns_client:
             await self._client.aclose()
 
+    def _note_view(self, now: float, status: Any) -> None:
+        """The engine shortens its status for a credential without the admin scope (no process id); then it also
+        shows only that credential's requests, so say so instead of recording a part as the whole."""
+        limited = isinstance(status, dict) and status.get("pid", 0) is None
+        if limited and not self.limited:
+            logger.warning(
+                "the engine shows the console only its own requests: give it an admin credential "
+                "(YUNSHU_CONSOLE_ENGINE_TOKEN) to record the history"
+            )
+            if self.store is not None:
+                self.store.add_event(now, "history_limited")
+        self.limited = limited
+
     def state(self) -> dict[str, Any]:
         return {
+            "history_limited": self.limited,
             "watch": self.watch.state,
             "up": self.up,
             "since": self.since,

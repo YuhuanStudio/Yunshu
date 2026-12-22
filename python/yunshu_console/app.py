@@ -419,7 +419,12 @@ def create_app(
             page = await asyncio.to_thread(store.requests_page, limit, before, model)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
-        return {"object": "list", "enabled": True, **page}
+        return {
+            "object": "list",
+            "enabled": True,
+            "limited": bool(poller is not None and poller.limited),
+            **page,
+        }
 
     # ── engines (auto-follow) ───────────────────────────────────────────
     def _pause_state() -> dict | None:
@@ -583,7 +588,7 @@ def _value(token: Any) -> str | None:
 
 def _lend_token(conn, engine_token: Any) -> bool:
     """The console's engine credential goes only to a caller with none of its own who is this Mac's operator."""
-    if not _value(engine_token) or _presented(conn.headers) is not None:
+    if not engine_token or _presented(conn.headers) is not None:
         return False
     from yunshu_engine import settings
     from yunshu_gateway.local_operator import is_console_path, local_operator
@@ -601,7 +606,8 @@ def _lend_token(conn, engine_token: Any) -> bool:
     ):
         return False
 
-    return local_operator(conn)
+    # looked up last: it may make the browser key, only for the person at this Mac
+    return local_operator(conn) and bool(_value(engine_token))
 
 
 async def _proxy_websocket(
@@ -753,10 +759,8 @@ def build_from_settings(
     collector: Any = token
     if is_this_machine(url):
         creds = credentials.Credentials(token, settings.get("YUNSHU_AUTH_TOKEN"))
-        collector = creds.collector
-
-        def lent() -> str | None:
-            return creds.lent(url)
+        collector = creds.recorder
+        lent = creds.lent
 
     store = open_store()
     pause = Pause(settings.get("YUNSHU_CONSOLE_PAUSE_FILE"))
