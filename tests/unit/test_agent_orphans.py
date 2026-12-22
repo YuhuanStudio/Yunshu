@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from yunshu_common import process_group
 from yunshu_console.agent import harness, manager, orphans
 
 STUBBORN = "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(1, flush=True); time.sleep(60)"
@@ -131,3 +132,25 @@ def test_the_next_start_ends_what_a_killed_console_left(tmp_path):
         for p in (left, reused, theirs):
             p.kill()
             p.wait()
+
+
+async def test_a_group_is_swept_when_the_exit_is_noticed_and_never_later(monkeypatch):
+    code = (
+        "import subprocess,sys; p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']);"
+        "print(p.pid, flush=True)"
+    )
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        code,
+        start_new_session=True,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    watch = process_group.watch(proc)
+    kid = int(await proc.stdout.readline())  # the child keeps the pipe open
+    await asyncio.wait_for(watch, 5)
+    assert _gone(kid)
+    sent = []
+    monkeypatch.setattr(os, "killpg", lambda *a: sent.append(a))
+    await harness.stop_tree(proc)
+    assert sent == []  # the number may belong to someone else by now
