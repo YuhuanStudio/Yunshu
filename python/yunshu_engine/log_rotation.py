@@ -63,8 +63,10 @@ def redact(text: str) -> str:
 ROTATE_CHUNK_BYTES = 256 * 1024
 
 
-def _copy_redacted(src, gz, size: int) -> None:
-    """Copy ``size`` bytes of ``src`` (to the end of the line they stop in) into ``gz``, redacted."""
+def _copy_redacted(src, gz, size: int, *, last: bool) -> None:
+    """Copy ``size`` bytes of ``src`` (to the end of the line they stop in) into ``gz``, redacted. A line the
+    writer has not finished is left for the next pass (a secret cut in two matches no pattern), except in the
+    ``last`` one."""
     end = src.tell() + size
     while src.tell() < end:
         data = src.read(min(ROTATE_CHUNK_BYTES, end - src.tell()))
@@ -72,6 +74,14 @@ def _copy_redacted(src, gz, size: int) -> None:
             return
         if not data.endswith(b"\n"):
             data += src.readline()  # a secret is never split between two pieces
+        if not data.endswith(b"\n") and not last:
+            keep = data.rfind(b"\n") + 1
+            src.seek(keep - len(data), 1)
+            if not keep:
+                return
+            data = data[:keep]
+            gz.write(redact(data.decode("utf-8", errors="replace")).encode("utf-8"))
+            return
         gz.write(redact(data.decode("utf-8", errors="replace")).encode("utf-8"))
         time.sleep(0)
 
@@ -131,9 +141,11 @@ def rotate(
                 n += 1
             tmp = dest.with_suffix(".tmp")
             with open(log, "rb") as src, gzip.open(tmp, "wb") as gz:
-                _copy_redacted(src, gz, size)
+                _copy_redacted(src, gz, size, last=False)
                 # what the server wrote meanwhile, up to now: only the instant before the truncate is lost
-                _copy_redacted(src, gz, max(0, log.stat().st_size - src.tell()))
+                _copy_redacted(
+                    src, gz, max(0, log.stat().st_size - src.tell()), last=True
+                )
                 with open(
                     log, "r+b"
                 ) as live:  # copy-truncate: the writer's fd stays valid
