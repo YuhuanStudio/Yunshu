@@ -482,6 +482,7 @@ def main():
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="true",
         HF_HUB_OFFLINE="1",
+        YUNSHU_APC_DISK="0",  # one run left 40 GB of SSD cache in its HOME (12-22)
     )
     cmd = [
         sys.executable,
