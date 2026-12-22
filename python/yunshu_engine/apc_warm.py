@@ -76,6 +76,15 @@ class _Blob:
 
 
 @dataclass
+class _Staged:
+    """One array of a layer, evaluated and viewed as bytes, waiting for the compression worker."""
+
+    shape: tuple
+    dtype: str
+    view: Any
+
+
+@dataclass
 class _Quant:
     """One attention K or V array, affine-quantized (lossy)."""
 
@@ -156,13 +165,29 @@ def _layer_arrays(c: Any):
     return None
 
 
+def _tree(fn, x):
+    """``fn`` applied to every leaf of a layer state, its lists and tuples kept. A state is not only arrays: QSA's carries
+    an int, MiniMax M3's nests the K/V state tuple inside."""
+    if isinstance(x, (list, tuple)):
+        return type(x)(_tree(fn, v) for v in x)
+    return fn(x)
+
+
+def _leaves(x):
+    if isinstance(x, (list, tuple)):
+        for v in x:
+            yield from _leaves(v)
+    else:
+        yield x
+
+
 def prompt_cache_nbytes(prompt_cache) -> int:
     total = 0
     for c in prompt_cache:
         got = _layer_arrays(c)
         if got is None:
             continue
-        total += sum(a.nbytes for a in got[1] if a is not None)
+        total += sum(getattr(a, "nbytes", 0) for a in _leaves(got[1]))
     return total
 
 
@@ -236,12 +261,12 @@ class WarmTier:
         """``staged``: per layer (cls, meta, is_tuple, [(shape, dtype_name, evaluated array)])."""
         layers, total = [], 0
         for cls, meta, is_tuple, arrs in staged:
-            items: list = []
-            for item in arrs:
-                if item is None:
-                    items.append(None)
-                    continue
-                shape, dname, arr = item
+
+            def encode(item):
+                nonlocal total
+                if not isinstance(item, _Staged):
+                    return item
+                shape, dname, arr = item.shape, item.dtype, item.view
                 np_dt = _NP_DTYPE[dname][0]
                 buf = np.array(arr, copy=False).reshape(-1)
                 if buf.dtype != np_dt:
@@ -252,8 +277,9 @@ class WarmTier:
                     shape, dname, self._compress_buffer(raw, plane), raw.size, plane
                 )
                 total += blob.nbytes
-                items.append(blob)
-            layers.append(_Layer(cls, meta, is_tuple, items))
+                return blob
+
+            layers.append(_Layer(cls, meta, is_tuple, list(_tree(encode, arrs))))
         return layers, total
 
     def _stage(self, prompt_cache) -> list | None:
@@ -265,17 +291,22 @@ class WarmTier:
             if got is None:
                 return None
             is_tuple, arrs = got
-            rows: list[Any] = []
-            for a in arrs:
-                if a is None:
-                    rows.append(None)
-                    continue
+            unsupported = []
+
+            def stage(a):
+                if not isinstance(a, mx.array):
+                    return a
                 dname = str(a.dtype)
                 if dname not in _NP_DTYPE:
-                    return None
+                    unsupported.append(dname)
+                    return a
                 view = a.view(mx.uint16) if a.dtype == mx.bfloat16 else a
                 to_eval.append(view)
-                rows.append((tuple(a.shape), dname, view))
+                return _Staged(tuple(a.shape), dname, view)
+
+            rows = _tree(stage, arrs)
+            if unsupported:
+                return None
             staged.append((type(c), c.meta_state, is_tuple, rows))
         if to_eval:
             mx.eval(*to_eval)
@@ -288,11 +319,12 @@ class WarmTier:
             if got is None:
                 return None
             is_tuple, arrs = got
-            items: list = []
-            for a in arrs:
-                if a is None:
-                    items.append(None)
-                elif _is_kv(c) and a.ndim == 4 and a.shape[-1] % self.group == 0:
+
+            def quant(a, c=c):
+                nonlocal total
+                if not isinstance(a, mx.array):
+                    return a
+                if _is_kv(c) and a.ndim == 4 and a.shape[-1] % self.group == 0:
                     codes, scales, biases = mx.quantize(
                         a, group_size=self.group, bits=self.bits
                     )
@@ -305,15 +337,17 @@ class WarmTier:
                         self.bits,
                         self.group,
                     )
-                    to_eval += [codes, scales, biases]
-                    items.append(q)
+                    to_eval.extend([codes, scales, biases])
                     total += q.nbytes
-                else:
-                    cp = mx.contiguous(mx.array(a))
-                    to_eval.append(cp)
-                    items.append(cp)
-                    total += cp.nbytes
-            layers.append(_Layer(type(c), c.meta_state, is_tuple, items))
+                    return q
+                cp = mx.contiguous(mx.array(a))
+                to_eval.append(cp)
+                total += cp.nbytes
+                return cp
+
+            layers.append(
+                _Layer(type(c), c.meta_state, is_tuple, list(_tree(quant, arrs)))
+            )
         if to_eval:
             mx.eval(*to_eval)
         return layers, total
@@ -534,14 +568,10 @@ class WarmTier:
     def _decode(self, ent: WarmEntry) -> list:
         out, to_eval = [], []
         for ly in ent.layers:
-            items: list[Any] = []
-            for it in ly.items:
-                if it is None:
-                    items.append(None)
-                elif isinstance(it, _Blob):
+
+            def decode(it):
+                if isinstance(it, _Blob):
                     a = self._decode_blob(it)
-                    to_eval.append(a)
-                    items.append(a)
                 elif isinstance(it, _Quant):
                     a = mx.dequantize(
                         it.codes,
@@ -550,11 +580,14 @@ class WarmTier:
                         group_size=it.group,
                         bits=it.bits,
                     ).astype(it.dtype)
-                    to_eval.append(a)
-                    items.append(a)
+                elif isinstance(it, mx.array):
+                    a = mx.contiguous(mx.array(it))
                 else:
-                    items.append(mx.contiguous(mx.array(it)))
-                    to_eval.append(items[-1])
+                    return it
+                to_eval.append(a)
+                return a
+
+            items: list[Any] = list(_tree(decode, ly.items))
             state = tuple(items) if ly.is_tuple else items
             from_state = getattr(ly.cls, "from_state", None)
             c: Any

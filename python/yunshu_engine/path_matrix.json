@@ -2929,6 +2929,7 @@
     "YUNSHU_QUANT_MODE": "weight_quant_on_load",
     "YUNSHU_QUANT_CONFIG": "weight_quant_on_load",
     "YUNSHU_MEDIA_MAX_IMAGE_BYTES": "media_input",
+    "YUNSHU_VISION_CACHE_GB": "media_input",
     "YUNSHU_MEDIA_MAX_VIDEO_BYTES": "media_input",
     "YUNSHU_MEDIA_INSECURE_SSL": "media_input",
     "YUNSHU_CACHE_RESERVE_PCT": "apc_prefix_cache",

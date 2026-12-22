@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  MAX_HISTORY,
+  branchEntry,
+  conversationExport,
+  conversationMarkdown,
   deleteHistory,
   deletePreset,
+  exportLibrary,
+  mergeLibraries,
+  parseExport,
+  renameHistory,
+  savePreset,
+  undoImport,
+  updatePreset,
+} from "../src/playground-transfer.ts";
+import {
+  MAX_HISTORY,
+  diffLibrary,
+  parseLibraryData,
   libraryKey,
   parseLibrary,
-  savePreset,
+  sentHistory,
   titleOf,
   upsertHistory,
   type HistoryEntry,
@@ -109,14 +123,6 @@ test("the title is the first user line, one line, shortened", () => {
   assert.equal(titleOf([]), "");
 });
 
-import {
-  branchEntry,
-  exportLibrary,
-  mergeLibraries,
-  parseExport,
-  reconcile,
-  updatePreset,
-} from "../src/playground-library.ts";
 
 test("export round-trips through a schema check; another schema or kind is refused", () => {
   const lib = { presets: [preset("p")], history: [entry("h", 5)] };
@@ -171,22 +177,8 @@ test("renaming a preset trims, caps and never blanks the name", () => {
   );
 });
 
-test("after upgrading, the synchronous copy is migrated once; the store wins when it has data", () => {
-  const empty = { presets: [], history: [] };
-  const sync = { presets: [preset("a")], history: [] };
-  assert.deepEqual(reconcile(sync, empty), { library: sync, migrate: true });
-  assert.equal(reconcile(sync, undefined).migrate, false);
-  const stored = { presets: [preset("z")], history: [] };
-  assert.deepEqual(reconcile(sync, stored), {
-    library: stored,
-    migrate: false,
-  });
-});
 
 import {
-  conversationExport,
-  conversationMarkdown,
-  renameHistory,
   searchHistory,
 } from "../src/playground-library.ts";
 
@@ -244,4 +236,135 @@ test("a single-conversation export imports back; another schema is refused", () 
   const lib = parseExport(JSON.parse(JSON.stringify(file)));
   assert.equal(lib?.history[0].id, "c1");
   assert.equal(parseExport({ ...file, schema: 99 }), null);
+});
+
+test("a saved conversation is never cut: long replies, many turns, attachments and settings survive", () => {
+  const messages = Array.from({ length: 80 }, (_, i) => ({
+    id: `m${i}`,
+    role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
+    content: i === 1 ? "x".repeat(25_000) : `message ${i}`,
+    ...(i === 0
+      ? { files: [{ kind: "doc" as const, name: "a.txt", url: "data:text/plain,hi" }] }
+      : {}),
+  }));
+  const settings = {
+    system: "be brief",
+    temperature: 0.2,
+    maxTokens: null,
+    thinking: "off" as const,
+    format: "text" as const,
+  };
+  const stored = upsertHistory([], {
+    id: "c",
+    at: 1,
+    model: "m",
+    messages,
+    settings,
+  });
+  const back = parseLibraryData({ history: stored }).history[0];
+  assert.equal(back.messages.length, 80);
+  assert.equal(back.title, "message 0");
+  assert.equal(back.messages[1].content.length, 25_000);
+  assert.equal(back.messages[0].files?.[0].url, "data:text/plain,hi");
+  assert.deepEqual(back.settings, settings);
+});
+
+test("a tab's changes name only what it touched; undoing an import keeps later work", () => {
+  const entry = (id: string, at: number) => ({
+    id,
+    title: id,
+    at,
+    model: "m",
+    messages: [{ role: "user" as const, content: id }],
+  });
+  const a = entry("a", 1),
+    b = entry("b", 2);
+  const before = { presets: [], history: [a] };
+  assert.deepEqual(diffLibrary(before, { presets: [], history: [b, a] }), {
+    putHistory: [b],
+    deleteHistory: [],
+    putPresets: [],
+    deletePresets: [],
+  });
+  const imported = { presets: [], history: [entry("a", 5), entry("imp", 4)] };
+  const merged = mergeLibraries(before, imported);
+  const later = { presets: [], history: [entry("new", 9), ...merged.history] };
+  assert.deepEqual(
+    undoImport(later, before, merged).history.map((h) => [h.id, h.at]),
+    [
+      ["new", 9],
+      ["a", 1],
+    ],
+  );
+});
+
+test("a stopped reply is sent on; a prompt that got nothing is not sent twice", () => {
+  const m = (role: string, content: string, incomplete = false) => ({
+    role,
+    content,
+    incomplete,
+  });
+  const partial = [m("user", "a"), m("assistant", "half", true)];
+  assert.deepEqual(sentHistory([...partial, m("user", "go on")]), [
+    ...partial,
+    m("user", "go on"),
+  ]);
+  // a question that got no reply is kept, with its attachment, in one user turn
+  assert.deepEqual(
+    sentHistory([
+      { ...m("user", "read this"), files: ["doc"] },
+      m("assistant", "", true),
+      m("user", "try again"),
+    ]),
+    [{ ...m("user", "read this\n\ntry again"), files: ["doc"] }],
+  );
+});
+
+test("undoing an import keeps turns added after it, and an older copy is not imported over a newer one", () => {
+  const entry = (at: number, content: string) => ({
+    id: "a",
+    title: "a",
+    at,
+    model: "m",
+    messages: [{ role: "user" as const, content }],
+  });
+  const lib = (e: ReturnType<typeof entry>) => ({ presets: [], history: [e] });
+  const before = lib(entry(1, "old"));
+  const merged = mergeLibraries(before, lib(entry(2, "imported")));
+  const continued = lib(entry(3, "continued"));
+  assert.equal(
+    undoImport(continued, before, merged).history[0].messages[0].content,
+    "continued",
+  );
+  assert.equal(
+    mergeLibraries(lib(entry(5, "newer")), lib(entry(2, "imported")))
+      .history[0].messages[0].content,
+    "newer",
+  );
+});
+
+test("undoing an import brings back what the limit pushed out", () => {
+  const preset = (id: string) => ({
+    id,
+    name: id,
+    system: "",
+    temperature: 0.7,
+    maxTokens: null,
+    thinking: "auto" as const,
+    format: "text" as const,
+    model: "",
+  });
+  const own = Array.from({ length: 28 }, (_, i) => preset(`own${i}`));
+  const before = { presets: own, history: [] };
+  const merged = mergeLibraries(before, {
+    presets: [1, 2, 3, 4, 5].map((i) => preset(`new${i}`)),
+    history: [],
+  });
+  assert.equal(merged.presets.length, 30);
+  assert.deepEqual(
+    undoImport(merged, before, merged)
+      .presets.map((p) => p.id)
+      .sort(),
+    own.map((p) => p.id).sort(),
+  );
 });

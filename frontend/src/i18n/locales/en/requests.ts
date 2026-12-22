@@ -6,6 +6,8 @@ const requests: Shape<typeof zh> = {
   "phase.starting": "Starting",
   "phase.prefill": "Prefill",
   "phase.decode": "Decode",
+  "phase.ended": "Ended",
+  "phase.unknown": "Unknown",
   "phase.complete": "Finished",
   "outcome.completed": "Finished",
   "outcome.cancelled": "Cancelled",

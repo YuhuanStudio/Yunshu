@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 
 from ..wire import responses_dialect as rd
-from ..wire.errors import openai_error, public_failure
+from ..wire.errors import openai_error, public_failure, retry_headers
 from ..wire.parsers.responses import (
     ResponseInputText,
     ResponsesRequest,
@@ -391,12 +391,18 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     enforce_responses(registry, req)
     from ..responses_context import (
         ContextError,
+        check_conversation,
         error_json,
         needs_state,
         run_stateful_response,
     )
 
-    if needs_state(req):
+    # a background request keeps its conversation: the runner re-enters here with it, so the
+    # items are read, and the reply appended, when the generation runs
+    if needs_state(req) and req.background:
+        if (refused := check_conversation(req, request)) is not None:
+            return refused
+    elif needs_state(req):
         # conversation / compaction items / auto compaction: rewrite the request, re-enter here
         return await run_stateful_response(req, request, create_response)
     from ..wire.encoders.responses import RESPONSES_ECHO
@@ -475,18 +481,17 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
             # Don't leak the nested exception message — produces redundant
             # "Model 'X' not found: ... not found in model manager" output.
             logger.debug("responses model resolution failed for %s: %s", req.model, e)
+            failure = registry.resolution_error(req.model, e)
             # When the client requested a stream, OpenAI clients expect SSE
             # framing even for terminal errors — returning a JSON 4xx body
             # breaks SSE parsers. Emit response.failed + [DONE].
-            if req.stream:
+            if req.stream and failure.status_code == 404:
                 return StreamingResponse(
                     rd.model_not_found_events(req.model),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
-            raise HTTPException(
-                status_code=404, detail=f"Model '{req.model}' not found"
-            ) from None
+            raise failure from None
 
     from ..model_guards import reject_embedding_only
 
@@ -719,7 +724,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         status, body = openai_error(
             e if isinstance(e, rd.ForcedCallMissingError) else public_failure(e)
         )
-        return JSONResponse(status_code=status, content=body)
+        return JSONResponse(status_code=status, content=body, headers=retry_headers(e))
     finally:
         release_lora_adapter(engine, loaded_adapter)
         if _ns_tracker is not None:
@@ -1180,7 +1185,9 @@ async def count_input_tokens(request: Request):
     except ContextError as exc:
         return error_json(exc)
     messages, native = rd.plan_tools(
-        req, messages, cast(Any, registry.get_engine() if req.tools else None)
+        req,
+        messages,
+        cast(Any, registry.engine_if_loaded(req.model) if req.tools else None),
     )
     return {
         "object": "response.input_tokens",

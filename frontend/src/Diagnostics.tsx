@@ -132,6 +132,10 @@ const groupIcon: Record<Group, LucideIcon> = {
   decode: Cpu,
   memory: MemoryStick,
 };
+/** The read was refused (the credential lacks the admin scope), not broken. */
+const denied = (reason: string | null | undefined) =>
+  reason === "HTTP 401" || reason === "HTTP 403";
+
 /** Health checks derived only from /yunshu/status and the /debug/system reply. */
 export function healthChecks(
   status: EngineStatus | null,
@@ -167,14 +171,20 @@ export function healthChecks(
           key === "memory" ? { value: 0, total: 1, tone: "accent" } : undefined,
       });
   } else {
-    const running = ["running", "ready"].includes(status.state);
+    const paused = status.serving_paused;
+    const running = !paused && ["running", "ready"].includes(status.state);
     rows.push({
       key: "engine",
       name: t("diagnostics.health.engine.name"),
       status: status.load_error ? "offline" : running ? "online" : "away",
-      value: stateLabel(status.state),
+      value: paused
+        ? t("diagnostics.health.engine.paused")
+        : stateLabel(status.state),
       hint:
         status.load_error ??
+        (paused
+          ? t("diagnostics.health.engine.pausedHint", { reason: paused.reason })
+          : undefined) ??
         t("diagnostics.health.engine.versionHint", {
           version: status.version,
           uptime: elapsed(status.uptime_s),
@@ -186,8 +196,9 @@ export function healthChecks(
       name: t("diagnostics.health.models.name"),
       status: loaded > 0 ? "online" : "neutral",
       value: pairText(loaded, status.models.length),
-      hint:
-        loaded > 0
+      hint: paused
+        ? t("diagnostics.health.models.hintPaused")
+        : loaded > 0
           ? t("diagnostics.health.models.hintLoaded")
           : t("diagnostics.health.models.hintNone"),
     });
@@ -255,10 +266,12 @@ export function healthChecks(
       hint:
         systemState === "error" && calm
           ? t(`diagnostics.calm.${calm}.hint`)
-          : systemState === "error"
-            ? t("diagnostics.health.debug.hintError") +
-              (systemReason ? ` (${systemReason})` : "")
-            : t("diagnostics.health.debug.hintOk"),
+          : systemState === "error" && denied(systemReason)
+            ? `${t("diagnostics.health.debug.hintDenied")} (${systemReason})`
+            : systemState === "error"
+              ? t("diagnostics.health.debug.hintError") +
+                (systemReason ? ` (${systemReason})` : "")
+              : t("diagnostics.health.debug.hintOk"),
     });
   const cpu = metric(at(system, "cpu", "percent"));
   // The CPU row arrives with /debug/system, after the page is already on screen: its place is held until then (and when the read fails)
@@ -279,9 +292,12 @@ export function healthChecks(
       status: cpu > 90 ? "away" : "online",
       value: `${number(cpu)}%`,
       bar: { value: cpu, total: 100, tone: cpu > 90 ? "warning" : "accent" },
-      hint: t("diagnostics.health.cpu.hint", {
-        n: metric(at(system, "cpu", "logical_cores")) ?? 0,
-      }),
+      hint:
+        metric(at(system, "cpu", "logical_cores")) == null
+          ? ""
+          : t("diagnostics.health.cpu.hint", {
+              n: metric(at(system, "cpu", "logical_cores"))!,
+            }),
     });
   return rows;
 }
@@ -465,6 +481,14 @@ export function Diagnostics({
   // The resource tiles hold their place while /debug/system is still being read (and when the read fails): they arrived with the data
   // before and pushed the health checks 178 px down on every first load. Only a /debug that is switched off has no tiles.
   const hasSystem = system !== undefined || !debugOff;
+  const refused = systemState === "error" && denied(systemReason);
+  // Under a tile with no number: refused and unreadable are different answers, and neither is zero.
+  const unread =
+    systemState === "error"
+      ? denied(systemReason)
+        ? t("diagnostics.stat.denied")
+        : t("diagnostics.stat.unread")
+      : "—";
   return (
     <DashboardPage data-testid="diagnostics">
       <PageHead
@@ -534,14 +558,22 @@ export function Diagnostics({
               icon={Cpu}
               label="CPU"
               value={
-                <StatValue
-                  text={number(metric(at(system, "cpu", "percent")))}
-                  unit="%"
-                />
+                refused ? (
+                  t("diagnostics.stat.noAccess")
+                ) : (
+                  <StatValue
+                    text={number(metric(at(system, "cpu", "percent")))}
+                    unit="%"
+                  />
+                )
               }
-              subtext={t("diagnostics.stat.cpuCores", {
-                n: metric(at(system, "cpu", "logical_cores")) ?? 0,
-              })}
+              subtext={
+                metric(at(system, "cpu", "logical_cores")) != null
+                  ? t("diagnostics.stat.cpuCores", {
+                      n: metric(at(system, "cpu", "logical_cores"))!,
+                    })
+                  : unread
+              }
             />
           )}
           {hasSystem && (
@@ -550,14 +582,22 @@ export function Diagnostics({
               icon={Activity}
               label={t("diagnostics.stat.unifiedMemory")}
               value={
-                <StatValue
-                  text={number(metric(at(system, "memory", "percent")))}
-                  unit="%"
-                />
+                refused ? (
+                  t("diagnostics.stat.noAccess")
+                ) : (
+                  <StatValue
+                    text={number(metric(at(system, "memory", "percent")))}
+                    unit="%"
+                  />
+                )
               }
-              subtext={t("diagnostics.stat.memoryUsed", {
-                value: number(gb(at(system, "memory", "used_bytes"))),
-              })}
+              subtext={
+                gb(at(system, "memory", "used_bytes")) != null
+                  ? t("diagnostics.stat.memoryUsed", {
+                      value: number(gb(at(system, "memory", "used_bytes"))),
+                    })
+                  : unread
+              }
             />
           )}
           <StatCard

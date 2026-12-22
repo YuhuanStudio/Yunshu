@@ -28,7 +28,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, fallbacks
 from yunshu_engine.arch.qwen4.family import is_qwen4_module_name, qwen4_first_module
 from yunshu_engine.arch.qwen4.kernels.omlx_counters import COUNTERS
 from yunshu_engine.blocks import span
@@ -484,12 +484,18 @@ def _rows_selection(
     window instead of the per-row fp32 score matmul. The plan's own counters record the rows it
     scored and every whole-batch decline; the cells here count engagement the way the tail plan's
     do (a declined batch runs the per-row selection, picks unchanged)."""
-    from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import plan_rows_selection
+    from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import (
+        PLANNED,
+        plan_rows_selection,
+    )
 
+    dense_before = PLANNED["declines"].get("all dense", 0)
     plan = plan_rows_selection(
         attention, packed_index, caches, positions, masks, width, current
     )
     (_SEL_ON if plan is not None else _SEL_OFF)[0] += 1
+    if plan is None and PLANNED["declines"].get("all dense", 0) == dense_before:
+        fallbacks.record("qwen4_qsa_unplanned", f"{len(caches)} rows, width {width}")
     return plan
 
 
@@ -599,6 +605,8 @@ def qsa_rows(
     windows = [mixed[:, s:e] for s, e in spans]
     widths = {e - s for s, e in spans}
     if len(spans) < 2 or len(widths) != 1:
+        if len(widths) > 1:
+            fallbacks.record("qwen4_qsa_mixed_widths", f"widths {sorted(widths)}")
         return [
             fwd._qsa_attention(attention, w, c, p, m)
             for w, c, p, m in zip(windows, caches, positions, masks, strict=True)
@@ -771,6 +779,7 @@ def _segment(key, factory, args, counts):
         _SEGMENTS[key] = ["warm", body]
         if out is None:
             _SEGMENTS[key][0] = "eager"
+            fallbacks.record("qwen4_segment_eager", f"{key[0]} segment declined")
         return out
     state, fn = entry
     if state == "eager":
@@ -783,6 +792,7 @@ def _segment(key, factory, args, counts):
             logger.info(
                 "qwen4 oMLX segment stays eager (%s: %s)", type(exc).__name__, exc
             )
+            fallbacks.record("qwen4_segment_eager", f"{type(exc).__name__}: {exc}")
             entry[0] = "eager"
             return fn(*args)
         entry[0], entry[1] = "compiled", compiled

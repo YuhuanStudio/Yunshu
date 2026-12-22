@@ -78,6 +78,9 @@ class _Manager:
     def get_entry(self, model):
         return self._entries.get(model)
 
+    def resolve_model_id(self, model_id):
+        return None if model_id == "nope" else model_id
+
     async def get_engine(self, model, *a, **k):
         if model not in self._entries:
             raise KeyError(model)

@@ -139,7 +139,10 @@ KEPT_USER_TOKENS = 20_000
 
 
 def _kept_within(
-    registry: EngineRegistry, items: list[dict], threshold: int | None
+    registry: EngineRegistry,
+    items: list[dict],
+    threshold: int | None,
+    model: str | None = None,
 ) -> list[dict]:
     """Of the messages a compaction keeps: every developer / system one, and the newest users' up
     to a budget well below the threshold, so that compacting makes the conversation smaller. The
@@ -148,7 +151,9 @@ def _kept_within(
     out, full, newest = [], False, True
     for it in reversed(items):
         if it.get("role") == "user":
-            room -= _count_tokens(registry, _to_messages([it]))  # images included
+            room -= _count_tokens(
+                registry, _to_messages([it]), model
+            )  # images included
             full = full or (room < 0 and not newest)
             newest = False
             if full:
@@ -158,7 +163,10 @@ def _kept_within(
 
 
 def _drop_covered(
-    registry: EngineRegistry, items: list[dict], threshold: int | None
+    registry: EngineRegistry,
+    items: list[dict],
+    threshold: int | None,
+    model: str | None = None,
 ) -> list[dict]:
     """Without what the latest compaction covers: the shape the compacting turn itself sent, the
     messages it kept verbatim (``_kept_within``) beside the summary. Only an item we can open
@@ -167,8 +175,8 @@ def _drop_covered(
         if items[i].get("type") == "compaction" and unseal_compaction(
             items[i].get("encrypted_content")
         ):
-            kept = [x for x in items[:i] if _kept_item(x)]
-            return _kept_within(registry, kept, threshold) + items[i:]
+            kept = _items_to_keep(items[:i])
+            return _kept_within(registry, kept, threshold, model) + items[i:]
     return items
 
 
@@ -185,10 +193,12 @@ def _to_messages(items: list[dict], model: str = "local") -> list[dict]:
     return convert_to_messages(req)
 
 
-def _count_tokens(registry: EngineRegistry, messages: list[dict]) -> int:
+def _count_tokens(
+    registry: EngineRegistry, messages: list[dict], model: str | None = None
+) -> int:
     from yunshu_engine.tokens import count_message_tokens
 
-    eng = registry.get_engine()
+    eng = registry.engine_if_loaded(model)
     tok = getattr(eng, "_tokenizer", None) or getattr(eng, "tokenizer", None)
     return int(count_message_tokens(messages, tok))
 
@@ -235,6 +245,19 @@ def _kept_item(item: dict) -> bool:
         "developer",
         "system",
     )
+
+
+def _items_to_keep(items: list[dict]) -> list[dict]:
+    """Keep unanswered calls alongside the messages that survive compaction."""
+    answered = {
+        x.get("call_id") for x in items if x.get("type") == "function_call_output"
+    }
+    return [
+        x
+        for x in items
+        if _kept_item(x)
+        or (x.get("type") == "function_call" and x.get("call_id") not in answered)
+    ]
 
 
 def _msg_to_item(msg: dict) -> dict | None:
@@ -339,6 +362,7 @@ def stored_chain_messages(prev_id: str, request: Request) -> list[dict]:
 def entries_from_items(items: list[dict]) -> list[tuple[dict | None, list[dict]]]:
     """(item to keep verbatim | None, chat messages for the transcript) per input item."""
     out: list[tuple[dict | None, list[dict]]] = []
+    kept_ids = {id(it) for it in _items_to_keep(items)}
     for it in items:
         if it.get("type") == "compaction":
             text = unseal_compaction(it.get("encrypted_content"))
@@ -348,7 +372,7 @@ def entries_from_items(items: list[dict]) -> list[tuple[dict | None, list[dict]]
         if it.get("type") == "reasoning":
             continue
         msgs = _to_messages([it])
-        out.append((it if _kept_item(it) else None, msgs))
+        out.append((it if id(it) in kept_ids else None, msgs))
     return out
 
 
@@ -492,7 +516,7 @@ def _context_budget(registry: EngineRegistry, model: str) -> int | None:
     from .streaming import get_max_context_window
 
     try:
-        win = get_max_context_window(model, registry.get_engine())
+        win = get_max_context_window(model, registry.engine_if_loaded(model))
     except Exception:
         return None
     if not win:
@@ -535,12 +559,12 @@ async def summarize_history(
             return _summary_request_messages(hist, instructions, guidance)
 
         cut = len(pending)
-        if budget is not None and _count_tokens(registry, build(cut)) > budget:
+        if budget is not None and _count_tokens(registry, build(cut), model) > budget:
             bounds = [*safe_boundaries(pending), len(pending)]
             lo, hi = 0, len(bounds)
             while lo < hi:
                 mid = (lo + hi) // 2
-                if _count_tokens(registry, build(bounds[mid])) <= budget:
+                if _count_tokens(registry, build(bounds[mid]), model) <= budget:
                     lo = mid + 1
                 else:
                     hi = mid
@@ -583,6 +607,7 @@ async def compact_entries(
         request.app.state.registry,
         [it for it, _ in entries if it is not None],
         threshold,
+        model,
     )
     summary, usage = await summarize_history(
         request, model, entries, instructions, guidance, tools, progress
@@ -642,8 +667,14 @@ def _finish(
 
 
 def _append(conv_id: str, own_items: list[dict], body: dict) -> None:
+    from . import stored_responses
+
     items = [i for i in own_items if i.get("type") != "item_reference"]
-    if body.get("status") in ("completed", "incomplete"):
+    stored = stored_responses.get_stored_response(body.get("id") or "") or {}
+    if (
+        body.get("status") in ("completed", "incomplete")
+        and stored.get("status") != "cancelled"
+    ):
         items += list(body.get("output") or [])
     try:
         get_store().add_items(conv_id, items, finishing_turn=True)
@@ -741,9 +772,36 @@ def count_state_items(req, request: Request) -> tuple[list[dict], str | None]:
             raise
     registry = request.app.state.registry
     items = expand_compaction_items(
-        _drop_covered(registry, conv_items + request_items(req), _threshold(req))
+        _drop_covered(
+            registry, conv_items + request_items(req), _threshold(req), req.model
+        )
     )
     return items, req.previous_response_id
+
+
+def check_conversation(req, request: Request) -> JSONResponse | None:
+    """The refusal of a bad ``conversation`` (not found, not the caller's, combined with
+    ``previous_response_id``), for a request that answers before it reads the conversation."""
+    conv_id = _conversation_id(req)
+    if not conv_id:
+        return None
+    try:
+        if req.previous_response_id:
+            raise ContextError(
+                400,
+                "conversation cannot be combined with previous_response_id",
+                "invalid_request",
+                "conversation",
+            )
+        _gate_conversation(request, conv_id)
+        # a full conversation is refused now: after the queued answer it could only fail
+        get_store().check_room(conv_id, len(request_items(req)) + 1)
+    except ConversationError as exc:
+        exc.param = "conversation"
+        return error_json(exc)
+    except ContextError as exc:
+        return error_json(exc)
+    return None
 
 
 async def run_stateful_response(req, request: Request, inner):
@@ -776,7 +834,9 @@ async def run_stateful_response(req, request: Request, inner):
             except ConversationError as exc:
                 exc.param = "conversation"
                 raise
-        items = _drop_covered(registry, conv_items + own_items, _threshold(req))
+        items = _drop_covered(
+            registry, conv_items + own_items, _threshold(req), req.model
+        )
         from .wire.parsers.responses_messages import extract_input_files
 
         await extract_input_files(items)  # before anything converts them on the loop
@@ -790,7 +850,7 @@ async def run_stateful_response(req, request: Request, inner):
             rendered = [m for m in chain] + [m for _, ms in entries for m in ms]
             if req.instructions:
                 rendered = [{"role": "system", "content": req.instructions}, *rendered]
-            if _count_tokens(registry, rendered) > thr:
+            if _count_tokens(registry, rendered, req.model) > thr:
                 all_entries = entries_from_messages(chain) + entries
                 if req.stream:
                     return _compacting_stream(

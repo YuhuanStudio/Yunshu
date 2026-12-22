@@ -3816,7 +3816,14 @@ class _Coordinator(APCCoordinator):
         begin=True,
         extra_hash=0,
         stable_prefix_len=0,
+        cut=None,
     ):
+        """``cut(n)`` moves a planned length to one the prompt allows (a content-keyed media prompt: in front of the image
+        it would end in); it runs before any length is recorded as storable. The planning call's ``cut`` (``begin``) is
+        kept for the later calls of the same row (the store paths recompute the plan)."""
+        if begin:
+            self._cut = cut
+        cut = cut or self.__dict__.get("_cut") or (lambda n: n)
         # mlx-vlm supplies stable-prefix hints to its own checkpoint policy.
         # Yunshu owns its head/final/interval boundaries and semantic hash plan;
         # accepting the hints must not change the prefill spans or cache keys.
@@ -3829,7 +3836,7 @@ class _Coordinator(APCCoordinator):
                 if pending_ids is not None and not pending_ids:
                     self.manager._console_requests.pop(tuple(token_ids), None)
             self._current_ids = tuple(token_ids)
-        final = self.checkpoint_len(token_ids, media_token_ids)
+        final = cut(self.checkpoint_len(token_ids, media_token_ids))
         mgr = self.manager
         policy = self.request(token_ids)
         has_media = bool(media_token_ids.intersection(token_ids))
@@ -3838,6 +3845,7 @@ class _Coordinator(APCCoordinator):
             if policy
             else mgr.tail_cut(token_ids, self._hit_len(token_ids) if begin else 0)
         )
+        tail = cut(tail) if tail else 0
         if tail and has_media:
             # the cut may not split a media span: the suffix after it must be text only (a prompt that ends inside its image has none)
             from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
@@ -3873,6 +3881,7 @@ class _Coordinator(APCCoordinator):
                 if safe != n:
                     dropped += 1
                     continue
+                n = cut(n)
                 if n >= mgr.exact_cache_min_tokens:
                     lengths.append(n)
             if dropped:
@@ -3886,7 +3895,7 @@ class _Coordinator(APCCoordinator):
                     )  # keep the conversation cacheable at its own safe boundary
             if not has_media:
                 # a served chat request carries a policy: its interior fork points ride along (a prompt edited below its tip restores one)
-                forks = mgr.fork_points(final)
+                forks = [n for n in map(cut, mgr.fork_points(final)) if n > 0]
                 if forks:
                     lengths.extend(forks)
                     mgr.register_fork_points(token_ids, forks)
@@ -3918,13 +3927,14 @@ class _Coordinator(APCCoordinator):
                 last = adjust_prefix_to_text_suffix_boundary(
                     token_ids, last, media_token_ids, max_prefix_tokens=final
                 )
+            last = cut(last)
             if mgr.exact_cache_min_tokens <= last < final:
                 lengths.add(last)
         if stride:
-            turn = mgr.last_turn_start(token_ids)
+            turn = cut(mgr.last_turn_start(token_ids))
             if mgr.exact_cache_min_tokens <= turn < final:
                 lengths.add(turn)
-        head = mgr.head_boundary(token_ids)
+        head = cut(mgr.head_boundary(token_ids))
         if head:
             from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
 
@@ -3944,6 +3954,7 @@ class _Coordinator(APCCoordinator):
             if mgr.prefill_alignment and mgr.divergence_cuts
             else 0
         )
+        div = cut(div) if div else 0
         if div:
             from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
 
@@ -3956,7 +3967,7 @@ class _Coordinator(APCCoordinator):
             ):
                 lengths.add(div)
         if not has_media:
-            forks = mgr.fork_points(final)
+            forks = [n for n in map(cut, mgr.fork_points(final)) if n > 0]
             if forks:
                 lengths.update(forks)
                 mgr.register_fork_points(token_ids, forks)
@@ -3966,8 +3977,10 @@ class _Coordinator(APCCoordinator):
         self._store_lengths = frozenset(lengths)
         self._split_lengths = bool(stride)
         if stride:
-            lengths.update(range(stride, final, stride))
-            lengths.update(n for n in mgr.semantic_boundaries(token_ids) if n < final)
+            lengths.update(n for n in map(cut, range(stride, final, stride)) if n > 0)
+            lengths.update(
+                n for n in map(cut, mgr.semantic_boundaries(token_ids)) if 0 < n < final
+            )
         return sorted(lengths)
 
 

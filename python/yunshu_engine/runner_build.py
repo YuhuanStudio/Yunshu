@@ -518,6 +518,50 @@ def build_batch_runner(eng: Any, model_path: str):
         order=2,
     )
     runner.register_committed_source(f"llm:{owner}")
+    from . import vision_steps
+
+    runner.probe_render = lambda images: eng._apply_vlm_template_with_cache(
+        [
+            {
+                "role": "user",
+                "content": [
+                    part
+                    for i, path in enumerate(images)
+                    for part in (
+                        {"type": "text", "text": f"Picture {i}."},
+                        {"type": "image_url", "image_url": {"url": path}},
+                    )
+                ],
+            }
+        ],
+        enable_thinking=False,
+        max_images=len(images),
+    )
+    cache_gb = settings.get("YUNSHU_VISION_CACHE_GB")
+    if (cache_gb is None or cache_gb > 0) and vision_steps.tower_supported(eng._model):
+        from .apc_manager import total_memory_bytes
+        from .feature_cache import FeatureStore, default_bytes
+
+        limit = (
+            int(cache_gb * 2**30)
+            if cache_gb is not None
+            else default_bytes(
+                eng._model.config.vision_config.out_hidden_size, total_memory_bytes()
+            )
+        )
+        store = runner.feature_store = FeatureStore(limit)
+        logger.info("Image feature cache: %.0f MiB", limit / 2**20)
+        # given back first: an image costs one tower pass to encode again
+        runner.register_ledger_source(
+            f"image_features:{owner}", store.nbytes, store.reclaim, order=0
+        )
+    runner.weights_lease = lambda: getattr(eng, "weights_lease", None)
+    if (
+        runner.apc_manager is not None
+        and getattr(eng, "_has_vision", False)
+        and eng._processor is not None
+    ):
+        runner._media_scope()  # here, not in the first image request (logs what it found and how long it took)
     if apc is not None:
         runner.register_ledger_source(
             f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1

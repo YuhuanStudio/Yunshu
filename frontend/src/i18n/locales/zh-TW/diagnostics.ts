@@ -166,5 +166,12 @@ const diagnostics = {
   "realtime.serverMissing": "引擎沒有回報這個數字，所以不顯示。",
   "realtime.note": "這是瀏覽器透過 {scheme} 開一次 /v1/realtime 並等第一個事件，不送音訊，不佔用 GPU；量到的是從這個瀏覽器到引擎的路徑，不是語音推論延遲。",
   "verdict.waiting": "等待引擎",
+  "health.engine.paused": "已暫停",
+  "health.engine.pausedHint": "服務已暫停（{reason}）：推論請求會收到 503。",
+  "health.models.hintPaused": "服務暫停期間模型已卸載。",
+  "health.debug.hintDenied": "/debug/system 被拒絕：此金鑰需要 admin 權限。不計入健康判定。",
+  "stat.noAccess": "無權限",
+  "stat.denied": "無權讀取：需要 admin 權限",
+  "stat.unread": "讀取不到",
 };
 export default diagnostics;

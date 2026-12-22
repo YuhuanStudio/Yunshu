@@ -1039,6 +1039,7 @@ def tool_streamer_for(req, engine: GatewayEngine):
         allow_parallel=req.parallel_tool_calls,
         max_calls=req.max_tool_calls,
         tools=req.tools,
+        incremental=bool(req.stream),
     )
 
 
@@ -1083,6 +1084,11 @@ def queued_payload(req, response_id: str, owner: str) -> dict:
         "output": [],
         "metadata": req.metadata,
         "_owner": owner,
+        **(
+            {"conversation": {"id": getattr(c, "get", lambda _: c)("id")}}
+            if (c := req.conversation)
+            else {}
+        ),
     }
 
 
