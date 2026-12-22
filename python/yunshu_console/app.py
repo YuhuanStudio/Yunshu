@@ -38,6 +38,7 @@ from starlette.responses import (
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from .agent import orphans
 from .discovery import Discovery
 from .pause import Pause
 from .poller import FIELDS, Poller
@@ -265,6 +266,7 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        await asyncio.to_thread(orphans.sweep)
         if store is not None:
             store.start()
         task = None
@@ -280,6 +282,8 @@ def create_app(
         try:
             yield
         finally:
+            # first: they can still edit files, and this process may not be given long
+            await app.state.agent.shutdown()
             if found is not None:
                 found.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -294,7 +298,6 @@ def create_app(
                 await poller.aclose()
             if store is not None:
                 store.close()
-            await app.state.agent.shutdown()
             if owns_client:
                 await http.aclose()
 
