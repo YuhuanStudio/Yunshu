@@ -301,8 +301,8 @@ class DiskBudget:
         self._protected: dict[str, Callable[[], set[Path]]] = {}
         self.evictions = 0
         self.dropped_writes = 0
-        # (time, free bytes before) of the last eviction for the reserve: none again soon unless the space showed up
-        self._reserve_eviction: tuple[float, int] | None = None
+        # set after an eviction whose space did not show up: nothing more is evicted until free space is above it
+        self._reserve_floor: int | None = None
 
     # ── bookkeeping ─────────────────────────────────────────────────────
     def register_owner(
@@ -428,24 +428,25 @@ class DiskBudget:
     def _evict_for_reserve(self, size: int) -> bool:
         """The volume is under the free-space reserve: ``enforce`` shrinks the cache's own files to what the reserve leaves
         (R2-MEMORY M11), and makes room for the ``size`` bytes being written only when they can fit at all (a write that
-        cannot fit must not cost the files it cannot use the space of). Not again within ``recheck_s`` unless free space rose:
-        deleted space may not show up at once (APFS snapshots), and every next write would delete more. True when anything was
-        freed."""
+        cannot fit must not cost the files it cannot use the space of). Deleted space may not show up (APFS snapshots),
+        and every next write would delete more: when less than half of it appeared, nothing more is evicted until free
+        space is above what it was plus half of the deleted bytes, however long that takes. True when anything was freed."""
         try:
             used, free = self.used(), self.free()
             if used <= 0:
                 return False
-            last = self._reserve_eviction
-            if (
-                last is not None
-                and time.monotonic() - last[0] < self.recheck_s
-                and free <= last[1]
-            ):
-                return False
-            room = size if used + free - self.reserve() >= size else 0
-            if self.enforce(keep=set(self._protected), room=room) <= 0:
-                return False
-            self._reserve_eviction = (time.monotonic(), free)
+            with self._lock:
+                floor = self._reserve_floor
+                if floor is not None:
+                    if free <= floor:
+                        return False
+                    self._reserve_floor = None
+                room = size if used + free - self.reserve() >= size else 0
+                freed = self.enforce(keep=set(self._protected), room=room)
+                if freed <= 0:
+                    return False
+                if self.free() - free < freed // 2:
+                    self._reserve_floor = free + freed // 2
             return True
         except Exception:
             logger.warning("%s: budget enforcement failed", self.label, exc_info=True)

@@ -351,21 +351,73 @@ def test_a_write_that_can_never_fit_keeps_the_files_above_the_reserve(
     store.close()
 
 
-def test_no_second_eviction_while_the_deleted_space_has_not_shown_up(
+def _volume(monkeypatch, root, free_when_full, extra=lambda: 0):
+    """A simulated volume: free space shrinks by what lies under ``root`` and grows back when it is deleted."""
+    base = free_when_full + sum(f.stat().st_size for f in _files(root))
+    monkeypatch.setattr(
+        disk_budget,
+        "disk_usage",
+        lambda p: Usage(
+            10**15, 0, base - sum(f.stat().st_size for f in _files(root)) + extra()
+        ),
+    )
+
+
+CHUNK = 4096
+
+
+def _chunk(budget, ns, name):
+    """One chunk of a checkpoint, written the way the stores do: ask, write, note."""
+    if not budget.allow_write(CHUNK):
+        return False
+    path = ns / f"{name}.safetensors"
+    path.write_bytes(b"c" * CHUNK)
+    budget.note_written(path)
+    return True
+
+
+def _full_of_checkpoints(tmp_path, count, chunks):
+    ns = tmp_path / "ns"
+    disk_budget.write_marker(ns, None, None)
+    for i in range(count):
+        for j in range(chunks):
+            p = ns / f"old{i}_{j}.safetensors"
+            p.write_bytes(b"o" * CHUNK)
+            _age(p, (count - i) / 24)
+    return ns
+
+
+def test_a_longer_checkpoint_than_the_evicted_one_is_written_chunk_by_chunk(
     tmp_path, monkeypatch
 ):
-    budget = _budget(
-        tmp_path, reserve_pct=0, reserve_min_bytes=20 * GIB, recheck_s=3600
-    )
-    store = _apc_store(tmp_path, "ns", budget)
-    _free(monkeypatch, 500)
-    assert _apc_put(store, 1)[1] and _apc_put(store, 2)[1]
-    _free(monkeypatch, 15)  # stays 15 whatever is deleted
-    budget.allow_write(1)
-    kept = len(_files(tmp_path))
-    budget.allow_write(1)
-    assert len(_files(tmp_path)) == kept
-    store.close()
+    """Old checkpoints of 4 chunks, new ones of 6, the volume at the reserve: a 30 s cooldown measured against the
+    free space before the eviction refused the fifth chunk and threw the written ones away."""
+    ns = _full_of_checkpoints(tmp_path, 10, 4)
+    reserve = 20 * GIB
+    _volume(monkeypatch, tmp_path, reserve)
+    budget = _budget(tmp_path, reserve_min_bytes=reserve, recheck_s=3600)
+    for turn in range(3):
+        written = [_chunk(budget, ns, f"new{turn}_{j}") for j in range(6)]
+        assert all(written), (turn, written)
+
+
+@pytest.mark.parametrize("leak", [0, 1])
+def test_space_that_does_not_show_up_costs_one_eviction_only(
+    tmp_path, monkeypatch, leak
+):
+    """Deleted space held by snapshots (free stays), also while another program frees ``leak`` bytes per look."""
+    ns = _full_of_checkpoints(tmp_path, 10, 1)
+    looks = [0]
+
+    def usage(_p):
+        looks[0] += leak
+        return Usage(10**15, 0, 20 * GIB - CHUNK + looks[0])
+
+    monkeypatch.setattr(disk_budget, "disk_usage", usage)
+    budget = _budget(tmp_path, reserve_min_bytes=20 * GIB, recheck_s=0.0)
+    for i in range(12):
+        _chunk(budget, ns, f"new{i}")
+    assert len(_files(tmp_path)) == 9
 
 
 # ── the cache directory is user-chosen: only our marked folders are touched ────
