@@ -792,6 +792,11 @@ class RealtimeSession:
         """
         session_data = event.get("session", {})
         self.session.update(session_data)
+        voice_unavailable = (
+            "audio" in self.session.modalities and not self._voice_available()
+        )
+        if voice_unavailable:
+            self.session.modalities = ["text"]
         for field, reason in self.session.last_errors:
             await self._client_error(
                 f"Invalid session.{field}: {reason}",
@@ -802,6 +807,13 @@ class RealtimeSession:
             events._event(
                 updated_type,
                 session=self.session.to_dict(),
+                **(
+                    {
+                        "x_yunshu_notice": "Audio output unavailable: no speech model is loaded."
+                    }
+                    if voice_unavailable
+                    else {}
+                ),
             )
         )
         return not self.session.last_errors
@@ -1130,6 +1142,9 @@ class RealtimeSession:
         modalities = [m for m in modalities if m in valid_modalities]
         if not modalities:
             modalities = ["text"]
+        voice_unavailable = "audio" in modalities and not self._voice_available()
+        if voice_unavailable:
+            modalities = ["text"]
 
         # before the try: the failure path settles the slot with this response's usage (none yet),
         # not the previous response's, which was already accounted
@@ -1144,6 +1159,13 @@ class RealtimeSession:
                         "status": "in_progress",
                         "modalities": modalities,
                     },
+                    **(
+                        {
+                            "x_yunshu_notice": "Audio output unavailable: no speech model is loaded."
+                        }
+                        if voice_unavailable
+                        else {}
+                    ),
                 )
             )
         except BaseException:
