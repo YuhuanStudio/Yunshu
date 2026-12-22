@@ -1854,6 +1854,10 @@ class RoundDriver:
                 apc.discard_deferred_checkpoints()
                 self._deferred_apcs.remove(apc)
         self.rows = [r for r in self.rows if r.req.handle is not handle]
+        # a row cancelled after its first token but before it joined the decode batch must not stay queued to join it
+        self._pending_join = [
+            r for r in self._pending_join if r.req.handle is not handle
+        ]
         self._release(gone)
         if self.dflash is not None:
             self.dflash.leave(gone)
@@ -2146,7 +2150,7 @@ class RoundDriver:
                     req.processors,
                     lg[off : off + n],
                     row.context,
-                    row.generated,
+                    row.generated + ahead,  # a draw queued ahead is that much later
                     host,
                     None,
                 )
@@ -2174,7 +2178,10 @@ class RoundDriver:
                 # the mask a plain row applies (``pure_at``), so a drafting row verifies against the same
                 # distributions; the penalty row draws by argmax or the keyed sampler, never ``_processed``
                 masked = static_rows(
-                    req.processors, row.penalty, row.generated, lg[off : off + n]
+                    req.processors,
+                    row.penalty,
+                    row.generated + ahead,
+                    lg[off : off + n],
                 )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
@@ -2203,7 +2210,12 @@ class RoundDriver:
                 greedy = None
             if row.force:
                 # the thinking budget's token at this position, not a sample
-                draws.append((it, mx.array(row.force[:1], dtype=mx.int32), None))
+                token = mx.array(row.force[:1], dtype=mx.int32)
+                report = None
+                if req.logprobs:  # the forced token reports its own logprob
+                    x = draw_logits(lg[off : off + 1])
+                    report = _report(req, _report_lp(req, row_logprobs(x), x), token)
+                draws.append((it, token, report))
                 row.force = row.force[1:]
                 continue
             if (
