@@ -406,3 +406,19 @@ async def test_omni_reply_is_counted_and_has_only_message_parts(monkeypatch):
     assert session._last_usage == (usage["input_tokens"], usage["output_tokens"])
     message = response["output"][0]
     assert {p["type"] for p in message["content"]} == {"text"}
+
+
+class _CutOmniEngine(_FakeOmniToolEngine):
+    async def stream(self, text, **kw):
+        yield _Chunk("text", "And then")
+        yield _Chunk("done", {"finish_reason": "length"})
+
+
+@pytest.mark.asyncio
+async def test_a_cut_omni_reply_is_incomplete(monkeypatch):
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _CutOmniEngine())
+    session, ws = _session_with_user_turn()
+    await session._generate_response_omni("resp_1", "item_1", ["text"], {})
+    events = [c[0][0] for c in ws.send_json.call_args_list]
+    done = next(e for e in events if e["type"] == "response.done")
+    assert done["response"]["status"] == "incomplete"

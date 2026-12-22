@@ -1969,12 +1969,15 @@ class RealtimeSession:
             # Talker would VOCALIZE the <tool_call>{…} JSON. Only fires for tool sessions
             # (gated on _snap_tools); the cleaned transcript still ships in transcript.done.
             _suppress_stream = False
+            _omni_cut = False
             async for ch in eng.stream(
                 prompt,
                 audio_path=_audio_path,
                 image_path=_image_path,
                 speaker=_snap_voice or None,
             ):
+                if ch.kind == "done" and isinstance(ch.data, dict):
+                    _omni_cut = ch.data.get("finish_reason") == "length"
                 if ch.kind == "text":
                     if not ch.data:
                         continue
@@ -2161,7 +2164,7 @@ class RealtimeSession:
                             and self._cancel_event.is_set()
                         )
                         else "incomplete"
-                        if _omni_lost
+                        if _omni_lost or _omni_cut
                         else "completed",
                         "output": [assistant_item.to_dict()]
                         + [fi.to_dict() for fi in _fc_items],
