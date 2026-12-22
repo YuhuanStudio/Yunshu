@@ -37,6 +37,10 @@ def test_a_turn_with_a_new_image_restores_the_turns_before_it(monkeypatch):
     if not (model / "preprocessor_config.json").is_file():
         pytest.skip("tiny/qwen4_moe_small is not installed")
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    # a full helper releases the entries this test is about (12-23, in company of seven workers)
+    monkeypatch.setattr(
+        "yunshu_engine.batch_runner.BatchRunner._shed_under_pressure", lambda self: None
+    )
 
     from yunshu_engine.engine import Engine
 

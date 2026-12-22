@@ -149,6 +149,8 @@ const settingdesc = {
     "Keeps the Mac from idle-sleeping while a reply is being generated, so that a remote client's reply is not cut off. The display may still sleep. 0 turns it off.",
   YUNSHU_VISION_CACHE_GB:
     "RAM for the encoded features of images, kept by content: a turn of a conversation with images encodes only the new ones. Unset: room for 64 screenshots of the loaded model, at most 2% of the Mac's RAM. Given back first under memory pressure. 0 encodes every image in every request.",
+  YUNSHU_TTS_CACHE_DIR:
+    "Folder for the language data a speech model needs (Kokoro's English reader). It is downloaded once, before the first English speech.",
   YUNSHU_APC_MEMORY_GB:
     "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 32 GiB, and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
   YUNSHU_APC_DISK:

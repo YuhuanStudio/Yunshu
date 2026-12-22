@@ -112,6 +112,7 @@ The descriptions below come straight from the settings registry and are in Engli
 | `YUNSHU_BATCH_MAX_ITEMS` | int | 100000 | spec: 100,000 = Anthropic Batches limit (OpenAI 50,000 also enforced) | live | Batch API: maximum requests per batch (also capped by the protocol limits: 50,000 OpenAI, 100,000 Anthropic). |
 | `YUNSHU_BATCH_TIMEOUT` | float | 0.0 | off: 0 = no timeout | live | Batch API: timeout in seconds for each request a batch runs (0: no timeout); a request that times out is recorded as failed. |
 | `YUNSHU_ALLOW_LOCAL_FILES` | bool | off | off: off by default (safety) | live | Allow requests to reference any local file path (default: only under YUNSHU_MEDIA_DIR). |
+| `YUNSHU_TTS_CACHE_DIR` | path | ~/.yunshu/cache/tts | platform: ~/.yunshu/cache/tts | live | Cache directory for speech language resources. |
 | `YUNSHU_MEDIA_DIR` | path | unset | platform: unset = $TMPDIR/yunshu_media (macOS temp convention) | live | Directory local media paths must live under. Unset: $TMPDIR/yunshu_media. |
 | `YUNSHU_FILES_DIR` | path | unset | platform: unset = ~/.yunshu/files (home-dir convention) | live | Directory of the local Files / Batch API store. Unset: ~/.yunshu/files. |
 | `YUNSHU_FILES_MAX_BYTES` | int | 536870912 (512 MiB) | spec: 512 MB = OpenAI Files API per-file limit | live | Files API: maximum size of one uploaded file in bytes (default 512 MB). |
