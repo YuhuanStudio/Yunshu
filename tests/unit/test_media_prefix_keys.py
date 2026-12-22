@@ -8,6 +8,7 @@ from tests.support.apc_manager_support import _cache, _coordinator, _mgr
 from yunshu_engine.apc_manager import _sequence_hash
 from yunshu_engine.media_keys import (
     cut_outside_spans,
+    file_digest,
     image_key_ids,
     key_media_ids,
 )
@@ -165,7 +166,7 @@ def test_the_runner_keys_images_by_file_content_only_where_declared(tmp_path):
 
     def key(path, runner=None, before=None, **media):
         runner = runner or _runner()
-        before = before or runner._image_digests([str(path)])
+        before = [file_digest(str(path))] if before is None else before or None
         return runner._media_key_ids(ids, [str(path)], raw, before, **media)[0]
 
     keys_a, keys_b = key(a), key(b)
@@ -180,11 +181,17 @@ def test_the_runner_keys_images_by_file_content_only_where_declared(tmp_path):
     other = _runner()
     other._proc_fp = "processor-2"
     assert key(a, other) != keys_a
-    stale = _runner()._image_digests([str(a)])
-    a.write_bytes(b"C" * 100)
-    # content that cannot be named is never reused, and neither is it left unkeyed
-    changed = key(a, before=stale)
-    assert changed[0] < 0 and changed != key(a, before=stale)
+    # a file that changed while it was read (no digests): the processed arrays name the content, so the same
+    # content is found again and another one never
+    raw["pixel_values"] = [[1.0, 2.0]]
+    changed = key(a, before=False)
+    assert changed[0] < 0 and changed == key(a, before=False)
+    raw["pixel_values"] = [[1.0, 3.0]]
+    assert key(a, before=False) != changed
+    nameless = _runner()
+    nameless._proc_fp = None  # a processor without settings to read
+    assert key(a, nameless)[0] < 0 and key(a, nameless) == key(a, nameless)
+    del raw["pixel_values"]
     # audio or video beside the image: not probed, so every medium counts at every position
     sound = key(a, audio=[[0.0, 1.0]])
     assert sound[0] < 0 and sound != key(a, audio=[[0.0, 2.0]])
@@ -402,3 +409,22 @@ def test_a_refused_models_prompt_keeps_the_text_only_suffix_rule():
     )
     assert driver._checkpoints(coordinator, SimpleNamespace(req=req), set()) == [3]
     assert "cut" not in asked["kw"]  # the coordinator's own media rule decides
+
+
+def test_videos_of_another_shape_or_time_step_get_other_keys():
+    runner = _runner()
+    ids = _Ids([1, 2, PAD, PAD, 3])
+
+    def keys(frames, seconds):
+        raw = {
+            "input_ids": None,
+            "second_per_grid_ts": seconds,
+            "video_grid_thw": [[1, 2, 2]],
+        }
+        return runner._media_key_ids(ids, [], raw, None, videos=[frames])[0]
+
+    black = [[[0.0] * 4] * 2]
+    wide = [[[0.0] * 2] * 4]  # the same bytes in another shape
+    assert keys(black, [1.0]) == keys(black, [1.0])
+    assert keys(black, [1.0]) != keys(wide, [1.0])
+    assert keys(black, [1.0]) != keys(black, [2.0])

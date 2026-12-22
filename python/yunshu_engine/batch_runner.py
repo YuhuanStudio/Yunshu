@@ -34,7 +34,6 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import mlx.core as mx
-import numpy as np
 
 from . import (
     engagement,
@@ -296,6 +295,17 @@ def build_penalty_processors(
     if frequency_penalty or presence_penalty:
         out.append(GeneratedTokenPenalty(frequency_penalty, presence_penalty))
     return out
+
+
+def _stamps(paths: list) -> list | None:
+    """What changes when a file is rewritten or replaced; None when one cannot be examined."""
+    try:
+        return [
+            (s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+            for s in map(os.stat, paths)
+        ]
+    except OSError:
+        return None
 
 
 def _gib(n: int | None) -> str:
@@ -562,12 +572,31 @@ class BatchRunner(SliceHost):
         mx.eval(out)
         return out
 
-    def _image_digests(self, image_paths: list) -> list | None:
-        """The content digest of each image file, or None when one cannot be read."""
+    def _start_digests(self, image_paths: list) -> tuple:
+        """Hash the image files on a CPU thread while the MLX thread preprocesses them; ``_finish_digests`` takes the
+        result and refuses it when a file changed meanwhile."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        pool = self.__dict__.get("_key_pool")
+        if pool is None:
+            pool = self._key_pool = ThreadPoolExecutor(
+                1, thread_name_prefix="media-key"
+            )
+        return (
+            _stamps(image_paths),
+            pool.submit(lambda: [media_keys.file_digest(p) for p in image_paths]),
+        )
+
+    def _finish_digests(self, image_paths: list, started: tuple) -> list | None:
+        """The digests of ``_start_digests``, or None (a file that cannot be read, or changed while it was)."""
+        stamps, future = started
         try:
-            return [media_keys.file_digest(p) for p in image_paths]
+            digests = future.result()
         except OSError:
             return None
+        return (
+            digests if stamps is not None and _stamps(image_paths) == stamps else None
+        )
 
     def _media_scope(self) -> str:
         """``media_probe.passed`` when this model's images may be keyed at their own positions, else the property that
@@ -576,7 +605,7 @@ class BatchRunner(SliceHost):
         if found is not None:
             return found
         failed, seconds = media_probe.probe(
-            self._probe_run, self._probe_images(), set(self._media_token_ids)
+            self._probe_run, media_probe.pictures, set(self._media_token_ids)
         )
         self._media_probe = failed
         engagement.count(
@@ -592,21 +621,6 @@ class BatchRunner(SliceHost):
             seconds * 1e3,
         )
         return failed
-
-    def _probe_images(self) -> list:
-        """Three small pictures of different shapes, written once for the probe."""
-        import tempfile
-        from pathlib import Path
-
-        from PIL import Image
-
-        where = Path(tempfile.mkdtemp(prefix="yunshu-media-probe-"))
-        paths = []
-        for i, size in enumerate(((224, 224), (448, 224), (224, 448))):
-            path = where / f"{i}.png"
-            Image.new("RGB", size, (60 * i + 40, 120, 200 - 60 * i)).save(path)
-            paths.append(str(path))
-        return paths
 
     def _probe_run(self, image_paths: list) -> tuple[list[int], dict]:
         """One probe prompt through the processor and ``get_input_embeddings``, as ``prepare_media`` runs them."""
@@ -643,31 +657,28 @@ class BatchRunner(SliceHost):
         audio: list | None = None,
         videos: list | None = None,
     ) -> tuple[list, bool]:
-        """``(key ids, span scope)`` of a media prompt. ``digests``: of the image files before the processor read them.
+        """``(key ids, span scope)`` of a media prompt. ``digests``: of the image files, None when they could not be
+        read or changed while the processor read them.
 
         Images alone are keyed at their own positions on a model the probe passed; otherwise (audio or video, which
         the probe does not cover, a refused model, placeholders that do not line up) every medium counts at every
-        position. Content that cannot be named (an unknown processor, a file that changed while it was read) gets a
-        random one: nothing is reused and nothing wrong can be."""
+        position. Without a processor fingerprint or file digests the processed arrays name the content instead."""
         processor = self._processor_fingerprint()
-        if processor is None or (
-            image_paths
-            and (digests is None or self._image_digests(image_paths) != digests)
-        ):
+        if processor is None or (image_paths and digests is None):
             fallbacks.record(
-                "media_keys_unnamed",
-                "media content cannot be named (processor unknown or a file changed): not reused",
+                "media_keys_from_arrays",
+                "media content named by its processed arrays (processor settings unknown or a file changed)",
             )
-            processor, digests = processor or "", [os.urandom(32)]
+            processor, digests = processor or "", [media_keys.processed_digest(raw)]
             span = False
         else:
             digests = list(digests or ())
             span = not audio and not videos
         for item in (*(audio or ()), *(videos or ())):
-            digests.append(hashlib.sha256(np.asarray(item).tobytes()).digest())
+            digests.append(hashlib.sha256(media_keys.describe(item)).digest())
+        if not span:
+            digests.append(media_keys.layout_digest(raw))
         grid = raw.get("image_grid_thw")
-        if grid is not None and not span:
-            digests.append(repr(grid.tolist()).encode())
         vision = getattr(getattr(self.model, "config", None), "vision_config", None)
         arguments = (
             input_ids[0].tolist(),
@@ -716,11 +727,9 @@ class BatchRunner(SliceHost):
 
         from .mrope import clear_rope_state
 
-        digests = None
-        if image_paths:
-            digests = (
-                staged[2] if staged is not None else self._image_digests(image_paths)
-            )
+        started = (
+            self._start_digests(image_paths) if image_paths and staged is None else None
+        )
         raw = (
             staged[0]
             if staged is not None
@@ -764,6 +773,9 @@ class BatchRunner(SliceHost):
             **({"cached_image_features": staged[1]} if staged is not None else {}),
         )
         kwargs = {**data, **{k: v for k, v in embed.to_dict().items() if v is not None}}
+        digests = staged[2] if staged is not None else None
+        if started is not None:
+            digests = self._finish_digests(image_paths or [], started)
         if self.apc_manager is not None:
             # the text namespace: the keys name the media
             kwargs["yunshu_key_ids"], kwargs["yunshu_span_keys"] = self._media_key_ids(
@@ -780,7 +792,7 @@ class BatchRunner(SliceHost):
 
         from .vision_steps import glm_ocr_vision_steps
 
-        digests = self._image_digests(image_paths)
+        started = self._start_digests(image_paths)
         raw = prepare_inputs(
             self.processor,
             images=image_paths,
@@ -788,8 +800,7 @@ class BatchRunner(SliceHost):
             image_token_index=getattr(self.model.config, "image_token_index", None),
             add_special_tokens=True,
         )
-        if digests != self._image_digests(image_paths):
-            digests = None
+        digests = self._finish_digests(image_paths, started)
         yield
         vt = self.model.vision_tower
         pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)

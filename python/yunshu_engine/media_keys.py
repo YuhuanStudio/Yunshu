@@ -27,6 +27,45 @@ def prompt_keys(prompt_kwargs: Any) -> list[int] | None:
     return (prompt_kwargs or {}).get("yunshu_key_ids")
 
 
+# what the processor returns that is the media itself (named by the files / samples) or the token ids
+CONTENT_FIELDS = (
+    "input_ids",
+    "attention_mask",
+    "pixel_values",
+    "pixel_values_videos",
+    "input_features",
+)
+
+
+def describe(value: Any) -> bytes:
+    """dtype, shape and bytes of one array-like (nested lists of arrays in order)."""
+    if isinstance(value, list | tuple):
+        return b"[" + b",".join(describe(v) for v in value) + b"]"
+    if isinstance(value, str | int | float | bool | type(None)):
+        return repr(value).encode()
+    array = np.asarray(value)
+    return f"{array.dtype}{array.shape}:".encode() + array.tobytes()
+
+
+def layout_digest(raw: dict) -> bytes:
+    """Every processor output that is not the media itself (grids, sizes, lengths, seconds per grid): the same bytes
+    in another shape or time step are another prompt state."""
+    h = hashlib.sha256()
+    for name in sorted(raw):
+        if name not in CONTENT_FIELDS and raw[name] is not None:
+            h.update(name.encode() + describe(raw[name]))
+    return h.digest()
+
+
+def processed_digest(raw: dict) -> bytes:
+    """The processed media arrays themselves, for content the files and settings cannot name."""
+    h = hashlib.sha256()
+    for name in ("pixel_values", "pixel_values_videos", "input_features"):
+        if raw.get(name) is not None:
+            h.update(name.encode() + describe(raw[name]))
+    return h.digest()
+
+
 def span_scope(prompt_kwargs: Any) -> bool:
     """True when a prepared media prompt's keys name each medium at its own position (``media_probe``)."""
     return bool((prompt_kwargs or {}).get("yunshu_span_keys"))

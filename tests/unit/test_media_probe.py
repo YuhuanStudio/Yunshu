@@ -62,25 +62,90 @@ def test_a_mask_that_attends_forward_and_cross_attention_are_refused():
     assert "cross-attention" in compare_head(states, states, 5, 8)
 
 
+def _pictures(_folder):
+    return ["a", "b", "c"]
+
+
 def test_a_probe_that_cannot_run_refuses():
     def broken(_images):
         raise RuntimeError("no processor")
 
-    failed, seconds = probe(broken, ["a", "b", "c"], {9})
+    failed, seconds = probe(broken, _pictures, {9})
     assert failed == "probe error: RuntimeError" and seconds >= 0
+
+    def unwritable(_folder):
+        raise OSError("disk full")
+
+    assert probe(broken, unwritable, {9})[0] == "probe error: OSError"
     # no placeholder in the prompt: nothing was shown to be independent
-    failed, _ = probe(lambda _: ([1, 2, 3], _features(3)), ["a", "b", "c"], {9})
+    failed, _ = probe(lambda _: ([1, 2, 3], _features(3)), _pictures, {9})
     assert failed.startswith("probe error")
 
 
-def test_the_probe_compares_up_to_the_second_medium():
-    ids = [1, 9, 9, 2, 9, 9]
-    heads = {"b": mx.ones((1, 6, 4)), "c": None}
-    heads["c"] = mx.concatenate([mx.ones((1, 4, 4)), mx.zeros((1, 2, 4))], axis=1)
+def test_an_input_the_probe_does_not_know_refuses():
+    assert (
+        compare_head(
+            _features(state=mx.ones((2, 2))), _features(state=mx.ones((2, 2))), 5, 8
+        )
+        == "unknown input state"
+    )
+    rows = [mx.ones((3, 4))]
+    assert "unknown input" in compare_head(
+        _features(extra=rows), _features(extra=rows), 5, 8
+    )
+    deep = _features(deepstack_visual_embeds=mx.ones((2, 3, 4)))
+    assert "DeepStack" in compare_head(deep, deep, 5, 8)
 
-    def run(images):
-        return ids, {"inputs_embeds": heads[images[1]]}
 
-    assert probe(run, ["a", "b", "c"], {9})[0] == passed
-    heads["c"] = mx.zeros((1, 6, 4))
-    assert probe(run, ["a", "b", "c"], {9})[0] == "embeddings"
+def _prompt(images, depends_on_count=False):
+    ids = [1, 9, 9] + ([2, 9, 9] if len(images) > 1 else [])
+    value = float(len(images)) if depends_on_count else 1.0
+    embeds = mx.full((1, len(ids), 4), value)
+    if len(images) > 1:
+        embeds[:, 4:] = float(ord(images[1])) if not depends_on_count else value
+    return ids, {"inputs_embeds": embeds}
+
+
+def test_the_probe_compares_up_to_the_second_medium_and_one_image_more():
+    assert probe(_prompt, _pictures, {9})[0] == passed
+    # an image treated by how many there are (tiling, padding to the largest) passes the first comparison only
+    assert (
+        probe(lambda im: _prompt(im, depends_on_count=True), _pictures, {9})[0]
+        == "embeddings"
+    )
+
+
+def test_the_probe_pictures_have_content(tmp_path):
+    from PIL import Image
+
+    from yunshu_engine.media_probe import pictures
+
+    paths = pictures(str(tmp_path))
+    sizes = [Image.open(p).size for p in paths]
+    assert len(set(sizes)) == 3
+    assert all(len(Image.open(p).getcolors(1 << 20)) > 100 for p in paths)
+
+
+def test_the_tolerance_is_a_few_units_of_the_dtype_relative_to_the_values():
+    for scale in (
+        1e-4,
+        1.0,
+        100.0,
+    ):  # small embeddings are not passed by an absolute tolerance
+        base = mx.full((1, 8, 4), scale, dtype=mx.bfloat16)
+        a = _features(inputs_embeds=base)
+        near = _features(
+            inputs_embeds=(base.astype(mx.float32) * 1.01).astype(mx.bfloat16)
+        )
+        far = _features(
+            inputs_embeds=(base.astype(mx.float32) * 1.2).astype(mx.bfloat16)
+        )
+        assert compare_head(a, near, 5, 8) == passed
+        assert compare_head(a, far, 5, 8) == "embeddings"
+        single = _features(inputs_embeds=mx.full((1, 8, 4), scale))
+        assert (
+            compare_head(
+                single, _features(inputs_embeds=mx.full((1, 8, 4), scale * 1.01)), 5, 8
+            )
+            == "embeddings"
+        )

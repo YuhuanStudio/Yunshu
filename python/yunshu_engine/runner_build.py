@@ -551,6 +551,12 @@ def build_batch_runner(eng: Any, model_path: str):
             f"image_features:{owner}", store.nbytes, store.reclaim, order=0
         )
     runner.weights_lease = lambda: getattr(eng, "weights_lease", None)
+    if (
+        runner.apc_manager is not None
+        and getattr(eng, "_has_vision", False)
+        and eng._processor is not None
+    ):
+        runner._media_scope()  # here, not in the first image request (logs what it found and how long it took)
     if apc is not None:
         runner.register_ledger_source(
             f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1

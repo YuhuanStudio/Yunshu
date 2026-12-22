@@ -14,6 +14,7 @@ pytest.importorskip("mlx_vlm")
 from mlx_vlm.models.qwen3_vl.config import VisionConfig  # noqa: E402
 from mlx_vlm.models.qwen3_vl.vision import VisionModel  # noqa: E402
 
+from yunshu_engine import media_keys  # noqa: E402
 from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
 from yunshu_engine.vision_steps import image_tower_steps, tower_supported  # noqa: E402
 
@@ -99,7 +100,7 @@ def test_a_new_turn_encodes_only_its_new_image(tmp_path, monkeypatch):
     runner.feature_store = FeatureStore(1 << 20)
     pixels = [_pixels(grid, i + 1) for i in range(3)]
 
-    digests = runner._image_digests(paths)
+    digests = runner._finish_digests(paths, runner._start_digests(paths))
 
     def turn(n):
         out, _ = _drain(
@@ -205,7 +206,7 @@ def test_the_digest_is_taken_around_the_processor_and_passed_on(tmp_path, monkey
         return _drain(runner.vision_feature_steps("p", [str(path)], 0.0))[0]
 
     raw, features, digests = staged()
-    assert digests == runner._image_digests([str(path)])
+    assert digests == [media_keys.file_digest(str(path))]
     assert len(runner.feature_store) == 1
     rewrite["now"] = True
     path.write_bytes(b"C" * 64)

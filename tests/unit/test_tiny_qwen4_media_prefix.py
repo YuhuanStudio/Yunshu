@@ -37,6 +37,8 @@ def test_a_turn_with_a_new_image_restores_the_turns_before_it(monkeypatch):
     if not (model / "preprocessor_config.json").is_file():
         pytest.skip("tiny/qwen4_moe_small is not installed")
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    # other test workers' memory use must not evict what this test expects to restore
+    monkeypatch.setenv("YUNSHU_MEMORY_ADMISSION", "0")
 
     from yunshu_engine.engine import Engine
 
