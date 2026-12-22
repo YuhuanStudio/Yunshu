@@ -219,3 +219,21 @@ def test_no_h3_engine_is_404(monkeypatch, tmp_path):
             assert r.status_code == 404 and "not found" in r.text
     finally:
         os.environ.pop("YUNSHU_AUTH_DISABLED", None)
+
+
+def test_the_openai_sdk_multipart_create_is_accepted(client):
+    """``client.videos.create()`` always sends multipart/form-data."""
+    c = client[0] if isinstance(client, tuple) else client
+    r = c.post(
+        "/v1/videos",
+        files=[("prompt", (None, "a cat")), ("seconds", (None, "5"))],
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] in ("queued", "in_progress", "completed")
+    r = c.post("/v1/videos", files=[("seconds", (None, "5"))])
+    assert r.status_code == 400
+    r = c.post(
+        "/v1/videos",
+        files=[("prompt", (None, "a cat")), ("input_reference", ("a.png", b"x"))],
+    )
+    assert r.status_code == 501

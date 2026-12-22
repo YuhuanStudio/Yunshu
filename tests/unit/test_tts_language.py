@@ -1,61 +1,148 @@
-"""``language`` reaches the speech model as ``lang_code`` (B-020: Kokoro read every voice as American English)."""
+"""The language reaches the speech model: by the API field, else by the voice, else by the script of the text."""
 
 from __future__ import annotations
 
+import asyncio
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 
-from yunshu_engine import tts_engine
-
-
-def _model(module):
-    return type("Model", (), {"__module__": module})()
-
-
-PARAMS = {"text", "voice", "lang_code"}
+from yunshu_engine.tts_engine import TTSEngine
+from yunshu_engine.tts_language import lang_code, segments
 
 
 @pytest.mark.parametrize(
-    ("language", "voice", "code"),
+    ("voice", "text", "language", "code"),
     [
-        ("es", "af_heart", "e"),
-        ("Italian", None, "i"),
-        ("en-GB", None, "b"),
-        (None, "ff_siwis", "f"),
-        (None, "bm_george", "b"),
-        (None, "alloy", None),
+        ("af_heart", "Hello", None, "a"),
+        ("bf_emma", "Hello", None, "b"),
+        ("zf_xiaobei", "你好", None, "z"),
+        ("jf_alpha", "こんにちは", None, "j"),
+        ("ef_dora", "Hola", None, "e"),
+        ("af_heart", "你好，世界", None, "z"),
+        ("af_heart", "漢字とかな", None, "j"),
+        (None, "Hello", None, "a"),
+        ("af_heart", "你好", "en", "z"),  # an English reader has no sound for it
+        ("af_heart", "Hello", "auto", "a"),
+        ("af_heart", "The word for hello is 你好 in Chinese, he said.", None, "a"),
+        ("af_heart", "The Japanese particle の means of", None, "a"),
+        ("zf_xiaobei", "Hello there", None, "a"),
+        ("jf_alpha", "Hello there", None, "a"),
+        ("jf_alpha", "東京都", None, "j"),
+        ("zf_xiaobei", "我用 iPhone 拍照", None, "z"),
+        ("zf_xiaobei", "鮮の味道很好吃我喜歡", None, "z"),
+        ("hf_alpha", "नमस्ते", None, "h"),
+        ("af_heart", "Hello", "en-GB", "b"),
+        ("af_heart", "你好", "zh-TW", "z"),
+        ("af_heart", "你好", "Chinese", "z"),
     ],
 )
-def test_kokoro_takes_the_language_or_the_voices(language, voice, code):
-    kwargs = {"voice": voice, "language": language}
-    tts_engine._route_language(_model("mlx_audio.tts.models.kokoro"), PARAMS, kwargs)
-    assert kwargs.get("lang_code") == code and "language" not in kwargs
+def test_kokoro_reads_in_the_language_asked_for(voice, text, language, code):
+    assert lang_code("a", voice, text, language) == code
 
 
-def test_kokoro_refuses_a_language_it_has_no_voices_for():
-    with pytest.raises(ValueError, match="does not speak"):
-        tts_engine._route_language(
-            _model("mlx_audio.tts.models.kokoro"), PARAMS, {"language": "de"}
-        )
+def test_a_language_kokoro_does_not_speak_is_the_callers_error():
+    with pytest.raises(ValueError, match="ko"):
+        lang_code("a", "af_heart", "text", "ko")
 
 
-def test_a_missing_phonemizer_is_said(monkeypatch):
-    def missing(name):
-        raise ImportError("No module named 'jieba'")
-
-    monkeypatch.setattr(tts_engine.importlib, "import_module", missing)
-    with pytest.raises(ValueError, match="misaki.zh"):
-        tts_engine._route_language(
-            _model("mlx_audio.tts.models.kokoro"), PARAMS, {"voice": "zf_xiaobei"}
-        )
-
-
-def test_qwen3_tts_takes_the_language_name():
-    kwargs = {"language": "zh-CN"}
-    tts_engine._route_language(_model("mlx_audio.tts.models.qwen3_tts"), PARAMS, kwargs)
-    assert kwargs == {"lang_code": "chinese"}
+def test_other_models_keep_their_default_unless_asked():
+    assert lang_code("auto", "x", "你好", None) is None
+    assert lang_code("auto", "x", "你好", "zh") == "chinese"
+    assert lang_code("en", "x", "Hallo", "de") == "de"
+    # what these models took before must keep working: a region or a name becomes the plain code
+    assert lang_code("en", "x", "Hello", "en-US") == "en"
+    assert lang_code("en", "x", "Hello", "English") == "en"
+    assert lang_code("en", "x", "Hello", "klingon") is None
+    assert lang_code("en_us", "x", "Hello", "en-US") is None
+    assert lang_code("EN-US", "x", "Hello", "en") is None
 
 
-def test_a_model_without_lang_code_is_left_alone():
-    kwargs = {"language": "ja"}
-    tts_engine._route_language(_model("mlx_audio.tts.models.csm"), {"text"}, kwargs)
-    assert kwargs == {"language": "ja"}
+def test_long_text_is_split_below_what_one_segment_can_hold():
+    sentence = "今天的天氣很好，我們一起去公園散步。"
+    text = sentence * 20
+    parts = segments(text, "z").split("\n")
+    assert "".join(parts) == text
+    assert max(map(len, parts)) <= 80
+    assert min(map(len, parts[:-1])) > 40  # short sentences share a segment
+    run_on = "字" * 300
+    assert "".join(segments(run_on, "z").split("\n")) == run_on
+    assert max(map(len, segments(run_on, "z").split("\n"))) <= 80
+    spanish = "Hola, esto es una prueba larga de la voz. " * 20
+    parts = segments(spanish, "e").split("\n")
+    assert max(map(len, parts)) <= 250
+    assert " ".join(parts).split() == spanish.split()
+    assert segments("你好。\n\n再見。", "z") == "你好。\n再見。"
+
+
+class _Model:
+    sample_rate = 24000
+
+    def __init__(self):
+        self.asked: list[str] = []
+        self.texts: list[str] = []
+
+    def generate(self, text, voice=None, speed=1.0, lang_code="a", **kwargs):
+        self.asked.append(lang_code)
+        self.texts.append(text)
+        yield SimpleNamespace(audio=np.zeros(240, dtype=np.float32))
+
+
+def _engine(model):
+    engine = TTSEngine("kokoro-test")
+    engine._model = model
+    return engine
+
+
+def test_synthesis_passes_the_language_on():
+    model = _Model()
+    engine = _engine(model)
+
+    async def go():
+        await engine.synthesize("你好", voice="zf_xiaobei", language=None)
+        await engine.synthesize("Hello", voice="zf_xiaobei", language="en")
+        async for _ in engine.synthesize_stream("你好", voice="zf_xiaobei"):
+            pass
+
+    asyncio.run(go())
+    assert model.asked == ["z", "a", "z"]
+
+
+def test_a_text_spoken_in_parts_keeps_one_language():
+    model = _Model()
+    engine = _engine(model)
+    whole = "今天天氣很好，我們去公園。" * 5 + "Then we went home."
+    code = engine.text_language(whole, "zf_xiaobei", None)
+
+    async def go():
+        for part in ("今天天氣很好。", "Then we went home."):
+            async for _ in engine.synthesize_stream(
+                part, voice="zf_xiaobei", lang_code=code
+            ):
+                pass
+
+    asyncio.run(go())
+    assert model.asked == ["z", "z"]
+
+
+def test_a_long_chinese_request_reaches_the_model_in_segments():
+    model = _Model()
+    asyncio.run(_engine(model).synthesize("今天天氣很好。" * 40, voice="zf_xiaobei"))
+    assert model.texts[0].count("\n") >= 3
+
+
+def test_a_missing_package_is_named_at_the_end_of_a_stream():
+    class Broken(_Model):
+        def generate(self, text, voice=None, speed=1.0, lang_code="a", **kwargs):
+            raise ImportError("install misaki[ja]")
+
+    async def go():
+        return [
+            c
+            async for c in _engine(Broken()).synthesize_stream(
+                "こんにちは", voice="jf_alpha"
+            )
+        ]
+
+    assert asyncio.run(go())[-1]["missing_package"] == "install misaki[ja]"

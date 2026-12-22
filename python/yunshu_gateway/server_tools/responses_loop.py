@@ -1296,6 +1296,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             ann_stash: dict[tuple[int, int], list[dict]] = {}
             round_text = ""
             client_call = False
+            # a stream's logprobs ride on the deltas; the finished message item holds none
+            logprobs: dict[tuple[int, int], list] = {}
             round_status = "completed"
             failed_ev = None
             try:
@@ -1358,6 +1360,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                             run.output.append({})
                         ev = {**ev, "output_index": omap[i]}
                     oi = ev.get("output_index")
+                    if t == "response.output_text.delta" and ev.get("logprobs"):
+                        key = (oi, ev.get("content_index", 0))
+                        logprobs.setdefault(key, []).extend(ev["logprobs"])
                     if t == "response.output_text.done" and (run.sources or rt.created):
                         anns = all_annotations(
                             ev.get("text", ""), run.sources, rt.created
@@ -1401,6 +1406,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                                                 rt.created,
                                             ),
                                         }
+                                if (oi, ci) in logprobs:
+                                    p = {**p, "logprobs": logprobs[(oi, ci)]}
                                 parts.append(p)
                             it["content"] = parts
                         ev = {**ev, "item": it}

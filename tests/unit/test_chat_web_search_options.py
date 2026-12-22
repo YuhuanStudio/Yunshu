@@ -197,7 +197,7 @@ def test_extra_fields_are_forwarded_and_unsupported_parts_refused():
 
     with pytest.raises(HTTPException) as e:
         messages_to_input(
-            [{"role": "user", "content": [{"type": "input_audio", "input_audio": {}}]}]
+            [{"role": "user", "content": [{"type": "video_url", "video_url": {}}]}]
         )
     assert e.value.status_code == 400
 
@@ -225,3 +225,60 @@ def test_web_search_options_leaves_the_choice_to_the_model():
         to_responses_request(req2, extract_messages(req2.messages)).tool_choice
         == "none"
     )
+
+
+def test_audio_and_file_parts_are_forwarded():
+    audio = {"data": "AAAA", "format": "wav"}
+    [item] = messages_to_input(
+        [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_audio", "input_audio": audio},
+                    {"type": "file", "file": {"file_id": "file-1", "filename": "a"}},
+                ],
+            }
+        ]
+    )
+    assert item["content"] == [
+        {"type": "input_audio", "input_audio": audio},
+        {"type": "input_file", "file_id": "file-1", "filename": "a"},
+    ]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_logprobs_come_back(make, monkeypatch, stream):
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make([[text("Hi.")]])
+    inner_round = responses_loop.engine_round
+    entry = {"token": "Hi.", "logprob": -0.5, "bytes": [72], "top_logprobs": []}
+
+    async def with_logprobs(req, request):
+        rnd = await inner_round(req, request)
+        events = rnd._source
+
+        async def patched():
+            async for ev in events:
+                if isinstance(ev, dict) and ev["type"] == "response.output_text.delta":
+                    ev["logprobs"] = [entry]
+                yield ev
+
+        rnd._source = patched()
+        return rnd
+
+    monkeypatch.setattr(responses_loop, "engine_round", with_logprobs)
+    r = c.post("/v1/chat/completions", json=body(logprobs=True, stream=stream))
+    assert r.status_code == 200, r.text
+    if stream:
+        chunks = [
+            json.loads(x[6:]) for x in r.text.split("\n\n") if x.startswith("data: {")
+        ]
+        got = [
+            e
+            for ch in chunks
+            for choice in ch["choices"]
+            for e in (choice.get("logprobs") or {}).get("content") or []
+        ]
+    else:
+        got = r.json()["choices"][0]["logprobs"]["content"]
+    assert got == [entry]

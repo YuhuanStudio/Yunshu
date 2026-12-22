@@ -223,6 +223,8 @@ the batch stays `in_progress`, and it can still be cancelled or expire. Outside 
 `529` after 15 minutes is recorded as failed. An OpenAI batch whose result
 files cannot be stored (file store full, result over the file limit, disk full) stays `finalizing` with the reason in
 `errors` and is retried; cancelling it gives the results up.
+Batches and their results are kept for ever unless `YUNSHU_FILES_TTL_DAYS` is set: then a finished batch (Message
+Batches included, whose results exist nowhere else) is deleted with its results that many days after it ended.
 
 ### Errors that say what to do
 

@@ -810,3 +810,91 @@ def test_a_restart_inside_the_retry_wait_resumes_the_batch(env, monkeypatch):
     )
     batches_router.start_runner()
     assert started
+
+
+def test_a_finished_openai_batch_keeps_only_its_result_files(env):
+    client, _calls, _state = env
+    bid = _openai_batch_of_one(client)
+    drain()
+    got = client.get(f"/v1/batches/{bid}").json()
+    assert got["status"] == "completed" and got["output_file_id"]
+    store = files_store.get_store()
+    assert not any(store.batch_file(bid, k).exists() for k in ("in", "out", "err"))
+    assert client.get(f"/v1/files/{got['output_file_id']}/content").status_code == 200
+
+
+def test_large_batch_file_work_leaves_the_event_loop_free(env, monkeypatch):
+    client, _calls, _state = env
+    on_loop: dict[str, bool] = {}
+
+    def watch(owner, name):
+        real = getattr(owner, name)
+
+        def wrapped(*a, **kw):
+            try:
+                asyncio.get_running_loop()
+                on_loop[name] = True
+            except RuntimeError:
+                on_loop[name] = False
+            return real(*a, **kw)
+
+        monkeypatch.setattr(owner, name, wrapped)
+
+    watch(batches_router, "_validate_openai_input")
+    watch(batches_router, "_write_input")
+    watch(batches_router.runner, "_finalize")
+    _openai_batch_of_one(client)
+    drain()
+    assert on_loop == dict.fromkeys(
+        ("_validate_openai_input", "_write_input", "_finalize"), False
+    )
+
+
+@pytest.mark.parametrize("api", ["openai", "anthropic"])
+def test_a_cancel_that_meets_the_end_of_a_batch_keeps_the_results(
+    env, monkeypatch, api
+):
+    """The batch finishes (in its worker thread) after the cancel route has read it."""
+    client, _calls, _state = env
+    store = files_store.get_store()
+    if api == "openai":
+        bid = _openai_batch_of_one(client)
+        getter, url = "_openai_get", f"/v1/batches/{bid}/cancel"
+    else:
+        bid = _batch_of(client, "one")
+        getter, url = "_anth_get", f"/v1/messages/batches/{bid}/cancel"
+    store.append_line(
+        bid, "out", {"custom_id": "1", "result": {"type": "succeeded", "message": {}}}
+    )
+    read = getattr(batches_router, getter)
+
+    def read_then_finish(*a):
+        stale = read(*a)
+        batches_router.runner._finalize(store, store.load_batch(bid), [], "completed")
+        return stale
+
+    monkeypatch.setattr(batches_router, getter, read_then_finish)
+    r = client.post(url, headers=ANTH if api == "anthropic" else {})
+    assert r.status_code == (409 if api == "openai" else 400)
+    rec = store.load_batch(bid)
+    assert rec["status"] == "completed" and rec["counts"]["succeeded"] == 1
+    if api == "openai":
+        assert rec["output_file_id"]
+
+
+def test_a_batch_given_up_during_a_retry_stays_cancelled(env, monkeypatch):
+    client, _calls, _state = env
+    bid = _openai_batch_of_one(client)
+    store = files_store.get_store()
+    store.append_line(bid, "out", {"custom_id": "1"})
+    store.update_batch(bid, status="finalizing", errors={"data": []})
+    put = store.put
+
+    def put_while_the_user_cancels(*a, **kw):
+        assert client.post(f"/v1/batches/{bid}/cancel").status_code == 200
+        return put(*a, **kw)
+
+    monkeypatch.setattr(store, "put", put_while_the_user_cancels)
+    batches_router.runner._finalize(store, store.load_batch(bid), [], "completed")
+    assert store.load_batch(bid)["status"] == "cancelled"
+    assert store.batch_file(bid, "out").exists()

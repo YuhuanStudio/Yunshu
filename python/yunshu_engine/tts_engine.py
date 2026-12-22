@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib
 import logging
 import os as _os
-import re
 import threading
 import time
 from collections.abc import Iterable
@@ -25,6 +23,7 @@ from .audio_wav import (
     materialize_ref_audio,
 )
 from .modality_engine import ModalityEngine
+from .tts_language import lang_code, set_language
 from .types import EngineConfig
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
@@ -87,73 +86,6 @@ def _resample_for_speed(audio: np.ndarray, speed: float) -> np.ndarray:
     import scipy.signal
 
     return np.asarray(scipy.signal.resample(audio, max(1, round(len(audio) / speed))))
-
-
-_LANGUAGE_NAMES = {
-    "en": "english",
-    "zh": "chinese",
-    "ja": "japanese",
-    "ko": "korean",
-    "de": "german",
-    "fr": "french",
-    "es": "spanish",
-    "it": "italian",
-    "pt": "portuguese",
-    "ru": "russian",
-}
-# Kokoro's one-letter pipelines; the first letter of a voice pack name is its language
-_KOKORO_CODES = {
-    "a": ("en", "en-us", "english", "american english"),
-    "b": ("en-gb", "british english"),
-    "e": ("es", "spanish"),
-    "f": ("fr", "fr-fr", "french"),
-    "h": ("hi", "hindi"),
-    "i": ("it", "italian"),
-    "j": ("ja", "japanese"),
-    "p": ("pt", "pt-br", "portuguese"),
-    "z": ("zh", "zh-cn", "zh-tw", "chinese", "mandarin chinese"),
-}
-_KOKORO_VOICE = re.compile(r"^([abefhijpz])[fm]_")
-
-
-def _kokoro_code(language: str | None, voice: str | None) -> str | None:
-    if language:
-        key = language.strip().lower().replace("_", "-")
-        for code, names in _KOKORO_CODES.items():
-            if key == code or key in names:
-                return code
-        raise ValueError(
-            f"Kokoro does not speak {language!r}; use one of "
-            + ", ".join(names[0] for names in _KOKORO_CODES.values())
-        )
-    m = _KOKORO_VOICE.match(voice or "")
-    return m.group(1) if m else None
-
-
-def _route_language(model: Any, gen_params: Any, gen_kwargs: dict) -> None:
-    """The API's ``language`` as the model's own ``lang_code``: mlx-audio takes ``language`` into ``**kwargs`` and
-    ignores it, so Kokoro read every voice with American English phonemes. Unset, Kokoro's comes from the voice."""
-    if "lang_code" not in gen_params:
-        return
-    language = gen_kwargs.pop("language", None)
-    family = type(model).__module__.lower()
-    if "kokoro" in family:
-        code = _kokoro_code(language, gen_kwargs.get("voice"))
-        if code in ("j", "z"):  # their phonemizers are optional packages
-            name = "misaki.ja" if code == "j" else "misaki.zh"
-            try:
-                importlib.import_module(name)
-            except ImportError as exc:
-                raise ValueError(
-                    f"this voice needs the {name} phonemizer, which is not installed ({exc})"
-                ) from None
-    elif language and "qwen3_tts" in family:
-        key = language.strip().lower()
-        code = _LANGUAGE_NAMES.get(key.split("-")[0], key)
-    else:
-        code = language
-    if code:
-        gen_kwargs["lang_code"] = code
 
 
 class TTSEngine(ModalityEngine):
@@ -351,7 +283,7 @@ class TTSEngine(ModalityEngine):
         if _max_tokens is not None and not is_drama:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
-        _route_language(model, gen_params, gen_kwargs)
+        set_language(gen_kwargs, gen_params, voice, text)
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was
@@ -514,7 +446,7 @@ class TTSEngine(ModalityEngine):
         if _max_tokens is not None and not is_drama:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
-        _route_language(model, gen_params, gen_kwargs)
+        set_language(gen_kwargs, gen_params, voice, text)
         if is_drama:
             gen_kwargs["stream"] = True
 
@@ -614,7 +546,10 @@ class TTSEngine(ModalityEngine):
             # An ERROR-tagged terminal chunk (is_final=True), not a bare end: the route surfaces
             # a proper error event + [DONE] instead of a truncated stream that looks like a short
             # clip. The realtime consumer treats empty audio + is_final as a clean turn end.
-            yield {"audio": b"", "text": "", "error": str(e), "is_final": True}
+            last = {"audio": b"", "text": "", "error": str(e), "is_final": True}
+            if isinstance(e, ImportError):  # a retry cannot help: the caller is told
+                last["missing_package"] = str(e)
+            yield last
         finally:
             _cancel.set()
             stream_elapsed = time.monotonic() - stream_t0
@@ -624,6 +559,17 @@ class TTSEngine(ModalityEngine):
             if _ref_tmp is not None:
                 with contextlib.suppress(OSError):
                     _os.unlink(_ref_tmp)
+
+    def text_language(
+        self, text: str, voice: str | None, language: str | None
+    ) -> str | None:
+        """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them."""
+        import inspect
+
+        param = inspect.signature(self._model.generate).parameters.get("lang_code")
+        if param is None:
+            return None
+        return lang_code(param.default, self._resolve_voice(voice), text, language)
 
     def list_voices(self) -> list[str]:
         """Return voices available on this TTS model.

@@ -28,6 +28,7 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -281,6 +282,35 @@ class FileStore:
                     removed += 1
             if removed:
                 self._total = None  # recomputed by the next quota check
+            for p in list((self.root / "batches").glob("*.in.jsonl")):
+                record = p.with_name(p.name.removesuffix(".in.jsonl") + ".json")
+                if not record.exists() and stale(p):  # stopped between the two writes
+                    p.unlink(missing_ok=True)
+                    removed += 1
+            removed += self._expire_batches(now)
+        return removed
+
+    def _expire_batches(self, now: float) -> int:
+        """Ended batches go after the files' own lifetime (``ttl_days``; kept when unset)."""
+        if not self.ttl_days:
+            return 0
+        removed = 0
+        for p in list((self.root / "batches").glob("*.json")):
+            try:
+                rec = json.loads(p.read_text())
+            except (OSError, ValueError):
+                continue
+            ended = max(
+                (
+                    rec.get(k) or 0
+                    for k in ("completed_at", "cancelled_at", "expired_at", "failed_at")
+                ),
+                default=0,
+            )
+            if rec.get("status") in ("completed", "cancelled", "expired", "failed"):
+                if ended and ended + self.ttl_days * 86400 <= now:
+                    self.delete_batch(rec["id"])
+                    removed += 1
         return removed
 
     # -- paths -------------------------------------------------------------
@@ -429,6 +459,20 @@ class FileStore:
             self.save_batch(rec)
             return rec
 
+    def change_batch(
+        self, bid: str, change: Callable[[dict[str, Any]], dict[str, Any] | None]
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """Decide and write under the lock, from the record as it is now (finalizing runs in a
+        thread): ``change(rec)`` returns the fields to set, or None to leave it. (record, written)."""
+        with _lock:
+            rec = self.load_batch(bid)
+            fields = None if rec is None else change(rec)
+            if rec is None or fields is None:
+                return rec, False
+            rec.update(fields)
+            self.save_batch(rec)
+            return rec, True
+
     def list_batches(self, api: str) -> builtins.list[dict[str, Any]]:
         out = []
         for rec in self._records(self.root / "batches", "*.json"):
@@ -440,6 +484,29 @@ class FileStore:
     def delete_batch(self, bid: str) -> None:
         for suffix in (".json", ".in.jsonl", ".out.jsonl", ".err.jsonl"):
             self._bpath(bid, suffix).unlink(missing_ok=True)
+
+    def write_batch_input(self, bid: str, data: bytes) -> None:
+        """A new batch's request file, under the same limits as an uploaded file."""
+        with _lock:
+
+            def held() -> int:
+                return self.total_bytes() + sum(
+                    p.stat().st_size for p in (self.root / "batches").glob("*.jsonl")
+                )
+
+            if self.max_total_bytes and held() + len(data) > self.max_total_bytes:
+                self.gc()
+                if held() + len(data) > self.max_total_bytes:
+                    raise FileStoreError(
+                        413,
+                        f"File store is full (limit {self.max_total_bytes} bytes)",
+                        "storage_quota_exceeded",
+                    )
+            if self._below_reserve(len(data)):
+                self.gc()
+                if self._below_reserve(len(data)):
+                    raise StoreFullError(max(1, self._reserve_shortfall(len(data))))
+            atomic_write(self.batch_file(bid, "in"), data)
 
     def batch_file(self, bid: str, kind: str) -> Path:
         """kind: in | out | err."""

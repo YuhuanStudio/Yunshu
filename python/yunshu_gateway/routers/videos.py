@@ -24,8 +24,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from ..auth_guard import actor as _actor
 from ..auth_guard import check_permission as _check_permission
@@ -256,8 +257,25 @@ async def _run(
             tracker.unregister(job.id)
 
 
+async def _create_body(request: Request) -> VideoCreateRequest:
+    """The create body as JSON, or as the multipart form the OpenAI SDK always sends."""
+    try:
+        if "multipart/form-data" in request.headers.get("content-type", ""):
+            raw: Any = dict(await request.form())
+        else:
+            raw = await request.json()
+        return VideoCreateRequest.model_validate(raw)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**e, "loc": ("body", *e["loc"])} for e in exc.errors()]
+        ) from None
+    except ValueError:
+        raise HTTPException(400, "Request body must be valid JSON") from None
+
+
 @router.post("/videos")
-async def create_video(req: VideoCreateRequest, request: Request) -> JSONResponse:
+async def create_video(request: Request) -> JSONResponse:
+    req = await _create_body(request)
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
     if req.input_reference is not None:
