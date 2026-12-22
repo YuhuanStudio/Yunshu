@@ -53,6 +53,8 @@ import {
   appliesLabel,
   canReset,
   draftIsValid,
+  draftsToSend,
+  fieldText,
   experimentalNames,
   fieldKind,
   filterConfig,
@@ -173,10 +175,14 @@ export function ConfigView({
     setSaveFailure(null);
     setErrors({});
     try {
-      const out = await patchConfig(connection, drafts, {
-        dryRun,
-        confirmExperimental: experimental.length > 0,
-      });
+      const out = await patchConfig(
+        connection,
+        draftsToSend(data?.rows ?? [], drafts),
+        {
+          dryRun,
+          confirmExperimental: experimental.length > 0,
+        },
+      );
       setResult(out);
       if (!dryRun) {
         setDrafts({});
@@ -678,13 +684,7 @@ function RowControl({
     <Input
       aria-label={label}
       className="font-mono text-xs"
-      value={
-        value == null
-          ? ""
-          : typeof value === "string"
-            ? value
-            : JSON.stringify(value)
-      }
+      value={fieldText(value)}
       placeholder={t("diagnostics.config.value.unset")}
       onChange={(e) => onEdit(e.target.value)}
     />
