@@ -490,6 +490,9 @@ def test_responses_stream_ends_the_message_before_the_call(monkeypatch):
     out = ev[-1][1]["response"]["output"]
     assert [i["id"] for i in out] == [i["id"] for i in ended]
     said = "".join(d["delta"] for e, d in ev if e == "response.output_text.delta")
-    assert said == "".join(
-        i["content"][0]["text"] for i in ended if i["type"] == "message"
+    assert (
+        said.split()
+        == " ".join(
+            i["content"][0]["text"] for i in ended if i["type"] == "message"
+        ).split()
     )

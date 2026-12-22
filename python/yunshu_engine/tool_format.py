@@ -841,6 +841,8 @@ HARMONY_SUFFIX = ToolFormat(
     whole_prefixes=("to=", "<|channel|>"),
 )
 # Phi-4-mini: <|tool_call|>[{"name": ..., "arguments": {...}}]<|/tool_call|> (a JSON list, like Mistral's)
+# the formats whose arguments are the model's own JSON text, passed through unchanged
+VERBATIM_JSON = (MISTRAL, KIMI, HARMONY)
 PHI = ToolFormat("phi4_mini", "<|tool_call|>", "<|/tool_call|>", _families.phi)
 DSML = ToolFormat(
     "deepseek_v32",

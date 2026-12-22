@@ -692,7 +692,7 @@ class ResponsesEncoder:
         order they end."""
         if not self.item_added:
             return []
-        text = "".join(self._msg_text)
+        text = "".join(self._msg_text).strip()  # as the message of a finished reply
         where = {"output_index": self.msg_index}
         out = [
             responses_text_done_event(

@@ -25,10 +25,8 @@ from yunshu_engine.arch import formats as format_table
 from .tool_arguments import coerce_tool_arguments, tool_schemas
 from .tool_format import (
     AMBIGUOUS,
-    HARMONY,
-    KIMI,
-    MISTRAL,
     UNDECLARED,
+    VERBATIM_JSON,
     ToolFormat,
     cut_whole_message,
     fallback_formats,
@@ -337,7 +335,7 @@ class ToolCallStreamer:
         seen = None
         for fmt in group:
             # an upstream reader of the same name rewrites the JSON: it sends the call whole
-            if fmt.name in RAW_JSON_FORMATS and fmt not in (KIMI, MISTRAL, HARMONY):
+            if fmt.name in RAW_JSON_FORMATS and fmt not in VERBATIM_JSON:
                 continue
             seen = partial_arguments(fmt.name, body, self._types)
             if seen is not None:
