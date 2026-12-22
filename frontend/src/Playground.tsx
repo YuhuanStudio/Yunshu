@@ -1285,7 +1285,10 @@ function PlaygroundPage({
   function updateLibrary(next: Library, chat?: string) {
     const before = libraryRef.current;
     showLibrary(next);
-    void sync.current?.then((s) => s.save(before, next, chat));
+    void sync.current?.then(
+      (s) => s.save(before, next, chat),
+      () => setLibraryStored(false),
+    );
   }
   useEffect(() => {
     const base = connection.baseUrl;
@@ -1309,9 +1312,14 @@ function PlaygroundPage({
         },
       }),
     );
+    // without the store nothing is saved: the page must not say otherwise
+    made.catch(() => setLibraryStored(false));
     sync.current = made;
     return () => {
-      void made.then((s) => s.close());
+      void made.then(
+        (s) => s.close(),
+        () => {},
+      );
       sync.current = null;
     };
   }, [connection.baseUrl]);
@@ -1413,7 +1421,10 @@ function PlaygroundPage({
     toast.dismiss(UNDO_TOAST_ID);
     conversationId.current = entry.id;
     openConversation(connection.baseUrl, entry.id);
-    void sync.current?.then((s) => s.open(entry.id, entry.at));
+    void sync.current?.then(
+      (s) => s.open(entry.id, entry.at),
+      () => {},
+    );
     setMode("chat");
     setPair([null, null]);
     setPairPrompt(null);

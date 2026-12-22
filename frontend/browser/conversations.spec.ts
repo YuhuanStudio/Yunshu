@@ -265,3 +265,12 @@ test("an old console tab's whole-library record does not roll the new one back (
   await page.reload();
   await expect(page.getByTestId("playground")).toContainText("turn two");
 });
+
+test("a store module that cannot load is not reported as saved (H41-5)", async ({
+  page,
+}) => {
+  await installEngine(page, { current: { words: 3, every: 5 } });
+  await page.route("**/library-sync*", (route) => route.abort());
+  await page.goto(PLAYGROUND);
+  await expect(page.getByTestId("playground")).toContainText("尚未儲存");
+});
