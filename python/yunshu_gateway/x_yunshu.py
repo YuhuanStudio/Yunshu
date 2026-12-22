@@ -896,6 +896,11 @@ def account_tokens(prompt: int = 0, completion: int = 0) -> None:
 _ROUNDS = "yunshu_usage_rounds"
 
 
+def request_state() -> dict:
+    """The ASGI state of the request being served (empty outside one)."""
+    return _scope_state.get() or {}
+
+
 def note_round(state: Any, *, charge_prompt: bool = True) -> None:
     """Remember one engine generation of the current request (every route's output passes
     through here): its usage is charged to the API key when the request ends. ``state`` is the

@@ -350,6 +350,7 @@ MEMORY_BUSY_MARK = "[memory_busy] "
 # seconds a client waits before retrying a prompt that other work's memory kept out
 BUSY_RETRY_S = 5
 STOPPED_MARK = "[engine_stopped] "
+MEMORY_OTHER_MARK = "[memory_other] "
 
 
 def memory_limit_error(text: str) -> Exception | None:
@@ -359,6 +360,9 @@ def memory_limit_error(text: str) -> Exception | None:
         return EngineStoppedError(text[len(STOPPED_MARK) :])
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
+    if text.startswith(MEMORY_OTHER_MARK):
+        nbytes, _, detail = text[len(MEMORY_OTHER_MARK) :].partition(" ")
+        return OtherModelMemoryError(int(nbytes), detail)
     if text.startswith(MEMORY_BUSY_MARK):
         seconds, _, detail = text[len(MEMORY_BUSY_MARK) :].partition(" ")
         return MemoryBusyError(detail, int(seconds))
@@ -375,6 +379,8 @@ def refusal_text(exc: BaseException) -> str:
         return STOPPED_MARK + str(exc)
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
+    if isinstance(exc, OtherModelMemoryError):
+        return f"{MEMORY_OTHER_MARK}{exc.other_bytes} {exc.detail}"
     if isinstance(exc, MemoryBusyError):
         return f"{MEMORY_BUSY_MARK}{exc.retry_after_s} {exc}"
     return MEMORY_LIMIT_MARK + str(exc)
@@ -404,6 +410,18 @@ def metal_oom_refusal(exc: BaseException) -> MemoryAdmissionError | None:
 class MemoryAdmissionError(MemoryError):
     """A request that cannot fit even on an idle server (it would run the process out of
     Metal memory and take every running request with it): refused with the numbers."""
+
+
+class OtherModelMemoryError(MemoryAdmissionError):
+    """A prompt that fits only without another loaded, idle model. ``str`` is what any caller may
+    read; who may unload a model is also told how much it holds (``wire.errors``)."""
+
+    def __init__(self, other_bytes: int, detail: str = "") -> None:
+        super().__init__(
+            "the server is short of memory for this prompt; shorten it or try later"
+        )
+        self.other_bytes = other_bytes
+        self.detail = detail
 
 
 class MemoryBusyError(MemoryAdmissionError):
@@ -834,10 +852,7 @@ def prompt_refusal(
             f"retry in {BUSY_RETRY_S} s",
             BUSY_RETRY_S,
         )
-    return MemoryAdmissionError(
-        f"another loaded model holds {other / GIB:.1f} GiB that this prompt needs; "
-        f"unload it (or shorten the prompt) ({detail})"
-    )
+    return OtherModelMemoryError(other, detail)
 
 
 # ---------------------------------------------------------------- engine glue

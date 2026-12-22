@@ -9,6 +9,7 @@ from yunshu_engine.memory_admission import (
     ESTIMATE_MARGIN,
     MemoryAdmissionError,
     MemoryBusyError,
+    OtherModelMemoryError,
     PromptTooLongError,
     memory_limit_error,
     prompt_refusal,
@@ -89,7 +90,7 @@ class _Gate:
         (9000, 100, 5000, 1000, True, None, PromptTooLongError),  # too long even alone
         (9000, 100, 5000, 20000, True, None, MemoryBusyError),  # others are running
         # ... a model that only stays loaded: retrying would never help
-        (9000, 100, 5000, 20000, False, None, MemoryAdmissionError),
+        (9000, 100, 5000, 20000, False, None, OtherModelMemoryError),
         # billed less than the full estimate (no flush copy): alone it is admitted
         (9000, 100, 5000, 2000, True, 6000, MemoryBusyError),
         (100, 90000, 5000, 0, True, None, MemoryAdmissionError),  # no prompt cures it
@@ -109,3 +110,18 @@ def test_what_a_refusal_says(prompt, max_tokens, limit, others, running, needed,
     assert type(exc) is kind, exc
     back = memory_limit_error(refusal_text(exc))
     assert type(back) is kind
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_only_who_may_unload_is_told_about_the_other_model(monkeypatch, admin):
+    from yunshu_gateway.wire import errors
+
+    monkeypatch.setattr(errors, "caller_is_admin", lambda: admin)
+    exc = memory_limit_error(
+        refusal_text(OtherModelMemoryError(20 << 30, "needs more"))
+    )
+    for status, body in (errors.openai_error(exc), errors.anthropic_error(exc)):
+        message = body["error"]["message"]
+        assert status == 507
+        assert ("another loaded model" in message) is admin
+        assert ("20.0 GiB" in message) is admin
