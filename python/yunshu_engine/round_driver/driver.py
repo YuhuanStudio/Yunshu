@@ -1139,8 +1139,8 @@ class RoundDriver:
                     )
                 row.done = row.hit = prefix
                 # the hit is taken: the lookup's undo record lets go of an adopted entry (it held the row's own buffers)
-                accept = getattr(row.apc.manager, "accept_lookup", None)
-                if accept is not None and accept(prefix) is not None:
+                take_hit = getattr(row.apc.manager, "accept_lookup", None)
+                if take_hit is not None and take_hit(prefix) is not None:
                     self._keep_adopted_tip(row, prefix)
                 if hit.get("standing"):
                     row.restore_point = self._restore_point(row, warm, prefix)

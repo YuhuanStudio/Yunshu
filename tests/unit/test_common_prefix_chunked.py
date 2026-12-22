@@ -1,6 +1,8 @@
-"""common_prefix (chunked list compare) must equal the verbatim per-item loop."""
+"""common_prefix (array compare) must equal the verbatim per-item loop."""
 
 import random
+
+import numpy as np
 
 from yunshu_engine.roundtrip_capture import common_prefix
 
@@ -26,5 +28,6 @@ def test_identical_to_item_loop():
             b = b[: rng.randrange(n + 1)]
         elif mode == "long":
             b = b + [1, 2, 3]
-        assert common_prefix(a, b) == _old(a, b)
-        assert common_prefix(b, a) == _old(b, a)
+        x, y = np.asarray(a, dtype=np.int32), np.asarray(b, dtype=np.int32)
+        assert common_prefix(x, y) == _old(a, b)
+        assert common_prefix(y, x) == _old(b, a)
