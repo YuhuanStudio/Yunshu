@@ -146,3 +146,67 @@ def test_a_superseding_write_does_not_drop_a_checkpoint_being_restored(
     assert store.drop_exact(key) is False and path.exists()
     ticket.close()
     assert store.drop_exact(key) is True and not path.exists()
+
+
+# ── S5: a damaged chunk is not reused ─────────────────────────────────────────────
+
+
+def _chunk(tmp_path):
+    data = np.arange(96, dtype=np.uint8).reshape(2, 24, 2)
+    part = {"k": ("BF16", [2, 24], data)}
+    cid = apc_chunks.chunk_id(part)
+    path = apc_chunks.chunk_path(tmp_path, cid)
+    apc_chunks.write_safetensors(path, part)
+    return path, cid
+
+
+def test_a_whole_chunk_is_usable(tmp_path):
+    path, cid = _chunk(tmp_path)
+    assert apc_chunks.chunk_usable(path, cid)
+
+
+def test_a_truncated_or_missing_chunk_is_not_usable(tmp_path):
+    path, cid = _chunk(tmp_path)
+    assert apc_chunks.chunk_usable(path, cid)
+    os.truncate(path, path.stat().st_size - 3)
+    assert not apc_chunks.chunk_usable(path, cid)
+    path.unlink()
+    assert not apc_chunks.chunk_usable(path, cid)
+
+
+def test_a_chunk_with_changed_bytes_of_the_right_size_is_not_usable(tmp_path):
+    path, cid = _chunk(tmp_path)
+    raw = bytearray(path.read_bytes())
+    raw[-1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    assert not apc_chunks.chunk_usable(path, cid)
+
+
+def test_the_next_turn_rewrites_a_damaged_chunk_and_restores(tmp_path, monkeypatch):
+    import mlx.core as mx
+
+    store = _store(tmp_path, monkeypatch)
+    _put(store, 200)
+    chunk = sorted(store.dir.glob(f"*{apc_chunks.SUFFIX}"))[0]
+    size = chunk.stat().st_size
+    os.truncate(chunk, size - 8)  # the next store still remembers it by lineage
+    key, _ = _put(store, 300)
+    assert chunk.stat().st_size == size
+    got = store.load_exact_cache(key)
+    assert got is not None
+    want = _cache(300)
+    assert bool(mx.array_equal(got[1].keys[..., :300, :], want[1].keys).item())
+    assert bool(mx.array_equal(got[1].values[..., :300, :], want[1].values).item())
+
+
+def test_a_damaged_chunk_is_rewritten_after_a_restart(tmp_path, monkeypatch):
+    store = _store(tmp_path, monkeypatch)
+    _put(store, 200)
+    chunk = sorted(store.dir.glob(f"*{apc_chunks.SUFFIX}"))[0]
+    raw = bytearray(chunk.read_bytes())
+    raw[-1] ^= 0xFF  # right size, wrong bytes
+    chunk.write_bytes(bytes(raw))
+    again = _store(tmp_path, monkeypatch)  # no lineage in memory
+    _put(again, 300)
+    cid = chunk.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
+    assert apc_chunks.chunk_usable(chunk, cid)

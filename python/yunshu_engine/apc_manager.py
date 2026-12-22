@@ -1390,6 +1390,11 @@ class SpillDiskStore(DiskBlockStore):
                 cid = lineage.get(keys[k])
                 if cid is None:
                     break
+                if not apc_chunks.chunk_usable(
+                    apc_chunks.chunk_path(self.dir, cid), cid
+                ):
+                    lineage.forget_chunk(cid)
+                    break
                 with refs.lock:
                     refs.pending[cid] += 1
                     ok = apc_chunks.chunk_path(self.dir, cid).exists()
@@ -1436,7 +1441,7 @@ class SpillDiskStore(DiskBlockStore):
                 ids.append(cid)
                 cpath = apc_chunks.chunk_path(self.dir, cid)
                 size = None
-                if cpath.exists():
+                if apc_chunks.chunk_usable(cpath, cid):
                     with contextlib.suppress(OSError):
                         os.utime(cpath, None)
                 else:

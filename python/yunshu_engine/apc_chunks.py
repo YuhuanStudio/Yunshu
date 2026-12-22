@@ -225,6 +225,40 @@ def read_failure_report(
     return "\n".join(lines)
 
 
+# chunks whose bytes were hashed against their name in this process: (path, inode, size)
+_VERIFIED: set[tuple[str, int, int]] = set()
+
+
+def chunk_usable(path: Path, cid: str) -> bool:
+    """True when the chunk file may be referenced again: whole by its own header, and (hashed once per process)
+    holding the bytes its name says. A truncated or corrupt chunk that merely exists must be written again."""
+    try:
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            (hlen,) = struct.unpack("<Q", f.read(8))
+            if hlen > st.st_size:
+                return False
+            header = json.loads(f.read(hlen))
+            header.pop("__metadata__", None)
+            end = max((int(v["data_offsets"][1]) for v in header.values()), default=0)
+            if st.st_size != 8 + hlen + end:
+                return False
+            key = (str(path), st.st_ino, st.st_size)
+            if key in _VERIFIED:
+                return True
+            data = np.frombuffer(f.read(end), dtype=np.uint8)
+        tensors = {}
+        for name, v in header.items():
+            start, stop = v["data_offsets"]
+            tensors[name] = (v["dtype"], v["shape"], data[start:stop])
+        ok = chunk_id(tensors) == cid
+    except (OSError, struct.error, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    if ok:
+        _VERIFIED.add(key)
+    return ok
+
+
 class ChunkLineage:
     """Chunk ids by the token prefix they cover (RAM only, bounded).
 
