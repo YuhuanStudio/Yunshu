@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ipaddress
+
 from fastapi import Request
 
 from .net.loopback import is_loopback_peer
@@ -49,3 +51,40 @@ def local_console_route(request: Request, auth_token: str) -> bool:
     if auth_token or not request.url.path.startswith(_CONSOLE_PREFIXES):
         return False
     return local_operator(request)
+
+
+def _own_address(request) -> bool:
+    """This Mac browsing to its own LAN address: the connection's two ends are the same address."""
+    client, server = getattr(request, "client", None), request.scope.get("server")
+    if client is None or not server or client.host != server[0]:
+        return False
+    from urllib.parse import urlsplit
+
+    from .middleware.host_guard import rebind_proof
+
+    headers = request.headers
+    if any(headers.get(h) for h in ("x-forwarded-for", "forwarded", "x-real-ip")):
+        return False
+    host = headers.get("host")
+    origin = headers.get("origin")
+    if host and not rebind_proof(host):
+        return False
+    return not origin or rebind_proof(urlsplit(origin).netloc or origin)
+
+
+def this_mac(request) -> bool:
+    """The caller is at this Mac: a loopback operator, or a browser using this Mac's own LAN address."""
+    return local_operator(request) or _own_address(request)
+
+
+def remote_caller(request) -> bool:
+    """A caller known to be elsewhere (or a page this Mac was tricked into): it has a network address and is not
+    ``this_mac``. An in-process or Unix-socket caller has no address and counts as local."""
+    client = getattr(request, "client", None)
+    if client is None:
+        return False
+    try:
+        ipaddress.ip_address(client.host.split("%")[0])
+    except ValueError:
+        return False
+    return not this_mac(request)

@@ -39,8 +39,15 @@ def _presented(headers: Any) -> str | None:
 def check_agent_access(request: Request) -> None:
     from yunshu_common.keys import KeyFileReader
     from yunshu_common.token_compare import tokens_equal
-    from yunshu_gateway.local_operator import local_operator
+    from yunshu_gateway.local_operator import local_operator, this_mac
 
+    if not this_mac(request) and not settings.get("YUNSHU_AGENT_FROM_LAN"):
+        # whatever the credential: it edits files and runs commands on this Mac
+        raise HTTPException(
+            403,
+            "The coding agent is only available on the Mac that runs Yunshu. "
+            "Set YUNSHU_AGENT_FROM_LAN=1 there to allow other machines.",
+        )
     token = settings.get("YUNSHU_AUTH_TOKEN")
     presented = _presented(request.headers)
     if presented and not settings.get("YUNSHU_AUTH_DISABLED"):
@@ -53,7 +60,7 @@ def check_agent_access(request: Request) -> None:
             raise HTTPException(
                 403, "This key cannot use the agent: it needs the admin scope."
             )
-    if local_operator(request):
+    if local_operator(request) or (not presented and this_mac(request)):
         return
     raise HTTPException(
         403, "The agent needs the admin token or an API key with the admin scope."
