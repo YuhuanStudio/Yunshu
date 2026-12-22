@@ -79,6 +79,28 @@ def judge_audio(ours32: float, ours16: float, torch16: float) -> str:
     return ""
 
 
+def disagreements(want: np.ndarray, got: np.ndarray, slots: set[int]) -> dict:
+    """Where the converted model's greedy token is not the reference's, over ``[positions, vocab]`` logits: text
+    positions only (the token after an audio slot is not one the model is asked for), and how close each miss
+    was: the reference's lead of its token over the converted model's choice, in logits."""
+    out = {"positions": 0, "misses": []}
+    for i in range(len(want)):
+        if i in slots:
+            continue
+        out["positions"] += 1
+        a, b = int(want[i].argmax()), int(got[i].argmax())
+        if a != b:
+            top = np.sort(want[i])[-2:]
+            out["misses"].append(
+                {
+                    "position": i,
+                    "reference_margin": round(float(want[i, a] - want[i, b]), 3),
+                    "reference_top2_gap": round(float(top[1] - top[0]), 3),
+                }
+            )
+    return out
+
+
 def judge_layer(converted: float, stock: float, between: float) -> str:
     """ "" when a 4-bit layer is what stock quantisation of the source gives: the same error, the same output."""
     if between > 0.005:
@@ -88,9 +110,8 @@ def judge_layer(converted: float, stock: float, between: float) -> str:
     return ""
 
 
-def audio_reference(args, mel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Fish's torch encoder on CPU with the source weights, in float32 and in bfloat16."""
-    import torch
+def fish_encoder(args):
+    """Fish's torch encoder on CPU in float32 with the source weights."""
 
     sys.path.insert(0, str(args.atd_code))
     spec = importlib.util.spec_from_file_location(
@@ -115,6 +136,14 @@ def audio_reference(args, mel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
                 state[key.removeprefix("audio_encoder.")] = f.get_tensor(key).float()
     model.float().load_state_dict(state, strict=True)
     model.eval()
+    return model
+
+
+def audio_reference(args, mel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``fish_encoder``'s output in float32 and in bfloat16."""
+    import torch
+
+    model = fish_encoder(args)
     outs = []
     for dtype in (torch.float32, torch.bfloat16):
         model.to(dtype)
@@ -310,6 +339,19 @@ def main():
         f"end to end: top-1 agreement {top1.item():.4f}, KL mean {kl.mean().item():.4f} "
         f"max {kl.max().item():.4f}; worst layer {worst:.5f}"
     )
+    found = disagreements(
+        np.array(want_logits[0].astype(mx.float32)),
+        np.array(got_logits[0].astype(mx.float32)),
+        set(slots.tolist()),
+    )
+    margins = [m["reference_margin"] for m in found["misses"]]
+    print(
+        f"text positions: {found['positions'] - len(margins)}/{found['positions']} agree; misses' reference "
+        f"margin in logits median {np.median(margins) if margins else 0:.3f}, max {max(margins, default=0):.3f}; "
+        f"last position {'agrees' if length - 1 not in {m['position'] for m in found['misses']} else 'differs'}"
+    )
+    for miss in found["misses"]:
+        print("  miss", miss)
     print(
         "reference next token:",
         repr(processor.decode([int(mx.argmax(want_logits[0, -1]).item())])),

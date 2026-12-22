@@ -53,3 +53,13 @@ def test_the_verdicts():
     assert check.judge_layer(0.039, 0.039, 0.0) == ""
     assert "stock" in check.judge_layer(0.039, 0.02, 0.0)
     assert "differs" in check.judge_layer(0.02, 0.02, 0.02)
+
+
+def test_misses_are_counted_on_text_positions_with_their_margin():
+    want = np.array([[3.0, 1.0], [0.0, 5.0], [2.0, 1.9]])
+    got = np.array([[0.0, 1.0], [0.0, 1.0], [1.0, 2.0]])
+    found = check.disagreements(want, got, slots={0})
+    assert found["positions"] == 2
+    assert found["misses"] == [
+        {"position": 2, "reference_margin": 0.1, "reference_top2_gap": 0.1}
+    ]
