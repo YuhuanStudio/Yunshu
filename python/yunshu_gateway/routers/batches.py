@@ -136,7 +136,7 @@ class BatchJobRunner:
                 await asyncio.to_thread(get_store().gc)
             except Exception:
                 logger.exception("batch cleanup error")
-            await asyncio.sleep(30)
+            await asyncio.sleep(600)
 
     async def _run(self) -> None:
         while True:
@@ -199,6 +199,22 @@ class BatchJobRunner:
         if rec is None or rec["status"] not in ACTIVE:
             return
         lines = await asyncio.to_thread(store.read_lines, bid, "in")
+        if len(lines) < rec["total"]:
+            store.update_batch(
+                bid,
+                status="failed",
+                failed_at=int(time.time()),
+                errors={
+                    "object": "list",
+                    "data": [
+                        {
+                            "code": "invalid_input_file",
+                            "message": "Batch input is missing or has fewer valid lines than expected.",
+                        }
+                    ],
+                },
+            )
+            return
         done = {
             ln["custom_id"]
             for k in ("out", "err")

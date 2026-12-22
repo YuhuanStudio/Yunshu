@@ -275,7 +275,8 @@ class FileStore:
 
         def stale(p: Path) -> bool:
             try:
-                return p.stat().st_mtime < old
+                stat = p.stat()
+                return max(stat.st_mtime, stat.st_ctime) < old
             except OSError:
                 return False
 

@@ -951,3 +951,33 @@ async def test_cleanup_runs_while_runner_is_busy(monkeypatch):
         await asyncio.wait_for(collected.wait(), 2)
     finally:
         await runner.stop()
+
+
+def test_gc_keeps_new_link_to_old_upload(env):
+    import os
+
+    client, _, _ = env
+    fid = upload_batch_file(client, jsonl(chat_line("a")))
+    store = files_store.get_store()
+    old = time.time() - 3600
+    os.utime(store.blob_path(fid), (old, old))
+    rec = {"id": "batch_fresh"}
+    batches_router._link_input(store, rec, fid)
+    store.gc()
+    assert store.batch_file(rec["id"], "in").exists()
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_incomplete_batch_input_fails(env, missing):
+    client, calls, _ = env
+    fid = upload_batch_file(client, jsonl(chat_line("a"), chat_line("b")))
+    bid = create(client, fid).json()["id"]
+    path = files_store.get_store().batch_file(bid, "in")
+    path.unlink()
+    if not missing:
+        path.write_bytes(jsonl(chat_line("a")))
+    drain()
+    rec = files_store.get_store().load_batch(bid)
+    assert rec["status"] == "failed"
+    assert "input" in rec["errors"]["data"][0]["message"].lower()
+    assert not calls
