@@ -67,6 +67,10 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 - `/debug/*` 接受靜態 token 或 admin 範圍的金鑰。主控台讀取（歷史、請求、日誌與引擎代理）需要 token、admin 範圍的金鑰，或本機操作者（loopback 呼叫端）；僅有 infer 的金鑰會得到 `403`。
 - Files 儲存區會拒絕會使磁碟低於快取可用空間保留量（`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`）的上傳，回傳 `507 insufficient_storage`（附上仍需的空間）。
 
+### 金鑰檔損壞時
+
+建立過金鑰後，`~/.yunshu/keys.configured` 會記下這件事。之後若 `keys.json` 無法讀取或不見了，驗證仍維持開啟，修復前一律拒絕金鑰（`401`）。在執行 Yunshu 的 Mac 上仍可開啟主控台的「金鑰」頁：還原檔案，或在那裡建立新金鑰（損壞的檔案會保留為 `keys.json.unreadable-<時間>`）。若要不使用金鑰，請同時刪除 `keys.json` 與 `keys.configured`。在主控台刪除最後一把金鑰仍會照舊關閉驗證。
+
 ## 寫入設定
 
 `GET /v1/yunshu/config` 會列出每個設定的值、預設值、來源，以及變更何時生效（`live`、`reload` 或 `restart`）。`PATCH /v1/yunshu/config` 會驗證並以原子方式保存變更（全部成功或全部不變，檔案權限 0600）。環境變數或 CLI 的值仍然優先，並標示為 `overridden`。`dry_run` 可預覽變更。

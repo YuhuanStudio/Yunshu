@@ -39,4 +39,6 @@ def test_reader_follows_a_changed_file_and_keeps_the_last_good_table_on_a_bad_ed
     assert reader.is_valid(secret)  # unreadable now: keep what it had
     assert read_key_file(path) is None
     path.unlink()
+    assert read_key_file(path) is None  # keys were set up: gone is not "no keys"
+    path.with_name("keys.configured").unlink()
     assert read_key_file(path) == {}

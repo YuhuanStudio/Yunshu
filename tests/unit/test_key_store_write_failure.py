@@ -20,7 +20,9 @@ def _break_writes(monkeypatch, exc):
     monkeypatch.setattr(key_store, "atomic_write_json", boom)
 
 
-@pytest.mark.parametrize("exc", [OSError(28, "No space left"), PermissionError(13, "no")])
+@pytest.mark.parametrize(
+    "exc", [OSError(28, "No space left"), PermissionError(13, "no")]
+)
 @pytest.mark.parametrize("op", ["create", "update", "rotate", "delete"])
 def test_failed_save_changes_nothing(store, monkeypatch, op, exc):
     rec, secret = store.create("only", ["infer"])
