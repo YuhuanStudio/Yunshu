@@ -386,12 +386,18 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     enforce_responses(registry, req)
     from ..responses_context import (
         ContextError,
+        check_conversation,
         error_json,
         needs_state,
         run_stateful_response,
     )
 
-    if needs_state(req):
+    # a background request keeps its conversation: the runner re-enters here with it, so the
+    # items are read, and the reply appended, when the generation runs
+    if needs_state(req) and req.background:
+        if (refused := check_conversation(req, request)) is not None:
+            return refused
+    elif needs_state(req):
         # conversation / compaction items / auto compaction: rewrite the request, re-enter here
         return await run_stateful_response(req, request, create_response)
     from ..wire.encoders.responses import RESPONSES_ECHO

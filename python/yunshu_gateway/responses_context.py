@@ -699,6 +699,30 @@ def count_state_items(req, request: Request) -> tuple[list[dict], str | None]:
     return items, req.previous_response_id
 
 
+def check_conversation(req, request: Request) -> JSONResponse | None:
+    """The refusal of a bad ``conversation`` (not found, not the caller's, combined with
+    ``previous_response_id``), for a request that answers before it reads the conversation."""
+    conv_id = _conversation_id(req)
+    if not conv_id:
+        return None
+    try:
+        if req.previous_response_id:
+            raise ContextError(
+                400,
+                "conversation cannot be combined with previous_response_id",
+                "invalid_request",
+                "conversation",
+            )
+        _gate_conversation(request, conv_id)
+        get_store().all_items(conv_id)
+    except ConversationError as exc:
+        exc.param = "conversation"
+        return error_json(exc)
+    except ContextError as exc:
+        return error_json(exc)
+    return None
+
+
 async def run_stateful_response(req, request: Request, inner):
     """Wrapper called from ``create_response``; ``inner`` is ``create_response`` itself."""
     registry = request.app.state.registry
