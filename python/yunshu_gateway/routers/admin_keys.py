@@ -38,7 +38,11 @@ def _get(store: key_store.KeyStore, key_id: str) -> key_store.KeyRecord:
 @router.get("/yunshu/keys")
 async def list_keys(request: Request) -> dict:
     store = _admin(request)
-    return {"object": "list", "data": store.list_keys()}
+    data = store.list_keys()
+    problem = (
+        {"reason": store.problem, "path": str(store.path)} if store.problem else None
+    )
+    return {"object": "list", "data": data, "problem": problem}
 
 
 @router.post("/yunshu/keys", status_code=201)

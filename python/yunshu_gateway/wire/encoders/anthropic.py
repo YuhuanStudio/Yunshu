@@ -12,6 +12,8 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from yunshu_engine.tool_format import TRUNCATED_REASONS
+
 from ...usage_shapes import clamp_detail
 from ...x_yunshu import stamp_event
 from ..events import Event, OutputState
@@ -37,7 +39,10 @@ def map_stop_reason(
     matched_stop: str | None = None,
     has_tool_calls: bool = False,
 ) -> str:
-    """Map internal finish_reason to Anthropic stop_reason."""
+    """Map internal finish_reason to Anthropic stop_reason. A truncated message is
+    ``max_tokens`` even with complete tool_use blocks in it."""
+    if finish_reason in TRUNCATED_REASONS and not matched_stop:
+        return "max_tokens"
     if has_tool_calls:
         return "tool_use"
     if matched_stop:
@@ -311,6 +316,8 @@ class AnthropicEncoder:
         stop_reason = map_stop_reason(
             self._finish_reason, matched, has_tool_calls=self.has_tool_calls
         )
+        if st.call_cut:
+            stop_reason = "max_tokens"
         # Cumulative usage, as the final message reports it: the prompt split is restated here
         # because message_start went out with whatever the first engine output knew.
         d_input, d_creation, d_read = self._cache_split(

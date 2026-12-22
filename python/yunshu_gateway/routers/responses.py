@@ -134,6 +134,7 @@ from ..wire.encoders.responses import (
 )
 from ..wire.parsers.responses_messages import (
     convert_to_messages,
+    extract_input_files,
 )
 from ._api_common import file_access_for
 from ._api_common import record_metrics as _record_metrics
@@ -220,15 +221,18 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
     if key_id:
         request.state.slot_moved = True
 
+    from ..x_yunshu import begin_background_charges
+
     async def _runner():
         from yunshu_engine.request_tracker import current_request_info
 
         current_request_info.set(None)  # this task's copy: not the settled HTTP request
+        charges = begin_background_charges(key_id)
         try:
             await _generate()
         finally:
             if key_id:
-                account_background_usage(key_id, response_id)
+                account_background_usage(key_id, charges)
 
     async def _generate():
         # Flip queued → in_progress so a poll mid-generation reflects reality.
@@ -367,6 +371,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     from ..sampling_defaults import resolve_sampling
 
+    await extract_input_files(req.input)
     set_request_echo(chat_echoes_reasoning(convert_to_messages(req)))
 
     resolve_sampling(registry, req)
@@ -400,6 +405,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     req, refusal = rd.resolve_input_file_refs(req, lambda: file_access_for(request))
     if refusal is not None:
         return JSONResponse(status_code=refusal[0], content=refusal[1])
+    await extract_input_files(req.input)  # file_id references are inline now
     if req.generate is False:
         return await _prewarm_response(req, request)
     # OpenAI background mode: return a queued response immediately and run the
@@ -629,6 +635,7 @@ async def create_response(req: ResponsesRequest, request: Request):
                     request,
                     _own_input_messages,
                     cancel_event=_ns_cancel_event or threading.Event(),
+                    charge_prompt=i == 0,
                 )
                 try:
                     await rd.fold_response_choice(rnd, bodies[i], _tok)
@@ -731,6 +738,7 @@ def _open_response_stream(
     own_input_messages=None,
     *,
     cancel_event=None,
+    charge_prompt: bool = True,
 ) -> Round:
     """A prepared streaming Responses round: the pipeline events and the encoder of one response, the
     request registered with the tracker. ``complete()`` stores the response and records metrics after
@@ -772,9 +780,9 @@ def _open_response_stream(
 
     _tok = getattr(engine, "_tokenizer", None)
 
-    def _resolve_calls(text, finish_reason):
+    def _resolve_calls(text, finish_reason, matched_stop=None):
         return rd.resolve_tool_calls(
-            req, engine, _resp_tool_streamer, text, finish_reason
+            req, engine, _resp_tool_streamer, text, finish_reason, matched_stop
         )
 
     def _logprobs_of(ev):
@@ -803,6 +811,7 @@ def _open_response_stream(
         ),
         tool_streamer=_resp_tool_streamer,
         drop_tool_calls=req.tool_choice == "none",
+        charge_prompt=charge_prompt,
     )
     _done = {"recorded": False}
 
@@ -1163,6 +1172,7 @@ async def count_input_tokens(request: Request):
     fn_tools = function_tools(req.tools)
     if fn_tools != req.tools:
         req = req.model_copy(update={"tools": fn_tools})
+    await extract_input_files(req.input)
     try:
         messages = rd.apply_previous_response_chain(
             req, convert_to_messages(req), request

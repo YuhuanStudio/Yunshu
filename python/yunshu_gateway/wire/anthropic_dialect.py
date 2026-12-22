@@ -838,7 +838,7 @@ def lift_system(messages: list[dict], req) -> list[dict]:
     """One canonical system message: the top-level ``system`` field, then the leading
     ``role="system"`` entries of ``messages``. Later ones stay where they are
     (``place_instructions``, the rule Chat and Responses use too)."""
-    from yunshu_engine.message_adapter import _note_text, place_instructions
+    from yunshu_engine.message_adapter import note_text, place_instructions
 
     messages = place_instructions(messages)
     _all_system: list[str] = []
@@ -847,7 +847,7 @@ def lift_system(messages: list[dict], req) -> list[dict]:
             extract_text(req.system) if isinstance(req.system, list) else req.system
         )
     if messages and messages[0].get("role") == "system":
-        _all_system.append(_note_text(messages.pop(0).get("content")))
+        _all_system.append(note_text(messages.pop(0).get("content")))
     _all_system = [p for p in _all_system if p]
     if _all_system:
         req.system = "\n\n".join(_all_system)

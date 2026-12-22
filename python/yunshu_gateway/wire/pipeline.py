@@ -23,6 +23,9 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
+from yunshu_engine.tool_format import output_was_cut
+
+from ..x_yunshu import note_round
 from .events import MAX_TEXT_BUFFER, TRUNCATE_KEEP, Event, OutputState
 
 logger = logging.getLogger(__name__)
@@ -48,8 +51,10 @@ class OutputEvents:
         on_error: Callable[[str], Exception] | None = None,
         on_output: Callable[[OutputState], None] | None = None,
         drop_tool_calls: bool = False,
+        charge_prompt: bool = True,
     ):
         self._drop_tools = drop_tool_calls
+        self._charge_prompt = charge_prompt
         self._stream = stream
         self._streamer = tool_streamer
         self._want_lp = want_logprobs
@@ -99,6 +104,7 @@ class OutputEvents:
     async def __aiter__(self):
         s = self.state
         started = False
+        note_round(s, charge_prompt=self._charge_prompt)
         async for out in self._stream:
             if getattr(out, "error", None):
                 err = str(out.error)
@@ -125,7 +131,12 @@ class OutputEvents:
             for ev in self._visible(out, text, lp, final):
                 yield ev
         if self._streamer is not None:
-            for so in self._streamer.flush():
+            cut = output_was_cut(s.finish_reason, s.matched_stop)
+            tail = self._streamer.flush(cut=cut)
+            # a dropped call never looks like a normal end, however the model stopped
+            if self._streamer.lost_call and not (s.matched_stop or self._drop_tools):
+                s.call_cut = True
+            for so in tail:
                 for ev in self._tool_event(so, flushed=True):
                     yield ev
 

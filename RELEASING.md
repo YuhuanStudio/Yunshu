@@ -73,6 +73,13 @@ A version that reached PyPI cannot be re-uploaded. Fix forward with the next pat
 
 ## Pinned upstream wheels (every release that moves a `[tool.uv.sources]` pin, and the first after a long gap)
 
+**What `release.yml` does (2026-12-22):** before the build, `scripts/release/release_metadata.py pin` makes mlx-vlm,
+mlx-lm and mlx-audio exact (`==` their `uv.lock` versions) in the published metadata. After the build it installs the
+wheel from a fresh resolve into an empty venv, compares the installed MLX stack (mlx included) with `uv.lock`
+(`release_metadata.py verify`, fail closed) and serves a tiny model from that venv (`install_smoke.py`). While mlx is a
+git pin the published requirement is only `mlx>=0.32.5.dev0`, so the comparison FAILS and nothing is published: that is
+intended until the MLX requirement is decided. The pinned-wheel steps below are still run by hand.
+
 PyPI has no wheel for a pinned upstream commit and refuses direct-URL requirements, so the release ships its own
 (user decision 2026-11-22, design in `scripts/release/pinned_wheels.py`):
 

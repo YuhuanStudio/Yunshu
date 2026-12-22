@@ -426,27 +426,26 @@ async def _fetch_url(
             metadata = {}
             media = ctype if preserve_body else "text/plain"
             if ctype == "application/pdf" and allow_pdf:
-                import io
-
-                def pdf_text():
-                    from pypdf import PdfReader
-
-                    reader = PdfReader(io.BytesIO(buf))
-                    parts, count = [], 0
-                    for pdf_page in reader.pages[:100]:
-                        value = (pdf_page.extract_text() or "")[:cap]
-                        parts.append(value)
-                        count += len(value)
-                        if count >= cap:
-                            break
-                    return "\n\n".join(parts)[:cap]
+                from ..anthropic_documents import PdfBusyError, run_pdf_worker
 
                 try:
-                    text = await asyncio.to_thread(pdf_text)
+                    out = await asyncio.to_thread(
+                        run_pdf_worker,
+                        "text",
+                        buf,
+                        100,
+                        cap,
+                        max(1.0, deadline - time.monotonic()),
+                    )
+                except PdfBusyError as exc:
+                    raise FetchError(
+                        "too_many_requests", str(exc), retry_after=5
+                    ) from exc
                 except Exception as exc:
                     raise FetchError(
                         "unsupported_content_type", "Could not extract PDF"
                     ) from exc
+                text = "\n\n".join(p[:cap] for p in out["pages"])[:cap]
                 media = "application/pdf"
             elif not preserve_body and (
                 ctype in ("text/html", "application/xhtml+xml")

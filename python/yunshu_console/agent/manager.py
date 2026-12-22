@@ -14,12 +14,17 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import events
+from yunshu_common import process_group
+
+from . import events, orphans
 from .harness import Adapter, Detection, HarnessError, HarnessProcess, SessionSpec
 from .workspace import resolve_project
 
 MAX_EVENTS = 20_000
 MAX_SESSIONS = 8
+# per watcher: events not yet sent, and watchers per session; a reader that falls behind is ended and resumes by seq
+MAX_QUEUED = 1000
+MAX_SUBSCRIBERS = 16
 
 
 @dataclass
@@ -29,11 +34,14 @@ class Session:
     created: float = field(default_factory=time.time)
     state: str = "starting"
     log: list[dict[str, Any]] = field(default_factory=list)
-    subscribers: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
+    subscribers: dict[asyncio.Queue[dict[str, Any] | None], None] = field(
+        default_factory=dict
+    )  # oldest first
     pending: dict[str, dict[str, Any]] = field(
         default_factory=dict
     )  # approval id -> approval event
     process: HarnessProcess | None = None
+    group_watch: asyncio.Task[None] | None = None
     error: str | None = None
 
     def summary(self) -> dict[str, Any]:
@@ -69,7 +77,17 @@ class Session:
         elif kind == events.ERROR:
             self.error = ev.get("message")
         for q in list(self.subscribers):
-            q.put_nowait(ev)
+            if q.qsize() < MAX_QUEUED - 1:
+                q.put_nowait(ev)
+            else:
+                self.end(q)
+
+    def end(self, q: asyncio.Queue[dict[str, Any] | None]) -> None:
+        """Drop a watcher: what it has not read is discarded (the log keeps it) and its stream ends."""
+        self.subscribers.pop(q, None)
+        while not q.empty():
+            q.get_nowait()
+        q.put_nowait(None)
 
     def subscribe(
         self, after: int = 0
@@ -78,11 +96,13 @@ class Session:
 
         Replay and subscription happen in one step (no await in between), so no event is lost or repeated."""
         q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
-        self.subscribers.add(q)
+        while len(self.subscribers) >= MAX_SUBSCRIBERS:
+            self.end(next(iter(self.subscribers)))
+        self.subscribers[q] = None
         return [ev for ev in self.log if ev["seq"] > after], q
 
     def unsubscribe(self, q: asyncio.Queue[dict[str, Any] | None]) -> None:
-        self.subscribers.discard(q)
+        self.subscribers.pop(q, None)
 
 
 class AgentManager:
@@ -98,11 +118,14 @@ class AgentManager:
         adapter = self.adapters.get(name)
         if adapter is None:
             raise HarnessError(f"Unknown harness {name!r}.")
-        live = [
-            s
-            for s in self.sessions.values()
-            if s.state not in ("closed", "error", "cancelled")
-        ]
+        for s in list(self.sessions.values()):
+            if s.state == "error":
+                await self._finish(s)
+        # a cancelled session keeps its process (it takes the next message), so it keeps its slot
+        live = [s for s in self.sessions.values() if s.state != "closed"]
+        closed = [s.id for s in self.sessions.values() if s.state == "closed"]
+        for sid in closed[:-MAX_SESSIONS]:
+            del self.sessions[sid]
         if len(live) >= MAX_SESSIONS:
             raise HarnessError(
                 f"At most {MAX_SESSIONS} agent sessions run at once; close one first."
@@ -116,6 +139,10 @@ class AgentManager:
         try:
             session.process = adapter.create(spec, session.emit)
             await session.process.start()
+            if proc := getattr(session.process, "proc", None):
+                await asyncio.to_thread(orphans.record, proc.pid)
+                # a harness that dies by itself must not leave its children until the session is closed
+                session.group_watch = process_group.watch(proc)
         except Exception as e:
             session.emit(events.error(str(e)))
             session.emit(events.status("error"))
@@ -171,11 +198,15 @@ class AgentManager:
         if session.process is not None:
             with contextlib.suppress(Exception):
                 await session.process.close()
+            if proc := getattr(session.process, "proc", None):
+                await asyncio.to_thread(orphans.forget, proc.pid)
         session.emit(events.status("closed"))
         for q in list(session.subscribers):
             q.put_nowait(None)
 
     async def shutdown(self) -> None:
-        for s in list(self.sessions.values()):
-            await self._finish(s)
+        await asyncio.gather(
+            *(self._finish(s) for s in list(self.sessions.values())),
+            return_exceptions=True,
+        )
         self.sessions.clear()

@@ -136,11 +136,15 @@ async def create_chat_completion(req: ChatCompletionRequest, request: Request):
                 }
             },
         )
+    from yunshu_gateway.auth_guard import resolve_owner
+
     resp = await _create_chat_completion(req, request)
-    return _tee_store(resp, req)
+    return _tee_store(resp, req, resolve_owner(request))
 
 
-def _store_completion(completion: dict | None, req: ChatCompletionRequest) -> None:
+def _store_completion(
+    completion: dict | None, req: ChatCompletionRequest, owner: str
+) -> None:
     if not completion or not completion.get("choices"):
         return
     try:
@@ -150,12 +154,13 @@ def _store_completion(completion: dict | None, req: ChatCompletionRequest) -> No
             completion,
             [m.model_dump(exclude_none=True) for m in req.messages],
             req.metadata,
+            owner=owner,
         )
     except Exception:
         logger.warning("storing chat completion failed", exc_info=True)
 
 
-def _tee_store(resp, req: ChatCompletionRequest):
+def _tee_store(resp, req: ChatCompletionRequest, owner: str = ""):
     """Save a finished 200 completion (JSON body, or the stream folded back) when store=true."""
     if isinstance(resp, StreamingResponse):
         inner = resp.body_iterator
@@ -183,7 +188,7 @@ def _tee_store(resp, req: ChatCompletionRequest):
                         ):
                             chunks.append(obj)
             if clean:
-                _store_completion(completion_from_chunks(chunks), req)
+                _store_completion(completion_from_chunks(chunks), req, owner)
 
         resp.body_iterator = _gen()
         return resp
@@ -193,9 +198,9 @@ def _tee_store(resp, req: ChatCompletionRequest):
         except ValueError:
             return resp
         if isinstance(body, dict) and body.get("object") == "chat.completion":
-            _store_completion(body, req)
+            _store_completion(body, req, owner)
     elif isinstance(resp, dict) and resp.get("object") == "chat.completion":
-        _store_completion(resp, req)
+        _store_completion(resp, req, owner)
     return resp
 
 
@@ -228,7 +233,7 @@ async def _chat_front(
     _check_permission(request, "can_infer")
     _enforce_capability_contract(registry, req)
     await defer_auxiliary()
-    apply_keep_alive(registry, req.model, req.keep_alive)
+    apply_keep_alive(registry, req.model, req.keep_alive, request)
     validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
     from ..x_yunshu import reserve_quota
 
@@ -890,6 +895,7 @@ def _open_chat_stream(
         on_error=engine_refusal,
         on_output=_sync_usage,
         drop_tool_calls=req.tool_choice == "none",
+        charge_prompt=index == 0,
     )
 
     def _close() -> None:

@@ -97,18 +97,26 @@ def check_permission(request: Request, permission: str) -> None:
                 or request.headers.get("x-goog-api-key")
             )
             principal = key_store.principal_for(presented, auth_token)
+        locked = store.locked()
         if (
             principal is None
-            and not request.headers.get("Authorization")
-            and not request.headers.get("x-api-key")
-            and not request.headers.get("x-goog-api-key")
+            and (
+                locked  # no key can be checked, so a stale one must not shut this Mac out
+                or not (
+                    request.headers.get("Authorization")
+                    or request.headers.get("x-api-key")
+                    or request.headers.get("x-goog-api-key")
+                )
+            )
             and local_console_route(request, auth_token or "")
         ):
             return  # the console on this machine (stored keys only, no static token)
         if principal is None:
             raise HTTPException(
                 status_code=401,
-                detail="Invalid or missing Authorization header",
+                detail=key_store.locked_message
+                if locked
+                else "Invalid or missing Authorization header",
                 headers={"WWW-Authenticate": "Bearer"},
             )
         # An admin-scope key can do everything; an infer key only the inference routes.
