@@ -485,16 +485,18 @@ def _rows_selection(
     scored and every whole-batch decline; the cells here count engagement the way the tail plan's
     do (a declined batch runs the per-row selection, picks unchanged)."""
     from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import (
-        PLANNED,
         plan_rows_selection,
     )
 
-    dense_before = PLANNED["declines"].get("all dense", 0)
+    dense_before = engagement.value("select.decline.qsa.planned.all dense")
     plan = plan_rows_selection(
         attention, packed_index, caches, positions, masks, width, current
     )
     (_SEL_ON if plan is not None else _SEL_OFF)[0] += 1
-    if plan is None and PLANNED["declines"].get("all dense", 0) == dense_before:
+    if (
+        plan is None
+        and engagement.value("select.decline.qsa.planned.all dense") == dense_before
+    ):
         fallbacks.record("qwen4_qsa_unplanned", f"{len(caches)} rows, width {width}")
     return plan
 

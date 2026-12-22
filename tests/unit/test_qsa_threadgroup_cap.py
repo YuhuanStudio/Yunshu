@@ -24,7 +24,15 @@ from yunshu_engine.arch.qwen4.kernels import (
     qsa_decode_strided,
     qsa_fused_select,
 )
-from yunshu_engine.kernels import gpu_probe
+from yunshu_engine.kernels import gpu_probe, select
+
+
+def _declines(who: str) -> dict[str, int]:
+    return {
+        r: n
+        for (op, impl, r), n in select.declines().items()
+        if (op, impl) == ("qsa", who)
+    }
 
 
 def _caps(arch: str, name: str = "Apple M1 Max"):
@@ -106,7 +114,7 @@ class TestCappedGpu:
         with_caps(_caps("applegpu_g14r"))
         # The gate is the first check: the arguments are never touched, and the
         # decline is counted like every other whole-batch decline.
-        declines = qsa_attn_slots.COUNTS["declines"]
+        declines = _declines("attn_slots")
         before = declines.get("threadgroup cap", 0)
         assert (
             qsa_attn_slots.attend_slots(
@@ -115,7 +123,7 @@ class TestCappedGpu:
             is None
         )
         assert declines.get("threadgroup cap", 0) == before + 1
-        planned = qsa_fused_select.PLANNED["declines"]
+        planned = _declines("planned")
         before = planned.get("threadgroup cap", 0)
         assert (
             qsa_fused_select.plan_rows_selection(None, None, [], [], [], 1, {}) is None
@@ -126,7 +134,7 @@ class TestCappedGpu:
 class TestNonCappedGpu:
     def test_the_declines_do_not_fire_on_the_served_generations(self, with_caps):
         with_caps(_caps("applegpu_g17s", name="Apple M5 Max"))
-        declines = qsa_attn_slots.COUNTS["declines"]
+        declines = _declines("attn_slots")
         before = declines.get("threadgroup cap", 0)
         # An empty batch declines on its own contract (slot count), not the cap.
         assert (
