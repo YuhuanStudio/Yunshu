@@ -143,4 +143,5 @@ def test_a_client_audio_item_is_heard():
     content = [{"type": "input_audio", "audio": base64.b64encode(PCM).decode()}]
     s.conversation.add_item(ConversationItem("i", "message", "user", content))
     assert parts(s._build_messages(audio="all"))[1] == ["input_audio"]
-    assert len(s._build_messages()) == 1  # a text model: no transcript, nothing to say
+    # a model switched to text mid-session: the turn still happened
+    assert parts(s._build_messages())[1] == heard_audio.GONE
