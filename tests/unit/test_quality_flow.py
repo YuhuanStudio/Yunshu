@@ -150,6 +150,13 @@ def test_arms_that_do_not_differ_make_the_calibration_inconclusive(
     )
 
 
+def _spec(name, tree):
+    (tree / "python" / "yunshu_engine").mkdir(parents=True, exist_ok=True)
+    return quality.ArmSpec(
+        name, SimpleNamespace(key=name, path=tree, commit=name, dirty="", python=None)
+    )
+
+
 def test_candidate_verdict_per_path_and_missing_paths_are_inconclusive(
     tmp_path, capsys, monkeypatch
 ):
@@ -179,7 +186,14 @@ def test_candidate_verdict_per_path_and_missing_paths_are_inconclusive(
         boot=60, paths="", base="base", cand="cand", cand_mode="base", model="m"
     )
     code = quality.judge_candidate(
-        a, ctx, ref, {"base": base, "cand": cand}, qjudge, qstats
+        a,
+        ctx,
+        ref,
+        {"base": base, "cand": cand},
+        qjudge,
+        qstats,
+        base=_spec("base", tmp_path / "tb"),
+        cand=_spec("cand", tmp_path / "tc"),
     )
     out = capsys.readouterr().out
     assert (
@@ -251,7 +265,7 @@ def test_ensure_skips_a_finished_capture_that_covers_the_request(tmp_path):
         json.dumps({"variants": ["id"], "kinds": ["plain"]})
     )
     spec = SimpleNamespace(name="cand", variants=("id",), skip=(), dir=lambda ctx: base)
-    ctx = SimpleNamespace(jobs={}, model=Path("m"), timeout=5)
+    ctx = SimpleNamespace(jobs={}, model=Path("m"), timeout=5, label="quality")
     submitted = []
 
     class QP:
@@ -269,3 +283,74 @@ def test_ensure_skips_a_finished_capture_that_covers_the_request(tmp_path):
         assert len(submitted) == 1
     finally:
         quality.SERVERS, quality._modules, quality.submit_once, quality._argv = orig
+
+
+def _verdict(tmp_path, monkeypatch, capsys, entered: bool):
+    """Two paths, records inside the envelope, a candidate whose engine gained one function; ``entered``: the captures ran it."""
+    ref = _ref(np.random.default_rng(5))
+    base = _arm(tmp_path, "base", ref, 0.01, 1)
+    cand = _arm(tmp_path, "cand", ref, 0.01, 1)
+    monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
+    monkeypatch.setattr(qjudge, "PATHS", ("prefill", "decode"))
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="p")
+    quality.calibration_file(ctx).parent.mkdir(parents=True)
+    quality.calibration_file(ctx).write_text(
+        json.dumps(dict(c=2.0, draws=30, arms=["base"], model="x", base="b", plan="p"))
+    )
+    specs = {n: _spec(n, tmp_path / f"tree-{n}") for n in ("base", "cand")}
+    src = specs["cand"].arm.path / "python" / "yunshu_engine" / "new.py"
+    src.write_text("def added(x):\n    return x + 1\n")
+    (cand / "A" / "_ran.json").write_text(
+        json.dumps(
+            {
+                "load": {"lines": {"yunshu_engine/new.py": [1, 2]}, "counters": {}},
+                "plain": {
+                    "lines": {"yunshu_engine/new.py": [2] if entered else []},
+                    "counters": {},
+                },
+            }
+        )
+    )
+    a = SimpleNamespace(
+        boot=60, paths="", base="b", cand="c", cand_mode="base", model="m"
+    )
+    code = quality.judge_candidate(
+        a, ctx, ref, {"base": base, "cand": cand}, qjudge, qstats, **specs
+    )
+    return code, capsys.readouterr().out, tmp_path / "cache" / "results" / "cand.json"
+
+
+def test_a_pass_needs_the_captures_to_have_run_the_change(
+    tmp_path, monkeypatch, capsys
+):
+    code, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=False)
+    assert code == quality.EXIT["INCONCLUSIVE"], out
+    assert "never ran: yunshu_engine/new.py:2 added (block)" in out
+    doc = json.loads(result.read_text())
+    assert doc["overall"] == "INCONCLUSIVE" and not doc["change"]["ok"]
+    assert (doc["model"], doc["base"], doc["cand"]) == ("x", "base", "cand")
+
+
+def test_the_same_records_pass_when_the_change_ran(tmp_path, monkeypatch, capsys):
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    assert code == quality.EXIT["PASS"], out
+    assert "1 of 1 changed engine blocks ran" in out
+
+
+def test_a_candidate_capture_without_executed_lines_is_taken_again(tmp_path):
+    out = tmp_path / "A"
+    out.mkdir()
+    marker = out / "_done.A.0of1.json"
+    marker.write_text(json.dumps({"variants": ["id"], "kinds": ["plain", "rows"]}))
+    want = (out, "A", "0of1", ("id",), ("plain", "rows"))
+    assert quality._done(*want) and not quality._done(*want, traced=True)
+    marker.write_text(
+        json.dumps(
+            {
+                "variants": ["id"],
+                "kinds": ["plain", "rows"],
+                "ran": ["plain", "rows"],
+            }
+        )
+    )
+    assert quality._done(*want, traced=True)

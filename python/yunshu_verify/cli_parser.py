@@ -416,6 +416,18 @@ def main(argv: list[str] | None = None) -> int:
         "--timeout", type=float, default=20.0, help="minutes per capture job"
     )
     qu_.add_argument("--priority", type=int, default=1)
+    qu_.add_argument(
+        "--covered-elsewhere",
+        action="append",
+        default=[],
+        metavar="FUNCTION=TEST",
+        help="a changed function the gate's requests cannot reach and the candidate's test file that exercises it (repeatable; the file must mention the function; stored with the verdict)",
+    )
+    qu_.add_argument(
+        "--label",
+        default="quality",
+        help="prefix of the gpuq labels of the capture jobs (it must contain 'quality': the job records are found by it)",
+    )
     qu_.set_defaults(fn=C.cmd_quality)
     ab_ = sub.add_parser(
         "ab",

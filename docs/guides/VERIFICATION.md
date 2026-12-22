@@ -873,8 +873,27 @@ A path whose records are bit-identical to the base's passes as such (no NaN from
 The reference is the base tree's own engine with dense fp32 attention and an exact fp32 per-token GatedDeltaNet recurrence (independent of both trees),
 every window cold and in one piece, scored at every position; every path joins it by `(window, absolute position)` and the input token must equal the
 reference's (a retokenized prompt is an error, not a silent mismatch). The capture hooks (`scripts/kldcap/qhooks.py`) force the true continuation as every
-draw, so rows and verify windows are teacher-forced; engagement counters (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
+draw, so rows and verify windows are teacher-forced; engagement checks (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
 show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier), on rows decoding together in the concurrent cell, and, on a tree that has `YUNSHU_SHARED_PREFIX`, on the shared-restore counter being above zero; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
+
+### The change must have run
+
+A verdict over captures that never entered the change says nothing about it: SPEC-67 passed 13 of 13 paths, 12 bit-identical, while neither of its two
+new code paths ran once. The capture servers therefore record, per request group, every source line of the candidate's packages they ran and every
+engagement counter (`_ran.json`, `scripts/kldcap/ran.py`; what loading and the warm-up request ran is kept apart), and the verdict holds the diff
+between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becomes INCONCLUSIVE when:
+
+* the change adds engagement counters and all of them are 0, or
+* a changed block never ran. A block is the changed statements of one suite: a function's body, one branch of an `if`, a loop's body. This needs no
+  counter, so it is also the rule for a change that adds none. Suites that only raise, return a constant or log, and `except` handlers, are listed in
+  the result file and not required. A changed constant or setting needs a function that names it to have run; a changed file that is not Python counts
+  only when a scored path differs from the base; or
+* the candidate changes no engine code at all: there is nothing to judge.
+
+A block the gate's requests cannot reach (another modality, an eviction under memory pressure) is covered by naming the test that does run it,
+`--covered-elsewhere FUNCTION=tests/unit/test_x.py` (repeatable). The file must exist in the candidate and mention the function; it is printed and stored
+with the verdict. It never excuses counters that are all 0. Comments, docstrings, formatting and a function moved unchanged are not changes. FAIL stands whatever ran.
+Every result file names the model, both commits, the plan, the calibration and the time.
 
 ### Calibration, power, cost
 

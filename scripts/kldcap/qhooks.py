@@ -153,14 +153,11 @@ class Recorder:
 
     def note_counters(self) -> None:
         """The server's engagement counters of optimizations a candidate swaps in (``yunshu_counters`` in ``_engage.json``): the
-        proof that e.g. the fused Qwen4 prefill ran in the arm, not only that the arm differs."""
+        proof that e.g. the fused Qwen4 prefill ran in the arm, not only that the arm differs. Every counter: a filter here hid that both
+        counters SPEC-67 added read 0 (``ran.py`` keeps them per request group)."""
         from yunshu_engine import engagement
 
-        got = {
-            k: v["count"]
-            for k, v in engagement.snapshot().items()
-            if k.startswith(("qwen4_hc_prefill", "apc_shared_restore"))
-        }
+        got = {k: v["count"] for k, v in engagement.snapshot().items()}
         with self.lock:
             if got and self.engage.get("yunshu_counters") != got:
                 self.engage["yunshu_counters"] = got
@@ -602,11 +599,18 @@ def serve_main(argv: list[str]) -> int:
     """``qhooks serve ARM ARCH MODE VARIANTS <yunshu serve args>``: the hooked server."""
     arm, arch, mode, variants = argv[:4]
     outdir = Path(os.environ["QG_DIR"])
-    install(arm, arch, outdir, tuple(variants.split(",")), mode)
-    from yunshu_cli import main as cli
+    import ran  # this file's directory is sys.path[0] of the server process
 
-    sys.argv = [sys.argv[0], *argv[4:]]
-    cli()
+    tracer = ran.Tracer(Path(os.environ["QG_TREE"]), outdir)
+    tracer.start()  # before the engine is imported: its import is phase "load"
+    try:
+        install(arm, arch, outdir, tuple(variants.split(",")), mode)
+        from yunshu_cli import main as cli
+
+        sys.argv = [sys.argv[0], *argv[4:]]
+        cli()
+    finally:
+        tracer.flush()  # what the shutdown ran (checkpoints persisted at the stop)
     return 0
 
 

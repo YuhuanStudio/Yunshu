@@ -25,11 +25,12 @@ import hashlib
 import json
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import REPO_ROOT, abkld, paths, refcache
+from . import REPO_ROOT, abkld, diffrun, paths, refcache
 from .abrun import Arm, resolve_arm
 from .gpuq import Gpuq, InfraError
 
@@ -116,6 +117,7 @@ class Ctx:
     plan_sha: str = (
         ""  # fingerprint of the qplan source; part of every run id (see run())
     )
+    label: str = "quality"  # prefix of the capture jobs' gpuq labels
     jobs: dict = field(default_factory=dict)  # job id -> description
 
 
@@ -188,15 +190,19 @@ def _done(
     variants: tuple,
     kinds: tuple | None = None,
     full: bool = True,
+    traced: bool = False,
 ) -> bool:
     """A finished capture covers the request: its variants, and (when ``kinds`` names a subset of the server's paths) those kinds.
     A marker without ``kinds`` (written before they were recorded) came from a full-server run: it covers a request for all of the
-    server's paths (``full``) and no subset, as before."""
+    server's paths (``full``) and no subset, as before. ``traced``: the capture must also have recorded what each kind ran (a candidate's
+    verdict needs it; captures made before 12-22 have records only)."""
     f = out / f"_done.{server}.{shard}.json"
     if not f.is_file():
         return False
     d = json.loads(f.read_text())
     if not set(variants) <= set(d.get("variants", ["id"])):
+        return False
+    if traced and not set(kinds or ()) <= set(d.get("ran", [])):
         return False
     if kinds is None:
         return True
@@ -248,8 +254,9 @@ def submit_once(
     ctx.jobs[jid] = what
 
 
-def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> None:
-    """Submit the capture jobs this arm still needs (idempotent: a finished server is not queued again)."""
+def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = (), traced: bool = False) -> None:
+    """Submit the capture jobs this arm still needs (idempotent: a finished server is not queued again). ``traced``: a finished server
+    that did not record what it ran is captured again from scratch."""
     _, qplan, _ = _modules()
     base = spec.dir(ctx)
     for server in SERVERS:
@@ -261,10 +268,15 @@ def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> None:
         if not kinds:
             continue
         out = base / server
-        if _done(out, server, "0of1", spec.variants, tuple(kinds), full=not only):
+        have = (out, server, "0of1", spec.variants, tuple(kinds))
+        if _done(*have, full=not only, traced=traced):
             continue
-        label = f"quality-{spec.name}-{server}-{base.name[:6]}-{ctx.model.name}"[:60]
+        label = f"{ctx.label}-{spec.name}-{server}-{base.name[:6]}-{ctx.model.name}"[
+            :60
+        ]
         extra = ["--paths", ",".join(kinds)]
+        if traced and _done(*have, full=not only):
+            extra.append("--fresh")
         submit_once(
             ctx,
             label,
@@ -298,7 +310,7 @@ def ensure_ref(ctx: Ctx, base: Arm) -> Path:
         shard = f"{k}of{ctx.ref_shards}"
         if _done(out, "ref", shard, ("id",)):
             continue
-        label = f"quality-ref{k}-{root.name[:6]}-{ctx.model.name}"[:60]
+        label = f"{ctx.label}-ref{k}-{root.name[:6]}-{ctx.model.name}"[:60]
         extra = ["--shard", f"{k}/{ctx.ref_shards}"]
         # the last shard is the 65K window alone: its attention cost grows with the square of the window and it cannot be split
         timeout = ctx.timeout * (1.75 if k == ctx.ref_shards - 1 else 1)
@@ -539,7 +551,10 @@ def run(a) -> int:
         a.priority,
         a.timeout,
         plan_sha=plan_sha,
+        label=getattr(a, "label", None) or "quality",
     )
+    if "quality" not in ctx.label:
+        raise InfraError(f"--label {ctx.label!r} must contain 'quality'")
     base_arm = resolve_arm("base", a.base)
     base = ArmSpec(
         "base", base_arm, variants=("id", *OUTPUT_CONTROLS) if a.controls else ("id",)
@@ -553,6 +568,13 @@ def run(a) -> int:
             env=dict(kv.split("=", 1) for kv in a.cand_env),
         )
     refuse_dependency_mismatch(base, cand)
+    if cand:
+        try:  # before any capture is queued
+            diffrun.parse_elsewhere(
+                getattr(a, "covered_elsewhere", None) or [], cand.arm.path
+            )
+        except diffrun.WaiverError as exc:
+            raise InfraError(str(exc)) from exc
     # the long APC servers are expensive (16K-65K-token prefills, a server restart): only the arms that move the prefill attention's split
     # (n-ragged*) capture them, the other neutral arms are declared equal to the base there
     neutral = [
@@ -590,7 +612,12 @@ def run(a) -> int:
     ]
     ref_root = ensure_ref(ctx, base_arm)
     for spec in need:
-        ensure(ctx, spec, tuple(a.paths.split(",")) if a.paths else ())
+        ensure(
+            ctx,
+            spec,
+            tuple(a.paths.split(",")) if a.paths else (),
+            traced=spec is cand,
+        )
     if ctx.jobs and a.no_wait:
         print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
         return EXIT["PENDING"]
@@ -616,9 +643,8 @@ def run(a) -> int:
             return calibrate_and_controls(
                 a, ctx, ref, dirs, base, neutral, controls, qjudge, qstats
             )
-        return judge_candidate(
-            a, ctx, ref, dirs, qjudge, qstats, cand_tree=cand.arm.path if cand else None
-        )
+        assert cand is not None  # only --calibrate / --controls run without one
+        return judge_candidate(a, ctx, ref, dirs, qjudge, qstats, base=base, cand=cand)
     except (qjudge.RecordError, RuntimeError) as exc:
         print(f"INCONCLUSIVE: {exc}")
         return EXIT["INCONCLUSIVE"]
@@ -733,7 +759,7 @@ def controls_report(
 
 
 def judge_candidate(
-    a, ctx: Ctx, ref, dirs, qjudge, qstats, cand_tree: Path | None = None
+    a, ctx: Ctx, ref, dirs, qjudge, qstats, base: ArmSpec, cand: ArmSpec
 ) -> int:
     cal_file = calibration_file(ctx)
     if not cal_file.is_file():
@@ -755,7 +781,7 @@ def judge_candidate(
         )
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
-    shared = tree_has_shared_prefix(cand_tree)
+    shared = tree_has_shared_prefix(cand.arm.path)
     per: dict = {}
     shared_on = any(
         kv.split("=", 1) == ["YUNSHU_SHARED_PREFIX", "1"]
@@ -786,13 +812,40 @@ def judge_candidate(
         )
         per[p] = dict(verdict=v, cmp=cmp, reason=why or "", worst=worst)
     overall = max((r["verdict"] for r in per.values()), key=lambda v: RANK[v])
+    # PASS also needs the captures to have run the change (diffrun.py); FAIL stands whatever ran
+    ran = diffrun.judge(
+        base.arm.path,
+        cand.arm.path,
+        dirs["cand"],
+        records_differ=any(
+            "cmp" in r and not r["cmp"]["identical"] for r in per.values()
+        ),
+        elsewhere=diffrun.parse_elsewhere(
+            getattr(a, "covered_elsewhere", None) or [], cand.arm.path
+        ),
+        settings=tuple(sorted(cand.env)),
+    )
+    if overall == "PASS" and not ran.ok:
+        overall = "INCONCLUSIVE"
     report(a, ctx, cal, per, overall, eng_c)
+    print("\n".join(diffrun.lines_of(ran)))
+    for why in ran.reasons:
+        print(f"{overall}: {why}")
     out = ROOT / "results"
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{dirs['cand'].name}.json").write_text(
         json.dumps(
             dict(
                 overall=overall,
+                model=ctx.model.name,
+                base=base.arm.commit,
+                cand=cand.arm.commit + (f"+{cand.arm.dirty}" if cand.arm.dirty else ""),
+                cand_env=cand.env,
+                cand_mode=cand.mode,
+                plan=ctx.plan_sha,
+                calibration=cal_file.name,
+                at=time.strftime("%Y-%m-%d %H:%M:%S"),
+                change=ran.doc(),
                 c=c,
                 paths={
                     p: {k: v for k, v in r.items() if k != "cmp"}
@@ -855,5 +908,3 @@ def report(a, ctx: Ctx, cal: dict, per: dict, overall: str, eng: dict) -> None:
                 f"engagement {kind}: {len(cells)} requests restored {got[0]}..{got[-1]} tokens (tiers {tiers}), shared restores counted "
                 f"{(srv.get('yunshu_counters') or {}).get('apc_shared_restore', 0)}, rows sharing a batch in {srv.get('rows_shared_steps', 0)} steps"
             )
-    if eng.get("yunshu_counters"):
-        print(f"candidate counters: {eng['yunshu_counters']}")
