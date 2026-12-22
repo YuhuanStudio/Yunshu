@@ -225,7 +225,8 @@ class BatchJobRunner:
         self, store: FileStore, rec: dict, lines: list[dict], end: str
     ) -> None:
         try:
-            self._finalize(store, rec, lines, end)
+            # file work per line: off the loop, a large batch would stall every stream
+            await asyncio.to_thread(self._finalize, store, rec, lines, end)
         except (FileStoreError, OSError) as exc:
             # The answers stay on disk and the batch "finalizing" (which the runner and a restart
             # pick up again) until they are stored or the user cancels; other batches go on.
@@ -717,7 +718,7 @@ async def create_batch(request: Request):
         return error_response(
             request, 400, exc.message, exc.code, "input_file_id", False
         )
-    lines, errors = _validate_openai_input(raw, endpoint)
+    lines, errors = await asyncio.to_thread(_validate_openai_input, raw, endpoint)
     rec = _new_record("openai", "batch", request, len(lines))
     rec.update(endpoint=endpoint, input_file_id=info["id"], metadata=meta_in)
     if errors:
@@ -729,7 +730,7 @@ async def create_batch(request: Request):
         store.save_batch(rec)
         return openai_batch(rec)
     try:
-        _write_input(store, rec, lines)
+        await asyncio.to_thread(_write_input, store, rec, lines)
     except FileStoreError as exc:
         return error_response(
             request, exc.status, exc.message, exc.code, anthropic=False
@@ -936,7 +937,7 @@ async def create_message_batch(request: Request):
     rec = _new_record("anthropic", "msgbatch", request, len(lines))
     rec["status"] = "in_progress"
     try:
-        _write_input(store, rec, lines)
+        await asyncio.to_thread(_write_input, store, rec, lines)
     except FileStoreError as exc:
         return _aerr(request, exc.status, exc.message)
     store.save_batch(rec)

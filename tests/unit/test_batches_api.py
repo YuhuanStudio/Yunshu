@@ -821,3 +821,30 @@ def test_a_finished_openai_batch_keeps_only_its_result_files(env):
     store = files_store.get_store()
     assert not any(store.batch_file(bid, k).exists() for k in ("in", "out", "err"))
     assert client.get(f"/v1/files/{got['output_file_id']}/content").status_code == 200
+
+
+def test_large_batch_file_work_leaves_the_event_loop_free(env, monkeypatch):
+    client, _calls, _state = env
+    on_loop: dict[str, bool] = {}
+
+    def watch(owner, name):
+        real = getattr(owner, name)
+
+        def wrapped(*a, **kw):
+            try:
+                asyncio.get_running_loop()
+                on_loop[name] = True
+            except RuntimeError:
+                on_loop[name] = False
+            return real(*a, **kw)
+
+        monkeypatch.setattr(owner, name, wrapped)
+
+    watch(batches_router, "_validate_openai_input")
+    watch(batches_router, "_write_input")
+    watch(batches_router.runner, "_finalize")
+    _openai_batch_of_one(client)
+    drain()
+    assert on_loop == dict.fromkeys(
+        ("_validate_openai_input", "_write_input", "_finalize"), False
+    )
