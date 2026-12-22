@@ -27,6 +27,7 @@ from yunshu_engine import settings
 from ..anthropic_version import is_strict, validate_request_body
 from ..auth_guard import actor as _actor
 from ..files_store import FileStore, FileStoreError, get_store, new_id
+from ..ownership import may_access
 from ._api_common import auth, error_response, iso, paginate_ids
 
 logger = logging.getLogger(__name__)
@@ -385,6 +386,11 @@ def _owner(request) -> str:
     return _actor(request)[0] if request is not None else ""
 
 
+def _mine(request: Request, rec: dict[str, Any]) -> bool:
+    """The one ownership rule; a batch recorded without an owner stays open."""
+    return may_access(rec.get("owner"), *_actor(request))
+
+
 def _new_record(api: str, prefix: str, request: Request, total: int) -> dict[str, Any]:
     now = int(time.time())
     return {
@@ -614,12 +620,12 @@ async def create_batch(request: Request):
     return openai_batch(rec)
 
 
-def _openai_get(store: FileStore, bid: str) -> dict | None:
+def _openai_get(store: FileStore, bid: str, request: Request) -> dict | None:
     try:
         rec = store.load_batch(normalize_batch(bid))
     except FileStoreError:
         return None
-    return rec if rec and rec["api"] == "openai" else None
+    return rec if rec and rec["api"] == "openai" and _mine(request, rec) else None
 
 
 def normalize_batch(bid: str) -> str:
@@ -630,7 +636,7 @@ def normalize_batch(bid: str) -> str:
 async def retrieve_batch(batch_id: str, request: Request):
     if (r := auth(request, False)) is not None:
         return r
-    rec = _openai_get(get_store(), batch_id)
+    rec = _openai_get(get_store(), batch_id, request)
     if rec is None:
         return error_response(
             request,
@@ -647,7 +653,7 @@ async def cancel_batch(batch_id: str, request: Request):
     if (r := auth(request, False)) is not None:
         return r
     store = get_store()
-    rec = _openai_get(store, batch_id)
+    rec = _openai_get(store, batch_id, request)
     if rec is None:
         return error_response(
             request,
@@ -690,7 +696,7 @@ async def list_batches(request: Request):
         )
     after = request.query_params.get("after")
     page, more = paginate_ids(
-        get_store().list_batches("openai"),
+        [r for r in get_store().list_batches("openai") if _mine(request, r)],
         limit,
         normalize_batch(after) if after else None,
     )
@@ -746,12 +752,12 @@ def anthropic_batch(rec: dict[str, Any], request: Request) -> dict[str, Any]:
     }
 
 
-def _anth_get(store: FileStore, bid: str) -> dict | None:
+def _anth_get(store: FileStore, bid: str, request: Request) -> dict | None:
     try:
         rec = store.load_batch(bid)
     except FileStoreError:
         return None
-    return rec if rec and rec["api"] == "anthropic" else None
+    return rec if rec and rec["api"] == "anthropic" and _mine(request, rec) else None
 
 
 def _aerr(request: Request, status: int, message: str) -> JSONResponse:
@@ -823,7 +829,7 @@ async def list_message_batches(request: Request):
     except ValueError:
         return _aerr(request, 400, "limit: must be an integer between 1 and 1000")
     page, more = paginate_ids(
-        get_store().list_batches("anthropic"),
+        [r for r in get_store().list_batches("anthropic") if _mine(request, r)],
         limit,
         q.get("after_id"),
         q.get("before_id"),
@@ -841,7 +847,7 @@ async def list_message_batches(request: Request):
 async def retrieve_message_batch(batch_id: str, request: Request):
     if (r := auth(request, True)) is not None:
         return r
-    rec = _anth_get(get_store(), batch_id)
+    rec = _anth_get(get_store(), batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     return anthropic_batch(rec, request)
@@ -852,7 +858,7 @@ async def cancel_message_batch(batch_id: str, request: Request):
     if (r := auth(request, True)) is not None:
         return r
     store = get_store()
-    rec = _anth_get(store, batch_id)
+    rec = _anth_get(store, batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     if rec["status"] == "in_progress" or rec["status"] == "validating":
@@ -870,7 +876,7 @@ async def delete_message_batch(batch_id: str, request: Request):
     if (r := auth(request, True)) is not None:
         return r
     store = get_store()
-    rec = _anth_get(store, batch_id)
+    rec = _anth_get(store, batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     if rec["status"] in ACTIVE:
@@ -888,7 +894,7 @@ async def message_batch_results(batch_id: str, request: Request):
     if (r := auth(request, True)) is not None:
         return r
     store = get_store()
-    rec = _anth_get(store, batch_id)
+    rec = _anth_get(store, batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     if rec["status"] in ACTIVE:

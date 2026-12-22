@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from ..auth_guard import actor as _actor
 from ..auth_guard import check_permission as _check_permission
 from ..chat_store import ChatStoreError, check_metadata, get_store
 
@@ -62,6 +63,7 @@ async def list_chat_completions(request: Request) -> Any:
             get_store().list,
             model=request.query_params.get("model"),
             metadata=meta or None,
+            viewer=_actor(request),
             **args,
         )
     except ChatStoreError as exc:
@@ -72,7 +74,9 @@ async def list_chat_completions(request: Request) -> Any:
 async def get_chat_completion(completion_id: str, request: Request) -> Any:
     _check_permission(request, "can_infer")
     try:
-        return await asyncio.to_thread(get_store().get, completion_id)
+        return await asyncio.to_thread(
+            get_store().get, completion_id, viewer=_actor(request)
+        )
     except ChatStoreError as exc:
         return _err(exc)
 
@@ -82,7 +86,10 @@ async def get_chat_completion_messages(completion_id: str, request: Request) -> 
     _check_permission(request, "can_infer")
     try:
         return await asyncio.to_thread(
-            get_store().list_messages, completion_id, **_page_args(request)
+            get_store().list_messages,
+            completion_id,
+            viewer=_actor(request),
+            **_page_args(request),
         )
     except ChatStoreError as exc:
         return _err(exc)
@@ -104,7 +111,10 @@ async def update_chat_completion(completion_id: str, request: Request) -> Any:
             )
         check_metadata(body["metadata"])
         return await asyncio.to_thread(
-            get_store().update_metadata, completion_id, body["metadata"]
+            get_store().update_metadata,
+            completion_id,
+            body["metadata"],
+            viewer=_actor(request),
         )
     except ChatStoreError as exc:
         return _err(exc)
@@ -114,7 +124,9 @@ async def update_chat_completion(completion_id: str, request: Request) -> Any:
 async def delete_chat_completion(completion_id: str, request: Request) -> Any:
     _check_permission(request, "can_infer")
     try:
-        await asyncio.to_thread(get_store().delete, completion_id)
+        await asyncio.to_thread(
+            get_store().delete, completion_id, viewer=_actor(request)
+        )
     except ChatStoreError as exc:
         return _err(exc)
     return {"id": completion_id, "object": "chat.completion.deleted", "deleted": True}
