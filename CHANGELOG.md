@@ -53,6 +53,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `yunshu eval` no longer reports the 5 to 20 bundled questions per set as MMLU / GSM8K / HumanEval accuracy: it is a smoke check that prints correct / total. `--quick` (which changed nothing) is gone and `eval all` honors `--sample 0`.
+
 - `yunshu config set` no longer prints a secret value.
 
 - `yunshu chat` keeps the conversation when the connection drops mid-answer or `/save` cannot write, and `chat` / `complete` say when the answer stopped at the token limit. Thinking off is now sent to the server, so a model whose template thinks by default stops thinking.
