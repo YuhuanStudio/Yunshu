@@ -1,4 +1,6 @@
 {
+  "yunshu_engine/tool_format.py:UNDECLARED": "label of a filtered call in the parser's lost list, not a tunable",
+  "yunshu_engine/tool_format.py:AMBIGUOUS": "marker of a dropped ambiguous call in the parser's lost list; a label, not a tunable",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:LOG_EVERY": "log cadence of the engagement counter line (observability, not an engine tunable)",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:MIN_TOKENS": "shortest request judged by the engagement check (warm-ups are shorter); a measurement rule, not an engine tunable",
   "yunshu_engine/arch/qwen4/kernels/omlx_decode.py:MOE_WINDOW_MAX_ROWS": "no verify window takes the oMLX MoE path; kept for a later measured win",
@@ -282,6 +284,9 @@
   "yunshu_engine/memory_admission.py:APC_FLUSH_KV_FACTOR": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:ESTIMATE_MARGIN": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:HOST_READ_COPIES": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/memory_admission.py:BUSY_RETRY_S": "the Retry-After of a prompt other work's memory kept out (same seconds as MemoryLedger.RETRY_AFTER_S); not a tunable",
+  "yunshu_engine/memory_admission.py:MEMORY_OTHER_MARK": "wire mark of an other-model memory refusal in the engine's error text, like MEMORY_LIMIT_MARK",
+  "yunshu_engine/memory_admission.py:MEMORY_BUSY_MARK": "wire mark of a busy refusal in the engine's error text, like MEMORY_LIMIT_MARK",
   "yunshu_engine/memory_admission.py:MEMORY_LIMIT_MARK": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:MIN_CONTEXT_TOKENS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:MIN_WORKING_GIB": "unreviewed: PM-SWEEP-411 baseline",

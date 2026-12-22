@@ -20,6 +20,14 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Non-streaming Chat Completions no longer executes a tool call whose name a server-configured MCP server also has
+  (the call ran on the server and was also returned, so the client ran it again). `mcp_tool_results` is gone. To have
+  the server run an MCP tool, send it as a hosted MCP tool: `{"type": "mcp", ...}` on Responses or `mcp_servers` on
+  Messages. There is no setting that restores the old behaviour.
+- `/v1/images/edits` with a `mask` is a 400: it was dropped and the whole image changed.
+- A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
+  function the client declared.
+
 - Dependencies move to MLX main 9898e9925 and mlx-vlm 0.8.4. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
 - Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 - Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.

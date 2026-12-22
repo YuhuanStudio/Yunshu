@@ -350,7 +350,7 @@ async def create_documents(req, request, inner):
 
     vision = bool(getattr(registry.get_engine(), "has_vision", False))
     if registry.get_engine() is None and registry.model_manager is not None:
-        engine = await _resolve_engine(req.model)
+        engine = await _resolve_engine(registry, req.model)
         vision = bool(getattr(engine, "has_vision", False))
     adapted, docs = await prepare_documents(req, vision)
     if req.stream and not any(d.enabled for d in docs):

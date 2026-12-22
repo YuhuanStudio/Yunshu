@@ -1536,7 +1536,12 @@ class RealtimeSession:
                         )
                     ):
                         await _send_text_delta(out.text)
-                    if _tool_streamer.lost_call and not pipeline.state.matched_stop:
+                    if (
+                        _tool_streamer.not_delivered
+                        and not _tool_streamer.delivered_call
+                        and (_tool_streamer.lost_call or not _streamed_text.strip())
+                        and not pipeline.state.matched_stop
+                    ):
                         _lost_calls.append("call")
             finally:
                 await pipeline.aclose()
@@ -2165,7 +2170,7 @@ class RealtimeSession:
                             and self._cancel_event.is_set()
                         )
                         else "incomplete"
-                        if _omni_lost or _omni_cut
+                        if (_omni_lost and not _fc_items) or _omni_cut
                         else "completed",
                         "output": [assistant_item.to_dict()]
                         + [fi.to_dict() for fi in _fc_items],

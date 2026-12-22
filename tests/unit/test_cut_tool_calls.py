@@ -464,3 +464,24 @@ async def test_a_stop_string_between_parameters_sends_no_half_call(
     eng = _StopStringEngine(_script(text, "stop"))
     _, calls, _ = await _reply(make_app, eng, "upstream:qwen3_coder", dialect, stream)
     assert calls == []
+
+
+# A broken block beside a good call, at the model's own stop: the good call must still be run.
+BROKEN = '<tool_call>\n{"oops": [1, 2\n</tool_call>\n'
+GOOD = '<tool_call>{"name": "Read", "arguments": {"path": "/w/a.py"}}</tool_call>'
+TOOL_END = {"openai": "tool_calls", "anthropic": "tool_use", "responses": "completed"}
+
+
+@pytest.mark.parametrize("finish", ["stop", "length"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+async def test_a_delivered_call_keeps_the_tool_ending(
+    make_app,
+    dialect,
+    stream,
+    finish,  # noqa: F811
+):
+    eng = FakeEngine(_script(BROKEN + GOOD, finish))
+    _, calls, ending = await _reply(make_app, eng, "hermes", dialect, stream)
+    assert calls == [FIRST]
+    assert ending == (TOOL_END if finish == "stop" else CUT_STOP)[dialect]

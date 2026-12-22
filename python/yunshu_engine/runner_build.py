@@ -513,6 +513,7 @@ def build_batch_runner(eng: Any, model_path: str):
         order=2,
     )
     runner.register_committed_source(f"llm:{owner}")
+    runner.weights_lease = lambda: getattr(eng, "weights_lease", None)
     if apc is not None:
         runner.register_ledger_source(
             f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1
