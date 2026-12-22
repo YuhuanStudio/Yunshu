@@ -39,9 +39,9 @@ def _presented(headers: Any) -> str | None:
 def check_agent_access(request: Request) -> None:
     from yunshu_common.keys import KeyFileReader
     from yunshu_common.token_compare import tokens_equal
-    from yunshu_gateway.local_operator import local_operator, this_mac
+    from yunshu_gateway.local_operator import local_operator
 
-    if not this_mac(request) and not settings.get("YUNSHU_AGENT_FROM_LAN"):
+    if not local_operator(request) and not settings.get("YUNSHU_AGENT_FROM_LAN"):
         # whatever the credential: it edits files and runs commands on this Mac
         raise HTTPException(
             403,
@@ -60,7 +60,7 @@ def check_agent_access(request: Request) -> None:
             raise HTTPException(
                 403, "This key cannot use the agent: it needs the admin scope."
             )
-    if local_operator(request) or (not presented and this_mac(request)):
+    if local_operator(request):
         return
     raise HTTPException(
         403, "The agent needs the admin token or an API key with the admin scope."
@@ -83,7 +83,7 @@ class Answer(BaseModel):
 
 
 def build_router(
-    engine_url: str | Any, engine_token: str | None, manager: AgentManager | None = None
+    engine_url: str | Any, engine_token: Any, manager: AgentManager | None = None
 ) -> APIRouter:
     """``engine_url`` may be a callable returning the current origin (discovery can retarget the console)."""
     router = APIRouter(prefix=PREFIX)
@@ -95,7 +95,7 @@ def build_router(
 
     def credential(request: Request) -> str:
         # build_from_settings chose it: the admin token only for an engine on this Mac
-        return engine_token or ""
+        return (engine_token() if callable(engine_token) else engine_token) or ""
 
     async def model_info(
         request: Request, model: str | None

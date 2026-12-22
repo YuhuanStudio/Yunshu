@@ -4,6 +4,7 @@ import pytest
 from fastapi import HTTPException, Request
 
 from yunshu_console.agent.routes import check_agent_access
+from yunshu_gateway.net import loopback
 
 TOKEN = "admin-token-0123456789"
 
@@ -31,6 +32,7 @@ def _env(monkeypatch, tmp_path):
     monkeypatch.setattr("yunshu_common.keys.default_path", lambda: tmp_path / "k.json")
     monkeypatch.delenv("YUNSHU_AGENT_FROM_LAN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
+    monkeypatch.setattr(loopback, "is_own_address", lambda h: h == "192.0.2.2")
 
 
 def test_a_lan_admin_is_refused_by_default(monkeypatch):
