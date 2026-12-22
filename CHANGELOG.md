@@ -60,6 +60,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A client that stops reading is disconnected after `YUNSHU_STREAM_STALL_S` (60 s) and frees its slot; a failed step ends every affected request with an error.
 - A stream that fails after the response has started ends with the protocol's error object instead of a cut connection.
 - Yunmo-Next replies no longer leak channel markers into the answer, and `reasoning_effort` reaches the prompt.
+- `yunshu service install` no longer reports success for a service that cannot run: it carries the shell's `YUNSHU_*` settings into the agent, refuses an open network bind or a busy port, and waits for the engine to answer.
+- `yunshu transcribe` and `ocr` print the text (they printed an empty line); `complete`, `detokenize` and `rerank` print model text as it is, square brackets included.
+
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
 - Prompt cache: a system or developer message that arrives mid-conversation (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the whole conversation is no longer prefilled again. The model now reads it as a `[System note]` block at the end of the preceding user or tool message (its own user turn after an assistant turn). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
