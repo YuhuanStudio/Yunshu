@@ -34,7 +34,9 @@ def test_observe_turns_everything_on(monkeypatch, tmp_path):
     assert settings.get("YUNSHU_AUDIT_LOG_FILE") == str(
         tmp_path / ".yunshu/logs/audit.log"
     )
-    assert settings.get("YUNSHU_DEBUG_STREAM_CAPTURE") is None  # reply text: only on purpose
+    assert (
+        settings.get("YUNSHU_DEBUG_STREAM_CAPTURE") is None
+    )  # reply text: only on purpose
     for name in settings.OBSERVE_SETTINGS:
         assert settings.raw(name)[1] == "observe"
     rows = {r["name"]: r for r in settings.effective()}

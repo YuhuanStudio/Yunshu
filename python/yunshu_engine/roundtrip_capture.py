@@ -101,5 +101,7 @@ class RoundTripTracker:
 
     def add(self, prompt: list[int], generated: list[int]) -> int:
         self._n += 1
-        self._seqs.append((self._n, np.asarray([*prompt, *generated], dtype=np.int32), len(prompt)))
+        self._seqs.append(
+            (self._n, np.asarray([*prompt, *generated], dtype=np.int32), len(prompt))
+        )
         return self._n

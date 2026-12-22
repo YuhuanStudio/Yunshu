@@ -23,7 +23,7 @@ import typer
 from rich.console import Console
 
 from yunshu_common.launchd import parse_print
-from yunshu_engine import paths, settings
+from yunshu_engine import paths, settings, stop_budget
 
 from ._output import emit, fail, is_json
 from .integrations.config_edit import ConfigError, replace_file
@@ -311,8 +311,8 @@ def build_plist(
         # The engine restarts after a crash, not after a clean stop; the console whenever it ends.
         "KeepAlive": True if keep_alive_always else {"SuccessfulExit": False},
         "ThrottleInterval": 10,
-        # Let the engine drain queued APC writes on SIGTERM before launchd kills it.
-        "ExitTimeOut": 120,
+        # Longer than the whole bounded stop (drain, cache writes) so launchd does not cut it.
+        "ExitTimeOut": stop_budget.exit_timeout_seconds(),
         "WorkingDirectory": str(Path.home()),
         "EnvironmentVariables": env,
         "StandardOutPath": log,
@@ -687,6 +687,26 @@ def uninstall():
     )
 
 
+def outdated_agents() -> list[str]:
+    """One warning for each installed definition (engine, console) that would cut a stop short."""
+    return [
+        why
+        for dest in (_plist(), _console_plist())
+        if (why := stop_budget.stale_exit_timeout(dest))
+    ]
+
+
+def _done(key: str, text: str) -> None:
+    stale = outdated_agents()
+
+    def human() -> None:
+        console.print(f"[green]✓ {text}[/]")
+        for why in stale:
+            console.print(f"[yellow]Outdated:[/] {why}")
+
+    emit({key: True, **({"outdated": stale} if stale else {})}, human=human)
+
+
 @service_app.command("start")
 def start():
     """Start the installed service now."""
@@ -703,7 +723,7 @@ def start():
     )
     if r.returncode != 0:
         fail(f"launchctl: {r.stderr.strip() or r.stdout.strip()}")
-    emit({"started": True}, human=lambda: console.print("[green]✓ Started[/]"))
+    _done("started", "Started")
 
 
 @service_app.command("stop")
@@ -725,7 +745,7 @@ def restart():
     r = _launchctl("kickstart", "-k", _target())
     if r.returncode != 0:
         fail(f"launchctl: {r.stderr.strip()}")
-    emit({"restarted": True}, human=lambda: console.print("[green]✓ Restarted[/]"))
+    _done("restarted", "Restarted")
 
 
 @service_app.command("status")
@@ -741,6 +761,9 @@ def status():
     info["loaded"] = r.returncode == 0
     if info["loaded"]:
         info.update(parse_print(r.stdout))
+    stale = outdated_agents()
+    if stale:
+        info["outdated"] = stale
     addr = _installed_address(dest) if dest.exists() else None
     if addr:
         info["url"] = f"http://{addr[0]}:{addr[1]}"
@@ -779,6 +802,8 @@ def status():
         mark = "[green]healthy[/]" if info["healthy"] else "[yellow]not answering[/]"
         console.print(f"Server: {info['url']} {mark}")
     console.print(f"Agent: {dest}\nLogs: {log_file()}")
+    for why in stale:
+        console.print(f"[yellow]Outdated:[/] {why}")
     c = info.get("console")
     if c:
         cstate = "running" if c.get("pid") else ("loaded" if c["loaded"] else "stopped")

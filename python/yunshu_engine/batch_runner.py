@@ -35,6 +35,7 @@ import mlx.core as mx
 
 from . import engagement, fallbacks, hit_stages, settings, token_prefix
 from .constraint_eos import GrammarDeadEndError
+from .exceptions import EngineStoppedError
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -989,7 +990,7 @@ class BatchRunner(SliceHost):
                     completed,
                 )
 
-    def _fail_all(self, exc: BaseException) -> None:
+    def _fail_all(self, exc: BaseException, *, failed: bool = True) -> None:
         """Detach failed work before waking consumers; their terminal means drained."""
         with self._lock:
             pending, self._pending = self._pending, []
@@ -1004,6 +1005,15 @@ class BatchRunner(SliceHost):
         for job in drivers.values():
             self._emit(job, exc)
 
+    def fail_active(self) -> None:
+        """The engine is unloading under running requests: end every queued and running one with an error (their
+        consumers wait on a terminal with no timeout) and refuse later ones. On the MLX thread: it removes rows."""
+        self._stopping = True
+        for job in list(self._pending):
+            self._restore_release(job)
+        # the rows are healthy: nothing of them failed, so their caches are kept for apc.close() to save
+        self._fail_all(EngineStoppedError(_STOPPED), failed=False)
+
     def _has_work(self) -> bool:
         return bool(self._pending or self._driver_jobs)
 
@@ -1011,6 +1021,9 @@ class BatchRunner(SliceHost):
         self.ledger.idle().activity()
         if self.gc_guard is not None:
             self.gc_guard.begin(id(job))
+        if self.__dict__.get("_stopping"):
+            self._emit(job, EngineStoppedError(_STOPPED))
+            return
         with self._lock:
             job.queued = job.last_service = time.perf_counter()
             self._pending.append(job)
@@ -1749,7 +1762,9 @@ class BatchRunner(SliceHost):
         self.driver = None
         self._aux_driver = None
         self._vocab_owner = None
-        self._driver_jobs.clear()
+        # whatever is still queued or running gets its terminal here: the driver is gone, so nothing else will
+        if self.__dict__.get("_pending") or self.__dict__.get("_driver_jobs"):
+            self._fail_all(EngineStoppedError(_STOPPED))
         self.drafter = None
         self.head_drafter = None
         self.model = None
@@ -2541,6 +2556,9 @@ class BatchRunner(SliceHost):
                 try:
                     memory_hold = self._memory_wait(job, [*active, *admitted])
                 except MemoryError as exc:  # refused: cannot fit even alone
+                    self._restore_release(
+                        job
+                    )  # or its arrays stay and the smaller retry meets the same shortage
                     self._emit(job, exc)
                     pending.remove(job)
                     continue
@@ -2646,6 +2664,9 @@ class RowParams:
 
 
 _DONE = object()
+_STOPPED = "the engine is unloading; the request was stopped"
+
+
 # Undelivered tokens a job may hold before it is cancelled (slow / stuck client).
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this

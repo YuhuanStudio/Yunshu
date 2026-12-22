@@ -9,11 +9,12 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from yunshu_engine import settings
+from yunshu_engine import settings, stop_budget
 from yunshu_engine.exceptions import ModelLoadError
 from yunshu_engine.model_discovery import hf_repo_id_for, resolve_model_ref
 from yunshu_engine.paths import models_dir
 
+from . import pause_file
 from .guards import active
 from .health import ServerState
 
@@ -131,6 +132,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from yunshu_engine import footprint_sampler
 
     footprint_sampler.start_from_settings()
+
+    from . import tune_job
+
+    await asyncio.to_thread(tune_job.sweep)
 
     from yunshu_engine import remote_code, template_limit
 
@@ -256,6 +261,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             models_dir=MODELS_DIR,
         )
 
+        pause_file.apply(manager)
+
         # One background loop: the ledger's eviction policy over the residency budget, then keep-alive / TTL.
         manager.ttl_seconds = settings.get("YUNSHU_MODEL_TTL_SECONDS")
         _background_tasks.append(asyncio.create_task(manager.sweep_loop(2.0)))
@@ -315,6 +322,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         await asyncio.to_thread(host_sampler.stop)
 
+    from . import downloads, tune_job
+
+    await asyncio.to_thread(tune_job.shutdown)
+    downloads.shutdown()
     await evals_runner.stop()
     try:
         await _batches.stop_runner()
@@ -339,7 +350,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # asyncio.Event stays set once the count has touched 0 at any point, so waiting on it
     # returned immediately with a request in flight and engine.stop() tore the model out
     # from under a running generation. Loop until the count is 0 or the timeout elapses.
-    drain_timeout = settings.get("YUNSHU_DRAIN_TIMEOUT")
+    stop_budget.begin()  # already begun when a signal started this stop
+    drain_timeout = stop_budget.drain_left()
     _drain_deadline = time.monotonic() + drain_timeout
     while active.count > 0 and time.monotonic() < _drain_deadline:
         await asyncio.sleep(0.1)
@@ -396,6 +408,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.warning("MCP client shutdown failed", exc_info=True)
 
+    stop_budget.reset()  # a later app or engine in this process has no stop under way
     logger.info(
         "Shutdown complete (%.1fs uptime)",
         time.monotonic() - _startup_time,

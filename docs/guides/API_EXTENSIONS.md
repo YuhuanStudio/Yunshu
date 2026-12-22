@@ -212,7 +212,11 @@ Requests already running finish (forced after `drain_timeout_s`), then every mod
 to the machine. Until `{"paused": false}`, inference routes answer `503` with `Retry-After` and the error code
 `serving_paused` (Anthropic routes: `overloaded_error`) (the header never exceeds 60; `error.x_yunshu.retry_after_s` on OpenAI routes keeps the estimate), model loads are refused the same way, `/health` reports
 `"serving": "paused"` and `/health/ready` is `503`; `/v1/models`, `/metrics` and the console keep working. Resuming
-reloads the models that were loaded when the pause began. `GET /v1/yunshu/maintenance` shows the pause in force. Like
+reloads the models that were loaded when the pause began. A pause ends by itself after `max_s` seconds (default 4 h,
+at most 24 h) and reloads them, so a caller that dies does not leave serving off; post `"paused": true` again to renew
+it, and pass a longer `max_s` for a long job. A server started by `yunshu serve` keeps the pause in
+`~/.yunshu/maintenance-<port or socket>.json`, so a restart comes back paused until it expires or `"paused": false` is
+posted. `GET /v1/yunshu/maintenance` shows the pause in force. Like
 model load and unload, it needs the operator's access (a token, or the console on this machine).
 Batches wait out a pause (and any other `503` / `529` with `Retry-After`): no line is started while serving is paused,
 the batch stays `in_progress`, and it can still be cancelled or expire.
