@@ -222,12 +222,11 @@ async def _chat_front(
     from ..x_yunshu import note_ignored
 
     note_ignored(req, ("prediction", "verbosity"))
-    from yunshu_gateway.admission import classify_request, defer_auxiliary
+    from yunshu_gateway.admission import lower_title_request
 
-    classify_request(registry, req.model_dump())
     _check_permission(request, "can_infer")
     _enforce_capability_contract(registry, req)
-    await defer_auxiliary()
+    await lower_title_request(req.model_dump())
     apply_keep_alive(registry, req.model, req.keep_alive)
     validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
     from ..x_yunshu import reserve_quota

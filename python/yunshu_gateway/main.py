@@ -105,6 +105,10 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestLoggingMiddleware)
     if settings.get("YUNSHU_RATE_LIMIT_RPM") > 0:
         app.add_middleware(RateLimitMiddleware)
+    from .request_class import RequestClassMiddleware
+
+    # inside auth: the key can make a request background
+    app.add_middleware(RequestClassMiddleware)
     app.add_middleware(AuthMiddleware)
     # Request ids, queue headers, prefill progress, per-response x_yunshu stats (outside
     # auth, so even a 401 carries X-Request-Id).

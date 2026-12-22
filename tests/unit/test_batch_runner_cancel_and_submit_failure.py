@@ -20,7 +20,7 @@ def _runner(jobs):
     r._driver_jobs = {}
     r._prefix_producers = []
     r.driver = SimpleNamespace(remove=lambda j: None)
-    r._aux_driver = None
+    r._background_driver = None
     r.emitted = []
     r.admitted = []
     r._emit = lambda job, item: (

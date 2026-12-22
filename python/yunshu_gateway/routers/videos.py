@@ -27,6 +27,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from yunshu_engine.serving.work_scheduler import PRESENCE
+
 from ..model_guards import wrong_modality_detail
 
 if TYPE_CHECKING:
@@ -202,6 +204,7 @@ async def _run(
     from yunshu_engine.request_tracker import get_request_tracker
 
     tracker = get_request_tracker()
+    held = PRESENCE.enter()  # the clip outlives its HTTP request
     try:
         async with store.lock:  # one clip at a time
             if job.cancel_event is not None and job.cancel_event.is_set():
@@ -246,6 +249,7 @@ async def _run(
         job.status = "failed"
         job.error = {"code": "generation_failed", "message": "Video generation failed."}
     finally:
+        held.leave()
         with contextlib.suppress(Exception):
             tracker.unregister(job.id)
 

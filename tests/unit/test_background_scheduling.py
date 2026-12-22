@@ -1,0 +1,469 @@
+"""Background rows: they pause beside interactive work, keep the prefix cache, and give their memory up."""
+
+import json
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.support.vlm_runner_batching_support import FakeDriver  # noqa: F401
+from tests.support.vlm_runner_batching_support import runner as _runner  # noqa: F401
+from yunshu_engine import batch_runner as vbr
+from yunshu_engine.memory_admission import MemoryBusyError
+from yunshu_gateway import admission
+
+
+@pytest.fixture
+def title():
+    return json.loads(
+        (
+            Path(__file__).parents[1] / "fixtures/background/opencode_title.json"
+        ).read_text()
+    )
+
+
+def test_captured_title(title):
+    assert admission.title_request(title)
+
+
+@pytest.mark.parametrize("change", ["tools", "system", "role", "model", "budget"])
+def test_near_matches_stay_interactive(title, change):
+    if change == "tools":
+        title["tools"] = [{"type": "function"}]
+    elif change == "system":
+        title["messages"][0]["content"] += " Answer the question too."
+    elif change == "role":
+        title["messages"][-1]["role"] = "assistant"
+    elif change == "model":
+        title["model"] = "claude-haiku"
+    else:
+        title["max_tokens"] = 1
+    assert not admission.title_request(title)
+
+
+@pytest.fixture
+def runner(_runner):  # noqa: F811
+    """A runner whose primary and background drivers are fakes (background rows never join the primary)."""
+    _runner._background_driver = FakeDriver()
+    return _runner
+
+
+def job(priority):
+    request = vbr._Job(
+        ids=[1, 2],
+        max_tokens=2,
+        greedy=True,
+        sampling=None,
+        use_draft=False,
+        logprobs=False,
+        top_logprobs=0,
+        processors=[],
+        prompt_kwargs={},
+        salt=None,
+        seed=None,
+        cancel_event=None,
+        stats=vbr.RunStats(),
+    )
+    request.priority = priority
+    return request
+
+
+def test_pending_primary_precedes_background_without_dropping(runner):
+    bg, main = job(-1), job(0)
+    runner._submit(bg)
+    runner._submit(main)
+    runner._drive_slice(resubmit=False)
+    assert main.stats.generated == 1
+    assert bg.stats.generated == 0
+    assert bg in runner._pending
+    runner._drive_slice(resubmit=False)
+    assert main.stats.generated == 2
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 1
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 2
+    assert not runner.busy()
+
+
+def test_active_background_pauses_and_resumes_exact_state(runner):
+    bg = job(-1)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 1
+    main = job(0)
+    runner._submit(main)
+    runner._drive_slice(resubmit=False)
+    assert main.stats.generated == 1
+    assert bg.stats.generated == 1
+    runner._drive_slice(resubmit=False)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 2
+    assert [bg.out.get()[0], bg.out.get()[0]] == [1, 2]
+
+
+def test_paused_background_cancel_releases_row(runner):
+    bg = job(-1)
+    bg.cancel_event = threading.Event()
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    main = job(0)
+    runner._submit(main)
+    bg.cancel_event.set()
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.finish_reason == "cancel"
+    assert bg.stats.generated == 1
+    assert len(runner._background_driver.removed) == 1
+    assert main.stats.generated == 1
+
+
+def test_round_driver_background_never_joins_primary_driver(runner, monkeypatch):
+
+    class Driver:
+        head = None
+        can_draft = False
+        chunk = 2048
+
+        def __init__(self):
+            self.rows = []
+            self.steps = 0
+
+        def add(self, req):
+            self.rows.append(SimpleNamespace(req=req, done=0, hit=0))
+            return 0
+
+        def step(self):
+            self.steps += bool(self.rows)
+            return []
+
+        def remove(self, handle):
+            self.rows = [r for r in self.rows if r.req.handle is not handle]
+
+    runner.driver = Driver()
+    runner._background_driver = Driver()
+    bg = job(-1)
+    bg.prompt_kwargs = None
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert runner._background_driver.steps == 1
+    main = job(0)
+    main.prompt_kwargs = None
+    runner._submit(main)
+    runner._drive_slice(resubmit=False)
+    assert runner._background_driver.steps == 1
+    assert runner.driver.steps == 1
+    assert runner.driver.rows[0].req.handle is main
+    main.abandoned = True
+    runner._drive_slice(resubmit=False)
+    runner._drive_slice(resubmit=False)
+    assert runner._background_driver.steps == 2
+
+
+def test_tracker_transfers_priority_to_worker_event():
+    from yunshu_engine.request_tracker import RequestTracker, current_request_info
+    from yunshu_gateway.x_yunshu import RequestInfo
+
+    info = RequestInfo("i8", "POST", "/v1/chat/completions", scheduling_priority=-1)
+    token = current_request_info.set(info)
+    try:
+        generation = RequestTracker().register("i8-generation", "m")
+        assert generation.priority == -1
+        assert generation.cancel_event.scheduling_priority == -1
+    finally:
+        current_request_info.reset(token)
+
+
+def test_pending_background_cancel_does_not_wait_for_primary(runner):
+    bg, main = job(-1), job(0)
+    bg.cancel_event = threading.Event()
+    runner._submit(bg)
+    runner._submit(main)
+    runner._drive_slice(resubmit=False)
+    bg.cancel_event.set()
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.finish_reason == "cancel"
+    assert bg.stats.generated == 0
+    assert bg not in runner._pending
+    assert bg.out.get_nowait() is vbr._DONE
+
+
+def test_background_does_not_train_apc_cost_model(runner):
+    observed = []
+    runner.apc_manager = SimpleNamespace(
+        disk=SimpleNamespace(observe_prefill=lambda *args: observed.append(args))
+    )
+    bg = job(-1)
+    bg.stats.t_admit, bg.stats.t_first = 1, 2
+    runner._observe_prefill(bg)
+    assert observed == []
+    main = job(0)
+    main.stats.t_admit, main.stats.t_first = 1, 2
+    runner._observe_prefill(main)
+    assert observed == [(2, 1)]
+
+
+def test_queue_position_does_not_put_agent_behind_title(monkeypatch):
+    from yunshu_gateway.x_yunshu import RequestInfo, queue_snapshot, registry
+
+    bg = RequestInfo(
+        "bg", "POST", "/v1/chat/completions", arrived=1, scheduling_priority=-1
+    )
+    older = RequestInfo("older", "POST", "/v1/chat/completions", arrived=0)
+    newer = RequestInfo("newer", "POST", "/v1/chat/completions", arrived=2)
+    monkeypatch.setattr(registry, "active", lambda: [bg, older, newer])
+    assert queue_snapshot(newer)[0] == 1
+    assert queue_snapshot(older)[0] == 0
+    assert queue_snapshot(bg)[0] == 2
+
+
+def test_background_waits_for_request_still_preparing(runner):
+    runner.inflight = lambda: (
+        2
+    )  # background plus a primary not submitted to the runner yet
+    bg = job(-1)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.t_admit == 0
+    assert bg in runner._pending
+    runner.inflight = lambda: 1  # the other request left
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 1
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 2
+
+
+def test_fingerprint_survives_real_gateway_schema(title):
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+
+    validated = ChatCompletionRequest.model_validate(title)
+    assert admission.title_request(validated.model_dump())
+
+
+def test_background_driver_is_the_main_recipe_with_its_prefix_cache(
+    runner, monkeypatch
+):
+    """The background driver keeps the main layer's init arguments (the prefill-only admission room), the row
+    drafters, draft width and plan, shares the bound blocks, and reads and writes the same prefix cache."""
+    from yunshu_engine.round_driver import composed
+    from yunshu_engine.round_driver import driver as rd
+
+    made = {}
+
+    class Layer:
+        def __init__(self, adapter, lm, **kw):
+            made["layer"] = (adapter, lm, kw)
+
+    class Driver:
+        def __init__(self, model, **kw):
+            made["driver"] = kw
+
+    monkeypatch.setattr(composed, "ComposedLayer", Layer)
+    monkeypatch.setattr(rd, "RoundDriver", Driver)
+    room, cache = object(), object()
+    main_layer = SimpleNamespace(adapter="adapter", init_kw={"prefill_only_room": room})
+    runner.driver = SimpleNamespace(
+        layer=main_layer,
+        lm="lm",
+        plan="plan",
+        chunk=512,
+        row_drafters="rows",
+        max_draft=5,
+        kv_format="bf16",
+        _apc_manager=cache,
+        _plan_manager=cache,
+    )
+    runner.drafter, runner.draft_kind = None, None
+    runner._build_background_driver()
+    adapter, lm, kw = made["layer"]
+    assert (adapter, lm) == ("adapter", "lm")
+    assert kw["prefill_only_room"] is room and kw["share_bound"] is main_layer
+    d = made["driver"]
+    assert d["apc"] is cache and d["row_drafters"] == "rows" and d["max_draft"] == 5
+    assert d["plan"] == "plan" and d["chunk"] == 512 and d["plain_verify"] is True
+
+
+def test_background_row_uses_the_prefix_cache_marked_as_background(runner):
+    from yunshu_engine import apc_manager
+
+    runner.apc_manager = SimpleNamespace(take_lookup=lambda *a, **k: None)
+    seen = []
+    add = runner._background_driver.add
+    runner._background_driver.add = lambda req: (
+        (
+            seen.append((req.use_apc, apc_manager._BACKGROUND.get())),
+            add(req),
+        )[1]
+        or 0
+    )
+    bg = job(-1)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert seen == [(True, True)]
+    assert not apc_manager._BACKGROUND.get()
+
+
+def test_background_store_is_not_protected_as_a_live_conversation():
+    from yunshu_engine.apc_manager import YunshuAPCManager, background_row
+
+    manager = object.__new__(YunshuAPCManager)
+    with background_row():
+        manager._note_fresh_tip(1)
+    manager._note_fresh_tip(2)
+    assert not manager._is_fresh_tip(1)
+    assert manager._is_fresh_tip(2)
+
+
+@pytest.fixture
+def other_runner():
+    """Another loaded model's runner in the same process."""
+    r = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
+    r.driver = FakeDriver()
+    return r
+
+
+def test_background_rows_pause_for_another_models_chat(runner, other_runner):
+    bg, chat = job(-1), job(0)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 1
+    other_runner._submit(chat)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 1
+    assert runner._resting  # nothing to do here: the next look is not immediate
+    other_runner._drive_slice(resubmit=False)
+    other_runner._drive_slice(resubmit=False)
+    assert chat.stats.generated == 2
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 2
+
+
+def test_waiting_background_request_never_ages_into_a_running_chat(runner):
+    bg, chat = job(-1), job(0)
+    runner._submit(chat)
+    runner._submit(bg)
+    bg.last_service -= 3600
+    runner._drive_slice(resubmit=False)
+    assert bg in runner._pending
+    assert bg.stats.queue_reason == "background"
+    runner._drive_slice(resubmit=False)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.queue_reason is None and bg.stats.generated == 1
+
+
+def _hold_while_background_runs(runner, monkeypatch):
+    """The memory gate of a full machine: an interactive request fits only when no background row holds memory."""
+
+    def wait(self, held, active):
+        full = any(j.priority < 0 for j in self._driver_jobs.values())
+        hold = held.priority >= 0 and full
+        held.stats.queue_reason = "memory" if hold else None
+        return hold
+
+    monkeypatch.setattr(vbr.BatchRunner, "_memory_wait", wait)
+
+
+def test_held_chat_takes_the_memory_of_a_background_row_that_sent_nothing(
+    runner, monkeypatch
+):
+    _hold_while_background_runs(runner, monkeypatch)
+    step, runner._background_driver.step = runner._background_driver.step, lambda: []
+    bg, chat = job(-1), job(0)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)  # prefilling: no token yet
+    assert id(bg) in runner._driver_jobs
+    runner._background_driver.step = step
+    runner._submit(chat)
+    runner._drive_slice(resubmit=False)
+    assert runner._background_driver.removed == [bg]
+    assert bg in runner._pending and not bg.terminal
+    runner._drive_slice(resubmit=False)
+    runner._drive_slice(resubmit=False)
+    assert chat.stats.generated == 2
+    runner._drive_slice(resubmit=False)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 2 and bg.stats.finish_reason == "length"
+
+
+def test_held_chat_ends_a_background_row_whose_client_has_tokens(runner, monkeypatch):
+    _hold_while_background_runs(runner, monkeypatch)
+    bg, chat = job(-1), job(0)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 1
+    runner._submit(chat)
+    runner._drive_slice(resubmit=False)
+    assert bg.out.get_nowait()[0] == 1
+    error = bg.out.get_nowait()
+    assert isinstance(error, MemoryBusyError) and error.retry_after_s > 0
+    runner._drive_slice(resubmit=False)
+    assert chat.stats.generated == 1
+
+
+def test_one_background_row_is_given_up_at_a_time_newest_first(runner, monkeypatch):
+    def wait(self, held, active):
+        hold = held.priority >= 0 and len(self._driver_jobs) > 1
+        held.stats.queue_reason = "memory" if hold else None
+        return hold
+
+    monkeypatch.setattr(vbr.BatchRunner, "_memory_wait", wait)
+    old, new, chat = job(-1), job(-1), job(0)
+    for j in (old, new):
+        j.max_tokens = 50
+        runner._submit(j)
+        runner._drive_slice(resubmit=False)
+    runner._submit(chat)
+    for _ in range(3):
+        runner._drive_slice(resubmit=False)
+    assert new.terminal and not old.terminal
+    assert chat.stats.generated == 2
+
+
+def test_held_chat_takes_the_memory_of_another_models_background_row(
+    runner, other_runner
+):
+    bg, chat = job(-1), job(0)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    chat.stats.queue_reason = "memory"
+    other_runner._pending.append(chat)
+    runner._drive_slice(resubmit=False)
+    assert bg.terminal and not runner._driver_jobs
+
+
+def test_requeued_row_carries_its_guide_once(runner):
+    from yunshu_engine.tool_call_grammar import ToolCallProcessor
+
+    bg = job(-1)
+    bg.processors = [object.__new__(ToolCallProcessor)]
+    runner._forget_admission(bg)
+    assert bg.processors == []
+
+
+def test_new_request_ends_the_rest_of_a_paused_runner(runner, other_runner):
+    """With an executor, paused rows look again after ``REST_S``; a request that arrives meanwhile does not wait."""
+    submitted = []
+    runner._executor = SimpleNamespace(submit=lambda fn, *a: submitted.append(fn))
+    runner.REST_S = 60.0
+    other_runner._pending.append(job(0))
+    bg = job(-1)
+    runner._submit(bg)
+    assert len(submitted) == 1
+    submitted.pop()()
+    assert submitted == [] and runner._rest is not None
+    runner._submit(job(0))
+    assert len(submitted) == 1 and runner._rest is None
+    runner._executor = None
+
+
+def test_restore_of_a_background_request_pauses(runner):
+    steps = []
+    ticket = SimpleNamespace(ended=False, step=lambda: steps.append(1))
+    bg = job(-1)
+    bg.__dict__["_restore_ticket"] = ticket
+    runner._pending = [bg]
+    runner._restore_tickets = [ticket]
+    runner._step_restore(True)
+    assert steps == []
+    runner._step_restore(False)
+    assert steps == [1]
+    runner._pending = []

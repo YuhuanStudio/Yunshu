@@ -16,6 +16,8 @@ working unchanged:
 - ``X-Yunshu-Deadline-Ms: N`` is a per-request wall-clock deadline from arrival, queue wait
   included: past it the generation is cancelled and the client gets a 504 (or, once a stream has
   started, one terminal error event), never a hang.
+- ``X-Yunshu-Class: background`` marks a request that yields to interactive ones (``request_class.py``);
+  ``x_yunshu.class`` says which class a request ran as.
 - ``X-Yunshu-Cache-Store: off`` lets a one-shot request (summary, title, classifier) reuse any
   cached prefix but keep its own prompt out of the APC / prefix cache (omlx c4bb311e).
 - ``x_yunshu.cancelled`` (``X-Yunshu-Cancelled: true``) marks an answer cut short by a cancel
@@ -217,7 +219,11 @@ class RequestInfo:
     context_policy: dict | None = None
     # Generations in flight (this one included) when it was admitted; serve log only.
     scheduling_priority: int = 0
-    auxiliary_kind: str | None = None
+    # why it is background ("key", "header" or the recognized client request); None: interactive
+    background_reason: str | None = None
+    presence: Any = field(
+        default=None, repr=False
+    )  # counts as interactive work until released
     concurrency_start: int = 0
     # The token budget when the prompt left less room than max_tokens asked for
     # (``token_budget.TokenBudget.report``); None when the request fit.
@@ -249,6 +255,12 @@ class RequestInfo:
     def actor(self) -> str | None:
         """Who made the request (``owner`` or ``key:<id>``); None until the auth layer has run."""
         return (self.scope_state or {}).get("actor")
+
+    def lower_to_background(self, reason: str) -> None:
+        self.scheduling_priority = POLICY.BACKGROUND_PRIORITY
+        self.background_reason = reason
+        if self.presence is not None:
+            self.presence.leave()
 
 
 # Identifies this process: a reader that follows the finished-request ring by sequence number
@@ -465,6 +477,7 @@ def progress_payload(info: RequestInfo) -> dict:
     st = info.stats
     out: dict[str, Any] = {
         "request_id": info.request_id,
+        "class": POLICY.class_of(info.scheduling_priority),
         "elapsed_s": round(now - info.arrived, 2),
     }
     if st is None:
@@ -734,6 +747,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         "model": served_model(
             info.registry, getattr(info.gen, "model", None) or info.model
         ),
+        "class": POLICY.class_of(info.scheduling_priority),
         "reasons": {
             "cache": getattr(st, "cache_reason", None),
             "spec": _spec_reason(st),
@@ -953,6 +967,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "model_alias": (getattr(info.gen, "model", None) or info.model),
             # whose request it was: the requests view shows a key only its own
             "actor": info.actor,
+            "class": stats.get("class"),
             "speculative": stats.get("speculative"),
             "turn_stages_ms": stats.get("turn_stages_ms"),
             "itl_ms": stats.get("itl_ms"),
@@ -1213,6 +1228,7 @@ class YunshuExtensionsMiddleware:
         a malformed deadline header (400), a full server (429) or memory pressure (503)."""
         from .admission import DEADLINE_HEADER, admit, parse_deadline_ms
         from .error_envelope import format_error_response
+        from .request_class import CLASS_HEADER, says_background
 
         rid = {REQUEST_ID_HEADER: info.request_id}
         try:
@@ -1228,8 +1244,15 @@ class YunshuExtensionsMiddleware:
                 request_id=info.request_id,
                 extra_headers=rid,
             )
+        if says_background(raw_headers.get(CLASS_HEADER.lower().encode())):
+            return None  # background work waits, however much of it there is
         ahead, wait_ms = queue_snapshot(info)
-        refusal = admit(len(registry.active()), wait_ms)
+        interactive = [
+            i
+            for i in registry.active()
+            if not POLICY.is_background(i.scheduling_priority)
+        ]
+        refusal = admit(len(interactive), wait_ms)
         if refusal is None:
             return None
         return format_error_response(

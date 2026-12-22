@@ -4,7 +4,7 @@ Two things the engine cannot do for itself, both decided before a request reache
 executor and both answered in the dialect of the route (OpenAI chat / completions / Responses,
 Anthropic Messages):
 
-- **Refuse instead of hanging.** When the server already has ``YUNSHU_QUEUE_LIMIT`` generation
+- **Refuse instead of hanging.** When the server already has ``YUNSHU_QUEUE_LIMIT`` interactive generation
   requests in flight the next one gets ``429`` with ``Retry-After`` and the queue depth in
   ``error.x_yunshu``; when memory is nearly full while other requests run it gets ``503`` the same
   way. An idle server never refuses on memory: waiting would not help.
@@ -17,18 +17,12 @@ from __future__ import annotations
 
 import logging
 import math
-import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from yunshu_engine import settings
 from yunshu_engine.memory_ledger import get_ledger
-from yunshu_engine.serving.work_scheduler import (
-    POLICY,
-)
-
-if TYPE_CHECKING:
-    from .registry import EngineRegistry
+from yunshu_engine.serving.work_scheduler import POLICY
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +75,7 @@ def retry_after_s(est_wait_ms: float | None) -> int:
 
 def admit(in_flight: int, est_wait_ms: float | None = None) -> Refusal | None:
     """None to admit; a :class:`Refusal` when the server is full or short of memory.
-    ``in_flight`` counts the generation requests already admitted (this one excluded)."""
+    ``in_flight`` counts the interactive generation requests already admitted (this one excluded)."""
     limit = int(settings.get("YUNSHU_QUEUE_LIMIT") or 0)
     retry = retry_after_s(est_wait_ms)
     if limit and in_flight >= limit:
@@ -161,8 +155,8 @@ _OPENCODE_TITLE_SHA256 = (
 )
 
 
-def auxiliary_kind(body: dict[str, Any]) -> str | None:
-    """Recognize only captured auxiliary traffic; unknown requests stay interactive."""
+def title_request(body: dict[str, Any]) -> bool:
+    """opencode's own title request, recognized only by its captured fingerprint; unknown requests stay interactive."""
     import hashlib
 
     messages = body.get("messages")
@@ -177,64 +171,27 @@ def auxiliary_kind(body: dict[str, Any]) -> str | None:
         != ["system", "user", "user"]
         or any(not isinstance(m.get("content"), str) for m in messages)
     ):
-        return None
+        return False
     system = messages[0]["content"]
-    if hashlib.sha256(system.encode()).hexdigest() == _OPENCODE_TITLE_SHA256:
-        return "opencode_title"
-    return None
+    return hashlib.sha256(system.encode()).hexdigest() == _OPENCODE_TITLE_SHA256
 
 
-def classify_request(registry: EngineRegistry, body: dict[str, Any]) -> None:
-    """Attach scheduling metadata to the request record, never to the model input."""
-    from yunshu_engine.request_tracker import current_request_info
-
-    from .x_yunshu import RequestInfo, queue_snapshot
-
-    engine = registry.get_engine()
-    manager = registry.model_manager
-    if manager is not None:
-        model_id = body.get("model", "")
-        entry = manager.get_entry(manager.resolve_model_id(model_id) or model_id)
-        engine = entry.engine if entry is not None else None
-    qualified = bool(getattr(engine, "_prefix_invariant_dispatch", False))
-    info = current_request_info.get()
-    if isinstance(info, RequestInfo) and settings.scheduling_enabled(
-        "YUNSHU_AUXILIARY_SCHEDULING", qualified=qualified
-    ):
-        kind = auxiliary_kind(body)
-        info.scheduling_priority = POLICY.AUXILIARY_PRIORITY if kind else 0
-        info.auxiliary_kind = kind
-        info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)
-
-
-async def defer_auxiliary() -> None:
-    """Give companion turns time to arrive, then admit only during interactive idle.
-
-    The captured client launches the title before the agent turn. A 500 ms grace
-    keeps that race out of the non-preemptible first prefill. Active VLM rows can
-    subsequently pause at slice boundaries without recomputing any state.
-    """
+async def lower_title_request(body: dict[str, Any]) -> None:
+    """Make a client's title request background. The client sends it before the agent turn it belongs to, so it
+    first waits ``TITLE_GRACE_S``: long enough for that turn to arrive and be served first."""
     import asyncio
 
     from yunshu_engine.request_tracker import current_request_info
 
-    from .x_yunshu import RequestInfo, registry
+    from .x_yunshu import RequestInfo, queue_snapshot
 
     info = current_request_info.get()
-    if not isinstance(info, RequestInfo) or not POLICY.is_auxiliary(
-        info.scheduling_priority
+    if (
+        not isinstance(info, RequestInfo)
+        or POLICY.is_background(info.scheduling_priority)
+        or not title_request(body)
     ):
         return
-    await asyncio.sleep(POLICY.DEFER_GRACE_S)
-    while not POLICY.may_start(
-        info.scheduling_priority,
-        time.perf_counter() - info.arrived,
-        POLICY.interactive_present(
-            other.scheduling_priority
-            for other in registry.active()
-            if other is not info
-        ),
-    ):
-        if info.cancel_requested or info.deadline_exceeded:
-            return
-        await asyncio.sleep(POLICY.DEFER_POLL_S)
+    info.lower_to_background("opencode_title")
+    await asyncio.sleep(POLICY.TITLE_GRACE_S)
+    info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)

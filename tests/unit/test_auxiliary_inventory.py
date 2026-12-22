@@ -52,7 +52,7 @@ def test_captured_title_inventory_hash_matches_gateway(tmp_path):
 
     directory = tmp_path / "cap-opencode"
     directory.mkdir()
-    fixture = Path(__file__).parents[1] / "fixtures/auxiliary/opencode_title.json"
+    fixture = Path(__file__).parents[1] / "fixtures/background/opencode_title.json"
     (directory / "0001-req.json").write_bytes(fixture.read_bytes())
     (record,) = inventory_module.inventory(tmp_path)
     assert record["system_sha256"] == _OPENCODE_TITLE_SHA256

@@ -207,6 +207,22 @@ _LOOKUP_PHASES: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
 )
 
 
+#: set while a background request's row works on the cache: it uses the cache like any row, but nothing it stores is
+#: protected as a live conversation's tip, and it never takes a protected tip away from the conversation that owns it
+_BACKGROUND: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "yunshu_apc_background", default=False
+)
+
+
+@contextlib.contextmanager
+def background_row(on: bool = True):
+    token = _BACKGROUND.set(on)
+    try:
+        yield
+    finally:
+        _BACKGROUND.reset(token)
+
+
 @contextlib.contextmanager
 def _phase(name: str):
     acc = _LOOKUP_PHASES.get()
@@ -4368,6 +4384,8 @@ class YunshuAPCManager(APCManager):
         (SPEC-67 B2): the guard protects it from budget eviction while the conversation has
         been active within YUNSHU_APC_CONVERSATION_IDLE_S of this record. Called at store and
         at exact serve — a live conversation keeps its tip protected turn after turn."""
+        if _BACKGROUND.get():
+            return
         tips = self.__dict__.setdefault("_fresh_tips", collections.OrderedDict())
         tips[key] = time.monotonic()
         while len(tips) > _FRESH_TIPS_MAX:
@@ -5214,6 +5232,12 @@ class YunshuAPCManager(APCManager):
             return
         with self._plock:
             protected = set(self._head_keys) | set(self._retention)
+            if _BACKGROUND.get():
+                protected |= {
+                    k
+                    for k in list(self.__dict__.get("_fresh_tips") or ())
+                    if self._is_fresh_tip(k)
+                }
             anchors = dict(self._anchors)
             anchor_sig = dict(self._anchor_sig)
         chain: dict[int, int] = {}  # candidate key -> length
@@ -6148,6 +6172,8 @@ class YunshuAPCManager(APCManager):
                         break
                 if entry is None:
                     return None
+                if _BACKGROUND.get() and self._is_fresh_tip(key):
+                    return None  # a copy: the conversation's next turn needs the entry
                 for c in entry.prompt_cache:
                     keys = getattr(c, "keys", None)
                     if keys is None:
@@ -6196,6 +6222,8 @@ class YunshuAPCManager(APCManager):
         ns differs from the next row's) is flagged by the counter pair
         (memory_admission_adopted vs apc_lookup_adopted). Capacity guard = the adoption's:
         every capacity-bearing cell must cover the prompt. Advisory: total, never raises."""
+        if _BACKGROUND.get():
+            return 0, 0  # a background row copies a protected tip
         try:
             tokens = tuple(map(int, token_ids))
             need = len(tokens)

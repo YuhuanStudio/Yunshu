@@ -9,8 +9,11 @@ delivery before FIFO protection resumes; new arrivals cannot repeat the bypass.
 
 from __future__ import annotations
 
+import threading
+import weakref
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Protocol
 
 AGING_S = 10.0
 MAX_PREFILL_SKIPS = 1
@@ -84,8 +87,7 @@ class Work:
         service = FIXED_S + PREFILL_TOKEN_S * max(1, self.uncached_tokens)
         service += max(0.0, self.restore_s)
         # HRRN until bounded overtaking promotes an interactive prefill to FIFO.
-        # Captured auxiliary work yields
-        # until idle or aged. Smaller remaining work breaks equal ratios.
+        # Background work yields until idle. Smaller remaining work breaks equal ratios.
         return (
             1.0,
             float(self.priority < 0),
@@ -96,25 +98,31 @@ class Work:
 
 
 class Policy:
-    """The one place that says who may start and who is ahead. The gateway (``defer_auxiliary``, the queue
-    position it reports) and the batch runner's slice loop both ask these functions; nothing else spells the rule."""
+    """The one place that says who may start and who is ahead. The gateway (the queue position it reports) and the
+    batch runner's slice loop both ask these functions; nothing else spells the rule.
 
-    # Priority below zero is auxiliary (captured companion traffic such as a title request).
-    AUXILIARY_PRIORITY = -1
-    # The captured client launches the title before the agent turn: this long a gateway-side wait keeps that
-    # race out of the non-preemptible first prefill; then the poll interval until interactive work is idle.
-    DEFER_GRACE_S = 0.5
-    DEFER_POLL_S = 0.01
+    Two request classes: interactive (priority 0 or more) and background (below zero: a key or a request marked
+    background, batch lines, evals, a client's title request). Background rows get GPU time only while no
+    interactive request is present in the process."""
+
+    BACKGROUND_PRIORITY = -1
+    CLASSES = ("interactive", "background")
+    # opencode launches its title request before the agent turn it belongs to: this long a gateway-side wait
+    # keeps the title out of the non-preemptible first prefill of an idle server.
+    TITLE_GRACE_S = 0.5
 
     @staticmethod
-    def is_auxiliary(priority: int) -> bool:
+    def is_background(priority: int) -> bool:
         return priority < 0
 
+    @classmethod
+    def class_of(cls, priority: int) -> str:
+        return cls.CLASSES[priority < 0]
+
     @staticmethod
-    def may_start(priority: int, waited_s: float, interactive_present: bool) -> bool:
-        """Interactive work always starts; auxiliary work waits while interactive work exists, until it has
-        waited ``AGING_S`` (counted from arrival at the gateway, from the last service in the runner)."""
-        return priority >= 0 or not interactive_present or waited_s >= AGING_S
+    def may_start(priority: int, interactive_present: bool) -> bool:
+        """Interactive work always starts; background work waits while interactive work exists."""
+        return priority >= 0 or not interactive_present
 
     @staticmethod
     def interactive_present(priorities: Iterable[int], preparing: bool = False) -> bool:
@@ -133,4 +141,66 @@ class Policy:
         )
 
 
+class _Runner(Protocol):
+    def interactive_work(self) -> bool: ...
+    def memory_wanted(self) -> bool: ...
+
+
+class _Held:
+    """One interactive request being served; ``leave`` may be called twice (a request found to be background)."""
+
+    def __init__(self, presence: Presence) -> None:
+        self._presence: Presence | None = presence
+
+    def leave(self) -> None:
+        presence, self._presence = self._presence, None
+        if presence is not None:
+            presence._leave()
+
+    def __enter__(self) -> _Held:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.leave()
+
+
+class Presence:
+    """What every runner of the process must know about interactive work it does not own: a request is being served
+    (any model, any modality), or one is held for memory. Each loaded model has its own runner, and all of them share
+    one GPU and one memory."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._interactive = 0
+        # runners also answer for rows no HTTP request stands behind (realtime, detached responses, embedding use)
+        self._runners: weakref.WeakSet[_Runner] = weakref.WeakSet()
+
+    def enter(self) -> _Held:
+        with self._lock:
+            self._interactive += 1
+        return _Held(self)
+
+    def _leave(self) -> None:
+        with self._lock:
+            self._interactive -= 1
+
+    def add_runner(self, runner: _Runner) -> None:
+        with self._lock:
+            self._runners.add(runner)
+
+    def interactive_present(self) -> bool:
+        if self._interactive > 0:
+            return True
+        with self._lock:
+            runners = list(self._runners)
+        return any(r.interactive_work() for r in runners)
+
+    def memory_wanted(self) -> bool:
+        """An interactive request is held for memory somewhere: background rows give theirs up."""
+        with self._lock:
+            runners = list(self._runners)
+        return any(r.memory_wanted() for r in runners)
+
+
 POLICY = Policy()
+PRESENCE = Presence()
