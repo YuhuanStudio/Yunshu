@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import os
 import signal
+import struct
 import sys
 import time
 from pathlib import Path
@@ -15,6 +17,48 @@ from gpuq_state import _read, _write, paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify.psrun import ps_stdout  # noqa: E402
+
+
+def proc_start(pid: int | None) -> float | None:
+    """When the kernel started ``pid`` (epoch seconds on macOS, boot ticks on Linux); None for no such process, a zombie, or
+    a process this user may not read. The pid together with this value names one process: a pid alone is reused after a
+    reboot or once the counter wraps."""
+    if not pid or pid <= 0:
+        return None
+    if sys.platform == "darwin":
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        buf = ctypes.create_string_buffer(136)  # struct proc_bsdinfo (sys/proc_info.h)
+        flavor = 3  # PROC_PIDTBSDINFO
+        if lib.proc_pidinfo(pid, flavor, ctypes.c_uint64(0), buf, 136) != 136:
+            return None
+        sec, usec = struct.unpack_from("QQ", buf, 120)
+        return sec + usec / 1e6
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return None if fields[0] == "Z" else float(fields[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+# A record written before ``pid_start`` existed: its process counts as the job's only if it started at the job's own start.
+LEGACY_START_S = 120.0
+
+
+def job_owned(job: dict) -> bool:
+    """The process ``job["pid"]`` is provably the one this job started. Only then may the queue signal it."""
+    start = job.get("pid_start")
+    return start is not None and proc_start(job.get("pid")) == start
+
+
+def job_alive(job: dict) -> bool:
+    """The job's own process still runs; a stranger that got its pid does not count. A record without ``pid_start`` is judged
+    by its start time and is never signalled (``job_owned`` is False for it)."""
+    if job.get("pid_start") is not None:
+        return job_owned(job)
+    start, began = proc_start(job.get("pid")), job.get("started")
+    if start is None or not began:
+        return False
+    return -5.0 <= start - float(began) <= LEGACY_START_S
 
 
 def _tree_pgids(root_pid: int) -> set[int]:
@@ -121,13 +165,22 @@ class Pauser:
 
     def _signal(self, sig: int) -> None:
         pid = self.job.get("pid")
-        if pid and pid > 1:  # only ever the job's own process tree
-            groups = _tree_pgids(pid) | set(getattr(self, "_stopped", ()))
-            _signal_tree(pid, sig, groups)
-            # a stopped tree cannot grow, so resume reaches every group the pause stopped
-            self._stopped = groups if sig == signal.SIGSTOP else set()
+        if not pid or pid <= 1:
+            return
+        stopped = set(getattr(self, "_stopped", ()))
+        if job_owned(self.job):
+            groups = _tree_pgids(pid) | stopped
+        elif sig == signal.SIGCONT and stopped:
+            groups = stopped  # the job's first process is gone; the groups this object stopped must still continue
+        else:
+            return  # not provably the job's process: never signalled
+        _signal_tree(pid, sig, groups)
+        # a stopped tree cannot grow, so resume reaches every group the pause stopped
+        self._stopped = groups if sig == signal.SIGSTOP else set()
 
     def pause(self, now: float, reason: str = "serving") -> None:
+        if not self.paused and not job_owned(self.job):
+            return  # nothing would be stopped, so no pause is recorded
         self.job["pause_reason"] = reason
         if self.paused:
             self._save()
@@ -175,8 +228,6 @@ class Pauser:
 def _footprint_gb(root_pid: int) -> float | None:
     """Physical footprint (GB) of a job's process tree; Metal allocations count here
     but not in RSS. None when it cannot be read."""
-    import ctypes
-
     try:
         rows = [
             tuple(map(int, line.split()))
@@ -213,9 +264,14 @@ def _alive(pid: int | None) -> bool:
 
 def _draining() -> bool:
     """`gpuq restart` asked the daemon to start no new job until it restarts. The
-    flag holds the restarting CLI's pid: a killed CLI must not stop the queue."""
+    flag holds the restarting CLI's pid: a killed CLI must not stop the queue, and neither may a stranger
+    that got its pid (it started after the flag was written)."""
     try:
-        pid = int((paths.root / "drain").read_text().split()[0])
+        words = (paths.root / "drain").read_text().split()
+        pid, written = int(words[0]), float(words[1]) if len(words) > 1 else None
     except (OSError, ValueError, IndexError):
         return False
+    if sys.platform == "darwin" and written is not None:
+        start = proc_start(pid)
+        return start is not None and start <= written + 1.0
     return _alive(pid)
