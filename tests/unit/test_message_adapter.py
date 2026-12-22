@@ -70,6 +70,7 @@ class TestGemma4MessageAdapter:
 
         from jinja2 import Environment
 
+        # source-scan: a chat template fixture is rendered, no source text is checked
         fixture = Path(__file__).parents[1] / "fixtures/chat_templates/gemma4.json"
         template = Environment(extensions=["jinja2.ext.loopcontrols"]).from_string(
             json.loads(fixture.read_text())["chat_template"]
@@ -103,6 +104,7 @@ class TestGemma4MessageAdapter:
 
         from yunshu_engine.message_adapter import adapt_messages
 
+        # source-scan: a chat template fixture is rendered, no source text is checked
         fixture = Path(__file__).parents[1] / "fixtures/chat_templates/gemma4.json"
         template = Environment(extensions=["jinja2.ext.loopcontrols"]).from_string(
             json.loads(fixture.read_text())["chat_template"]

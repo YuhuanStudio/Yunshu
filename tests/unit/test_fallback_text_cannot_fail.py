@@ -43,3 +43,22 @@ def test_a_float_hyper_connection_is_refused_as_not_affine() -> None:
     assert tf_hc_forward._plan(module) is None
     said = fallbacks.counts()["tf_hc_plan"]["first"]
     assert "ValueError: not affine" in said, said
+
+
+def test_uninstall_leaves_what_someone_else_put_back(monkeypatch):
+    """A test's stand-in under the installed loop: once it is gone, uninstall must not bring it back."""
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
+
+    language = qwen4_first_module("language")
+    if language is None:
+        pytest.skip("mlx_vlm without a Qwen4 module")
+    cls = language.Qwen4ExpBatchInvariantForward
+    tf_hc_forward.uninstall()
+    real = cls._model
+    with monkeypatch.context() as patch:
+        patch.setattr(cls, "_model", lambda *a, **k: "stand-in")
+        assert tf_hc_forward.install()
+    assert cls._model is real
+    tf_hc_forward.uninstall()
+    assert cls._model is real
