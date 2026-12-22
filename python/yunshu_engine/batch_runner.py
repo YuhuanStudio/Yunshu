@@ -1251,6 +1251,8 @@ class BatchRunner(SliceHost):
         linked = use_apc and driver.apc is not None and self.apc_manager is not None
         if linked:
             self.apc_manager.register_console_request(job.ids, request_id)
+        if linked:
+            self.apc_manager.adopted_tokens = 0
         try:
             hit = driver.add(
                 Request(
@@ -1295,6 +1297,8 @@ class BatchRunner(SliceHost):
         job.stats.tracks_prefill_start = True
         hit = int(hit or 0)
         job.stats.cached_tokens = hit
+        if job.adopted_tokens:
+            self._settle_adoption(job)
         job.stats.prefill_total = len(job.ids) - hit
         job.stats.prefill_known = True
         job.stats.used_apc = use_apc
@@ -1996,6 +2000,56 @@ class BatchRunner(SliceHost):
             saved / (1 << 30),
         )
 
+    def _bill_adoption(self, job: _Job) -> None:
+        """SPEC-67 B2: the protected resident tip the lookup will adopt in place is not allocated again, so it comes off the
+        estimate. Re-probed on every admission check: a held job's tip can be evicted, taken by another request or have its
+        SSD write pending by the time the job is admitted, and then nothing is discounted."""
+        if getattr(job, "adopt_saved", 0):
+            job.mem_est += job.adopt_saved
+            job.adopt_saved = job.adopted_tokens = 0
+        probe = getattr(
+            getattr(self, "apc_manager", None), "adoptable_protected_prefix", None
+        )
+        if (
+            probe is None
+            or getattr(job, "shared_tokens", 0)
+            or not getattr(job, "use_apc", True)
+        ):
+            return
+        tn, tbytes = probe(job.ids)
+        if not (tn and tbytes):
+            return
+        job.adopt_saved = min(tbytes, job.mem_est)
+        job.adopted_tokens = tn
+        job.mem_est -= job.adopt_saved
+        logger.info(
+            "Memory admission: %d of %d prompt tokens will be adopted in place from the protected resident tip (%.2f GiB not billed)",
+            tn,
+            len(job.ids),
+            tbytes / (1 << 30),
+        )
+
+    def _settle_adoption(self, job: _Job) -> None:
+        """After the lookup: bill back a discount the lookup did not use."""
+        adopted = getattr(self.apc_manager, "adopted_tokens", 0)
+        if job.adopted_tokens and adopted:
+            job.adopted_tokens = adopted
+            engagement.count("memory_admission_adopted")
+            return
+        job.mem_est += job.adopt_saved
+        job.adopt_saved = job.adopted_tokens = 0
+
+    def _reference_pad_bytes(self, job: _Job, gate: Any) -> int:
+        """What the reference checkpoint's next-turn headroom adds at the row's end: the headroom rows and one layer's second
+        buffer (the layers are padded one at a time). Nothing when the padded checkpoint cannot stay in the RAM tier."""
+        from .round_driver.driver import REFERENCE_HEADROOM_TOKENS
+
+        budget = getattr(getattr(self, "apc_manager", None), "memory_max_bytes", None)
+        padded = (len(job.ids) + REFERENCE_HEADROOM_TOKENS) * gate.kv_per_token
+        if budget is not None and padded > budget:
+            return 0
+        return int((REFERENCE_HEADROOM_TOKENS + len(job.ids) // 8) * gate.kv_per_token)
+
     def _committed_bytes(self, running: list) -> int:
         """Memory the running requests will still grow into: their reservation minus what
         their KV already occupies (the live host reading counts the occupied part)."""
@@ -2004,7 +2058,12 @@ class BatchRunner(SliceHost):
         for j in running:
             if j.mem_est:
                 done = (
-                    max(0, j.stats.cached_tokens - j.shared_tokens)
+                    max(
+                        0,
+                        j.stats.cached_tokens
+                        - j.shared_tokens
+                        - getattr(j, "adopted_tokens", 0),
+                    )
                     + j.stats.prefill_done
                     + j.stats.generated
                 ) * gate.kv_per_token
@@ -2032,30 +2091,6 @@ class BatchRunner(SliceHost):
             if job.mem_est == 0:
                 job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
                 self._bill_shared_prefix(job, gate)
-                # SPEC-67 B2: the guard-protected resident tip the lookup will ADOPT in place
-                # (no clone — the request adds only its tail), so those bytes come off the
-                # estimate. Mutually exclusive with the shared-prefix discount above (that one
-                # models the flag-on shared restore); the counter pair (memory_admission_
-                # adopted vs apc_lookup_adopted) flags any prediction divergence. The probe is
-                # total (never raises), so this needs no handler of its own.
-                apc_adopt = getattr(self, "apc_manager", None)
-                adopt_probe = getattr(apc_adopt, "adoptable_protected_prefix", None)
-                if (
-                    adopt_probe is not None
-                    and not getattr(job, "shared_tokens", 0)
-                    and getattr(job, "use_apc", True)
-                ):
-                    tn, tbytes = adopt_probe(job.ids)
-                    if tn and tbytes:
-                        job.mem_est = max(0, job.mem_est - tbytes)
-                        engagement.count("memory_admission_adopted")
-                        logger.info(
-                            "Memory admission: %d of %d prompt tokens will be adopted in place "
-                            "from the protected resident tip (%.2f GiB not billed)",
-                            tn,
-                            len(job.ids),
-                            tbytes / (1 << 30),
-                        )
                 if len(job.ids) >= 8192:
                     logger.info(
                         "Memory admission: %d-token prompt (+%d max) estimated %.2f GiB, free under the working set %s",
@@ -2085,6 +2120,7 @@ class BatchRunner(SliceHost):
                     state,
                     _mem_state(),
                 )
+            self._bill_adoption(job)
             committed = self._committed_bytes(running)
             ref_min = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
             if (
@@ -2100,6 +2136,7 @@ class BatchRunner(SliceHost):
                 # the final checkpoint of a prompt this long is a reference checkpoint (the row's own buffers move into the prefix cache:
                 # nothing is copied), so the flush copy is not part of what this request will need
                 job.mem_est -= gate.flush_bytes(len(job.ids))
+                job.mem_est += self._reference_pad_bytes(job, gate)
                 job.reference_only = True
                 logger.info(
                     "Memory admission: %d-token prompt admitted at %.2f GiB (its final checkpoint is a reference: no flush copy)",
@@ -2802,6 +2839,8 @@ class _Job:
     first_delivery_waited: bool = False
     mem_est: int = 0  # bytes the memory gate reserved for this request (KV + workspace)
     shared_tokens: int = 0  # prompt tokens whose K/V the restore shares with a stored checkpoint (not in mem_est)
+    adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
+    adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
     mem_held_at: float = 0.0
     generated: list = field(
         default_factory=list

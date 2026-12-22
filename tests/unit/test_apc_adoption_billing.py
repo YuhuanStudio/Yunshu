@@ -270,6 +270,7 @@ def _fake_runner(probe_result, *, shared_tokens=0):
         driver=SimpleNamespace(reference_supported=lambda: False),
         _decode_follows=lambda job: True,
         _committed_bytes=lambda running: 0,
+        _reference_pad_bytes=lambda job, gate: 0,
         _bill_shared_prefix=lambda job, gate: setattr(
             job, "shared_tokens", shared_tokens
         ),
@@ -286,17 +287,53 @@ def _fake_runner(probe_result, *, shared_tokens=0):
         terminal=False,
         stats=SimpleNamespace(extra={}, queue_reason=None, queue_detail=None),
     )
+    runner_self._bill_adoption = BatchRunner._bill_adoption.__get__(runner_self)
     return runner_self, job
 
 
 def test_admission_bills_off_the_adoptable_tip():
     runner_self, job = _fake_runner((N - 100, 7 * GIB))
+    for _ in range(3):  # re-probed on every check: one discount, never stacked
+        assert BatchRunner._memory_wait(runner_self, job, []) is False
+    assert job.mem_est == 40 * GIB - 7 * GIB
+    assert (job.adopted_tokens, job.adopt_saved) == (N - 100, 7 * GIB)
+
+
+def test_a_discount_the_tip_no_longer_backs_is_billed_again():
+    """The tip was evicted, another request took it, or its write is pending: the probe finds nothing and the whole estimate
+    stands again (R2-MEMORY M5)."""
+    probe = [(N - 100, 7 * GIB)]
+    runner_self, job = _fake_runner((0, 0))
+    runner_self.apc_manager.adoptable_protected_prefix = lambda ids: probe[0]
+    BatchRunner._memory_wait(runner_self, job, [])
+    assert job.mem_est == 33 * GIB
+    probe[0] = (0, 0)
+    BatchRunner._memory_wait(runner_self, job, [])
+    assert (job.mem_est, job.adopted_tokens, job.adopt_saved) == (40 * GIB, 0, 0)
+
+
+def test_the_lookup_that_did_not_adopt_bills_the_discount_back_and_the_one_that_did_counts_once():
+    runner_self, job = _fake_runner((N - 100, 7 * GIB))
+    BatchRunner._memory_wait(runner_self, job, [])
+    runner_self.apc_manager.adopted_tokens = 0
+    BatchRunner._settle_adoption(runner_self, job)
+    assert (job.mem_est, job.adopted_tokens) == (40 * GIB, 0)
+    BatchRunner._memory_wait(runner_self, job, [])
+    runner_self.apc_manager.adopted_tokens = N - 100
     with engagement.untraced():
         before = engagement._counts.get("memory_admission_adopted", 0)
-        held = BatchRunner._memory_wait(runner_self, job, [])
+        BatchRunner._settle_adoption(runner_self, job)
         assert engagement._counts.get("memory_admission_adopted", 0) == before + 1
-    assert held is False  # admitted (the fake headroom is generous)
-    assert job.mem_est == 40 * GIB - 7 * GIB
+    assert job.mem_est == 33 * GIB
+
+
+def test_adopted_tokens_are_subtracted_once_from_what_a_running_job_still_grows():
+    gate = SimpleNamespace(kv_per_token=1)
+    job = SimpleNamespace(
+        mem_est=100, shared_tokens=0, adopted_tokens=60,
+        stats=SimpleNamespace(cached_tokens=60, prefill_done=10, generated=0),
+    )  # fmt: skip
+    assert BatchRunner._committed_bytes(SimpleNamespace(memory_gate=gate), [job]) == 90
 
 
 def test_the_shared_prefix_discount_and_adoption_are_mutually_exclusive():

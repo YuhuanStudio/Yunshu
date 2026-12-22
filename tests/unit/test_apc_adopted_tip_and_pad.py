@@ -1,0 +1,138 @@
+"""An adopted tip survives a cancelled turn and is not pinned by the lookup's undo record; the reference pad happens only when
+it fits (R2-MEMORY M3, M6, M7). Real ``ArraysCache`` and Qwen4 ``QSAKVCache``."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+
+from mlx_vlm.models.cache import ArraysCache  # noqa: E402
+from mlx_vlm.models.qwen4_exp.language import QSAKVCache  # noqa: E402
+
+from tests.support.apc_manager_support import _mgr  # noqa: E402
+from yunshu_engine import engagement  # noqa: E402
+from yunshu_engine.round_driver.driver import (  # noqa: E402
+    REFERENCE_HEADROOM_TOKENS,
+    RoundDriver,
+    _affordable_headroom,
+)
+
+PREFIX = 32
+
+
+def _row_caches():
+    rec = ArraysCache(2)
+    rec.cache = [mx.ones((1, 4, 8)), mx.ones((1, 2, 3))]
+    qsa = QSAKVCache()
+    qsa.keys = mx.concatenate(
+        [mx.ones((1, 2, PREFIX, 4)), mx.zeros((1, 2, 32, 4))], axis=2
+    )
+    qsa.values = mx.array(qsa.keys)
+    qsa.offset = PREFIX
+    qsa.index_keys = mx.ones((1, PREFIX, 4))
+    qsa.index_position_ids = mx.ones((1, PREFIX))
+    return [rec, qsa]
+
+
+class _Store:
+    def __init__(self, **manager):
+        self.manager = SimpleNamespace(**manager)
+        self.stored = None
+
+    def defer_reference_checkpoint(self, ids, cache, extra_hash=0):
+        self.stored = (tuple(ids), cache)
+        return True
+
+    def flush_deferred_checkpoints(self):
+        pass
+
+
+def _capture(row, caches):
+    driver = SimpleNamespace()
+    captured, heads, targets = RoundDriver._capture_point(driver, row, PREFIX, caches)
+    return (PREFIX, captured, heads, targets, "end")
+
+
+def test_the_republished_tip_is_the_state_at_the_adopted_length():
+    caches = _row_caches()
+    rec, qsa = caches
+    store = _Store()
+    row = SimpleNamespace(
+        apc=store, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1
+    )
+    row.reference_point = _capture(row, caches)
+    # the row runs on: states assigned into its list, rows written past the prefix, the indexer grows
+    rec[0] = mx.full((1, 4, 8), 5.0) + 0
+    rec[1] = mx.full((1, 2, 3), 5.0) + 0
+    qsa.keys[..., PREFIX : PREFIX + 4, :] = mx.full((1, 2, 4, 4), 9.0)
+    qsa.values[..., PREFIX : PREFIX + 4, :] = mx.full((1, 2, 4, 4), 9.0)
+    qsa.offset = PREFIX + 4
+    qsa.index_keys = mx.concatenate([qsa.index_keys, mx.full((1, 4, 4), 9.0)], 1)
+    RoundDriver._republish_reference(SimpleNamespace(), row, caches)
+    ids, stored = store.stored
+    assert ids == tuple(range(PREFIX))
+    s_rec, s_qsa = stored
+    assert float(s_rec.cache[0].max()) == 1.0 and float(s_rec.cache[1].max()) == 1.0
+    assert s_qsa.offset == PREFIX and s_qsa.index_keys.shape[1] == PREFIX
+    assert float(s_qsa.keys[..., : s_qsa.offset, :].max()) == 1.0
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_the_tip_goes_back_only_when_the_row_did_not_finish(finished):
+    caches = _row_caches()
+    republished = []
+    row = SimpleNamespace(
+        apc=None, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1
+    )
+    row.adopted_point = _capture(row, caches)
+    row.reference_point, row.finished, row.cache = None, finished, caches
+    row.generated, row.slot, row.ngram, row.adapter_bank = [], None, None, None
+    driver = SimpleNamespace(
+        head=None,
+        rows=[],
+        batch=None,
+        finish_hook=None,
+        copy_rows=SimpleNamespace(drop=lambda rows: None),
+        dflash=None,
+        layer=SimpleNamespace(
+            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
+        ),
+        _republish_reference=lambda r, c: republished.append(r.reference_point),
+    )
+    RoundDriver._release(driver, [row])
+    assert len(republished) == (0 if finished else 1)
+    assert row.adopted_point is None
+    if not finished:
+        assert republished[0][0] == PREFIX and row.cache is None
+
+
+def test_an_accepted_lookup_lets_go_of_the_adopted_entry():
+    m = _mgr()
+    entry = SimpleNamespace(token_ids=(1, 2), prompt_cache=_row_caches())
+    m._hit_undo.append({"n": PREFIX, "adopted": ("key", entry)})
+    assert m.accept_lookup(PREFIX) == ("key", entry)
+    assert "adopted" not in m._hit_undo[-1]  # nothing pins the row's buffers
+    assert m.accept_lookup(PREFIX) is None
+
+
+@pytest.mark.parametrize(
+    ("budget", "free", "padded"),
+    [
+        (1 << 40, 1 << 40, True),
+        (1 << 20, 1 << 40, False),  # the padded entry would not stay in the RAM tier
+        (1 << 40, 1 << 20, False),  # the host has no room for the pad
+    ],
+)
+def test_the_pad_happens_only_when_the_padded_entry_fits(budget, free, padded):
+    store = _Store(memory_max_bytes=budget, _memory_headroom=lambda: free)
+    row = SimpleNamespace(apc=store)
+    before = engagement.snapshot().get("apc_reference_headroom_unaffordable", {})
+    got = _affordable_headroom(
+        row, _row_caches(), [], PREFIX, REFERENCE_HEADROOM_TOKENS
+    )
+    assert got == (REFERENCE_HEADROOM_TOKENS if padded else 0)
+    after = engagement.snapshot().get("apc_reference_headroom_unaffordable", {})
+    assert (after.get("count", 0) - before.get("count", 0)) == (0 if padded else 1)

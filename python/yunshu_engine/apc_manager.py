@@ -6220,6 +6220,7 @@ class YunshuAPCManager(APCManager):
                 # (retract_lookup — the driver's acceptance can refuse an adopted hit) puts
                 # it back: an adopted entry must never be lost to a retraction (lead 04:4x).
                 self.__dict__["_adopt_retired"] = (key, entry)
+                self.adopted_tokens = n  # admission checks this after the lookup: what it did not bill was adopted
             for c in cache:
                 if hasattr(c, "offset"):
                     with contextlib.suppress(Exception):
@@ -6268,6 +6269,9 @@ class YunshuAPCManager(APCManager):
                         continue
                     if not self._is_fresh_tip(key):
                         continue  # only the guarded (conversation-live) tip is predicted
+                    if self.write_pending(key):
+                        declined = f"protected prefix {m}: its SSD write is pending"
+                        continue  # the writer holds the buffers: the row's first append copies them, so bill them
                     seen_protected_prefix = True
                     try:
                         from mlx_vlm.apc import _cache_nbytes
@@ -6766,6 +6770,24 @@ class YunshuAPCManager(APCManager):
             )
         )
         return cache, n
+
+    def accept_lookup(self, cached: int):
+        """The row took the newest hit of ``cached`` tokens: its undo record lets go of an adopted entry (the entry's cells
+        are the row's buffers, and the record would pin them for up to 64 later hits). Returns that ``(key, entry)`` or None."""
+        for undo in reversed(self._hit_undo):
+            if undo["n"] == cached:
+                return undo.pop("adopted", None)
+        return None
+
+    def write_pending(self, key) -> bool:
+        """``key``'s SSD write is postponed or in flight: its buffers have a second holder, so adopting it costs a copy."""
+        if key in self._unpersisted:
+            return True
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore):
+            return False
+        with disk._in_flight_lock:
+            return int(key) in disk._in_flight
 
     def retract_lookup(self, cached: int) -> None:
         """Take back the stats of the newest hit of ``cached`` tokens: the coordinator's
