@@ -261,6 +261,18 @@ RESERVE_MIN_GB = float(
 )  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
 
 
+def window_waiting(jobs: list[dict]) -> bool:
+    """A lead speed window's job waits for the M5 lane, for whatever reason (its memory may still be settling). Production is
+    paused for it, so no bounded favour to waiting jobs (drain reservation, aged admission, quiet deferral) may take the lane."""
+    return any(
+        j.get("state") == "pending"
+        and not j.get("cancel")
+        and _lane(j) == "m5"
+        and int(j.get("priority", 0)) >= WINDOW_PRIORITY
+        for j in jobs
+    )
+
+
 def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
     """(winner, lanes): ``winner`` unless a drain reservation holds its lane (then None), and the lanes under reservation; starts / expires reservations."""
     # blocked by memory, or admissible but outranked / held (the BIGMOE jobs showed "slot", not "mem": the lane never went to them)
@@ -273,6 +285,14 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
         and blockers[j["id"]] in (None, "mem")
         and _need_gb(j) >= RESERVE_MIN_GB
     ]
+    if window_waiting(jobs):
+        # Only the window's own jobs may hold or start a reservation now. 2026-12-22: a p-3 job of 70 GB that had waited 2 h fitted
+        # the moment production was unloaded and took the first slot of the window; the others keep their stamp and their turn.
+        pending = [
+            j
+            for j in pending
+            if _lane(j) != "m5" or int(j.get("priority", 0)) >= WINDOW_PRIORITY
+        ]
     reserved = {}
     for j in (
         pending
@@ -482,6 +502,10 @@ def _defer_for_quiet(
         and blockers.get(j["id"]) is None
         and j.get("device", "m5") in {"m5", "any"}
         and not j.get("quiet_timeout")
+        and (
+            int(winner.get("priority", 0)) < WINDOW_PRIORITY
+            or int(j.get("priority", 0)) >= WINDOW_PRIORITY
+        )
     ]
     if not cands:
         return None  # nothing else to run: waiting would idle the GPU, start (flagged) as before
@@ -692,6 +716,8 @@ def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | Non
             continue
         job = min(cands, key=lambda j: j["submitted"])
         lane = _lane(job)
+        if lane == "m5" and window_waiting(jobs):
+            continue
         mark, window = (
             ("aged_admit", AGE_STARVE_WINDOW_S)
             if aged

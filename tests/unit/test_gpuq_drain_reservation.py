@@ -141,3 +141,47 @@ def test_the_oldest_blocked_job_gets_the_one_reservation(q):
 def test_a_window_job_is_not_drained_by_another_jobs_reservation(q):
     jobs = [mk("big", -3, wait=3 * H, mem_gb=100), mk("win", 9, wait=30)]
     assert admit(q, jobs)["id"] == "win"
+
+
+def _fits(j):
+    """The window has unloaded production: everything fits (this file's fixture blocks only ids that start with "big")."""
+    return {**j, "id": "old-" + j["id"], "label": "old"}
+
+
+@pytest.mark.parametrize("stamped", [False, True])
+def test_a_reserved_job_that_fits_does_not_take_the_window(q, stamped):
+    """Production is unloaded for the window, so a 70 GB p-3 job that waited 2 h fits at once: the window's job still goes first."""
+    old = _fits(mk("a", -3, wait=3 * H, mem_gb=70))
+    if stamped:
+        old["reserve_started"] = NOW - 600
+    jobs = [old, mk("win", 9, wait=30, mem_gb=40)]
+    assert admit(q, jobs)["id"] == "win"
+    if not stamped:
+        assert old.get("reserve_started") is None  # its one turn per 12 h is not used up
+    jobs[1]["state"] = "done"
+    assert admit(q, jobs)["id"] == old["id"]  # after the window it has its turn
+
+
+def test_no_reservation_while_the_windows_job_waits_for_memory(q):
+    old = _fits(mk("a", 1, wait=3 * H, mem_gb=70))
+    jobs = [old, mk("big-win", 9, wait=30, mem_gb=100)]
+    admit(q, jobs)
+    assert old.get("reserve_started") is None
+
+
+@pytest.mark.parametrize("prio", [-3, 0, 3])
+def test_a_long_waiting_job_gets_no_aged_admission_in_a_window(q, prio):
+    old = _fits(mk("a", prio, wait=9 * H, mem_gb=10))
+    assert admit(q, [old, mk("win", 9, wait=30)])["id"] == "win"
+    assert q.gpuq_policy.starved_job([old, mk("x", 5)], [old, mk("x", 5)], NOW) is old
+
+
+def test_a_window_timing_job_is_deferred_only_behind_the_windows_other_jobs(q):
+    pol = q.gpuq_policy
+    win = mk("win", 9, quiet=True, quiet_timeout=True)
+    low, peer = mk("low", 1), mk("peer", 9)
+    free = {"win": None, "low": None, "peer": None}
+    assert pol._defer_for_quiet(dict(win), [win, low], free, NOW) is None
+    assert pol._defer_for_quiet(dict(win), [win, low, peer], free, NOW) is peer
+    ordinary = {**win, "priority": 2}
+    assert pol._defer_for_quiet(ordinary, [ordinary, low], free, NOW) is low
