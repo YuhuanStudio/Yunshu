@@ -112,7 +112,12 @@ def _messages_turn(monkeypatch, tool_call, tool):
 
 
 SEARCH = (
-    {"type": "tool_use", "id": "toolu_1", "name": "web_search", "input": {"query": "台北"}},
+    {
+        "type": "tool_use",
+        "id": "toolu_1",
+        "name": "web_search",
+        "input": {"query": "台北"},
+    },
     {"type": "web_search_20250305", "name": "web_search"},
 )
 FETCH = (
@@ -134,9 +139,7 @@ def test_messages_replay_is_the_live_turn(monkeypatch, fake_fetch, case):
     assert rebuilt[1]["content"][0] == {"type": "text", "text": "Looking."}
 
 
-def test_messages_replay_after_a_restart_keeps_query_and_title(
-    monkeypatch, fake_fetch
-):
+def test_messages_replay_after_a_restart_keeps_query_and_title(monkeypatch, fake_fetch):
     live, sent = _messages_turn(monkeypatch, *SEARCH)
     replay_texts.clear()
     assert _tool_results(normalize_history(sent)) == _tool_results(live)
@@ -148,11 +151,7 @@ def test_messages_replay_after_a_restart_keeps_query_and_title(
 
 def test_messages_replay_uses_an_edited_result(monkeypatch, fake_fetch):
     _live, sent = _messages_turn(monkeypatch, *SEARCH)
-    block = next(
-        b
-        for b in sent[1]["content"]
-        if b["type"] == "web_search_tool_result"
-    )
+    block = next(b for b in sent[1]["content"] if b["type"] == "web_search_tool_result")
     block["content"] = block["content"][:1]
     [(content, _)] = _tool_results(normalize_history(sent))
     assert content.count("<search_result ") == 1
@@ -172,9 +171,7 @@ def test_responses_stateless_replay_is_the_live_turn(monkeypatch, keep_ids):
             [text("done")],
         ]
     )
-    monkeypatch.setattr(
-        responses_loop, "engine_round", scripted_responses_round(inner)
-    )
+    monkeypatch.setattr(responses_loop, "engine_round", scripted_responses_round(inner))
     user = {"type": "message", "role": "user", "content": "weather?"}
     r = _app(responses.router).post(
         "/v1/responses",

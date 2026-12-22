@@ -603,3 +603,32 @@ async def test_a_tools_own_timeout_is_not_labelled_a_deadline(monkeypatch):
     assert out.is_error and "deadline" not in out.text
     assert "TimeoutError" in out.text and "dns lookup timed out" in out.text
     assert out.error_code == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "message,url",
+    [
+        ("https://example.com/a這篇在講什麼", "https://example.com/a"),
+        ("看一下 https://example.com/a，謝謝", "https://example.com/a"),
+        ("「https://example.com/a」。", "https://example.com/a"),
+        ("open example.com/docs please", "https://example.com/docs"),
+        ("example.com/docs這頁", "https://example.com/docs"),
+        ("https://zh.wikipedia.org/wiki/臺灣", "https://zh.wikipedia.org/wiki/臺灣"),
+    ],
+)
+def test_a_url_the_user_typed_is_known(message, url):
+    rt = ServerToolRuntime([])
+    rt.note_messages([{"role": "user", "content": message}])
+    assert rt.url_known(url)
+
+
+def test_urls_the_user_did_not_type_stay_unknown():
+    rt = ServerToolRuntime([])
+    rt.note_messages(
+        [
+            {"role": "assistant", "content": "see https://example.com/x, example.org"},
+            {"role": "user", "content": "mail me@example.net about version 1.2"},
+        ]
+    )
+    for url in ("https://example.com/x", "https://example.org", "https://example.net"):
+        assert not rt.url_known(url)
