@@ -641,3 +641,23 @@ def test_a_503_without_retry_after_still_fails_the_line(env):
     drain()
     got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
     assert got["request_counts"]["errored"] == 1
+
+
+def test_a_503_that_never_clears_fails_the_line_after_a_bounded_wait(env, monkeypatch):
+    client, _calls, state = env
+    monkeypatch.setattr(batches_router, "BUSY_GIVE_UP_SECONDS", 0.05)
+    sent: list[int] = []
+
+    def busy(request):
+        sent.append(1)
+        return httpx.Response(
+            503, headers={"Retry-After": "0.02"}, json={"error": {"message": "busy"}}
+        )
+
+    state["handler"] = busy
+    bid = _batch_of(client, "one", "two")
+    drain()
+    got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
+    assert got["processing_status"] == "ended"
+    assert got["request_counts"]["errored"] == 2
+    assert 2 < len(sent) < 20

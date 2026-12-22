@@ -53,6 +53,9 @@ ACTIVE = ("validating", "in_progress", "cancelling")
 _CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 # While serving is paused or a line waits to be retried, cancel and expiry are looked at this often.
 PAUSE_POLL_SECONDS = 1.0
+# Outside a pause, a line that keeps getting 503 / 529 fails after this long: every try counts
+# against the key's request quota and the batches behind it wait.
+BUSY_GIVE_UP_SECONDS = 900.0
 
 
 def _retry_delay(resp: httpx.Response) -> float | None:
@@ -245,14 +248,20 @@ class BatchJobRunner:
         payload: Any = None
         exc_msg = None
         try:
+            busy_since = None
             while True:
                 if self.paused():
+                    busy_since = None
                     if not await self._wait(store, rec, PAUSE_POLL_SECONDS):
                         return  # left unrun: _finalize marks it cancelled or expired
                     continue
                 resp = await client.post(line["url"], json=body)
                 if (delay := _retry_delay(resp)) is None:
                     break
+                if resp.status_code != 429 and not self.paused():
+                    busy_since = busy_since or time.monotonic()
+                    if time.monotonic() - busy_since >= BUSY_GIVE_UP_SECONDS:
+                        break
                 if not await self._wait(store, rec, delay):
                     return
             status = resp.status_code

@@ -219,7 +219,8 @@ it, and pass a longer `max_s` for a long job. A server started by `yunshu serve`
 posted. `GET /v1/yunshu/maintenance` shows the pause in force. Like
 model load and unload, it needs the operator's access (a token, or the console on this machine).
 Batches wait out a pause (and any other `503` / `529` with `Retry-After`): no line is started while serving is paused,
-the batch stays `in_progress`, and it can still be cancelled or expire.
+the batch stays `in_progress`, and it can still be cancelled or expire. Outside a pause, a line that still gets `503` /
+`529` after 15 minutes is recorded as failed.
 
 ### Errors that say what to do
 
