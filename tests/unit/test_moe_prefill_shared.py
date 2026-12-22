@@ -291,3 +291,65 @@ def test_installing_again_updates_the_short_kernel_mark_of_an_owned_module():
         assert module_cache.get(sw, "_yunshu_short_kernels") is False
     finally:
         owned.disown(sw)
+
+
+@metal
+@pytest.mark.parametrize(
+    "module,cls",
+    [("moondream3", "MoEMLP"), ("diffusion_gemma", "Experts"), ("ergo", "Experts")],
+)
+def test_a_block_that_runs_its_own_switch_projections_is_counted(module, cls):
+    """moondream3, diffusion_gemma, ergo: no call object to route, so the refusal is all there is to say (B-506)."""
+    import importlib
+
+    from mlx_vlm.models.switch_layers import SwitchLinear
+
+    kind = getattr(importlib.import_module(f"mlx_vlm.models.{module}.language"), cls)
+    block = kind.__new__(kind)
+    nn_init = __import__("mlx.nn", fromlist=["Module"]).Module.__init__
+    nn_init(block)
+    block.first = SwitchLinear(8, 16, 2, bias=False)
+    block.second = SwitchLinear(16, 8, 2, bias=False)
+    lm = SimpleNamespace(named_modules=lambda: [("m", block)])
+    assert moe_prefill.routed_modules(lm) == [(block, block)]
+    got = moe_prefill.certify_model(lm)
+    assert (got["certified"], got["refused"]) == (0, {"switch_layout": 1})
+
+
+@metal
+def test_llama4s_routed_block_gives_the_stock_bits_on_the_short_kernel():
+    """llama4 hangs its SwitchGLU on ``experts``, so it takes the short fused kernel since the path is found by shape
+    (B-506 G2): a tiny block of its own classes, 4-bit experts, decode-sized calls, before and after the install."""
+    from mlx_vlm.models.llama4.language import MoE
+
+    config = SimpleNamespace(
+        hidden_size=64,
+        intermediate_size=128,
+        num_local_experts=8,
+        num_experts_per_tok=1,
+    )
+    block = MoE(config)
+    block.set_dtype(mx.bfloat16)
+    for name in ("up_proj", "gate_proj", "down_proj"):
+        sw = block.experts
+        setattr(sw, name, getattr(sw, name).to_quantized(64, 4, "affine"))
+    block.eval()
+    mx.eval(block.parameters())
+    keys = mx.random.split(mx.random.key(3), 3)
+    inputs = [
+        (mx.random.normal((b, n, 64), key=k) * 0.7).astype(mx.bfloat16)
+        for (b, n), k in zip([(1, 1), (2, 1), (1, 7)], keys, strict=True)
+    ]
+    stock = [block(x) for x in inputs]
+    mx.eval(stock)
+    lm = SimpleNamespace(named_modules=lambda: [("m", block)])
+    try:
+        assert mlp_experts.install(lm)["fused_experts"] == 1
+        before = mlp_experts.STATS["calls"]
+        for x, want in zip(inputs, stock, strict=True):
+            got = block(x)
+            mx.eval(got)
+            assert got.dtype == want.dtype and mx.array_equal(got, want).item()
+        assert mlp_experts.STATS["calls"] == before + len(inputs)
+    finally:
+        owned.disown(block.experts)

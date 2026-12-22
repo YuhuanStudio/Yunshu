@@ -44,7 +44,8 @@ def impls(op: str) -> tuple[str, ...]:
     return tuple(name for name, _ in _RULES.get(op, ()))
 
 
-def _decline(op: str, impl: str, reason: str) -> None:
+def count_decline(op: str, impl: str, reason: str) -> None:
+    """One declined call (constant reasons only); for a kernel that does not register a rule too."""
     cell = _CELLS.get((op, impl, reason))
     if cell is None:
         cell = _CELLS[(op, impl, reason)] = engagement.cheap(
@@ -67,7 +68,7 @@ def select(
         why = rule(shape, dtype, quant, device, **extra)
         if why is None:
             return impl, ""
-        _decline(op, impl, why)
+        count_decline(op, impl, why)
         reason = why
     fallbacks.record(
         f"select_{op}", lambda: f"shape={shape} dtype={dtype} quant={quant}: {reason}"
@@ -89,12 +90,12 @@ def accepts(
     rule = _INDEX.get((op, impl))
     # a rule registers when its module imports: an unregistered question is a counted decline, never a silent one
     if rule is None:
-        _decline(op, impl, "unregistered")
+        count_decline(op, impl, "unregistered")
         return False
     why = rule(shape, dtype, quant, device, **extra)
     if why is None:
         return True
-    _decline(op, impl, why)
+    count_decline(op, impl, why)
     return False
 
 
