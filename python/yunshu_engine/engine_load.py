@@ -635,13 +635,6 @@ class LoadMixin:
             )
             language_model.row_adapters = bank
             self._lora_manager = bank
-        from .model_patches import apply_model_patches
-
-        patches = apply_model_patches(
-            language_model, self._tokenizer, str(self._model_path)
-        )
-        if patches:
-            logger.info("Model patches applied: %s", patches)
         # per-model settings.json: the checkpoint's default for enable_thinking and the MoE top-k cap
         from .model_settings import load_model_settings
 

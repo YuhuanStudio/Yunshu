@@ -72,7 +72,6 @@ def test_a_turn_with_a_new_image_restores_the_turns_before_it(monkeypatch):
 # other things (speech models keep their names, the generic layer falls back to it only when no caller passed one)
 LOADED_CONFIG_READERS = {
     "arch/generic/adapter.py",
-    "model_patches.py",
     "tts_engine.py",
     "arch/yunmo_next/vlm.py",
     "arch/yunmo_next/model.py",
