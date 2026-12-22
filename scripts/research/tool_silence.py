@@ -11,8 +11,9 @@ import sys
 import time
 import urllib.request
 
-PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 18991
+PORT = 18991
 BASE = f"http://127.0.0.1:{PORT}"
+LOG = os.environ.get("TOOL_SILENCE_LOG", "tool_silence_server.log")
 SCHEMA = {
     "type": "object",
     "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
@@ -92,7 +93,10 @@ def measure(route, path, body):
                     for t in (ch.get("logprobs") or {}).get("content") or []:
                         raw_text.append(t["token"])
             if now - last > gap:
-                gap, at = now - last, f"{last - start:.1f}s before: {line.strip()[:120]}"
+                gap, at = (
+                    now - last,
+                    f"{last - start:.1f}s before: {line.strip()[:120]}",
+                )
             last = now
             lines += 1
             if any(m in line for m in MARKS[route]) and '"arguments": ""' not in line:
@@ -115,19 +119,23 @@ def measure(route, path, body):
 
 
 def main():
+    global BASE, PORT
+    if len(sys.argv) > 2:
+        PORT = int(sys.argv[2])
+        BASE = f"http://127.0.0.1:{PORT}"
     model = sys.argv[1]
     env = {**os.environ, "YUNSHU_MODEL": model, "PYTHONPATH": "python"}
     server = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "--app-dir", "python",
          "yunshu_gateway.main:app", "--host", "127.0.0.1", "--port", str(PORT)],
         env=env,
-        stdout=open("/tmp/tool_silence_server.log", "w"),
+        stdout=open(LOG, "w"),
         stderr=subprocess.STDOUT,
     )  # fmt: skip
     try:
-        for _ in range(180):
+        for _ in range(600):
             if server.poll() is not None:
-                print(open("/tmp/tool_silence_server.log").read()[-3000:])
+                print(open(LOG).read()[-3000:])
                 return 1
             try:
                 with urllib.request.urlopen(BASE + "/v1/models", timeout=2) as r:
