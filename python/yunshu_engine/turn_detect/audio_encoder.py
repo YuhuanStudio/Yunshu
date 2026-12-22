@@ -80,6 +80,10 @@ class AudioEncoderLayer(nn.Module):
 
 
 class AudioEncoder(nn.Module):
+    # The tower and projector compute in float32 whatever the weights are stored in: in bfloat16 the output is
+    # 12 % (Thinker) / 1.6 to 4.7 % (ATD) off Fish's own float32 encoder, the last layers adding most of it.
+    compute = mx.float32
+
     def __init__(
         self, width=1280, heads=20, ffn=5120, layers=32, channels=480, output_dim=2560
     ):
@@ -104,7 +108,7 @@ class AudioEncoder(nn.Module):
         blocks = mel.shape[1] // 100
         # The reference splits the time axis into separate 100-frame CNN blocks.
         x = (
-            mel.astype(self.conv2d1.weight.dtype)
+            mel.astype(self.compute)
             .reshape(128, blocks, 100)
             .transpose(1, 0, 2)[..., None]
         )
@@ -116,4 +120,6 @@ class AudioEncoder(nn.Module):
         x = self.conv_out(x)
         for layer in self.layers:
             x = layer(x)
-        return self.proj2(nn.gelu(self.proj1(self.ln_post(x))))
+        out = self.proj2(nn.gelu(self.proj1(self.ln_post(x))))
+        # rounded once, to what the decoder computes in: a float32 input would carry the whole decoder up with it
+        return out.astype(self.proj2.weight.dtype)

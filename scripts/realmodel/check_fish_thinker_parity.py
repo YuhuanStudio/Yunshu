@@ -172,11 +172,12 @@ def main():
         output_dim=audio.output_dim,
     )
     encoder.load_weights(list(converted.under("audio_encoder.").items()), strict=True)
+    encoder.compute = mx.bfloat16  # the tower as stored, beside Fish's own bfloat16
     got_mx = encode_clips(encoder, mx.array(features), mx.array(mask))
     got = np.array(got_mx.astype(mx.float32))
     if got.shape != want.shape:
         raise SystemExit(f"audio tower: {got.shape} tokens against {want.shape}")
-    encoder.set_dtype(mx.float32)
+    encoder.compute = mx.float32  # as served
     ours32 = encode_clips(encoder, mx.array(features), mx.array(mask))
     errors = (
         relative_error(np.array(ours32), want),
