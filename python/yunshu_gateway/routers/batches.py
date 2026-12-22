@@ -51,6 +51,23 @@ def _cap(hard: int) -> int:
 WINDOW_SECONDS = 86_400
 ACTIVE = ("validating", "in_progress", "cancelling")
 _CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+# While serving is paused or a line waits to be retried, cancel and expiry are looked at this often.
+PAUSE_POLL_SECONDS = 1.0
+
+
+def _retry_delay(resp: httpx.Response) -> float | None:
+    """How long to wait before sending the same line again; None when this answer is final.
+    Retried: the key at its concurrency limit (its own live requests; daily quotas fail the
+    line), and a 503 / 529 with Retry-After (serving paused, model loading, memory held)."""
+    after = resp.headers.get("retry-after")
+    if resp.status_code == 429 and "max_concurrent" in resp.text:
+        after = after or "1"
+    elif resp.status_code not in (503, 529):
+        return None
+    try:
+        return None if after is None else min(max(float(after), 0.0), 60.0)
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +148,26 @@ class BatchJobRunner:
             return None
         return min(active, key=lambda r: (r["created_at"], r["id"]))["id"]
 
+    def paused(self) -> bool:
+        """Whether serving is paused for maintenance: no line is started then."""
+        registry = getattr(getattr(self.app, "state", None), "registry", None)
+        manager = getattr(registry, "model_manager", None)
+        return isinstance(getattr(manager, "paused", None), dict)
+
+    async def _wait(self, store: FileStore, rec: dict, seconds: float) -> bool:
+        """Sleep ``seconds``; False once the batch is cancelled, expired or gone."""
+        end = time.monotonic() + seconds
+        while True:
+            cur = store.load_batch(rec["id"])
+            if cur is None or cur["status"] == "cancelling":
+                return False
+            if time.time() >= rec["expires_at"]:
+                return False
+            left = end - time.monotonic()
+            await asyncio.sleep(max(min(left, PAUSE_POLL_SECONDS), 0))
+            if left <= PAUSE_POLL_SECONDS:
+                return True
+
     async def process_all(self) -> None:
         """Drain every queued batch (used by tests and on demand)."""
         store = get_store()
@@ -208,17 +245,16 @@ class BatchJobRunner:
         payload: Any = None
         exc_msg = None
         try:
-            resp = await client.post(line["url"], json=body)
-            # The submitting key at its concurrency limit (its own live requests): wait
-            # for a slot rather than failing the line; daily quotas fail it.
-            while (
-                resp.status_code == 429
-                and "max_concurrent" in resp.text
-                and time.time() < rec["expires_at"]
-                and (store.load_batch(rec["id"]) or {}).get("status") != "cancelling"
-            ):
-                await asyncio.sleep(float(resp.headers.get("retry-after", "1")))
+            while True:
+                if self.paused():
+                    if not await self._wait(store, rec, PAUSE_POLL_SECONDS):
+                        return  # left unrun: _finalize marks it cancelled or expired
+                    continue
                 resp = await client.post(line["url"], json=body)
+                if (delay := _retry_delay(resp)) is None:
+                    break
+                if not await self._wait(store, rec, delay):
+                    return
             status = resp.status_code
             request_id = resp.headers.get("x-request-id")
             try:
