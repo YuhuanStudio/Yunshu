@@ -1401,13 +1401,14 @@ class SpillDiskStore(DiskBlockStore):
             snapshot.token_ids, int(snapshot.extra_hash), layout, full
         )
         reused = 0
+        reads = [1]  # chunks of an earlier process read back for proof by this store
         try:
             for k in range(full):
                 cid = lineage.get(keys[k])
                 if cid is None:
                     break
                 if not apc_chunks.chunk_usable(
-                    apc_chunks.chunk_path(self.dir, cid), cid
+                    apc_chunks.chunk_path(self.dir, cid), cid, reads
                 ):
                     lineage.forget_chunk(cid)
                     break
@@ -1457,7 +1458,7 @@ class SpillDiskStore(DiskBlockStore):
                 ids.append(cid)
                 cpath = apc_chunks.chunk_path(self.dir, cid)
                 size = None
-                if apc_chunks.chunk_usable(cpath, cid):
+                if apc_chunks.chunk_usable(cpath, cid, reads):
                     with contextlib.suppress(OSError):
                         os.utime(cpath, None)
                 else:

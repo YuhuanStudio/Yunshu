@@ -97,3 +97,38 @@ def test_the_engine_turns_the_threshold_on():
 
     assert runner_build.PERSIST_MIN_GAIN_TOKENS == 8192
     assert "persist_min_gain=PERSIST_MIN_GAIN_TOKENS" in inspect.getsource(runner_build)
+
+
+def _over_the_tier(tmp_path, **kw):
+    """A manager whose RAM tier holds nothing: every store goes to the SSD on the calling thread, or nowhere."""
+    m = _disk_mgr(tmp_path, **kw)
+    m.memory_max_bytes = 1
+    m._tier_unreliable = lambda size: False
+    return m
+
+
+def _put(m, n):
+    m.begin_request()
+    stored = m.store_exact_cache(_ids(2000, n), _cache(n))
+    m.disk.flush()
+    return stored
+
+
+def test_a_checkpoint_over_the_ram_tier_follows_the_same_rule(tmp_path):
+    m = _over_the_tier(tmp_path, persist_on_store=True, persist_min_gain=GAIN)
+    assert _put(m, 96)
+    first = _files(tmp_path)
+    assert not _put(m, 128)  # 32 tokens past the disk copy: not written
+    assert _files(tmp_path) == first and m.persist_deferred == 1
+    fresh = _disk_mgr(tmp_path)  # the worst case after a crash: the older copy
+    cache, n = fresh.lookup_exact_cache(_ids(2000, 128) + [9, 9])
+    assert n == 96 and cache is not None
+    fresh.close()
+    assert _put(m, 176)
+    assert _files(tmp_path) != first
+
+
+def test_evict_only_mode_still_writes_every_oversized_checkpoint(tmp_path):
+    m = _over_the_tier(tmp_path, persist_min_gain=GAIN)
+    assert _put(m, 96) and _put(m, 128)
+    assert m.persist_deferred == 0

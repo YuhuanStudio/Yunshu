@@ -209,7 +209,9 @@ def test_a_damaged_chunk_is_rewritten_after_a_restart(tmp_path, monkeypatch):
     raw[-1] ^= 0xFF  # right size, wrong bytes
     chunk.write_bytes(bytes(raw))
     again = _store(tmp_path, monkeypatch)  # no lineage in memory
-    _put(again, 300)
+    for n in (300, 320, 340, 360):
+        _put(again, n)
+    apc_chunks._VERIFIED.clear()
     cid = chunk.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
     assert apc_chunks.chunk_usable(chunk, cid)
 
@@ -281,3 +283,44 @@ def test_the_sweep_and_gc_leave_folders_that_are_not_the_cache_alone(tmp_path):
     _budget(root).prune_stale(keep={ns.name})
     cache_gc.scan(root, apply=True)
     assert model.exists() and target.exists()
+
+
+def test_a_chunk_just_written_is_not_read_back(tmp_path, monkeypatch):
+    path, cid = _chunk(tmp_path)
+    monkeypatch.setattr(apc_chunks, "chunk_id", lambda part: "not read")
+    assert apc_chunks.chunk_usable(path, cid)
+
+
+def test_one_store_after_a_restart_reads_back_one_chunk(tmp_path, monkeypatch):
+    store = _store(tmp_path, monkeypatch)
+    _put(store, 300)
+    apc_chunks._VERIFIED.clear()  # a new process
+    again = _store(tmp_path, monkeypatch)
+    proofs = []
+    real = apc_chunks.chunk_usable
+
+    def usable(path, cid, *a):
+        before = len(apc_chunks._VERIFIED)
+        ok = real(path, cid, *a)
+        proofs.append(len(apc_chunks._VERIFIED) - before)
+        return ok
+
+    monkeypatch.setattr(apc_chunks, "chunk_usable", usable)
+    _put(again, 330)
+    assert len(proofs) >= 4 and sum(proofs) == 1
+
+
+def test_two_writers_of_the_daily_total_lose_nothing(tmp_path):
+    import threading
+
+    def add():
+        budget = _budget(tmp_path)
+        for _ in range(300):
+            budget.count_written(1)
+
+    threads = [threading.Thread(target=add) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert _budget(tmp_path).written_today() == 600

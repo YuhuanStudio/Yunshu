@@ -143,6 +143,9 @@ def write_safetensors(
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+        if is_chunk(path):
+            st = path.stat()  # its name is the hash of the bytes just written
+            _VERIFIED.add((str(path), st.st_ino, st.st_size))
     finally:
         tmp.unlink(missing_ok=True)
     return 8 + len(raw) + offset
@@ -229,9 +232,13 @@ def read_failure_report(
 _VERIFIED: set[tuple[str, int, int]] = set()
 
 
-def chunk_usable(path: Path, cid: str) -> bool:
-    """True when the chunk file may be referenced again: whole by its own header, and (hashed once per process)
-    holding the bytes its name says. A truncated or corrupt chunk that merely exists must be written again."""
+def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:
+    """True when the chunk file may be referenced again: whole by its own header, and holding the bytes its name
+    says. A truncated or corrupt chunk that merely exists must be written again.
+
+    Only its bytes prove the content, so a chunk this process did not write is read once; ``reads`` (one-element
+    counter) limits how many such reads one store makes, the rest pass on their header and are read by later
+    stores. A rewrite replaces the file of the same name, so a late find still repairs every checkpoint."""
     try:
         with open(path, "rb") as f:
             st = os.fstat(f.fileno())
@@ -246,6 +253,10 @@ def chunk_usable(path: Path, cid: str) -> bool:
             key = (str(path), st.st_ino, st.st_size)
             if key in _VERIFIED:
                 return True
+            if reads is not None:
+                if reads[0] <= 0:
+                    return True
+                reads[0] -= 1
             data = np.frombuffer(f.read(end), dtype=np.uint8)
         tensors = {}
         for name, v in header.items():
