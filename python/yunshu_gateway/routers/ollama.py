@@ -66,9 +66,12 @@ def _client(request: Request) -> httpx.AsyncClient:
     if request.headers.get("x-api-key"):
         headers["x-api-key"] = request.headers["x-api-key"]
     from ..loopback import self_base
+    from ..request_class import CLASS_HEADER
     from ..security.principal import INTERNAL_HEADER, INTERNAL_SECRET
 
     headers[INTERNAL_HEADER] = INTERNAL_SECRET
+    if named := request.headers.get(CLASS_HEADER):
+        headers[CLASS_HEADER] = named
     return httpx.AsyncClient(base_url=self_base(request), headers=headers, timeout=None)
 
 

@@ -24,6 +24,7 @@ from .evals_answer_match import answer_match
 from .evals_grading import lexical, lookup, render
 from .evals_store import EvalStore, get_store, new_id, stored_completions
 from .file_refs import text_of
+from .request_class import BACKGROUND, post_background
 
 _tasks: dict[str, asyncio.Task] = {}
 _cpu_pool: ThreadPoolExecutor | None = None
@@ -224,7 +225,7 @@ async def completion(
             "type": "json_schema",
             "json_schema": {"name": "eval_grade", "strict": True, "schema": schema},
         }
-    response = await client.post("/v1/chat/completions", json=body)
+    response = await post_background(client, "/v1/chat/completions", body)
     response.raise_for_status()
     return cast(dict, response.json())
 
@@ -360,7 +361,7 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://yunshu.local",
-            headers=headers,
+            headers={**headers, **BACKGROUND},
             timeout=None,
         ) as client:
             for index, row in enumerate(rec["_rows"]):

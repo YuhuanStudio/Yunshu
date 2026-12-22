@@ -2,8 +2,8 @@
 
 A single background worker drains queued batches one request at a time by
 calling this same server over loopback HTTP, so auth, model routing, prefix
-cache and tools behave exactly as on the normal routes and interactive traffic
-is interleaved (the engine itself serializes GPU work). Batch state lives in
+cache and tools behave exactly as on the normal routes. The lines are background
+requests: they run only while nobody else is being served. Batch state lives in
 the file store, so unfinished batches resume after a restart.
 """
 
@@ -27,6 +27,7 @@ from yunshu_engine import settings
 from ..anthropic_version import is_strict, validate_request_body
 from ..auth_guard import actor as _actor
 from ..files_store import FileStore, FileStoreError, get_store, new_id
+from ..request_class import BACKGROUND, post_background
 from ._api_common import auth, error_response, iso, paginate_ids
 
 logger = logging.getLogger(__name__)
@@ -183,7 +184,7 @@ class BatchJobRunner:
             INTERNAL_SECRET,
         )
 
-        h: dict[str, str] = {}
+        h: dict[str, str] = dict(BACKGROUND)
         if rec.get("principal"):
             # Run as the submitting key: its scopes, quotas and token accounting.
             h[INTERNAL_HEADER] = INTERNAL_SECRET
@@ -207,17 +208,16 @@ class BatchJobRunner:
         payload: Any = None
         exc_msg = None
         try:
-            resp = await client.post(line["url"], json=body)
-            # The submitting key at its concurrency limit (its own live requests): wait
-            # for a slot rather than failing the line; daily quotas fail it.
-            while (
-                resp.status_code == 429
-                and "max_concurrent" in resp.text
-                and time.time() < rec["expires_at"]
-                and (store.load_batch(rec["id"]) or {}).get("status") != "cancelling"
-            ):
-                await asyncio.sleep(float(resp.headers.get("retry-after", "1")))
-                resp = await client.post(line["url"], json=body)
+            resp = await post_background(
+                client,
+                line["url"],
+                body,
+                lambda: (
+                    time.time() >= rec["expires_at"]
+                    or (store.load_batch(rec["id"]) or {}).get("status")
+                    in (None, "cancelling")
+                ),
+            )
             status = resp.status_code
             request_id = resp.headers.get("x-request-id")
             try:

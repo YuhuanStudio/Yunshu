@@ -18,6 +18,7 @@ SCOPES = ("infer", "admin")
 QUOTA_FIELDS = ("requests_per_day", "tokens_per_day", "max_concurrent")
 SECRET_PREFIX = "ysk-"
 RELOAD_CHECK_S = 1.0
+REQUEST_CLASSES = ("interactive", "background")
 
 
 def hash_secret(secret: str) -> str:
@@ -55,6 +56,7 @@ class KeyRecord:
     scopes: tuple[str, ...] = ("infer",)
     expires: float | None = None
     quotas: dict[str, int | None] = field(default_factory=dict)
+    request_class: str = "interactive"  # ``class`` in the file and the API
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -67,6 +69,7 @@ class KeyRecord:
             "scopes": list(self.scopes),
             "expires": self.expires,
             "quotas": {k: self.quotas.get(k) for k in QUOTA_FIELDS},
+            "class": self.request_class,
         }
 
     @classmethod
@@ -81,6 +84,9 @@ class KeyRecord:
             scopes=tuple(s for s in d.get("scopes", ["infer"]) if s in SCOPES),
             expires=d.get("expires"),
             quotas={k: (d.get("quotas") or {}).get(k) for k in QUOTA_FIELDS},
+            request_class="background"
+            if d.get("class") == "background"
+            else "interactive",
         )
 
 

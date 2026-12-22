@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth_guard import check_permission as _check_permission
 from ..security import key_store
@@ -21,6 +21,7 @@ class KeyCreate(BaseModel):
     scopes: list[str] | None = None
     quotas: dict[str, int | None] | None = None
     expires: float | None = None  # epoch seconds
+    request_class: str = Field(default="interactive", alias="class")
 
 
 def _admin(request: Request) -> key_store.KeyStore:
@@ -49,7 +50,9 @@ async def list_keys(request: Request) -> dict:
 async def create_key(body: KeyCreate, request: Request) -> dict:
     store = _admin(request)
     try:
-        rec, secret = store.create(body.name, body.scopes, body.quotas, body.expires)
+        rec, secret = store.create(
+            body.name, body.scopes, body.quotas, body.expires, body.request_class
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # The secret is shown exactly once; only its hash is stored.
@@ -60,7 +63,7 @@ async def create_key(body: KeyCreate, request: Request) -> dict:
 async def patch_key(key_id: str, request: Request, body: dict[str, Any]) -> dict:
     store = _admin(request)
     _get(store, key_id)
-    unknown = set(body) - {"name", "enabled", "scopes", "quotas", "expires"}
+    unknown = set(body) - {"name", "enabled", "scopes", "quotas", "expires", "class"}
     if unknown:
         raise HTTPException(
             status_code=400, detail=f"unknown field {sorted(unknown)[0]!r}"
