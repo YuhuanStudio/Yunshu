@@ -33,7 +33,7 @@ def test_later_system_messages_stay_in_place():
     )
     assert roles(out) == ["system", "user", "user"]
     assert out[0]["content"] == "a"
-    assert out[1]["content"] == "u1\n\n[System note]\nb\n[/System note]"
+    assert out[1]["content"] == "u1\n\n<system-reminder>\nb\n</system-reminder>"
 
 
 def test_list_content_and_single_system_untouched():

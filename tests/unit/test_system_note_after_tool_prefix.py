@@ -72,13 +72,14 @@ def test_note_before_assistant_stays_in_place_and_multiple_merge():
         "user",
         "assistant",
         "tool",
+        "user",
         "assistant",
     ]
-    assert out[3]["content"] == "result 0\n\n[System note]\na\n\nb\n[/System note]"
+    assert out[4]["content"] == "[System note]\na\n\nb\n[/System note]"
     _render(out)  # the system-first template accepts it
 
 
-def test_note_between_tool_results_goes_after_the_last_result():
+def test_note_between_tool_results_moves_to_the_system_message():
     call = {"type": "function", "function": {"name": "R", "arguments": {}}}
     msgs = [
         {"role": "user", "content": "x"},
@@ -92,8 +93,8 @@ def test_note_between_tool_results_goes_after_the_last_result():
         {"role": "tool", "tool_call_id": "b", "content": "2"},
     ]
     out = adapt_messages(msgs, "Qwen3.8-27B")
-    assert [m["role"] for m in out] == ["user", "assistant", "tool", "tool"]
-    assert out[-1]["content"] == "2\n\n[System note]\ntip\n[/System note]"
+    assert [m["role"] for m in out] == ["system", "user", "assistant", "tool", "tool"]
+    assert out[0]["content"] == "tip"
 
 
 def test_token_counter_after_tool_is_dropped_not_noted():
