@@ -1,5 +1,6 @@
 """Identify addresses belonging to this machine."""
 
+
 def is_this_machine(url: str) -> bool:
     """True when every address the URL's host resolves to is one of this Mac's own."""
     import socket
@@ -16,4 +17,3 @@ def is_this_machine(url: str) -> bool:
     except (OSError, ValueError):
         return False
     return bool(found)
-

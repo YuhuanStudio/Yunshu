@@ -1041,7 +1041,9 @@ def _tree_forward(
             at = layer.self_attn
             q, k, v = verifier._linears((at.q_proj, at.k_proj, at.v_proj), normed)
             queries, _k, _v, gate, _ = attn_chain.prepare_qkv(at, q, k, v, c, pos)
-            res.records[i] = ("kv",)  # appended: an abort from here on must trim this layer too
+            res.records[i] = (
+                "kv",
+            )  # appended: an abort from here on must trim this layer too
             if prof:
                 # projections + RoPE + KV append, then the tree attention over the KV alone
                 t0 = _tick("attention_proj_ms", (queries, gate), t0)

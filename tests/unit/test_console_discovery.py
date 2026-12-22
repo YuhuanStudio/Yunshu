@@ -506,9 +506,9 @@ def test_listeners_skip_gpuq_job_engines_and_unreadable_processes(monkeypatch):
 
 
 def test_build_scopes_implicit_engine_credentials(monkeypatch):
+    from yunshu_common import keys
     from yunshu_console import app as console_app
     from yunshu_engine import settings
-    from yunshu_common import keys
 
     values = {"YUNSHU_AUTH_TOKEN": "local-secret"}
     monkeypatch.setattr(settings, "get", lambda key: values.get(key))
@@ -521,4 +521,7 @@ def test_build_scopes_implicit_engine_credentials(monkeypatch):
     assert remote["engine_token"] is None
     assert remote["poller"].token is None
     values["YUNSHU_CONSOLE_ENGINE_TOKEN"] = "explicit"
-    assert console_app.build_from_settings("http://192.0.2.1:1234")["engine_token"] == "explicit"
+    assert (
+        console_app.build_from_settings("http://192.0.2.1:1234")["engine_token"]
+        == "explicit"
+    )

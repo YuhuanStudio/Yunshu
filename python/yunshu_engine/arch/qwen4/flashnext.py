@@ -484,7 +484,10 @@ def _rows_selection(
     window instead of the per-row fp32 score matmul. The plan's own counters record the rows it
     scored and every whole-batch decline; the cells here count engagement the way the tail plan's
     do (a declined batch runs the per-row selection, picks unchanged)."""
-    from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import PLANNED, plan_rows_selection
+    from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import (
+        PLANNED,
+        plan_rows_selection,
+    )
 
     dense_before = PLANNED["declines"].get("all dense", 0)
     plan = plan_rows_selection(

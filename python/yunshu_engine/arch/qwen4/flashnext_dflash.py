@@ -214,7 +214,9 @@ class FlashNextDFlash(DFlashBatch):
     def _copied(self, row) -> list:
         key = ("copy", id(row), row.generated)
         if key not in self._asked:
-            self._asked[key] = self.copy_rows.propose(row) if self.copy_rows is not None else []
+            self._asked[key] = (
+                self.copy_rows.propose(row) if self.copy_rows is not None else []
+            )
         return self._asked[key]
 
     def wants_plain(self, driver) -> bool:

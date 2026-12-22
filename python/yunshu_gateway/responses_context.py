@@ -239,10 +239,15 @@ def _kept_item(item: dict) -> bool:
 
 def _items_to_keep(items: list[dict]) -> list[dict]:
     """Keep unanswered calls alongside the messages that survive compaction."""
-    answered = {x.get("call_id") for x in items if x.get("type") == "function_call_output"}
-    return [x for x in items if _kept_item(x) or (
-        x.get("type") == "function_call" and x.get("call_id") not in answered
-    )]
+    answered = {
+        x.get("call_id") for x in items if x.get("type") == "function_call_output"
+    }
+    return [
+        x
+        for x in items
+        if _kept_item(x)
+        or (x.get("type") == "function_call" and x.get("call_id") not in answered)
+    ]
 
 
 def _msg_to_item(msg: dict) -> dict | None:
