@@ -497,6 +497,11 @@ class HostAdmission:
         need = int(estimate * (1 + ESTIMATE_MARGIN))
         return hard is not None and held > 0 and hard - held < need <= hard
 
+    def forget(self) -> None:
+        """Read the host again at the next look: something was just allocated or released."""
+        with self._lock:
+            self._cached_at = -1e9
+
     def available(self) -> int | None:
         """Bytes the engine can still grow into: host available + reclaimable buffers, bounded
         by the configured ceiling when one is set."""
