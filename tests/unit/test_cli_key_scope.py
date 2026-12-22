@@ -8,8 +8,9 @@ import pytest
 from typer.testing import CliRunner
 
 from yunshu_cli import app, chat_repl, integrations
-from yunshu_cli._output import auth_headers, is_this_machine
+from yunshu_cli._output import auth_headers
 from yunshu_cli.chat_stream import ChatError
+from yunshu_common.local_address import is_this_machine
 
 
 def test_this_machine():

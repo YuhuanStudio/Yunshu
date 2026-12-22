@@ -14,6 +14,7 @@ from typing import Any, Never
 
 from rich.console import Console
 
+from yunshu_common.local_address import is_this_machine
 from yunshu_engine import settings
 
 console = Console()
@@ -33,24 +34,6 @@ def set_json_mode(enabled: bool) -> None:
     if enabled:
         _real_stdout = sys.stdout
         sys.stdout = sys.stderr
-
-
-def is_this_machine(url: str) -> bool:
-    """True when every address the URL's host resolves to is one of this Mac's own."""
-    import socket
-    from urllib.parse import urlsplit
-
-    try:
-        host = urlsplit(url).hostname or ""
-        if host == "localhost" or host.endswith(".localhost"):
-            return True
-        found = socket.getaddrinfo(host, None, type=socket.SOCK_DGRAM)
-        for family, kind, proto, _, address in found:
-            with socket.socket(family, kind, proto) as probe:
-                probe.bind((address[0], 0, *address[2:]))  # only an own address binds
-    except (OSError, ValueError):
-        return False
-    return bool(found)
 
 
 def client_key(url: str, api_key: str | None = None) -> str:
