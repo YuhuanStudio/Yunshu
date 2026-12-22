@@ -369,6 +369,9 @@ class DiskBudget:
         except OSError:
             return not self.paused
         ok = free - int(size) >= reserve
+        if not ok and self._evict_for_reserve():
+            with contextlib.suppress(OSError):
+                ok = self.free() - int(size) >= reserve
         with self._lock:
             if self._paused_at is not None:
                 if ok and time.monotonic() - self._paused_at >= self.recheck_s:
@@ -388,6 +391,16 @@ class DiskBudget:
                         reserve / GIB,
                     )
         return ok
+
+    def _evict_for_reserve(self) -> bool:
+        """The volume is under the free-space reserve: ``enforce`` shrinks the cache's own files to what the reserve leaves.
+        Without this a disk filled by other software kept the whole cache and refused every new checkpoint until a model
+        reload (R2-MEMORY M11). True when anything was freed."""
+        try:
+            return self.used() > 0 and self.enforce(keep=set(self._protected)) > 0
+        except Exception:
+            logger.warning("%s: budget enforcement failed", self.label, exc_info=True)
+            return False
 
     def record_failure(self, exc: BaseException) -> None:
         """A write failed: pause spilling (one warning, no traceback)."""

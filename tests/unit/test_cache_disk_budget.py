@@ -301,3 +301,16 @@ def test_a_store_that_is_gone_is_not_kept_alive_by_the_budget_and_its_files_are_
     leftover.write_bytes(b"0" * 64)
     entry = next((e for e in budget._scan(force=True) if e.path == leftover), None)
     assert entry is not None and budget._drop(entry) is True and not leftover.exists()
+
+
+def test_below_the_reserve_the_caches_own_files_are_given_back(tmp_path, monkeypatch):
+    """Other software filled the volume: the cache evicts its own files instead of keeping them and refusing every write
+    (R2-MEMORY M11)."""
+    budget = _budget(tmp_path, reserve_pct=0, reserve_min_bytes=20 * GIB)
+    store = _apc_store(tmp_path, "ns", budget)
+    _free(monkeypatch, 500)
+    assert _apc_put(store, 1)[1] and len(_files(tmp_path)) == 1
+    _free(monkeypatch, 15)  # under the 20 GiB reserve
+    assert not _apc_put(store, 2)[1]
+    assert _files(tmp_path) == []
+    store.close()
