@@ -101,6 +101,9 @@ class _HoldAllStreamer:
         return []
 
     lost_call = False
+    broken_call = False
+    not_delivered: tuple = ()
+    delivered_call = True
 
     def flush(self, *, cut=False):
         call = SimpleNamespace(id="c", name="held", arguments='{"x": 1}')

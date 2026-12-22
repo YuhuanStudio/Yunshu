@@ -237,7 +237,9 @@ def _threshold(n):
 
 def test_auto_compaction_over_threshold(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 5000)
+    monkeypatch.setattr(
+        ctx, "_count_tokens", lambda _r, msgs, model=None: 5000 if len(msgs) > 1 else 10
+    )
     r = client.post(
         "/v1/responses",
         json={
@@ -266,7 +268,7 @@ def test_auto_compaction_over_threshold(env, monkeypatch):
 
 def test_auto_compaction_below_threshold(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 10)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: 10)
     r = client.post(
         "/v1/responses",
         json={"model": "m", "input": "hi", "context_management": _threshold(1000)},
@@ -279,7 +281,7 @@ def test_auto_compaction_below_threshold(env, monkeypatch):
 def test_auto_compaction_stream_and_conversation(env, monkeypatch):
     client, inner, _ = env
     inner.stream = True
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 5000)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: 5000)
     cid = client.post(
         "/v1/conversations", json={"items": [_u("old one"), _u("old two")]}
     ).json()["id"]
@@ -309,11 +311,11 @@ def test_auto_compaction_stream_and_conversation(env, monkeypatch):
         "/v1/responses", json={"model": "m", "input": "next", "conversation": cid}
     )
     msgs = convert_to_messages(inner.calls[-1])
-    assert msgs[0]["content"].startswith("Summary of the earlier conversation:")
-    assert [m["content"] for m in msgs][-2:] == ["done", "next"] or msgs[-1][
-        "content"
-    ] == "next"
-    assert "old one" not in json.dumps(msgs)
+    contents = [m["content"] for m in msgs]
+    assert any(c.startswith("Summary of the earlier conversation:") for c in contents)
+    assert contents[-2:] == ["done", "next"] or msgs[-1]["content"] == "next"
+    # the user's words stay verbatim beside the summary, as the compacting turn sent them
+    assert "old one" in json.dumps(msgs)
 
 
 def test_threshold_uses_previous_response_chain(env, monkeypatch):
@@ -329,7 +331,7 @@ def test_threshold_uses_previous_response_chain(env, monkeypatch):
     )
     seen_counts: list = []
 
-    def count(_r, msgs):
+    def count(_r, msgs, model=None):
         seen_counts.append(len(msgs))
         return 999
 
@@ -343,7 +345,7 @@ def test_threshold_uses_previous_response_chain(env, monkeypatch):
             "context_management": _threshold(5),
         },
     )
-    assert seen_counts == [2]
+    assert [n for n in seen_counts if n > 1] == [2]  # the rest size single messages
     assert "chain user" in summaries[0]["transcript"]
     assert inner.calls[0].previous_response_id is None
 
@@ -445,7 +447,7 @@ async def test_over_window_history_folds_in_passes(monkeypatch):
     # window of 40 "tokens" (1 per message): 3x the window must still summarize, every call
     # under the window, each later pass starting from the previous summary.
     monkeypatch.setattr(ctx, "_context_budget", lambda _r, model: 40)
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: len(msgs))
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: len(msgs))
     entries = [
         (
             None,
@@ -477,7 +479,9 @@ async def test_over_window_history_folds_in_passes(monkeypatch):
 @pytest.mark.asyncio
 async def test_single_exchange_over_window_is_an_error(monkeypatch):
     monkeypatch.setattr(ctx, "_context_budget", lambda _r, model: 3)
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: len(msgs) * 10)
+    monkeypatch.setattr(
+        ctx, "_count_tokens", lambda _r, msgs, model=None: len(msgs) * 10
+    )
     with pytest.raises(ctx.ContextError) as ei:
         await ctx.summarize_history(
             fake_request(), "m", [(None, [{"role": "user", "content": "x"}])]
@@ -487,7 +491,7 @@ async def test_single_exchange_over_window_is_an_error(monkeypatch):
 
 def test_streaming_auto_compaction_sends_bytes_before_summary_returns(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 999)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: 999)
     monkeypatch.setattr(ctx, "_PROGRESS_SECONDS", 0.01)
     import asyncio
 
@@ -560,3 +564,244 @@ def test_threshold_with_evicted_ancestor_is_404_not_truncated_summary(env, monke
         },
     )
     assert r.status_code == 404 and summaries == []
+
+
+def test_a_client_that_keeps_its_full_input_is_not_compacted_again(env, monkeypatch):
+    """Items before the latest compaction item are covered by its summary, wherever they come from."""
+    client, inner, summaries = env
+    monkeypatch.setattr(
+        ctx,
+        "_count_tokens",
+        lambda _r, msgs, model=None: (
+            5000 if any(m["role"] == "assistant" for m in msgs) else 10
+        ),
+    )
+    token = seal_compaction("what happened before")
+    old = [_u(f"old {i}", role) for i in range(10) for role in ("user", "assistant")]
+    r = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": [
+                *old,
+                {"type": "compaction", "id": "cmp_1", "encrypted_content": token},
+                _u("next"),
+            ],
+            "context_management": _threshold(1000),
+        },
+    )
+    assert r.status_code == 200 and summaries == []
+    assert [m["content"] for m in convert_to_messages(inner.calls[0])] == [
+        *[f"old {i}" for i in range(10)],
+        "Summary of the earlier conversation:\nwhat happened before",
+        "next",
+    ]
+
+
+def test_a_failed_compaction_in_a_stream_ends_in_response_failed(env, monkeypatch):
+    """Codex ignores ``error`` events; ``response.failed`` is what every client reads."""
+    client, _inner, _ = env
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: 5000)
+
+    async def broken(*a, **kw):
+        raise ctx.ContextError(400, "too long", "context_length_exceeded")
+
+    monkeypatch.setattr(ctx, "compact_entries", broken)
+    raw = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": [_u("a"), _u("b")],
+            "stream": True,
+            "context_management": _threshold(10),
+        },
+    ).text
+    name, data = raw.strip().split("\n\n")[-1].split("\n")
+    assert name == "event: response.failed"
+    event = json.loads(data[6:])
+    assert event["sequence_number"] == 0 and event["response"]["status"] == "failed"
+    assert event["response"]["error"] == {
+        "code": "context_length_exceeded",
+        "message": "too long",
+    }
+
+
+def test_a_full_conversation_refuses_the_turn_instead_of_losing_it(env, monkeypatch):
+    client, inner, _ = env
+    monkeypatch.setenv("YUNSHU_CONVERSATION_MAX_ITEMS", "4")
+    cid = client.post("/v1/conversations", json={"items": [_u("a"), _u("b")]}).json()[
+        "id"
+    ]
+    body = {"model": "m", "input": "c", "conversation": cid}
+    assert client.post("/v1/responses", json=body).status_code == 200
+    # the accepted turn is saved whole, its reply included, even past the limit
+    assert len(cs.get_store().all_items(cid)) == 4
+    r = client.post("/v1/responses", json=body)
+    assert r.status_code == 400 and "full" in r.json()["error"]["message"]
+    assert len(inner.calls) == 1
+
+
+def test_a_reply_that_crosses_the_limit_is_still_saved(env, monkeypatch):
+    client, _inner, _ = env
+    cid = client.post("/v1/conversations", json={"items": [_u("a")]}).json()["id"]
+    monkeypatch.setenv("YUNSHU_CONVERSATION_MAX_ITEMS", "2")
+    ctx._append(
+        cid,
+        [_u("b")],
+        {
+            "status": "completed",
+            "output": [{"type": "message", "role": "assistant", "content": "r"}],
+        },
+    )
+    assert len(cs.get_store().all_items(cid)) == 3
+
+
+def test_a_compaction_item_we_cannot_open_drops_nothing(env):
+    """Another provider's token says nothing here: the history it came with is all we have."""
+    client, inner, _ = env
+    r = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": [
+                _u("first"),
+                _u("answer", "assistant"),
+                {"type": "compaction", "id": "cmp_x", "encrypted_content": "gAAAA-x"},
+                _u("next"),
+            ],
+        },
+    )
+    assert r.status_code == 200
+    msgs = convert_to_messages(inner.calls[0])
+    assert [m["content"] for m in msgs] == ["first", "answer", "next"]
+
+
+def test_rules_and_the_users_words_survive_the_next_turn(env):
+    client, inner, _ = env
+    token = seal_compaction("summary of then")
+    r = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": [
+                _u("DEV RULE", "developer"),
+                _u("my request"),
+                _u("answer", "assistant"),
+                {"type": "compaction", "id": "cmp_1", "encrypted_content": token},
+                {"type": "compaction", "id": "cmp_2", "encrypted_content": "foreign"},
+                _u("next"),
+            ],
+        },
+    )
+    assert r.status_code == 200
+    got = [m["content"] for m in convert_to_messages(inner.calls[0])]
+    assert got == [
+        "DEV RULE",
+        "my request",
+        "Summary of the earlier conversation:\nsummary of then",
+        "next",
+    ]
+
+
+def test_a_compacted_conversation_stays_bounded(env, monkeypatch):
+    """The users' messages kept verbatim have a budget, or the history never shrinks and every
+    turn past the threshold pays another summary."""
+    client, inner, summaries = env
+
+    def tokens(_registry, messages, model=None):
+        return sum(len(str(m.get("content") or "")) for m in messages) // 4
+
+    monkeypatch.setattr(ctx, "_count_tokens", tokens)
+    cid = client.post(
+        "/v1/conversations", json={"items": [_u("DEV RULE", "developer")]}
+    ).json()["id"]
+    sizes, made = [], []
+    for n in range(20):
+        r = client.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "input": f"turn {n} " + "x" * 4000,  # about 1000 tokens
+                "conversation": cid,
+                "context_management": _threshold(5000),
+            },
+        )
+        assert r.status_code == 200, r.text
+        sent = convert_to_messages(inner.calls[-1])
+        sizes.append(tokens(None, sent))
+        made.append(len(summaries))
+        assert any(m["content"] == "DEV RULE" for m in sent)
+        assert sent[-1]["content"].startswith(f"turn {n} ") or any(
+            str(m["content"]).startswith(f"turn {n} ") for m in sent
+        )
+    assert max(sizes) <= 6100, sizes
+    assert 3 <= made[-1] <= 7, made
+
+
+def test_a_compacted_conversation_with_images_stays_bounded(env, monkeypatch):
+    """The budget counts what is sent: an image is not the word "[image]"."""
+    client, inner, summaries = env
+
+    def tokens(_registry, messages, model=None):
+        total = 0
+        for m in messages:
+            content = m.get("content")
+            parts = content if isinstance(content, list) else [{"text": content}]
+            for p in parts:
+                total += 1000 if p.get("type") == "image_url" else 0
+                total += len(str(p.get("text") or "")) // 4
+        return total
+
+    monkeypatch.setattr(ctx, "_count_tokens", tokens)
+    cid = client.post("/v1/conversations", json={}).json()["id"]
+    sizes = []
+    for _ in range(20):
+        r = client.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "input": [
+                    {
+                        "type": "message",
+                        "role": "user",
+                        "content": [
+                            {"type": "input_text", "text": "look"},
+                            {
+                                "type": "input_image",
+                                "image_url": "data:image/png;base64,AAAA",
+                            },
+                        ],
+                    }
+                ],
+                "conversation": cid,
+                "context_management": _threshold(5000),
+            },
+        )
+        assert r.status_code == 200, r.text
+        sizes.append(tokens(None, convert_to_messages(inner.calls[-1])))
+    assert max(sizes) <= 6100, sizes
+    assert len(summaries) <= 7, len(summaries)
+
+
+def test_compaction_keeps_unanswered_call_when_result_arrives_later(env):
+    client, _, _ = env
+    call = {"type": "function_call", "call_id": "c1", "name": "read", "arguments": "{}"}
+    result = {"type": "function_call_output", "call_id": "c1", "output": "ok"}
+    response = client.post(
+        "/v1/responses/compact", json={"model": "m", "input": [_u("go"), call]}
+    )
+    assert response.status_code == 200
+    output = response.json()["output"]
+    assert any(x.get("call_id") == "c1" for x in output)
+    # In a stored conversation the result arrives after the compaction item.
+    history = [_u("go"), call, output[-1], result]
+    retained = ctx._drop_covered(registry(), history, None)
+    assert [x.get("type") for x in retained] == [
+        "message",
+        "function_call",
+        "compaction",
+        "function_call_output",
+    ]
+    assert not any(
+        x.get("type") == "function_call" for x in ctx._items_to_keep([call, result])
+    )

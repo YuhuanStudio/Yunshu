@@ -166,34 +166,51 @@ def _append_note(message: dict, block: str) -> dict:
 def place_instructions(messages: list[dict]) -> list[dict]:
     """The one rule for instruction (``system`` / ``developer``) messages, on every route.
 
-    The leading run becomes the single system message. A later one stays where the client put
-    it, as a ``[System note]`` block: moving it to the front rewrites the prompt's start and
-    prefills the whole conversation again. After a user or tool message the block is appended
-    to that message, so no new user turn appears (templates such as Qwen3.5's and Gemma 4's
-    drop earlier reasoning at every new user turn, and system-first templates refuse a system
-    role there); after an assistant turn it is a user turn of its own. A note between a tool
-    call and its results, or between parallel results, goes after the last result.
+    The leading run becomes the single system message. Where a later run goes depends on what it follows:
+
+    - a user turn: appended to that turn in a ``<system-reminder>`` block, so the prompt before it is unchanged;
+    - an assistant turn: a ``[System note]`` user turn of its own;
+    - the results of a tool call, before the next assistant turn or the end: a ``[System note]`` user turn there
+      (omlx 5a0a15a7);
+    - any other place around tool calls (between a call and its results, between parallel results, or before a
+      user turn that follows results): the system message. It costs one full prefill per new note, and it is used
+      because the served model obeyed a note appended inside a tool result far less often.
+
     Token counters are dropped. Applying the function twice changes nothing.
     """
     systems: list[dict] = []
     turns: list[dict] = []
-    pending: list[str] = []
+    pending: list[dict] = []
 
-    def flush() -> None:
+    def flush(following: dict | None) -> None:
         if not pending:
             return
-        block = "[System note]\n" + "\n\n".join(pending) + "\n[/System note]"
-        pending.clear()
-        turns[:] = order_tool_results(turns)
-        if turns and turns[-1].get("role") in ("user", "tool"):
-            turns[-1] = _append_note(turns[-1], block)
+        before = turns[-1] if turns else {}
+        role = before.get("role")
+        after = following.get("role") if following else None
+        in_call = before.get("tool_calls") and after == "tool"
+        if (role == "tool" and after not in (None, "assistant")) or in_call:
+            systems.extend(dict(m, role="system") for m in pending)
         else:
-            turns.append({"role": "user", "content": block})
+            text = "\n\n".join(t for m in pending if (t := note_text(m.get("content"))))
+            if not text:
+                pass
+            elif role == "user":
+                turns[-1] = _append_note(
+                    before, f"<system-reminder>\n{text}\n</system-reminder>"
+                )
+            else:
+                turns.append(
+                    {
+                        "role": "user",
+                        "content": f"[System note]\n{text}\n[/System note]",
+                    }
+                )
+        pending.clear()
 
     for m in messages:
         if not _is_instruction(m):
-            if m.get("role") != "tool":
-                flush()
+            flush(m)
             turns.append(dict(m))
             continue
         kept = strip_token_counter(m)
@@ -201,9 +218,9 @@ def place_instructions(messages: list[dict]) -> list[dict]:
             continue
         if not turns:
             systems.append(dict(kept, role="system"))
-        elif text := note_text(kept.get("content")):
-            pending.append(text)
-    flush()
+        else:
+            pending.append(kept)
+    flush(None)
     return _merge_leading_system(systems) + turns
 
 

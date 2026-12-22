@@ -827,6 +827,7 @@ def _open_chat_stream(
             tools=req.tools,
             # a call id is unique in the conversation (a later turn must not reuse `call_0`)
             call_id_prefix=f"call_{uuid.uuid4().hex[:20]}",
+            incremental=bool(req.stream),
         )
         if req.tools
         else None

@@ -106,6 +106,25 @@ def _system_text(si: Any) -> str:
     return "\n".join(p.get("text", "") for p in parts or [] if isinstance(p, dict))
 
 
+def _turn(
+    role: str, content: list[dict], calls: list[dict], reasoning: list[str]
+) -> dict[str, Any] | None:
+    """One chat message of the parts collected so far; None when there are none."""
+    if not (content or calls or reasoning):
+        return None
+    msg: dict[str, Any] = {"role": role}
+    texts = [c["text"] for c in content if c["type"] == "text"]
+    if len(texts) == len(content):
+        msg["content"] = "\n".join(texts) if texts else (None if calls else "")
+    else:
+        msg["content"] = content
+    if calls:
+        msg["tool_calls"] = calls
+    if reasoning:
+        msg["reasoning_content"] = "".join(reasoning)
+    return msg
+
+
 def _contents_to_messages(contents: Any) -> list[dict]:
     if not isinstance(contents, list) or not contents:
         raise GeminiRequestError("contents is required")
@@ -158,6 +177,39 @@ def _contents_to_messages(contents: Any) -> list[dict]:
                         },
                     }
                 )
+            elif "executableCode" in p or "executable_code" in p:
+                # our own codeExecution answer sent back: the call the model made
+                code = p.get("executableCode") or p["executable_code"]
+                call_no += 1
+                cid = f"call_{call_no}"
+                pending_ids.setdefault("code_interpreter", []).append(cid)
+                calls.append(
+                    {
+                        "id": cid,
+                        "type": "function",
+                        "function": {
+                            "name": "code_interpreter",
+                            "arguments": json.dumps(
+                                {"code": code.get("code", "")}, ensure_ascii=False
+                            ),
+                        },
+                    }
+                )
+            elif "codeExecutionResult" in p or "code_execution_result" in p:
+                ran = p.get("codeExecutionResult") or p["code_execution_result"]
+                queue = pending_ids.get("code_interpreter") or []
+                # the call's turn ends here; what follows is the model reading the result
+                turn = _turn(role, content, calls, reasoning)
+                messages.extend([turn] if turn else [])
+                content, calls, reasoning = [], [], []
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": queue.pop(0) if queue else f"call_{call_no}",
+                        "name": "code_interpreter",
+                        "content": str(ran.get("output") or "(no output)"),
+                    }
+                )
             elif "functionResponse" in p or "function_response" in p:
                 fr = p.get("functionResponse") or p["function_response"]
                 name = fr.get("name", "")
@@ -182,18 +234,8 @@ def _contents_to_messages(contents: Any) -> list[dict]:
                 )
         if results:
             messages.extend(results)
-        if content or calls or reasoning:
-            msg: dict[str, Any] = {"role": role}
-            texts = [c["text"] for c in content if c["type"] == "text"]
-            if len(texts) == len(content):
-                msg["content"] = "\n".join(texts) if texts else (None if calls else "")
-            else:
-                msg["content"] = content
-            if calls:
-                msg["tool_calls"] = calls
-            if reasoning:
-                msg["reasoning_content"] = "".join(reasoning)
-            messages.append(msg)
+        if turn := _turn(role, content, calls, reasoning):
+            messages.append(turn)
     return messages
 
 

@@ -110,6 +110,8 @@ class ValueGrammar:
     newline_closers: bool = True
     # a quoted delimiter that is both opener and closer: an open string is an odd count
     delimiter: str = ""
+    # how the next call inside the same block begins
+    call_start: str = ""
 
 
 def _xml_grammar(
@@ -131,6 +133,7 @@ def _xml_grammar(
         call_close=call_close,
         before_end=rf"{c}\s*{cc}\s*$" if call_close != block_end else rf"{c}\s*$",
         newline_closers=newline_closers,
+        call_start=call_open.replace("\\", "").rstrip(),
     )
 
 
@@ -307,6 +310,10 @@ def _load_module(name: str):
         return None
 
 
+# readers that escape non-ASCII in the arguments, unlike every other format
+_ESCAPES_NON_ASCII = frozenset({"gemma4"})
+
+
 def _upstream(name: str) -> ToolFormat | None:
     module = _load_module(name)
     if module is None:
@@ -327,6 +334,16 @@ def _upstream(name: str) -> ToolFormat | None:
             )
         try:
             calls = _calls_from(module.parse_tool_call(body, tools))
+            if name in _ESCAPES_NON_ASCII:
+                calls = [
+                    {
+                        **c,
+                        "arguments": json.dumps(
+                            json.loads(c["arguments"]), ensure_ascii=False
+                        ),
+                    }
+                    for c in calls
+                ]
             return (
                 coerce_tool_calls(
                     calls,
@@ -384,6 +401,7 @@ def _close_parameters(text: str) -> str:
 
 
 _FUNCTION_OPEN = re.compile(r"<function=([^>\n]*)>")
+_PARAM_NAMES = re.compile(r"<parameter=([^>\n]*)>")
 _PARAM_OPEN = re.compile(r"\s*<parameter=([^>\n]*)>")
 _VALUE_TOKEN = re.compile(r"<parameter=([^>\n]*)>|</parameter>")
 # what follows a </parameter> that really closes a value
@@ -513,6 +531,10 @@ def _parse_function_xml(module: Any, body: str, tools: Any) -> list[Call]:
         return quoting
     calls: list[Call] = []
     for span in _FUNCTION_SPAN.findall(body):
+        names = _PARAM_NAMES.findall(span)
+        if len(names) != len(set(names)):
+            # a value split at a quoted opener: what it would run with is not what was written
+            raise ValueError("the same parameter twice in one call")
         text = _close_parameters(span.rstrip())
         if not text.endswith("</function>"):
             text += "\n</function>"
@@ -819,6 +841,8 @@ HARMONY_SUFFIX = ToolFormat(
     whole_prefixes=("to=", "<|channel|>"),
 )
 # Phi-4-mini: <|tool_call|>[{"name": ..., "arguments": {...}}]<|/tool_call|> (a JSON list, like Mistral's)
+# the formats whose arguments are the model's own JSON text, passed through unchanged
+VERBATIM_JSON = (MISTRAL, KIMI, HARMONY)
 PHI = ToolFormat("phi4_mini", "<|tool_call|>", "<|/tool_call|>", _families.phi)
 DSML = ToolFormat(
     "deepseek_v32",
@@ -1263,6 +1287,8 @@ def _in_xml_value(text: str, body_start: int, idx: int) -> bool | None:
 # a ``lost`` entry: a call whose text cannot be told from its markup. Nothing after it in the
 # reply is trusted (it may be a call quoted inside one of its values).
 AMBIGUOUS = "ambiguous"
+# a ``lost`` entry: a readable call of a tool the request did not declare (filtered, not lost)
+UNDECLARED = "undeclared_tool"
 
 
 class AmbiguousCallError(ValueError):
@@ -1318,7 +1344,7 @@ def _quoted_values(body: str, grammar: ValueGrammar) -> list[tuple[int, int, str
         value = body[found.end() : end]
         # a delimited value stands behind a key, is one (``"name":``) or sits in an array
         if grammar.delimiter and not (
-            _OBJECT_KEY.search(before)
+            before.rstrip().endswith(":")
             or body.startswith(":", end + len(grammar.close))
             or "[" in body[: found.start()]
         ):
@@ -1643,6 +1669,10 @@ def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
             head += "]"
         candidates.append(head)
     grammar = fmt.span.values
+    if grammar and grammar.call_close and grammar.call_close in text:
+        rest = text[text.index(grammar.call_close) + len(grammar.call_close) :]
+        if not _only_a_next_call(rest, (grammar.call_start,)):
+            return []  # text follows the closer: it may have been a line of the value
     for candidate in candidates:
         if (
             grammar
@@ -1671,6 +1701,8 @@ def _cut_call_text(body: str, tools: Any) -> bool:
         or head.startswith(("<", "{", "[", "call:", "name=", "to="))
         or any(m in head for m in ("[ARGS]", "<arg_key>", "<|message|>"))
         or head.startswith(tuple(_known_tools(tools)) or ("\0",))
+        # a cut inside the tool's name
+        or any(name.startswith(head) for name in _known_tools(tools))
     )
 
 
@@ -1684,6 +1716,14 @@ def cut_whole_message(text: str, tools: Any) -> bool:
         re.match(rf'\[?\s*\{{\s*"(?:name|function)"\s*:\s*"(?:{names})"', head)
         or re.match(rf"\[?\s*(?:{names})\(", head)
         or re.match(rf"(?:<\|channel\|>\w*\s*)?to=(?:functions\.)?(?:{names})\b", head)
+    )
+
+
+def _only_a_next_call(rest: str, starts) -> bool:
+    """Whether what follows the end of a call is nothing, or (the beginning of) the next call."""
+    rest = rest.strip()
+    return not rest or any(
+        s and (rest.startswith(s) or s.startswith(rest)) for s in starts
     )
 
 
@@ -1773,6 +1813,8 @@ def parse_block(
             continue
         declared_calls = _only_declared(calls, tools)
         if calls and not declared_calls:
+            if lost is not None:
+                lost.append(UNDECLARED)
             return [], span[1], True  # markup of an undeclared tool: dropped
         return declared_calls, span[1], False
     if open_span:
@@ -1918,6 +1960,17 @@ def parse_tool_output(
             text, at, group, tools, final=True, cut=cut, lost=lost
         )
         grammar = group[0].span.values
+        if (
+            got
+            and grammar
+            and cut
+            and not _only_a_next_call(text[end:], [f.start for f in formats])
+        ):
+            # cut by a limit with text after the call: its end may be a line of the value
+            logger.warning("dropped a call whose end is not certain in a cut reply")
+            if lost is not None:
+                lost.append(AMBIGUOUS)
+            got, dropped, end = [], True, len(text)
         if got and grammar and stray_close(text[end:], grammar, formats):
             logger.warning(
                 "dropped a call whose value holds the whole closing sequence"

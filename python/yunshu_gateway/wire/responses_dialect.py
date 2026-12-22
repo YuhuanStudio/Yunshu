@@ -1039,6 +1039,7 @@ def tool_streamer_for(req, engine: GatewayEngine):
         allow_parallel=req.parallel_tool_calls,
         max_calls=req.max_tool_calls,
         tools=req.tools,
+        incremental=bool(req.stream),
     )
 
 

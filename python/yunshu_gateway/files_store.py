@@ -34,7 +34,7 @@ from typing import Any, cast
 from yunshu_engine import settings
 
 from .ownership import may_access, valid_handle
-from .stores._jsonstore import StoreError, atomic_write
+from .stores._jsonstore import StoreError, atomic_write, cut_torn_line
 
 _ID_RE = re.compile(r"^(file|batch|msgbatch)[_-][0-9a-f]{24}$")
 _lock = threading.RLock()
@@ -446,10 +446,13 @@ class FileStore:
         return self._bpath(bid, f".{kind}.jsonl")
 
     def append_line(self, bid: str, kind: str, line: dict[str, Any]) -> None:
-        with _lock, open(self.batch_file(bid, kind), "ab") as fh:
-            fh.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        path = self.batch_file(bid, kind)
+        with _lock:
+            cut_torn_line(path)
+            with open(path, "ab") as fh:
+                fh.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
+                fh.flush()
+                os.fsync(fh.fileno())
 
     def read_lines(self, bid: str, kind: str) -> builtins.list[dict[str, Any]]:
         p = self.batch_file(bid, kind)

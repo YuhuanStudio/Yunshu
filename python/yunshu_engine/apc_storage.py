@@ -806,6 +806,10 @@ class FileTier:
         if self.budget is not None and not self.budget.allow_write(size_est):
             return False
         self.dir.mkdir(parents=True, exist_ok=True)
+        if self.budget is not None:
+            from .apc.disk_budget import ensure_marker
+
+            ensure_marker(self.dir)
         hexid = _hex_for(cache_hash)
         dst = self.dir / (hexid + (ENCODED_SUFFIX if encode else RAW_SUFFIX))
         self._moving.add(dst)

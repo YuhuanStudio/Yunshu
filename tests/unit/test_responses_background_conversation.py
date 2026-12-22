@@ -111,3 +111,22 @@ def test_a_cancel_is_final_and_nothing_of_the_reply_is_appended(conversations):
     question = {"type": "message", "role": "user", "content": "q"}
     responses_context._append(cid, [question], body)
     assert [i["role"] for i in cs.get_store().all_items(cid)] == ["user"]
+
+
+async def test_a_full_conversation_is_refused_before_the_request_is_queued(
+    make_app,  # noqa: F811
+    conversations,
+    monkeypatch,
+):
+    app = make_app(FakeEngine())
+    async with running_app(app):
+        seed = {"items": [{"role": "user", "content": "earlier"}]}
+        cid = (await asgi_call(app, "POST", "/v1/conversations", seed)).json()["id"]
+        monkeypatch.setenv("YUNSHU_CONVERSATION_MAX_ITEMS", "1")
+        r = await asgi_call(
+            app,
+            "POST",
+            "/v1/responses",
+            {"model": "m", "input": "x", "conversation": cid, "background": True},
+        )
+    assert r.status == 400 and "full" in r.text, r.text
