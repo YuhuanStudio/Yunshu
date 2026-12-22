@@ -1,5 +1,6 @@
 {
   "yunshu_gateway/tool_echo.py:MAX_CALLS": "bound of the in-memory record of generated tool calls (an LRU; a forgotten call only loses one prefix hit), not an engine tunable",
+  "yunshu_engine/tool_format.py:AMBIGUOUS": "marker of a dropped ambiguous call in the parser's lost list; a label, not a tunable",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:LOG_EVERY": "log cadence of the engagement counter line (observability, not an engine tunable)",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:MIN_TOKENS": "shortest request judged by the engagement check (warm-ups are shorter); a measurement rule, not an engine tunable",
   "yunshu_engine/arch/qwen4/kernels/omlx_decode.py:MOE_WINDOW_MAX_ROWS": "no verify window takes the oMLX MoE path; kept for a later measured win",
