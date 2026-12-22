@@ -34,7 +34,7 @@ from typing import Any, cast
 from yunshu_engine import settings
 
 from .ownership import may_access, valid_handle
-from .stores._jsonstore import StoreError, atomic_write
+from .stores._jsonstore import StoreError, atomic_write, cut_torn_line
 
 _ID_RE = re.compile(r"^(file|batch|msgbatch)[_-][0-9a-f]{24}$")
 _lock = threading.RLock()
@@ -212,7 +212,7 @@ class FileStore:
             return dict(hit[1])
         try:
             rec = json.loads(p.read_text())
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return None
         if not isinstance(rec, dict):
             return None
@@ -263,7 +263,7 @@ class FileStore:
             for p in list(metas.glob("file_*.json")):
                 try:
                     meta = json.loads(p.read_text())
-                except (OSError, json.JSONDecodeError):
+                except (OSError, ValueError):
                     meta = None
                 fid = p.name.removesuffix(".json")
                 expired = bool(
@@ -363,7 +363,7 @@ class FileStore:
         fid = self._check(file_id)
         try:
             meta: dict[str, Any] = json.loads(self._meta(fid).read_text())
-        except (FileNotFoundError, json.JSONDecodeError):
+        except (FileNotFoundError, ValueError):
             raise FileNotFound(file_id) from None
         if meta.get("expires_at") and meta["expires_at"] <= time.time():
             self.delete(fid)
@@ -416,7 +416,7 @@ class FileStore:
     def load_batch(self, bid: str) -> dict[str, Any] | None:
         try:
             return cast(dict[str, Any], json.loads(self._bpath(bid).read_text()))
-        except (FileNotFoundError, json.JSONDecodeError):
+        except (FileNotFoundError, ValueError):
             return None
 
     def update_batch(self, bid: str, **fields: Any) -> dict[str, Any] | None:
@@ -446,10 +446,13 @@ class FileStore:
         return self._bpath(bid, f".{kind}.jsonl")
 
     def append_line(self, bid: str, kind: str, line: dict[str, Any]) -> None:
-        with _lock, open(self.batch_file(bid, kind), "ab") as fh:
-            fh.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        path = self.batch_file(bid, kind)
+        with _lock:
+            cut_torn_line(path)
+            with open(path, "ab") as fh:
+                fh.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
+                fh.flush()
+                os.fsync(fh.fileno())
 
     def read_lines(self, bid: str, kind: str) -> builtins.list[dict[str, Any]]:
         p = self.batch_file(bid, kind)
@@ -460,7 +463,7 @@ class FileStore:
             if raw.strip():
                 try:
                     out.append(json.loads(raw))
-                except json.JSONDecodeError:
+                except ValueError:
                     continue  # torn last line after a crash
         return out
 

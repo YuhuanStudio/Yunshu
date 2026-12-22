@@ -231,6 +231,8 @@ class RequestInfo:
     # yielded no call (counts only; set by yunshu_engine.tool_format.record_tool_outcome).
     tool_calls_parsed: int | None = None
     tool_markup_failed: int | None = None
+    # why a call the model wrote did not reach the client (x_yunshu.tool_calls_not_delivered)
+    tool_calls_not_delivered: list[str] | None = None
     # The engines of the app serving it (None for a record built outside the middleware).
     registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
@@ -729,7 +731,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
                 "rounds": st.spec_copy_rounds,
                 "tokens": st.spec_copy_tokens,
             }
-    out = {
+    out: dict[str, Any] = {
         "request_id": info.request_id,
         "model": served_model(
             info.registry, getattr(info.gen, "model", None) or info.model
@@ -833,6 +835,8 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         out["deadline_ms"] = info.deadline_ms
     if info.ignored_fields:
         out["ignored_fields"] = list(info.ignored_fields)
+    if info.tool_calls_not_delivered:
+        out["tool_calls_not_delivered"] = info.tool_calls_not_delivered
     return out
 
 
@@ -891,6 +895,49 @@ def account_tokens(prompt: int = 0, completion: int = 0) -> None:
         from .security.key_store import get_store
 
         get_store().account(key_id, int(prompt), int(completion))
+
+
+_ROUNDS = "yunshu_usage_rounds"
+
+
+def request_state() -> dict:
+    """The ASGI state of the request being served (empty outside one)."""
+    return _scope_state.get() or {}
+
+
+def note_round(state: Any, *, charge_prompt: bool = True) -> None:
+    """Remember one engine generation of the current request (every route's output passes
+    through here): its usage is charged to the API key when the request ends. ``state`` is the
+    pipeline's running totals, read then, so a client that leaves mid-stream is charged for what
+    the engine had reported. ``charge_prompt`` False: a further choice of the same prompt (n>1)."""
+    scope_state = _scope_state.get()
+    if scope_state is not None:
+        scope_state.setdefault(_ROUNDS, []).append((state, charge_prompt))
+
+
+def begin_background_charges(key_id: str | None) -> dict:
+    """A fresh usage record for a generation that outlives its request (the queued reply's
+    request has already settled)."""
+    scope_state = {"api_key_id": key_id}
+    _scope_state.set(scope_state)
+    return scope_state
+
+
+def account_rounds(scope_state: dict) -> bool:
+    """Charge the key with every generation noted in ``scope_state``, once. True when there was
+    one (the caller then has nothing else of its own to count)."""
+    rounds = scope_state.pop(_ROUNDS, None)
+    if not rounds:
+        return False
+    key_id = scope_state.get("api_key_id")
+    prompt = sum(s.prompt_tokens for s, charge in rounds if charge)
+    cached = sum(s.cached_tokens for s, charge in rounds if charge)
+    completion = sum(s.completion_tokens for s, _ in rounds)
+    if key_id and (prompt or completion or cached):
+        from .security.key_store import get_store
+
+        get_store().account(key_id, int(prompt), int(completion), int(cached))
+    return True
 
 
 def stats_headers(stats: dict, info: RequestInfo) -> list[tuple[bytes, bytes]]:
@@ -1000,16 +1047,6 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             info.tool_calls_parsed,
             info.tool_markup_failed,
         )
-    if info.api_key_id:  # the one place tokens are counted per key
-        with contextlib.suppress(Exception):
-            from .security.key_store import get_store
-
-            get_store().account(
-                info.api_key_id,
-                int(stats.get("prompt_tokens") or 0),
-                int(stats.get("completion_tokens") or 0),
-                int(stats.get("cached_tokens") or 0),
-            )
     with contextlib.suppress(Exception):
         from . import serve_log
 
@@ -1192,11 +1229,29 @@ class YunshuExtensionsMiddleware:
                     if entry is not None:
                         entry["actor"] = info.actor
                         registry.record_done(entry)
+            stats = None
             if tracked:
                 registry.remove(info)
                 if info.status == 200 and path in STATS_PATHS:
                     with contextlib.suppress(Exception):
-                        record_done(info, build_stats(info))
+                        stats = build_stats(info)
+                        record_done(info, stats)
+            with contextlib.suppress(Exception):
+                # tokens per key: every generation of the request, on any route; a reply no
+                # engine round produced is counted from its own usage
+                if (
+                    not account_rounds(info.scope_state)
+                    and stats is not None
+                    and info.api_key_id
+                ):
+                    from .security.key_store import get_store
+
+                    get_store().account(
+                        info.api_key_id,
+                        int(stats.get("prompt_tokens") or 0),
+                        int(stats.get("completion_tokens") or 0),
+                        int(stats.get("cached_tokens") or 0),
+                    )
             if info.quota_reserved:
                 with contextlib.suppress(Exception):
                     from .security.key_store import get_store
@@ -1488,9 +1543,14 @@ def parse_keep_alive(value: Any) -> float | None:
     return float("inf") if seconds < 0 else seconds
 
 
-def apply_keep_alive(registry: EngineRegistry, model: str, value: Any) -> None:
+def apply_keep_alive(
+    registry: EngineRegistry, model: str, value: Any, request: Any
+) -> None:
     """Record a request's keep_alive on its model (multi-model mode; a single-model
-    server never frees its model). Unknown models are left to the request's own 404."""
+    server never frees its model). Unknown models are left to the request's own 404.
+
+    Keeping a model loaded or freeing it is loading and unloading it: a caller who may not do that (not an admin)
+    has its keep_alive ignored, and the server's own default applies. The request itself is served."""
     if value is None:
         return
     from fastapi import HTTPException
@@ -1499,6 +1559,8 @@ def apply_keep_alive(registry: EngineRegistry, model: str, value: Any) -> None:
         seconds = parse_keep_alive(value)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    from .auth_guard import is_admin
+
     manager = registry.model_manager
-    if manager is not None:
+    if manager is not None and is_admin(request):
         manager.set_keep_alive(model, seconds)

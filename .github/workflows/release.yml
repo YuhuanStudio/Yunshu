@@ -83,6 +83,9 @@ jobs:
           pnpm exec yunui doctor --strict
           pnpm exec yunui audit --strict
 
+      - name: Pin the tested libraries in the published metadata
+        run: uv run --no-sync python scripts/release/release_metadata.py pin
+
       - name: Build sdist + wheel
         run: uv build
 
@@ -99,11 +102,22 @@ jobs:
       - name: Check package metadata (twine)
         run: uvx twine check dist/*
 
-      - name: Install the wheel into a clean tool env and run doctor
+      - name: Fresh resolve of the built wheel in an empty venv
         run: |
-          uv tool install --python 3.14 "$(ls dist/yunshu-*.whl)"
-          yunshu --version
-          yunshu doctor --port 18999 || true  # Metal may be missing on a VM runner
+          uv venv --python 3.14 "$RUNNER_TEMP/fresh"
+          uv pip install --python "$RUNNER_TEMP/fresh/bin/python" "$(ls dist/yunshu-*.whl)[all]"
+
+      - name: The resolved versions are the tested ones
+        run: uv run --no-sync python scripts/release/release_metadata.py verify --python "$RUNNER_TEMP/fresh/bin/python"
+
+      - name: Serve a tiny model from that venv
+        timeout-minutes: 15
+        run: |
+          "$RUNNER_TEMP/fresh/bin/yunshu" --version
+          "$RUNNER_TEMP/fresh/bin/hf" download mlx-community/Qwen2.5-0.5B-Instruct-4bit --local-dir "$RUNNER_TEMP/model"
+          mkdir -p "$RUNNER_TEMP/home"
+          python3 scripts/release/install_smoke.py --yunshu "$RUNNER_TEMP/fresh/bin/yunshu" \
+            --model "$RUNNER_TEMP/model" --home "$RUNNER_TEMP/home" --port 18990
 
       - uses: actions/upload-artifact@v4
         with:

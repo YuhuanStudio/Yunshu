@@ -4,7 +4,7 @@
 [cell.admin_status_views]
 tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
-  "route:GET /v1/yunshu/status", "route:GET /v1/yunshu/memory", "route:GET /v1/yunshu/spec-decode", "route:GET /v1/yunshu/host",
+  "route:GET /v1/yunshu/status", "route:GET /v1/yunshu/memory", "route:GET /v1/yunshu/spec-decode", "route:GET /v1/yunshu/host", "route:GET /v1/yunshu/icons/{kind}/{name}",
   "route:GET /v1/yunshu/history", "route:GET /v1/yunshu/usage", "route:GET /v1/yunshu/requests/recent",
   "route:GET /v1/yunshu/requests/history", "route:GET /v1/yunshu/cache", "route:GET /v1/yunshu/cache/tiers",
   "route:GET /v1/yunshu/service", "route:GET /v1/active-generations", "route:GET /v1/requests",
@@ -19,6 +19,8 @@ step = [
   {method = "GET", path = "/v1/yunshu/host", expect = [{status = 200}, {json = "object", eq = "yunshu.host"}, {json = "thermal.state", type = "str"}, {json = "power.state", type = "str"}, {json = "memory_pressure.state", type = "str"},
     {json = "thermal.reason", nonempty = true, when = {json = "thermal.state", eq = "unknown"}}, {json = "power.reason", nonempty = true, when = {json = "power.state", eq = "unknown"}},
     {json = "memory_pressure.reason", nonempty = true, when = {json = "memory_pressure.state", eq = "unknown"}}]},
+  {method = "GET", path = "/v1/yunshu/icons/hf/Qwen", expect = [{status = 200}, {header = "content-type", contains = "image/"}, {header = "cache-control", contains = "max-age"}]},
+  {method = "GET", path = "/v1/yunshu/icons/hf/a%20b", expect = [{status = 400}]},
   {method = "GET", path = "/v1/yunshu/history", expect = [{status = 200}, {json = "object", eq = "yunshu.history"}, {json = "fields", type = "list", nonempty = true}]},
   {method = "GET", path = "/v1/yunshu/usage", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "data", type = "list"}]},
   {method = "GET", path = "/v1/yunshu/requests/recent", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "capacity", type = "int"}, {json = "data", type = "list"}]},

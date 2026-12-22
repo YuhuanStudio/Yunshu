@@ -15,6 +15,8 @@ import json
 import re
 import shutil
 import struct
+import subprocess
+import tempfile
 from pathlib import Path
 from typing import cast
 
@@ -39,6 +41,8 @@ class Tiny:
 
 PROFILE = {
     "source": str(paths.MODELS_PRIMARY) + "/thinkingmachines/Inkling-2-Mini",
+    "hf_repo": "thinkingmachines/Inkling-2-Mini",
+    "revision": "5703cc202c340ac1bfcaa761345d5fd4cfc1d21c",
     "vision": {"num_hidden_layers": Tiny.vision_depth},
     "index_lists": ["local_layer_ids"],
     "text": {
@@ -113,8 +117,34 @@ def _slice(
     return cast(bytes, f.read(n))
 
 
+def fetch_source(profile: dict, dest: Path) -> None:
+    """Fetch metadata and only shards containing tensors retained by this builder."""
+    from huggingface_hub import snapshot_download
+
+    kwargs = {
+        "repo_id": profile["hf_repo"],
+        "revision": profile["revision"],
+        "token": False,
+        "local_dir": dest,
+    }
+    snapshot_download(
+        **kwargs, allow_patterns=["*.json", "*.model", "*.txt", "*.jinja"]
+    )
+    index = json.loads((dest / "model.safetensors.index.json").read_text())
+    shards = sorted({name for key, name in index["weight_map"].items() if keep(key)})
+    if not shards:
+        raise ValueError("Inkling source index has no retained tensors")
+    snapshot_download(**kwargs, allow_patterns=shards)
+
+
 def build(profile: dict, out: Path) -> dict:
     src = Path(profile["source"])
+    if not (src / "config.json").is_file():
+        scratch = paths.MODELS_SECONDARY.parent / "tmp" / "tiny-src"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="inkling2-", dir=scratch) as tmp:
+            fetch_source(profile, Path(tmp))
+            return build({**profile, "source": tmp}, out)
     real_cfg = json.loads((src / "config.json").read_text())
     cfg = tiny_config(real_cfg, profile)
     tc = cfg["text_config"]
@@ -196,6 +226,32 @@ def build(profile: dict, out: Path) -> dict:
         "processor_config.json",
     ):
         shutil.copy2(src / name, out / name)
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parents[3],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        commit = "unknown"
+    (out / "TINY.json").write_text(
+        json.dumps(
+            {
+                "source_repo": profile.get("hf_repo"),
+                "revision": profile.get("revision"),
+                "weights": "real-weight slices",
+                "layers": Tiny.layers,
+                "experts": Tiny.experts,
+                "vision_depth": Tiny.vision_depth,
+                "builder_commit": commit,
+                "weights_bytes": (out / "model.safetensors").stat().st_size,
+                "revision_note": "Hub pin; a local source revision is not independently verified",
+            },
+            indent=2,
+        )
+        + "\n"
+    )
     tiny = read_headers(out)
     real = {k: v for k, v in read_headers(src).items() if keep(k)}
     return {

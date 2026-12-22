@@ -210,6 +210,7 @@ export type LocalModel = {
   /** Engine-derived name, developer and modalities (model_identity.py); null on an older engine. */
   displayName: string | null;
   developer: string | null;
+  developerHfOwner: string | null;
   inputModalities: string[];
   outputModalities: string[];
   architecture: string | null;
@@ -244,6 +245,7 @@ export function parseLocal(raw: unknown): LocalInventory {
         kind: str(x.kind),
         displayName: str(x.display_name),
         developer: str(x.developer),
+        developerHfOwner: str(x.developer_hf_owner),
         inputModalities: strs(x.input_modalities),
         outputModalities: strs(x.output_modalities),
         architecture: str(x.architecture),

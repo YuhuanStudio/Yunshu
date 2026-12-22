@@ -210,7 +210,10 @@ def test_lone_row_checkpoints_are_deferred_then_flushed(tiny):
     d.add(Request(DOC, N, handle=0))
     flushed = []
     real = d.flush_checkpoints
-    d.flush_checkpoints = lambda: (flushed.append(len(d._deferred_apcs)), real())
+    d.flush_checkpoints = lambda apcs=None: (
+        flushed.append(len(d._deferred_apcs)),
+        real(apcs),
+    )
     out = []
     while d.busy():
         out += [e.token for e in d.step()]
@@ -333,6 +336,249 @@ def test_deferred_checkpoints_stay_lazy_while_the_row_prefills(tiny):
     )  # a checkpoint was captured and kept lazy mid-prefill
     d.step()  # the first token was handed out: this step start flushes
     assert not d._deferred_apcs
+
+
+def test_a_newcomer_defers_its_stores_beside_a_streaming_row(tiny):
+    """SPEC-65b Q2: a row's checkpoint stores defer beside ANY other row, not only a lone one.
+    The old len(rows)==1 restriction paid the copy synchronously on the driver thread between
+    spans (the 1107 ms store; production 00:23's row-end store 3438 ms).
+
+    Deterministic beside the streaming row (it failed under the full 12-worker suite and passed
+    serial -- the -n 12 pacing is the race): the decode credit is ``decode_quantum(wall time of
+    the prefill step)``, so twelve concurrent workers stretched the prefill/decode cadence and
+    moved A's checkpoint-crossing spans around relative to the observation window. The credit
+    is pinned to zero after every step, so the cadence is explicit -- A's capped prefill rounds
+    interleave one-for-one with B's decode rounds -- B's 400-token length finish lands far
+    past A's whole prefill, and the loop ends on the observation, never on pacing."""
+    import logging
+
+    from yunshu_engine import engagement
+    from yunshu_engine.apc_manager import YunshuAPCManager
+    from yunshu_engine.round_driver import replay
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    lm, _ = tiny
+    apc = YunshuAPCManager(
+        num_blocks=64,
+        block_size=16,
+        overrides={
+            "memory_max_gb": 1,
+            "checkpoint_entries": 4,
+            "checkpoint_interval_tokens": 256,
+        },
+    )
+    # D16 (the support _manager() carries the same stub): the host's free memory is what
+    # admission and the store refusals read, and on a helper running twelve xdist workers
+    # that reading is noise. This test is about the defer path beside a streaming row, not
+    # about the host's memory. SPEC-65c Q3: the test failed 3/3 under the full suite at
+    # -n 12 ("never deferred in 404 steps") and passed in isolation; the two mechanisms
+    # reproducible in one process (a 1 MiB headroom, a leaked YUNSHU_APC_MEMORY_GB) were
+    # ruled out by a forced-mechanism repro -- both deferred fine. The stub removes the
+    # documented host-memory variance class; the assert message below names the state if a
+    # future run still misses the observation.
+    apc._memory_headroom = lambda: 64 << 30
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
+    d.add(Request(DOC[:64], 400, handle="B"))  # the streaming row
+    warmup = 0
+    while not d.batch.rows and warmup < 20:
+        d.step()  # B prefills, hands out its first token and joins the decode batch
+        d._decode_credit = 0.0  # the explicit cadence covers the warmup too
+        warmup += 1
+    assert d.batch.rows, "B never joined the decode batch"
+    d.add(Request(DOC, 8, handle="A"))  # the newcomer beside it
+    store_counters = ("apc_store_dropped_store_failed", "apc_reference_capture")
+    counters_before = {
+        name: (engagement.snapshot().get(name) or {}).get("count", 0)
+        for name in store_counters
+    }
+    # Beside another row the newcomer's stores must go through the defer path (lazy captures),
+    # not the synchronous copy the old len(rows)==1 restriction forced between spans. A's
+    # captures stay lazy from its first planned checkpoint until its own first-token gate; we
+    # observe that lazy state while B (the other row) is present. Whether A is mid-prefill or has
+    # just emitted at that instant is pacing-dependent (M3 and M5 differ), so we do not pin A's
+    # pending state -- only that its captures are lazy beside a second row.
+    a_apc = None
+    deferred_beside = 0
+    steps = 0
+    row_a = row_b = None
+    # SPEC-65c Q3 (the flake recurred at -n 12 on the Q2 tip with the same "never deferred
+    # in 404 steps" signature): the end-state fields below read AFTER the rows are gone
+    # (row_a None -> every field blank), so the deciding state is latched WHILE A is alive,
+    # every _deferred_apcs append is recorded (the driver may rebind the list at a full
+    # flush), and the round driver's own log lines plus any WARNING+ are captured -- the
+    # failed run's logs were never preserved, which is what kept the mechanism unconfirmed.
+    latched = None
+
+    class _AppendRecorder(list):
+        def __init__(self, inner):
+            super().__init__(inner)
+            self.events: list = []
+
+        def append(self, x):
+            self.events.append((len(self), id(x)))
+            super().append(x)
+
+    recorder = _AppendRecorder(d._deferred_apcs)
+    d._deferred_apcs = recorder
+    captured: list = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record):
+            if record.levelno >= logging.WARNING or record.name.startswith(
+                "yunshu_engine.round_driver"
+            ):
+                captured.append(
+                    f"{record.name.split('.')[-1]}:{record.levelno}:{record.getMessage()[:150]}"
+                )
+                if len(captured) > 300:
+                    del captured[:-150]
+
+    handler = _Capture()
+    logging.getLogger().addHandler(handler)
+    try:
+        while d.busy() and steps < 2500:
+            d.step()
+            d._decode_credit = (
+                0.0  # pin the cadence: credit = decode_quantum(wall) made the
+            )
+            # prefill/decode interleaving load-dependent (the -n 12 flake class)
+            steps += 1
+            row_a = next((r for r in d.rows if r.req.handle == "A"), None)
+            row_b = next((r for r in d.rows if r.req.handle == "B"), None)
+            if row_a is None or row_b is None:
+                continue
+            latched = {
+                "step": steps,
+                "apc_none": row_a.apc is None,
+                "cache_store": getattr(row_a.req, "cache_store", None),
+                "ckpts": list(row_a.ckpts or ()),
+                "reference_only": getattr(row_a.req, "reference_only", None),
+                "reference_point": row_a.reference_point is not None,
+                "deferred_pending": len(
+                    getattr(row_a.apc, "_deferred_checkpoints", None) or ()
+                ),
+            }
+            a_apc = a_apc if a_apc is not None else row_a.apc
+            if a_apc in d._deferred_apcs:  # lazy beside B, not copied synchronously
+                deferred_beside += 1
+                break
+    finally:
+        logging.getLogger().removeHandler(handler)
+    # SPEC-65c Q3: the failure message names the state that decides the defer path, so a
+    # future full-suite miss self-diagnoses instead of costing another instrumented run.
+    assert deferred_beside, (
+        f"A's stores never deferred beside the streaming row in {steps} steps: "
+        f"latched={latched} "
+        f"final_ckpts={list(row_a.ckpts) if row_a is not None else None} "
+        f"final_apc_none={row_a is not None and row_a.apc is None} "
+        f"deferred_apcs={len(d._deferred_apcs)} "
+        f"recorder_events={recorder.events[-6:]} "
+        f"replay_entries={len(replay._STORE)} "
+        f"store_counter_deltas="
+        f"{ {k: (engagement.snapshot().get(k) or {}).get('count', 0) - v for k, v in counters_before.items()} } "
+        f"captured_log={captured[-8:]}"
+    )
+
+
+def test_a_rows_captures_publish_at_its_own_first_token_beside_a_still_prefilling_row(
+    tiny,
+):
+    """SPEC-65b Q2: the per-row flush point. A's deferred captures publish when A hands out its
+    first token even while C is still prefilling -- the old all-rows gate stayed closed and
+    pinned both rows' capture graphs for the whole concurrent prefill. The published
+    checkpoints still hit afterwards. B (streaming) makes the prefill multi-span, so A and C
+    are still prefilling when each hands out its first token."""
+    from yunshu_engine.apc_manager import YunshuAPCManager
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    lm, _ = tiny
+    apc = YunshuAPCManager(
+        num_blocks=64,
+        block_size=16,
+        overrides={
+            "memory_max_gb": 1,
+            # three rows store ~9 checkpoints between them; the default cap of 4 would evict
+            # the very entries the final hit check reads (and C's four land in ONE flush)
+            "checkpoint_entries": 16,
+            "checkpoint_interval_tokens": 256,
+        },
+    )
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
+    # C's prompt is disjoint from DOC's: a shared prefix would make C's longer checkpoints
+    # legitimately supersede A's on the same prefix line, and the final hit check reads A's
+    long_c = [(13 * i + 5) % 500 for i in range(1400)]
+    d.add(Request(DOC[:64], 150, handle="B"))  # streams through both prefills
+    for _ in range(6):
+        d.step()
+    d.add(Request(DOC, 8, handle="A"))  # 700 tokens: ~6 capped spans beside B
+    d.add(Request(long_c, 4, handle="C"))  # 1400 tokens: ~11 capped spans beside B
+    a_apc = c_apc = None
+    moment = 0
+    steps = 0
+    while d.busy() and steps < 2500:
+        d.step()
+        steps += 1
+        row_a = next((r for r in d.rows if r.req.handle == "A"), None)
+        row_c = next((r for r in d.rows if r.req.handle == "C"), None)
+        if row_a is None or row_c is None:
+            continue
+        a_apc = a_apc if a_apc is not None else row_a.apc
+        c_apc = c_apc if c_apc is not None else row_c.apc
+        if (
+            moment == 0
+            and a_apc is not None
+            and row_a.pending is not None  # A handed out its first token
+            and row_c.pending is None  # C is still prefilling
+            and a_apc in d._deferred_apcs
+        ):
+            deferred_before = list(d._deferred_apcs)
+            d.step()  # this step's start runs the per-row gate
+            moment = steps
+            assert a_apc not in d._deferred_apcs, (
+                "A's captures must publish at A's own first token"
+            )
+            row_c = next((r for r in d.rows if r.req.handle == "C"), None)
+            assert row_c is not None and row_c.pending is None, (
+                "C must still be prefilling to prove the point"
+            )
+            if c_apc in deferred_before:
+                assert c_apc in d._deferred_apcs, (
+                    "C's own captures stay lazy until C emits"
+                )
+            break
+    assert moment, f"A never emitted beside a still-prefilling C in {steps} steps"
+    while d.busy() and steps < 4000:
+        d.step()
+        steps += 1
+    assert not d._deferred_apcs  # everything published by the end
+    # the concurrent run's checkpoints are in the prefix cache: a repeat hits them
+    again = d.add(Request(DOC, 4, handle="D"))
+    assert again >= len(DOC) - 1
+
+
+def test_flush_checkpoints_publishes_only_the_coordinators_given(tiny):
+    """The per-row flush point's subset semantics (SPEC-65b Q2): flush_checkpoints(apcs)
+    publishes exactly those rows' captures; None publishes all of them (the admission lookup,
+    the preempted-row path and the runner's single-job protocol)."""
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    lm, _ = tiny
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64)
+
+    class FakeApc:
+        def __init__(self):
+            self.flushed = 0
+
+        def flush_deferred_checkpoints(self):
+            self.flushed += 1
+
+    a1, a2 = FakeApc(), FakeApc()
+    d._deferred_apcs = [a1, a2]
+    d.flush_checkpoints([a1])
+    assert a1.flushed == 1 and a2.flushed == 0
+    assert d._deferred_apcs == [a2]
+    d.flush_checkpoints()
+    assert a2.flushed == 1 and d._deferred_apcs == []
 
 
 def test_a_prompt_without_media_tokens_skips_the_media_scans(tiny, monkeypatch):

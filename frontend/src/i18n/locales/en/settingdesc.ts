@@ -12,6 +12,7 @@ const settingdesc = {
     "Multi-model mode: discover models under `YUNSHU_MODELS_DIR` and load them on demand. Ignored when `YUNSHU_MODEL` is set.",
   YUNSHU_MODELS_DIR:
     "Directory of model folders for multi-model mode (folder name is the model id). Unset: `~/.yunshu/models`, which is also where `yunshu pull` downloads to.",
+  YUNSHU_ICON_LOOKUP: "Fetch missing model and provider icons from public sites and cache them locally.",
   YUNSHU_HF_CACHE_MODELS:
     "Multi-model mode: also offer models already in the Hugging Face cache (the models directory wins on name clashes). `yunshu serve -m org/name` uses a cached copy either way.",
   YUNSHU_MODEL_TTL_SECONDS:
@@ -142,6 +143,12 @@ const settingdesc = {
     "LOSSY, off by default. MoE expert streaming: drop each layer's cold routed experts. The value is the share of a layer's profiled routing traffic the kept experts must cover (0.97 = the most used experts that carry 97% of the picks); 0 = off. Dropped experts are masked out of the router (its top-k renormalizes over the kept ones) and never loaded, so the weights shrink. Not the checkpoint's output: measure the KL divergence first. Needs a routing profile; hash-routed layers stay whole.",
   YUNSHU_APC_DRAFT_WINDOW_GB:
     "RAM budget (GiB) for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each). On a prefix hit the drafter starts with the stored window, restoring its acceptance. Lossless: the target verifies every draft. 0 disables.",
+  YUNSHU_APC_CONVERSATION_IDLE_S:
+    "How long a conversation stays active protects its newest checkpoint (tip) from APC budget eviction: the conversation's last store or exact serve refreshes the bound. Default 1800 s covers production turn gaps of 3-17 min; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_PREVENT_SLEEP:
+    "Keeps the Mac from idle-sleeping while a reply is being generated, so that a remote client's reply is not cut off. The display may still sleep. 0 turns it off.",
+  YUNSHU_VISION_CACHE_GB:
+    "RAM for the encoded features of images, kept by content: a turn of a conversation with images encodes only the new ones. Unset: room for 64 screenshots of the loaded model, at most 2% of the Mac's RAM. Given back first under memory pressure. 0 encodes every image in every request.",
   YUNSHU_APC_MEMORY_GB:
     "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 32 GiB, and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
   YUNSHU_APC_DISK:
@@ -222,6 +229,8 @@ const settingdesc = {
     "Responses background streams: SSE frames kept per stream for a reconnect (default covers a 64K-token reply). Past the cap the oldest frames go and a reconnect older than them gets a 410 error.",
   YUNSHU_BG_STREAMS_MAX_LIVE:
     "Responses background streams that may run at once; a new one at the cap is refused with a 429 error.",
+  YUNSHU_STREAM_STALL_S:
+    "Seconds one response write may stay blocked before the client counts as disconnected (a client that holds its socket open but stops reading). The request then takes the normal disconnect path: its row is cancelled and its KV released. A slow client whose writes finish under the bound is never cut; 0 = no bound.",
   YUNSHU_SDPA_CHUNK:
     "M1-M4, head_dim 256: chunk the stock long-prefill attention fallback by query rows so its score tensor stays under 1 GiB (opt-in: not bit-identical on causal masks, about 1 bf16 ulp).",
   YUNSHU_JUMP_FORWARD:
@@ -320,7 +329,7 @@ const settingdesc = {
   YUNSHU_MCP_CONNECTOR_MAX_BYTES:
     "Largest single reply (JSON body, or one SSE event) an MCP connector server may send, after decompression.",
   YUNSHU_SERVER_TOOL_MAX_ITERATIONS:
-    "Most generate, run-tool, continue rounds one request may take.",
+    "Most generate, run-tool, continue rounds one request may take. The round that reaches it runs without the server tools, so the model answers from what it gathered.",
   YUNSHU_MODEL_ALIASES:
     "Multi-model mode: map model names agents ask for (`claude-sonnet-4-5`, `opus`, `gpt-5`) onto a served model, as a JSON object of pattern to served model id; patterns are exact names, `prefix*` or `*` (first match wins; a real model name always wins). Single-model mode answers to every name already.",
   YUNSHU_LOG_LEVEL:
@@ -450,6 +459,8 @@ const settingdesc = {
     "Memory bound of one decoded video in MiB of 8-bit RGB frames; the sampled frame count is cut so the clip fits.",
   YUNSHU_MLX_MAX_OPS_PER_BUFFER:
     "Metal command-buffer op cap (4-400). Unset: the loading family's declared value, or MLX's own. Read once before the first GPU op, so it holds for the first model a process loads.",
+  YUNSHU_MLX_INT8_QMM:
+    "MLX's int8 activation path for quantized matmul on prefill. Off (default) keeps full-precision activations: bit-identical to the earlier MLX and faster on Qwen4 prefill; on is MLX's lossy int8 path; auto follows the environment, else MLX's own default. Read once before the first GPU op.",
   YUNSHU_MLX_MAX_MB_PER_BUFFER:
     "Metal command-buffer size cap in MB. MLX commits a command buffer once the inputs bound to it pass this size, so a MoE layer's stacked expert weights ended one per layer. Unset: the environment's value, else 65536 (no size commits). Read once before the first GPU op, so it holds for the first model a process loads. Scheduling only.",
   YUNSHU_ESTREAM_PRUNE_MODE:

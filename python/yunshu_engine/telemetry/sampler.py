@@ -58,6 +58,52 @@ def frequency(states: list, table: list[int]) -> tuple[float | None, str | None]
     )
 
 
+#: first wait before a failed sensor is opened again; it doubles up to the cap
+RETRY_FIRST_S = 1.0
+RETRY_MAX_S = 60.0
+#: consecutive failed readings after which the energy reader is closed and opened again
+READ_FAILURES_BEFORE_REOPEN = 5
+
+
+class _Sensor:
+    """One native reader with its own open / retry state."""
+
+    def __init__(self, factory) -> None:
+        self.factory = factory
+        self.value: Any = None
+        self.failures = 0  # consecutive failed readings
+        self.reason: str | None = None
+        self._delay = RETRY_FIRST_S
+        self._not_before = 0.0
+
+    def get(self, now: float) -> Any:
+        if self.value is None and now >= self._not_before:
+            try:
+                self.value = self.factory()
+                self.reason = None
+                self._delay = RETRY_FIRST_S
+                self.failures = 0
+            except Exception as exc:
+                self.reason = str(exc)
+                self._not_before = now + self._delay
+                self._delay = min(self._delay * 2, RETRY_MAX_S)
+        return self.value
+
+    def drop(self, now: float) -> str | None:
+        """Close the reader so a later ``get`` opens a new one; returns a close error."""
+        value, self.value = self.value, None
+        self.failures = 0
+        self._not_before = now + self._delay
+        self._delay = min(self._delay * 2, RETRY_MAX_S)
+        if value is None:
+            return None
+        try:
+            value.close()
+        except Exception as exc:
+            return str(exc)
+        return None
+
+
 class HostSampler:
     def __init__(
         self,
@@ -98,46 +144,74 @@ class HostSampler:
             self._thread.join(timeout=12)
 
     def _run(self) -> None:
-        energy = temperature = None
+        energy = _Sensor(self._energy_factory)
+        temperature = _Sensor(self._temperature_factory)
+        table = _Sensor(self._frequency_table)
+        failures = 0
         try:
-            energy = self._energy_factory()
-            try:
-                temperature = self._temperature_factory()
-                temp_reason = None
-            except Exception as exc:
-                temp_reason = str(exc)
-            table = self._table_factory()
-            while not self._stop.wait(self.interval):
+            while True:
+                now = time.monotonic()
+                reader = energy.get(now)
+                temperature.get(now)
+                frequencies = table.get(now) or []  # frequency reports its own reason
+                if reader is None:
+                    self._fail(energy.reason or "energy reader unavailable")
+                if self._stop.wait(self.interval):
+                    break
+                if reader is None:
+                    continue
                 try:
-                    reading = energy.read()
+                    reading = reader.read()
                     end = getattr(reading, "t_end", 0.0) or time.perf_counter()
-                    temps: dict = unknown(temp_reason or "no die sensors")
-                    if temperature is not None:
-                        try:
-                            summary = temperature.die_summary()
-                            temps = (
-                                {"state": "ok", **summary}
-                                if summary.get("die_max_c") is not None
-                                else unknown("no HID die sensors")
-                            )
-                        except Exception as exc:
-                            temps = unknown(str(exc))
-                    self.publish(reading, end, temps, table)
+                    self.publish(
+                        reading, end, self._temperatures(temperature), frequencies
+                    )
+                    failures = 0
                 except Exception as exc:
-                    with self._lock:
-                        self._snapshot = unknown(str(exc))
-                        self._history.append((time.perf_counter(), 0.0, None, None))
+                    self._fail(str(exc))
+                    failures += 1
+                    if failures >= READ_FAILURES_BEFORE_REOPEN:
+                        failures = 0
+                        energy.drop(time.monotonic())
         except Exception as exc:
             with self._lock:
                 self._snapshot = unknown(str(exc))
         finally:
-            for resource in (temperature, energy):
-                if resource is not None:
-                    try:
-                        resource.close()
-                    except Exception as exc:
-                        with self._lock:
-                            self._snapshot = unknown(f"native cleanup failed: {exc}")
+            for sensor in (temperature, energy):
+                error = sensor.drop(time.monotonic())
+                if error is not None:
+                    with self._lock:
+                        self._snapshot = unknown(f"native cleanup failed: {error}")
+
+    def _frequency_table(self) -> list[int]:
+        """An empty table is a failed read, so it is asked for again with the sensors' growing delay."""
+        table = self._table_factory()
+        if not table:
+            raise ValueError("no GPU frequency table")
+        return table
+
+    def _fail(self, reason: str) -> None:
+        with self._lock:
+            self._snapshot = unknown(reason)
+            # a gap in the history: a request window that crosses it has no energy figure
+            self._history.append((time.perf_counter(), 0.0, None, None))
+
+    @staticmethod
+    def _temperatures(sensor: _Sensor) -> dict:
+        if sensor.value is None:
+            return unknown(sensor.reason or "no die sensors")
+        try:
+            summary = sensor.value.die_summary()
+        except Exception as exc:
+            sensor.failures += 1
+            if sensor.failures >= READ_FAILURES_BEFORE_REOPEN:
+                sensor.reason = str(exc)
+                sensor.drop(time.monotonic())
+            return unknown(str(exc))
+        sensor.failures = 0
+        if summary.get("die_max_c") is None:
+            return unknown("no HID die sensors")
+        return {"state": "ok", **summary}
 
     def publish(self, reading: Any, end: float, temps: dict, table: list[int]) -> None:
         """CPU-test seam; no native operations."""
@@ -156,7 +230,8 @@ class HostSampler:
                     channel, f"missing or invalid {channel} counter"
                 )
             watts[domain] = value
-        watts["package"] = (
+        # the sum of the four reported domains: not SoC package power and not wall power
+        watts["reported_domains_sum"] = (
             sum(watts.values()) if all(v is not None for v in watts.values()) else None
         )
         mhz, reason = frequency(reading.gpu_states, table)
@@ -166,7 +241,7 @@ class HostSampler:
             reason = "invalid GPU active residency ratio"
         if reason == "invalid GPU state residency":
             ratio = None
-        gpu = {"frequency_mhz": mhz, "active_ratio": ratio}
+        gpu = {"frequency_mhz": mhz, "active_residency_ratio": ratio}
         if reason:
             gpu["reason"] = reason
         snap = {
@@ -275,9 +350,9 @@ class HostSampler:
         lines: list[str] = []
         for name, value in (
             ("gpu_watts", watts.get("gpu")),
-            ("package_watts", watts.get("package")),
+            ("reported_domains_watts", watts.get("reported_domains_sum")),
             ("gpu_frequency_mhz", gpu.get("frequency_mhz")),
-            ("gpu_active_ratio", gpu.get("active_ratio")),
+            ("gpu_active_residency_ratio", gpu.get("active_residency_ratio")),
             ("die_temperature_celsius", temp.get("die_max_c")),
         ):
             if value is not None:

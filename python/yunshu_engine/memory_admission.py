@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import cast
 
 from . import fallbacks
+from .exceptions import EngineStoppedError
 
 logger = logging.getLogger(__name__)
 
@@ -345,13 +346,26 @@ def plan_load(
 # ---------------------------------------------------------------- admission gate
 MEMORY_LIMIT_MARK = "[memory_limit] "
 PROMPT_TOO_LONG_MARK = "[prompt_too_long] "
+MEMORY_BUSY_MARK = "[memory_busy] "
+# seconds a client waits before retrying a prompt that other work's memory kept out
+BUSY_RETRY_S = 5
+STOPPED_MARK = "[engine_stopped] "
+MEMORY_OTHER_MARK = "[memory_other] "
 
 
-def memory_limit_error(text: str) -> MemoryError | None:
-    """The refusal rebuilt from an engine error string that carries the mark (the engine
+def memory_limit_error(text: str) -> Exception | None:
+    """The stop or refusal rebuilt from an engine error string that carries the mark (the engine
     reports failures as text through its output queue)."""
+    if text.startswith(STOPPED_MARK):
+        return EngineStoppedError(text[len(STOPPED_MARK) :])
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
+    if text.startswith(MEMORY_OTHER_MARK):
+        nbytes, _, detail = text[len(MEMORY_OTHER_MARK) :].partition(" ")
+        return OtherModelMemoryError(int(nbytes), detail)
+    if text.startswith(MEMORY_BUSY_MARK):
+        seconds, _, detail = text[len(MEMORY_BUSY_MARK) :].partition(" ")
+        return MemoryBusyError(detail, int(seconds))
     if text.startswith(PROMPT_TOO_LONG_MARK):
         parts = text[len(PROMPT_TOO_LONG_MARK) :].split(" ", 2)
         n, m = int(parts[0]), int(parts[1])
@@ -360,9 +374,15 @@ def memory_limit_error(text: str) -> MemoryError | None:
 
 
 def refusal_text(exc: BaseException) -> str:
-    """The engine error string for an admission refusal (``memory_limit_error`` reads it back)."""
+    """The engine error string for an admission refusal or a stop (``memory_limit_error`` reads it back)."""
+    if isinstance(exc, EngineStoppedError):
+        return STOPPED_MARK + str(exc)
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
+    if isinstance(exc, OtherModelMemoryError):
+        return f"{MEMORY_OTHER_MARK}{exc.other_bytes} {exc.detail}"
+    if isinstance(exc, MemoryBusyError):
+        return f"{MEMORY_BUSY_MARK}{exc.retry_after_s} {exc}"
     return MEMORY_LIMIT_MARK + str(exc)
 
 
@@ -390,6 +410,18 @@ def metal_oom_refusal(exc: BaseException) -> MemoryAdmissionError | None:
 class MemoryAdmissionError(MemoryError):
     """A request that cannot fit even on an idle server (it would run the process out of
     Metal memory and take every running request with it): refused with the numbers."""
+
+
+class OtherModelMemoryError(MemoryAdmissionError):
+    """A prompt that fits only without another loaded, idle model. ``str`` is what any caller may
+    read; who may unload a model is also told how much it holds (``wire.errors``)."""
+
+    def __init__(self, other_bytes: int, detail: str = "") -> None:
+        super().__init__(
+            "the server is short of memory for this prompt; shorten it or try later"
+        )
+        self.other_bytes = other_bytes
+        self.detail = detail
 
 
 class MemoryBusyError(MemoryAdmissionError):
@@ -496,6 +528,11 @@ class HostAdmission:
         held = self.held_bytes()
         need = int(estimate * (1 + ESTIMATE_MARGIN))
         return hard is not None and held > 0 and hard - held < need <= hard
+
+    def forget(self) -> None:
+        """Read the host again at the next look: something was just allocated or released."""
+        with self._lock:
+            self._cached_at = -1e9
 
     def available(self) -> int | None:
         """Bytes the engine can still grow into: host available + reclaimable buffers, bounded
@@ -769,6 +806,53 @@ class MemoryGate(HostAdmission):
             else:
                 hi = mid - 1
         return lo
+
+
+def prompt_refusal(
+    gate: MemoryGate,
+    prompt_tokens: int,
+    max_tokens: int,
+    limit_bytes: int,
+    other_bytes: int,
+    detail: str,
+    needed_bytes: int | None = None,
+    other_running: bool = False,
+) -> MemoryAdmissionError:
+    """What a refused LLM request is told. "Too long" makes an agent compact its conversation,
+    which cannot be undone, so it is said only when the prompt is too large for this model by
+    itself. ``other_bytes`` is what other models and running work hold, ``needed_bytes`` what
+    this request was actually billed (its estimate may leave out a flush copy or adopted bytes).
+
+    A request that fits without the others is answered "busy, retry" only while something of
+    theirs is running (``other_running``); a model that merely stays loaded will not go away by
+    waiting, so that is a plain memory refusal that says what to unload. A shortage no shorter
+    prompt would cure is the plain refusal too."""
+    other = max(0, other_bytes)
+    fits_alone = needed_bytes is not None and needed_bytes <= limit_bytes + other
+    if not fits_alone:
+        if (
+            gate.max_prompt_tokens(prompt_tokens, max_tokens, limit_bytes)
+            >= prompt_tokens
+        ):
+            return MemoryAdmissionError(detail)
+        alone = gate.max_prompt_tokens(
+            prompt_tokens + 1, max_tokens, limit_bytes + other
+        )
+        if alone < prompt_tokens:
+            return (
+                PromptTooLongError(prompt_tokens, alone, detail)
+                if alone > 0
+                else MemoryAdmissionError(detail)
+            )
+    if not other:
+        return MemoryAdmissionError(detail)
+    if other_running:
+        return MemoryBusyError(
+            f"other models or requests hold the memory this prompt needs ({detail}); "
+            f"retry in {BUSY_RETRY_S} s",
+            BUSY_RETRY_S,
+        )
+    return OtherModelMemoryError(other, detail)
 
 
 # ---------------------------------------------------------------- engine glue

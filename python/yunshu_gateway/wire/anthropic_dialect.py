@@ -205,18 +205,6 @@ def apply_native_tools(req, engine: GatewayEngine) -> bool:
     return False
 
 
-def keeps_mid_system(registry: EngineRegistry, requested_model: str | None) -> bool:
-    """Whether the loaded model's message adapter keeps mid-conversation system
-    messages in place (see ``keeps_mid_conversation_system``)."""
-    from yunshu_engine.message_adapter import keeps_mid_conversation_system
-
-    engine = registry.get_engine()
-    name = getattr(engine, "model_name", None) if engine is not None else None
-    return keeps_mid_conversation_system(
-        name if isinstance(name, str) else requested_model
-    )
-
-
 def drop_token_counters(req) -> None:
     """Remove Claude Code's per-turn ``<total_tokens>`` system messages before cache marking.
 
@@ -764,18 +752,15 @@ async def resolve_engine(registry: EngineRegistry, model_id: str):
         return engine
 
     # Multi-model mode
-
     try:
-        engine = await registry.get_engine_for_model(model_id)
-    except (KeyError, Exception):
-        engine = None
-
-    if engine is None:
-        if registry.get_engine() is None:
-            raise HTTPException(status_code=503, detail="Engine not initialized")
-        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
-
-    return engine
+        return await registry.get_engine_for_model(model_id)
+    except Exception as exc:
+        if registry.model_manager is None:
+            raise HTTPException(
+                status_code=503, detail="Engine not initialized"
+            ) from None
+        logger.warning("messages: model %s not served: %s", model_id, exc)
+        raise registry.resolution_error(model_id, exc) from None
 
 
 def canonical(req, engine: GatewayEngine, **kw):
@@ -846,48 +831,21 @@ def resolve_file_refs(req, file_access):
     return req, None
 
 
-def lift_system(messages: list[dict], req, in_place: bool) -> list[dict]:
-    """Lift ``role="system"`` entries of ``messages`` into the canonical system text (the top-level
-    ``system`` field first) and re-prepend it once; ``in_place`` keeps mid-conversation ones where they are."""
-    _system_parts: list[str] = []
-    _filtered_messages: list[dict] = []
-    _in_place = in_place
-    _lead = True
-    from yunshu_engine.message_adapter import (
-        is_token_counter_message,
-        post_tool_note_indexes,
-    )
+def lift_system(messages: list[dict], req) -> list[dict]:
+    """One canonical system message: the top-level ``system`` field, then the leading
+    ``role="system"`` entries of ``messages``. ``place_instructions`` decides where later ones go, the rule Chat and
+    Responses use too."""
+    from yunshu_engine.message_adapter import note_text, place_instructions
 
-    messages = [m for m in messages if not is_token_counter_message(m)]
-    # A note right after a tool result stays in place (omlx 5a0a15a7): lifting it into the
-    # system block would rewrite the prompt's front every turn.
-    _post_tool = post_tool_note_indexes(messages)
-    for _idx, msg in enumerate(messages):
-        if (
-            msg.get("role") == "system"
-            and (_lead or not _in_place)
-            and _idx not in _post_tool
-        ):
-            _c = msg.get("content", "")
-            # With image blocks anywhere in the request every message's content is a list
-            # of parts (Claude Code's mid-conversation system reminders included).
-            if isinstance(_c, list):
-                _c = "\n".join(
-                    p.get("text", "") if isinstance(p, dict) else str(p) for p in _c
-                )
-            _system_parts.append(_c or "")
-        else:
-            _lead = False
-            _filtered_messages.append(msg)
-    messages = _filtered_messages
-    # Canonical system text = top-level `system` field, then any lifted
-    # role="system" entries from messages[].
+    messages = place_instructions(messages)
     _all_system: list[str] = []
     if req.system:
         _all_system.append(
             extract_text(req.system) if isinstance(req.system, list) else req.system
         )
-    _all_system.extend(p for p in _system_parts if p)
+    if messages and messages[0].get("role") == "system":
+        _all_system.append(note_text(messages.pop(0).get("content")))
+    _all_system = [p for p in _all_system if p]
     if _all_system:
         req.system = "\n\n".join(_all_system)
         # Re-prepend ONE canonical system message so it actually reaches the

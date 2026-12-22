@@ -1054,9 +1054,9 @@ class TavilyService:
                         )
                     )
                     by_url = {source["url"]: source for source in sources}
-                    for page in extracted["results"]:
-                        if page["url"] in by_url:
-                            by_url[page["url"]]["content"] = page["raw_content"]
+                    for hit in extracted["results"]:
+                        if hit["url"] in by_url:
+                            by_url[hit["url"]]["content"] = hit["raw_content"]
                 if row["model"] == "pro":
                     tool(
                         "ResearchSubtopic",

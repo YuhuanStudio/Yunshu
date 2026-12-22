@@ -36,6 +36,7 @@ from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
 from ..x_yunshu import stamp_event
+from . import replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -44,18 +45,20 @@ from .runtime import (
     FILE_SEARCH_SCHEMA,
     IMAGE_GEN_DESC,
     IMAGE_GEN_SCHEMA,
-    RESPONSES_WEB_DESC,
     RESPONSES_WEB_SCHEMA,
     SHELL_DESC,
     SHELL_SCHEMA,
     ServerToolDef,
     ServerToolRuntime,
     format_search_text,
+    mcp_args,
     mcp_tool_to_def,
     parse_tool_args,
     run_all,
     safe_fname,
+    unused_fname,
     web_action,
+    web_search_desc,
 )
 from .search import SearchResult
 
@@ -256,6 +259,11 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             {"role": "tool", "tool_call_id": iid, "content": result},
         ]
 
+    if ty in replay_texts.ITEM_TYPES:
+        hit = replay_texts.get(replay_texts.actor(), iid) if iid else None
+        if hit is not None and hit.mark == replay_texts.item_mark(item):
+            iid = hit.call_id
+            return pair(hit.name, hit.args, hit.text)
     if ty == "computer_call":
         computer_args = {
             "actions": item.get("actions")
@@ -578,7 +586,7 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 ServerToolDef(
                     "web_search",
                     "web_search",
-                    RESPONSES_WEB_DESC,
+                    web_search_desc("responses"),
                     RESPONSES_WEB_SCHEMA,
                     spec=spec,
                 )
@@ -684,7 +692,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         for mt in tools_:
             if allowed is not None and mt.name not in allowed:
                 continue
-            fname = safe_fname(f"{label}__{mt.name}")
+            fname = unused_fname(
+                safe_fname(f"{label}__{mt.name}"),
+                {c.get("name") for c in s.client_tools},
+            )
             d = mcp_tool_to_def(label, mt, fname)
             d.spec = t
             s.defs.append(d)
@@ -937,7 +948,14 @@ class _Run:
         }
         self.sources: list[SearchResult] = []
         self.tool_texts: dict[str, str] = {}
-        self.stats: dict = {"rounds": 0, "tools": [], "round_usage": []}
+        self.stats: dict = {
+            "rounds": 0,
+            "tools": [],
+            "round_usage": [],
+            "input_tokens": 0,
+            "cached_tokens": 0,
+            "output_tokens": 0,
+        }
         self.final: dict | None = None
         self.error: tuple[int, dict] | None = None
         self.status = "completed"
@@ -965,16 +983,23 @@ class _Run:
                 "output_tokens": u.get("output_tokens"),
             }
         )
-        for k in ("input_tokens", "output_tokens", "total_tokens"):
-            if isinstance(u.get(k), int):
-                self.usage[k] += u[k]
-        for grp, key in (
-            ("input_tokens_details", "cached_tokens"),
-            ("output_tokens_details", "reasoning_tokens"),
-        ):
-            v = (u.get(grp) or {}).get(key)
-            if isinstance(v, int):
-                self.usage[grp][key] += v
+        # A client reads input + output as the context size it now holds (Codex compacts on it),
+        # so the input side is the last round's; output is everything generated. The sums over the
+        # rounds are in x_yunshu.server_tools, and the key is charged for every round.
+        out, details = self.usage, self.usage["input_tokens_details"]
+        cached = (u.get("input_tokens_details") or {}).get("cached_tokens")
+        if isinstance(u.get("input_tokens"), int):
+            out["input_tokens"] = u["input_tokens"]
+            details["cached_tokens"] = cached if isinstance(cached, int) else 0
+            self.stats["input_tokens"] += out["input_tokens"]
+            self.stats["cached_tokens"] += details["cached_tokens"]
+        if isinstance(u.get("output_tokens"), int):
+            out["output_tokens"] += u["output_tokens"]
+            self.stats["output_tokens"] += u["output_tokens"]
+        out["total_tokens"] = out["input_tokens"] + out["output_tokens"]
+        v = (u.get("output_tokens_details") or {}).get("reasoning_tokens")
+        if isinstance(v, int):
+            out["output_tokens_details"]["reasoning_tokens"] += v
 
     def echo_tools(self) -> list[dict]:
         out = []
@@ -1014,6 +1039,15 @@ class _Run:
             if status == "incomplete":
                 r["incomplete_details"] = {"reason": self.incomplete_reason}
         return r
+
+    def history_pair(
+        self, item: dict, call_id: str, name: str, args: str, text: str
+    ) -> list[dict]:
+        """The call and result the model reads next, kept for the turns that send ``item`` back."""
+        mark = replay_texts.item_mark(item)
+        entry = replay_texts.Replay(text, call_id, name, args, mark=mark)
+        replay_texts.put(replay_texts.actor(), item["id"], entry)
+        return _pair(call_id, name, args, text)
 
     def add_item(self, item: dict) -> int:
         self.output.append(item)
@@ -1077,7 +1111,6 @@ def _inner_request(
     items: list[dict],
     tools: list[dict],
     first: bool,
-    defs=(),
     used_output: int = 0,
 ):
     from ..wire.parsers.responses import ResponseInputText, ResponseTool
@@ -1086,24 +1119,8 @@ def _inner_request(
     if base is None:
         base = [ResponseInputText(type="message", role="user", content=req.input)]
     tc = req.tool_choice
-    if first and tc in (None, "auto"):
-        # an explicit "search the web ..." / "fetch <url>" in the last user turn steers round one
-        from .runtime import explicit_tool_request
-
-        last = ""
-        for it in reversed(base):
-            role = getattr(it, "role", None)
-            if role == "user":
-                c = getattr(it, "content", None) or ""
-                last = (
-                    c
-                    if isinstance(c, str)
-                    else " ".join(p.get("text", "") for p in c if isinstance(p, dict))
-                )
-                break
-        want = explicit_tool_request(last, defs)
-        if want:
-            tc = {"type": "function", "name": want}
+    # SPEC-63 (lead 12-19): no server-invented forcing — the client's tool_choice is the only
+    # forcing channel (rsi/STUDY-63.md §7: no reference engine forces a tool call).
     if not first:
         tc = "auto"
     elif isinstance(tc, dict) and tc.get("type") in (
@@ -1217,8 +1234,12 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     why = f"{why} Reason: {dec['reason']}"
                 async for b in _fail_mcp(run, idx, call, why):
                     yield b
-            hist += _pair(
-                call["id"], fname, call["arguments"], run.tool_texts[call["id"]]
+            hist += run.history_pair(
+                run.output[idx],
+                call["id"],
+                fname,
+                call["arguments"],
+                run.tool_texts[call["id"]],
             )
 
         for rnd in range(max_iter):
@@ -1229,13 +1250,22 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 break
             run.stats["rounds"] += 1
             capped = cap is not None and run.total_calls >= cap
-            tools = setup.client_tools + ([] if capped else fn_tools)
+            # SPEC-63 (lead 12-19, ruling 3): the round that reaches the tool-iteration cap runs
+            # with the server tools removed, so the model answers from what it gathered — the same
+            # cap semantics both reference APIs implement: OpenAI ignores tool calls past
+            # max_tool_calls ("Any further attempts to call a tool by the model will be ignored")
+            # and Anthropic returns a max_uses_exceeded error result the model continues its turn
+            # from (rsi/STUDY-63.md §7.4).
+            final_round = rnd == max_iter - 1
+            if final_round or capped:
+                tools = setup.client_tools
+            else:
+                tools = setup.client_tools + fn_tools
             inner_req = _inner_request(
                 req,
                 hist,
                 tools,
                 first=(rnd == 0 and not hist),
-                defs=setup.defs,
                 used_output=used,
             )
             with contextlib.suppress(Exception):
@@ -1395,10 +1425,22 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 return
             if round_status == "incomplete":
                 run.status = "incomplete"
+                # a call the reply stopped inside is not part of the response
+                run.output[:] = [
+                    it
+                    for it in run.output
+                    if not (
+                        it.get("type") == "function_call"
+                        and it.get("status") != "completed"
+                    )
+                ]
                 break
             calls = [swallowed[k] for k in sorted(swallowed)]
             has_client_call = client_call
             if not calls:
+                # SPEC-63 (lead 12-19, ruling 1): no announce-retry guard — a reply that
+                # announces a search and stops without calling the tool ends the request; the
+                # client's tool_choice is the only forcing (rsi/STUDY-63.md §7.1).
                 break
 
             # ── announce, execute, finish this round's server calls ──────────────────────
@@ -1414,7 +1456,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             running: list[dict] = []
             for c in calls:
                 d: ServerToolDef = c["def"]
-                args = _parse_args(c["args"])
+                args = (
+                    mcp_args(c["args"]) if d.kind == "mcp" else _parse_args(c["args"])
+                )
                 c["args_obj"] = args
                 if d.kind in ("code_interpreter", "shell"):
                     try:
@@ -1857,7 +1901,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                         **({"hint": oc.hint} if oc.hint else {}),
                     }
                 )
-                hist += _pair(
+                hist += run.history_pair(
+                    run.output[c["idx"]],
                     item.get("call_id") or item["id"],
                     d.fname,
                     _args_str(c["args_obj"]),
@@ -1880,7 +1925,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     item = {**item, "status": "failed", "error": msg}
                 run.output[idx] = item
                 yield run.ev("response.output_item.done", output_index=idx, item=item)
-                hist += _pair(item["id"], c["def"].fname, "{}", msg)
+                hist += run.history_pair(item, item["id"], c["def"].fname, "{}", msg)
 
             if paused or has_client_call:
                 break
@@ -1915,7 +1960,7 @@ async def _finish_mcp(run: _Run, rt, idx: int, call: dict, fname: str, cap):
         async for b in _fail_mcp(run, idx, call, "max_tool_calls was reached"):
             yield b
         return
-    [oc] = await run_all(rt, [(fname, _parse_args(call["arguments"]))])
+    [oc] = await run_all(rt, [(fname, mcp_args(call["arguments"]))])
     run.total_calls += 1
     call = {
         **call,
@@ -1949,12 +1994,47 @@ def _persist(req, request, run: _Run):
     from ..wire.parsers.responses_messages import convert_to_messages
 
     payload = dict(run.final)
-    payload["_input_messages"] = [
-        m for m in convert_to_messages(req) if m.get("role") != "system"
-    ]
+    payload["_input_messages"] = convert_to_messages(
+        req.model_copy(update={"instructions": None})
+    )
     payload["_owner"] = _resolve_owner(request)
     payload["_server_tool_texts"] = dict(run.tool_texts)
     stored_responses.store_response(run.id, payload)
+
+
+# A client's idle timer counts parsed events, not SSE comments (Codex gives up after 300 s),
+# and a round can queue, prefill or run a tool for longer than that.
+KEEPALIVE_SECONDS = 10.0
+
+
+async def _with_live_events(gen, request, run: _Run):
+    """``gen`` with a real ``response.in_progress`` whenever it has sent no event for a while
+    (engine queue and prefill, running tools, rounds whose own status events are folded away)."""
+    from ..streaming import with_sse_keepalive
+
+    async def events_only():
+        try:
+            async for frame in gen:
+                if not frame.startswith(b":"):
+                    yield frame
+        finally:
+            await gen.aclose()
+
+    def alive():
+        if run.seq < 0:  # response.created is not out yet
+            return b": keep-alive\n\n"
+        return run.ev(
+            "response.in_progress",
+            response=run.envelope("in_progress", [], False),
+        )
+
+    async for chunk in with_sse_keepalive(
+        events_only(),
+        http_request=request,
+        interval=KEEPALIVE_SECONDS,
+        keepalive=alive,
+    ):
+        yield chunk.encode() if isinstance(chunk, str) else chunk
 
 
 async def create_with_server_tools_responses(req, request):
@@ -1966,7 +2046,9 @@ async def create_with_server_tools_responses(req, request):
     gen = run_stream(req, request, setup, run)
     if req.stream:
         return StreamingResponse(
-            gen, media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+            _with_live_events(gen, request, run),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
         )
     async for _ in gen:
         pass

@@ -12,6 +12,7 @@ Supports:
 - stop_sequences parameter handling
 - One engine class (Engine) behind every text and vision model
 """
+import asyncio
 import json
 import logging
 import threading
@@ -51,7 +52,7 @@ from ..wire.encoders.anthropic import (
     AnthropicEncoder,
 )
 from ..wire.encoders.anthropic import to_sse as anthropic_sse
-from ..wire.errors import anthropic_error, public_failure
+from ..wire.errors import anthropic_error, public_failure, retry_headers
 from ..wire.parsers.anthropic import (
     AnthropicCountTokensRequest,
     AnthropicMessage,
@@ -206,12 +207,9 @@ async def _prepare_message(
     )
     messages.extend(converted_msgs)
 
-    # Anthropic API semantics: role="system" entries in messages[] should be
-    # lifted into the canonical system field, not left in the messages list.
-    # This matches omlx behavior and ensures correct cache key computation.
-    # Keep reminders at instruction priority; changing them can invalidate a
-    # prefix hit, but converting them to user text changes request semantics.
-    messages = ad.lift_system(messages, req, ad.keeps_mid_system(registry, req.model))
+    # Leading role="system" entries join the top-level system field; later ones keep
+    # their position, so each turn's prompt extends the previous one.
+    messages = ad.lift_system(messages, req)
 
     stop = req.stop_sequences or []
 
@@ -440,7 +438,7 @@ async def _non_stream(
         if not isinstance(e, MemoryError):
             logger.error(f"Anthropic generation error: {e}", exc_info=True)
         status, err = anthropic_error(public_failure(e))
-        return JSONResponse(status_code=status, content=err)
+        return JSONResponse(status_code=status, content=err, headers=retry_headers(e))
     finally:
         await rnd.aclose()
 
@@ -491,6 +489,7 @@ def _open_stream(
             forced_tool_name=_forced_name,
             allow_parallel=_allow_parallel,
             tools=req.tools,
+            incremental=bool(req.stream),
         )
         if has_tools
         else None
@@ -561,7 +560,17 @@ async def _stream_anthropic(
     lora_adapter=None,
 ) -> AsyncIterator[bytes]:
     """Anthropic SSE streaming with keepalive, disconnect detection, and tool-use deltas."""
-    rnd = _open_stream(engine, messages, req, stop, temp_files, lora_adapter)
+    try:
+        rnd = _open_stream(engine, messages, req, stop, temp_files, lora_adapter)
+    except (
+        Exception
+    ) as open_exc:  # the 200 header is out: the failure is an error event
+        logger.error("Anthropic stream open failed", exc_info=True)
+        release_lora_adapter(engine, lora_adapter)
+        unlink_staged(temp_files or [])
+        status, body = anthropic_error(public_failure(open_exc))
+        yield f"event: error\ndata: {json.dumps(body)}\n\n".encode()
+        return
     enc, events = rnd.encoder, rnd.events
 
     async def _token_source():
@@ -649,6 +658,71 @@ async def anthropic_round(req: AnthropicMessagesRequest, request: Request) -> Ro
         raise
 
 
+def _render_and_encode_count(
+    tokenizer, messages, native_tools, registry, model, req
+) -> tuple[str, list]:
+    """count_tokens' chat-template render + encode, run OFF the event loop.
+
+    apply_chat_template and encode are CPU-bound on a long prompt; left on the loop
+    they stall every other stream the gateway serves (the /health gap a 400k-token
+    count_tokens produced — omlx c1aa36c1 moves the same work to a worker thread).
+    Returns ``(prompt, tokens)``; the template-failure plain-join fallback and the
+    double-BOS guard are preserved verbatim.
+    """
+    from yunshu_engine.special_tokens import neutralize_special_text
+
+    from .tokenize import default_thinking_kwargs, prepared_messages
+
+    try:
+        # the thinking switch generation renders with (no ``thinking`` = off since 0.1.6: a
+        # Qwen template then adds an empty think block, which the count left out)
+        _enable_thinking, _ = thinking_switches(req)
+        # the engine's own default and family adapter when the request names no switch
+        # (Gemma-4's template thinks, the engine defaults it off): the count is the
+        # prompt_tokens a messages request reports
+        prompt = tokenizer.apply_chat_template(
+            prepared_messages(
+                registry, model, neutralize_special_text(messages, tokenizer)
+            ),
+            tokenize=False,
+            add_generation_prompt=True,
+            **({"tools": native_tools} if native_tools else {}),
+            **default_thinking_kwargs(
+                registry,
+                model,
+                {"enable_thinking": _enable_thinking}
+                if _enable_thinking is not None
+                else None,
+            ),
+        )
+    except Exception:
+        # Fallback: if chat template fails (e.g. missing template), use plain join.
+        # coerce non-str (image/multimodal LIST) content to text first —
+        # str.join over a list-valued content raised an uncaught TypeError → 500 instead
+        # of a count for any image request whose text template rejected list content.
+        text_parts = [
+            m["content"]
+            if isinstance(m["content"], str)
+            else extract_text(m["content"])
+            for m in messages
+        ]
+        prompt = "\n".join(text_parts)
+    # avoid double-BOS (Gemma/Llama/Mistral) so count_tokens
+    # matches the generation path's prompt_tokens, which now applies the same guard.
+    _bos = getattr(tokenizer, "bos_token", None)
+    _add = not (
+        isinstance(_bos, str)
+        and _bos
+        and isinstance(prompt, str)
+        and prompt.startswith(_bos)
+    )
+    try:
+        tokens = tokenizer.encode(prompt, add_special_tokens=_add)
+    except TypeError:
+        tokens = tokenizer.encode(prompt)
+    return prompt, tokens
+
+
 @router.post("/messages/count_tokens")
 async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     """Token counting endpoint (Anthropic compatible).
@@ -683,10 +757,6 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
                     ]
                 }
             )
-    if has_documents([m.content for m in req.messages]):
-        req, _ = await prepare_documents(
-            req, bool(getattr(registry.get_engine(), "has_vision", False))
-        )
     fill_client_tool_schemas(req.tools)
     try:
         engine = await ad.resolve_engine(registry, req.model)
@@ -695,6 +765,11 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
             e.status_code,
             "not_found_error" if e.status_code == 404 else "api_error",
             e.detail,
+        )
+    if has_documents([m.content for m in req.messages]):
+        # the served model decides whether page images count (multi-model mode has no global engine)
+        req, _ = await prepare_documents(
+            req, bool(getattr(engine, "has_vision", False))
         )
 
     tokenizer = getattr(engine, "_tokenizer", None)
@@ -705,25 +780,14 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     # by missing role markers, special tokens, and generation prompt).
     messages = []
     _native_tools = None
-    # mirror create_message's system-lift. Generation
-    # LIFTS any role="system" entries out of messages[] and MERGES them with the top-level
-    # `system` into ONE canonical system block. count_tokens previously counted only the
-    # top-level system here and left the lifted ones in the converted list below, rendering
-    # a SECOND <|system|> wrapper per lifted message → an overcount vs the real prompt.
-    # Collect them all now (top-level first, then in-message order) and drop them from the
-    # converted messages below.
-    _sys_parts: list[str] = []
-    if req.system:
-        _sys_parts.append(
-            extract_text(req.system) if isinstance(req.system, list) else req.system
-        )
-    for _m in req.messages:
-        if getattr(_m, "role", None) == "system":
-            _c = _m.content
-            _sys_parts.append(extract_text(_c) if isinstance(_c, list) else (_c or ""))
-    _sys_parts = [p for p in _sys_parts if p]
-    if _sys_parts:
-        messages.append({"role": "system", "content": "\n\n".join(_sys_parts)})
+    # The same conversion and system placement as /messages (tool_use/tool_result in
+    # OpenAI form, mid-conversation system notes in place), so the render is the served one.
+    has_images = any(ad.has_image_blocks(m.content) for m in req.messages)
+    converted_msgs, _ct_temp_files = convert_messages(
+        req.messages,
+        has_images=has_images,
+    )
+    messages = ad.lift_system(converted_msgs, req.model_copy())
 
     # Include tool definitions in the system prompt so that the token count
     # matches what the actual /messages endpoint would send. Mirrors the
@@ -807,71 +871,20 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     # .
     ad.inject_thinking_instruction(registry, messages, req)
 
-    # Use the same conversion as /messages for accurate token counting.
-    # extract_text flattens tool_use/tool_result to text which
-    # undercounts tokens compared to the actual OpenAI-format messages that
-    # the /messages endpoint sends to the engine.
-    has_images = any(ad.has_image_blocks(m.content) for m in req.messages)
-    converted_msgs, _ct_temp_files = convert_messages(
-        req.messages,
-        has_images=has_images,
-    )
-    # the role="system" entries were lifted into the canonical system block
-    # above (mirroring generation) — drop them here so the system wrapper isn't counted
-    # twice.
-    messages.extend(m for m in converted_msgs if m.get("role") != "system")
     try:
-        try:
-            from yunshu_engine.special_tokens import neutralize_special_text
-
-            # the thinking switch generation renders with (no ``thinking`` = off since 0.1.6: a
-            # Qwen template then adds an empty think block, which the count left out)
-            from .tokenize import default_thinking_kwargs, prepared_messages
-
-            _enable_thinking, _ = thinking_switches(req)
-            # the engine's own default and family adapter when the request names no switch
-            # (Gemma-4's template thinks, the engine defaults it off): the count is the
-            # prompt_tokens a messages request reports
-            prompt = tokenizer.apply_chat_template(
-                prepared_messages(
-                    registry, req.model, neutralize_special_text(messages, tokenizer)
-                ),
-                tokenize=False,
-                add_generation_prompt=True,
-                **({"tools": _native_tools} if _native_tools else {}),
-                **default_thinking_kwargs(
-                    registry,
-                    req.model,
-                    {"enable_thinking": _enable_thinking}
-                    if _enable_thinking is not None
-                    else None,
-                ),
-            )
-        except Exception:
-            # Fallback: if chat template fails (e.g. missing template), use plain join.
-            # coerce non-str (image/multimodal LIST) content to text first —
-            # str.join over a list-valued content raised an uncaught TypeError → 500 instead
-            # of a count for any image request whose text template rejected list content.
-            text_parts = [
-                m["content"]
-                if isinstance(m["content"], str)
-                else extract_text(m["content"])
-                for m in messages
-            ]
-            prompt = "\n".join(text_parts)
-        # avoid double-BOS (Gemma/Llama/Mistral) so count_tokens
-        # matches the generation path's prompt_tokens, which now applies the same guard.
-        _bos = getattr(tokenizer, "bos_token", None)
-        _add = not (
-            isinstance(_bos, str)
-            and _bos
-            and isinstance(prompt, str)
-            and prompt.startswith(_bos)
+        # render + encode off the event loop: a long prompt's CPU-bound template render
+        # and encode would stall every other stream the gateway serves (the /health gap a
+        # 400k-token count_tokens produced — omlx c1aa36c1). The helper preserves the
+        # template-failure fallback and the double-BOS guard verbatim.
+        prompt, tokens = await asyncio.to_thread(
+            _render_and_encode_count,
+            tokenizer,
+            messages,
+            _native_tools,
+            registry,
+            req.model,
+            req,
         )
-        try:
-            tokens = tokenizer.encode(prompt, add_special_tokens=_add)
-        except TypeError:
-            tokens = tokenizer.encode(prompt)
 
         # ADD the per-image token estimate. The text tokenizer renders an
         # image_url block to ~0 tokens, but the real /messages path routes to the VLM engine

@@ -136,3 +136,146 @@ def test_the_oldest_blocked_job_gets_the_one_reservation(q):
     assert (
         jobs[0].get("reserve_started") == NOW and jobs[1].get("reserve_started") is None
     )
+
+
+def test_a_window_job_is_not_drained_by_another_jobs_reservation(q):
+    jobs = [mk("big", -3, wait=3 * H, mem_gb=100), mk("win", 9, wait=30)]
+    assert admit(q, jobs)["id"] == "win"
+
+
+def _fits(j):
+    """The window has unloaded production: everything fits (this file's fixture blocks only ids that start with "big")."""
+    return {**j, "id": "old-" + j["id"], "label": "old"}
+
+
+@pytest.mark.parametrize("stamped", [False, True])
+def test_a_reserved_job_that_fits_does_not_take_the_window(q, stamped):
+    """Production is unloaded for the window, so a 70 GB p-3 job that waited 2 h fits at once: the window's job still goes first."""
+    old = _fits(mk("a", -3, wait=3 * H, mem_gb=70))
+    if stamped:
+        old["reserve_started"] = NOW - 600
+    jobs = [old, mk("win", 9, wait=30, mem_gb=40)]
+    assert admit(q, jobs)["id"] == "win"
+    if not stamped:
+        assert (
+            old.get("reserve_started") is None
+        )  # its one turn per 12 h is not used up
+    jobs[1]["state"] = "done"
+    assert admit(q, jobs)["id"] == old["id"]  # after the window it has its turn
+
+
+def test_no_reservation_while_the_windows_job_waits_for_memory(q):
+    old = _fits(mk("a", 1, wait=3 * H, mem_gb=70))
+    jobs = [old, mk("big-win", 9, wait=30, mem_gb=100)]
+    admit(q, jobs)
+    assert old.get("reserve_started") is None
+
+
+@pytest.mark.parametrize("prio", [-3, 0, 3])
+def test_a_long_waiting_job_gets_no_aged_admission_in_a_window(q, prio):
+    old = _fits(mk("a", prio, wait=9 * H, mem_gb=10))
+    assert admit(q, [old, mk("win", 9, wait=30)])["id"] == "win"
+    assert q.gpuq_policy.starved_job([old, mk("x", 5)], [old, mk("x", 5)], NOW) is old
+
+
+def test_a_window_timing_job_is_deferred_only_behind_the_windows_other_jobs(q):
+    pol = q.gpuq_policy
+    win = mk("win", 9, quiet=True, quiet_timeout=True, in_window=True)
+    low, peer = mk("low", 1), mk("peer", 9, in_window=True)
+    free = {"win": None, "low": None, "peer": None}
+    assert pol._defer_for_quiet(dict(win), [win, low], free, NOW) is None
+    assert pol._defer_for_quiet(dict(win), [win, low, peer], free, NOW) is peer
+    ordinary = {**win, "in_window": False}
+    assert pol._defer_for_quiet(ordinary, [ordinary, low], free, NOW) is low
+
+
+def _gate(q, *answers):
+    """A gate over production servers that answer "off" as given; counts the questions. The host's own free memory never matters."""
+    gate = q.ServingGate(fetch=lambda *a, **k: False)
+    gate.configure(
+        {
+            "urls": [f"http://p{i}" for i in range(len(answers))],
+            "idle_start_s": 0,
+            "reserve_gb": -1e6,
+        }
+    )
+    gate.poll(NOW - 10 * H)
+    asked = []
+    gate.fetch_off = lambda url, key: asked.append(url) or answers[int(url[-1])]
+    return gate, asked
+
+
+@pytest.mark.parametrize("production_off", [True, False])
+def test_a_p9_job_holds_waiting_jobs_back_only_while_a_window_is_open(
+    q, production_off, monkeypatch
+):
+    """The reviewer's probe: a p9 job blocked by memory for hours, a p-2 job of 24 h, a fresh p1 job."""
+    monkeypatch.setattr(q.gpuq_policy, "MEM_HOLD_MAX_S", -1.0)
+    jobs = [
+        mk("big-p9", 9, wait=4.6 * H, mem_gb=30),
+        mk("old", -2, wait=24 * H, mem_gb=10),
+        mk("fresh", 1, wait=30, mem_gb=10),
+    ]
+    gate, _ = _gate(q, production_off)
+    assert q._admit(jobs, gate)["id"] == ("fresh" if production_off else "old")
+
+
+def test_the_window_is_open_from_the_raise_on(q):
+    """speed_window.sh raises its jobs before production is off."""
+    pol = q.gpuq_policy
+    gate, asked = _gate(q, False)
+    raised = mk("w", 9, wait=5 * H, raised=NOW - 60)
+    stale = mk("s", 9, wait=5 * H, raised=NOW - 3 * H)
+    pol._mark_window([raised, stale], gate, NOW)
+    assert raised["in_window"] and not stale["in_window"]
+    ordinary = mk("o", 5)
+    asked.clear()
+    pol._mark_window([ordinary], gate, NOW)
+    assert "in_window" not in ordinary and asked == []
+
+
+def test_a_window_needs_every_production_server_off(q):
+    assert _gate(q, True, True)[0].production_off(NOW)
+    assert not _gate(q, True, False)[0].production_off(NOW)
+    assert not q.ServingGate().production_off(NOW)  # nothing configured
+    gate, asked = _gate(q, True)
+    for k in range(4):
+        gate.production_off(NOW + k)
+    assert len(asked) == 1
+
+
+def test_reprioritize_records_the_raise(q, tmp_path):
+    path = tmp_path / "j.json"
+    q._write(path, mk("j", -3))
+    assert q._reprioritize(path, 9)
+    assert q._read(path)["raised"] == NOW
+
+
+@pytest.mark.parametrize(
+    "answer,off",
+    [('{"paused": {"reason": "speed window"}}', True), ('{"paused": null}', False), ("?", False)],
+)  # fmt: skip
+def test_production_off_reads_the_maintenance_state(q, answer, off):
+    import http.server
+    import threading
+
+    paths = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            paths.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(answer.encode())
+
+        def log_message(self, *a):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}"
+        serving = sys.modules["gpuq_serving"]
+        assert serving._fetch_off(url, None) is off
+        server.shutdown()
+    assert paths == ["/v1/yunshu/maintenance"]
+    assert serving._fetch_off(url, None) is True  # nothing listens any more: down

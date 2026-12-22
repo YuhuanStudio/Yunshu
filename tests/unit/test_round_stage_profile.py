@@ -121,3 +121,17 @@ def test_no_dispatch_field_without_the_interposer():
     p = RoundProfile(on=True)
     _round(p, 1, 0.0)
     assert "dispatches_per_round" not in p.finish(1)
+
+
+def test_tagged_rounds_average_per_tag_and_reset():
+    """SPEC-42: a round tagged with its verify width is also summed per width, so the lane's cost by width can be read."""
+    p = RoundProfile(on=True)
+    for tag in (1, 1, 3):
+        p.begin()
+        p.mark("draft")
+        p.mark("verify")
+        p.end([1], None, tag=tag)
+    means = p.tag_means()
+    assert means[1]["rounds"] == 2 and means[3]["rounds"] == 1
+    assert "verify_total" in means[1]
+    assert p.tag_means() == {}

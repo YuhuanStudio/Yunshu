@@ -432,7 +432,7 @@ def test_embed_object_inputs_truncate_and_keep_alive(client, monkeypatch):
     seen_ka: list = []
     monkeypatch.setattr(
         "yunshu_gateway.x_yunshu.apply_keep_alive",
-        lambda reg, m, v: seen_ka.append((m, v)),
+        lambda reg, m, v, request: seen_ka.append((m, v)),
     )
     j = client.post(
         "/api/embed",

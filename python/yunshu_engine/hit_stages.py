@@ -36,6 +36,8 @@ _NAMES = (
     "salt",
     "tail",
 )
+# parts of ``lookup`` (SPEC-69 part 3: an SSD hit's lookup was 138-168 ms on the driver thread, in no finer stage); printed after the line
+LOOKUP_PARTS = ("dtail", "points", "probe", "exact", "touch")
 
 
 def begin(owner: int | None = None) -> None:
@@ -124,4 +126,7 @@ def finish(
         (total - listed) * 1e3,
         total * 1e3,
     )
+    parts = [f"{k}={ms(k):.1f}" for k in LOOKUP_PARTS if k in rec]
+    if parts:
+        logger.info("lookup parts: %s ms", " ".join(parts))
     return stages

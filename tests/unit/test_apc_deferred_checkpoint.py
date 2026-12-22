@@ -69,7 +69,18 @@ def test_cancel_before_first_token_drops_pending_checkpoint(monkeypatch):
     assert calls == []
 
 
-def test_zero_budget_uses_upstream_store_instead_of_retaining_snapshot(monkeypatch):
+def test_zero_budget_still_defers_and_never_writes_inline(monkeypatch):
+    """SPEC-65c Q2: a zero tier budget no longer forces the synchronous upstream store.
+
+    The budget gate used to send every over-budget capture to _store_unfenced -- upstream's
+    synchronous serialization on the calling (driver) thread. before10 measured it: a
+    249856-token checkpoint (6280 MiB over a 2 GiB tier) held the driver thread 3386 ms
+    ("deferred=True, other rows 1") and silenced the streaming row 4429.6 ms. A capturable
+    store now ALWAYS defers; the per-row flush hands it to the writer (lead ruling
+    12-20 16:3x, design note rsi/s65c/q2-design.md).
+    """
+    from mlx_vlm.apc import _cache_nbytes
+
     manager = _mgr()
     manager.memory_max_bytes = 0
     coordinator = _coordinator(manager)
@@ -79,8 +90,8 @@ def test_zero_budget_uses_upstream_store_instead_of_retaining_snapshot(monkeypat
     calls = []
     monkeypatch.setattr(manager, "store_exact_cache", lambda *a, **kw: calls.append(a))
     coordinator.store_checkpoint(list(range(32)), [rec])
-    assert len(calls) == 1
-    assert getattr(coordinator, "_deferred_bytes", 0) == 0
+    assert calls == []  # nothing inline on the calling thread, at any budget
+    assert coordinator._deferred_bytes == _cache_nbytes([rec])
     coordinator.flush_deferred_checkpoints()
     assert len(calls) == 1
 
@@ -121,7 +132,12 @@ def test_single_speculative_batch_captures_a_normalized_lazy_kv_row(monkeypatch)
     assert snapshot.values.tolist() == [[[[2.0] * 4] * 32]]
 
 
-def test_pending_captures_cannot_exceed_apc_budget(monkeypatch):
+def test_pending_captures_always_defer_even_over_the_budget(monkeypatch):
+    """SPEC-65c Q2: the tier budget tracks deferred captures but no longer caps them.
+
+    Two over-budget captures both defer (the old gate stored the second one synchronously);
+    _deferred_bytes stays honest for the accounting and the flush stores both.
+    """
     from mlx_vlm.apc import _cache_nbytes
 
     manager = _mgr()
@@ -129,18 +145,27 @@ def test_pending_captures_cannot_exceed_apc_budget(monkeypatch):
     coordinator.defer_checkpoint_stores = True
     rec = ArraysCache(1)
     rec.cache = [mx.ones((1, 2, 3))]
-    manager.memory_max_bytes = _cache_nbytes([rec])
+    size = _cache_nbytes([rec])
+    manager.memory_max_bytes = size
     calls = []
     monkeypatch.setattr(manager, "store_exact_cache", lambda *a, **kw: calls.append(a))
     coordinator.store_checkpoint(list(range(32)), [rec])
     coordinator.store_checkpoint(list(range(48)), [rec])
-    assert len(calls) == 1  # second capture had to store synchronously
-    assert coordinator._deferred_bytes <= manager.memory_max_bytes
+    assert calls == []  # both deferred; neither written inline on the calling thread
+    assert coordinator._deferred_bytes == 2 * size  # tracked, not capped
     coordinator.flush_deferred_checkpoints()
     assert len(calls) == 2
+    assert coordinator._deferred_bytes == 0  # the flush resets the accounting
 
 
-def test_resident_entries_and_captures_share_one_budget(monkeypatch):
+def test_full_tier_defers_captures_instead_of_storing_inline(monkeypatch):
+    """SPEC-65c Q2: resident entries filling the tier no longer push new captures inline.
+
+    The old gate read resident_bytes() and refused to defer once resident + pending + size
+    exceeded the tier; the capture went to the synchronous store on the driver thread. The
+    deferred footprint is still tracked (_deferred_bytes) -- the handoff's outstanding-bytes
+    accounting at flush time is the pressure valve, not a capture-time refusal.
+    """
     from mlx_vlm.apc import _cache_nbytes
 
     manager = _mgr()
@@ -154,8 +179,10 @@ def test_resident_entries_and_captures_share_one_budget(monkeypatch):
     calls = []
     monkeypatch.setattr(manager, "store_exact_cache", lambda *a, **kw: calls.append(a))
     coordinator.store_checkpoint(list(range(32)), [rec])
+    assert calls == []  # deferred even with the tier full
+    assert coordinator._deferred_bytes == size
+    coordinator.flush_deferred_checkpoints()
     assert len(calls) == 1
-    assert getattr(coordinator, "_deferred_bytes", 0) == 0
 
 
 def test_publication_preserves_the_capturing_request_generation():

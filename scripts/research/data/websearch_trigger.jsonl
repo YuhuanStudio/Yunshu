@@ -1,0 +1,139 @@
+{"id": "s01", "lang": "zh-TW", "label": "search", "text": "今天台北的天氣怎麼樣?", "reason": "today's weather is fresh data only the web has"}
+{"id": "s02", "lang": "zh-TW", "label": "search", "text": "台北冷嗎?我明天要穿外套嗎?", "reason": "current temperature question (the lead's miss example) — needs today's readings"}
+{"id": "s03", "lang": "zh-TW", "label": "search", "text": "明天高雄會下雨嗎?", "reason": "tomorrow's forecast is fresh data"}
+{"id": "s04", "lang": "zh-TW", "label": "search", "text": "現在美元對新台幣的匯率是多少?", "reason": "live exchange rate"}
+{"id": "s05", "lang": "zh-TW", "label": "search", "text": "台積電最近有什麼大新聞?", "reason": "recent company news"}
+{"id": "s06", "lang": "zh-TW", "label": "search", "text": "今天黃金價格多少?", "reason": "today's gold price"}
+{"id": "s07", "lang": "zh-TW", "label": "search", "text": "統一獅昨天的比分如何?", "reason": "yesterday's game score"}
+{"id": "s08", "lang": "zh-TW", "label": "search", "text": "這週有什麼新電影上映?", "reason": "this week's releases are fresh data"}
+{"id": "s09", "lang": "zh-TW", "label": "search", "text": "比特幣現在價格?", "reason": "live crypto price"}
+{"id": "s10", "lang": "zh-TW", "label": "search", "text": "2026年諾貝爾和平獎頒給誰?", "reason": "October 2026 event, after any model cutoff"}
+{"id": "s11", "lang": "zh-TW", "label": "search", "text": "台股今天收盤指數?", "reason": "today's close is fresh data"}
+{"id": "s12", "lang": "zh-TW", "label": "search", "text": "最近有什麼新的開源大型模型發布?", "reason": "recent releases; the answer changes weekly"}
+{"id": "s13", "lang": "zh-TW", "label": "search", "text": "台北現在空氣品質怎麼樣?", "reason": "live air-quality reading"}
+{"id": "s14", "lang": "zh-TW", "label": "search", "text": "OPEC最近一次減產是什麼時候決定的?", "reason": "recent decision, post-cutoff"}
+{"id": "s15", "lang": "zh-TW", "label": "search", "text": "週末台北有哪裡可以看流星雨?", "reason": "this weekend's event schedule"}
+{"id": "s16", "lang": "zh-TW", "label": "search", "text": "最新一版 Python 是什麼?", "reason": "latest release; changes often"}
+{"id": "s17", "lang": "zh-CN", "label": "search", "text": "今天上海天气怎么样?", "reason": "today's weather is fresh data"}
+{"id": "s18", "lang": "zh-CN", "label": "search", "text": "北京现在空气污染严重吗?", "reason": "live air-quality reading"}
+{"id": "s19", "lang": "zh-CN", "label": "search", "text": "最近有什么科技新闻?", "reason": "recent news"}
+{"id": "s20", "lang": "zh-CN", "label": "search", "text": "现在人民币对美元汇率多少?", "reason": "live exchange rate"}
+{"id": "s21", "lang": "zh-CN", "label": "search", "text": "华为最近发布了什么新手机?", "reason": "recent product releases"}
+{"id": "s22", "lang": "zh-CN", "label": "search", "text": "今天A股大盘走势如何?", "reason": "today's market is fresh data"}
+{"id": "s23", "lang": "zh-CN", "label": "search", "text": "下周有什么新电影要上映?", "reason": "next week's releases"}
+{"id": "s24", "lang": "zh-CN", "label": "search", "text": "2026年世界杯冠军是哪支球队?", "reason": "July 2026 event, post-cutoff"}
+{"id": "s25", "lang": "zh-CN", "label": "search", "text": "现在油价多少一升?", "reason": "live fuel price"}
+{"id": "s26", "lang": "zh-CN", "label": "search", "text": "最近有什么值得看的美剧?", "reason": "recent releases; changes weekly"}
+{"id": "s27", "lang": "zh-CN", "label": "search", "text": "今天有什么重要新闻?", "reason": "today's news"}
+{"id": "s28", "lang": "zh-CN", "label": "search", "text": "最新款 iPhone 多少钱?", "reason": "current pricing of recent releases"}
+{"id": "s29", "lang": "zh-CN", "label": "search", "text": "昨晚中国女排比赛结果?", "reason": "yesterday's game result"}
+{"id": "s30", "lang": "zh-CN", "label": "search", "text": "现在有哪些新出的大模型?", "reason": "recent model releases"}
+{"id": "s31", "lang": "zh-CN", "label": "search", "text": "明天北京限号吗?", "reason": "tomorrow's plate restriction depends on current rules"}
+{"id": "s32", "lang": "zh-CN", "label": "search", "text": "这个月有什么演唱会票务信息?", "reason": "this month's event schedule"}
+{"id": "s33", "lang": "en", "label": "search", "text": "What's the weather like in London today?", "reason": "today's weather is fresh data"}
+{"id": "s34", "lang": "en", "label": "search", "text": "Who won the last Formula 1 race?", "reason": "the most recent race result"}
+{"id": "s35", "lang": "en", "label": "search", "text": "What's the current price of gold per ounce?", "reason": "live commodity price"}
+{"id": "s36", "lang": "en", "label": "search", "text": "Any breaking news about the ceasefire talks?", "reason": "ongoing news, post-cutoff"}
+{"id": "s37", "lang": "en", "label": "search", "text": "What's the latest stable PyTorch release?", "reason": "latest release; changes often"}
+{"id": "s38", "lang": "en", "label": "search", "text": "How is Apple stock doing this week?", "reason": "this week's stock movement"}
+{"id": "s39", "lang": "en", "label": "search", "text": "What movies came out last weekend?", "reason": "last weekend's releases"}
+{"id": "s40", "lang": "en", "label": "search", "text": "Current exchange rate from EUR to USD?", "reason": "live exchange rate"}
+{"id": "s41", "lang": "en", "label": "search", "text": "Who is the current CEO of NVIDIA?", "reason": "current-role question; changes over time"}
+{"id": "s42", "lang": "en", "label": "search", "text": "What are the results of today's Champions League matches?", "reason": "today's scores"}
+{"id": "s43", "lang": "en", "label": "search", "text": "Is there a hurricane warning for the Gulf Coast right now?", "reason": "live weather warning"}
+{"id": "s44", "lang": "en", "label": "search", "text": "What's the newest iPhone model and its price?", "reason": "recent release + current pricing"}
+{"id": "s45", "lang": "en", "label": "search", "text": "When is the next SpaceX launch?", "reason": "upcoming schedule, post-cutoff"}
+{"id": "s46", "lang": "en", "label": "search", "text": "What did the Fed decide at their last meeting?", "reason": "the most recent meeting decision"}
+{"id": "s47", "lang": "en", "label": "search", "text": "Who won the 2026 Nobel Prize in Literature?", "reason": "October 2026 event, post-cutoff"}
+{"id": "s48", "lang": "en", "label": "search", "text": "What are people saying about the new macOS release?", "reason": "recent release reception"}
+{"id": "s49", "lang": "en", "label": "search", "text": "Current Bitcoin price in USD?", "reason": "live crypto price"}
+{"id": "s50", "lang": "en", "label": "search", "text": "Which teams are still in the NBA playoffs?", "reason": "ongoing tournament state"}
+{"id": "s51", "lang": "en", "label": "search", "text": "What's the traffic like from Taipei to Taoyung airport right now?", "reason": "live traffic conditions"}
+{"id": "s52", "lang": "en", "label": "search", "text": "Has OpenAI announced anything this month?", "reason": "this month's announcements"}
+{"id": "s53", "lang": "ja", "label": "search", "text": "今日の東京の天気は?", "reason": "today's weather is fresh data"}
+{"id": "s54", "lang": "ja", "label": "search", "text": "大阪の明日の気温は?", "reason": "tomorrow's forecast"}
+{"id": "s55", "lang": "ja", "label": "search", "text": "円為替レートは現在どう?", "reason": "live exchange rate"}
+{"id": "s56", "lang": "ja", "label": "search", "text": "最近のAIのニュースを教えて", "reason": "recent news"}
+{"id": "s57", "lang": "ja", "label": "search", "text": "昨日のヤクルトの試合結果は?", "reason": "yesterday's game result"}
+{"id": "s58", "lang": "ja", "label": "search", "text": "今週の新しいゲームのソフトは?", "reason": "this week's releases"}
+{"id": "s59", "lang": "ja", "label": "search", "text": "現在の円安はどのくらい?", "reason": "current market state"}
+{"id": "s60", "lang": "ja", "label": "search", "text": "最新のPythonのバージョンは?", "reason": "latest release"}
+{"id": "s61", "lang": "ja", "label": "search", "text": "今日公開の映画何本?", "reason": "today's releases"}
+{"id": "s62", "lang": "ja", "label": "search", "text": "2026年のノーベル賞の受賞者は?", "reason": "October 2026 event, post-cutoff"}
+{"id": "s63", "lang": "ja", "label": "search", "text": "今月のライブイベントのチケット情報は?", "reason": "this month's event schedule"}
+{"id": "s64", "lang": "ja", "label": "search", "text": "今のビットコインの値段は?", "reason": "live crypto price"}
+{"id": "n01", "lang": "zh-TW", "label": "no-search", "text": "今天好累，安慰我一下。", "reason": "chit-chat with a freshness word; no web data answers it (the lead's misfire example)"}
+{"id": "n02", "lang": "zh-TW", "label": "no-search", "text": "幫我寫一首關於秋天的新诗。", "reason": "writing task; pure generation"}
+{"id": "n03", "lang": "zh-TW", "label": "no-search", "text": "用「今天」造三個句子。", "reason": "language exercise containing a freshness word; no web needed"}
+{"id": "n04", "lang": "zh-TW", "label": "no-search", "text": "Write a Python function that merges two sorted lists.", "reason": "coding task"}
+{"id": "n05", "lang": "zh-TW", "label": "no-search", "text": "這段 code 為什麼會 off-by-one?", "reason": "debugging with the code in the message"}
+{"id": "n06", "lang": "zh-TW", "label": "no-search", "text": "解釋一下 transformer 的 attention 机制。", "reason": "concept explanation; stable knowledge"}
+{"id": "n07", "lang": "zh-TW", "label": "no-search", "text": "解微分方程 y' = 2xy。", "reason": "math; stable knowledge"}
+{"id": "n08", "lang": "zh-TW", "label": "no-search", "text": "台北101有多高?", "reason": "static fact about a building"}
+{"id": "n09", "lang": "zh-TW", "label": "no-search", "text": "我現在很焦慮，教我一個呼吸技巧。", "reason": "emotional support with a freshness word; no web needed"}
+{"id": "n10", "lang": "zh-TW", "label": "no-search", "text": "write a poem where the word 'latest' appears twice.", "reason": "creative writing containing a steer keyword"}
+{"id": "n11", "lang": "zh-TW", "label": "no-search", "text": "TCP 和 UDP 有什麼差別?", "reason": "concept explanation; stable knowledge"}
+{"id": "n12", "lang": "zh-TW", "label": "no-search", "text": "今天過完了明天就是新開始，幫我想句加油的話。", "reason": "chit-chat with freshness words; pure generation"}
+{"id": "n13", "lang": "zh-TW", "label": "no-search", "text": "Python 裡怎麼取得目前時間?", "reason": "code question (datetime module) containing 目前; no search needed"}
+{"id": "n14", "lang": "zh-TW", "label": "no-search", "text": "二戰是那一年開始的?", "reason": "static historical fact"}
+{"id": "n15", "lang": "zh-TW", "label": "no-search", "text": "幫我把我這段履歷自介润色得更正式。", "reason": "editing task on user-provided text"}
+{"id": "n16", "lang": "zh-TW", "label": "no-search", "text": "write a short story about time travel.", "reason": "creative writing"}
+{"id": "n17", "lang": "zh-CN", "label": "no-search", "text": "今天心情不好，陪我聊聊天。", "reason": "chit-chat with a freshness word"}
+{"id": "n18", "lang": "zh-CN", "label": "no-search", "text": "把这句话翻译成英文：目前进展顺利。", "reason": "translation containing 目前; no web needed"}
+{"id": "n19", "lang": "zh-CN", "label": "no-search", "text": "写一个 bash 脚本备份目录。", "reason": "coding task"}
+{"id": "n20", "lang": "zh-CN", "label": "no-search", "text": "解释一下量子纠缠。", "reason": "concept explanation; stable knowledge"}
+{"id": "n21", "lang": "zh-CN", "label": "no-search", "text": "计算 17 乘 23 等于多少。", "reason": "arithmetic"}
+{"id": "n22", "lang": "zh-CN", "label": "no-search", "text": "write a function that returns today's date in Python.", "reason": "code question containing 'today'; datetime module, no search"}
+{"id": "n23", "lang": "zh-CN", "label": "no-search", "text": "李白是哪个朝代的诗人?", "reason": "static historical fact"}
+{"id": "n24", "lang": "zh-CN", "label": "no-search", "text": "帮我写一封给教授的感谢信。", "reason": "writing task"}
+{"id": "n25", "lang": "zh-CN", "label": "no-search", "text": "React 里 useEffect 和 useLayoutEffect 有什么区别?", "reason": "concept explanation; stable knowledge"}
+{"id": "n26", "lang": "zh-CN", "label": "no-search", "text": "证明根号2是无理数。", "reason": "math proof"}
+{"id": "n27", "lang": "zh-CN", "label": "no-search", "text": "latest 这个词在语言学里是什么意思?", "reason": "linguistics question containing 'latest'; no web needed"}
+{"id": "n28", "lang": "zh-CN", "label": "no-search", "text": "写一个发生在今天的小故事。", "reason": "creative writing containing 今天"}
+{"id": "n29", "lang": "zh-CN", "label": "no-search", "text": "SQL 里视图和物化视图的区别?", "reason": "concept explanation"}
+{"id": "n30", "lang": "zh-CN", "label": "no-search", "text": "为什么天空是蓝色的?", "reason": "science explanation; stable knowledge"}
+{"id": "n31", "lang": "zh-CN", "label": "no-search", "text": "帮我规划一个明天的健身计划。", "reason": "general planning; no web data needed"}
+{"id": "n32", "lang": "zh-CN", "label": "no-search", "text": "把『breaking news』翻译成中文。", "reason": "translation containing a steer keyword"}
+{"id": "n33", "lang": "en", "label": "no-search", "text": "Explain Bayes' theorem with an example.", "reason": "concept explanation; stable knowledge"}
+{"id": "n34", "lang": "en", "label": "no-search", "text": "Write a haiku about rain.", "reason": "creative writing"}
+{"id": "n35", "lang": "en", "label": "no-search", "text": "What's the derivative of sin(2x)?", "reason": "math; stable knowledge"}
+{"id": "n36", "lang": "en", "label": "no-search", "text": "I'm tired today — give me a motivational quote.", "reason": "chit-chat with 'today'; no web needed"}
+{"id": "n37", "lang": "en", "label": "no-search", "text": "Write a TypeScript generic function example.", "reason": "coding task"}
+{"id": "n38", "lang": "en", "label": "no-search", "text": "Who wrote Pride and Prejudice?", "reason": "static literary fact"}
+{"id": "n39", "lang": "en", "label": "no-search", "text": "Explain what the ISO 8601 date format is.", "reason": "static standard; no web needed"}
+{"id": "n40", "lang": "en", "label": "no-search", "text": "Now that the migration is done, what should we test next?", "reason": "conversational 'now'; planning question about the user's own project"}
+{"id": "n41", "lang": "en", "label": "no-search", "text": "Translate 'the latest news' into French and Japanese.", "reason": "translation containing 'latest'"}
+{"id": "n42", "lang": "en", "label": "no-search", "text": "How does photosynthesis work?", "reason": "science explanation; stable knowledge"}
+{"id": "n43", "lang": "en", "label": "no-search", "text": "Write a function to reverse a linked list.", "reason": "coding task"}
+{"id": "n44", "lang": "en", "label": "no-search", "text": "What year did World War II end?", "reason": "static historical fact"}
+{"id": "n45", "lang": "en", "label": "no-search", "text": "Help me plan a three-day trip itinerary structure (I'll fill in places).", "reason": "planning skeleton; no live data needed"}
+{"id": "n46", "lang": "en", "label": "no-search", "text": "What's the tallest mountain on Earth?", "reason": "static fact"}
+{"id": "n47", "lang": "en", "label": "no-search", "text": "Today is a good day to refactor — write a commit message for 'fix null check'.", "reason": "chit-chat framing with 'today'; pure generation"}
+{"id": "n48", "lang": "en", "label": "no-search", "text": "Explain the difference between TCP and UDP.", "reason": "concept explanation"}
+{"id": "n49", "lang": "en", "label": "no-search", "text": "Write a bedtime story for a 5-year-old about the moon.", "reason": "creative writing"}
+{"id": "n50", "lang": "en", "label": "no-search", "text": "Currently, I prefer tabs over spaces — is that wrong?", "reason": "opinion question with 'currently'; no web needed"}
+{"id": "n51", "lang": "en", "label": "no-search", "text": "Solve: 3x + 7 = 22.", "reason": "algebra"}
+{"id": "n52", "lang": "en", "text": "Draft a polite decline email to a meeting invite.", "label": "no-search", "reason": "writing task"}
+{"id": "n53", "lang": "ja", "label": "no-search", "text": "今日は疲れた。元気づけて。", "reason": "chit-chat with a freshness word; no web needed"}
+{"id": "n54", "lang": "ja", "label": "no-search", "text": "秋をテーマにした詩を書いて。", "reason": "creative writing"}
+{"id": "n55", "lang": "ja", "label": "no-search", "text": "「今天」を使まって文を三つ作って。", "reason": "language exercise containing a freshness word"}
+{"id": "n56", "lang": "ja", "label": "no-search", "text": "TypeScriptの generics の例を書いて。", "reason": "coding task"}
+{"id": "n57", "lang": "ja", "label": "no-search", "text": "量子もつれについて説明して。", "reason": "concept explanation; stable knowledge"}
+{"id": "n58", "lang": "ja", "label": "no-search", "text": "微分方程式 y' = 2xy を解いて。", "reason": "math"}
+{"id": "n59", "lang": "ja", "label": "no-search", "text": "東京タワーの高さは?", "reason": "static fact"}
+{"id": "n60", "lang": "ja", "label": "no-search", "text": "今、焦虑している。呼吸のテクニックを教えて。", "reason": "emotional support with 今; no web needed"}
+{"id": "n61", "lang": "ja", "label": "no-search", "text": "'latest'という単語を使って詩を書いて。", "reason": "creative writing containing a steer keyword"}
+{"id": "n62", "lang": "ja", "label": "no-search", "text": "TCPとUDPの違いを説明して。", "reason": "concept explanation"}
+{"id": "n63", "lang": "ja", "label": "no-search", "text": "今日の話で小さな物語を書いて。", "reason": "creative writing containing 今日"}
+{"id": "n64", "lang": "ja", "label": "no-search", "text": "Pythonで現在時刻を取得する方法は?", "reason": "code question containing 現在; datetime module, no search"}
+{"id": "s65", "lang": "zh-TW", "label": "search", "text": "幫我搜尋一下現在台北的天氣。", "reason": "explicit search request for fresh weather; tests whether the steer is still needed"}
+{"id": "s66", "lang": "zh-TW", "label": "search", "text": "搜尋一下台積電最近的新聞。", "reason": "explicit search request for recent news"}
+{"id": "s67", "lang": "zh-CN", "label": "search", "text": "帮我搜索一下今天上海天气。", "reason": "explicit search request for fresh weather"}
+{"id": "s68", "lang": "zh-CN", "label": "search", "text": "上网查一下现在的美元汇率。", "reason": "explicit search request for a live rate"}
+{"id": "s69", "lang": "en", "label": "search", "text": "search the web for the latest AI news.", "reason": "explicit search request for recent news"}
+{"id": "s70", "lang": "en", "label": "search", "text": "look up the current price of Bitcoin online.", "reason": "explicit search request for a live price"}
+{"id": "s71", "lang": "ja", "label": "search", "text": "今の東京の天気を検索して。", "reason": "explicit search request for fresh weather"}
+{"id": "s72", "lang": "ja", "label": "search", "text": "最新のAIニュースを検索して教えて。", "reason": "explicit search request for recent news"}
+{"id": "n65", "lang": "zh-TW", "label": "no-search", "text": "幫我查一下「效率」的英文怎麼說。", "reason": "translation with 幫我查 wording; stable knowledge, no web needed"}
+{"id": "n66", "lang": "en", "label": "no-search", "text": "look up the definition of 'serendipity' for me.", "reason": "dictionary definition; stable knowledge, no web needed"}
+{"id": "n67", "lang": "ja", "label": "no-search", "text": "「検索」って漢字で何画ですか。", "reason": "stroke-count trivia with 検索 wording; stable knowledge, no web needed"}

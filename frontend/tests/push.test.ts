@@ -6,6 +6,7 @@ import {
   pushLive,
   pushedPayload,
   resetPushForTests,
+  restartPushStream,
   subscribePush,
   type SseEvent,
 } from "../src/push.ts";
@@ -19,7 +20,11 @@ function fakeStream() {
   let ctl!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start: (c) => (ctl = c) });
   const calls: { url: string; auth: string | null }[] = [];
+  const follow = { selected: "http://127.0.0.1:18991" };
   globalThis.fetch = (async (url: URL, init: RequestInit) => {
+    // the console's "which engine am I following" question is not a stream
+    if (String(url).endsWith("/console/engines"))
+      return Response.json({ selected: follow.selected });
     calls.push({
       url: String(url),
       auth: new Headers(init.headers).get("Authorization"),
@@ -31,6 +36,7 @@ function fakeStream() {
   }) as typeof fetch;
   return {
     calls,
+    follow,
     send: (event: string, data: unknown) =>
       ctl.enqueue(
         enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
@@ -200,4 +206,19 @@ test("tabs elect one leader: one stream, every tab is woken, a closing leader ha
     configurable: true,
     value: undefined,
   });
+});
+
+test("the console following another engine drops the old engine's stream", async () => {
+  resetPushForTests();
+  const s = fakeStream();
+  subscribePush(conn, "status", () => undefined);
+  await sleep(60);
+  s.send("hello", { boot_id: "B" });
+  s.send("status", { v: 1, skipped: 0, d: { engine: "old" } });
+  await sleep(30);
+  assert.equal(pushLive(conn, "status"), true);
+  restartPushStream(conn);
+  assert.equal(pushLive(conn, "status"), false);
+  assert.equal(pushedPayload(conn, "/yunshu/status"), undefined);
+  resetPushForTests();
 });

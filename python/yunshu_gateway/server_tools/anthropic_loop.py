@@ -19,6 +19,7 @@ prefix and a continuation only prefills the new tokens. Usage is summed over the
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -36,6 +37,7 @@ from yunshu_engine.sse_frames import SSEFramer
 
 from ..auth_guard import is_admin as _is_admin
 from ..x_yunshu import stamp_event
+from . import replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_BASH_DESC,
@@ -45,24 +47,33 @@ from .runtime import (
     CODE_PY_SCHEMA,
     WEB_FETCH_DESC,
     WEB_FETCH_SCHEMA,
-    WEB_SEARCH_DESC,
     WEB_SEARCH_SCHEMA,
     ServerToolDef,
     ServerToolRuntime,
     ToolOutcome,
     decode_result,
     encode_result,
-    explicit_tool_request,
     format_search_text,
+    mcp_args,
     mcp_tool_to_def,
     parse_tool_args,
     python_tool_description,
     run_all,
     safe_fname,
+    unused_fname,
+    web_search_desc,
 )
 from .search import Passage, SearchResult
 
 logger = logging.getLogger(__name__)
+
+
+def _complete(text: str) -> bool:
+    try:
+        json.loads(text or "{}")
+    except ValueError:
+        return False
+    return True
 
 
 async def engine_round(req, request) -> RoundStream:
@@ -214,7 +225,7 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 ServerToolDef(
                     "web_search",
                     "web_search",
-                    WEB_SEARCH_DESC,
+                    web_search_desc("anthropic"),
                     WEB_SEARCH_SCHEMA,
                     spec=t,
                 )
@@ -336,7 +347,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 on = bool(configs[t.name]["enabled"])
             if not on:
                 continue
-            fname = safe_fname(f"{name}__{t.name}")
+            fname = unused_fname(
+                safe_fname(f"{name}__{t.name}"),
+                {c.get("name") for c in s.client_tools},
+            )
             d = mcp_tool_to_def(name, t, fname)
             s.defs.append(d)
             s.rt.defs[fname] = d
@@ -562,21 +576,25 @@ def replay_search_results(block: dict) -> list[SearchResult]:
     return results
 
 
-def _result_text(block: dict, start: int = 1) -> str:
+def _result_text(block: dict, start: int = 1, query: str | None = None) -> str:
     c = block.get("content")
     ty = block.get("type")
     if ty == "web_search_tool_result":
         if isinstance(c, dict):
             return f"Error: web search failed ({c.get('error_code', 'unavailable')})"
         return format_search_text(
-            "(earlier search)", replay_search_results(block), start=start
+            query or "(earlier search)", replay_search_results(block), start=start
         )
     if ty == "web_fetch_tool_result":
         if isinstance(c, dict) and c.get("type") == "web_fetch_tool_result_error":
             return f"Error: could not fetch ({c.get('error_code')})"
         doc = (c or {}).get("content") or {}
         src = doc.get("source") or {}
-        return f"Fetched {(c or {}).get('url', '')}\n\n{src.get('data', '')}"
+        url, title = (c or {}).get("url", ""), doc.get("title")
+        head = f"Fetched {url}" + (
+            f"\nTitle: {title}" if title and title != url else ""
+        )
+        return f"{head}\n\n{src.get('data', '')}"
     if ty in CODE_RESULT_TYPES:
         if isinstance(c, dict):
             ct = str(c.get("type") or "")
@@ -654,13 +672,17 @@ def drop_programmatic_calls(messages: list) -> list:
 
 
 def normalize_history(
-    messages: list, sources: list[SearchResult] | None = None
+    messages: list,
+    sources: list[SearchResult] | None = None,
+    owner: str | None = None,
 ) -> list[dict]:
     """Assistant turns that carry server_tool_use / mcp_tool_use plus their results become the
     plain sequence the model saw: assistant(text, tool_use) -> user(tool_result) -> assistant(rest)."""
     out: list[dict] = []
     if sources is None:
         sources = []
+    owner = owner or replay_texts.actor()
+    queries: dict[str, str] = {}
     messages = drop_programmatic_calls(messages)
     for m in messages:
         d = m.model_dump() if hasattr(m, "model_dump") else dict(m)
@@ -692,6 +714,7 @@ def normalize_history(
             if ty in ("server_tool_use", "mcp_tool_use"):
                 if pending:
                     flush()
+                queries[b.get("id")] = (b.get("input") or {}).get("query", "")
                 cur.append(
                     {
                         "type": "tool_use",
@@ -711,23 +734,42 @@ def normalize_history(
                 start = len(sources) + 1
                 if ty == "web_search_tool_result":
                     sources.extend(replay_search_results(b))
+                tid = b.get("tool_use_id")
+                content = b.get("content")
+                failed = bool(b.get("is_error")) or (
+                    isinstance(content, dict)
+                    and str(content.get("type", "")).endswith("_error")
+                )
+                kept = replay_texts.get(owner, tid)
+                if kept is not None and kept.mark != replay_texts.block_mark(content):
+                    kept = None  # the client edited or cleared the result: use its own
                 pending.append(
                     {
                         "type": "tool_result",
-                        "tool_use_id": b.get("tool_use_id"),
-                        "content": _result_text(b, start=start),
-                        "is_error": bool(b.get("is_error")),
+                        "tool_use_id": tid,
+                        "content": kept.text
+                        if kept
+                        else _result_text(b, start=start, query=queries.get(tid)),
+                        "is_error": kept.is_error if kept else failed,
                     }
                 )
             else:
                 if pending:
                     flush()
+                # the live history holds each round's text stripped
+                if ty == "text":
+                    if not (b.get("text") or "").strip():
+                        continue
+                    b = {**b, "text": b["text"].strip()}
                 cur.append(b)
         flush()
     return out
 
 
 # ── SSE plumbing ──────────────────────────────────────────────────────────────
+KEEPALIVE_SECONDS = 10.0  # a tool run sends nothing else, and clients time streams out
+
+
 def _sse(name: str, data: dict) -> bytes:
     stamp_event(data)
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
@@ -917,6 +959,18 @@ def _render_result_block(d: ServerToolDef, tool_id: str, out: ToolOutcome) -> di
     }
 
 
+def _keep(owner: str, tool_id: str, out: ToolOutcome, block: dict) -> None:
+    replay_texts.put(
+        owner,
+        tool_id,
+        replay_texts.Replay(
+            out.text,
+            is_error=out.is_error,
+            mark=replay_texts.block_mark(block.get("content")),
+        ),
+    )
+
+
 def _ptc_events(
     srv_id: str, calls: list[dict], caller: str, out_index: int, mapping: dict
 ):
@@ -983,7 +1037,10 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
         for d in setup.defs
     ]
     sources: list[SearchResult] = []
-    history = normalize_history(setup.messages or req.messages, sources=sources)
+    owner = replay_texts.actor()
+    history = normalize_history(
+        setup.messages or req.messages, sources=sources, owner=owner
+    )
     rt.note_messages(setup.messages or req.messages)
     total = _Usage()
     out_index = 0
@@ -1029,6 +1086,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 stop_reason, paused = "tool_use", True
             else:
                 block = _render_result_block(d, rs["srv_id"], oc)
+                _keep(owner, rs["srv_id"], oc, block)
                 yield _sse(
                     "content_block_start",
                     {
@@ -1069,10 +1127,21 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 stop_reason = "max_tokens"
                 break
             stats["rounds"] += 1
+            # SPEC-63 (lead 12-19, ruling 3): the round that reaches the tool-iteration cap runs
+            # with the server tools removed, so the model answers from what it gathered — the same
+            # cap semantics both reference APIs implement: OpenAI ignores tool calls past
+            # max_tool_calls ("Any further attempts to call a tool by the model will be ignored")
+            # and Anthropic returns a max_uses_exceeded error result the model continues its turn
+            # from (rsi/STUDY-63.md §7.4).
+            final_round = rnd == max_iter - 1
+            if final_round:
+                round_tools = setup.client_tools
+            else:
+                round_tools = setup.client_tools + fn_tools
             inner_req = _inner_request(
                 req,
                 history,
-                setup.client_tools + fn_tools,
+                round_tools,
                 rnd == 0,
                 setup.defs,
                 used_output=used,
@@ -1269,6 +1338,13 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             )
             # blocks of this model turn -> assistant message for history; run server calls
             calls = []
+            if turn_stop == "max_tokens":
+                # an input the reply stopped inside never parses: it is not run or waited for
+                tool_blocks = {
+                    i: tb
+                    for i, tb in tool_blocks.items()
+                    if tb["json"] and _complete(tb["json"])
+                }
             for tb in tool_blocks.values():
                 try:
                     args = json.loads(tb["json"]) if tb["json"] else {}
@@ -1277,7 +1353,9 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 tb["args"] = args
                 # what the tool runs on: tolerant of truncated / bare-string arguments
                 tb["exec_args"] = (
-                    args
+                    mcp_args(tb["json"])
+                    if tb["server"] and tb["def"].kind == "mcp"
+                    else args
                     if isinstance(args, dict) and args
                     else parse_tool_args(tb["json"])
                 )
@@ -1285,11 +1363,20 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     calls.append(tb)
             client_calls = [tb for tb in tool_blocks.values() if not tb["server"]]
             if not calls:
+                # SPEC-63 (lead 12-19, ruling 1): no announce-retry guard — a reply that
+                # announces a search and stops without calling the tool ends the turn; the
+                # client's tool_choice is the only forcing (rsi/STUDY-63.md §7.1).
                 stop_reason = turn_stop
                 break
-            outcomes = await run_all(
-                rt, [(tb["def"].fname, tb["exec_args"]) for tb in calls]
+            running = asyncio.ensure_future(
+                run_all(rt, [(tb["def"].fname, tb["exec_args"]) for tb in calls])
             )
+            try:
+                while not (await asyncio.wait({running}, timeout=KEEPALIVE_SECONDS))[0]:
+                    yield _sse("ping", {"type": "ping"})
+            finally:
+                running.cancel()  # a no-op once done; stops the tools on disconnect
+            outcomes = running.result()
             assistant_blocks = [b for b in model_turn]
             result_msgs = []
             waiting = None
@@ -1317,6 +1404,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     }
                 )
                 block = _render_result_block(d, tb["id"], oc)
+                _keep(owner, tb["id"], oc, block)
                 yield _sse(
                     "content_block_start",
                     {
@@ -1425,22 +1513,6 @@ def _container_now(c):
     return get_manager().get(c.id)
 
 
-def _last_user_text(history: list[dict]) -> str:
-    """Text of the last user turn, or "" when it only carries tool results."""
-    if not history or history[-1].get("role") != "user":
-        return ""
-    c = history[-1].get("content")
-    if isinstance(c, str):
-        return c
-    parts = []
-    for b in c or []:
-        if isinstance(b, dict) and b.get("type") == "tool_result":
-            return ""
-        if isinstance(b, dict) and b.get("type") == "text":
-            parts.append(b.get("text", ""))
-    return "\n".join(parts)
-
-
 def _inner_request(
     req,
     history: list[dict],
@@ -1451,8 +1523,9 @@ def _inner_request(
 ):
     """A fresh request for one generation round: the running history, function-style tools.
 
-    ``tool_choice`` only shapes the first round (a forced tool would otherwise loop): later rounds are
-    ``auto``, and an explicit "search the web ..." in the last user turn steers round one to the tool.
+    ``tool_choice`` only shapes the first round (a forced tool would otherwise loop): later rounds
+    are ``auto``. SPEC-63 (lead 12-19): the server invents no forcing of its own — the client's
+    ``tool_choice`` is the only forcing channel (rsi/STUDY-63.md §7: no reference engine forces).
     """
     from ..wire.parsers.anthropic import AnthropicMessage, AnthropicTool
 
@@ -1472,14 +1545,12 @@ def _inner_request(
         }
     if not first:
         tc = {"type": "auto"} if tools else None
-    elif tc in (None, "auto", {"type": "auto"}):
-        want = explicit_tool_request(_last_user_text(history), defs)
-        if want:
-            tc = {"type": "tool", "name": want}
+    system = req.system
     return req.model_copy(
         update={
             # the caller's cap covers the whole outward response, not each round
             "max_tokens": max(1, req.max_tokens - used_output),
+            "system": system,
             "messages": [
                 AnthropicMessage(role=m["role"], content=m["content"]) for m in history
             ],
@@ -1574,8 +1645,10 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
         elif t == "content_block_stop":
             i = ev["index"]
             if jbuf.get(i):
-                with contextlib.suppress(ValueError):
+                if _complete(jbuf[i]):
                     blocks[i]["input"] = json.loads(jbuf[i])
+                else:  # the reply stopped inside it: not a call, so not in the body
+                    del blocks[i]
         elif t == "message_delta":
             if ev["delta"].get("container"):
                 msg["container"] = ev["delta"]["container"]
@@ -1585,6 +1658,11 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
             extra = ev.get("x_yunshu", {})
     if error is not None:
         raise error
+    if msg.get("stop_reason") == "max_tokens":
+        # a tool_use that never received its input was cut right after its name
+        for i in [i for i, b in blocks.items() if "tool_use" in b["type"]]:
+            if not jbuf.get(i):
+                del blocks[i]
     for (i, key), chunks in parts.items():
         blocks[i][key] = blocks[i].get(key, "") + "".join(chunks)
     msg["content"] = [blocks[i] for i in sorted(blocks)]

@@ -50,6 +50,7 @@ export interface EngineModelStatus {
   /** Human identity from the engine (model_identity.py): "Gemma 4 E2B IT", "Google", "Gemma". Absent on an older engine. */
   display_name?: string;
   developer?: string | null;
+  developer_hf_owner?: string | null;
   family_name?: string | null;
   parameters?: number | null;
   quantization?: { bits?: number | null; group_size?: number | null } | null;
@@ -108,6 +109,14 @@ export interface EngineStatus {
   /** True when the engine runs in observe mode (YUNSHU_OBSERVE): every observability feature is on. */
   observe?: boolean;
   load_error: string | null;
+  /** A maintenance pause in force: inference is refused with 503. Null or absent (older engine) otherwise. */
+  serving_paused?: {
+    reason: string;
+    since: number;
+    retry_after_s: number;
+  } | null;
+  /** The address the engine was told to listen on; null or absent when it does not say. */
+  bind_host?: string | null;
   models: EngineModelStatus[];
   memory: EngineMemoryStatus;
   requests: {

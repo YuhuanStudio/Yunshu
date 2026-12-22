@@ -90,6 +90,20 @@ def current_line() -> str:
     return "" if b == "HEAD" else b
 
 
+PARENT_ENV = "GPUQ_PARENT_JOB"
+
+
+def _submit_env(line: str) -> dict | None:
+    """The environment of a submitted job: the branch (``YV_LINE``) and, when this process itself runs inside a gpuq job, that job's id
+    (``GPUQ_PARENT_JOB``): the daemon cancels a child whose parent has ended in any way (no orphaned captures)."""
+    extra = {}
+    if line:
+        extra[LINE_ENV] = line
+    if parent := os.environ.get("GPUQ_JOB_ID"):
+        extra[PARENT_ENV] = parent
+    return {**os.environ, **extra} if extra else None
+
+
 class Gpuq:
     gate: bool  # set by the release gate; read with getattr in submit
 
@@ -170,7 +184,7 @@ class Gpuq:
             capture_output=True,
             text=True,
             cwd=str(cwd) if cwd else None,
-            env={**os.environ, LINE_ENV: line} if line else None,
+            env=_submit_env(line),
         )
         text = (r.stdout + r.stderr).strip()
         if r.returncode != 0:

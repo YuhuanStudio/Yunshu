@@ -36,7 +36,7 @@ from yunshu_engine.tool_format import tool_formats
 
 from ..auth_guard import check_permission as _check_permission
 from ..continuous_usage import update_usage, with_continuous_usage
-from ..error_envelope import EngineStreamError, server_error_body, server_error_sse
+from ..error_envelope import EngineStreamError, server_error_body
 from ..streaming import (
     ClosingStreamingResponse,
     format_openai_done,
@@ -52,7 +52,6 @@ from ..wire.chat_dialect import (
     invalid_output_sse,
     json_output_error_logged,
     tool_schema_conflict,
-    try_execute_mcp_tools,
     validation_extension,
     vlm_tool_plan,
 )
@@ -64,7 +63,13 @@ from ..wire.encoders.chat import (
     to_sse,
     usage_numbers_of,
 )
-from ..wire.errors import engine_refusal, openai_error, openai_error_sse, public_failure
+from ..wire.errors import (
+    engine_refusal,
+    openai_error,
+    openai_error_sse,
+    public_failure,
+    retry_headers,
+)
 from ..wire.parsers.openai_chat import ChatCompletionRequest
 from ..wire.parsers.openai_chat import parse as _parse_chat
 from ..wire.parsers.openai_messages import (
@@ -136,11 +141,15 @@ async def create_chat_completion(req: ChatCompletionRequest, request: Request):
                 }
             },
         )
+    from yunshu_gateway.auth_guard import resolve_owner
+
     resp = await _create_chat_completion(req, request)
-    return _tee_store(resp, req)
+    return _tee_store(resp, req, resolve_owner(request))
 
 
-def _store_completion(completion: dict | None, req: ChatCompletionRequest) -> None:
+def _store_completion(
+    completion: dict | None, req: ChatCompletionRequest, owner: str
+) -> None:
     if not completion or not completion.get("choices"):
         return
     try:
@@ -150,12 +159,13 @@ def _store_completion(completion: dict | None, req: ChatCompletionRequest) -> No
             completion,
             [m.model_dump(exclude_none=True) for m in req.messages],
             req.metadata,
+            owner=owner,
         )
     except Exception:
         logger.warning("storing chat completion failed", exc_info=True)
 
 
-def _tee_store(resp, req: ChatCompletionRequest):
+def _tee_store(resp, req: ChatCompletionRequest, owner: str = ""):
     """Save a finished 200 completion (JSON body, or the stream folded back) when store=true."""
     if isinstance(resp, StreamingResponse):
         inner = resp.body_iterator
@@ -183,7 +193,7 @@ def _tee_store(resp, req: ChatCompletionRequest):
                         ):
                             chunks.append(obj)
             if clean:
-                _store_completion(completion_from_chunks(chunks), req)
+                _store_completion(completion_from_chunks(chunks), req, owner)
 
         resp.body_iterator = _gen()
         return resp
@@ -193,9 +203,9 @@ def _tee_store(resp, req: ChatCompletionRequest):
         except ValueError:
             return resp
         if isinstance(body, dict) and body.get("object") == "chat.completion":
-            _store_completion(body, req)
+            _store_completion(body, req, owner)
     elif isinstance(resp, dict) and resp.get("object") == "chat.completion":
-        _store_completion(resp, req)
+        _store_completion(resp, req, owner)
     return resp
 
 
@@ -228,7 +238,7 @@ async def _chat_front(
     _check_permission(request, "can_infer")
     _enforce_capability_contract(registry, req)
     await defer_auxiliary()
-    apply_keep_alive(registry, req.model, req.keep_alive)
+    apply_keep_alive(registry, req.model, req.keep_alive, request)
     validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
     from ..x_yunshu import reserve_quota
 
@@ -287,7 +297,7 @@ async def _chat_front(
     # Check if the target model is a VLM/Omni (route through VLM handler)
     manager = registry.model_manager
     if manager is not None:
-        entry = manager.get_entry(req.model)
+        entry = manager.get_entry(registry.canonical_id(req.model))
         if entry is not None and entry.model_type.name in ("VLM", "LLM"):
             json_schema = parse_response_format_or_400(req.response_format, req.grammar)
             return messages, json_schema
@@ -312,10 +322,8 @@ async def _chat_front(
     ):
         try:
             engine = await registry.get_engine_for_model(req.model)
-        except (KeyError, Exception):
-            raise HTTPException(
-                status_code=404, detail=f"Model '{req.model}' not found"
-            ) from None
+        except Exception as exc:
+            raise registry.resolution_error(req.model, exc) from None
     elif engine is None or not engine.is_loaded:
         raise HTTPException(
             status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
@@ -344,7 +352,7 @@ async def _model_has_vision(registry: EngineRegistry, model: str) -> bool:
             pass
     manager = registry.model_manager
     if manager is not None:
-        entry = manager.get_entry(model)
+        entry = manager.get_entry(registry.canonical_id(model))
         if entry is not None:
             return entry.model_type.name == "VLM"
     return bool(getattr(engine, "has_vision", False))
@@ -430,17 +438,18 @@ async def _prepare_vlm_chat(
         from yunshu_engine.model_manager import ModelType
 
         if req.model:
+            served = registry.canonical_id(req.model)
             for entry in manager.list_entries():
                 if (
                     entry.is_loaded
-                    and entry.model_id == req.model
+                    and entry.model_id == served
                     and isinstance(getattr(entry, "engine", None), Engine)
                 ):
                     engine = entry.engine
                     break
             if engine is None:
                 for entry in manager.list_entries():
-                    if entry.model_id == req.model and entry.model_type in (
+                    if entry.model_id == served and entry.model_type in (
                         ModelType.VLM,
                         ModelType.LLM,
                     ):
@@ -469,10 +478,14 @@ async def _prepare_vlm_chat(
             engine = _global
 
     if engine is None:
+        if manager is not None and manager.resolve_model_id(req.model or "") is None:
+            raise HTTPException(
+                status_code=404, detail=f"Model '{req.model}' not found"
+            )
         if load_error is not None:
             raise HTTPException(
                 status_code=503,
-                detail=f"Model '{req.model}' failed to load: {load_error}",
+                detail=f"Model '{req.model}' failed to load; see the server log",
             )
         raise HTTPException(
             status_code=400,
@@ -759,7 +772,9 @@ async def _chat_non_stream(
         if not isinstance(exc, (MemoryError, ValueError, EngineStreamError)):
             logger.error("VLM engine inference failed", exc_info=True)
         status, content = openai_error(public_failure(exc))
-        return JSONResponse(status_code=status, content=content)
+        return JSONResponse(
+            status_code=status, content=content, headers=retry_headers(exc)
+        )
     finally:
         if tracker is not None:
             with contextlib.suppress(Exception):
@@ -768,29 +783,6 @@ async def _chat_non_stream(
         return JSONResponse(status_code=500, content=server_error_body())
 
     body = chat_body(completion_id, req.model, bodies)
-    # Server-side tool execution: a call that names a connected MCP tool is run here and its
-    # result rides in the body (client-side tools are skipped).
-    mcp_results: list[dict] = []
-    for choice in body["choices"]:
-        calls = choice["message"].get("tool_calls")
-        if not calls:
-            continue
-        try:
-            mcp_results += await try_execute_mcp_tools(
-                [
-                    {
-                        "id": t["id"],
-                        "name": t["function"]["name"],
-                        "arguments": t["function"]["arguments"],
-                    }
-                    for t in calls
-                ],
-                getattr(request.app.state, "mcp_client", None),
-            )
-        except Exception:
-            logger.debug("MCP tool execution failed", exc_info=True)
-    if mcp_results:
-        body["mcp_tool_results"] = mcp_results
     return JSONResponse(body)
 
 
@@ -835,6 +827,7 @@ def _open_chat_stream(
             tools=req.tools,
             # a call id is unique in the conversation (a later turn must not reuse `call_0`)
             call_id_prefix=f"call_{uuid.uuid4().hex[:20]}",
+            incremental=bool(req.stream),
         )
         if req.tools
         else None
@@ -890,6 +883,7 @@ def _open_chat_stream(
         on_error=engine_refusal,
         on_output=_sync_usage,
         drop_tool_calls=req.tool_choice == "none",
+        charge_prompt=index == 0,
     )
 
     def _close() -> None:
@@ -964,18 +958,23 @@ async def _stream_vlm_response_multi(
 
     async def pump(i: int) -> None:
         sub = req.model_copy(update={"n": 1, "seed": per_choice_seed(req.seed, i)})
-        rnd = _open_chat_stream(
-            engine,
-            messages,
-            sub,
-            completion_id,
-            json_schema,
-            native_tools,
-            index=i,
-            include_usage=True,
-            tracker_id=f"{completion_id}-{i}",
-            track_usage=False,
-        )
+        try:
+            rnd = _open_chat_stream(
+                engine,
+                messages,
+                sub,
+                completion_id,
+                json_schema,
+                native_tools,
+                index=i,
+                include_usage=True,
+                tracker_id=f"{completion_id}-{i}",
+                track_usage=False,
+            )
+        except Exception as open_exc:  # a pump that dies silently would hang the merge
+            await queue.put((i, open_exc))
+            await queue.put((i, None))
+            return
         enc, events = rnd.encoder, cast(Any, rnd.events)
         try:
             async for ev in events:
@@ -1016,11 +1015,7 @@ async def _stream_vlm_response_multi(
                     live -= 1
                     continue
                 if isinstance(frame, Exception):
-                    yield server_error_sse(
-                        str(frame)
-                        if isinstance(frame, EngineStreamError)
-                        else "Internal server error"
-                    )
+                    yield openai_error_sse(frame)
                     break
                 if isinstance(frame, bytes):
                     yield frame
@@ -1076,9 +1071,17 @@ async def _stream_vlm_response(
     native_tools: list[dict] | None = None,
 ) -> AsyncIterator[bytes]:
     """SSE streaming for VLM engine ."""
-    rnd = _open_chat_stream(
-        engine, messages, req, completion_id, json_schema, native_tools
-    )
+    try:
+        rnd = _open_chat_stream(
+            engine, messages, req, completion_id, json_schema, native_tools
+        )
+    except (
+        Exception
+    ) as open_exc:  # the 200 header is out: the failure is a frame, not a cut
+        logger.error("VLM stream open failed", exc_info=True)
+        yield openai_error_sse(open_exc)
+        yield format_openai_done().encode()
+        return
     enc, events = rnd.encoder, rnd.events
     cancel_evt = cast(Any, rnd.meta).cancel_event
     done_emitted = False

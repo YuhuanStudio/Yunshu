@@ -14,7 +14,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import engagement, gc_policy, runner_build, settings
+from . import (
+    engagement,
+    gc_policy,
+    remote_code,
+    runner_build,
+    settings,
+    template_limit,
+)
 from .arch import registry
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 
@@ -513,7 +520,12 @@ class LoadMixin:
                     "produced with group_size matching the weight shapes."
                 ) from e
             raise RuntimeError(f"mlx_vlm could not load {model_path.name}: {e}") from e
-        self._tokenizer = load_tokenizer(self._hooks.tokenizer_dir(model_path))
+        template_limit.install()
+        tokenizer_dir = self._hooks.tokenizer_dir(model_path)
+        with remote_code.explained(tokenizer_dir):
+            self._tokenizer = load_tokenizer(
+                tokenizer_dir, {"trust_remote_code": remote_code.trusted()}
+            )
         if self._text_only:
             self._setup_text_only(model_path)
         from .text_utils import cache_tokenizer_vocab
@@ -677,6 +689,7 @@ class LoadMixin:
 
         mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
         mlx_env.apply_mb_cap()
+        mlx_env.apply_int8_qmm()
         # Before the first Metal call of the load: the AGX driver reads the
         # watchdog variable when it opens the device (mlx_env.relax_gpu_watchdog).
         mlx_env.relax_gpu_watchdog()
@@ -758,6 +771,9 @@ class LoadMixin:
             model_config.model_path = str(model_path)
 
         model = model_class.Model(model_config)
+        from .rope_scaling import apply_rope_scaling
+
+        apply_rope_scaling(model, config)
         refuse_without_language_model(model, config)
         weights = _transform_quantized_weights(weights, config)
         weights = hooks.prepare_weights(
@@ -940,6 +956,7 @@ class LoadMixin:
 
         # The processor prepares image/audio/video inputs and renders media
         # chat templates; every mlx_vlm model needs it for media requests.
+        self._media_refusal = None
         if not self._text_only:
             try:
                 from mlx_vlm.utils import load_processor
@@ -949,9 +966,15 @@ class LoadMixin:
                 install_image_fixes()  # PIL images read channels-last (mlx-vlm 8dd7746)
                 _import_family_processing(self._config.get("model_type"))
                 hooks = getattr(self, "_hooks", None)
-                self._processor = load_processor(
-                    Path(hooks.tokenizer_dir(model_path) if hooks else model_path)
-                )
+                source = Path(hooks.tokenizer_dir(model_path) if hooks else model_path)
+                with remote_code.explained(source):
+                    self._processor = load_processor(
+                        source, trust_remote_code=remote_code.trusted()
+                    )
+            except remote_code.RemoteCodeRefusedError as e:
+                # text does not need the processor: serve it, and refuse media with this reason
+                self._media_refusal = str(e)
+                logger.warning("Image, audio and video input is off: %s", e)
             except Exception as e:
                 logger.warning(f"Could not load VLM processor: {e}")
 

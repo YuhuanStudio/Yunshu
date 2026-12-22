@@ -77,14 +77,19 @@ def test_dflash_solo_equals_plain_and_concurrent(tiny, dflash):
 
 @pytest.mark.parametrize("corrupt_at", [None, 2])
 @pytest.mark.parametrize("lone", [True, False])
+@pytest.mark.parametrize("floor", [0.0, 0.35])
 def test_dflash_oracle_chains_commit_whole_windows(
-    tiny, dflash, monkeypatch, corrupt_at, lone
+    tiny, dflash, monkeypatch, corrupt_at, lone, floor
 ):
     """Chains that are what plain decode produces next commit all their positions (QSA indexer, PLE history
     and GDN state advance by the whole window); a chain wrong at one depth commits the prefix and rolls the
     rest back. The stream is the plain one either way, with the next round drafted before the verify is read
-    back (a lone row) or after (two rows)."""
-    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
+    back (a lone row) or after (two rows). With a floor the drafter's sureness (0.8 a position here: the running
+    product falls under 0.35 at the fifth draft) cuts the verified chain, and the stream is still the plain one (SPEC-42)."""
+    from yunshu_engine.arch.qwen4 import flashnext_dflash
+    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash, pack_draft
+
+    monkeypatch.setattr(flashnext_dflash, "SURE_FLOOR", floor)
 
     lm, _ = tiny
     for ids in PROMPTS:
@@ -95,7 +100,9 @@ def test_dflash_oracle_chains_commit_whole_windows(
             future = (truth[n : n + 15] + [0] * 15)[:15]
             if corrupt_at is not None:
                 future[corrupt_at] = (future[corrupt_at] + 1) % 60
-            return mx.array(future, dtype=mx.int32)
+            return pack_draft(
+                mx.array(future, dtype=mx.int32), mx.full((15,), 0.8, dtype=mx.float32)
+            )
 
         monkeypatch.setattr(FlashNextDFlash, "_chain", oracle)
         got, _ = run_dflash(lm, dflash, [ids] if lone else [ids, PROMPTS[1]])

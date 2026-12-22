@@ -63,7 +63,7 @@ def _passages(meta: dict) -> tuple[str, list[Passage]]:
     if file_ingest.is_text_mime(mime) or name.lower().endswith(
         (".txt", ".md", ".csv", ".json", ".log")
     ):
-        text = raw.decode("utf-8", errors="replace")
+        text = file_ingest.text_of(raw)
     elif mime == "application/pdf" or raw.startswith(b"%PDF"):
         text, _ = file_ingest.pdf_text_block(name, raw)
     else:

@@ -17,7 +17,9 @@ import { LanguageSwitch } from "./LanguageSwitch";
 import { ConfigView } from "./ConfigView";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./route";
 import { CorsSection, NetworkSection, ServiceSection } from "./Service";
-import { SearchProviders } from "./SearchProviders";
+import { Suspense } from "react";
+import { lazyPart } from "./lazy-page";
+const SearchProviders = lazyPart(async () => ({ default: (await import("./SearchProviders")).SearchProviders }));
 import {
   forgetRememberedToken,
   isTokenRemembered,
@@ -235,7 +237,7 @@ export function Settings({
             <div id="settings-network" className="scroll-mt-4 space-y-6">
               <NetworkSection connection={connection} />
               <CorsSection connection={connection} />
-              <SearchProviders connection={connection} />
+              <Suspense fallback={null}><SearchProviders connection={connection} /></Suspense>
             </div>
           )}
           {section === "shortcuts" && tablet ? (

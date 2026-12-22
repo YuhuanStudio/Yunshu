@@ -46,15 +46,15 @@ description: 启用本机 Apple Silicon 功耗、GPU 与温度采样器，从 AP
     "state": "ok",
     "sampled_at": 1791400000.0,
     "interval_s": 1.0,
-    "watts": {"cpu": 5.0, "gpu": 30.0, "ane": 0.0, "dram": 2.0, "package": 37.0},
-    "gpu": {"frequency_mhz": 900.0, "active_ratio": 0.75},
+    "watts": {"cpu": 5.0, "gpu": 30.0, "ane": 0.0, "dram": 2.0, "reported_domains_sum": 37.0},
+    "gpu": {"frequency_mhz": 900.0, "active_residency_ratio": 0.75},
     "temperature": {"state": "ok", "die_max_c": 70.0, "die_mean_c": 65.0, "battery_c": null},
     "reasons": {}
   }
 }
 ```
 
-- 功率是区间能量除以经过的秒数。Package 瓦数是所报告的 CPU、GPU、ANE 与 DRAM 通道总和，不是插座端功率。
+- 功率是区间能量除以经过的秒数。`reported_domains_sum` 是所报告的 CPU、GPU、ANE 与 DRAM 通道总和，不是 SoC 封装功耗，也不是插座端功率。
 - GPU MHz 以活跃的 DVFS 停留时间加权。活跃比例的分母包含闲置停留时间。
 - 缺少的计数器会是 `null` 并附原因，绝不编造零值。无法获取、已停用或过期的遥测会返回 `state: unknown` 与 `reason`。功率只有部分覆盖时返回 `state: partial`；温度可以独立为 unknown。
 
@@ -77,8 +77,8 @@ description: 启用本机 Apple Silicon 功耗、GPU 与温度采样器，从 AP
 
 需验证的 `/metrics` 抓取会添加：
 
-- `yunshu_gpu_watts`、`yunshu_package_watts`
-- `yunshu_gpu_frequency_mhz`、`yunshu_gpu_active_ratio`
+- `yunshu_gpu_watts`、`yunshu_reported_domains_watts`
+- `yunshu_gpu_frequency_mhz`、`yunshu_gpu_active_residency_ratio`
 - `yunshu_die_temperature_celsius`（最高芯片温度）
 - `yunshu_request_energy_joules_total{phase="prefill|decode"}`（估计值的本次运行期间的总和）
 

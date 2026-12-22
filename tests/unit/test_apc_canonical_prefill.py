@@ -39,13 +39,18 @@ def test_split_grid_does_not_store_every_split(monkeypatch):
     assert len(calls) == 1
 
 
-def test_changed_prompt_skips_a_noncanonical_guard():
+def test_changed_prompt_serves_the_longest_full_prefix():
+    """The lead's 15:1x rules supersede the noncanonical guard for FULL-PREFIX entries: "a
+    lookup should serve the longest stored boundary <= the mismatch, and an exact full-prefix
+    tip must win" (prod 12:37:59 — a RAM-resident full-prefix tip lost to an older on-grid
+    entry). The grid still governs trimmed/partial restores (test_apc_lookup_selection covers
+    the off-grid trim fallback); a full-prefix entry is an exact restore."""
     manager = _mgr(prefill_stride=64)
     ids = list(range(512))
     manager.store_exact_cache(ids[:320], _cache(320), extra_hash=7)
     manager.store_exact_cache(ids[:350], _cache(350), extra_hash=7)
     hit = lookup(_coordinator(manager), ids + [999])
-    assert hit["prefix_len"] == 320
+    assert hit["prefix_len"] == 350
 
 
 def test_thinking_tag_frontier_stays_reusable_across_turns():
@@ -64,9 +69,13 @@ def test_exact_revisit_accepts_its_original_guard():
 
 
 def test_no_eligible_checkpoint_is_a_miss():
+    """The miss semantics survive the lead's rules: when NOTHING stored is a prefix of the
+    prompt (the checkpoint diverges inside itself), there is no boundary at or below the
+    mismatch to serve."""
     manager = _mgr(prefill_stride=64)
     ids = list(range(512))
-    manager.store_exact_cache(ids[:350], _cache(350), extra_hash=7)
+    diverged = [999] * 350  # shares nothing with the prompt: no prefix, no boundary
+    manager.store_exact_cache(diverged, _cache(350), extra_hash=7)
     assert lookup(_coordinator(manager), ids + [999]) is None
 
 
@@ -78,11 +87,11 @@ def test_eviction_cannot_fall_back_to_an_arbitrary_guard(monkeypatch):
     choose = manager._canonical_bounds
 
     def evict(*args):
-        n = choose(*args)
+        n, ram = choose(*args)
         for key, entry in list(manager._exact_cache.items()):
             if len(entry.token_ids) == n:
                 del manager._exact_cache[key]
-        return n
+        return n, ram
 
     monkeypatch.setattr(manager, "_canonical_bounds", evict)
     assert lookup(_coordinator(manager), ids + [999]) is None
@@ -103,7 +112,8 @@ def test_disk_metadata_skips_noncanonical_frontiers():
 
     manager.disk = SimpleNamespace(find_exact_prefix=find)
     policy = (id(manager), 64, 512, 0, frozenset(), 0)
-    assert manager._canonical_bounds(tuple(range(513)), 7, 512, 0, policy) == 320
+    # (the boundary chosen, the RAM-only boundary: nothing is resident here, so 0)
+    assert manager._canonical_bounds(tuple(range(513)), 7, 512, 0, policy) == (320, 0)
     assert bounds == [(512, 0), (320, 0)]
 
 

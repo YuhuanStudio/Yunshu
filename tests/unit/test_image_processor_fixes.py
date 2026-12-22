@@ -63,7 +63,7 @@ def test_install_is_idempotent():
 
 
 def test_embedding_gemma2_processor_call_merges_kwargs_without_class():
-    # transformers 5.x calls _merge_kwargs(tokenizer_init_kwargs=..., **kw); mlx-vlm 0.8.1 required the class positionally
+    # transformers 5.x calls _merge_kwargs(tokenizer_init_kwargs=..., **kw); mlx-vlm 0.8.4 defaults the class itself
     from types import SimpleNamespace
 
     from mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2 import (
@@ -82,7 +82,7 @@ def test_embedding_gemma2_processor_call_merges_kwargs_without_class():
 
 @pytest.mark.parametrize("token", ["audio_token", "video_token"])
 def test_embedding_gemma2_validate_inputs_sees_audio_and_video(token):
-    # mlx-vlm 0.8.1's override dropped videos / audio before transformers 5.24's base check, rejecting every media text
+    # mlx-vlm 0.8.4 passes videos / audio to transformers' base check (0.8.1 dropped them and rejected every media text)
     from types import SimpleNamespace
 
     from mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2 import (
@@ -125,19 +125,3 @@ def _bare_processor():
         object.__setattr__(proc, name, value)
     proc.tokenizer = SimpleNamespace(init_kwargs={}, model_input_names=[])
     return proc
-
-
-def test_upstream_embedding_gemma2_processor_still_needs_the_wrappers():
-    """Without the wrappers the installed mlx-vlm + transformers still raise on both calls; when this fails upstream fixed it and the
-    matching wrapper (and its vendor.json entry) goes."""
-    image_processor_fixes.uninstall()
-    try:
-        proc = _bare_processor()
-        with pytest.raises(TypeError):
-            proc._merge_kwargs(tokenizer_init_kwargs={}, return_tensors="np")
-        with pytest.raises(ValueError):
-            proc.validate_inputs(
-                text=["hi <|audio|>"], audio=[np.zeros(160, np.float32)]
-            )
-    finally:
-        image_processor_fixes.install()

@@ -8,7 +8,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, settings
 from yunshu_engine.version import yunshu_version
 
 from ...auth_guard import actor as _caller
@@ -68,10 +68,20 @@ async def status(request: Request) -> dict:
     }
     live_ids = {i.request_id for i in registry.active()}
     last = registry.last()
+    manager = engine_registry.model_manager
+    paused = getattr(manager, "paused", None)
     return {
         "object": "yunshu.status",
         "version": yunshu_version(),
         "state": str(getattr(state, "value", state)),
+        # A maintenance pause: the process is up but every inference request is refused with 503.
+        "serving_paused": {k: paused[k] for k in ("reason", "since", "retry_after_s")}
+        if paused
+        else None,
+        # The address this server was told to bind; null when nothing said (then it is not known here).
+        "bind_host": settings.get("YUNSHU_HOST")
+        if settings.is_set("YUNSHU_HOST")
+        else None,
         "uptime_s": round(time.monotonic() - STARTED, 1),
         "pid": os.getpid(),
         "observe": _observe_on(),

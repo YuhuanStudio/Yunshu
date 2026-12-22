@@ -806,6 +806,10 @@ class FileTier:
         if self.budget is not None and not self.budget.allow_write(size_est):
             return False
         self.dir.mkdir(parents=True, exist_ok=True)
+        if self.budget is not None:
+            from .apc.disk_budget import ensure_marker
+
+            ensure_marker(self.dir)
         hexid = _hex_for(cache_hash)
         dst = self.dir / (hexid + (ENCODED_SUFFIX if encode else RAW_SUFFIX))
         self._moving.add(dst)
@@ -1060,6 +1064,11 @@ class TieredDiskStore(SpillDiskStore):
         if late:
             with contextlib.suppress(OSError):
                 path.unlink()
+            refs = self._chunks
+            if refs is not None:
+                self._delete_chunks(refs.drop(path))
+            if self.budget is not None:
+                self.budget.forget(path)
 
     def _unlink_when_free(self, path: Path) -> None:
         with self._lease_lock:
@@ -1303,6 +1312,14 @@ class TieredDiskStore(SpillDiskStore):
             return True
         return bool(super()._evict_path(path))
 
+    def quarantine(self, path, why: str) -> None:
+        """Invalidate immediately, but preserve bytes for any active readers."""
+        logger.warning(
+            "APC disk: %s unusable (%s), dropped", getattr(path, "name", path), why
+        )
+        self.invalidated = getattr(self, "invalidated", 0) + 1
+        self._remove_primary(path)
+
     def _enqueue_shard(self, shard_id, block_hashes, payload, **kw):
         path = self._shard_path(shard_id)
         with self._lease_lock:
@@ -1460,15 +1477,9 @@ class TieredDiskStore(SpillDiskStore):
         return int(self._disk_bytes)
 
     def _evict_primary(self, h: int, path: Path) -> None:
-        if path in self._in_flight_paths():
-            return
-        try:
-            size = path.stat().st_size
-        except OSError:
-            size = 0
-        self._drop_index_for_path(path)
-        path.unlink(missing_ok=True)
-        self._disk_bytes = max(0, self._disk_bytes - size)
+        # A concurrent restore may still be evaluating MLX's lazy file reads.
+        # Use the same lease-aware removal as superseding and budget eviction.
+        self._remove_primary(path)
 
     def _mover_loop(self) -> None:
         while not self._stop.is_set():

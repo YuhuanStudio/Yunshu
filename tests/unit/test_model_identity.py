@@ -35,6 +35,7 @@ def test_developer_and_family_come_from_config_model_type_then_name():
     assert identity("gemma-4-e2b-it-4bit", "gemma4") == {
         "display_name": "Gemma 4 E2B IT",
         "developer": "Google",
+        "developer_hf_owner": "google",
         "family_name": "Gemma",
     }
     assert identity("Z-Image-Turbo-MLX-4bit")["developer"] == "Tongyi-MAI"
@@ -109,3 +110,22 @@ def test_inkling_is_named_and_attributed_to_thinking_machines(tmp_path):
         identity("Inkling-2-Mini-4bit", "inkling2_loop", tmp_path)["developer"]
         == "Thinking Machines"
     )
+
+
+def test_developer_hf_owner_skips_rehosts(tmp_path):
+    from yunshu_engine.model_identity import developer_hf_owner
+
+    (tmp_path / "README.md").write_text("---\nbase_model: Qwen/Qwen3-8B\n---\n")
+    assert developer_hf_owner("mlx-community/Qwen3-8B-4bit", tmp_path) == "Qwen"
+    assert developer_hf_owner("unsloth/model") is None
+    assert developer_hf_owner("lmstudio-community/model") is None
+    assert developer_hf_owner("Qwen/model") == "Qwen"
+
+
+def test_identity_owner_falls_back_to_the_developer_name():
+    from yunshu_engine.model_identity import identity
+
+    # Flat model ids carry no owner: the developer's Hub organisation comes from the table, else its own name.
+    assert identity("glm-5-4bit", "glm")["developer_hf_owner"] == "zai-org"
+    assert identity("whisper-large-v3", "whisper")["developer_hf_owner"] == "openai"
+    assert identity("mystery-model")["developer_hf_owner"] is None

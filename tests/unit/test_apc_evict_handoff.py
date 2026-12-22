@@ -118,7 +118,9 @@ def test_oversized_spill_is_handed_to_the_writer(tmp_path, gated_writer):
     # nothing was written inline (no file yet, the writer is still gated)
     assert spill_ms < 100, f"_spill blocked ({spill_ms:.1f} ms) -- inline write?"
     assert disk.handoff_outstanding_bytes() > 0
-    assert disk._handoff[1][big] == disk.handoff_outstanding_bytes()
+    assert (
+        disk._handoff[1][big][0] == disk.handoff_outstanding_bytes()
+    )  # (size, n_tokens, event)
     assert big not in disk._exact_index  # not on disk yet
     assert all(t != "MainThread" for _, t in calls), calls
 
@@ -389,9 +391,6 @@ def test_headroom_subtracts_outstanding_handoff(tmp_path, monkeypatch):
     assert mgr._memory_headroom() == 1 << 30
     disk._mark_handoff(1234, 5 << 20)
     assert mgr._memory_headroom() == (1 << 30) - (5 << 20)
-    # the memoized path (one _make_room call reuses the snapshot) subtracts too
-    mgr._headroom_memo = 1 << 30
-    assert mgr._memory_headroom() == (1 << 30) - (5 << 20)
     disk._unmark_finished([1234])
     assert mgr._memory_headroom() == 1 << 30
     mgr.close()
@@ -422,4 +421,75 @@ def test_failed_write_clears_the_mark(tmp_path, monkeypatch):
     assert disk.handoff_outstanding_bytes() > 0
     gate.set()
     disk.flush()
+    mgr.close()
+
+
+def _restore_room(mgr, once):
+    import yunshu_engine.apc_manager as am
+
+    token = am._DISK_RESTORE.set([None])
+    try:
+        return mgr._make_room(2 * once)
+    finally:
+        am._DISK_RESTORE.reset(token)
+
+
+def test_make_room_counts_writer_bytes_once_with_an_anchor(tmp_path, monkeypatch):
+    """R3-STORAGE S1 (production 12-16..12-22, 32 of 33 refusals): 40 MiB really free, 19 needed."""
+    from mlx_vlm.apc import APCManager
+
+    monkeypatch.setattr(APCManager, "_memory_headroom", lambda self: 100 << 20)
+    mgr, disk = _manager(tmp_path, "once")
+    mgr.memory_reserve_bytes = 10 << 20
+    mgr._anchors = {1: 1}
+    disk._mark_handoff(7, 60 << 20)
+    assert _restore_room(mgr, 8 << 20)
+    disk._unmark_finished([7])
+    mgr._anchors = {}
+    mgr.close()
+
+
+def test_make_room_sees_what_it_evicted_with_an_anchor(tmp_path, monkeypatch):
+    from mlx_vlm.apc import APCManager
+
+    monkeypatch.setattr(
+        APCManager,
+        "_memory_headroom",
+        lambda self: (30 << 20) - self._resident_bytes_locked(),
+    )
+    mgr, _disk = _manager(tmp_path, "evict")
+    mgr._exact_cache.spill = (
+        None  # an entry already on the SSD: eviction frees it at once
+    )
+    toks = _tokens(4096)
+    mgr._exact_cache[_key(toks)] = _Held(toks, 0, _big())  # 16 MiB, evictable
+    mgr.memory_reserve_bytes = 10 << 20
+    mgr._anchors = {1: 1}
+    assert _restore_room(mgr, 8 << 20)  # 30 MiB free after the eviction, 19 needed
+    mgr._anchors = {}
+    mgr.close()
+
+
+def test_make_room_counts_the_entry_it_evicts_behind_a_protected_front(
+    tmp_path, monkeypatch
+):
+    """R3-STORAGE S6: a protected 16 MiB tip in front of a small entry; evicting the small one must not count as 16 MiB."""
+    from mlx_vlm.apc import APCManager
+
+    monkeypatch.setattr(
+        APCManager,
+        "_memory_headroom",
+        lambda self: (30 << 20) - self._resident_bytes_locked(),
+    )
+    mgr, _disk = _manager(tmp_path, "front")
+    mgr._exact_cache.spill = None
+    tip, small = _tokens(4096), tuple(range(1, 65))
+    mgr._exact_cache[_key(tip)] = _Held(tip, 0, _big())
+    mgr._exact_cache[_key(small)] = _Held(small, 0, _cache(64))
+    mgr._exact_cache.protect = lambda key: key == _key(tip)
+    mgr.memory_reserve_bytes = 10 << 20
+    # the small entry goes first and does not free enough, so the tip goes too; counting the tip for the small one
+    # stopped the loop after it and refused a restore that had room
+    assert _restore_room(mgr, 8 << 20)
+    assert not mgr._exact_cache
     mgr.close()

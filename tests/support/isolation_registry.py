@@ -46,7 +46,6 @@ GATED: dict[str, str] = {
     "expert_stream.py::__init__": "expert-stream instance weights",
     "expert_stream.py::_on_stack": "expert-stream instance weights",
     "expert_stream.py::attach": "expert-stream instance weights",
-    "image_processor_fixes.py::_fix_merge_kwargs": "EmbeddingGemma2Processor._merge_kwargs only: supplies the family's own kwargs class when the caller passes none, no arithmetic",
     "image_processor_fixes.py::install": "gemma4 / embedding_gemma2 image processor modules only, non-arithmetic",
     "kernels/cache_restore.py::install": "exact KV restore, falls through to the original",
     "blocks/rewind.py::install": "ArraysCache.update_window records the window only inside a rewind scope (an interior prompt checkpoint); otherwise the upstream call, unchanged",
@@ -92,6 +91,11 @@ GATED: dict[str, str] = {
     "penalty_context.py::install": "sampler input only, family-neutral",
     "request.py::<module>": "yunshu's own enum",
     "engine_load.py::_quantize_shape_safety_patch": "scoped context manager",
+    "remote_code.py::install": "transformers dynamic_module_utils: every import of checkpoint code asks YUNSHU_TRUST_REMOTE_CODE at call time, otherwise the previously installed function; no family or model state (test_trust_remote_code)",
+    "remote_code.py::_gate_decision": "transformers resolve_trust_remote_code: with the setting off the caller's choice reads as False, otherwise passed through to the previously installed function; no family or model state (test_trust_remote_code)",
+    "power.py::_take": "instance attributes of SleepGuard (the calls a test can replace), not a patch of a shared object",
+    "power.py::_give": "instance attributes of SleepGuard (the calls a test can replace), not a patch of a shared object",
+    "template_limit.py::install": "transformers chat-template compile: the previously installed one, wrapped so a render has a deadline; rendered text is unchanged for every model (test_template_time_limit)",
 }
 
 OPEN_BUDGET = 0
@@ -261,10 +265,6 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     ),
     "spec_metrics.py::install": (STATELESS, "counters only"),
     "penalty_context.py::install": (STATELESS, "sampler input only, family-neutral"),
-    "image_processor_fixes.py::_fix_merge_kwargs": (
-        STATELESS,
-        "kwargs-class default for one processor method, non-arithmetic",
-    ),
     "image_processor_fixes.py::install": (
         STATELESS,
         "upstream image-processor bug fixes, non-arithmetic",
@@ -319,6 +319,20 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     ),
     "model_registry.py::__new__": (INSTANCE, "singleton, not an upstream patch"),
     "request.py::<module>": (INSTANCE, "yunshu's own enum"),
+    "remote_code.py::install": (
+        STATELESS,
+        "settings or a per-thread deadline only: nothing two loads could disagree on",
+    ),
+    "remote_code.py::_gate_decision": (
+        STATELESS,
+        "settings or a per-thread deadline only: nothing two loads could disagree on",
+    ),
+    "power.py::_take": (STATELESS, "instance attributes, nothing shared"),
+    "power.py::_give": (STATELESS, "instance attributes, nothing shared"),
+    "template_limit.py::install": (
+        STATELESS,
+        "settings or a per-thread deadline only: nothing two loads could disagree on",
+    ),
 }
 
 GLOBAL_BUDGET = 27  # the number only goes down

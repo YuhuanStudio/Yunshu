@@ -82,7 +82,10 @@ def test_non_stream_annotations(make):
         uc = a["url_citation"]
         assert a["type"] == "url_citation"
         assert msg["content"][uc["start_index"] : uc["end_index"]] in ("[1]", "[2]")
-    assert m["usage"]["prompt_tokens"] == 20 and m["usage"]["completion_tokens"] == 10
+    # two rounds of 10 + 5: the prompt is the context held (the last round's), the completion
+    # everything generated; the sums are under x_yunshu.server_tools
+    assert m["usage"]["prompt_tokens"] == 10 and m["usage"]["completion_tokens"] == 10
+    assert m["x_yunshu"]["server_tools"]["input_tokens"] == 20
     assert fake.calls[0]["query"] == "台北天氣"
     assert [t.name for t in inner.requests[0].tools] == ["web_search"]
 
@@ -199,13 +202,12 @@ def test_extra_fields_are_forwarded_and_unsupported_parts_refused():
     assert e.value.status_code == 400
 
 
-def test_web_search_options_leaves_the_choice_to_the_model_and_the_loop_steers_asks():
+def test_web_search_options_leaves_the_choice_to_the_model():
     """12-17: forcing round one made every message search (the console turns web search on by default). The chat
-    bridge leaves tool_choice to the model; responses_loop steers an ask that needs the web ("查詢今日台北天氣", the
-    12-15 case where Qwen4 announced the search and stopped) to the search on round one. A client tool_choice is
-    still honoured."""
-    from yunshu_gateway.server_tools.runtime import explicit_tool_request
-
+    bridge leaves tool_choice to the model, and SPEC-63 (lead 12-19) deletes every remaining
+    server-invented steer: a freshness or explicit ask ("查詢今日台北天氣") is the model's
+    decision in every thinking mode, guided by the tool description; no forcing machinery
+    exists to steer it (rsi/STUDY-63.md §7). A client tool_choice is still honoured."""
     req = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "查詢今日台北天氣"}],
@@ -213,18 +215,6 @@ def test_web_search_options_leaves_the_choice_to_the_model_and_the_loop_steers_a
     )
     rr = to_responses_request(req, extract_messages(req.messages))
     assert rr.tool_choice in (None, "auto")
-    from yunshu_gateway.server_tools.runtime import ServerToolDef
-
-    defs = [ServerToolDef("web_search", "web_search", "", {})]
-    for ask in (
-        "查詢今日台北天氣",
-        "今天台北天氣如何",
-        "what's the weather in Taipei today",
-        "最新的新聞",
-    ):
-        assert explicit_tool_request(ask, defs) == "web_search", ask
-    for plain in ("hi", "幫我寫一首詩", "explain recursion"):
-        assert explicit_tool_request(plain, defs) is None, plain
     req2 = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "x"}],

@@ -104,7 +104,7 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"function\": {\"name\": \"f\", \"arguments\": {\"x\": 1}}}]}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 3, \"eval_duration\": 0}\n"
  ],
  "chat/tool_truncated": [
-  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"function\": {\"name\": \"f\", \"arguments\": {}}}]}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 1, \"eval_duration\": 0}\n"
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"length\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 1, \"eval_duration\": 0}\n"
  ],
  "chat/two_tool_calls": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"function\": {\"name\": \"f\", \"arguments\": {\"x\": 1}}}, {\"function\": {\"name\": \"f\", \"arguments\": {\"x\": 1}}}]}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
@@ -214,7 +214,7 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 3, \"eval_duration\": 0}\n"
  ],
  "generate/tool_truncated": [
-  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 1, \"eval_duration\": 0}\n"
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"length\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 1, \"eval_duration\": 0}\n"
  ],
  "generate/two_tool_calls": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"

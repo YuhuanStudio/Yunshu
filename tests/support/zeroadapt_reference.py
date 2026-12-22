@@ -29,6 +29,16 @@ STEPS = 16
 TOP = 5
 
 
+def _cpu_working_set_bytes() -> int:
+    """The working set a CPU-device run reports: three quarters of host memory (Metal's own default rule), not a fixed figure.
+
+    A fixed 8 GiB was below the test process's own footprint late in a long suite (11.8 GiB on the M3 after 27,000 tests, the
+    admission gate subtracts the footprint), so the gate then refused every request with "0.00 GiB free" (a harness number, not a finding)."""
+    from yunshu_engine import memory_admission as ma
+
+    return int(ma.total_memory_bytes() * 3 // 4)
+
+
 def _device_info_for_cpu(mx: Any) -> None:
     """Stock mlx-vlm reads the Metal working-set size from ``device_info()``; the CPU device has none (a harness device, not a finding)."""
     for owner in (mx, getattr(mx, "metal", None)):
@@ -38,7 +48,7 @@ def _device_info_for_cpu(mx: Any) -> None:
 
         def patched(info=info):
             d = dict(info())
-            d.setdefault("max_recommended_working_set_size", 8 << 30)
+            d.setdefault("max_recommended_working_set_size", _cpu_working_set_bytes())
             d.setdefault("memory_size", 16 << 30)
             return d
 
@@ -104,6 +114,20 @@ def stock_steps_lm(
     return "".join(text), tops
 
 
+def _gate_numbers() -> str:
+    """The raw numbers the memory admission gate compared (a refusal's message only carries the result)."""
+    import mlx.core as mx
+
+    from yunshu_engine import memory_admission as ma
+
+    gib = float(1 << 30)
+    limit = ma.gate_limit(None, ma.working_set_bytes())
+    return (
+        f"limit={None if limit is None else limit / gib:.2f} active={mx.get_active_memory() / gib:.2f} "
+        f"cache={mx.get_cache_memory() / gib:.2f} footprint={ma.process_footprint() / gib:.2f} GiB"
+    )
+
+
 def engine_steps(
     client: Any,
     messages: list[dict],
@@ -125,7 +149,9 @@ def engine_steps(
         },
     )  # fmt: skip
     if r.status_code != 200:
-        raise AssertionError(f"engine answered {r.status_code}: {r.text[:200]}")
+        raise AssertionError(
+            f"engine answered {r.status_code}: {r.text[:200]} [{_gate_numbers()}]"
+        )
     engine_steps.prompt_tokens = r.json().get("usage", {}).get("prompt_tokens")  # type: ignore[attr-defined]
     choice = r.json()["choices"][0]
     content = choice["logprobs"]["content"]

@@ -53,6 +53,8 @@ class RoundProfile:
         self._round: dict[str, float] = {}
         self._disp: dict[str, int] = {}
         self._rows: dict[int, dict[str, float]] = {}
+        # stage sums per round tag (the DFlash lane tags a round with its verify width): tag -> {"rounds": n, stage: ms}
+        self._tags: dict[int, dict[str, float]] = {}
         # Metal dispatch census per stage, only when the metalrt interposer is loaded
         # (DYLD_INSERT_LIBRARIES=.../libmetalrt_trace2.dylib); absent otherwise, never zero-filled.
         self._gw = None
@@ -86,8 +88,8 @@ class RoundProfile:
             self._disp[stage] = self._disp.get(stage, 0) + self._gw.stage_end()
         self._t = now
 
-    def end(self, row_ids, attention_ms: float | None) -> None:
-        """Close the round: split verify into attention / weights and add it to every row in it."""
+    def end(self, row_ids, attention_ms: float | None, tag: int | None = None) -> None:
+        """Close the round: split verify into attention / weights and add it to every row in it (and to ``tag``'s sums)."""
         if not self.on:
             return
         r = self._round
@@ -98,6 +100,11 @@ class RoundProfile:
             r["verify_weights"] = total - att
         else:
             r["verify_total"] = total
+        if tag is not None:
+            tot = self._tags.setdefault(tag, {"rounds": 0.0})
+            tot["rounds"] += 1
+            for k, v in r.items():
+                tot[k] = tot.get(k, 0.0) + v
         for rid in row_ids:
             acc = self._rows.setdefault(rid, {"rounds": 0.0})
             acc["rounds"] += 1
@@ -123,3 +130,15 @@ class RoundProfile:
             payload["dispatches_per_round"] = disp
         logger.info("YUNSHU_LAYER2 %s", json.dumps(payload, sort_keys=True))
         return payload
+
+    def tag_means(self) -> dict[int, dict[str, float]]:
+        """Per-tag means (ms a round per stage, plus the round count) since the last call; empty when off."""
+        out = {
+            tag: {
+                k: (int(v) if k == "rounds" else round(v / tot["rounds"], 3))
+                for k, v in sorted(tot.items())
+            }
+            for tag, tot in sorted(self._tags.items())
+        }
+        self._tags = {}
+        return out

@@ -49,12 +49,14 @@ def _adopt_with_clock(q, monkeypatch, *, grow, stall_s, steps=40):
     monkeypatch.setattr(q, "_sweep_group", lambda pgid, grace_s=10.0: [])
     monkeypatch.setattr(
         q,
-        "_alive",
-        lambda pid: signal.SIGINT not in sent and clock[0] < 1000 + steps * 5,
+        "job_alive",
+        lambda job: signal.SIGINT not in sent and clock[0] < 1000 + steps * 5,
     )
+    monkeypatch.setattr(q, "job_owned", lambda job: True)
     job = {
         "id": "j",
         "pid": 123,
+        "pid_start": 990.0,
         "started": 990,
         "state": "running",
         "timeout_s": 10**6,
@@ -97,7 +99,7 @@ def test_restart_ignores_running_jobs_with_dead_pid(q, monkeypatch):
             "cmd": ["true"],
         },
     )
-    monkeypatch.setattr(q, "_alive", lambda pid: False)
+    monkeypatch.setattr(q, "job_alive", lambda job: False)
     monkeypatch.setattr(q, "POLL_S", 0.01)
     assert q.restart(max_wait_s=1) == 0
 
@@ -115,7 +117,7 @@ def test_restart_still_waits_for_a_live_running_job(q, monkeypatch):
             "cmd": ["true"],
         },
     )
-    monkeypatch.setattr(q, "_alive", lambda pid: pid == 4242)
+    monkeypatch.setattr(q, "job_alive", lambda job: job["pid"] == 4242)
     monkeypatch.setattr(q, "POLL_S", 0.01)
     assert q.restart(max_wait_s=0.2) == 1
 

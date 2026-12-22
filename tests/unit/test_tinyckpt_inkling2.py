@@ -180,3 +180,53 @@ def test_build_cuts_a_real_layout_source_and_keeps_the_loader_inputs(tmp_path):
     assert np.frombuffer(raw[start : start + 64], dtype=np.float32).tolist() == list(
         range(16)
     )
+
+
+def test_inkling2_builder_is_discoverable_for_the_existing_checkpoint():
+    from yunshu_verify import tinyckpt
+
+    assert tinyckpt.discovered()["inkling2"] is arch
+    assert arch.PROFILE["text"]["num_hidden_layers"] == arch.Tiny.layers
+
+
+def test_deleted_glm_and_deepseek_sources_have_pinned_hub_provenance():
+    from yunshu_verify.tinyckpt import PROFILES
+
+    assert (PROFILES["dsv4"]["hf_repo"], PROFILES["dsv4"]["revision"]) == (
+        "Jundot/DeepSeek-V4-Flash-0731-oQ2e-mtp",
+        "ec46734e00b9248a56f8bf5f7b6dc5b52bb9bcd2",
+    )
+    for name in ("glm5", "glm5_mtp"):
+        assert (PROFILES[name]["hf_repo"], PROFILES[name]["revision"]) == (
+            "Jundot/GLM-5.3-Flash-oQ2e-mtp",
+            "1ded42263305c0389534aa9a0f8905d373ef1e19",
+        )
+
+
+def test_inkling_fetch_selects_shards_with_retained_tensors(tmp_path, monkeypatch):
+    import json
+
+    import huggingface_hub
+
+    calls = []
+
+    def snapshot_download(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            (tmp_path / "model.safetensors.index.json").write_text(
+                json.dumps(
+                    {
+                        "weight_map": {
+                            "model.llm.layers.0.attn.weight": "kept.safetensors",
+                            "model.llm.layers.20.attn.weight": "dropped.safetensors",
+                            "model.visual.backbone.layers.0.weight": "vision.safetensors",
+                        }
+                    }
+                )
+            )
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
+    arch.fetch_source(arch.PROFILE, tmp_path)
+    assert calls[1]["allow_patterns"] == ["kept.safetensors", "vision.safetensors"]
+    assert all(call["token"] is False for call in calls)
+    assert all(call["revision"] == arch.PROFILE["revision"] for call in calls)

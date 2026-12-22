@@ -2117,7 +2117,7 @@
     },
     "qwen4_moe_prefill_fused": {
       "module": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py",
-      "what": "Rapid-MLX-derived fused MoE prefill installed on the served block itself: install() wraps Qwen4ExpSparseMoeBlock.__call__ (the raw model layer loop's self.mlp(mixed)), and admitted spans replace the stock sorted-gather SwitchGLU call with a 256-bin counting sort, M5 grouped affine q4 g64 GEMMs (probed bit-identical to the sorted gather_qmm) and one fused combine launch; above a measured route floor (MIN_FUSED_ROUTES=2048 \u2014 below it the sorted gather changes reduction strategy and the two diverge by a few ulps, so a prompt's tail segment stays stock); engages only on NAX-qualified M5-class hardware, every other shape and device falls through to the stock block call byte for byte (the GEMM is qwen4_moe_grouped_gemm.py)",
+      "what": "Rapid-MLX-derived fused MoE prefill installed on the served block itself: install() wraps Qwen4ExpSparseMoeBlock.__call__ (the raw model layer loop's self.mlp(mixed)), and admitted spans replace the stock sorted-gather SwitchGLU call with a 256-bin counting sort, M5 grouped affine q4 g64 GEMMs (probed bit-identical to the sorted gather_qmm) and one fused combine launch; above a measured route floor (MIN_FUSED_ROUTES=2048 — below it the sorted gather changes reduction strategy and the two diverge by a few ulps, so a prompt's tail segment stays stock); engages only on NAX-qualified M5-class hardware, every other shape and device falls through to the stock block call byte for byte (the GEMM is qwen4_moe_grouped_gemm.py)",
       "cells": {
         "batch": {
           "s": "engaged",
@@ -2767,10 +2767,12 @@
   ],
   "orphans": {
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
-    "python/yunshu_engine/spec_prefill.py": "unwired, decision 2026-11-24 (F21): kept, not deleted (CLAUDE.md KEPT clause); attention-sparse prefill is LOSSY, so it would be a stable user option with a lossless default and its own APC arithmetic namespace; needs a line owner, tracked as POST row F21-specprefill in modv2/HANDOFF."
+    "python/yunshu_engine/spec_prefill.py": "unwired, decision 2026-11-24 (F21): kept, not deleted (CLAUDE.md KEPT clause); attention-sparse prefill is LOSSY, so it would be a stable user option with a lossless default and its own APC arithmetic namespace; needs a line owner, tracked as POST row F21-specprefill in modv2/HANDOFF.",
+    "python/yunshu_engine/apc_locks.py": "the prefix cache's lock order, stated as data and read by tests/unit/test_apc_lock_order.py, which runs the cache paths with recording locks against it; nothing at run time needs it."
   },
   "modules_other": {
-    "python/yunshu_engine/apc_prefetch.py": "SSD-tier prefix hit: a worker thread reads the checkpoint and chunk files into the OS page cache (skipped when timed probe reads show they are resident) while other rows decode; reads bytes and drops them, no arithmetic, no alternative kernel (YUNSHU_APC_DISK_PREFETCH)",
+    "python/yunshu_engine/apc_restore.py": "SSD-tier prefix restore beside decoding rows: a RestoreTicket builds the padded checkpoint one chunk per scheduler round (batch_runner) instead of in one blocking pass; same bytes copied, scheduling only, no arithmetic; engages for every admission whose hit is a big chunked SSD checkpoint -- beside running rows and on an empty batch alike (SPEC-65c Q1: the not-running refusal is gone; the slice loop stays alive through the held job). Log line \"APC restore ticket\"; counters apc_restore_ticket / _done / _lone, plain fallback apc_restore_plain_chunked",
+    "python/yunshu_engine/apc_prefetch.py": "SSD-tier prefix hit: a worker thread reads the checkpoint and chunk files into the OS page cache (skipped when timed probe reads show they are resident) while the admission holds the job -- beside running rows and on an empty batch alike (SPEC-65c Q1); reads bytes and drops them, no arithmetic, no alternative kernel (YUNSHU_APC_DISK_PREFETCH)",
     "python/yunshu_engine/kernels/omlx_q4/hc_prefill_nax.py": "oMLX f7a8136f tensor-unit kernels of the Qwen4 hyper-connection prefill (norm_inject, down_silu, up_tail); used only by arch/qwen4/kernels/hc_prefill.py, which replaces upstream's elementwise chain on prompt spans (engagement counter qwen4_hc_prefill_fused); the decode hyper-connection kernels are a separate row",
     "python/yunshu_engine/arch/qwen4/kernels/hc_prefill.py": "Qwen4 prefill layer loop on the fused tensor-unit hyper-connection kernels with at most two layers in flight; same function as upstream's loop (quality gate PASS, engagement qwen4_hc_prefill_fused), falls back loudly (fallbacks qwen4_hc_prefill)",
     "python/yunshu_engine/kernels/prefill_window.py": "bounded in-flight prompt spans: every decoder layer swapped to a subclass that submits its outputs and waits for the previous layer (two layers in flight); scheduling only, no arithmetic; Qwen4 hc_prefill uses its Window",
@@ -2927,6 +2929,7 @@
     "YUNSHU_QUANT_MODE": "weight_quant_on_load",
     "YUNSHU_QUANT_CONFIG": "weight_quant_on_load",
     "YUNSHU_MEDIA_MAX_IMAGE_BYTES": "media_input",
+    "YUNSHU_VISION_CACHE_GB": "media_input",
     "YUNSHU_MEDIA_MAX_VIDEO_BYTES": "media_input",
     "YUNSHU_MEDIA_INSECURE_SSL": "media_input",
     "YUNSHU_CACHE_RESERVE_PCT": "apc_prefix_cache",
@@ -2966,9 +2969,11 @@
     "YUNSHU_VIDEO_DECODE_MB": "media_input",
     "YUNSHU_MLX_MAX_OPS_PER_BUFFER": "text-only: Metal command-buffer cap, read by MLX once before the first GPU op",
     "YUNSHU_MLX_MAX_MB_PER_BUFFER": "text-only: Metal command-buffer size cap, read by MLX once before the first GPU op",
+    "YUNSHU_MLX_INT8_QMM": "text-only: process-wide, every path: MLX int8 activation path of affine quantized matmul (MLX_ENABLE_INT8_QMM), read by MLX once per process; off = lossless default (12-19: bit-identical prefill and 20-25% faster on Qwen4)",
     "YUNSHU_DECODE_ATTN_QUANT": "family-only: inkling2: decode-only 8 / 6-bit side copies of the Inkling-2 attention projections (lossy opt-in, off by default); no other family has dense bf16 attention under this option, and Inkling-2 is served by the generic layer",
     "YUNSHU_APC_REFERENCE_MIN_GB": "apc_prefix_cache",
-    "YUNSHU_QWEN4_OMLX_DECODE": "qwen4_fused_hc"
+    "YUNSHU_QWEN4_OMLX_DECODE": "qwen4_fused_hc",
+    "YUNSHU_APC_CONVERSATION_IDLE_S": "apc_prefix_cache"
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",

@@ -264,6 +264,7 @@ def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
         "kind": card.kind,
         "display_name": card.display_name,
         "developer": card.developer,
+        "developer_hf_owner": card.developer_hf_owner,
         "family_name": card.family_name,
         "input_modalities": card.input_modalities,
         "output_modalities": card.output_modalities,

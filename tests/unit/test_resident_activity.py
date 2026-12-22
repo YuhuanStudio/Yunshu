@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -111,6 +112,7 @@ def test_every_research_priority_pauses(gpuq_module, tmp_path, monkeypatch, prio
     gate.configure({"urls": ["fake"]})
     gate.poll(1)
     p = g.Pauser({"id": "fake", "pid": 123, "priority": priority}, tmp_path / "job")
+    monkeypatch.setattr(sys.modules[type(p).__module__], "job_owned", lambda job: True)
     monkeypatch.setattr(p, "stopped", lambda: True)
     p.step(gate, False, 1)
     assert p.paused

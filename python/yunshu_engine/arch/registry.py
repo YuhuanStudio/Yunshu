@@ -223,7 +223,11 @@ def declares(model_type: object, model_name: str = "") -> bool:
 
 
 def traits(model_type: object, model_name: str = "") -> Traits:
-    """Declared ``Traits`` of a config ``model_type`` or model name; the all-default ``Traits()`` when none."""
+    """Declared ``Traits`` of a config ``model_type`` or model name; the all-default ``Traits()`` when none.
+
+    Pass the CHECKPOINT's ``model_type`` (its ``config.json``, the engine's ``_config``), never the loaded model's: a
+    family loader may hand mlx-vlm another name (a ``qwen4_moe`` checkpoint loads as ``qwen4_exp``), and a declaration
+    asked by that name is silently off."""
     found = _declared(model_type, model_name)
     return found[1] if found else Traits()
 

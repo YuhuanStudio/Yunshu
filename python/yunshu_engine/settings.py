@@ -84,12 +84,21 @@ class Setting:
     applies: str = ""
     # Where the default comes from, as "<kind>: <evidence>" with kind one of
     # DEFAULT_SOURCE_KINDS ("off: unset = no limit", "card: Qwen3.5 generation_config",
-    # "measured: PERF_TREND 2026-11-02"). Empty = no source recorded yet; the unit test
-    # keeps the list of such settings from growing.
+    # "measured: PERF_TREND 2026-11-02", "ruling: lead 12-18 (rsi/READY-S51.md §8)").
+    # Empty = no source recorded yet; the unit test keeps the list of such settings
+    # from growing.
     default_source: str = ""
 
 
-DEFAULT_SOURCE_KINDS = ("off", "spec", "card", "measured", "platform", "design")
+DEFAULT_SOURCE_KINDS = (
+    "off",
+    "spec",
+    "card",
+    "measured",
+    "platform",
+    "design",
+    "ruling",
+)
 
 REGISTRY: dict[str, Setting] = {}
 
@@ -129,6 +138,7 @@ def _add(
 # One line per setting, kept as a table.
 # fmt: off
 # ── model ──────────────────────────────────────────────────────────────
+_add("YUNSHU_ICON_LOOKUP", "bool", True, "Fetch missing model and provider icons from public sites and cache them locally.", "console", default_source="design: enabled by default")
 _add("YUNSHU_MODEL", "path", None, "Model path or Hugging Face id served in single-model mode; every requested model name maps to it.", "model", default_source="off: unset = no single-model serving")
 _add("YUNSHU_YARN_FACTOR", "float", 1.0, "Qwen3.5-family context extension by YaRN (quality option, read at model load). 1 serves the checkpoint's native rope; 4 declares rope_parameters type yarn with factor 4 over the checkpoint's native window (262144 -> 1048576 on Qwen3.8-27B), the same declaration the model card recommends, so every rotary module (target attention, MTP head) scales and the context limit grows to native x factor. Every request, long or short, then runs the YaRN arithmetic (Qwen documents a small loss on short text) and the fused MRoPE attention kernel is off (upstream's cos/sin path runs). A checkpoint that already declares rope scaling is refused; other families refuse by name. Recall at long lengths is measured per model, not guaranteed.", "model", minimum=1.0, default_source="off: 1.0 = checkpoint native rope, no YaRN")
 _add("YUNSHU_MULTI_MODEL", "bool", False, "Multi-model mode: discover models under YUNSHU_MODELS_DIR and load them on demand. Ignored when YUNSHU_MODEL is set.", "model", default_source="off: off by default")
@@ -154,6 +164,7 @@ _add("YUNSHU_MAX_PREFILL_TOKENS", "int", 0, "Reject prompts longer than this man
 _add("YUNSHU_STARTUP_TIMEOUT", "float", 300.0, "Seconds to wait for the model to load before startup fails.", "server", minimum=0.0)
 _add("YUNSHU_DRAIN_TIMEOUT", "float", 30.0, "Seconds to wait for in-flight requests on shutdown.", "server", minimum=0.0)
 _add("YUNSHU_KEEP_ALIVE_TIMEOUT", "int", 5, "Seconds an idle HTTP connection stays open.", "server", minimum=0, default_source="card: 5 s = uvicorn timeout_keep_alive default")
+_add("YUNSHU_PREVENT_SLEEP", "bool", True, "Keep the Mac from idle-sleeping while a request is being generated (an IOKit assertion, released when the engine is idle; the display may still sleep). 0 disables.", "server", default_source="design: a sleeping Mac cuts a remote client's reply")
 _add("YUNSHU_UDS", "path", None, "Serve on this Unix domain socket instead of a TCP port (same app; curl --unix-socket, httpx uds=).", "server", default_source="off: unset = serve on TCP port")
 _add("YUNSHU_WS_MAX_INFLIGHT", "int", 16, "Text WebSocket (/v1/stream, wss /v1/responses): maximum concurrent requests per connection.", "server", minimum=1)
 _add("YUNSHU_WS_PING_INTERVAL", "float", 15.0, "Text WebSocket: seconds between server heartbeat pings (0 disables).", "server", minimum=0.0)
@@ -184,10 +195,10 @@ _add("YUNSHU_HOST", "str", "127.0.0.1", "Bind host of `yunshu serve` (`--host` w
 _add("YUNSHU_AUTH_TOKEN", "str", None, "Bearer token. When set, every request except health/version/docs needs it; unset: inference is open and operational endpoints are denied.", "auth", secret=True, default_source="off: unset = inference open, operational endpoints denied")
 _add("YUNSHU_ADMIN_WRITE_EXEC_SETTINGS", "bool", False, "Let `PATCH /v1/yunshu/config` (the console settings editor) change settings that run host code or touch arbitrary host paths: every path setting, YUNSHU_MCP_SERVERS (stdio commands), YUNSHU_TRUST_REMOTE_CODE, YUNSHU_CODE_EXECUTION, YUNSHU_ALLOW_LOCAL_FILES. Off (default): they are read-only over HTTP (403 `exec_setting_read_only`); edit the config file or `yunshu config set` on the host instead. Not writable over HTTP itself.", "auth", default_source="off: off by default (host-code settings read-only over HTTP)")
 _add("YUNSHU_AUTH_DISABLED", "bool", False, "Disable auth entirely (operational endpoints open too). Local development only.", "auth", default_source="off: off by default (auth enforced)")
-_add("YUNSHU_OBSERVE", "bool", False, "Observe mode (`yunshu serve --observe`): turn on every observability feature you did not set yourself: /debug/* routes, host telemetry, the serve log, the audit log file (~/.yunshu/logs/audit.log), exact token ids in logprobs, and the generation capture file (~/.yunshu/logs/stream_capture.jsonl). A value you set explicitly (flag, env, config file) always wins and shows its own source; the others show source 'observe'. Costs: telemetry adds about +1.8% follow-up TTFT at 1K (27B A/B), the logs and capture write small files; keep it off for speed benchmarks. Without a token, /debug/* answers loopback clients only.", "observability", default_source="off: off by default; +1.8% follow-up TTFT at 1K (27B A/B) in description")
+_add("YUNSHU_OBSERVE", "bool", False, "Observe mode (`yunshu serve --observe`): turn on every observability feature you did not set yourself: /debug/* routes, host telemetry, the serve log, the audit log file (~/.yunshu/logs/audit.log), and exact token ids in logprobs. It never records prompt or reply text (the reply capture, YUNSHU_DEBUG_STREAM_CAPTURE, is separate). A value you set explicitly (flag, env, config file) always wins and shows its own source; the others show source 'observe'. Costs: telemetry adds about +1.8% follow-up TTFT at 1K (27B A/B), the logs write small files; keep it off for speed benchmarks. Without a token, /debug/* answers loopback clients only.", "observability", default_source="off: off by default; +1.8% follow-up TTFT at 1K (27B A/B) in description")
 _add("YUNSHU_DEBUG_ROUTES", "bool", False, "Mount the /debug/* diagnostic routes (engine, system, kv-cache, spec-decode, ...). They need the auth token or YUNSHU_AUTH_DISABLED. /metrics is always mounted.", "observability", default_source="off: off by default")
 _add("YUNSHU_DEBUG_TREE_PROFILE", "bool", False, "Debugging aid: time every stage of the DFlash tree verify (GDN mixer, attention, MLP, residual norms, commit) by evaluating after each one, and log the per-round means when a request ends. The sync after each stage lengthens the round; the split is for finding the dominant stage, not for speed.", "observability", default_source="off: off by default (debug aid)")
-_add("YUNSHU_DEBUG_STREAM_CAPTURE", "path", None, "Debugging aid: append one JSON line per VLM-runner generation to this file with the generated token ids, the text pieces the engine handed to the gateway and their joined text, so a delivered answer can be compared with what was generated (soak invariant check). Off when unset.", "observability", stability="internal", default_source="off: unset = off")
+_add("YUNSHU_DEBUG_STREAM_CAPTURE", "path", None, "Debugging aid: append one JSON line per VLM-runner generation to this file with the generated token ids, the text pieces the engine handed to the gateway and their joined text, so a delivered answer can be compared with what was generated (soak invariant check). The file holds every reply's full text (0600); at 64 MiB it is renamed to <name>.1, replacing the previous one. Observe mode does not set it. Off when unset.", "observability", stability="internal", default_source="off: unset = off")
 _add("YUNSHU_ACTOR_IDENTITY", "str", "owner", "Identity recorded for authenticated requests in the audit log.", "auth", default_source="design: 'owner' = single-user audit label for authenticated requests")
 _add("YUNSHU_RATE_LIMIT_RPM", "int", 0, "Per-client request rate limit in requests per minute; 0 (default) turns rate limiting off. A local single-user engine has no need for it; set it when the server is exposed to other machines.", "auth", minimum=0, default_source="off: off by default (0 = no rate limit)")
 _add("YUNSHU_TRUSTED_PROXIES", "list", (), "Comma-separated proxy IPs whose X-Forwarded-For header is trusted.", "auth", default_source="off: off by default (empty = trust no proxy)")
@@ -207,6 +218,7 @@ _add("YUNSHU_CACHE_STALE_DAYS", "float", 7.0, "SSD prefix caches (APC and text):
 
 # ── batch runner ─────────────────────────────────────────────────────────
 _add("YUNSHU_APC_DRAFT_WINDOW_GB", "float", 0.25, "RAM budget in GiB for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each at 2047 positions). On a prefix hit the drafter starts with the stored window instead of only the uncached suffix, which restores its acceptance (lossless: the target verifies every draft). 0 disables.", "engine", minimum=0.0, default_source="design: 0.25 GiB RAM budget sized as ~0.1 GiB per window at 2047 positions (description)")
+_add("YUNSHU_APC_CONVERSATION_IDLE_S", "float", 1800.0, "Conversation activity bound for the APC eviction guard (SPEC-67 B2, SGLang's lock_ref model): a conversation's newest checkpoint (tip) stays protected from budget eviction while the conversation has been ACTIVE within this many seconds — its last store or last exact serve refreshes the record. Activity-based, not store-freshness: production turn gaps run 3-17 minutes (post-deploy serve_log 12-20 12:37-14:32), which aged tips out of the old 120 s store-freshness window — the tip left RAM, and the next turn restored from SSD and paid the whole-prompt admission hold (30-46 s queues at 99.8% hits). Under memory pressure protected tips are still released before admission refuses anyone: budget eviction takes unprotected entries first and falls back to the oldest when everything is protected, and shed drops oldest-first (a tip's arrays go write-behind to SSD — recoverable, not lost).", "cache", minimum=0.0, default_source="measured: production turn gaps 3-17 min (post-deploy serve_log 12-20) vs the 120 s store-freshness window that aged tips out; ~30 min covers the gap class with margin")
 _add("YUNSHU_APC_MEMORY_GB", "float", None, "batch runner prefix cache (APC) RAM budget in GiB; 0 disables the prefix cache. Unset: half of the memory left after the model weights and an OS / activation reserve (a quarter of the machine, 4 to 16 GiB), at most a quarter of the machine and 1 GiB (a hot tier over the SSD tier; memory first; 32 GiB when the SSD tier is off or its volume has under 8 GiB above the free-space reserve, so long checkpoints are not dropped), and 0 (off) when under 1 GiB would be left (128 GB machine, 27B model: 1; 8 GB machine, 4B model: 0). A 27B checkpoint costs about 130 KiB per cached token.", "engine", minimum=0.0, default_source="measured: Qwen4 32K cold peak 54.4 -> 40.9 GB at 1 GiB, warm 32K +23 ms (SSD tier)")
 _add("YUNSHU_APC_DISK", "bool", True, "APC SSD tier: prefix checkpoints that RAM evicts (and, at shutdown, those still resident) are written to disk and read back instead of re-prefilling (bit-exact states, lossless; a 27B checkpoint reloads about 20x faster than it prefills). Set 0 to keep the prefix cache in RAM only.", "engine", default_source="measured: on: 27B checkpoint reloads ~20x faster than prefill (description; lossless)")
 _add("YUNSHU_APC_RESERVE_GB", "float", None, "Memory in GiB the prefix cache (APC) keeps free under the Metal working set when it decides whether to store a checkpoint in RAM (a checkpoint that would leave less is skipped, `memory_skips`). Unset: where the model's prefill workspace was measured at load (the generic layer), what the gate estimates the next request at the checkpoint's own context needs (its KV, expansion and measured prefill workspace), so a checkpoint is stored whenever the conversation's next turn still fits; elsewhere the upstream default of a tenth of the working set. Lossless; scheduling only.", "engine", minimum=0.0, default_source="card: unset = upstream mlx-vlm APC default (a tenth of the working set) or measured prefill workspace")
@@ -246,6 +258,7 @@ _add("YUNSHU_DRAFT", "path", None, "Qwen3.5-family VLMs: speculative draft overr
 _add("YUNSHU_MTP_BLOCK_SIZE", "int", None, "Draft block size (DFlash: the ceiling its acceptance-driven depth stays under). Unset: 2 for Flash-Next (qwen4) MTP, 6 for other MTP, the drafter's trained block for DFlash, 5 (4 drafts) for the generic-layer DSpark head, 3 (2 drafts) for the generic-layer MTP head.", "speculative", minimum=2, default_source="measured: default 6 (MTP) kept after the spec-k8-copyrows probe; Flash-Next / Qwen4 2 checked 2026-12-11 (Qwen4-35B-A3B, 1K prose/code/math + code c8, 3 reps, quiet: block 3 and 4 within -6..+1.5% of 2, math -12% at 3)")
 _add("YUNSHU_SPEC_COPY_ROWS", "int", 32, "Every layer kind on the round driver (one shared block): Qwen3.5-family MTP and DFlash rows, Flash-Next MTP and DFlash rows, and the model-free n-gram rows (opt-in speculation) of the generic and dense layers. Verify rows a prompt-copy round may use (copy drafts = rows - 1; values below 3 turn copy rounds off). A copy round proposes the continuation of the longest earlier occurrence of the current tail in the request's prompt plus its generated text; the copied drafts are checked by the same verify, so output is unchanged (greedy: identical to plain decode; sampled: keyed-sampler exact). Agent, code-editing and multi-turn traffic that quotes its context commits several times more tokens per round. Rows under a plain guide or a forced token do not copy. The width is capped to the backend's certified verify width (32 for dense lane projections with compatible tile attention, 8 otherwise; Flash-Next 8, its chain verify's certified width) and to the driver's 32-row pack. Default 32 rows (2026-10-20 32K screen, DFlash code +14.5%, identical output). A Flash-Next or Qwen3.5-family MTP row takes the copied run in place of the head's chain for that round (a copy needs a 12-token match there).", "speculative", minimum=0, default_source="measured: 32 rows from 2026-10-20 32K screen, DFlash code +14.5%, identical output (description)")
 _add("YUNSHU_BG_STREAM_MAX_FRAMES", "int", 65536, "Responses background streams (background=true, stream=true): SSE frames kept in memory per stream for a reconnect. The default covers a 64K-token reply (about one frame per token; ~13 MB per stream at ~200 bytes a frame) so a long agentic reply can always be resumed. Past the cap the oldest frames are dropped; a reconnect whose starting_after is older than the oldest kept frame is refused with a 410 error instead of replaying with a gap.", "server", minimum=1, default_source="design: 65536 frames covers a 64K-token reply, ~13 MB per stream (description)")
+_add("YUNSHU_STREAM_STALL_S", "float", 60.0, "Seconds one response write may stay blocked before the client counts as disconnected. A client that keeps its socket open but stops reading (a hung agent, a frozen proxy) fills the socket buffer and blocks the stream's write; without a bound its row keeps decoding and holding KV until the undelivered-token cap. Past this bound the request takes the normal disconnect path (the row is cancelled, its KV released) and one INFO line names the stalled seconds. A slow client whose every write completes under the bound is never cut. 0 = no bound.", "server", minimum=0.0, default_source="design: 60 s = oMLX b7997456 _CLIENT_WRITE_STALL_S (same fix, 2026-12-18); no measurement of ours")
 _add("YUNSHU_BG_STREAMS_MAX_LIVE", "int", 64, "Responses background streams that may run at once (unfinished streams keep their frames in memory). A new background stream at the cap is refused with a 429 rate_limit_exceeded error.", "server", minimum=1, default_source="design: 64 concurrent background streams memory bound; no measurement cited")
 _add("YUNSHU_GIL_SWITCH_MS", "float", 0.5, "Serving process: how long (ms) a Python thread may hold the GIL before another thread that wants it gets it. CPython's 5 ms made the event loop wake up to 5 ms late while the generation thread was running Python (Qwen3.8-27B decode: loop wake-up lag p99 5.3 ms, 0.5 ms gives 2.0 ms; short-prompt TTFT -1.4 ms; tokens/s unchanged). Scheduling only, output unchanged. 0 = CPython default.", "server", minimum=0.0, stability="stable", default_source="measured: 0.5 ms: loop wake-up lag p99 5.3 -> 2.0 ms on 27B decode, TTFT -1.4 ms (description)")
 _add("YUNSHU_PLE_STORAGE", "enum", "auto", "Qwen3.8-Flash-Next (qwen4_exp): where the n-gram embedding (PLE) table lives. 'auto' (default): 'memory' when the resident table (and its load peak, a quarter of it) fits the memory budget with every expert resident the host has the room free now and the resident set (weights plus the load-time workspace probe's 8 GiB) stays within 65 % of RAM, above which the host pages other apps out (Flash-Next oQ2.5e on a 128 GiB M5 Max: resident peak 88 GiB, 26-38 GiB paged out, SSD rows -1.3 % speed and about 51 GiB) (lossless: the lookup is one device gather and needs no host read, so a speculative round's graph build is not stalled; the load logs the reason), else 'ssd-rows' when `yunshu prepare <model>` has repacked this checkpoint (one time, ~32 GB; cold TTFT -22..-26% at 1K, -5..-9% at 8K, lossless), else 'ssd'. 'ssd': rows are read from the checkpoint's own files on demand (a small manifest is built once under ~/.yunshu/cache/ple), so the ~30 GB table never enters memory; the rows are byte-identical, so output is unchanged. Measured on Flash-Next oQ2.5e (2026-10-28): peak 82.9 -> 54.5 GB, macOS-compressed memory 30 GB -> 0, identical text, speed unchanged (3 interleaved reps against a hand-built view: DFlash2 81.6 vs 82.4, MTP 84.3 vs 85.4 tok/s). 'ssd-rows': as 'ssd', but from a one-time repacked copy of the table with each row's weight, scales and biases in one 100-byte record (~32 GB, built by `yunshu prepare` or on first load under YUNSHU_PLE_ROWS_DIR; a mismatching or torn repack is never used), so a cold row costs one disk read instead of three; byte-identical rows. 'memory': load the table like any weight. A pack that already declares external PLE storage is used as it is.", "engine", choices=("auto", "ssd", "ssd-rows", "memory"), stability="stable", default_source="measured: auto: ssd-rows after prepare, cold TTFT -22..-26% at 1K; ssd peak 82.9 -> 54.5 GB (description)")
@@ -273,6 +286,7 @@ _add("YUNSHU_QUANT_CONFIG", "str", None, "Bits/group for affine in-memory quanti
 _add("YUNSHU_QSA_SPARSE_PREFILL", "bool", True, "Qwen3.8-Flash-Next (qwen4_exp), M5-class GPUs: run the prompt rows' indexed-sparse QSA attention on the tensor units, one threadgroup per (row, key head) with the 12 query heads that share a key head as one matmul operand and the selected keys read once, instead of upstream's scalar kernel that re-reads the selected keys for every query head. Each row's result depends on that row alone, so prefill stays independent of chunking; the arithmetic differs from upstream's (fp32 accumulate in a different order, not a quality change). Decode and speculative verify are untouched. On by default: cold TTFT 8K/32K/128K -25/-24/-20% on Flash-Next oQ2.5e; within-version identity holds (spec on == off, APC hit == miss) and the kld gate has the output closer to an fp32-attention reference than the stock kernel (KLD 0.0685 vs 0.0731). Off: upstream's scalar kernel.", "kernels", stability="stable", default_source="measured: cold TTFT 8K/32K/128K -25/-24/-20% on Flash-Next oQ2.5e; kld gate (description)")
 _add("YUNSHU_QSA_ZEN_SELECT", "bool", True, "Qwen4 / Qwen3.8-Flash-Next (qwen4_exp) QSA indexer prefill (prompt rows of at least 64 tokens, more blocks than the top-k): score the pooled blocks and pick them on the ported ZenQSA-Metal block indexer instead of an fp32 matmul plus one 1024-thread threadgroup per row. The score runs on the M5 tensor units with 64 query rows per threadgroup sharing each staged tile of 32 pooled keys (bf16 operands, fp32 accumulate), so a key tile is read from DRAM once per 64 rows instead of once per row, and the selection is a 12-bit histogram pass plus a ballot pass that refines the cut bin inside threadgroup memory. Same picks as the fp32 path except for scores that differ in their last bits (a bf16 x bf16 product is exact in fp32; only the dot product's summation order changes), which can flip a near tie at the cut -- judged by yunshu-verify quality. Decode and speculative verify are untouched. On by default: the ported indexer measures 1.27-1.34x the fp32-matmul select at 32K/64K/128K (one 2048-row chunk) and cut the 128K cold TTFT 7.2% served with identical output, and the quality gate passed bit-identical on all nine paths. The 0-63 leftover rows and the shapes the port does not take (under 64 rows, no more blocks than the top-k, non-bf16 operands) always run the fp32 matmul path. Off: the fp32 matmul path for every row.", "kernels", stability="stable", default_source="measured: select 1.271x/1.311x/1.336x at 32K/64K/128K (2048-row chunk, median of 3 interleaved rounds, contended=false); 128K cold TTFT 35.48 -> 32.92 s (-7.2%, identical output sha, 2 interleaved rounds); yunshu-verify quality PASS bit-identical on all nine paths (c=2.68); opt-out kept for A/B and bisecting")
 _add("YUNSHU_QSA_SCORE_BUDGET_MB", "int", 256, "QSA indexer prefill (the ZenQSA block indexer, qwen4_exp): the score-workspace budget per indexer call, in MiB -- one row batch's u16 12-bit bins (2 bytes/block), candidate lists (1920 ids/row) and bitmaps stay inside it, and the row batch is sized to the budget (cache_rows = max(64, MB//per_row//64*64), per_row = 2*blocks + 7696 + 2*mask_words*4; SPEC-20 removed the fp32 score buffer this budget used to bound). Bigger batches mean fewer per-chunk evals (host syncs that drain the lazy graph) and more select threadgroups per launch (select runs one 256-thread threadgroup per row). At ZenQSA's own 32 MiB SLC bound a 450K context (115200 blocks) becomes 64-row batches: 320 evals per 2048-row span and a 64-threadgroup select -- 2x the cost of a 1 GiB budget in the bare job, but a bigger budget is not monotonically better in the engine: the score buffer's allocation costs time proportional to its size under the engine's allocator state, so 256 MiB is the measured sweet spot (in-engine per call at 450K/2048 rows: ~35 ms at 32 MiB, 32.2 at 1 GiB, 23.1 at 256 MiB). The workspace is bounded by one batch's scores and the picks do not depend on the batch split (a row's scores are the same either way); lower the value to trade speed for a smaller transient, 0 falls back to the default.", "kernels", minimum=0, stability="stable", default_source="measured: decomposition job 1212-040023 (bare: 450K/2048 rows -- 32 MiB = 28.97 ms/call, 256 MiB = 15.73, 1 GiB = 14.41) + engine diag2 job 1212-080825 (same engine context, backlog flushed: the 944 MB buffer call costs 32.2 ms in-engine vs 15.0 bare; the 267 MB buffer call 23.1 vs 15.7 -- the buffer-size-proportional allocation cost cancels the 1 GiB default's gain) + served 128K arm with 268 MB buffers: indexer_kernel 43.32 -> 34.24 us/token; peak transient <= ~268 MB per indexer call at the default; picks identical at every budget")
+_add("YUNSHU_MLX_INT8_QMM", "enum", "off", "MLX's int8 activation path for affine quantized matmul on prefill (MLX_ENABLE_INT8_QMM, mlx#4802, MLX 9898e992 and later, NAX devices): for 4/6/8-bit weights of group size 64 or more with at least 32 rows it quantizes the ACTIVATIONS to int8 per group and runs an int8 matmul, which is lossy (Qwen4-35B-A3B oQ4e prefill KLD 0.0183 -> 0.0235, top-1 0.950 -> 0.943; decode is unaffected because it has fewer rows). 'off' sets MLX_ENABLE_INT8_QMM=0 (arithmetic of the earlier MLX, bit-identical to it on that checkpoint); 'on' sets 1; 'off' (default) is also FASTER on Qwen4-35B-A3B oQ4e prefill (M5 Max, 8K/32K/128K: 1.38/5.79/27.5 s against 1.82/7.78/34.7 s with it on, 3 reps each, on this checkpoint); 'auto': the MLX_ENABLE_INT8_QMM of the environment, else MLX's own default (on). MLX reads it once before the first GPU op, so it holds for the first model a process loads.", "engine", choices=("auto", "on", "off"), stability="stable", default_source="measured: bisect 2026-12-18/19: MLX c91080830 alone moves prefill KLD, MLX_ENABLE_INT8_QMM=0 restores bit identity; off is 20-25 % faster prefill and bit-identical to the earlier MLX (jobs 1219-011215/-011220)")
 _add("YUNSHU_QWEN4_OMLX_DECODE", "bool", True, "Qwen3.8-Flash-Next / Qwen4 (qwen4_exp) plain decode of ONE packed row: the oMLX decode kernels (two-launch hyper-connection decode and the one-token routed MoE decode with router, gate+up and down launches, reading the model's split expert tensors in place) in place of the three-launch kernels. Several concurrent rows, verify windows and prefill keep the engine's own kernels (4 concurrent rows measured -1.8% with the oMLX kernels). Plain 1-row decode takes 79 HC and 40 MoE calls per step on these kernels (about 0.35 ms less GPU time a token than the engine's own); the arithmetic is oMLX's, not bit-identical to the engine's own kernels (judged by yunshu-verify quality). Opt-out for A/B and bisecting only: off runs the engine's own kernels.", "kernels", default_source="measured: GPU busy 7.95 -> 7.61 ms a token at 1 row (kern8 capture: the direct-model-step harness at <=600 ctx, NOT the served decode path -- the served gain is a different measurement, recorded in the commit that last touched this default); opt-out kept to A/B against the engine's own kernels")
 _add("YUNSHU_APC_REFERENCE_MIN_GB", "float", 4.0, "Prefix cache: store the final planned checkpoint of a prompt whose K/V is at least this many GiB as a reference checkpoint instead of a copy. The checkpoint takes the finished row's own buffers (a row that decodes in its own caches: Flash-Next, Qwen4) or the prefill buffers the decode batch has just copied and dropped, plus the recurrent states and indexer arrays captured when the prefill passed the checkpoint, so it costs no second copy of the K/V (25 GiB at 1M tokens on Qwen4-35B-A3B, where the copy was refused or swapped the box 55 GB). The request is admitted on an estimate without the flush copy, and a row whose cache types are not declared ready (apc_reference.py; the 27B: its MTP head slots do not republish yet) copies as before. 0: always copy. The entry holds the same bytes as a copied one: hit == cold (Qwen4 and Flash-Next at 32K, text and per-token logprobs, both modes equal), and a 4-turn 1M conversation on Qwen4 caches every turn after the first (TTFT 2.5 s, job_swap 0).", "cache", minimum=0.0, default_source="measured: Qwen4-35B-A3B 4-turn 1M run 1205-033144-00-q4-conv-4turn-1m-b (cached 1,032,448 / 1,032,512 / 1,032,512 tokens, TTFT 2.54 / 2.56 / 2.53 s, job_swap 0) against the copy path's 55.6 GB swap and re-prefill (1205-015212-00-q4-warm-turn-1m); 4 GiB is the K/V of about 200K tokens on Qwen4, below it a copy costs seconds and nothing swaps")
 _add("YUNSHU_SHARED_PREFIX", "bool", False, "Concurrent rows over one restored prefix-cache checkpoint share its attention K/V rows instead of each holding a private copy (Qwen4 / Flash-Next QSA caches at 4096+ cached tokens). A row reads the checkpoint's rows through one pointer and its own appended rows (the uncached suffix and the decoded tokens) through a second, and the checkpoint a row stores is a view of the same rows plus its own tail, so N rows over a 128K prefix hold it once (about 2.5 GiB each before). Lossless: the same bits are read through two pointers. Off (default): a private padded copy per row. On is opt-in: at 128K C=4/8 it cut the warm prompt time but lowered the summed per-row decode tok/s by 35-50% and did not lower the memory peak.", "cache", stability="experimental", decide="2026-12-15 SPEC-32 round 3: default off after the 128K C=4/8 cells (summed per-row decode tok/s -35..-50%, peak not lower); delete the flag and the shared restore unless a fix of the two-pointer decode read makes decode tok/s at least equal and the peak lower (rsi/READY-S32.md)", added="2026-12-13", default_source="measured: SPEC-32 round 3 128K C=4/8 cells, the shared read lowered decode tok/s, so the private copy stays the default")
@@ -306,6 +320,7 @@ _add("YUNSHU_DIFFUSION_SCHEDULER", "enum", "", "Image sigma schedule. '' = the p
 
 # ── embeddings ─────────────────────────────────────────────────────────
 _add("YUNSHU_AUX_PLACEMENT", "str", "", "Where each non-LLM engine runs, as modality=device pairs (modalities: ocr, asr, tts, embedding, rerank, image; devices: gpu, ane, cpu), for example 'ocr=ane,rerank=ane'. gpu is the shared MLX thread. ane and cpu each get one dedicated worker thread that never queues on the MLX thread, and only an engine with a backend that is not MLX honours them: rerank=ane and embedding=ane run bge-reranker, Qwen3-Reranker, BERT / XLM-R encoders and Qwen3-Embedding on the native Neural Engine programs (fp16, lossy; no Core ML), ocr=ane / ocr=cpu run Apple Vision instead of the GLM-OCR checkpoint (plain text only). Any other request is logged as aux_placement ... unavailable=<reason> and the engine stays on gpu. Unset: everything on gpu.", "embeddings", default_source="off: unset = every engine on the shared MLX thread; the ane and cpu backends are lossy options measured in rsi/results/s31 (never a default)")
+_add("YUNSHU_VISION_CACHE_GB", "float", None, "RAM for encoded image features kept by content, so a turn of a conversation with images encodes only its new ones (Qwen3.5 / Qwen4 towers). Unset: room for 64 screenshots of the loaded model (4608 tokens x its vision output width x 2 bytes: 1.1 GiB for Qwen4-35B), at most 2% of physical RAM. Least recently used first out; listed in the memory ledger and given back first under pressure. 0 = encode every image of every request.", "engine", minimum=0.0, default_source="measured: production screenshot turns grew the prompt by about 4700 tokens each and one agent conversation held 35 images (serve_log 12-22); the bytes follow the model's out_hidden_size")
 _add("YUNSHU_AUX_SLICE_MS", "float", 40.0, "Fairness between aux calls and the main LLM on the one MLX thread: an embedding batch or a rerank list is run as separate MLX tasks of about this many milliseconds, a speech synthesis as one task per audio chunk and a text-to-image call as one task per denoise step (and the text encoder and VAE decode), queued one at a time, so at most one slice runs between two decode rounds. 0 = one task per call (a 300 ms embedding batch then holds decode for 300 ms). Outputs do not change.", "embeddings", minimum=0.0, default_source="measured: SPEC-28 step-1 table, embedding beside Qwen4 decode kept 8% -> 50%, worst decode gap 283 -> 44 ms, outputs identical")
 
 # ── MCP ────────────────────────────────────────────────────────────────
@@ -352,7 +367,7 @@ _add("YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE", "bool", False, "Let the MCP connector
 _add("YUNSHU_MCP_CONNECTOR_TIMEOUT", "float", 30.0, "Seconds an MCP connector call (initialize, tools/list, tools/call) may take, DNS included.", "server-tools", minimum=1.0)
 _add("YUNSHU_MCP_CONNECTOR_MAX_BYTES", "int", 8 * 1024 * 1024, "Largest single reply (JSON body, or one SSE event) an MCP connector server may send, after decompression.", "server-tools", minimum=1024)
 _add("YUNSHU_SERVER_TOOL_DEADLINE", "float", 300.0, "Wall-clock seconds one server-side tool call (web search / fetch, MCP connector, code execution, shell) may take in total, whatever its own timeouts do. Past it the call ends with a typed error (`unavailable`, or `execution_time_exceeded` for code tools) that the model reads, and the request carries on.", "server-tools", minimum=1.0)
-_add("YUNSHU_SERVER_TOOL_MAX_ITERATIONS", "int", 8, "Most generate, run-tool, continue rounds one request may take.", "server-tools", minimum=1)
+_add("YUNSHU_SERVER_TOOL_MAX_ITERATIONS", "int", 8, "Most generate, run-tool, continue rounds one request may take. The round that reaches it runs without the server tools, so the model answers from what it gathered.", "server-tools", minimum=1)
 _add("YUNSHU_MODEL_ALIASES", "json", None, "Multi-model mode: map the model names agents ask for (claude-sonnet-4-5, opus, gpt-5) onto a served model, as a JSON object {pattern: served model id}; patterns are exact names, prefix* or * (first match wins; a real model name always wins). Single-model mode answers to every name already.", "server-tools", default_source="off: unset: single-model mode answers every name, no aliasing")
 
 # ── observability ──────────────────────────────────────────────────────
@@ -423,6 +438,7 @@ _LIVE = frozenset(
         "YUNSHU_VIDEO_MAX_FRAMES",
         "YUNSHU_VIDEO_DECODE_MB",
         "YUNSHU_BG_STREAM_MAX_FRAMES",
+        "YUNSHU_STREAM_STALL_S",
         "YUNSHU_BG_STREAMS_MAX_LIVE",
         "YUNSHU_NEXT_TURN_DELAY_S",
         "YUNSHU_DEBUG_TREE_PROFILE",
@@ -546,6 +562,7 @@ _RELOAD = frozenset(
         "YUNSHU_DEFAULT_MAX_TOKENS",
         "YUNSHU_SAMPLING_DEFAULTS",
         "YUNSHU_APC_MEMORY_GB",
+        "YUNSHU_APC_CONVERSATION_IDLE_S",
         "YUNSHU_APC_RESERVE_GB",
         "YUNSHU_APC_DISK",
         "YUNSHU_APC_DISK_DIR",
@@ -557,6 +574,7 @@ _RELOAD = frozenset(
         "YUNSHU_APC_DISK_CHUNKS",
         "YUNSHU_PREFILL_MATMUL",
         "YUNSHU_PREFILL_BUFFER_CACHE_GB",
+        "YUNSHU_VISION_CACHE_GB",
         "YUNSHU_PREFILL_GDN",
         "YUNSHU_PREFILL_ATTENTION",
         "YUNSHU_APC_DISK_TIERS",
@@ -589,6 +607,7 @@ _RESTART = frozenset(
     {
         "YUNSHU_MLX_MAX_OPS_PER_BUFFER",
         "YUNSHU_MLX_MAX_MB_PER_BUFFER",
+        "YUNSHU_MLX_INT8_QMM",
         "YUNSHU_ANE_FFN_SPLIT",
         "YUNSHU_GENERIC_HEAD",
         "YUNSHU_ANE_FFN_SHARE",
@@ -604,6 +623,7 @@ _RESTART = frozenset(
         "YUNSHU_STARTUP_TIMEOUT",
         "YUNSHU_DRAIN_TIMEOUT",
         "YUNSHU_KEEP_ALIVE_TIMEOUT",
+        "YUNSHU_PREVENT_SLEEP",
         "YUNSHU_UDS",
         "YUNSHU_MAX_REQUEST_SIZE",
         "YUNSHU_SLOW_REQUEST_THRESHOLD",
@@ -623,6 +643,7 @@ _RESTART = frozenset(
         "YUNSHU_AUDIT_LOG_FILE",
         "YUNSHU_HISTORY_INTERVAL_S",
         "YUNSHU_HISTORY_HOURS",
+        "YUNSHU_ICON_LOOKUP",
         "YUNSHU_CONSOLE",
         "YUNSHU_CONSOLE_PORT",
         "YUNSHU_HOST",
@@ -691,6 +712,10 @@ _file_checked: tuple[float, tuple] | None = (
     None  # (time of the last stat, explicit config inputs)
 )
 _now = time.monotonic  # tests patch this to age the cache
+
+
+class ConfigFileError(ValueError):
+    """The config file cannot be read or is not TOML; the message names the file and what to do."""
 
 
 def _setting(name: str) -> Setting:
@@ -780,6 +805,7 @@ def _file() -> dict[str, str]:
         and now - _file_checked[0] < _FILE_RECHECK_S
     ):
         return _file_values
+    same_inputs = _file_checked is not None and _file_checked[1] == inputs
     _file_checked = (now, inputs)
     path = _config_path()
     try:
@@ -787,7 +813,17 @@ def _file() -> dict[str, str]:
     except OSError:
         key = (path, None)
     if key != _file_path_loaded or _file_values is None:
-        _file_values = load_config_file(path) if path else {}
+        try:
+            values = load_config_file(path) if path else {}
+        except (OSError, ValueError) as exc:  # TOMLDecodeError is a ValueError
+            message = f"Cannot read {path}: {exc}. Fix the file, then try again."
+            if _file_values is None or not same_inputs:
+                _file_checked = None  # never answer from another file's values
+                raise ConfigFileError(message) from exc
+            # a running server whose file is being edited keeps the values it has
+            logger.error("%s The settings read before stay in use.", message)
+            values = _file_values
+        _file_values = values
         _file_path_loaded = key
     return _file_values
 
@@ -797,6 +833,32 @@ def active_config_path() -> Path:
     ``YUNSHU_CONFIG``), else the user file."""
     path = _config_path()
     return Path(path).expanduser() if path else user_config_path()
+
+
+def _list_items(text: str) -> tuple[str, ...]:
+    """A list setting's items: comma-separated, or a JSON array of strings. Before 12-22 the console saved
+    the JSON text of a list unchanged (``["a","b"]``), which the comma split read as ``["a"`` and ``"b"]``."""
+    stripped = text.strip()
+    if stripped.startswith("["):
+        try:
+            items = json.loads(stripped)
+        except ValueError:
+            items = None
+        if isinstance(items, list) and all(isinstance(i, str) for i in items):
+            return tuple(i.strip() for i in items if i.strip())
+    return tuple(p.strip() for p in stripped.split(",") if p.strip())
+
+
+def check_list_write(name: str, text: str) -> None:
+    """Refuse to store list items that carry quoting or half a bracket: they are a mistyped JSON list, not a
+    host, path or address (``[::1]`` is whole and allowed)."""
+    if _setting(name).type != "list":
+        return
+    for item in (p.strip() for p in text.split(",")):
+        if '"' in item or item.count("[") != item.count("]"):
+            raise SettingError(
+                f"{name}: {item!r} is not a list item. Separate items with commas, without brackets or quotes."
+            )
 
 
 def write_config_values(
@@ -813,6 +875,7 @@ def write_config_values(
             values.pop(name, None)
         else:
             text = _to_text(value)
+            check_list_write(s.name, text)
             _parse(s, text)  # raises SettingError on a bad value
             values[name] = text
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -849,7 +912,6 @@ def _observe_values() -> dict[str, str]:
         "YUNSHU_SERVE_LOG": "1",
         "YUNSHU_AUDIT_LOG_FILE": os.path.join(base, "audit.log"),
         "YUNSHU_REPLAY_TOKEN_IDS": "1",
-        "YUNSHU_DEBUG_STREAM_CAPTURE": os.path.join(base, "stream_capture.jsonl"),
     }
 
 
@@ -859,7 +921,6 @@ OBSERVE_SETTINGS = (
     "YUNSHU_SERVE_LOG",
     "YUNSHU_AUDIT_LOG_FILE",
     "YUNSHU_REPLAY_TOKEN_IDS",
-    "YUNSHU_DEBUG_STREAM_CAPTURE",
 )
 
 
@@ -924,7 +985,7 @@ def _parse(s: Setting, text: str) -> Any:
                 )
             return out
         elif s.type == "list":
-            return tuple(p.strip() for p in value.split(",") if p.strip())
+            return _list_items(value)
         elif s.type == "json":
             return json.loads(value)
         elif s.type == "path":

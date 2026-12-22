@@ -126,6 +126,26 @@ def write_marker(ns_dir: Path, model_path: str | None, signature: str | None) ->
         )
 
 
+def is_namespace(ns_dir: Path) -> bool:
+    """True when ``ns_dir`` is a cache namespace of ours: a real directory (not a link) holding our marker. The
+    cache directory is user-chosen and may hold other things (models); only what lies in such a directory is counted,
+    evicted or removed."""
+    marker = ns_dir / MARKER
+    try:
+        if ns_dir.is_symlink() or marker.is_symlink():
+            return False
+        raw = json.loads(marker.read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(raw, dict) and {"model_path", "signature"} <= raw.keys()
+
+
+def ensure_marker(ns_dir: Path) -> None:
+    """Mark a directory a store writes into as ours; an existing marker (which names the checkpoint) stays."""
+    if not is_namespace(ns_dir):
+        write_marker(ns_dir, None, None)
+
+
 def namespace_orphaned(ns_dir: Path) -> str | None:
     """Why this namespace can no longer match a local checkpoint, or None when it can
     (or when that cannot be told: no marker, a hub id)."""
@@ -161,18 +181,26 @@ def _ns_of(root: Path, p: Path) -> str:
     return parts[0]
 
 
+def namespaces(root: Path) -> list[Path]:
+    """The cache namespaces directly under ``root`` (``is_namespace``)."""
+    try:
+        return [p for p in root.iterdir() if p.is_dir() and is_namespace(p)]
+    except OSError:
+        return []
+
+
 def scan_root(root: Path) -> list[_Entry]:
+    """Every cache file of every namespace under ``root``. Nothing else is listed, and no link is followed."""
     out: list[_Entry] = []
-    if not root.is_dir():
-        return out
-    for p in (q for suffix in SUFFIXES for q in root.rglob(f"*{suffix}")):
-        try:
-            if p.is_symlink() or not p.is_file() or is_tmp(p.name):
+    for ns in namespaces(root):
+        for p in (q for suffix in SUFFIXES for q in ns.rglob(f"*{suffix}")):
+            try:
+                if p.is_symlink() or not p.is_file() or is_tmp(p.name):
+                    continue
+                st = p.stat()
+            except OSError:
                 continue
-            st = p.stat()
-        except OSError:
-            continue
-        out.append(_Entry(p, st.st_size, st.st_mtime, _ns_of(root, p)))
+            out.append(_Entry(p, st.st_size, st.st_mtime, ns.name))
     return out
 
 
@@ -184,7 +212,9 @@ def namespace_last_used(root: Path, ns: str, entries: list[_Entry]) -> float:
 
 
 def removable_namespace(ns_dir: Path) -> bool:
-    """True when the directory holds only things a cache namespace creates."""
+    """True when the directory is a namespace of ours and holds only things a cache namespace creates."""
+    if not is_namespace(ns_dir):
+        return False
     try:
         for p in ns_dir.rglob("*"):
             if p.is_dir():
@@ -255,6 +285,7 @@ class DiskBudget:
         self.stale_days = float(stale_days)
         self.recheck_s = float(recheck_s)
         self.label = label
+        # lock order: yunshu_engine/apc_locks.py (budget before chunk_refs; enforce holds this while it evicts)
         self._lock = threading.RLock()
         # path -> entry, the running total and a lazy oldest-first heap, so a write or an eviction costs O(log files)
         self._entries: dict[Path, _Entry] | None = None
@@ -270,6 +301,8 @@ class DiskBudget:
         self._protected: dict[str, Callable[[], set[Path]]] = {}
         self.evictions = 0
         self.dropped_writes = 0
+        # set after an eviction whose space did not show up: nothing more is evicted until free space is above it
+        self._reserve_floor: int | None = None
 
     # ── bookkeeping ─────────────────────────────────────────────────────
     def register_owner(
@@ -346,14 +379,14 @@ class DiskBudget:
     def free(self) -> int:
         return int(disk_usage(_probe(self.root)).free)
 
-    def effective_cap(self) -> int | None:
+    def effective_cap(self, room: int = 0) -> int | None:
         """min(configured cap, what the free-space reserve leaves this root). None when
         neither bounds it (cap 0 and the volume cannot be read)."""
         limits = []
         if self.cap_bytes > 0:
             limits.append(self.cap_bytes)
         with contextlib.suppress(OSError):
-            limits.append(max(0, self.used() + self.free() - self.reserve()))
+            limits.append(max(0, self.used() + self.free() - self.reserve() - room))
         return min(limits) if limits else None
 
     # ── write admission ─────────────────────────────────────────────────
@@ -369,6 +402,15 @@ class DiskBudget:
         except OSError:
             return not self.paused
         ok = free - int(size) >= reserve
+        with self._lock:
+            pausing = (
+                self._paused_at is not None
+                and time.monotonic() - self._paused_at < self.recheck_s
+            )
+        # a write the pause refuses anyway must not cost a file
+        if not ok and not pausing and self._evict_for_reserve(int(size)):
+            with contextlib.suppress(OSError):
+                ok = self.free() - int(size) >= reserve
         with self._lock:
             if self._paused_at is not None:
                 if ok and time.monotonic() - self._paused_at >= self.recheck_s:
@@ -388,6 +430,33 @@ class DiskBudget:
                         reserve / GIB,
                     )
         return ok
+
+    def _evict_for_reserve(self, size: int) -> bool:
+        """The volume is under the free-space reserve: ``enforce`` shrinks the cache's own files to what the reserve leaves
+        (R2-MEMORY M11), and makes room for the ``size`` bytes being written only when they can fit at all (a write that
+        cannot fit must not cost the files it cannot use the space of). Deleted space may not show up (APFS snapshots),
+        and every next write would delete more: when less than half of it appeared, nothing more is evicted until free
+        space is above what it was plus half of the deleted bytes, however long that takes. True when anything was freed."""
+        try:
+            used, free = self.used(), self.free()
+            if used <= 0:
+                return False
+            with self._lock:
+                floor = self._reserve_floor
+                if floor is not None:
+                    if free <= floor:
+                        return False
+                    self._reserve_floor = None
+                room = size if used + free - self.reserve() >= size else 0
+                freed = self.enforce(keep=set(self._protected), room=room)
+                if freed <= 0:
+                    return False
+                if self.free() - free < freed // 2:
+                    self._reserve_floor = free + freed // 2
+            return True
+        except Exception:
+            logger.warning("%s: budget enforcement failed", self.label, exc_info=True)
+            return False
 
     def record_failure(self, exc: BaseException) -> None:
         """A write failed: pause spilling (one warning, no traceback)."""
@@ -466,15 +535,17 @@ class DiskBudget:
         *,
         keep: AbstractSet[str] = frozenset(),
         protect: AbstractSet[Path] = frozenset(),
+        room: int = 0,
     ):
         """Stale namespaces first, then least recently used files across all namespaces
-        until the root is within its effective cap. Returns bytes freed."""
+        until the root is within its effective cap, with ``room`` bytes
+        left above the reserve for a file about to be written. Returns bytes freed."""
         with self._lock:
             before = self.used()
             if time.monotonic() - self._last_prune >= self.PRUNE_EVERY_S:
                 self._last_prune = time.monotonic()
                 self.prune_stale(keep=keep)
-            cap = self.effective_cap()
+            cap = self.effective_cap(room)
             if cap is None:
                 return before - self.used()
             self._ensure()

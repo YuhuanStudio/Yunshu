@@ -98,3 +98,29 @@ def apply_mb_cap() -> str:
     if not _mb_applied:
         _mb_applied.append(value)
     return value
+
+
+_INT8_VAR = "MLX_ENABLE_INT8_QMM"
+_int8_applied: list[str] = []
+
+
+def apply_int8_qmm() -> str | None:
+    """Set MLX's int8 activation path for affine quantized matmul: ``YUNSHU_MLX_INT8_QMM`` on / off, else (auto) the operator's
+    ``MLX_ENABLE_INT8_QMM``, else MLX's own default. One value per process (MLX reads it before the first GPU op).
+    Returns the value now in force, None when MLX's default holds."""
+    mode = settings.get("YUNSHU_MLX_INT8_QMM")
+    if mode == "auto":
+        return os.environ.get(_INT8_VAR)
+    value = "1" if mode == "on" else "0"
+    if _int8_applied and _int8_applied[0] != value:
+        logger.warning(
+            "%s=%s asked for by this load, but this process already runs with %s (MLX reads it once, before the first GPU op)",
+            _INT8_VAR,
+            value,
+            _int8_applied[0],
+        )
+        return _int8_applied[0]
+    os.environ[_INT8_VAR] = value
+    if not _int8_applied:
+        _int8_applied.append(value)
+    return value

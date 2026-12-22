@@ -49,18 +49,36 @@ def test_edit_multipart_like_the_openai_sdk(env):
     assert (call["width"], call["height"]) == (256, 256)
 
 
-def test_edit_multipart_array_field_and_mask_ignored(env):
+def test_edit_multipart_array_field(env):
     client, eng = env
     r = client.post(
         "/v1/images/edits",
         data={"prompt": "p", "size": "256x256"},
-        files=[
-            ("image[]", ("a.png", PNG, "image/png")),
-            ("mask", ("m.png", b"ignored", "image/png")),
-        ],
+        files=[("image[]", ("a.png", PNG, "image/png"))],
     )
     assert r.status_code == 200, r.text
     assert eng.calls[0]["image"] == PNG
+
+
+@pytest.mark.parametrize("how", ["multipart", "json"])
+def test_an_edit_with_a_mask_is_refused_not_applied_to_the_whole_image(env, how):
+    client, eng = env
+    if how == "multipart":
+        r = client.post(
+            "/v1/images/edits",
+            data={"prompt": "p", "size": "256x256"},
+            files=[
+                ("image", ("a.png", PNG, "image/png")),
+                ("mask", ("m.png", PNG, "image/png")),
+            ],
+        )
+    else:
+        b64 = base64.b64encode(PNG).decode()
+        r = client.post(
+            "/v1/images/edits", json={"prompt": "p", "image": b64, "mask": b64}
+        )
+    assert r.status_code == 400 and "mask" in r.text, r.text
+    assert eng.calls == []
 
 
 def test_variation_multipart(env):

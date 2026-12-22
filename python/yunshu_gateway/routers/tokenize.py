@@ -7,6 +7,7 @@ resolves tokenizer from loaded engine or model manager with
 case-insensitive and provider-prefix fallbacks.
 """
 
+import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
@@ -144,6 +145,13 @@ def _encode(tokenizer, text: str, add_special_tokens: bool) -> list[int]:
         return list(tokenizer.encode(text))
 
 
+def _encode_batch(
+    tokenizer, texts: list[str], add_special_tokens: bool
+) -> list[list[int]]:
+    """Encode a list of prompts in ONE worker thread (the /tokenize prompt path off the loop)."""
+    return [_encode(tokenizer, t, add_special_tokens) for t in texts]
+
+
 def _token_strs(tokenizer, ids: list[int]) -> list[str]:
     out = []
     for i in ids:
@@ -172,7 +180,10 @@ async def tokenize(req: TokenizeRequest, request: Request):
             registry, model, _template_input(registry, tokenizer, req.messages)
         )
         try:
-            text = tokenizer.apply_chat_template(
+            # render + encode off the event loop: a long prompt's CPU-bound template
+            # render and encode would stall every other stream (omlx c1aa36c1).
+            text = await asyncio.to_thread(
+                tokenizer.apply_chat_template,
                 msgs,
                 tools=req.tools,
                 tokenize=False,
@@ -185,13 +196,17 @@ async def tokenize(req: TokenizeRequest, request: Request):
             raise HTTPException(
                 status_code=400, detail=f"chat template failed: {e}"
             ) from None
-        ids = _encode(tokenizer, text, bool(req.add_special_tokens))
+        ids = await asyncio.to_thread(
+            _encode, tokenizer, text, bool(req.add_special_tokens)
+        )
         batches = [ids]
         single = True
     else:
         prompts = req.prompt if isinstance(req.prompt, list) else [req.prompt]
         add = True if req.add_special_tokens is None else req.add_special_tokens
-        batches = [_encode(tokenizer, cast(str, p), add) for p in prompts]
+        batches = await asyncio.to_thread(
+            _encode_batch, tokenizer, [cast(str, p) for p in prompts], add
+        )
         single = not isinstance(req.prompt, list)
     max_len = _resolve_context_limit(registry, model) if model else 0
     if not max_len:
@@ -204,9 +219,9 @@ async def tokenize(req: TokenizeRequest, request: Request):
     }
     if req.return_token_strs:
         resp["token_strs"] = (
-            _token_strs(tokenizer, batches[0])
+            await asyncio.to_thread(_token_strs, tokenizer, batches[0])
             if single
-            else [_token_strs(tokenizer, b) for b in batches]
+            else [await asyncio.to_thread(_token_strs, tokenizer, b) for b in batches]
         )
     return resp
 
@@ -391,7 +406,10 @@ async def apply_template(req: ApplyTemplateRequest, request: Request):
         check_model_access(request, req.model)
     tokenizer = resolve_tokenizer(registry, req.model or "")
     try:
-        prompt = tokenizer.apply_chat_template(
+        # render off the event loop (a long prompt's CPU-bound template render would
+        # stall every other stream — omlx c1aa36c1).
+        prompt = await asyncio.to_thread(
+            tokenizer.apply_chat_template,
             prepared_messages(
                 registry,
                 req.model or "",

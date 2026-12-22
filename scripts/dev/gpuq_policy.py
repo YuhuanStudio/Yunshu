@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import shlex
 import subprocess
 import threading
 from pathlib import Path
@@ -28,7 +29,9 @@ from gpuq_jobs import (
     _owner,
     _patch_job,
     _run_s,
+    serving_ok,
 )
+from gpuq_process import _draining
 from gpuq_serving import ServingGate, free_memory_gb, timing_job
 from gpuq_state import _dlog, _read, _write, clock, paths
 
@@ -95,7 +98,7 @@ def _blocker(job: dict, gate: ServingGate, free=free_memory_gb, cpu=True) -> str
     """Why a pending job may not start now: 'idle' (production busy / not idle long enough), 'mem', or None."""
     if (
         gate.enabled
-        and not job.get("serving_ok")
+        and not serving_ok(job)
         and not gate.may_start(strict=timing_job(job))
     ):
         return "idle"
@@ -250,9 +253,37 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
 RESERVE_S = float(os.environ.get("GPUQ_RESERVE_S", 2 * 3600))
 RESERVE_MAX_S = float(os.environ.get("GPUQ_RESERVE_MAX_S", 3 * 3600))
 RESERVE_WINDOW_S = float(os.environ.get("GPUQ_RESERVE_WINDOW_S", 12 * 3600))
+# A lead speed window raises its jobs to this priority after pausing production for them; a reservation held by a job outside the
+# window must not idle the freed machine (12-20 window 235: a 100 GB p-3 job's reservation drained the lane for the whole window).
+WINDOW_PRIORITY = int(os.environ.get("GPUQ_WINDOW_PRIORITY", 9))
 RESERVE_MIN_GB = float(
     os.environ.get("GPUQ_RESERVE_MIN_GB", 60)
 )  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
+
+
+# speed_window.sh raises its jobs first, then drains and unloads production, and gives up when none started in START_S (600 s).
+WINDOW_OPENING_S = float(os.environ.get("GPUQ_WINDOW_OPENING_S", 600))
+
+
+def _mark_window(jobs: list[dict], gate: ServingGate, now: float) -> None:
+    """Mark the pending jobs a speed window is open for (``in_window``): window priority on the M5 lane, and either raised (or
+    submitted) within WINDOW_OPENING_S or production is off right now. A p9 job that merely waits outside a window is an
+    ordinary high-priority job (review H29 C: it switched the admission of long-waiting jobs off for hours)."""
+    for j in jobs:
+        if (
+            j.get("state") == "pending"
+            and not j.get("cancel")
+            and _lane(j) == "m5"
+            and int(j.get("priority", 0)) >= WINDOW_PRIORITY
+        ):
+            raised = float(j.get("raised") or j.get("submitted") or 0)
+            j["in_window"] = now - raised < WINDOW_OPENING_S or gate.production_off(now)
+
+
+def window_waiting(jobs: list[dict]) -> bool:
+    """A job of an open speed window waits for the M5 lane, for whatever reason (its memory may still be settling). Production is
+    paused for it, so no bounded favour to waiting jobs (drain reservation, aged admission, quiet deferral) may take the lane."""
+    return any(j.get("in_window") and j.get("state") == "pending" for j in jobs)
 
 
 def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
@@ -267,6 +298,14 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
         and blockers[j["id"]] in (None, "mem")
         and _need_gb(j) >= RESERVE_MIN_GB
     ]
+    if window_waiting(jobs):
+        # Only the window's own jobs may hold or start a reservation now. 2026-12-22: a p-3 job of 70 GB that had waited 2 h fitted
+        # the moment production was unloaded and took the first slot of the window; the others keep their stamp and their turn.
+        pending = [
+            j
+            for j in pending
+            if _lane(j) != "m5" or j.get("in_window")
+        ]
     reserved = {}
     for j in (
         pending
@@ -319,7 +358,11 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
                 r,
                 set(),
             )  # it fits: the reservation hands it the lane ahead of priority order
-    if winner is not None and _lane(winner) in reserved:
+    if (
+        winner is not None
+        and _lane(winner) in reserved
+        and int(winner.get("priority", 0)) < WINDOW_PRIORITY
+    ):
         return None, set(reserved)
     return winner, set(reserved)
 
@@ -377,11 +420,12 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
         for j in jobs
         if j["state"] == "pending"
         and not j.get("cancel")
-        and (not preempt or j in _preempting([j]))
+        and (not preempt or j in _preempting([j], jobs))
     ]
     blocker = _preempt_blocker if preempt else _blocker
-    blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     now = clock.now()
+    _mark_window(pending, gate, now)
+    blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     starved = None if preempt else starved_job(jobs, pending, now)
     drained: set = set()
     winner = _pick(
@@ -472,6 +516,9 @@ def _defer_for_quiet(
         and blockers.get(j["id"]) is None
         and j.get("device", "m5") in {"m5", "any"}
         and not j.get("quiet_timeout")
+        and (
+            not winner.get("in_window") or j.get("in_window")
+        )
     ]
     if not cands:
         return None  # nothing else to run: waiting would idle the GPU, start (flagged) as before
@@ -682,6 +729,8 @@ def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | Non
             continue
         job = min(cands, key=lambda j: j["submitted"])
         lane = _lane(job)
+        if lane == "m5" and window_waiting(jobs):
+            continue
         mark, window = (
             ("aged_admit", AGE_STARVE_WINDOW_S)
             if aged
@@ -860,6 +909,15 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
     owner, tenure, idle, last_prio = held
     if tenure >= HOLD_MAX_S:
         return pending
+    # 12-21 17:19-17:3x: a verification parent's capture children run from a snapshot tree, so _owner made them another
+    # line; the paused p9 parent held the lane for its own line and its p1 children were held out of it: nothing ran.
+    # A child belongs to its parent's line.
+    by_id = {j["id"]: j for j in jobs}
+
+    def _line(j: dict) -> str:
+        parent = by_id.get((j.get("env") or {}).get(PARENT_ENV))
+        return _owner(parent) if parent is not None else _owner(j)
+
     longs = [
         j
         for j in pending
@@ -869,12 +927,12 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
     # (2026-11-17: a GLM job waited 2.6 h behind one line's sweep). Another line's job that has waited
     # HOLD_WAIT_MAX_S ends the hold; aging then orders the lane.
     if any(
-        _owner(j) != owner and now - j.get("submitted", now) >= HOLD_WAIT_MAX_S
+        _line(j) != owner and now - j.get("submitted", now) >= HOLD_WAIT_MAX_S
         for j in longs
     ):
         return pending
     wt = _waiting_top(pending)
-    mine = [_eff_priority(j, now, wt) for j in longs if _owner(j) == owner]
+    mine = [_eff_priority(j, now, wt) for j in longs if _line(j) == owner]
     if mine:
         ceiling = max(mine)
     elif idle < HOLD_GAP_S:
@@ -885,7 +943,7 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
         j
         for j in pending
         if not (
-            j in longs and _owner(j) != owner and _eff_priority(j, now, wt) <= ceiling
+            j in longs and _line(j) != owner and _eff_priority(j, now, wt) <= ceiling
         )
     ]
 
@@ -911,9 +969,16 @@ def _claim(job: dict, lane: str) -> bool:
     with CLAIM_LOCK:
         path = paths.jobs / f"{job['id']}.json"
         current = _read(path)
-        if current.get("state") != "pending" or current.get("cancel"):
+        if current.get("state") != "pending" or current.get("cancel") or _draining():
             return False
-        job.update(device=lane, state="running", started=clock.now(), remote_host=None)
+        # ``starting`` until the pid is on record: a daemon that finds the record in that state knows the job never got further
+        job.update(
+            device=lane,
+            state="running",
+            started=clock.now(),
+            remote_host=None,
+            starting=True,
+        )
         if lane == "m3":
             from gpuq_remote import config
 
@@ -935,21 +1000,64 @@ def _preempt_blocker(job: dict, gate: ServingGate, cpu=True) -> str | None:
             return "mem"
     if (
         gate.enabled
-        and not job.get("serving_ok")
+        and not serving_ok(job)
         and not gate.may_start(strict=timing_job(job))
     ):
         return "idle"
     return _cpu_blocker(job, gate) if cpu else None
 
 
-def _preempting(jobs: list[dict]) -> list[dict]:
+PARENT_ENV = "GPUQ_PARENT_JOB"
+PARENT_TOOLS = {"yunshu-verify", "yunshu_verify", "yv"}
+# A verification parent (yunshu-verify / yv quality) is a waiter: it holds a few GB while its capture children (the real GPU work)
+# run. Its declared memory is the CHILDREN'S (12-21 01:04: a 45 GB parent whose real footprint was 6.4 GB held the single m5 lane
+# while its 17 children and the lead window's p9 jobs waited behind it: a deadlock until the lead cancelled the parent).
+PARENT_MEM_GB = float(os.environ.get("GPUQ_PARENT_MEM_GB", 4))
+
+
+def is_verify_parent(cmd: list[str]) -> bool:
+    """True for a ``yunshu-verify quality`` / ``yv quality`` command (also ``-m yunshu_verify quality``)."""
+    # 12-21: rsi-1 submitted `sh -c "cd wt && .venv/bin/python -m yunshu_verify quality ..."` (one shell string): the per-element
+    # check missed it, the parent got the 10-minute stall and died at 13:06 while its 17 children waited (all cancelled).
+    words: list[str] = []
+    for c in cmd:
+        try:
+            words += shlex.split(c) if " " in c else [c]
+        except ValueError:
+            words += c.split()
+    names = [os.path.basename(w) for w in words]
+    return "quality" in names and any(n in PARENT_TOOLS for n in names)
+
+
+def waiting_parent(job: dict, jobs: list[dict]) -> bool:
+    """A running verification parent with at least one child (``GPUQ_PARENT_JOB`` = its id) pending or running: it only waits, so
+    anything pending may pause it and run on the lane (its children included), at any priority."""
+    if job.get("state") != "running" or not is_verify_parent(job.get("cmd") or []):
+        return False
+    return any(
+        j["state"] in ("pending", "running")
+        and not j.get("cancel")
+        and (j.get("env") or {}).get(PARENT_ENV) == job["id"]
+        for j in jobs
+    )
+
+
+def _preempting(jobs: list[dict], all_jobs: list[dict] | None = None) -> list[dict]:
     """Pending jobs allowed to pause a running backlog job. Raw priority, not aged:
     an aged backlog job must never preempt another backlog job (each nested job
-    would pause the previous one and start the next, stacking resident jobs)."""
+    would pause the previous one and start the next, stacking resident jobs).
+
+    A running verification parent that only waits for children (``waiting_parent``) yields the lane to everything pending: its own
+    children, whatever their priority, join the p>=0 jobs as preemptors (``all_jobs``: the queue they are judged against)."""
+    parents = {j["id"] for j in (all_jobs or ()) if waiting_parent(j, all_jobs or [])}
     return [
         j
         for j in jobs
-        if j["state"] == "pending" and j.get("priority", 0) >= 0 and not j.get("cancel")
+        if j["state"] == "pending"
+        and not j.get("cancel")
+        and (
+            j.get("priority", 0) >= 0 or (j.get("env") or {}).get(PARENT_ENV) in parents
+        )
     ]
 
 

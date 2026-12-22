@@ -118,7 +118,15 @@ def stamp_output(path, device, host=None, before=None):
                 stamp(child)
 
     text = p.read_text()
-    if p.suffix == ".jsonl":
+    whole = None
+    if p.suffix == ".json":
+        try:
+            whole = json.loads(text)
+        except ValueError:
+            # a .json file holding JSON lines (a probe's row log) is stamped as JSONL: a stamp must never fail the job
+            # whose output it is (12-19: two int8 A/B jobs were marked failed after printing complete)
+            whole = None
+    if whole is None:
         lines = []
         for line in text.splitlines():
             try:
@@ -130,7 +138,7 @@ def stamp_output(path, device, host=None, before=None):
             lines.append(json.dumps(row))
         p.write_text("\n".join(lines) + "\n")
     else:
-        row = json.loads(text)
+        row = whole
         stamp(row)
         # keep a one-line record one line: gpuq --expect-complete looks for a complete=true line
         one_line = "\n" not in text.strip()

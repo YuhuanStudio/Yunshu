@@ -400,6 +400,7 @@ class ModelCard:
     family: str | None = None  # config model_type (text model_type for nested configs)
     # "Google" (model_identity: config model_type table, catalog override)
     developer: str | None = None
+    developer_hf_owner: str | None = None
     family_name: str | None = None  # "Gemma"
     architecture: str | None = None
     parameters: int | None = None
@@ -839,6 +840,7 @@ def _identity_fields(
     return {
         "display_name": ident["display_name"],
         "developer": ident["developer"],
+        "developer_hf_owner": ident["developer_hf_owner"],
         "family_name": ident["family_name"],
     }
 

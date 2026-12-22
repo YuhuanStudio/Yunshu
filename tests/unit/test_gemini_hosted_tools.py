@@ -20,6 +20,7 @@ from yunshu_gateway import gemini_tools
 from yunshu_gateway.routers import chat, gemini, ollama
 from yunshu_gateway.server_tools import responses_loop, search
 from yunshu_gateway.server_tools.webfetch import FetchResult
+from yunshu_gateway.wire.parsers import gemini as gemini_parser
 from yunshu_gateway.wire.parsers.openai_messages import extract_messages
 
 
@@ -75,7 +76,9 @@ def test_google_search_answers_with_grounding_metadata(make):
     assert seg["text"] == "[1]" and g["groundingSupports"][0][
         "groundingChunkIndices"
     ] == [0]
-    assert r.json()["usageMetadata"]["totalTokenCount"] == 30
+    # promptTokenCount is the prompt, not the sum of the search rounds
+    usage = r.json()["usageMetadata"]
+    assert usage["promptTokenCount"] == 10 and usage["totalTokenCount"] == 20
     assert [t.name for t in inner.requests[0].tools] == ["web_search"]
 
 
@@ -212,3 +215,32 @@ def test_search_round_spends_the_budget_then_finish_reason_is_max_tokens(make):
     assert r.status_code == 200, r.text
     assert r.json()["candidates"][0]["finishReason"] == "MAX_TOKENS"
     assert len(inner.requests) == 1
+
+
+def test_a_turn_with_code_execution_parts_can_be_sent_back():
+    history = [
+        {"role": "user", "parts": [{"text": "6*7?"}]},
+        {
+            "role": "model",
+            "parts": [
+                {"executableCode": {"language": "PYTHON", "code": "print(6*7)"}},
+                {"codeExecutionResult": {"outcome": "OUTCOME_OK", "output": "42\n"}},
+                {"text": "It is 42."},
+            ],
+        },
+        {"role": "user", "parts": [{"text": "and doubled?"}]},
+    ]
+    msgs = gemini_parser._contents_to_messages(history)
+    assert [m["role"] for m in msgs] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+    ]
+    assert msgs[1]["tool_calls"][0]["function"] == {
+        "name": "code_interpreter",
+        "arguments": '{"code": "print(6*7)"}',
+    }
+    assert msgs[2]["content"] == "42\n"
+    assert msgs[3]["content"] == "It is 42."

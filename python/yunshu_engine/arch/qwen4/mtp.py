@@ -96,6 +96,9 @@ def load_native_head(
     # The process-global Qwen3.5 early-absorb patch uses this capability to
     # intercept serving. Qwen4 keeps the native loop even after another load.
     drafter.supports_greedy_draft_argmax = False
+    # nn.Module starts in training mode and the oMLX routed-decode plan refuses a training block: without this every draft
+    # step's MoE ran the upstream path (production counters 12-21: ~58K single-row and ~126K window declines)
+    drafter.eval()
     mx.eval(drafter.parameters())
     return drafter
 

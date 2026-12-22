@@ -178,6 +178,27 @@ def _moe_plan(mlp: Any) -> Any:
     return plan
 
 
+def chunked_window_moe(mlp: Any, x2d: Any) -> Any:
+    """The routed MoE of a verify pack of 2..HC_MAX_ROWS rows on the oMLX kernels, or None (a decline, counted inside). The window kernels take 8
+    rows, so a wider pack runs in chunks of 8 (a lone trailing row is a one-token decode): every chunk takes the same fused router (the routing
+    runs inside the gate+up launch, one-token arithmetic per row), so a row's output does not depend on how many rows share the pack
+    (tests/unit/test_qwen4_omlx_moe_bits.py: 2/8/9/12/16 rows bit-equal to per-row decode)."""
+    from yunshu_engine.arch.qwen4.kernels import omlx_decode
+
+    parts: Any = []
+    for lo in range(0, x2d.shape[0], 8):
+        part = x2d[lo : lo + 8]
+        if part.shape[0] == 1:
+            got = omlx_decode.decode_moe(mlp, part.reshape(1, 1, -1))
+        else:
+            got = omlx_decode.verify_moe(mlp, part)
+        if got is None:
+            return None
+        parts.append(got.reshape(part.shape))
+    y = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
+    return y.reshape(x2d.shape)
+
+
 def _moe(mlp: Any, x2d: Any) -> Any:
     """Fused router + experts for <= MAX_ROWS rows: ("grouped", (Y, weights, logits)) for the next hc_norm."""
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts
@@ -204,22 +225,9 @@ def _moe(mlp: Any, x2d: Any) -> Any:
             if y is not None:
                 return "plain", (y.reshape(1, x2d.shape[-1]),)
         elif x2d.shape[0] <= omlx_decode.HC_MAX_ROWS:
-            # the window kernels take 8 rows; rows are independent, so wider packs run in chunks of 8 (a lone
-            # trailing row is a one-token decode)
-            parts: Any = []
-            for lo in range(0, x2d.shape[0], 8):
-                part = x2d[lo : lo + 8]
-                if part.shape[0] == 1:
-                    got = omlx_decode.decode_moe(mlp, part.reshape(1, 1, -1))
-                else:
-                    got = omlx_decode.verify_moe(mlp, part)
-                if got is None:
-                    parts = None
-                    break
-                parts.append(got.reshape(part.shape))
-            if parts:
-                y = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
-                return "plain", (y.reshape(x2d.shape),)
+            y = chunked_window_moe(mlp, x2d)
+            if y is not None:
+                return "plain", (y,)
     logits = experts.router(x2d, plan["router"])
     sw, se = plan["sw"], plan["se"]
     arena = getattr(mlp.switch_mlp, "arena", None)

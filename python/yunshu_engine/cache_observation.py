@@ -84,10 +84,16 @@ _MISSING = object()
 
 
 class ObservedCache(collections.OrderedDict):
-    def __init__(self, observation, spill=None):
+    def __init__(self, observation, spill=None, protect=None):
         super().__init__()
         self.observation = observation
         self.spill = spill
+        # SPEC-66: an advisory guard (callable key -> bool). Eviction (popitem(last=False))
+        # takes the first UNPROTECTED key instead of the front, so the newest checkpoint of an
+        # active conversation is the last thing budget eviction takes, not the first. When
+        # every entry is protected the front goes anyway: the eviction loop always makes
+        # progress and memory admission never refuses because of the guard.
+        self.protect = protect
         self.last_access_key = None
 
     def move_to_end(self, key, last=True):
@@ -95,7 +101,28 @@ class ObservedCache(collections.OrderedDict):
         if last:
             self.last_access_key = key
 
+    def protected_to_back(self) -> None:
+        """Move the protected entries behind the others (their order kept), so the front entry is the one eviction takes:
+        a caller that sizes the front before popping it then counts what it frees."""
+        if self.protect is None:
+            return
+        try:
+            for key in [k for k in self if self.protect(k)]:
+                self.move_to_end(key)
+        except Exception:
+            pass  # the guard is advisory: never break eviction over it
+
     def popitem(self, last=True):
+        if not last and self.protect is not None and len(self) > 1:
+            try:
+                first = next(iter(self))
+                for key in self:
+                    if not self.protect(key):
+                        if key != first:
+                            self.move_to_end(key, last=False)
+                        break
+            except Exception:
+                pass  # the guard is advisory: never break eviction over it
         key, entry = super().popitem(last=last)
         self.observation.event(
             "eviction",

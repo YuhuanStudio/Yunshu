@@ -23,6 +23,11 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
+from yunshu_engine.request_tracker import current_request_info
+from yunshu_engine.tool_format import AMBIGUOUS, UNDECLARED, output_was_cut
+
+from ..x_yunshu import note_round
+from .errors import engine_refusal
 from .events import MAX_TEXT_BUFFER, TRUNCATE_KEEP, Event, OutputState
 
 logger = logging.getLogger(__name__)
@@ -35,7 +40,8 @@ class OutputEvents:
     ``want_logprobs``  with a tool streamer, a target report is split off as its own event.
     ``keep_all_text``  keep the whole visible text (final json_schema validation needs it).
     ``drop_tool_calls``  tool_choice "none": the streamer strips call markup but no call event is emitted.
-    ``on_error``       maps an engine error string to the exception to raise.
+    ``on_error``       maps an engine error string to the exception to raise (a memory
+                   refusal keeps its type, so every dialect words it right).
     """
 
     def __init__(
@@ -45,11 +51,14 @@ class OutputEvents:
         tool_streamer: Any = None,
         want_logprobs: bool = False,
         keep_all_text: bool = False,
-        on_error: Callable[[str], Exception] | None = None,
+        on_error: Callable[[str], Exception] = engine_refusal,
         on_output: Callable[[OutputState], None] | None = None,
         drop_tool_calls: bool = False,
+        charge_prompt: bool = True,
     ):
         self._drop_tools = drop_tool_calls
+        self._showed_text = False
+        self._charge_prompt = charge_prompt
         self._stream = stream
         self._streamer = tool_streamer
         self._want_lp = want_logprobs
@@ -99,10 +108,11 @@ class OutputEvents:
     async def __aiter__(self):
         s = self.state
         started = False
+        note_round(s, charge_prompt=self._charge_prompt)
         async for out in self._stream:
             if getattr(out, "error", None):
                 err = str(out.error)
-                raise (self._on_error(err) if self._on_error else _engine_error(err))
+                raise self._on_error(err)
             reasoning = self._fold(out)
             text = out.new_text or ""
             final = out.finish_reason is not None
@@ -125,9 +135,42 @@ class OutputEvents:
             for ev in self._visible(out, text, lp, final):
                 yield ev
         if self._streamer is not None:
-            for so in self._streamer.flush():
+            cut = output_was_cut(s.finish_reason, s.matched_stop)
+            tail = self._streamer.flush(cut=cut)
+            for so in tail:
                 for ev in self._tool_event(so, flushed=True):
                     yield ev
+            self._mark_undelivered(s, cut)
+
+    def _mark_undelivered(self, s: OutputState, cut: bool) -> None:
+        """A call that was not delivered never leaves a turn looking like a normal end with
+        nothing in it: ``s.call_cut`` then reads as max_tokens / incomplete, and why is in
+        ``x_yunshu`` and the log. At the model's own stop a reply that did deliver a call keeps
+        its tool_use ending (the client would not run it otherwise), and filtered calls change
+        nothing beside delivered text."""
+        streamer = self._streamer
+        why = list(streamer.not_delivered)
+        delivered = streamer.delivered_call and not self._drop_tools
+        if self._drop_tools and streamer.delivered_call:
+            why.append("tool_choice")
+        if streamer.broken_call and not self._drop_tools:
+            # pieces of a call went out and it will not be completed: never a normal end
+            s.call_cut = True
+        if not why:
+            return
+        info = current_request_info.get()
+        if info is not None:
+            info.tool_calls_not_delivered = why  # type: ignore[attr-defined]
+        empty = not delivered and not self._showed_text
+        lost = streamer.lost_call and not self._drop_tools and (cut or not delivered)
+        # a call the request's own limits filtered is not a cut one: the model stopped by itself
+        cut_or_unknown = set(why) & {"unreadable_or_cut", AMBIGUOUS, UNDECLARED}
+        if (lost or empty) and cut_or_unknown and not s.matched_stop:
+            s.call_cut = True
+            logger.warning(
+                "tool call not delivered (%s); the reply reports it was not complete",
+                ", ".join(why),
+            )
 
     def _visible(self, out: Any, text: str, lp: Any, final: bool):
         s = self.state
@@ -152,6 +195,7 @@ class OutputEvents:
     def _tool_event(self, so, *, flushed=False, raw="", final=False, out=None):
         if so.text:
             text = so.text
+            self._showed_text = self._showed_text or bool(text.strip())
             yield Event(
                 "text", text, None, final, flushed, True, raw=so.text, output=out
             )
@@ -181,9 +225,3 @@ class OutputEvents:
             yield Event(
                 "tool_call", tool=so.tool_call, final=final, flushed=flushed, output=out
             )
-
-
-def _engine_error(message: str) -> Exception:
-    from ..error_envelope import EngineStreamError
-
-    return EngineStreamError(message)

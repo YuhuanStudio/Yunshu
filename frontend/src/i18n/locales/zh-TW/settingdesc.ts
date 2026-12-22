@@ -12,6 +12,7 @@ const settingdesc = {
     "多模型模式：探索 `YUNSHU_MODELS_DIR` 下的模型並依需求載入；設定 `YUNSHU_MODEL` 時忽略。",
   YUNSHU_MODELS_DIR:
     "多模型模式的模型資料夾目錄（資料夾名稱即模型 id）；未設定時為 `~/.yunshu/models`，也是 `yunshu pull` 的下載位置。",
+  YUNSHU_ICON_LOOKUP: "從公開網站取得缺少的模型和供應商圖示，並快取於本機。",
   YUNSHU_HF_CACHE_MODELS:
     "多模型模式：同時提供 Hugging Face 快取中已有的模型（名稱衝突時以模型目錄為準）；`yunshu serve -m org/name` 無論如何都會使用快取副本。",
   YUNSHU_MODEL_TTL_SECONDS:
@@ -135,6 +136,12 @@ const settingdesc = {
     "有損，預設關閉。MoE 專家串流：丟棄每層的冷門路由專家。數值是保留的專家必須涵蓋該層已記錄路由流量的比例（0.97 = 用量最高、合計承載 97% 選擇的專家）；0 = 關閉。被丟棄的專家會從路由器遮蔽（top-k 在保留的專家上重新正規化）且不再載入，權重因此變小。輸出不再等同於檢查點：請先量測 KL 散度。需要路由設定檔；雜湊路由層保持完整。",
   YUNSHU_APC_DRAFT_WINDOW_GB:
     "在 APC 檢查點旁保留 DFlash 草稿模型上下文視窗的記憶體預算（GiB，每份約 0.1 GiB）。前綴命中時草稿模型直接使用保存的視窗，恢復接受率。無損：每個草稿都由主模型驗證。0 表示關閉。",
+  YUNSHU_APC_CONVERSATION_IDLE_S:
+    "Conversations remain active for this long, and the newest checkpoint (tip) within the window is protected from APC budget eviction: the most recent store or exact hit refreshes the bound. The default 1800 seconds covers production conversation gaps of 3-17 minutes; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_PREVENT_SLEEP:
+    "產生回覆時不讓 Mac 因閒置而睡眠，遠端客戶端的回覆才不會中斷；螢幕仍可關閉。設為 0 則停用。",
+  YUNSHU_VISION_CACHE_GB:
+    "已編碼圖片特徵的記憶體（GiB），依圖片內容保存：含圖片的對話每一輪只需編碼新的圖片。未設定時約可容納目前模型的 64 張截圖，且不超過實體記憶體的 2%；記憶體吃緊時最先釋放。設為 0 則每次請求都重新編碼所有圖片。",
   YUNSHU_APC_MEMORY_GB:
     "VLM 執行器前綴快取（APC）的記憶體預算（GiB）；0 表示停用。未設定時取扣除權重與系統／啟動值保留後剩餘記憶體的一半，上限為機器的四分之一與 32 GiB，剩餘不足 1 GiB 時關閉。27B 檢查點每個快取 token 約需 130 KiB。",
   YUNSHU_APC_DISK:
@@ -212,6 +219,8 @@ const settingdesc = {
     "Responses 背景串流：每條串流保留在記憶體中、供重新連線的 SSE frame 數（預設可涵蓋 64K token 的回覆）。超過上限時丟掉最舊的 frame，比它更早的重新連線會收到 410 錯誤。",
   YUNSHU_BG_STREAMS_MAX_LIVE:
     "可同時執行的 Responses 背景串流數；達到上限時新的背景串流會收到 429 錯誤。",
+  YUNSHU_STREAM_STALL_S:
+    "單一回應寫入可被阻塞的秒數，超過即視為用戶端已斷線（用戶端保持連線但不再讀取）。該請求隨即走正常的斷線流程：取消其 row 並釋放 KV。每次寫入都在上限內完成的慢速用戶端不會被切斷；0 = 不設上限。",
   YUNSHU_SDPA_CHUNK:
     "M1–M4、head_dim 256：將原生長 prefill 注意力的後備路徑依查詢列分塊，讓分數張量維持在 1 GiB 以下（選用：與原生路徑不完全逐位相同，因果遮罩約差 1 個 bf16 ulp）。",
   YUNSHU_JUMP_FORWARD:
@@ -306,7 +315,7 @@ const settingdesc = {
   YUNSHU_MCP_CONNECTOR_MAX_BYTES:
     "MCP 連接器伺服器單次回覆（JSON 主體或單一 SSE 事件）解壓縮後的大小上限。",
   YUNSHU_SERVER_TOOL_MAX_ITERATIONS:
-    "單一請求最多可進行的「生成、執行工具、繼續」回合數。",
+    "單一請求最多可進行的「生成、執行工具、繼續」回合數。到達上限的該回合不再提供伺服器工具，模型會從已收集的結果作答。",
   YUNSHU_MODEL_ALIASES:
     "多模型模式：將代理要求的模型名稱（`claude-sonnet-4-5`、`opus`、`gpt-5`）對應到實際提供的模型，格式為「模式到模型 id」的 JSON 物件；模式可為完整名稱、`prefix*` 或 `*`（先符合者優先；真實模型名稱永遠優先）。單一模型模式本來就會回應所有名稱。",
   YUNSHU_LOG_LEVEL: "Yunshu日誌記錄器的日誌等級（第三方記錄器維持 WARNING）。",
@@ -430,6 +439,8 @@ const settingdesc = {
     "單一解碼後影片的記憶體上限（8 位元 RGB 影格，單位 MiB）；取樣影格數會被裁到剛好放得下。",
   YUNSHU_MLX_MAX_OPS_PER_BUFFER:
     "Metal 命令緩衝區的運算數上限（4-400）。未設定：採用載入模型家族宣告的值，否則用 MLX 預設。於第一個 GPU 運算前讀取一次，僅對行程載入的第一個模型有效。",
+  YUNSHU_MLX_INT8_QMM:
+    "MLX 在預填階段對量化矩陣乘法使用 int8 激活的路徑。關閉（預設）保留完整精度激活：與較早的 MLX 位元一致，且 Qwen4 預填更快；開啟為 MLX 有損的 int8 路徑；auto 採用環境變數，否則為 MLX 預設值。於第一個 GPU 運算前讀取一次。",
   YUNSHU_MLX_MAX_MB_PER_BUFFER:
     "Metal 命令緩衝區的大小上限（MB）。MLX 在綁定的輸入超過此大小時就提交命令緩衝區，MoE 每層堆疊的專家權重因此每層各結束一個緩衝區。未設定：採用環境變數的值，否則 65536（不因大小提交）。於第一個 GPU 運算前讀取一次，僅對行程載入的第一個模型有效。只影響排程。",
   YUNSHU_ESTREAM_PRUNE_MODE:

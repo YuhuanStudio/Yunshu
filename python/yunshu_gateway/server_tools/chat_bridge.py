@@ -189,9 +189,11 @@ def to_responses_request(req, messages: list[dict], *, web_search: bool = True):
         body["logit_bias"] = {str(k): v for k, v in req.logit_bias.items()}
     tc = _tool_choice(req.tool_choice)
     # web_search_options leaves the choice to the model (12-17: forcing round one made every message search, and the
-    # console turns web search on by default). An ask that needs the web ("查詢 ...", "今天台北天氣", "latest news")
-    # is still steered to search on round one by responses_loop's explicit_tool_request: the 12-15 failure (the
-    # model announced "好的，我來幫你查詢" and stopped) was such an ask.
+    # console turns web search on by default). SPEC-63 (lead 12-19): every server-invented steer
+    # is gone — the keyword steer (SPEC-51), the fetch steer and the announce-retry guard — the
+    # client's tool_choice is the only forcing (rsi/STUDY-63.md §7); the bridge carries
+    # enable_thinking through for the generation side (the wire parser folds chat_template_kwargs
+    # into it).
     if tc is not None:
         body["tool_choice"] = tc
     tf = _text_format(req.response_format)
@@ -287,10 +289,10 @@ def completion_from_response(resp: dict, model: str) -> dict:
         message["reasoning_content"] = "\n".join(reasoning)
     if tool_calls:
         message["tool_calls"] = tool_calls
-    if tool_calls:
-        finish = "tool_calls"
-    elif resp.get("status") == "incomplete":
+    if resp.get("status") == "incomplete":
         finish = "length"
+    elif tool_calls:
+        finish = "tool_calls"
     else:
         finish = "stop"
     return {
@@ -307,7 +309,8 @@ def completion_from_response(resp: dict, model: str) -> dict:
             }
         ],
         "usage": _usage(resp.get("usage")),
-        "x_yunshu": {"web_search": searches},
+        # the usage is the context held; the sums over the search rounds are under server_tools
+        "x_yunshu": {**(resp.get("x_yunshu") or {}), "web_search": searches},
     }
 
 
@@ -440,10 +443,10 @@ class _ChunkWriter:
                 i.get("type") == "function_call" for i in (r.get("output") or [])
             )
             finish = (
-                "tool_calls"
-                if calls
-                else "length"
+                "length"
                 if t == "response.incomplete"
+                else "tool_calls"
+                if calls
                 else "stop"
             )
             out.append(self._delta({}, finish=finish))

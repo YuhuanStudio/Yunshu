@@ -242,3 +242,13 @@ def test_a_half_precision_checkpoint_is_compared_in_a_float32_copy_with_the_tigh
         str(q / "model.safetensors"), {"a.weight": mx.zeros((4, 4), dtype=mx.uint32)}
     )
     assert mutants.fp32_copy(q) is None
+
+
+def test_the_cpu_device_working_set_scales_with_host_memory_not_a_fixed_figure(
+    monkeypatch,
+):
+    from tests.support import zeroadapt_reference as zr
+    from yunshu_engine import memory_admission as ma
+
+    monkeypatch.setattr(ma, "total_memory_bytes", lambda: 36 << 30)
+    assert zr._cpu_working_set_bytes() == 27 << 30

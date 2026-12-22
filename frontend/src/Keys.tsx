@@ -47,12 +47,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import {
-  ENTITY_CELL,
-  Entity,
-  NUM_CELL,
-  TABLE_CLASS,
-} from "./table-parts";
+import { ENTITY_CELL, Entity, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { Columns } from "./AnalyticsPanels";
 import type { Connection } from "./api";
 import { AdminError } from "./admin-settings-api";
@@ -64,7 +59,7 @@ import {
   deleteKey,
   epochToLocal,
   getUsage,
-  listKeys,
+  getKeyList,
   localToEpoch,
   patchKey,
   quotaFill,
@@ -73,9 +68,11 @@ import {
   type CreatedKey,
   type KeyDraft,
   type Quotas,
+  type KeyStoreProblem,
   type Scope,
   type UsageDay,
 } from "./admin-keys-api";
+import { ErrorNote } from "./error-note";
 import { t, useLocale } from "./i18n/index.ts";
 import {
   CopyField,
@@ -101,7 +98,9 @@ export default function Keys({ connection }: { connection: Connection }) {
   const wide = useMinWidth(768);
   useLocale();
   const [keys, setKeys] = useState<ApiKey[]>([]),
+    [problem, setProblem] = useState<KeyStoreProblem | null>(null),
     [usage, setUsage] = useState<UsageDay[]>([]),
+    [usageError, setUsageError] = useState<unknown>(null),
     [phase, setPhase] = useState<Phase>("loading"),
     [editing, setEditing] = useState<ApiKey | "new" | null>(null),
     [created, setCreated] = useState<{
@@ -128,13 +127,18 @@ export default function Keys({ connection }: { connection: Connection }) {
   useEffect(() => {
     const controller = new AbortController();
     void Promise.all([
-      listKeys(connection, controller.signal),
-      getUsage(connection, 30, controller.signal).catch(() => []),
+      getKeyList(connection, controller.signal),
+      getUsage(connection, 30, controller.signal).then(
+        (rows) => ({ rows, error: null as unknown }),
+        (error: unknown) => ({ rows: [] as UsageDay[], error }),
+      ),
     ])
       .then(([k, u]) => {
         if (controller.signal.aborted) return;
-        setKeys(k);
-        setUsage(u);
+        setKeys(k.keys);
+        setProblem(k.problem);
+        setUsage(u.rows);
+        setUsageError(u.error);
         setPhase("ok");
       })
       .catch((e) => {
@@ -208,6 +212,16 @@ export default function Keys({ connection }: { connection: Connection }) {
         <p role="alert" className="text-sm text-error">
           {notice}
         </p>
+      )}
+      {phase === "ok" && problem && (
+        <div data-testid="keys-problem">
+          <Banner
+            tone="warning"
+            icon={<TriangleAlert size={16} />}
+            title={t(`keys.problem.${problem.reason}`)}
+            description={t("keys.problem.recover", { path: problem.path })}
+          />
+        </div>
       )}
       {phase === "ok" && (
         <>
@@ -302,7 +316,7 @@ export default function Keys({ connection }: { connection: Connection }) {
               </ul>
             )}
           </SectionCard>
-          <UsageChart keys={keys} usage={usage} />
+          <UsageChart keys={keys} usage={usage} error={usageError} />
         </>
       )}
       <KeyForm
@@ -772,7 +786,16 @@ function KeyForm({
   );
 }
 
-function UsageChart({ keys, usage }: { keys: ApiKey[]; usage: UsageDay[] }) {
+function UsageChart({
+  keys,
+  usage,
+  error,
+}: {
+  keys: ApiKey[];
+  usage: UsageDay[];
+  /** The usage read failed: say why instead of "no usage". */
+  error: unknown;
+}) {
   const [keyId, setKeyId] = useState("all"),
     [days, setDays] = useState<"7" | "14" | "30">("14");
   const series = useMemo(
@@ -823,7 +846,17 @@ function UsageChart({ keys, usage }: { keys: ApiKey[]; usage: UsageDay[] }) {
         </div>
       }
     >
-      {total === 0 ? (
+      {error != null ? (
+        <ErrorNote
+          className="pt-4"
+          message={
+            error instanceof AdminError
+              ? error.message
+              : t("settings.admin.error.network")
+          }
+          error={error}
+        />
+      ) : total === 0 ? (
         <p className="pt-4 text-sm text-muted-foreground">
           {t("keys.usage.empty")}
         </p>

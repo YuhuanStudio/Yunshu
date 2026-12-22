@@ -39,8 +39,16 @@ STEPS = {
     "spec": 384,
     "apc": 128,
     "long": 768,
-    "apclong": 128,
-    "apcssd": 128,
+    # the D/E decode windows: 2 long windows x 768 forced steps = 1536 scored tokens, over
+    # qstats' MEAN_MIN_TOKENS=1500 floor, so a NOT-bit-identical D/E decode comparison is
+    # judgeable at all (lead ruling 12-19 option (b): "covered by siblings" would be the floor
+    # hiding real changes forever). 768 is the long group's proven step count over these same
+    # windows. Side effect: the cut moves 640 tokens earlier per window, so the D/E PREFILL
+    # paths score ~640 fewer positions each (still far above the floor); both arms run this one
+    # plan (the harness comes from the submitting tree), and the run ids now carry the plan
+    # fingerprint so no stale-plan capture is ever reused (quality.py).
+    "apclong": 768,
+    "apcssd": 768,
     "apcshare": 128,
 }
 APC_LONG = (

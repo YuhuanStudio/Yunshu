@@ -92,6 +92,9 @@ def test_native_head_strict_load_and_hyper_state():
         reference = Qwen4ExpMTPDraftModel(Qwen4ExpMTPConfig.from_dict(config))
         weights = dict(tree_flatten(reference.parameters()))
         loaded = load_native_head(config, weights)
+        # eval mode: the oMLX routed-decode plan refuses a training block (SPEC-69)
+        assert loaded.training is False
+        assert not any(m.training for _, m in loaded.named_modules())
         embed = mx.ones((1, 2, 32))
         hidden = mx.ones((1, 2, 64))
         assert mx.array_equal(

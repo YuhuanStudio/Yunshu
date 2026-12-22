@@ -747,3 +747,81 @@ def test_forced_runs_use_windows_on_every_flash_layer(
         assert results[1] < results[0]
     finally:
         restore()
+
+
+def test_the_decode_budget_caps_spans_beside_a_streaming_row(tiny):
+    """SPEC-65: a driver on the 2048-atom grid (Qwen4's APC stride) prefills an idle prompt in
+    whole atoms -- the cap can never fire, the counter stays silent -- but while another row
+    decodes every span is capped at CHUNK, so a decode round runs between spans and the planner
+    counts each capped span.
+
+    Deterministic beside the streaming row (it failed under the full 12-worker suite and passed
+    serial, before and after rsi-2's changes -- the -n 12 pacing is the race): the stream row
+    outlives the whole observed window (10_000 max tokens against ~60 observed steps; the
+    driver has no implicit EOS, so length is the only finish), its end can no longer be
+    settled away at a step's top -- emptying the batch between the test's ``decoding`` capture
+    and the driver's own read, so an idle-budget 2048 atom tripped ``grew <= CHUNK`` -- and
+    the decode credit is pinned to zero after every step: credit is ``decode_quantum(wall time
+    of the prefill step)``, so twelve concurrent workers stretched the prefill/decode cadence.
+    Pinned, the cadence is the explicit one the cap exists to create (prefill round, the
+    stream's decode round, the settle of its queued step), and the loop ends on a state (the
+    long row done), not on busy(): the far-from-end round count is arithmetic (512-token caps
+    between done=2048 and remaining<=2048), never pacing."""
+    from yunshu_engine import engagement
+    from yunshu_engine.round_driver import driver as drv
+
+    lm, _ = tiny
+    driver = RoundDriver(
+        SimpleNamespace(language_model=lm),
+        layer=layer_for(SimpleNamespace(language_model=lm)),
+        chunk=2048,
+        plain_verify=True,
+        stop_tokens=set(),
+    )
+    assert (
+        driver.atom(0) == 2048
+    )  # chunk != CHUNK: the atom is the chunk at every position
+    assert driver._prefill_budget(True) == drv.CHUNK == 512
+    assert driver._prefill_budget(False) == driver.idle_budget == 2048
+    engagement.reset()
+
+    long_ids = [(7 * i + 3) % 60 for i in range(10_000)]
+    driver.add(Request(long_ids, 1, handle="long"))
+    for _ in driver.step():  # idle: one whole 2048 atom, no cap
+        pass
+    long_row = next(r for r in driver.rows if r.req.handle == "long")
+    assert long_row.done == 2048
+    assert "prefill_span_bounded" not in engagement.snapshot()
+
+    driver.add(Request([(5 * i + 1) % 60 for i in range(20)], 10_000, handle="stream"))
+    join_steps = 0
+    while not driver.batch.rows and join_steps < 50:
+        for _ in driver.step():  # the stream prefills and joins the decode batch
+            pass
+        driver._decode_credit = 0.0  # the explicit cadence covers the join window too
+        join_steps += 1
+    assert driver.batch.rows, "the stream row never joined the decode batch"
+
+    capped_steps = 0
+    steps = 0
+    while long_row.done < len(long_ids) and steps < 3000:
+        steps += 1
+        decoding = bool(driver.batch.rows)
+        before = long_row.done
+        for _ in driver.step():
+            pass
+        driver._decode_credit = (
+            0.0  # pin: credit = decode_quantum(wall) made the cadence load-dependent
+        )
+        grew = long_row.done - before
+        if decoding and len(long_ids) - before > driver.atom(before):
+            # far from its end: one span per step, and the span is capped
+            assert grew <= drv.CHUNK
+            capped_steps += grew > 0
+    assert long_row.done == len(long_ids), "the long row never finished its prefill"
+    assert capped_steps >= 6
+    # every fourth 512 span lands exactly on the 2048 atom boundary (cut_len == budget, no cap
+    # needed), so the counter fires on ~3 of the 4 advancing steps -- and it fires at all
+    assert (
+        engagement.snapshot()["prefill_span_bounded"]["count"] >= capped_steps * 3 // 4
+    )

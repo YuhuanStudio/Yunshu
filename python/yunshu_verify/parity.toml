@@ -123,6 +123,11 @@ cells = ["admin_status_views"]
 note = "host thermal/power/memory-pressure states with a reason when unknown; the recent-requests list"
 
 [[map]]
+legacy = "route_checks.console_icons"
+cells = ["admin_status_views"]
+note = "the cached Hub avatar of a developer comes back as an image with a long Cache-Control; a non-public site name is refused with 400"
+
+[[map]]
 legacy = "route_checks.forced_tool_uncompilable"
 cells = ["forced_tool_uncompilable"]
 note = "the 400 naming the uncompilable forced tool_choice on all three APIs, streamed or not; text-only models (trait text_engine)"

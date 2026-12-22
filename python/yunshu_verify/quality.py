@@ -13,7 +13,9 @@ restore). Reference: the BASE tree's engine with dense fp32 attention and an exa
     yunshu-verify quality MODEL --base REF --calibrate           capture the neutral arms and derive the critical value for (model, corpus)
     yunshu-verify quality MODEL --base REF --controls            positive and negative controls: the detection power
 
-Captures are cached per (source key, checkpoint, runtime, corpus, arm mode), so a warm candidate costs only its own jobs. Fail closed: a
+Captures are cached per (source key, checkpoint, runtime, corpus, plan, arm mode), so a warm candidate costs only its own jobs. The plan
+fingerprint is the qplan source: editing the plan (a STEPS count, a window) invalidates every stale capture instead of judging arms that
+scored different tokens. Fail closed: a
 missing record, a failed job, a path that did not engage, or a missing calibration is INCONCLUSIVE, never PASS.
 """
 
@@ -111,6 +113,9 @@ class Ctx:
     priority: int = 1
     timeout: float = JOB_TIMEOUT_MIN
     ref_shards: int = REF_SHARDS
+    plan_sha: str = (
+        ""  # fingerprint of the qplan source; part of every run id (see run())
+    )
     jobs: dict = field(default_factory=dict)  # job id -> description
 
 
@@ -133,6 +138,7 @@ class ArmSpec:
                 self.mode,
                 sorted(self.env.items()),
                 ctx.corpus_sha,
+                ctx.plan_sha,
             ]
         )
         return hashlib.sha256(blob.encode()).hexdigest()[:20]
@@ -175,11 +181,28 @@ def _argv(
     return [*argv, *extra]
 
 
-def _done(out: Path, server: str, shard: str, variants: tuple) -> bool:
+def _done(
+    out: Path,
+    server: str,
+    shard: str,
+    variants: tuple,
+    kinds: tuple | None = None,
+    full: bool = True,
+) -> bool:
+    """A finished capture covers the request: its variants, and (when ``kinds`` names a subset of the server's paths) those kinds.
+    A marker without ``kinds`` (written before they were recorded) came from a full-server run: it covers a request for all of the
+    server's paths (``full``) and no subset, as before."""
     f = out / f"_done.{server}.{shard}.json"
     if not f.is_file():
         return False
-    return set(variants) <= set(json.loads(f.read_text()).get("variants", ["id"]))
+    d = json.loads(f.read_text())
+    if not set(variants) <= set(d.get("variants", ["id"])):
+        return False
+    if kinds is None:
+        return True
+    if "kinds" not in d:
+        return full
+    return set(kinds) <= set(d["kinds"])
 
 
 def queued(gq: Gpuq, label: str) -> str | None:
@@ -195,6 +218,9 @@ def queued(gq: Gpuq, label: str) -> str | None:
             found: str | None = d.get("id")
             return found
     return None
+
+
+BESIDE_PRODUCTION_GB = 32.0
 
 
 def submit_once(
@@ -213,8 +239,10 @@ def submit_once(
             priority=ctx.priority,
             cwd=REPO_ROOT,
             # teacher-forced logits do not depend on timing: captures run beside production (user 2026-12-11:
-            # only speed measurements wait for an idle server)
-            serving_ok=True,
+            # only speed measurements wait for an idle server) when they are small enough to fit beside it. 12-20 19:26 and
+            # 19:35: 54 GB Qwen4 captures beside an 812K-token production turn ran the host out of Metal memory and failed the
+            # user's turn twice, so a capture above BESIDE_PRODUCTION_GB waits for an idle server or a lead window.
+            serving_ok=ctx.mem <= BESIDE_PRODUCTION_GB,
         )
         print(f"{what}: submitted {jid}", flush=True)
     ctx.jobs[jid] = what
@@ -233,7 +261,7 @@ def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> None:
         if not kinds:
             continue
         out = base / server
-        if _done(out, server, "0of1", spec.variants) and not only:
+        if _done(out, server, "0of1", spec.variants, tuple(kinds), full=not only):
             continue
         label = f"quality-{spec.name}-{server}-{base.name[:6]}-{ctx.model.name}"[:60]
         extra = ["--paths", ",".join(kinds)]
@@ -260,6 +288,7 @@ def ensure_ref(ctx: Ctx, base: Arm) -> Path:
                     refcache.runtime_id(base.python),
                     ctx.corpus_sha,
                     ctx.ref_shards,
+                    ctx.plan_sha,
                 ]
             ).encode()
         ).hexdigest()[:20]
@@ -497,6 +526,10 @@ def run(a) -> int:
         print(f"INCONCLUSIVE: no capture hooks for this model: {why}")
         return EXIT["INCONCLUSIVE"]
     rows, corpus_sha = qplan.corpus()
+    # the plan fingerprint goes into every run id: a STEPS/window edit must not reuse captures that
+    # scored a different set of tokens (both arms run this one plan -- the harness comes from the
+    # submitting tree -- so the id changes for ref, base and cand alike)
+    plan_sha = hashlib.sha256(Path(qplan.__file__).read_bytes()).hexdigest()[:16]
     ctx = Ctx(
         model,
         abkld.checkpoint_identity(model),
@@ -505,6 +538,7 @@ def run(a) -> int:
         a.mem_gb or mem_gb(model),
         a.priority,
         a.timeout,
+        plan_sha=plan_sha,
     )
     base_arm = resolve_arm("base", a.base)
     base = ArmSpec(
@@ -612,6 +646,7 @@ def calibrate_and_controls(
         corpus=ctx.corpus_sha,
         tool=TOOL_VERSION,
         base=base.arm.key,
+        plan=ctx.plan_sha,
         arms=names,
         pair_tmax={f"{x}|{y}": v for (x, y), v in pairs.items()},
         **cal,
@@ -708,6 +743,16 @@ def judge_candidate(
         return EXIT["INCONCLUSIVE"]
     cal = json.loads(cal_file.read_text())
     c = float(cal["c"])
+    plan = cal.get("plan")
+    if plan != ctx.plan_sha:
+        # the envelope is a scale constant over arithmetic-only noise; reusing it across a plan edit is
+        # disclosed, not blocked (recalibrating re-captures every neutral arm). A doc without the field
+        # predates plan tracking: its plan is unknown, which is disclosed too.
+        print(
+            f"note: calibration envelope c={c:.2f} was derived under plan "
+            + (plan or "(untracked, predates plan fingerprints)")
+            + f"; the current plan is {ctx.plan_sha} (envelope reused, disclosed)"
+        )
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
     shared = tree_has_shared_prefix(cand_tree)

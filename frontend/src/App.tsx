@@ -1,3 +1,4 @@
+import { IconConnection } from "./icon-connection";
 import {
   Fragment,
   Suspense,
@@ -71,6 +72,9 @@ import {
   LOCALES,
   loadSettingsMessages,
   loadStudioMessages,
+  loadAgentMessages,
+  loadLogsMessages,
+  loadQaMessages,
   LOCALE_NAMES,
   has,
   setLocale,
@@ -138,9 +142,10 @@ const Diagnostics = lazyPage(() =>
 const Playground = lazyPage(() =>
   import("./Playground").then((m) => ({ default: m.Playground })),
 );
-const Agent = lazyPage(() =>
-  import("./Agent").then((m) => ({ default: m.Agent })),
-);
+const Agent = lazyPage(async () => {
+  const [module] = await Promise.all([import("./Agent"), loadAgentMessages()]);
+  return { default: module.Agent };
+});
 const Studio = lazyPage(async () => {
   const [module] = await Promise.all([
     import("./Studio"),
@@ -152,8 +157,14 @@ const Downloads = lazyPage(() => import("./Downloads"));
 const Cache = lazyPage(() => import("./Cache"));
 const Keys = lazyPage(() => import("./Keys"));
 const Docs = lazyPage(() => import("./Docs"));
-const Logs = lazyPage(() => import("./Logs"));
-const Qa = lazyPage(() => import("./Qa"));
+const Logs = lazyPage(async () => {
+  const [module] = await Promise.all([import("./Logs"), loadLogsMessages()]);
+  return { default: module.default };
+});
+const Qa = lazyPage(async () => {
+  const [module] = await Promise.all([import("./Qa"), loadQaMessages()]);
+  return { default: module.default };
+});
 // A deep link (`#/requests`) starts its page chunk now, while the language and the shell are still loading, so the
 // page area is not an empty box for the length of a chunk fetch after the shell paints.
 ({
@@ -386,6 +397,8 @@ export default function App() {
       null,
     ),
     [testModel, setTestModel] = useState("");
+  // Once opened, the Playground stays mounted: leaving it must not abort the answer or drop the chat.
+  const [playgroundSeen, setPlaygroundSeen] = useState(false);
   const engine = useEngine(connection);
   // Errors raised while the engine is away on purpose (a measurement pause, a restart) say so calmly.
   const outageKind = engine.outage.kind;
@@ -698,6 +711,7 @@ export default function App() {
     model: modelLabel,
   });
   const deep = crumbs.length > 1;
+  if (page === "playground" && !playgroundSeen) setPlaygroundSeen(true);
   const routeRef = useRef({ page, sub });
   const [leaving, setLeaving] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -819,6 +833,7 @@ export default function App() {
     return true;
   }
   return (
+    <IconConnection.Provider value={connection}>
     <YunUIProvider adapters={adapters}>
       <SignalsProvider value={signals}>
         <Toaster position="bottom-center" offset={56} />
@@ -1134,20 +1149,48 @@ export default function App() {
               tabIndex={-1}
               className="flex min-h-0 flex-1 flex-col outline-none"
             >
-              <div key={revision} className="flex min-h-0 flex-1 flex-col">
+              {(playgroundSeen || page === "playground") && (
+                <div
+                  className={
+                    page === "playground"
+                      ? "flex min-h-0 flex-1 flex-col pt-(--bar-clear)"
+                      : "hidden"
+                  }
+                >
+                  <PageBoundary
+                    page="playground"
+                    onDocs={() => navigate("docs")}
+                  >
+                    <Suspense
+                      fallback={
+                        <PageFallback title={pageTitle("playground")} />
+                      }
+                    >
+                      <Playground
+                        key={connection.baseUrl}
+                        active={page === "playground"}
+                        connection={connection}
+                        engine={engine}
+                        initialModel={testModel}
+                        onInitialModel={() => setTestModel("")}
+                      />
+                    </Suspense>
+                  </PageBoundary>
+                </div>
+              )}
+              <div
+                key={revision}
+                className={
+                  page === "playground"
+                    ? "hidden"
+                    : "flex min-h-0 flex-1 flex-col"
+                }
+              >
                 <PageBoundary page={page} onDocs={() => navigate("docs")}>
                   <Suspense fallback={<PageFallback title={pageTitle(page)} />}>
                     {page === "agent" ? (
                       <Agent connection={connection} />
-                    ) : page === "playground" ? (
-                      <div className="flex min-h-0 flex-1 flex-col pt-(--bar-clear)">
-                        <Playground
-                          connection={connection}
-                          engine={engine}
-                          initialModel={testModel}
-                        />
-                      </div>
-                    ) : (
+                    ) : page === "playground" ? null : (
                       <ScrollFade
                         ref={setPageScroller}
                         data-testid="page-scroll"
@@ -1298,6 +1341,7 @@ export default function App() {
         </div>
       </SignalsProvider>
     </YunUIProvider>
+    </IconConnection.Provider>
   );
 }
 

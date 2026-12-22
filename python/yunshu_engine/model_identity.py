@@ -57,6 +57,7 @@ _PORTERS = {
     "production",
     "models",
     "unsloth",
+    "lmstudio-community",
 }
 _HUB_LINK = re.compile(r"huggingface\.co/([\w.-]+)/[\w.-]+")
 _BASE_MODEL = re.compile(
@@ -150,7 +151,7 @@ def _family_of(
     return None, None
 
 
-def developer_from_card(model_path: str | Path) -> tuple[str | None, str | None]:
+def _card_candidates(model_path: str | Path) -> list[tuple[str, str]]:
     """The developer a checkpoint's own README names, with where that fact came from.
 
     Reads the model card's ``base_model`` owner(s), then the Hugging Face links in the text (a conversion says
@@ -163,7 +164,7 @@ def developer_from_card(model_path: str | Path) -> tuple[str | None, str | None]
             encoding="utf-8", errors="ignore"
         )[:6000]
     except OSError:
-        return None, None
+        return []
     front = re.match(r"^---\n(.*?)\n---", text, re.DOTALL)
     candidates: list[tuple[str, str]] = []
     if front:
@@ -174,10 +175,46 @@ def developer_from_card(model_path: str | Path) -> tuple[str | None, str | None]
     for org in _HUB_LINK.findall(text):
         candidates.append((org, "hf_link"))
     candidates = [(o, src) for o, src in candidates if o.lower() not in _PORTERS]
+    return candidates
+
+
+def developer_from_card(model_path: str | Path) -> tuple[str | None, str | None]:
+    """Return the display developer and its source from a checkpoint card."""
+    candidates = _card_candidates(model_path)
     for org, src in candidates:
         if org.lower() in _HUB_ORGS:
             return _HUB_ORGS[org.lower()], src
     return (candidates[0][0], candidates[0][1]) if candidates else (None, None)
+
+
+def developer_hf_owner(
+    model_id: str, model_path: str | Path | None = None
+) -> str | None:
+    """Return the original checkpoint owner's Hub name, never a conversion host."""
+    candidates = _card_candidates(model_path) if model_path else []
+    # Base model is authoritative; other card links may be unrelated references.
+    for owner, source in candidates:
+        if source == "base_model":
+            return owner
+    parts = model_id.split("/")
+    if len(parts) == 2 and parts[0].lower() not in _PORTERS:
+        return parts[0]
+    return None
+
+
+_OWNER_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,96}$")
+
+
+def _owner_of_developer(developer: str | None) -> str | None:
+    """The Hub organisation of a developer name: the table's own key when it has one (Z.ai -> zai-org), else
+    the name itself when it is a valid Hub name. The icon route asks the Hub and caches a miss, so a wrong
+    guess costs one request and a neutral tile."""
+    if not developer:
+        return None
+    for org, shown in _HUB_ORGS.items():
+        if shown == developer:
+            return org
+    return developer if _OWNER_NAME.match(developer) else None
 
 
 def identity(
@@ -202,4 +239,10 @@ def identity(
         name = override.get("display_name", name)
         developer = override.get("developer", developer)
         family = override.get("family", family)
-    return {"display_name": name, "developer": developer, "family_name": family}
+    return {
+        "display_name": name,
+        "developer": developer,
+        "family_name": family,
+        "developer_hf_owner": developer_hf_owner(model_id, model_path)
+        or _owner_of_developer(developer),
+    }

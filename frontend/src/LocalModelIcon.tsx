@@ -1,3 +1,4 @@
+import { useCachedIcon } from "./icon-connection";
 import { useEffect, useState } from "react";
 import {
   AudioLines,
@@ -46,26 +47,44 @@ export default function LocalModelIcon({
   const path = getModelIconPath(identity.developer, id);
   const file = path?.replace(/^\/icons\//, "");
   const developer = identity.developer ?? "";
-  const [url, setUrl] = useState<string | null>(null);
+  const [bundledFailed, setBundledFailed] = useState(false);
+  const [bundledUrl, setBundledUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const hasBundled = !!file && iconByKey.has(file);
+  const fallback = useCachedIcon(
+    "hf",
+    !hasBundled || bundledFailed ? (identity.developerHfOwner ?? null) : null,
+  );
   useEffect(() => {
     let live = true;
+    setBundledUrl(null);
+    setBundledFailed(false);
+    setFailed(false);
     const load = file ? iconByKey.get(file) : undefined;
-    setUrl(null);
     void load?.().then(
-      (value) => live && setUrl(value),
-      () => undefined,
+      (value) => {
+        if (live) setBundledUrl(value);
+      },
+      () => {
+        if (live) setBundledFailed(true);
+      },
     );
     return () => {
       live = false;
     };
-  }, [file]);
+  }, [file, id]);
+  const url = hasBundled && !bundledFailed ? bundledUrl : fallback;
   // The slot has its final size from the first paint. Until the icon file loads, and for a family YunUI has no
   // icon for (Kokoro, Z-Image, an unknown fine-tune), a neutral tile with the modality glyph fills it, so no
   // row is ever left without an icon and nothing around it moves when the file arrives.
-  if (!url) return <ModalityTile id={id} size={size} />;
+  if (!url || failed) return <ModalityTile id={id} size={size} />;
   return (
     <span
       data-icon-slot=""
+      onErrorCapture={() => {
+        if (url !== fallback) setBundledFailed(true);
+        else setFailed(true);
+      }}
       aria-hidden="true"
       className="inline-flex shrink-0 items-center justify-center"
       style={{ width: size, height: size }}

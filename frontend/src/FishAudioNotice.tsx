@@ -9,6 +9,7 @@ export function FishAudioNotice({ model }: { model: EngineModelStatus }) {
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
     >
+      {/* i18n-ignore: the licence fixes this attribution wording */}
       <summary className="cursor-pointer">Built with Fish Audio</summary>
       <p className="mt-1 whitespace-pre-wrap break-words">
         {model.fish_audio_notice}

@@ -30,7 +30,7 @@ SEARCH_PROMPT_PREFIX = "Perform a web search for the query:"
 # Anthropic's web_search_tool_result_error enum for the client (the loop's own
 # codes are model-facing); anything unmapped answers "unavailable" like omlx.
 _ERROR_CODES = {
-    "invalid_input": "invalid_tool_input",
+    "invalid_tool_input": "invalid_tool_input",
     "query_too_long": "invalid_tool_input",
     "invalid_arguments": "invalid_tool_input",
     "rate_limited": "too_many_requests",
@@ -156,14 +156,18 @@ async def maybe_handle_anthropic_web_search(req, request):
         return None
 
     from .runtime import (
-        WEB_SEARCH_DESC,
         WEB_SEARCH_SCHEMA,
         ServerToolDef,
         ServerToolRuntime,
+        web_search_desc,
     )
 
     d = ServerToolDef(
-        "web_search", "web_search", WEB_SEARCH_DESC, WEB_SEARCH_SCHEMA, spec=spec
+        "web_search",
+        "web_search",
+        web_search_desc("anthropic"),
+        WEB_SEARCH_SCHEMA,
+        spec=spec,
     )
     rt = ServerToolRuntime(
         [d], request.app.state.registry if request is not None else None
@@ -213,8 +217,8 @@ async def maybe_handle_anthropic_web_search(req, request):
         },
     }
     logger.info(
-        "anthropic web_search shortcut: query=%r results=%d error=%s",
-        query,
+        "anthropic web_search shortcut: query_chars=%d results=%d error=%s",
+        len(query),  # the text itself stays out of the log, as in search.py
         len(out.results),
         out.error_code,
     )

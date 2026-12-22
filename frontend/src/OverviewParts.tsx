@@ -62,7 +62,9 @@ export function StateStrip({
   let right = "";
   let progress: number | null = null;
   if (status && a) {
-    if (a.phase === "idle") {
+    if (status.serving_paused && a.phase === "idle") {
+      left = ""; // the verdict line above says why; "waiting for requests" would be false
+    } else if (a.phase === "idle") {
       left = last
         ? t("overview.strip.idleLast", {
             t: clock(last.t * 1000),
@@ -353,7 +355,10 @@ export function HealthLine({
   checking,
   away = null,
   navigate,
+  resume,
 }: {
+  /** The control that ends a maintenance pause; shown in place of "View" while one is in force. */
+  resume?: ReactNode;
   verdict: Verdict;
   /** The engine is not answering: "paused" (a measurement) or "reconnecting". The last verdict is stale, so it is not shown. */
   away?: "paused" | "reconnecting" | null;
@@ -376,13 +381,15 @@ export function HealthLine({
             .map((r) => tr(`overview.health.reason.${r.code}`, r.vars))
             .join(t("overview.health.sep")) +
           (more > 0 ? t("overview.health.more", { n: more }) : "");
+  const servingPaused =
+    !away && !checking && reasons.some((r) => r.code === "servingPaused");
   const target = reasons[0] ? HEALTH_TARGET[reasons[0].code] : null;
   return (
     <div
       role="status"
       data-testid="health-verdict"
       data-level={away ? "away" : checking ? "checking" : level}
-      className="flex min-h-8 min-w-0 flex-nowrap items-center gap-x-3 text-sm"
+      className={`flex min-h-8 min-w-0 flex-nowrap items-center gap-x-3 text-sm ${servingPaused ? "max-sm:mb-2 max-sm:flex-wrap max-sm:gap-y-2" : ""}`}
     >
       <StatusIndicator
         status={
@@ -405,11 +412,13 @@ export function HealthLine({
           ? t(`overview.health.${away}`)
           : checking
             ? t("overview.health.checking")
-            : tr(`overview.health.${level}`)}
+            : servingPaused
+              ? t("overview.health.paused")
+              : tr(`overview.health.${level}`)}
       </span>
       {/* The action sits before the truncating reason text: placed after it, the button rode the
           width of the uptime/clock text beside this line and moved under live load. */}
-      {!checking && !away && level !== "ok" && target && (
+      {!checking && !away && !servingPaused && level !== "ok" && target && (
         <Button
           className="w-20 shrink-0"
           size="sm"
@@ -426,6 +435,9 @@ export function HealthLine({
       >
         <HeldText text={text} />
       </span>
+      {servingPaused && (
+        <div className="shrink-0 max-sm:basis-full">{resume}</div>
+      )}
     </div>
   );
 }

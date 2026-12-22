@@ -589,7 +589,12 @@ def test_anchor_bytes_are_capped_by_a_budget():
     assert newest == len(prompts[-1]) - 1  # the newest checkpoint is never an anchor
 
 
-def test_memory_pressure_evicts_anchors_before_a_big_allocation():
+def test_memory_pressure_protects_anchors_and_lets_the_lru_pass_evict():
+    # SPEC-46 L090 (upstream kapitsa d36d71f8): the anchor pass is protective — RAM-only drops
+    # (forget=False) for anchors the SSD tier can restore (require_disk=True). Without a disk
+    # copy it drops nothing and the registrations survive; the upstream LRU pass below does the
+    # eviction (the cache empties here), and the refusal is that pass's capacity verdict, not a
+    # stalled anchor pass.
     m = _mgr()
     prompts = _conversation(turns=12, step=3500)
     for p in prompts:
@@ -598,8 +603,8 @@ def test_memory_pressure_evicts_anchors_before_a_big_allocation():
     assert anchors
     m._memory_headroom = lambda: 0  # no free memory at all
     m._make_room(1 << 30)
-    assert not m._anchors
-    assert len(m._exact_cache) < anchors + 3
+    assert len(m._anchors) == anchors  # the registrations survive the protective pass
+    assert not m._exact_cache  # the LRU pass did the eviction
 
 
 def test_request_path_never_clears_the_allocator_pool_but_pressure_does(monkeypatch):
@@ -647,7 +652,7 @@ def test_anchors_are_re_pointed_before_the_new_copy_is_evaluated():
         assert bool(mx.all(e.prompt_cache[1].keys == snapshot[1].keys[..., :n, :]))
 
 
-def test_make_room_reads_free_memory_once(monkeypatch):
+def test_make_room_reads_free_memory_a_fixed_number_of_times(monkeypatch):
     from mlx_vlm.apc import APCManager
 
     m = _mgr()
@@ -662,7 +667,9 @@ def test_make_room_reads_free_memory_once(monkeypatch):
 
     monkeypatch.setattr(APCManager, "_memory_headroom", headroom)
     m._make_room(1 << 20)
-    assert len(reads) == 1
+    # the anchor pass, upstream's target and upstream's two final checks (which must see what was just evicted), however
+    # many anchors there are
+    assert len(reads) == 4
 
 
 def test_anchor_budget_on_a_big_machine_is_one_gib():

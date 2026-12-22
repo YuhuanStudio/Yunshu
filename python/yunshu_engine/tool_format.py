@@ -89,6 +89,124 @@ class SpanRule:
     quote: str = ""
     raw_parameter: tuple[str, ...] = ()
     json_end: bool = False
+    values: ValueGrammar | None = None
+
+
+@dataclass(frozen=True)
+class ValueGrammar:
+    """How a format writes a raw (unescaped) argument value: ``open`` ... ``close``. The chat
+    templates put the text in as it is, so a value may hold any of the format's own markers.
+
+    ``after`` matches what can follow a ``close`` that really ends a value. ``call_close`` ends one
+    call inside the block (empty when the block is the call)."""
+
+    open: str
+    close: str
+    after: str
+    call_close: str = ""
+    # the text before a block's end marker when the last value is closed
+    before_end: str = ""
+    # the template writes each closer on its own line: on a cut, anything else is quoted text
+    newline_closers: bool = True
+    # a quoted delimiter that is both opener and closer: an open string is an odd count
+    delimiter: str = ""
+    # how the next call inside the same block begins
+    call_start: str = ""
+
+
+def _xml_grammar(
+    open_: str,
+    close: str,
+    call_open: str,
+    call_close: str,
+    block_end: str,
+    *,
+    newline_closers: bool = True,
+) -> ValueGrammar:
+    c, cc, end = re.escape(close), re.escape(call_close), re.escape(block_end)
+    partial = r"<[^<>\n]*\Z"
+    last = rf"{cc}\s*(?:{call_open}|{end}|{partial}|\Z)" if call_close else end
+    return ValueGrammar(
+        open=open_,
+        close=close,
+        after=rf"\s*(?:{open_}|{last}|{partial}|\Z)",
+        call_close=call_close,
+        before_end=rf"{c}\s*{cc}\s*$" if call_close != block_end else rf"{c}\s*$",
+        newline_closers=newline_closers,
+        call_start=call_open.replace("\\", "").rstrip(),
+    )
+
+
+_MINIMAX_VALUES = _xml_grammar(
+    r"<parameter name=[^>\n]*>",
+    "</parameter>",
+    "<invoke ",
+    "</invoke>",
+    "</minimax:tool_call>",
+)
+_ATEM_VALUES = _xml_grammar(
+    r"<atem:parameter\b[^>\n]*>",
+    "</atem:parameter>",
+    "<atem:invoke",
+    "</atem:invoke>",
+    "</atem:function_calls>",
+)
+_DSML_VALUES = _xml_grammar(
+    r"<｜DSML｜parameter [^>\n]*>",
+    "</｜DSML｜parameter>",
+    "<｜DSML｜invoke",
+    "</｜DSML｜invoke>",
+    "</｜DSML｜function_calls>",
+)
+_DSML_V4_VALUES = _xml_grammar(
+    r"<｜DSML｜parameter [^>\n]*>",
+    "</｜DSML｜parameter>",
+    "<｜DSML｜invoke",
+    "</｜DSML｜invoke>",
+    "</｜DSML｜tool_calls>",
+)
+_GLM_VALUES = ValueGrammar(
+    r"<arg_value>",
+    "</arg_value>",
+    after=r"\s*(?:<arg_key>|</tool_call>|<[^<>\n]*\Z|\Z)",
+    before_end=r"</arg_value>\s*$",
+)
+_LONGCAT_VALUES = ValueGrammar(
+    r"<longcat_arg_value>",
+    "</longcat_arg_value>",
+    after=r"\s*(?:<longcat_arg_key>|</longcat_tool_call>|<[^<>\n]*\Z|\Z)",
+    before_end=r"</longcat_arg_value>\s*$",
+)
+_MINICPM_VALUES = _xml_grammar(
+    r"<param name=[^>\n]*>",
+    "</param>",
+    "<function ",
+    "</function>",
+    "</function>",
+)
+_KIMI_K3_VALUES = _xml_grammar(
+    r"<\|open\|>argument\b(?:(?!<\|sep\|>).)*<\|sep\|>",
+    "<|close|>argument<|sep|>",
+    r"<\|open\|>call",
+    "<|close|>call<|sep|>",
+    "<|close|>tools<|sep|>",
+    newline_closers=False,
+)
+_GEMMA_VALUES = ValueGrammar(
+    r'<\|"\|>',
+    '<|"|>',
+    # ':' because keys are quoted the same way
+    after=r"\s*(?:[,}\]:]|<[^<>\n]*\Z|\Z)",
+    before_end=r'<\|"\|>[\s\]}]*\}\s*$',
+    delimiter='<|"|>',
+)
+_FUNCTION_GEMMA_VALUES = ValueGrammar(
+    r"<escape>",
+    "<escape>",
+    after=r"\s*(?:[,}]|<[^<>\n]*\Z|\Z)",
+    before_end=r"<escape>\s*\}\s*$",
+    delimiter="<escape>",
+)
 
 
 _NO_RULE = SpanRule()
@@ -102,9 +220,22 @@ _SPAN_RULES: dict[str, SpanRule] = {
         for n in ("hermes", "yunshu_json", "harmony", "deepseek", "kimi_k2")
     },
     "pythonic": SpanRule(quote="pythonic"),
-    "glm47": SpanRule(raw_parameter=("<arg_value>", "</arg_value>")),
-    "deepseek_v32": SpanRule(raw_parameter=_DSML_PARAMETER),
-    "deepseek_v4": SpanRule(raw_parameter=_DSML_PARAMETER),
+    "glm47": SpanRule(
+        raw_parameter=("<arg_value>", "</arg_value>"), values=_GLM_VALUES
+    ),
+    "deepseek_v32": SpanRule(raw_parameter=_DSML_PARAMETER, values=_DSML_VALUES),
+    "deepseek_v4": SpanRule(raw_parameter=_DSML_PARAMETER, values=_DSML_V4_VALUES),
+    "minimax_m2": SpanRule(values=_MINIMAX_VALUES),
+    "atem": SpanRule(values=_ATEM_VALUES),
+    "muse_spark": SpanRule(values=_ATEM_VALUES),
+    "longcat": SpanRule(values=_LONGCAT_VALUES),
+    "laguna": SpanRule(
+        raw_parameter=("<arg_value>", "</arg_value>"), values=_GLM_VALUES
+    ),
+    "minicpm5": SpanRule(values=_MINICPM_VALUES),
+    "kimi_k3": SpanRule(values=_KIMI_K3_VALUES),
+    "gemma4": SpanRule(values=_GEMMA_VALUES),
+    "function_gemma": SpanRule(values=_FUNCTION_GEMMA_VALUES),
     "mistral": SpanRule(json_end=True),
 }
 
@@ -179,6 +310,10 @@ def _load_module(name: str):
         return None
 
 
+# readers that escape non-ASCII in the arguments, unlike every other format
+_ESCAPES_NON_ASCII = frozenset({"gemma4"})
+
+
 def _upstream(name: str) -> ToolFormat | None:
     module = _load_module(name)
     if module is None:
@@ -199,6 +334,16 @@ def _upstream(name: str) -> ToolFormat | None:
             )
         try:
             calls = _calls_from(module.parse_tool_call(body, tools))
+            if name in _ESCAPES_NON_ASCII:
+                calls = [
+                    {
+                        **c,
+                        "arguments": json.dumps(
+                            json.loads(c["arguments"]), ensure_ascii=False
+                        ),
+                    }
+                    for c in calls
+                ]
             return (
                 coerce_tool_calls(
                     calls,
@@ -255,6 +400,124 @@ def _close_parameters(text: str) -> str:
     return "".join(out)
 
 
+_FUNCTION_OPEN = re.compile(r"<function=([^>\n]*)>")
+_PARAM_NAMES = re.compile(r"<parameter=([^>\n]*)>")
+_PARAM_OPEN = re.compile(r"\s*<parameter=([^>\n]*)>")
+_VALUE_TOKEN = re.compile(r"<parameter=([^>\n]*)>|</parameter>")
+# what follows a </parameter> that really closes a value
+# (``<[\w/]*\Z``: the output stopped inside the next marker)
+_AFTER_VALUE = re.compile(
+    r"\s*(?:<parameter=|</function>\s*(?:<function=|</tool_call>|<[\w/]*\Z|\Z)|<[\w/]*\Z|\Z)"
+)
+_AFTER_LAST_VALUE = re.compile(r"\s*</function>\s*(?:<function=|<[\w/]*\Z|\Z)")
+_BEFORE_EXAMPLE_PARAM = re.compile(r"(?:</parameter>|<function=[^>\n]*>)\s*$")
+_VALUE_MARKS = (
+    "</tool_call>",
+    "</function>",
+    "</parameter>",
+    "<parameter=",
+    "<function=",
+)
+
+
+def _value_end_counting_examples(
+    body: str, start: int, declared: set[str]
+) -> int | None:
+    """:func:`_value_end` for a value that shows whole example calls: their openers and closers
+    are counted."""
+    depth, closers = 1, []
+    boundary = False  # a declared parameter name opened before the value closed
+    for token in _VALUE_TOKEN.finditer(body, start):
+        if token[1] is not None:
+            depth += 1
+            # an opener in the middle of text ends a value whose closer was dropped; after a
+            # closer or a <function=> header it belongs to a quoted example
+            boundary = boundary or (
+                token[1].strip() in declared
+                and not _BEFORE_EXAMPLE_PARAM.search(body, start, token.start())
+            )
+        elif _AFTER_VALUE.match(body, token.end()):
+            depth -= 1
+            closers.append(token)
+            if depth == 0:
+                return token.start()
+    if boundary:  # a dropped </parameter> before the next one of the tool's parameters
+        return None
+    # a lone <parameter=x> quoted in the value
+    for token in closers:
+        if _AFTER_LAST_VALUE.match(body, token.end()):
+            return token.start()
+    return None
+
+
+def _value_end(body: str, start: int, declared: set[str]) -> int | None:
+    """Where the value that opens at ``start`` ends: the first ``</parameter>`` that real structure
+    follows. Openers inside it are text (nothing is nested), unless the value shows example calls.
+    None when it has no closer of its own (the repair reader)."""
+    for token in _VALUE_TOKEN.finditer(body, start):
+        if _EXAMPLE_OPEN.search(body, start, token.start()):
+            break
+        if token[1] is not None:
+            # the template starts a parameter on its own line: the closer before it was dropped
+            if (
+                token[1].strip() in declared
+                and body[: token.start()].rstrip(" ").endswith("\n")
+                and not _BEFORE_EXAMPLE_PARAM.search(body, start, token.start())
+            ):
+                return None
+        elif _AFTER_VALUE.match(body, token.end()):
+            return token.start()
+    return _value_end_counting_examples(body, start, declared)
+
+
+def _quoting_calls(module: Any, body: str, tools: Any) -> list[Call] | None:
+    """The calls of a body whose values quote the format's own markers (a shell command, a file
+    that shows the format), read value by value; None for every other body, which the upstream
+    reader handles."""
+    config_of = getattr(module, "_get_arguments_config", None)
+    convert = getattr(module, "_convert_param_value", None)
+    calls: list[Call] = []
+    quoted = False
+    at = 0
+    while head := _FUNCTION_OPEN.search(body, at):
+        name = head[1].strip()
+        config = config_of(name, tools) if config_of else {}
+        declared = set(config) | {
+            p
+            for t in tools or []
+            if t.get("function", {}).get("name") == name
+            for p in (t["function"].get("parameters") or {}).get("properties", {})
+        }
+        arguments: dict[str, Any] = {}
+        at = head.end()
+        while opened := _PARAM_OPEN.match(body, at):
+            key = opened[1].strip()
+            if key in arguments:
+                raise ValueError("the same parameter twice in one call")
+            # this parameter's own name, or one already read, quoted in the value is text: only a
+            # parameter still to come can show that the closer was dropped
+            end = _value_end(body, opened.end(), declared - {key} - set(arguments))
+            if end is None:
+                quoted_names = {
+                    m[1].strip() for m in _PARAM_OPEN.finditer(body, opened.end())
+                }
+                if quoted_names & {key, *arguments}:
+                    # the repair reader would split the value there: unreadable, never a half value
+                    raise ValueError(
+                        "a value quoting its own parameter has no clear end"
+                    )
+                return None
+            value = body[opened.end() : end].removeprefix("\n").removesuffix("\n")
+            quoted = quoted or any(m in value for m in _VALUE_MARKS)
+            try:
+                arguments[key] = convert(value, key, config) if convert else value
+            except (ValueError, SyntaxError, TypeError):
+                arguments[key] = value
+            at = end + len("</parameter>")
+        calls.append(_call(name, arguments))
+    return calls if quoted else None
+
+
 def _parse_function_xml(module: Any, body: str, tools: Any) -> list[Call]:
     """Read ``<function=name><parameter=k>v</parameter></function>`` calls.
 
@@ -264,8 +527,14 @@ def _parse_function_xml(module: Any, body: str, tools: Any) -> list[Call]:
     type. Each function span is closed and parsed on its own; a span whose
     typed conversion fails is read again with plain string values (the
     request-schema coercion downstream still types what it can)."""
+    if quoting := _quoting_calls(module, body, tools):
+        return quoting
     calls: list[Call] = []
     for span in _FUNCTION_SPAN.findall(body):
+        names = _PARAM_NAMES.findall(span)
+        if len(names) != len(set(names)):
+            # a value split at a quoted opener: what it would run with is not what was written
+            raise ValueError("the same parameter twice in one call")
         text = _close_parameters(span.rstrip())
         if not text.endswith("</function>"):
             text += "\n</function>"
@@ -572,6 +841,8 @@ HARMONY_SUFFIX = ToolFormat(
     whole_prefixes=("to=", "<|channel|>"),
 )
 # Phi-4-mini: <|tool_call|>[{"name": ..., "arguments": {...}}]<|/tool_call|> (a JSON list, like Mistral's)
+# the formats whose arguments are the model's own JSON text, passed through unchanged
+VERBATIM_JSON = (MISTRAL, KIMI, HARMONY)
 PHI = ToolFormat("phi4_mini", "<|tool_call|>", "<|/tool_call|>", _families.phi)
 DSML = ToolFormat(
     "deepseek_v32",
@@ -974,6 +1245,213 @@ def _inside_string(text: str, *, pythonic: bool = False) -> bool:
     return bool(_scan_string(text, 0, "", len(text), pythonic=pythonic)[1])
 
 
+# the closers that end a value: on their own lines as Qwen's template writes them, or directly in
+# sequence. A closing marker anywhere else is part of the value.
+_STRUCTURAL_END = re.compile(r"</parameter>\s*</function>\s*$")
+_TOOL_CALL_OPEN = "<tool_call>"
+# a whole example call quoted in a value
+_EXAMPLE_OPEN = re.compile(r"<tool_call>\s*<function=")
+_EXAMPLE_CLOSE = re.compile(r"</function>\s*</tool_call>")
+_CLOSER_BEFORE = re.compile(r"</(?:parameter|function)>\s*$")
+
+
+def _in_xml_value(text: str, body_start: int, idx: int) -> bool | None:
+    """Whether the ``</tool_call>`` at ``idx`` is text inside a ``<parameter=`` value (Qwen XML).
+    None: not decidable until more text arrives."""
+    before = text[body_start:idx]
+    if not before.lstrip().startswith("<function="):
+        return False
+    opener = before.rfind("<parameter=")
+    if opener < 0:
+        return False
+    # an example call quoted in the value is still open: this closes the example
+    if len(_EXAMPLE_OPEN.findall(before)) > len(_EXAMPLE_CLOSE.findall(before)):
+        return True
+    if _STRUCTURAL_END.search(before, opener):
+        return False
+    after = text[idx + len("</tool_call>") :].lstrip()
+    if after.startswith(_TOOL_CALL_OPEN):
+        if _CLOSER_BEFORE.search(before):
+            return False
+        # both closers missing: over when the next call really is a call
+        rest = after[len(_TOOL_CALL_OPEN) :].lstrip()
+        if rest.startswith("<function="):
+            return False
+        return None if "<function=".startswith(rest) else True
+    return None if _TOOL_CALL_OPEN.startswith(after) else True
+
+
+# ── Values that quote their format's markers ────────────────────────────────
+
+
+# a ``lost`` entry: a call whose text cannot be told from its markup. Nothing after it in the
+# reply is trusted (it may be a call quoted inside one of its values).
+AMBIGUOUS = "ambiguous"
+# a ``lost`` entry: a readable call of a tool the request did not declare (filtered, not lost)
+UNDECLARED = "undeclared_tool"
+
+
+class AmbiguousCallError(ValueError):
+    """A call whose values cannot be told from its markup. It is dropped: a shortened value
+    must never run."""
+
+
+def _value_close(body: str, start: int, grammar: ValueGrammar) -> int | None:
+    """Where the value that opens at ``start`` ends: the first closer that real structure follows.
+    Openers inside it are text (nothing is nested); where this is wrong, the closers left over
+    make the call ambiguous (:func:`_quoted_values`)."""
+    after = re.compile(grammar.after)
+    for found in re.compile(re.escape(grammar.close)).finditer(body, start):
+        if after.match(body, found.end()):
+            return found.start()
+    return None
+
+
+_PARAMETER_NAME = re.compile(r'\b(?:name|key)="?([^">\s]+)')
+_PARAMETER_KEY = re.compile(r"arg_key>([^<]*)</[\w]*arg_key>\s*$")
+_OBJECT_KEY = re.compile(r"([\w-]+):\s*$")
+
+
+def _quoted_values(body: str, grammar: ValueGrammar) -> list[tuple[int, int, str]]:
+    """``(start, end, open tag)`` of the values that hold a marker. Raises :class:`AmbiguousCallError`
+    when what is left after the values still has a delimiter in it."""
+    if body.lstrip().startswith(("{", "[")):
+        return []  # a JSON call: its strings are escaped
+    opener = re.compile(grammar.open)
+    marks = [grammar.close, grammar.call_close]
+    spans: list[tuple[int, int, str]] = []
+    rest: list[str] = []
+    at = 0
+    names: set[str] = set()
+    while found := opener.search(body, at):
+        if grammar.call_close and grammar.call_close in body[at : found.start()]:
+            names = set()
+        before = body[at : found.start()]
+        if grammar.delimiter and before.rstrip()[-1:] not in (":", "{", "[", ","):
+            raise AmbiguousCallError("a quote where no value can start")
+        named = (
+            (body.count("{") == 1 and _OBJECT_KEY.search(before))
+            if grammar.delimiter
+            else _PARAMETER_NAME.search(found[0]) or _PARAMETER_KEY.search(before)
+        )
+        if named:
+            if named[1] in names:
+                raise AmbiguousCallError("the same parameter twice in one call")
+            names.add(named[1])
+        end = _value_close(body, found.end(), grammar)
+        if end is None:
+            raise AmbiguousCallError("a value without a clear end")
+        value = body[found.end() : end]
+        # a delimited value stands behind a key, is one (``"name":``) or sits in an array
+        if grammar.delimiter and not (
+            before.rstrip().endswith(":")
+            or body.startswith(":", end + len(grammar.close))
+            or "[" in body[: found.start()]
+        ):
+            raise AmbiguousCallError("a quote where no value can start")
+        if any(m and m in value for m in marks) or opener.search(value):
+            spans.append((found.end(), end, found[0]))
+        rest.append(body[at : found.start()])
+        at = end + len(grammar.close)
+    rest.append(body[at:])
+    if grammar.close in "".join(rest):
+        raise AmbiguousCallError("a closing marker outside its value")
+    return spans
+
+
+def _typed(value: str, key: str, name: str, tools: Any, tag: str) -> Any:
+    """A quoted value as the argument it is: text, unless the tool or the tag says otherwise."""
+    declared = None
+    for t in openai_tools(tools) or []:
+        if t["function"]["name"] == name:
+            prop = (t["function"].get("parameters") or {}).get("properties", {})
+            declared = (prop.get(key) or {}).get("type")
+    if 'string="false"' in tag or declared not in (None, "string"):
+        with contextlib.suppress(ValueError):
+            return json.loads(value)
+    return value
+
+
+def _read_call(fmt: ToolFormat, body: str, tools: Any) -> list[Call]:
+    """``fmt.parse``, with every value that quotes the format's markers kept out of the parser's
+    way and put back byte for byte."""
+    grammar = fmt.span.values
+    spans = _quoted_values(body, grammar) if grammar else []
+    if not spans:
+        return _declared_keys(fmt.parse(body, tools), grammar, tools)
+    nonce = "yq"
+    while nonce in body:
+        nonce += "q"
+    hidden: list[str] = []
+    values: dict[str, tuple[str, str]] = {}
+    at = 0
+    for i, (start, end, tag) in enumerate(spans):
+        key = f"{nonce}{i}{nonce}"
+        values[key] = (body[start:end], tag)
+        hidden.append(body[at:start])
+        hidden.append(json.dumps(key) if 'string="false"' in tag else key)
+        at = end
+    hidden.append(body[at:])
+    calls = fmt.parse("".join(hidden), tools)
+
+    def restore(node: Any, name: str, key: str) -> Any:
+        if isinstance(node, str):
+            if node in values:
+                return _typed(values[node][0], key, name, tools, values[node][1])
+            for placed, (value, _tag) in values.items():
+                node = node.replace(placed, value)
+            return node
+        if isinstance(node, dict):
+            return {k: restore(v, name, k) for k, v in node.items()}
+        if isinstance(node, list):
+            return [restore(v, name, key) for v in node]
+        return node
+
+    restored = [
+        {
+            "name": c["name"],
+            "arguments": json.dumps(
+                restore(json.loads(c["arguments"]), c["name"], ""), ensure_ascii=False
+            ),
+        }
+        for c in calls
+    ]
+    return _declared_keys(restored, grammar, tools)
+
+
+def _declared_keys(
+    calls: list[Call], grammar: ValueGrammar | None, tools: Any
+) -> list[Call]:
+    """Where a value's quote is its own delimiter (Gemma), a value cut at a quoted one spills
+    into keys nobody declared: such a call is dropped."""
+    if grammar is None or not grammar.delimiter:
+        return calls
+    for call in calls:
+        for t in openai_tools(tools) or []:
+            schema = t["function"].get("parameters") or {}
+            props = schema.get("properties")
+            if (
+                t["function"]["name"] == call["name"]
+                and props
+                and not schema.get("additionalProperties")
+                and set(json.loads(call["arguments"])) - set(props)
+            ):
+                raise AmbiguousCallError("an argument the tool does not declare")
+    return calls
+
+
+def _marker_in_value(before: str, grammar: ValueGrammar) -> bool:
+    """Whether the block end marker after ``before`` is text inside a value that is still open."""
+    if not re.search(grammar.open, before):
+        return False
+    if grammar.delimiter:  # the block ends after the object closes, with no string open
+        if not before.rstrip().endswith("}"):
+            return True
+        if before.count(grammar.delimiter) % 2 == 0:
+            return False
+    return not re.search(grammar.before_end, before)
+
+
 def _span_end(
     text: str, fmt: ToolFormat, body_start: int, memo: dict | None = None
 ) -> tuple[int, int] | None:
@@ -1002,6 +1480,13 @@ def _span_end(
                         text, st[1], st[2], idx, pythonic=rule.quote == "pythonic"
                     )
                     quoted = bool(st[2])
+                if marker == "</tool_call>" and not quoted:
+                    inside = _in_xml_value(text, body_start, idx)
+                    if inside is None:
+                        break  # what follows decides: look again with more text
+                    quoted = inside
+                if rule.values and not rule.raw_parameter and not quoted:
+                    quoted = _marker_in_value(text[body_start:idx], rule.values)
                 if rule.raw_parameter:
                     prefix = text[body_start:idx]
                     quoted = prefix.rfind(rule.raw_parameter[0]) > prefix.rfind(
@@ -1059,6 +1544,199 @@ def next_start(text: str, formats: Sequence[ToolFormat], pos: int = 0):
 _CALL_LOOK = re.compile(r"\s*(?:<function=|<parameter=|<\w+>|[\[{])")
 
 
+# ── Unfinished calls ────────────────────────────────────────────────────────
+
+# Finish reasons that are the model's own ending. Anything else (length, timeout,
+# memory limit, cancel, error, none at all) cut the output.
+_OWN_STOP = ("stop", "tool_calls")
+# a cut that the wire reports as "out of tokens"
+TRUNCATED_REASONS = ("length", "timeout", "memory_limit", "memory_exceeded")
+
+
+def output_was_cut(finish_reason: str | None, matched_stop: str | None = None) -> bool:
+    """Whether generation ended anywhere but where the model ended it (a matched client stop
+    string also cuts whatever call was open)."""
+    return bool(matched_stop) or finish_reason not in _OWN_STOP
+
+
+# (opener, closer) of a raw parameter value
+_VALUE_MARKERS = (
+    (re.compile(r"<parameter[=\s]"), "</parameter>"),
+    (re.compile(r"<｜DSML｜parameter "), "</｜DSML｜parameter>"),
+    (re.compile(r"<arg_value>"), "</arg_value>"),
+    (re.compile(r"<longcat_arg_value>"), "</longcat_arg_value>"),
+    (re.compile(r"<atem:parameter\b"), "</atem:parameter>"),
+    (re.compile(r"<param "), "</param>"),
+    (re.compile(r"<\|open\|>argument"), "<|close|>argument<|sep|>"),
+    (re.compile(r"<\|open\|>json"), "<|close|>json<|sep|>"),
+)
+_FUNCTION_DONE = re.compile(
+    r"(?:\n</parameter>\s*|</parameter>\n\s*|<function=[^>\n]*>\s*)</function>$"
+)
+_BLOCK_CLOSERS = (
+    "</function>",
+    "</invoke>",
+    "</｜DSML｜invoke>",
+    "</atem:invoke>",
+    "<|close|>call<|sep|>",
+)
+_UNIT_CLOSERS = (*_BLOCK_CLOSERS, "<|tool_call_end|>", "<｜tool▁call▁end｜>")
+
+
+def _open_value(body: str) -> bool:
+    """Whether the end of an unterminated call is inside a parameter value."""
+    if body.count(_GEMMA_Q) % 2:
+        return True
+    closed_block = max(body.rfind(c) for c in _BLOCK_CLOSERS)
+    for opener, closer in _VALUE_MARKERS:
+        found = [m.start() for m in opener.finditer(body)]
+        if not found:
+            continue
+        if opener.pattern.startswith("<parameter"):
+            tail = body[found[-1] :].rstrip()
+            if re.search(
+                r"\n</(?:parameter|function)>$|</parameter>(?:\n\s*|\s*\n)</function>",
+                tail,
+            ):
+                continue
+        elif found[-1] < max(body.rfind(closer), closed_block):
+            continue
+        # a garbled key (``<parameter=file_path": /x"}``, seen from Claude Code's models)
+        # whose value shows its own closing quote is finished
+        tail = body[found[-1] :]
+        if not (
+            re.match(r'<parameter=[\w.\-]+"', tail)
+            and tail.rstrip().endswith(('"}', '"'))
+        ):
+            return True
+    return False
+
+
+def _json_units(text: str) -> list[str]:
+    """Prefixes of ``text`` that end at a complete JSON value (no repair), longest first."""
+    decoder = json.JSONDecoder()
+    for marker in ("[ARGS]", "<|message|>"):
+        at = text.find(marker)
+        if at >= 0:
+            start = at + len(marker)
+            start += len(text[start:]) - len(text[start:].lstrip())
+            try:
+                _, end = decoder.raw_decode(text, start)
+            except ValueError:
+                return []
+            return [text[:end]]
+    listed = text.startswith("[")
+    if not (listed or text.startswith("{")):
+        return []
+    out: list[str] = []
+    i = 1 if listed else 0
+    while True:
+        while i < len(text) and text[i] in " \n\t\r,;":
+            i += 1
+        if i >= len(text) or text[i] != "{":
+            break
+        try:
+            _, i = decoder.raw_decode(text, i)
+        except ValueError:
+            break
+        out.append(text[:i] + ("]" if listed else ""))
+    return out[::-1]
+
+
+def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
+    """The calls of an unterminated body that were already complete. The open one is never
+    repaired into a call."""
+    text = body.strip().removeprefix("<|python_tag|>").strip()
+    candidates = _json_units(text)
+    ends: set[int] = set()
+    closers = _UNIT_CLOSERS
+    if fmt.parse is _families.pythonic:
+        closers = (")",)
+    for closer in closers:
+        ends.update(m.end() for m in re.finditer(re.escape(closer), text))
+    for end in sorted(ends, reverse=True):
+        head = text[:end]
+        rest = text[end:].strip()
+        if head.endswith("</function>"):
+            if rest and not rest.startswith("<function="):
+                continue
+            # a Qwen call that ran to its end, not closing markers quoted in a value
+            if "<parameter=" in head and not _FUNCTION_DONE.search(head):
+                continue
+        if any(len(o.findall(head)) != head.count(c) for o, c in _VALUE_MARKERS):
+            continue  # the closer is text inside a value that is still open
+        if closers == (")",) and head.startswith("["):
+            head += "]"
+        candidates.append(head)
+    grammar = fmt.span.values
+    if grammar and grammar.call_close and grammar.call_close in text:
+        rest = text[text.index(grammar.call_close) + len(grammar.call_close) :]
+        if not _only_a_next_call(rest, (grammar.call_start,)):
+            return []  # text follows the closer: it may have been a line of the value
+    for candidate in candidates:
+        if (
+            grammar
+            and grammar.newline_closers
+            and grammar.call_close
+            and candidate.endswith(grammar.call_close)
+        ):
+            # a cut: only a call written to its end, not closing markers quoted in a value
+            if re.search(grammar.open, candidate) and not re.search(
+                rf"{re.escape(grammar.close)}[ \t]*\n\s*{re.escape(grammar.call_close)}$",
+                candidate,
+            ):
+                continue
+        try:
+            return _read_call(fmt, candidate, tools)
+        except Exception:  # noqa: BLE001 - not a complete unit
+            continue
+    return []
+
+
+def _cut_call_text(body: str, tools: Any) -> bool:
+    """Whether an unfinished body is tool markup (else prose that merely mentions a marker)."""
+    head = body.strip()
+    return (
+        not head
+        or head.startswith(("<", "{", "[", "call:", "name=", "to="))
+        or any(m in head for m in ("[ARGS]", "<arg_key>", "<|message|>"))
+        or head.startswith(tuple(_known_tools(tools)) or ("\0",))
+        # a cut inside the tool's name
+        or any(name.startswith(head) for name in _known_tools(tools))
+    )
+
+
+def cut_whole_message(text: str, tools: Any) -> bool:
+    """Whether a cut message with no start marker is an unfinished call to a declared tool."""
+    head = text.strip().removeprefix("<|python_tag|>").strip()
+    names = "|".join(re.escape(n) for n in _known_tools(tools))
+    if not names:
+        return False
+    return bool(
+        re.match(rf'\[?\s*\{{\s*"(?:name|function)"\s*:\s*"(?:{names})"', head)
+        or re.match(rf"\[?\s*(?:{names})\(", head)
+        or re.match(rf"(?:<\|channel\|>\w*\s*)?to=(?:functions\.)?(?:{names})\b", head)
+    )
+
+
+def _only_a_next_call(rest: str, starts) -> bool:
+    """Whether what follows the end of a call is nothing, or (the beginning of) the next call."""
+    rest = rest.strip()
+    return not rest or any(
+        s and (rest.startswith(s) or s.startswith(rest)) for s in starts
+    )
+
+
+def stray_close(rest: str, grammar: ValueGrammar, formats) -> bool:
+    """Whether the text after a block still closes a value: the block's end marker was text
+    inside that value, so the call read from it was shortened."""
+    at = rest.find(grammar.close)
+    if at < 0:
+        return False
+    following = next_start(rest, formats)
+    return following is None or following[0] > at
+
+
 def parse_block(
     text: str,
     marker_at: int,
@@ -1066,6 +1744,9 @@ def parse_block(
     tools: Any,
     final: bool,
     memo: dict | None = None,
+    *,
+    cut: bool = False,
+    lost: list | None = None,
 ) -> tuple[list[Call], int, bool] | None:
     """Parse the call whose start marker sits at ``marker_at``.
 
@@ -1075,26 +1756,56 @@ def parse_block(
     reach the content stream). ``([], end, False)`` means the marker was not a
     call at all (prose that mentions it): only the marker is skipped and the
     text stays visible. None means the span is still open (and not ``final``).
-    At end of output an unterminated span is parsed to the end.
+    At end of output an unterminated span is parsed to the end when the model
+    ended there itself and no parameter value is open. Otherwise (``cut``, or an
+    open value) only the calls already complete inside it are returned, and the
+    open call is dropped (``lost`` gets an entry).
     """
     open_span = False
-    cut = False
+    truncated = False
+    unfinished: str | None = None
     unreadable: tuple[str, int] | None = None
     for fmt in group:
         body_start = marker_at + len(fmt.start)
         span = _span_end(text, fmt, body_start, memo)
+        if span is None and final and not cut:
+            end = text.rstrip()
+            if (
+                fmt.end == "</tool_call>"
+                # on its own line or right after a closer, with a value before it
+                and re.search(r"(?:\n|</parameter>|</function>)</tool_call>$", end)
+                and not re.search(r"<parameter=[^>\n]*>\s*</tool_call>$", end)
+                and text[body_start:].lstrip().startswith("<function=")
+            ):
+                span = (len(end) - len(fmt.end), len(end))
         if span is None:
             if not final:
                 open_span = True
                 continue
             if fmt.close_required:
                 # Cut off before its end marker (max_tokens): truncated markup, never a call.
-                cut = True
+                truncated = True
+                continue
+            tail = text[body_start:]
+            # (raw values: an end that never came cannot be told from a closer quoted in a value)
+            if cut or fmt.span.values or _open_value(tail):
+                done = _only_declared(_complete_calls(tail, fmt, tools), tools)
+                if done:
+                    if lost is not None:
+                        lost.append(fmt.name)
+                    return done, len(text), True
+                unfinished = tail
                 continue
             span = (len(text), len(text))
         body = text[body_start : span[0]]
         try:
-            calls = fmt.parse(body, tools)
+            calls = _read_call(fmt, body, tools)
+        except AmbiguousCallError as exc:
+            logger.warning("dropped a %s call: %s", fmt.name, exc)
+            if lost is not None:
+                lost.append(AMBIGUOUS)
+            truncated = True
+            continue
         except Exception as exc:  # noqa: BLE001 - any parser failure = not this format
             logger.debug("%s parser rejected a call: %s", fmt.name, exc)
             if unreadable is None:
@@ -1102,12 +1813,16 @@ def parse_block(
             continue
         declared_calls = _only_declared(calls, tools)
         if calls and not declared_calls:
+            if lost is not None:
+                lost.append(UNDECLARED)
             return [], span[1], True  # markup of an undeclared tool: dropped
         return declared_calls, span[1], False
     if open_span:
         return None
-    if cut:
-        logger.warning("dropped a tool call cut off before its end marker")
+    if truncated or (unfinished is not None and _cut_call_text(unfinished, tools)):
+        logger.warning("dropped a tool call cut off before its end")
+        if lost is not None:
+            lost.append(group[0].name)
         return [], len(text), True
     if unreadable is not None and _CALL_LOOK.match(unreadable[0]):
         logger.warning(
@@ -1115,6 +1830,8 @@ def parse_block(
             len(unreadable[0]),
             unreadable[0],
         )
+        if lost is not None:
+            lost.append(group[0].name)
         return [], unreadable[1], True
     # Not a call (prose): skip past the marker, keeping the text visible.
     return [], marker_at + len(group[0].start), False
@@ -1158,13 +1875,18 @@ def _only_declared(calls: list[Call], tools: Any) -> list[Call]:
     return kept
 
 
-def _whole_calls(text: str, formats: Sequence[ToolFormat], tools: Any):
+def whole_calls(
+    text: str, formats: Sequence[ToolFormat], tools: Any, *, cut: bool = False
+):
+    """The calls of a message that is nothing but calls (``whole`` formats), or None. ``cut``:
+    the complete ones of a message that stopped short."""
     for fmt in formats:
         if fmt.whole:
             try:
                 return fmt.parse(text, tools)
             except Exception:  # noqa: BLE001
-                continue
+                if cut and (done := _complete_calls(text, fmt, tools)):
+                    return done
     return None
 
 
@@ -1197,16 +1919,20 @@ def parse_tool_output(
     tools: Any = None,
     *,
     record: bool = True,
+    cut: bool = False,
+    lost: list | None = None,
 ) -> tuple[list[Call], str]:
     """Extract tool calls from a finished model output (and record the outcome on the request).
 
     Returns ``(calls, remaining_text)``: calls in output order, arguments typed
     with ``tools``' schemas; the text with every parsed call span removed.
+    ``cut``: the output stopped short (:func:`output_was_cut`), so an open call
+    is dropped, never repaired.
     """
     if not text:
         return [], text or ""
     tools = openai_tools(tools)
-    whole = _whole_calls(text, formats, tools)
+    whole = whole_calls(text, formats, tools, cut=cut)
     if whole:
         whole = _only_declared(whole, tools)
     if whole:
@@ -1214,6 +1940,12 @@ def parse_tool_output(
         if record:
             record_tool_outcome(len(out), 0)
         return out, ""
+    if cut and any(f.whole for f in formats) and cut_whole_message(text, tools):
+        if record:
+            record_tool_outcome(0, 1)
+        if lost is not None:
+            lost.append("whole")
+        return [], ""
     failed = 0
     calls: list[Call] = []
     kept: list[str] = []
@@ -1224,7 +1956,28 @@ def parse_tool_output(
         if found is None:
             break
         at, _marker, group = found
-        got, end, dropped = parse_block(text, at, group, tools, final=True)
+        got, end, dropped = parse_block(
+            text, at, group, tools, final=True, cut=cut, lost=lost
+        )
+        grammar = group[0].span.values
+        if (
+            got
+            and grammar
+            and cut
+            and not _only_a_next_call(text[end:], [f.start for f in formats])
+        ):
+            # cut by a limit with text after the call: its end may be a line of the value
+            logger.warning("dropped a call whose end is not certain in a cut reply")
+            if lost is not None:
+                lost.append(AMBIGUOUS)
+            got, dropped, end = [], True, len(text)
+        if got and grammar and stray_close(text[end:], grammar, formats):
+            logger.warning(
+                "dropped a call whose value holds the whole closing sequence"
+            )
+            if lost is not None:
+                lost.append(group[0].name)
+            got, dropped, end = [], True, len(text)
         if got:
             kept.append(text[pos:at])
             calls.extend(got)

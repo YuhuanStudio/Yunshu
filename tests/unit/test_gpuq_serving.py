@@ -495,6 +495,7 @@ def test_status_labels(q):
 
 
 def test_pauser_only_signals_job_group(q, monkeypatch):
+    monkeypatch.setattr(q.gpuq_process, "job_owned", lambda job: True)
     sent = []
     monkeypatch.setattr(q.os, "killpg", lambda pid, sig: sent.append((pid, sig)))
     job, path = _job(q, ["true"], pid=4242)
@@ -592,6 +593,7 @@ def test_priority_pause_drains_all_high_jobs_before_resuming(q, monkeypatch):
 
 
 def test_priority_pause_waits_for_pending_then_resumes_on_cancel(q, monkeypatch):
+    monkeypatch.setattr(q.gpuq_process, "job_owned", lambda job: True)
     # Requeues exhausted: a stopped backlog job keeps its pause while p0 waits.
     low, path = _job(
         q, ["true"], priority=-1, pid=4242, state="running", requeues=q.MAX_REQUEUES
@@ -639,7 +641,7 @@ def test_adoption_closes_open_pause_file(q, monkeypatch):
         paused=True,
         pause_reason="priority",
     )
-    monkeypatch.setattr(q, "_alive", lambda _: False)
+    monkeypatch.setattr(q, "job_alive", lambda _: False)
     q._adopt(job, path)
     saved = json.loads((q.paths.logs / (job["id"] + ".pauses.json")).read_text())
     assert saved["pauses"][0][1] is not None
@@ -650,6 +652,7 @@ def test_adoption_closes_open_pause_file(q, monkeypatch):
 def test_priority_holds_pause_during_serving_start_window(
     q, monkeypatch, already_paused
 ):
+    monkeypatch.setattr(q.gpuq_process, "job_owned", lambda job: True)
     monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     signals = []
     monkeypatch.setattr(q.os, "killpg", lambda pid, sig: signals.append((pid, sig)))

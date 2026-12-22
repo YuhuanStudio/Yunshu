@@ -8,8 +8,12 @@ See docs/guides/ROUND_DRIVER.md. Each step is one forward of one kind:
   state arrays);
 - a **prefill step**: fixed ``chunk``-token chunks of waiting prompts —
   several prompts in one forward, each on its own caches — up to
-  ``idle_budget`` tokens when no row decodes, one chunk while rows
-  decode. A prompt that completes joins the decode batch.
+  ``idle_budget`` tokens when no row decodes, and one capped chunk while rows
+  decode (SPEC-65: the cap is the default ``CHUNK``, so a span beside decoding
+  rows can never be a whole long atom's forward — a decode round runs between
+  spans; the atom grid itself is unchanged, and alone the idle budget is never
+  below one atom, so a alone prefill plans exactly the spans it always did).
+  A prompt that completes joins the decode batch.
 
 While rows decode and prompts wait, prefill and decode steps alternate
 one-to-one, so the chunk size sets the trade between the waiting prompt's
@@ -63,6 +67,7 @@ from .. import (
     gpu_window,
     hit_stages,
     keyed_sampling,
+    media_keys,
     settings,
     stall_reporter,
 )
@@ -81,7 +86,7 @@ from ..serving.work_scheduler import (
 )
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW
-from .contracts import Event, Item, PerRow, cache_buffers, window_processed
+from .contracts import Event, Item, PerRow, cache_buffers, static_rows, window_processed
 from .layer import language_model
 from .speech_tap import SpeechTap
 from .stage_profile import RoundProfile
@@ -107,6 +112,68 @@ SHORT_STREAK_MAX = (
 IDLE_BUDGET = 2048  # prefill tokens per prefill step when no row decodes
 ACCEPT_PRIOR = 0.7  # per-depth draft acceptance before a row has history
 ACCEPT_EMA = 0.15
+
+# OPTION A (SPEC-67, lead 21:1x + 02:45): the headroom a published end-mode reference carries
+# for the conversation's next turn. Measured: replay-b3's 13/13 billing-probe verdicts read
+# "capacity < prompt" (e.g. "protected prefix 278912 capacity 278990 < prompt 295953") — the
+# decode commits trim the buffers (KVCache.trim lowers the capacity to the logical length), so
+# a reference published at row end carries no headroom and the adoption guard (capacity >= the
+# next prompt) declined every turn (replay-b2/b3: 0 adoptions, 0 billings). The pad is the
+# reference path's only copy: mx.pad allocates logical + allowance and copies the logical rows;
+# the row is finishing (its caches are consumed at the publish) and the old buffer frees right
+# after — the transient is ~2x for the copy's duration (~50 ms at a 19 GiB row, ~5 ms at a
+# typical sub-budget row), and the entry's RAM-tier accounting grows by the allowance (~3%).
+# 32768 tokens cover the next user turn (production edits observed at ~11.5K — a 2.8x margin;
+# the reply is already inside the end-mode logical length). The serialize paths slice
+# keys[..., :offset, :], so the pad tail never lands on disk; the guard reads keys.shape[2],
+# which the pad lifts above the next prompt. END mode only: join mode publishes at the join,
+# on the first-token critical path — padding there would stall TTFT (a separate measured call).
+REFERENCE_HEADROOM_TOKENS = 32768
+
+
+def _padded_rows(a, allowance):
+    """``a`` padded along its token axis (index -2) by ``allowance`` zero rows: the tail is
+    never read (every serialize path slices ``[:offset]``) and an adopted row's first append
+    writes within the capacity instead of regrowing (the zero-copy resume Option A buys)."""
+    width = [(0, 0)] * a.ndim
+    width[-2] = (0, int(allowance))
+    return mx.pad(a, width)
+
+
+def _affordable_headroom(
+    row: _Row, caches: list, heads: list, prefix: int, headroom: int
+) -> int:
+    """``headroom`` when the padded checkpoint can stay in the RAM tier (only there can it be adopted) and the host has room
+    for the pad (the growth plus one layer's second buffer), else 0: the checkpoint is published unpadded."""
+    if not headroom or row.apc is None:
+        return 0
+    padded = growth = largest = 0
+    for c in [*caches, *heads]:
+        for name in ("keys", "values"):
+            a = getattr(c, name, None)
+            if a is None or getattr(a, "ndim", 0) < 3:
+                continue
+            per_row = a.nbytes / max(1, a.shape[-2])
+            size = int(per_row * max(a.shape[-2], prefix + headroom))
+            padded += size
+            growth += max(0, size - a.nbytes)
+            largest = max(largest, size)
+    manager = row.apc.manager
+    budget = getattr(manager, "memory_max_bytes", None)
+    free = getattr(manager, "_memory_headroom", None)
+    if (budget is not None and padded > budget) or (
+        free is not None and growth + 2 * largest > free()
+    ):
+        engagement.count("apc_reference_headroom_unaffordable")
+        logger.info(
+            "APC: %d-token reference published without next-turn headroom (%.2f GiB padded; RAM budget or host headroom)",
+            prefix,
+            padded / 2**30,
+        )
+        return 0
+    return headroom
+
+
 probe_every = 8  # rounds between probes of an under-measured window width (lone row)
 reprobe_every = 128  # rounds between re-probes of the stalest window width (lone row), trusted or not
 # Observations a USABLE multi-row key may go unsampled before the staleness-triggered re-probe runs
@@ -134,7 +201,15 @@ def _head_kv_token_bytes(row: Any) -> int:
     """K and V bytes one position adds across the layers of a row's MTP-head cache (0 before it holds buffers)."""
     total = 0
     for c in row.mtp_cache or ():
-        k = getattr(c, "keys", None)
+        # ``keys`` of a segmented cache merges its tail (a full copy): only the shape is wanted here
+        buffers = c.kv_buffers() if hasattr(c, "kv_buffers") else None
+        k = (
+            buffers[0]
+            if buffers
+            else None
+            if buffers is not None
+            else getattr(c, "keys", None)
+        )
         if k is not None and len(k.shape) == 4:
             total += 2 * int(k.shape[1]) * int(k.shape[-1]) * int(k.dtype.size)
     return total
@@ -326,6 +401,20 @@ class Request:
     # Speech row (generic layer): a ``speech_tap.SpeechTap`` collecting the Thinker accept-layer hidden rows the Talker
     # reads at the prompt's media positions; a tap that needs them skips the prefix-cache lookup (rows are not cached).
     speech_tap: SpeechTap | None = None
+    # A media prompt keyed by content (``media_keys``): ``ids`` with each image's placeholders replaced by ids of its
+    # content. Only the prefix cache reads them.
+    key_ids: list | None = None
+    # the keys name each medium at its own position: a restored prefix may end in front of a later medium
+    span_keys: bool = False
+
+
+def _keys(req: Any) -> list:
+    """The ids the prefix cache stores and looks up: the prompt's, or a media prompt's content keys."""
+    keys = getattr(req, "key_ids", None)
+    return req.ids if keys is None else keys
+
+
+_REPUBLISH_EVAL_LOG_S = 0.2  # a row-end republish eval slower than this is logged with its split (SPEC-69 part 2)
 
 
 @dataclass(eq=False)
@@ -394,6 +483,9 @@ class _Row:
     # prefill passed it: the recurrent states and the indexer's arrays as they were then, and lazy copies of the head caches. The K/V is not
     # captured: once the row joins the decode batch its prefill buffers are free and move into the checkpoint (_republish_reference), no copy.
     reference_point: Any = None
+    # the tip this row took over in the prefix cache (adopted: the entry retired), as a reference point at the adopted length:
+    # republished only if the row ends unfinished, so a cancelled turn does not lose its conversation's tip
+    adopted_point: Any = None
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
     # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
     inline_at: int = 0
@@ -785,14 +877,24 @@ class RoundDriver:
             else:
                 vocab.set_context(req.ids)
         self.rows.append(row)
-        if req.adapter:
-            # one reference for the row's life (released in ``_release``): another request's adapter load
-            # cannot evict it mid-reply. Last in ``add`` so a failed admission holds nothing; the MLX thread
-            # runs one call at a time, so no load interleaves with the admission itself.
-            bank = getattr(self.lm, "row_adapters", None)
-            if bank is not None and bank.acquire_adapter(req.adapter):
-                row.adapter_bank = bank
-        self._ple_admit(row)
+        try:
+            if req.adapter:
+                # one reference for the row's life (released in ``_release``): another request's adapter load
+                # cannot evict it mid-reply. The MLX thread runs one call at a time, so no load interleaves
+                # with the admission itself.
+                bank = getattr(self.lm, "row_adapters", None)
+                if bank is not None:
+                    if not bank.acquire_adapter(req.adapter):
+                        # unregistered while the request was queued: it would raise inside step() and take every row
+                        raise ValueError(f"LoRA adapter {req.adapter!r} is not loaded")
+                    row.adapter_bank = bank
+            self._ple_admit(row)
+        except BaseException:
+            # the request fails, so its row must not stay: nobody would ever remove it, and every later step
+            # would run it (and raise again)
+            self.rows.remove(row)
+            self._release([row])
+            raise
         hit_stages.add("tail", time.perf_counter() - t_tail)
         return row.hit
 
@@ -859,6 +961,9 @@ class RoundDriver:
             row.ngram.k, self.copy_rows.depth if self.copy_rows is not None else 0
         )
         if not self.batch.can_trim(widest + 1, row):
+            # this row can never draft: drop its drafter, so no hidden states are tapped or kept for it
+            fallbacks.record("spec_cache_cannot_trim", row.ngram.name)
+            row.ngram = None
             if not self._ngram_untrimmable_logged:
                 self._ngram_untrimmable_logged = True
                 logger.info(
@@ -928,20 +1033,51 @@ class RoundDriver:
             >> 1
         )
 
+    def _row_media(self, row: _Row) -> set | frozenset:
+        """The ids that mark media in the row's cache keys; empty for a text prompt."""
+        keys = getattr(row.req, "key_ids", None)
+        if keys is not None:
+            return media_keys.key_media_ids(keys, self._media_ids)
+        ids = row.req.ids
+        return self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
+
+    def _checkpoints(
+        self, coordinator: Any, row: _Row, media: set | frozenset, **kwargs: Any
+    ) -> list[int]:
+        """The checkpoint lengths of the row's prompt. With content keys the cuts need only stay outside the media
+        runs (the coordinator's own media rule also asks for a text-only suffix, which would keep every cut behind the
+        newest image); the coordinator moves them before it records what it may store."""
+        keys = _keys(row.req)
+        if not getattr(row.req, "span_keys", False):
+            return coordinator.checkpoint_lengths(keys, media, **kwargs)
+        manager = coordinator.manager
+        align = (
+            manager.align_prefill_boundary
+            if getattr(manager, "aligned_points", False)
+            else (lambda n: n)
+        )
+        lengths = coordinator.checkpoint_lengths(
+            keys,
+            frozenset(),
+            cut=lambda n: media_keys.cut_outside_spans(keys, n, align),
+            **kwargs,
+        )
+        return sorted(c for c in set(lengths) if c > 0)
+
     def _plan_only(self, row: _Row) -> None:
         """A row that neither looks up nor stores (cache off, no cache for it) still prefills on the span plan its
         prompt has with the cache on: cuts at the checkpoints a store could use, so cold == cache miss."""
         if self._plan_manager is None or row.req.cache_plan is not None:
             return
-        ids = row.req.ids
-        media = self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
+        ids = _keys(row.req)
+        media = self._row_media(row)
         try:
             planner = self._new_coordinator(self._plan_manager)
             planner.media_checkpoint = row.req.embeds is not None or row.req.media
             floor = self._plan_manager.exact_cache_min_tokens
             row.ckpts = [
                 c
-                for c in planner.checkpoint_lengths(ids, media, begin=False)
+                for c in self._checkpoints(planner, row, media, begin=False)
                 if 0 < c < len(ids) and c >= floor
             ]
         except Exception as exc:
@@ -989,7 +1125,7 @@ class RoundDriver:
         ):
             self._plan_only(row)
             return
-        ids = row.req.ids
+        ids = _keys(row.req)
         # one coordinator per row: its checkpoint plan is request state
         row.apc = self._new_coordinator(self._apc_manager)
         row.apc.media_checkpoint = row.req.embeds is not None or row.req.media
@@ -1005,22 +1141,26 @@ class RoundDriver:
         # A prompt with no media token (the usual one) needs none of the media checks, each of which
         # walks every prompt id in Python (~34K ids at 32K context, several times per lookup): one
         # C-level set test decides, and an empty media set makes every check trivially true / empty.
-        media = self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
+        media = self._row_media(row)
         counted = 0
         looked = 0  # tokens of a lookup that found a hit (its stats are taken back on a failure)
         try:
             from mlx_vlm import apc as _apc
 
-            # A media prompt restores only a prefix that leaves a text-only suffix (the media
-            # placeholders, whose embeddings are computed per request, lie inside the cached
-            # part), and no checkpoint cuts a media span (main: PromptProcessingBatch callbacks).
+            # A media prompt keyed by its whole content restores only a prefix that leaves a text-only suffix (the
+            # media placeholders, whose embeddings are computed per request, lie inside the cached part), and no
+            # checkpoint cuts a media span (main: PromptProcessingBatch callbacks). Content keys (``media_keys``)
+            # need no such rule: the row brings the embeddings of its whole prompt and the keys bind each image.
+            keyed = bool(getattr(row.req, "span_keys", False))
             t_lookup = time.perf_counter()
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,
-                safe_lookup_min=max(0, _apc.media_safe_prefix_min(ids, media) - 1),
-                suffix_is_text_only=lambda n: _apc.prefix_leaves_text_only_suffix(
-                    ids, n, media
+                safe_lookup_min=0
+                if keyed
+                else max(0, _apc.media_safe_prefix_min(ids, media) - 1),
+                suffix_is_text_only=lambda n: (
+                    keyed or _apc.prefix_leaves_text_only_suffix(ids, n, media)
                 ),
                 prefix_has_media=lambda n: _apc.prefix_contains_media_tokens(
                     ids, n, media
@@ -1056,6 +1196,10 @@ class RoundDriver:
                         else restored
                     )
                 row.done = row.hit = prefix
+                # the hit is taken: the lookup's undo record lets go of an adopted entry (it held the row's own buffers)
+                take_hit = getattr(row.apc.manager, "accept_lookup", None)
+                if take_hit is not None and take_hit(prefix) is not None:
+                    self._keep_adopted_tip(row, prefix)
                 if hit.get("standing"):
                     row.restore_point = self._restore_point(row, warm, prefix)
                 else:
@@ -1077,7 +1221,7 @@ class RoundDriver:
             floor = row.apc.manager.exact_cache_min_tokens
             row.ckpts = [
                 c
-                for c in row.apc.checkpoint_lengths(ids, media)
+                for c in self._checkpoints(row.apc, row, media)
                 if row.hit < c < len(ids) and c >= floor
             ]
             hit_stages.add("plan", time.perf_counter() - t_plan)
@@ -1125,7 +1269,7 @@ class RoundDriver:
             return None
         manager = row.apc.manager
         holds = getattr(manager, "holds_exact", None)
-        if holds is None or holds(row.req.ids[:prefix], row.salt):
+        if holds is None or holds(_keys(row.req)[:prefix], row.salt):
             return None
         snaps: list = []
         for c in warm:
@@ -1153,10 +1297,9 @@ class RoundDriver:
         The prefill goes on to replace the recurrent states and the indexer's arrays and to write K/V rows from ``end`` on; the K/V
         rows below ``end`` are never written again, and the decode batch copies the row's prefill buffers at its join. So the
         small, replaced parts are captured here and the K/V buffers move into the checkpoint at the join."""
-        from mlx_vlm.models.cache import ArraysCache, KVCache
+        from mlx_vlm.models.cache import KVCache
 
         from .. import apc_reference
-        from ..apc_manager import single_native_arrays_row
 
         min_bytes = int(float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30))
         if (
@@ -1206,12 +1349,26 @@ class RoundDriver:
                 )
         if size < min_bytes:
             return False
+        point = self._capture_point(row, end, caches)
+        if point is None:
+            return False
+        captured, heads, targets = point
+        row.reference_point = (end, captured, heads, targets, mode)
+        engagement.count("apc_reference_capture")
+        return True
+
+    def _capture_point(self, row: _Row, end: int, caches: list):
+        """``(captured, head clones, eval targets)`` of a reference point at ``end``, or None when a cache type has none."""
+        from mlx_vlm.models.cache import ArraysCache, KVCache
+
+        from ..apc_manager import single_native_arrays_row
+
         captured: list = []
         for c in caches:
             if type(c) is ArraysCache:
                 snap = single_native_arrays_row(c)
                 if snap is None:
-                    return False
+                    return None
                 captured.append(snap)
             elif isinstance(c, KVCache) and c.keys is not None and c.values is not None:
                 captured.append(
@@ -1226,7 +1383,7 @@ class RoundDriver:
                     }
                 )
             else:
-                return False
+                return None
         heads: list = []
         targets: list = []
         if row.mtp_cache is not None:
@@ -1235,33 +1392,61 @@ class RoundDriver:
             for c in row.mtp_cache:
                 h = clone_cache_entry(c, min_capacity_tokens=None, eval_targets=targets)
                 if h is None:
-                    return False
+                    return None
                 heads.append(h)
-        row.reference_point = (end, captured, heads, targets, mode)
-        engagement.count("apc_reference_capture")
-        return True
+        return captured, heads, targets
+
+    def _keep_adopted_tip(self, row: _Row, prefix: int) -> None:
+        """Capture, at the adopted length, what the prefill will replace (recurrent states, indexer arrays, head cells), so a
+        row that ends unfinished can put the tip back. The K/V rows below ``prefix`` are never written again."""
+        point = self._capture_point(row, prefix, list(self.layer.apc_view(row.cache)))
+        if point is None:
+            fallbacks.record(
+                "apc_adopted_tip_unprotected",
+                lambda: (
+                    "the adopted layout has no reference snapshot: a cancelled turn loses the RAM tip"
+                ),
+            )
+            return
+        captured, heads, targets = point
+        if self._republishes():  # slot decode: the buffers are free at the join
+            row.reference_point = (prefix, captured, heads, targets, "join")
+        else:
+            row.adopted_point = (prefix, captured, heads, targets, "end")
 
     def _republish_reference(self, row: _Row, caches: list) -> None:
         """Store the checkpoint ``_reference_capture`` took, made of the row's prefill K/V buffers (``caches``: the decode batch has just
-        copied them and dropped its references) and the captured states. The buffers move: K/V rows from the checkpoint on are zeroed
-        (the prefill went on writing them) and ``offset`` is the checkpoint's, as a restored entry has."""
+        copied them and dropped its references) and the captured states. The buffers move as they are and ``offset`` is the checkpoint's,
+        as a restored entry has: the K/V rows from the checkpoint on are never read (every serialize path slices ``keys[..., :offset, :]``
+        — upstream's exact branch, ``QSAKVCache.state``, ``detach_for_writer``'s spare-capacity slice — and a chunk file holds the stored
+        rows only), so there is nothing to zero. Zeroing the tail here materialised the WHOLE K/V buffer at the eval below (the SPEC-58b
+        class: production's 2.1-3.2 s release stalls at 220-643K-token prompts, decomposed in READY-64; the stored bytes are the same
+        either way). OPTION A (SPEC-67): the end-mode reference's K/V is padded to
+        logical + REFERENCE_HEADROOM_TOKENS, so the adoption guard (capacity >= the next
+        prompt) passes for the conversation's own next turn — the decode commits trim the
+        capacity to the logical length, which is why replay-b3's verdicts all read
+        "capacity < prompt" and adoptions stayed 0."""
         point, row.reference_point = row.reference_point, None
         if point is None or row.apc is None:
             return
         from mlx_vlm.models.cache import ArraysCache, KVCache
 
         prefix, captured, heads, targets, _mode = point
+        # OPTION A: the end-mode reference carries next-turn headroom (the constant's evidence);
+        # join mode publishes at the join — the first-token critical path — and keeps its shape.
+        headroom = REFERENCE_HEADROOM_TOKENS if _mode == "end" else 0
         n = len(captured)
         if len(caches) < n:
             return
         holds = getattr(row.apc.manager, "holds_exact", None)
-        if holds is not None and holds(row.req.ids[:prefix], row.salt):
+        if holds is not None and holds(_keys(row.req)[:prefix], row.salt):
             engagement.count(
                 "apc_reference_already_held"
             )  # an entry of this very state exists: nothing to republish
             return
+        headroom = _affordable_headroom(row, caches[:n], heads, prefix, headroom)
         out: list = []
-        zeroed: list = []
+        moved: list = []
         for c, cap in zip(caches[:n], captured, strict=True):
             if isinstance(cap, ArraysCache):
                 out.append(cap)
@@ -1270,22 +1455,83 @@ class RoundDriver:
                 return
             kv = type(c)()
             kv.keys, kv.values, c.keys, c.values = c.keys, c.values, None, None
-            end = min(int(c.offset), int(kv.keys.shape[-2]))
-            if end > prefix:
-                kv.keys[..., prefix:end, :] = 0
-                kv.values[..., prefix:end, :] = 0
-                zeroed += [kv.keys, kv.values]
+            if (
+                getattr(c, "k_scales", None) is not None
+            ):  # int8 rows: the codes mean nothing without their scales
+                kv.k_scales, kv.v_scales, c.k_scales, c.v_scales = (
+                    c.k_scales,
+                    c.v_scales,
+                    None,
+                    None,
+                )
             kv.offset = prefix
             for name, value in cap.items():
                 if hasattr(kv, name):
                     setattr(kv, name, value)
+            if headroom:
+                if getattr(kv, "k_scales", None) is not None:
+                    # int8 KV: codes + scales — padding the scales needs the group layout;
+                    # the row publishes without headroom (today's shape) and the guard
+                    # declines it, as before.
+                    fallbacks.record(
+                        "apc_reference_headroom_skipped",
+                        lambda: "int8 KV: the reference publishes without headroom",
+                    )
+                else:
+                    # a buffer that already carries headroom (an adopted tip put back) is not padded again
+                    short = max(0, prefix + headroom - kv.keys.shape[-2])
+                    if short:
+                        kv.keys = _padded_rows(kv.keys, short)
+                        kv.values = _padded_rows(kv.values, short)
+                    # one layer at a time: the old buffer is free before the next layer's padded one exists
+                    mx.eval(kv.keys, kv.values)
+            moved += [kv.keys, kv.values]
+            moved += [
+                a
+                for a in (getattr(kv, "k_scales", None), getattr(kv, "v_scales", None))
+                if a is not None
+            ]
             out.append(kv)
+        for head_cell in heads:
+            # Heads are independent snapshots, so reserve their next-turn capacity too.
+            # Quantized cells require scale padding and retain the conservative fallback.
+            keys = getattr(head_cell, "keys", None)
+            values = getattr(head_cell, "values", None)
+            if headroom and keys is not None and values is not None:
+                if getattr(head_cell, "k_scales", None) is None:
+                    short = max(0, prefix + headroom - keys.shape[-2])
+                    if short:
+                        head_cell.keys = _padded_rows(keys, short)
+                        head_cell.values = _padded_rows(values, short)
+                    moved.extend((head_cell.keys, head_cell.values))
+            head_cell._yunshu_apc_head = True
         out += heads
-        if zeroed or targets:
-            mx.eval(*zeroed, *targets)
+        # The moved buffers stay evaluated (a lazy buffer parked in the RAM tier pins its whole
+        # capture graph); on the evaluated arrays production's release sees this is a no-op.
+        if moved or targets:
+            # Timed in two parts: production stalled the MLX thread 2.3 s here at a row's end (12-21 07:53) while every probe measured
+            # 33-69 ms, so a slow one must say which half (the moved K/V buffers or the MTP-head clones) and how much it moved.
+            t_eval = time.perf_counter()
+            mx.eval(*moved)
+            t_moved = time.perf_counter()
+            mx.eval(*targets)
+            t_done = time.perf_counter()
+            if t_done - t_eval > _REPUBLISH_EVAL_LOG_S:
+                logger.warning(
+                    "reference republish eval %.0f ms (moved K/V %.0f ms for %.2f GiB in %d arrays, MTP-head clones %.0f ms for %d arrays, "
+                    "prefix=%d tokens, mode=%s)",
+                    (t_done - t_eval) * 1000,
+                    (t_moved - t_eval) * 1000,
+                    sum(a.nbytes for a in moved) / 2**30,
+                    len(moved),
+                    (t_done - t_moved) * 1000,
+                    len(targets),
+                    prefix,
+                    _mode,
+                )
         try:
             ok = row.apc.defer_reference_checkpoint(
-                row.req.ids[:prefix], out, extra_hash=row.salt
+                _keys(row.req)[:prefix], out, extra_hash=row.salt
             )
             if ok:
                 row.apc.flush_deferred_checkpoints()
@@ -1294,16 +1540,22 @@ class RoundDriver:
             fallbacks.record("reference_checkpoint_failed", lambda exc=exc: repr(exc))
             return
         logger.info(
-            "round driver: reference checkpoint %s (%d tokens, the row's own buffers, no copy)",
+            "round driver: reference checkpoint %s (%d tokens, %s)",
             "stored" if ok else "not stored",
             prefix,
+            f"the row's own buffers + {headroom} tokens of next-turn headroom"
+            if headroom
+            else "the row's own buffers, no copy",
         )
 
     def _republish_restore(self, row: _Row, caches: list) -> None:
         """Store the state ``row`` resumed from, made of its own prefill buffers (``caches``,
         the K/V the decode batch just copied and released) and the recurrent snapshots taken
-        at the restore: K/V rows from the restore point on are zeroed (the restore copy's
-        padding), and the buffers move into the checkpoint, their only holder (no copy)."""
+        at the restore: the buffers move into the checkpoint, their only holder (no copy), and
+        ``offset`` is the restore point's. The K/V rows past it are never read (every serialize
+        path slices ``keys[..., :offset, :]``, as in ``_republish_reference`` — READY-64), so
+        there is nothing to zero; zeroing them here materialised the whole buffer at every
+        standing resume's release (the SPEC-58b class)."""
         point, row.restore_point = row.restore_point, None
         if point is None or row.apc is None:
             return
@@ -1313,7 +1565,7 @@ class RoundDriver:
         if len(caches) != len(snaps):
             return
         out: list = []
-        zeroed: list = []
+        moved: list = []
         for c, snap in zip(caches, snaps, strict=True):
             if snap is not None:
                 out.append(snap)
@@ -1321,20 +1573,17 @@ class RoundDriver:
             if type(c) is not KVCache or c.keys is None or c.values is None:
                 return
             kv = KVCache()
-            # moved, not shared: the zeroing below writes the buffer in place
             kv.keys, kv.values, c.keys, c.values = c.keys, c.values, None, None
-            end = min(int(c.offset), int(kv.keys.shape[-2]))
-            if end > prefix:
-                kv.keys[..., prefix:end, :] = 0
-                kv.values[..., prefix:end, :] = 0
-                zeroed += [kv.keys, kv.values]
+            moved += [kv.keys, kv.values]
             kv.offset = prefix
             out.append(kv)
-        if zeroed:
-            mx.eval(*zeroed)
+        # The moved buffers stay evaluated (a lazy buffer parked in the RAM tier pins its whole
+        # capture graph); on the evaluated arrays this is a no-op.
+        if moved:
+            mx.eval(*moved)
         try:
             ok = row.apc.republish_restore_point(
-                row.req.ids[:prefix], out, extra_hash=row.salt
+                _keys(row.req)[:prefix], out, extra_hash=row.salt
             )
         except Exception as exc:
             logger.warning("restore point republish failed", exc_info=True)
@@ -1350,6 +1599,29 @@ class RoundDriver:
         """Atom size of the prompt span that starts at ``pos``."""
         return self.long_chunk if pos >= self.long_from else self.chunk
 
+    def _prefill_budget(self, decoding: bool) -> int:
+        """Tokens the planner may spend on one prefill span. While rows decode the span is capped
+        at the default ``CHUNK``: a longer atom (Qwen4's 2048, the APC grid) ran as one ~460 ms
+        forward and froze the streaming rows beside it (READY-65 Stage A), so a decode round must
+        run between spans -- a small atom keeps a decoding row running beside a long prompt (the
+        27B measurement behind ``_round_prefill_chunk``). Alone, ``idle_budget`` (never below one
+        atom) is passed, so the cap never fires and an alone prefill plans exactly the spans it
+        always did (SPEC-65; the engagement counter is ``prefill_span_bounded``)."""
+        return min(self.chunk, CHUNK) if decoding else self.idle_budget
+
+    def window_salt(self, salt: int) -> tuple[int, str]:
+        """(key salt, target name) of a row's drafter windows, from its cache ``salt``."""
+        from yunshu_engine.blocks import window_store as win
+
+        mixed = win.target_salt(self.lm, self.dflash.capture_ids, salt)
+        return mixed, self.lm._yunshu_window_target
+
+    def _window_key(self, salt: int, ids) -> tuple:
+        from yunshu_engine.blocks import window_store as win
+
+        mixed, target = self.window_salt(salt)
+        return win.key_for(mixed, ids, target)
+
     def _store_window(self, row: _Row, end: int) -> None:
         if self.dflash is None or not self.dflash.can_draft:
             return
@@ -1360,7 +1632,7 @@ class RoundDriver:
             if layers is None:
                 return
             win.put(
-                win.key_for(row.salt, _prefix(row.req.ids, end)),
+                self._window_key(row.salt, _prefix(_keys(row.req), end)),
                 layers,
                 sum(int(x.nbytes) for x in layers),
             )
@@ -1375,7 +1647,7 @@ class RoundDriver:
             return
         from yunshu_engine.blocks import window_store as win
 
-        layers = win.get(win.key_for(row.salt, _prefix(row.req.ids, row.hit)))
+        layers = win.get(self._window_key(row.salt, _prefix(_keys(row.req), row.hit)))
         if layers is None:
             return
         self.dflash.seed(row, layers)
@@ -1416,19 +1688,21 @@ class RoundDriver:
             return
         if snap is None and final is None and self._reference_capture(row, end):
             return
-        if (
+        reference_only_final = (
             snap is None
             and final is None
             and getattr(row.req, "reference_only", False)
             and end == max(row.ckpts, default=0)
-        ):
-            # the request was admitted without the room a copy of this checkpoint needs: no copy, no checkpoint
-            engagement.count("apc_store_dropped_reference_unavailable")
-            logger.info(
-                "APC checkpoint at %d dropped: no reference snapshot and no room for a copy",
-                end,
-            )
-            return
+        )
+        # SPEC-66 (lead 04:4x): this used to DROP the final checkpoint of a reference_only
+        # request here ("no reference snapshot and no room for a copy") — the admission that
+        # marked the request declined the room for the copy. The tip is the single most
+        # valuable checkpoint: the conversation's next turn needs it. Fall through to the
+        # ordinary store instead — the manager's eviction takes older UNPROTECTED entries
+        # first (the fresh-tip guard) and write-behinds them to SSD, which is what keeps the
+        # memory protection intact. Only when the store itself refuses is the checkpoint
+        # dropped, and that is logged. No reservation at admission: that taxes every request
+        # for the rare case.
         if (
             final is not None
         ):  # the target and head entries as they were at ``end`` (``_inline_caches``)
@@ -1445,7 +1719,7 @@ class RoundDriver:
             # by the final one, which the span-by-span path stores at its step; and a step's snapshots must not pile up
             try:
                 stored = apc.store_checkpoint(
-                    row.req.ids[:end], caches, extra_hash=row.salt
+                    _keys(row.req)[:end], caches, extra_hash=row.salt
                 )
                 if not stored:  # APC stores only its own plan's points: a decline is as normal as in the step-ending path
                     expert_stream.LAYER_MAJOR["declined"] += 1
@@ -1455,10 +1729,15 @@ class RoundDriver:
                 logger.warning("APC checkpoint store failed", exc_info=True)
                 fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
             return
-        # A lone row captures its checkpoint as lazy detached arrays and the copy is
-        # evaluated by flush_checkpoints after its first token is out (the runner's
-        # single-job protocol): the copy no longer sits on the first-token path.
-        defer = len(self.rows) == 1 and hasattr(apc, "flush_deferred_checkpoints")
+        # A row captures its checkpoint as lazy detached arrays and the copy is evaluated by
+        # flush_checkpoints after ITS first token is out -- per row (SPEC-65b Q2). The old
+        # all-rows gate (flush only when every row has emitted) stayed closed while a newcomer
+        # prefilled for minutes, so a capture could not defer beside another row and the copy
+        # was paid synchronously on the driver thread between spans (the 1107 ms store;
+        # production 00:23's row-end store 3438 ms). Deferring for every row and flushing per
+        # row keeps the pin window the lone-row protocol always had: capture -> that row's own
+        # first token, never the whole batch's.
+        defer = hasattr(apc, "flush_deferred_checkpoints")
         # The row's own caches lead the checkpoint and are never trimmed during decode, so their
         # K/V may be aliased instead of copied (_alias_or_clone). The MTP head caches the driver
         # appends after them ARE trimmed during decode and stay on the copying path. Exact for both
@@ -1481,12 +1760,21 @@ class RoundDriver:
         try:
             if defer:
                 apc.defer_checkpoint_stores = True
-            apc.store_checkpoint(
-                row.req.ids[:end],
+            stored = apc.store_checkpoint(
+                _keys(row.req)[:end],
                 caches,
                 extra_hash=row.salt,
                 **({"alias_leading": alias_leading} if takes_alias else {}),
             )
+            if reference_only_final and not stored:
+                # the one remaining drop: the store refused even with the older unprotected
+                # entries evictable first (SPEC-66) — log it, the tip is gone for this turn
+                engagement.count("apc_store_dropped_reference_unavailable")
+                logger.info(
+                    "APC checkpoint at %d dropped: no reference snapshot and the store "
+                    "refused even with the older unprotected entries evictable first",
+                    end,
+                )
             if end >= 32768:
                 logger.info(
                     "APC checkpoint store at %d tokens: %.0f ms on the driver thread (deferred=%s, other rows %d)",
@@ -1568,9 +1856,18 @@ class RoundDriver:
                 return r.salt, list(r.ckpts)
         return None
 
-    def flush_checkpoints(self) -> None:
-        """Evaluate and publish the captured checkpoints (after the step's tokens were emitted)."""
-        pending, self._deferred_apcs = self._deferred_apcs, []
+    def flush_checkpoints(self, apcs: list | None = None) -> None:
+        """Evaluate and publish the captured checkpoints (after the tokens were emitted).
+        ``apcs``: only those coordinators -- the per-row flush point (SPEC-65b Q2). None: all of
+        them (a lookup must see what earlier requests captured; a preempted row's captures are
+        published before the rows leave; the runner's single-job protocol)."""
+        if apcs is None:
+            pending, self._deferred_apcs = self._deferred_apcs, []
+        else:
+            pending = [a for a in self._deferred_apcs if any(a is x for x in apcs)]
+            self._deferred_apcs = [
+                a for a in self._deferred_apcs if not any(a is x for x in apcs)
+            ]
         t0 = time.perf_counter()
         try:
             self._flush_pending(pending)
@@ -1595,12 +1892,37 @@ class RoundDriver:
                 logger.warning("APC deferred checkpoint flush failed", exc_info=True)
                 fallbacks.record("apc_flush_failed", lambda exc=exc: repr(exc))
 
-    def remove(self, handle: Any) -> None:
+    def remove(self, handle: Any, *, failed: bool = False) -> None:
+        """Take a row out of the batch. ``failed``: its step raised, so its buffers are not trustworthy (the failed
+        command may have been the copy of them): nothing of it is stored, and an adopted tip is dropped."""
         gone = [r for r in self.rows if r.req.handle is handle]
+        if failed:
+            for r in gone:
+                r.reference_point = r.adopted_point = r.restore_point = None
+                if r.apc is not None:
+                    r.apc.discard_deferred_checkpoints()
+                    if r.apc in self._deferred_apcs:
+                        self._deferred_apcs.remove(r.apc)
+                r.cache = r.mtp_cache = None
+                # a row that emitted its last token in the failed step must not reach the decode-tail store, which cuts its
+                # cache back out of the shared slots
+                r.finished = False
         self._drop_ahead(gone)
-        for r in gone:  # a cancelled prefill drops its captures, as the runner does
-            apc = getattr(r, "apc", None)
-            if apc is not None and apc in self._deferred_apcs:
+        # A cancelled prefill commits what its completed spans forwarded (upstream mlx-serve
+        # 385c3957/218c7664, SPEC-46 L075): the row's deferred captures are flushed — the same
+        # evaluate-and-publish machinery the step end uses, exception-guarded per apc — BEFORE
+        # the release frees their cache state, so a retry of the prompt resumes from the last
+        # forwarded boundary instead of re-prefilling. Whatever fails (or nothing) is then
+        # dropped, exactly as before.
+        pending = [
+            apc
+            for r in gone
+            if (apc := getattr(r, "apc", None)) is not None
+            and apc in self._deferred_apcs
+        ]
+        if pending:
+            self._flush_pending(pending)
+            for apc in pending:
                 apc.discard_deferred_checkpoints()
                 self._deferred_apcs.remove(apc)
         self.rows = [r for r in self.rows if r.req.handle is not handle]
@@ -1653,6 +1975,21 @@ class RoundDriver:
                     ng.cost_report(),
                 )
         for r in gone:
+            if getattr(r, "adopted_point", None) is not None:
+                if not r.finished and r.cache:
+                    # cancelled or failed: the tip this row took over goes back at its own length
+                    r.reference_point = r.adopted_point
+                    r.adopted_point = None
+                    try:  # putting a tip back must never stop the release of the row's slots
+                        self._republish_reference(r, list(r.cache))
+                    except Exception as exc:
+                        logger.warning(
+                            "APC: the adopted tip could not be put back", exc_info=True
+                        )
+                        fallbacks.record("apc_adopted_tip_unprotected", repr(exc))
+                    r.cache = r.reference_point = None
+                    continue
+                r.adopted_point = None
             if (
                 getattr(r, "reference_point", None) is not None
                 and r.reference_point[4] == "end"
@@ -1775,6 +2112,10 @@ class RoundDriver:
             elif _mlx_closure(p):
                 # mlx-lm's closures read at most the last PENALTY_CONTEXT tokens (``windowable``)
                 lg = p(mx.array(row.context[-PENALTY_CONTEXT:]), lg)
+            elif getattr(p, "context_free", False):
+                lg = p(
+                    mx.array([], dtype=mx.int32), lg
+                )  # reads no history: no per-token array of the context
             else:
                 lg = p(mx.array(row.context), lg)
         return lg
@@ -1887,12 +2228,17 @@ class RoundDriver:
                 )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
-            if req.processors and not row.generic and static_mask_only(req.processors):
-                # static bans: every window row gets the mask a plain row applies (``pure_at``), so a
-                # drafting row verifies against the same distributions
-                masked = lg[off : off + n]
-                for p in req.processors:
-                    masked = p.pure_at(row.generated, masked)
+            if (
+                req.processors
+                and not row.generic
+                and (row.penalty is not None or static_mask_only(req.processors))
+            ):
+                # static bans and biases (alone or beside the one penalty below): every window row gets
+                # the mask a plain row applies (``pure_at``), so a drafting row verifies against the same
+                # distributions; the penalty row draws by argmax or the keyed sampler, never ``_processed``
+                masked = static_rows(
+                    req.processors, row.penalty, row.generated, lg[off : off + n]
+                )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
             if row.penalty is not None and not row.generic and it.kind == "d":
@@ -2015,12 +2361,21 @@ class RoundDriver:
             self.layer.clear_verify_state()  # the layer's verify kernels' per-forward tables (no leak per step)
 
     def _step_impl(self) -> list[Event]:
-        # The previous step's tokens have been handed out: publish the captured checkpoints. While a
-        # row is still prefilling nothing has been handed out yet and the capture stays lazy (the
-        # runner flushes after the first token, as for the batch path): flushing at every prefill
-        # step start put a 32K checkpoint copy (~45 ms) in the middle of a rehearsal's prefill.
-        if all(r.pending is not None for r in self.rows):
-            self.flush_checkpoints()
+        # The previous step's tokens have been handed out: publish the captured checkpoints --
+        # per row (SPEC-65b Q2): a row's captures are published when THAT row has handed out its
+        # first token. The old all-rows gate stayed closed while a newcomer prefilled, pinning
+        # the deferred captures' whole graph exactly when concurrent prefill needed the memory.
+        # While a row is still prefilling its own capture stays lazy (the runner flushes after
+        # the first token, as for the batch path): flushing at every prefill step start put a
+        # 32K checkpoint copy (~45 ms) in the middle of a rehearsal's prefill.
+        if self._deferred_apcs:
+            due = [
+                a
+                for a in self._deferred_apcs
+                if any(r.apc is a and r.pending is not None for r in self.rows)
+            ]
+            if due:
+                self.flush_checkpoints(due)
         if any(r.ahead is not None for r in self.rows) and not all(
             r.ahead is not None for r in self.rows
         ):
@@ -2088,18 +2443,27 @@ class RoundDriver:
         # the cache after it), so a prompt's last atoms arrive one step apart and
         # its first token waited a whole multi-row step per atom (8 x 1K: 8.3 s for
         # a prefill that ended at 4.7 s). Rows within a chunk of their end run
-        # those atoms now: the same spans, so the same bits.
-        for _ in range(FINISH_STEPS):
-            near = [
-                r
-                for r in self.rows
-                if r.pending is None
-                and r.done > 0
-                and 0 < len(r.req.ids) - r.done <= self.atom(r.done)
-            ]
-            if not near:
-                break
-            out += self._prefill_step(near, decoding)
+        # those atoms now: the same spans, so the same bits. SPEC-68: only when
+        # nothing decodes -- the loop's entry window is atom() (LONG_CHUNK=2048 at
+        # long positions), so beside a decoding row it spent up to FINISH_STEPS+1
+        # capped spans inside ONE step and starved that row's decode for the step's
+        # whole wall time (after2's 890 ms: five 512-spans of the cold 250K row back
+        # to back while the streaming row emitted nothing). The per-span cap (65b)
+        # bounds each span; this loop multiplied the cap per step -- vLLM's decode-
+        # first rule (decode before any prefill chunk each iteration) is what the
+        # step owes a streaming row. Alone, the trailing atoms still run now.
+        if not decoding:
+            for _ in range(FINISH_STEPS):
+                near = [
+                    r
+                    for r in self.rows
+                    if r.pending is None
+                    and r.done > 0
+                    and 0 < len(r.req.ids) - r.done <= self.atom(r.done)
+                ]
+                if not near:
+                    break
+                out += self._prefill_step(near, decoding)
         self._credit_prefill(time.perf_counter() - prefill_started, decoding)
         return out
 
@@ -2188,7 +2552,9 @@ class RoundDriver:
     def _replay_key(self, it: Item):
         """Replay key of a prompt's final block, or None when ``it`` is not one."""
         row = it.row
-        ids = row.req.ids
+        ids = _keys(
+            row.req
+        )  # two images of one size share their token ids: the replayed block is keyed by content
         # An MTP head row replays too: the head's cache already holds the restored
         # prefix and its tail is re-absorbed below from the stored hidden rows (a
         # one-layer forward, as on a real step), so only the target forward is skipped.
@@ -2260,8 +2626,8 @@ class RoundDriver:
         try:
             pf = self.layer.ple_prefetch(self.lm)
             if pf is not None:
-                budget = (
-                    self.chunk if self.batch.rows else self.idle_budget
+                budget = self._prefill_budget(
+                    bool(self.batch.rows)
                 )  # as the step picks it
                 end = self.layer.span_end(row, row.done, budget, atom=self.atom)
                 pf.submit_span(ids, row.done, end)
@@ -2269,7 +2635,7 @@ class RoundDriver:
             logger.warning("PLE prefetch at admission failed", exc_info=True)
             fallbacks.record("ple_prefetch_failed", lambda exc=exc: repr(exc))
 
-    def _ple_lookahead(self, pf, items: list, budget: int) -> None:
+    def _ple_lookahead(self, pf, items: list, budget: int, decoding: bool) -> None:
         """Start reading the PLE rows of the spans this prompt prefills next (a wrong guess costs
         a synchronous read of the missed rows, never a different value)."""
         last = items[-1]
@@ -2281,7 +2647,7 @@ class RoundDriver:
             if start >= len(ids):
                 break
             end = self.layer.span_end(
-                row, start, max(budget, self.chunk), atom=self.atom
+                row, start, max(budget, self._prefill_budget(decoding)), atom=self.atom
             )
             pf.submit_span(ids, start, end)
             start = end
@@ -2440,7 +2806,7 @@ class RoundDriver:
             "prefill"
         )  # a prefill is not steady decode: no window spans it
         items: list[Item] = []
-        budget = self.chunk if decoding else self.idle_budget
+        budget = self._prefill_budget(decoding)
         budget_at_start = budget
         at = 0
         blocked = False
@@ -2632,7 +2998,7 @@ class RoundDriver:
                                 taps[j](0, None)
                     if pf is not None:
                         pf.end_span()
-                        self._ple_lookahead(pf, items, budget)
+                        self._ple_lookahead(pf, items, budget, decoding)
                     span_t.append(time.perf_counter())
                     if not self.layer.caps.per_token_rows:
                         # rows of ``hidden`` are the logits of the prompts finished this step: an item

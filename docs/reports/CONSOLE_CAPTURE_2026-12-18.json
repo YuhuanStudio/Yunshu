@@ -1,0 +1,488 @@
+{
+ "date": "2026-12-18",
+ "job_id": "1218-134945-00-sonnet-docs-shots",
+ "jobs": [
+  {
+   "id": "1218-134945-00-sonnet-docs-shots",
+   "what": "the 78 existing shots, three languages, light and dark"
+  },
+  {
+   "id": "1218-143058-00-sonnet-docs-shots2",
+   "what": "first Studio/Agent pass (empty states; superseded)"
+  },
+  {
+   "id": "1218-145535-00-sonnet-docs-content-shots",
+   "what": "Studio with a generated Z-Image Turbo image"
+  },
+  {
+   "id": "1218-152258-00-sonnet-docs-agent-shots",
+   "what": "Agent: live opencode session on /Users/Shared/yunshu-demo/todo-cli"
+  }
+ ],
+ "capture_source_commit": "main 192ca9c51 console; capture scripts at 4b4f8c4bc",
+ "tool": "scripts/docs/console_shots_run.py + scripts/docs/console_shots_content.py",
+ "model": "Qwen3.5-9B-MLX-4bit + Z-Image-Turbo-MLX-4bit",
+ "complete": true,
+ "gpuq": {
+  "state": "done",
+  "rc": 0,
+  "contended": false,
+  "pauses": 0,
+  "note": "all four jobs: rc 0, uncontended, no pauses"
+ },
+ "visual_review_images": 90,
+ "visual_review": "lead 12-18: Studio, Overview, Agent (recaptured after a machine path and a mid-diff frame were found)",
+ "pass": true,
+ "images": [
+  {
+   "path": "docs/images/console/en/agent-dark.webp",
+   "sha256": "714ec006f8780cda349ec34e458f84643c6e65e4fa14928273fb838b68d7a2ac",
+   "size": 108690
+  },
+  {
+   "path": "docs/images/console/en/agent-light.webp",
+   "sha256": "4fba51a5c591d9ce106ab4c437e81e1b471216bed24160a23659389d28a8313f",
+   "size": 108084
+  },
+  {
+   "path": "docs/images/console/en/api-dark.webp",
+   "sha256": "17c02e30d79848399a4b86ed7128662348278f9f1ab15345be23d4762f2a766c",
+   "size": 169064
+  },
+  {
+   "path": "docs/images/console/en/api-light.webp",
+   "sha256": "bb5073b8f59288e39ae6974df1f931127941bd31f2323752db290f74beb9c63e",
+   "size": 170734
+  },
+  {
+   "path": "docs/images/console/en/cache-dark.webp",
+   "sha256": "a68782cfe2f9ffeedd91a27ffa655771348f79f779ae37cd93211c4aea3394df",
+   "size": 106116
+  },
+  {
+   "path": "docs/images/console/en/cache-light.webp",
+   "sha256": "37640d581fc261c95c2347c99f06e7ad68d2ed393fa15d77bc3bbffdde8e09d1",
+   "size": 103954
+  },
+  {
+   "path": "docs/images/console/en/diagnostics-dark.webp",
+   "sha256": "a2bdc9d2b6494cea2d3069a0a3c96907aefe154301111b380921738f0671557f",
+   "size": 128354
+  },
+  {
+   "path": "docs/images/console/en/diagnostics-light.webp",
+   "sha256": "6037ca931f9b97b3bffe75f084638c26b56271ff83ed42e77391444c38bf1675",
+   "size": 130554
+  },
+  {
+   "path": "docs/images/console/en/downloads-dark.webp",
+   "sha256": "090874a5501858c3482bb3195560d59d8cf017d6eed356037f3d4361d54c0158",
+   "size": 106374
+  },
+  {
+   "path": "docs/images/console/en/downloads-light.webp",
+   "sha256": "6a5bcada5e2e95d02d22324a5509081cfdfc8b7145debe69e2a524945c0b653c",
+   "size": 106800
+  },
+  {
+   "path": "docs/images/console/en/island-dark.webp",
+   "sha256": "d9b09b5673b14a7132da1c64dc06d4b84ae47f7c0069bb11bf7b835b1738c635",
+   "size": 138988
+  },
+  {
+   "path": "docs/images/console/en/island-light.webp",
+   "sha256": "0f9d6fa4b036d94066808a139c2ac41a60d480fdd7a11f2dd79c54d6de083715",
+   "size": 141466
+  },
+  {
+   "path": "docs/images/console/en/keys-dark.webp",
+   "sha256": "356afb5687c720e8aef30463df3255433ab931e581e4446e843ed8b162bde7c7",
+   "size": 117178
+  },
+  {
+   "path": "docs/images/console/en/keys-light.webp",
+   "sha256": "690d29e5a158270eeab4b11adec80a3ff2e6d2ed775687519759825a51e67d80",
+   "size": 120330
+  },
+  {
+   "path": "docs/images/console/en/logs-dark.webp",
+   "sha256": "048e3ce33454e87a528c50b7cf68651afb6cbfef9be09cb891c2ef31dfa88027",
+   "size": 254984
+  },
+  {
+   "path": "docs/images/console/en/logs-light.webp",
+   "sha256": "c2dbc1b3cc769735a69c86934471ae3d3bc82048de66327bb53c5a5a4cec261c",
+   "size": 259560
+  },
+  {
+   "path": "docs/images/console/en/mobile-overview-dark.webp",
+   "sha256": "433d23692664c56335ab9887dcdaed579c30a3449236f522d52511901017afdd",
+   "size": 79462
+  },
+  {
+   "path": "docs/images/console/en/mobile-requests-dark.webp",
+   "sha256": "2374828b3a56dc742cec1d999890c0e9bdf70c3957c7fc579d69e3ba75fa6378",
+   "size": 70062
+  },
+  {
+   "path": "docs/images/console/en/models-dark.webp",
+   "sha256": "31cd4fe86041f551852b1be6c3c5774f76fcb9753083fd75fc8a809199ed5290",
+   "size": 97518
+  },
+  {
+   "path": "docs/images/console/en/models-light.webp",
+   "sha256": "1f16e1b9f32fc717e22de6ce5545d1a7b925dd3d0b8dbb923939e48b69cfe6e3",
+   "size": 99034
+  },
+  {
+   "path": "docs/images/console/en/overview-dark.webp",
+   "sha256": "8ec7fc3c3c3e2fee5ce9f4ba1d8caafdbc4c220dc158e8b1627618418a2bfcb2",
+   "size": 128514
+  },
+  {
+   "path": "docs/images/console/en/overview-light.webp",
+   "sha256": "15e9f9f89fba410b2e51c44bfa74384c95fe215886de052122424983ff539017",
+   "size": 126794
+  },
+  {
+   "path": "docs/images/console/en/playground-dark.webp",
+   "sha256": "134708463e45c95c05b856f1141d9d404c8ad5f43f34babf0ee3f29947d65b71",
+   "size": 120124
+  },
+  {
+   "path": "docs/images/console/en/playground-light.webp",
+   "sha256": "06abb5f36a3ba3712bea1674a2adaab9f31cf169a097cb133916581c2b0aa106",
+   "size": 113984
+  },
+  {
+   "path": "docs/images/console/en/requests-dark.webp",
+   "sha256": "38f8078967eb4f1cc508907993ad507d9179fce56eb76ec1969f41ad11612f32",
+   "size": 119212
+  },
+  {
+   "path": "docs/images/console/en/requests-light.webp",
+   "sha256": "14d551da5017ecd04b5c26d2c132156841a91d5726f4d57e7c76aea027ad6e95",
+   "size": 120774
+  },
+  {
+   "path": "docs/images/console/en/settings-dark.webp",
+   "sha256": "4920ac977e00329b2b6c97a82e5e04756fbea18324c002f4dcc2b2c22bc02634",
+   "size": 115346
+  },
+  {
+   "path": "docs/images/console/en/settings-light.webp",
+   "sha256": "a90f8b5e3a9b43fabb5709fce3e3cb2d10595ac33c43a3244e0e8402763014ad",
+   "size": 117790
+  },
+  {
+   "path": "docs/images/console/en/studio-dark.webp",
+   "sha256": "c713d1a284befcb6e396198457cd7af1df33d3ccf1656c81d2849265a5ca8903",
+   "size": 179996
+  },
+  {
+   "path": "docs/images/console/en/studio-light.webp",
+   "sha256": "4566d934c5d04ffcfc65182323318a31d7776a2592fe55828e948c68d9f343a2",
+   "size": 177632
+  },
+  {
+   "path": "docs/images/console/zh-CN/agent-dark.webp",
+   "sha256": "0cf49e22e2e8e83920b5dd0155ebae300da5860511c6014666c79a128056fab8",
+   "size": 109838
+  },
+  {
+   "path": "docs/images/console/zh-CN/agent-light.webp",
+   "sha256": "b759c1c1ae6ff190eda8768764ebbadb08cc4ff3283cf3fc87023197b616bb01",
+   "size": 109272
+  },
+  {
+   "path": "docs/images/console/zh-CN/api-dark.webp",
+   "sha256": "fd2f2958f32b65d28f2eedb346081c3e307e4a863eb47a53b4c15831e7ccac82",
+   "size": 163178
+  },
+  {
+   "path": "docs/images/console/zh-CN/api-light.webp",
+   "sha256": "07492d1cead42348c8e588325756b099a145c4b29d36d339464731a3260c4504",
+   "size": 162228
+  },
+  {
+   "path": "docs/images/console/zh-CN/cache-dark.webp",
+   "sha256": "ea6bd65fc1ce082247620e51dfd5b134a45f3bffd6e18bfad41d0b6c78eee4c6",
+   "size": 104282
+  },
+  {
+   "path": "docs/images/console/zh-CN/cache-light.webp",
+   "sha256": "f0638fef54dc01923fbb60c57213c560133456beb18d42df7ca68712b239936d",
+   "size": 103832
+  },
+  {
+   "path": "docs/images/console/zh-CN/diagnostics-dark.webp",
+   "sha256": "7c100e565de331fa90bc2caa6a07ed7f3ea61ff3410658becab6aec38d3af353",
+   "size": 124496
+  },
+  {
+   "path": "docs/images/console/zh-CN/diagnostics-light.webp",
+   "sha256": "4c08867a6af47d8ffac4da8805a5b4acdcda818e81ca97cdec01aebcd56a3c88",
+   "size": 125000
+  },
+  {
+   "path": "docs/images/console/zh-CN/downloads-dark.webp",
+   "sha256": "c6d5029be783d79ad8db8efcde506a5a3df56edc831899a8048d1b0984526256",
+   "size": 96762
+  },
+  {
+   "path": "docs/images/console/zh-CN/downloads-light.webp",
+   "sha256": "673813976b56a39dc9a60e9374d835f010ed555cd178b33f29494f264a929377",
+   "size": 97188
+  },
+  {
+   "path": "docs/images/console/zh-CN/island-dark.webp",
+   "sha256": "f21430fa6c0f60edc4da11f4ad20c93423ec5c24f50a7f7a000be95bc4067c97",
+   "size": 138924
+  },
+  {
+   "path": "docs/images/console/zh-CN/island-light.webp",
+   "sha256": "c2531b210a57429aa140d0c728b9f623b77cadb268b43d414a96f926ad8760d7",
+   "size": 140316
+  },
+  {
+   "path": "docs/images/console/zh-CN/keys-dark.webp",
+   "sha256": "790307ab4bb093c3b8c49f5c2d6898cabae960b7de4417b92f13ab29b0a07434",
+   "size": 113212
+  },
+  {
+   "path": "docs/images/console/zh-CN/keys-light.webp",
+   "sha256": "0e8d74370b697e7c9595382d64e88b1ce99c2ea9fec1052c8142864cef582aea",
+   "size": 115006
+  },
+  {
+   "path": "docs/images/console/zh-CN/logs-dark.webp",
+   "sha256": "e90788e863550e10e1f1d30fd40b8a49dcf98c2a2075e32699bb3085fe4b0255",
+   "size": 258270
+  },
+  {
+   "path": "docs/images/console/zh-CN/logs-light.webp",
+   "sha256": "0b7e55944d9efc23621ce867845fc641f166625b773e16204bc6e4a18cb2fd19",
+   "size": 259496
+  },
+  {
+   "path": "docs/images/console/zh-CN/mobile-overview-dark.webp",
+   "sha256": "d627b31da3429471fccc9689a320305fb51ef0fc621eeeeccfe36956e85acb5a",
+   "size": 81572
+  },
+  {
+   "path": "docs/images/console/zh-CN/mobile-requests-dark.webp",
+   "sha256": "53ed9c44956b9104bbb31e9b1af1e0d43984ae519ad28ab5286b1d44baee363d",
+   "size": 69918
+  },
+  {
+   "path": "docs/images/console/zh-CN/models-dark.webp",
+   "sha256": "a7e3ef270b587cdc8d7295e0727e57c77ccacd17051ff455bdc87546d36f3369",
+   "size": 97304
+  },
+  {
+   "path": "docs/images/console/zh-CN/models-light.webp",
+   "sha256": "ec2431a08f79e0bc0875c559a881fe8010e39efed582481a8da148fe32bd3697",
+   "size": 96394
+  },
+  {
+   "path": "docs/images/console/zh-CN/overview-dark.webp",
+   "sha256": "754e04eb9bf9409220c65fcbafda583514a77f3839e8508865d709ce18ef1cce",
+   "size": 129132
+  },
+  {
+   "path": "docs/images/console/zh-CN/overview-light.webp",
+   "sha256": "e21f0f2ae365b8b6c1b5c55dbabb350c0653a21489d9ecdcce77fb733fa2129e",
+   "size": 131538
+  },
+  {
+   "path": "docs/images/console/zh-CN/playground-dark.webp",
+   "sha256": "dc2798ce522d2ea3840c9d1d5c06e76101dcc72a5818f17ced6a46926b57fefa",
+   "size": 114418
+  },
+  {
+   "path": "docs/images/console/zh-CN/playground-light.webp",
+   "sha256": "cf85f043656caf5780c3850e1ffdcacc6babb2ec1b239c09ac8cb70a23d956e6",
+   "size": 112074
+  },
+  {
+   "path": "docs/images/console/zh-CN/requests-dark.webp",
+   "sha256": "e084fb88cde076c6c45f436dd7b6ac67d9a531c1ecd4491367dfa73060100969",
+   "size": 112104
+  },
+  {
+   "path": "docs/images/console/zh-CN/requests-light.webp",
+   "sha256": "167dbd126aadb6407ba0c1404913064e4c9830d0941b02f07e04b1bcbf196b8a",
+   "size": 114226
+  },
+  {
+   "path": "docs/images/console/zh-CN/settings-dark.webp",
+   "sha256": "0d37ddb3a8c4bc77c1e91b684ec9d10e1778a2de420162ed79957acc9c2d17fc",
+   "size": 103192
+  },
+  {
+   "path": "docs/images/console/zh-CN/settings-light.webp",
+   "sha256": "d76f3c2e6884f3d3e881b1017d2014325aa679e0ba11580cbde1695dd08463a6",
+   "size": 104904
+  },
+  {
+   "path": "docs/images/console/zh-CN/studio-dark.webp",
+   "sha256": "6f8e1b92968f51dd4e2da71c3c6e5f3f884498dddb67ceb0964c47c9b224c287",
+   "size": 176956
+  },
+  {
+   "path": "docs/images/console/zh-CN/studio-light.webp",
+   "sha256": "0291e7c68b1b1585760a210389c2e8aa32e677c701984816e90fafd694f191cb",
+   "size": 173826
+  },
+  {
+   "path": "docs/images/console/zh-TW/agent-dark.webp",
+   "sha256": "c85b0e12d0cdfe3af23a9f1dd1c1b3adc83c9c25e9eb269ff8853bfaf41d8f8c",
+   "size": 111200
+  },
+  {
+   "path": "docs/images/console/zh-TW/agent-light.webp",
+   "sha256": "ccbfe0883d1569f327d05a5cced2d24c13a2ec265b64410544e8e9806a6f7696",
+   "size": 110646
+  },
+  {
+   "path": "docs/images/console/zh-TW/api-dark.webp",
+   "sha256": "31741a7ca6a3303b0976ac3acb7a3225f10872e274d72f4ac929838d3896e707",
+   "size": 165794
+  },
+  {
+   "path": "docs/images/console/zh-TW/api-light.webp",
+   "sha256": "5e20f0aa5cf0c6efb529801d0888e6215ef345977591650d6c051730113a9364",
+   "size": 164874
+  },
+  {
+   "path": "docs/images/console/zh-TW/cache-dark.webp",
+   "sha256": "23816606d87bbf61a05cba4ef5bff0df5bc60aae2f6a3e40db0008878c9348db",
+   "size": 108602
+  },
+  {
+   "path": "docs/images/console/zh-TW/cache-light.webp",
+   "sha256": "217879177fc2074ecd8afe7795385114a2fd5db45c4c4cfc7642b46e03dc0e13",
+   "size": 108454
+  },
+  {
+   "path": "docs/images/console/zh-TW/diagnostics-dark.webp",
+   "sha256": "d381617d2ed7815305ed81ca39a50068af68f4ce343fbaba860e639d9cf02293",
+   "size": 128298
+  },
+  {
+   "path": "docs/images/console/zh-TW/diagnostics-light.webp",
+   "sha256": "44d9076c3c62e9b63b2b2a2d84b3ce69524d6685616d7aea38dccbf34c14d54b",
+   "size": 129166
+  },
+  {
+   "path": "docs/images/console/zh-TW/downloads-dark.webp",
+   "sha256": "82717631f28d6e7aceda766ff4a463c56daad2132d4f2c46fa5dbff230f4c7ff",
+   "size": 99804
+  },
+  {
+   "path": "docs/images/console/zh-TW/downloads-light.webp",
+   "sha256": "8a55062876d13e51de977586d4b35e9375097eae3c74fb91c3b9384d9e2e5a51",
+   "size": 99116
+  },
+  {
+   "path": "docs/images/console/zh-TW/island-dark.webp",
+   "sha256": "d186ae082bd4de7cc9b2073f5a83048e70585f7eff17fcd2d4b5ad0aac6974a2",
+   "size": 146600
+  },
+  {
+   "path": "docs/images/console/zh-TW/island-light.webp",
+   "sha256": "c8db7a1474b8c958597559abfdc8c7a091f7d6eebf204513011053949cf54d3c",
+   "size": 145948
+  },
+  {
+   "path": "docs/images/console/zh-TW/keys-dark.webp",
+   "sha256": "ca9ee70c5141deb413198fab3a7805bde7f6b4c9894342c5dcd556e1d440b7a3",
+   "size": 117978
+  },
+  {
+   "path": "docs/images/console/zh-TW/keys-light.webp",
+   "sha256": "44b0d4fa8f715392c6d0be981595c022f326733e4ef6699769484494dcde0a2c",
+   "size": 119034
+  },
+  {
+   "path": "docs/images/console/zh-TW/logs-dark.webp",
+   "sha256": "f5302802ca9e25c17c859d8e38db75d80f98ae04800dda5e24fba131f2155699",
+   "size": 263554
+  },
+  {
+   "path": "docs/images/console/zh-TW/logs-light.webp",
+   "sha256": "7be5e932f50279b18d4bd861d593779a49291bff22d88e771aa8fd497a3680ed",
+   "size": 263790
+  },
+  {
+   "path": "docs/images/console/zh-TW/mobile-overview-dark.webp",
+   "sha256": "b3a9db27039ec760963131bf7cc74474a9a300688806ee155587e53d2036ea22",
+   "size": 83140
+  },
+  {
+   "path": "docs/images/console/zh-TW/mobile-requests-dark.webp",
+   "sha256": "e7294206d7dbe4c0dd6ecb615c92fe945e87d83b2db51f29286b89e40909d627",
+   "size": 70712
+  },
+  {
+   "path": "docs/images/console/zh-TW/models-dark.webp",
+   "sha256": "ee6970e0dc2426976cf825bef32a02ff5dbd4e184699c0d29e6de138b9ca58a7",
+   "size": 100454
+  },
+  {
+   "path": "docs/images/console/zh-TW/models-light.webp",
+   "sha256": "c5cf68eba88f945acf9b7f4313323e16d2e5936e5dcbdd87b5ffec113a63abba",
+   "size": 99766
+  },
+  {
+   "path": "docs/images/console/zh-TW/overview-dark.webp",
+   "sha256": "00678ba26fe36b044816809a0bdb69b1c48fc3c54509611539df709841b3f1fe",
+   "size": 129610
+  },
+  {
+   "path": "docs/images/console/zh-TW/overview-light.webp",
+   "sha256": "b2539a5df98e84b28c697fbb2aa81157e7a304bb074c9e0ad07b78811e5126e7",
+   "size": 135826
+  },
+  {
+   "path": "docs/images/console/zh-TW/playground-dark.webp",
+   "sha256": "7db1e101e696e36da05ece1d5fb772fd3b97675151a28afae981e692a1a80e13",
+   "size": 117964
+  },
+  {
+   "path": "docs/images/console/zh-TW/playground-light.webp",
+   "sha256": "0721b9ae94a4ef46886f60508e71dd6e5c0d2a15ca29d1ec451fd67fd0ed463c",
+   "size": 119970
+  },
+  {
+   "path": "docs/images/console/zh-TW/requests-dark.webp",
+   "sha256": "3680e6aac4c9986f90ff39708860423496a981aa7dce1a3583367cae0247eea7",
+   "size": 118866
+  },
+  {
+   "path": "docs/images/console/zh-TW/requests-light.webp",
+   "sha256": "72934b2843bb8bec90050a216689cad5371c27f614a1412b307900dbff5e9d1a",
+   "size": 119160
+  },
+  {
+   "path": "docs/images/console/zh-TW/settings-dark.webp",
+   "sha256": "1ede858a75c98cc1d33f6728fcbba72adfc6c08a79c1468412569a4fffc938bb",
+   "size": 108066
+  },
+  {
+   "path": "docs/images/console/zh-TW/settings-light.webp",
+   "sha256": "50cb150a18149a547a657fc850692505706193dc5470bc5ebd019e819d46b65a",
+   "size": 108730
+  },
+  {
+   "path": "docs/images/console/zh-TW/studio-dark.webp",
+   "sha256": "1d91afc88d4e5ec5570a97636bb54adfa79a370de19f40b2ae5e8de4ef09eff4",
+   "size": 173664
+  },
+  {
+   "path": "docs/images/console/zh-TW/studio-light.webp",
+   "sha256": "6c685bf8c76734b57df185d5fe0caa44fef3578befa4bc4e9a9e5a52171f7d30",
+   "size": 170806
+  }
+ ]
+}

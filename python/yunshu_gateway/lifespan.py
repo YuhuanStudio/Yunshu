@@ -9,11 +9,12 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from yunshu_engine import settings
+from yunshu_engine import settings, stop_budget
 from yunshu_engine.exceptions import ModelLoadError
 from yunshu_engine.model_discovery import hf_repo_id_for, resolve_model_ref
 from yunshu_engine.paths import models_dir
 
+from . import pause_file
 from .guards import active
 from .health import ServerState
 
@@ -132,6 +133,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     footprint_sampler.start_from_settings()
 
+    from . import tune_job
+
+    await asyncio.to_thread(tune_job.sweep)
+
+    from yunshu_engine import remote_code, template_limit
+
+    remote_code.install()  # before any model loads, in every modality
+    template_limit.install()
+
     from . import history as _history
 
     _history.start_from_settings()
@@ -205,7 +215,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 timeout=startup_timeout,
             )
             # the single-model server's weights, measured (no manager estimates them)
-            _ledger.reserve(
+            engine.weights_lease = _ledger.reserve(
                 f"model:{DEFAULT_MODEL}",
                 Kind.WEIGHTS,
                 max(0, _ledger.active_bytes() - _active_before),
@@ -250,6 +260,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             max_memory_bytes=max_bytes if max_bytes > 0 else None,
             models_dir=MODELS_DIR,
         )
+
+        pause_file.apply(manager)
 
         # One background loop: the ledger's eviction policy over the residency budget, then keep-alive / TTL.
         manager.ttl_seconds = settings.get("YUNSHU_MODEL_TTL_SECONDS")
@@ -310,6 +322,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         await asyncio.to_thread(host_sampler.stop)
 
+    from . import downloads, tune_job
+
+    await asyncio.to_thread(tune_job.shutdown)
+    downloads.shutdown()
     await evals_runner.stop()
     try:
         await _batches.stop_runner()
@@ -318,7 +334,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     tavily_service = getattr(app.state, "tavily_service", None)
     if tavily_service is not None:
-        await tavily_service.close()
+        try:
+            await asyncio.wait_for(tavily_service.close(), 5)
+        except Exception:
+            logger.warning("Tavily service close failed", exc_info=True)
 
     # ═══ Graceful shutdown ═══
     logger.info(
@@ -331,7 +350,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # asyncio.Event stays set once the count has touched 0 at any point, so waiting on it
     # returned immediately with a request in flight and engine.stop() tore the model out
     # from under a running generation. Loop until the count is 0 or the timeout elapses.
-    drain_timeout = settings.get("YUNSHU_DRAIN_TIMEOUT")
+    stop_budget.begin()  # already begun when a signal started this stop
+    drain_timeout = stop_budget.drain_left()
     _drain_deadline = time.monotonic() + drain_timeout
     while active.count > 0 and time.monotonic() < _drain_deadline:
         await asyncio.sleep(0.1)
@@ -345,16 +365,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from .realtime.webrtc import close_all
 
     await close_all()
-
-    # Disconnect MCP client manager
-    try:
-        from yunshu_engine.mcp_client import get_mcp_client_manager
-
-        mcp = get_mcp_client_manager()
-        if mcp is not None:
-            await mcp.disconnect_all()
-    except Exception:
-        logger.debug("MCP client shutdown failed", exc_info=True)
 
     await _history.stop()
 
@@ -388,6 +398,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.warning("Model manager shutdown failed", exc_info=True)
 
+    # External tool servers last: nothing they do may keep the caches above from being saved
+    try:
+        from yunshu_engine.mcp_client import get_mcp_client_manager
+
+        mcp = get_mcp_client_manager()
+        if mcp is not None:
+            await asyncio.wait_for(mcp.disconnect_all(), 10)
+    except Exception:
+        logger.warning("MCP client shutdown failed", exc_info=True)
+
+    stop_budget.reset()  # a later app or engine in this process has no stop under way
     logger.info(
         "Shutdown complete (%.1fs uptime)",
         time.monotonic() - _startup_time,

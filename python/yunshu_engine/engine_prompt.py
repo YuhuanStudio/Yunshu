@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -25,6 +26,28 @@ from .arch import registry
 from .special_tokens import neutralize_special_text
 
 logger = logging.getLogger("yunshu_engine.engine")
+
+_MEDIA_PARTS = {
+    "image_url": "image",
+    "video_url": "video",
+    "video_file": "video",
+    "input_audio": "audio",
+    "audio_url": "audio",
+}
+# a chat template's media placeholder token (<|image_pad|>, <|vision_start|>, <|image|>, <image>, <|audio|>, [IMG])
+_MEDIA_TOKEN = re.compile(
+    r"<\|?[^<>\s]*(?:image|img|audio|video|vision)[^<>\s]*\|?>|\[(?:IMG|AUDIO)\]",
+    re.IGNORECASE,
+)
+
+
+def _text_separator(content: list) -> str:
+    """How the text parts of one message are joined (Chat/Responses flatten text-only blocks with newlines; cache
+    markers retain the parts, and those keep that exact input text)."""
+    marked = any(
+        isinstance(p, dict) and p.get("prompt_cache_breakpoint") for p in content
+    )
+    return "\n" if marked else " "
 
 
 class _VLMTextPromptCache:
@@ -70,12 +93,13 @@ class _VLMTextPromptCache:
     def _compute_messages_hash(
         messages: list[dict], enable_thinking: bool | None = None
     ) -> str:
-        """Stable hash of message content for cache keying."""
+        """Stable hash of message content for cache keying. Key order is kept: a template writes a
+        dict (tool arguments, a schema) in its own order, so two orders are two prompts."""
         import hashlib
         import json
 
         h = hashlib.blake2b(digest_size=16)
-        h.update(json.dumps(messages, sort_keys=True, ensure_ascii=False).encode())
+        h.update(json.dumps(messages, ensure_ascii=False).encode())
         if enable_thinking is not None:
             h.update(str(enable_thinking).encode())
         return h.hexdigest()
@@ -255,7 +279,9 @@ class PromptMixin:
         max_images: int | None = None,
         frame_counts: list[int] | None = None,
     ) -> list[dict]:
-        """Build messages with image/audio references for processor's chat template.
+        """The messages of a request with media: what ``_template_messages_clean`` hands the text path, except that
+        a message with media keeps a part list with a placeholder where each medium stands (text runs joined as
+        ``_extract_text`` joins them, so the render differs from the text render by the placeholders only).
 
         Args:
             max_images: If set, limits the number of image placeholders to this
@@ -308,59 +334,69 @@ class PromptMixin:
         _video_emitted = False
         for msg in messages:
             content = msg.get("content", "")
-            if isinstance(content, list):
-                parts = []
-                _emit_video_frames_here = False
-                for part in content:
-                    if isinstance(part, dict):
-                        if part.get("type") == "image_url":
-                            if max_images is None or _image_count < max_images:
-                                parts.append({"type": "image"})
-                                _image_count += 1
-                            # Skip excess image placeholders beyond max_images
-                        elif part.get("type") in ("video_url", "video_file"):
-                            # DEFER frame placeholders to the END of this
-                            # message instead of emitting them inline at the first
-                            # video part. image_paths is [images]+[frames]; emitting
-                            # frames mid-stream before a LATER image part put the
-                            # placeholders out of order vs pixel_values → the model
-                            # grounded on the wrong images. Deferring to the end
-                            # matches the [images-then-frames] concat order.
-                            if native_video:
-                                # the processor's own video placeholder, in place: the
-                                # frames reach the model as pixel_values_videos
-                                parts.append({"type": "video"})
-                            elif place_frames:
-                                parts.extend(
-                                    {"type": "image"} for _ in range(next(in_place, 0))
-                                )
-                            elif not _video_emitted:
-                                _emit_video_frames_here = True
-                        elif (
-                            part.get("type") == "input_audio"
-                            or part.get("type") == "audio_url"
-                        ):
-                            parts.append({"type": "audio"})
-                        elif part.get("type") == "text":
-                            parts.append({"type": "text", "text": part.get("text", "")})
-                        if part.get("_yunshu_cache_marker"):
-                            parts.append(
-                                {"type": "text", "text": part["_yunshu_cache_marker"]}
-                            )
-                    elif isinstance(part, str):
-                        parts.append({"type": "text", "text": part})
-                # emit deferred video-frame placeholders at the end of this
-                # message's parts, so placeholder order matches image_paths
-                # ([real images in doc order] + [video frames]).
-                if _emit_video_frames_here:
-                    _video_emitted = True
-                    for _ in range(_video_ph_total):
-                        parts.append({"type": "image"})
-                vlm_messages.append({"role": msg.get("role", "user"), "content": parts})
-            else:
-                vlm_messages.append(
-                    {"role": msg.get("role", "user"), "content": str(content)}
-                )
+            out = {
+                "role": msg.get("role", "user"),
+                "content": self._extract_text(content),
+                **self._tool_fields(msg),
+            }
+            vlm_messages.append(out)
+            if not isinstance(content, list):
+                continue
+            parts: list[dict] = []
+            sep = _text_separator(content)
+            run: list[str] = []
+            text_seen = False
+            keep_parts = False
+            _emit_video_frames_here = False
+
+            def flush(run: list[str] = run, parts: list[dict] = parts) -> None:
+                if run:
+                    parts.append({"type": "text", "text": "".join(run)})
+                    run.clear()
+
+            def place(kind: str, count: int = 1, flush: Any = flush) -> None:
+                nonlocal keep_parts
+                if count:
+                    flush()
+                    parts.extend({"type": kind} for _ in range(count))
+                    keep_parts = True
+
+            for part in content:
+                if isinstance(part, str):
+                    part = {"type": "text", "text": part}
+                if not isinstance(part, dict):
+                    continue
+                kind = part.get("type")
+                if kind == "image_url":
+                    # excess image placeholders beyond max_images are skipped
+                    if max_images is None or _image_count < max_images:
+                        place("image")
+                        _image_count += 1
+                elif kind in ("video_url", "video_file"):
+                    if native_video:
+                        # the processor's own video placeholder, in place: the frames reach the model as
+                        # pixel_values_videos
+                        place("video")
+                    elif place_frames:
+                        place("image", next(in_place, 0))
+                    elif not _video_emitted:
+                        # deferred to the END of this message: image_paths is [images] + [frames]
+                        _emit_video_frames_here = True
+                elif kind in ("input_audio", "audio_url"):
+                    place("audio")
+                elif kind == "text":
+                    text = part.get("text", "")
+                    run.append(sep + text if text_seen else text)
+                    text_seen = True
+                if part.get("_yunshu_cache_marker"):
+                    run.append(part["_yunshu_cache_marker"])
+                    keep_parts = True
+            if _emit_video_frames_here:
+                _video_emitted = True
+                place("image", _video_ph_total)
+            if keep_parts:
+                flush()
+                out["content"] = parts
         return vlm_messages
 
     @staticmethod
@@ -577,7 +613,13 @@ class PromptMixin:
 
         messages = close_dangling_think(messages)
         messages = neutralize_special_text(messages, getattr(self, "_tokenizer", None))
-        return messages
+        # argument strings as the dicts templates iterate: a count must render what generation renders
+        return [
+            {**m, "tool_calls": self._normalize_vlm_tool_calls(m["tool_calls"])}
+            if isinstance(m.get("tool_calls"), list)
+            else m
+            for m in messages
+        ]
 
     def _template_messages_clean(self, messages: list[dict]) -> list[dict]:
         """The ``{role, content, tool fields}`` list handed to ``apply_chat_template``."""
@@ -587,24 +629,20 @@ class PromptMixin:
                 "role": msg.get("role", "user"),
                 "content": self._extract_text(msg.get("content", "")),
             }
-            # preserve tool-related fields so a VLM + tools conversation
-            # (e.g. GLM-4V) keeps prior assistant tool-call turns in the prompt. The
-            # old code rebuilt {role, content} ONLY → every tool_call/tool_call_id/
-            # name was dropped (tool-use history vanished), and string-form tool args
-            # left intact would trip a GLM template's `is not mapping` raise → the
-            # whole prompt collapsing to the plaintext fallback. Keep the fields and
-            # normalize string args to dicts.
-            _tcs = msg.get("tool_calls")
-            if isinstance(_tcs, list):
-                _c["tool_calls"] = self._normalize_vlm_tool_calls(_tcs)
-            if msg.get("tool_call_id"):
-                _c["tool_call_id"] = msg["tool_call_id"]
-            if msg.get("name"):
-                _c["name"] = msg["name"]
-            if msg.get("reasoning_content"):
-                _c["reasoning_content"] = msg["reasoning_content"]
+            _c.update(self._tool_fields(msg))
             clean.append(_c)
         return clean
+
+    def _tool_fields(self, msg: dict) -> dict:
+        """The fields of a message beside role and content that a chat template reads (both render paths)."""
+        fields: dict = {}
+        calls = msg.get("tool_calls")
+        if isinstance(calls, list):
+            fields["tool_calls"] = self._normalize_vlm_tool_calls(calls)
+        for key in ("tool_call_id", "name", "reasoning_content"):
+            if msg.get(key):
+                fields[key] = msg[key]
+        return fields
 
     def _template_messages(self, messages: list[dict]) -> list[dict]:
         """Exactly the messages generation passes to ``apply_chat_template``."""
@@ -621,6 +659,69 @@ class PromptMixin:
         """Public form of ``_template_messages`` (routers must not read the private one)."""
         return self._template_messages(messages)
 
+    def _render_chat(
+        self,
+        apply: Callable[..., Any],
+        clean: list[dict],
+        enable_thinking: bool | None,
+        template_extra: dict | None,
+        num_audios: int = 0,
+    ) -> str:
+        """``clean`` through ``apply`` (a tokenizer's or processor's ``apply_chat_template``) with the switches of
+        this request: thinking, effort, tools, answer-now and assistant prefill. Text and media prompts both end here."""
+        # assistant-prefill gate: a trailing assistant message with non-empty STRING content means "continue THIS
+        # turn" (Anthropic/OpenAI prefill); add_generation_prompt=True would close the prefill and restart the answer.
+        # Use continue_final_message, with the retry when the template rejects it (null / tool_calls-only trailing
+        # assistant: the normal add_generation_prompt).
+        _last = clean[-1] if clean else None
+        _is_prefill = (
+            _last is not None
+            and _last.get("role") == "assistant"
+            and isinstance(_last.get("content"), str)
+            and _last["content"] != ""
+        )
+        tpl_kwargs: dict = {"tokenize": False}
+        if _is_prefill:
+            tpl_kwargs["continue_final_message"] = True
+        else:
+            tpl_kwargs["add_generation_prompt"] = True
+        if enable_thinking is not None:
+            tpl_kwargs["enable_thinking"] = enable_thinking
+            tpl_kwargs.update(
+                self._thinking_off_effort(enable_thinking, template_extra)
+            )
+        if num_audios > 0:
+            tpl_kwargs["num_audios"] = num_audios
+        _extra, _now = answer_now.split(template_extra)
+        tpl_kwargs.update(_extra or {})
+
+        def render() -> str:
+            if _now and not _is_prefill:
+                return cast(
+                    str,
+                    answer_now.render(
+                        lambda **kw: apply(clean, **kw), tpl_kwargs, _now
+                    ),
+                )
+            return cast(str, apply(clean, **tpl_kwargs))
+
+        while True:
+            try:
+                return render()
+            except (TypeError, ValueError) as e:
+                _es = str(e)
+                if "continue_final_message" in _es and tpl_kwargs.pop(
+                    "continue_final_message", None
+                ):
+                    tpl_kwargs["add_generation_prompt"] = False
+                elif "enable_thinking" in _es and "enable_thinking" in tpl_kwargs:
+                    tpl_kwargs.pop("enable_thinking")
+                # Gemma4Processor counts the audio parts and passes num_audios itself: a second one is a TypeError
+                elif "num_audios" in _es and "num_audios" in tpl_kwargs:
+                    tpl_kwargs.pop("num_audios")
+                else:
+                    raise
+
     def _format_prompt(
         self,
         messages: list[dict],
@@ -633,68 +734,14 @@ class PromptMixin:
             self._tokenizer, "apply_chat_template"
         ):
             try:
-                clean = self._template_messages_clean(messages)
-                # assistant-prefill gate — a trailing assistant
-                # message with non-empty STRING content means "continue THIS turn"
-                # (Anthropic/OpenAI prefill); add_generation_prompt=True would close the
-                # prefill and restart the answer. Use continue_final_message instead,
-                # with the retry when the template rejects it (null/tool_calls-only
-                # trailing assistant → normal add_generation_prompt).
-                _last = clean[-1] if clean else None
-                _is_prefill = (
-                    _last is not None
-                    and _last.get("role") == "assistant"
-                    and isinstance(_last.get("content"), str)
-                    and _last["content"] != ""
+                text = self._render_chat(
+                    self._tokenizer.apply_chat_template,
+                    self._template_messages_clean(messages),
+                    enable_thinking,
+                    template_extra,
                 )
-                tpl_kwargs: dict = {"tokenize": False}
-                if _is_prefill:
-                    tpl_kwargs["continue_final_message"] = True
-                else:
-                    tpl_kwargs["add_generation_prompt"] = True
-                if enable_thinking is not None:
-                    tpl_kwargs["enable_thinking"] = enable_thinking
-                    tpl_kwargs.update(
-                        self._thinking_off_effort(enable_thinking, template_extra)
-                    )
-                _extra, _now = answer_now.split(template_extra)
-                tpl_kwargs.update(_extra or {})
-                try:
-                    if _now and not _is_prefill:
-                        tok = self._tokenizer
-                        return cast(
-                            str,
-                            answer_now.render(
-                                lambda **kw: tok.apply_chat_template(clean, **kw),
-                                tpl_kwargs,
-                                _now,
-                            ),
-                        )
-                    text = self._tokenizer.apply_chat_template(clean, **tpl_kwargs)
-                except (TypeError, ValueError) as e:
-                    _es = str(e)
-                    if "continue_final_message" in _es:
-                        tpl_kwargs.pop("continue_final_message", None)
-                        tpl_kwargs["add_generation_prompt"] = False
-                        try:
-                            text = self._tokenizer.apply_chat_template(
-                                clean, **tpl_kwargs
-                            )
-                        except (TypeError, ValueError) as e2:
-                            if "enable_thinking" in str(e2):
-                                tpl_kwargs.pop("enable_thinking", None)
-                                text = self._tokenizer.apply_chat_template(
-                                    clean, **tpl_kwargs
-                                )
-                            else:
-                                raise
-                    elif "enable_thinking" in _es:
-                        tpl_kwargs.pop("enable_thinking", None)
-                        text = self._tokenizer.apply_chat_template(clean, **tpl_kwargs)
-                    else:
-                        raise
                 if text:
-                    return cast(str, text)
+                    return text
             except Exception as exc:
                 # A model that has a chat template must be prompted with it; a
                 # silent plaintext prompt gives the model a format it was never
@@ -805,85 +852,173 @@ class PromptMixin:
             logger.debug("VLM template cache hit: %d chars", len(cached))
             return cast("str", cached)
 
-        # The text path runs the family adapter (Qwen's template rejects a system message
-        # after the first: coding agents send per-turn notes mid-conversation); the vision
-        # path used to skip it, so any agent turn carrying an image failed in the template.
-        try:
-            from yunshu_engine.message_adapter import adapt_messages
-
-            messages = adapt_messages(messages, self.model_name)
-        except Exception:
-            logger.debug("VLM message adapter failed", exc_info=True)
-        messages = neutralize_special_text(messages, getattr(self, "_tokenizer", None))
         vlm_messages = self._build_vlm_messages(
-            messages, max_images=max_images, frame_counts=frame_counts
+            self._prepare_template_messages(messages),
+            max_images=max_images,
+            frame_counts=frame_counts,
         )
-        tpl_kwargs: dict = {"tokenize": False, "add_generation_prompt": True}
-        if enable_thinking is not None:
-            tpl_kwargs["enable_thinking"] = enable_thinking
-            tpl_kwargs.update(self._thinking_off_effort(enable_thinking, extra))
-        if num_audios > 0:
-            tpl_kwargs["num_audios"] = num_audios
-        rest, now = answer_now.split(extra)
-        tpl_kwargs.update(rest or {})
-
-        try:
+        tokenizer: Any = getattr(self, "_tokenizer", None)
+        vlm_messages = self._media_as_text_where_needed(vlm_messages)
+        if self._tokenizer_places_media(vlm_messages):
+            # the renderer of the text path (the family's chat encoder included): the same prompt, plus placeholders
+            template_text = self._render_chat(
+                tokenizer.apply_chat_template, vlm_messages, enable_thinking, extra
+            )
+        else:
             try:
-                if now:
-                    proc: Any = self._processor
-                    template_text = answer_now.render(
-                        lambda **kw: proc.apply_chat_template(vlm_messages, **kw),
-                        tpl_kwargs,
-                        now,
-                    )
-                    self._text_prompt_cache.put_template_text(cache_key, template_text)
-                    return cast(str, template_text)
-                template_text = self._processor.apply_chat_template(
-                    vlm_messages,
-                    **tpl_kwargs,
-                )
-            except TypeError as e:
-                # Gemma4Processor counts the audio parts and passes num_audios itself: a second
-                # num_audios is a TypeError (every audio request was a 500). Retry without ours.
-                if "num_audios" not in str(e) or "num_audios" not in tpl_kwargs:
-                    raise
-                tpl_kwargs.pop("num_audios")
                 processor: Any = self._processor
-                template_text = processor.apply_chat_template(
+                template_text = self._render_chat(
+                    processor.apply_chat_template,
                     vlm_messages,
-                    **tpl_kwargs,
+                    enable_thinking,
+                    extra,
+                    num_audios=num_audios,
                 )
-        except (ValueError, AttributeError) as e:
-            # Some omni processors (e.g. NVIDIA Nemotron-Omni) ship no chat
-            # template on the PROCESSOR — it lives on the tokenizer instead. The
-            # text path already uses the tokenizer template successfully; reuse it
-            # here so the vision/audio path doesn't hard-fail. num_audios/num_images
-            # kwargs may be processor-only, so drop them for the tokenizer call.
-            if not (
-                hasattr(self, "_tokenizer")
-                and getattr(self._tokenizer, "chat_template", None)
-            ):
-                raise
-            logger.info(
-                "Processor lacks a chat template (%s); falling back to the "
-                "tokenizer chat template for the VLM multimodal path.",
-                str(e)[:80],
-            )
-            tok_kwargs = {"tokenize": False, "add_generation_prompt": True}
-            if enable_thinking is not None:
-                tok_kwargs["enable_thinking"] = enable_thinking
-                tok_kwargs.update(self._thinking_off_effort(enable_thinking, extra))
-            tok_kwargs.update(extra or {})
-            template_text = self._tokenizer.apply_chat_template(
-                vlm_messages,
-                **tok_kwargs,
-            )
+            except (ValueError, AttributeError) as e:
+                # Some omni processors (e.g. NVIDIA Nemotron-Omni) ship no chat template on the PROCESSOR, it lives
+                # on the tokenizer
+                if not getattr(tokenizer, "chat_template", None):
+                    raise
+                logger.info(
+                    "Processor lacks a chat template (%s); using the tokenizer's",
+                    str(e)[:80],
+                )
+                template_text = self._render_chat(
+                    tokenizer.apply_chat_template, vlm_messages, enable_thinking, extra
+                )
 
         self._text_prompt_cache.put_template_text(cache_key, template_text)
         logger.debug(
             "VLM template cache miss: applied template (%d chars)", len(template_text)
         )
         return cast(str, template_text)
+
+    def _media_as_text_where_needed(self, messages: list[dict]) -> list[dict]:
+        """A template may read a part list differently from a string outside user turns (Nemotron Omni prints a tool
+        result's list as Python source, GLM drops a newline after it). There the content stays a string, with the
+        placeholder the template writes in a user turn."""
+        tokenizer: Any = getattr(self, "_tokenizer", None)
+        if not isinstance(getattr(tokenizer, "chat_template", None), str):
+            return messages
+        out = messages
+        for i, m in enumerate(messages):
+            parts = m["content"]
+            if m["role"] != "tool" or not isinstance(parts, list):
+                continue
+            blocks = {
+                k: self._tool_placeholder_as_text(k)
+                for k in {p["type"] for p in parts if p["type"] != "text"}
+            }
+            if not blocks or None in blocks.values():
+                continue
+            if out is messages:
+                out = list(messages)
+            out[i] = {
+                **m,
+                "content": "".join(
+                    p["text"] if p["type"] == "text" else cast(str, blocks[p["type"]])
+                    for p in parts
+                ),
+            }
+        return out
+
+    def _tool_placeholder_as_text(self, kind: str) -> str | None:
+        """The placeholder of ``kind`` to write into a tool result's string, or None when the template renders the
+        part list as it renders a string (placeholders aside)."""
+        tokenizer: Any = self._tokenizer
+        cache = self.__dict__.setdefault("_media_tool_probe", {})
+        key = (id(tokenizer), tokenizer.chat_template, kind)
+        if key not in cache:
+            call = {
+                "id": "c",
+                "type": "function",
+                "function": {"name": "f", "arguments": {}},
+            }
+            turns: list[dict] = [
+                {"role": "user", "content": "x"},
+                {"role": "assistant", "content": "", "tool_calls": [call]},
+            ]
+
+            def render(messages: list[dict]) -> str:
+                return cast(
+                    str,
+                    tokenizer.apply_chat_template(
+                        messages, tokenize=False, add_generation_prompt=True
+                    ),
+                )
+
+            def tool(content: Any) -> str:
+                return render(
+                    [*turns, {"role": "tool", "tool_call_id": "c", "content": content}]
+                )
+
+            cache[key] = None
+            try:
+                block = "".join(
+                    _MEDIA_TOKEN.findall(
+                        render([{"role": "user", "content": [{"type": kind}]}])
+                    )
+                )
+                listed = tool([{"type": "text", "text": "y"}, {"type": kind}])
+                plain = tool("y")
+                rest = listed.replace(block, "")
+                stringified = "'type': " in listed
+                # only whitespace differs: the list branch of the template is a slip, not a format of its own
+                slip = rest != plain and "".join(rest.split()) == "".join(plain.split())
+                if block and (stringified or slip):
+                    cache[key] = block
+            except Exception:  # noqa: BLE001 - a probe the template rejects changes nothing
+                logger.debug("media tool-turn probe failed", exc_info=True)
+        return cast("str | None", cache[key])
+
+    def _tokenizer_places_media(self, messages: list[dict]) -> bool:
+        """True when the tokenizer's chat template writes the same placeholders for the media kinds of ``messages``
+        as the processor's template (or the processor has none). Media prompts then render exactly like text prompts.
+        """
+        kinds = sorted(
+            {
+                p["type"]
+                for m in messages
+                if isinstance(m["content"], list)
+                for p in m["content"]
+                if p["type"] in _MEDIA_PARTS.values()
+            }
+        )
+        tokenizer: Any = getattr(self, "_tokenizer", None)
+        template = getattr(tokenizer, "chat_template", None)
+        if not isinstance(template, str) or not template:
+            return False
+        cache = self.__dict__.setdefault("_media_template_probe", {})
+        key = (id(tokenizer), template, tuple(kinds))
+        if key not in cache:
+
+            def placeholders(renderer: Any, content: Any) -> list[str] | None:
+                try:
+                    text = renderer.apply_chat_template(
+                        [{"role": "user", "content": content}],
+                        tokenize=False,
+                        add_generation_prompt=True,
+                    )
+                    return _MEDIA_TOKEN.findall(text)
+                except Exception:  # noqa: BLE001 - a template that cannot render the probe does not place media
+                    return None
+
+            ok = True
+            for kind in kinds:
+                probe = [{"type": "text", "text": "x"}, {"type": kind}]
+                mine = placeholders(tokenizer, probe)
+                plain = placeholders(tokenizer, "x")
+                theirs = placeholders(getattr(self, "_processor", None), probe)
+                if (
+                    mine is None
+                    or plain is None
+                    or len(mine) <= len(plain)
+                    or (theirs is not None and theirs != mine)
+                ):
+                    ok = False
+                    break
+            cache[key] = ok
+        return cast(bool, cache[key])
 
     @staticmethod
     def _extract_text(content) -> str:
@@ -900,17 +1035,7 @@ class PromptMixin:
                     texts.append(part.get("text", ""))
                 elif isinstance(part, str):
                     texts.append(part)
-            # Chat/Responses normally flatten text-only blocks with newlines.
-            # Cache markers retain the parts; preserve that exact input text.
-            separator = (
-                "\n"
-                if any(
-                    isinstance(p, dict) and p.get("prompt_cache_breakpoint")
-                    for p in content
-                )
-                else " "
-            )
-            return separator.join(texts)
+            return _text_separator(content).join(texts)
         return str(content)
 
     def _get_eos_ids(self) -> list[int]:

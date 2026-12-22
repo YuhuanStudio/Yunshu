@@ -262,3 +262,71 @@ def test_the_greedy_readout_and_the_lattice_share_one_readout():
     assert "logits_subset(" in src and "_matmul(" not in src
     # base, script, extra: all in logits_subset
     assert inspect.getsource(DraftVocab).count("self._matmul(x,") == 3
+
+
+# --- SPEC-64: admission never syncs (the gathered rows stay lazy for the first draft's eval;
+# production's 2.2-2.6 s admission stalls and the 72.9 s turn-stage vocab max were the eval
+# draining the whole MLX stream behind it — READY-64 §3).
+
+
+def test_admission_does_not_evaluate_the_gathered_rows(monkeypatch):
+    head, vocab = _script_vocab()
+    calls = []
+    real_eval = mx.eval
+    monkeypatch.setattr(mx, "eval", lambda *a, **kw: calls.append(a))
+    assert vocab.set_context(list(range(40)) + [KEEP + 650, KEEP + 651]) == 2
+    assert calls == []  # no eval during admission
+    assert vocab.add_context(list(range(20)) + [KEEP + 690]) == 1
+    assert calls == []
+    assert vocab._extra_host == [KEEP + 650, KEEP + 651, KEEP + 690]
+    # the rows are still the readout's: the first draft's own eval materialises them
+    x = mx.random.normal((2, K))
+    logits, ids = vocab.logits_subset(x)
+    real_eval(logits, ids)
+    assert ids.tolist()[-3:] == [KEEP + 650, KEEP + 651, KEEP + 690]
+
+
+def test_escalation_filters_the_extension_on_the_host_mirror(monkeypatch):
+    _, vocab = _script_vocab()
+    assert vocab.set_context(list(range(40)) + [KEEP + 650]) == 1
+    calls = []
+    real_eval = mx.eval
+    monkeypatch.setattr(mx, "eval", lambda *a, **kw: calls.append(a))
+    # a mostly-script prompt joins: the script set gathers lazily, the extension keeps its
+    # one non-script id — filtered through the host mirror, no np.array() of the mx array
+    assert vocab.add_context(SCRIPT[:30] + list(range(10))) == 0
+    assert vocab.script and not vocab.full
+    assert calls == []
+    mx.eval(vocab.extra_ids, *vocab.extra_rows)
+    assert vocab.extra_ids.tolist() == [KEEP + 650]
+    assert vocab._extra_host == [KEEP + 650]
+    # the readout searches base + script + the kept id, in one lazy graph
+    x = mx.random.normal((2, K))
+    allowed = set(range(KEEP)) | set(SCRIPT) | {KEEP + 650}
+    logits, ids = vocab.logits_subset(x)
+    real_eval(logits, ids)
+    assert ids.tolist()[-1] == KEEP + 650
+    got = mx.take(ids, mx.argmax(logits, axis=-1))
+    real_eval(got)
+    assert all(t in allowed for t in got.tolist())
+
+
+def test_escalation_drops_an_all_script_extension(monkeypatch):
+    _, vocab = _script_vocab()
+    # the script-range ids enter the extension before any escalation (_add only filters
+    # them once the request is in the script)
+    assert vocab.set_context(SCRIPT[:5] + list(range(10))) == 5
+    assert vocab._extra_host == SCRIPT[:5]
+    monkeypatch.setattr(mx, "eval", lambda *a, **kw: pytest.fail("admission evaluated"))
+    vocab.add_context(SCRIPT[10:40] + list(range(10)))
+    assert vocab.script and not vocab.full
+    assert vocab.extra_ids is None and vocab.extra_rows is None
+    assert vocab._extra_host == []
+
+
+def test_set_context_resets_the_host_mirror():
+    _, vocab = _script_vocab()
+    vocab.set_context(list(range(40)) + [KEEP + 650])
+    assert vocab._extra_host == [KEEP + 650]
+    vocab.set_context([])
+    assert vocab.extra_ids is None and vocab._extra_host == []

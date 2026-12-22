@@ -223,6 +223,160 @@ def test_prefill_chunk_sets_the_span_a_decoding_row_waits_behind(tiny, monkeypat
     assert len(small) > len(large)
 
 
+def test_no_two_prefill_spans_without_a_decode_step_between(tiny, monkeypatch):
+    """SPEC-68: one decoding row beside a long cold prompt -- while the decoding row is in
+    the batch, one step runs at most ONE bounded prefill call (total <= CHUNK tokens) and a
+    decode step of that row runs between prefill steps. The FINISH loop's entry window is
+    atom() (LONG_CHUNK=2048 at long positions, four times the beside-decode cap), so beside
+    a decoding row the loop spent up to FINISH_STEPS+1 capped spans inside ONE step and
+    silenced the stream for the step's whole wall time -- after2's 890.2 ms was five 512-spans
+    of the cold 250K row back to back while B emitted nothing (READY-68 Step 0). The per-span
+    cap bounds each span; the loop must not multiply it per step beside a decoder.
+
+    The unit is the _prefill_step CALL and its total tokens, not the lane_forward segment
+    count: one call legitimately plans several segments of one row when the budget spans a
+    grid boundary and the prompt's tail ([320, 44] on a 364-token tail here; the same design
+    test_each_prefill_segment_runs_the_lane_forward pins as [32, 8] solo) -- segments sum to
+    <= the budget, so the step's wall time stays one capped span. The unguarded loop shows up
+    as 2+ calls in one step (production: 5 calls, 2176 tokens) and a per-step total over
+    CHUNK. Alone, the loop still runs by design, so the recording is scoped to the concurrent
+    window (the driver's own ``decoding`` condition, ``bool(self.batch.rows)``); the prompt is
+    sized so the loop's re-entry step (a capped main call leaving a tail within one atom)
+    falls inside that window -- at tiny scale atom is the chunk (512, LONG_FROM is
+    unreachable), so a 1900-token prompt's 876-remaining step (main 512, 364 left <= atom) is
+    exactly the step the unguarded loop doubles."""
+    from yunshu_engine.round_driver import driver as drv
+
+    lm, _ = tiny
+    from yunshu_engine.arch.qwen35 import forward as fwd
+
+    state = {"spans": 0, "decodes": 0}
+    real_forward = fwd.lane_forward
+    seg_lens: list[int] = []
+
+    def spy(model, seg, **kw):
+        state["spans"] += 1
+        seg_lens.append(seg.length)
+        return real_forward(model, seg, **kw)
+
+    monkeypatch.setattr(fwd, "lane_forward", spy)
+    real_decode = drv.RoundDriver._decode_step
+
+    def decode_spy(self):
+        state["decodes"] += 1
+        return real_decode(self)
+
+    monkeypatch.setattr(drv.RoundDriver, "_decode_step", decode_spy)
+    # self-diagnosing instrumentation (the 65c Q3 pattern): a failing step's message carries
+    # the deciding state -- which _prefill_step calls ran, with what budget and rows, and the
+    # batch/row shape around them -- instead of a bare count
+    real_pstep = drv.RoundDriver._prefill_step
+    pstep_calls: list = []
+
+    def pstep_spy(self, rows, decoding):
+        pstep_calls.append(
+            (
+                decoding,
+                tuple(r.req.handle for r in rows),
+                self._prefill_budget(decoding),
+            )
+        )
+        return real_pstep(self, rows, decoding)
+
+    monkeypatch.setattr(drv.RoundDriver, "_prefill_step", pstep_spy)
+
+    d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=512)
+    # the decoding row outlives the whole prompt prefill (a 400-token run ended before the
+    # cold row's re-entry step and the guard lifted by design -- the first version of this
+    # test failed on that legal solo tail)
+    d.add(drv.Request([3, 1, 4, 1, 5], 2000, handle="decoding"))
+    while d.rows[0].pending is None or not d.batch.rows:
+        d.step()  # prefilled AND joined the decode batch before the cold row arrives
+    # the cold prompt: 1900 tokens; its 876-remaining step is the FINISH loop's re-entry
+    # window at tiny scale (atom == chunk == 512)
+    d.add(drv.Request([(7 * i + 1) % 500 for i in range(1900)], 1, handle="prompt"))
+    prompt = d.rows[-1]
+    multi_call_steps: list = []
+    over_budget_steps: list = []
+    spans_without_decode_between: list = []
+    span_steps = 0
+    last_span_step = None
+    decodes_since_last_span = 0
+    detail: dict[int, tuple] = {}
+    step = 0
+    while d.busy() and prompt.pending is None and step < 3000:
+        step += 1
+        state["spans"] = 0
+        state["decodes"] = 0
+        seg_lens.clear()
+        pstep_calls.clear()
+        decoding_before = bool(d.batch.rows)  # the driver's own guard condition
+        batch_before = tuple(r.req.handle for r in d.batch.rows)
+        rows_before = tuple(
+            (
+                r.req.handle,
+                r.pending is None,
+                r.done,
+                len(r.req.ids),
+                r.ahead is not None,
+                r.finished,
+            )
+            for r in d.rows
+        )
+        d.step()
+        detail[step] = (
+            decoding_before,
+            batch_before,
+            rows_before,
+            list(pstep_calls),
+            list(seg_lens),
+            state["decodes"],
+        )
+        if not decoding_before:
+            continue  # nothing decoding: the loop's solo tail run is the designed behavior
+        if len(pstep_calls) >= 2:
+            multi_call_steps.append((step, len(pstep_calls), list(pstep_calls)))
+        if sum(seg_lens) > drv.CHUNK:
+            over_budget_steps.append((step, list(seg_lens)))
+        if state["decodes"] > 0:
+            decodes_since_last_span += state["decodes"]
+        if state["spans"] >= 1:
+            span_steps += 1
+            if last_span_step is not None and decodes_since_last_span == 0:
+                spans_without_decode_between.append(step)
+            last_span_step = step
+            decodes_since_last_span = 0
+
+    def around(steps):
+        out = []
+        for s in steps:
+            for k in range(max(1, s - 1), min(len(detail), s + 1) + 1):
+                if k not in out:
+                    out.append(k)
+        return [(k, detail[k]) for k in sorted(out) if k in detail]
+
+    assert span_steps >= 3, (
+        f"the concurrent window covered only {span_steps} span steps -- the prompt's "
+        f"re-entry step was never checked beside the decoding row (vacuous)"
+    )
+    assert not multi_call_steps, (
+        f"steps ran 2+ prefill calls while a row decoded (the FINISH loop multiplying the "
+        f"cap per step): {multi_call_steps}; "
+        f"detail (step, decoding_before, batch, rows[handle,pendingNone,done,lenIds,ahead,"
+        f"finished], pstep_calls[decoding,rows,budget], seg_lens, decodes): "
+        f"{around([s for s, _, _ in multi_call_steps])}"
+    )
+    assert not over_budget_steps, (
+        f"steps prefilled more than CHUNK tokens while a row decoded: {over_budget_steps}; "
+        f"detail: {around([s for s, _ in over_budget_steps])}"
+    )
+    assert not spans_without_decode_between, (
+        f"span steps with no decode step of the decoding row between them: "
+        f"{spans_without_decode_between}; detail: "
+        f"{around(spans_without_decode_between)}"
+    )
+
+
 def test_each_prefill_segment_runs_the_lane_forward(tiny, monkeypatch):
     """A step holding two segments of one row (a full atom, then the partial atom
     at the prompt's end) runs the lane forward once per segment; it must never

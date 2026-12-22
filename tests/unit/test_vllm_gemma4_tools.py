@@ -71,9 +71,11 @@ CASES = {
         _call("a", f"x:{Q}1{Q}") + _call("b", f"y:{Q}2{Q}"),
         [("a", {"x": "1"}), ("b", {"y": "2"})],
     ),
+    # vLLM reads this as a call; Yunshu does not: the string value is still open,
+    # so it may be half of what the model meant (R2-API A1)
     "incomplete": (
         f"<|tool_call>call:get_weather{{location:{Q}London",
-        [("get_weather", {"location": "London"})],
+        [],
     ),
 }
 

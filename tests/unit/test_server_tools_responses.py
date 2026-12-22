@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -112,9 +113,9 @@ def test_web_search_non_stream(make):
         )
         assert a["title"]
     assert m["status"] == "completed" and m["object"] == "response"
-    assert m["usage"]["input_tokens"] == 20 and m["usage"]["output_tokens"] == 10
-    assert m["usage"]["total_tokens"] == 30
-    assert m["usage"]["input_tokens_details"]["cached_tokens"] == 4
+    assert m["usage"]["input_tokens"] == 10 and m["usage"]["output_tokens"] == 10
+    assert m["usage"]["total_tokens"] == 20
+    assert m["usage"]["input_tokens_details"]["cached_tokens"] == 2
     assert m["usage"]["output_tokens_details"]["reasoning_tokens"] == 2
     assert m["x_yunshu"]["server_tools"]["rounds"] == 2
     assert m["tools"] == [WS]
@@ -191,7 +192,7 @@ def test_web_search_stream_events(make):
     assert done["output"][3]["content"][0]["annotations"][0]["url"].startswith(
         "https://example.com"
     )
-    assert done["usage"]["total_tokens"] == 30
+    assert done["usage"]["total_tokens"] == 20
     assert done["x_yunshu"]["server_tools"]["tools"][0]["ok"] is True
     part_done = [d for n, d in evs if n == "response.content_part.done"][-1]
     assert part_done["part"]["annotations"]
@@ -553,6 +554,30 @@ def test_max_iterations(make, monkeypatch):
     assert m["incomplete_details"] == {"reason": "max_tool_calls"}
     assert len(inner.requests) == 2
     assert types(m) == ["web_search_call", "web_search_call"]
+    # the cap round ran without the server tools (lead ruling 12-18 §8): the scripted model
+    # ignores that and calls anyway — the incomplete marking above is the fail-closed path
+    assert inner.requests[1].tools is None
+
+
+def test_final_round_runs_without_server_tools(make, monkeypatch):
+    """Lead ruling 12-18 (§8): the round that reaches the tool-iteration cap runs with the
+    server tools removed, so the model answers from what it gathered — the request completes
+    with an answer instead of ending on tool calls (the deploy check's finish=length-with-0-chars
+    bug class: 8 searches, no answer)."""
+    monkeypatch.setenv("YUNSHU_SERVER_TOOL_MAX_ITERATIONS", "2")
+    search.set_provider_for_tests(FakeSearch())
+    c, inner = make(
+        [
+            [call("web_search", {"query": "a"})],
+            [text("今日台北 22°C，陰時有雨 [1].")],
+        ]
+    )
+    m = c.post("/v1/responses", json=body([WS])).json()
+    assert m["status"] == "completed"
+    assert types(m) == ["web_search_call", "message"]
+    # the cap round went out WITHOUT the server tool, and no tool_choice to force one
+    assert inner.requests[1].tools is None
+    assert inner.requests[1].tool_choice is None
 
 
 def test_request_max_tool_calls(make):
@@ -742,27 +767,44 @@ def test_openai_sdk_parses_stream(make):
     assert openai
 
 
-def test_explicit_search_request_steers_only_the_first_round_responses():
+def test_no_server_invented_forcing_responses():
+    """SPEC-63 (lead 12-19, ruling 1): the fetch steer and the keyword steer are deleted — the
+    first round keeps the client's tool_choice even when the user text names a URL to fetch,
+    later rounds are "auto", and a client that forces a tool keeps its forcing."""
     from yunshu_gateway.server_tools import responses_loop
-    from yunshu_gateway.server_tools.runtime import ServerToolDef
 
-    defs = [ServerToolDef("web_search", "web_search", "", {})]
     tools = [
-        {"name": "web_search", "description": "", "parameters": {"type": "object"}}
+        {"name": "web_search", "description": "", "parameters": {"type": "object"}},
+        {"name": "web_fetch", "description": "", "parameters": {"type": "object"}},
     ]
     req = ResponsesRequest(
         model="m",
-        input="Please search the web for yunshu",
-        tools=[{"type": "web_search"}],
+        input="Please fetch https://example.com/news",
+        tools=[{"type": "web_fetch"}],
     )
-    first = responses_loop._inner_request(req, [], tools, True, defs)
-    assert first.tool_choice == {"type": "function", "name": "web_search"}
-    later = responses_loop._inner_request(req, [], tools, False, defs)
+    first = responses_loop._inner_request(req, [], tools, True)
+    assert first.tool_choice is None  # the client's choice stands; no fetch steer
+    later = responses_loop._inner_request(req, [], tools, False)
     assert later.tool_choice == "auto"
-    quiet = ResponsesRequest(model="m", input="hello", tools=[{"type": "web_search"}])
-    assert (
-        responses_loop._inner_request(quiet, [], tools, True, defs).tool_choice is None
+    # the client's own forcing survives (tool_choice is the only forcing channel)
+    forced = req.model_copy(
+        update={"tool_choice": {"type": "function", "name": "web_fetch"}}
     )
+    out = responses_loop._inner_request(forced, [], tools, True)
+    assert out.tool_choice == {"type": "function", "name": "web_fetch"}
+
+
+def test_an_announce_only_reply_ends_the_request(make):
+    """SPEC-63 (lead 12-19, ruling 1): the announce-retry guard is deleted — a reply that
+    announces a search but calls no tool ends the request as-is; no round is retried with the
+    tool forced."""
+    announce = "好的，我來幫你查詢今日台北的天氣！"
+    search.set_provider_for_tests(FakeSearch())
+    c, inner = make([[text(announce)]])
+    m = c.post("/v1/responses", json=body([WS])).json()
+    assert m["status"] == "completed"
+    assert types(m) == ["message"]
+    assert len(inner.requests) == 1  # no forced retry round
 
 
 @pytest.mark.parametrize("action", ["open_page", "find_in_page"])
@@ -810,3 +852,90 @@ def test_search_round_spends_the_budget_then_the_response_says_incomplete(make):
     assert m["status"] == "incomplete"
     assert m["incomplete_details"] == {"reason": "max_output_tokens"}
     assert len(inner.requests) == 1
+
+
+# ── a waiting stream sends real events ────────────────────────────────────────
+def _event_names(raw: str) -> list[str]:
+    return [n for n, _ in parse_sse(raw)]
+
+
+def test_keepalive_is_a_real_event_while_the_round_waits(make, monkeypatch):
+    """Clients with an idle timer (Codex: 300 s) count parsed events only, not SSE comments."""
+    monkeypatch.setattr(responses_loop, "KEEPALIVE_SECONDS", 0.05)
+    c, _ = make([[text("hi")]])
+    inner_round = responses_loop.engine_round
+
+    async def slow(req, request):
+        await asyncio.sleep(0.2)  # admission / prefill: nothing from the engine yet
+        return await inner_round(req, request)
+
+    monkeypatch.setattr(responses_loop, "engine_round", slow)
+    search.set_provider_for_tests(FakeSearch())
+    raw = c.post("/v1/responses", json=body([WS], stream=True)).text
+    events = parse_sse(raw)
+    names = [n for n, _ in events]
+    before = names[: names.index("response.output_item.added")]
+    assert before.count("response.in_progress") >= 3  # the first one plus two waiting
+    seqs = [d["sequence_number"] for _, d in events]
+    assert seqs == sorted(set(seqs))
+    assert names[0] == "response.created" and names[-1] == "response.completed"
+
+
+def test_keepalive_while_a_server_tool_runs(make, monkeypatch):
+    monkeypatch.setattr(responses_loop, "KEEPALIVE_SECONDS", 0.05)
+
+    class SlowSearch(FakeSearch):
+        async def search(self, *a, **kw):
+            await asyncio.sleep(0.2)
+            return await super().search(*a, **kw)
+
+    search.set_provider_for_tests(SlowSearch())
+    c, _ = make([[call("web_search", {"query": "yunshu"})], [text("done [1].")]])
+    raw = c.post("/v1/responses", json=body([WS], stream=True)).text
+    names = _event_names(raw)
+    start = names.index("response.web_search_call.searching")
+    end = names.index("response.web_search_call.completed")
+    assert names[start:end].count("response.in_progress") >= 2
+    # the merged JSON answer is unaffected
+    c, _ = make([[call("web_search", {"query": "yunshu"})], [text("done [1].")]])
+    assert c.post("/v1/responses", json=body([WS])).json()["status"] == "completed"
+
+
+def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
+    """Codex compacts on the reported total: it must be the context held, while the sums over the
+    rounds are reported beside it (the key pays for every round: test_key_token_accounting)."""
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make([[call("web_search", {"query": "a"})], [text("done [1].")]])
+    inner_round = responses_loop.engine_round
+    sizes = iter([(1000, 900, 10), (1200, 1000, 20)])
+
+    async def sized(req, request):
+        rnd = await inner_round(req, request)
+        i, cached, o = next(sizes)
+        events = rnd._source
+
+        async def patched():
+            async for ev in events:
+                if isinstance(ev, dict) and ev.get("type") == "response.completed":
+                    ev["response"]["usage"].update(
+                        input_tokens=i,
+                        output_tokens=o,
+                        total_tokens=i + o,
+                        input_tokens_details={"cached_tokens": cached},
+                    )
+                yield ev
+
+        rnd._source = patched()
+        return rnd
+
+    monkeypatch.setattr(responses_loop, "engine_round", sized)
+    m = c.post("/v1/responses", json=body([WS])).json()
+    u = m["usage"]
+    assert (u["input_tokens"], u["output_tokens"], u["total_tokens"]) == (
+        1200,
+        30,
+        1230,
+    )
+    assert u["input_tokens_details"]["cached_tokens"] == 1000
+    sums = m["x_yunshu"]["server_tools"]
+    assert (sums["input_tokens"], sums["cached_tokens"]) == (2200, 1900)

@@ -14,6 +14,7 @@ equal to its own tokens, so drafts only decide how much a step commits.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from types import SimpleNamespace
@@ -48,16 +49,29 @@ WARM_TOKENS = 8  # tokens a row has generated before its lane rounds count towar
 HEAD_FEED = 64  # positions one head catch-up forward takes
 RING_CHUNK = 64  # rows one ring append takes beside a full window (Ring cap - keep)
 CHAIN_DEPTH = flashnext.COPY_DEPTH
+# a drafted chain is verified only while the running product of the drafter's sureness stays at or above this (SPEC-42 ABBA of floors 0.1 / 0.2 / 0.35 /
+# 0.5 / 0.7 on prose1k / code1k / math1k: 0.35 is the best prose (140.9 against 128.7) and within noise of the best code and math)
+SURE_FLOOR = 0.35
 
 
-def selector_chain(draft, dh: mx.array, anchor: mx.array) -> mx.array:
-    """A greedy row's draft chain through DFlash2's trained candidate selector, as the drafter's own ``select`` walks it.
+def peak_share(scores: mx.array) -> mx.array:
+    """The probability of the best entry of each row of ``scores`` [P, K] under a softmax: ``1 / sum(exp(s - max))``, the drafter's own
+    sureness of the position before the draw (oMLX's ``sure``, dflash/kernels.py ``_SELECT_SOURCE`` @ 8460f8d2)."""
+    top = mx.max(scores, axis=-1, keepdims=True)
+    return 1.0 / mx.sum(mx.exp(scores - top), axis=-1)
+
+
+def selector_chain(draft, dh: mx.array, anchor: mx.array) -> tuple[mx.array, mx.array]:
+    """A greedy row's draft chain through DFlash2's trained candidate selector, as the drafter's own ``select`` walks it, and the
+    selector's sureness of each pick.
 
     The head's top-k candidates at each position are scored by their unary logit plus a pairwise edge to the token chosen
     before them (the anchor for the first), ``sum(predecessor_codebook[prev] * hidden_projection(h) * successor_codebook[cand])``;
     the best-scoring candidate is the position's proposal. Reading the argmax of the head alone skips the edge term the drafter
     was trained with and lands far fewer drafts (Qwen4-35B-A3B prose: 1.03 tokens per round). Drafts only decide how much a
-    round commits, so the output is unchanged. ``dh`` [1, P, H] and ``anchor`` [1]; no host read, the chain stays lazy."""
+    round commits, so the output is unchanged. ``dh`` [1, P, H] and ``anchor`` [1]; no host read, the chain stays lazy.
+    Returns ``(chain [P] int32, sure [P] float32)``: the second is the softmax share of the picked candidate among the position's
+    scores (the confidence ``sure_depth`` reads)."""
     sel = draft.candidate_selector
     vocab = getattr(draft, "_draft_vocab", None)
     subset = (
@@ -76,19 +90,53 @@ def selector_chain(draft, dh: mx.array, anchor: mx.array) -> mx.array:
         unary = mx.take_along_axis(logits, cands, axis=-1)
     unary = unary.astype(mx.float32)
     hproj = sel.hidden_projection(dh)[0].astype(mx.float32)
-    prev = anchor.reshape(-1)
-    path = []
-    for pos in range(int(cands.shape[0])):
-        edges = mx.sum(
-            sel.predecessor_codebook(prev).astype(mx.float32)
-            * hproj[pos][None]
-            * sel.successor_codebook(cands[pos]).astype(mx.float32),
-            axis=-1,
-        )
-        picked = mx.argmax(unary[pos] + edges)
-        prev = mx.take(cands[pos], picked).reshape(1)
-        path.append(prev)
-    return mx.concatenate(path).astype(mx.int32)
+    # every pairwise edge at once (one batched matmul over the positions): edges[j - 1, a, b] joins candidate a of position j - 1 to
+    # candidate b of position j. The greedy walk is then a take, an add and an argmax per position instead of the codebook
+    # lookups and the product-sum of each, and its chain of dependent steps is a third as long.
+    succ = sel.successor_codebook(cands).astype(mx.float32)  # [P, K, R]
+    first = mx.sum(
+        sel.predecessor_codebook(anchor.reshape(-1)).astype(mx.float32)
+        * hproj[0][None]
+        * succ[0],
+        axis=-1,
+    )
+    positions = int(cands.shape[0])
+    edges = None
+    if positions > 1:
+        pred = sel.predecessor_codebook(cands[:-1]).astype(mx.float32)  # [P - 1, K, R]
+        edges = mx.matmul(pred * hproj[1:, None, :], succ[1:].swapaxes(-1, -2))
+    scores = [unary[0] + first]
+    picks = [mx.argmax(scores[0])]
+    for pos in range(1, positions):
+        assert edges is not None  # positions > 1 in this loop
+        scores.append(unary[pos] + mx.take(edges[pos - 1], picks[-1], axis=0))
+        picks.append(mx.argmax(scores[-1]))
+    chosen = mx.stack(picks)
+    chain = mx.take_along_axis(cands, chosen[:, None], axis=1)[:, 0]
+    return chain.astype(mx.int32), peak_share(mx.stack(scores))
+
+
+def pack_draft(chain: mx.array, sure: mx.array) -> mx.array:
+    """A drafted chain and its per-position sureness as one lazy [2, P] float32 array (a token id is below 2**24, exact in float32), so
+    the queued next-round drafts stay a single array per row."""
+    return mx.stack([chain.astype(mx.float32), sure.astype(mx.float32)])
+
+
+def draft_chain(packed: mx.array) -> mx.array:
+    return packed[0].astype(mx.int32)
+
+
+def sure_depth(sure: list[float], floor: float, most: int) -> int:
+    """How many leading drafts of a chain are worth verifying: positions are taken while the running product of the drafter's
+    sureness (the chance the position is reached and accepted, EAGLE-2's value; llama.cpp's ``p_min`` per token) stays at or above
+    ``floor``, at least one and at most ``most``. A chain the drafter is unsure of verifies fewer rows than the depth table's width (the table still rates the policy)."""
+    run, depth = 1.0, 0
+    for share in sure[:most]:
+        run *= share
+        if run < floor:
+            break
+        depth += 1
+    return max(1, min(most, depth))
 
 
 def walk_on_device(window: mx.array, target: mx.array):
@@ -155,6 +203,22 @@ class FlashNextDFlash(DFlashBatch):
                 self._held.pop(id(row))
                 held[0][2].abort()
 
+    # One answer per row per round: forced-window planning and the copy proposal have side effects (counters, the
+    # forced-window count, copy back-off), and ``wants_plain`` and the lane round both need them.
+    def _forced(self, driver, row) -> list:
+        key = ("forced", id(row), row.generated)
+        if key not in self._asked:
+            self._asked[key] = driver._forced_window(row, flashnext.PACK_ROWS)
+        return self._asked[key]
+
+    def _copied(self, row) -> list:
+        key = ("copy", id(row), row.generated)
+        if key not in self._asked:
+            self._asked[key] = (
+                self.copy_rows.propose(row) if self.copy_rows is not None else []
+            )
+        return self._asked[key]
+
     def wants_plain(self, driver) -> bool:
         """Whether this step is the plain step, which the driver runs on its own pipelined path (the next step queued before this one is read
         back), instead of a lane round (drafts, a verify of several rows, a readback). The plain step is width 0 of the pack shape's depth
@@ -162,17 +226,18 @@ class FlashNextDFlash(DFlashBatch):
         kept for the lane round that follows. A forced window, a copy run and a row without a drafter state are always the lane's; no row
         that can draft is always plain."""
         self.width = None
+        self._asked: dict = {}
         eligible = []
         hard = False
         for r in self.rows:
             if not r.drafting or r.force or _plain_guided(r):
                 continue
-            if driver._forced_window(r, flashnext.PACK_ROWS):
+            if self._forced(driver, r):
                 hard = True
                 continue
             if not max(0, r.req.max_tokens - r.generated - 1):
                 continue
-            if self.copy_rows is not None and self.copy_rows.propose(r):
+            if self._copied(r):
                 hard = True
                 continue
             if self.head is not None and r.hslot is None:
@@ -260,6 +325,7 @@ class FlashNextDFlash(DFlashBatch):
                 f"YUNSHU_KV_PRECISION={kv_format} is not available for Flash-Next on the round driver"
             )
         super().__init__(model, draft, kv_format)
+        self._asked: dict = {}
         self.lm = getattr(model, "language_model", model)
         # row -> target features of plain rounds not yet appended to its drafter ring (see ``_defer_ring``)
         self._stash: dict[int, list] = {}
@@ -268,6 +334,7 @@ class FlashNextDFlash(DFlashBatch):
         self.head = None
         self._pending: dict[int, list[tuple[mx.array, mx.array]]] = {}
         self.lane_rounds = 0
+        self._calib: dict[int, list[float]] = {}
         self.depth_tables: dict[tuple[bool, int, int], DepthTable] = {}
         self.width = None
         self._plain_stamp = None
@@ -291,12 +358,13 @@ class FlashNextDFlash(DFlashBatch):
         return row.keyed is None and row.req.guide is None and not row.generic
 
     def _chain(self, dh, anchor, row) -> mx.array:
-        """The row's draft chain ``[positions]`` from the drafter's hidden rows ``dh`` [1, P, H]: the best
-        candidate at each depth. A greedy row walks the drafter's trained candidate selector (``selector_chain``) when it has one, else reads the head's argmax,
-        without the candidate selector a tree needs; a keyed row takes the coupled candidates' best."""
+        """The row's draft chain and its sureness per position as ``pack_draft`` [2, positions] from the drafter's hidden rows ``dh``
+        [1, P, H]: the best candidate at each depth. A greedy row walks the drafter's trained candidate selector (``selector_chain``) when it
+        has one, else reads the head's argmax, without the candidate selector a tree needs; a keyed row takes the coupled candidates' best
+        (sureness 1: its window is never cut)."""
         if row.keyed is None:
             if hasattr(self.draft, "candidate_selector"):
-                return selector_chain(self.draft, dh, anchor)
+                return pack_draft(*selector_chain(self.draft, dh, anchor))
             vocab = getattr(self.draft, "_draft_vocab", None)
             subset = (
                 vocab.logits_subset(dh)
@@ -306,12 +374,16 @@ class FlashNextDFlash(DFlashBatch):
             )
             if subset is not None:
                 logits, ids = subset
-                return (
+                chain = (
                     mx.take(ids, mx.argmax(logits, axis=-1))
                     .astype(mx.int32)
                     .reshape(-1)
                 )
-            return mx.argmax(self.draft._logits(dh)[0], axis=-1).astype(mx.int32)
+                return pack_draft(chain, peak_share(logits))
+            logits = self.draft._logits(dh)[0]
+            return pack_draft(
+                mx.argmax(logits, axis=-1).astype(mx.int32), peak_share(logits)
+            )
         lat = dflash_tree.lattice_from_hidden(
             self.draft,
             dh,
@@ -320,7 +392,8 @@ class FlashNextDFlash(DFlashBatch):
             committed=row.generated,
             penalty=row.penalty,
         )
-        return cast(mx.array, lat.cands[:, 0].astype(mx.int32))
+        chain = cast(mx.array, lat.cands[:, 0].astype(mx.int32))
+        return pack_draft(chain, mx.ones(chain.shape, dtype=mx.float32))
 
     # ── the MTP head's deferred catch-up (dmtp) ──────────────────────────
     def _defer_head(self, row, tokens: list[int], hidden: mx.array) -> None:
@@ -394,7 +467,33 @@ class FlashNextDFlash(DFlashBatch):
                 self.draft, part, mx.array([int(part.shape[1])], dtype=mx.int32)
             )
 
+    def _calibrate(self, sure: list[float], accepted: int) -> None:
+        """Profile runs only: per position, the running product of the drafter's sureness against how often the draft was accepted
+        (read at ``leave``; the positions beyond the cap were not verified, so a profile run reads the cap's own outcome)."""
+        run = 1.0
+        for j, share in enumerate(sure):
+            run *= share
+            cell = self._calib.setdefault(j + 1, [0.0, 0.0, 0.0])
+            cell[0] += run
+            cell[1] += 1.0 if accepted >= j + 1 else 0.0
+            cell[2] += 1.0
+
     def leave(self, rows):
+        if self._calib:
+            logger.info(
+                "DFLASH_CONF_CALIB %s",
+                json.dumps(
+                    {
+                        str(j): {
+                            "n": int(c[2]),
+                            "mean_run_sure": round(c[0] / c[2], 3),
+                            "reached": round(c[1] / c[2], 3),
+                        }
+                        for j, c in sorted(self._calib.items())
+                    }
+                ),
+            )
+            self._calib = {}
         for key, table in sorted(self.depth_tables.items()):
             logger.info(
                 "Round driver DFlash depth (%s, bucket %d, %d rows): %s",
@@ -403,6 +502,13 @@ class FlashNextDFlash(DFlashBatch):
                 key[2],
                 table.summary(),
             )
+        if self.prof.on:
+            tags = self.prof.tag_means()
+            if tags:
+                logger.info(
+                    "DFLASH_LAYER2_WIDTH %s",
+                    json.dumps({"by_width": tags}, sort_keys=True),
+                )
         for row in rows:
             logger.info(
                 "Round driver DFlash decisions: %d plain steps, %d lane rounds",
@@ -495,6 +601,9 @@ class FlashNextDFlash(DFlashBatch):
             self._chain(hidden[j], bonuses[j], rows[b]) for j, b in enumerate(eligible)
         ]
         mx.async_eval(*chains)
+        self.prof.mark(
+            "draft_next", *chains
+        )  # profile runs: the ring append and the next round's drafter forward
         for j, b in enumerate(eligible):
             self.prebuilt[id(rows[b])] = chains[j]
         return {id(rows[b]) for b in eligible}
@@ -520,7 +629,7 @@ class FlashNextDFlash(DFlashBatch):
         copies: dict[int, list[int]] = {}
         # rows whose width the cost-aware budget chose: a plain step (width 0) is a measurement of the budget's cost too
         for b, r in enumerate(rows):
-            run = driver._forced_window(r, flashnext.PACK_ROWS)
+            run = self._forced(driver, r)
             if run:
                 forced[b] = run
                 rooms.append(len(run))
@@ -529,7 +638,7 @@ class FlashNextDFlash(DFlashBatch):
             if not r.drafting or r.force or _plain_guided(r) or not room:
                 rooms.append(0)
                 continue
-            copied = self.copy_rows.propose(r) if self.copy_rows is not None else []
+            copied = self._copied(r)
             if copied:
                 copies[b] = copied
                 rooms.append(len(copied))
@@ -537,6 +646,7 @@ class FlashNextDFlash(DFlashBatch):
                 # the depth table's width of this step (this is a lane round, so at least one draft)
                 width = max(1, self.width if self.width is not None else self.positions)
                 rooms.append(min(width, room, self.positions))
+        self._asked = {}
         nodes = fair_nodes(rooms, budget=flashnext.PACK_ROWS, turn=self.turn)
         self.turn += 1
         prof.mark("plan")
@@ -564,11 +674,22 @@ class FlashNextDFlash(DFlashBatch):
                 ready[b] = self._chain(hs[j : j + 1], pend[j : j + 1], rows[b])
         prof.mark("draft", *[c for c in ready.values() if c is not None])
         gpu_window.mark("dflash.prebuild")
+        # the drafter's sureness caps a drafted chain below the depth table's width (the table's width is still what the round is filed
+        # under: it rates the policy "this width, cut where the drafter is unsure"); a copy chain and a forced window keep their length
+        floor = SURE_FLOOR
+        sure: dict[int, list[float]] = {}
+        drafted_rows = [b for b in live if b not in copies and ready[b] is not None]
+        if drafted_rows:
+            slices = [ready[b][1, : nodes[b]] for b in drafted_rows]
+            mx.eval(*slices)
+            for b, sl in zip(drafted_rows, slices, strict=True):
+                sure[b] = [float(x) for x in sl.tolist()]
+                nodes[b] = sure_depth(sure[b], floor, nodes[b])
         for b in live:
             chains[b] = (
                 mx.array(copies[b][: nodes[b]], dtype=mx.int32)
                 if b in copies
-                else ready[b][: nodes[b]]
+                else draft_chain(ready[b])[: nodes[b]]
             )
         for b, run in forced.items():
             chains[b] = mx.array(run[: nodes[b]], dtype=mx.int32)
@@ -632,9 +753,11 @@ class FlashNextDFlash(DFlashBatch):
                     )[None]
                     penalty = None
                 else:
-                    for p in r.req.processors:
-                        if p is not r.penalty:
-                            drawn = p.pure_at(r.generated, drawn)
+                    from yunshu_engine.round_driver.contracts import (
+                        static_rows,
+                    )
+
+                    drawn = static_rows(r.req.processors, r.penalty, r.generated, drawn)
                     penalty = r.penalty
                 targets, lp = keyed_sampling.tree_target_rows(
                     drawn,
@@ -647,6 +770,9 @@ class FlashNextDFlash(DFlashBatch):
                 )
                 draws.append((targets, lp, None))
             mx.async_eval(*[d[0] for d in draws])
+            prof.mark(
+                "logits", *[d[0] for d in draws]
+            )  # profile runs: the lm head and the target draws, apart from the next drafts
             walked = self._queue_next(rows, windows, results, draws, nodes)
             mean_width = round(
                 sum(nodes) / max(1, len(nodes))
@@ -684,6 +810,8 @@ class FlashNextDFlash(DFlashBatch):
                 if vocab is not None:
                     vocab.learn(committed[:used])
                 round_used += used
+                if self.prof.on and b in sure:
+                    self._calibrate(sure[b], used - 1)
                 if id(r) in walked:
                     self.stats[id(r)]["queued"] = self.stats[id(r)].get("queued", 0) + 1
                     if not r.finished and used != len(path):
@@ -710,7 +838,7 @@ class FlashNextDFlash(DFlashBatch):
         gone = [r for r in rows if r.finished]
         gpu_window.mark("dflash.tree_commit")
         prof.mark("commit", *self.arrays())
-        prof.end([id(r) for r in rows], None)
+        prof.end([id(r) for r in rows], None, tag=mean_width)
         for r in gone:
             prof.finish(id(r))
             st = self.stats.pop(id(r), None)
@@ -734,7 +862,7 @@ class FlashNextDFlash(DFlashBatch):
             (
                 t_start,
                 self.depth(rows[0], min(len(self.rows), flashnext.PACK_ROWS)),
-                mean_width,
+                self.width if self.width else mean_width,
                 round_used / max(1, len(rows)),
             )
             if warm and mean_width

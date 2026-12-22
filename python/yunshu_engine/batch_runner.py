@@ -21,20 +21,31 @@ from __future__ import annotations
 import asyncio
 import bisect
 import contextlib
+import hashlib
 import logging
+import os
 import queue
 import threading
 import time
 import weakref
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
-from . import engagement, fallbacks, hit_stages, settings, token_prefix
+from . import (
+    engagement,
+    fallbacks,
+    hit_stages,
+    media_keys,
+    media_probe,
+    settings,
+    token_prefix,
+)
 from .constraint_eos import GrammarDeadEndError
+from .exceptions import EngineStoppedError
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -286,24 +297,15 @@ def build_penalty_processors(
     return out
 
 
-def _source_image_digest(paths, fingerprint: str, image_token_index) -> int | None:
-    """Exact key: same bytes + same preprocessing config -> same key; any change differs."""
-    import hashlib
-
-    h = hashlib.blake2b(digest_size=8)
-    h.update(b"yunshu-source-image-v1")
-    for part in (fingerprint, repr(image_token_index), str(len(paths))):
-        data = part.encode()
-        h.update(len(data).to_bytes(8, "little") + data)
+def _stamps(paths: list) -> list | None:
+    """What changes when a file is rewritten or replaced; None when one cannot be examined."""
     try:
-        for path in paths:
-            with open(path, "rb") as f:
-                body = f.read()
-            h.update(len(body).to_bytes(8, "little"))
-            h.update(body)
+        return [
+            (s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+            for s in map(os.stat, paths)
+        ]
     except OSError:
         return None
-    return int.from_bytes(h.digest(), "little", signed=True)
 
 
 def _gib(n: int | None) -> str:
@@ -416,6 +418,10 @@ class BatchRunner(SliceHost):
     """The AR runner: owns the APC manager, the drafter and the admission of requests into the round driver. The slice
     loop it runs on is ``SliceHost``'s."""
 
+    feature_store: Any = None
+    # renders the probe prompt of the images given (runner_build: the engine's media template)
+    probe_render: Any = None
+
     singleflight = True
 
     def __init__(
@@ -452,6 +458,9 @@ class BatchRunner(SliceHost):
         self._apc_budget_recheck: Any = None
         self._last_shed = 0.0
         self.apc_manager = apc_manager
+        self.feature_store = (
+            None  # encoded images by content (runner_build, feature_cache)
+        )
         self.apc_semantic_hash = apc_semantic_hash
         self.drafter = drafter
         self.head_drafter = (
@@ -475,6 +484,14 @@ class BatchRunner(SliceHost):
         self._ledger_owners: list[str] = []
         self._idle_owner = f"llm-runner:{id(self):x}"
         self.ledger.register_idle_releaser(self._idle_owner, release_idle_holders)
+        # the slice loop sheds under memory pressure only while it runs; an idle runner needs its own look
+        self._pressure_stop = threading.Event()
+        threading.Thread(
+            target=_watch_idle_pressure,
+            args=(weakref.ref(self), self._pressure_stop),
+            name="yunshu-apc-pressure",
+            daemon=True,
+        ).start()
         self.gc_guard: Any = None  # gc_policy.TtftGcGuard when YUNSHU_GC_POLICY=defer
         # Requests the engine has accepted, including ones still being
         # prepared (templating, image encoding) — the runner alone cannot see
@@ -522,44 +539,169 @@ class BatchRunner(SliceHost):
         self._proc_fp = fp
         return fp
 
-    def _source_image_key_async(self, image_paths, image_token_index):
-        """Future of an exact digest of (processor config, image file bytes) or None.
+    def _stored_feature_steps(
+        self, vt, pixel_values, grid_thw, digests: list | None, slice_s: float
+    ):
+        """The features of every image of the prompt, in order: stored ones as they are, the rest encoded one image
+        at a time and stored. ``digests``: of the image files the pixels were read from; None (a file that cannot be
+        read or changed while it was): encode every image, store none."""
+        from .vision_steps import image_tower_steps
 
-        The processor fingerprint is also built on the worker thread, so a first
-        request never serializes the processor config on the MLX thread.
-        """
-        pool = getattr(self, "_key_pool", None)
+        store = self.feature_store
+        assert store is not None
+        grids = grid_thw.tolist()
+        features: list = []
+        start = 0
+        for i, grid in enumerate(grids):
+            end = start + grid[0] * grid[1] * grid[2]
+            key = None if digests is None else (digests[i], tuple(grid))
+            found = None if key is None else store.get(key)
+            if found is None:
+                found = yield from image_tower_steps(
+                    vt,
+                    pixel_values[start:end],
+                    grid_thw[i : i + 1],
+                    slice_s=slice_s,
+                )
+                if key is not None:
+                    store.put(key, found)
+                yield  # a decode round between images, however small each is
+            features.append(found)
+            start = end
+        out = mx.concatenate(features) if len(features) > 1 else features[0]
+        mx.eval(out)
+        return out
+
+    def _start_digests(self, image_paths: list) -> tuple:
+        """Hash the image files on a CPU thread while the MLX thread preprocesses them; ``_finish_digests`` takes the
+        result and refuses it when a file changed meanwhile."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        pool = self.__dict__.get("_key_pool")
         if pool is None:
-            from concurrent.futures import ThreadPoolExecutor
-
             pool = self._key_pool = ThreadPoolExecutor(
                 1, thread_name_prefix="media-key"
             )
+        return (
+            _stamps(image_paths),
+            pool.submit(lambda: [media_keys.file_digest(p) for p in image_paths]),
+        )
 
-        def job():
-            fp = self._processor_fingerprint()
-            if fp is None:
-                return None
-            return _source_image_digest(tuple(image_paths), fp, image_token_index)
+    def _finish_digests(self, image_paths: list, started: tuple) -> list | None:
+        """The digests of ``_start_digests``, or None (a file that cannot be read, or changed while it was)."""
+        stamps, future = started
+        try:
+            digests = future.result()
+        except OSError:
+            return None
+        return (
+            digests if stamps is not None and _stamps(image_paths) == stamps else None
+        )
 
-        return pool.submit(job)
+    def _media_scope(self) -> str:
+        """``media_probe.passed`` when this model's images may be keyed at their own positions, else the property that
+        fails; probed once, after the load (MLX thread)."""
+        found = self.__dict__.get("_media_probe")
+        if found is not None:
+            return found
+        failed, seconds = media_probe.probe(
+            self._probe_run, media_probe.pictures, set(self._media_token_ids)
+        )
+        self._media_probe = failed
+        engagement.count(
+            "media_prefix_probe_pass"
+            if failed == media_probe.passed
+            else "media_prefix_probe_refused"
+        )
+        logger.info(
+            "Media prefix probe: %s (%.0f ms, once per model)",
+            "each image keyed at its own position"
+            if failed == media_probe.passed
+            else f"all media of a prompt key it together: {failed}",
+            seconds * 1e3,
+        )
+        return failed
 
-    @staticmethod
-    def _image_hash(_apc, pixel_values, source_key) -> int:
-        if pixel_values is None:
-            return 0
-        if source_key is not None:
-            try:
-                digest = source_key.result()
-            except Exception as exc:
-                logger.warning(
-                    "source image key failed (%s); hashing pixels", type(exc).__name__
-                )
-                fallbacks.record("apc_source_key_failed", repr(exc))
-                digest = None
-            if digest is not None:
-                return int(digest)
-        return int(_apc.hash_image_payload(pixel_values=pixel_values))
+    def _probe_run(self, image_paths: list) -> tuple[list[int], dict]:
+        """One probe prompt through the processor and ``get_input_embeddings``, as ``prepare_media`` runs them."""
+        from mlx_vlm.utils import prepare_inputs
+
+        raw = prepare_inputs(
+            self.processor,
+            images=image_paths,
+            prompts=self.probe_render(image_paths),
+            image_token_index=getattr(self.model.config, "image_token_index", None),
+            add_special_tokens=True,
+        )
+        data = {
+            k: v
+            for k, v in raw.items()
+            if k not in ("input_ids", "pixel_values", "attention_mask")
+        }
+        embed = self.model.get_input_embeddings(
+            raw["input_ids"],
+            raw.get("pixel_values"),
+            mask=raw.get("attention_mask"),
+            **data,
+        )
+        # what prepare_media hands the language model: the processor's other outputs beside the embeddings' own
+        features = {
+            **data,
+            **{k: v for k, v in embed.to_dict().items() if v is not None},
+        }
+        features = {k: v for k, v in features.items() if v is not None}
+        mx.eval([v for v in features.values() if isinstance(v, mx.array)])
+        return raw["input_ids"][0].tolist(), features
+
+    def _media_key_ids(
+        self,
+        input_ids,
+        image_paths: list,
+        raw: dict,
+        digests: list | None,
+        audio: list | None = None,
+        videos: list | None = None,
+    ) -> tuple[list, bool]:
+        """``(key ids, span scope)`` of a media prompt. ``digests``: of the image files, None when they could not be
+        read or changed while the processor read them.
+
+        Images alone are keyed at their own positions on a model the probe passed; otherwise (audio or video, which
+        the probe does not cover, a refused model, placeholders that do not line up) every medium counts at every
+        position. Without a processor fingerprint or file digests the processed arrays name the content instead."""
+        processor = self._processor_fingerprint()
+        if processor is None or (image_paths and digests is None):
+            fallbacks.record(
+                "media_keys_from_arrays",
+                "media content named by its processed arrays (processor settings unknown or a file changed)",
+            )
+            processor, digests = processor or "", [media_keys.processed_digest(raw)]
+            span = False
+        else:
+            digests = list(digests or ())
+            span = not audio and not videos
+        for item in (*(audio or ()), *(videos or ())):
+            digests.append(hashlib.sha256(media_keys.describe(item)).digest())
+        if not span:
+            digests.append(media_keys.layout_digest(raw))
+        grid = raw.get("image_grid_thw")
+        vision = getattr(getattr(self.model, "config", None), "vision_config", None)
+        arguments = (
+            input_ids[0].tolist(),
+            set(self._media_token_ids),
+            digests,
+            None if grid is None or not span else grid.tolist(),
+            getattr(vision, "spatial_merge_size", 1),
+            processor.encode(),
+        )
+        if span and self._media_scope() == media_probe.passed:
+            keys = media_keys.image_key_ids(*arguments, by_span=True)
+            if keys is not None:
+                return keys, True
+            fallbacks.record(
+                "media_keys_unaligned",
+                "image placeholders do not line up with the images: all media key the prompt together",
+            )
+        return cast(list, media_keys.image_key_ids(*arguments, by_span=False)), False
 
     def prepare_media(
         self,
@@ -572,7 +714,7 @@ class BatchRunner(SliceHost):
     ):
         """Preprocess + encode images / audio / videos for one prompt on the MLX thread.
 
-        ``staged``: ``(raw, image_features)`` from ``vision_feature_steps`` (the same preprocessing and vision tower,
+        ``staged``: ``(raw, image_features, digests)`` from ``vision_feature_steps`` (the same preprocessing and vision tower,
         run as several engine tasks): the tower is not run again.
 
         ``audio`` is the preloaded waveform list from ``Engine._audio_arg``;
@@ -586,19 +728,12 @@ class BatchRunner(SliceHost):
         reused for the same media content (never across media or with
         text-only prompts).
         """
-        from mlx_vlm import apc as _apc
         from mlx_vlm.utils import prepare_inputs
 
         from .mrope import clear_rope_state
 
-        # The image key hashes the source file bytes + the processor config on a
-        # CPU thread while the main thread preprocesses; hashing the processed
-        # pixel tensor costs a device sync and a ~2.6 ms host copy per request.
-        image_token_index = getattr(self.model.config, "image_token_index", None)
-        source_key = (
-            self._source_image_key_async(image_paths, image_token_index)
-            if image_paths
-            else None
+        started = (
+            self._start_digests(image_paths) if image_paths and staged is None else None
         )
         raw = (
             staged[0]
@@ -614,7 +749,7 @@ class BatchRunner(SliceHost):
                     else {}
                 ),
                 prompts=prompt,
-                image_token_index=image_token_index,
+                image_token_index=getattr(self.model.config, "image_token_index", None),
                 add_special_tokens=True,
             )
         )
@@ -643,50 +778,26 @@ class BatchRunner(SliceHost):
             **({"cached_image_features": staged[1]} if staged is not None else {}),
         )
         kwargs = {**data, **{k: v for k, v in embed.to_dict().items() if v is not None}}
-        salt = None
+        digests = staged[2] if staged is not None else None
+        if started is not None:
+            digests = self._finish_digests(image_paths or [], started)
         if self.apc_manager is not None:
-            salt = _apc.semantic_extra_hash(
-                image_hash=self._image_hash(_apc, pixel_values, source_key),
-                media={
-                    "yunshu_media_boundary_schema": "wrapper-media-v1",
-                    "audio": raw.get("input_features"),
-                    "video": raw.get("pixel_values_videos"),
-                    # Equal patch pixels can have different spatial grids;
-                    # audio masks/lengths also affect what the encoder sees.
-                    # Prompt-level masks/positions are excluded so a text-only
-                    # continuation keeps the same media namespace.
-                    **{
-                        k: raw.get(k)
-                        for k in (
-                            "image_grid_thw",
-                            "video_grid_thw",
-                            "image_sizes",
-                            "image_position_ids",
-                            "video_position_ids",
-                            "pixel_attention_mask",
-                            "image_attention_mask",
-                            "feature_attention_mask",
-                            "input_features_mask",
-                            "audio_features",
-                            "audio_mask",
-                            "audio_feature_lengths",
-                            "audio_lengths",
-                            "second_per_grid_ts",
-                        )
-                    },
-                },
-                model=self.model.language_model,
-                processor=self.processor,
+            # the text namespace: the keys name the media
+            kwargs["yunshu_key_ids"], kwargs["yunshu_span_keys"] = self._media_key_ids(
+                input_ids, image_paths or [], raw, digests, audio, videos
             )
-        return input_ids[0], kwargs, salt
+        return input_ids[0], kwargs, None
 
     def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
         """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
-        ``(raw, image_features)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``."""
+        ``(raw, image_features, digests)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``,
+        or one with a feature store (then only the images not stored are encoded). ``digests``: of the image files,
+        taken before the processor read them and only if they did not change while it did (else None)."""
         from mlx_vlm.utils import prepare_inputs
 
         from .vision_steps import glm_ocr_vision_steps
 
+        started = self._start_digests(image_paths)
         raw = prepare_inputs(
             self.processor,
             images=image_paths,
@@ -694,13 +805,19 @@ class BatchRunner(SliceHost):
             image_token_index=getattr(self.model.config, "image_token_index", None),
             add_special_tokens=True,
         )
+        digests = self._finish_digests(image_paths, started)
         yield
         vt = self.model.vision_tower
         pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
+        if self.feature_store is not None:
+            features = yield from self._stored_feature_steps(
+                vt, pixel_values, raw["image_grid_thw"], digests, slice_s
+            )
+            return raw, features, digests
         features = yield from glm_ocr_vision_steps(
             vt, pixel_values, raw["image_grid_thw"], slice_s=slice_s
         )
-        return raw, features
+        return raw, features, digests
 
     # ── Scheduling ──────────────────────────────────────────────────────
     #
@@ -761,6 +878,17 @@ class BatchRunner(SliceHost):
             from .context_budget import require_non_empty_prompt
 
             require_non_empty_prompt(ids)
+        if (
+            prompt_kwargs
+            and apc_semantic_hash is None
+            and media_keys.prompt_keys(prompt_kwargs) is None
+            and self.apc_manager is not None
+        ):
+            # Prepared prompt inputs carry media that the token ids do not identify; without their own salt the
+            # prefix cache would hand one clip's or image's checkpoint to another. Refuse, never serve it.
+            raise ValueError(
+                "a row with prompt inputs needs apc_semantic_hash (the media's prefix-cache salt)"
+            )
         from .request_tracker import current_request_id
 
         stats.request_id = (
@@ -978,7 +1106,7 @@ class BatchRunner(SliceHost):
                     completed,
                 )
 
-    def _fail_all(self, exc: BaseException) -> None:
+    def _fail_all(self, exc: BaseException, *, failed: bool = True) -> None:
         """Detach failed work before waking consumers; their terminal means drained."""
         with self._lock:
             pending, self._pending = self._pending, []
@@ -987,16 +1115,30 @@ class BatchRunner(SliceHost):
         for job in drivers.values():
             if self.driver is not None:
                 with contextlib.suppress(Exception):
-                    (job.driver or self.driver).remove(job)
+                    (job.driver or self.driver).remove(job, failed=failed)
         for job in pending:
             self._emit(job, exc)
         for job in drivers.values():
             self._emit(job, exc)
 
+    def fail_active(self) -> None:
+        """The engine is unloading under running requests: end every queued and running one with an error (their
+        consumers wait on a terminal with no timeout) and refuse later ones. On the MLX thread: it removes rows."""
+        self._stopping = True
+        for job in list(self._pending):
+            self._restore_release(job)
+        # the rows are healthy: nothing of them failed, so their caches are kept for apc.close() to save
+        self._fail_all(EngineStoppedError(_STOPPED), failed=False)
+
     def _has_work(self) -> bool:
         return bool(self._pending or self._driver_jobs)
 
     def _submit(self, job: _Job) -> None:
+        if self.__dict__.get(
+            "_stopping"
+        ):  # before activity(): a refused request keeps nothing awake
+            self._emit(job, EngineStoppedError(_STOPPED))
+            return
         self.ledger.idle().activity()
         if self.gc_guard is not None:
             self.gc_guard.begin(id(job))
@@ -1121,6 +1263,8 @@ class BatchRunner(SliceHost):
         pos = pkw.get("position_ids")
         rd = pkw.get("rope_deltas")
         return {
+            "key_ids": media_keys.prompt_keys(pkw),
+            "span_keys": media_keys.span_scope(pkw),
             "embeds": embeds[0],
             "position_ids": None if pos is None else pos[:, 0, :],
             "rope_delta": 0
@@ -1138,7 +1282,16 @@ class BatchRunner(SliceHost):
             pkw = self.model.get_input_embeddings(
                 mx.array(job.ids)[None], None, mask=None
             ).to_dict()
-        return {"prompt_kwargs": pkw, "media": job.prompt_kwargs is not None}
+        keys, span = media_keys.prompt_keys(pkw), media_keys.span_scope(pkw)
+        if keys is not None:  # the cache's ids, not inputs of the model
+            cache_only = ("yunshu_key_ids", "yunshu_span_keys")
+            pkw = {k: v for k, v in pkw.items() if k not in cache_only}
+        return {
+            "prompt_kwargs": pkw,
+            "media": job.prompt_kwargs is not None,
+            "key_ids": keys,
+            "span_keys": span,
+        }
 
     def _driver_extra_hash(self, job: _Job) -> int:
         """The APC namespace of a driver row: the model / processor identity (a media prompt's own
@@ -1250,7 +1403,9 @@ class BatchRunner(SliceHost):
         request_id = job.stats.request_id
         linked = use_apc and driver.apc is not None and self.apc_manager is not None
         if linked:
-            self.apc_manager.register_console_request(job.ids, request_id)
+            self.apc_manager.register_console_request(_keys(job), request_id)
+        if linked:
+            self.apc_manager.adopted_tokens = 0
         try:
             hit = driver.add(
                 Request(
@@ -1283,7 +1438,7 @@ class BatchRunner(SliceHost):
             )
         finally:
             if linked:
-                self.apc_manager.release_console_request(job.ids, request_id)
+                self.apc_manager.release_console_request(_keys(job), request_id)
         hit_stages.add("add", time.perf_counter() - t_add)
         hit_stages.mark("add_end")
         job.stats.latency_marks["apc_start"] = t_add
@@ -1295,6 +1450,8 @@ class BatchRunner(SliceHost):
         job.stats.tracks_prefill_start = True
         hit = int(hit or 0)
         job.stats.cached_tokens = hit
+        if getattr(job, "adopted_tokens", 0):
+            self._settle_adoption(job)
         job.stats.prefill_total = len(job.ids) - hit
         job.stats.prefill_known = True
         job.stats.used_apc = use_apc
@@ -1454,7 +1611,7 @@ class BatchRunner(SliceHost):
             return False
 
         offsets = {n for n in (_held_rows(c) for c in caches) if n is not None}
-        tokens = list(job.ids) + list(job.generated)
+        tokens = list(_keys(job)) + list(job.generated)
         if len(offsets) != 1:
             logger.info(
                 "decode cache not stored: attention caches hold %s rows",
@@ -1485,7 +1642,10 @@ class BatchRunner(SliceHost):
                 return False
             offer(tokens[:held], rows, extra_hash=salt)
             window = window_store.store_decode_window(
-                tokens[:held], salt, tail=window_tail
+                tokens[:held],
+                getattr(group, "window_salt", salt),
+                tail=window_tail,
+                target=getattr(group, "window_target", None),
             )
             logger.info(
                 "decode cache standing for its follow-up: %d prompt + %d reply tokens "
@@ -1510,7 +1670,10 @@ class BatchRunner(SliceHost):
 
             # the drafter's context window that ends at this cache (DFlash lane)
             window = window_store.store_decode_window(
-                tokens[:held], salt, tail=window_tail
+                tokens[:held],
+                getattr(group, "window_salt", salt),
+                tail=window_tail,
+                target=getattr(group, "window_target", None),
             )
         t2 = time.perf_counter()
         logger.info(
@@ -1611,6 +1774,11 @@ class BatchRunner(SliceHost):
         group = SimpleNamespace(
             gen=SimpleNamespace(apc=row.apc), driver_salt=int(row.salt or 0)
         )
+        if getattr(getattr(job, "driver", None), "dflash", None) is not None:
+            # the drafter window is keyed by the target too (window_store.target_salt)
+            group.window_salt, group.window_target = job.driver.window_salt(
+                group.driver_salt
+            )
         # a Flash-Next head row stores its head's KV beside the target's (the drafting salt's layout)
         caches = (
             job.driver.layer.decode_caches(job.driver, row) if row.drafting else None
@@ -1706,6 +1874,8 @@ class BatchRunner(SliceHost):
 
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
+        if (stop := self.__dict__.get("_pressure_stop")) is not None:
+            stop.set()
         self.ledger.remove_busy_source(self._busy_token)
         self.ledger.unregister_idle_releaser(self._idle_owner)
         for owner in self._ledger_owners:
@@ -1738,10 +1908,15 @@ class BatchRunner(SliceHost):
         self.driver = None
         self._aux_driver = None
         self._vocab_owner = None
-        self._driver_jobs.clear()
+        # whatever is still queued or running gets its terminal here: the driver is gone, so nothing else will
+        if self.__dict__.get("_pending") or self.__dict__.get("_driver_jobs"):
+            self._fail_all(EngineStoppedError(_STOPPED))
         self.drafter = None
         self.head_drafter = None
         self.model = None
+        # both reach the engine, and a job left over from a slice can still hold this runner
+        self._apc_admit = None
+        self.inflight = lambda: 0
 
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""
@@ -1865,8 +2040,8 @@ class BatchRunner(SliceHost):
         if pending is None:
             return False
         prev = pending[1]
-        head = list(prev.ids) + list(prev.generated[:1])
-        return len(job.ids) > len(head) and list(job.ids[: len(head)]) == head
+        head = list(_keys(prev)) + list(prev.generated[:1])
+        return len(_keys(job)) > len(head) and list(_keys(job)[: len(head)]) == head
 
     @staticmethod
     def _stopped(job: _Job) -> bool:
@@ -1977,7 +2152,7 @@ class BatchRunner(SliceHost):
         if probe is None or not getattr(job, "use_apc", True):
             return
         try:
-            tokens, kv = probe(job.ids)
+            tokens, kv = probe(_keys(job))
         except Exception as exc:
             logger.debug("shared-prefix probe failed", exc_info=True)
             fallbacks.record("shared_prefix_probe_failed", repr(exc))
@@ -1996,6 +2171,61 @@ class BatchRunner(SliceHost):
             saved / (1 << 30),
         )
 
+    def _bill_adoption(self, job: _Job) -> None:
+        """SPEC-67 B2: the protected resident tip the lookup will adopt in place is not allocated again, so it comes off the
+        estimate. Re-probed on every admission check: a held job's tip can be evicted, taken by another request or have its
+        SSD write pending by the time the job is admitted, and then nothing is discounted."""
+        if getattr(job, "adopt_saved", 0):
+            job.mem_est += job.adopt_saved
+            job.adopt_saved = job.adopted_tokens = 0
+        probe = getattr(
+            getattr(self, "apc_manager", None), "adoptable_protected_prefix", None
+        )
+        if (
+            probe is None
+            or getattr(job, "shared_tokens", 0)
+            or not getattr(job, "use_apc", True)
+        ):
+            return
+        state = getattr(self.apc_manager, "adoption_state", None)
+        now = state() if state is not None else None
+        if now is None or getattr(job, "adopt_state", None) != now:
+            job.adopt_probe = probe(_keys(job))
+            job.adopt_state = now
+        tn, tbytes = job.adopt_probe
+        if not (tn and tbytes):
+            return
+        job.adopt_saved = min(tbytes, job.mem_est)
+        job.adopted_tokens = tn
+        job.mem_est -= job.adopt_saved
+        logger.info(
+            "Memory admission: %d of %d prompt tokens will be adopted in place from the protected resident tip (%.2f GiB not billed)",
+            tn,
+            len(job.ids),
+            tbytes / (1 << 30),
+        )
+
+    def _settle_adoption(self, job: _Job) -> None:
+        """After the lookup: bill back a discount the lookup did not use."""
+        adopted = getattr(self.apc_manager, "adopted_tokens", 0)
+        if job.adopted_tokens and adopted:
+            job.adopted_tokens = adopted
+            engagement.count("memory_admission_adopted")
+            return
+        job.mem_est += job.adopt_saved
+        job.adopt_saved = job.adopted_tokens = 0
+
+    def _reference_pad_bytes(self, job: _Job, gate: Any) -> int:
+        """What the reference checkpoint's next-turn headroom adds at the row's end: the headroom rows and one layer's second
+        buffer (the layers are padded one at a time). Nothing when the padded checkpoint cannot stay in the RAM tier."""
+        from .round_driver.driver import REFERENCE_HEADROOM_TOKENS
+
+        budget = getattr(getattr(self, "apc_manager", None), "memory_max_bytes", None)
+        padded = (len(job.ids) + REFERENCE_HEADROOM_TOKENS) * gate.kv_per_token
+        if budget is not None and padded > budget:
+            return 0
+        return int((REFERENCE_HEADROOM_TOKENS + len(job.ids) // 8) * gate.kv_per_token)
+
     def _committed_bytes(self, running: list) -> int:
         """Memory the running requests will still grow into: their reservation minus what
         their KV already occupies (the live host reading counts the occupied part)."""
@@ -2004,7 +2234,12 @@ class BatchRunner(SliceHost):
         for j in running:
             if j.mem_est:
                 done = (
-                    max(0, j.stats.cached_tokens - j.shared_tokens)
+                    max(
+                        0,
+                        j.stats.cached_tokens
+                        - j.shared_tokens
+                        - getattr(j, "adopted_tokens", 0),
+                    )
                     + j.stats.prefill_done
                     + j.stats.generated
                 ) * gate.kv_per_token
@@ -2019,6 +2254,38 @@ class BatchRunner(SliceHost):
         # _driver_jobs is mutated on the MLX thread without the runner lock; list() of a dict view is atomic under the GIL
         running = [j for j in list(self._driver_jobs.values()) if not j.terminal]
         return self._committed_bytes(running) + self.handover_bytes()
+
+    # this model's own weights lease in the ledger (runner_build wires the engine's)
+    weights_lease: Callable[[], Any] | None = None
+
+    def _other_bytes(self) -> int:
+        """Ledger bytes this model does not own: other models' weights and caches, other work."""
+        lease = self.weights_lease() if self.weights_lease else None
+        if lease is None:
+            return 0
+        own = {lease.owner, *self._ledger_owners}
+        return sum(r["bytes"] for r in self.ledger.snapshot() if r["owner"] not in own)
+
+    @staticmethod
+    def _ticket_held_bytes(job: _Job, gate: Any) -> int:
+        """Bytes of the job's own SSD restore ticket that the host reading already counts (its padded arrays are
+        allocated before the job is admitted, so billing them again holds a restored turn on its own restore).
+
+        Read at every judgment and never written into ``mem_est``: a ticket that failed, was released, or whose
+        arrays a lookup took over (all close it) counts nothing. The ticket was begun from this job's own ids (never
+        re-matched here: that walks the whole prefix, per slice, between decode steps). Capped at the prompt's own K/V, so padding can
+        never discount the tail, output or workspace; nothing with a shared-prefix discount, which already left
+        the restored rows out."""
+        ticket = job.__dict__.get("_restore_ticket")
+        if (
+            ticket is None
+            or ticket.state not in ("running", "done")
+            # a restored ticket's rows are not new memory once the lookup adopts or shares them: never both discounts
+            or getattr(job, "shared_tokens", 0)
+            or getattr(job, "adopted_tokens", 0)
+        ):
+            return 0
+        return max(0, min(ticket.allocated, len(job.ids) * gate.kv_per_token))
 
     def _memory_wait(self, job: _Job, active: list) -> bool:
         """Hold ``job`` in the queue (True) while the host has no headroom for it. The first
@@ -2046,7 +2313,12 @@ class BatchRunner(SliceHost):
                 if apc is not None and hasattr(apc, "reserve_context"):
                     # the checkpoint this request leaves must keep room for the conversation's next turn
                     apc.reserve_context = len(job.ids)
-            if not self._decode_follows(job) and gate.needs_held_release(job.mem_est):
+            # the adoption first: a job whose tip will be adopted gets no ticket discount on top
+            self._bill_adoption(job)
+            own = BatchRunner._ticket_held_bytes(job, gate)
+            if not self._decode_follows(job) and gate.needs_held_release(
+                max(0, job.mem_est - own)
+            ):
                 # the finished reply's cache is held for a follow-up this request is not: its bytes are known, so release
                 # them now and judge the request on the room it really has
                 before, state = gate.hard_free(), _mem_state()
@@ -2061,6 +2333,9 @@ class BatchRunner(SliceHost):
                     state,
                     _mem_state(),
                 )
+                # the release can change what is adoptable: bill again
+                self._bill_adoption(job)
+                own = BatchRunner._ticket_held_bytes(job, gate)
             committed = self._committed_bytes(running)
             ref_min = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
             if (
@@ -2076,6 +2351,7 @@ class BatchRunner(SliceHost):
                 # the final checkpoint of a prompt this long is a reference checkpoint (the row's own buffers move into the prefix cache:
                 # nothing is copied), so the flush copy is not part of what this request will need
                 job.mem_est -= gate.flush_bytes(len(job.ids))
+                job.mem_est += self._reference_pad_bytes(job, gate)
                 job.reference_only = True
                 logger.info(
                     "Memory admission: %d-token prompt admitted at %.2f GiB (its final checkpoint is a reference: no flush copy)",
@@ -2085,8 +2361,15 @@ class BatchRunner(SliceHost):
             if (
                 getattr(job, "cache_store", False)
                 and gate.flush_per_token
+                # A reference_only job's estimate ALREADY excludes the flush copy (its final
+                # checkpoint is the row's own buffers, no second copy) — subtracting the flush
+                # again would admit it flush-bytes under its real footprint and skip the very
+                # reference store the discount assumed. Production 12-20 09:56:56: a 961581-token
+                # turn lean-skipped "41.75 -> 5.64 GiB" (41.75 was already post-reference):
+                # 36 GiB of under-admission beside a swapping host, and the tip chain broken.
+                and not getattr(job, "reference_only", False)
                 and self.ledger.would_refuse(
-                    job.mem_est, committed, bool(running), host=gate
+                    max(0, job.mem_est - own), committed, bool(running), host=gate
                 )
             ):
                 # The prefix cache is a cache: its end-of-prefill checkpoint flush is the part of the estimate a request can do
@@ -2095,7 +2378,7 @@ class BatchRunner(SliceHost):
                 # 81.8 free).
                 lean = job.mem_est - gate.flush_bytes(len(job.ids))
                 if lean < job.mem_est and not self.ledger.would_refuse(
-                    lean, committed, bool(running), host=gate
+                    max(0, lean - own), committed, bool(running), host=gate
                 ):
                     logger.warning(
                         "Memory admission: %d-token prompt admitted without its APC checkpoint flush (estimate %.2f -> %.2f GiB)",
@@ -2107,7 +2390,7 @@ class BatchRunner(SliceHost):
                     job.mem_est = lean
                     engagement.count("apc_store_skipped_memory")
             decision = self.ledger.judge(
-                job.mem_est,
+                max(0, job.mem_est - own),
                 committed,
                 bool(running),
                 host=gate,
@@ -2122,15 +2405,28 @@ class BatchRunner(SliceHost):
             fallbacks.record("memory_gate_failed", repr(exc))
             return False
         if decision.refuse:
-            from .memory_admission import MemoryAdmissionError, PromptTooLongError
+            from .memory_admission import (
+                ESTIMATE_MARGIN,
+                MemoryAdmissionError,
+                prompt_refusal,
+            )
+            from .memory_ledger import Kind
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
-            n = len(job.ids)
-            if decision.limit_bytes is not None:
-                fits = gate.max_prompt_tokens(n, job.max_tokens, decision.limit_bytes)
-                if fits < n:
-                    raise PromptTooLongError(n, fits, decision.detail)
-            raise MemoryAdmissionError(decision.detail)
+            if decision.limit_bytes is None:
+                raise MemoryAdmissionError(decision.detail)
+            raise prompt_refusal(
+                gate,
+                len(job.ids),
+                job.max_tokens,
+                # the job's own ticket is released with the refusal: its bytes are room again
+                decision.limit_bytes + own,
+                self._other_bytes(),
+                decision.detail,
+                needed_bytes=int(job.mem_est * (1 + ESTIMATE_MARGIN)),
+                other_running=self.ledger.total(Kind.WORKSPACE) > 0
+                or self.ledger.committed_bytes() > 0,
+            )
         if decision.admit:
             if job.mem_held_at:
                 job.stats.extra["memory_wait_ms"] = round(
@@ -2145,17 +2441,41 @@ class BatchRunner(SliceHost):
             logger.warning(
                 "Memory admission: request held in queue (%s)", decision.detail
             )
+            # SPEC-67 Stage A: one advisory line per held long turn — where the prompt's longest
+            # boundary lives (RAM / in-flight write-behind / SSD), the bytes each holds, and why
+            # the RAM tier gave the billing no discount. Namespace-blind: the driver derives the
+            # row's salt at row creation (apc_salt folds drafting/ngram + its arithmetic id), so
+            # admission cannot resolve it — the token prefix is the conversation's identity. Its
+            # own try: the hold branch sits outside the gate's admit-without-it fallback, so a
+            # diagnostic failure must never escape to _memory_wait's caller.
+            try:
+                apc_diag = getattr(
+                    getattr(self, "apc_manager", None), "admission_diagnostic", None
+                )
+                if apc_diag is not None:
+                    apc_diag(
+                        _keys(job),
+                        mem_est=job.mem_est,
+                        shared_tokens=getattr(job, "shared_tokens", 0),
+                        detail=decision.detail,
+                    )
+            except Exception:
+                engagement.count("apc_admission_diagnostic_failed")
+                logger.debug("admission diagnostic failed", exc_info=True)
         job.stats.queue_reason = decision.reason
         job.stats.queue_detail = decision.detail
         return True
 
     def _shed_under_pressure(self) -> None:
-        """Host memory is short: give APC RAM entries back (to SSD where configured) before
-        the kernel starts swapping."""
+        """Host memory is short: give encoded image features back (cheap to make again), then APC RAM entries (to SSD
+        where configured), before the kernel starts swapping."""
         gate = self.memory_gate
         shed = getattr(self.apc_manager, "shed_ram", None)
+        store = self.feature_store
         now = time.monotonic()
-        if gate is None or shed is None or now - self._last_shed < 1.0:
+        if gate is None or (shed is None and store is None):
+            return
+        if now - self._last_shed < 1.0:
             return
         self._last_shed = now
         # Track the disk state: the APC RAM budget is sized once at load, so a volume that
@@ -2171,6 +2491,10 @@ class BatchRunner(SliceHost):
         want = gate.pressure_shortfall()
         if want <= 0:
             return
+        if store is not None:
+            want -= store.reclaim(want)
+        if want <= 0 or shed is None:
+            return
         freed = int(shed(want))
         if freed:
             gate.sheds += 1
@@ -2181,14 +2505,45 @@ class BatchRunner(SliceHost):
                 want / (1 << 30),
             )
 
+    def _idle_pressure_check(self) -> None:
+        """On the watch thread: hand a shed to the MLX thread when the runner is idle and the host is short (R2-MEMORY M14:
+        a conversation ends, a heavy app opens, and the RAM tier stayed although it was already on the SSD)."""
+        gate = self.memory_gate
+        if gate is None or self.apc_manager is None or self._executor is None:
+            return
+        with self._lock:
+            busy = bool(self._pending or self._driver_jobs)
+        if busy or gate.pressure_shortfall() <= 0:
+            self._idle_shed = None  # a running slice loop sheds by itself
+            return
+        # the host's warning level asks for memory whatever is available: stop once shedding does not help
+        host = gate.host()
+        available = host.available if host is not None else 0
+        futile = 0
+        if (last := self.__dict__.get("_idle_shed")) is not None:
+            was, shed_before, futile = last
+            shed = gate.shed_bytes - shed_before
+            if shed > 0:
+                futile = 0 if available - was >= shed // 2 else futile + 1
+                last = (available, gate.shed_bytes, futile)
+        if futile >= 2:
+            self._idle_shed = last
+            return
+        self._idle_shed = (available, gate.shed_bytes, futile)
+        self._executor.submit(self._shed_under_pressure)
+
     #: longest a job waits for its SSD checkpoint to be read into memory before it is admitted anyway
     PREFETCH_HOLD_S = 60.0
 
     def _disk_prefetch_wait(self, job: _Job, running: list[_Job]) -> bool:
-        """Hold ``job`` while its prefix-cache hit on the SSD tier is read into memory by the prefetch thread, but only when
-        other rows are decoding: the restore's file read would otherwise run on this (the MLX) thread and freeze every one
-        of them (production 12-14: 2.3-2.5 s per long checkpoint). With nothing running there is nobody to stall, so the
-        job is admitted at once. Never holds past ``PREFETCH_HOLD_S``; any failure admits."""
+        """Hold ``job`` while its prefix-cache hit on the SSD tier is read into memory by the prefetch thread: the
+        restore's file read would otherwise run on this (the MLX) thread and freeze every row behind it (production
+        12-14: 2.3-2.5 s per long checkpoint). An empty batch is no longer a reason to admit at once (SPEC-65c Q1):
+        production 12-20 showed the 4-14 s whole-restore blocks were the memory-held requests released at the moment
+        the last row finished -- the gates saw ``not running``, refused the hold, and the plain restore then blocked
+        the executor so every arrival inside the window waited behind it. A lone job is held like any other: its own
+        TTFT pays for the off-thread read, the MLX thread stays free for the arrivals the read overlaps, and the
+        slice loop stays alive through the held job. Never holds past ``PREFETCH_HOLD_S``; any failure admits."""
         from .settings import get as _get
 
         manager = self.apc_manager
@@ -2196,7 +2551,6 @@ class BatchRunner(SliceHost):
         if (
             manager is None
             or driver is None
-            or not running
             or POLICY.is_auxiliary(job.priority)
             or not _get("YUNSHU_APC_DISK_PREFETCH")
             or (job.cache_plan is not None and job.cache_plan.get("writes") == [])
@@ -2214,7 +2568,7 @@ class BatchRunner(SliceHost):
                 for n in ((False, True) if job.ngram else (False,))
                 for d in (True, False)
             ]
-            ready = manager.prefetch_ready(job.ids, salts)
+            ready = manager.prefetch_ready(_keys(job), salts)
             if "_prefetch_logged" not in job.__dict__:
                 job.__dict__["_prefetch_logged"] = True
                 logger.info(
@@ -2232,6 +2586,86 @@ class BatchRunner(SliceHost):
             )
             fallbacks.record("apc_prefetch_check_failed", repr(exc))
             return False
+
+    def _restore_wait(self, job: _Job, running: list[_Job]) -> bool:
+        """Hold ``job`` while the padded arrays of its big SSD checkpoint are built one chunk per round (``apc_restore``).
+
+        Beside running rows AND on an empty batch alike (SPEC-65c Q1): a lone request's restore used to run as one
+        full-speed block, and production 12-20 showed that block (4-14 s, one cold chunk eval up to 2780 ms) is what
+        the stall reporter caught -- every arrival inside the window waited behind the busy executor. Stepped, the
+        job costs the thread one bounded unit (~13-23 ms) per slice and the arrivals interleave; the slice loop stays
+        alive through the held job (it sits in ``_pending``). The ticket is begun once per job; ``_step_restore``
+        gives the oldest one a unit each slice. A ticket that ended (done, failed) admits the job: done, the lookup
+        inside ``driver.add`` takes the finished arrays over; failed, it restores or goes cold on its own, exactly as
+        without tickets. Any failure here admits."""
+        ticket = job.__dict__.get("_restore_ticket")
+        if ticket is not None:
+            return not ticket.ended
+        manager = getattr(self, "apc_manager", None)
+        driver = getattr(self, "driver", None)
+        if (
+            "_restore_tried" in job.__dict__
+            or manager is None
+            or driver is None
+            or POLICY.is_auxiliary(job.priority)
+            or (job.cache_plan is not None and job.cache_plan.get("writes") == [])
+            or not hasattr(manager, "restore_begin")
+        ):
+            return False
+        job.__dict__["_restore_tried"] = True
+        try:
+            extra = int(self._driver_extra_hash(job))
+            salts = [
+                driver.apc_salt(extra, d, n)
+                for n in ((False, True) if job.ngram else (False,))
+                for d in (True, False)
+            ]
+            ticket = manager.restore_begin(_keys(job), salts)
+        except Exception as exc:
+            logger.warning(
+                "APC restore begin failed (%s); admitting",
+                type(exc).__name__,
+                exc_info=True,
+            )
+            fallbacks.record("apc_restore_begin_failed", repr(exc))
+            return False
+        if ticket is None:
+            return False
+        job.__dict__["_restore_ticket"] = ticket
+        tickets = self.__dict__.setdefault("_restore_tickets", [])
+        if ticket not in tickets:
+            tickets.append(ticket)
+        if not running:
+            # the empty-batch engagement proof (SPEC-65c Q1): the ticket now steps where the
+            # plain whole-loop restore used to run
+            engagement.count("apc_restore_ticket_lone")
+        logger.info(
+            "APC restore ticket: %d-token checkpoint, %d row(s) running, restoring one chunk per round",
+            ticket.n,
+            len(running),
+        )
+        return True
+
+    def _restore_release(self, job: _Job) -> None:
+        ticket = job.__dict__.pop("_restore_ticket", None)
+        if ticket is not None:
+            ticket.release()
+
+    def _step_restore(self) -> None:
+        """At most one restore unit per slice, for the oldest running ticket: the share one prefill chunk of another row takes
+        in the same slice. Cancelled and finished jobs release their tickets first."""
+        tickets = self.__dict__.get("_restore_tickets")
+        if not tickets:
+            return
+        for ticket in list(tickets):
+            if ticket.ended:
+                tickets.remove(ticket)
+        for ticket in tickets:
+            ticket.step()
+            if ticket.ended and getattr(self, "memory_gate", None) is not None:
+                # its arrays are all allocated (or gone): the next judgment must not use an older reading
+                self.memory_gate.forget()
+            break
 
     def _prefix_wait(self, job: _Job) -> bool:
         """Wait only for existing, exact hybrid checkpoint positions.
@@ -2277,7 +2711,7 @@ class BatchRunner(SliceHost):
             if hit is None or hit[0] is not producer:
                 hit = memo[id(producer)] = (
                     producer,
-                    token_prefix.common_prefix_len(job.ids, producer.ids),
+                    token_prefix.common_prefix_len(_keys(job), _keys(producer)),
                 )
             shared = hit[1]
             for n in reversed(eligible):
@@ -2293,7 +2727,7 @@ class BatchRunner(SliceHost):
                     if prior(producer.cache_plan) != prior(job.cache_plan):
                         continue
                 ready = getattr(self.apc_manager, "checkpoint_ready", None)
-                if ready is not None and ready(producer.ids[:n], producer.apc_salt):
+                if ready is not None and ready(_keys(producer)[:n], producer.apc_salt):
                     return False
                 # Prefill progress alone is insufficient when publication is
                 # deferred. Completion/error/cancel above bounds this wait;
@@ -2337,6 +2771,7 @@ class BatchRunner(SliceHost):
         # admitted or re-queued; the failure handler below must still reach them.
         pending: list[_Job] = []
         waiting: list[_Job] = []
+        cancelled_pending: list[_Job] = []
         try:
             with self._lock:
                 cancelled_pending = [j for j in self._pending if self._stopped(j)]
@@ -2362,6 +2797,7 @@ class BatchRunner(SliceHost):
                     for j in [*active, *self._pending, *pending]
                 )
             for job in cancelled_pending:
+                self._restore_release(job)
                 engagement.count("cancel")
                 job.stats.finish_reason = (
                     "cancel"
@@ -2387,6 +2823,7 @@ class BatchRunner(SliceHost):
                 cancelled = job.cancel_event is not None and job.cancel_event.is_set()
                 if job.abandoned or cancelled:
                     # Never prefill a request nobody is waiting for.
+                    self._restore_release(job)
                     job.stats.finish_reason = "cancel" if cancelled else None
                     engagement.count("cancel")
                     self._emit(job, _DONE)
@@ -2395,6 +2832,9 @@ class BatchRunner(SliceHost):
                 try:
                     memory_hold = self._memory_wait(job, [*active, *admitted])
                 except MemoryError as exc:  # refused: cannot fit even alone
+                    self._restore_release(
+                        job
+                    )  # or its arrays stay and the smaller retry meets the same shortage
                     self._emit(job, exc)
                     pending.remove(job)
                     continue
@@ -2403,17 +2843,28 @@ class BatchRunner(SliceHost):
                     pending.remove(job)
                     continue
                 try:
-                    if self._disk_prefetch_wait(job, [*active, *admitted]) or (
-                        self._prefix_wait(job)
-                    ):
+                    if (
+                        self._restore_wait(job, [*active, *admitted])
+                        if "_restore_ticket" in job.__dict__
+                        else (
+                            self._disk_prefetch_wait(job, [*active, *admitted])
+                            or self._restore_wait(job, [*active, *admitted])
+                        )
+                    ) or self._prefix_wait(job):
                         waiting.append(job)
                         pending.remove(job)
                         continue
                     admitted.append(job)
-                    self._admit(job, alone)
+                    try:
+                        self._admit(job, alone)
+                    finally:
+                        self._restore_release(
+                            job
+                        )  # the lookup in ``driver.add`` has taken the arrays over (or not)
                     self._track_prefix_producer(job)
                 except Exception as exc:
                     logger.exception("batch runner admission failed")
+                    self._restore_release(job)
                     self._emit(job, exc)
                 pending.remove(job)
             if waiting:
@@ -2428,17 +2879,26 @@ class BatchRunner(SliceHost):
                     "pressure shedding failed (%s)", type(exc).__name__, exc_info=True
                 )
                 fallbacks.record("pressure_shed_failed", repr(exc))
+            self._step_restore()
             if self._driver_jobs:
                 self._step_driver(primary)
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
-            for job in [*pending, *waiting]:
+            for job in [*cancelled_pending, *pending, *waiting]:
+                # a stopped job popped before the failure, and the job whose own release raised, still get their terminal
+                try:
+                    self._restore_release(job)
+                except Exception as exc2:
+                    logger.warning(
+                        "restore release failed while failing a request", exc_info=True
+                    )
+                    fallbacks.record("restore_release_failed_on_fail", repr(exc2))
                 self._emit(job, exc)
             for job in self._driver_jobs.values():
                 self._emit(job, exc)
                 if self.driver is not None:
                     try:
-                        (job.driver or self.driver).remove(job)
+                        (job.driver or self.driver).remove(job, failed=True)
                     except Exception as exc2:
                         logger.warning(
                             "driver.remove failed while failing the active requests",
@@ -2447,6 +2907,22 @@ class BatchRunner(SliceHost):
                         fallbacks.record("driver_remove_failed", repr(exc2))
             self._driver_jobs.clear()
         self._after_slice(resubmit)
+
+
+PRESSURE_WATCH_S = 2.0
+
+
+def _watch_idle_pressure(ref: weakref.ref, stop: threading.Event) -> None:
+    """The idle runner's pressure watch; holds the runner weakly, so it never keeps a dropped engine alive."""
+    while not stop.wait(PRESSURE_WATCH_S):
+        runner = ref()
+        if runner is None:
+            return
+        try:
+            runner._idle_pressure_check()
+        except Exception as exc:  # noqa: BLE001
+            fallbacks.record("idle_pressure_check_failed", repr(exc))
+        del runner
 
 
 def release_idle_holders() -> int:
@@ -2480,6 +2956,9 @@ class RowParams:
 
 
 _DONE = object()
+_STOPPED = "the engine is unloading; the request was stopped"
+
+
 # Undelivered tokens a job may hold before it is cancelled (slow / stuck client).
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
@@ -2593,7 +3072,7 @@ def _stage_standing(group: Any, job: Any, caches: list, *, copy: bool = False) -
         return False
     salt = getattr(group, "driver_salt", None)
     salt = int(job.apc_salt or 0) if salt is None else int(salt)
-    offer((list(job.ids) + list(job.generated))[:n], rows, extra_hash=salt)
+    offer((list(_keys(job)) + list(job.generated))[:n], rows, extra_hash=salt)
     logger.info("decode cache standing after its store: %d tokens", n)
     return True
 
@@ -2647,7 +3126,16 @@ class _Job:
     first_delivery_waited: bool = False
     mem_est: int = 0  # bytes the memory gate reserved for this request (KV + workspace)
     shared_tokens: int = 0  # prompt tokens whose K/V the restore shares with a stored checkpoint (not in mem_est)
+    adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
+    adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
+    adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...
+    adopt_state: Any = None  # ... and the cache state it was asked in
     mem_held_at: float = 0.0
     generated: list = field(
         default_factory=list
     )  # emitted token ids (the decode cache's tail)
+
+
+def _keys(job: Any) -> list[int]:
+    """The ids the prefix cache stores and looks up: ``ids``, or a media prompt's content keys (``media_keys``)."""
+    return media_keys.prompt_keys(getattr(job, "prompt_kwargs", None)) or job.ids

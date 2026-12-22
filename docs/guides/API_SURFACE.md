@@ -241,6 +241,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/yunshu/events` | Yunshu | extension | Status and observability; access: infer |
 | GET | `/v1/yunshu/history` | Yunshu | extension | Status and observability; access: infer |
 | GET | `/v1/yunshu/host` | Yunshu | extension | Status and observability; access: infer |
+| GET | `/v1/yunshu/icons/{kind}/{name}` | Console | extension | Console backend, read-only; the cached icon of a Hugging Face owner (`hf`) or a site (`site`); access: infer |
 | GET | `/v1/yunshu/keys` | Console | extension | Console backend; access: admin |
 | POST | `/v1/yunshu/keys` | Console | extension | Console backend; access: admin |
 | DELETE | `/v1/yunshu/keys/{key_id}` | Console | extension | Console backend; access: admin |
@@ -740,9 +741,21 @@ Accepted-but-ignored fields and response differences from the official reference
 | The capability contract answers every dialect in its own error shape | `test_capability_contract_dialects.py` |
 
 Known, accepted differences: with `tool_choice: none` a model that still emits tool-call markup has it returned as plain text when
-streaming; non-streaming chat and Messages strip it. Responses delivers a function call whole (`output_item.added` carries the arguments,
-no `function_call_arguments.delta`) and, like its non-stream form, keeps the empty message item before it. A non-stream answer's content
+streaming; non-streaming chat and Messages strip it. A non-stream answer's content
 is whitespace-trimmed, a stream's concatenated deltas are not.
+
+### Tool arguments while they are written
+
+A streamed call sends its id and name once the name is certain and allowed, then its arguments as a growing prefix of the final JSON
+string: `tool_calls[].function.arguments` (chat), `input_json_delta` (Messages), `response.function_call_arguments.delta` then `.done`
+(Responses). The pieces of a delivered call join to exactly the non-streamed arguments. Declared string arguments arrive as they are
+written; numbers, objects, undeclared values and values that start with white space arrive with the whole call. A call that is cut
+off or turns out ambiguous after pieces were sent is never closed: its JSON does not parse, chat ends with `length`, Messages with
+`max_tokens`, Responses with `response.incomplete` (the call is not in `response.output` and has no `.done` event). Gemini and Ollama
+send whole calls, as their protocols carry complete arguments. These formats send whole calls (`tool_partial.WHOLE` says why):
+Llama 3 JSON and pythonic, pythonic, JSON message, DeepSeek V3, MiniCPM5, Phi-4 mini, Cohere2 MoE, Ergo, Inkling, MiniMax M3 and
+template-derived formats. While nothing is ready the stream carries a keep-alive comment every 5 s (Responses: an
+`response.in_progress` event every 4 s).
 
 ## Sampling contract
 

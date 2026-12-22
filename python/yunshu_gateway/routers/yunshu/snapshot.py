@@ -154,6 +154,7 @@ def _identity_of(
         return {
             "display_name": ident["display_name"],
             "developer": ident["developer"],
+            "developer_hf_owner": ident["developer_hf_owner"],
             "family_name": ident["family_name"],
         }
     card = _safe_card(
@@ -164,6 +165,7 @@ def _identity_of(
         "card_kind": card.kind,
         "display_name": card.display_name,
         "developer": card.developer,
+        "developer_hf_owner": card.developer_hf_owner,
         "family_name": card.family_name,
         "parameters": card.parameters,
         "quantization": {"bits": q.get("bits"), "group_size": q.get("group_size")}

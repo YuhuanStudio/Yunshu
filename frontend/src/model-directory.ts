@@ -14,6 +14,7 @@ export interface ModelIdentity {
   /** True when the name is the engine's, false when it is only the id. */
   named: boolean;
   developer: string | null;
+  developerHfOwner: string | null;
   family: string | null;
   kind: string | null;
   inputs: string[];
@@ -32,6 +33,7 @@ const bare = (id: string): ModelIdentity => ({
   name: id,
   named: false,
   developer: null,
+  developerHfOwner: null,
   family: null,
   kind: null,
   inputs: [],
@@ -52,6 +54,7 @@ export function identityFromStatus(m: EngineModelStatus): ModelIdentity {
     name: name || m.id,
     named: !!name,
     developer: m.developer ?? null,
+    developerHfOwner: m.developer_hf_owner ?? null,
     family: m.family_name ?? null,
     kind: m.kind,
     inputs: strings(m.input_modalities),
@@ -70,6 +73,7 @@ export function identityFromLocal(m: LocalModel): ModelIdentity {
     name: name || m.id,
     named: !!name,
     developer: m.developer,
+    developerHfOwner: m.developerHfOwner,
     kind: m.kind,
     inputs: m.inputModalities,
     outputs: m.outputModalities,

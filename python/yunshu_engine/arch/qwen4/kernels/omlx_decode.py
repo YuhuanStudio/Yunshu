@@ -2277,10 +2277,15 @@ def _build_plan_unrecorded(block) -> _Plan | None:
     from mlx_vlm.models.switch_layers import QuantizedSwitchLinear, SwiGLU
 
     switch_mlp = block.get("switch_mlp")
-    if block.training or switch_mlp is None or block.top_k not in TOP_KS:
+    # Three distinct conditions, three reasons (one message used to name all three, so a decline could not be attributed).
+    if block.training:
         return _no(
-            f"block training/top_k={getattr(block, 'top_k', None)} or no switch_mlp"
+            f"block is in training mode (module.training=True; model.eval() was not called), {type(block).__name__}"
         )
+    if switch_mlp is None:
+        return _no(f"block has no switch_mlp, {type(block).__name__}")
+    if block.top_k not in TOP_KS:
+        return _no(f"top_k={block.top_k} not in {TOP_KS}")
     if type(switch_mlp.get("activation")) is not SwiGLU:
         return _no(f"activation {type(switch_mlp.get('activation')).__name__}")
     gate_proj, up_proj = switch_mlp.get("gate_proj"), switch_mlp.get("up_proj")

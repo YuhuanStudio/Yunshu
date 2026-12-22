@@ -10,7 +10,7 @@ guarded too.
 
 MEDIUM: QwenMessageAdapter didn't hoist a mid-conversation system message (Qwen's template
 raises "System message must be at the beginning") — an un-propagated sibling gap (Llama/
-GLM/DeepSeek/Phi adapters all hoist). Now hoisted."""
+GLM/DeepSeek/Phi adapters all hoist). Now lowered to a note where it arrived."""
 
 from __future__ import annotations
 
@@ -109,7 +109,7 @@ def test_value_error_on_continue_final_message_degrades_not_collapses():
     assert tok.calls[-1].get("add_generation_prompt") is False
 
 
-def test_qwen_adapter_hoists_mid_system():
+def test_qwen_adapter_keeps_mid_system_in_place():
     out = QwenMessageAdapter().adapt(
         [
             {"role": "user", "content": "hi"},
@@ -117,7 +117,8 @@ def test_qwen_adapter_hoists_mid_system():
             {"role": "user", "content": "2+2"},
         ]
     )
-    assert [m["role"] for m in out] == ["system", "user", "user"]
+    assert [m["role"] for m in out] == ["user", "user"]
+    assert "be brief" in out[0]["content"]
 
 
 def test_qwen_adapter_leaves_leading_system():

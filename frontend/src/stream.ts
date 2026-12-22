@@ -129,7 +129,9 @@ export function parseLogprobs(logprobs: unknown): TokenLogprob[] {
   for (const entry of content) {
     if (!entry || typeof entry !== "object") continue;
     const e = entry as Record<string, unknown>;
-    if (typeof e.token !== "string" || !finiteNumber(e.logprob)) continue;
+    // 0 is a real log-probability (the token was certain)
+    if (typeof e.token !== "string" || finiteNumber(e.logprob) === undefined)
+      continue;
     const tops = Array.isArray(e.top_logprobs)
       ? e.top_logprobs.flatMap((a): { token: string; logprob: number }[] => {
           const r = a as Record<string, unknown> | null;
@@ -662,11 +664,30 @@ function throwIfAborted(signal: AbortSignal): void {
 }
 
 /** HTTP failure with a localised `message`; the backend's own text stays in `detail`. */
+const SAYS_WHY = new Set([403, 404, 413, 429, 503, 507]);
+
 export class StreamHttpError extends Error {
   readonly status: number;
   readonly detail: string;
-  constructor(status: number, statusText: string, detail: string) {
-    super(statusMessage(status));
+  constructor(
+    status: number,
+    statusText: string,
+    detail: string,
+    retryAfterS: number | null = null,
+  ) {
+    // A refusal says why in the server's words; a fault (500) keeps them behind the details.
+    super(
+      [
+        // a chat request's 404 is a missing model, not an old engine
+        status === 404 && detail
+          ? t("errors.status.missing")
+          : statusMessage(status),
+        SAYS_WHY.has(status) ? detail : "",
+        retryAfterS ? t("errors.status.retryAfter", { s: retryAfterS }) : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
     this.name = "StreamHttpError";
     this.status = status;
     this.detail = [
@@ -722,7 +743,13 @@ async function httpError(response: Response): Promise<Error> {
     // The status and statusText still provide a useful error if the body is unreadable.
   }
 
-  return new StreamHttpError(response.status, response.statusText, detail);
+  const retryAfter = Number(response.headers.get("retry-after"));
+  return new StreamHttpError(
+    response.status,
+    response.statusText,
+    detail,
+    Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+  );
 }
 
 /**

@@ -53,3 +53,20 @@ def test_save_then_prep_restores_pycache_into_a_new_checkout(tmp_path, monkeypat
     monkeypatch.chdir(b)
     assert pyc.main(["m3run_pyc", "prep", str(seed)]) == 0
     assert (b / "tests/__pycache__/test_a.pytest-1.pyc").read_bytes() == b"rewritten"
+
+
+def test_prep_prunes_byte_code_of_a_package_the_checkout_no_longer_has(tmp_path):
+    top = tmp_path / "wt"
+    (top / "python/pkg/live/__pycache__").mkdir(parents=True)
+    (top / "python/pkg/live/mod.py").write_text("x = 1\n")
+    (top / "python/pkg/live/__pycache__/mod.cpython-313.pyc").write_bytes(b"pyc")
+    # a deleted package: only its byte-code tree, restored from the seed, is left
+    (top / "python/pkg/gone/__pycache__").mkdir(parents=True)
+    (top / "python/pkg/gone/__pycache__/__init__.cpython-313.pyc").write_bytes(b"pyc")
+    seed = tmp_path / "seed"
+    (seed / "python/pkg/gone/__pycache__").mkdir(parents=True)
+    (seed / "python/pkg/gone/__pycache__/__init__.cpython-313.pyc").write_bytes(b"pyc")
+    assert pyc.prune_orphans(seed, top) == 1
+    assert not (top / "python/pkg/gone").exists()
+    assert not (seed / "python/pkg/gone").exists()
+    assert (top / "python/pkg/live/__pycache__/mod.cpython-313.pyc").exists()
