@@ -157,9 +157,9 @@ def telemetry_fields(host: dict) -> dict[str, float | None]:
     )
     return {
         "gpu_w": finite_number(watts.get("gpu")),
-        "package_w": finite_number(watts.get("package")),
+        "package_w": finite_number(watts.get("reported_domains_sum")),
         "gpu_mhz": finite_number(gpu.get("frequency_mhz")),
-        "gpu_active": finite_number(gpu.get("active_ratio")),
+        "gpu_active": finite_number(gpu.get("active_residency_ratio")),
         "die_c": finite_number(temp.get("die_max_c")),
     }
 

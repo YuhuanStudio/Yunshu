@@ -226,10 +226,11 @@ def _power(snap: top_data.Snapshot, width: int) -> list[Text]:
         return "unknown" if v is None else fmt.format(v)
 
     watts = " ".join(
-        f"{k.upper()} {num(v, '{:.1f}')}W" for k, v in (tel.get("watts") or {}).items()
+        f"{'SUM' if k == 'reported_domains_sum' else k.upper()} {num(v, '{:.1f}')}W"
+        for k, v in (tel.get("watts") or {}).items()
     )
     gpu = tel.get("gpu") or {}
-    ratio = gpu.get("active_ratio")
+    ratio = gpu.get("active_residency_ratio")
     temp = tel.get("temperature") or {}
     text = (
         f"Power   {watts or 'unknown'}  gpu {num(gpu.get('frequency_mhz'), '{:.0f}')} MHz "

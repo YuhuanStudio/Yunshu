@@ -347,3 +347,37 @@ def test_the_store_paths_plan_with_the_cut_the_row_planned_with():
     text = list(range(5000, 6000))
     coordinator.checkpoint_lengths(text, set())
     assert coordinator._cut is None
+
+
+def test_two_images_of_one_size_get_two_drafter_window_keys(monkeypatch):
+    from yunshu_engine.blocks import window_store
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    ids = [1] * 6 + _image(4) + [2] * 6
+    stored: dict = {}
+    seeded = []
+    monkeypatch.setattr(
+        window_store, "put", lambda key, layers, size: stored.__setitem__(key, layers)
+    )
+    monkeypatch.setattr(window_store, "get", stored.get)
+    driver = RoundDriver.__new__(RoundDriver)
+    driver.window_salt = lambda salt: (salt, "target")
+
+    def row(digest):
+        keys = image_key_ids(ids, {PAD}, [digest * 32], [(1, 4, 4)], 2)
+        req = Request(ids=ids, max_tokens=1, sampling=None, key_ids=keys)
+        layer = SimpleNamespace(nbytes=1, shape=(1, 8), digest=digest)
+        driver.dflash = SimpleNamespace(
+            can_draft=True,
+            window=lambda _row: [layer],
+            seed=lambda _row, layers: seeded.append(layers[0].digest),
+        )
+        return SimpleNamespace(req=req, salt=7, hit=len(ids))
+
+    first, second = row(b"a"), row(b"b")
+    driver._store_window(first, len(ids))
+    driver._store_window(second, len(ids))
+    assert len(stored) == 2
+    driver._seed_window(first)
+    driver._seed_window(second)
+    assert seeded == [b"a", b"b"]

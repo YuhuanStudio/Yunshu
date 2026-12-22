@@ -183,8 +183,14 @@ def main() -> None:
     import sys
 
     args = hoist_json(sys.argv[1:])
+    from yunshu_engine.settings import ConfigFileError
+
     if "--json" not in args:
-        app(prog_name="yunshu")
+        try:
+            app(prog_name="yunshu")
+        except ConfigFileError as e:
+            print(e, file=sys.stderr)
+            raise SystemExit(2) from None
         return
 
     import json as _json
@@ -201,8 +207,11 @@ def main() -> None:
         # stdout — the group callback that swaps it runs before subcommand arg validation.
         print(_json.dumps({"error": e.format_message()}), file=sys.__stdout__)
         raise SystemExit(e.exit_code or 2) from None
-    except click_exc.Abort:
+    except typer.Abort:
         raise SystemExit(1) from None
+    except ConfigFileError as e:
+        print(_json.dumps({"error": str(e)}), file=sys.__stdout__)
+        raise SystemExit(2) from None
     # typer.Exit(code) from a command surfaces as the return value under standalone_mode=False
     if isinstance(rv, int) and rv != 0:
         raise SystemExit(rv)
