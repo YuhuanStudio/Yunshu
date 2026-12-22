@@ -259,6 +259,7 @@ class SemanticTurn:
                     and resp is not None
                     and not resp.done()
                 ):
+                    await s._cut_playback()
                     await s._handle_response_cancel({})
                 elif td.get("interrupt_response", True):
                     await s._cut_playback()
