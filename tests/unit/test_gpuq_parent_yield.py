@@ -39,6 +39,7 @@ def q(tmp_path, monkeypatch):
         monkeypatch.setattr(module.paths, name.lower(), path)
         path.mkdir(exist_ok=True)
     monkeypatch.setattr(module, "_ensure_daemon", lambda: None)
+    monkeypatch.setattr(module.gpuq_process, "job_owned", lambda job: True)
     return module
 
 
