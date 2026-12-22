@@ -355,8 +355,9 @@ _VOICE_DESCRIPTIONS = {
 def _speech_instruct(req: Any, engine: Any) -> str | None:
     """The request's own voice description; without one, a default from the voice name (VoiceDesign models need
     one), unless the model takes none."""
-    if req.instruct is not None or not getattr(engine, "takes_default_instruct", True):
-        return req.instruct
+    own: str | None = req.instruct
+    if own is not None or not getattr(engine, "takes_default_instruct", True):
+        return own
     return _VOICE_DESCRIPTIONS.get(
         req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
     )

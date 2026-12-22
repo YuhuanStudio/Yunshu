@@ -70,7 +70,7 @@ def encode_clips(encoder, input_features: mx.array, mask: mx.array) -> mx.array:
     zero-padded to a whole one and the slots past the clip are cut off (the encoder attends to the past only)."""
     out = []
     for clip in range(input_features.shape[0]):
-        frames = int(mask[clip].sum().item())
+        frames = int(np.array(mask[clip]).sum())
         mel = input_features[clip, :, :frames]
         short = -frames % BLOCK_FRAMES
         if short:
