@@ -371,7 +371,8 @@ def test_long_stage_is_the_quality_gate_and_only_pass_passes(
     assert (seen[0].base, seen[0].cand, seen[0].priority) == ("v1", "c" * 40, 3)
     assert not (seen[0].no_wait or seen[0].calibrate or seen[0].paths)
     assert (why == []) if passed else why[0] == f"quality {verdict}"
-    assert "the quality table" in Path(where).read_text()
+    report = Path(where).read_text()
+    assert "the quality table" in report and gate.LONG_NOT_COVERED in report
 
 
 def test_long_stage_infra_error_fails(monkeypatch, tmp_path):
@@ -458,6 +459,7 @@ def test_a_failed_stage_does_not_stop_the_later_ones_and_resume_reruns_only_it(
     assert gate.run_gate(**opts) == 1
     assert calls == ["long", "blocks"]
     assert _verdict(tmp_path)["failed"] == ["long"]
+    assert gate.LONG_NOT_COVERED in next(tmp_path.glob("gate-*/verdict.md")).read_text()
     state["ok"] = True
     assert gate.run_gate(**opts) == 0
     assert calls == ["long", "blocks", "long"]
