@@ -30,6 +30,7 @@ from . import (
     audio_codec,
     events,
     executor,
+    heard_audio,
     response_omni,
     response_text,
     semantic_turn,
@@ -1291,7 +1292,9 @@ class RealtimeSession:
             # were used, so a turn-specific instruction/voice/tool set was ignored.
             _instr_override = config.get("instructions")
             messages = self._build_messages(
-                instructions_override=_instr_override, input_items=config.get("input")
+                instructions_override=_instr_override,
+                input_items=config.get("input"),
+                audio=heard_audio.audio_mode(self._resolve_engine()),
             )
             if not messages:
                 await self.send_event(
@@ -3023,6 +3026,17 @@ class RealtimeSession:
                 8000 if "g711" in _omni_in_fmt else 24000,
             )
 
+        engine = self._resolve_engine()
+        if (
+            self._secret_kind != "transcription"
+            and not response_omni._omni_realtime_active(self.registry)
+            and heard_audio.audio_mode(engine)
+        ):
+            if not await self._check_key():
+                return False
+            await self._hear_committed(audio_data, _user_item_id, _prev_item_id)
+            return True
+
         # A transcription session never creates a response, so each turn is its request
         # against the key's quotas; a voice turn is admitted with its response (if it gets one),
         # so before its transcription the key is only checked.
@@ -3038,6 +3052,102 @@ class RealtimeSession:
                 from ..security import key_store
 
                 key_store.get_store().release(self._key_id)
+
+    async def _hear_committed(
+        self, pcm: bytes, item_id: str, previous_item_id: str | None
+    ) -> None:
+        """The committed turn as an audio item the chat model will hear; its transcript, when the session asks
+        for one and an ASR model is loaded, follows the reply."""
+        fmt = str(getattr(self.session, "input_audio_format", "pcm16")).lower()
+        item = ConversationItem(
+            item_id=item_id,
+            item_type="message",
+            role="user",
+            content=[{"type": "input_audio", "transcript": None}],
+        )
+        item.status = "completed"
+        item.wav = heard_audio.wav_of(bytes(pcm), 8000 if "g711" in fmt else 24000)
+        item.heard = True
+        self.conversation.add_item(item)
+        self._bound_heard_audio()
+        await self.send_event(
+            events._event(
+                "conversation.item.created",
+                previous_item_id=previous_item_id,
+                item=item.to_dict(),
+            )
+        )
+        if self.session.input_audio_transcription is not None:
+            task = asyncio.create_task(self._transcribe_beside(item, item.wav))
+            tasks = self.__dict__.setdefault("_lane_tasks", set())
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
+    def _bound_heard_audio(self) -> None:
+        # six full input buffers: about 20 minutes of 24 kHz audio
+        heard_audio.keep_within(
+            self.conversation.items, 6 * session_config._max_input_audio_bytes()
+        )
+
+    async def _transcribe_beside(self, item: ConversationItem, wav: bytes) -> None:
+        """The ASR model's transcript of a turn the chat model hears itself. It shares the GPU with the reply,
+        so it starts when no reply is being made."""
+        import os
+        import tempfile
+
+        await asyncio.sleep(0.1)  # a response.create right behind the commit
+        while self._active_response is not None and not self._active_response.done():
+            await asyncio.wait({self._active_response})
+        manager = self.registry.model_manager
+        tr = self.session.input_audio_transcription or {}
+        entries = sorted(
+            manager.list_entries() if manager is not None else [],
+            key=lambda e: (
+                bool(tr.get("model"))
+                and getattr(e, "model_id", None) != tr.get("model")
+            ),
+        )
+        asr = next(
+            (
+                e.engine
+                for e in entries
+                if e.is_loaded and hasattr(e.engine, "transcribe")
+            ),
+            None,
+        )
+        if asr is None or not self.conversation.has_item(item.item_id):
+            return
+        fd, path = tempfile.mkstemp(suffix=".wav")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(wav)
+            kw = {}
+            if tr.get("language") and executor.accepts_language(asr.transcribe):
+                kw["language"] = tr["language"]
+            out = await asr.transcribe(path, **kw)
+            text = out.get("text", "") if isinstance(out, dict) else str(out)
+            if text:
+                item.content[0]["transcript"] = text
+                await self._send_transcription(item.item_id, text)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - a failed transcript must not end the session
+            logger.warning("input transcription failed: %s", e, exc_info=True)
+            await self.send_event(
+                events._event(
+                    "conversation.item.input_audio_transcription.failed",
+                    item_id=item.item_id,
+                    content_index=0,
+                    error={
+                        "type": "server_error",
+                        "code": "transcription_failed",
+                        "message": str(e)[:200],
+                    },
+                )
+            )
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
 
     async def _transcribe_committed(
         self, audio_data: bytes, _user_item_id: str, _prev_item_id: str | None
@@ -3371,8 +3481,10 @@ class RealtimeSession:
         self,
         instructions_override: str | None = None,
         input_items: list | None = None,
+        audio: str | None = None,
     ) -> list[dict]:
-        """Build messages list from conversation items.
+        """Build messages list from conversation items. ``audio`` (``heard_audio.audio_mode``): a model that
+        hears gets the turns' audio instead of their transcripts.
 
         ``input_items`` (``response.create.input``) replaces the conversation as this
         response's context; an empty list clears it.
@@ -3395,6 +3507,13 @@ class RealtimeSession:
             if input_items is not None
             else self.conversation.items
         )
+        source = list(source)
+        hearable = [
+            i
+            for i in source
+            if audio and i.role == "user" and self._item_wav(i) is not None
+        ]
+        heard = {id(i) for i in (hearable[-1:] if audio == "last" else hearable)}
         for item in source:
             # feed function calls + tool RESULTS back to the model (they were
             # dropped, so tool calling over realtime never saw its results). Map the
@@ -3444,6 +3563,18 @@ class RealtimeSession:
                             text_parts.append(content["transcript"])
                 elif isinstance(content, str):
                     text_parts.append(content)
+            if id(item) in heard:
+                parts = [heard_audio.audio_part(cast(bytes, self._item_wav(item)))]
+                typed = [
+                    c.get("text", "")
+                    for c in item.content
+                    if isinstance(c, dict) and c.get("type") in ("text", "input_text")
+                ]
+                parts += [{"type": "text", "text": t} for t in typed]
+                messages.append({"role": item.role, "content": parts})
+                continue
+            if not text_parts and getattr(item, "heard", False):
+                text_parts = [heard_audio.GONE]  # the turn still happened
             if text_parts:
                 messages.append(
                     {
@@ -3452,6 +3583,25 @@ class RealtimeSession:
                     }
                 )
         return messages
+
+    def _item_wav(self, item: ConversationItem) -> bytes | None:
+        """The audio a user item carries: a committed turn's, or a client item's base64 ``audio`` part."""
+        if item.wav is None and not item.heard:
+            for part in item.content:
+                if (
+                    isinstance(part, dict)
+                    and part.get("type") == "input_audio"
+                    and isinstance(part.get("audio"), str)
+                ):
+                    fmt = str(getattr(self.session, "input_audio_format", "pcm16"))
+                    try:
+                        item.wav = heard_audio.client_wav(part["audio"], fmt)
+                    except ValueError:
+                        return None
+                    item.heard = True
+                    self._bound_heard_audio()
+                    break
+        return item.wav
 
     def _resolve_engine(self):
         """Resolve the inference engine for this session."""
