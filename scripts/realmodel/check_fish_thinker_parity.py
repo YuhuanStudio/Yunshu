@@ -1,0 +1,278 @@
+"""Converted Fish Thinker against a reference built straight from the source safetensors (gpuq).
+
+Audio tower: Fish's own Apache-2.0 torch encoder (shipped with the ATD checkpoint, the same encoder family) on
+CPU with the Thinker's source weights, against ``AudioEncoder`` with the converted weights. Text tower: mlx-vlm's
+Qwen3.5-MoE layers, one at a time, loaded from the bf16 source (zero-centred norms shifted and experts split
+here, not by the converter), against the same layer loaded from the converted files, both fed the reference
+hidden state; the converted layers are also chained to compare the final logits.
+"""
+
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parents[2]
+ZERO_CENTRED = (
+    ".input_layernorm.weight",
+    ".post_attention_layernorm.weight",
+    ".q_norm.weight",
+    ".k_norm.weight",
+    "language_model.norm.weight",
+)
+
+
+def relative_error(got: np.ndarray, want: np.ndarray) -> float:
+    return float(np.linalg.norm(got - want) / max(np.linalg.norm(want), 1e-12))
+
+
+class Source:
+    def __init__(self, path: Path):
+        import mlx.core as mx
+
+        self.mx, self.path = mx, path
+        index = path / "model.safetensors.index.json"
+        self.map = json.loads(index.read_text())["weight_map"]
+        self._open: tuple[str, dict] = ("", {})
+
+    def get(self, key: str):
+        shard = self.map[key]
+        if shard != self._open[0]:
+            self._open = (shard, self.mx.load(str(self.path / shard)))
+        return self._open[1][key]
+
+    def under(self, prefix: str) -> dict:
+        return {k[len(prefix) :]: self.get(k) for k in self.map if k.startswith(prefix)}
+
+
+def reference_layer_weights(mx, source: Source, layer: int) -> list:
+    out = []
+    prefix = f"model.language_model.layers.{layer}."
+    for name, value in source.under(prefix).items():
+        if (prefix + name).endswith(ZERO_CENTRED):
+            value = value.astype(mx.float32) + 1.0
+        if name.endswith("conv1d.weight"):
+            value = value.transpose(0, 2, 1)
+        if name == "mlp.experts.gate_up_proj":
+            gate, up = mx.split(value, 2, axis=1)
+            out += [
+                ("mlp.switch_mlp.gate_proj.weight", gate),
+                ("mlp.switch_mlp.up_proj.weight", up),
+            ]
+        elif name == "mlp.experts.down_proj":
+            out.append(("mlp.switch_mlp.down_proj.weight", value))
+        else:
+            out.append((name, value))
+    return out
+
+
+def audio_reference(args, mel: np.ndarray) -> np.ndarray:
+    """Fish's torch encoder on CPU in float32 with the source weights."""
+    import torch
+
+    sys.path.insert(0, str(args.atd_code))
+    spec = importlib.util.spec_from_file_location(
+        "configuration_fish_atd", args.atd_code / "configuration_fish_atd.py"
+    )
+    config_module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = config_module
+    spec.loader.exec_module(config_module)
+    from audio_encoder_fish_atd import FishAtdAudioEncoder
+    from safetensors import safe_open
+
+    config = json.loads((args.source / "config.json").read_text())
+    fields = dict(config["audio_encoder_config"])
+    fields.pop("model_type", None)
+    fields.pop("dtype", None)
+    model = FishAtdAudioEncoder(config_module.FishAtdAudioEncoderConfig(**fields))
+    index = json.loads((args.source / "model.safetensors.index.json").read_text())
+    state = {}
+    for key, shard in index["weight_map"].items():
+        if key.startswith("audio_encoder."):
+            with safe_open(args.source / shard, framework="pt") as f:
+                state[key.removeprefix("audio_encoder.")] = f.get_tensor(key).float()
+    model.float().load_state_dict(state, strict=True)
+    model.eval()
+    with torch.no_grad():
+        out = model(torch.from_numpy(mel), torch.tensor([mel.shape[1]]))
+    return out.hidden_states.numpy()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="the bf16 checkpoint")
+    parser.add_argument("converted", type=Path)
+    parser.add_argument("--atd-code", type=Path, required=True)
+    parser.add_argument("--wav", type=Path, required=True)
+    parser.add_argument("--audio-tolerance", type=float, default=0.02)
+    parser.add_argument("--layer-tolerance", type=float, default=0.15)
+    parser.add_argument("--min-top1", type=float, default=0.85)
+    args = parser.parse_args()
+
+    import mlx.core as mx
+    import mlx.nn as nn
+    from mlx_vlm.utils import load_audio
+
+    from yunshu_engine.arch import fish_omni
+
+    fish_omni.install()
+    from mlx_vlm.models.qwen3_5_moe.language import Qwen3_5MoeDecoderLayer
+
+    from yunshu_engine.arch.fish_omni.processor import (
+        FishThinkerProcessor,
+        clip_features,
+    )
+    from yunshu_engine.arch.fish_omni.vlm import ModelConfig, encode_clips
+    from yunshu_engine.turn_detect.audio_encoder import AudioEncoder
+
+    config_dict = json.loads((args.converted / "config.json").read_text())
+    config = ModelConfig.from_dict(config_dict)
+    text = config.text_config
+    source, converted = Source(args.source), Source(args.converted)
+    bad = []
+
+    # ── audio tower ──
+    pcm = np.asarray(load_audio(str(args.wav), sr=16000), dtype=np.float32)
+    features, mask = clip_features([pcm])
+    frames = int(mask.sum())
+    want = audio_reference(args, features[0, :, :frames])
+    audio = config.audio_config
+    encoder = AudioEncoder(
+        width=audio.d_model,
+        heads=audio.encoder_attention_heads,
+        ffn=audio.encoder_ffn_dim,
+        layers=audio.encoder_layers,
+        channels=audio.downsample_hidden_size,
+        output_dim=audio.output_dim,
+    )
+    encoder.load_weights(list(converted.under("audio_encoder.").items()), strict=True)
+    got_mx = encode_clips(encoder, mx.array(features), mx.array(mask))
+    got = np.array(got_mx.astype(mx.float32))
+    if got.shape != want.shape:
+        raise SystemExit(f"audio tower: {got.shape} tokens against {want.shape}")
+    error = relative_error(got, want)
+    print(
+        f"audio tower: {want.shape[0]} tokens, relative error {error:.5f}", flush=True
+    )
+    if error > args.audio_tolerance:
+        bad.append("audio tower")
+
+    # ── text tower ──
+    processor = FishThinkerProcessor.from_pretrained(str(args.converted))
+    question = [
+        {"type": "audio"},
+        {"type": "text", "text": "What did the speaker say?"},
+    ]
+    prompt = processor.apply_chat_template(
+        [{"role": "user", "content": question}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+    ids = processor(text=prompt, audio=[pcm])["input_ids"]
+    length = ids.shape[1]
+    slots = np.flatnonzero(np.array(ids[0]) == config.audio_token_id)
+
+    def splice(embeds):
+        flat = embeds[0].astype(mx.float32)
+        flat[mx.array(slots.astype(np.uint32))] = mx.array(want)
+        return flat[None].astype(mx.bfloat16)
+
+    table = source.get("model.language_model.embed_tokens.weight")
+    reference = splice(table[ids])
+    served_table = nn.QuantizedEmbedding(text.vocab_size, text.hidden_size, 64, 4)
+    served_table.load_weights(
+        list(converted.under("language_model.model.embed_tokens.").items())
+    )
+    embeds = served_table(ids).astype(mx.float32)
+    embeds[0, mx.array(slots.astype(np.uint32))] = got_mx.astype(mx.float32)
+    chained = embeds.astype(mx.bfloat16)
+    print(
+        f"prompt: {length} tokens ({len(slots)} audio); embedding error "
+        f"{relative_error(*(np.array(a.astype(mx.float32)) for a in (chained, reference))):.5f}",
+        flush=True,
+    )
+    del table
+    causal = nn.MultiHeadAttention.create_additive_causal_mask(length).astype(
+        mx.bfloat16
+    )
+    quantization = config_dict["quantization"]
+    worst = 0.0
+    for i in range(text.num_hidden_layers):
+        ref_layer = Qwen3_5MoeDecoderLayer(text, i)
+        ref_layer.load_weights(reference_layer_weights(mx, source, i), strict=True)
+        layer = Qwen3_5MoeDecoderLayer(text, i)
+        weights = converted.under(f"language_model.model.layers.{i}.")
+
+        def spec(path, module, i=i, weights=weights):
+            if f"{path}.scales" not in weights:
+                return False
+            return quantization.get(
+                f"language_model.model.layers.{i}.{path}",
+                {"group_size": 64, "bits": quantization["bits"]},
+            )
+
+        nn.quantize(layer, class_predicate=spec)
+        layer.load_weights(list(weights.items()), strict=True)
+        attention = None if layer.is_linear else causal
+        out = ref_layer(reference, mask=attention)
+        alone = layer(reference, mask=attention)
+        chained = layer(chained, mask=attention)
+        mx.eval(out, alone, chained)
+        error = relative_error(
+            np.array(alone.astype(mx.float32)), np.array(out.astype(mx.float32))
+        )
+        worst = max(worst, error)
+        kind = "gdn" if layer.is_linear else "attention"
+        print(f"layer {i} ({kind}): relative error {error:.5f}", flush=True)
+        if error > args.layer_tolerance:
+            bad.append(f"layer {i}")
+        reference = out
+        del ref_layer, layer, weights
+        mx.clear_cache()
+
+    def head(hidden, norm_weight, lm_head):
+        norm = nn.RMSNorm(text.hidden_size, eps=text.rms_norm_eps)
+        norm.weight = norm_weight
+        return lm_head(norm(hidden)).astype(mx.float32)
+
+    ref_head = nn.Linear(text.hidden_size, text.vocab_size, bias=False)
+    ref_head.weight = source.get("lm_head.weight")
+    want_logits = head(
+        reference,
+        source.get("model.language_model.norm.weight").astype(mx.float32) + 1.0,
+        ref_head,
+    )
+    served_head = nn.QuantizedLinear(
+        text.hidden_size, text.vocab_size, False, 64, quantization["bits"]
+    )
+    served_head.load_weights(list(converted.under("language_model.lm_head.").items()))
+    got_logits = head(
+        chained, converted.get("language_model.model.norm.weight"), served_head
+    )
+    p = mx.softmax(want_logits[0], axis=-1, precise=True)
+    logq = got_logits[0] - mx.logsumexp(got_logits[0], axis=-1, keepdims=True)
+    logp = want_logits[0] - mx.logsumexp(want_logits[0], axis=-1, keepdims=True)
+    kl = mx.sum(p * (logp - logq), axis=-1)
+    top1 = mx.mean(mx.argmax(want_logits[0], -1) == mx.argmax(got_logits[0], -1))
+    print(
+        f"end to end: top-1 agreement {top1.item():.4f}, KL mean {kl.mean().item():.4f} "
+        f"max {kl.max().item():.4f}; worst layer {worst:.5f}"
+    )
+    print(
+        "reference next token:",
+        repr(processor.decode([int(mx.argmax(want_logits[0, -1]).item())])),
+        "converted:",
+        repr(processor.decode([int(mx.argmax(got_logits[0, -1]).item())])),
+    )
+    if top1.item() < args.min_top1:
+        bad.append("top-1 agreement")
+    if bad:
+        raise SystemExit(f"outside tolerance: {bad}")
+    print("complete")
+
+
+if __name__ == "__main__":
+    main()
