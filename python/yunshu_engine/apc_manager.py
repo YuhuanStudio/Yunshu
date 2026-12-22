@@ -6321,6 +6321,21 @@ class YunshuAPCManager(APCManager):
             logger.debug("adoption failed", exc_info=True)
             return None
 
+    def adoption_state(self) -> tuple:
+        """Everything ``adoptable_protected_prefix`` reads besides the prompt: the resident entries, which of them are a fresh
+        tip, and the writes pending. Equal states give equal answers, so admission re-probes only when this changes (the probe
+        converts and compares the whole prompt: 4 ms at 572K tokens, on every slice of a held job). O(entries)."""
+        with self.lock:
+            entries = tuple(
+                (k, id(e), self._is_fresh_tip(k)) for k, e in self._exact_cache.items()
+            )
+        disk = self.disk
+        flying: tuple = ()
+        if isinstance(disk, SpillDiskStore):
+            with disk._in_flight_lock:
+                flying = tuple(sorted(int(h) for h in disk._in_flight))
+        return entries, tuple(self._unpersisted), flying
+
     def adoptable_protected_prefix(self, token_ids):
         """SPEC-67 B2 billing probe: ``(n_tokens, bytes)`` of the guard-protected resident tip
         the lookup will ADOPT in place for this prompt, else ``(0, 0)`` — admission subtracts

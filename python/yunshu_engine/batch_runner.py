@@ -2016,7 +2016,12 @@ class BatchRunner(SliceHost):
             or not getattr(job, "use_apc", True)
         ):
             return
-        tn, tbytes = probe(job.ids)
+        state = getattr(self.apc_manager, "adoption_state", None)
+        now = state() if state is not None else None
+        if now is None or getattr(job, "adopt_state", None) != now:
+            job.adopt_probe = probe(job.ids)
+            job.adopt_state = now
+        tn, tbytes = job.adopt_probe
         if not (tn and tbytes):
             return
         job.adopt_saved = min(tbytes, job.mem_est)
@@ -2841,6 +2846,8 @@ class _Job:
     shared_tokens: int = 0  # prompt tokens whose K/V the restore shares with a stored checkpoint (not in mem_est)
     adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
     adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
+    adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...
+    adopt_state: Any = None  # ... and the cache state it was asked in
     mem_held_at: float = 0.0
     generated: list = field(
         default_factory=list
