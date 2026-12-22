@@ -477,6 +477,14 @@ class BatchRunner(SliceHost):
         self._ledger_owners: list[str] = []
         self._idle_owner = f"llm-runner:{id(self):x}"
         self.ledger.register_idle_releaser(self._idle_owner, release_idle_holders)
+        # the slice loop sheds under memory pressure only while it runs; an idle runner needs its own look
+        self._pressure_stop = threading.Event()
+        threading.Thread(
+            target=_watch_idle_pressure,
+            args=(weakref.ref(self), self._pressure_stop),
+            name="yunshu-apc-pressure",
+            daemon=True,
+        ).start()
         self.gc_guard: Any = None  # gc_policy.TtftGcGuard when YUNSHU_GC_POLICY=defer
         # Requests the engine has accepted, including ones still being
         # prepared (templating, image encoding) — the runner alone cannot see
@@ -1514,7 +1522,10 @@ class BatchRunner(SliceHost):
                 return False
             offer(tokens[:held], rows, extra_hash=salt)
             window = window_store.store_decode_window(
-                tokens[:held], salt, tail=window_tail
+                tokens[:held],
+                getattr(group, "window_salt", salt),
+                tail=window_tail,
+                target=getattr(group, "window_target", None),
             )
             logger.info(
                 "decode cache standing for its follow-up: %d prompt + %d reply tokens "
@@ -1539,7 +1550,10 @@ class BatchRunner(SliceHost):
 
             # the drafter's context window that ends at this cache (DFlash lane)
             window = window_store.store_decode_window(
-                tokens[:held], salt, tail=window_tail
+                tokens[:held],
+                getattr(group, "window_salt", salt),
+                tail=window_tail,
+                target=getattr(group, "window_target", None),
             )
         t2 = time.perf_counter()
         logger.info(
@@ -1640,6 +1654,11 @@ class BatchRunner(SliceHost):
         group = SimpleNamespace(
             gen=SimpleNamespace(apc=row.apc), driver_salt=int(row.salt or 0)
         )
+        if getattr(job.driver, "dflash", None) is not None:
+            # the drafter window is keyed by the target too (window_store.target_salt)
+            group.window_salt, group.window_target = job.driver.window_salt(
+                group.driver_salt
+            )
         # a Flash-Next head row stores its head's KV beside the target's (the drafting salt's layout)
         caches = (
             job.driver.layer.decode_caches(job.driver, row) if row.drafting else None
@@ -1735,6 +1754,8 @@ class BatchRunner(SliceHost):
 
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
+        if (stop := self.__dict__.get("_pressure_stop")) is not None:
+            stop.set()
         self.ledger.remove_busy_source(self._busy_token)
         self.ledger.unregister_idle_releaser(self._idle_owner)
         for owner in self._ledger_owners:
@@ -1773,6 +1794,9 @@ class BatchRunner(SliceHost):
         self.drafter = None
         self.head_drafter = None
         self.model = None
+        # both reach the engine, and a job left over from a slice can still hold this runner
+        self._apc_admit = None
+        self.inflight = lambda: 0
 
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""
@@ -2364,6 +2388,33 @@ class BatchRunner(SliceHost):
         except Exception as exc:
             logger.debug("APC: could not refresh a waiting restore (%r)", exc)
 
+    def _idle_pressure_check(self) -> None:
+        """On the watch thread: hand a shed to the MLX thread when the runner is idle and the host is short (R2-MEMORY M14:
+        a conversation ends, a heavy app opens, and the RAM tier stayed although it was already on the SSD)."""
+        gate = self.memory_gate
+        if gate is None or self.apc_manager is None or self._executor is None:
+            return
+        with self._lock:
+            busy = bool(self._pending or self._driver_jobs)
+        if busy or gate.pressure_shortfall() <= 0:
+            self._idle_shed = None  # a running slice loop sheds by itself
+            return
+        # the host's warning level asks for memory whatever is available: stop once shedding does not help
+        host = gate.host()
+        available = host.available if host is not None else 0
+        futile = 0
+        if (last := self.__dict__.get("_idle_shed")) is not None:
+            was, shed_before, futile = last
+            shed = gate.shed_bytes - shed_before
+            if shed > 0:
+                futile = 0 if available - was >= shed // 2 else futile + 1
+                last = (available, gate.shed_bytes, futile)
+        if futile >= 2:
+            self._idle_shed = last
+            return
+        self._idle_shed = (available, gate.shed_bytes, futile)
+        self._executor.submit(self._shed_under_pressure)
+
     #: longest a job waits for its SSD checkpoint to be read into memory before it is admitted anyway
     PREFETCH_HOLD_S = 60.0
 
@@ -2740,6 +2791,22 @@ class BatchRunner(SliceHost):
                         fallbacks.record("driver_remove_failed", repr(exc2))
             self._driver_jobs.clear()
         self._after_slice(resubmit)
+
+
+PRESSURE_WATCH_S = 2.0
+
+
+def _watch_idle_pressure(ref: weakref.ref, stop: threading.Event) -> None:
+    """The idle runner's pressure watch; holds the runner weakly, so it never keeps a dropped engine alive."""
+    while not stop.wait(PRESSURE_WATCH_S):
+        runner = ref()
+        if runner is None:
+            return
+        try:
+            runner._idle_pressure_check()
+        except Exception as exc:  # noqa: BLE001
+            fallbacks.record("idle_pressure_check_failed", repr(exc))
+        del runner
 
 
 def release_idle_holders() -> int:

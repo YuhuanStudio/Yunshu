@@ -99,6 +99,27 @@ def check_file(path: Path) -> tuple[str | None, dict]:
     return None, meta
 
 
+def _ours(root: Path, p: Path) -> bool:
+    """``p`` lies in a namespace of ours, or in a one-letter bucket of the removed text tier (only its own file
+    names are acted on there). Anything else under the cache directory belongs to someone else: never touched."""
+    from yunshu_engine.apc import disk_budget
+
+    parts = p.relative_to(root).parts
+    if len(parts) < 2:
+        return False
+    top = root / parts[0]
+    if top.is_symlink():
+        return False
+    if disk_budget.is_namespace(top):
+        return True
+    if len(parts) != 2 or not disk_budget._BUCKET.match(parts[0]):
+        return False
+    name = p.name.split(".")[0]
+    if len(name) == 64 and _HEX.match(name):
+        return True
+    return ".safetensors." in p.name and disk_budget.is_tmp(p.name)
+
+
 def scan(
     root: Path,
     *,
@@ -122,11 +143,7 @@ def scan(
     dead: dict[str, str] = {}  # namespace -> reason
     # a namespace without a single checkpoint left is in no entry: list the directories too
     names = set(rep.namespaces)
-    names.update(
-        d.name
-        for d in disk_budget.cache_dirs(root)
-        if not disk_budget._BUCKET.match(d.name)
-    )
+    names.update(d.name for d in disk_budget.namespaces(root))
     for ns in names:
         if ns == disk_budget.ROOT_NS or not disk_budget.removable_namespace(root / ns):
             continue
@@ -148,17 +165,14 @@ def scan(
             continue
         if not p.is_file() or p.is_symlink():
             continue
+        if not _ours(root, p):
+            rep.unrecognized += p.suffix == SUFFIX  # reported, never acted on
+            continue
         try:
             st = p.stat()
         except OSError:
             continue
         if disk_budget.is_tmp(p.name):
-            top = p.relative_to(root).parts
-            if len(top) > 1 and not (
-                disk_budget._BUCKET.match(top[0])
-                or disk_budget.removable_namespace(root / top[0])
-            ):
-                continue  # a folder holding other things (a model): not ours
             if now - st.st_mtime >= tmp_grace_s:
                 rep.findings.append(Finding(str(p), "tmp-orphan", st.st_size))
             continue

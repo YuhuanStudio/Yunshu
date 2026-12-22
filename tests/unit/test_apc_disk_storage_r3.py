@@ -22,6 +22,8 @@ def _budget(root, cap=0):
 
 def _file(path, size=64, age=0.0):
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent.name in ("ns", "live"):
+        disk_budget.write_marker(path.parent, None, None)
     path.write_bytes(b"x" * size)
     if age:
         t = time.time() - age
@@ -249,7 +251,7 @@ def test_a_dead_namespace_with_span_plans_is_removed(tmp_path):
 def test_old_temp_files_are_swept_from_a_live_namespace(tmp_path):
     ns = tmp_path / "live"
     ns.mkdir()
-    (ns / "namespace.json").write_text("{}")
+    disk_budget.write_marker(ns, None, None)
     old = [
         _file(ns / n, age=3600)
         for n in (

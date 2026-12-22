@@ -997,7 +997,10 @@ class SpillDiskStore(DiskBlockStore):
     def attach_budget(self, budget) -> None:
         """Put this namespace under the root-wide budget."""
         self.budget = budget
+        from .apc.disk_budget import ensure_marker
+
         ns = self.dir.name
+        ensure_marker(self.dir)  # the budget counts marked directories only
         budget.register_owner(ns, self._evict_path, self._in_flight_paths)
         self._budget_ns = ns
 
