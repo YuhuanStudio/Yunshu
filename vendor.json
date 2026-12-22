@@ -371,6 +371,20 @@
       ]
     },
     {
+      "path": "tests/fixtures/chat_templates/glm_ocr.json",
+      "repo": "https://huggingface.co/mlx-community/GLM-OCR-bf16",
+      "clone": "reference/GLM-OCR-bf16",
+      "upstream_path": "chat_template.jinja",
+      "commit": "24f15402e83baa0a80eeeaecf5480e172abc6f2e",
+      "license": "MIT",
+      "kind": "vendored",
+      "local_changes": ["wrapped in the fixture JSON beside the tokenizer's special tokens"],
+      "status": "active",
+      "tests": [
+        "tests/unit/test_media_prompt_matches_text.py"
+      ]
+    },
+    {
       "path": "tests/fixtures/priorfix/qwen3_reranker.jinja",
       "repo": "https://huggingface.co/mlx-community/Qwen3-Reranker-0.6B-4bit",
       "clone": "reference/Qwen3-Reranker-0.6B-4bit",
@@ -4797,6 +4811,16 @@
       "reviewed_commit": "39e98aa73e49256e6281b2a228f6ef3499ae3209",
       "reviewed_date": "2026-10-26",
       "review_reason": "2026-10-26 peer catch-up review: docs, roadmap and release CI only; clpc.rs, sources.rs and metrics.rs unchanged. Nothing to adopt."
+    },
+    {
+      "repo": "https://huggingface.co/mlx-community/GLM-OCR-bf16",
+      "clone": "reference/GLM-OCR-bf16",
+      "globs": [
+        "chat_template.jinja"
+      ],
+      "why": "The published GLM template is the fixture of the media-prompt test; a changed tool turn changes what a media prompt renders.",
+      "commit": "24f15402e83baa0a80eeeaecf5480e172abc6f2e",
+      "reviewed_date": "2026-12-22"
     },
     {
       "repo": "https://huggingface.co/mlx-community/Qwen3-Reranker-0.6B-4bit",
