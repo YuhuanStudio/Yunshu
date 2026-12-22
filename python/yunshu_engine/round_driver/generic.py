@@ -105,10 +105,17 @@ class PromptFeatures:
     def span(self, start: int, end: int) -> dict:
         """The upstream call's keyword arguments for prompt positions ``[start, end)``."""
         out = dict(self.kwargs)
-        for k in self.aware:
-            out[k] = self._slice(k, out[k], start=start, stop=end)
         deep = self.kwargs.get("deepstack_visual_embeds")
         mask = self.kwargs.get("visual_pos_masks")
+        whole_visual = (
+            isinstance(deep, mx.array)
+            and deep.ndim == 3
+            and deep.shape[1] == self.length
+        )
+        for k in self.aware:
+            if whole_visual and k in ("visual_pos_masks", "deepstack_visual_embeds"):
+                continue
+            out[k] = self._slice(k, out[k], start=start, stop=end)
         if (
             deep is not None
             and mask is not None
