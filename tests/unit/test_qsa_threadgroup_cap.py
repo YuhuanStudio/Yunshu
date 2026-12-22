@@ -122,13 +122,13 @@ class TestCappedGpu:
             )
             is None
         )
-        assert declines.get("threadgroup cap", 0) == before + 1
+        assert _declines("attn_slots").get("threadgroup cap", 0) == before + 1
         planned = _declines("planned")
         before = planned.get("threadgroup cap", 0)
         assert (
             qsa_fused_select.plan_rows_selection(None, None, [], [], [], 1, {}) is None
         )
-        assert planned.get("threadgroup cap", 0) == before + 1
+        assert _declines("planned").get("threadgroup cap", 0) == before + 1
 
 
 class TestNonCappedGpu:
@@ -143,7 +143,7 @@ class TestNonCappedGpu:
             )
             is None
         )
-        assert declines.get("threadgroup cap", 0) == before
+        assert _declines("attn_slots").get("threadgroup cap", 0) == before
 
     def test_the_installs_proceed_on_a_non_capped_gpu(self, with_caps):
         with_caps(_caps("applegpu_g17s", name="Apple M5 Max"))

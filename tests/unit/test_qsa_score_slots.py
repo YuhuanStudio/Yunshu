@@ -186,8 +186,7 @@ def test_declines_keep_the_caller_on_the_per_row_path():
         [64, 64],
     )  # T == 0
     assert declined(good_q, [good_bank], [])  # length mismatch
-    after = _declines("score_slots")
-    assert sum(after.values()) - sum(before.values()) == 8
+    assert sum(_declines("score_slots").values()) - sum(before.values()) == 8
 
 
 def test_engagement_counts_calls_and_slots():
@@ -198,4 +197,4 @@ def test_engagement_counts_calls_and_slots():
     assert sheet is not None
     mx.eval(sheet)
     assert engagement.value("qsa.score_slots.calls") == calls_before + 1
-    assert engagement.value("qsa.score_slots.slots").get(3, 0) >= 1
+    assert engagement.value("qsa.score_slots.slots.3") >= 1
