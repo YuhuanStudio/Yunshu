@@ -58,7 +58,7 @@ async def recent(after_seq: int | None = None, limit: int = 100):
 
 @app.get("/v1/yunshu/host")
 async def host():
-    return {"object": "yunshu.host", "telemetry": {"state": "ok", "watts": {"gpu": 9.0, "package": 15.0}, "gpu": {"frequency_mhz": 1100, "active_ratio": 0.4}, "temperature": {"die_max_c": 55}}}
+    return {"object": "yunshu.host", "telemetry": {"state": "ok", "watts": {"gpu": 9.0, "reported_domains_sum": 15.0}, "gpu": {"frequency_mhz": 1100, "active_residency_ratio": 0.4}, "temperature": {"die_max_c": 55}}}
 
 
 @app.post("/__finish")
