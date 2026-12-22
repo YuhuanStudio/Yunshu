@@ -238,7 +238,7 @@ def ask_case(url, case, rounds=3):
     messages = list(case["body"]["messages"])
     kind = case["kind"]
     seen = []
-    for turn in range(rounds):
+    for _ in range(rounds):
         reply = post(
             url,
             {
@@ -271,7 +271,7 @@ def ask_case(url, case, rounds=3):
     return dict(
         {k: v for k, v in case.items() if k != "body"},
         obeyed=verdict,
-        turns=turn + 1,
+        turns=len(seen),
         stop_reason=reply.get("stop_reason"),
         content=seen,
     )
