@@ -872,7 +872,10 @@ def _render_result_block(d: ServerToolDef, tool_id: str, out: ToolOutcome) -> di
                     "citations": {"enabled": False},
                     "source": {
                         "type": "text",
-                        "media_type": f.media_type,
+                        # the source is the extracted text, also of a PDF
+                        "media_type": "text/plain"
+                        if f.media_type == "application/pdf"
+                        else f.media_type,
                         "data": f.text,
                     },
                 },
