@@ -25,6 +25,7 @@ import logging
 from collections.abc import Iterator
 from typing import Any
 
+from .. import module_cache
 from ..blocks.owned import ClassSwaps
 from ..blocks.rows import Rows
 from . import install_registry
@@ -38,7 +39,7 @@ ROW_ARGS = frozenset(
 _SWAPS = ClassSwaps()
 _CLASSES: dict[type, type] = {}
 _SIGNATURES: dict[type, Any] = {}
-_CAPS: dict[int, int] = {}
+_CAP = "_yunshu_row_cap"  # on the layer (``module_cache``)
 STATS = {"calls": 0, "rows": 0, "stock": 0, "declined": 0}
 _cell: Any = None
 _SUSPENDED = {"depth": 0}
@@ -82,7 +83,7 @@ def is_suspended() -> bool:
 
 def row_cap(layer: Any) -> int:
     """Rows one stacked call of ``layer`` may take: ``MAX_ROWS``, or fewer when a sparse-MoE module inside bounds them (its sort threshold)."""
-    cap = _CAPS.get(id(layer))
+    cap = module_cache.get(layer, _CAP)
     if cap is None:
         from . import moe_rows
 
@@ -91,7 +92,7 @@ def row_cap(layer: Any) -> int:
             for _, m in layer.named_modules()
             if m is not layer and moe_rows.is_sparse_moe(m)
         ]
-        cap = _CAPS[id(layer)] = min([MAX_ROWS, *caps])
+        cap = module_cache.put(layer, _CAP, min([MAX_ROWS, *caps]))
     return cap
 
 
@@ -262,7 +263,6 @@ def install(language_model: Any) -> int:
 
 def uninstall() -> None:
     _SWAPS.restore()
-    _CAPS.clear()
 
 
 install_registry.register("kernels.layer_rows", uninstall, active=_SWAPS.active)

@@ -76,13 +76,10 @@ class _Layer:
 
 def test_stacked_recurrent_states_go_with_their_layers():
     mine, other = _Layer(), _Layer()
-    qwen4_gdn._STACKS[id(mine)] = {}
-    qwen4_gdn._STACKS[id(other)] = {}
-    try:
-        qwen4_gdn.forget(mine)
-        assert id(mine) not in qwen4_gdn._STACKS and id(other) in qwen4_gdn._STACKS
-    finally:
-        qwen4_gdn._STACKS.pop(id(other), None)
+    qwen4_gdn._memo(mine)[0] = ([], None)
+    qwen4_gdn._memo(other)[0] = ([], None)
+    qwen4_gdn.forget(mine)
+    assert qwen4_gdn._memo(mine) == {} and 0 in qwen4_gdn._memo(other)
 
 
 def test_token_table_identity_follows_the_eos_token():

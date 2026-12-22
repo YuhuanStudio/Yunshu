@@ -39,6 +39,7 @@ from . import (
     fallbacks,
     gc_policy,
     media_keys,
+    module_cache,
     next_turn,
     settings,
     stop_budget,
@@ -557,7 +558,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model,
         ]
         # prompt-end blocks of this model (up to 768 MiB); other engines keep theirs
-        replay.drop({id(m) for m in lms if m is not None})
+        replay.drop({module_cache.token(m) for m in lms if m is not None})
         targets = {
             target
             for m in lms
