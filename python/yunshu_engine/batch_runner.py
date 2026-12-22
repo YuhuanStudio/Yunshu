@@ -1356,6 +1356,12 @@ class BatchRunner(SliceHost):
             job.contended = True
         self._driver_jobs[id(job)] = job
 
+    def _fail_rows(self, driver: Any) -> None:
+        """Answer the rows the driver ended alone (its failed prefill step); the others keep running."""
+        for job, exc in getattr(driver, "failed", ()):
+            self._driver_jobs.pop(id(job), None)
+            self._emit(job, exc)
+
     def _step_driver(self, primary: bool = False) -> None:
         for key, job in list(self._driver_jobs.items()):
             cancelled = job.cancel_event is not None and job.cancel_event.is_set()
@@ -1387,6 +1393,7 @@ class BatchRunner(SliceHost):
                 self._vocab_owner = driver
             with self.driver_busy_meter.span():
                 events.extend(driver.step())
+            self._fail_rows(driver)
             self._note_driver_prefill(driver)
         faulted: set[int] = set()
         for event in events:

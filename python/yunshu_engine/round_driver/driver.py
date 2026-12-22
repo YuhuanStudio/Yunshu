@@ -685,6 +685,10 @@ class RoundDriver:
             int, bool
         ] = {}  # row id -> its head prefill was left queued
         self._deferred_apcs: list = []  # coordinators holding captured, unflushed checkpoints
+        self.failed: list = []  # (handle, exception) of rows the last step ended alone
+        self._prefill_open: list | None = (
+            None  # the items of a prefill that has not evaluated yet
+        )
         # step cost by packed rows: a lone row's wide window and several rows' narrow windows pack the same rows but cost
         # differently (the mixers run per row), so a lone row keeps its own curve and the rest share one.
         # The shared curve is per verify dispatch path: a family whose kernels gate the fused verify
@@ -2266,6 +2270,7 @@ class RoundDriver:
 
     def step(self) -> list[Event]:
         stall_reporter.beat()
+        self.failed = []
         try:
             return self._step_impl()
         finally:
@@ -2349,7 +2354,7 @@ class RoundDriver:
         # Shortest remainder first: a restored prompt (a few rows to run) would
         # otherwise ride behind a whole 2048-row span of a cold one (~1.9 s on the
         # 27B); it finishes in tens of milliseconds, so it goes ahead.
-        out = self._prefill_step(self._short_first(waiting), decoding)
+        out = self._prefill_isolated(self._short_first(waiting), decoding)
         # A checkpoint ends a row's span for the step (the snapshot is taken from
         # the cache after it), so a prompt's last atoms arrive one step apart and
         # its first token waited a whole multi-row step per atom (8 x 1K: 8.3 s for
@@ -2374,7 +2379,7 @@ class RoundDriver:
                 ]
                 if not near:
                     break
-                out += self._prefill_step(near, decoding)
+                out += self._prefill_isolated(near, decoding)
         self._credit_prefill(time.perf_counter() - prefill_started, decoding)
         return out
 
@@ -2708,6 +2713,37 @@ class RoundDriver:
             return "per-row model state"
         return ""
 
+    def _prefill_isolated(self, waiting: list[_Row], decoding: bool) -> list[Event]:
+        """``_prefill_step`` whose failure ends only the rows in it (``failed``). Until its first eval a prefill step writes
+        only its own rows' caches, so rows already decoding are intact -- provided their state was evaluated before it
+        began (a queued command that fails late would otherwise surface in here) and still evaluates afterwards; else
+        everyone fails, as for any other step."""
+        if self.batch.rows:
+            mx.eval(*self.live_kv_arrays())
+        self._prefill_open = None
+        try:
+            return self._prefill_step(waiting, decoding)
+        except Exception as exc:
+            items, self._prefill_open = self._prefill_open, None
+            if not items:
+                raise
+            logger.error(
+                "prefill step failed; ending only its %d row(s)",
+                len({id(it.row) for it in items}),
+                exc_info=True,
+            )
+            fallbacks.record("prefill_step_failed", repr(exc))
+            exc.__traceback__ = None  # its frames hold the step's arrays
+            handles = list({id(it.row): it.row.req.handle for it in items}.values())
+            del items
+            for handle in handles:
+                self.remove(handle, failed=True)
+            mx.clear_cache()
+            if self.rows:
+                mx.eval(*self.live_kv_arrays())  # raises: the survivors are not intact
+            self.failed += [(handle, exc) for handle in handles]
+            return []
+
     def _prefill_step(self, waiting: list[_Row], decoding: bool) -> list[Event]:
         from .. import gpu_window
 
@@ -2771,6 +2807,7 @@ class RoundDriver:
                 blocked = True
         if not items:
             return []
+        self._prefill_open = items
         tm = fn_ttft.Timer()
         tm.segs = len(items)
         span_t: list[float] = [time.perf_counter()]
@@ -2933,6 +2970,10 @@ class RoundDriver:
                 if pf is not None:
                     pf.cancel()
                 return self._preempted(items, stop)
+            except Exception:
+                if pf is not None:
+                    pf.cancel()
+                raise
         tm.mark("submit")
         # hidden is None on a generic-layer step where no prompt ends (_draw then picks nothing)
         draws = self._draw(items, hidden)
@@ -2948,6 +2989,8 @@ class RoundDriver:
             *[a for d in draws if d[2] for a in d[2]],
             *[a for r in advanced.values() for a in cache_buffers(cast(list, r.cache))],
         )
+        # from here on the step writes shared state (drafter rings, head batch): a failure fails everyone
+        self._prefill_open = None
         tm.mark("wait")
         if self.layer.caps.fn_trace and len(span_t) == len(items) + 2:
             self._log_spans(items, span_t, time.perf_counter() - t_eval)
