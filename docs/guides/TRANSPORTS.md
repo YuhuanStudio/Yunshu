@@ -141,6 +141,43 @@ real-model smoke in `scripts/dev/transport_smoke.py`). Known differences from ap
 
 The experimental ATD converter requires a user-supplied Fish Audio checkpoint; Yunshu does not bundle Fish weights or select them by default. Converted checkpoints retain the source licence and Notice. Fish Audio's Hosted-Service restriction applies: running a model for your own use is distinct from making it available to other people; serving others may require a separate Fish licence. Consult the licence accompanying your checkpoint, including its permitted uses and exceptions. Do not use Fish model outputs as training or RSI data.
 
+#### Switching the Fish stack on
+
+Each part is separate; use any subset. You supply the checkpoints. `scripts/` means a source checkout.
+
+| Part | What it does | Convert | Weights on disk |
+|---|---|---|---|
+| ATD (turn detector) | `semantic_vad` turn start / end, backchannels, held drafts | `python scripts/convert_fish_atd.py <realtime1-mini-atd> --output <models>/atd-8` (`--bits 8`, default; `4` and `bf16` are options) | 4.7 GiB (8-bit) |
+| Drama-3 (voice) | Text to speech | `python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4` (needs PyTorch) | 21 GiB |
+| Thinker (experimental) | Answers from audio or text in `/v1/chat/completions` | `python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4` | about 22 GiB |
+
+Serve and switch on (one `--models-dir` holding the chat model, an ASR model and the voice):
+
+```bash
+yunshu serve --models-dir <models> --set YUNSHU_REALTIME_TURN_MODEL=<models>/atd-8
+```
+
+Then in the Realtime session use `turn_detection: {"type": "semantic_vad"}`. Keep the ATD directory outside the models
+directory if you do not want it listed as a model.
+
+Limits:
+
+- **Drama-3 voices.** It has no named voices: `voice` must be `alloy` (or omitted), and every reply may sound like a
+  different speaker. For one fixed voice, `/v1/audio/speech` takes `ref_audio` + `ref_text` (only a voice you have
+  consent to use). The Realtime socket has no way to pass a reference yet. Delivery cues go inside the text
+  (`[whispers]`); `instruct` and `speed` are not supported by the model. One request is synthesised at a time.
+- **Thinker in Realtime.** The Realtime socket transcribes speech with the ASR model and gives the chat model text; it
+  does not hand the Thinker the audio. Audio goes to the Thinker through `input_audio` parts in
+  `/v1/chat/completions`. Its mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships
+  none).
+- **Memory.** Weights add up: about 48 GiB for all three, plus the ASR and any other model you keep loaded.
+
+**Built with Fish Audio.** These Fish Audio Materials are licensed under the Fish Audio Community License
+(Version 1.1 for the Thinker and ATD; the Drama-3 weights ship Version 1.0). Copyright © 39 AI, INC. All Rights
+Reserved. Research and non-commercial use is free, commercial use only under USD 500,000 annual revenue. No Hosted
+Service without a separate licence from Fish Audio (business@fish.audio): running the models for yourself is fine,
+letting other people use them through this endpoint is not. Outputs must not be used to train any model.
+
 ### WebRTC (optional)
 
 Install `uv pip install 'yunshu[webrtc]'`. `POST /v1/realtime/calls` accepts an SDP

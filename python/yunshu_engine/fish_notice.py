@@ -14,7 +14,7 @@ def fish_audio_notice(model_path: str | Path) -> str | None:
         else:
             metadata = json.loads((path / "yunshu_atd.json").read_text())
             config = metadata.get("source_config", {})
-        if config.get("model_type") not in {"fish_atd", "fish_omni", "fish_drama3"}:
+        if config.get("model_type") not in {"fish_atd", "fish_omni", "fish_thinker", "fish_drama3"}:
             return None
         notice = path / "NOTICE"
         if notice.is_file():
