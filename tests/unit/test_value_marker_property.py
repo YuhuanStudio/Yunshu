@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import random
+import re
 
 import pytest
 
@@ -150,17 +151,44 @@ def test_no_value_is_ever_delivered_changed(name, position):
 @pytest.mark.parametrize("name", list(FORMATS))
 def test_no_cut_point_delivers_a_changed_value(name):
     fmt = _format(name)
-    render = FORMATS[name][0]
     rng = random.Random(f"{name}-cuts-h28")
     for kind, value in _values(name, rng, 3):
-        args = _arguments(value, "middle")
-        text = render(args)
-        if FORMATS[name][1][-1] in value:
-            continue  # cut right after a quoted block end: the text of a finished call
-        for end in range(1, len(text)):
-            for cut in (True, False):
-                for got in _ran(fmt, text[:end], cut=cut):
-                    assert _same(got, args), (kind, value, end, cut, got)
+        _cuts(name, fmt, kind, value, _arguments(value, "middle"))
+
+
+def _cuts(name, fmt, kind, value, args):
+    render = FORMATS[name][0]
+    text = render(args)
+    closers = FORMATS[name][1]
+    for end in range(1, len(text)):
+        # (less the first characters of a next marker)
+        head = re.sub(r"<[\w=/ ]*$", "", text[:end]).rstrip()
+        # stopping right behind a quoted block end is the text of a finished call; a model that
+        # stops by itself right behind any quoted closer has written the same
+        # ... up to the value's own closer, which closes a quoted opener just as well
+        quoted = end <= text.index(value) + len(value) + 24
+        for cut in (True, False):
+            if quoted and head.endswith(closers[-1] if cut else tuple(closers)):
+                continue
+            # a model that stops by itself without its block end, after an opener the value wrote
+            # on its own line: the repair of the missing closers cannot tell it from a call
+            if not cut and name == "qwen3_coder" and "\n<parameter=" in value:
+                continue
+            for stream in (False, True):
+                for got in _ran(fmt, text[:end], cut=cut, stream=stream):
+                    assert _same(got, args), (kind, value, end, cut, stream, got)
+
+
+@pytest.mark.parametrize("name", list(FORMATS))
+def test_a_cut_value_with_markers_at_line_starts_is_never_half_run(name):
+    """A file that writes the format out, one marker to a line, the reply cut anywhere."""
+    fmt = _format(name)
+    closers = FORMATS[name][1]
+    later = OPENERS[name][0].replace("content", "description")
+    for lines in ([*closers], [later], [*OPENERS[name]], [closers[0], later]):
+        value = "one\n" + "".join(f"{m}\nmore {i}\n" for i, m in enumerate(lines))
+        for position in ("first", "middle", "last"):
+            _cuts(name, fmt, "lines", value, _arguments(value, position))
 
 
 @pytest.mark.parametrize("name", ["qwen3_coder", *markers.FORMATS])

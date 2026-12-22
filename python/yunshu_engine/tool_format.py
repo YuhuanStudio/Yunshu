@@ -110,6 +110,8 @@ class ValueGrammar:
     newline_closers: bool = True
     # a quoted delimiter that is both opener and closer: an open string is an odd count
     delimiter: str = ""
+    # how the next call inside the same block begins
+    call_start: str = ""
 
 
 def _xml_grammar(
@@ -131,6 +133,7 @@ def _xml_grammar(
         call_close=call_close,
         before_end=rf"{c}\s*{cc}\s*$" if call_close != block_end else rf"{c}\s*$",
         newline_closers=newline_closers,
+        call_start=call_open.replace("\\", "").rstrip(),
     )
 
 
@@ -384,6 +387,7 @@ def _close_parameters(text: str) -> str:
 
 
 _FUNCTION_OPEN = re.compile(r"<function=([^>\n]*)>")
+_PARAM_NAMES = re.compile(r"<parameter=([^>\n]*)>")
 _PARAM_OPEN = re.compile(r"\s*<parameter=([^>\n]*)>")
 _VALUE_TOKEN = re.compile(r"<parameter=([^>\n]*)>|</parameter>")
 # what follows a </parameter> that really closes a value
@@ -513,6 +517,10 @@ def _parse_function_xml(module: Any, body: str, tools: Any) -> list[Call]:
         return quoting
     calls: list[Call] = []
     for span in _FUNCTION_SPAN.findall(body):
+        names = _PARAM_NAMES.findall(span)
+        if len(names) != len(set(names)):
+            # a value split at a quoted opener: what it would run with is not what was written
+            raise ValueError("the same parameter twice in one call")
         text = _close_parameters(span.rstrip())
         if not text.endswith("</function>"):
             text += "\n</function>"
@@ -1645,6 +1653,10 @@ def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
             head += "]"
         candidates.append(head)
     grammar = fmt.span.values
+    if grammar and grammar.call_close and grammar.call_close in text:
+        rest = text[text.index(grammar.call_close) + len(grammar.call_close) :]
+        if not _only_a_next_call(rest, (grammar.call_start,)):
+            return []  # text follows the closer: it may have been a line of the value
     for candidate in candidates:
         if (
             grammar
@@ -1686,6 +1698,14 @@ def cut_whole_message(text: str, tools: Any) -> bool:
         re.match(rf'\[?\s*\{{\s*"(?:name|function)"\s*:\s*"(?:{names})"', head)
         or re.match(rf"\[?\s*(?:{names})\(", head)
         or re.match(rf"(?:<\|channel\|>\w*\s*)?to=(?:functions\.)?(?:{names})\b", head)
+    )
+
+
+def _only_a_next_call(rest: str, starts) -> bool:
+    """Whether what follows the end of a call is nothing, or (the beginning of) the next call."""
+    rest = rest.strip()
+    return not rest or any(
+        s and (rest.startswith(s) or s.startswith(rest)) for s in starts
     )
 
 
@@ -1922,6 +1942,17 @@ def parse_tool_output(
             text, at, group, tools, final=True, cut=cut, lost=lost
         )
         grammar = group[0].span.values
+        if (
+            got
+            and grammar
+            and cut
+            and not _only_a_next_call(text[end:], [f.start for f in formats])
+        ):
+            # cut by a limit with text after the call: its end may be a line of the value
+            logger.warning("dropped a call whose end is not certain in a cut reply")
+            if lost is not None:
+                lost.append(AMBIGUOUS)
+            got, dropped, end = [], True, len(text)
         if got and grammar and stray_close(text[end:], grammar, formats):
             logger.warning(
                 "dropped a call whose value holds the whole closing sequence"

@@ -114,6 +114,8 @@ class ToolCallStreamer:
         self._held: list[dict] = []
         self._held_close = ""
         self._after = ""
+        # text other than whitespace (or the next call) followed a held call
+        self._trailing = ""
         # an ambiguous call was dropped: the rest of the reply is not read
         self._dead = False
         # an open call whose end is the end of its JSON value (Mistral)
@@ -173,6 +175,17 @@ class ToolCallStreamer:
         call is dropped, never repaired (:func:`tool_format.output_was_cut`)."""
         self._cut = cut
         out = self._drain(final=True)
+        rest = self._trailing.strip()
+        if (
+            cut
+            and self._held
+            and rest
+            and not any(s.startswith(rest) or rest.startswith(s) for s in self._starts)
+        ):
+            # cut by a limit with text after the call: its end may be a line of the value
+            self._held = []
+            self._lost.append(AMBIGUOUS)
+            self._failed_blocks += 1
         self._release(out)
         record_tool_outcome(self._accepted, self._failed_blocks)
         return out
@@ -246,8 +259,11 @@ class ToolCallStreamer:
                 break
             grammar = group[0].span.values
             if calls and grammar:
-                self._release(out)
-                self._held, self._held_close, self._after = calls, grammar.close, ""
+                # a call with text behind it stays held: a cut reply must not deliver it
+                if not self._trailing.strip():
+                    self._release(out)
+                self._held = [*self._held, *calls]
+                self._held_close, self._after = grammar.close, ""
             elif calls:
                 for call in calls:
                     self._emit_call(call, out)
@@ -260,6 +276,7 @@ class ToolCallStreamer:
 
     def _release(self, out: list[StreamOutput]) -> None:
         held, self._held = self._held, []
+        self._trailing = ""
         for call in held:
             self._emit_call(call, out)
 
@@ -267,6 +284,8 @@ class ToolCallStreamer:
         """Text after a held call: a value closer in it means the block ended inside the value."""
         if not self._held:
             return
+        if len(self._trailing) < 64:
+            self._trailing += text if self._trailing or text.strip() else ""
         self._after = self._after[-len(self._held_close) :] + text
         if self._held_close in self._after:
             self._held = []
