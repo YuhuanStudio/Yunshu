@@ -176,6 +176,8 @@ Limits:
   `input_audio_transcription` set and an ASR model loaded, the transcript events follow after the reply. A session
   keeps about 20 minutes of audio (six `YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES`); older turns fall back to their
   transcript. Earlier clips are reused from the prefix cache where the model passes the load-time audio probe.
+- **Idle sessions.** A turn detector that has heard no speech for three minutes is released (memory and place); a
+  sound clearly above the room's level brings it back.
 - **Turn model capacity.** No limit by default. With `YUNSHU_REALTIME_TURN_SESSIONS` set, the sessions beyond it
   use the energy VAD, receive a `session.updated` with `x_yunshu_notice`, and take the next free place; a session
   that leaves `semantic_vad` or ends frees its place.

@@ -143,10 +143,13 @@ class SemanticTurn:
     """Per-session semantic turn detection; every method runs on the event loop except the detector call."""
 
     sleep_after_s = 180.0  # of audio
-    quiet_rms = 33.0  # of 16-bit samples, -60 dBFS: a muted or idle input, well under quiet speech
+    chunk_s = 0.32  # one detector chunk
+    quiet_rms = 33.0  # of 16-bit samples, -60 dBFS: nothing under it wakes
+    wake_over_room = 2.0  # +6 dB over the room as it was
 
     def __init__(self, session: RealtimeSession, detector_factory=make_detector):
-        self._quiet_s = 0.0
+        self._asleep = False
+        self._room: float | None = None
         self.s = session
         self._factory = detector_factory
         self.detector: Any = None
@@ -193,20 +196,35 @@ class SemanticTurn:
         return True
 
     def sleeps(self, pcm: bytes, rate: int, *, busy: bool) -> bool:
-        """True while this session has heard only silence for minutes: its detector state is dropped and its
-        place given back; the first sound wakes it (``ensure`` makes a fresh detector). ``busy``: a turn or a
-        reply is in progress, which keeps it awake."""
+        """True while this session's detector is released: it had heard no speech for ``sleep_after_s`` (its own
+        verdict, so a quiet but open microphone counts), and its state and place were given back. A sound clearly
+        above the level the room had then wakes it (``ensure`` makes a fresh detector). ``busy``: a turn or a
+        reply is in progress, which keeps it."""
         samples = np.frombuffer(pcm, "<i2").astype(np.float64)
-        loud = samples.size and float(np.sqrt(np.mean(samples**2))) >= self.quiet_rms
-        if loud or busy or self.draft is not None or self.playing():
-            self._quiet_s = 0.0
+        if not samples.size:
+            return self._asleep
+        level = float(np.sqrt(np.mean(samples**2)))
+        if self._asleep:
+            if level <= max(self.quiet_rms, self.wake_over_room * self._room):
+                return True
+            self._asleep = False
             return False
-        self._quiet_s += samples.size / rate
-        if self._quiet_s < self.sleep_after_s:
+        if self._room is None:
+            self._room = level
+        else:  # the room's level, followed over some seconds
+            weight = min(1.0, samples.size / rate / 10.0)
+            self._room += weight * (level - self._room)
+        silent_s = getattr(self.detector, "no_onset", 0) * self.chunk_s
+        if (
+            silent_s < self.sleep_after_s
+            or busy
+            or self.draft is not None
+            or self.playing()
+        ):
             return False
-        if self.detector is not None:
-            self.actions.reset()
-            self.close()
+        self.actions.reset()
+        self.close()
+        self._asleep = True
         return True
 
     def close(self) -> None:

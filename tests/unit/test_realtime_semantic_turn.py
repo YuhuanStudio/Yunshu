@@ -381,7 +381,11 @@ async def test_a_place_on_the_turn_model_is_given_back_and_asked_for_again(
 
 
 @pytest.mark.asyncio
-async def test_minutes_of_silence_drop_the_detector_and_sound_wakes_it(monkeypatch):
+async def test_a_detector_that_hears_no_speech_is_released_and_sound_wakes_it(
+    monkeypatch,
+):
+    """B-517: an open microphone in a quiet room is above any fixed silence level; the detector's own verdict is
+    what counts."""
     from yunshu_engine.memory_ledger import get_ledger
     from yunshu_gateway.realtime import executor, semantic_turn
 
@@ -389,6 +393,8 @@ async def test_minutes_of_silence_drop_the_detector_and_sound_wakes_it(monkeypat
         return fn()
 
     class Detector:
+        no_onset = 0
+
         def state_bytes(self):
             return 7
 
@@ -396,16 +402,22 @@ async def test_minutes_of_silence_drop_the_detector_and_sound_wakes_it(monkeypat
     monkeypatch.setattr(semantic_turn, "_users", set())
     session = SimpleNamespace(_vad_speaking=False)
     turn = semantic_turn.SemanticTurn(session, detector_factory=Detector)
-    silence, speech = b"\0\0" * 24000, (2000).to_bytes(2, "little") * 24000
-    assert not turn.sleeps(silence, 24000, busy=False)
+
+    def audio(level):
+        return level.to_bytes(2, "little") * 2400
+
+    room, speech = audio(200), audio(2000)  # -44 dBFS of room noise
     assert await turn.ensure()
     rows = {r["owner"]: r for r in get_ledger().snapshot()}
     assert rows["realtime:turn_model"]["bytes"] >= 7
-    assert not any(turn.sleeps(silence, 24000, busy=False) for _ in range(178))
-    assert turn.sleeps(silence, 24000, busy=False) and turn.detector is None
+    assert not turn.sleeps(room, 24000, busy=False)
+    turn.detector.no_onset = 562  # just under three minutes of no speech
+    assert not turn.sleeps(room, 24000, busy=False)
+    turn.detector.no_onset = 563
+    assert not turn.sleeps(room, 24000, busy=True)  # a reply in progress keeps it
+    assert turn.sleeps(room, 24000, busy=False) and turn.detector is None
     assert not semantic_turn._users
+    assert turn.sleeps(room, 24000, busy=False)  # the same room does not wake it
     assert not turn.sleeps(speech, 24000, busy=False)
     assert await turn.ensure() and turn.detector is not None
-    for _ in range(200):  # a reply or a turn in progress keeps it awake
-        assert not turn.sleeps(silence, 24000, busy=True)
     turn.close()
