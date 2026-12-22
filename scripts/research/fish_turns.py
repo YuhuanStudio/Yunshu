@@ -113,6 +113,10 @@ async def turns(model: Path, clip: bytes) -> list[dict]:
                 "prompt_tokens": r["prompt_tokens"],
                 "cached_tokens": r["cached_tokens"],
                 "lookups": len(seen),
+                # the media restore rule (apc_restore_cost.py): what it skipped, and the times it compares
+                "restore_skips": manager.media_restore_cost.skips,
+                "cold_ms": round(manager.media_restore_cost.cold_s * 1000, 1),
+                "token_ms": round(manager.media_restore_cost.token_s * 1000, 3),
                 "answer": answer.strip()[:120],
             }
             if seen:
