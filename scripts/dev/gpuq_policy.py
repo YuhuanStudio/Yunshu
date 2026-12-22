@@ -31,6 +31,7 @@ from gpuq_jobs import (
     _run_s,
     serving_ok,
 )
+from gpuq_process import _draining
 from gpuq_serving import ServingGate, free_memory_gb, timing_job
 from gpuq_state import _dlog, _read, _write, clock, paths
 
@@ -929,9 +930,16 @@ def _claim(job: dict, lane: str) -> bool:
     with CLAIM_LOCK:
         path = paths.jobs / f"{job['id']}.json"
         current = _read(path)
-        if current.get("state") != "pending" or current.get("cancel"):
+        if current.get("state") != "pending" or current.get("cancel") or _draining():
             return False
-        job.update(device=lane, state="running", started=clock.now(), remote_host=None)
+        # ``starting`` until the pid is on record: a daemon that finds the record in that state knows the job never got further
+        job.update(
+            device=lane,
+            state="running",
+            started=clock.now(),
+            remote_host=None,
+            starting=True,
+        )
         if lane == "m3":
             from gpuq_remote import config
 

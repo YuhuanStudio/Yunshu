@@ -229,8 +229,9 @@ def timeout_warnings(jobs: list[dict], limit: int = 5) -> list[str]:
     return out[:limit]
 
 
-def restart_blockers(jobs: list[dict], alive) -> list[dict]:
+def restart_blockers(jobs: list[dict], alive, daemon_up: bool = False) -> list[dict]:
     """Running jobs a daemon restart must wait for: local (non-m3) unpaused jobs whose own process lives (``alive(job)``).
+    Under a running daemon a job without a pid is being started this moment: a restart now would leave a record nobody can follow.
     Remote m3 jobs are never waited for (see remote_running): a drain could not end them sooner."""
     return [
         j
@@ -238,7 +239,7 @@ def restart_blockers(jobs: list[dict], alive) -> list[dict]:
         if j["state"] == "running"
         and j.get("device", "m5") != "m3"
         and not j.get("paused")
-        and alive(j)
+        and (alive(j) if j.get("pid") else daemon_up)
     ]
 
 
@@ -253,7 +254,7 @@ def drain_line(jobs: list[dict], now: float) -> str:
     except (OSError, ValueError, IndexError):
         since = now
     waited = max(0.0, now - since)
-    blockers = restart_blockers(jobs, job_alive)
+    blockers = restart_blockers(jobs, job_alive, _daemon_running())
     head = f"draining for {waited / 60:.1f} min: nothing new starts"
     if not blockers:
         return head + "; no local job is running, the restart is about to proceed"

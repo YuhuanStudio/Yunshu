@@ -101,13 +101,13 @@ def _group_pids(pgid: int) -> list[int]:
     ]
 
 
-def _sweep_group(pgid: int, grace_s: float = 10.0) -> list[int]:
+def _sweep_group(pgid: int | None, grace_s: float = 10.0) -> list[int]:
     """SIGTERM, then SIGKILL, whatever is left in a finished job's process group.
 
     A shell's background children ignore SIGINT (non-interactive sh), so cancelling `ci-local` killed the shell and
     left its `pytest -n 12` running with PPID 1; the GPUQ_RC reaper missed it (sandboxed env). 2026-11-20: twice
     a cancelled job's pytest overlapped the next Flash-Next load (swap 13 -> 51 GB, one watchdog reset)."""
-    if pgid <= 1 or pgid == os.getpgid(0):
+    if not pgid or pgid <= 1 or pgid == os.getpgid(0):
         return []
     pids = _group_pids(pgid)
     if not pids:

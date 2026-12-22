@@ -507,7 +507,9 @@ class Remote:
             env=env,
             start_new_session=True,
         )
-        self.job.update(pid=proc.pid, pid_start=proc_start(proc.pid))
+        self.job.update(
+            pid=proc.pid, pid_start=proc_start(proc.pid), starting=False
+        )
         if self.api._read(self.path).get("cancel"):
             self.job["cancel"] = True
         self.api._write(self.path, self.job)
