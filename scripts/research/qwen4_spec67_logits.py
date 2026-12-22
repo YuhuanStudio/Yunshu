@@ -69,21 +69,20 @@ def limit_of(deployed: list[dict]) -> float:
     return 1.5 * max(d["mean"] for d in deployed) + 0.001
 
 
-def request(port: int, messages: list, max_tokens: int, cancel_after: float = 0.0) -> dict:
+def request(port: int, prompt: str, max_tokens: int, cancel_after: float = 0.0) -> dict:
     body = json.dumps(
         {
             "model": "m",
-            "messages": messages,
+            "prompt": prompt,
             "max_tokens": max_tokens,
             "temperature": 0,
             "stream": True,
             "stream_options": {"include_usage": True},
-            "chat_template_kwargs": {"enable_thinking": False},
         }
     )
     t0 = time.perf_counter()
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=900)
-    conn.request("POST", "/v1/chat/completions", body, {"Content-Type": "application/json"})
+    conn.request("POST", "/v1/completions", body, {"Content-Type": "application/json"})
     resp = conn.getresponse()
     if resp.status != 200:
         raise RuntimeError(f"status {resp.status}: {resp.read()[:300]!r}")
@@ -99,8 +98,7 @@ def request(port: int, messages: list, max_tokens: int, cancel_after: float = 0.
         ev = json.loads(data)
         if "error" in ev:
             raise RuntimeError(f"stream error: {ev['error']}")
-        delta = (ev.get("choices") or [{}])[0].get("delta") or {}
-        text += delta.get("content") or ""
+        text += (ev.get("choices") or [{}])[0].get("text") or ""
         usage = ev.get("usage") or usage
         if cancel_after and text:
             conn.close()
@@ -233,15 +231,15 @@ def main() -> int:
     def doc(marker: str, seed: int) -> str:
         return prompt_len.build_text(tok, document(marker, seed, a.ctx // 8), a.ctx - 64)
 
+    # raw completions: the checkpoint ships no chat template (the server renders one itself), so the ids are exactly the text's
     def user(text):
-        return [{"role": "user", "content": text}]
+        return text + "\n\n"
 
-    def follow(base: list, reply: str, question: str):
-        return [*base, {"role": "assistant", "content": reply}, *user(question)]
+    def follow(base: str, reply: str, question: str):
+        return base + reply + "\n\n" + question + "\n\n"
 
-    def ids_of(messages) -> list[int]:
-        out = tok.apply_chat_template(messages, add_generation_prompt=True, tokenize=True, enable_thinking=False)
-        return [int(t) for t in (out["input_ids"] if isinstance(out, dict) else out)]
+    def ids_of(prompt: str) -> list[int]:
+        return [int(t) for t in tok.encode(prompt, add_special_tokens=False)]
 
     big, other = doc("Archive alpha.", 11), doc("Archive omega.", 12)
     ask = " Continue this archive with an original story of at least 200 words."
@@ -261,10 +259,10 @@ def main() -> int:
 
     def write_plan(qdir: Path) -> None:
         reqs = []
-        for name, messages in prompts.items():
+        for name, prompt in prompts.items():
             if name not in forced:
                 continue
-            ids = ids_of(messages)
+            ids = ids_of(prompt)
             reqs.append(
                 {"wid": name, "tail": ids[-24:], "prompt_len": len(ids) - 8, "forced": forced[name], "ids": ids}
             )
