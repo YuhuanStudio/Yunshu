@@ -137,16 +137,14 @@ def test_a_job_keys_its_prompt_by_content_when_the_media_prompt_brings_keys():
     assert _keys(job) == [1, -5]
 
 
-def _runner(model_type="qwen4_moe", generic=False, apc=True):
+def _runner(declared=True, generic=False, apc=True):
     from yunshu_engine.batch_runner import BatchRunner
 
     runner = BatchRunner.__new__(BatchRunner)
     runner.model = SimpleNamespace(
-        config=SimpleNamespace(
-            model_type=model_type,
-            vision_config=SimpleNamespace(spatial_merge_size=2),
-        )
+        config=SimpleNamespace(vision_config=SimpleNamespace(spatial_merge_size=2))
     )
+    runner.media_span_keys = declared
     runner.apc_manager = object() if apc else None
     runner._proc_fp = "processor-1"
     runner._media_token_ids = frozenset({PAD})
@@ -189,7 +187,7 @@ def test_the_runner_keys_images_by_file_content_only_where_declared(tmp_path):
     a2 = tmp_path / "copy.png"
     a2.write_bytes(b"A" * 100)  # the same picture from another temp file
     assert key(a2) == keys_a
-    for runner in (_runner("gemma4"), _runner(generic=True), _runner(apc=False)):
+    for runner in (_runner(declared=False), _runner(generic=True), _runner(apc=False)):
         assert key(a, runner) is None
     # another processor setting is another key; a file rewritten under the processor gets none
     other = _runner()
@@ -362,17 +360,17 @@ def test_two_images_of_one_size_get_two_drafter_window_keys(monkeypatch):
     monkeypatch.setattr(window_store, "get", stored.get)
     driver = RoundDriver.__new__(RoundDriver)
     driver.window_salt = lambda salt: (salt, "target")
+    driver.dflash = SimpleNamespace(
+        can_draft=True,
+        window=lambda row: [row.layer],
+        seed=lambda _row, layers: seeded.append(layers[0].digest),
+    )
 
     def row(digest):
         keys = image_key_ids(ids, {PAD}, [digest * 32], [(1, 4, 4)], 2)
         req = Request(ids=ids, max_tokens=1, sampling=None, key_ids=keys)
         layer = SimpleNamespace(nbytes=1, shape=(1, 8), digest=digest)
-        driver.dflash = SimpleNamespace(
-            can_draft=True,
-            window=lambda _row: [layer],
-            seed=lambda _row, layers: seeded.append(layers[0].digest),
-        )
-        return SimpleNamespace(req=req, salt=7, hit=len(ids))
+        return SimpleNamespace(req=req, salt=7, hit=len(ids), layer=layer)
 
     first, second = row(b"a"), row(b"b")
     driver._store_window(first, len(ids))

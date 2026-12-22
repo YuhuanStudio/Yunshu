@@ -220,11 +220,15 @@ def test_pressure_gives_features_back_before_the_prefix_cache():
     asked = []
     runner.apc_manager = SimpleNamespace(shed_ram=lambda n: asked.append(n) or n)
     runner._last_shed = 0.0
-    runner.memory_gate = SimpleNamespace(pressure_shortfall=lambda: 100, sheds=0, shed_bytes=0)
+    runner.memory_gate = SimpleNamespace(
+        pressure_shortfall=lambda: 100, sheds=0, shed_bytes=0
+    )
     runner._shed_under_pressure()
     assert len(store) == 1 and not asked  # the oldest entry was enough
     runner._last_shed = 0.0
-    runner.memory_gate = SimpleNamespace(pressure_shortfall=lambda: 500, sheds=0, shed_bytes=0)
+    runner.memory_gate = SimpleNamespace(
+        pressure_shortfall=lambda: 500, sheds=0, shed_bytes=0
+    )
     runner._shed_under_pressure()
     assert len(store) == 0 and asked == [372]
 

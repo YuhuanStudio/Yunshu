@@ -515,10 +515,11 @@ def build_batch_runner(eng: Any, model_path: str):
     runner.register_committed_source(f"llm:{owner}")
     from . import vision_steps
 
+    runner.media_span_keys = traits.media_span_keys
     cache_gb = settings.get("YUNSHU_VISION_CACHE_GB")
     if (
         (cache_gb is None or cache_gb > 0)
-        and registry.traits(eng._config.get("model_type")).media_span_keys
+        and runner.media_span_keys
         and vision_steps.tower_supported(eng._model)
     ):
         from .apc_manager import total_memory_bytes

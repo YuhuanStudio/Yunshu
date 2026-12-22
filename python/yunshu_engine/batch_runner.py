@@ -34,7 +34,6 @@ from typing import Any
 import mlx.core as mx
 
 from . import engagement, fallbacks, hit_stages, media_keys, settings, token_prefix
-from .arch import registry
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
 from .sampling_defaults import effective_temperature
@@ -419,6 +418,9 @@ class BatchRunner(SliceHost):
     loop it runs on is ``SliceHost``'s."""
 
     feature_store: Any = None
+    # Traits.media_span_keys of the checkpoint's family (runner_build reads the checkpoint's own config: the loaded
+    # model's config can name another model_type, qwen4_exp for a qwen4_moe checkpoint)
+    media_span_keys: bool = False
 
     singleflight = True
 
@@ -619,7 +621,7 @@ class BatchRunner(SliceHost):
         if (
             self.apc_manager is None
             or grid is None
-            or not registry.traits(getattr(config, "model_type", None)).media_span_keys
+            or not self.media_span_keys
             # the generic layer hands the model its prompt inputs as they are
             or getattr(getattr(layer, "caps", None), "identity_logits", False)
         ):
