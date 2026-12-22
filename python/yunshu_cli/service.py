@@ -21,7 +21,7 @@ import typer
 from rich.console import Console
 
 from yunshu_common.launchd import parse_print
-from yunshu_engine import paths, settings
+from yunshu_engine import paths, settings, stop_budget
 
 from ._output import emit, fail, is_json
 
@@ -220,8 +220,8 @@ def build_plist(
         # The engine restarts after a crash, not after a clean stop; the console whenever it ends.
         "KeepAlive": True if keep_alive_always else {"SuccessfulExit": False},
         "ThrottleInterval": 10,
-        # Let the engine drain queued APC writes on SIGTERM before launchd kills it.
-        "ExitTimeOut": 120,
+        # Longer than the whole bounded stop (drain, cache writes) so launchd does not cut it.
+        "ExitTimeOut": stop_budget.exit_timeout_seconds(),
         "WorkingDirectory": str(Path.home()),
         "EnvironmentVariables": env,
         "StandardOutPath": log,
@@ -463,6 +463,21 @@ def restart():
     emit({"restarted": True}, human=lambda: console.print("[green]✓ Restarted[/]"))
 
 
+def stale_exit_timeout(dest: Path) -> str | None:
+    """Why the installed definition would kill a stopping server early, else None."""
+    try:
+        have = plistlib.loads(dest.read_bytes()).get("ExitTimeOut")
+    except (OSError, plistlib.InvalidFileException):
+        return None
+    want = stop_budget.exit_timeout_seconds()
+    if have is not None and have >= want:
+        return None
+    return (
+        f"{dest.name} has ExitTimeOut {have or 'unset (launchd default, 5 s)'}, below the {want} s "
+        "a stop may take; run `yunshu service install` again."
+    )
+
+
 @service_app.command("status")
 def status():
     """Installed? running? healthy? — and where the logs are."""
@@ -476,6 +491,9 @@ def status():
     info["loaded"] = r.returncode == 0
     if info["loaded"]:
         info.update(parse_print(r.stdout))
+    stale = stale_exit_timeout(dest) if dest.exists() else None
+    if stale:
+        info["outdated"] = stale
     addr = _installed_address(dest) if dest.exists() else None
     if addr:
         info["url"] = f"http://{addr[0]}:{addr[1]}"
@@ -514,6 +532,8 @@ def status():
         mark = "[green]healthy[/]" if info["healthy"] else "[yellow]not answering[/]"
         console.print(f"Server: {info['url']} {mark}")
     console.print(f"Agent: {dest}\nLogs: {log_file()}")
+    if stale:
+        console.print(f"[yellow]Outdated:[/] {stale}")
     c = info.get("console")
     if c:
         cstate = "running" if c.get("pid") else ("loaded" if c["loaded"] else "stopped")

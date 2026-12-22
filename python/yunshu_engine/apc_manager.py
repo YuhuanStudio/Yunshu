@@ -50,7 +50,7 @@ from mlx_vlm.apc import APCManager, DiskBlockStore
 from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
-from . import apc_chunks, hit_stages
+from . import apc_chunks, hit_stages, stop_budget
 from . import engagement as _engagement
 from .exceptions import NonFiniteStateError
 from .prompt_ids import (
@@ -59,6 +59,7 @@ from .prompt_ids import (
     ids_array,
     semantic_boundary_set,
 )
+from .stop_budget import CLOSE_FLUSH_SECONDS, DISK_DRAIN_SECONDS
 from .token_prefix import starts_with
 
 logger = logging.getLogger(__name__)
@@ -472,10 +473,6 @@ _BORN_KEEP_GENERATIONS = 5000
 # (every decode sample and cold prompt stores one or two), with the 32 GiB budget nearly empty (fv2-aa 27B, Flash-Next: cached_tokens=0).
 MAX_ENTRIES = 256
 ENTRY_HITS_MAX = 4096  # bound of the per-entry hit side table (accounting only)
-# Shutdown spill budget: a service stop must not hang on a 32 GiB cache.
-CLOSE_FLUSH_SECONDS = 20.0
-# Allow queued SSD checkpoints 60 seconds to drain on pause or clean shutdown.
-DISK_DRAIN_SECONDS = 60.0
 # What the OS, activations and the live decode KV need, as a share of the machine, between
 # these bounds (8 / 16 GB machines: 4 GiB, 32 GB: 8, 64 GB and up: 16).
 _RESERVE_SHARE = 0.25
@@ -1097,7 +1094,7 @@ class SpillDiskStore(DiskBlockStore):
         """Cancel work still queued at the deadline; never abandon an active write."""
         self.on_writer_idle = None
         q = self._q
-        deadline = time.monotonic() + DISK_DRAIN_SECONDS
+        deadline = time.monotonic() + stop_budget.limit(DISK_DRAIN_SECONDS)
         self._close_drain_deadline = deadline
         cancelled = []
         # Hold the queue mutex when removing items, so a worker cannot start one
@@ -4618,7 +4615,7 @@ class YunshuAPCManager(APCManager):
                 entries = list(self._exact_cache.items())
             # newest first, within a time budget: a service stop must not hang on a
             # 32 GiB cache; what does not fit in the budget is simply re-prefilled later
-            deadline = time.monotonic() + CLOSE_FLUSH_SECONDS
+            deadline = time.monotonic() + stop_budget.limit(CLOSE_FLUSH_SECONDS)
             for key, entry in reversed(entries):
                 if time.monotonic() > deadline:
                     logger.info("APC: shutdown spill budget spent; rest stays RAM-only")

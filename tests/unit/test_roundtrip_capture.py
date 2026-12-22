@@ -87,7 +87,11 @@ def test_capture_file_is_bounded(tmp_path):
     assert all(f.stat().st_mode & 0o777 == 0o600 for f in files)
     assert '"i": 39' in path.read_text()
     # a reply larger than the cap leaves its counts, not its text
-    append_capture(str(path), {"i": 40, "text": "y" * 5000, "token_ids": [1] * 5000}, max_bytes=1000)
+    append_capture(
+        str(path),
+        {"i": 40, "text": "y" * 5000, "token_ids": [1] * 5000},
+        max_bytes=1000,
+    )
     assert path.stat().st_size <= 1000 and "yyyy" not in path.read_text()
 
 

@@ -21,6 +21,8 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from yunshu_engine import stop_budget
+
 HEARTBEAT_S = 10.0
 KEEPALIVE_S = 15.0
 # Set when the server starts shutting down (close_streams_on_signals, from the app's startup):
@@ -40,6 +42,7 @@ def close_streams_on_signals(signals=(signal.SIGINT, signal.SIGTERM)) -> None:
     Called from the app's startup, after uvicorn has installed its handlers, so a Ctrl-C or
     SIGTERM ends the event streams before uvicorn starts waiting for connections to close."""
     _CLOSING.clear()
+    stop_budget.reset()
     if threading.current_thread() is not threading.main_thread():
         return  # signal handlers can only be set from the main thread (tests run the app elsewhere)
     for sig in signals:
@@ -48,6 +51,7 @@ def close_streams_on_signals(signals=(signal.SIGINT, signal.SIGTERM)) -> None:
             continue
 
         def handler(signum, frame, previous=previous):
+            stop_budget.begin()
             close_streams()
             if callable(previous):
                 previous(signum, frame)

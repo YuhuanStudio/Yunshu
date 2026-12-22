@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from yunshu_engine import settings
+from yunshu_engine import settings, stop_budget
 from yunshu_engine.exceptions import ModelLoadError
 from yunshu_engine.model_discovery import hf_repo_id_for, resolve_model_ref
 from yunshu_engine.paths import models_dir
@@ -331,7 +331,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # asyncio.Event stays set once the count has touched 0 at any point, so waiting on it
     # returned immediately with a request in flight and engine.stop() tore the model out
     # from under a running generation. Loop until the count is 0 or the timeout elapses.
-    drain_timeout = settings.get("YUNSHU_DRAIN_TIMEOUT")
+    stop_budget.begin()  # already begun when a signal started this stop
+    drain_timeout = stop_budget.drain_left()
     _drain_deadline = time.monotonic() + drain_timeout
     while active.count > 0 and time.monotonic() < _drain_deadline:
         await asyncio.sleep(0.1)
