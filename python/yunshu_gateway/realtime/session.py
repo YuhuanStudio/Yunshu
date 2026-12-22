@@ -228,6 +228,8 @@ class RealtimeSession:
     )
     _resp_audio_bytes: int = 0  # encoded audio sent for the active response
     _vad_last_speech: bool = False  # Silero's verdict on the last full window
+    # (response id, task): a finished reply whose audio the transport is still playing
+    _draining: tuple[str | None, asyncio.Task] | None = None
     _resp_fmt: str | None = None  # its output_audio_format, when the response set one
     _obuf_started: bool = False  # output_audio_buffer.started sent
     _obuf_cleared: bool = False  # the audio was cut (cancel / barge-in / clear)
@@ -287,20 +289,49 @@ class RealtimeSession:
             elif t == "response.audio.done":
                 if self.dialect == "ga" and self._obuf_started:
                     self._obuf_started = False
-                    await self._send_wire(
-                        events._event(
-                            "output_audio_buffer.cleared"
-                            if self._obuf_cleared
-                            else "output_audio_buffer.stopped",
-                            response_id=event.get("response_id"),
+                    rid = event.get("response_id")
+                    if not self._obuf_cleared and self._playing_out():
+                        task = asyncio.create_task(self._stopped_when_drained(rid))
+                        self._draining = (rid, task)
+                    else:
+                        await self._send_wire(
+                            events._event(
+                                "output_audio_buffer.cleared"
+                                if self._obuf_cleared
+                                else "output_audio_buffer.stopped",
+                                response_id=rid,
+                            )
                         )
-                    )
             elif t == "response.done":
                 status = (event.get("response") or {}).get("status")
                 if status == "completed":
                     self._arm_idle_timer()
         except Exception:  # noqa: BLE001
             logger.debug("realtime bookkeeping failed for %s", t, exc_info=True)
+
+    def _playing_out(self) -> bool:
+        """The transport still holds reply audio (WebRTC; a socket client buffers on its own)."""
+        if getattr(type(self.ws), "audio_pending", None) is None:
+            return False
+        return bool(cast(Any, self.ws).audio_pending())
+
+    async def _stopped_when_drained(self, response_id: str | None) -> None:
+        await cast(Any, self.ws).drained()
+        self._draining = None
+        await self._send_wire(
+            events._event("output_audio_buffer.stopped", response_id=response_id)
+        )
+
+    async def _cut_playback(self) -> None:
+        """Drop what a finished reply has not played yet (barge-in, output_audio_buffer.clear)."""
+        if self._draining is None:
+            return
+        (response_id, task), self._draining = self._draining, None
+        task.cancel()
+        cast(Any, self.ws).output.clear()
+        await self._send_wire(
+            events._event("output_audio_buffer.cleared", response_id=response_id)
+        )
 
     async def _admit_key(self) -> bool:
         """Admit one response against the session key's quotas (holding its concurrency
@@ -2891,6 +2922,11 @@ class RealtimeSession:
             ):
                 self._barge_in_fired = True
                 await self._handle_response_cancel({})
+            elif (
+                turn_detection.get("interrupt_response", True)
+                and self._vad_speech_bytes / _bytes_per_ms >= _barge_in_min_ms
+            ):
+                await self._cut_playback()
         else:
             # Silence detected
             if self._vad_speaking:
@@ -3252,6 +3288,8 @@ class RealtimeSession:
         response is cancelled, as on a barge-in); a no-op when nothing is playing."""
         if self._active_response is not None and not self._active_response.done():
             await self._handle_response_cancel({})
+        else:
+            await self._cut_playback()
 
     def _denoise(self, chunk: bytes) -> bytes:
         """Apply the session's ``noise_reduction`` to a decoded PCM16 input chunk."""
