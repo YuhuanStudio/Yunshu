@@ -111,6 +111,7 @@ def main():
     parser.add_argument("--layer-tolerance", type=float, default=0.15)
     parser.add_argument("--min-top1", type=float, default=0.85)
     args = parser.parse_args()
+    sys.path.insert(0, str(REPO / "python"))  # this tree, not the installed one
 
     import mlx.core as mx
     import mlx.nn as nn
