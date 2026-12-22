@@ -75,6 +75,10 @@ const keys: Shape<typeof zh> = {
   "usage.keyAria": "选择密钥",
   "usage.allKeys": "全部密钥",
   "usage.days": "{count} 天",
+  "problem.unreadable": "无法读取密钥文件",
+  "problem.missing": "找不到密钥文件",
+  "problem.recover":
+    "修复之前仍然需要 API 密钥。请还原 {path}，或在此新建密钥（损坏的文件会另存在旁边）。",
   "usage.empty": "这段时间没有用量记录。",
   "usage.requests": "请求数",
   "usage.tokens": "输入加输出 token",

@@ -14,6 +14,9 @@ then a short lock around integer counters.
 from __future__ import annotations
 
 import atexit
+import contextlib
+import logging
+import os
 import secrets
 import threading
 import time
@@ -29,13 +32,22 @@ from yunshu_common.keys import (
     KeyRecord,
     default_path,
     hash_secret,
-    read_key_file,
+    load_key_file,
+    marker_path,
     unusable_reason,
 )
 from yunshu_gateway.stores._jsonstore import atomic_write_json
 
 from .principal import ADMIN_TOKEN, AuthFailureError, Principal
 from .quota import QuotaLedger
+
+logger = logging.getLogger(__name__)
+
+# shown to API callers, so no local paths
+locked_message = (
+    "The API key file cannot be read, so API keys are refused. On the Mac that runs Yunshu, "
+    "open the console's Keys page or the engine log to repair it."
+)
 
 
 class KeyStore:
@@ -46,6 +58,7 @@ class KeyStore:
         self._by_hash: dict[str, KeyRecord] = {}
         self._mtime: float | None = None
         self._next_check = 0.0
+        self.problem: str | None = None
         self.ledger = QuotaLedger(
             self.path.with_name("keys-usage.json"), lambda: self._keys
         )
@@ -59,11 +72,32 @@ class KeyStore:
 
     def _load(self) -> None:
         self._mtime = self._stat()
-        keys = read_key_file(self.path)
-        if (
-            keys is not None
-        ):  # None: unreadable right now (mid-write, bad edit): keep what we had
+        keys, problem = load_key_file(self.path)
+        if problem and problem != self.problem:
+            logger.error(
+                "API key file %s is %s but API keys were set up: auth stays on and unknown keys are "
+                "refused. Restore the file, or create a new key on the console's Keys page on this Mac; "
+                "to run without keys delete both %s and %s.",
+                self.path,
+                problem,
+                self.path,
+                marker_path(self.path),
+            )
+        self.problem = problem
+        if problem is None:  # else keep what we had
             self._install(keys)
+            if keys:
+                self._set_marker(True)
+
+    def _set_marker(self, on: bool) -> None:
+        marker = marker_path(self.path)
+        try:
+            if not on:
+                marker.unlink(missing_ok=True)
+            elif not marker.exists():
+                os.close(os.open(marker, os.O_WRONLY | os.O_CREAT, 0o600))
+        except OSError as exc:
+            logger.warning("could not update %s: %s", marker, exc)
 
     def _install(self, keys: dict[str, KeyRecord]) -> None:
         self._keys = keys
@@ -74,6 +108,10 @@ class KeyStore:
 
     def _commit(self, keys: dict[str, KeyRecord]) -> None:
         """Save ``keys``, then make them live: a failed write raises and leaves the table as it was."""
+        if self.problem:  # keep the file we could not read
+            aside = f"{self.path.name}.unreadable-{int(time.time())}"
+            with contextlib.suppress(OSError):
+                os.link(self.path, self.path.with_name(aside))
         atomic_write_json(
             self.path,
             {"version": 1, "keys": [k.to_dict() for k in keys.values()]},
@@ -81,6 +119,8 @@ class KeyStore:
             ensure_ascii=True,
             indent=1,
         )
+        self._set_marker(bool(keys))
+        self.problem = None
         self._install(keys)
         self._mtime = self._stat()
 
@@ -93,14 +133,21 @@ class KeyStore:
         if now < self._next_check:
             return
         self._next_check = now + RELOAD_CHECK_S
-        if self._stat() != self._mtime:
+        # a problem can be repaired without a new mtime (permissions), so keep looking
+        if self.problem or self._stat() != self._mtime:
             with self._lock:
                 self._load()
 
     # ── queries ────────────────────────────────────────────────────────
     def has_keys(self) -> bool:
+        """True when keys switch auth on, including keys that cannot be read right now."""
         self._refresh()
-        return bool(self._keys)
+        return bool(self._keys) or self.problem is not None
+
+    def locked(self) -> bool:
+        """Keys were set up but none is known: every key is refused until the file is repaired."""
+        self._refresh()
+        return self.problem is not None and not self._keys
 
     def lookup(self, secret: str) -> KeyRecord | None:
         self._refresh()

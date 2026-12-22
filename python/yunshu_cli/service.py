@@ -187,7 +187,7 @@ def ensure_console_token() -> Path | None:
 
     path = default_path()
     reader = KeyFileReader(path)
-    if not reader.has_keys():
+    if not reader.has_keys() or reader.locked:  # never write over a damaged key file
         return None
     existing = read_console_token(path)
     if existing and reader.has_scope(existing, "admin"):

@@ -58,6 +58,10 @@ does not count quotas.
 - The Files store refuses an upload that would take the disk under the cache free-space reserve
   (`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`) with `507 insufficient_storage` (with the space still needed).
 
+### If the key file is damaged
+
+Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
+
 ## Writing settings
 
 `GET /v1/yunshu/config` lists every setting with value, default, source and when a change applies
