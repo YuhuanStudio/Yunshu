@@ -116,12 +116,13 @@ def test_a_cancel_is_final_and_nothing_of_the_reply_is_appended(conversations):
 async def test_a_full_conversation_is_refused_before_the_request_is_queued(
     make_app,  # noqa: F811
     conversations,
+    monkeypatch,
 ):
     app = make_app(FakeEngine())
     async with running_app(app):
         seed = {"items": [{"role": "user", "content": "earlier"}]}
         cid = (await asgi_call(app, "POST", "/v1/conversations", seed)).json()["id"]
-        cs.get_store().max_items = 1
+        monkeypatch.setenv("YUNSHU_CONVERSATION_MAX_ITEMS", "1")
         r = await asgi_call(
             app,
             "POST",
