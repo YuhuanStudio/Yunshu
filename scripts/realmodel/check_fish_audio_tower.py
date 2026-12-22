@@ -8,6 +8,8 @@ attention written out instead of ``mx.fast``. Prints the first stage above the t
 import argparse
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -140,7 +142,24 @@ def main():
     parser.add_argument("--atd-code", type=Path, required=True)
     parser.add_argument("--wav", type=Path, required=True)
     parser.add_argument("--tolerance", type=float, default=0.002)
+    parser.add_argument(
+        "--both",
+        action="store_true",
+        help="run with MLX_ENABLE_TF32=0 (judged) and then with MLX's default (stated only)",
+    )
     args = parser.parse_args()
+    if args.both:
+        command = [
+            sys.executable,
+            __file__,
+            *[a for a in sys.argv[1:] if a != "--both"],
+        ]
+        codes = {}
+        for tf32 in ("0", "1"):
+            print(f"MLX_ENABLE_TF32={tf32}", flush=True)
+            env = {**os.environ, "MLX_ENABLE_TF32": tf32}
+            codes[tf32] = subprocess.run(command, env=env).returncode
+        raise SystemExit(codes["0"])
     sys.path.insert(0, str(REPO / "python"))
 
     import mlx.core as mx
@@ -187,7 +206,9 @@ def main():
         print(
             f"{name}: first stage above {args.tolerance}: {first_jump(list_, args.tolerance)!r}"
         )
-    if relative(mx, runs["ours"]["proj2"], want["proj2"], tokens) > args.tolerance:
+    error = relative(mx, runs["ours"]["proj2"], want["proj2"], tokens)
+    print(f"output: relative error {error:.2e}", flush=True)
+    if error > args.tolerance:
         raise SystemExit("the tower's output differs from the reference")
     print(json.dumps({"tokens": tokens, "frames": frames}))
 

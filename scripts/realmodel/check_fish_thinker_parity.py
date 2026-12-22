@@ -10,6 +10,7 @@ hidden state; the converted layers are also chained to compare the final logits.
 import argparse
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -162,6 +163,9 @@ def main():
     parser.add_argument("--min-top1", type=float, default=0.85)
     args = parser.parse_args()
     sys.path.insert(0, str(REPO / "python"))  # this tree, not the installed one
+    # exact float32 matmul for this process only, before mlx is loaded: with the M5's TF32 (MLX's default, and
+    # what the server runs) the tower is 1.9 % off Fish's float32 on this clip; check_fish_audio_tower.py --both
+    os.environ["MLX_ENABLE_TF32"] = "0"
 
     import mlx.core as mx
     import mlx.nn as nn
@@ -214,7 +218,7 @@ def main():
         relative_error(torch16, want),
     )
     print(
-        f"audio tower: {want.shape[0]} tokens, relative error against Fish float32: ours float32 "
+        f"audio tower (MLX_ENABLE_TF32=0): {want.shape[0]} tokens, relative error against Fish float32: ours float32 "
         f"{errors[0]:.5f}, ours bf16 {errors[1]:.5f}, Fish bf16 {errors[2]:.5f}",
         flush=True,
     )
