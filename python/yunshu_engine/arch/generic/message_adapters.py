@@ -59,8 +59,13 @@ class HarmonyMessageAdapter(MessageAdapter):
 
 
 class Gemma4MessageAdapter(MessageAdapter):
-    """Gemma 4: system messages keep their own turn (its template writes ``<|turn>system``), consecutive
-    messages of one role become one turn, and the first turn after the system one is the user's.
+    """Gemma 4: the leading system message keeps its own turn (its template writes ``<|turn>system``) and
+    consecutive messages of one role become one turn. A conversation may start with the assistant: the template
+    renders it as it is.
+
+    A served request never brings a system message in the middle here: ``message_adapter.place_instructions``
+    runs first, for every family, and moves it (into the user turn before it as a ``<system-reminder>``, into a
+    ``[System note]`` user turn, or into the leading system message around tool calls).
 
     Up to 12-23 the system message was put in front of the first user message, as Gemma 1 to 3 need it."""
 
@@ -96,7 +101,7 @@ class Gemma4MessageAdapter(MessageAdapter):
                 content = self._extract_text(raw)
                 if adapted and prev_role == "system":
                     adapted[-1]["content"] += f"\n\n{content}"
-                else:  # also in the middle: a turn of its own, where the client put it
+                else:  # called without place_instructions: a turn of its own
                     adapted.append({"role": "system", "content": content})
                 prev_role = "system"
                 continue
@@ -131,13 +136,9 @@ class Gemma4MessageAdapter(MessageAdapter):
             adapted.append(new_msg)
             prev_role = role
 
-        # the first turn after a leading system message is the user's; a system-only request
-        # ("begin in this persona") is sent as the user's
-        lead = 1 if adapted and adapted[0]["role"] == "system" else 0
-        if len(adapted) == lead == 1:
+        # a system-only request ("begin in this persona") is sent as the user's
+        if len(adapted) == 1 and adapted[0]["role"] == "system":
             adapted[0]["role"] = "user"
-        elif len(adapted) > lead and adapted[lead]["role"] != "user":
-            adapted.insert(lead, {"role": "user", "content": ""})
 
         return adapted
 

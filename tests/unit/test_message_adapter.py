@@ -94,11 +94,31 @@ class TestGemma4MessageAdapter:
         assert "Hello" in result[0]["content"]
         assert "World" in result[0]["content"]
 
-    def test_starts_with_user(self):
-        adapter = Gemma4MessageAdapter()
-        msgs = [{"role": "assistant", "content": "Hi"}]
-        result = adapter.adapt(msgs)
-        assert result[0]["role"] == "user"
+    def test_a_conversation_may_start_with_the_assistant(self):
+        """B-516: the template needs no user turn in front; an empty one was added."""
+        import json
+        from pathlib import Path
+
+        from jinja2 import Environment
+
+        from yunshu_engine.message_adapter import adapt_messages
+
+        fixture = Path(__file__).parents[1] / "fixtures/chat_templates/gemma4.json"
+        template = Environment(extensions=["jinja2.ext.loopcontrols"]).from_string(
+            json.loads(fixture.read_text())["chat_template"]
+        )
+        msgs = [
+            {"role": "system", "content": "Be helpful."},
+            {"role": "assistant", "content": "Hi, how can I help?"},
+            {"role": "user", "content": "Tell me more"},
+        ]
+        served = adapt_messages(msgs, model_type="gemma4")
+        kw = {"add_generation_prompt": True, "bos_token": "<bos>"}
+        assert served == msgs
+        assert template.render(messages=served, **kw) == template.render(
+            messages=msgs, **kw
+        )
+        assert "<|turn>user\n<turn|>" not in template.render(messages=served, **kw)
 
     def test_system_only_request_keeps_system(self):
         """a system-only request (no user/assistant turn) must NOT drop the

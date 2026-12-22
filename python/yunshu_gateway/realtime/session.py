@@ -2608,6 +2608,23 @@ class RealtimeSession:
             except Exception:
                 logger.debug("Failed to send audio.done", exc_info=True)
 
+        said_failed = False
+
+        async def _say_failed(reason: str | None = None) -> None:
+            """One ``speech_failed`` per reply, without internal text; none for a reply being cancelled."""
+            nonlocal said_failed
+            if said_failed or (
+                self._cancel_event is not None and self._cancel_event.is_set()
+            ):
+                return
+            said_failed = True
+            with contextlib.suppress(Exception):
+                await self._client_error(
+                    reason or "Speech synthesis failed for this reply",
+                    kind="server_error",
+                    code="speech_failed",
+                )
+
         try:
             manager = self.registry.model_manager
             if manager is None:
@@ -2664,11 +2681,8 @@ class RealtimeSession:
                             if chunk.get("error"):
                                 _spoken = None
                                 # without this the reply ends with no sound and no reason
-                                await self._client_error(
-                                    "Speech synthesis failed for this reply",
-                                    kind="server_error",
-                                    code="speech_failed",
-                                )
+                                # a missing language package says which, as /v1/audio/speech does
+                                await _say_failed(chunk.get("missing_package"))
                             if chunk.get("is_final"):
                                 continue
                             audio = chunk.get("audio", b"")
@@ -2733,6 +2747,8 @@ class RealtimeSession:
                             audio_data = cast(Any, getattr(result, "audio", None))
                             if audio_data is None and isinstance(result, dict):
                                 audio_data = result.get("audio")
+                        if audio_data is None:
+                            await _say_failed()
                         if audio_data is not None:
                             raw_audio = (
                                 audio_data
@@ -2765,6 +2781,8 @@ class RealtimeSession:
                     break
         except Exception as e:
             logger.error(f"TTS error in realtime session: {e}", exc_info=True)
+            # before the first chunk, or an engine without streaming: no error chunk says it
+            await _say_failed(str(e) if isinstance(e, ImportError) else None)
             # Always send audio.done on error so the client is not stuck waiting
             # for a terminal audio event that will never arrive.
             await _send_audio_done()
