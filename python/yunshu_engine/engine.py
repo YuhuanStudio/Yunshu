@@ -536,6 +536,13 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             await asyncio.sleep(0.1)
         if self.has_active_requests():
             logger.warning("VLM stop(): active requests still pending after 10s wait")
+            runner = self._batch_runner
+            if runner is not None:
+                # end them with an error before anything is torn down (on the MLX thread, between two steps)
+                await asyncio.get_running_loop().run_in_executor(
+                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                    runner.fail_active,
+                )
         arenas = getattr(self, "_estream_arenas", None)
         if arenas:
             from . import expert_stream
