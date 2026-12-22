@@ -93,6 +93,8 @@ GATED: dict[str, str] = {
     "engine_load.py::_quantize_shape_safety_patch": "scoped context manager",
     "remote_code.py::install": "transformers dynamic_module_utils: every import of checkpoint code asks YUNSHU_TRUST_REMOTE_CODE at call time, otherwise the previously installed function; no family or model state (test_trust_remote_code)",
     "remote_code.py::_gate_decision": "transformers resolve_trust_remote_code: with the setting off the caller's choice reads as False, otherwise passed through to the previously installed function; no family or model state (test_trust_remote_code)",
+    "power.py::_take": "instance attributes of SleepGuard (the calls a test can replace), not a patch of a shared object",
+    "power.py::_give": "instance attributes of SleepGuard (the calls a test can replace), not a patch of a shared object",
     "template_limit.py::install": "transformers chat-template compile: the previously installed one, wrapped so a render has a deadline; rendered text is unchanged for every model (test_template_time_limit)",
 }
 
@@ -325,6 +327,8 @@ COMPOSITION: dict[str, tuple[str, str]] = {
         STATELESS,
         "settings or a per-thread deadline only: nothing two loads could disagree on",
     ),
+    "power.py::_take": (STATELESS, "instance attributes, nothing shared"),
+    "power.py::_give": (STATELESS, "instance attributes, nothing shared"),
     "template_limit.py::install": (
         STATELESS,
         "settings or a per-thread deadline only: nothing two loads could disagree on",

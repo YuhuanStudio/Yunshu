@@ -19,6 +19,7 @@ def test_model_and_drafter_heads_are_forgotten():
     engine._model = model
     engine._batch_runner = SimpleNamespace(drafter=drafter, head_drafter=head)
     engine._family_hooks = lambda: SimpleNamespace(forget=forgotten.append)
+    replay._STORE.clear()  # what another test of this worker left behind is not this engine's
     replay._STORE[(id(model), False, "k")] = SimpleNamespace(nbytes=1)
     engine._forget_modules()
     assert forgotten == [model, drafter, head]
