@@ -19,6 +19,15 @@ AUDIO_TOKEN = "<|audio_pad|>"
 class _Features:
     sampling_rate = SAMPLE_RATE
 
+    def to_dict(self) -> dict:
+        """What turns samples into features: part of the prefix cache's key."""
+        return {
+            "sampling_rate": SAMPLE_RATE,
+            "floor": CALIBRATION.floor,
+            "offset": CALIBRATION.norm_offset,
+            "scale": CALIBRATION.norm_scale,
+        }
+
 
 def expand_audio(text: str, counts: list[int]) -> str:
     """``text`` with its n-th audio placeholder repeated ``counts[n]`` times; the numbers must match."""
@@ -63,6 +72,9 @@ class FishThinkerProcessor:
         from transformers import AutoTokenizer
 
         return cls(AutoTokenizer.from_pretrained(path, **kwargs))
+
+    def to_dict(self) -> dict:
+        return self.feature_extractor.to_dict()
 
     @property
     def chat_template(self):

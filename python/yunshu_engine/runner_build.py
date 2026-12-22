@@ -532,6 +532,23 @@ def build_batch_runner(eng: Any, model_path: str):
         enable_thinking=False,
         max_images=len(images),
     )
+    runner.probe_render_audio = lambda clips: eng._apply_vlm_template_with_cache(
+        [
+            {
+                "role": "user",
+                "content": [
+                    part
+                    for i in range(clips)
+                    for part in (
+                        {"type": "text", "text": f"Clip {i}."},
+                        {"type": "input_audio", "input_audio": {"data": ""}},
+                    )
+                ],
+            }
+        ],
+        enable_thinking=False,
+        num_audios=clips,
+    )
     cache_gb = settings.get("YUNSHU_VISION_CACHE_GB")
     if (cache_gb is None or cache_gb > 0) and vision_steps.tower_supported(eng._model):
         from .apc_manager import total_memory_bytes

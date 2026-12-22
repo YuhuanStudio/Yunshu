@@ -31,6 +31,9 @@ PER_MEDIUM = (
     "pixel_attention_mask",
     "spatial_shapes",
 )
+# what an audio encoder reads; the state it becomes is in ``inputs_embeds``, compared position by position. These are
+# padded to the longest clip of the prompt, so their own rows cannot be compared between two prompts.
+ENCODER_INPUTS = ("input_features", "input_features_mask", "feature_attention_mask")
 # inputs with one row per prompt position
 PER_POSITION = (
     "inputs_embeds",
@@ -61,8 +64,8 @@ def compare_head(a: dict, b: dict, head: int, tokens: int) -> str:
 
     for name in sorted(set(a) | set(b)):
         x, y = a.get(name), b.get(name)
-        if name == "rope_deltas":
-            continue  # the decode offset, per request
+        if name == "rope_deltas" or name in ENCODER_INPUTS:
+            continue  # the decode offset, per request; an encoder's own input
         if x is None and y is None:
             continue
         if x is None or y is None:
@@ -114,6 +117,19 @@ def pictures(folder: str) -> list[str]:
         Image.fromarray(rgb).save(path)
         paths.append(str(path))
     return paths
+
+
+def sounds(folder: str) -> list:
+    """Three 16 kHz clips with content, of different lengths: a later, longer clip changes the padding of the first."""
+    import numpy as np
+
+    clips = []
+    for i, seconds in enumerate((1.0, 2.0, 3.5)):
+        t = np.arange(int(16000 * seconds), dtype=np.float32) / 16000
+        clips.append(
+            (0.3 * np.sin(2 * np.pi * (220 + 170 * i) * t * (1 + t))).astype(np.float32)
+        )
+    return clips
 
 
 def probe(

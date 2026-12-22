@@ -522,7 +522,8 @@ class BatchRunner(SliceHost):
 
             proc = self.processor
             parts = []
-            for obj in (getattr(proc, "image_processor", None) or proc,):
+            front = getattr(proc, "feature_extractor", None)
+            for obj in (getattr(proc, "image_processor", None) or proc, front):
                 if obj is not None and hasattr(obj, "to_dict"):
                     parts.append(obj.to_dict())
             if parts:
@@ -622,14 +623,47 @@ class BatchRunner(SliceHost):
         )
         return failed
 
-    def _probe_run(self, image_paths: list) -> tuple[list[int], dict]:
+    def _audio_scope(self) -> str:
+        """``_media_scope`` for audio clips: ``media_probe.passed`` when each may be keyed at its own position."""
+        found = self.__dict__.get("_audio_probe")
+        if found is not None:
+            return found
+        if getattr(self, "probe_render_audio", None) is None:
+            return "no audio probe"
+        failed, seconds = media_probe.probe(
+            self._probe_run_audio, media_probe.sounds, set(self._media_token_ids)
+        )
+        self._audio_probe = failed
+        engagement.count(
+            "audio_prefix_probe_pass"
+            if failed == media_probe.passed
+            else "audio_prefix_probe_refused"
+        )
+        logger.info(
+            "Audio prefix probe: %s (%.0f ms, once per model)",
+            "each clip keyed at its own position"
+            if failed == media_probe.passed
+            else f"all media of a prompt key it together: {failed}",
+            seconds * 1e3,
+        )
+        return failed
+
+    def _probe_run_audio(self, clips: list) -> tuple[list[int], dict]:
+        return self._probe_run(
+            [], audio=clips, prompt=self.probe_render_audio(len(clips))
+        )
+
+    def _probe_run(
+        self, image_paths: list, audio: list | None = None, prompt: str | None = None
+    ) -> tuple[list[int], dict]:
         """One probe prompt through the processor and ``get_input_embeddings``, as ``prepare_media`` runs them."""
         from mlx_vlm.utils import prepare_inputs
 
         raw = prepare_inputs(
             self.processor,
-            images=image_paths,
-            prompts=self.probe_render(image_paths),
+            images=image_paths or None,
+            prompts=prompt or self.probe_render(image_paths),
+            **({"audio": audio} if audio else {}),
             image_token_index=getattr(self.model.config, "image_token_index", None),
             add_special_tokens=True,
         )
@@ -678,7 +712,8 @@ class BatchRunner(SliceHost):
             span = False
         else:
             digests = list(digests or ())
-            span = not audio and not videos
+            # one kind of medium per prompt can be keyed where it stands: its runs line up with its digests
+            span = not videos and not (audio and image_paths)
         for item in (*(audio or ()), *(videos or ())):
             digests.append(hashlib.sha256(media_keys.describe(item)).digest())
         if not span:
@@ -693,7 +728,10 @@ class BatchRunner(SliceHost):
             getattr(vision, "spatial_merge_size", 1),
             processor.encode(),
         )
-        if span and self._media_scope() == media_probe.passed:
+        scope = None
+        if span:
+            scope = self._audio_scope() if audio else self._media_scope()
+        if scope == media_probe.passed:
             keys = media_keys.image_key_ids(*arguments, by_span=True)
             if keys is not None:
                 return keys, True
