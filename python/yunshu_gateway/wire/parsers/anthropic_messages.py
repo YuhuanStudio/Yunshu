@@ -173,7 +173,7 @@ def _convert_impl(
                     # says object, but a list/scalar must still be valid JSON, not str()'s
                     # single-quoted Python repr which downstream arg-parsing can't json.loads).
                     # A call of this server's own is rendered as the model wrote it.
-                    _args = tool_echo.restore(tool_id, tool_input)
+                    _args = tool_echo.restore(tool_id, tool_name, tool_input)
                     if _args is None:
                         try:
                             _args = json.dumps(tool_input)

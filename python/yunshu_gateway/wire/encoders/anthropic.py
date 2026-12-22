@@ -165,7 +165,7 @@ class AnthropicEncoder:
         )
         out = [] if live else self._open_tool(tool)
         # only a finished call is recorded: an open one has no arguments yet, a cut one never gets them
-        tool_echo.remember(self._tool_id, tool.arguments or "{}")
+        tool_echo.remember(self._tool_id, tool.name, tool.arguments or "{}")
         sent = self._tool_sent if live else 0
         args = (tool.arguments or "{}")[sent:]
         for i in range(0, len(args), self._chunk):
