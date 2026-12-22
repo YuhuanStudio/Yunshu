@@ -23,6 +23,10 @@ import mlx.core as mx
 from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe
 
+_C_QSA_SPARSE_PREFILL_ENGAGED = engagement.cheap("qsa.sparse_prefill.engaged")
+_C_QSA_SPARSE_PREFILL_FALLBACK = engagement.cheap("qsa.sparse_prefill.fallback")
+_C_QSA_SPARSE_PREFILL_SEGMENTED = engagement.cheap("qsa.sparse_prefill.segmented")
+
 logger = logging.getLogger(__name__)
 
 D, KV, BLOCK, TOPK = 256, 2, 4, 512
@@ -373,7 +377,7 @@ def attend_segments(
     bi = mx.contiguous(mx.sort(block_indices.astype(mx.int32), axis=-1))
     nsel = mx.sum((bi >= 0).astype(mx.int32), axis=-1)
     qe = mx.contiguous(query_ends.astype(mx.int32))
-    engagement.bump("qsa.sparse_prefill.segmented")
+    _C_QSA_SPARSE_PREFILL_SEGMENTED[0] += 1
     out = _kernel(int(queries.shape[1]), True)(
         inputs=[
             mx.contiguous(queries),
@@ -415,12 +419,12 @@ def install() -> bool:
             and not kw.get("allow_sparse_decode")
             and eligible(queries, keys, values, block_indices, kw["block_size"])
         ):
-            if not engagement.value("qsa.sparse_prefill.engaged"):
+            if not _C_QSA_SPARSE_PREFILL_ENGAGED[0]:
                 logger.info(
                     "QSA sparse prefill attention engaged (tensor-unit kernel, %d query rows)",
                     queries.shape[2],
                 )
-            engagement.bump("qsa.sparse_prefill.engaged")
+            _C_QSA_SPARSE_PREFILL_ENGAGED[0] += 1
             engagement.bump(f"qsa.sparse_prefill.engaged_h{int(queries.shape[1])}")
             return attend(
                 queries, keys, values, block_indices, query_ends, float(kw["scale"])
@@ -430,9 +434,9 @@ def install() -> bool:
             and not kw.get("allow_sparse_decode")
             and queries.shape[2] > 2
         ):
-            engagement.bump(
-                "qsa.sparse_prefill.fallback"
-            )  # a prefill-shaped call that kept upstream's kernel
+            _C_QSA_SPARSE_PREFILL_FALLBACK[0] += (
+                1  # a prefill-shaped call that kept upstream's kernel
+            )
             from yunshu_engine import fallbacks
 
             fallbacks.record(

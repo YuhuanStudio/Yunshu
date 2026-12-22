@@ -38,6 +38,8 @@ from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, check_rows, window
 from yunshu_engine.round_driver import contracts
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
+_C_QSA_PLANNED_ALL_DENSE = engagement.cheap("select.decline.qsa.planned.all dense")
+
 logger = logging.getLogger(__name__)
 
 # Per-call telemetry of the Qwen4 decode path: engagement's unlocked cell pattern (engagement.cheap
@@ -488,15 +490,12 @@ def _rows_selection(
         plan_rows_selection,
     )
 
-    dense_before = engagement.value("select.decline.qsa.planned.all dense")
+    dense_before = _C_QSA_PLANNED_ALL_DENSE[0]
     plan = plan_rows_selection(
         attention, packed_index, caches, positions, masks, width, current
     )
     (_SEL_ON if plan is not None else _SEL_OFF)[0] += 1
-    if (
-        plan is None
-        and engagement.value("select.decline.qsa.planned.all dense") == dense_before
-    ):
+    if plan is None and _C_QSA_PLANNED_ALL_DENSE[0] == dense_before:
         fallbacks.record("qwen4_qsa_unplanned", f"{len(caches)} rows, width {width}")
     return plan
 

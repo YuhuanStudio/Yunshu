@@ -25,6 +25,8 @@ from yunshu_engine.blocks import attn_chain
 from yunshu_engine.kernels import gdn_flavor, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
+_C_ATTN_CHAIN_EPILOGUE = engagement.cheap("attn_chain.epilogue")
+
 _PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
@@ -107,9 +109,9 @@ def gated(output: mx.array, q_proj: mx.array, attention: Any, branch: str) -> mx
         return output.transpose(0, 2, 1, 3).reshape(
             output.shape[0], output.shape[2], -1
         ) * mx.sigmoid(ref.array())
-    before = engagement.value("attn_chain.epilogue")
+    before = _C_ATTN_CHAIN_EPILOGUE[0]
     result = attn_chain.gated_output(output, ref)
-    if engagement.value("attn_chain.epilogue") > before:
+    if _C_ATTN_CHAIN_EPILOGUE[0] > before:
         engagement.bump(f"qsa.epilogue.{branch}")
         if engagement.value(f"qsa.epilogue.{branch}") == 1:
             logger.info(

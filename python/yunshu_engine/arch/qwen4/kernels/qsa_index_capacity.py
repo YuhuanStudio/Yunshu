@@ -46,6 +46,15 @@ from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
+_C_QSA_INDEX_CAPACITY_MERGES = engagement.cheap("qsa.index_capacity.merges")
+_C_QSA_INDEX_CAPACITY_SHARED_RESTORES = engagement.cheap(
+    "qsa.index_capacity.shared_restores"
+)
+_C_QSA_INDEX_CAPACITY_SPLIT_CAPTURES = engagement.cheap(
+    "qsa.index_capacity.split_captures"
+)
+_C_QSA_INDEX_CAPACITY_TAIL_GROWS = engagement.cheap("qsa.index_capacity.tail_grows")
+
 logger = logging.getLogger(__name__)
 
 index_step = 8192
@@ -216,7 +225,7 @@ def _seg_merge(self) -> None:
     """Fold the tail into a new prefix buffer: the logical rows become one contiguous buffer (the prefix is no longer shared)."""
     t = self._seg_t
     prefix = self.offset - t
-    engagement.bump("qsa.index_capacity.merges")
+    _C_QSA_INDEX_CAPACITY_MERGES[0] += 1
     self._k = mx.concatenate([self._k[..., :prefix, :], self._tk[..., :t, :]], axis=2)
     self._v = mx.concatenate([self._v[..., :prefix, :], self._tv[..., :t, :]], axis=2)
     self._seg_t = 0
@@ -236,7 +245,7 @@ def _grow_tail(self, needed: int) -> None:
         tk[..., :t, :] = self._tk[..., :t, :]
         tv[..., :t, :] = self._tv[..., :t, :]
     self._tk, self._tv = tk, tv
-    engagement.bump("qsa.index_capacity.tail_grows")
+    _C_QSA_INDEX_CAPACITY_TAIL_GROWS[0] += 1
 
 
 def update_segments(self, keys, values):
@@ -352,7 +361,7 @@ def adopt_shared(self, keys, values, offset: int, *, tail_rows: int = 0) -> None
         self._tv = mx.zeros(
             (*k.shape[:2], int(tail_rows), self._v.shape[3]), dtype=self._v.dtype
         )
-    engagement.bump("qsa.index_capacity.shared_restores")
+    _C_QSA_INDEX_CAPACITY_SHARED_RESTORES[0] += 1
 
 
 def restore_shared(source, tail_hint: int = 1024):
@@ -400,7 +409,7 @@ def capture_split(self, targets: list):
     out.offset = int(self.offset)
     out._seg_frozen = True
     out._seg_shared = True
-    engagement.bump("qsa.index_capacity.split_captures")
+    _C_QSA_INDEX_CAPACITY_SPLIT_CAPTURES[0] += 1
     return out
 
 
