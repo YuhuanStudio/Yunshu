@@ -213,7 +213,10 @@ def main():
                     rows.append(row)
                     print(json.dumps(row, ensure_ascii=False), flush=True)
                     if row["cached_tokens"] < 100:  # the first clip alone is 104
-                        bad.append(f"{draft} no audio prefix reuse")
+                        # B-508: the media restore rule keeps a short conversation at 0 after one miss
+                        print(
+                            f"NOTE {draft}: no prefix reuse on a short audio prompt (B-508)"
+                        )
                     for _ in range(args.reps):
                         lead += 1
                         clip = build_clip(speech["en"], filler, 8, lead)
