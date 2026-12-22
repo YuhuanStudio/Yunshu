@@ -155,20 +155,24 @@ def _three_way(sw: Any) -> bool:
     )
 
 
+def _is_switch_linear(value: Any) -> bool:
+    return any("SwitchLinear" in c.__name__ for c in type(value).__mro__)
+
+
 def _looks_routed(value: Any) -> bool:
     """A routed-expert call by its shape (the gate / up / down trio), or a ``Switch*`` call that has another shape and
     so has to be counted as refused. A single switch projection is neither."""
     if not callable(value):
         return False
-    names = [c.__name__ for c in type(value).__mro__]
-    if any("SwitchLinear" in n for n in names):
+    if _is_switch_linear(value):
         return False
-    return _three_way(value) or any("Switch" in n for n in names)
+    return _three_way(value) or any("Switch" in c.__name__ for c in type(value).__mro__)
 
 
 def routed_modules(language_model: Any) -> list[tuple[Any, Any]]:
     """``(holder, switch)`` for every routed-expert call hanging on a module of ``language_model``, whatever the
-    attribute is called (``switch_mlp``, ``switch_glu``, ``experts``, ...)."""
+    attribute is called (``switch_mlp``, ``switch_glu``, ``experts``, ...). A module that runs its own switch
+    projections without such a call (moondream3, diffusion_gemma, ergo) is listed as both, to be refused by name."""
     found: list[tuple[Any, Any]] = []
     seen: set[int] = set()
     for _, holder in getattr(language_model, "named_modules", lambda: [])():
@@ -179,6 +183,10 @@ def routed_modules(language_model: Any) -> list[tuple[Any, Any]]:
             if id(value) not in seen and _looks_routed(value):
                 seen.add(id(value))
                 found.append((holder, value))
+        own = sum(_is_switch_linear(v) for v in {id(v): v for v in values}.values())
+        if own >= 2 and not _looks_routed(holder) and id(holder) not in seen:
+            seen.add(id(holder))
+            found.append((holder, holder))
     return found
 
 

@@ -13,6 +13,8 @@ test does.
 
 import pytest
 
+from yunshu_engine import engagement
+
 mx = pytest.importorskip("mlx.core")
 
 from types import SimpleNamespace  # noqa: E402
@@ -192,7 +194,7 @@ def test_declines_keep_the_base_flow():
 def test_eligible_rows_take_the_batched_tail():
     args, attention = _args()
     on_before = flashnext._TAIL_ON[0]
-    calls_before = prologue.COUNTS["rows_calls"]
+    calls_before = engagement.value("qsa.prologue.rows_calls")
     out = _run(args, attention)
     assert all(isinstance(o, mx.array) for o in out)
     assert all(tuple(o.shape) == (1, H, 1, D) for o in out), [o.shape for o in out]
@@ -200,7 +202,7 @@ def test_eligible_rows_take_the_batched_tail():
         attention.base_calls == []
     )  # every row went through the shadow, none through the base
     assert flashnext._TAIL_ON[0] - on_before == 1
-    assert prologue.COUNTS["rows_calls"] - calls_before == 1
+    assert engagement.value("qsa.prologue.rows_calls") - calls_before == 1
     # the shadow is gone once the loop is done: the class method is what a later call resolves
     assert "_prepare_projected_qkv" not in attention.__dict__
     assert (
