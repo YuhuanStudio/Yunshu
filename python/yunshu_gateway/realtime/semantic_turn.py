@@ -205,7 +205,7 @@ class SemanticTurn:
             return self._asleep
         level = float(np.sqrt(np.mean(samples**2)))
         if self._asleep:
-            if level <= max(self.quiet_rms, self.wake_over_room * self._room):
+            if level <= max(self.quiet_rms, self.wake_over_room * (self._room or 0.0)):
                 return True
             self._asleep = False
             return False
