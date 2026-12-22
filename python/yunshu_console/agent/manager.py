@@ -98,11 +98,14 @@ class AgentManager:
         adapter = self.adapters.get(name)
         if adapter is None:
             raise HarnessError(f"Unknown harness {name!r}.")
-        live = [
-            s
-            for s in self.sessions.values()
-            if s.state not in ("closed", "error", "cancelled")
-        ]
+        for s in list(self.sessions.values()):
+            if s.state == "error":
+                await self._finish(s)
+        # a cancelled session keeps its process (it takes the next message), so it keeps its slot
+        live = [s for s in self.sessions.values() if s.state != "closed"]
+        closed = [s.id for s in self.sessions.values() if s.state == "closed"]
+        for sid in closed[:-MAX_SESSIONS]:
+            del self.sessions[sid]
         if len(live) >= MAX_SESSIONS:
             raise HarnessError(
                 f"At most {MAX_SESSIONS} agent sessions run at once; close one first."
