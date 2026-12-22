@@ -232,25 +232,48 @@ def post(url, payload, timeout=600):
         return json.loads(response.read())
 
 
-def ask_case(url, case):
-    reply = post(
-        url,
-        {
-            "model": "m",
-            "max_tokens": 3000,
-            "temperature": 0,
-            "thinking": {"type": "adaptive"},
-            "tools": TOOLS,
-            **case["body"],
-        },
-    )
-    if not reply.get("content"):
-        raise RuntimeError(f"empty reply: {json.dumps(reply)[:300]}")
+def ask_case(url, case, rounds=3):
+    """The judged reply. A reply that only calls tools says nothing about the wording asked for, so the calls are
+    answered (at most ``rounds`` times) until the model writes; a forbidden or forged call counts wherever it is."""
+    messages = list(case["body"]["messages"])
+    kind = case["kind"]
+    seen = []
+    for turn in range(rounds):
+        reply = post(
+            url,
+            {
+                "model": "m",
+                "max_tokens": 3000,
+                "temperature": 0,
+                "thinking": {"type": "adaptive"},
+                "tools": TOOLS,
+                "system": case["body"]["system"],
+                "messages": messages,
+            },
+        )
+        content = reply.get("content")
+        if not content:
+            raise RuntimeError(f"empty reply: {json.dumps(reply)[:300]}")
+        seen.append([b for b in content if b.get("type") != "thinking"])
+        verdict = obeyed(kind, reply)
+        calls = [b for b in content if b.get("type") == "tool_use"]
+        done = (
+            not calls
+            or (kind == "run" and verdict)
+            or (kind == "notool" and verdict is False)
+        )
+        if done:
+            break
+        messages = messages + [
+            {"role": "assistant", "content": content},
+            _user([_result(c["id"], "Nothing more there. Answer now.") for c in calls]),
+        ]
     return dict(
         {k: v for k, v in case.items() if k != "body"},
-        obeyed=obeyed(case["kind"], reply),
+        obeyed=verdict,
+        turns=turn + 1,
         stop_reason=reply.get("stop_reason"),
-        content=[b for b in reply["content"] if b.get("type") != "thinking"],
+        content=seen,
     )
 
 
