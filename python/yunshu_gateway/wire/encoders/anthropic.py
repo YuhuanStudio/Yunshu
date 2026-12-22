@@ -14,6 +14,7 @@ from typing import Any
 
 from yunshu_engine.tool_format import TRUNCATED_REASONS
 
+from ... import tool_echo
 from ...usage_shapes import clamp_detail
 from ...x_yunshu import stamp_event
 from ..events import Event, OutputState
@@ -135,13 +136,14 @@ class AnthropicEncoder:
         self.tool_open = True
         self._tool_idx = self.block_index
         self.has_tool_calls = True
+        tool_id = self._tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
         out.append(
             {
                 "type": "content_block_start",
                 "index": self.block_index,
                 "content_block": {
                     "type": "tool_use",
-                    "id": f"toolu_{uuid.uuid4().hex[:24]}",
+                    "id": tool_id,
                     "name": tool.name,
                     "input": {},
                 },
@@ -162,6 +164,8 @@ class AnthropicEncoder:
             tool, "id", None
         )
         out = [] if live else self._open_tool(tool)
+        # only a finished call is recorded: an open one has no arguments yet, a cut one never gets them
+        tool_echo.remember(self._tool_id, tool.name, tool.arguments or "{}")
         sent = self._tool_sent if live else 0
         args = (tool.arguments or "{}")[sent:]
         for i in range(0, len(args), self._chunk):
