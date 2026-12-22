@@ -134,15 +134,43 @@ def request_items(req) -> list[dict]:
     return [_item_dict(i) for i in req.input or []]
 
 
-def _drop_covered(items: list[dict]) -> list[dict]:
+# Users' messages kept verbatim beside a summary, newest first (Codex keeps the same amount).
+KEPT_USER_TOKENS = 20_000
+
+
+def _kept_within(
+    registry: EngineRegistry, items: list[dict], threshold: int | None
+) -> list[dict]:
+    """Of the messages a compaction keeps: every developer / system one, and the newest users' up
+    to a budget well below the threshold, so that compacting makes the conversation smaller. The
+    newest user message always stays."""
+    room = min(KEPT_USER_TOKENS, threshold // 4) if threshold else KEPT_USER_TOKENS
+    out, full, newest = [], False, True
+    for it in reversed(items):
+        if it.get("role") == "user":
+            room -= _count_tokens(
+                registry, [{"role": "user", "content": _text_of(it.get("content"))}]
+            )
+            full = full or (room < 0 and not newest)
+            newest = False
+            if full:
+                continue
+        out.append(it)
+    return out[::-1]
+
+
+def _drop_covered(
+    registry: EngineRegistry, items: list[dict], threshold: int | None
+) -> list[dict]:
     """Without what the latest compaction covers: the shape the compacting turn itself sent, the
-    user / developer / system messages before it kept verbatim beside the summary. Only an item
-    we can open covers anything (another provider's token says nothing here)."""
+    messages it kept verbatim (``_kept_within``) beside the summary. Only an item we can open
+    covers anything (another provider's token says nothing here)."""
     for i in range(len(items) - 1, -1, -1):
         if items[i].get("type") == "compaction" and unseal_compaction(
             items[i].get("encrypted_content")
         ):
-            return [x for x in items[:i] if _kept_item(x)] + items[i:]
+            kept = [x for x in items[:i] if _kept_item(x)]
+            return _kept_within(registry, kept, threshold) + items[i:]
     return items
 
 
@@ -542,9 +570,14 @@ async def compact_entries(
     guidance: str | None = None,
     tools: list[dict] | None = None,
     progress: Callable[[int, int], None] | None = None,
+    threshold: int | None = None,
 ) -> tuple[list[dict], dict]:
     """Kept user/developer messages verbatim, then one ``compaction`` item; plus the usage."""
-    kept = [it for it, _ in entries if it is not None]
+    kept = _kept_within(
+        request.app.state.registry,
+        [it for it, _ in entries if it is not None],
+        threshold,
+    )
     summary, usage = await summarize_history(
         request, model, entries, instructions, guidance, tools, progress
     )
@@ -700,7 +733,10 @@ def count_state_items(req, request: Request) -> tuple[list[dict], str | None]:
         except ConversationError as exc:
             exc.param = "conversation"
             raise
-    items = expand_compaction_items(_drop_covered(conv_items + request_items(req)))
+    registry = request.app.state.registry
+    items = expand_compaction_items(
+        _drop_covered(registry, conv_items + request_items(req), _threshold(req))
+    )
     return items, req.previous_response_id
 
 
@@ -728,7 +764,7 @@ async def run_stateful_response(req, request: Request, inner):
                 exc.param = "conversation"
                 raise
         own_items = request_items(req)
-        items = _drop_covered(conv_items + own_items)
+        items = _drop_covered(registry, conv_items + own_items, _threshold(req))
         from .wire.parsers.responses_messages import extract_input_files
 
         await extract_input_files(items)  # before anything converts them on the loop
@@ -754,6 +790,7 @@ async def run_stateful_response(req, request: Request, inner):
                     all_entries,
                     req.instructions,
                     tools=_tool_dicts(req),
+                    threshold=thr,
                 )
                 compaction = out[-1]
                 items = out[:-1] + [
@@ -816,6 +853,7 @@ def _compacting_stream(
                 all_entries,
                 req.instructions,
                 tools=_tool_dicts(req),
+                threshold=_threshold(req),
                 progress=lambda n, total: marks.append((n, total)),
             )
         )
