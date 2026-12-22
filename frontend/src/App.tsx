@@ -72,6 +72,9 @@ import {
   LOCALES,
   loadSettingsMessages,
   loadStudioMessages,
+  loadAgentMessages,
+  loadLogsMessages,
+  loadQaMessages,
   LOCALE_NAMES,
   has,
   setLocale,
@@ -139,9 +142,10 @@ const Diagnostics = lazyPage(() =>
 const Playground = lazyPage(() =>
   import("./Playground").then((m) => ({ default: m.Playground })),
 );
-const Agent = lazyPage(() =>
-  import("./Agent").then((m) => ({ default: m.Agent })),
-);
+const Agent = lazyPage(async () => {
+  const [module] = await Promise.all([import("./Agent"), loadAgentMessages()]);
+  return { default: module.Agent };
+});
 const Studio = lazyPage(async () => {
   const [module] = await Promise.all([
     import("./Studio"),
@@ -153,8 +157,14 @@ const Downloads = lazyPage(() => import("./Downloads"));
 const Cache = lazyPage(() => import("./Cache"));
 const Keys = lazyPage(() => import("./Keys"));
 const Docs = lazyPage(() => import("./Docs"));
-const Logs = lazyPage(() => import("./Logs"));
-const Qa = lazyPage(() => import("./Qa"));
+const Logs = lazyPage(async () => {
+  const [module] = await Promise.all([import("./Logs"), loadLogsMessages()]);
+  return { default: module.default };
+});
+const Qa = lazyPage(async () => {
+  const [module] = await Promise.all([import("./Qa"), loadQaMessages()]);
+  return { default: module.default };
+});
 // A deep link (`#/requests`) starts its page chunk now, while the language and the shell are still loading, so the
 // page area is not an empty box for the length of a chunk fetch after the shell paints.
 ({
