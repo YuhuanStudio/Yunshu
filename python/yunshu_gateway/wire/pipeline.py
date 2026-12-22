@@ -129,8 +129,13 @@ class OutputEvents:
         if self._streamer is not None:
             cut = output_was_cut(s.finish_reason, s.matched_stop)
             tail = self._streamer.flush(cut=cut)
-            # a dropped call never looks like a normal end, however the model stopped
-            if self._streamer.lost_call and not (s.matched_stop or self._drop_tools):
+            # a dropped call never looks like a normal end. At the model's own stop, a reply
+            # that did deliver a call keeps its tool_use ending, or the client would not run it
+            if (
+                self._streamer.lost_call
+                and (cut or not self._streamer.delivered_call)
+                and not (s.matched_stop or self._drop_tools)
+            ):
                 s.call_cut = True
             for so in tail:
                 for ev in self._tool_event(so, flushed=True):

@@ -143,6 +143,11 @@ class ToolCallStreamer:
         """An unfinished call was dropped at the end of the output."""
         return bool(self._lost)
 
+    @property
+    def delivered_call(self) -> bool:
+        """At least one complete call went out."""
+        return self._accepted > 0
+
     def flush(self, *, cut: bool = False) -> list[StreamOutput]:
         """The end of the output. ``cut``: it stopped short of the model's own stop, so an open
         call is dropped, never repaired (:func:`tool_format.output_was_cut`)."""
