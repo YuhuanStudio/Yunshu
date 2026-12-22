@@ -914,6 +914,25 @@ def check_conversation(req, request: Request) -> JSONResponse | None:
     return None
 
 
+async def _with_files(request: Request, items: list[dict]) -> list[dict]:
+    """``items`` with every ``file_id`` input inlined, for a summary request made before the response's own
+    resolution of them: an ``input_image`` by id reached the summary as an empty URL and failed the request."""
+    from .file_refs import FileRefError, has_file_refs, resolve_file_refs
+    from .routers._api_common import file_access_for
+    from .wire.parsers.responses_messages import extract_input_files
+
+    if not has_file_refs(items):
+        return items
+    try:
+        with file_access_for(request):
+            resolved: list[dict] = resolve_file_refs(items)
+    except FileRefError as exc:
+        code = "file_not_found" if exc.status == 404 else "invalid_value"
+        raise ContextError(exc.status, exc.message, code, "input") from None
+    await extract_input_files(resolved)
+    return resolved
+
+
 async def run_stateful_response(req, request: Request, inner):
     """Wrapper called from ``create_response``; ``inner`` is ``create_response`` itself."""
     registry = request.app.state.registry
@@ -955,7 +974,7 @@ async def run_stateful_response(req, request: Request, inner):
         thr = _threshold(req)
         if thr is not None and req.generate is not False:
             model = req.model
-            entries = entries_from_items(items)
+            entries = entries_from_items(await _with_files(request, items))
             chain = stored_chain_messages(prev_id, request) if prev_id else []
             rendered = [m for m in chain] + [m for _, ms in entries for m in ms]
             if req.instructions:
@@ -1177,7 +1196,9 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
     for it in items:
         it.setdefault("type", "message")
     try:
-        entries += entries_from_items(items)
+        entries += entries_from_items(await _with_files(request, items))
+    except ContextError:
+        raise
     except Exception as exc:
         raise ContextError(
             400, f"invalid input item: {exc}", "invalid_value", "input"
