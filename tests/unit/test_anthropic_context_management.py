@@ -372,3 +372,42 @@ def test_one_long_task_is_compacted_again_and_again(server, monkeypatch):  # noq
             # bounded: the summary with the task and a budget of the latest results
             assert len(sent) // 4 < 30000, len(sent)
     assert made >= 3, made
+
+
+# ── what the model has not seen is sent as it is ─────────────────────────────
+IMAGE = {
+    "type": "image",
+    "source": {"type": "base64", "media_type": "image/png", "data": "A" * 400_000},
+}
+
+
+def _compact(client, captured, messages, trigger=50000):
+    body = _big(trigger={"type": "input_tokens", "value": trigger})
+    body["messages"] = messages
+    r = client.post("/v1/messages", json=body)
+    assert r.status_code == 200, r.text
+    made = [b for b in r.json()["content"] if b["type"] == "compaction"]
+    return made, json.dumps(captured["messages"])
+
+
+def _use(i, content, extra=()):
+    return [
+        {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": i, "name": "read", "input": {}}],
+        },
+        {
+            "role": "user",
+            "content": [
+                {"type": "tool_result", "tool_use_id": i, "content": content},
+                *extra,
+            ],
+        },
+    ]
+
+
+def test_a_picture_is_not_counted_by_its_base64_length(server, summarizer):  # noqa: F811
+    client, captured = server
+    task = {"role": "user", "content": [{"type": "text", "text": "what is it"}, IMAGE]}
+    made, sent = _compact(client, captured, [task, *_use("t1", "a cat")])
+    assert not made and "image_url" in sent

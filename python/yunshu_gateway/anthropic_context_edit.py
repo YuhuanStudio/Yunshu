@@ -15,6 +15,8 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+from yunshu_engine.tokens import IMAGE_TOKEN_ESTIMATE
+
 CLEARED_PLACEHOLDER = "[cleared]"
 DEFAULT_TRIGGER_TOKENS = 100000
 DEFAULT_KEEP_TOOL_USES = 3
@@ -40,11 +42,32 @@ def _blocks(msg: dict) -> list[dict]:
     return [b for b in c if isinstance(b, dict)] if isinstance(c, list) else []
 
 
+def _without_media(node: Any, media: list[int]) -> Any:
+    """``node`` with each base64 image / document taken out and counted: its text length says
+    nothing about what the model is charged for it."""
+    if isinstance(node, list):
+        return [_without_media(x, media) for x in node]
+    if not isinstance(node, dict):
+        return node
+    source = node.get("source")
+    if node.get("type") in ("image", "document") and isinstance(source, dict):
+        if source.get("type") == "base64":
+            media.append(IMAGE_TOKEN_ESTIMATE)
+            return {"type": node["type"]}
+    return {k: _without_media(v, media) for k, v in node.items()}
+
+
 def tokens(messages: list[dict], count: Callable[[str], int]) -> int:
-    return sum(
-        count(json.dumps(m.get("content"), ensure_ascii=False, default=str))
+    media: list[int] = []
+    text = sum(
+        count(
+            json.dumps(
+                _without_media(m.get("content"), media), ensure_ascii=False, default=str
+            )
+        )
         for m in messages
     )
+    return text + sum(media)
 
 
 def validate(cfg: Any) -> list[dict]:
