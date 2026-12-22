@@ -1778,6 +1778,7 @@ class BatchRunner(SliceHost):
 
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
+        self._stopping = True  # a request that arrives from here on is told to retry, not handed to no driver
         if (stop := self.__dict__.get("_pressure_stop")) is not None:
             stop.set()
         self.ledger.remove_busy_source(self._busy_token)
