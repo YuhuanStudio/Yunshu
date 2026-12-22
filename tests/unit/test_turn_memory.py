@@ -39,8 +39,12 @@ def _nbytes(rows) -> int:
     return sum(a.nbytes for c in rows for a in cache_buffers([c]))
 
 
+# pause 0: the next turn arrives while the finished reply is still held for it (an agent's tool loop)
+@pytest.mark.parametrize("pause", [0.6, 0.0], ids=["idle", "back-to-back"])
 @pytest.mark.parametrize("budget_gb", [0.02, 1.0], ids=["over-budget", "in-ram"])
-def test_a_long_conversation_keeps_no_copy_per_turn(budget_gb, monkeypatch, tmp_path):
+def test_a_long_conversation_keeps_no_copy_per_turn(
+    budget_gb, pause, monkeypatch, tmp_path
+):
     import asyncio
 
     from yunshu_engine.batch_runner import RunStats
@@ -73,7 +77,7 @@ def test_a_long_conversation_keeps_no_copy_per_turn(budget_gb, monkeypatch, tmp_
         try:
             for _ in range(TURNS):
                 out = list(runner.iter_tokens(ids, max_tokens=8, stats=RunStats()))
-                time.sleep(0.6)  # past the idle store of the finished reply
+                time.sleep(pause)
                 engine._executor.submit(lambda: None).result()
                 if apc.disk is not None:
                     apc.disk.flush()
