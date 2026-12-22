@@ -37,9 +37,10 @@ def test_a_leaving_generic_row_leaves_no_window_behind():
     batch = object.__new__(GenericBatch)
     a, b = _rows(2)
     batch.rows = [a, b]
-    batch._open, batch._txns = {id(a): 3, id(b): 1}, {id(a): "cache of a"}
+    batch.hold(a, (3, "cache of a"))
+    batch.hold(b, (1, None))
     batch.leave([a])
-    assert batch._open == {id(b): 1} and batch._txns == {}
+    assert batch.windows == {id(b): (1, None)}
 
 
 def test_a_leaving_dflash_row_leaves_no_held_window():
@@ -100,7 +101,7 @@ def test_a_generic_abort_trims_what_the_failed_window_appended():
     batch = object.__new__(GenericBatch)
     # one layer had appended the 3-position window when the forward raised, the other had not
     row = SimpleNamespace(n=4, cache=[_Kv(7), _Kv(4)], broken=False)
-    batch._open, batch._txns = {id(row): 3}, {}
+    batch.hold(row, (3, None))
     batch.abort_window(row)
     assert [c.offset for c in row.cache] == [4, 4] and not row.broken
 
@@ -108,7 +109,7 @@ def test_a_generic_abort_trims_what_the_failed_window_appended():
 def test_a_generic_abort_marks_a_row_it_cannot_restore():
     batch = object.__new__(GenericBatch)
     row = SimpleNamespace(n=4, cache=[_Kv(5, trimmable=False)], broken=False)
-    batch._open, batch._txns = {id(row): 1}, {}
+    batch.hold(row, (1, None))
     batch.abort_window(row)
     assert row.broken
 
