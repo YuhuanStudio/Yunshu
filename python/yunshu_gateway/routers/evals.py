@@ -16,6 +16,7 @@ from openai.types.evals.run_create_params import RunCreateParams
 from pydantic import TypeAdapter, ValidationError
 
 from .. import evals_runner
+from ..auth_guard import actor as _actor
 from ..auth_guard import check_permission as _check_permission
 from ..conversations_store import ConversationError, check_metadata
 from ..evals_answer_match import validate as validate_answer_match
@@ -290,7 +291,9 @@ async def create_run(request: Request, eval_id: str):
         invalid("stored_completions limit must be 1–10000")
     if not isinstance(ds.get("sampling_params", {}), dict):
         invalid("sampling_params must be an object")
-    rows = await run_store_io(evals_runner.source_rows, ds["source"], ev["_config"])
+    rows = await run_store_io(
+        evals_runner.source_rows, ds["source"], ev["_config"], _actor(request)
+    )
     meta = check_metadata(body.get("metadata"))
     if "name" in body and not isinstance(body["name"], str):
         invalid("name must be a string")

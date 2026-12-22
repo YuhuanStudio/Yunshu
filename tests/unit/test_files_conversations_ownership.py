@@ -6,11 +6,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway import file_refs, files_store
+from yunshu_gateway import chat_store, file_refs, files_store
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.ownership import may_access
+from yunshu_gateway.routers import batches as batches_router
+from yunshu_gateway.routers import chat_stored as chat_router
 from yunshu_gateway.routers import conversations as conv_router
 from yunshu_gateway.routers import files as files_router
+from yunshu_gateway.routers import videos as videos_router
 from yunshu_gateway.security import key_store
 
 
@@ -20,19 +23,25 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "tok")
     monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
     monkeypatch.setenv("YUNSHU_CONVERSATIONS_DIR", str(tmp_path / "conv"))
+    monkeypatch.setenv("YUNSHU_CHAT_COMPLETIONS_DIR", str(tmp_path / "chats"))
     files_store.reset_store()
+    chat_store.reset_store()
+    monkeypatch.setattr(batches_router.runner, "autostart", False)
     store = key_store.configure(tmp_path / "keys.json")
     app = FastAPI()
     app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.include_router(files_router.router, prefix="/v1")
     app.include_router(conv_router.router, prefix="/v1")
+    for r in (batches_router, chat_router, videos_router):
+        app.include_router(r.router, prefix="/v1")
     _, a = store.create("a", scopes=["infer"])
     _, b = store.create("b", scopes=["infer"])
     _, adm = store.create("adm", scopes=["infer", "admin"])
     yield TestClient(app), {"a": a, "b": b, "adm": adm, "tok": "tok"}
     key_store._store = None
     files_store.reset_store()
+    chat_store.reset_store()
 
 
 def H(secret):
@@ -294,3 +303,146 @@ def test_responses_request_sets_the_file_access_of_its_caller(env, monkeypatch):
         assert r.status_code == 418
     assert seen[0][1] is False and seen[0][0].startswith("key:")
     assert seen[1] == ("owner", True)
+
+
+ANTH = {"anthropic-version": "2023-06-01"}
+
+
+def _message_batch(c, secret):
+    r = c.post(
+        "/v1/messages/batches",
+        json={
+            "requests": [
+                {
+                    "custom_id": "one",
+                    "params": {"model": "m", "max_tokens": 4, "messages": []},
+                }
+            ]
+        },
+        headers={**H(secret), **ANTH},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_message_batches_are_per_key(env):
+    c, k = env
+    bid = _message_batch(c, k["a"])
+    base = f"/v1/messages/batches/{bid}"
+    other = {**H(k["b"]), **ANTH}
+    assert c.get(base, headers=other).status_code == 404
+    assert c.get(f"{base}/results", headers=other).status_code == 404
+    assert c.post(f"{base}/cancel", headers=other).status_code == 404
+    assert c.delete(base, headers=other).status_code == 404
+    assert c.get("/v1/messages/batches", headers=other).json()["data"] == []
+    for who in ("a", "tok", "adm"):
+        h = {**H(k[who]), **ANTH}
+        r = c.get(base, headers=h)
+        assert r.status_code == 200
+        assert r.json()["processing_status"] == "in_progress"  # nobody cancelled it
+        listed = c.get("/v1/messages/batches", headers=h).json()["data"]
+        assert [b["id"] for b in listed] == [bid]
+
+
+def test_openai_batches_are_per_key(env):
+    c, k = env
+    line = b'{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":{}}\n'
+    r = c.post(
+        "/v1/files",
+        data={"purpose": "batch"},
+        files={"file": ("in.jsonl", line, "application/jsonl")},
+        headers=H(k["a"]),
+    )
+    r = c.post(
+        "/v1/batches",
+        json={
+            "input_file_id": r.json()["id"],
+            "endpoint": "/v1/chat/completions",
+            "completion_window": "24h",
+        },
+        headers=H(k["a"]),
+    )
+    bid = r.json()["id"]
+    assert c.get(f"/v1/batches/{bid}", headers=H(k["b"])).status_code == 404
+    assert c.post(f"/v1/batches/{bid}/cancel", headers=H(k["b"])).status_code == 404
+    assert c.get("/v1/batches", headers=H(k["b"])).json()["data"] == []
+    for who in ("a", "tok", "adm"):
+        assert c.get(f"/v1/batches/{bid}", headers=H(k[who])).status_code == 200
+        listed = c.get("/v1/batches", headers=H(k[who])).json()["data"]
+        assert [b["id"] for b in listed] == [bid]
+
+
+def test_batch_recorded_without_owner_stays_open(env):
+    c, k = env
+    bid = _message_batch(c, k["a"])
+    store = files_store.get_store()
+    store.update_batch(bid, owner="")
+    assert (
+        c.get(f"/v1/messages/batches/{bid}", headers={**H(k["b"]), **ANTH}).status_code
+        == 200
+    )
+
+
+def _completion(cid):
+    return {
+        "id": cid,
+        "object": "chat.completion",
+        "created": 1,
+        "model": "m",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "x"}}],
+    }
+
+
+def test_stored_chats_are_per_key(env):
+    c, k = env
+    owner_a = "key:" + key_store.principal_for(k["a"], None).key_id
+    messages = [{"role": "user", "content": "secret"}]
+    chat_store.get_store().save(
+        _completion("chatcmpl-a"), messages, None, owner=owner_a
+    )
+    chat_store.get_store().save(_completion("chatcmpl-old"), messages, None)
+    base = "/v1/chat/completions/chatcmpl-a"
+    b = H(k["b"])
+    assert c.get(base, headers=b).status_code == 404
+    assert c.get(f"{base}/messages", headers=b).status_code == 404
+    assert c.post(base, json={"metadata": {}}, headers=b).status_code == 404
+    assert c.delete(base, headers=b).status_code == 404
+    ids = lambda h: [
+        x["id"] for x in c.get("/v1/chat/completions", headers=h).json()["data"]
+    ]
+    assert ids(b) == ["chatcmpl-old"]  # stored before owners existed
+    for who in ("a", "tok", "adm"):
+        assert c.get(base, headers=H(k[who])).status_code == 200
+        assert ids(H(k[who])) == ["chatcmpl-a", "chatcmpl-old"]
+    assert c.delete(base, headers=H(k["a"])).status_code == 200
+
+
+def test_videos_are_per_key(env, tmp_path):
+    c, k = env
+    owner_a = "key:" + key_store.principal_for(k["a"], None).key_id
+    clip = tmp_path / "v.mp4"
+    clip.write_bytes(b"mp4")
+    store = videos_router.VideoStore(str(tmp_path / "videos"))
+    store.add(
+        videos_router.VideoJob(
+            id="video_a",
+            model="m",
+            prompt="p",
+            seconds=5,
+            size="768x448",
+            seed=1,
+            steps=None,
+            status="completed",
+            path=str(clip),
+            owner=owner_a,
+        )
+    )
+    c.app.state.video_store = store
+    b = H(k["b"])
+    assert c.get("/v1/videos/video_a", headers=b).status_code == 404
+    assert c.get("/v1/videos/video_a/content", headers=b).status_code == 404
+    assert c.delete("/v1/videos/video_a", headers=b).status_code == 404
+    assert c.get("/v1/videos", headers=b).json()["data"] == []
+    for who in ("a", "tok", "adm"):
+        assert c.get("/v1/videos/video_a/content", headers=H(k[who])).status_code == 200
+    assert c.delete("/v1/videos/video_a", headers=H(k["a"])).status_code == 200
