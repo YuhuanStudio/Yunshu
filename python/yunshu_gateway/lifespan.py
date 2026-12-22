@@ -310,6 +310,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         await asyncio.to_thread(host_sampler.stop)
 
+    from . import downloads, tune_job
+
+    tune_job.shutdown()
+    downloads.shutdown()
     await evals_runner.stop()
     try:
         await _batches.stop_runner()

@@ -6,6 +6,7 @@ result. One job at a time (it uses the GPU); the job's output files live in a te
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -94,3 +95,14 @@ def start(model_path: Path, args: list[str]) -> TuneJob:
             raise RuntimeError("a speculation tuning job is already running")
         _JOB = TuneJob(model_path, args)
         return _JOB
+
+
+def shutdown() -> None:
+    """Kill the running job with its server: it has its own session, so nothing else ends it."""
+    global _JOB
+    with _LOCK:
+        job, _JOB = _JOB, None
+    if job is not None and job.state() == "running":
+        job.cancel()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            job.proc.wait(5)
