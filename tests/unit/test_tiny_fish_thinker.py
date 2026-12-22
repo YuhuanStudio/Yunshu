@@ -39,7 +39,7 @@ CONFIG = {
         "num_hidden_layers": 4,
         "num_attention_heads": 4,
         "num_key_value_heads": 2,
-        "head_dim": 16,
+        "head_dim": 64,
         "linear_num_value_heads": 4,
         "linear_num_key_heads": 2,
         "linear_key_head_dim": 32,
@@ -54,7 +54,7 @@ CONFIG = {
         "max_position_embeddings": 512,
         "rope_parameters": {
             "rope_type": "default",
-            "mrope_section": [1, 1, 0],
+            "mrope_section": [3, 3, 2],
             "rope_theta": 10000.0,
             "partial_rotary_factor": 0.25,
         },
