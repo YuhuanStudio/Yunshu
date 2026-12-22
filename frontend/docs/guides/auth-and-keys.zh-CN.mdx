@@ -88,7 +88,7 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 ## Host 与 Origin 检查
 
-绑定在 loopback 地址的服务器会检查 `Host` 头，网页因此无法经 DNS rebinding 连到它。接受 `localhost`（含 `localhost.` 与 `*.localhost`）、任何 `127.0.0.0/8` 写法（`127.0.0.1`、`127.1`）、`[::1]` 与未指定地址（`0.0.0.0`、`[::]`），任意端口。其他一律返回 `403`，消息会指出该头的值与对应设置。绑定 `0.0.0.0` 的服务器在未设置 `YUNSHU_ALLOWED_HOSTS` 时不做检查。
+绑定在 loopback 地址的服务器会检查 `Host` 头，网页因此无法经 DNS rebinding 连到它。接受 `localhost`（含 `localhost.` 与 `*.localhost`）、任何 `127.0.0.0/8` 写法（`127.0.0.1`、`127.1`）、`[::1]` 与未指定地址（`0.0.0.0`、`[::]`），任意端口。其他一律返回 `403`，消息会指出该头的值与对应设置。绑定 `0.0.0.0` 的服务器在未设置 `YUNSHU_ALLOWED_HOSTS` 时不做检查。控制台（`yunshu console`）按它自己的绑定地址应用同一规则，而非引擎的；本机调用者只有在使用 loopback 名称、IP 地址、这台 Mac 的名称或清单内主机作为 `Host` 时，才视为本机操作者。
 
 - 反向代理、`tailscale serve`、cloudflared 隧道或 `ssh -L` 若把对外名称作为 `Host` 转给 loopback 服务器，必须把该名称加入 `YUNSHU_ALLOWED_HOSTS`（逗号分隔；`*` 关闭检查）。
 - loopback 绑定不接受 `host.docker.internal`：容器要连到主机 loopback，服务器必须监听 loopback 以外（`YUNSHU_HOST=0.0.0.0`），此时检查本来就关闭。
