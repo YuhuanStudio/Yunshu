@@ -504,7 +504,8 @@ def main():
     rows: list = []
     try:
         wait_ready(url, proc)
-        check_native(url)
+        if not a.next:  # NEXT has no native arm
+            check_native(url)
         todo = cases(
             1 if a.pilot else len(TOPICS),
             NEXT
