@@ -251,6 +251,17 @@ def test_paused_budget_skips_writes_until_recheck(tmp_path, monkeypatch):
     assert budget.allow_write(1) is True
 
 
+def test_nothing_is_evicted_while_writes_are_paused_after_an_error(
+    tmp_path, monkeypatch
+):
+    ns = _full_of_checkpoints(tmp_path, 3, 1)
+    _volume(monkeypatch, tmp_path, 20 * GIB)
+    budget = _budget(tmp_path, reserve_min_bytes=20 * GIB, recheck_s=3600)
+    budget.record_failure(OSError(errno.ENOSPC, "No space left on device"))
+    assert budget.allow_write(CHUNK) is False
+    assert len(_files(ns)) == 3
+
+
 def test_apc_other_write_error_does_not_raise(tmp_path, monkeypatch):
     _free(monkeypatch, 900)
     budget = _budget(tmp_path)

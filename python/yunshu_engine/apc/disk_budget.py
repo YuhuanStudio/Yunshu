@@ -402,7 +402,13 @@ class DiskBudget:
         except OSError:
             return not self.paused
         ok = free - int(size) >= reserve
-        if not ok and self._evict_for_reserve(int(size)):
+        with self._lock:
+            pausing = (
+                self._paused_at is not None
+                and time.monotonic() - self._paused_at < self.recheck_s
+            )
+        # a write the pause refuses anyway must not cost a file
+        if not ok and not pausing and self._evict_for_reserve(int(size)):
             with contextlib.suppress(OSError):
                 ok = self.free() - int(size) >= reserve
         with self._lock:
