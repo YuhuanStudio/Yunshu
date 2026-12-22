@@ -57,7 +57,7 @@ def test_fail_active_releases_the_rows_and_refuses_later_submits():
     r, running, _ = _runner()
     driver = r.driver
     r.fail_active()
-    driver.remove.assert_called_once_with(running)
+    driver.remove.assert_called_once_with(running, failed=False)
     late = _job()
     r.gc_guard = None
     r._submit(late)

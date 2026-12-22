@@ -31,7 +31,6 @@ from __future__ import annotations
 import collections
 import contextlib
 import contextvars
-import copy
 import hashlib
 import json
 import logging
@@ -912,6 +911,8 @@ class SpillDiskStore(DiskBlockStore):
         pc = getattr(payload, "prompt_cache", None)
         if toks is None or pc is None:
             return  # a layer-major payload: not an exact-cache checkpoint
+        if _owned_cells(pc) is None:
+            return  # it could not be handed to a second holder
         state = self.__dict__.setdefault("_serve", (threading.Lock(), {}))
         lock, regs = state
         with lock:
@@ -977,17 +978,20 @@ class SpillDiskStore(DiskBlockStore):
         headroom fell 23 -> 6 GiB with 80 GiB free under the working set, and every 246K / 480K-token restore was
         skipped (107-286 s cold each): checkpoints written at store time (ea34cfdc9) were deduplicated when RAM evicted
         them later."""
-        ok = super()._enqueue_shard(shard_id, block_hashes, payload, **kw)
-        with self._in_flight_lock:
-            writing = any(int(h) in self._in_flight for h in block_hashes)
-        if not writing:
-            self._unmark_finished(block_hashes)
-            self._serve_pop(
-                block_hashes
-            )  # dedup or inline: nothing of ours is in flight
-        elif ok:
-            # DEFECT-4: the write is in flight -- keep its payload serveable from memory
-            self._serve_capture(block_hashes, payload)
+        # DEFECT-4: keep the payload serveable from memory while it is written. Captured BEFORE the enqueue: a small
+        # file can land before the enqueue returns, and a capture made after its ``_finish_write`` would never be popped.
+        self._serve_capture(block_hashes, payload)
+        ok = False
+        try:
+            ok = super()._enqueue_shard(shard_id, block_hashes, payload, **kw)
+        finally:
+            with self._in_flight_lock:
+                writing = any(int(h) in self._in_flight for h in block_hashes)
+            if not writing:
+                self._unmark_finished(block_hashes)
+                self._serve_pop(
+                    block_hashes
+                )  # dedup or inline: nothing of ours is in flight
         return ok
 
     def attach_budget(self, budget) -> None:
@@ -1238,6 +1242,7 @@ class SpillDiskStore(DiskBlockStore):
         refs = self._chunks
         if refs is None or not ids:
             return
+        gone = []
         with refs.lock:
             for cid in ids:
                 if refs.counts.get(cid, 0) > 0 or refs.pending.get(cid, 0) > 0:
@@ -1247,8 +1252,12 @@ class SpillDiskStore(DiskBlockStore):
                 lineage = self.__dict__.get("_lineage")
                 if lineage is not None:
                     lineage.forget_chunk(cid)
-                if self.budget is not None:
-                    self.budget.forget(p)
+                gone.append(p)
+        # the lock order is budget, then refs (enforce holds the budget lock and takes refs.lock to evict a chunk): tell the
+        # budget only after refs.lock is released, or two threads wait on each other for good
+        if self.budget is not None:
+            for p in gone:
+                self.budget.forget(p)
 
     def _evict_chunk(self, path, refs) -> bool:
         """The budget picked a chunk (least recently used): the checkpoints that need it go with it."""
@@ -2197,6 +2206,10 @@ def _arrays_of(obj) -> list:
     import mlx.core as mx
 
     found = []
+    if type(obj) in (list, tuple):
+        for c in obj:
+            found += [c] if isinstance(c, mx.array) else _arrays_of(c)
+        return found
     for v in getattr(obj, "__dict__", {}).values():
         if isinstance(v, dict):
             items = list(v.values())
@@ -2204,48 +2217,140 @@ def _arrays_of(obj) -> list:
             items = list(v)
         else:
             items = [v]
-        found += [x for x in items if isinstance(x, mx.array)]
+        for x in items:
+            if isinstance(x, mx.array):
+                found.append(x)
+            elif isinstance(x, (list, tuple)):
+                found += [y for y in x if isinstance(y, mx.array)]
+            elif x is not obj and _is_cache(x):
+                found += _arrays_of(x)
     return found
 
 
+def _own_array(a, offset=None):
+    """A separate array object over the same buffer (no copy). An in-place write to the source (``keys[..., a:b, :] = x``)
+    rebinds the source object only, so the holder of this one keeps what it had. ``offset``: also cut spare capacity."""
+    if offset is not None and a.ndim >= 3 and 0 < offset < a.shape[-2]:
+        return a[..., :offset, :]
+    return a[...]
+
+
+class UnownedCacheError(TypeError):
+    """A cache holds something whose sharing cannot be reasoned about: it is copied (writer) or not shared (serve,
+    adoption), never handed to two holders."""
+
+
+_PLAIN = (type(None), bool, int, float, str, bytes, complex)
+
+
+def _is_cache(value) -> bool:
+    """A cache object, by its base class or its name (composite families such as DeepSeek's do not all subclass one)."""
+    from mlx_vlm.models.cache import _BaseCache
+
+    return isinstance(value, _BaseCache) or type(value).__name__.endswith("Cache")
+
+
+def own_cache(cache, *, views=True):
+    """``cache`` with its own object, state lists and offsets, over the same buffers (no copy), through every container
+    (``CacheList.caches``, a composite's inner cache). ``views=False`` keeps the array objects themselves (and their spare
+    capacity): for a row that takes an entry over, whose writers already hold views of their own. Raises ``UnownedCacheError``
+    for a cell or attribute it does not know.
+
+    A shallow copy is not enough: ``ArraysCache`` keeps its recurrent states in a list the GDN step assigns into, and a
+    ``KVCache`` is written in place into its spare capacity. Whoever reads a checkpoint later (the SSD writer thread, a
+    second request served from the same write) must own all of that."""
+    import mlx.core as mx
+    from mlx_vlm.models.cache import KVCache
+
+    if type(cache) in (
+        list,
+        tuple,
+    ):  # a family's cell may be a bare container of caches
+        return type(cache)(own_cache(c, views=views) for c in cache)
+    if not _is_cache(cache) or not hasattr(cache, "__dict__"):
+        raise UnownedCacheError(type(cache).__name__)
+    offset = (
+        int(cache.offset)
+        if isinstance(cache, KVCache) and cache.keys is not None
+        else None
+    )
+
+    def own(name, v):
+        if isinstance(v, mx.array):
+            if not views:
+                return v
+            return _own_array(v, offset if name in ("keys", "values") else None)
+        if isinstance(v, list):
+            return [own(name, x) for x in v]
+        if type(v) is tuple:
+            return tuple(own(name, x) for x in v)
+        if type(v) is dict:
+            return {k: own(name, x) for k, x in v.items()}
+        if isinstance(v, (*_PLAIN, mx.Dtype)) or hasattr(v, "dtype"):
+            return v
+        if _is_cache(v):
+            return own_cache(v, views=views)
+        raise UnownedCacheError(f"{type(cache).__name__}.{name}: {type(v).__name__}")
+
+    cls: Any = type(cache)
+    out = cls.__new__(cls)
+    for name, value in cache.__dict__.items():
+        out.__dict__[name] = own(name, value)
+    return out
+
+
+def _owned_cells(cache_list, *, views=True) -> list | None:
+    """``own_cache`` of every cell, or None when one of them cannot be owned."""
+    try:
+        return [own_cache(c, views=views) for c in cache_list]
+    except UnownedCacheError as exc:
+        _engagement.count("apc_unowned_cache")
+        logger.info("APC: a cache cell is not shared (%s)", exc)
+        return None
+
+
+def _kv_cells(cells):
+    """Every object holding K/V among ``cells``, through containers and composite caches."""
+    for c in cells:
+        if type(c) in (list, tuple):
+            yield from _kv_cells(c)
+            continue
+        if getattr(c, "keys", None) is not None:
+            yield c
+            continue
+        inner = getattr(c, "__dict__", {})
+        for v in inner.values():
+            if isinstance(v, (list, tuple)):
+                yield from _kv_cells([x for x in v if _is_cache(x)])
+            elif _is_cache(v):
+                yield from _kv_cells([v])
+
+
 def detach_for_writer(prompt_cache):
-    """The cache as the SSD writer thread can serialize it, with no copy of the K/V.
+    """The cache as the SSD writer thread can serialize it, owned by the writer, with no copy of the K/V.
 
     The writer thread cannot evaluate a graph that belongs to the generating thread's stream: MLX raises
-    "There is no Stream(gpu, N) in current thread" and the checkpoint is never written. An owned snapshot
-    (``_install_owned_snapshot_clone``) holds the row's own buffers, which may still be lazy when it is
-    queued (a clone is evaluated by its copy), and upstream's snapshot of a ``KVCache`` slices
-    ``keys[..., :offset, :]`` on the writer thread, a new node over the row's buffer when it has spare
-    capacity. Everything the snapshot will serialize is therefore evaluated here, on the calling (MLX)
-    thread, and the spare-capacity slice is taken here too, as a view of the same buffer: nothing is copied.
+    "There is no Stream(gpu, N) in current thread" and the checkpoint is never written. It also must not read an object a
+    row can still change: the recurrent state list, the offsets and the arrays themselves are the writer's own
+    (``own_cache``), taken on the calling (MLX) thread when the write is queued, and evaluated here.
     """
-    from mlx_vlm.models.cache import ArraysCache, KVCache
+    out = _owned_cells(prompt_cache)
+    if out is None:  # fail closed: a real copy instead of shared buffers
+        from mlx_vlm.apc_adapters import clone_cache_entry
 
-    out, targets, changed = [], [], False
-    for c in prompt_cache:
-        if type(c) is KVCache and c.keys is not None and c.values is not None:
-            off = int(c.offset)
-            if 0 < off < c.keys.shape[-2]:
-                kv = KVCache()
-                kv.keys, kv.values = c.keys[..., :off, :], c.values[..., :off, :]
-                kv.offset = off
-                if hasattr(c, "step"):
-                    kv.step = c.step
-                c, changed = kv, True
-            targets += [c.keys, c.values]
-        elif isinstance(c, ArraysCache):
-            targets += [a for a in c.cache if a is not None]
-            targets += [a for a in (c.left_padding, c.lengths) if a is not None]
-        # every other array the entry holds, whatever its class (a KVCache subclass such as Qwen4's
-        # QSAKVCache keeps block summaries next to its keys and values): the exact-type branch above
-        # alone left them lazy, and production kept logging the error after the first fix
-        targets += _arrays_of(c)
-        out.append(c)
+        copies: list = []
+        out = [
+            clone_cache_entry(c, min_capacity_tokens=None, eval_targets=copies)
+            for c in prompt_cache
+        ]
+        if any(c is None for c in out):
+            raise UnownedCacheError("a cache cell can be neither owned nor copied")
+    targets = [a for c in out for a in _arrays_of(c)]
     if targets:
         import mlx.core as mx
 
         mx.eval(targets)
-    return out if changed else prompt_cache
+    return out
 
 
 @dataclass
@@ -3862,7 +3967,6 @@ class YunshuAPCManager(APCManager):
     # the conversation (KV + expansion + prefill workspace), for a prefill-time check that request's own
     # workspace. None (or no policy) keeps the static reserve.
     reserve_policy: Any = None
-    _headroom_memo: int | None
     _prefill_reserve_bytes: int
     reserve_context: int = 0
     _storing: bool = False
@@ -4042,9 +4146,9 @@ class YunshuAPCManager(APCManager):
         freed = 0
         with self.lock:
             while freed < want_bytes and self._exact_cache:
-                key = next(iter(self._exact_cache))
-                freed += _cache_nbytes(self._exact_cache[key].prompt_cache)
-                self._exact_cache.popitem(last=False)
+                # count what popitem evicted: it skips a protected front entry and takes the first unprotected one
+                _key, entry = self._exact_cache.popitem(last=False)
+                freed += _cache_nbytes(entry.prompt_cache)
                 self.stats.evictions += 1
                 self.stats.memory_evictions += 1
             while freed < want_bytes:
@@ -5468,8 +5572,7 @@ class YunshuAPCManager(APCManager):
         return cast(bool, super().prepare_prefill(reserve_bytes))
 
     def _memory_headroom(self) -> int:
-        memo = getattr(self, "_headroom_memo", None)
-        room = int(super()._memory_headroom() if memo is None else memo)
+        room = int(super()._memory_headroom())
         disk = self.disk
         if isinstance(disk, SpillDiskStore):
             # Eviction handoffs: RAM holds the evicted entry until the writer finishes it
@@ -5488,12 +5591,12 @@ class YunshuAPCManager(APCManager):
         SPEC-46 L090). Anchors without a disk copy are left to the upstream LRU pass below, so
         eviction never stalls into a refusal.
 
-        The free-memory reading (a system query) is taken once per call and shared with the
-        upstream pass: dropping anchors moves resident and headroom by the same bytes, so the
-        eviction target is unchanged.
+        The anchor pass reads the free memory once (dropping anchors moves resident and headroom by the same bytes, so
+        its target is unchanged); the upstream pass reads it again. Nothing is memoized across them: a memo held the writer's
+        outstanding bytes, which the next read subtracted a second time, and predated the evictions of this very call, so a
+        restore with room was refused (production 12-16..12-22: 32 of 33 refusals, about 300K tokens prefilled again each).
         """
         self.observation.reason = "memory_pressure"
-        self._headroom_memo = None
         self._storing = retain_bytes > 0
         restore = _DISK_RESTORE.get()
         if restore is not None and retain_bytes == 0 and allocation_bytes > 0:
@@ -5513,7 +5616,7 @@ class YunshuAPCManager(APCManager):
             )
         try:
             if self._anchors:
-                self._headroom_memo = self._memory_headroom()
+                headroom = self._memory_headroom()
                 required = self.memory_reserve_bytes + (
                     self._prefill_reserve_bytes + allocation_bytes
                     if retain_bytes
@@ -5527,7 +5630,7 @@ class YunshuAPCManager(APCManager):
                             0,
                             min(
                                 self.memory_max_bytes - retain_bytes,
-                                resident + self._headroom_memo - required,
+                                resident + headroom - required,
                             ),
                         )
                     # protective drop first (SPEC-46 L090): RAM only, registration kept — the SSD
@@ -5551,6 +5654,9 @@ class YunshuAPCManager(APCManager):
                     0,
                 )
             try:
+                with self.lock:
+                    # upstream counts the front entry and then popitem evicts the first unprotected one: line them up
+                    self._exact_cache.protected_to_back()
                 ok = cast(
                     bool,
                     super()._make_room(allocation_bytes, retain_bytes=retain_bytes),
@@ -5565,13 +5671,12 @@ class YunshuAPCManager(APCManager):
                     resident = self._resident_bytes_locked()
                 self._room_refusal = (
                     f"needs {allocation_bytes / (1 << 30):.1f} GiB + reserve {self.memory_reserve_bytes / (1 << 30):.1f}"
-                    f" (prefill reserve {self._prefill_reserve_bytes / (1 << 30):.1f}), resident {resident / (1 << 30):.1f}"
+                    f" (prefill reserve {(0 if saved_reserve is not None else self._prefill_reserve_bytes) / (1 << 30):.1f}), resident {resident / (1 << 30):.1f}"
                     f" of {self.memory_max_bytes / (1 << 30):.1f} GiB"
                 )
             return ok
         finally:
             self.observation.reason = "superseded"
-            self._headroom_memo = None
             self._storing = False
             self._store_room_ms = (
                 getattr(self, "_store_room_ms", 0.0)
@@ -6111,6 +6216,31 @@ class YunshuAPCManager(APCManager):
             if t.done and t.covers(token_ids, extra)
         )
 
+    def _queue_before_adoption(self, key) -> bool:
+        """Adoption retires ``key``'s entry, and a write the queue had no room for is only a key in ``_unpersisted``:
+        queue it now (the writer takes its own copy of the state), or report that it cannot be queued."""
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore):
+            return True
+        from mlx_vlm.apc import _cache_nbytes
+
+        with self._persist_lock:
+            if key not in self._unpersisted:
+                return True
+            with self.lock:
+                entry = self._exact_cache.get(key)
+            if entry is None:
+                return True
+            size = int(_cache_nbytes(entry.prompt_cache))
+            with disk.alone_in_queue(int(disk.pending_bytes) + size):
+                if not disk.write_now(
+                    key, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                ):
+                    return False
+            self._unpersisted.pop(key, None)
+            self.persist_queued += 1
+        return True
+
     def _try_adopt_exact_entry(self, token_ids, args, kwargs, n):
         """SPEC-67 B2: ``(cache, key)`` when the locked boundary ``n`` is an exact RAM-resident
         entry the row can alias in place; None otherwise (the caller falls through to the
@@ -6145,21 +6275,30 @@ class YunshuAPCManager(APCManager):
                         break
                 if entry is None:
                     return None
-                for c in entry.prompt_cache:
-                    keys = getattr(c, "keys", None)
-                    if keys is None:
-                        continue  # recurrent/state cells carry no capacity dimension
+                for c in _kv_cells(entry.prompt_cache):
+                    keys = c.keys
                     try:
                         if int(keys.shape[2]) < need:
                             return None  # the clone path reserves capacity; adoption must too
                     except Exception:
                         return None
-                cache = list(entry.prompt_cache)
+            if not self._queue_before_adoption(key):
+                return None  # the tip's postponed SSD write cannot be queued now: the entry keeps it
+            with self.lock:
+                if self._exact_cache.get(key) is not entry:
+                    return None
+                # the row gets its own lists and offsets; a queued write owns its own too (detach_for_writer)
+                cache = _owned_cells(entry.prompt_cache, views=False)
+                if cache is None:
+                    return None
+                if self.write_pending(key):
+                    _engagement.count("apc_adopted_while_write_pending")
                 del self._exact_cache[key]
                 # The hit's undo record carries this retired pair, so a later refusal
                 # (retract_lookup — the driver's acceptance can refuse an adopted hit) puts
                 # it back: an adopted entry must never be lost to a retraction (lead 04:4x).
                 self.__dict__["_adopt_retired"] = (key, entry)
+                self.adopted_tokens = n  # admission checks this after the lookup: what it did not bill was adopted
             for c in cache:
                 if hasattr(c, "offset"):
                     with contextlib.suppress(Exception):
@@ -6178,6 +6317,21 @@ class YunshuAPCManager(APCManager):
         except Exception:
             logger.debug("adoption failed", exc_info=True)
             return None
+
+    def adoption_state(self) -> tuple:
+        """Everything ``adoptable_protected_prefix`` reads besides the prompt: the resident entries, which of them are a fresh
+        tip, and the writes pending. Equal states give equal answers, so admission re-probes only when this changes (the probe
+        converts and compares the whole prompt: 4 ms at 572K tokens, on every slice of a held job). O(entries)."""
+        with self.lock:
+            entries = tuple(
+                (k, id(e), self._is_fresh_tip(k)) for k, e in self._exact_cache.items()
+            )
+        disk = self.disk
+        flying: tuple = ()
+        if isinstance(disk, SpillDiskStore):
+            with disk._in_flight_lock:
+                flying = tuple(sorted(int(h) for h in disk._in_flight))
+        return entries, tuple(self._unpersisted), flying
 
     def adoptable_protected_prefix(self, token_ids):
         """SPEC-67 B2 billing probe: ``(n_tokens, bytes)`` of the guard-protected resident tip
@@ -6208,6 +6362,9 @@ class YunshuAPCManager(APCManager):
                         continue
                     if not self._is_fresh_tip(key):
                         continue  # only the guarded (conversation-live) tip is predicted
+                    if self.write_pending(key):
+                        declined = f"protected prefix {m}: its SSD write is pending"
+                        continue  # the writer holds the buffers: the row's first append copies them, so bill them
                     seen_protected_prefix = True
                     try:
                         from mlx_vlm.apc import _cache_nbytes
@@ -6218,10 +6375,8 @@ class YunshuAPCManager(APCManager):
                     covered = size > 0
                     if not covered:
                         declined = f"protected prefix {m} has no byte size"
-                    for cell_index, c in enumerate(e.prompt_cache):
-                        keys = getattr(c, "keys", None)
-                        if keys is None:
-                            continue  # recurrent/state cells carry no capacity dimension
+                    for cell_index, c in enumerate(_kv_cells(e.prompt_cache)):
+                        keys = c.keys
                         try:
                             cap = int(keys.shape[2])
                         except Exception:
@@ -6291,7 +6446,9 @@ class YunshuAPCManager(APCManager):
         Stats/observation mirror the adoption path; the tier reads "ram" (memory-resident —
         honest); the served key governs the hit bookkeeping."""
         n, served, key = serve_hit
-        cache = [copy.copy(c) for c in served]
+        cache = [
+            own_cache(c) for c in served
+        ]  # the registry holds only payloads that can be owned
         with self.lock:
             self.stats.exact_hits += 1
             self.stats.hits += 1
@@ -6327,6 +6484,14 @@ class YunshuAPCManager(APCManager):
         # nothing — the defect-4 race fallback).
         serve_hit = None
         serve_now = False
+        # The caller's own bounds, read before the canonical branch rewrites them: a serve honours them too (the
+        # coordinator's refusal loop lowers the maximum and asks again, and must not be handed the same payload).
+        caller_max = kwargs.get("max_prefix_tokens", args[1] if len(args) > 1 else None)
+        caller_min = kwargs.get("min_prefix_tokens", args[2] if len(args) > 2 else 0)
+        serve_max = len(token_ids) - 1
+        if caller_max is not None and caller_max > 0:
+            serve_max = min(serve_max, int(caller_max))
+        serve_min = int(caller_min or 0) - 1  # the scan wants min_tokens < n
         if policy is not None and policy[0] == id(self):
             names = ("extra_hash", "max_prefix_tokens", "min_prefix_tokens")
             defaults = (0, None, 0)
@@ -6352,7 +6517,7 @@ class YunshuAPCManager(APCManager):
                     and len(token_ids) >= HANDOFF_WAIT_MIN_TOKENS
                 ):
                     served0 = self.disk.serveable_prefix_write(
-                        token_ids, int(vals[0]), 0, len(token_ids) - 1
+                        token_ids, int(vals[0]), max(0, serve_min), serve_max
                     )
                 if served0 is None:
                     self._log_lookup(token_ids, 0, "canonical-none")
@@ -6486,7 +6651,7 @@ class YunshuAPCManager(APCManager):
             )
             if serve_hit is None:
                 serve_hit = disk.serveable_prefix_write(
-                    token_ids, int(vals[0]), serve_floor, len(token_ids) - 1
+                    token_ids, int(vals[0]), max(serve_floor, serve_min), serve_max
                 )
             serve_now = serve_hit is not None
             hands = () if covered else handoff_targets
@@ -6528,7 +6693,10 @@ class YunshuAPCManager(APCManager):
                     # unchanged lookup has had its say (the indexed path still wins when the
                     # file lands inside the scan).
                     serve_hit = disk.serveable_prefix_write(
-                        token_ids, int(vals[0]), ram_best, eff_need
+                        token_ids,
+                        int(vals[0]),
+                        max(ram_best, serve_min),
+                        min(eff_need, serve_max),
                     )
                 # SPEC-66 defect 2, second half (prod 12-20 12:37:47): the canonical boundary
                 # locked BEFORE the wait ("Require this exact boundary ... falling back to a
@@ -6696,6 +6864,24 @@ class YunshuAPCManager(APCManager):
         )
         return cache, n
 
+    def accept_lookup(self, cached: int):
+        """The row took the newest hit of ``cached`` tokens: its undo record lets go of an adopted entry (the entry's cells
+        are the row's buffers, and the record would pin them for up to 64 later hits). Returns that ``(key, entry)`` or None."""
+        for undo in reversed(self._hit_undo):
+            if undo["n"] == cached:
+                return undo.pop("adopted", None)
+        return None
+
+    def write_pending(self, key) -> bool:
+        """``key``'s SSD write is postponed or in flight: its buffers have a second holder, so adopting it costs a copy."""
+        if key in self._unpersisted:
+            return True
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore):
+            return False
+        with disk._in_flight_lock:
+            return int(key) in disk._in_flight
+
     def retract_lookup(self, cached: int) -> None:
         """Take back the stats of the newest hit of ``cached`` tokens: the coordinator's
         acceptance checks refused the restore, so it served no request."""
@@ -6745,6 +6931,7 @@ class YunshuAPCManager(APCManager):
                 akey, entry = adopted
                 with self.lock:
                     self._exact_cache.setdefault(akey, entry)
+                self.adopted_tokens = 0  # nothing was adopted: admission bills it again
             return
 
     def holds_exact(self, token_ids, extra_hash) -> bool:
