@@ -149,3 +149,58 @@ async def test_a_failed_synthesis_is_said():
     errors = [e["error"] for e in sent if e["type"] == "error"]
     assert [e["code"] for e in errors] == ["speech_failed"]
     assert "/private" not in errors[0]["message"]
+
+
+def speaking(tts):
+    import asyncio
+
+    session = RealtimeSession.__new__(RealtimeSession)
+    session.session = SimpleNamespace(
+        voice="alloy", output_audio_format="pcm16", speed=1.0
+    )
+    session.registry = SimpleNamespace(
+        model_manager=SimpleNamespace(
+            list_entries=lambda: [SimpleNamespace(is_loaded=True, engine=tts)]
+        )
+    )
+    session._cancel_event = None
+    session._send_lock = asyncio.Lock()
+    session.sent = []
+
+    async def send(event):
+        session.sent.append(event)
+
+    session.send_event = send
+    return session
+
+
+async def raising_stream(text, voice=None):
+    raise ValueError("unknown voice '/private/voices/x'")
+    yield  # an async generator that fails before its first chunk
+
+
+async def raising(text, voice=None):
+    raise ImportError("install the zh package")
+
+
+async def nothing(text, voice=None):
+    return None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tts, said",
+    [
+        (SimpleNamespace(synthesize=None, synthesize_stream=raising_stream), "failed"),
+        (SimpleNamespace(synthesize=raising), "install the zh package"),
+        (SimpleNamespace(synthesize=nothing), "failed"),
+    ],
+)
+async def test_every_way_to_get_no_speech_is_said(tts, said):
+    """B-514: an exception before the first chunk and an engine without streaming sent only audio.done."""
+    session = speaking(tts)
+    await session._synthesize_audio_response("resp", "item", "hello")
+    errors = [e["error"] for e in session.sent if e["type"] == "error"]
+    assert [e["code"] for e in errors] == ["speech_failed"]
+    assert said in errors[0]["message"] and "/private" not in errors[0]["message"]
+    assert session.sent[-1]["type"] == "response.audio.done"
