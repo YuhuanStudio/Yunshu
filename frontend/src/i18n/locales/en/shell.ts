@@ -241,5 +241,7 @@ const shell: Shape<typeof zh> = {
   "side.railIdle": "Idle",
   "side.railMore": "{n} more",
   "engine.live.seconds": "{n} s",
+  "footer.engine.pausedHelp": "Serving is paused ({reason}): inference requests are refused.",
+  "engines.denied": "This key may not list engines. It needs the admin scope.",
 };
 export default shell;

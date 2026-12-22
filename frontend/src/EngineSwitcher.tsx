@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@yuhuanowo/yunui";
 import { StatusIslandCard } from "@yuhuanowo/yunui/patterns";
 import {
+  ApiError,
   fetchEngines,
   pinEngine,
   type Connection,
@@ -20,10 +21,13 @@ import { uptimeText } from "./footer-status";
 export function useEngineList(connection: Connection): {
   list: EngineList | null;
   pause: EngineList["pause"];
+  /** The list was refused (401 / 403): an admin credential is needed, it is not empty. */
+  denied: boolean;
   pin: (url: string | null) => Promise<void>;
 } {
   const [list, setList] = useState<EngineList | null>(null);
   const [pause, setPause] = useState<EngineList["pause"]>(null);
+  const [denied, setDenied] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -36,11 +40,15 @@ export function useEngineList(connection: Connection): {
         if (!controller.signal.aborted) {
           setList(next.mode === "auto" ? next : null);
           setPause(next.pause ?? null);
+          setDenied(false);
         }
       } catch {
         if (!controller.signal.aborted) {
           setList(null);
           setPause(null);
+          setDenied(
+            e instanceof ApiError && (e.status === 401 || e.status === 403),
+          );
         }
       }
       if (!controller.signal.aborted)
@@ -63,7 +71,7 @@ export function useEngineList(connection: Connection): {
     },
     [connection],
   );
-  return { list, pause, pin };
+  return { list, pause, denied, pin };
 }
         // the open change feed still belongs to the engine we were following
         restartPushStream(connection);
@@ -142,6 +150,20 @@ export function EngineSwitcher({
           {t("shell.engines.unpin")}
         </Button>
       )}
+    </StatusIslandCard>
+  );
+}
+
+/** Shown when the console may not list engines with this credential: not the same as having none. */
+export function EnginesDenied() {
+  return (
+    <StatusIslandCard
+      title={t("shell.engines.title")}
+      data-testid="island-engines-denied"
+    >
+      <div className="text-[13px] text-muted-foreground" role="status">
+        {t("shell.engines.denied")}
+      </div>
     </StatusIslandCard>
   );
 }

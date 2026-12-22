@@ -71,6 +71,7 @@ import {
   rotateKey,
   type ApiKey,
   type CreatedKey,
+import { ErrorNote } from "./error-note";
   type KeyDraft,
   type Quotas,
   type Scope,
@@ -97,6 +98,7 @@ const emptyQuotas = (): Quotas => ({
 });
 
 /** Multiple API keys: create (secret shown once), rotate, disable, delete, edit quotas, per-key usage. */
+    [usageError, setUsageError] = useState<unknown>(null),
 export default function Keys({ connection }: { connection: Connection }) {
   const wide = useMinWidth(768);
   useLocale();
@@ -129,12 +131,16 @@ export default function Keys({ connection }: { connection: Connection }) {
     const controller = new AbortController();
     void Promise.all([
       listKeys(connection, controller.signal),
-      getUsage(connection, 30, controller.signal).catch(() => []),
+      getUsage(connection, 30, controller.signal).then(
+        (rows) => ({ rows, error: null as unknown }),
+        (error: unknown) => ({ rows: [] as UsageDay[], error }),
+      ),
     ])
       .then(([k, u]) => {
         if (controller.signal.aborted) return;
         setKeys(k);
-        setUsage(u);
+        setUsage(u.rows);
+        setUsageError(u.error);
         setPhase("ok");
       })
       .catch((e) => {
@@ -302,7 +308,7 @@ export default function Keys({ connection }: { connection: Connection }) {
               </ul>
             )}
           </SectionCard>
-          <UsageChart keys={keys} usage={usage} />
+          <UsageChart keys={keys} usage={usage} error={usageError} />
         </>
       )}
       <KeyForm
@@ -772,7 +778,16 @@ function KeyForm({
   );
 }
 
-function UsageChart({ keys, usage }: { keys: ApiKey[]; usage: UsageDay[] }) {
+function UsageChart({
+  keys,
+  usage,
+  error,
+}: {
+  keys: ApiKey[];
+  usage: UsageDay[];
+  /** The usage read failed: say why instead of "no usage". */
+  error: unknown;
+}) {
   const [keyId, setKeyId] = useState("all"),
     [days, setDays] = useState<"7" | "14" | "30">("14");
   const series = useMemo(
@@ -823,7 +838,17 @@ function UsageChart({ keys, usage }: { keys: ApiKey[]; usage: UsageDay[] }) {
         </div>
       }
     >
-      {total === 0 ? (
+      {error != null ? (
+        <ErrorNote
+          className="pt-4"
+          message={
+            error instanceof AdminError
+              ? error.message
+              : t("settings.admin.error.network")
+          }
+          error={error}
+        />
+      ) : total === 0 ? (
         <p className="pt-4 text-sm text-muted-foreground">
           {t("keys.usage.empty")}
         </p>

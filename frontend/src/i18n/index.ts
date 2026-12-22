@@ -81,15 +81,20 @@ async function load(next: Locale) {
   flats.set(next, flatten(mod));
 }
 
-// Settings owns the generated `settingdesc` namespace and the Studio owns `studio`; each loads before its route's
-// first render and before an already-open page changes to another locale, so neither sits in the entry chunk.
-type LazyNamespace = "settingdesc" | "studio";
+// Settings owns the generated `settingdesc` namespace and `service`, and the Studio owns `studio`; each loads before
+// its route's first render and before an already-open page changes to another locale, so none sits in the entry chunk.
+type LazyNamespace = "service" | "settingdesc" | "studio";
 const lazyUsed = new Set<LazyNamespace>();
 const lazyLoads = new Map<string, Promise<void>>();
 const lazyLoaders: Record<
   LazyNamespace,
   Record<Locale, () => Promise<{ default: object }>>
 > = {
+  service: {
+    "zh-TW": () => import("./locales/zh-TW/service.ts"),
+    "zh-CN": () => import("./locales/zh-CN/service.ts"),
+    en: () => import("./locales/en/service.ts"),
+  },
   settingdesc: {
     "zh-TW": () => import("./locales/zh-TW/settingdesc.ts"),
     "zh-CN": () => import("./locales/zh-CN/settingdesc.ts"),
@@ -122,7 +127,9 @@ async function loadLazy(ns: LazyNamespace): Promise<void> {
   lazyUsed.add(ns);
   await Promise.all([loadLazyFor(ns, locale), loadLazyFor(ns, DEFAULT_LOCALE)]);
 }
-export const loadSettingsMessages = () => loadLazy("settingdesc");
+export const loadSettingsMessages = async () => {
+  await Promise.all([loadLazy("settingdesc"), loadLazy("service")]);
+};
 export const loadStudioMessages = () => loadLazy("studio");
 
 function apply(next: Locale) {

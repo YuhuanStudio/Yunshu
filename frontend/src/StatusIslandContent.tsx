@@ -41,7 +41,12 @@ import {
   shortModelName,
 } from "./status-island";
 import { routeHref } from "./route";
-import { EngineSwitcher, PauseNotice, useEngineList } from "./EngineSwitcher";
+import {
+  EngineSwitcher,
+  EnginesDenied,
+  PauseNotice,
+  useEngineList,
+} from "./EngineSwitcher";
 import type { Connection } from "./api";
 import type { Engine } from "./ui";
 
@@ -91,12 +96,13 @@ export function StatusIslandContent({
   const status = engine.status;
   const show = (card: string) =>
     !focus || !FOCUS[focus] || FOCUS[focus].includes(card);
-  const { list, pause, pin } = useEngineList(
+  const { list, pause, denied, pin } = useEngineList(
     connection ?? { baseUrl: "", token: "" },
   );
   const switcher = (
     <>
       <PauseNotice pause={pause} />
+      {denied && <EnginesDenied />}
       {connection && list ? <EngineSwitcher list={list} pin={pin} /> : null}
     </>
   );

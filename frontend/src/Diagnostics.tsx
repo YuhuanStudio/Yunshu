@@ -132,6 +132,10 @@ const groupIcon: Record<Group, LucideIcon> = {
   decode: Cpu,
   memory: MemoryStick,
 };
+/** The read was refused (the credential lacks the admin scope), not broken. */
+const denied = (reason: string | null | undefined) =>
+  reason === "HTTP 401" || reason === "HTTP 403";
+
 /** Health checks derived only from /yunshu/status and the /debug/system reply. */
 export function healthChecks(
   status: EngineStatus | null,
@@ -255,10 +259,12 @@ export function healthChecks(
       hint:
         systemState === "error" && calm
           ? t(`diagnostics.calm.${calm}.hint`)
-          : systemState === "error"
-            ? t("diagnostics.health.debug.hintError") +
-              (systemReason ? ` (${systemReason})` : "")
-            : t("diagnostics.health.debug.hintOk"),
+          : systemState === "error" && denied(systemReason)
+            ? t("diagnostics.health.debug.hintDenied")
+            : systemState === "error"
+              ? t("diagnostics.health.debug.hintError") +
+                (systemReason ? ` (${systemReason})` : "")
+              : t("diagnostics.health.debug.hintOk"),
     });
   const cpu = metric(at(system, "cpu", "percent"));
   // The CPU row arrives with /debug/system, after the page is already on screen: its place is held until then (and when the read fails)
@@ -279,9 +285,12 @@ export function healthChecks(
       status: cpu > 90 ? "away" : "online",
       value: `${number(cpu)}%`,
       bar: { value: cpu, total: 100, tone: cpu > 90 ? "warning" : "accent" },
-      hint: t("diagnostics.health.cpu.hint", {
-        n: metric(at(system, "cpu", "logical_cores")) ?? 0,
-      }),
+      hint:
+        metric(at(system, "cpu", "logical_cores")) == null
+          ? ""
+          : t("diagnostics.health.cpu.hint", {
+              n: metric(at(system, "cpu", "logical_cores"))!,
+            }),
     });
   return rows;
 }
@@ -472,6 +481,14 @@ export function Diagnostics({
         description={t("diagnostics.page.description")}
         actions={[
           {
+  const refused = systemState === "error" && denied(systemReason);
+  // Under a tile with no number: refused and unreadable are different answers, and neither is zero.
+  const unread =
+    systemState === "error"
+      ? denied(systemReason)
+        ? t("diagnostics.stat.denied")
+        : t("diagnostics.stat.unread")
+      : "—";
             key: "copy",
             primary: true,
             icon: copied === "done" ? <Check size={13} /> : <Copy size={13} />,
@@ -534,14 +551,22 @@ export function Diagnostics({
               icon={Cpu}
               label="CPU"
               value={
-                <StatValue
-                  text={number(metric(at(system, "cpu", "percent")))}
-                  unit="%"
-                />
+                refused ? (
+                  t("diagnostics.stat.noAccess")
+                ) : (
+                  <StatValue
+                    text={number(metric(at(system, "cpu", "percent")))}
+                    unit="%"
+                  />
+                )
               }
-              subtext={t("diagnostics.stat.cpuCores", {
-                n: metric(at(system, "cpu", "logical_cores")) ?? 0,
-              })}
+              subtext={
+                metric(at(system, "cpu", "logical_cores")) != null
+                  ? t("diagnostics.stat.cpuCores", {
+                      n: metric(at(system, "cpu", "logical_cores"))!,
+                    })
+                  : unread
+              }
             />
           )}
           {hasSystem && (
@@ -550,10 +575,21 @@ export function Diagnostics({
               icon={Activity}
               label={t("diagnostics.stat.unifiedMemory")}
               value={
-                <StatValue
-                  text={number(metric(at(system, "memory", "percent")))}
-                  unit="%"
-                />
+                refused ? (
+                  t("diagnostics.stat.noAccess")
+                ) : (
+                  <StatValue
+                    text={number(metric(at(system, "memory", "percent")))}
+                    unit="%"
+                  />
+                )
+              }
+              subtext={
+                gb(at(system, "memory", "used_bytes")) != null
+                  ? t("diagnostics.stat.memoryUsed", {
+                      value: number(gb(at(system, "memory", "used_bytes"))),
+                    })
+                  : unread
               }
               subtext={t("diagnostics.stat.memoryUsed", {
                 value: number(gb(at(system, "memory", "used_bytes"))),
