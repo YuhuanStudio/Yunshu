@@ -2654,7 +2654,8 @@ class BatchRunner(SliceHost):
             p for p in job.processors if type(p) is not ToolCallProcessor
         ]
         job.driver = None
-        job.mem_est = job.shared_tokens = 0
+        job.mem_est = job.shared_tokens = job.adopted_tokens = job.adopt_saved = 0
+        job.adopt_probe, job.adopt_state = (0, 0), None
         job.mem_held_at = 0.0
         job.reference_only = False
         st = job.stats

@@ -439,6 +439,20 @@ def test_requeued_row_carries_its_guide_once(runner):
     assert bg.processors == []
 
 
+def test_requeued_row_is_estimated_as_if_it_had_just_arrived(runner):
+    """What the last admission took off or added must not leak into the next estimate."""
+    fresh, bg = job(-1), job(-1)
+    bg.mem_est, bg.shared_tokens = 5, 6
+    bg.adopted_tokens, bg.adopt_saved = 7, 8
+    bg.adopt_probe, bg.adopt_state = (7, 8), object()
+    bg.mem_held_at, bg.reference_only = 9.0, True
+    runner._forget_admission(bg)
+    fields = [f for f in vars(fresh) if f.startswith(("mem_", "adopt", "shared"))]
+    assert len(fields) >= 6
+    for name in [*fields, "reference_only", "driver"]:
+        assert getattr(bg, name) == getattr(fresh, name), name
+
+
 def test_new_request_ends_the_rest_of_a_paused_runner(runner, other_runner):
     """With an executor, paused rows look again after ``REST_S``; a request that arrives meanwhile does not wait."""
     submitted = []
