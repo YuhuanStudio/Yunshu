@@ -112,6 +112,11 @@ def _load_stage_table() -> tuple[dict[str, tuple[str, float, int, int]], list[st
 # prefix of a stage's check rows, timeout (min), memory (GB), stall (min): python/yunshu_verify/gate_stages.toml, the one
 # stage table gate.sh reads too. "long" is not a gate.sh stage: `yunshu-verify quality` (its own gpuq jobs).
 GATE_STAGES, DEFAULT_STAGES = _load_stage_table()
+# what the long stage does NOT check, written into its report, the verdict and the log so nobody reads it as covered
+LONG_NOT_COVERED = (
+    "NOT COVERED: contexts above 65K (the quality corpus ends at 65K windows); "
+    "64K-128K is unverified by this stage"
+)
 
 
 def _free_port(first: int = 18990, last: int = 18998) -> int:
@@ -256,7 +261,7 @@ def run_long_stage(a, log, runs, priority) -> tuple[bool, list, str]:
     except InfraError as exc:
         out.write(f"infra error: {exc}\n")
         rc = quality.EXIT["INCONCLUSIVE"]
-    text = out.getvalue()
+    text = out.getvalue().rstrip() + "\n" + LONG_NOT_COVERED + "\n"
     report = Path(runs or RUNS) / f"quality-long-{a['cand'][:12]}.txt"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(text)
@@ -264,7 +269,7 @@ def run_long_stage(a, log, runs, priority) -> tuple[bool, list, str]:
     if rc == 0:
         return True, [], str(report)
     verdict = {v: k for k, v in quality.EXIT.items()}.get(rc, f"exit {rc}")
-    tail = [x for x in text.splitlines() if x.strip()][-1:]
+    tail = [x for x in out.getvalue().splitlines() if x.strip()][-1:]
     return False, [f"quality {verdict}", *tail], str(report)
 
 
@@ -561,6 +566,8 @@ def run_gate(
             )
             + (" [沿用先前結果]" if r.get("reused") else "")
         )
+        if r["name"] == "long":
+            md.append(f"  - {LONG_NOT_COVERED}")
     md += (
         ["", "```", f"release gate {commit[:12]}: {overall}"]
         + [f"  {r['name']}: {r['status']} job {r.get('job', '-')}" for r in results]
