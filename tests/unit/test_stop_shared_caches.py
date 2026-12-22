@@ -15,6 +15,7 @@ import pytest
 
 pytest.importorskip("mlx.core")
 
+from yunshu_engine import module_cache
 from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
 from yunshu_engine.engine import Engine
 from yunshu_engine.round_driver import replay
@@ -38,9 +39,10 @@ def _engine(executor, lm, forgotten):
 
 
 def test_one_engine_stops_while_another_restores():
-    lm_a, lm_b = object(), object()
+    lm_a, lm_b = SimpleNamespace(), SimpleNamespace()
     entry = replay.Entry(0, 1, [], None, [], 1)
-    key_a, key_b = (id(lm_a), False, "p"), (id(lm_b), False, "p")
+    key_a = (module_cache.token(lm_a), False, "p")
+    key_b = (module_cache.token(lm_b), False, "p")
     executor = ThreadPoolExecutor(1, thread_name_prefix="mlx-test")
     looked_up, go = threading.Event(), threading.Event()
     forgotten: list[str] = []
@@ -101,7 +103,7 @@ def test_token_table_identity_follows_the_eos_token():
 @pytest.mark.parametrize("broken", ["executor down", "hook raises"])
 def test_stop_releases_the_model_when_the_cleanup_cannot_run_normally(broken):
     executor = ThreadPoolExecutor(1, thread_name_prefix="mlx-test")
-    lm, forgotten, closed = object(), [], []
+    lm, forgotten, closed = SimpleNamespace(), [], []
     engine = _engine(executor, lm, forgotten)
     engine._batch_runner.close = lambda: closed.append(True)
     engine.embed = lambda *a: None
@@ -114,7 +116,9 @@ def test_stop_releases_the_model_when_the_cleanup_cannot_run_normally(broken):
 
         engine._family_hooks = lambda: SimpleNamespace(forget=boom)
     replay.clear()
-    replay._STORE[(id(lm), False, "p")] = replay.Entry(0, 1, [], None, [], 1)
+    replay._STORE[(module_cache.token(lm), False, "p")] = replay.Entry(
+        0, 1, [], None, [], 1
+    )
     try:
         asyncio.run(engine.stop())
         assert engine._model is None and engine._batch_runner is None
