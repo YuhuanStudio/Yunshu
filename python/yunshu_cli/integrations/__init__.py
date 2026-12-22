@@ -459,7 +459,7 @@ def launch_tool(
         console.print(
             integration.preview(
                 f"http://{host}:{port}",
-                api_key or "",
+                "<your API key>" if api_key else "",  # never print the real one
                 info,
                 effort=effort,
                 statusline=statusline,
