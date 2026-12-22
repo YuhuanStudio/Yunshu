@@ -2325,8 +2325,8 @@ class BatchRunner(SliceHost):
                 engagement.count("apc_admission_diagnostic_failed")
                 logger.debug("admission diagnostic failed", exc_info=True)
         held_s = time.perf_counter() - job.mem_held_at
-        if held_s >= HELD_MAX_S and not POLICY.is_auxiliary(job.priority):
-            # bounded: the client is told to retry rather than waiting for good (auxiliary work has no bound)
+        if held_s >= HELD_MAX_S:
+            # bounded: the client is told to retry rather than waiting for good
             raise MemoryBusyError(
                 f"waited {held_s:.0f} s for memory held by running requests ({decision.detail}); "
                 f"retry in {self.ledger.RETRY_AFTER_S} s",
@@ -2335,6 +2335,16 @@ class BatchRunner(SliceHost):
         job.stats.queue_reason = decision.reason
         job.stats.queue_detail = decision.detail
         return True
+
+    def _fits_beside(self, job: _Job, blocker: _Job, running: list) -> bool:
+        """Whether admitting ``job`` cannot delay ``blocker``: both fit what is free once the rows running now have ended."""
+        gate = getattr(self, "memory_gate", None)
+        room = None if gate is None else gate.available()
+        if room is None:
+            return False
+        mine = job.mem_est or gate.estimate(len(job.ids), job.max_tokens)
+        need = int((blocker.mem_est + mine) * (1 + ESTIMATE_MARGIN))
+        return need <= room + sum(j.mem_est for j in running) - gate.reserve
 
     def _promised_bytes(self, running: list) -> int:
         """What is admitted but not yet allocated: our rows, and every other host of this process."""
@@ -2757,7 +2767,8 @@ class BatchRunner(SliceHost):
                 if not j.terminal and not j.stats.t_first
             ]
             admitted: list[_Job] = []
-            blocked = False  # an earlier request has waited for memory long enough that nothing passes it
+            blocked = False  # an earlier request has waited for memory long enough that nothing may delay it
+            blocker = None
             for job in list(pending):
                 # A job leaves ``pending`` once it is admitted, parked in ``waiting`` or
                 # terminal, so the failure handler below only reaches jobs not yet handled.
@@ -2770,7 +2781,12 @@ class BatchRunner(SliceHost):
                     self._emit(job, _DONE)
                     pending.remove(job)
                     continue
-                if blocked:
+                if blocked and not BatchRunner._fits_beside(
+                    self, job, blocker, [*active, *admitted]
+                ):
+                    # its restore arrays are memory the blocker is waiting for
+                    self._restore_release(job)
+                    job.__dict__.pop("_restore_tried", None)
                     job.stats.queue_reason = "memory"
                     job.stats.queue_detail = (
                         "waiting behind an earlier request that is held for memory"
@@ -2788,9 +2804,12 @@ class BatchRunner(SliceHost):
                     pending.remove(job)
                     continue
                 if memory_hold:
-                    blocked = POLICY.blocks_later(
-                        job.priority, time.perf_counter() - job.mem_held_at
-                    )
+                    if not blocked and POLICY.blocks_later(
+                        job.priority,
+                        time.perf_counter()
+                        - (getattr(job, "mem_held_at", 0.0) or time.perf_counter()),
+                    ):
+                        blocked, blocker = True, job
                     waiting.append(job)
                     pending.remove(job)
                     continue
