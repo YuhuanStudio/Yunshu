@@ -81,26 +81,54 @@ def nothing_ran_error(
             None,
         )
         return msg + (f"\n  pytest: {detail}" if detail else "")
-    if (
-        exit_code == 0
-        and mentions_pytest(argv)
-        and not pytest_summary_seen(argv, output_tail)
-    ):
-        # a pipe (`pytest ... | tail`) or a wrapper can turn pytest's 4/5 into exit 0: no pass line means nothing passed
+    if exit_code != 0 or not mentions_pytest(argv):
+        return None
+    # exit 0. pytest's own status is trusted when m3run ran pytest itself; behind a shell string it is the last command's (``| tail``), so
+    # what pytest printed decides
+    seen = pytest_summary_seen(argv, output_tail)
+    bad = None if is_pytest_argv(argv) else hidden_failure(output_tail)
+    if bad and (
+        seen or not bad.startswith("ERROR: ")
+    ):  # "ERROR: ": a usage error, so nothing ran
+        return f"{HIDDEN} (a pipe or a wrapper dropped pytest's status) — this is not a pass\n  pytest: {bad}"
+    if not seen:
         return "m3run: NOTHING RAN (exit 0 but no pytest summary with passed tests in the output) — this is not a pass"
     return None
 
 
+HIDDEN = "m3run: FAILURES HIDDEN BY THE COMMAND'S EXIT 0"
 SUMMARY_LINE = re.compile(r"\b\d+ passed\b")
+COLLECTED_LINE = re.compile(
+    r"^(?:=+ )?(?:\d+/)?[1-9]\d* tests? collected\b(?!.*\berrors?\b)"
+)
+# pytest's own lines that say a run was not clean: its final counts, the short summary, a cut-off run, this repo's skip budget
+FAILURE_LINE = re.compile(
+    r"^(?:=+ )?(?:\d+ [a-z]+, )*[1-9]\d* (?:failed|errors?)\b.* in [\d.]+s"
+    r"|^(?:FAILED|ERROR) \S"
+    r"|^ERROR: "
+    r"|^!* ?(?:Interrupted|stopping after \d+ failures)\b"
+    r"|SKIP BUDGET EXCEEDED"
+)
+
+
+def hidden_failure(output_tail: str) -> str | None:
+    """The first line of pytest's output that says the run was not clean, or None."""
+    for line in output_tail.splitlines()[-TAIL_SCAN_LINES:]:
+        if FAILURE_LINE.search(line.strip()):
+            return line.strip()
+    return None
 
 
 def pytest_summary_seen(argv: Sequence[str], output_tail: str) -> bool:
-    """True when the output ends with a pytest summary that counts passed tests (collect-only runs have none by design)."""
-    if any(a in ("--co", "--collect-only") for a in argv) or any(
-        "--collect-only" in a for a in argv
-    ):
-        return True
+    """True when the output ends with a pytest summary that counts passed tests. A collect-only run has none: called directly its exit
+    status is enough (``-qq`` prints no summary at all), behind a wrapper it must show a clean count of collected tests."""
     lines = output_tail.splitlines()[-TAIL_SCAN_LINES:]
+    if any(
+        "--collect-only" in a or re.search(r"(?:^|\s)--co(?:\s|$)", a) for a in argv
+    ):
+        return is_pytest_argv(argv) or any(
+            COLLECTED_LINE.search(line.strip()) for line in lines
+        )
     return any(SUMMARY_LINE.search(line) for line in lines)
 
 
@@ -353,9 +381,8 @@ def _nothing_ran_main(rest: list[str]) -> int:
     msg = nothing_ran_error(rest[cut + 1 :], opts.rc, tail)
     if msg is not None:
         print(msg, file=sys.stderr)
-        return NOTHING_RAN_CODES[
-            0
-        ]  # m3run exits with it: a run that ran nothing is never exit 0
+        # m3run exits with it: a run that ran nothing, or hid a failure, is never exit 0
+        return 1 if msg.startswith(HIDDEN) else NOTHING_RAN_CODES[0]
     return 0
 
 

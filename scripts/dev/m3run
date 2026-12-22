@@ -19,8 +19,8 @@
 # client_gone below and m3run_guard.client_gone (the rule the --status view uses to flag such orphans).
 # A RUNNING job is watched the same way: every 2 s a watcher on the helper runs m3run_guard.py client-gone; when
 # the client is gone it kills the job's process tree by pid (never pkill), releases the lock and exits 76.
-# Waiters take the lock in queue order (FIFO, older_waiting). A pytest command whose git tree + models + argv already PASSED
-# returns the cached result without queueing (m3run_cache.py; --no-cache forces a run).
+# Waiters take the lock in queue order (FIFO, older_waiting). A pytest command whose inputs (git tree, --also-tree commits, model files,
+# the models on the helper, argv) all equal a run that PASSED returns the cached result without queueing (m3run_cache.py; --no-cache forces a run).
 # --committed ships HEAD only (no uncommitted tracked edits); use it for reproducible runs such as m3sweep's.
 # Stall guard: once the job starts, if it prints nothing for M minutes (default 15, --stall-min 0 disables) the
 # guard kills that job's process tree on the helper by pid (never pkill) and exits 124. Pure logic lives in
@@ -156,20 +156,32 @@ top=$(git rev-parse --show-toplevel)
 name=$(basename "$top")
 # --also-tree is refused first, before the stash / tree hash / cache below touch the repository: a bad spec never costs more than three
 # cheap checks (the runner's 60 s timeout of test_m3run_refuses_a_bad_also_tree_before_it_touches_the_helper died inside those steps)
+# Each ref is resolved once, here: the commit in the cache key is the commit that is pushed.
+xshas=() cacheargs=()
 for spec in "${alsos[@]+"${alsos[@]}"}"; do
   an=${spec%%=*}; ar=${spec#*=}
   case "$an" in [A-Z]*) ;; *) echo "m3run: --also-tree NAME must start with an uppercase letter: $spec" >&2; exit 2 ;; esac
   case "$an" in *[!A-Z0-9_]*) echo "m3run: --also-tree NAME may only hold A-Z 0-9 _: $spec" >&2; exit 2 ;; esac
   [ "$ar" != "$spec" ] || { echo "m3run: --also-tree wants NAME=REF: $spec" >&2; exit 2; }
-  git -C "$top" rev-parse --verify "$ar^{commit}" >/dev/null 2>&1 || { echo "m3run: --also-tree $an: $ar is not a commit of $top" >&2; exit 2; }
+  xsha=$(git -C "$top" rev-parse --verify "$ar^{commit}" 2>/dev/null) || { echo "m3run: --also-tree $an: $ar is not a commit of $top" >&2; exit 2; }
+  xshas+=("$an=$xsha"); cacheargs+=(--also "$an=$xsha")
 done
 sha=$(git -C "$top" stash create 2>/dev/null || true)   # HEAD + uncommitted tracked changes, stash list untouched
 [ -n "$sha" ] || sha=$(git -C "$top" rev-parse HEAD)
 [ $committed = 0 ] || sha=$(git -C "$top" rev-parse HEAD)
-# Result cache (m3run_cache.py): a pytest command whose tree (content hash), models and argv equal an already PASSED run
-# returns that result at once instead of queueing for ~4 min; --no-cache forces a real run. Only passes are stored.
+# Result cache (m3run_cache.py): a pytest command whose inputs all equal an already PASSED run's returns that result at once instead of
+# queueing for ~4 min; --no-cache forces a real run. Only passes are stored. The models on the helper are an input as well: tests read
+# $M3_MODELS without --model. An unreachable helper gives an empty fingerprint, and then nothing is replayed or stored.
 tree=$(git -C "$top" rev-parse "$sha^{tree}")
-if [ $nocache = 0 ] && python3 "$cache" get --tree "$tree" --models "${rels[@]+"${rels[@]}"}" -- "$@"; then
+i=0
+for m in "${models[@]+"${models[@]}"}"; do cacheargs+=(--model "${rels[$i]}=${m%/}"); i=$((i + 1)); done
+helper_models() {
+  case "$*" in *pytest*) ;; *) return 0 ;; esac
+  "${SSH[@]}" "/bin/bash -c $(q ": models-fingerprint; cd $(q1 "$REPO/.m3-home/models") && set -o pipefail && find -L . -type f -print0 | sort -z | xargs -0 stat -L -f '%N %z %m %c %i' | shasum -a 256 | cut -c1-32")" 2>/dev/null || true
+}
+fp=""
+[ $nocache = 1 ] || fp=$(helper_models "$@")
+if [ $nocache = 0 ] && python3 "$cache" get --tree "$tree" "${cacheargs[@]+"${cacheargs[@]}"}" --helper "$fp" -- "$@"; then
   echo "m3run: RESULT exit=0 (PASS, cached)" >&2
   exit 0
 fi
@@ -177,12 +189,8 @@ job="$(date +%s)-$$-$RANDOM"
 ref="refs/m5/$name-$job"
 # --also-tree NAME=REF: NAME is [A-Z][A-Z0-9_]*, REF a commit of this repo; each is pushed under its own per-job ref and checked out next to the main worktree
 extra_add="" extra_rm="" extra_refs="" extra_push=()
-for spec in "${alsos[@]+"${alsos[@]}"}"; do
-  an=${spec%%=*}; ar=${spec#*=}
-  case "$an" in [A-Z]*) ;; *) echo "m3run: --also-tree NAME must start with an uppercase letter: $spec" >&2; exit 2 ;; esac
-  case "$an" in *[!A-Z0-9_]*) echo "m3run: --also-tree NAME may only hold A-Z 0-9 _: $spec" >&2; exit 2 ;; esac
-  [ "$ar" != "$spec" ] || { echo "m3run: --also-tree wants NAME=REF: $spec" >&2; exit 2; }
-  xsha=$(git -C "$top" rev-parse --verify "$ar^{commit}" 2>/dev/null) || { echo "m3run: --also-tree $an: $ar is not a commit of $top" >&2; exit 2; }
+for spec in "${xshas[@]+"${xshas[@]}"}"; do
+  an=${spec%%=*}; xsha=${spec#*=}
   xref="refs/m5/$name-$job-$an"
   extra_push+=("$xsha:$xref")
   extra_add+="git worktree add -q --detach \"\$wt-$an\" $xsha; export M3_TREE_$an=\"\$top/\$wt-$an\"; "
@@ -204,6 +212,7 @@ for m in "${models[@]+"${models[@]}"}"; do
   "${SSH[@]}" "mkdir -p $(q1 "$REPO/.m3-home/models/$(dirname "$rel")")"
   rsync -a --delete -e "ssh -i $KEY -o BatchMode=yes" "$m/" "$HOST:$REPO/.m3-home/models/$rel/"
 done
+[ $nocache = 0 ] && [ ${#models[@]} -eq 0 ] || fp=$(helper_models "$@")   # what this run will see
 
 # one record per job under .m3-home/m3run-jobs: queued (pid = this remote shell), then running (pid = run shell)
 recq=$(q1 "$REPO/.m3-home/m3run-jobs/$job")
@@ -394,10 +403,11 @@ for s in "${statuses[@]}"; do [ "$s" -eq 0 ] || rc=$s; done   # rightmost nonzer
 t_end=$(date +%s)
 echo "m3run: phases (local): push=$((t_pushed - t_start))s models+queue+remote=$((t_end - t_pushed))s total=$((t_end - t_start))s" >&2
 nr=0
-python3 "$guard" nothing-ran --rc "${statuses[0]}" --tail-file "$tailf" -- "$@" || nr=$?   # exit 4 = nothing ran (also when pytest's 4/5 was masked to 0 by a pipe)
+python3 "$guard" nothing-ran --rc "${statuses[0]}" --tail-file "$tailf" -- "$@" || nr=$?   # exit 4 = nothing ran, 1 = failures printed behind an exit 0 (a pipe masks pytest's status)
 [ "$rc" -ne 0 ] || rc=$nr
-if [ "$rc" -eq 0 ]; then
-  python3 "$cache" put --tree "$tree" --models "${rels[@]+"${rels[@]}"}" --rc 0 --tail-file "$tailf" --job "$job" --seconds "$((t_end - t_start))" -- "$@" || true
+# stored only when the helper's models are still what the run started with
+if [ "$rc" -eq 0 ] && [ -n "$fp" ] && [ "$fp" = "$(helper_models "$@")" ]; then
+  python3 "$cache" put --tree "$tree" "${cacheargs[@]+"${cacheargs[@]}"}" --helper "$fp" --rc 0 --tail-file "$tailf" --job "$job" --seconds "$((t_end - t_start))" -- "$@" || true
 fi
 echo "m3run: RESULT exit=$rc ($([ "$rc" -eq 0 ] && echo PASS || echo NOT-A-PASS))" >&2
 exit "$rc"
