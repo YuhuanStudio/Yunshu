@@ -209,3 +209,16 @@ def test_the_speech_route_makes_up_no_voice_description_for_drama(
         assert _speech_instruct(req.model_copy(update={"instruct": "i"}), engine) == "i"
     finally:
         engine._executor.shutdown(wait=True)
+
+
+@pytest.mark.asyncio
+async def test_a_listener_that_stops_reading_does_not_hold_up_the_next_one():
+    engine = engine_for(SharedCodecStub())
+    try:
+        slow = engine.synthesize_stream("a", voice="alloy")
+        await anext(slow)  # and reads no further
+        other = await asyncio.wait_for(engine.synthesize("b", voice="alloy"), 5)
+        rest = [chunk async for chunk in slow]
+    finally:
+        engine._executor.shutdown(wait=True)
+    assert other.startswith(b"RIFF") and len(rest) == 4
