@@ -80,7 +80,7 @@ Client tool results go back as `tool_result` blocks in a user message, as in the
 | --- | --- | --- |
 | `text` | Plain text, optional `cache_control`. | supported |
 | `image` | `source` of type `base64` (png, jpeg, gif, webp), `url` (checked against SSRF rules; private and non-HTTP(S) URLs are a `400`), or `file` (a [Files](/docs/api/files) id). Needs a vision-language model; a text-only model answers `400`. | supported |
-| `document` | `source` of type `text` (`text/plain`), `content` (text and image blocks), `base64` PDF (up to 32 MiB and 100 pages, unencrypted), `url` (a PDF; private addresses are blocked) or `file`. `title`, `context` and `citations: {"enabled": true}` are honored. The text layer is read; a vision model also receives page images, and image-only PDFs need a vision model. Extracted text is capped at 2 million characters. | supported |
+| `document` | `source` of type `text` (`text/plain`), `content` (text and image blocks), `base64` PDF (up to 32 MiB and 100 pages, no user password), `url` (a PDF; private addresses are blocked) or `file`. `title`, `context` and `citations: {"enabled": true}` are honored. The text layer is read; a vision model also receives page images, and image-only PDFs need a vision model. One document holds at most 8 million characters of text (413 above it); whether it fits the model is decided by the context window. | supported |
 | `tool_use`, `tool_result` | Client tool round trips. | supported |
 | `thinking` | Returned for reasoning models; accepted back in assistant turns. | supported |
 | `server_tool_use`, `web_search_tool_result`, `web_fetch_tool_result`, `mcp_tool_use`, `mcp_tool_result` | Returned by server tools; accepted back in history. | supported |

@@ -80,7 +80,7 @@ Yunshu 在 `POST /v1/messages`（也可用 `POST /messages`）提供 Anthropic M
 | --- | --- | --- |
 | `text` | 纯文本，可带 `cache_control`。 | 支持 |
 | `image` | `source` 类型为 `base64`（png、jpeg、gif、webp）、`url`（会依 SSRF 规则检查；私有地址与非 HTTP(S) 的 URL 是 `400`）或 `file`（[文件](/docs/api/files) id）。需要视觉语言模型；纯文本模型会回 `400`。 | 支持 |
-| `document` | `source` 类型为 `text`（`text/plain`）、`content`（文本与图片区块）、`base64` PDF（最大 32 MiB、100 页、不得加密）、`url`（PDF；会挡掉私有地址）或 `file`。支持 `title`、`context` 与 `citations: {"enabled": true}`。会读取文本层；视觉模型还会收到页面图像，只有图像的 PDF 需要视觉模型。提取出的文本上限为 200 万字符。 | 支持 |
+| `document` | `source` 类型为 `text`（`text/plain`）、`content`（文本与图片区块）、`base64` PDF（最大 32 MiB、100 页、不得设打开密码）、`url`（PDF；会挡掉私有地址）或 `file`。支持 `title`、`context` 与 `citations: {"enabled": true}`。会读取文本层；视觉模型还会收到页面图像，只有图像的 PDF 需要视觉模型。单个文档的文字上限为 800 万字符（超过返回 413）；放不放得进模型由上下文窗口决定。 | 支持 |
 | `tool_use`、`tool_result` | 客户端工具往返。 | 支持 |
 | `thinking` | 推理模型会返回；也接受放回助理回合。 | 支持 |
 | `server_tool_use`、`web_search_tool_result`、`web_fetch_tool_result`、`mcp_tool_use`、`mcp_tool_result` | 由服务器端工具返回；也接受放回历史。 | 支持 |
