@@ -626,6 +626,28 @@ def _client():
     return TestClient(create_app(), raise_server_exceptions=False)
 
 
+@pytest.fixture
+def answers(_setup_engine, monkeypatch):
+    """The served engine answers "ok"; the returned list holds what each generation was asked."""
+    from tests.support.engine_stub import result
+
+    calls: list = []
+
+    async def generate(*args, **kwargs):
+        calls.append(kwargs)
+        return result(
+            text="ok",
+            new_text="ok",
+            prompt_tokens=1,
+            completion_tokens=1,
+            finished=True,
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(_setup_engine, "generate", generate)
+    return calls
+
+
 class TestAnthropicEndpoint:
     """Test the /v1/messages endpoint via FastAPI TestClient."""
 
@@ -646,7 +668,7 @@ class TestAnthropicEndpoint:
                 "max_tokens": 100,
             },
         )
-        assert resp.status_code in (404, 503)
+        assert resp.status_code == 503, resp.text
 
     def test_messages_endpoint_validates_required_fields(self, _setup_engine):
         """Should return 400 or 422 when required fields are missing."""
@@ -680,7 +702,7 @@ class TestAnthropicEndpoint:
         )
         assert resp.status_code in (400, 422)
 
-    def test_messages_endpoint_accepts_all_params(self, _setup_engine):
+    def test_messages_endpoint_accepts_all_params(self, _setup_engine, answers):
         """Should accept all valid Anthropic parameters without 422."""
         client = _client()
         resp = client.post(
@@ -700,7 +722,9 @@ class TestAnthropicEndpoint:
             },
         )
         # May fail with 404/500 due to engine internals, but should NOT be 422
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200
+        assert resp.json()["content"][-1]["text"] == "ok"
+        assert answers
 
     def test_system_actually_reaches_engine(self, _setup_engine, monkeypatch):
         """Regression : the top-level `system` field AND role="system"
@@ -769,7 +793,7 @@ class TestAnthropicEndpoint:
             m.get("content", "") for m in sys_msgs
         )
 
-    def test_messages_endpoint_with_tool_choice_string(self, _setup_engine):
+    def test_messages_endpoint_with_tool_choice_string(self, _setup_engine, answers):
         """Should accept tool_choice as string."""
         client = _client()
         resp = client.post(
@@ -782,7 +806,9 @@ class TestAnthropicEndpoint:
                 "tool_choice": "auto",
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200
+        assert resp.json()["content"][-1]["text"] == "ok"
+        assert answers
 
     @pytest.mark.parametrize(
         "bad",
@@ -827,7 +853,7 @@ class TestAnthropicEndpoint:
         assert resp.status_code == 400
         assert "Cannot guarantee forced tool_choice" in resp.text
 
-    def test_messages_endpoint_no_prefix_route(self, _setup_engine):
+    def test_messages_endpoint_no_prefix_route(self, _setup_engine, answers):
         """Anthropic SDK sends to /messages without /v1 prefix — both routes should work."""
         client = _client()
         # /v1/messages
@@ -849,8 +875,9 @@ class TestAnthropicEndpoint:
             },
         )
         # Both should be accepted (not 404 from routing)
-        assert resp1.status_code in (200, 404, 500, 503)
-        assert resp2.status_code in (200, 404, 500, 503)
+        assert resp1.status_code == 200
+        assert resp2.status_code == 200
+        assert len(answers) == 2
 
 
 class TestAnthropicTokenCount:
@@ -866,13 +893,13 @@ class TestAnthropicTokenCount:
                 "messages": [{"role": "user", "content": "Hello world"}],
             },
         )
-        assert resp.status_code in (404, 503)
+        assert resp.status_code == 503, resp.text
 
 
 class TestAnthropicStreamingEndpoint:
     """Test streaming response from the Anthropic endpoint."""
 
-    def test_streaming_response_headers(self, _setup_engine):
+    def test_streaming_response_headers(self, _setup_engine, answers):
         """Streaming response should have correct SSE headers."""
         client = _client()
         # Mock the engine to produce a simple response
@@ -894,9 +921,10 @@ class TestAnthropicStreamingEndpoint:
                 },
             )
             # Should be streaming response
-            assert resp.status_code in (200, 404, 500, 503)
+            assert resp.status_code == 200
+            assert resp.headers["content-type"].startswith("text/event-stream")
 
-    def test_stream_request_accepted(self, _setup_engine):
+    def test_stream_request_accepted(self, _setup_engine, answers):
         """Stream=true requests should be accepted without schema errors."""
         client = _client()
         resp = client.post(
@@ -908,7 +936,8 @@ class TestAnthropicStreamingEndpoint:
                 "stream": True,
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200
+        assert "event: message_stop" in resp.text
 
     def test_streaming_bad_logit_bias_returns_clean_error_not_broken_stream(
         self, _setup_engine

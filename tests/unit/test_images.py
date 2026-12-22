@@ -266,21 +266,46 @@ def _client():
     return TestClient(create_app(), raise_server_exceptions=False)
 
 
+@pytest.fixture
+def painter(monkeypatch):
+    """A stand-in image model behind the real routes."""
+    from tests.support.gateway_registry import registry
+    from yunshu_engine.image_engine import ImageGenEngine
+
+    engine = ImageGenEngine("/models/test-image")
+    engine._transformer = object()
+    calls: list = []
+
+    async def generate(*args, **kwargs):
+        calls.append(kwargs)
+        return [b"png"] * int(kwargs.get("num_images", kwargs.get("n", 1)) or 1)
+
+    async def stream(*args, **kwargs):
+        calls.append(kwargs)
+        yield {
+            "step": 1,
+            "total_steps": 1,
+            "progress": 1.0,
+            "image": b"png",
+            "is_final": True,
+        }
+
+    monkeypatch.setattr(engine, "generate", generate)
+    monkeypatch.setattr(engine, "generate_image_stream", stream)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
+    return calls
+
+
 class TestImagesEndpoint:
     """Test the /v1/images/generations endpoint via FastAPI TestClient."""
 
     def test_images_generations_no_model_manager(self, _setup_engine):
-        """Should fail when no model manager is initialized."""
-        client = _client()
-        resp = client.post(
+        resp = _client().post(
             "/v1/images/generations",
-            json={
-                "model": "test",
-                "prompt": "a cat",
-            },
+            json={"model": "test", "prompt": "a cat"},
         )
-        # Model manager may not be set up, so 503 or 404
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 404, resp.text
 
     def test_images_validates_prompt_required(self, _setup_engine):
         """Should return 400 or 422 when prompt is missing."""
@@ -293,10 +318,8 @@ class TestImagesEndpoint:
         )
         assert resp.status_code in (400, 422)
 
-    def test_images_accepts_all_params(self, _setup_engine):
-        """Should accept all valid parameters without 422."""
-        client = _client()
-        resp = client.post(
+    def test_images_accepts_all_params(self, _setup_engine, painter):
+        resp = _client().post(
             "/v1/images/generations",
             json={
                 "prompt": "a beautiful sunset",
@@ -308,42 +331,32 @@ class TestImagesEndpoint:
                 "seed": 42,
             },
         )
-        # May fail due to engine, but should NOT be 422
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["data"] and "b64_json" in resp.json()["data"][0]
+        assert painter
 
-    def test_images_accepts_url_format(self, _setup_engine):
-        """Should accept URL response format."""
-        client = _client()
-        resp = client.post(
+    def test_images_accepts_url_format(self, _setup_engine, painter):
+        resp = _client().post(
             "/v1/images/generations",
-            json={
-                "prompt": "a cat",
-                "response_format": "url",
-            },
+            json={"prompt": "a cat", "response_format": "url"},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["data"][0]["url"].startswith("data:image/png;base64,")
 
     def test_images_streaming_endpoint_no_engine(self, _setup_engine):
-        """Streaming endpoint should fail gracefully when no engine available."""
-        client = _client()
-        resp = client.post(
+        resp = _client().post(
             "/v1/images/generations/stream",
-            json={
-                "prompt": "a cat",
-            },
+            json={"prompt": "a cat"},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 404, resp.text
 
-    def test_images_default_model(self, _setup_engine):
-        """Should use default model when not specified."""
-        client = _client()
-        resp = client.post(
+    def test_images_default_model(self, _setup_engine, painter):
+        resp = _client().post(
             "/v1/images/generations",
-            json={
-                "prompt": "a cat",
-            },
+            json={"prompt": "a cat"},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert len(resp.json()["data"]) == 1
 
 
 class TestImageVariationsDenoise:

@@ -13,6 +13,7 @@ Tests:
 import base64
 import os
 import struct
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -259,6 +260,25 @@ def _setup_engine():
     os.environ.pop("YUNSHU_AUTH_DISABLED", None)
 
 
+@pytest.fixture
+def embedder(monkeypatch):
+    """A stand-in embedding model behind the real route: 512 values per input."""
+    from yunshu_gateway.routers import embeddings as routes
+
+    seen: list = []
+
+    async def resolve(_registry, model):
+        return None if model == "nonexistent" else SimpleNamespace(_tokenizer=None)
+
+    async def generate(engine, texts, **kw):
+        seen.append(list(texts))
+        return [[float(i + 1)] * 512 for i in range(len(texts))]
+
+    monkeypatch.setattr(routes, "_resolve_embedding_engine", resolve)
+    monkeypatch.setattr(routes, "_generate_embeddings", generate)
+    return seen
+
+
 def _client():
     from yunshu_gateway.main import create_app
 
@@ -289,67 +309,47 @@ class TestEmbeddingsEndpoint:
         resp = client.post("/v1/embeddings", json={"model": "test"})
         assert resp.status_code in (400, 422)
 
-    def test_embeddings_no_model_loaded(self, _setup_engine):
-        """Should fail with 404 when embedding model is not found."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_no_model_loaded(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "nonexistent",
-                "input": "hello world",
-            },
+            json={"model": "nonexistent", "input": "hello world"},
         )
-        assert resp.status_code in (404, 500, 503)
+        assert resp.status_code == 404, resp.text
 
-    def test_embeddings_accepts_string_input(self, _setup_engine):
-        """Should accept string input without schema error."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_accepts_string_input(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "test-embedding",
-                "input": "hello world",
-            },
+            json={"model": "e", "input": "hello world"},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert embedder == [["hello world"]]
+        assert len(resp.json()["data"]) == 1
 
-    def test_embeddings_accepts_list_input(self, _setup_engine):
-        """Should accept list of strings input without schema error."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_accepts_list_input(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "test-embedding",
-                "input": ["hello", "world"],
-            },
+            json={"model": "e", "input": ["hello", "world"]},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert [d["index"] for d in resp.json()["data"]] == [0, 1]
 
-    def test_embeddings_accepts_base64_format(self, _setup_engine):
-        """Should accept base64 encoding format without schema error."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_accepts_base64_format(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "test-embedding",
-                "input": "hello",
-                "encoding_format": "base64",
-            },
+            json={"model": "e", "input": "hello", "encoding_format": "base64"},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert isinstance(resp.json()["data"][0]["embedding"], str)
 
-    def test_embeddings_accepts_dimensions(self, _setup_engine):
-        """Should accept dimensions parameter without schema error."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_accepts_dimensions(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "test-embedding",
-                "input": "hello",
-                "dimensions": 256,
-            },
+            json={"model": "e", "input": "hello", "dimensions": 256},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        vector = resp.json()["data"][0]["embedding"]
+        assert len(vector) == 256
+        assert abs(sum(v * v for v in vector) - 1.0) < 1e-5
 
     def test_embeddings_rejects_empty_input(self):
         """Should reject empty input list at model validation level."""
