@@ -176,3 +176,17 @@ def test_a_voice_turns_transcript_counts_tokens_not_a_request(store):
     assert _commit(s)
     st = store.ledger._state[rec.id]
     assert (st.req_sum, st.tok_sum) == (0, 10)
+
+
+@pytest.mark.parametrize("how", ["disabled", "spent"])
+def test_a_voice_turn_that_gets_no_response_still_needs_a_working_key(store, how):
+    rec, _ = store.create("rt", quotas={"tokens_per_day": 10})
+    s, sent, calls = _transcribing_session(rec.id, kind="realtime")
+    assert _commit(s)  # spends the ten tokens without counting a request
+    assert store.ledger._state[rec.id].req_sum == 0
+    if how == "disabled":
+        store.update(rec.id, {"enabled": False})
+    assert not _commit(s)
+    assert len(calls) == 1
+    code = "invalid_api_key" if how == "disabled" else "tokens_per_day_exceeded"
+    assert sent[-1]["error"]["code"] == code
