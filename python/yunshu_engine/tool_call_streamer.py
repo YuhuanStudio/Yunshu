@@ -25,6 +25,7 @@ from yunshu_engine.arch import formats as format_table
 from .tool_arguments import coerce_tool_arguments, tool_schemas
 from .tool_format import (
     AMBIGUOUS,
+    UNDECLARED,
     ToolFormat,
     cut_whole_message,
     fallback_formats,
@@ -108,6 +109,7 @@ class ToolCallStreamer:
         self._cut = False
         # calls dropped because the output ended inside them
         self._lost: list[str] = []
+        self._filtered: list[str] = []
         # calls of a format with raw values, held until what follows shows they were whole
         self._held: list[dict] = []
         self._held_close = ""
@@ -149,7 +151,17 @@ class ToolCallStreamer:
     @property
     def lost_call(self) -> bool:
         """An unfinished call was dropped at the end of the output."""
-        return bool(self._lost)
+        return any(entry != UNDECLARED for entry in self._lost)
+
+    @property
+    def not_delivered(self) -> list[str]:
+        """Why a call the model wrote never reached the client, one word each (empty: every call
+        did): dropped as cut or unreadable, or filtered by the request's own limits."""
+        why = [
+            entry if entry in (AMBIGUOUS, UNDECLARED) else "unreadable_or_cut"
+            for entry in self._lost
+        ]
+        return sorted({*why, *self._filtered})
 
     @property
     def delivered_call(self) -> bool:
@@ -274,13 +286,17 @@ class ToolCallStreamer:
 
     def _emit_call(self, call: dict, out: list[StreamOutput]) -> None:
         name = call["name"]
+        refused = None
         if self._tools and name not in {t["function"]["name"] for t in self._tools}:
-            return
-        if self._forced is not None and name != self._forced:
-            return
-        if not self._allow_parallel and self._accepted >= 1:
-            return
-        if self._max_calls is not None and self._accepted >= self._max_calls:
+            refused = UNDECLARED
+        elif self._forced is not None and name != self._forced:
+            refused = "tool_choice"
+        elif not self._allow_parallel and self._accepted >= 1:
+            refused = "parallel_tool_calls"
+        elif self._max_calls is not None and self._accepted >= self._max_calls:
+            refused = "max_tool_calls"
+        if refused is not None:
+            self._filtered.append(refused)
             return
         self._accepted += 1
         call_id = f"{self._prefix}{self._counter:x}"

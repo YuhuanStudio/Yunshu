@@ -1537,8 +1537,9 @@ class RealtimeSession:
                     ):
                         await _send_text_delta(out.text)
                     if (
-                        _tool_streamer.lost_call
+                        _tool_streamer.not_delivered
                         and not _tool_streamer.delivered_call
+                        and (_tool_streamer.lost_call or not _streamed_text.strip())
                         and not pipeline.state.matched_stop
                     ):
                         _lost_calls.append("call")

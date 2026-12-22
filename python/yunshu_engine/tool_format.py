@@ -1263,6 +1263,8 @@ def _in_xml_value(text: str, body_start: int, idx: int) -> bool | None:
 # a ``lost`` entry: a call whose text cannot be told from its markup. Nothing after it in the
 # reply is trusted (it may be a call quoted inside one of its values).
 AMBIGUOUS = "ambiguous"
+# a ``lost`` entry: a readable call of a tool the request did not declare (filtered, not lost)
+UNDECLARED = "undeclared_tool"
 
 
 class AmbiguousCallError(ValueError):
@@ -1773,6 +1775,8 @@ def parse_block(
             continue
         declared_calls = _only_declared(calls, tools)
         if calls and not declared_calls:
+            if lost is not None:
+                lost.append(UNDECLARED)
             return [], span[1], True  # markup of an undeclared tool: dropped
         return declared_calls, span[1], False
     if open_span:
