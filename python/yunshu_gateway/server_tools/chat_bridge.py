@@ -289,10 +289,10 @@ def completion_from_response(resp: dict, model: str) -> dict:
         message["reasoning_content"] = "\n".join(reasoning)
     if tool_calls:
         message["tool_calls"] = tool_calls
-    if tool_calls:
-        finish = "tool_calls"
-    elif resp.get("status") == "incomplete":
+    if resp.get("status") == "incomplete":
         finish = "length"
+    elif tool_calls:
+        finish = "tool_calls"
     else:
         finish = "stop"
     return {
@@ -442,10 +442,10 @@ class _ChunkWriter:
                 i.get("type") == "function_call" for i in (r.get("output") or [])
             )
             finish = (
-                "tool_calls"
-                if calls
-                else "length"
+                "length"
                 if t == "response.incomplete"
+                else "tool_calls"
+                if calls
                 else "stop"
             )
             out.append(self._delta({}, finish=finish))

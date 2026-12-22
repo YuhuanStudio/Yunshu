@@ -100,7 +100,9 @@ class _HoldAllStreamer:
     def process_token(self, text):
         return []
 
-    def flush(self):
+    lost_call = False
+
+    def flush(self, *, cut=False):
         call = SimpleNamespace(id="c", name="held", arguments='{"x": 1}')
         return [
             SimpleNamespace(
@@ -119,7 +121,8 @@ def test_calls_held_by_the_streamer_are_emitted_at_flush_once(monkeypatch):
         monkeypatch=monkeypatch,
     )
     assert _tool_names(events) == ["held"]
-    assert _stop_reason(events) == "tool_use"
+    # a complete call is delivered; the cut is still reported (R2-API A1)
+    assert _stop_reason(events) == "max_tokens"
     kinds = [k for k, _ in events]
     assert kinds.index("message_delta") > max(
         i for i, k in enumerate(kinds) if k == "content_block_stop"

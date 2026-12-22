@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
+from yunshu_engine.tool_format import TRUNCATED_REASONS, output_was_cut
 
 from ..error_envelope import EngineStreamError
 from ..wire.parsers import realtime as realtime_parser
@@ -1092,7 +1093,9 @@ class RealtimeSession:
         cast(Any, self._active_response)._item_id = item_id
         self._active_modalities = modalities
 
-    def _parse_tool_calls(self, text: str, tools) -> tuple[list, str]:
+    def _parse_tool_calls(
+        self, text: str, tools, *, cut: bool = False, lost: list | None = None
+    ) -> tuple[list, str]:
         """Tool calls in the session model's formats (objects with ``name`` /
         ``arguments``) and the text without their markup."""
         from types import SimpleNamespace
@@ -1103,7 +1106,9 @@ class RealtimeSession:
             engine = self._resolve_engine()
         except Exception:
             engine = None
-        calls, visible = parse_tool_output(text, tool_formats(engine), tools)
+        calls, visible = parse_tool_output(
+            text, tool_formats(engine), tools, cut=cut, lost=lost
+        )
         return [SimpleNamespace(**c) for c in calls], visible.strip()
 
     def _extract_visible_and_tool_calls(
@@ -1113,6 +1118,8 @@ class RealtimeSession:
         snap_tool_choice: str | dict,
         snap_model: str | None,
         oob: bool,
+        cut: bool = False,
+        lost: list | None = None,
     ) -> tuple[list[ConversationItem], str]:
         """Strip reasoning/tool markup from a completed generation and build the
         function_call items for any tool calls it contains. Returns
@@ -1145,7 +1152,9 @@ class RealtimeSession:
             # The visible transcript never carries tool-call markup (it would
             # leak into the next turn's prompt, duplicate the call, and be
             # spoken). tool_choice="none" drops the calls themselves.
-            calls, visible_text = self._parse_tool_calls(visible_text, snap_tools)
+            calls, visible_text = self._parse_tool_calls(
+                visible_text, snap_tools, cut=cut, lost=lost
+            )
             if snap_tool_choice != "none" and calls:
                 tool_calls = calls
 
@@ -1452,6 +1461,7 @@ class RealtimeSession:
                 _tool_streamer = ToolCallStreamer(
                     tool_formats(engine), tools=_snap_tools
                 )
+            _lost_calls: list = []
             _streamed_text = ""
 
             async def _send_text_delta(delta: str) -> None:
@@ -1494,8 +1504,14 @@ class RealtimeSession:
                         for out in _tool_streamer.process_token(ev.text):
                             await _send_text_delta(out.text)
                 if _tool_streamer is not None:
-                    for out in _tool_streamer.flush():
+                    for out in _tool_streamer.flush(
+                        cut=output_was_cut(
+                            pipeline.state.finish_reason, pipeline.state.matched_stop
+                        )
+                    ):
                         await _send_text_delta(out.text)
+                    if _tool_streamer.lost_call and not pipeline.state.matched_stop:
+                        _lost_calls.append("call")
             finally:
                 await pipeline.aclose()
             # the raw text feeds the post-generation extraction; the streamed text is what the client saw
@@ -1543,7 +1559,14 @@ class RealtimeSession:
             # Reasoning and tool-call markup leave the visible transcript, and each call becomes a function_call
             # item (persisted unless out-of-band): the one helper the native-omni path uses too.
             _fc_items, _visible_text = self._extract_visible_and_tool_calls(
-                raw_text, _snap_tools, _snap_tool_choice, _snap_model, _oob
+                raw_text,
+                _snap_tools,
+                _snap_tool_choice,
+                _snap_model,
+                _oob,
+                cut=output_was_cut(
+                    pipeline.state.finish_reason, pipeline.state.matched_stop
+                ),
             )
             self._partial_text = _visible_text  # what TTS speaks (a cancel keeps it)
 
@@ -1644,6 +1667,9 @@ class RealtimeSession:
                             self._cancel_event is not None
                             and self._cancel_event.is_set()
                         )
+                        else "incomplete"
+                        if pipeline.state.finish_reason in TRUNCATED_REASONS
+                        or _lost_calls
                         else "completed",
                         "output": [assistant_item.to_dict()]
                         + [fi.to_dict() for fi in _fc_items],
@@ -1983,10 +2009,16 @@ class RealtimeSession:
             # unchanged. Use the omni model id for the parser dialect hint.
             _fc_items: list[ConversationItem] = []
             _visible_text = full_text
+            _omni_lost: list = []
             if _snap_tools:
                 _snap_model = getattr(eng, "model_path", None) or self.session.model
                 _fc_items, _visible_text = self._extract_visible_and_tool_calls(
-                    full_text, _snap_tools, _snap_tool_choice, _snap_model, _oob
+                    full_text,
+                    _snap_tools,
+                    _snap_tool_choice,
+                    _snap_model,
+                    _oob,
+                    lost=_omni_lost,
                 )
             self._partial_text = _visible_text
 
@@ -2096,6 +2128,8 @@ class RealtimeSession:
                             self._cancel_event is not None
                             and self._cancel_event.is_set()
                         )
+                        else "incomplete"
+                        if _omni_lost
                         else "completed",
                         "output": [assistant_item.to_dict()]
                         + [fi.to_dict() for fi in _fc_items],

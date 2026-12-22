@@ -1059,6 +1059,143 @@ def next_start(text: str, formats: Sequence[ToolFormat], pos: int = 0):
 _CALL_LOOK = re.compile(r"\s*(?:<function=|<parameter=|<\w+>|[\[{])")
 
 
+# ── Unfinished calls ────────────────────────────────────────────────────────
+
+# Finish reasons that are the model's own ending. Anything else (length, timeout,
+# memory limit, cancel, error, none at all) cut the output.
+_OWN_STOP = ("stop", "tool_calls")
+# a cut that the wire reports as "out of tokens"
+TRUNCATED_REASONS = ("length", "timeout", "memory_limit", "memory_exceeded")
+
+
+def output_was_cut(finish_reason: str | None, matched_stop: str | None = None) -> bool:
+    """Whether generation ended anywhere but where the model ended it (a matched client stop
+    string also cuts whatever call was open)."""
+    return bool(matched_stop) or finish_reason not in _OWN_STOP
+
+
+# (opener, closer) of a raw parameter value
+_VALUE_MARKERS = (
+    (re.compile(r"<parameter[=\s]"), "</parameter>"),
+    (re.compile(r"<｜DSML｜parameter "), "</｜DSML｜parameter>"),
+    (re.compile(r"<arg_value>"), "</arg_value>"),
+    (re.compile(r"<longcat_arg_value>"), "</longcat_arg_value>"),
+    (re.compile(r"<atem:parameter\b"), "</atem:parameter>"),
+    (re.compile(r"<param "), "</param>"),
+    (re.compile(r"<\|open\|>argument"), "<|close|>argument<|sep|>"),
+    (re.compile(r"<\|open\|>json"), "<|close|>json<|sep|>"),
+)
+_BLOCK_CLOSERS = (
+    "</function>",
+    "</invoke>",
+    "</｜DSML｜invoke>",
+    "</atem:invoke>",
+    "<|close|>call<|sep|>",
+)
+_UNIT_CLOSERS = (*_BLOCK_CLOSERS, "<|tool_call_end|>", "<｜tool▁call▁end｜>")
+
+
+def _open_value(body: str) -> bool:
+    """Whether the end of an unterminated call is inside a parameter value."""
+    if body.count(_GEMMA_Q) % 2:
+        return True
+    closed_block = max(body.rfind(c) for c in _BLOCK_CLOSERS)
+    for opener, closer in _VALUE_MARKERS:
+        found = [m.start() for m in opener.finditer(body)]
+        if not found or found[-1] < max(body.rfind(closer), closed_block):
+            continue
+        # a garbled key (``<parameter=file_path": /x"}``, seen from Claude Code's models)
+        # whose value shows its own closing quote is finished
+        tail = body[found[-1] :]
+        if not (
+            re.match(r'<parameter=[\w.\-]+"', tail)
+            and tail.rstrip().endswith(('"}', '"'))
+        ):
+            return True
+    return False
+
+
+def _json_units(text: str) -> list[str]:
+    """Prefixes of ``text`` that end at a complete JSON value (no repair), longest first."""
+    decoder = json.JSONDecoder()
+    for marker in ("[ARGS]", "<|message|>"):
+        at = text.find(marker)
+        if at >= 0:
+            start = at + len(marker)
+            start += len(text[start:]) - len(text[start:].lstrip())
+            try:
+                _, end = decoder.raw_decode(text, start)
+            except ValueError:
+                return []
+            return [text[:end]]
+    listed = text.startswith("[")
+    if not (listed or text.startswith("{")):
+        return []
+    out: list[str] = []
+    i = 1 if listed else 0
+    while True:
+        while i < len(text) and text[i] in " \n\t\r,;":
+            i += 1
+        if i >= len(text) or text[i] != "{":
+            break
+        try:
+            _, i = decoder.raw_decode(text, i)
+        except ValueError:
+            break
+        out.append(text[:i] + ("]" if listed else ""))
+    return out[::-1]
+
+
+def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
+    """The calls of an unterminated body that were already complete. The open one is never
+    repaired into a call."""
+    text = body.strip().removeprefix("<|python_tag|>").strip()
+    candidates = _json_units(text)
+    ends: set[int] = set()
+    closers = _UNIT_CLOSERS
+    if fmt.parse is _families.pythonic:
+        closers = (")",)
+    for closer in closers:
+        ends.update(m.end() for m in re.finditer(re.escape(closer), text))
+    for end in sorted(ends, reverse=True):
+        head = text[:end]
+        if any(len(o.findall(head)) != head.count(c) for o, c in _VALUE_MARKERS):
+            continue  # the closer is text inside a value that is still open
+        if closers == (")",) and head.startswith("["):
+            head += "]"
+        candidates.append(head)
+    for candidate in candidates:
+        try:
+            return fmt.parse(candidate, tools)
+        except Exception:  # noqa: BLE001 - not a complete unit
+            continue
+    return []
+
+
+def _cut_call_text(body: str, tools: Any) -> bool:
+    """Whether an unfinished body is tool markup (else prose that merely mentions a marker)."""
+    head = body.strip()
+    return (
+        not head
+        or head.startswith(("<", "{", "[", "call:", "name=", "to="))
+        or any(m in head for m in ("[ARGS]", "<arg_key>", "<|message|>"))
+        or head.startswith(tuple(_known_tools(tools)) or ("\0",))
+    )
+
+
+def cut_whole_message(text: str, tools: Any) -> bool:
+    """Whether a cut message with no start marker is an unfinished call to a declared tool."""
+    head = text.strip().removeprefix("<|python_tag|>").strip()
+    names = "|".join(re.escape(n) for n in _known_tools(tools))
+    if not names:
+        return False
+    return bool(
+        re.match(rf'\[?\s*\{{\s*"(?:name|function)"\s*:\s*"(?:{names})"', head)
+        or re.match(rf"\[?\s*(?:{names})\(", head)
+        or re.match(rf"(?:<\|channel\|>\w*\s*)?to=(?:functions\.)?(?:{names})\b", head)
+    )
+
+
 def parse_block(
     text: str,
     marker_at: int,
@@ -1066,6 +1203,9 @@ def parse_block(
     tools: Any,
     final: bool,
     memo: dict | None = None,
+    *,
+    cut: bool = False,
+    lost: list | None = None,
 ) -> tuple[list[Call], int, bool] | None:
     """Parse the call whose start marker sits at ``marker_at``.
 
@@ -1075,10 +1215,14 @@ def parse_block(
     reach the content stream). ``([], end, False)`` means the marker was not a
     call at all (prose that mentions it): only the marker is skipped and the
     text stays visible. None means the span is still open (and not ``final``).
-    At end of output an unterminated span is parsed to the end.
+    At end of output an unterminated span is parsed to the end when the model
+    ended there itself and no parameter value is open. Otherwise (``cut``, or an
+    open value) only the calls already complete inside it are returned, and the
+    open call is dropped (``lost`` gets an entry).
     """
     open_span = False
-    cut = False
+    truncated = False
+    unfinished: str | None = None
     unreadable: tuple[str, int] | None = None
     for fmt in group:
         body_start = marker_at + len(fmt.start)
@@ -1089,7 +1233,16 @@ def parse_block(
                 continue
             if fmt.close_required:
                 # Cut off before its end marker (max_tokens): truncated markup, never a call.
-                cut = True
+                truncated = True
+                continue
+            tail = text[body_start:]
+            if cut or _open_value(tail):
+                done = _only_declared(_complete_calls(tail, fmt, tools), tools)
+                if done:
+                    if lost is not None:
+                        lost.append(fmt.name)
+                    return done, len(text), True
+                unfinished = tail
                 continue
             span = (len(text), len(text))
         body = text[body_start : span[0]]
@@ -1106,8 +1259,10 @@ def parse_block(
         return declared_calls, span[1], False
     if open_span:
         return None
-    if cut:
-        logger.warning("dropped a tool call cut off before its end marker")
+    if truncated or (unfinished is not None and _cut_call_text(unfinished, tools)):
+        logger.warning("dropped a tool call cut off before its end")
+        if lost is not None:
+            lost.append(group[0].name)
         return [], len(text), True
     if unreadable is not None and _CALL_LOOK.match(unreadable[0]):
         logger.warning(
@@ -1115,6 +1270,8 @@ def parse_block(
             len(unreadable[0]),
             unreadable[0],
         )
+        if lost is not None:
+            lost.append(group[0].name)
         return [], unreadable[1], True
     # Not a call (prose): skip past the marker, keeping the text visible.
     return [], marker_at + len(group[0].start), False
@@ -1158,13 +1315,18 @@ def _only_declared(calls: list[Call], tools: Any) -> list[Call]:
     return kept
 
 
-def _whole_calls(text: str, formats: Sequence[ToolFormat], tools: Any):
+def whole_calls(
+    text: str, formats: Sequence[ToolFormat], tools: Any, *, cut: bool = False
+):
+    """The calls of a message that is nothing but calls (``whole`` formats), or None. ``cut``:
+    the complete ones of a message that stopped short."""
     for fmt in formats:
         if fmt.whole:
             try:
                 return fmt.parse(text, tools)
             except Exception:  # noqa: BLE001
-                continue
+                if cut and (done := _complete_calls(text, fmt, tools)):
+                    return done
     return None
 
 
@@ -1197,16 +1359,20 @@ def parse_tool_output(
     tools: Any = None,
     *,
     record: bool = True,
+    cut: bool = False,
+    lost: list | None = None,
 ) -> tuple[list[Call], str]:
     """Extract tool calls from a finished model output (and record the outcome on the request).
 
     Returns ``(calls, remaining_text)``: calls in output order, arguments typed
     with ``tools``' schemas; the text with every parsed call span removed.
+    ``cut``: the output stopped short (:func:`output_was_cut`), so an open call
+    is dropped, never repaired.
     """
     if not text:
         return [], text or ""
     tools = openai_tools(tools)
-    whole = _whole_calls(text, formats, tools)
+    whole = whole_calls(text, formats, tools, cut=cut)
     if whole:
         whole = _only_declared(whole, tools)
     if whole:
@@ -1214,6 +1380,12 @@ def parse_tool_output(
         if record:
             record_tool_outcome(len(out), 0)
         return out, ""
+    if cut and any(f.whole for f in formats) and cut_whole_message(text, tools):
+        if record:
+            record_tool_outcome(0, 1)
+        if lost is not None:
+            lost.append("whole")
+        return [], ""
     failed = 0
     calls: list[Call] = []
     kept: list[str] = []
@@ -1224,7 +1396,9 @@ def parse_tool_output(
         if found is None:
             break
         at, _marker, group = found
-        got, end, dropped = parse_block(text, at, group, tools, final=True)
+        got, end, dropped = parse_block(
+            text, at, group, tools, final=True, cut=cut, lost=lost
+        )
         if got:
             kept.append(text[pos:at])
             calls.extend(got)
