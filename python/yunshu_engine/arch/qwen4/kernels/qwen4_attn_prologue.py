@@ -26,8 +26,9 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine import engagement
+
 logger = logging.getLogger(__name__)
-COUNTS = {"calls": 0, "rows_calls": 0}
 EXPECTED_SIGNATURE = (
     "self",
     "q_proj_output",
@@ -298,8 +299,8 @@ def qk_norm_rope_rows(
         output_shapes=[(b, heads, length, dim), (b, kv, length, dim)],
         output_dtypes=[mx.bfloat16, mx.bfloat16],
     )
-    COUNTS["rows_calls"] += 1
-    if COUNTS["rows_calls"] == 1:
+    engagement.bump("qsa.prologue.rows_calls")
+    if engagement.value("qsa.prologue.rows_calls") == 1:
         logger.info(
             "Qwen4 QSA rows: batched q / k tail (one rms_norm per operand + one rope kernel "
             "over the stacked rows)"
@@ -397,8 +398,8 @@ def prepare_projected_qkv(
     else:
         kv_seq_len += cache.offset + 1 if cache is not None else 0
 
-    COUNTS["calls"] += 1
-    if COUNTS["calls"] == 1:
+    engagement.bump("qsa.prologue.calls")
+    if engagement.value("qsa.prologue.calls") == 1:
         logger.info(
             "Qwen4 attention prologue fused (q / k norm + MRoPE, one kernel after the mean)"
         )

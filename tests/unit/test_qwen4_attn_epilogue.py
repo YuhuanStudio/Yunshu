@@ -13,6 +13,7 @@ pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs a Met
 
 from mlx_vlm.speculative.cache_state import start_speculative_cache  # noqa: E402
 
+from yunshu_engine import engagement
 from yunshu_engine.arch.qwen4.kernels import qwen4_attn_epilogue as epi  # noqa: E402
 
 
@@ -58,29 +59,33 @@ def _attend(lm, context, width, upstream, monkeypatch):
         txn.abort()
 
 
+def _engaged() -> dict[str, int]:
+    return {b: engagement.value(f"qsa.epilogue.{b}") for b in ("dense", "sparse")}
+
+
 @pytest.mark.parametrize(
     "context,width",
     [(5, 1), (5, 2), (5, 5), (20, 1), (20, 2), (90, 1), (90, 2), (90, 4)],
 )
 def test_both_paths_equal_upstream(lm, context, width, monkeypatch):
     want = _attend(lm, context, width, True, monkeypatch)
-    before = dict(epi.COUNTS)
+    before = _engaged()
     got = _attend(lm, context, width, False, monkeypatch)
     # bit-identical, NaN included: in the paravirtual ci-local pass this tiny random model's upstream output is NaN at context 90 (both paths),
     # and a NaN that upstream produces and the epilogue reproduces is equal
     assert mx.array_equal(want, got, equal_nan=True).item()
-    assert sum(epi.COUNTS.values()) > sum(before.values()), (
+    assert sum(_engaged().values()) > sum(before.values()), (
         "the epilogue did not engage"
     )
 
 
 def test_sparse_and_dense_both_engage(lm, monkeypatch):
-    epi.COUNTS.update(dense=0, sparse=0)
+    engagement.reset()
     _attend(
         lm, 5, 2, False, monkeypatch
     )  # the tiny model's top-k is 2 blocks of 4: short contexts stay dense
     _attend(lm, 90, 2, False, monkeypatch)
-    assert epi.COUNTS["dense"] > 0 and epi.COUNTS["sparse"] > 0
+    assert min(_engaged().values()) > 0
 
 
 def test_install_raises_when_upstream_changed():
@@ -139,15 +144,15 @@ def test_long_windows_keep_the_upstream_ops():
     want = out.transpose(0, 2, 1, 3).reshape(1, length, -1) * mx.sigmoid(
         gate.reshape(1, length, -1)
     )
-    before = dict(epi.COUNTS)
+    before = _engaged()
     got = epi.gated(out, qp, At, "dense")
     assert mx.array_equal(want, got).item()
-    assert before == epi.COUNTS
+    assert before == _engaged()
     fused = epi.gated(
         out[:, :, :8], qp[:, :8], At, "dense"
     )  # 8 rows: fused, still equal
     assert mx.array_equal(want[:, :8], fused).item()
-    assert epi.COUNTS["dense"] == before["dense"] + 1
+    assert _engaged()["dense"] == before["dense"] + 1
 
 
 def test_install_sees_through_the_ragged_kv_wrapper():
