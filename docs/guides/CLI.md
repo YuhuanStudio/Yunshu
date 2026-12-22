@@ -77,6 +77,9 @@ Set the configured auth token for protected endpoints.
 All install methods use `yunshu service`, rather than a second Homebrew service.
 `service install --no-start` only writes the agent; `--force` replaces it.
 Models and logs survive uninstall. Logs can be rotated with `service rotate-logs`.
+For development, `service --instance dev-<name> --state-dir <dir> <command>` runs a second copy with its own
+launchd labels, plists, logs and console history in `<dir>`, apart from the main service. It takes ports
+18990–18999 only, the console included (`--console-port`, or `--no-console`).
 
 The web console is its own light process. `yunshu serve` starts it next to the engine (port 8100, or
 `--console-port`; `--no-console` skips it) and stops it with the engine; `yunshu console --engine URL`
