@@ -23,6 +23,14 @@ from yunshu_gateway.realtime import session as rt
 from yunshu_gateway.realtime.conversation import ConversationItem
 
 
+@pytest.fixture(autouse=True)
+def _free_turn_model(monkeypatch):
+    """Sessions of these tests are never closed: each test starts with the turn model unused."""
+    from yunshu_gateway.realtime import semantic_turn
+
+    monkeypatch.setattr(semantic_turn, "_users", set())
+
+
 class FakeDetector:
     def __init__(self, script):
         self.script = list(script)
