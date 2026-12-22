@@ -661,3 +661,51 @@ def test_a_503_that_never_clears_fails_the_line_after_a_bounded_wait(env, monkey
     assert got["processing_status"] == "ended"
     assert got["request_counts"]["errored"] == 2
     assert 2 < len(sent) < 20
+
+
+@pytest.mark.parametrize("ending", ["completed", "cancelled"])
+def test_disk_full_while_finalizing_is_retried(env, monkeypatch, ending):
+    client, _calls, _state = env
+    monkeypatch.setattr(batches_router, "FINALIZE_RETRY_SECONDS", 0)
+    line = b'{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":{}}\n'
+    two = line + line.replace(b'"1"', b'"2"')
+    fid = client.post(
+        "/v1/files",
+        data={"purpose": "batch"},
+        files={"file": ("in.jsonl", two, "application/jsonl")},
+    ).json()["id"]
+    bid = client.post(
+        "/v1/batches",
+        json={
+            "input_file_id": fid,
+            "endpoint": "/v1/chat/completions",
+            "completion_window": "24h",
+        },
+    ).json()["id"]
+    store = files_store.get_store()
+    put, fails = store.put, [OSError(28, "No space left on device")]
+
+    def full_once(*a, **kw):
+        if fails:
+            raise fails.pop()
+        return put(*a, **kw)
+
+    monkeypatch.setattr(store, "put", full_once)
+    if ending == "cancelled":  # after the first line, so there is a result to store
+        answer = _state["handler"]
+
+        def cancel_then_answer(request):
+            client.post(f"/v1/batches/{bid}/cancel")
+            return answer(request)
+
+        _state["handler"] = cancel_then_answer
+    drain()
+    got = client.get(f"/v1/batches/{bid}").json()
+    assert got["status"] == ending and not fails
+    if ending == "completed":
+        assert (
+            client.get(f"/v1/files/{got['output_file_id']}/content").text.count(
+                "custom_id"
+            )
+            == 2
+        )

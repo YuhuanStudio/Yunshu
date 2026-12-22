@@ -49,7 +49,9 @@ def _cap(hard: int) -> int:
 
 
 WINDOW_SECONDS = 86_400
-ACTIVE = ("validating", "in_progress", "cancelling")
+ACTIVE = ("validating", "in_progress", "cancelling", "finalizing")
+# A result file the disk had no room for is tried again this often.
+FINALIZE_RETRY_SECONDS = 30.0
 _CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 # While serving is paused or a line waits to be retried, cancel and expiry are looked at this often.
 PAUSE_POLL_SECONDS = 1.0
@@ -187,6 +189,9 @@ class BatchJobRunner:
         done = {
             ln["custom_id"] for k in ("out", "err") for ln in store.read_lines(bid, k)
         }
+        if rec["status"] == "finalizing":  # interrupted while storing the results
+            await self._end(store, rec, lines, rec.get("ending") or "completed")
+            return
         if rec["status"] != "cancelling":
             rec = (
                 store.update_batch(
@@ -214,7 +219,19 @@ class BatchJobRunner:
                     break
                 await self._run_one(store, rec, client, line)
                 await asyncio.sleep(self.yield_seconds)
-        self._finalize(store, rec, lines, end)
+        await self._end(store, rec, lines, end)
+
+    async def _end(
+        self, store: FileStore, rec: dict, lines: list[dict], end: str
+    ) -> None:
+        try:
+            self._finalize(store, rec, lines, end)
+        except OSError:
+            # the batch stays "finalizing", which the runner and a restart pick up again
+            logger.warning(
+                "batch %s: could not store its results", rec["id"], exc_info=True
+            )
+            await asyncio.sleep(FINALIZE_RETRY_SECONDS)
 
     @staticmethod
     def _headers(rec: dict[str, Any]) -> dict[str, str]:
@@ -341,7 +358,9 @@ class BatchJobRunner:
                     c[kind] += 1
         else:
             rec["finalizing_at"] = now
-            store.update_batch(rec["id"], status="finalizing", finalizing_at=now)
+            store.update_batch(
+                rec["id"], status="finalizing", finalizing_at=now, ending=end
+            )
             for kind, key in (("out", "output_file_id"), ("err", "error_file_id")):
                 data = store.batch_file(rec["id"], kind)
                 if data.exists() and data.stat().st_size and not rec.get(key):
@@ -353,6 +372,7 @@ class BatchJobRunner:
                             "application/x-jsonl",
                             owner=rec.get("owner") or "",
                         )["id"]
+                        store.update_batch(rec["id"], **{key: rec[key]})
                     except FileStoreError as exc:
                         # a refused result file must end the batch visibly (it used to raise into the runner loop and retry
                         # forever with the batch stuck in finalizing)
