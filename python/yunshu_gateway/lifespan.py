@@ -132,9 +132,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     footprint_sampler.start_from_settings()
 
-    from yunshu_engine import remote_code
+    from yunshu_engine import remote_code, template_limit
 
     remote_code.install()  # before any model loads, in every modality
+    template_limit.install()
 
     from . import history as _history
 
