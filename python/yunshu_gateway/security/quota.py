@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import threading
 import time
@@ -25,6 +26,8 @@ from typing import Any, cast
 from yunshu_gateway.stores._jsonstore import atomic_write_json
 
 from .principal import QuotaExceededError
+
+logger = logging.getLogger(__name__)
 
 BUCKET_S = 300
 N_BUCKETS = 288  # 24 h
@@ -87,10 +90,12 @@ class QuotaLedger:
         self._state: dict[str, _State] = {}
         self._dirty = False
         self._last_flush = time.monotonic()
+        self._write_failing = False
         # usage writes run off the event loop: one at a time, in snapshot order
         self._write_lock = threading.Lock()
         self.archive_path = usage_path.with_name("keys-usage-days.jsonl")
-        self._flush_thread: threading.Thread | None = None
+        self._flush_thread: threading.Timer | None = None
+        self._writing = False
         self._archive_cache: (
             tuple[tuple[int, int, int, int], dict[tuple[str, str], dict[str, int]]]
             | None
@@ -103,11 +108,19 @@ class QuotaLedger:
     def _load(self) -> None:
         try:
             data = json.loads(self.usage_path.read_text())
-        except (OSError, ValueError):
+            state, committed = self._parse(data)
+        except FileNotFoundError:
             return
-        self._committed_move = int(data.get("last_move_id") or 0)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            self._set_aside(exc)
+            return
+        self._state, self._committed_move = state, committed
+
+    @staticmethod
+    def _parse(data: Any) -> tuple[dict[str, _State], int]:
+        state: dict[str, _State] = {}
         for kid, d in (data.get("keys") or {}).items():
-            st = self._state.setdefault(kid, _State())
+            st = state.setdefault(kid, _State())
             st.last_used = d.get("last_used")
             st.days = {
                 k: {m: int(v) for m, v in row.items()}
@@ -117,6 +130,28 @@ class QuotaLedger:
             st.req_sum = sum(b[1] for b in st.buckets)
             st.tok_sum = sum(b[2] for b in st.buckets)
             st.prune(int(time.time() // BUCKET_S))
+        return state, int(data.get("last_move_id") or 0)
+
+    def _set_aside(self, exc: Exception) -> None:
+        """The usage file is damaged: keep a copy, start the counters from zero, keep the archived history."""
+        aside = self.usage_path.with_name(
+            f"{self.usage_path.name}.unreadable-{int(time.time())}"
+        )
+        with contextlib.suppress(OSError):
+            os.link(self.usage_path, aside)
+        logger.error(
+            "API key usage file %s cannot be read (%s): the quota window starts again from zero; "
+            "a copy is kept at %s.",
+            self.usage_path,
+            exc,
+            aside,
+        )
+        # without the main file every archived move counts as committed
+        with contextlib.suppress(OSError):
+            for ln in self.archive_path.read_text(encoding="ascii").splitlines():
+                with contextlib.suppress(ValueError, TypeError, AttributeError):
+                    move = int(json.loads(ln).get("move") or 0)
+                    self._committed_move = max(self._committed_move, move)
 
     def ensure(self, key_ids: Collection[str]) -> None:
         with self._lock:
@@ -179,12 +214,22 @@ class QuotaLedger:
                     self._drop_uncommitted()  # a partial append is void
             try:
                 self._write(self.usage_path, payload)
-            except OSError:
+            except OSError as exc:
                 # the move is not committed: its archive lines are void and the days stay live
                 if move:
                     self._restore(old, payload)
                     self._drop_uncommitted()
+                with self._lock:
+                    self._dirty = True  # still to be written
+                if not self._write_failing:
+                    self._write_failing = True
+                    logger.warning(
+                        "cannot save API key usage to %s (%s); it is kept in memory and retried",
+                        self.usage_path,
+                        exc,
+                    )
                 return
+            self._write_failing = False
             self._committed_move = cast(int, payload["last_move_id"])
 
     def _restore(self, old: list, payload: dict) -> None:
@@ -252,16 +297,33 @@ class QuotaLedger:
         atomic_write_json(path, payload, private=True, ensure_ascii=True, indent=1)
 
     def _maybe_flush(self) -> None:
-        """Called on the event loop: the due write runs on a background thread."""
-        if not self._dirty or time.monotonic() - self._last_flush < FLUSH_S:
+        """Called on the event loop: the write runs on a background thread, ``FLUSH_S`` after the last one. A timer
+        rather than the next request, so the last usage before an idle spell is saved too."""
+        if not self._dirty:
             return
         with self._lock:
-            if self._flush_thread is not None and self._flush_thread.is_alive():
-                return
-            self._flush_thread = threading.Thread(
-                target=self.flush, name="api-key-usage-flush", daemon=True
-            )
-            self._flush_thread.start()
+            delay = max(0.0, FLUSH_S - (time.monotonic() - self._last_flush))
+            if self._flush_thread is not None:
+                if self._writing or delay > 0:
+                    return  # it will be written by the thread already there
+                self._flush_thread.cancel()  # due now: do not wait for the timer
+            timer = threading.Timer(delay, self._flush_due)
+            timer.name = "api-key-usage-flush"
+            timer.daemon = True
+            self._flush_thread = timer
+            timer.start()
+
+    def _flush_due(self) -> None:
+        with self._lock:
+            self._writing = True
+        try:
+            self.flush()
+        finally:
+            with self._lock:
+                self._writing = False
+                if self._flush_thread is threading.current_thread():
+                    self._flush_thread = None
+            self._maybe_flush()  # counted during the write, or the write failed
 
     def admit(self, key_id: str, quotas: dict, now: float) -> None:
         """Count a request against the key's quotas; raise ``QuotaExceededError`` (nothing counted).
