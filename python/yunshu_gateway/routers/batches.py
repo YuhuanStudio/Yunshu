@@ -352,17 +352,57 @@ class BatchJobRunner:
                     }
                 result = {"type": "errored", "error": err}
             out = {"custom_id": cid, "result": result}
-        store.append_line(
-            rec["id"], "out" if (ok or rec["api"] == "anthropic") else "err", out
-        )
+        kind = "out" if (ok or rec["api"] == "anthropic") else "err"
+        if not await self._write_answer(store, rec, kind, out):
+            return
         c["succeeded" if ok else "errored"] += 1
-        store.update_batch(rec["id"], counts=c)
+        with contextlib.suppress(OSError):  # _finalize counts from the answers
+            store.update_batch(rec["id"], counts=c)
+
+    async def _write_answer(
+        self, store: FileStore, rec: dict, kind: str, out: dict
+    ) -> bool:
+        """Append a finished answer, trying the write again for as long as it fails: the model
+        ran and the key paid once. False when the batch was deleted or cancelled meanwhile."""
+        warned = False
+        while True:
+            try:
+                store.append_line(rec["id"], kind, out)
+                return True
+            except OSError as exc:
+                if not warned:
+                    warned = True
+                    logger.warning(
+                        "batch %s: cannot write an answer: %s", rec["id"], exc
+                    )
+                await asyncio.sleep(FINALIZE_RETRY_SECONDS)
+            with contextlib.suppress(OSError):
+                # written after all (the sync failed): appending again would double it
+                cid = out["custom_id"]
+                if any(
+                    x.get("custom_id") == cid for x in store.read_lines(rec["id"], kind)
+                ):
+                    return True
+            cur = store.load_batch(rec["id"])
+            if cur is None or cur["status"] == "cancelling":
+                return False
+
+    @staticmethod
+    def _counted(store: FileStore, rec: dict) -> dict[str, int]:
+        c = dict.fromkeys(("succeeded", "errored", "canceled", "expired"), 0)
+        if rec["api"] == "anthropic":
+            for ln in store.read_lines(rec["id"], "out"):
+                c[ln["result"]["type"]] += 1
+        else:
+            c["succeeded"] = len(store.read_lines(rec["id"], "out"))
+            c["errored"] = len(store.read_lines(rec["id"], "err"))
+        return c
 
     def _finalize(
         self, store: FileStore, rec: dict, lines: list[dict], end: str
     ) -> None:
         now = int(time.time())
-        c = rec["counts"]
+        c = rec["counts"] = BatchJobRunner._counted(store, rec)
         if rec["api"] == "anthropic":
             done = {ln["custom_id"] for ln in store.read_lines(rec["id"], "out")}
             kind = {"cancelled": "canceled", "expired": "expired"}.get(end)
