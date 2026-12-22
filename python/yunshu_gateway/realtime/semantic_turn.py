@@ -46,6 +46,7 @@ _HELD_PREFIXES = (
 
 _model_lock = threading.Lock()
 _model_cache: dict[str, tuple[Any, dict, Any] | None] = {}
+_users: set[int] = set()  # sessions holding a detector (event loop only)
 
 
 def is_vad_type(td: object) -> bool:
@@ -131,8 +132,19 @@ class SemanticTurn:
             return True
         if self.failed:
             return False
+        limit = int(settings.get("YUNSHU_REALTIME_TURN_SESSIONS"))
+        if id(self) not in _users and len(_users) >= limit:
+            self.failed = True
+            logger.warning(
+                "semantic_vad: %d sessions already use the turn model "
+                "(YUNSHU_REALTIME_TURN_SESSIONS); this one uses the energy VAD",
+                len(_users),
+            )
+            return False
+        _users.add(id(self))
         det = await executor.run_on_mlx(self._factory)
         if det is None:
+            _users.discard(id(self))
             self.failed = True
             logger.warning(
                 "turn_detection.type=semantic_vad without a usable ATD model: using the energy VAD"
@@ -140,6 +152,11 @@ class SemanticTurn:
             return False
         self.detector = det
         return True
+
+    def close(self) -> None:
+        """The session ended: its detector state goes and the next session may have its place."""
+        self.detector = None
+        _users.discard(id(self))
 
     def reset(self) -> None:
         """The input buffer was cleared or overflowed: forget the open turn (a held draft is dropped)."""

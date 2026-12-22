@@ -281,6 +281,8 @@ const settingdesc = {
     "Silero VAD model id when `YUNSHU_REALTIME_VAD=silero`.",
   YUNSHU_REALTIME_TURN_MODEL:
     "Converted Fish ATD checkpoint: `semantic_vad` turn detection (turn start/end, backchannels, held drafts) uses it. Unset: `semantic_vad` runs on the energy VAD.",
+  YUNSHU_REALTIME_TURN_SESSIONS:
+    "Realtime sessions that may use the turn model at once; further `semantic_vad` sessions use the energy VAD. Each holds up to about 0.65 GB and runs every 320 ms on the shared GPU thread.",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime: largest buffered input audio, in bytes.",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

@@ -593,6 +593,8 @@ class RealtimeSession:
             self._audio_buffer = bytearray()
             self.conversation.items.clear()
             self.session.tools = []
+            if self.__dict__.get("_semantic") is not None:
+                self._semantic.close()
             if kept := self.__dict__.get("_kept_voice"):
                 kept.close()
             self._active_response = None

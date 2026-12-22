@@ -310,6 +310,7 @@ _add("YUNSHU_REALTIME_BARGE_IN_MS", "int", 120, "Sustained speech needed to inte
 _add("YUNSHU_REALTIME_VAD_THRESHOLD", "float", 0.5, "Server VAD speech-detection threshold.", "voice", minimum=0.0, default_source="spec: OpenAI Realtime server_vad threshold default 0.5")
 _add("YUNSHU_REALTIME_PREFIX_PADDING_MS", "int", 300, "Server VAD: audio kept before detected speech, in ms.", "voice", minimum=0, default_source="spec: OpenAI Realtime server_vad prefix_padding_ms default 300")
 _add("YUNSHU_REALTIME_TURN_MODEL", "path", None, "Converted Fish ATD checkpoint (scripts/convert_fish_atd.py): turn_detection.type=semantic_vad uses it for turn start, end, backchannel and held drafts. Unset: semantic_vad runs on the energy VAD.", "voice", default_source="off: unset = no ATD checkpoint, the energy VAD answers")
+_add("YUNSHU_REALTIME_TURN_SESSIONS", "int", 2, "Realtime sessions that may use the turn model at once; further semantic_vad sessions use the energy VAD. Each holds up to about 0.65 GB and runs every 320 ms on the shared GPU thread.", "voice", minimum=1, default_source="measured: 80 ms per 320 ms chunk beside a decoding model (M5 Max, 12-18), so two sessions take about half of the thread")
 _add("YUNSHU_REALTIME_VAD", "enum", "energy", "Server VAD implementation: 'energy' or 'silero'.", "voice", choices=("energy", "silero"), default_source="design: energy VAD needs no model download or dependency")
 _add("YUNSHU_REALTIME_VAD_MODEL", "str", "mlx-community/silero-vad", "Silero VAD model id when YUNSHU_REALTIME_VAD=silero.", "voice", default_source="card: mlx-community silero-vad MLX conversion of Silero VAD")
 _add("YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES", "int", 10 * 1024 * 1024, "Realtime: largest buffered input audio, in bytes.", "voice", minimum=1)
@@ -489,6 +490,7 @@ _LIVE = frozenset(
         "YUNSHU_REALTIME_VAD",
         "YUNSHU_REALTIME_VAD_MODEL",
         "YUNSHU_REALTIME_TURN_MODEL",
+        "YUNSHU_REALTIME_TURN_SESSIONS",
         "YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES",
         "YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS",
         "YUNSHU_AUX_SLICE_MS",

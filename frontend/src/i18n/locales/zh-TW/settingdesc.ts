@@ -268,6 +268,8 @@ const settingdesc = {
     "`YUNSHU_REALTIME_VAD=silero` 時使用的 Silero VAD 模型 id。",
   YUNSHU_REALTIME_TURN_MODEL:
     "已轉換的 Fish ATD 檢查點：`semantic_vad` 回合偵測（回合開始與結束、附和語、暫存草稿回覆）使用它。未設定時 `semantic_vad` 使用能量 VAD。",
+  YUNSHU_REALTIME_TURN_SESSIONS:
+    "可同時使用回合模型的 Realtime 工作階段數；超出的 `semantic_vad` 工作階段使用能量 VAD。每個工作階段最多占用約 0.65 GB，並在共用的 GPU 執行緒上每 320 ms 執行一次。",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime：可緩衝的輸入音訊大小上限（位元組）。",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

@@ -320,3 +320,22 @@ async def test_an_eager_end_while_a_reply_runs_is_answered_too():
     await _settle(s)
     assert "input_audio_buffer.committed" in s.wire()
     assert "response.created" in s.wire()
+
+
+@pytest.mark.asyncio
+async def test_only_so_many_sessions_hold_the_turn_model(monkeypatch):
+    from yunshu_gateway.realtime import executor, semantic_turn
+
+    async def run(fn):
+        return fn()
+
+    monkeypatch.setattr(executor, "run_on_mlx", run)
+    monkeypatch.setattr(semantic_turn, "_users", set())
+    monkeypatch.setenv("YUNSHU_REALTIME_TURN_SESSIONS", "1")
+    first, second, third = (
+        semantic_turn.SemanticTurn(None, detector_factory=object) for _ in range(3)
+    )
+    assert await first.ensure() and not await second.ensure()
+    assert await first.ensure()  # it keeps its own place
+    first.close()
+    assert await third.ensure()

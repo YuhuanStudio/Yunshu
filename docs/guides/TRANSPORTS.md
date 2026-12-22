@@ -162,14 +162,21 @@ directory if you do not want it listed as a model.
 
 Limits:
 
-- **Drama-3 voices.** It has no named voices: `voice` must be `alloy` (or omitted), and every reply may sound like a
-  different speaker. For one fixed voice, `/v1/audio/speech` takes `ref_audio` + `ref_text` (only a voice you have
-  consent to use). The Realtime socket has no way to pass a reference yet. Delivery cues go inside the text
-  (`[whispers]`); `instruct` and `speed` are not supported by the model. One request is synthesised at a time.
-- **Thinker in Realtime.** The Realtime socket transcribes speech with the ASR model and gives the chat model text; it
-  does not hand the Thinker the audio. Audio goes to the Thinker through `input_audio` parts in
-  `/v1/chat/completions`. Its mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships
-  none).
+- **Drama-3 voices.** It has no named voices (`voice` is `alloy`, omitted, or a saved voice). Delivery cues go
+  inside the text (`[whispers]`); `instruct` and `speed` are not supported by the model. One request is synthesised
+  at a time.
+- **A fixed voice.** Enroll a recording you have consent to use with `/v1/audio/voice_consents` and
+  `/v1/audio/voices` (send `ref_text`, its transcript), then name the returned id: `"voice": "voice_..."` (or
+  `{"id": "voice_..."}`) in `/v1/audio/speech` and in the Realtime session (`session.audio.output.voice`). Without
+  one, a Realtime session keeps the speaker of its first complete reply (1 to 60 s of audio).
+- **Audio straight to the model.** When the session's chat model declares audio input (the Thinker, Gemma 4 E2B,
+  ...), a committed turn goes to it as audio, not as an ASR transcript; text-only models keep the ASR cascade. With
+  `input_audio_transcription` set and an ASR model loaded, the transcript events follow after the reply. A session
+  keeps about 20 minutes of audio (six `YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES`); older turns fall back to their
+  transcript. Earlier clips are reused from the prefix cache where the model passes the load-time audio probe.
+- **Turn model capacity.** `YUNSHU_REALTIME_TURN_SESSIONS` (default 2) sessions use ATD at once; the rest use the
+  energy VAD.
+- The Thinker's mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships none).
 - **Memory.** Weights add up: about 48 GiB for all three, plus the ASR and any other model you keep loaded.
 
 **Built with Fish Audio.** These Fish Audio Materials are licensed under the Fish Audio Community License
