@@ -198,6 +198,17 @@ class TTSEngine(ModalityEngine):
         outside would give every piece a new speaker."""
         return _is_drama(self._model)
 
+    def _one_at_a_time(self) -> contextlib.AbstractAsyncContextManager:
+        """Drama-3 decodes audio with streaming state held in the model's codec, and generate() resets it: two
+        requests taking turns on the MLX thread would decode into each other's state. Such a model runs one
+        request at a time."""
+        if not _is_drama(self._model):
+            return contextlib.nullcontext()
+        lock = getattr(self, "_codec_lock", None)
+        if lock is None:
+            lock = self._codec_lock = asyncio.Lock()
+        return lock
+
     def _resolve_voice(self, voice: str | None) -> str | None:
         """A model with local voice packs (Kokoro) takes a pack name: an OpenAI name maps to its pack and an unknown
         name is the caller's error (400), not a missing-file 500 from the pipeline."""
@@ -366,22 +377,23 @@ class TTSEngine(ModalityEngine):
 
         t0 = time.monotonic()
         try:
-            if _sliced:
-                # one engine task per chunk: decode rounds of the main LLM run between chunks
-                _flag = threading.Event()
-                try:
-                    result = await run_stepped(
-                        self,
-                        lambda: _synthesize_steps(_flag),
-                        cancel_event=cancel_event,
+            async with self._one_at_a_time():
+                if _sliced:
+                    # one engine task per chunk: decode rounds of the main LLM run between chunks
+                    _flag = threading.Event()
+                    try:
+                        result = await run_stepped(
+                            self,
+                            lambda: _synthesize_steps(_flag),
+                            cancel_event=cancel_event,
+                        )
+                    except asyncio.CancelledError:
+                        _flag.set()
+                        raise
+                else:
+                    result = await self._run_cancellable(
+                        lambda flag: lambda: _synthesize_sync(flag), cancel_event
                     )
-                except asyncio.CancelledError:
-                    _flag.set()
-                    raise
-            else:
-                result = await self._run_cancellable(
-                    lambda flag: lambda: _synthesize_sync(flag), cancel_event
-                )
         finally:
             if _ref_tmp is not None:
                 with contextlib.suppress(OSError):
@@ -523,29 +535,30 @@ class TTSEngine(ModalityEngine):
         try:
             _first_chunk = True
             _produced = False
-            while True:
-                if cancel_event is not None and cancel_event.is_set():
-                    _cancel.set()
-                if _cancelled():
-                    logger.info("TTS stream cancelled mid-generation")
-                    break
-                step = await loop.run_in_executor(self._executor, _next_chunk)
-                if step is None:
-                    break
-                _produced = True
-                raw_bytes, seg_text = step
-                if _first_chunk:
-                    # WAV header with data_size=0 signals unknown length: clients read until the
-                    # stream ends (no fabricated size that could overflow the 32-bit RIFF field).
-                    wav_header = make_wav_header(
-                        data_size=0,
-                        sample_rate=int(sample_rate),
-                        num_channels=1,
-                        streaming=True,
-                    )
-                    raw_bytes = wav_header + raw_bytes
-                    _first_chunk = False
-                yield {"audio": raw_bytes, "text": seg_text, "is_final": False}
+            async with self._one_at_a_time():
+                while True:
+                    if cancel_event is not None and cancel_event.is_set():
+                        _cancel.set()
+                    if _cancelled():
+                        logger.info("TTS stream cancelled mid-generation")
+                        break
+                    step = await loop.run_in_executor(self._executor, _next_chunk)
+                    if step is None:
+                        break
+                    _produced = True
+                    raw_bytes, seg_text = step
+                    if _first_chunk:
+                        # WAV header with data_size=0 signals unknown length: clients read until the
+                        # stream ends (no fabricated size that could overflow the 32-bit RIFF field).
+                        wav_header = make_wav_header(
+                            data_size=0,
+                            sample_rate=int(sample_rate),
+                            num_channels=1,
+                            streaming=True,
+                        )
+                        raw_bytes = wav_header + raw_bytes
+                        _first_chunk = False
+                    yield {"audio": raw_bytes, "text": seg_text, "is_final": False}
             if not _produced and not _cancelled():
                 # synthesize() raises here: a stream must not end "successfully" with no audio at all
                 raise RuntimeError("TTS model produced no audio output")

@@ -1,5 +1,6 @@
 """Drama-3 argument routing without loading a model."""
 
+import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -143,6 +144,53 @@ async def test_drama_stream_passes_reference_audio_and_transcript(tmp_path):
         engine._executor.shutdown(wait=True)
     assert chunks[0].get("audio")
     assert model.calls == [("hello", str(audio), "reference", True)]
+
+
+class SharedCodecStub(DramaStub):
+    """Like Drama-3: generate() resets decoder state that lives on the model, then decodes chunk by chunk."""
+
+    def __init__(self):
+        super().__init__()
+        self.owner = None
+        self.clobbered = []
+
+    def generate(self, text, stream=False, verbose=False):
+        self.owner = text
+        for _ in range(4):
+            if self.owner != text:
+                self.clobbered.append(text)
+            yield SimpleNamespace(audio=np.zeros(32, dtype=np.float32), text=text)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_drama_streams_do_not_share_the_codec_state():
+    model = SharedCodecStub()
+    engine = engine_for(model)
+
+    async def run(text):
+        return [c async for c in engine.synthesize_stream(text, voice="alloy")]
+
+    try:
+        a, b, wav = await asyncio.gather(
+            run("a"), run("b"), engine.synthesize("c", voice="alloy")
+        )
+    finally:
+        engine._executor.shutdown(wait=True)
+    assert model.clobbered == []
+    assert len(a) == len(b) == 5 and wav.startswith(b"RIFF")
+
+
+@pytest.mark.asyncio
+async def test_a_drama_stream_closed_half_way_lets_the_next_one_run():
+    engine = engine_for(SharedCodecStub())
+    try:
+        first = engine.synthesize_stream("a", voice="alloy")
+        await anext(first)
+        await first.aclose()
+        rest = await asyncio.wait_for(engine.synthesize("b", voice="alloy"), 5)
+    finally:
+        engine._executor.shutdown(wait=True)
+    assert rest.startswith(b"RIFF")
 
 
 @pytest.mark.parametrize("model_type, described", [("fish_drama3", False), ("x", True)])
