@@ -17,6 +17,7 @@ beside it.
   (the call ran on the server and was also returned, so the client ran it again). `mcp_tool_results` is gone. To have
   the server run an MCP tool, send it as a hosted MCP tool: `{"type": "mcp", ...}` on Responses or `mcp_servers` on
   Messages. There is no setting that restores the old behaviour.
+- `/v1/images/edits` with a `mask` is a 400: it was dropped and the whole image changed.
 - A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
   function the client declared.
 
