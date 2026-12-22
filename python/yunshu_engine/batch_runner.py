@@ -2837,6 +2837,18 @@ class BatchRunner(SliceHost):
                     )
                     fallbacks.record("restore_release_failed_on_fail", repr(exc2))
                 self._emit(job, exc)
+            # close every open window before the rows go: a transaction holds its row's whole cache
+            for driver in (
+                self.__dict__.get("driver"),
+                self.__dict__.get("_aux_driver"),
+            ):
+                batch = getattr(driver, "batch", None)
+                if batch is not None:
+                    try:
+                        batch.abort()
+                    except Exception as exc2:
+                        logger.warning("window abort failed", exc_info=True)
+                        fallbacks.record("window_abort_failed", repr(exc2))
             for job in self._driver_jobs.values():
                 self._emit(job, exc)
                 if self.driver is not None:

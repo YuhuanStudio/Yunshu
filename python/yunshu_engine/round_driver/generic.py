@@ -836,6 +836,12 @@ class GenericBatch(DecodeSet):
             for name, value in before.items():
                 setattr(self.lm, name, value)
 
+    def leave(self, gone: list) -> None:
+        for row in gone:
+            self._open.pop(id(row), None)
+            self._txns.pop(id(row), None)
+        super().leave(gone)
+
     def can_trim(self, extra: int = 0, row: Any = None) -> bool:
         """Every cache of ``row`` (default: of the whole decode batch) can cut ``extra`` more window positions
         after appending them: by ``trim`` (plain KV) or by a cache transaction (sliding window, pooled KV,
