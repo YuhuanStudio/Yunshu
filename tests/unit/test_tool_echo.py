@@ -60,15 +60,36 @@ def test_memory_is_bounded(monkeypatch):
     assert tool_echo.restore("toolu_bound3", {"a": 1}) == '{"a": 1}'
 
 
-def test_the_encoder_remembers_what_it_sends():
-    from types import SimpleNamespace
-
+def _encoder():
     from yunshu_gateway.wire.encoders.anthropic import AnthropicEncoder
 
     encoder = AnthropicEncoder.__new__(AnthropicEncoder)
-    encoder.text_open = False
+    encoder.text_open = encoder.thinking_open = encoder.tool_open = False
     encoder.block_index = 0
     encoder._chunk = 8
-    events = encoder._tool_use(SimpleNamespace(name="Edit", arguments=json.dumps(SENT)))
-    tool_id = events[0]["content_block"]["id"]
-    assert tool_echo.restore(tool_id, ECHOED) == json.dumps(SENT)
+    encoder._live_tool = None
+    return encoder
+
+
+def test_a_streamed_call_is_recorded_with_its_full_arguments_when_it_ends():
+    from types import SimpleNamespace
+
+    encoder = _encoder()
+    head = SimpleNamespace(name="Edit", arguments="", id="c1")
+    start = encoder._open_tool(head)
+    tool_id = start[0]["content_block"]["id"]
+    encoder._live_tool, encoder._tool_sent = "c1", 0
+    assert tool_echo.restore(tool_id, ECHOED) is None  # still open: nothing recorded
+    assert tool_id not in tool_echo._calls
+    full = json.dumps(SENT)
+    encoder._tool_use(SimpleNamespace(name="Edit", arguments=full, id="c1"))
+    assert tool_echo._calls[tool_id] == full
+
+
+def test_a_whole_call_is_recorded():
+    from types import SimpleNamespace
+
+    events = _encoder()._tool_use(
+        SimpleNamespace(name="Edit", arguments=json.dumps(SENT), id="c2")
+    )
+    assert tool_echo._calls[events[0]["content_block"]["id"]] == json.dumps(SENT)
