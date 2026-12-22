@@ -34,3 +34,24 @@ async def test_an_idle_process_is_closed_without_another_call(monkeypatch):
     busy._active = False
     await asyncio.sleep(0.2)
     assert busy.killed and not pool.sessions
+
+
+def _real_pool(monkeypatch):
+    class Session(_Session):
+        def __init__(self, executor, container):
+            super().__init__(executor, container)
+            self._lost = False
+
+    monkeypatch.setattr(repl, "ReplSession", Session)
+    monkeypatch.setattr(repl, "IDLE_TTL", -1.0)
+    return repl.ReplPool()
+
+
+def test_the_model_is_told_that_a_closed_process_lost_its_variables(monkeypatch):
+    pool = _real_pool(monkeypatch)
+    a = SimpleNamespace(id="a")
+    assert pool.get(None, a)._lost is False
+    pool.reap()
+    assert pool.get(None, a)._lost is True
+    pool.forget("a")  # the container was deleted: nothing left to tell
+    assert pool.get(None, a)._lost is False

@@ -426,6 +426,7 @@ class ReplPool:
     def __init__(self) -> None:
         self.sessions: dict[str, ReplSession] = {}
         self._reaper: asyncio.Task | None = None
+        self._closed: set[str] = set()  # containers whose process this pool closed
 
     def reap(self, keep: str = "") -> None:
         """Close the processes nobody used for ``IDLE_TTL``; a running or paused cell stays."""
@@ -456,6 +457,11 @@ class ReplPool:
                 )
                 self.drop(idle[0][0])
             found = ReplSession(executor, container)
+            if (
+                container.id in self._closed
+            ):  # the next cell says the variables are gone
+                self._closed.discard(container.id)
+                found._lost = True
             self.sessions[container.id] = found
         else:
             found.c = container
@@ -481,6 +487,12 @@ class ReplPool:
         s = self.sessions.pop(cid, None)
         if s is not None:
             s.kill()
+            self._closed.add(cid)
+
+    def forget(self, cid: str) -> None:
+        """The container was deleted: close its process, and nothing is left to tell."""
+        self.drop(cid)
+        self._closed.discard(cid)
 
     def drop_all(self) -> None:
         for cid in list(self.sessions):
@@ -497,6 +509,6 @@ def get_pool() -> ReplPool:
         from .containers import on_delete
 
         _pool = ReplPool()
-        on_delete(_pool.drop)
+        on_delete(_pool.forget)
         atexit.register(_pool.drop_all)
     return _pool
