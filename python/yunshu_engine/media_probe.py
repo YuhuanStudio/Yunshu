@@ -16,13 +16,13 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# head positions that get the same inputs; "" when the model passes
-PASS = ""
+# what a probe that found nothing returns (head positions get the same inputs); else the failing property
+passed = ""
 
 
 def compare_head(a: dict, b: dict, head: int, tokens: int) -> str:
     """The first input in which the ``head`` positions of two prompts' features differ (``a``: of ``tokens``
-    positions), or ``PASS``. ``a`` / ``b``: ``input_ids``-aligned kwargs as arrays."""
+    positions), or ``passed``. ``a`` / ``b``: ``input_ids``-aligned kwargs as arrays."""
     import mlx.core as mx
 
     def differ(x: Any, y: Any) -> bool:
@@ -59,7 +59,7 @@ def compare_head(a: dict, b: dict, head: int, tokens: int) -> str:
         elif x.ndim >= 2 and x.shape[1] == tokens:
             if differ(x[:, :head], y[:, :head]):
                 return name
-    return PASS
+    return passed
 
 
 def probe(
@@ -67,7 +67,7 @@ def probe(
     images: Sequence[Any],
     media: set[int],
 ) -> tuple[str, float]:
-    """``(failed property or PASS, seconds)``. ``run(images)`` prepares one prompt holding those images in order and
+    """``(failed property or ``passed``, seconds)``. ``run(images)`` prepares one prompt holding those images in order and
     returns its token ids and features; ``images``: three pictures, the last two of different sizes."""
     start = time.perf_counter()
     try:

@@ -6,7 +6,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine.media_probe import PASS, compare_head, probe  # noqa: E402
+from yunshu_engine.media_probe import compare_head, passed, probe  # noqa: E402
 
 
 def _features(tokens=8, **over):
@@ -22,7 +22,7 @@ def _features(tokens=8, **over):
 def test_equal_head_inputs_pass_whatever_the_tail_holds():
     a = _features()
     tail = mx.concatenate([mx.ones((1, 5, 4)), mx.zeros((1, 3, 4))], axis=1)
-    assert compare_head(a, _features(inputs_embeds=tail), 5, 8) == PASS
+    assert compare_head(a, _features(inputs_embeds=tail), 5, 8) == passed
 
 
 @pytest.mark.parametrize(
@@ -46,7 +46,7 @@ def test_a_mask_that_attends_forward_and_cross_attention_are_refused():
             5,
             8,
         )
-        == PASS
+        == passed
     )
     forward = mx.zeros((1, 1, 8, 8))  # every position attends to every other
     assert (
@@ -81,6 +81,6 @@ def test_the_probe_compares_up_to_the_second_medium():
     def run(images):
         return ids, {"inputs_embeds": heads[images[1]]}
 
-    assert probe(run, ["a", "b", "c"], {9})[0] == PASS
+    assert probe(run, ["a", "b", "c"], {9})[0] == passed
     heads["c"] = mx.zeros((1, 6, 4))
     assert probe(run, ["a", "b", "c"], {9})[0] == "embeddings"

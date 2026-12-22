@@ -127,7 +127,7 @@ def test_a_job_keys_its_prompt_by_content_when_the_media_prompt_brings_keys():
     assert _keys(job) == [1, -5]
 
 
-def _runner(scope="", apc=True):
+def _runner(scope=""):
     from yunshu_engine.batch_runner import BatchRunner
 
     runner = BatchRunner.__new__(BatchRunner)
@@ -135,7 +135,6 @@ def _runner(scope="", apc=True):
         config=SimpleNamespace(vision_config=SimpleNamespace(spatial_merge_size=2))
     )
     runner._media_probe = scope
-    runner.apc_manager = object() if apc else None
     runner._proc_fp = "processor-1"
     runner._media_token_ids = frozenset({PAD})
     return runner
@@ -164,17 +163,16 @@ def test_the_runner_keys_images_by_file_content_only_where_declared(tmp_path):
     ids = _Ids(_turns(b"x"))
     raw = {"image_grid_thw": _Grid([(1, 4, 4)])}
 
-    def key(path, runner=None, before=None):
+    def key(path, runner=None, before=None, **media):
         runner = runner or _runner()
         before = before or runner._image_digests([str(path)])
-        return runner._media_key_ids(ids, [str(path)], raw, before)
+        return runner._media_key_ids(ids, [str(path)], raw, before, **media)
 
     keys_a, keys_b = key(a), key(b)
     assert keys_a != keys_b and len(keys_a) == len(ids.ids)
     a2 = tmp_path / "copy.png"
     a2.write_bytes(b"A" * 100)  # the same picture from another temp file
     assert key(a2) == keys_a
-    assert key(a, _runner(apc=False)) is None
     # a model the probe refuses keys every medium at every position, by the same function
     together = key(a, _runner(scope="positions"))
     assert together != keys_a and together[0] < 0 and len(together) == len(keys_a)
@@ -184,7 +182,12 @@ def test_the_runner_keys_images_by_file_content_only_where_declared(tmp_path):
     assert key(a, other) != keys_a
     stale = _runner()._image_digests([str(a)])
     a.write_bytes(b"C" * 100)
-    assert key(a, before=stale) is None
+    # content that cannot be named is never reused, and neither is it left unkeyed
+    changed = key(a, before=stale)
+    assert changed[0] < 0 and changed != key(a, before=stale)
+    # audio or video beside the image: not probed, so every medium counts at every position
+    sound = key(a, audio=[[0.0, 1.0]])
+    assert sound[0] < 0 and sound != key(a, audio=[[0.0, 2.0]])
 
 
 def test_the_driver_reads_content_keys_for_cache_cuts_and_media_marks():

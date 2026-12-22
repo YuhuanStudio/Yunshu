@@ -1,6 +1,5 @@
 """The batch runner's swallowed failures that change behaviour are counted (and warned), not debug-only."""
 
-from concurrent.futures import Future
 from types import SimpleNamespace
 
 import mlx.core as mx  # noqa: F401  (batch_runner imports it)
@@ -19,14 +18,6 @@ def _clean():
 
 def _count(kind):
     return fallbacks.counts().get(kind, {}).get("count", 0)
-
-
-def test_failed_source_key_counts_and_falls_back_to_pixels():
-    fut: Future = Future()
-    fut.set_exception(RuntimeError("digest worker died"))
-    apc = SimpleNamespace(hash_image_payload=lambda pixel_values: 7)
-    assert BatchRunner._image_hash(apc, object(), fut) == 7
-    assert _count("apc_source_key_failed") == 1
 
 
 def test_failed_processor_fingerprint_counts():

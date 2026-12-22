@@ -21,7 +21,9 @@ from __future__ import annotations
 import asyncio
 import bisect
 import contextlib
+import hashlib
 import logging
+import os
 import queue
 import threading
 import time
@@ -29,9 +31,10 @@ import weakref
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
+import numpy as np
 
 from . import (
     engagement,
@@ -295,26 +298,6 @@ def build_penalty_processors(
     return out
 
 
-def _source_image_digest(paths, fingerprint: str, image_token_index) -> int | None:
-    """Exact key: same bytes + same preprocessing config -> same key; any change differs."""
-    import hashlib
-
-    h = hashlib.blake2b(digest_size=8)
-    h.update(b"yunshu-source-image-v1")
-    for part in (fingerprint, repr(image_token_index), str(len(paths))):
-        data = part.encode()
-        h.update(len(data).to_bytes(8, "little") + data)
-    try:
-        for path in paths:
-            with open(path, "rb") as f:
-                body = f.read()
-            h.update(len(body).to_bytes(8, "little"))
-            h.update(body)
-    except OSError:
-        return None
-    return int.from_bytes(h.digest(), "little", signed=True)
-
-
 def _gib(n: int | None) -> str:
     return "n/a" if n is None else f"{n / (1 << 30):.2f} GiB"
 
@@ -538,45 +521,6 @@ class BatchRunner(SliceHost):
         self._proc_fp = fp
         return fp
 
-    def _source_image_key_async(self, image_paths, image_token_index):
-        """Future of an exact digest of (processor config, image file bytes) or None.
-
-        The processor fingerprint is also built on the worker thread, so a first
-        request never serializes the processor config on the MLX thread.
-        """
-        pool = getattr(self, "_key_pool", None)
-        if pool is None:
-            from concurrent.futures import ThreadPoolExecutor
-
-            pool = self._key_pool = ThreadPoolExecutor(
-                1, thread_name_prefix="media-key"
-            )
-
-        def job():
-            fp = self._processor_fingerprint()
-            if fp is None:
-                return None
-            return _source_image_digest(tuple(image_paths), fp, image_token_index)
-
-        return pool.submit(job)
-
-    @staticmethod
-    def _image_hash(_apc, pixel_values, source_key) -> int:
-        if pixel_values is None:
-            return 0
-        if source_key is not None:
-            try:
-                digest = source_key.result()
-            except Exception as exc:
-                logger.warning(
-                    "source image key failed (%s); hashing pixels", type(exc).__name__
-                )
-                fallbacks.record("apc_source_key_failed", repr(exc))
-                digest = None
-            if digest is not None:
-                return int(digest)
-        return int(_apc.hash_image_payload(pixel_values=pixel_values))
-
     def _stored_feature_steps(
         self, vt, pixel_values, grid_thw, digests: list | None, slice_s: float
     ):
@@ -618,7 +562,7 @@ class BatchRunner(SliceHost):
             return None
 
     def _media_scope(self) -> str:
-        """``media_probe.PASS`` when this model's images may be keyed at their own positions, else the property that
+        """``media_probe.passed`` when this model's images may be keyed at their own positions, else the property that
         fails; probed once, at the first image request (MLX thread)."""
         found = self.__dict__.get("_media_probe")
         if found is not None:
@@ -629,13 +573,13 @@ class BatchRunner(SliceHost):
         self._media_probe = failed
         engagement.count(
             "media_prefix_probe_pass"
-            if failed == media_probe.PASS
+            if failed == media_probe.passed
             else "media_prefix_probe_refused"
         )
         logger.info(
             "Media prefix probe: %s (%.0f ms, once per model)",
             "each image keyed at its own position"
-            if failed == media_probe.PASS
+            if failed == media_probe.passed
             else f"all media of a prompt key it together: {failed}",
             seconds * 1e3,
         )
@@ -683,40 +627,57 @@ class BatchRunner(SliceHost):
         return raw["input_ids"][0].tolist(), features
 
     def _media_key_ids(
-        self, input_ids, image_paths: list, raw: dict, digests: list | None
-    ) -> list | None:
-        """Content keys for this image prompt; None without a prefix cache, a known processor or unchanged files
-        (``digests``: of the files before the processor read them)."""
-        if self.apc_manager is None or digests is None:
-            return None
+        self,
+        input_ids,
+        image_paths: list,
+        raw: dict,
+        digests: list | None,
+        audio: list | None = None,
+        videos: list | None = None,
+    ) -> list:
+        """The cache key ids of a media prompt. ``digests``: of the image files before the processor read them.
+
+        Images alone are keyed at their own positions on a model the probe passed; otherwise (audio or video, which
+        the probe does not cover, a refused model, placeholders that do not line up) every medium counts at every
+        position. Content that cannot be named (an unknown processor, a file that changed while it was read) gets a
+        random one: nothing is reused and nothing wrong can be."""
         processor = self._processor_fingerprint()
-        if processor is None:
-            return None
-        if self._image_digests(image_paths) != digests:
+        if processor is None or (
+            image_paths
+            and (digests is None or self._image_digests(image_paths) != digests)
+        ):
             fallbacks.record(
-                "media_keys_file_changed",
-                "an image file changed while it was read: whole-media salt",
+                "media_keys_unnamed",
+                "media content cannot be named (processor unknown or a file changed): not reused",
             )
-            return None
+            processor, digests = processor or "", [os.urandom(32)]
+            span = False
+        else:
+            digests = list(digests or ())
+            span = not audio and not videos
+        for item in (*(audio or ()), *(videos or ())):
+            digests.append(hashlib.sha256(np.asarray(item).tobytes()).digest())
         grid = raw.get("image_grid_thw")
+        if grid is not None and not span:
+            digests.append(repr(grid.tolist()).encode())
         vision = getattr(getattr(self.model, "config", None), "vision_config", None)
         arguments = (
             input_ids[0].tolist(),
             set(self._media_token_ids),
             digests,
-            None if grid is None else grid.tolist(),
+            None if grid is None or not span else grid.tolist(),
             getattr(vision, "spatial_merge_size", 1),
             processor.encode(),
         )
-        by_span = self._media_scope() == media_probe.PASS
-        keys = media_keys.image_key_ids(*arguments, by_span=by_span)
-        if keys is None:
+        if span and self._media_scope() == media_probe.passed:
+            keys = media_keys.image_key_ids(*arguments, by_span=True)
+            if keys is not None:
+                return keys
             fallbacks.record(
                 "media_keys_unaligned",
                 "image placeholders do not line up with the images: all media key the prompt together",
             )
-            keys = media_keys.image_key_ids(*arguments, by_span=False)
-        return keys
+        return cast(list, media_keys.image_key_ids(*arguments, by_span=False))
 
     def prepare_media(
         self,
@@ -743,24 +704,12 @@ class BatchRunner(SliceHost):
         reused for the same media content (never across media or with
         text-only prompts).
         """
-        from mlx_vlm import apc as _apc
         from mlx_vlm.utils import prepare_inputs
 
         from .mrope import clear_rope_state
 
-        # The image key hashes the source file bytes + the processor config on a
-        # CPU thread while the main thread preprocesses; hashing the processed
-        # pixel tensor costs a device sync and a ~2.6 ms host copy per request.
-        image_token_index = getattr(self.model.config, "image_token_index", None)
-        # staged pixels were read earlier: a file rewritten since would name old pixels, so their salt hashes the
-        # pixels and their keys use the digests taken before that read
-        source_key = (
-            self._source_image_key_async(image_paths, image_token_index)
-            if image_paths and staged is None
-            else None
-        )
         digests = None
-        if image_paths and not audio and not videos:
+        if image_paths:
             digests = (
                 staged[2] if staged is not None else self._image_digests(image_paths)
             )
@@ -778,15 +727,12 @@ class BatchRunner(SliceHost):
                     else {}
                 ),
                 prompts=prompt,
-                image_token_index=image_token_index,
+                image_token_index=getattr(self.model.config, "image_token_index", None),
                 add_special_tokens=True,
             )
         )
         input_ids = raw["input_ids"]
         pixel_values = raw.get("pixel_values")
-        keys = None
-        if image_paths and not audio and not videos:
-            keys = self._media_key_ids(input_ids, image_paths, raw, digests)
         if image_paths and pixel_values is None and staged is None:
             # fail closed: a processor without an image processor drops the images, and the model would answer
             # as if none were sent (12-16: GLM-OCR loaded with a tokenizer-only AutoProcessor backend)
@@ -810,51 +756,12 @@ class BatchRunner(SliceHost):
             **({"cached_image_features": staged[1]} if staged is not None else {}),
         )
         kwargs = {**data, **{k: v for k, v in embed.to_dict().items() if v is not None}}
-        salt = None
-        if keys is not None:
-            kwargs["yunshu_key_ids"] = (
-                keys  # the text namespace: the keys name the images
+        if self.apc_manager is not None:
+            # the text namespace: the keys name the media
+            kwargs["yunshu_key_ids"] = self._media_key_ids(
+                input_ids, image_paths or [], raw, digests, audio, videos
             )
-        elif self.apc_manager is not None:
-            salt = _apc.semantic_extra_hash(
-                image_hash=self._image_hash(_apc, pixel_values, source_key),
-                media={
-                    "yunshu_media_boundary_schema": "wrapper-media-v1",
-                    "audio": raw.get("input_features"),
-                    "video": raw.get("pixel_values_videos"),
-                    # Equal patch pixels can have different spatial grids;
-                    # audio masks/lengths also affect what the encoder sees.
-                    # Prompt-level masks/positions are excluded so a text-only
-                    # continuation keeps the same media namespace.
-                    **{
-                        k: raw.get(k)
-                        for k in (
-                            "image_grid_thw",
-                            "video_grid_thw",
-                            "image_sizes",
-                            "image_position_ids",
-                            "video_position_ids",
-                            "pixel_attention_mask",
-                            "image_attention_mask",
-                            "feature_attention_mask",
-                            "input_features_mask",
-                            "audio_features",
-                            "audio_mask",
-                            "audio_feature_lengths",
-                            "audio_lengths",
-                            "second_per_grid_ts",
-                            # further processor keys that carry media content
-                            "input_audio_embeds",
-                            "sound_clips",
-                            "video_pixel_values",
-                            "patch_pixel_values",
-                        )
-                    },
-                },
-                model=self.model.language_model,
-                processor=self.processor,
-            )
-        return input_ids[0], kwargs, salt
+        return input_ids[0], kwargs, None
 
     def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
         """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
