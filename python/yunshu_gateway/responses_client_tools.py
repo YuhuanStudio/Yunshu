@@ -242,7 +242,7 @@ def call_item(item, d):
         return {
             **common,
             "type": "custom_tool_call",
-            "name": item["name"],
+            "name": item.get("name") or d.get("name") or kind,
             "input": args["input"],
             **({"namespace": d["namespace"]} if d.get("namespace") else {}),
         }

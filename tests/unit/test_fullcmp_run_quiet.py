@@ -141,3 +141,12 @@ def test_cell_env_without_a_label_sets_no_job_label():
     env = run.cell_env("yunshu", PIN)
     assert not any(e.startswith("TFB_JOB_LABEL=") for e in env)
     assert f"GPUQ_DIR={run.GPUQ_DIR_DEFAULT}" in env
+
+
+def test_cell_commands_skip_the_idle_memory_wait():
+    import inspect
+
+    from scripts.research import fullcmp_run
+
+    src = inspect.getsource(fullcmp_run.cell_command)
+    assert '"--idle-s",\n        "0",' in src
