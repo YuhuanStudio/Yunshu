@@ -25,7 +25,9 @@ PROMPT = (
 )
 
 
-def _run(model: str, max_tokens: int, stop_id: int | None, monkeypatch) -> dict:
+def _run(model: str, max_tokens: int, stop_at: int | None, monkeypatch) -> dict:
+    """One greedy reply; ``stop_at``: the reply's token of that index (0-based) is a stop token, whatever it is (a tiny
+    random model repeats its tokens, so no id marks a position)."""
     from yunshu_engine.batch_runner import BatchRunner
     from yunshu_engine.engine import Engine
     from yunshu_engine.round_driver.driver import RoundDriver
@@ -40,8 +42,18 @@ def _run(model: str, max_tokens: int, stop_id: int | None, monkeypatch) -> dict:
     def built(self, *a, **kw):
         init(self, *a, **kw)
         seen["layer"] = self.layer.name
-        if stop_id is not None:
-            self.stop_tokens = self.stop_tokens | {stop_id}
+
+    emit = RoundDriver._emit
+
+    def emitted(self, row, committed, extra, out):
+        if row.generated != stop_at:
+            return emit(self, row, committed, extra, out)
+        stops = self.stop_tokens
+        self.stop_tokens = stops | {committed[0]}
+        try:
+            return emit(self, row, committed, extra, out)
+        finally:
+            self.stop_tokens = stops
 
     def closed(self, survivors):
         seen["dropped"] += bool(self._open and not survivors)
@@ -76,6 +88,7 @@ def _run(model: str, max_tokens: int, stop_id: int | None, monkeypatch) -> dict:
 
     monkeypatch.setattr(RoundDriver, "__init__", built)
     monkeypatch.setattr(RoundDriver, "_close_open", closed)
+    monkeypatch.setattr(RoundDriver, "_emit", emitted)
     monkeypatch.setattr(BatchRunner, "_store_decode_cache", staticmethod(stored))
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
 
@@ -109,8 +122,8 @@ def test_the_position_a_dropped_step_leaves_is_the_last_tokens_own(name, monkeyp
         pytest.skip(f"tiny/{name} is not installed")
     long = _run(str(model), 24, None, monkeypatch)
     reply = long["generated"]
-    at = next(k for k in range(3, 16) if reply[k] not in reply[:k])
-    stopped = _run(str(model), 24, reply[at], monkeypatch)
+    at = 6
+    stopped = _run(str(model), 24, at, monkeypatch)
     print(
         f"\n{name}: layer={stopped['layer']} dropped={stopped['dropped']} held={stopped['held']} "
         f"prompt={len(stopped['prompt'])} reply={len(stopped['generated'])}"
