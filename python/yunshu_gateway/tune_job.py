@@ -18,6 +18,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from yunshu_engine import paths
+
 _LOCK = threading.Lock()
 _JOB: TuneJob | None = None
 LOG_TAIL_LINES = 12
@@ -49,6 +51,7 @@ class TuneJob:
             env={**os.environ, "YUNSHU_CONSOLE": "0"},
             start_new_session=True,
         )
+        remember(self.proc.pid)
 
     def state(self) -> str:
         code = self.proc.poll()
@@ -82,6 +85,24 @@ class TuneJob:
         }
 
 
+def record_path() -> Path:
+    return paths.home() / "tune-running.json"
+
+
+def remember(pid: int) -> None:
+    """Note the job's process, so a server killed outright leaves something to end it by."""
+    from yunshu_console.agent import orphans
+
+    orphans.record(pid, record_path())
+
+
+def sweep() -> int:
+    """End the jobs a server that no longer runs left behind."""
+    from yunshu_console.agent import orphans
+
+    return orphans.sweep(record_path())
+
+
 def current(model_path: Path) -> TuneJob | None:
     job = _JOB
     return job if job is not None and job.model_path == str(model_path) else None
@@ -106,3 +127,6 @@ def shutdown() -> None:
         job.cancel()
         with contextlib.suppress(subprocess.TimeoutExpired):
             job.proc.wait(5)
+        from yunshu_console.agent import orphans
+
+        orphans.forget(job.proc.pid, record_path())

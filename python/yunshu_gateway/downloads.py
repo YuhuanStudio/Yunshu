@@ -429,9 +429,10 @@ def get_registry() -> DownloadRegistry:
 
 
 def shutdown() -> None:
-    """End the downloads of this process, if it started any."""
+    """End the downloads of this process, if it started any; the next app builds a new queue."""
+    global _registry
     with _registry_lock:
-        reg = _registry
+        reg, _registry = _registry, None
     if reg is not None:
         reg.shutdown()
 

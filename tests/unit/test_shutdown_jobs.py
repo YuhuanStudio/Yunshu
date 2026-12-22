@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import threading
@@ -57,6 +58,25 @@ def test_shutdown_cancels_downloads(monkeypatch):
     downloads.shutdown()
     assert first.wait(2) and queued.wait(2)
     assert (first.state, queued.state) == ("cancelled", "cancelled")
+    # the next app in this process gets a working queue, not the closed one
+    assert downloads.get_registry() is not registry
+
+
+def test_a_job_left_by_a_killed_server_is_ended_at_the_next_start(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    proc = _sleeper()
+    try:
+        tune_job.remember(proc.pid)
+        record = tune_job.record_path()
+        rows = json.loads(record.read_text())
+        rows[0]["owner"] = 2**22 + 12345  # a server that no longer exists
+        record.write_text(json.dumps(rows))
+        assert tune_job.sweep() == 1
+        assert proc.wait(5) != 0
+    finally:
+        proc.kill()
 
 
 def test_app_shutdown_runs_both(monkeypatch):
