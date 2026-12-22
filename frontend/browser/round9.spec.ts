@@ -122,7 +122,7 @@ const sampleTelemetry = (over: Record<string, unknown> = {}) => ({
   sampled_at: Date.now() / 1000,
   interval_s: 1.0,
   watts: { cpu: 5.0, gpu: 30.5, ane: 0.0, dram: 2.0, package: 37.5 },
-  gpu: { frequency_mhz: 900.0, active_ratio: 0.75 },
+  gpu: { frequency_mhz: 900.0, active_residency_ratio: 0.75 },
   temperature: {
     state: "ok",
     die_max_c: 70.0,

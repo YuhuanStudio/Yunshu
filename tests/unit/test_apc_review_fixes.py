@@ -289,3 +289,46 @@ def test_admission_settles_the_adoption_after_the_lookup(monkeypatch, adopts, me
     r._admit_driver(job, True)
     assert job.mem_est == mem
     assert job.adopted_tokens == (2 if adopts else 0)
+
+
+def test_a_finished_slot_row_of_a_failed_step_is_not_stored_by_the_real_release():
+    """S1: ``_release`` cuts a finished slot row's cache back out of the shared slots and stores the reply."""
+    calls = []
+    row = SimpleNamespace(
+        req=SimpleNamespace(handle="h", ids=[1], use_apc=True, cache_store=True),
+        apc=SimpleNamespace(discard_deferred_checkpoints=lambda: None),
+        cache=[1],
+        mtp_cache=None,
+        reference_point=None,
+        adopted_point=None,
+        restore_point=None,
+        finished=True,
+        slot=0,
+        drafting=False,
+        hslot=None,
+        context=[1, 2],
+        generated=0,
+        adapter_bank=None,
+        ngram=None,
+        rates=[],
+    )
+    driver = SimpleNamespace(
+        rows=[row],
+        _deferred_apcs=[],
+        dflash=None,
+        head=None,
+        copy_rows=SimpleNamespace(drop=lambda rows: None),
+        batch=SimpleNamespace(
+            packed_slot_rows=True,
+            cut_out=lambda r: calls.append("cut_out"),
+            leave=lambda rows: None,
+        ),
+        layer=SimpleNamespace(
+            caps=SimpleNamespace(per_token_rows=False, slot_decode=True)
+        ),
+        finish_hook=lambda *a: calls.append("stored"),
+        _drop_ahead=lambda gone: None,
+    )
+    driver._release = lambda gone: RoundDriver._release(driver, gone)
+    RoundDriver.remove(driver, "h", failed=True)
+    assert calls == []

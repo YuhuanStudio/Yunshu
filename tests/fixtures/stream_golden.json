@@ -208,12 +208,9 @@
  "anthropic/tool_truncated": [
   ": keep-alive\n\n",
   "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg-ID\", \"type\": \"message\", \"role\": \"assistant\", \"content\": [], \"model\": \"m\", \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 5, \"output_tokens\": 0, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0}}}\n\n",
-  "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"toolu-ID\", \"name\": \"f\", \"input\": {}}}\n\n",
-  "event: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{}\"}}\n\n",
+  "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\n",
   "event: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\n",
-  "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 1, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\n",
-  "event: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 1}\n\n",
-  "event: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\", \"stop_sequence\": null}, \"usage\": {\"input_tokens\": 5, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}\n\n",
+  "event: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"max_tokens\", \"stop_sequence\": null}, \"usage\": {\"input_tokens\": 5, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}\n\n",
   "event: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
  ],
  "anthropic/two_tool_calls": [
@@ -390,9 +387,7 @@
  ],
  "chat/tool_truncated": [
   ": keep-alive\n\n",
-  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": null, \"tool_calls\": [{\"index\": 0, \"id\": \"call-ID\", \"type\": \"function\", \"function\": {\"name\": \"f\", \"arguments\": \"\"}}]}, \"finish_reason\": null}]}\n\n",
-  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": null, \"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"{}\"}}]}, \"finish_reason\": null}]}\n\n",
-  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": \"tool_calls\"}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": null, \"role\": \"assistant\"}, \"finish_reason\": \"length\"}]}\n\n",
   "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [], \"usage\": {\"prompt_tokens\": 5, \"completion_tokens\": 1, \"total_tokens\": 6, \"completion_tokens_details\": {\"reasoning_tokens\": 0}, \"prompt_tokens_details\": {\"cached_tokens\": 0}}}\n\n",
   "data: [DONE]\n\n"
  ],
@@ -831,10 +826,12 @@
   ": keep-alive\n\n",
   "event: response.created\ndata: {\"type\": \"response.created\", \"response\": {\"id\": \"resp-ID\", \"object\": \"response\", \"created\": 0, \"model\": \"m\", \"status\": \"in_progress\", \"output\": [], \"parallel_tool_calls\": true, \"tool_choice\": \"auto\", \"tools\": []}, \"sequence_number\": 1}\n\n",
   "event: response.in_progress\ndata: {\"type\": \"response.in_progress\", \"response\": {\"id\": \"resp-ID\", \"object\": \"response\", \"created\": 0, \"model\": \"m\", \"status\": \"in_progress\", \"output\": [], \"parallel_tool_calls\": true, \"tool_choice\": \"auto\", \"tools\": []}, \"sequence_number\": 2}\n\n",
-  "event: response.output_item.added\ndata: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"type\": \"function_call\", \"id\": \"fc-ID\", \"call_id\": \"call-ID\", \"name\": \"f\", \"arguments\": \"{}\", \"status\": \"in_progress\"}, \"sequence_number\": 3}\n\n",
-  "event: response.function_call_arguments.done\ndata: {\"type\": \"response.function_call_arguments.done\", \"item_id\": \"fc-ID\", \"output_index\": 0, \"call_id\": \"call-ID\", \"name\": \"f\", \"arguments\": \"{}\", \"sequence_number\": 4}\n\n",
-  "event: response.output_item.done\ndata: {\"type\": \"response.output_item.done\", \"output_index\": 0, \"item\": {\"type\": \"function_call\", \"id\": \"fc-ID\", \"call_id\": \"call-ID\", \"name\": \"f\", \"arguments\": \"{}\", \"status\": \"completed\"}, \"sequence_number\": 5}\n\n",
-  "event: response.incomplete\ndata: {\"type\": \"response.incomplete\", \"response\": {\"id\": \"resp-ID\", \"object\": \"response\", \"created\": 0, \"model\": \"m\", \"status\": \"incomplete\", \"output\": [{\"type\": \"function_call\", \"id\": \"fc-ID\", \"call_id\": \"call-ID\", \"name\": \"f\", \"arguments\": \"{}\", \"status\": \"completed\"}], \"parallel_tool_calls\": true, \"tool_choice\": \"auto\", \"tools\": [], \"usage\": {\"input_tokens\": 5, \"output_tokens\": 1, \"total_tokens\": 6, \"output_tokens_details\": {\"reasoning_tokens\": 0}, \"input_tokens_details\": {\"cached_tokens\": 0, \"cache_write_tokens\": 0}}, \"incomplete\": 0, \"incomplete_details\": {\"reason\": \"max_output_tokens\"}}, \"sequence_number\": 6}\n\n",
+  "event: response.output_item.added\ndata: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"type\": \"message\", \"id\": \"msg-ID\", \"role\": \"assistant\", \"content\": [], \"status\": \"in_progress\"}, \"sequence_number\": 3}\n\n",
+  "event: response.content_part.added\ndata: {\"type\": \"response.content_part.added\", \"output_index\": 0, \"content_index\": 0, \"item_id\": \"msg-ID\", \"part\": {\"type\": \"output_text\", \"text\": \"\", \"annotations\": []}, \"sequence_number\": 4}\n\n",
+  "event: response.output_text.done\ndata: {\"type\": \"response.output_text.done\", \"output_index\": 0, \"content_index\": 0, \"item_id\": \"msg-ID\", \"text\": \"\", \"logprobs\": [], \"sequence_number\": 5}\n\n",
+  "event: response.content_part.done\ndata: {\"type\": \"response.content_part.done\", \"output_index\": 0, \"content_index\": 0, \"item_id\": \"msg-ID\", \"part\": {\"type\": \"output_text\", \"text\": \"\", \"annotations\": []}, \"sequence_number\": 6}\n\n",
+  "event: response.output_item.done\ndata: {\"type\": \"response.output_item.done\", \"output_index\": 0, \"item\": {\"type\": \"message\", \"id\": \"msg-ID\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"\", \"annotations\": []}], \"status\": \"completed\"}, \"sequence_number\": 7}\n\n",
+  "event: response.incomplete\ndata: {\"type\": \"response.incomplete\", \"response\": {\"id\": \"resp-ID\", \"object\": \"response\", \"created\": 0, \"model\": \"m\", \"status\": \"incomplete\", \"output\": [{\"type\": \"message\", \"id\": \"msg-ID\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"\", \"annotations\": []}], \"status\": \"completed\"}], \"parallel_tool_calls\": true, \"tool_choice\": \"auto\", \"tools\": [], \"usage\": {\"input_tokens\": 5, \"output_tokens\": 1, \"total_tokens\": 6, \"output_tokens_details\": {\"reasoning_tokens\": 0}, \"input_tokens_details\": {\"cached_tokens\": 0, \"cache_write_tokens\": 0}}, \"incomplete\": 0, \"incomplete_details\": {\"reason\": \"max_output_tokens\"}}, \"sequence_number\": 8}\n\n",
   "data: [DONE]\n\n"
  ],
  "responses/two_tool_calls": [

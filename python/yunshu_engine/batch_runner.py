@@ -35,6 +35,7 @@ import mlx.core as mx
 
 from . import engagement, fallbacks, hit_stages, settings, token_prefix
 from .constraint_eos import GrammarDeadEndError
+from .exceptions import EngineStoppedError
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -680,6 +681,11 @@ class BatchRunner(SliceHost):
                             "audio_feature_lengths",
                             "audio_lengths",
                             "second_per_grid_ts",
+                            # further processor keys that carry media content
+                            "input_audio_embeds",
+                            "sound_clips",
+                            "video_pixel_values",
+                            "patch_pixel_values",
                         )
                     },
                 },
@@ -769,6 +775,12 @@ class BatchRunner(SliceHost):
             from .context_budget import require_non_empty_prompt
 
             require_non_empty_prompt(ids)
+        if prompt_kwargs and apc_semantic_hash is None and self.apc_manager is not None:
+            # Prepared prompt inputs carry media that the token ids do not identify; without their own salt the
+            # prefix cache would hand one clip's or image's checkpoint to another. Refuse, never serve it.
+            raise ValueError(
+                "a row with prompt inputs needs apc_semantic_hash (the media's prefix-cache salt)"
+            )
         from .request_tracker import current_request_id
 
         stats.request_id = (
@@ -986,7 +998,7 @@ class BatchRunner(SliceHost):
                     completed,
                 )
 
-    def _fail_all(self, exc: BaseException) -> None:
+    def _fail_all(self, exc: BaseException, *, failed: bool = True) -> None:
         """Detach failed work before waking consumers; their terminal means drained."""
         with self._lock:
             pending, self._pending = self._pending, []
@@ -995,11 +1007,20 @@ class BatchRunner(SliceHost):
         for job in drivers.values():
             if self.driver is not None:
                 with contextlib.suppress(Exception):
-                    (job.driver or self.driver).remove(job, failed=True)
+                    (job.driver or self.driver).remove(job, failed=failed)
         for job in pending:
             self._emit(job, exc)
         for job in drivers.values():
             self._emit(job, exc)
+
+    def fail_active(self) -> None:
+        """The engine is unloading under running requests: end every queued and running one with an error (their
+        consumers wait on a terminal with no timeout) and refuse later ones. On the MLX thread: it removes rows."""
+        self._stopping = True
+        for job in list(self._pending):
+            self._restore_release(job)
+        # the rows are healthy: nothing of them failed, so their caches are kept for apc.close() to save
+        self._fail_all(EngineStoppedError(_STOPPED), failed=False)
 
     def _has_work(self) -> bool:
         return bool(self._pending or self._driver_jobs)
@@ -1008,6 +1029,9 @@ class BatchRunner(SliceHost):
         self.ledger.idle().activity()
         if self.gc_guard is not None:
             self.gc_guard.begin(id(job))
+        if self.__dict__.get("_stopping"):
+            self._emit(job, EngineStoppedError(_STOPPED))
+            return
         with self._lock:
             job.queued = job.last_service = time.perf_counter()
             self._pending.append(job)
@@ -1752,7 +1776,9 @@ class BatchRunner(SliceHost):
         self.driver = None
         self._aux_driver = None
         self._vocab_owner = None
-        self._driver_jobs.clear()
+        # whatever is still queued or running gets its terminal here: the driver is gone, so nothing else will
+        if self.__dict__.get("_pending") or self.__dict__.get("_driver_jobs"):
+            self._fail_all(EngineStoppedError(_STOPPED))
         self.drafter = None
         self.head_drafter = None
         self.model = None
@@ -2026,7 +2052,12 @@ class BatchRunner(SliceHost):
             or not getattr(job, "use_apc", True)
         ):
             return
-        tn, tbytes = probe(job.ids)
+        state = getattr(self.apc_manager, "adoption_state", None)
+        now = state() if state is not None else None
+        if now is None or getattr(job, "adopt_state", None) != now:
+            job.adopt_probe = probe(job.ids)
+            job.adopt_state = now
+        tn, tbytes = job.adopt_probe
         if not (tn and tbytes):
             return
         job.adopt_saved = min(tbytes, job.mem_est)
@@ -2089,6 +2120,27 @@ class BatchRunner(SliceHost):
         running = [j for j in list(self._driver_jobs.values()) if not j.terminal]
         return self._committed_bytes(running) + self.handover_bytes()
 
+    @staticmethod
+    def _ticket_held_bytes(job: _Job, gate: Any) -> int:
+        """Bytes of the job's own SSD restore ticket that the host reading already counts (its padded arrays are
+        allocated before the job is admitted, so billing them again holds a restored turn on its own restore).
+
+        Read at every judgment and never written into ``mem_est``: a ticket that failed, was released, or whose
+        arrays a lookup took over (all close it) counts nothing. The ticket was begun from this job's own ids (never
+        re-matched here: that walks the whole prefix, per slice, between decode steps). Capped at the prompt's own K/V, so padding can
+        never discount the tail, output or workspace; nothing with a shared-prefix discount, which already left
+        the restored rows out."""
+        ticket = job.__dict__.get("_restore_ticket")
+        if (
+            ticket is None
+            or ticket.state not in ("running", "done")
+            # a restored ticket's rows are not new memory once the lookup adopts or shares them: never both discounts
+            or getattr(job, "shared_tokens", 0)
+            or getattr(job, "adopted_tokens", 0)
+        ):
+            return 0
+        return max(0, min(ticket.allocated, len(job.ids) * gate.kv_per_token))
+
     def _memory_wait(self, job: _Job, active: list) -> bool:
         """Hold ``job`` in the queue (True) while the host has no headroom for it. The first
         request of an idle runner is always admitted; the reason is reported through
@@ -2115,7 +2167,12 @@ class BatchRunner(SliceHost):
                 if apc is not None and hasattr(apc, "reserve_context"):
                     # the checkpoint this request leaves must keep room for the conversation's next turn
                     apc.reserve_context = len(job.ids)
-            if not self._decode_follows(job) and gate.needs_held_release(job.mem_est):
+            # the adoption first: a job whose tip will be adopted gets no ticket discount on top
+            self._bill_adoption(job)
+            own = BatchRunner._ticket_held_bytes(job, gate)
+            if not self._decode_follows(job) and gate.needs_held_release(
+                max(0, job.mem_est - own)
+            ):
                 # the finished reply's cache is held for a follow-up this request is not: its bytes are known, so release
                 # them now and judge the request on the room it really has
                 before, state = gate.hard_free(), _mem_state()
@@ -2130,7 +2187,9 @@ class BatchRunner(SliceHost):
                     state,
                     _mem_state(),
                 )
-            self._bill_adoption(job)
+                # the release can change what is adoptable: bill again
+                self._bill_adoption(job)
+                own = BatchRunner._ticket_held_bytes(job, gate)
             committed = self._committed_bytes(running)
             ref_min = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
             if (
@@ -2164,7 +2223,7 @@ class BatchRunner(SliceHost):
                 # 36 GiB of under-admission beside a swapping host, and the tip chain broken.
                 and not getattr(job, "reference_only", False)
                 and self.ledger.would_refuse(
-                    job.mem_est, committed, bool(running), host=gate
+                    max(0, job.mem_est - own), committed, bool(running), host=gate
                 )
             ):
                 # The prefix cache is a cache: its end-of-prefill checkpoint flush is the part of the estimate a request can do
@@ -2173,7 +2232,7 @@ class BatchRunner(SliceHost):
                 # 81.8 free).
                 lean = job.mem_est - gate.flush_bytes(len(job.ids))
                 if lean < job.mem_est and not self.ledger.would_refuse(
-                    lean, committed, bool(running), host=gate
+                    max(0, lean - own), committed, bool(running), host=gate
                 ):
                     logger.warning(
                         "Memory admission: %d-token prompt admitted without its APC checkpoint flush (estimate %.2f -> %.2f GiB)",
@@ -2185,7 +2244,7 @@ class BatchRunner(SliceHost):
                     job.mem_est = lean
                     engagement.count("apc_store_skipped_memory")
             decision = self.ledger.judge(
-                job.mem_est,
+                max(0, job.mem_est - own),
                 committed,
                 bool(running),
                 host=gate,
@@ -2205,7 +2264,10 @@ class BatchRunner(SliceHost):
             logger.warning("Memory admission: request refused (%s)", decision.detail)
             n = len(job.ids)
             if decision.limit_bytes is not None:
-                fits = gate.max_prompt_tokens(n, job.max_tokens, decision.limit_bytes)
+                # the job's own ticket is released with the refusal: its bytes are room again
+                fits = gate.max_prompt_tokens(
+                    n, job.max_tokens, decision.limit_bytes + own
+                )
                 if fits < n:
                     raise PromptTooLongError(n, fits, decision.detail)
             raise MemoryAdmissionError(decision.detail)
@@ -2422,6 +2484,9 @@ class BatchRunner(SliceHost):
                 tickets.remove(ticket)
         for ticket in tickets:
             ticket.step()
+            if ticket.ended and getattr(self, "memory_gate", None) is not None:
+                # its arrays are all allocated (or gone): the next judgment must not use an older reading
+                self.memory_gate.forget()
             break
 
     def _prefix_wait(self, job: _Job) -> bool:
@@ -2589,6 +2654,9 @@ class BatchRunner(SliceHost):
                 try:
                     memory_hold = self._memory_wait(job, [*active, *admitted])
                 except MemoryError as exc:  # refused: cannot fit even alone
+                    self._restore_release(
+                        job
+                    )  # or its arrays stay and the smaller retry meets the same shortage
                     self._emit(job, exc)
                     pending.remove(job)
                     continue
@@ -2710,6 +2778,9 @@ class RowParams:
 
 
 _DONE = object()
+_STOPPED = "the engine is unloading; the request was stopped"
+
+
 # Undelivered tokens a job may hold before it is cancelled (slow / stuck client).
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
@@ -2879,6 +2950,8 @@ class _Job:
     shared_tokens: int = 0  # prompt tokens whose K/V the restore shares with a stored checkpoint (not in mem_est)
     adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
     adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
+    adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...
+    adopt_state: Any = None  # ... and the cache state it was asked in
     mem_held_at: float = 0.0
     generated: list = field(
         default_factory=list

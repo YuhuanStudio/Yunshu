@@ -23,6 +23,7 @@ from . import (
     next_turn,
 )
 from .engine_media import _request_temp_files
+from .exceptions import EngineStoppedError
 from .memory_admission import (
     MemoryAdmissionError,
     memory_limit_error,
@@ -807,7 +808,7 @@ class GenerateMixin:
                     finished=True,
                     error=(
                         refusal_text(exc)
-                        if isinstance(exc, MemoryAdmissionError)
+                        if isinstance(exc, (MemoryAdmissionError, EngineStoppedError))
                         else str(exc)
                     ),
                     prompt_tokens=prompt_tokens,

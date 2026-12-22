@@ -488,6 +488,9 @@ def serve(
             "health_url": f"http://{host}:{port}/health" if not uds_path else None,
         }
     )
+    from yunshu_gateway import pause_file
+
+    pause_file.use(uds_path or port)
     uvicorn.run(
         "yunshu_gateway.main:app",
         **({"uds": uds_path} if uds_path else {"host": host, "port": port}),

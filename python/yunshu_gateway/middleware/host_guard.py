@@ -27,6 +27,7 @@ preflight and still runs the route. Two checks close both:
 from __future__ import annotations
 
 import ipaddress
+import socket
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -56,13 +57,31 @@ def _allowed_hosts() -> frozenset[str]:
     )
 
 
-def host_ok(host_header: str | None, scope: dict) -> bool:
-    """Whether the ``Host`` header passes (True when no check applies)."""
+def rebind_proof(name: str) -> bool:
+    """A host name a web page cannot point at this machine through its own DNS: a loopback name, an IP
+    literal, this machine's own name, or one the operator listed in ``YUNSHU_ALLOWED_HOSTS``."""
+    if is_local_host(name):
+        return True
+    host = _split_host(name).rstrip(".")
+    try:
+        ipaddress.ip_address(host.split("%")[0])
+        return True
+    except ValueError:
+        pass
+    own = socket.gethostname().lower().rstrip(".")
+    short = own.split(".")[0]
+    extra = _allowed_hosts()
+    return "*" in extra or host in extra or host in (own, short, f"{short}.local")
+
+
+def host_ok(host_header: str | None, scope: dict, bind: str | None = None) -> bool:
+    """Whether the ``Host`` header passes (True when no check applies). ``bind`` is the address this
+    listener is bound to; None means the engine's (``YUNSHU_HOST``)."""
     extra = _allowed_hosts()
     if "*" in extra:
         return True
     if not extra:
-        bound = (settings.get("YUNSHU_HOST") or "127.0.0.1").strip().lower()
+        bound = (bind or settings.get("YUNSHU_HOST") or "127.0.0.1").strip().lower()
         # The socket test keeps in-process clients (TestClient, Unix sockets) out of the check.
         if bound not in _LOOPBACK_BINDS or not _server_is_loopback_socket(scope):
             return True
@@ -95,8 +114,9 @@ def origin_ok(origin: str, host_header: str | None) -> bool:
 
 
 class HostGuardMiddleware:
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: Any, bind: str | None = None) -> None:
         self.app = app
+        self.bind = bind
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         kind = scope["type"]
@@ -106,7 +126,7 @@ class HostGuardMiddleware:
         headers = {k: v for k, v in scope["headers"] if k in (b"host", b"origin")}
         host = headers.get(b"host", b"").decode("latin-1") or None
         reason = None
-        if not host_ok(host, scope):
+        if not host_ok(host, scope, self.bind):
             shown = (host or "")[:100]
             reason = (
                 f"Invalid Host header {shown!r}: this server answers loopback names only; "

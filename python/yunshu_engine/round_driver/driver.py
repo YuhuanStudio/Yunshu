@@ -85,7 +85,7 @@ from ..serving.work_scheduler import (
 )
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW
-from .contracts import Event, Item, PerRow, cache_buffers, window_processed
+from .contracts import Event, Item, PerRow, cache_buffers, static_rows, window_processed
 from .layer import language_model
 from .speech_tap import SpeechTap
 from .stage_profile import RoundProfile
@@ -857,14 +857,24 @@ class RoundDriver:
             else:
                 vocab.set_context(req.ids)
         self.rows.append(row)
-        if req.adapter:
-            # one reference for the row's life (released in ``_release``): another request's adapter load
-            # cannot evict it mid-reply. Last in ``add`` so a failed admission holds nothing; the MLX thread
-            # runs one call at a time, so no load interleaves with the admission itself.
-            bank = getattr(self.lm, "row_adapters", None)
-            if bank is not None and bank.acquire_adapter(req.adapter):
-                row.adapter_bank = bank
-        self._ple_admit(row)
+        try:
+            if req.adapter:
+                # one reference for the row's life (released in ``_release``): another request's adapter load
+                # cannot evict it mid-reply. The MLX thread runs one call at a time, so no load interleaves
+                # with the admission itself.
+                bank = getattr(self.lm, "row_adapters", None)
+                if bank is not None:
+                    if not bank.acquire_adapter(req.adapter):
+                        # unregistered while the request was queued: it would raise inside step() and take every row
+                        raise ValueError(f"LoRA adapter {req.adapter!r} is not loaded")
+                    row.adapter_bank = bank
+            self._ple_admit(row)
+        except BaseException:
+            # the request fails, so its row must not stay: nobody would ever remove it, and every later step
+            # would run it (and raise again)
+            self.rows.remove(row)
+            self._release([row])
+            raise
         hit_stages.add("tail", time.perf_counter() - t_tail)
         return row.hit
 
@@ -1129,8 +1139,8 @@ class RoundDriver:
                     )
                 row.done = row.hit = prefix
                 # the hit is taken: the lookup's undo record lets go of an adopted entry (it held the row's own buffers)
-                accept = getattr(row.apc.manager, "accept_lookup", None)
-                if accept is not None and accept(prefix) is not None:
+                take_hit = getattr(row.apc.manager, "accept_lookup", None)
+                if take_hit is not None and take_hit(prefix) is not None:
                     self._keep_adopted_tip(row, prefix)
                 if hit.get("standing"):
                     row.restore_point = self._restore_point(row, warm, prefix)
@@ -1809,6 +1819,9 @@ class RoundDriver:
                     if r.apc in self._deferred_apcs:
                         self._deferred_apcs.remove(r.apc)
                 r.cache = r.mtp_cache = None
+                # a row that emitted its last token in the failed step must not reach the decode-tail store, which cuts its
+                # cache back out of the shared slots
+                r.finished = False
         self._drop_ahead(gone)
         # A cancelled prefill commits what its completed spans forwarded (upstream mlx-serve
         # 385c3957/218c7664, SPEC-46 L075): the row's deferred captures are flushed — the same
@@ -2126,12 +2139,17 @@ class RoundDriver:
                 )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
-            if req.processors and not row.generic and static_mask_only(req.processors):
-                # static bans: every window row gets the mask a plain row applies (``pure_at``), so a
-                # drafting row verifies against the same distributions
-                masked = lg[off : off + n]
-                for p in req.processors:
-                    masked = p.pure_at(row.generated, masked)
+            if (
+                req.processors
+                and not row.generic
+                and (row.penalty is not None or static_mask_only(req.processors))
+            ):
+                # static bans and biases (alone or beside the one penalty below): every window row gets
+                # the mask a plain row applies (``pure_at``), so a drafting row verifies against the same
+                # distributions; the penalty row draws by argmax or the keyed sampler, never ``_processed``
+                masked = static_rows(
+                    req.processors, row.penalty, row.generated, lg[off : off + n]
+                )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
             if row.penalty is not None and not row.generic and it.kind == "d":

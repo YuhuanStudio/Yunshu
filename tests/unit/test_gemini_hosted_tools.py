@@ -75,7 +75,9 @@ def test_google_search_answers_with_grounding_metadata(make):
     assert seg["text"] == "[1]" and g["groundingSupports"][0][
         "groundingChunkIndices"
     ] == [0]
-    assert r.json()["usageMetadata"]["totalTokenCount"] == 30
+    # promptTokenCount is the prompt, not the sum of the search rounds
+    usage = r.json()["usageMetadata"]
+    assert usage["promptTokenCount"] == 10 and usage["totalTokenCount"] == 20
     assert [t.name for t in inner.requests[0].tools] == ["web_search"]
 
 

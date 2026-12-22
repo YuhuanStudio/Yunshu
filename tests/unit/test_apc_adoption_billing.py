@@ -352,3 +352,33 @@ def test_a_zero_probe_leaves_the_estimate_alone():
     held = BatchRunner._memory_wait(runner_self, job, [])
     assert held is False
     assert job.mem_est == 40 * GIB
+
+
+def test_the_prompt_is_probed_once_until_the_cache_changes():
+    """The probe converts and compares the whole prompt: not on every slice of a held job."""
+    runner_self, job = _fake_runner((N - 100, 7 * GIB))
+    calls = []
+    state = [1]
+    runner_self.apc_manager.adoptable_protected_prefix = lambda ids: (
+        calls.append(1) or (N - 100, 7 * GIB)
+    )
+    runner_self.apc_manager.adoption_state = lambda: state[0]
+    for _ in range(5):
+        BatchRunner._memory_wait(runner_self, job, [])
+    assert len(calls) == 1 and job.mem_est == 33 * GIB
+    state[0] = 2
+    BatchRunner._memory_wait(runner_self, job, [])
+    assert len(calls) == 2 and job.mem_est == 33 * GIB
+
+
+def test_the_adoption_state_changes_with_the_cache():
+    m = _mgr()
+    before = m.adoption_state()
+    assert before == m.adoption_state()
+    key, entry = 5, _entry(PROMPT[:64], cap=64)
+    with m.lock:
+        m._exact_cache[key] = entry
+    stored = m.adoption_state()
+    assert stored != before
+    m._unpersisted[key] = None
+    assert m.adoption_state() != stored

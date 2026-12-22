@@ -3,22 +3,59 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
 
-from qwen4_spec67_paths import compare  # noqa: E402
+from qwen4_spec67_paths import (  # noqa: E402
+    MIN_MATCHED,
+    compare,
+    document,
+    flagged,
+    next_checkpoints,
+)
 
-COLD = [("a", -0.1, 3.0), ("b", -0.5, 2.0), ("c", -0.7, 0.05), ("d", -0.2, 5.0)]
-
-
-def test_the_same_reply_passes():
-    assert compare(COLD, [*COLD]) is None
-    assert compare(COLD, [("a", -0.15, 3.0), *COLD[1:]]) is None  # within the tolerance
-
-
-def test_a_moved_logprob_a_wrong_token_or_a_short_reply_fails():
-    assert "logprob" in compare(COLD, [("a", -0.5, 3.0), *COLD[1:]])
-    assert "token 1" in compare(COLD, [COLD[0], ("z", -0.5, 2.0), *COLD[2:]])
-    assert "length" in compare(COLD, COLD[:2])
-    assert compare([], COLD) == "no cold reply"
+N = MIN_MATCHED + 8
 
 
-def test_a_divergence_at_a_cold_near_tie_is_the_same_model():
-    assert compare(COLD, [*COLD[:2], ("z", -0.7, 0.05), ("y", -3.0, 0.1)]) is None
+def reply(n=N, lp=-0.5, margin=3.0):
+    return [(f"t{i}", lp, margin, f"r{i}") for i in range(n)]
+
+
+def test_the_same_reply_is_ok_and_its_drift_is_the_mean_difference():
+    got = [(t, lp - 0.01, m, s) for t, lp, m, s in reply()]
+    out = compare(reply(), got)
+    assert out["status"] == "ok" and out["matched"] == N
+    assert abs(out["mean_abs"] - 0.01) < 1e-6
+    assert not flagged(out, 0.03) and flagged(out, 0.005)
+
+
+def test_a_wrong_token_is_a_divergence_even_at_a_tie_that_is_not_the_runner_up():
+    cold = reply(margin=0.05)
+    other = [*cold[:70], ("zzz", -0.5, 0.05, "r"), *cold[71:]]
+    assert compare(cold, other)["status"] == "diverged"
+    second = [*cold[:70], ("r70", -0.6, 0.05, "r"), *cold[71:]]
+    assert compare(cold, second)["status"] == "ok"
+    early = [("r0", -0.6, 0.05, "r"), *cold[1:]]
+    out = compare(cold, early)
+    assert out["status"] == "inconclusive" and out["matched"] == 0
+    assert flagged(out, 1.0)
+
+
+def test_a_short_reply_is_not_accepted():
+    assert compare(reply(), reply()[:10])["status"] == "diverged"
+    assert compare(reply(8), reply(8))["status"] == "inconclusive"
+
+
+def test_the_donor_of_each_checkpoint_is_the_next_longer_one_on_its_tokens():
+    files = {
+        "a": [1, 2],
+        "b": [1, 2, 3],
+        "c": [1, 2, 3, 4],
+        "d": [9, 9],
+        "e": [1, 2, 7],
+    }
+    donors, ends = next_checkpoints(files)
+    assert donors == {"a": "b" if "b" < "e" else "e", "b": "c"}
+    assert sorted(ends) == ["c", "d", "e"]
+
+
+def test_the_document_is_seeded_and_varied():
+    assert document("m", 1, 20) == document("m", 1, 20) != document("m", 2, 20)
+    assert len(set(document("m", 1, 50).split())) > 25

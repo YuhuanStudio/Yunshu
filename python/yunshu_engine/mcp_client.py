@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from yunshu_common import process_group
+
 from . import settings
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,10 @@ logger = logging.getLogger(__name__)
 _STDIO_LINE_LIMIT = (
     16 * 1024 * 1024
 )  # asyncio's default 64 KiB breaks on one large tool result
+
+
+_STOP_GRACE_S = 3.0  # after SIGTERM, before the server's process group is killed
+_RETRY_S, _RETRY_MAX_S = 2.0, 300.0  # spacing of restarts of a dead stdio server
 
 
 @dataclass
@@ -77,10 +83,17 @@ class MCPServerConnection:
         # WRONG result returned to the wrong caller). Serialize each request/response round
         # trip; combined with id-matching this makes the transport concurrency-safe.
         self._stdio_lock = asyncio.Lock()
+        # a stdio server that died (not one we disconnected): restarted by the next call, spaced apart
+        self._down = False
+        self._restart_lock = asyncio.Lock()
+        self._retry_at = 0.0
+        self._retry_s = _RETRY_S
 
     @property
     def is_connected(self) -> bool:
-        return self._connected
+        process = self._process
+        exited = process is not None and process.returncode is not None
+        return self._connected and not exited
 
     async def connect(self) -> bool:
         if self.config.transport == "stdio":
@@ -100,7 +113,9 @@ class MCPServerConnection:
                 # Never read, so a PIPE would block the server on its own logging once the OS buffer fills.
                 stderr=asyncio.subprocess.DEVNULL,
                 limit=_STDIO_LINE_LIMIT,
+                start_new_session=True,  # so the whole tree can be ended
             )
+            self._group_watch = process_group.watch(self._process)
             self._connected = True
             await self._initialize()
             await self._discover_tools()
@@ -196,6 +211,8 @@ class MCPServerConnection:
 
     async def call_tool(self, tool_name: str, arguments: dict) -> Any:
         """Execute a tool call on this server; the JSON-RPC ``result``. A failure is an ``MCPCallError``."""
+        if self.config.transport == "stdio":
+            await self._restart_if_down()
         if self._http is not None:
             from .mcp_connection import McpError
 
@@ -208,6 +225,30 @@ class MCPServerConnection:
         return await self._send_request(
             "tools/call", {"name": tool_name, "arguments": arguments}, strict=True
         )
+
+    async def _restart_if_down(self) -> None:
+        async with self._restart_lock:
+            if not (self._down or (self._connected and not self.is_connected)):
+                return
+            now = asyncio.get_running_loop().time()
+            if now < self._retry_at:
+                self._failed(True, "the server stopped; it is restarted shortly")
+            tools = list(self.tools)
+            await self._stop()
+            self.tools.clear()
+            if await self._connect_stdio():
+                self._down, self._retry_s = False, _RETRY_S
+                return
+            self.tools[:] = tools  # still offered: a later call tries again
+            self._down = True
+            self._retry_at = now + self._retry_s
+            self._retry_s = min(self._retry_s * 2, _RETRY_MAX_S)
+            self._failed(True, "the server stopped and could not be restarted")
+
+    async def _lost(self) -> None:
+        """The pipe to the server is gone or unusable."""
+        await self._stop()
+        self._down = True
 
     def _failed(self, strict: bool, reason: str) -> None:
         """A request that got no answer: ``None`` for the best-effort calls (initialize, tools/list), an error for a
@@ -247,8 +288,14 @@ class MCPServerConnection:
         msg = json.dumps(request) + "\n"
         # Serialize the whole write+read round trip on the shared pipe.
         async with self._stdio_lock:
-            self._process.stdin.write(msg.encode())
-            await self._process.stdin.drain()
+            if not self._process or not self._process.stdin:
+                return self._failed(strict, "not connected")
+            try:
+                self._process.stdin.write(msg.encode())
+                await self._process.stdin.drain()
+            except (OSError, RuntimeError):  # a dead child's closed pipe
+                await self._lost()
+                return self._failed(strict, "the server closed the connection")
 
             if self._process.stdout:
                 # Read lines until we get the response whose id MATCHES our request
@@ -272,9 +319,10 @@ class MCPServerConnection:
                         logger.error(
                             "MCP stdio: response line over %d bytes", _STDIO_LINE_LIMIT
                         )
-                        await self.disconnect()
+                        await self._lost()
                         return self._failed(strict, "response line over the size limit")
                     if not response_line:
+                        await self._lost()
                         return self._failed(strict, "the server closed the connection")
                     try:
                         response = json.loads(response_line.decode())
@@ -310,18 +358,23 @@ class MCPServerConnection:
         return self._failed(strict, "no response")
 
     async def disconnect(self) -> None:
+        self._down = False
         http, self._http = self._http, None
         if http is not None:
             await http.close()
-        if self._process:
-            try:
-                self._process.terminate()
-                await self._process.wait()
-            except Exception:
-                logger.debug("MCP server process terminate failed", exc_info=True)
-            self._process = None
-        self._connected = False
+        await self._stop()
         self.tools.clear()
+
+    async def _stop(self) -> None:
+        """End the stdio child and everything it started, in bounded time."""
+        process, self._process = self._process, None
+        self._connected = False
+        if process is None:
+            return
+        try:
+            await process_group.stop(process, _STOP_GRACE_S, _STOP_GRACE_S)
+        except Exception:
+            logger.warning("MCP server process did not end", exc_info=True)
 
 
 _STDIO_LINE_LIMIT = (
@@ -478,8 +531,10 @@ class MCPClientManager:
         }
 
     async def disconnect_all(self) -> None:
-        for conn in self._servers.values():
-            await conn.disconnect()
+        await asyncio.gather(
+            *(conn.disconnect() for conn in self._servers.values()),
+            return_exceptions=True,
+        )
         self._servers.clear()
         self._tool_index.clear()
 

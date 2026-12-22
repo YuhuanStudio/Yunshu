@@ -49,7 +49,7 @@ from mlx_vlm.apc import APCManager, DiskBlockStore
 from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
-from . import apc_chunks, hit_stages
+from . import apc_chunks, hit_stages, stop_budget
 from . import engagement as _engagement
 from .exceptions import NonFiniteStateError
 from .prompt_ids import (
@@ -58,6 +58,7 @@ from .prompt_ids import (
     ids_array,
     semantic_boundary_set,
 )
+from .stop_budget import CLOSE_FLUSH_SECONDS, DISK_DRAIN_SECONDS
 from .token_prefix import starts_with
 
 logger = logging.getLogger(__name__)
@@ -471,10 +472,6 @@ _BORN_KEEP_GENERATIONS = 5000
 # (every decode sample and cold prompt stores one or two), with the 32 GiB budget nearly empty (fv2-aa 27B, Flash-Next: cached_tokens=0).
 MAX_ENTRIES = 256
 ENTRY_HITS_MAX = 4096  # bound of the per-entry hit side table (accounting only)
-# Shutdown spill budget: a service stop must not hang on a 32 GiB cache.
-CLOSE_FLUSH_SECONDS = 20.0
-# Allow queued SSD checkpoints 60 seconds to drain on pause or clean shutdown.
-DISK_DRAIN_SECONDS = 60.0
 # What the OS, activations and the live decode KV need, as a share of the machine, between
 # these bounds (8 / 16 GB machines: 4 GiB, 32 GB: 8, 64 GB and up: 16).
 _RESERVE_SHARE = 0.25
@@ -1101,7 +1098,7 @@ class SpillDiskStore(DiskBlockStore):
         """Cancel work still queued at the deadline; never abandon an active write."""
         self.on_writer_idle = None
         q = self._q
-        deadline = time.monotonic() + DISK_DRAIN_SECONDS
+        deadline = time.monotonic() + stop_budget.limit(DISK_DRAIN_SECONDS)
         self._close_drain_deadline = deadline
         cancelled = []
         # Hold the queue mutex when removing items, so a worker cannot start one
@@ -1245,6 +1242,7 @@ class SpillDiskStore(DiskBlockStore):
         refs = self._chunks
         if refs is None or not ids:
             return
+        gone = []
         with refs.lock:
             for cid in ids:
                 if refs.counts.get(cid, 0) > 0 or refs.pending.get(cid, 0) > 0:
@@ -1254,8 +1252,12 @@ class SpillDiskStore(DiskBlockStore):
                 lineage = self.__dict__.get("_lineage")
                 if lineage is not None:
                     lineage.forget_chunk(cid)
-                if self.budget is not None:
-                    self.budget.forget(p)
+                gone.append(p)
+        # the lock order is budget, then refs (enforce holds the budget lock and takes refs.lock to evict a chunk): tell the
+        # budget only after refs.lock is released, or two threads wait on each other for good
+        if self.budget is not None:
+            for p in gone:
+                self.budget.forget(p)
 
     def _evict_chunk(self, path, refs) -> bool:
         """The budget picked a chunk (least recently used): the checkpoints that need it go with it."""
@@ -2204,6 +2206,10 @@ def _arrays_of(obj) -> list:
     import mlx.core as mx
 
     found = []
+    if type(obj) in (list, tuple):
+        for c in obj:
+            found += [c] if isinstance(c, mx.array) else _arrays_of(c)
+        return found
     for v in getattr(obj, "__dict__", {}).values():
         if isinstance(v, dict):
             items = list(v.values())
@@ -2256,6 +2262,11 @@ def own_cache(cache, *, views=True):
     import mlx.core as mx
     from mlx_vlm.models.cache import KVCache
 
+    if type(cache) in (
+        list,
+        tuple,
+    ):  # a family's cell may be a bare container of caches
+        return type(cache)(own_cache(c, views=views) for c in cache)
     if not _is_cache(cache) or not hasattr(cache, "__dict__"):
         raise UnownedCacheError(type(cache).__name__)
     offset = (
@@ -2301,6 +2312,9 @@ def _owned_cells(cache_list, *, views=True) -> list | None:
 def _kv_cells(cells):
     """Every object holding K/V among ``cells``, through containers and composite caches."""
     for c in cells:
+        if type(c) in (list, tuple):
+            yield from _kv_cells(c)
+            continue
         if getattr(c, "keys", None) is not None:
             yield c
             continue
@@ -3953,7 +3967,6 @@ class YunshuAPCManager(APCManager):
     # the conversation (KV + expansion + prefill workspace), for a prefill-time check that request's own
     # workspace. None (or no policy) keeps the static reserve.
     reserve_policy: Any = None
-    _headroom_memo: int | None
     _prefill_reserve_bytes: int
     reserve_context: int = 0
     _storing: bool = False
@@ -4706,7 +4719,7 @@ class YunshuAPCManager(APCManager):
                 entries = list(self._exact_cache.items())
             # newest first, within a time budget: a service stop must not hang on a
             # 32 GiB cache; what does not fit in the budget is simply re-prefilled later
-            deadline = time.monotonic() + CLOSE_FLUSH_SECONDS
+            deadline = time.monotonic() + stop_budget.limit(CLOSE_FLUSH_SECONDS)
             for key, entry in reversed(entries):
                 if time.monotonic() > deadline:
                     logger.info("APC: shutdown spill budget spent; rest stays RAM-only")
@@ -5559,8 +5572,7 @@ class YunshuAPCManager(APCManager):
         return cast(bool, super().prepare_prefill(reserve_bytes))
 
     def _memory_headroom(self) -> int:
-        memo = getattr(self, "_headroom_memo", None)
-        room = int(super()._memory_headroom() if memo is None else memo)
+        room = int(super()._memory_headroom())
         disk = self.disk
         if isinstance(disk, SpillDiskStore):
             # Eviction handoffs: RAM holds the evicted entry until the writer finishes it
@@ -5579,12 +5591,12 @@ class YunshuAPCManager(APCManager):
         SPEC-46 L090). Anchors without a disk copy are left to the upstream LRU pass below, so
         eviction never stalls into a refusal.
 
-        The free-memory reading (a system query) is taken once per call and shared with the
-        upstream pass: dropping anchors moves resident and headroom by the same bytes, so the
-        eviction target is unchanged.
+        The anchor pass reads the free memory once (dropping anchors moves resident and headroom by the same bytes, so
+        its target is unchanged); the upstream pass reads it again. Nothing is memoized across them: a memo held the writer's
+        outstanding bytes, which the next read subtracted a second time, and predated the evictions of this very call, so a
+        restore with room was refused (production 12-16..12-22: 32 of 33 refusals, about 300K tokens prefilled again each).
         """
         self.observation.reason = "memory_pressure"
-        self._headroom_memo = None
         self._storing = retain_bytes > 0
         restore = _DISK_RESTORE.get()
         if restore is not None and retain_bytes == 0 and allocation_bytes > 0:
@@ -5604,7 +5616,7 @@ class YunshuAPCManager(APCManager):
             )
         try:
             if self._anchors:
-                self._headroom_memo = self._memory_headroom()
+                headroom = self._memory_headroom()
                 required = self.memory_reserve_bytes + (
                     self._prefill_reserve_bytes + allocation_bytes
                     if retain_bytes
@@ -5618,7 +5630,7 @@ class YunshuAPCManager(APCManager):
                             0,
                             min(
                                 self.memory_max_bytes - retain_bytes,
-                                resident + self._headroom_memo - required,
+                                resident + headroom - required,
                             ),
                         )
                     # protective drop first (SPEC-46 L090): RAM only, registration kept — the SSD
@@ -5642,6 +5654,9 @@ class YunshuAPCManager(APCManager):
                     0,
                 )
             try:
+                with self.lock:
+                    # upstream counts the front entry and then popitem evicts the first unprotected one: line them up
+                    self._exact_cache.protected_to_back()
                 ok = cast(
                     bool,
                     super()._make_room(allocation_bytes, retain_bytes=retain_bytes),
@@ -5656,13 +5671,12 @@ class YunshuAPCManager(APCManager):
                     resident = self._resident_bytes_locked()
                 self._room_refusal = (
                     f"needs {allocation_bytes / (1 << 30):.1f} GiB + reserve {self.memory_reserve_bytes / (1 << 30):.1f}"
-                    f" (prefill reserve {self._prefill_reserve_bytes / (1 << 30):.1f}), resident {resident / (1 << 30):.1f}"
+                    f" (prefill reserve {(0 if saved_reserve is not None else self._prefill_reserve_bytes) / (1 << 30):.1f}), resident {resident / (1 << 30):.1f}"
                     f" of {self.memory_max_bytes / (1 << 30):.1f} GiB"
                 )
             return ok
         finally:
             self.observation.reason = "superseded"
-            self._headroom_memo = None
             self._storing = False
             self._store_room_ms = (
                 getattr(self, "_store_room_ms", 0.0)
@@ -6303,6 +6317,21 @@ class YunshuAPCManager(APCManager):
         except Exception:
             logger.debug("adoption failed", exc_info=True)
             return None
+
+    def adoption_state(self) -> tuple:
+        """Everything ``adoptable_protected_prefix`` reads besides the prompt: the resident entries, which of them are a fresh
+        tip, and the writes pending. Equal states give equal answers, so admission re-probes only when this changes (the probe
+        converts and compares the whole prompt: 4 ms at 572K tokens, on every slice of a held job). O(entries)."""
+        with self.lock:
+            entries = tuple(
+                (k, id(e), self._is_fresh_tip(k)) for k, e in self._exact_cache.items()
+            )
+        disk = self.disk
+        flying: tuple = ()
+        if isinstance(disk, SpillDiskStore):
+            with disk._in_flight_lock:
+                flying = tuple(sorted(int(h) for h in disk._in_flight))
+        return entries, tuple(self._unpersisted), flying
 
     def adoptable_protected_prefix(self, token_ids):
         """SPEC-67 B2 billing probe: ``(n_tokens, bytes)`` of the guard-protected resident tip

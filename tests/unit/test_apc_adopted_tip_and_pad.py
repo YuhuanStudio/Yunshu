@@ -89,7 +89,7 @@ def test_the_tip_goes_back_only_when_the_row_did_not_finish(finished):
     )
     row.adopted_point = _capture(row, caches)
     row.reference_point, row.finished, row.cache = None, finished, caches
-    row.generated, row.slot, row.ngram, row.adapter_bank = [], None, None, None
+    row.generated, row.slot, row.ngram, row.adapter_bank = 0, None, None, None
     driver = SimpleNamespace(
         head=None,
         rows=[],

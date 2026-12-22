@@ -27,6 +27,7 @@ from yunshu_engine import settings
 from ..anthropic_version import is_strict, validate_request_body
 from ..auth_guard import actor as _actor
 from ..files_store import FileStore, FileStoreError, get_store, new_id
+from ..ownership import may_access
 from ._api_common import auth, error_response, iso, paginate_ids
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,23 @@ def _cap(hard: int) -> int:
 WINDOW_SECONDS = 86_400
 ACTIVE = ("validating", "in_progress", "cancelling")
 _CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+# While serving is paused or a line waits to be retried, cancel and expiry are looked at this often.
+PAUSE_POLL_SECONDS = 1.0
+
+
+def _retry_delay(resp: httpx.Response) -> float | None:
+    """How long to wait before sending the same line again; None when this answer is final.
+    Retried: the key at its concurrency limit (its own live requests; daily quotas fail the
+    line), and a 503 / 529 with Retry-After (serving paused, model loading, memory held)."""
+    after = resp.headers.get("retry-after")
+    if resp.status_code == 429 and "max_concurrent" in resp.text:
+        after = after or "1"
+    elif resp.status_code not in (503, 529):
+        return None
+    try:
+        return None if after is None else min(max(float(after), 0.0), 60.0)
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +148,26 @@ class BatchJobRunner:
             return None
         return min(active, key=lambda r: (r["created_at"], r["id"]))["id"]
 
+    def paused(self) -> bool:
+        """Whether serving is paused for maintenance: no line is started then."""
+        registry = getattr(getattr(self.app, "state", None), "registry", None)
+        manager = getattr(registry, "model_manager", None)
+        return isinstance(getattr(manager, "paused", None), dict)
+
+    async def _wait(self, store: FileStore, rec: dict, seconds: float) -> bool:
+        """Sleep ``seconds``; False once the batch is cancelled, expired or gone."""
+        end = time.monotonic() + seconds
+        while True:
+            cur = store.load_batch(rec["id"])
+            if cur is None or cur["status"] == "cancelling":
+                return False
+            if time.time() >= rec["expires_at"]:
+                return False
+            left = end - time.monotonic()
+            await asyncio.sleep(max(min(left, PAUSE_POLL_SECONDS), 0))
+            if left <= PAUSE_POLL_SECONDS:
+                return True
+
     async def process_all(self) -> None:
         """Drain every queued batch (used by tests and on demand)."""
         store = get_store()
@@ -207,17 +245,16 @@ class BatchJobRunner:
         payload: Any = None
         exc_msg = None
         try:
-            resp = await client.post(line["url"], json=body)
-            # The submitting key at its concurrency limit (its own live requests): wait
-            # for a slot rather than failing the line; daily quotas fail it.
-            while (
-                resp.status_code == 429
-                and "max_concurrent" in resp.text
-                and time.time() < rec["expires_at"]
-                and (store.load_batch(rec["id"]) or {}).get("status") != "cancelling"
-            ):
-                await asyncio.sleep(float(resp.headers.get("retry-after", "1")))
+            while True:
+                if self.paused():
+                    if not await self._wait(store, rec, PAUSE_POLL_SECONDS):
+                        return  # left unrun: _finalize marks it cancelled or expired
+                    continue
                 resp = await client.post(line["url"], json=body)
+                if (delay := _retry_delay(resp)) is None:
+                    break
+                if not await self._wait(store, rec, delay):
+                    return
             status = resp.status_code
             request_id = resp.headers.get("x-request-id")
             try:
@@ -383,6 +420,11 @@ def _submitter(request: Request) -> str | None:
 
 def _owner(request) -> str:
     return _actor(request)[0] if request is not None else ""
+
+
+def _mine(request: Request, rec: dict[str, Any]) -> bool:
+    """The one ownership rule; a batch recorded without an owner stays open."""
+    return may_access(rec.get("owner"), *_actor(request))
 
 
 def _new_record(api: str, prefix: str, request: Request, total: int) -> dict[str, Any]:
@@ -614,12 +656,12 @@ async def create_batch(request: Request):
     return openai_batch(rec)
 
 
-def _openai_get(store: FileStore, bid: str) -> dict | None:
+def _openai_get(store: FileStore, bid: str, request: Request) -> dict | None:
     try:
         rec = store.load_batch(normalize_batch(bid))
     except FileStoreError:
         return None
-    return rec if rec and rec["api"] == "openai" else None
+    return rec if rec and rec["api"] == "openai" and _mine(request, rec) else None
 
 
 def normalize_batch(bid: str) -> str:
@@ -630,7 +672,7 @@ def normalize_batch(bid: str) -> str:
 async def retrieve_batch(batch_id: str, request: Request):
     if (r := auth(request, False)) is not None:
         return r
-    rec = _openai_get(get_store(), batch_id)
+    rec = _openai_get(get_store(), batch_id, request)
     if rec is None:
         return error_response(
             request,
@@ -647,7 +689,7 @@ async def cancel_batch(batch_id: str, request: Request):
     if (r := auth(request, False)) is not None:
         return r
     store = get_store()
-    rec = _openai_get(store, batch_id)
+    rec = _openai_get(store, batch_id, request)
     if rec is None:
         return error_response(
             request,
@@ -690,7 +732,7 @@ async def list_batches(request: Request):
         )
     after = request.query_params.get("after")
     page, more = paginate_ids(
-        get_store().list_batches("openai"),
+        [r for r in get_store().list_batches("openai") if _mine(request, r)],
         limit,
         normalize_batch(after) if after else None,
     )
@@ -746,12 +788,12 @@ def anthropic_batch(rec: dict[str, Any], request: Request) -> dict[str, Any]:
     }
 
 
-def _anth_get(store: FileStore, bid: str) -> dict | None:
+def _anth_get(store: FileStore, bid: str, request: Request) -> dict | None:
     try:
         rec = store.load_batch(bid)
     except FileStoreError:
         return None
-    return rec if rec and rec["api"] == "anthropic" else None
+    return rec if rec and rec["api"] == "anthropic" and _mine(request, rec) else None
 
 
 def _aerr(request: Request, status: int, message: str) -> JSONResponse:
@@ -823,7 +865,7 @@ async def list_message_batches(request: Request):
     except ValueError:
         return _aerr(request, 400, "limit: must be an integer between 1 and 1000")
     page, more = paginate_ids(
-        get_store().list_batches("anthropic"),
+        [r for r in get_store().list_batches("anthropic") if _mine(request, r)],
         limit,
         q.get("after_id"),
         q.get("before_id"),
@@ -841,7 +883,7 @@ async def list_message_batches(request: Request):
 async def retrieve_message_batch(batch_id: str, request: Request):
     if (r := auth(request, True)) is not None:
         return r
-    rec = _anth_get(get_store(), batch_id)
+    rec = _anth_get(get_store(), batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     return anthropic_batch(rec, request)
@@ -852,7 +894,7 @@ async def cancel_message_batch(batch_id: str, request: Request):
     if (r := auth(request, True)) is not None:
         return r
     store = get_store()
-    rec = _anth_get(store, batch_id)
+    rec = _anth_get(store, batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     if rec["status"] == "in_progress" or rec["status"] == "validating":
@@ -870,7 +912,7 @@ async def delete_message_batch(batch_id: str, request: Request):
     if (r := auth(request, True)) is not None:
         return r
     store = get_store()
-    rec = _anth_get(store, batch_id)
+    rec = _anth_get(store, batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     if rec["status"] in ACTIVE:
@@ -888,7 +930,7 @@ async def message_batch_results(batch_id: str, request: Request):
     if (r := auth(request, True)) is not None:
         return r
     store = get_store()
-    rec = _anth_get(store, batch_id)
+    rec = _anth_get(store, batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     if rec["status"] in ACTIVE:

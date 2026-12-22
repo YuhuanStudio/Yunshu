@@ -76,7 +76,9 @@ def fake_engine() -> tuple[FastAPI, dict]:
             msg = await ws.receive()
             if msg["type"] == "websocket.disconnect":
                 break
-            if msg.get("text") is not None:
+            if msg.get("text") == "who":
+                await ws.send_text(ws.headers.get("x-forwarded-for") or "-")
+            elif msg.get("text") is not None:
                 await ws.send_text("echo:" + msg["text"])
             else:
                 await ws.send_bytes(msg["bytes"][::-1])
@@ -362,6 +364,33 @@ def test_a_websocket_is_piped_both_ways_with_its_subprotocol():
         cs.should_exit = es.should_exit = True
         ct.join(5)
         et.join(5)
+
+
+def test_a_websocket_reaches_the_engine_with_the_callers_address():
+    import websockets
+
+    engine_port, console_port = free_port(), free_port()
+    engine_app, _ = fake_engine()
+    servers = [
+        serve(engine_app, engine_port),
+        serve(create_app(f"http://127.0.0.1:{engine_port}", poll=False), console_port),
+    ]
+    try:
+
+        async def ask() -> str:
+            url = f"ws://127.0.0.1:{console_port}/v1/realtime"
+            async with websockets.connect(
+                url, additional_headers={"x-forwarded-for": "192.168.1.9"}
+            ) as ws:
+                await ws.send("who")
+                return str(await ws.recv())
+
+        # (uvicorn takes a loopback hop's forwarded address for the client, hence the repeat)
+        assert asyncio.run(ask()).split(", ")[0] == "192.168.1.9"
+    finally:
+        for server, thread in servers:
+            server.should_exit = True
+            thread.join(5)
 
 
 def test_a_websocket_to_a_dead_engine_closes_instead_of_hanging():

@@ -2,11 +2,18 @@
 
     qwen4_spec67_paths.py --model DIR --work DIR --out F.json [--ctx 65536]
 
-Server lifetimes: cold (prefix cache off) records 256 greedy tokens with logprobs for every prompt; warm (RAM + SSD) serves
-two requests with one prefix while its write is in flight, adopts a second turn while the first turn's write is pending, and
-cancels a turn then asks it again; restart (same SSD, empty RAM) asks again from the files; corrupt (every saved array without
-the token axis, i.e. the recurrent states, scaled) must FAIL the same comparison on a real restore, which proves the
-comparison can see a wrong state. Exit 1 when a path did not engage, a reply differs, or the corruption goes unnoticed.
+Server lifetimes, every reply greedy, 256 tokens with logprobs, on open-ended prompts:
+
+- cold (prefix cache off): the reference replies;
+- ordinary (RAM only, copied checkpoints, no adoption or serve): each prompt twice; the second, an ordinary clone restore,
+  gives the measured drift a restore has on this model, and the limit is 3x its largest mean logprob difference;
+- warm (RAM + SSD): two requests with one prefix while its write is in flight, a second turn adopted while the first turn's
+  write is pending, a cancelled turn and that turn again; restart asks again from the files. Once with chunked writes off and
+  once with them on (production);
+- control: every saved checkpoint gets the recurrent states of the NEXT checkpoint of its conversation (the real defect), K/V
+  and indexer untouched; every restored reply must be flagged, else the comparison cannot see this fault.
+
+Exit 1 when a path did not engage, a reply is flagged, or a control reply is not.
 """
 
 from __future__ import annotations
@@ -17,6 +24,7 @@ import contextlib
 import http.client
 import json
 import os
+import random
 import shutil
 import signal
 import sys
@@ -31,25 +39,65 @@ PATHS = (
     "apc_reference_capture",
 )
 MAX_TOKENS = 256
-LOGPROB_TOL = 0.1  # a restored prefix is not bit-identical to a cold prefill on this model; a wrong state moves far more
-TIE_MARGIN = 0.1  # the cold run's top two this close: either token is the same model
+TIE_MARGIN = (
+    0.1  # the cold run's top two this close: its second token is the same model
+)
+MIN_MATCHED = 64  # fewer matched tokens prove nothing: inconclusive
+LIMIT_FACTOR = 3.0
+LIMIT_FLOOR = 0.002  # an ordinary restore that matches to the last bit still leaves room for rounding
+WORDS = (  # noqa: SIM905
+    "harbor orchard lantern meridian cobalt thistle quarry ember willow tundra cipher beacon mosaic glacier saffron "
+    "pilgrim anvil ledger falcon marsh violin copper cedar monsoon parchment compass reef bramble summit hollow"
+).split()
 
 
-def compare(cold: list, got: list) -> str | None:
-    """None when two greedy replies agree: the same tokens with the same logprobs, up to the first place where the cold
-    run itself was a near tie. Each element is ``(token, logprob, runner-up margin)``."""
-    if not cold:
-        return "no cold reply"
-    for i, (c, g) in enumerate(zip(cold, got, strict=False)):
+def compare(cold: list, got: list) -> dict:
+    """``{"status", "matched", "mean_abs"}`` of two greedy replies, each element ``(token, logprob, margin, runner_up)``.
+    "ok": the same tokens (a divergence only at a cold near tie, onto the cold runner-up, after MIN_MATCHED tokens);
+    "inconclusive": fewer than MIN_MATCHED matched before the end or such a tie; "diverged": anything else."""
+    diffs: list[float] = []
+    status = None
+    for c, g in zip(cold, got, strict=False):
         if c[0] != g[0]:
-            if c[2] < TIE_MARGIN:
-                return None
-            return f"token {i}: cold {c[0]!r} got {g[0]!r} (cold margin {c[2]:.2f})"
-        if abs(c[1] - g[1]) > LOGPROB_TOL:
-            return f"token {i} {c[0]!r}: logprob {c[1]:.3f} got {g[1]:.3f}"
-    if len(cold) != len(got):
-        return f"length {len(cold)} got {len(got)}"
-    return None
+            tie = c[2] < TIE_MARGIN and g[0] == c[3]
+            status = (
+                ("ok" if len(diffs) >= MIN_MATCHED else "inconclusive")
+                if tie
+                else "diverged"
+            )
+            break
+        diffs.append(abs(c[1] - g[1]))
+    if status is None:
+        if len(cold) != len(got) and len(diffs) < min(len(cold), len(got)):
+            status = "diverged"
+        else:
+            status = "ok" if len(diffs) >= MIN_MATCHED else "inconclusive"
+            if len(cold) != len(got):
+                status = "diverged"
+    mean = sum(diffs) / len(diffs) if diffs else 0.0
+    return {"status": status, "matched": len(diffs), "mean_abs": round(mean, 6)}
+
+
+def flagged(result: dict, limit: float) -> bool:
+    return result["status"] != "ok" or result["mean_abs"] > limit
+
+
+def next_checkpoints(files: dict[str, list]) -> tuple[dict[str, str], list[str]]:
+    """``files``: path -> token ids. ``(donors, ends)``: for every checkpoint with a longer one on the same tokens, the
+    shortest such; and the checkpoints without one (the chain ends)."""
+    donors: dict[str, str] = {}
+    ends: list[str] = []
+    for path, ids in files.items():
+        longer = [
+            (len(other), p)
+            for p, other in files.items()
+            if len(other) > len(ids) and other[: len(ids)] == ids
+        ]
+        if longer:
+            donors[path] = min(longer)[1]
+        else:
+            ends.append(path)
+    return donors, ends
 
 
 def request(port: int, messages: list, cancel_after: float = 0.0) -> dict:
@@ -92,7 +140,8 @@ def request(port: int, messages: list, cancel_after: float = 0.0) -> dict:
         for e in (choice.get("logprobs") or {}).get("content") or []:
             top = e.get("top_logprobs") or []
             margin = top[0]["logprob"] - top[1]["logprob"] if len(top) > 1 else 99.0
-            tokens.append((e["token"], e["logprob"], margin))
+            second = top[1]["token"] if len(top) > 1 else ""
+            tokens.append((e["token"], e["logprob"], margin, second))
         usage = ev.get("usage") or usage
         if cancel_after and text:
             conn.close()
@@ -119,23 +168,40 @@ def counters(port: int) -> dict:
     return {k: (opt.get(k) or {}).get("count", 0) for k in opt}
 
 
-def corrupt(root: str) -> int:
-    """Scale every floating array of the saved checkpoints that has no token axis (recurrent states, block summaries)."""
+def swap_states(root: str) -> dict:
+    """The control: each checkpoint takes the recurrent states (the ``arrays`` entries) of the next checkpoint on its
+    tokens; the chain ends are deleted so restores land on the changed files. ``{"changed": n, "deleted": n}``."""
     import mlx.core as mx
 
+    paths = sorted(str(p) for p in Path(root).rglob("exact_*.safetensors"))
+    loaded = {p: mx.load(p, return_metadata=True) for p in paths}
+    files = {
+        p: [int(t) for t in meta["token_ids"].split(",")]
+        for p, (_a, meta) in loaded.items()
+    }
+    donors, ends = next_checkpoints(files)
     changed = 0
-    for path in Path(root).rglob("exact_*.safetensors"):
-        arrays, meta = mx.load(str(path), return_metadata=True)
-        n = len(meta.get("token_ids", "").split(","))
-        out = {}
-        for name, a in arrays.items():
-            if mx.issubdtype(a.dtype, mx.floating) and a.size and n not in a.shape:
-                out[name] = a * 0.25
-                changed += 1
-            else:
-                out[name] = a
-        mx.save_safetensors(str(path), out, metadata=meta)
-    return changed
+    for path, donor in donors.items():
+        arrays, meta = loaded[path]
+        states = [
+            k[: -len("_kind")]
+            for k, v in meta.items()
+            if k.endswith("_kind") and v == "arrays"
+        ]
+        out = dict(arrays)
+        for p in states:
+            for name, a in loaded[donor][0].items():
+                if (
+                    name.startswith(f"{p}_s")
+                    and name in out
+                    and out[name].shape == a.shape
+                ):
+                    changed += int(not mx.array_equal(out[name], a).item())
+                    out[name] = a
+        mx.save_safetensors(path, out, metadata=meta)
+    for path in ends:
+        os.remove(path)
+    return {"changed": changed, "deleted": len(ends), "files": len(paths)}
 
 
 def stop(p, grace: float) -> None:
@@ -146,6 +212,16 @@ def stop(p, grace: float) -> None:
     if p.poll() is None:
         os.killpg(p.pid, signal.SIGKILL)
         p.wait(30)
+
+
+def document(marker: str, seed: int, sentences: int) -> str:
+    """Varied made-up text (seeded): an open-ended reply about it has real alternatives at most tokens."""
+    rng = random.Random(seed)
+    out = [marker]
+    for i in range(sentences):
+        words = [rng.choice(WORDS) for _ in range(rng.randrange(7, 15))]
+        out.append(f"In chapter {i}, the {' '.join(words)}.")
+    return " ".join(out)
 
 
 def main() -> int:
@@ -164,18 +240,16 @@ def main() -> int:
         YUNSHU_DEBUG_ROUTES="1",
         YUNSHU_AUTH_DISABLED="1",
         YUNSHU_CONSOLE="0",
-        YUNSHU_APC_REFERENCE_MIN_GB="0.05",
     )
     tok = prompt_len.load_tokenizer(a.model)
 
-    def doc(marker: str, n: int) -> str:
-        body = probe.make_prompt(tok, n)
-        half = len(body) // 2
-        return f"{marker} {body[:half]} The secret code is zebra-4711. {body[half:]}"
+    def doc(marker: str, seed: int) -> str:
+        return prompt_len.build_text(
+            tok, document(marker, seed, a.ctx // 8), a.ctx - 64
+        )
 
-    big = doc("conversation alpha", a.ctx)
-    other = doc("conversation omega", a.ctx)
-    ask = " Give the secret code, then count from 1 to 90."
+    big, other = doc("Archive alpha.", 11), doc("Archive omega.", 12)
+    ask = " Continue this archive with an original story of at least 250 words."
 
     def user(text):
         return [{"role": "user", "content": text}]
@@ -184,122 +258,178 @@ def main() -> int:
         return [*base, {"role": "assistant", "content": reply}, *user(question)]
 
     first = user(big + ask)
-    sib_b = user(big + " Name the secret code, then list the squares of 1 to 60.")
-    sib_c = user(big + " Spell the secret code backwards, then count down from 90.")
+    sib_b = user(
+        big + " Summarise the archive's themes in an essay of at least 250 words."
+    )
+    sib_c = user(
+        big + " Write a letter from one of its chroniclers, at least 250 words."
+    )
     other_first = user(other + ask)
-    again = "Repeat the code twice, then count to 80."
-    digits = "What digits does the code end with? Then count to 70."
+    again = "Now retell it from a different narrator, at length."
+    last = "Finally, write a reflective epilogue of at least 250 words."
     home = os.path.join(a.work, "home")
-    os.makedirs(home, exist_ok=True)
-    result: dict = {
-        "ctx": a.ctx,
-        "cold": {},
-        "warm": {},
-        "restart": {},
-        "corrupt": {},
-        "failures": [],
-    }
+    result: dict = {"ctx": a.ctx, "failures": [], "phases": {}}
 
     def serve(env: dict, log: str):
         os.environ.update(env)
         return probe.serve(a.model, a.port, home, os.path.join(a.work, log))
 
-    p = serve({"YUNSHU_APC_MEMORY_GB": "0", "YUNSHU_APC_DISK": "0"}, "cold.log")
-    try:
-        with probe.heartbeat("spec67 cold"):
-            cold = result["cold"]
-            cold["first"] = request(a.port, first)
-            cold["sib_b"] = request(a.port, sib_b)
-            cold["sib_c"] = request(a.port, sib_c)
-            cold["other"] = request(a.port, other_first)
-            second = follow(other_first, cold["other"]["text"], again)
-            cold["second"] = request(a.port, second)
-            third = follow(second, cold["second"]["text"], digits)
-            cold["third"] = request(a.port, third)
-    finally:
-        stop(p, 30)
+    def run(name: str, env: dict, body, grace: float = 120) -> dict:
+        r: dict = {}
+        p = serve(env, f"{name}.log")
+        try:
+            with probe.heartbeat(f"spec67 {name}"):
+                body(r)
+                r["_counters"] = counters(a.port)
+        finally:
+            stop(p, grace)
+        result["phases"][name] = r
+        return r
 
-    warm_env = {
-        "YUNSHU_APC_MEMORY_GB": "16",
-        "YUNSHU_APC_DISK": "1",
-        "YUNSHU_APC_DISK_CHUNKS": "0",
+    def cold_body(r):
+        r["first"] = request(a.port, first)
+        r["sib_b"] = request(a.port, sib_b)
+        r["sib_c"] = request(a.port, sib_c)
+        r["other"] = request(a.port, other_first)
+        r["second"] = request(a.port, follow(other_first, r["other"]["text"], again))
+        r["third"] = request(
+            a.port,
+            follow(
+                follow(other_first, r["other"]["text"], again),
+                r["second"]["text"],
+                last,
+            ),
+        )
+
+    os.makedirs(home, exist_ok=True)
+    base = {"YUNSHU_APC_REFERENCE_MIN_GB": "0.05"}
+    cold = run(
+        "cold",
+        {**base, "YUNSHU_APC_MEMORY_GB": "0", "YUNSHU_APC_DISK": "0"},
+        cold_body,
+        30,
+    )
+    second = follow(other_first, cold["other"]["text"], again)
+    third = follow(second, cold["second"]["text"], last)
+    prompts = {
+        "first": first,
+        "sib_b": sib_b,
+        "sib_c": sib_c,
+        "other": other_first,
+        "second": second,
+        "third": third,
     }
-    p = serve(warm_env, "warm.log")
-    try:
-        with probe.heartbeat("spec67 warm"), cf.ThreadPoolExecutor(3) as ex:
-            warm = result["warm"]
-            warm["first"] = request(a.port, first)
+
+    def ordinary_body(r):
+        for name, messages in prompts.items():
+            request(a.port, messages)
+            r[name] = request(a.port, messages)
+
+    ordinary = run(
+        "ordinary",
+        {
+            "YUNSHU_APC_REFERENCE_MIN_GB": "1000000",
+            "YUNSHU_APC_MEMORY_GB": "16",
+            "YUNSHU_APC_DISK": "0",
+        },
+        ordinary_body,
+    )
+
+    def warm_body(r):
+        with cf.ThreadPoolExecutor(3) as ex:
+            r["first"] = request(a.port, first)
             # two requests with one prefix while the first turn's write is in flight
             fb, fc = (
                 ex.submit(request, a.port, sib_b),
                 ex.submit(request, a.port, sib_c),
             )
-            warm["sib_b"], warm["sib_c"] = fb.result(), fc.result()
+            r["sib_b"], r["sib_c"] = fb.result(), fc.result()
             # the second turn at once: its tip's write is still pending when it is adopted
-            warm["other"] = request(a.port, other_first)
-            warm["second"] = request(a.port, second)
-            warm["cancelled"] = request(a.port, third, cancel_after=1.0)
+            r["other"] = request(a.port, other_first)
+            r["second"] = request(a.port, second)
+            r["cancelled"] = request(a.port, third, cancel_after=1.0)
             time.sleep(2)
-            warm["third"] = request(a.port, third)
-            result["counters_warm"] = counters(a.port)
-    finally:
-        stop(p, 180)
+            r["third"] = request(a.port, third)
 
-    def from_files(phase: str) -> None:
-        r = result[phase]
-        p = serve(warm_env, f"{phase}.log")
-        try:
-            with probe.heartbeat(f"spec67 {phase}"):
-                r["first"] = request(a.port, first)
-                r["second"] = request(a.port, second)
-                r["third"] = request(a.port, third)
-                r["sib_b"] = request(a.port, sib_b)
-        finally:
-            stop(p, 120)
+    def restart_body(r):
+        for name in ("first", "second", "third", "sib_b"):
+            r[name] = request(a.port, prompts[name])
 
-    saved = os.path.join(a.work, "ssd-copy")
-    shutil.copytree(home, saved)
-    from_files("restart")
-    shutil.rmtree(home)
-    shutil.copytree(saved, home)
-    result["corrupted_files"] = corrupt(home)
-    from_files("corrupt")
+    for chunks in ("0", "1"):
+        tag = "" if chunks == "0" else "_chunked"
+        env = {
+            **base,
+            "YUNSHU_APC_MEMORY_GB": "16",
+            "YUNSHU_APC_DISK": "1",
+            "YUNSHU_APC_DISK_CHUNKS": chunks,
+        }
+        shutil.rmtree(home, ignore_errors=True)
+        os.makedirs(home)
+        run(f"warm{tag}", env, warm_body, 180)
+        if chunks == "0":
+            saved = os.path.join(a.work, "ssd-copy")
+            shutil.rmtree(saved, ignore_errors=True)
+            shutil.copytree(home, saved)
+        run(f"restart{tag}", env, restart_body)
+        if chunks == "0":
+            shutil.rmtree(home)
+            shutil.copytree(saved, home)
+            result["control_files"] = swap_states(home)
+            run("control", env, restart_body)
 
-    for phase in ("warm", "restart"):
-        for name, got in result[phase].items():
-            if name in cold and not got.get("cancelled"):
-                why = compare(cold[name]["tokens"], got["tokens"])
-                if why:
-                    result["failures"].append(f"{phase}.{name}: {why}")
-    seen = {
-        name: compare(cold[name]["tokens"], got["tokens"])
-        for name, got in result["corrupt"].items()
-        if got.get("cached")
-    }
-    result["corrupt_seen"] = seen
-    if not result["corrupted_files"]:
-        result["failures"].append("corruption: no array was changed")
-    if not any(seen.values()):
+    drift = {n: compare(cold[n]["tokens"], ordinary[n]["tokens"]) for n in prompts}
+    result["ordinary_drift"] = drift
+    limit = max(LIMIT_FACTOR * max(d["mean_abs"] for d in drift.values()), LIMIT_FLOOR)
+    result["limit"] = limit
+    if any(d["status"] != "ok" for d in drift.values()):
         result["failures"].append(
-            f"corruption went unnoticed (restored replies: {sorted(seen)})"
+            f"the ordinary restore itself is not comparable: {drift}"
         )
-    missing = [k for k in PATHS if not result["counters_warm"].get(k)]
-    if missing:
-        result["failures"].append(f"paths not engaged: {missing}")
-    if not result["restart"]["first"]["cached"]:
-        result["failures"].append("restart.first restored nothing from the SSD")
+    for name, r in result["phases"].items():
+        if not name.startswith(("warm", "restart")):
+            continue
+        for n, got in r.items():
+            if n.startswith("_") or got.get("cancelled"):
+                continue
+            c = compare(cold[n]["tokens"], got["tokens"])
+            r[n]["compare"] = c
+            if flagged(c, limit):
+                result["failures"].append(f"{name}.{n}: {c}")
+        if name.startswith("warm"):
+            missing = [k for k in PATHS if not r["_counters"].get(k)]
+            if missing:
+                result["failures"].append(f"{name}: paths not engaged: {missing}")
+        elif not r["first"]["cached"]:
+            result["failures"].append(f"{name}.first restored nothing from the SSD")
+    seen = {}
+    for n, got in result["phases"]["control"].items():
+        if n.startswith("_"):
+            continue
+        c = compare(cold[n]["tokens"], got["tokens"])
+        seen[n] = {**c, "cached": got["cached"], "flagged": flagged(c, limit)}
+    result["control"] = seen
+    if not result["control_files"]["changed"]:
+        result["failures"].append("control: no recurrent state was swapped")
+    missed = [n for n, v in seen.items() if not (v["cached"] and v["flagged"])]
+    if missed:
+        result["failures"].append(f"the control was not caught on: {missed}")
     print(
         json.dumps(
             {
                 "failures": result["failures"],
-                "counters": {k: result["counters_warm"].get(k, 0) for k in PATHS},
-                "cached": {
-                    f"{ph}.{n}": v.get("cached")
-                    for ph in ("warm", "restart", "corrupt")
-                    for n, v in result[ph].items()
+                "limit": limit,
+                "ordinary_drift": {k: v["mean_abs"] for k, v in drift.items()},
+                "compare": {
+                    f"{p}.{n}": v["compare"]["mean_abs"]
+                    for p, r in result["phases"].items()
+                    for n, v in r.items()
+                    if not n.startswith("_") and "compare" in v
                 },
-                "corrupt_seen": {k: bool(v) for k, v in seen.items()},
-                "corrupted_files": result["corrupted_files"],
+                "control": {
+                    k: (v["mean_abs"], v["matched"], v["cached"], v["flagged"])
+                    for k, v in seen.items()
+                },
+                "control_files": result["control_files"],
             }
         ),
         flush=True,

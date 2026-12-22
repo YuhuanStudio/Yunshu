@@ -56,7 +56,7 @@ async function install(
             sampled_at: Date.now() / 1000,
             interval_s: 1,
             watts: { gpu: 10, package: 15 },
-            gpu: { frequency_mhz: 1200, active_ratio: 0.5 },
+            gpu: { frequency_mhz: 1200, active_residency_ratio: 0.5 },
             temperature: { state: "ok", die_max_c: 60 },
             reasons: {},
           },
