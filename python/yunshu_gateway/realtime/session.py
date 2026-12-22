@@ -1542,6 +1542,9 @@ class RealtimeSession:
             _usage_pt = 0  # prompt tokens
             _usage_ct = 0  # completion tokens
 
+            assert (
+                creq.max_tokens is not None
+            )  # Realtime parser always resolves a finite cap.
             messages = self._fit_to_window(messages, creq.max_tokens, engine)
             stream = engine.generate_stream(
                 prompt=messages,

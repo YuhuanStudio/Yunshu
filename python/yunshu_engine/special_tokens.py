@@ -59,7 +59,9 @@ _TOKEN_VARS = (
 )
 
 # weak keys: an entry goes with its tokenizer (a model unload), so this never keeps one alive
-_cache: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_cache: weakref.WeakKeyDictionary[Any, tuple[Any, re.Pattern | None]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def _template_text(tokenizer: Any) -> str | None:

@@ -411,7 +411,7 @@ class Request:
 def _keys(req: Any) -> list:
     """The ids the prefix cache stores and looks up: the prompt's, or a media prompt's content keys."""
     keys = getattr(req, "key_ids", None)
-    return req.ids if keys is None else keys
+    return cast(list, req.ids if keys is None else keys)
 
 
 _REPUBLISH_EVAL_LOG_S = 0.2  # a row-end republish eval slower than this is logged with its split (SPEC-69 part 2)
@@ -1049,7 +1049,9 @@ class RoundDriver:
         newest image); the coordinator moves them before it records what it may store."""
         keys = _keys(row.req)
         if not getattr(row.req, "span_keys", False):
-            return coordinator.checkpoint_lengths(keys, media, **kwargs)
+            return cast(
+                list[int], coordinator.checkpoint_lengths(keys, media, **kwargs)
+            )
         manager = coordinator.manager
         align = (
             manager.align_prefill_boundary

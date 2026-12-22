@@ -392,7 +392,7 @@ def _tokenizer_identity(hf: Any) -> str | int:
     eos = getattr(hf, "eos_token_id", None)
     cached = getattr(hf, "_yunshu_content_key", None)
     if cached is not None and cached[0] == (len(hf), eos):  # changed since: hash again
-        return cached[1]
+        return cast(str | int, cached[1])
     to_str = getattr(getattr(hf, "backend_tokenizer", None), "to_str", None)
     if to_str is None:
         return id(hf)

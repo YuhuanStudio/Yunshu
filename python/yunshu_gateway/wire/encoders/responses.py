@@ -661,6 +661,7 @@ class ResponsesEncoder:
         out: list[dict] = []
         if self._live_call is None or self._live_call[0] != tool.id:
             out.extend(self._open_call(tool))
+        assert self._live_call is not None
         index = self._live_call[1]
         call = self._calls[index]
         out.extend(self._call_delta((tool.arguments or "")[len(call["arguments"]) :]))
@@ -693,24 +694,26 @@ class ResponsesEncoder:
         if not self.item_added:
             return []
         text = "".join(self._msg_text).strip()  # as the message of a finished reply
-        where = {"output_index": self.msg_index}
         out = [
             responses_text_done_event(
                 text=text,
                 item_id=self.msg_id,
                 content_index=0,
                 seq=self.next_seq(),
-                **where,
+                output_index=self.msg_index,
             ),
             responses_content_part_done_event(
                 item_id=self.msg_id,
                 text=text,
                 content_index=0,
                 seq=self.next_seq(),
-                **where,
+                output_index=self.msg_index,
             ),
             responses_output_item_done_event(
-                item_id=self.msg_id, text=text, seq=self.next_seq(), **where
+                item_id=self.msg_id,
+                text=text,
+                seq=self.next_seq(),
+                output_index=self.msg_index,
             ),
         ]
         self._ended[self.msg_index] = self._message_item(text)

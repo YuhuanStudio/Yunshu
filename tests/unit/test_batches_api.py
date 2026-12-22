@@ -898,3 +898,19 @@ def test_a_batch_given_up_during_a_retry_stays_cancelled(env, monkeypatch):
     batches_router.runner._finalize(store, store.load_batch(bid), [], "completed")
     assert store.load_batch(bid)["status"] == "cancelled"
     assert store.batch_file(bid, "out").exists()
+
+
+@pytest.mark.parametrize("api", ["openai", "anthropic"])
+def test_cancel_when_record_disappears_after_lookup(env, monkeypatch, api):
+    client, _, _ = env
+    store = files_store.get_store()
+    rec = {"id": "batch_race", "api": api, "status": "in_progress"}
+    monkeypatch.setattr(store, "load_batch", lambda bid: rec)
+    monkeypatch.setattr(store, "change_batch", lambda bid, change: (None, False))
+    path = (
+        "/v1/batches/batch_race/cancel"
+        if api == "openai"
+        else "/v1/messages/batches/batch_race/cancel"
+    )
+    response = client.post(path, headers=ANTH if api == "anthropic" else {})
+    assert response.status_code == 404
