@@ -7,6 +7,7 @@ exact, in-range source spans, and are translated to the public citation schema.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -75,15 +76,41 @@ _slots = threading.BoundedSemaphore(2)
 
 
 class PdfError(Exception):
-    """The PDF could not be processed (unreadable, or past the time or memory limit)."""
+    """The PDF could not be processed: ``status`` 400 unreadable, 413 past a limit, 503 try again."""
+
+    status = 400
+
+
+class PdfLimitError(PdfError):
+    status = 413
+
+
+class PdfBusyError(PdfError):
+    status = 503
+
+
+_RETRY_AFTER_S = 5
+
+
+def _on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
 
 
 def run_pdf_worker(mode, data, max_pages, limit, wall=None):
     wall = _WALL_S if wall is None else min(wall, _WALL_S)
-    if not _slots.acquire(timeout=wall):
-        raise PdfError("too many documents are being processed, try again")
+    # a caller on the event loop must not sit waiting for a slot: every stream would stop with it
+    if _on_event_loop():
+        got = _slots.acquire(blocking=False)
+    else:
+        got = _slots.acquire(timeout=wall)
+    if not got:
+        raise PdfBusyError("too many documents are being processed, try again")
     try:
-        args = [mode, str(max_pages), str(limit), str(_MEMORY_BYTES)]
+        args = [mode, str(max_pages), str(limit), str(_MEMORY_BYTES), str(wall)]
         done = subprocess.run(  # kills the child when the time is up
             [sys.executable, "-I", _WORKER, *args],
             input=bytes(data),
@@ -92,24 +119,35 @@ def run_pdf_worker(mode, data, max_pages, limit, wall=None):
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
-        raise PdfError("processing took too long") from exc
+        raise PdfLimitError("processing took too long") from exc
     finally:
         _slots.release()
     if done.returncode != 0:
-        raise PdfError("processing needed too much memory or failed")
+        raise PdfLimitError("processing needed too much memory or time")
     out = json.loads(done.stdout)
     if "error" in out:
         raise PdfError(out["error"])
     return out
 
 
-def pdf_text(data):
+def _http_error(what: str, exc: PdfError) -> HTTPException:
+    headers = {"Retry-After": str(_RETRY_AFTER_S)} if exc.status == 503 else None
+    return HTTPException(exc.status, f"{what}: {exc}", headers=headers)
+
+
+def pdf_text(data, max_chars=None):
+    """The text of each page. A document longer than ``max_chars`` is a 413, never a silent cut."""
+    max_chars = _MAX_CHARS if max_chars is None else max_chars
     try:
-        out = run_pdf_worker("text", data, 100, _MAX_CHARS)
+        out = run_pdf_worker("text", data, 100, max_chars)
         if out["page_count"] > 100:
-            raise PdfError("PDF must be unencrypted and contain at most 100 pages")
+            raise PdfError("PDF must contain at most 100 pages")
     except PdfError as exc:
-        raise HTTPException(400, f"Cannot read PDF: {exc}") from exc
+        raise _http_error("Cannot read PDF", exc) from exc
+    if sum(map(len, out["pages"])) > max_chars:
+        raise HTTPException(
+            413, f"Extracted document exceeds {max_chars} characters of text"
+        )
     return out["pages"]
 
 
@@ -117,7 +155,7 @@ def pdf_images(data, max_pages=None):
     try:
         out = run_pdf_worker("render", data, max_pages or 100, _MAX_BYTES)
     except PdfError as exc:
-        raise HTTPException(400, f"Cannot render PDF: {exc}") from exc
+        raise _http_error("Cannot render PDF", exc) from exc
     if out.get("too_large"):
         raise HTTPException(413, "Rendered PDF images exceed 32 MiB")
     images = []
@@ -174,8 +212,6 @@ async def read_document(block, index, render_pdf_images=False):
             raise HTTPException(400, "Document content supports text and image blocks")
         doc_kind = "content"
     elif kind == "base64" and media == "application/pdf":
-        import asyncio
-
         parts, doc_kind = await asyncio.to_thread(pdf_text, data), "pdf"
         if render_pdf_images:
             images = await asyncio.to_thread(pdf_images, data)

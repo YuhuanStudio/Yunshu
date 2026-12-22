@@ -24,6 +24,7 @@ MAX_FILES = 50
 FILE_URL = "file:"
 _cache: OrderedDict[tuple[str, int], tuple[str, list[Passage]]] = OrderedDict()
 _CACHE_MAX = 64
+_INDEX_MAX_CHARS = 16 * 1024 * 1024
 
 
 def is_file_id(value: str) -> bool:
@@ -65,7 +66,8 @@ def _passages(meta: dict) -> tuple[str, list[Passage]]:
     ):
         text = raw.decode("utf-8", errors="replace")
     elif mime == "application/pdf" or raw.startswith(b"%PDF"):
-        text, _ = file_ingest.pdf_text_block(name, raw)
+        # indexed, not put in a prompt: far more than one message may hold
+        text, _ = file_ingest.pdf_text_block(name, raw, _INDEX_MAX_CHARS)
     else:
         raise ValueError("unsupported type")
     value = (name, chunks(text))

@@ -134,6 +134,7 @@ from ..wire.encoders.responses import (
 )
 from ..wire.parsers.responses_messages import (
     convert_to_messages,
+    extract_input_files,
 )
 from ._api_common import file_access_for
 from ._api_common import record_metrics as _record_metrics
@@ -367,6 +368,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     from ..sampling_defaults import resolve_sampling
 
+    await extract_input_files(req.input)
     set_request_echo(chat_echoes_reasoning(convert_to_messages(req)))
 
     resolve_sampling(registry, req)
@@ -400,6 +402,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     req, refusal = rd.resolve_input_file_refs(req, lambda: file_access_for(request))
     if refusal is not None:
         return JSONResponse(status_code=refusal[0], content=refusal[1])
+    await extract_input_files(req.input)  # file_id references are inline now
     if req.generate is False:
         return await _prewarm_response(req, request)
     # OpenAI background mode: return a queued response immediately and run the
@@ -1163,6 +1166,7 @@ async def count_input_tokens(request: Request):
     fn_tools = function_tools(req.tools)
     if fn_tools != req.tools:
         req = req.model_copy(update={"tools": fn_tools})
+    await extract_input_files(req.input)
     try:
         messages = rd.apply_previous_response_chain(
             req, convert_to_messages(req), request

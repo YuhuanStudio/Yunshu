@@ -49,8 +49,11 @@ def test_an_ordinary_document_reads_and_renders():
 
 def test_extraction_stops_at_the_text_limit(monkeypatch):
     monkeypatch.setattr(docs, "_MAX_CHARS", 20_000)
-    pages = docs.pdf_text(_pdf(100, lines=500))
-    assert 20_000 < sum(map(len, pages)) < 40_000
+    out = docs.run_pdf_worker("text", _pdf(100, lines=500), 100, 20_000)
+    assert 20_000 < sum(map(len, out["pages"])) < 40_000
+    with pytest.raises(HTTPException) as err:
+        docs.pdf_text(_pdf(100, lines=500))
+    assert err.value.status_code == 413
 
 
 def test_a_document_past_the_wall_limit_is_killed(monkeypatch, tmp_path):
@@ -60,11 +63,17 @@ def test_a_document_past_the_wall_limit_is_killed(monkeypatch, tmp_path):
     monkeypatch.setattr(docs, "_WALL_S", 0.5)
     with pytest.raises(HTTPException) as err:
         docs.pdf_text(b"%PDF")
-    assert err.value.status_code == 400 and "too long" in err.value.detail
+    assert err.value.status_code == 413 and "too long" in err.value.detail
 
 
 def test_the_worker_ends_itself_past_its_memory_limit():
-    args = ["text", "100", "1000000", str(1024**2)]  # less than the interpreter itself
+    args = [
+        "text",
+        "100",
+        "1000000",
+        str(1024**2),
+        "30",
+    ]  # less than the interpreter itself
     done = subprocess.run(
         [sys.executable, "-I", docs._WORKER, *args],
         input=_pdf(100, lines=2000),
