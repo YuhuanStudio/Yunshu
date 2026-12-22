@@ -68,7 +68,10 @@ class ForcedCallMissingError(EngineStreamError):
 def require_forced_call(req, tool_calls, finish_reason) -> None:
     """A forced tool_choice (required / a named function) is a guarantee: a response with no call
     is an error that says so, never an empty message item (the guard of REL item 1)."""
+    # a truncated reply answers as `incomplete`, with whatever it had
     if tool_calls or not req.tools or not forced_by_grammar(req):
+        return
+    if finish_reason in TRUNCATED_FINISH:
         return
     raise ForcedCallMissingError(
         "tool_choice requires a function call but the model produced none "
@@ -1038,12 +1041,18 @@ def tool_streamer_for(req, engine: GatewayEngine):
     )
 
 
-def resolve_tool_calls(req, engine: GatewayEngine, streamer, text, finish_reason):
+def resolve_tool_calls(
+    req, engine: GatewayEngine, streamer, text, finish_reason, matched_stop=None
+):
     """The end-of-stream tool calls and the visible text (a forced choice with no call fails)."""
     tool_calls = None
     clean_text = text
     if req.tools:
-        from yunshu_engine.tool_format import parse_tool_output, tool_formats
+        from yunshu_engine.tool_format import (
+            output_was_cut,
+            parse_tool_output,
+            tool_formats,
+        )
 
         # with a ToolCallStreamer, its flush() already recorded this response's outcome
         tool_calls, _clean = parse_tool_output(
@@ -1051,9 +1060,11 @@ def resolve_tool_calls(req, engine: GatewayEngine, streamer, text, finish_reason
             tool_formats(engine),
             req.tools,
             record=streamer is None,
+            cut=output_was_cut(finish_reason, matched_stop),
         )
+        # dropped markup leaves the text even when no call survived (unchanged text otherwise)
+        clean_text = _clean
         if tool_calls:
-            clean_text = _clean
             tool_calls = enforce_tool_choice(req, tool_calls)
     require_forced_call(req, tool_calls, finish_reason)
     return tool_calls, clean_text

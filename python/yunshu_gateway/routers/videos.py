@@ -29,7 +29,11 @@ from pydantic import BaseModel, Field
 
 from yunshu_engine.serving.work_scheduler import PRESENCE
 
+from ..auth_guard import actor as _actor
+from ..auth_guard import check_permission as _check_permission
+from ..auth_guard import resolve_owner
 from ..model_guards import wrong_modality_detail
+from ..ownership import may_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -71,6 +75,7 @@ class VideoJob:
     seed: int
     steps: int | None
     turbo: bool = False
+    owner: str = ""  # empty = open (the single local user, or made before owners)
     created_at: int = field(default_factory=lambda: int(time.time()))
     status: str = "queued"
     progress: float = 0.0
@@ -257,8 +262,6 @@ async def _run(
 @router.post("/videos")
 async def create_video(req: VideoCreateRequest, request: Request) -> JSONResponse:
     registry = request.app.state.registry
-    from ..auth_guard import check_permission as _check_permission
-
     _check_permission(request, "can_infer")
     if req.input_reference is not None:
         raise HTTPException(
@@ -301,9 +304,12 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
         seed=req.seed if req.seed is not None else secrets.randbits(48),
         steps=req.num_inference_steps,
         turbo=req.turbo,
+        owner=resolve_owner(request),
     )
     job.cancel_event = (
-        get_request_tracker().register(job.id, req.model or "video").cancel_event
+        get_request_tracker()
+        .register(job.id, req.model or "video", owner=job.owner or None)
+        .cancel_event
     )
     store = _store(request)
     store.add(job)
@@ -315,7 +321,9 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
 
 @router.get("/videos")
 async def list_videos(request: Request) -> JSONResponse:
-    jobs = _store(request).list()
+    _check_permission(request, "can_infer")
+    viewer = _actor(request)
+    jobs = [j for j in _store(request).list() if may_access(j.owner, *viewer)]
     return JSONResponse(
         {
             "object": "list",
@@ -328,8 +336,10 @@ async def list_videos(request: Request) -> JSONResponse:
 
 
 def _job(request: Request, video_id: str) -> VideoJob:
+    """The job as the caller may see it: another key's reads as not found."""
+    _check_permission(request, "can_infer")
     job = _store(request).get(video_id)
-    if job is None:
+    if job is None or not may_access(job.owner, *_actor(request)):
         raise HTTPException(404, f"No video with id '{video_id}'")
     return job
 

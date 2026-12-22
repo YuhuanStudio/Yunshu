@@ -58,7 +58,7 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 对密钥使用 `PATCH` 与 `DELETE` 可编辑与移除，`POST /v1/yunshu/keys/{id}/rotate` 会重新签发。超过配额时，会以该路由自己的错误格式返回 `429` 并附 `Retry-After`。这些路由列于 [Yunshu 扩展](/docs/api/extensions)与[运维](/docs/api/operations)。
 
-密钥不是租户。infer 密钥只看得到自己创建的 Files 与 Conversations（其他密钥的对象返回 404）；静态 token、关闭验证模式与 admin 密钥看得到全部。已保存的 completions 与 Evals 数据仍共用，没有 RBAC。Realtime WebSocket 接受密钥，但不计算配额。
+密钥不是租户。infer 密钥只看得到自己创建的对象（文件、对话、已保存的 completions 与回应、视频、evals；其他密钥的对象返回 404）；静态 token、关闭验证模式与 admin 密钥看得到全部。没有 RBAC。加载、卸载与固定模型（加载与卸载路由、warmup、`keep_alive`）仅限管理员：其他调用者的 `keep_alive` 会被忽略、请求照常处理，而 Ollama 的卸载请求（空提示加 `keep_alive: 0`）会被拒绝。在 Realtime WebSocket 上，每个回应都算一次密钥配额的请求，转录会话的每一轮也是。
 
 ### 密钥可见与可用的范围
 

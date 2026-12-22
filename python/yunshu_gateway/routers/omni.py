@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 
 from yunshu_engine import settings
 from yunshu_engine.paths import confine_local_media
+from yunshu_gateway.auth_guard import check_permission as _check_permission
 from yunshu_gateway.x_yunshu import CACHE_STORE_HEADER, cache_store_off
 
 if TYPE_CHECKING:
@@ -305,6 +306,7 @@ async def omni_speech_stream(
     Events: ``{"type":"text","delta":"..."}``, ``{"type":"audio","delta":"<b64 pcm16>","sr":24000}``,
     ``{"type":"done",...}``, then ``data: [DONE]``.
     """
+    _check_permission(request, "can_infer")
     eng = _get_omni_engine(request.app.state.registry)
 
     # Validate the requested voice up front (before the stream opens) so an

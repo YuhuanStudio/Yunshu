@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+import sqlite3
 import time as _time
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from starlette.responses import (
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from .agent import orphans
 from .discovery import Discovery
 from .pause import Pause
 from .poller import FIELDS, Poller
@@ -152,12 +154,26 @@ def check_access(request: Request) -> None:
         )
 
 
+def _require_operator_when_open(request: Request) -> None:
+    """With no token and no key, changes and the request history (which the engine refuses to others) stay on
+    this Mac."""
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import local_operator
+
+    if settings.get("YUNSHU_AUTH_DISABLED") or settings.get("YUNSHU_AUTH_TOKEN"):
+        return  # disabled on purpose, or check_access already asked for the credential
+    if not _key_reader().has_keys() and not local_operator(request):
+        raise HTTPException(
+            403, "Only the person at this Mac can do this without a key."
+        )
+
+
 def proxy_url(base: str, path: str, query: bytes = b"") -> httpx.URL:
     """Use the attached origin exactly as the reverse proxy does."""
     return httpx.URL(base).copy_with(path="/" + path.lstrip("/"), query=query or None)
 
 
-def proxy_headers(request: Request) -> list[tuple[str, str]]:
+def proxy_headers(request: Request | WebSocket) -> list[tuple[str, str]]:
     """Shared caller-auth forwarding policy for proxy and local docs inference."""
     headers = [
         (k, v)
@@ -177,7 +193,7 @@ def proxy_headers(request: Request) -> list[tuple[str, str]]:
     return headers
 
 
-def _unvouched_loopback(request: Request) -> bool:
+def _unvouched_loopback(request: Request | WebSocket) -> bool:
     """A loopback caller whose Host or Origin a web page could have chosen (DNS rebinding, another
     site's page): the engine must not take it for the person at this Mac."""
     from yunshu_gateway.middleware.host_guard import rebind_proof
@@ -264,6 +280,7 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        await asyncio.to_thread(orphans.sweep)
         if store is not None:
             store.start()
         task = None
@@ -279,6 +296,8 @@ def create_app(
         try:
             yield
         finally:
+            # first: they can still edit files, and this process may not be given long
+            await app.state.agent.shutdown()
             if found is not None:
                 found.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -293,7 +312,6 @@ def create_app(
                 await poller.aclose()
             if store is not None:
                 store.close()
-            await app.state.agent.shutdown()
             if owns_client:
                 await http.aclose()
 
@@ -385,6 +403,7 @@ def create_app(
     ) -> dict:
         """Finished requests, newest first, from the recorded log (metadata only)."""
         check_access(request)
+        _require_operator_when_open(request)  # as the engine answers this path
         if not 1 <= limit <= 512:
             raise HTTPException(400, "limit must be between 1 and 512")
         if store is None:
@@ -442,6 +461,7 @@ def create_app(
         """Body ``{"url": "http://127.0.0.1:18990"}`` (or ``{"port": 18990}``) pins that live
         engine; ``{"url": null}`` unpins and returns to automatic selection."""
         check_access(request)
+        _require_operator_when_open(request)  # it changes where everyone's requests go
         if discovery is None:
             raise HTTPException(
                 409, "the console follows a fixed engine (not --engine auto)"
@@ -583,6 +603,12 @@ async def _proxy_websocket(
     }
     if lend:
         extra["authorization"] = f"Bearer {lend}"
+    # the same caller address the HTTP proxy sends
+    extra.update(
+        (k, v)
+        for k, v in proxy_headers(websocket)
+        if k in ("x-forwarded-for", "forwarded")
+    )
     try:
         upstream = await websockets.connect(
             ws_url,
@@ -630,6 +656,11 @@ async def _proxy_websocket(
             await task
 
 
+def _damaged(exc: Exception) -> bool:
+    text = str(exc)
+    return "not a database" in text or "malformed" in text
+
+
 def open_store(path: Path | None = None) -> HistoryStore | None:
     """The history store from settings, or None when ``YUNSHU_CONSOLE_HISTORY`` is off or the disk
     refuses (the console still serves and proxies)."""
@@ -639,16 +670,36 @@ def open_store(path: Path | None = None) -> HistoryStore | None:
         return None
     try:
         configured = settings.get("YUNSHU_CONSOLE_DB")
-        return HistoryStore(
+        db = Path(
             path
             or (Path(str(configured)).expanduser() if configured else None)
-            or paths.home() / "console-history.sqlite",
-            FIELDS,
-            retention_days=float(settings.get("YUNSHU_CONSOLE_RETENTION_DAYS") or 30),
-            max_bytes=int(
+            or paths.home() / "console-history.sqlite"
+        )
+        kw: dict[str, Any] = {
+            "retention_days": float(
+                settings.get("YUNSHU_CONSOLE_RETENTION_DAYS") or 30
+            ),
+            "max_bytes": int(
                 float(settings.get("YUNSHU_CONSOLE_DB_MAX_MB") or 64) * 1048576
             ),
-        )
+        }
+        try:
+            return HistoryStore(db, FIELDS, **kw)
+        except sqlite3.DatabaseError as exc:
+            if not _damaged(exc):
+                raise  # locked, full or unwritable: the file may be fine
+            aside = f"{db.name}.damaged-{int(_time.time())}"
+            logger.error(
+                "console history %s is damaged (%s): kept as %s, starting a new one",
+                db,
+                exc,
+                aside,
+            )
+            for suffix in ("", "-wal", "-shm"):
+                part = db.with_name(db.name + suffix)
+                if part.exists():
+                    part.rename(db.with_name(aside + suffix))
+            return HistoryStore(db, FIELDS, **kw)
     except Exception:
         logger.warning("console history store unavailable", exc_info=True)
         return None

@@ -228,7 +228,7 @@ async def test_background_post_waits_out_a_busy_server(no_wait):
     )
     client, sent = _client([busy, slot, httpx.Response(200, json={"ok": 1})])
     assert (await post_background(client, "/x", {})).status_code == 200
-    assert len(sent) == 3 and no_wait == [30.0, 1.0]
+    assert len(sent) == 3 and no_wait == [60.0, 1.0]
 
 
 @pytest.mark.asyncio
@@ -248,14 +248,6 @@ async def test_background_post_returns_answers_that_waiting_cannot_change(
     client, sent = _client([answer])
     assert await post_background(client, "/x", {}) is not None
     assert len(sent) == 1 and no_wait == []
-
-
-@pytest.mark.asyncio
-async def test_background_post_gives_up_when_told(no_wait):
-    client, sent = _client([httpx.Response(503, headers={"retry-after": "1"})])
-    left = [False, False, True]
-    response = await post_background(client, "/x", {}, lambda: left.pop(0))
-    assert response.status_code == 503 and len(sent) == 3
 
 
 def test_batch_lines_and_evals_are_background():

@@ -260,6 +260,7 @@ class PiIntegration(Integration):
         host: str = "127.0.0.1",
         info: ModelInfo | None = None,
     ) -> None:
+        info = info or ModelInfo(id=model or "default")
         provider: dict = {
             "baseUrl": f"http://{host}:{port}/v1",
             "api": "openai-completions",
@@ -270,8 +271,12 @@ class PiIntegration(Integration):
             provider["models"] = [
                 {
                     "id": model,
-                    "name": model,
-                    "input": ["text"],
+                    "name": info.display_name or model,
+                    # Without these Pi assumes a 128K window and compacts at the wrong point.
+                    "contextWindow": info.context,
+                    "maxTokens": info.max_output,
+                    "reasoning": info.reasoning,
+                    "input": ["text", "image"] if info.vision else ["text"],
                     "cost": {"input": 0, "output": 0},
                 }
             ]
@@ -459,7 +464,7 @@ def launch_tool(
         console.print(
             integration.preview(
                 f"http://{host}:{port}",
-                api_key or "",
+                "<your API key>" if api_key else "",  # never print the real one
                 info,
                 effort=effort,
                 statusline=statusline,

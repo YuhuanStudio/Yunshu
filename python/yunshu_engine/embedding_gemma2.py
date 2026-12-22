@@ -29,6 +29,8 @@ from typing import Any
 
 import numpy as np
 
+from yunshu_engine import remote_code
+
 # Prompts of the model's sentence-transformers config (config_sentence_transformers.json).
 DEFAULT_PROMPTS = {
     "SearchQuery": "task: search result | query: ",
@@ -463,7 +465,9 @@ class EmbeddingGemma2:
             from .image_processor_fixes import install as install_image_fixes
 
             install_image_fixes()  # PIL images read channels-last (mlx-vlm 1e64ba4)
-            self._processor = AutoProcessor.from_pretrained(self.dir)
+            self._processor = AutoProcessor.from_pretrained(
+                self.dir, trust_remote_code=remote_code.trusted()
+            )
         return self._processor
 
     # -- encoding -----------------------------------------------------------------------

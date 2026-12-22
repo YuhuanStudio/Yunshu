@@ -255,6 +255,7 @@ class DiskBudget:
         self.stale_days = float(stale_days)
         self.recheck_s = float(recheck_s)
         self.label = label
+        # lock order: yunshu_engine/apc_locks.py (budget before chunk_refs; enforce holds this while it evicts)
         self._lock = threading.RLock()
         # path -> entry, the running total and a lazy oldest-first heap, so a write or an eviction costs O(log files)
         self._entries: dict[Path, _Entry] | None = None

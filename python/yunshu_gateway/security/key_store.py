@@ -194,6 +194,13 @@ class KeyStore:
             raise AuthFailureError(401, "Invalid or missing API key")
         self.ledger.admit(rec.id, rec.quotas, time.time() if now is None else now)
 
+    def check(self, key_id: str, now: float | None = None) -> None:
+        """The key still works and has tokens left, without counting a request: ``AuthFailureError`` or
+        ``QuotaExceededError``."""
+        now = time.time() if now is None else now
+        self.principal_by_id(key_id, now)
+        self.ledger.check_tokens(key_id, self._keys[key_id].quotas, now)
+
     def release(self, key_id: str | None) -> None:
         self.ledger.release(key_id)
 

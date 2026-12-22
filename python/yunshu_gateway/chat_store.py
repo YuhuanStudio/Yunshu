@@ -22,6 +22,7 @@ from typing import Any, cast
 
 from yunshu_engine import settings
 
+from .ownership import may_access
 from .stores._jsonstore import (
     StoreError,
     atomic_write_json,
@@ -110,7 +111,7 @@ class ChatCompletionStore:
     def _files(self) -> list[Path]:
         return [self.root / n for n in self._index()]
 
-    def records(self) -> list[dict]:
+    def records(self, viewer: tuple[str, bool] | None = None) -> list[dict]:
         """Every readable stored record (``{"completion": ..., "messages": [...]}``), oldest first, for readers that
         scan the whole store (evals' ``stored_completions`` source). A record deleted meanwhile is skipped."""
         rows = []
@@ -127,6 +128,7 @@ class ChatCompletionStore:
                 isinstance(rec, dict)
                 and isinstance(rec.get("completion"), dict)
                 and isinstance(rec.get("messages"), list)
+                and (viewer is None or may_access(rec.get("owner"), *viewer))
             ):
                 rows.append(rec)
         return rows
@@ -146,8 +148,22 @@ class ChatCompletionStore:
         atomic_write_json(p, rec)
 
     # -- operations --
+    def _owned(self, cid: str, viewer: tuple[str, bool] | None) -> tuple[Path, dict]:
+        """The record ``cid`` as ``viewer`` (actor, admin) may see it; a foreign one reads as not found."""
+        p = self._path_of(cid)
+        if p is None:
+            raise _not_found(cid)
+        rec = self._load(p)
+        if viewer is not None and not may_access(rec.get("owner"), *viewer):
+            raise _not_found(cid)
+        return p, rec
+
     def save(
-        self, completion: dict, messages: list[dict], metadata: dict | None
+        self,
+        completion: dict,
+        messages: list[dict],
+        metadata: dict | None,
+        owner: str = "",
     ) -> None:
         cid = completion.get("id")
         if not isinstance(cid, str) or not _ID_RE.match(cid):
@@ -164,7 +180,11 @@ class ChatCompletionStore:
             name = f"{created:012d}-{time.time_ns():020d}_{cid}.json"
             self._write(
                 self.root / name,
-                {"completion": comp, "messages": input_messages(messages)},
+                {
+                    "completion": comp,
+                    "messages": input_messages(messages),
+                    "owner": owner,
+                },
             )
             bisect.insort(self._names, name)
             self._by_id.setdefault(cid, name)
@@ -177,30 +197,24 @@ class ChatCompletionStore:
             del self._names[:drop]
             self._touched()
 
-    def get(self, cid: str) -> dict:
+    def get(self, cid: str, *, viewer: tuple[str, bool] | None = None) -> dict:
         with _lock:
-            p = self._path_of(cid)
-            if p is None:
-                raise _not_found(cid)
-            return cast(dict, self._load(p)["completion"])
+            return cast(dict, self._owned(cid, viewer)[1]["completion"])
 
-    def update_metadata(self, cid: str, metadata: Any) -> dict:
+    def update_metadata(
+        self, cid: str, metadata: Any, *, viewer: tuple[str, bool] | None = None
+    ) -> dict:
         meta = check_metadata(metadata)
         with _lock:
-            p = self._path_of(cid)
-            if p is None:
-                raise _not_found(cid)
-            rec = self._load(p)
+            p, rec = self._owned(cid, viewer)
             rec["completion"]["metadata"] = meta
             self._write(p, rec)
             self._touched()
             return cast(dict, rec["completion"])
 
-    def delete(self, cid: str) -> None:
+    def delete(self, cid: str, *, viewer: tuple[str, bool] | None = None) -> None:
         with _lock:
-            p = self._path_of(cid)
-            if p is None:
-                raise _not_found(cid)
+            p = self._owned(cid, viewer)[0]
             p.unlink(missing_ok=True)
             # rebuilt on next use (a second record with the same id may now show)
             self._names = None
@@ -237,11 +251,18 @@ class ChatCompletionStore:
         after: str | None = None,
         model: str | None = None,
         metadata: dict[str, str] | None = None,
+        viewer: tuple[str, bool] | None = None,
     ) -> dict:
-        if not model and not metadata:
+        restricted = viewer is not None and not viewer[1]
+        if not model and not metadata and not restricted:
             return self._list_page(limit=limit, order=order, after=after)
         with _lock:
-            comps = [self._load(p)["completion"] for p in self._files()]
+            recs = [self._load(p) for p in self._files()]
+        comps = [
+            r["completion"]
+            for r in recs
+            if viewer is None or may_access(r.get("owner"), *viewer)
+        ]
         if model:
             comps = [c for c in comps if c.get("model") == model]
         if metadata:
@@ -285,13 +306,16 @@ class ChatCompletionStore:
         }
 
     def list_messages(
-        self, cid: str, *, limit: int = 20, order: str = "asc", after: str | None = None
+        self,
+        cid: str,
+        *,
+        limit: int = 20,
+        order: str = "asc",
+        after: str | None = None,
+        viewer: tuple[str, bool] | None = None,
     ) -> dict:
         with _lock:
-            p = self._path_of(cid)
-            if p is None:
-                raise _not_found(cid)
-            msgs = self._load(p)["messages"]
+            msgs = self._owned(cid, viewer)[1]["messages"]
         return self._page(
             msgs, [m["id"] for m in msgs], limit=limit, order=order, after=after
         )

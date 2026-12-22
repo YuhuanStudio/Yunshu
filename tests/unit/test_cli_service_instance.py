@@ -29,6 +29,7 @@ def machine(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service, "_launchctl", launchctl)
     monkeypatch.setattr(service, "_healthy", lambda url: True)
+    monkeypatch.setattr("yunshu_cli.serve._check_bind_address", lambda h, p: None)
     monkeypatch.setattr(service, "_instance", None)
     monkeypatch.setattr(service, "_state_dir", None)
     main = [paths.launch_agent_plist(), paths.console_launch_agent_plist()]

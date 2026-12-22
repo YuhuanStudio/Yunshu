@@ -146,15 +146,19 @@ def test_no_plaintext_on_disk_and_permissions(store, tmp_path):
     assert "hash" not in store.list_keys()[0] and "secret" not in store.list_keys()[0]
 
 
-def test_usage_counts_via_record_done_without_double_count(store):
+def test_usage_counts_each_generation_once(store):
+    from types import SimpleNamespace
+
     from yunshu_gateway import x_yunshu
 
     rec, _ = store.create("u")
+    state = SimpleNamespace(prompt_tokens=10, completion_tokens=5, cached_tokens=4)
+    scope = {"api_key_id": rec.id, x_yunshu._ROUNDS: [(state, True)]}
+    # the finished-request record counts no tokens; the request's rounds do, once
     info = x_yunshu.RequestInfo("r1", "POST", "/v1/chat/completions")
     info.api_key_id = rec.id
-    x_yunshu.record_done(
-        info, {"prompt_tokens": 10, "completion_tokens": 5, "cached_tokens": 4}
-    )
+    x_yunshu.record_done(info, {"prompt_tokens": 10, "completion_tokens": 5})
+    assert x_yunshu.account_rounds(scope) and not x_yunshu.account_rounds(scope)
     store.account(rec.id, error=True)
     (row,) = store.usage(rec.id)
     assert (row["prompt_tokens"], row["completion_tokens"], row["cached_tokens"]) == (

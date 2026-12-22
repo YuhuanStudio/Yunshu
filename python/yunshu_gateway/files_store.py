@@ -212,7 +212,7 @@ class FileStore:
             return dict(hit[1])
         try:
             rec = json.loads(p.read_text())
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return None
         if not isinstance(rec, dict):
             return None
@@ -263,7 +263,7 @@ class FileStore:
             for p in list(metas.glob("file_*.json")):
                 try:
                     meta = json.loads(p.read_text())
-                except (OSError, json.JSONDecodeError):
+                except (OSError, ValueError):
                     meta = None
                 fid = p.name.removesuffix(".json")
                 expired = bool(
@@ -363,7 +363,7 @@ class FileStore:
         fid = self._check(file_id)
         try:
             meta: dict[str, Any] = json.loads(self._meta(fid).read_text())
-        except (FileNotFoundError, json.JSONDecodeError):
+        except (FileNotFoundError, ValueError):
             raise FileNotFound(file_id) from None
         if meta.get("expires_at") and meta["expires_at"] <= time.time():
             self.delete(fid)
@@ -416,7 +416,7 @@ class FileStore:
     def load_batch(self, bid: str) -> dict[str, Any] | None:
         try:
             return cast(dict[str, Any], json.loads(self._bpath(bid).read_text()))
-        except (FileNotFoundError, json.JSONDecodeError):
+        except (FileNotFoundError, ValueError):
             return None
 
     def update_batch(self, bid: str, **fields: Any) -> dict[str, Any] | None:
@@ -460,7 +460,7 @@ class FileStore:
             if raw.strip():
                 try:
                     out.append(json.loads(raw))
-                except json.JSONDecodeError:
+                except ValueError:
                     continue  # torn last line after a crash
         return out
 

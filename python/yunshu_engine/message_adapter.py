@@ -136,7 +136,7 @@ def _is_instruction(message: dict) -> bool:
     return message.get("role") in ("system", "developer")
 
 
-def _note_text(content) -> str:
+def note_text(content) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -201,7 +201,7 @@ def place_instructions(messages: list[dict]) -> list[dict]:
             continue
         if not turns:
             systems.append(dict(kept, role="system"))
-        elif text := _note_text(kept.get("content")):
+        elif text := note_text(kept.get("content")):
             pending.append(text)
     flush()
     return _merge_leading_system(systems) + turns

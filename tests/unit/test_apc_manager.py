@@ -652,7 +652,7 @@ def test_anchors_are_re_pointed_before_the_new_copy_is_evaluated():
         assert bool(mx.all(e.prompt_cache[1].keys == snapshot[1].keys[..., :n, :]))
 
 
-def test_make_room_reads_free_memory_once(monkeypatch):
+def test_make_room_reads_free_memory_a_fixed_number_of_times(monkeypatch):
     from mlx_vlm.apc import APCManager
 
     m = _mgr()
@@ -667,7 +667,9 @@ def test_make_room_reads_free_memory_once(monkeypatch):
 
     monkeypatch.setattr(APCManager, "_memory_headroom", headroom)
     m._make_room(1 << 20)
-    assert len(reads) == 1
+    # the anchor pass, upstream's target and upstream's two final checks (which must see what was just evicted), however
+    # many anchors there are
+    assert len(reads) == 4
 
 
 def test_anchor_budget_on_a_big_machine_is_one_gib():

@@ -9,7 +9,6 @@ refused for being many (``serving/work_scheduler.py`` has the rule).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 
 import httpx
 
@@ -23,6 +22,7 @@ CLASS_HEADER = "X-Yunshu-Class"
 BACKGROUND = {CLASS_HEADER: "background"}
 _HEADER = CLASS_HEADER.lower().encode()
 _IDLE_POLL_S = 0.05
+_RETRY_MIN_S = 1.0
 
 
 def header_class(raw: bytes | None) -> str | None:
@@ -105,23 +105,27 @@ async def _until_idle(gone: asyncio.Event | None) -> None:
         await asyncio.sleep(_IDLE_POLL_S)
 
 
-def _come_back_later(response: httpx.Response) -> bool:
-    """The server is busy, paused or restarting, or the key's own requests fill its concurrency quota. A daily quota
-    (429) is an answer, not a wait."""
-    if response.status_code == 503:
-        return "retry-after" in response.headers
-    return response.status_code == 429 and "max_concurrent" in response.text
+def retry_delay(resp: httpx.Response) -> float | None:
+    """How long to wait before sending the same background request again; None when this answer is final.
+    Retried: the key at its concurrency limit (its own live requests; daily quotas fail the
+    line), and a 503 / 529 with Retry-After (serving paused, model loading, memory held)."""
+    after = resp.headers.get("retry-after")
+    if resp.status_code == 429 and "max_concurrent" in resp.text:
+        after = after or "1"
+    elif resp.status_code not in (503, 529):
+        return None
+    try:
+        return None if after is None else min(max(float(after), 0.0), 60.0)
+    except ValueError:
+        return None
 
 
 async def post_background(
-    client: httpx.AsyncClient,
-    url: str,
-    body: dict,
-    give_up: Callable[[], bool] = lambda: False,
+    client: httpx.AsyncClient, url: str, body: dict
 ) -> httpx.Response:
-    """POST ``body`` as background work: a retryable refusal is waited out until ``give_up()``."""
-    response = await client.post(url, json=body)
-    while _come_back_later(response) and not give_up():
-        await asyncio.sleep(min(float(response.headers.get("retry-after", "1")), 30.0))
+    """POST ``body`` as background work: a retryable refusal is waited out."""
+    while True:
         response = await client.post(url, json=body)
-    return response
+        if (delay := retry_delay(response)) is None:
+            return response
+        await asyncio.sleep(max(delay, _RETRY_MIN_S))

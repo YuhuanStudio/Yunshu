@@ -93,7 +93,9 @@ def sample_inputs(messages: list) -> list[dict]:
     return result
 
 
-def source_rows(source: dict, config: dict) -> list[dict]:
+def source_rows(
+    source: dict, config: dict, viewer: tuple[str, bool] | None = None
+) -> list[dict]:
     kind = source.get("type")
     if kind == "file_content":
         rows = source["content"]
@@ -109,7 +111,7 @@ def source_rows(source: dict, config: dict) -> list[dict]:
                 400, "File must contain valid JSONL", "invalid_value"
             ) from exc
     elif kind == "stored_completions":
-        records = stored_completions()
+        records = stored_completions(viewer)
         rows = []
         for stored in records:
             c = stored["completion"]
