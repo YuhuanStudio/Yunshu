@@ -654,6 +654,9 @@ class _ChunkSpaceRefusedError(Exception):
     """A chunked write's next new file would eat into the disk reserve: the checkpoint is not saved."""
 
 
+COMING_MAX_S = 10.0
+
+
 class SpillDiskStore(DiskBlockStore):
     """SSD tier that receives a checkpoint when RAM evicts it, not when it is stored.
 
@@ -707,6 +710,28 @@ class SpillDiskStore(DiskBlockStore):
     # outstanding handoff bytes from the headroom (YunshuAPCManager._memory_headroom), so the
     # bound is not exceeded. A mark is cleared by _finish_write whether the write succeeded,
     # failed or fell through to inline; a lane-busy eviction falls back to the inline write.
+
+    # --- Bytes on their way out ---
+    # An evicted checkpoint the writer has not finished is neither free memory nor a cache entry: it is coming.
+    def note_leaving(self, cache_hash: int, size: int) -> None:
+        """``cache_hash`` was just evicted: count it while its write is queued or running."""
+        with (
+            self._in_flight_lock
+        ):  # a write that finished has left ``_in_flight`` before it pops its note
+            if int(cache_hash) in self._in_flight:
+                self.__dict__.setdefault("_leaving", {})[int(cache_hash)] = (
+                    int(size),
+                    time.monotonic(),
+                )
+
+    def coming_bytes(self) -> int:
+        """Evicted bytes the writer still holds. One it has held longer than ``COMING_MAX_S`` is not waited for."""
+        now = time.monotonic()
+        return sum(
+            size
+            for size, since in list(self.__dict__.get("_leaving", {}).values())
+            if now - since < COMING_MAX_S
+        )
 
     def handoff_outstanding_bytes(self) -> int:
         """Bytes of eviction handoffs the writer has not finished yet."""
@@ -787,6 +812,10 @@ class SpillDiskStore(DiskBlockStore):
         return (time.perf_counter() - t0) * 1000, pending
 
     def _unmark_finished(self, block_hashes) -> None:
+        leaving = self.__dict__.get("_leaving")
+        if leaving:
+            for h in block_hashes:
+                leaving.pop(int(h), None)
         state = self.__dict__.get("_handoff")
         if state is None:
             return
@@ -4262,6 +4291,17 @@ class YunshuAPCManager(APCManager):
             self._load_span_plans()
 
     # ── demotion: HOT -> WARM -> SSD ───────────────────────────────────
+    def coming_bytes(self) -> int:
+        """Evicted bytes the SSD writer still holds (``shed_ram`` counts them as freed)."""
+        disk = self.disk
+        return disk.coming_bytes() if isinstance(disk, SpillDiskStore) else 0
+
+    def wait_coming(self, timeout_s: float) -> None:
+        """Wait, at most ``timeout_s``, until the writer has let go of the evicted bytes."""
+        deadline = time.monotonic() + timeout_s
+        while self.coming_bytes() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
     def shed_ram(self, want_bytes: int) -> int:
         """Drop idle RAM entries, oldest first, until ``want_bytes`` are freed (or nothing idle
         is left); returns the bytes freed. Exact checkpoints leave through the spilling
@@ -4409,6 +4449,7 @@ class YunshuAPCManager(APCManager):
                         outstanding >> 20,
                         size >> 20,
                     )
+                disk.note_leaving(key, size)
             finally:
                 self._store_spill_ms = (
                     getattr(self, "_store_spill_ms", 0.0)

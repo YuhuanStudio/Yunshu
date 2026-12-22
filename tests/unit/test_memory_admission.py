@@ -161,7 +161,9 @@ def test_pressure_shortfall():
     gate.state["h"] = host(4.0)
     assert gate.pressure_shortfall() == 2 * GIB
     gate.state["h"] = host(10.0, level=2)
-    assert gate.pressure_shortfall() == 3 * GIB
+    assert gate.pressure_shortfall() == 0  # nothing is missing
+    gate.state["h"] = host(4.0, level=2)
+    assert gate.pressure_shortfall() == 2 * GIB
 
 
 # --------------------------------------------------------------- runner integration

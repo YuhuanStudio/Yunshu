@@ -2754,9 +2754,18 @@ class BatchRunner(SliceHost):
         if not short() and not twice:
             return None
         freed = self.release_held_decode() if gate.held_bytes() else 0
-        shed = getattr(getattr(self, "apc_manager", None), "shed_ram", None)
-        if shed is not None:
-            freed += int(shed(need))
+        manager = getattr(self, "apc_manager", None)
+        shed = getattr(manager, "shed_ram", None)
+        coming = getattr(manager, "coming_bytes", lambda: 0)
+        if shed is not None and need > coming():
+            freed += int(shed(need - coming()))
+        if coming():
+            # evicted checkpoints the SSD writer still holds: a request is not ended while they are on their way
+            gate.forget()
+            if short():
+                manager.wait_coming(CHUNK_WAIT_S)  # type: ignore[union-attr]
+                mx.clear_cache()
+                freed += 1
         if freed:
             gate.forget()
         if not short():
@@ -2800,6 +2809,8 @@ class BatchRunner(SliceHost):
             return
         if store is not None:
             want -= store.reclaim(want)
+        # what the writer still holds from the last shed is coming: ask only for the rest
+        want -= getattr(self.apc_manager, "coming_bytes", lambda: 0)()
         if want <= 0 or shed is None:
             return
         freed = int(shed(want))
@@ -3345,6 +3356,8 @@ _STOPPED = "the engine is unloading; the request was stopped"
 # pause between two looks at the host while a request waits with nothing else to run
 IDLE_HOLD_POLL_S = 0.05
 # Undelivered tokens a job may hold before it is cancelled (slow / stuck client).
+# the longest a prefill step waits for the SSD writer before it ends a request for memory
+CHUNK_WAIT_S = 5.0
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
 # long (or at once when its follow-up arrives): a request sent right away does not wait on it
