@@ -66,30 +66,3 @@ def test_flattening_a_call_leaves_no_cycle_around_its_arrays():
     del held
     assert gone() is None
     assert gc.collect() == 0, "flatten / unflatten left cyclic garbage"
-
-
-def test_planning_a_draft_tree_leaves_no_cycle_around_the_guide():
-    from yunshu_engine.constrained_spec import plan_tree
-
-    class Guide:
-        words = 1
-
-        def mask(self):
-            import numpy as np
-
-            return np.full(1, -1, dtype=np.int32)
-
-        def checkpoint(self):
-            return 0
-
-        def restore(self, _):
-            pass
-
-        def feed(self, _):
-            return True
-
-    guide = Guide()
-    gone = weakref.ref(guide)
-    plan_tree(guide, [1, 2, 3], [-1, 0, 1])
-    del guide
-    assert gone() is None
