@@ -36,3 +36,16 @@ def test_only_an_idle_runner_under_pressure_hands_a_shed_to_the_mlx_thread(
     r, submitted = _runner(short, jobs=jobs, pending=pending)
     r._idle_pressure_check()
     assert submitted == ([r._shed_under_pressure] if sheds else [])
+
+
+def test_the_runner_starts_the_watch_thread(monkeypatch):
+    from yunshu_engine import batch_runner
+
+    looked = threading.Event()
+    monkeypatch.setattr(batch_runner, "PRESSURE_WATCH_S", 0.01)
+    monkeypatch.setattr(BatchRunner, "_idle_pressure_check", lambda self: looked.set())
+    r = BatchRunner(object(), object(), apc_manager=SimpleNamespace())
+    try:
+        assert looked.wait(5), "no thread looks at the pressure of an idle runner"
+    finally:
+        r._pressure_stop.set()

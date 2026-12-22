@@ -346,14 +346,14 @@ class DiskBudget:
     def free(self) -> int:
         return int(disk_usage(_probe(self.root)).free)
 
-    def effective_cap(self) -> int | None:
+    def effective_cap(self, room: int = 0) -> int | None:
         """min(configured cap, what the free-space reserve leaves this root). None when
         neither bounds it (cap 0 and the volume cannot be read)."""
         limits = []
         if self.cap_bytes > 0:
             limits.append(self.cap_bytes)
         with contextlib.suppress(OSError):
-            limits.append(max(0, self.used() + self.free() - self.reserve()))
+            limits.append(max(0, self.used() + self.free() - self.reserve() - room))
         return min(limits) if limits else None
 
     # ── write admission ─────────────────────────────────────────────────
@@ -369,7 +369,7 @@ class DiskBudget:
         except OSError:
             return not self.paused
         ok = free - int(size) >= reserve
-        if not ok and self._evict_for_reserve():
+        if not ok and self._evict_for_reserve(int(size)):
             with contextlib.suppress(OSError):
                 ok = self.free() - int(size) >= reserve
         with self._lock:
@@ -392,12 +392,15 @@ class DiskBudget:
                     )
         return ok
 
-    def _evict_for_reserve(self) -> bool:
+    def _evict_for_reserve(self, size: int) -> bool:
         """The volume is under the free-space reserve: ``enforce`` shrinks the cache's own files to what the reserve leaves.
         Without this a disk filled by other software kept the whole cache and refused every new checkpoint until a model
         reload (R2-MEMORY M11). True when anything was freed."""
         try:
-            return self.used() > 0 and self.enforce(keep=set(self._protected)) > 0
+            return (
+                self.used() > 0
+                and self.enforce(keep=set(self._protected), room=size) > 0
+            )
         except Exception:
             logger.warning("%s: budget enforcement failed", self.label, exc_info=True)
             return False
@@ -479,15 +482,17 @@ class DiskBudget:
         *,
         keep: AbstractSet[str] = frozenset(),
         protect: AbstractSet[Path] = frozenset(),
+        room: int = 0,
     ):
         """Stale namespaces first, then least recently used files across all namespaces
-        until the root is within its effective cap. Returns bytes freed."""
+        until the root is within its effective cap, with ``room`` bytes
+        left above the reserve for a file about to be written. Returns bytes freed."""
         with self._lock:
             before = self.used()
             if time.monotonic() - self._last_prune >= self.PRUNE_EVERY_S:
                 self._last_prune = time.monotonic()
                 self.prune_stale(keep=keep)
-            cap = self.effective_cap()
+            cap = self.effective_cap(room)
             if cap is None:
                 return before - self.used()
             self._ensure()

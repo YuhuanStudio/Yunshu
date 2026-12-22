@@ -303,14 +303,28 @@ def test_a_store_that_is_gone_is_not_kept_alive_by_the_budget_and_its_files_are_
     assert entry is not None and budget._drop(entry) is True and not leftover.exists()
 
 
-def test_below_the_reserve_the_caches_own_files_are_given_back(tmp_path, monkeypatch):
-    """Other software filled the volume: the cache evicts its own files instead of keeping them and refusing every write
-    (R2-MEMORY M11)."""
-    budget = _budget(tmp_path, reserve_pct=0, reserve_min_bytes=20 * GIB)
+@pytest.mark.parametrize("above_reserve", [-0.1, 0.5])
+def test_the_caches_own_files_make_room_for_the_new_one(
+    tmp_path, monkeypatch, above_reserve
+):
+    """Other software filled the volume: the cache evicts its own files and the new checkpoint is written (R2-MEMORY M11,
+    review F4). ``above_reserve``: free space over the reserve before the write, in file sizes: under it, or over it by
+    less than the new file."""
+    reserve = 20 * GIB
+    budget = _budget(tmp_path, reserve_pct=0, reserve_min_bytes=reserve)
     store = _apc_store(tmp_path, "ns", budget)
     _free(monkeypatch, 500)
-    assert _apc_put(store, 1)[1] and len(_files(tmp_path)) == 1
-    _free(monkeypatch, 15)  # under the 20 GiB reserve
-    assert not _apc_put(store, 2)[1]
-    assert _files(tmp_path) == []
+    assert _apc_put(store, 1)[1] and _apc_put(store, 2)[1]
+    had = sum(f.stat().st_size for f in _files(tmp_path))
+    one = had // 2
+    base = (
+        reserve + had + int(above_reserve * one)
+    )  # free = base - what the cache holds
+
+    def usage(_p):
+        return Usage(10**15, 0, base - sum(f.stat().st_size for f in _files(tmp_path)))
+
+    monkeypatch.setattr(disk_budget, "disk_usage", usage)
+    assert _apc_put(store, 3)[1], "the new checkpoint must be written"
+    assert usage(None).free >= reserve
     store.close()
