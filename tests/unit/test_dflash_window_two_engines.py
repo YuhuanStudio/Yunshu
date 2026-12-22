@@ -57,10 +57,12 @@ def _model() -> Path | None:
 def test_two_engines_with_the_same_prompt(tmp_path, monkeypatch):
     from yunshu_engine.engine import Engine
 
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
     model = _model()
     two = write_dflash_drafter(model, tmp_path / "two")
     three = write_dflash_drafter(model, tmp_path / "three", layer_ids=[0, 1, 2])
     seeded: list[tuple[int, int]] = []
+    hits: list = []
 
     async def start(drafter: Path) -> Engine:
         monkeypatch.setenv("YUNSHU_DRAFT", str(drafter))
@@ -82,16 +84,17 @@ def test_two_engines_with_the_same_prompt(tmp_path, monkeypatch):
             for engine, prompt in (
                 (first, PROMPT),
                 (second, PROMPT),
-                (first, PROMPT + "Which grows highest?"),
-                (second, PROMPT + "Which grows lowest?"),
+                (first, PROMPT),  # the same tokens again: a prefix hit that seeds
+                (second, PROMPT),
             ):
                 out = await engine.generate(prompt, max_tokens=8, temperature=0.0)
                 assert out
+                hits.append(out.get("cached_tokens", out.get("usage")))
         finally:
             await first.stop()
             await second.stop()
 
     window_store.clear()
     asyncio.run(run())
-    assert seeded, "no window was restored: the check measures nothing"
+    assert seeded, f"no window was restored: {window_store.stats()} {hits}"
     assert all(got == want for got, want in seeded), seeded

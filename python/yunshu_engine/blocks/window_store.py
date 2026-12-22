@@ -159,8 +159,9 @@ def _disk_path(key: tuple):
     directory, tag = _DISK["dir"], _DISK["tag"]
     if directory is None or tag is None:
         return None
-    # the key names the target and its captured layers (``target_salt``); ``tag`` is whichever drafter loaded last
-    name = hashlib.blake2b(repr((key[0], key[1])).encode() + key[2], digest_size=16)
+    name = hashlib.blake2b(
+        repr((tag, key[0], key[1])).encode() + key[2], digest_size=16
+    )
     return directory / f"{name.hexdigest()}.bf16.npy"
 
 
