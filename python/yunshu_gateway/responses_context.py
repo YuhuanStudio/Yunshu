@@ -264,8 +264,11 @@ def _call_id(item: dict) -> str | None:
 
 def _items_to_keep(items: list[dict]) -> list[dict]:
     """Keep unanswered calls alongside the messages that survive compaction."""
+    # a local shell call's output names its call by ``id``
     answered = {
-        x.get("call_id") for x in items if str(x.get("type") or "").endswith("_output")
+        _call_id(x) if x.get("type") == "local_shell_call_output" else x.get("call_id")
+        for x in items
+        if str(x.get("type") or "").endswith("_output")
     }
     return [
         x

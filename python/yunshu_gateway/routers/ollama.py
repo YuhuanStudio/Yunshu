@@ -615,7 +615,9 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
                 "done_reason": _done_reason(finish),
                 **_timing(t0, usage, t_first, None),
             }
-            if tcs:  # Ollama streams the calls in a chunk of their own, then done
+            if (
+                tcs and not generate
+            ):  # Ollama streams the calls in a chunk of their own, then done
                 yield _ndjson(shape("", "", tcs, False, {}))
             yield _ndjson(shape("", "", [], True, extra))
         except Exception as e:  # noqa: BLE001

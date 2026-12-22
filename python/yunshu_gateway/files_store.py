@@ -282,6 +282,11 @@ class FileStore:
                     removed += 1
             if removed:
                 self._total = None  # recomputed by the next quota check
+            for p in list((self.root / "batches").glob("*.in.jsonl")):
+                record = p.with_name(p.name.removesuffix(".in.jsonl") + ".json")
+                if not record.exists() and stale(p):  # stopped between the two writes
+                    p.unlink(missing_ok=True)
+                    removed += 1
             removed += self._expire_batches(now)
         return removed
 

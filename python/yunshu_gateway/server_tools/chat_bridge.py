@@ -400,8 +400,8 @@ class _ChunkWriter:
                 self.part_shift[(oi, ev.get("content_index", 0))] = self.text_len
         elif t == "response.output_text.delta":
             d = ev.get("delta", "")
-            if d:
-                self.has_text = True
+            if d or ev.get("logprobs"):
+                self.has_text = self.has_text or bool(d)
                 self.text_len += len(d)
                 out.append(self._delta({"content": d}, logprobs=ev.get("logprobs")))
         elif t in (

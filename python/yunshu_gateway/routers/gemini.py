@@ -160,6 +160,9 @@ async def _hosted(
                 chunks = gemini_tools.stream_chunks(await running)
             except gemini_tools._HostedToolError as exc:
                 chunks = [google_error(failure(exc))]
+            except Exception as exc:  # noqa: BLE001 - the 200 header is out
+                logger.exception("gemini hosted tools failed")
+                chunks = [google_error(classify(exc))]
             for i, obj in enumerate(chunks):
                 text = json.dumps(obj, ensure_ascii=False)
                 if sse:

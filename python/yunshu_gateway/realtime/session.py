@@ -278,6 +278,13 @@ class RealtimeSession:
                 await self._send_wire(self._rate_limits_event())
             elif t == "response.audio.delta":
                 self._resp_audio_bytes += len(event.get("delta") or "") * 3 // 4
+                if self._draining is not None and self.dialect == "ga":
+                    # the earlier reply's audio plays on ahead of this one: close it first
+                    (rid, task), self._draining = self._draining, None
+                    task.cancel()
+                    await self._send_wire(
+                        events._event("output_audio_buffer.stopped", response_id=rid)
+                    )
                 if self.dialect == "ga" and not self._obuf_started:
                     self._obuf_started = True
                     await self._send_wire(
@@ -622,6 +629,8 @@ class RealtimeSession:
         finally:
             reader.cancel()
             self._cancel_idle_timer()
+            if self._draining is not None:
+                self._draining[1].cancel()
             # Cancel any active generation
             if self._cancel_event is not None:
                 self._cancel_event.set()
