@@ -124,6 +124,7 @@ def test_a_dense_abort_forgets_the_failed_window():
     batch = object.__new__(DenseBatch)
     row = SimpleNamespace(n=4)
     batch._len = {id(row): 7}
+    batch.hold(row, 3)  # as forward holds the window whose positions it counted
     batch.abort_window(row)
     assert batch._len[id(row)] == 4
 

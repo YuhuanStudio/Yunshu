@@ -61,7 +61,7 @@ def test_the_cache_each_class_commits_is_what_differs():
     gen = body("GenericBatch", "_open_window") + body("GenericBatch", "_commit_window")
     assert "start_speculative_cache" in gen and "trim" in gen and "txn.commit" in gen
     # Flash-Next: the transaction of the chain forward's result for the row
-    assert "transaction.commit" in body("FlashNextBatch", "_commit_window")
+    assert "handle.commit" in body("FlashNextBatch", "_commit_window")
     bodies = [body(n, "_commit_window") for n in CLASSES]
     assert len(set(bodies)) == len(bodies), (
         "two batch classes now share an identical commit_window body: merge them"

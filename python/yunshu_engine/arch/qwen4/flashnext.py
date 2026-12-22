@@ -1270,14 +1270,14 @@ class FlashNextBatch(DecodeSet):
 
     # -- the open window of a row (DecodeSet): the speculative cache transaction ``chain_forward`` opened --------
 
-    def _commit_window(self, row: Any, transaction: Any, path: Any) -> None:
+    def _commit_window(self, row: Any, handle: Any, path: Any) -> None:
         """Keep the first ``len(path)`` window positions of the row (the other caches advance optimistically)."""
-        if len(path) != transaction.length or not commit_whole_window(transaction):
-            transaction.commit(len(path))
+        if len(path) != handle.length or not commit_whole_window(handle):
+            handle.commit(len(path))
         row.n += len(path)
 
-    def _abort_window(self, row: Any, transaction: Any) -> None:
-        transaction.abort()
+    def _abort_window(self, row: Any, handle: Any) -> None:
+        handle.abort()
 
 
 # ── the native MTP head ──────────────────────────────────────────────────
