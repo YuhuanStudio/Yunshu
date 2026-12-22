@@ -426,6 +426,9 @@ class _Row:
     context: list = field(default_factory=list)
     force: list = field(default_factory=list)  # the budget's next token
     finished: bool = False
+    broken: bool = (
+        False  # a failed window could not be undone: the row must not be stepped again
+    )
     n: int = 0  # positions in the decode batch's KV (after joining)
     slot: int | None = None  # KV slot in the decode batch
     hslot: int | None = None  # KV slot in the MTP head's batch

@@ -79,3 +79,44 @@ def test_the_failure_handler_aborts_the_windows_before_the_rows_go():
     runner._schedule = lambda: None
     runner._drive_slice_body(True)
     assert order == ["abort", "remove"]
+
+
+# -- window undo is exact (R3-FORWARD F3): a row that survives a failed step holds ``row.n`` positions again
+
+
+class _Kv:
+    def __init__(self, offset, trimmable=True):
+        self.offset, self.trimmable = offset, trimmable
+
+    def is_trimmable(self):
+        return self.trimmable
+
+    def trim(self, n):
+        self.offset -= n
+
+
+def test_a_generic_abort_trims_what_the_failed_window_appended():
+    batch = object.__new__(GenericBatch)
+    # one layer had appended the 3-position window when the forward raised, the other had not
+    row = SimpleNamespace(n=4, cache=[_Kv(7), _Kv(4)], broken=False)
+    batch._open, batch._txns = {id(row): 3}, {}
+    batch.abort_window(row)
+    assert [c.offset for c in row.cache] == [4, 4] and not row.broken
+
+
+def test_a_generic_abort_marks_a_row_it_cannot_restore():
+    batch = object.__new__(GenericBatch)
+    row = SimpleNamespace(n=4, cache=[_Kv(5, trimmable=False)], broken=False)
+    batch._open, batch._txns = {id(row): 1}, {}
+    batch.abort_window(row)
+    assert row.broken
+
+
+def test_a_dense_abort_forgets_the_failed_window():
+    from yunshu_engine.round_driver.dense import DenseBatch
+
+    batch = object.__new__(DenseBatch)
+    row = SimpleNamespace(n=4)
+    batch._len = {id(row): 7}
+    batch.abort_window(row)
+    assert batch._len[id(row)] == 4

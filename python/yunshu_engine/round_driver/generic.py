@@ -884,11 +884,20 @@ class GenericBatch(DecodeSet):
                 c.trim(n - used)
 
     def abort_window(self, row: Any) -> None:
-        """Undo the row's open window (a failed forward leaves its cache as before it)."""
-        self._open.pop(id(row), None)
+        """Undo the row's open window: its caches hold ``row.n`` positions again. A cache that advanced and can do
+        neither (recurrent state outside a transaction) marks the row ``broken``: it must not be stepped again."""
+        opened = self._open.pop(id(row), None)
         txn = self._txns.pop(id(row), None)
         if txn is not None:
             txn.abort()
+        elif opened is not None:
+            for c in row.cache or ():
+                if not c.is_trimmable():
+                    row.broken = True
+                    continue
+                extra = int(c.offset) - int(row.n)
+                if extra > 0:
+                    c.trim(extra)
 
     def end_window(self) -> None:
         self._open.clear()
