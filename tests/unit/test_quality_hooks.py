@@ -138,3 +138,14 @@ def test_round_mantissa_keeps_dtype_and_bounds_the_relative_error():
     xf, yf = np.array(x.astype(mx.float32)), np.array(y.astype(mx.float32))
     rel = np.abs(yf - xf) / np.abs(xf)
     assert y.dtype == mx.bfloat16 and rel.max() <= 2.0**-3 + 1e-3 and rel.max() > 0
+
+
+def test_an_ulp_flip_changes_a_few_entries_by_one_unit_in_the_last_place():
+    x = mx.array(np.random.default_rng(0).normal(size=(4096,)) + 3, mx.bfloat16)
+    y = qhooks.flip_ulps(x, 1)
+    a, b = (np.array(v.view(mx.uint16)).astype(int) for v in (x, y))
+    moved = a != b
+    assert y.dtype == x.dtype and np.abs(a - b).max() == 1
+    assert 0.5 / 64 < moved.mean() < 2 / 64
+    assert (np.array(qhooks.flip_ulps(x, 1).view(mx.uint16)) == b).all()
+    assert (np.array(qhooks.flip_ulps(x, 2).view(mx.uint16)) != b).any()

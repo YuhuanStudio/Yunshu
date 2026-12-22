@@ -417,6 +417,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     qu_.add_argument("--priority", type=int, default=1)
     qu_.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        help="K=V server setting of every arm, the reference included (repeatable): where the weights live, not what is measured",
+    )
+    qu_.add_argument(
+        "--neutral",
+        default="",
+        help="with --calibrate / --controls: only these neutral arms (comma-separated)",
+    )
+    qu_.add_argument(
         "--covered-elsewhere",
         action="append",
         default=[],

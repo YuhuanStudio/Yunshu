@@ -69,6 +69,10 @@ NEUTRAL: tuple[tuple[Any, ...], ...] = (
     ("n-lanesk2", "n-lanesk=2", {}, ()),
     ("n-lanesk8", "n-lanesk=8", {}, ()),
     ("n-qsa-dense", "base", {"YUNSHU_QSA_SPARSE_PREFILL": "0"}, ()),
+    ("n-ulp1", "n-ulp=1", {}, ()),
+    ("n-ulp2", "n-ulp=2", {}, ()),
+    ("n-ulp3", "n-ulp=3", {}, ()),
+    ("n-ulp4", "n-ulp=4", {}, ()),
 )
 ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-eps", "c-eps=1e-3", {}),
@@ -302,8 +306,9 @@ def untraced(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> list[str]:
     return out
 
 
-def ensure_ref(ctx: Ctx, base: Arm) -> Path:
-    spec = ArmSpec("ref", base)
+def ensure_ref(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
+    """``env``: settings every arm runs with (``--env``), the reference too."""
+    spec = ArmSpec("ref", base, env=env or {})
     root = (
         ROOT
         / hashlib.sha256(
@@ -317,6 +322,7 @@ def ensure_ref(ctx: Ctx, base: Arm) -> Path:
                     ctx.corpus_sha,
                     ctx.ref_shards,
                     ctx.plan_sha,
+                    *([sorted(env.items())] if env else []),
                 ]
             ).encode()
         ).hexdigest()[:20]
@@ -521,6 +527,18 @@ def compare_arms(ref, dirs, base, a, va, b, vb, cache, qjudge, boot) -> dict:
     return out
 
 
+def chosen_neutral(names: str) -> tuple[tuple[Any, ...], ...]:
+    """The neutral arms to capture: all, or the named ones (on a large model the arms that move nothing there are wasted GPU time)."""
+    if not names:
+        return NEUTRAL
+    want = names.split(",")
+    known = {n[0]: n for n in NEUTRAL}
+    unknown = [n for n in want if n not in known]
+    if unknown:
+        raise InfraError(f"--neutral {unknown}: known arms are {sorted(known)}")
+    return tuple(known[n] for n in want)
+
+
 def refuse_dependency_mismatch(*specs) -> None:
     """Fail closed on a dependency change (12-17: line/deps-sync pins MLX 9898e9925 + mlx-vlm 0.8.4; its captures ran in the
     shared venv's MLX 14dc9c673 / mlx-vlm 0.8.1 and judged bit-identical, a verdict about nothing). An arm whose tree pins
@@ -563,8 +581,12 @@ def run(a) -> int:
     if "quality" not in ctx.label:
         raise InfraError(f"--label {ctx.label!r} must contain 'quality'")
     base_arm = resolve_arm("base", a.base)
+    everywhere = dict(kv.split("=", 1) for kv in getattr(a, "env", None) or [])
     base = ArmSpec(
-        "base", base_arm, variants=("id", *OUTPUT_CONTROLS) if a.controls else ("id",)
+        "base",
+        base_arm,
+        env=everywhere,
+        variants=("id", *OUTPUT_CONTROLS) if a.controls else ("id",),
     )
     cand = None
     if not (a.calibrate or a.controls):
@@ -572,7 +594,7 @@ def run(a) -> int:
             "cand",
             resolve_arm("cand", a.cand, pin=False),
             mode=a.cand_mode,
-            env=dict(kv.split("=", 1) for kv in a.cand_env),
+            env=everywhere | dict(kv.split("=", 1) for kv in a.cand_env),
         )
     refuse_dependency_mismatch(base, cand)
     if cand:
@@ -589,10 +611,10 @@ def run(a) -> int:
             n,
             base_arm,
             mode,
-            env,
+            everywhere | env,
             skip=skip if n.startswith("n-ragged") else (*skip, *LONG_KINDS),
         )
-        for n, mode, env, skip in NEUTRAL
+        for n, mode, env, skip in chosen_neutral(getattr(a, "neutral", ""))
     ]
     if a.controls:
         neutral = [
@@ -607,7 +629,10 @@ def run(a) -> int:
             for s in neutral
         ]
     controls = (
-        [ArmSpec(n, base_arm, mode, env) for n, mode, env in ENGINE_CONTROLS]
+        [
+            ArmSpec(n, base_arm, mode, everywhere | env)
+            for n, mode, env in ENGINE_CONTROLS
+        ]
         if a.controls
         else []
     )
@@ -620,7 +645,7 @@ def run(a) -> int:
     only = tuple(a.paths.split(",")) if a.paths else ()
     if cand and untraced(ctx, cand, only):
         cand.suffix = ".ran"
-    ref_root = ensure_ref(ctx, base_arm)
+    ref_root = ensure_ref(ctx, base_arm, everywhere)
     for spec in need:
         ensure(ctx, spec, only)
     if ctx.jobs and a.no_wait:
@@ -796,7 +821,7 @@ def judge_candidate(
         elsewhere=diffrun.parse_elsewhere(
             getattr(a, "covered_elsewhere", None) or [], cand.arm.path
         ),
-        settings=tuple(sorted(cand.env)),
+        settings=tuple(sorted(k for k, v in cand.env.items() if base.env.get(k) != v)),
     )
     blind = untraced(ctx, cand)
     if blind and ran.reasons:
@@ -876,6 +901,18 @@ def report(
         print(
             f"{p:17}{m['tokens']:8d}{m['base']['kld']:10.5f}{m['cand']['kld']:10.5f}{m['base']['top1']:10.4f}{m['cand']['top1']:10.4f}{j['t']:6.2f}"
             f"  {_loss(j['upper']):>12}  {_loss(j['detects']):>12}  {x['verdict']:12} {note}"
+        )
+    seen = [
+        (x["judged"]["detects"], p)
+        for p, x in per.items()
+        if x.get("judged") and x["judged"]["detects"] and not x["cmp"]["identical"]
+    ]
+    if seen:
+        (kld, _), k_path = max(seen)
+        (_, top1), t_path = max(seen, key=lambda s: s[0][1])
+        print(
+            f"A PASS is not 'no loss': the smallest loss this run would have failed (4 times in 5) is up to {100 * kld:.1f} % KLD ({k_path}) and"
+            f" {100 * top1:.2f} top-1 points ({t_path}); per path in the column 'would FAIL'"
         )
     print(
         "positive controls on the base's own records (must FAIL): "

@@ -519,6 +519,14 @@ def round_mantissa(x, bits: int):
     return mx.where(f == 0, f, mx.round(f / step) * step).astype(x.dtype)
 
 
+def flip_ulps(x, seed: int, share: float = 1 / 64):
+    """A 16-bit float array with the last mantissa bit of a random ``share`` of its entries flipped (one unit in the last place, up or down)."""
+    import mlx.core as mx
+
+    hit = mx.random.bernoulli(share, x.shape, key=mx.random.key(seed))
+    return mx.bitwise_xor(x.view(mx.uint16), hit.astype(mx.uint16)).view(x.dtype)
+
+
 def _lm_of_first_prefill(fn):
     """Run ``fn(language_model)`` once, at the first prompt segment (the model is loaded and converted by then)."""
     from yunshu_engine.arch.qwen35 import forward as fwd
@@ -556,6 +564,28 @@ def apply_mode(mode: str, rec: Recorder) -> None:
         from yunshu_engine.blocks import linear as lin
 
         lin.LaneLinear.sk = int(arg)
+    elif name == "n-ulp":
+        # rounding noise in every layer: it moves most tokens a little, where a lane split or a chunk size moves a handful
+        import mlx.core as mx
+        from mlx.utils import tree_flatten, tree_unflatten
+
+        seed = int(arg or 1)
+
+        def patch(lm):
+            n = 0
+            for i, layer in enumerate(lm.model.layers):
+                changed = [
+                    (k, flip_ulps(v, seed * 1_000_003 + i * 1009 + j))
+                    for j, (k, v) in enumerate(tree_flatten(layer.parameters()))
+                    if k.split(".")[-1] in ("scales", "biases")
+                    and v.dtype in (mx.bfloat16, mx.float16)
+                ]
+                layer.update(tree_unflatten(changed))
+                mx.eval([v for _, v in changed])
+                n += len(changed)
+            rec.note("ulp_arrays_flipped", n)
+
+        _lm_of_first_prefill(patch)
     elif name == "c-eps":
         value = float(arg or 1e-3)
 
