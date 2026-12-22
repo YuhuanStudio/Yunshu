@@ -222,10 +222,27 @@ class GenericReasoningParser(ReasoningParser):
 # ── Registry & Auto-Detection ────────────────────────────────────────────────
 
 
+# model path -> the family its checkpoint declares (``declare_reasoning_format``, at load); the
+# gateway asks by model id and has no tokenizer
+_DECLARED: dict[str, str] = {}
+_BY_NAME: set[str] = set()
+
+
+def declare_reasoning_format(model_path: str, template: str, model_type: str) -> None:
+    """Record what the checkpoint declares, for every later ``get_reasoning_parser`` of this model."""
+    from yunshu_engine.arch.generic import reasoning_parsers as families
+
+    family = families.declared_family(template, model_type)
+    if family is None:
+        _DECLARED.pop(model_path, None)
+    else:
+        _DECLARED[model_path] = family
+
+
 def get_reasoning_parser(model_name: str | None = None) -> ReasoningParser:
     """Get the appropriate reasoning parser for a model.
 
-    Auto-detects based on model name, falls back to generic.
+    The family the loaded checkpoint declares; the model name only when it declares none; else generic.
     """
     from yunshu_engine.arch.generic import reasoning_parsers as families
 
@@ -237,7 +254,15 @@ def get_reasoning_parser(model_name: str | None = None) -> ReasoningParser:
 def _detect_family(model_name: str) -> str:
     from yunshu_engine.arch.generic import reasoning_parsers as families
 
+    declared = _DECLARED.get(model_name)
+    if declared is not None:
+        return declared
     for pattern, family in families._MODEL_FAMILY_HINTS:
         if pattern.search(model_name):
+            if model_name not in _BY_NAME:
+                _BY_NAME.add(model_name)
+                logger.info(
+                    "Reasoning format of %s by its name: %s", model_name, family
+                )
             return family
     return "generic"

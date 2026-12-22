@@ -363,6 +363,15 @@ def derive(tokenizer: Any, model_path: Any = None) -> ChatProfile:
     return p
 
 
+def template_text(*sources: Any) -> str:
+    """The chat template of the first of ``sources`` (tokenizer, processor) that has one, else ""."""
+    for source in sources:
+        text = _template_text(source)
+        if text:
+            return text
+    return ""
+
+
 def for_tokenizer(tokenizer: Any) -> ChatProfile:
     """``derive(tokenizer)`` once per tokenizer object (kept on it; a tokenizer that refuses attributes is derived each time)."""
     cached = getattr(tokenizer, "_yunshu_chat_profile", None)

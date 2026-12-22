@@ -1236,7 +1236,9 @@ class RealtimeSession:
             from ..streaming import extract_thinking
 
             try:
-                _, visible_text = extract_thinking(full_text, snap_model)
+                _, visible_text = extract_thinking(
+                    full_text, self._reasoning_model(snap_model)
+                )
             except Exception:
                 visible_text = full_text
         # honor tool_choice="none" — the client explicitly wants a plain-text turn,
@@ -2406,6 +2408,15 @@ class RealtimeSession:
         item.status = "in_progress"
         return item
 
+    def _reasoning_model(self, model_id: str | None) -> str | None:
+        """What the reasoning parser is asked by: the served engine's model path (what its checkpoint declared is kept
+        under it, so an alias or ``org/name`` id finds it, and two directories of one name stay apart), else the id."""
+        with contextlib.suppress(Exception):
+            path = getattr(self._resolve_engine(), "_model_path", None)
+            if path:
+                return str(path)
+        return model_id
+
     async def _keep_interrupted_item(self, item_id: str, had_audio: bool) -> str:
         """Add the interrupted response's partial assistant item (status incomplete) to the
         conversation, as OpenAI keeps it, and return its text ("" when nothing was kept)."""
@@ -2416,7 +2427,9 @@ class RealtimeSession:
             from ..streaming import extract_thinking
 
             with contextlib.suppress(Exception):
-                _, text = extract_thinking(text, self.session.model)
+                _, text = extract_thinking(
+                    text, self._reasoning_model(self.session.model)
+                )
         early = self.conversation.get_item(item_id)
         if not text or (early is not None and early.status != "in_progress"):
             return text
