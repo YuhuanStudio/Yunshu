@@ -37,6 +37,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
@@ -2293,6 +2294,29 @@ def _is_cache(value) -> bool:
     return isinstance(value, _BaseCache) or type(value).__name__.endswith("Cache")
 
 
+def _own_value(v, name, offset, views, owner: str):
+    """One attribute of a cache for ``own_cache``. A module function on purpose: a nested one that calls itself is a
+    reference cycle through its own closure, and that cycle held the whole cache until a full collection -- one copy
+    of the conversation's K/V kept per turn."""
+    import mlx.core as mx
+
+    if isinstance(v, mx.array):
+        if not views:
+            return v
+        return _own_array(v, offset if name in ("keys", "values") else None)
+    if isinstance(v, list):
+        return [_own_value(x, name, offset, views, owner) for x in v]
+    if type(v) is tuple:
+        return tuple(_own_value(x, name, offset, views, owner) for x in v)
+    if type(v) is dict:
+        return {k: _own_value(x, name, offset, views, owner) for k, x in v.items()}
+    if isinstance(v, (*_PLAIN, mx.Dtype)) or hasattr(v, "dtype"):
+        return v
+    if _is_cache(v):
+        return own_cache(v, views=views)
+    raise UnownedCacheError(f"{owner}.{name}: {type(v).__name__}")
+
+
 def own_cache(cache, *, views=True):
     """``cache`` with its own object, state lists and offsets, over the same buffers (no copy), through every container
     (``CacheList.caches``, a composite's inner cache). ``views=False`` keeps the array objects themselves (and their spare
@@ -2302,7 +2326,6 @@ def own_cache(cache, *, views=True):
     A shallow copy is not enough: ``ArraysCache`` keeps its recurrent states in a list the GDN step assigns into, and a
     ``KVCache`` is written in place into its spare capacity. Whoever reads a checkpoint later (the SSD writer thread, a
     second request served from the same write) must own all of that."""
-    import mlx.core as mx
     from mlx_vlm.models.cache import KVCache
 
     if type(cache) in (
@@ -2318,27 +2341,12 @@ def own_cache(cache, *, views=True):
         else None
     )
 
-    def own(name, v):
-        if isinstance(v, mx.array):
-            if not views:
-                return v
-            return _own_array(v, offset if name in ("keys", "values") else None)
-        if isinstance(v, list):
-            return [own(name, x) for x in v]
-        if type(v) is tuple:
-            return tuple(own(name, x) for x in v)
-        if type(v) is dict:
-            return {k: own(name, x) for k, x in v.items()}
-        if isinstance(v, (*_PLAIN, mx.Dtype)) or hasattr(v, "dtype"):
-            return v
-        if _is_cache(v):
-            return own_cache(v, views=views)
-        raise UnownedCacheError(f"{type(cache).__name__}.{name}: {type(v).__name__}")
-
     cls: Any = type(cache)
     out = cls.__new__(cls)
     for name, value in cache.__dict__.items():
-        out.__dict__[name] = own(name, value)
+        out.__dict__[name] = _own_value(
+            value, name, offset, views, type(cache).__name__
+        )
     return out
 
 
@@ -2598,6 +2606,60 @@ def _qsa_alias_seg_min() -> int:
         return 4096
 
 
+def _mark_pinned_buffer(view, source) -> None:
+    """Record on an aliased checkpoint cell what it keeps alive: ``source``'s whole K/V buffers (rows of capacity and
+    headroom included), not the rows it views. The prefix cache bills that once per buffer, so an entry that outlives its
+    row (an anchor) is evicted for the memory it really holds. Named by the array object and its shape: a row that moved
+    to a new buffer is a new name."""
+    k, v = getattr(source, "_k", None), getattr(source, "_v", None)
+    if k is None or v is None:
+        return
+    name = (id(k), tuple(k.shape))
+    seen = source.__dict__.get("_yunshu_buffer")
+    if seen is None or seen[0] != name:
+        # plain values only: ``own_cache`` copies these with the cell and refuses what it does not know
+        seen = source.__dict__["_yunshu_buffer"] = (name, uuid.uuid4().hex)
+    view.__dict__["_yunshu_root"] = (seen[1], int(k.nbytes) + int(v.nbytes))
+
+
+def _carry_mark(mine, theirs) -> None:
+    """``mine`` now views ``theirs``'s buffers: it keeps alive what ``theirs`` does, and nothing of its own old one."""
+    marks = getattr(mine, "__dict__", None)
+    if marks is None:
+        return
+    marks.pop("_yunshu_root", None)
+    root = getattr(theirs, "__dict__", {}).get("_yunshu_root")
+    if root is not None:
+        marks["_yunshu_root"] = root
+
+
+def _pinned_beyond_views(cache, kv_share, pinned_roots) -> int:
+    """Bytes the aliased cells of ``cache`` (key -> entry) keep alive beyond what is billed for them already, each buffer
+    once. ``kv_share`` entries are billed nothing for their K/V (``_share_accounting``), and a root of
+    ``pinned_roots`` (root -> bytes) is billed there for the rows of a buffer its sharers mark."""
+    sizes: dict = {}
+    billed: dict = {}
+    of_root: dict = {}
+    for key, entry in cache.items():
+        share = kv_share.get(key)
+        for c in entry.prompt_cache:
+            root = getattr(c, "__dict__", {}).get("_yunshu_root")
+            k, v = getattr(c, "_k", None), getattr(c, "_v", None)
+            if root is None or k is None or v is None:
+                continue
+            token, size = root
+            sizes[token] = size
+            if share is None:
+                billed[token] = billed.get(token, 0) + int(k.nbytes) + int(v.nbytes)
+            elif share[0] in pinned_roots:
+                of_root.setdefault(share[0], set()).add(token)
+    extra = {t: max(0, size - billed.get(t, 0)) for t, size in sizes.items()}
+    total = sum(extra.values())
+    for root, tokens in of_root.items():
+        total -= min(pinned_roots[root], sum(extra[t] for t in tokens))
+    return int(max(0, total))
+
+
 def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False):
     """Capture one deferred-checkpoint component, aliasing the append-frozen K/V buffers instead of
     copying them (READY-T3 item 4: the APC prefill clone/store transient).
@@ -2687,6 +2749,7 @@ def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False
         )
         eval_targets.extend(local_targets)
         _engagement.count("apc_checkpoint_component_aliased")
+        _mark_pinned_buffer(out, c)
         return out
     except Exception:
         return _fallback()
@@ -2745,6 +2808,7 @@ def _view_fork_stub(mine, theirs, views: list) -> int | None:
         views.append(v)
         done += int(v.nbytes)
     del mine._fork_rows
+    _carry_mark(mine, theirs)
     return done
 
 
@@ -2786,6 +2850,7 @@ def _share_qsa_rows(
     mine.values = theirs.values[..., :rows, :]
     mine.index_keys = theirs.index_keys[:, :rows]
     mine.index_position_ids = theirs.index_position_ids[..., :rows]
+    _carry_mark(mine, theirs)
     views += [mine.keys, mine.values, mine.index_keys, mine.index_position_ids]
     if acct is not None:  # (bytes now viewed, bytes of the donor's buffers)
         acct.append(
@@ -5511,9 +5576,20 @@ class YunshuAPCManager(APCManager):
 
     def _resident_bytes_locked(self) -> int:
         """Resident bytes with a K/V buffer shared by several checkpoints counted once."""
-        logical = super()._resident_bytes_locked()
         saved, pinned = self._share_accounting()
-        return int(max(0, logical - saved + pinned))
+        held = _pinned_beyond_views(
+            self._exact_cache, self._kv_share, self._pinned_roots()
+        )
+        return int(max(0, super()._resident_bytes_locked() - saved + pinned + held))
+
+    def evictable_bytes(self) -> int:
+        """What dropping the cache gives back for sure: the entries' own rows, a shared buffer once. Admission reads this.
+        ``resident_bytes`` also counts the rest of the buffers the aliased checkpoints keep alive, for the cache's own
+        eviction only: a buffer a running row still owns frees nothing when its checkpoint goes."""
+        with self.lock:
+            logical = super()._resident_bytes_locked()
+            saved, pinned = self._share_accounting()
+            return int(max(0, logical - saved + pinned))
 
     def _share_accounting(self) -> tuple[int, int]:
         """(bytes viewed rather than owned, bytes of root buffers held only through views)."""
@@ -5524,13 +5600,16 @@ class YunshuAPCManager(APCManager):
         used = {root for root, _ in self._kv_share.values()}
         for root in [r for r in self._roots if r not in used]:
             del self._roots[root]
-        # a root whose owner is still a normal entry is already in the logical total
-        pinned = sum(
-            self._roots.get(root, 0)
-            for root in used
+        return saved, sum(self._pinned_roots().values())
+
+    def _pinned_roots(self) -> dict:
+        """Root buffers held only through views (a root whose owner is still a normal entry is in the logical total)."""
+        cache = self._exact_cache
+        return {
+            root: self._roots.get(root, 0)
+            for root, _ in self._kv_share.values()
             if root not in cache or root in self._kv_share
-        )
-        return saved, pinned
+        }
 
     def anchor_bytes(self) -> int:
         """Bytes the retained anchors own: their state plus K/V rows no newer checkpoint holds."""
@@ -5921,6 +6000,7 @@ class YunshuAPCManager(APCManager):
                         continue
                     mine.keys = theirs.keys[..., :rows, :]
                     mine.values = theirs.values[..., :rows, :]
+                    _carry_mark(mine, theirs)
                     views += [mine.keys, mine.values]
                     viewed += mine.keys.nbytes + mine.values.nbytes
                 if viewed:

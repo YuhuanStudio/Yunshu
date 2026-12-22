@@ -127,6 +127,26 @@ def masks_every_row(guide) -> bool:
     return False
 
 
+def _visit_tree(guide, toks, kids, out, node: int) -> None:
+    try:
+        out[node] = guide.mask()
+    except GrammarDeadEndError as exc:
+        if node:  # a draft led there: nothing below it can be accepted
+            out[node] = 0
+        else:  # the row's own state: that request fails, the step goes on
+            guide.fault = exc
+        return
+    for child in kids[node]:
+        tok = int(toks[child])
+        if (out[node, tok >> 5] >> (tok & 31)) & 1:
+            saved = guide.checkpoint()
+            try:
+                guide.feed(tok)
+                _visit_tree(guide, toks, kids, out, child)
+            finally:
+                guide.restore(saved)
+
+
 def plan_tree(guide, toks, parents):
     """Per-node token masks ``[nodes, words]`` of a draft tree (``parents[0] == -1`` is the
     pending root; ``toks[0]`` its token). Row ``n`` is the mask of the distribution after the
@@ -138,26 +158,7 @@ def plan_tree(guide, toks, parents):
     for i in range(1, n):
         kids[parents[i]].append(i)
 
-    def visit(node):
-        try:
-            out[node] = guide.mask()
-        except GrammarDeadEndError as exc:
-            if node:  # a draft led there: nothing below it can be accepted
-                out[node] = 0
-            else:  # the row's own state: that request fails, the step goes on
-                guide.fault = exc
-            return
-        for child in kids[node]:
-            tok = int(toks[child])
-            if (out[node, tok >> 5] >> (tok & 31)) & 1:
-                saved = guide.checkpoint()
-                try:
-                    guide.feed(tok)
-                    visit(child)
-                finally:
-                    guide.restore(saved)
-
-    visit(0)
+    _visit_tree(guide, toks, kids, out, 0)
     return out
 
 

@@ -25,11 +25,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import mlx.core as mx
 
-from .. import engagement
+from .. import engagement, module_cache
+from ..kernels import moe_prefill
 from ..kernels.omlx import moe_verify_gather as gather
 from .owned import base_class, own, release
 
 GROUPS = (32, 64, 128)
+_SHORT = "_yunshu_short_kernels"  # False: the owner keeps its own short calls
 
 
 class Tune:
@@ -345,12 +347,23 @@ class FusedSwitch:
         residual: Any = None,
     ) -> mx.array:
         extra = weights is not None or shared is not None
-        if int(indices.size) >= Tune.ROUTE_CAP:
-            STATS["stock_routes"] += 1
-            return self._own_call(x, indices, weights, shared, residual)
         combine = getattr(
             self, "_combine", None
         )  # mlx-vlm's SwitchGLU folds weights / shared / residual itself
+        if int(indices.size) >= Tune.ROUTE_CAP:
+            # a long span on the grouped GEMM, for a module whose load-time self-test passed
+            if not moe_prefill.certified(self):
+                moe_prefill.note_decline("not_certified")
+            elif residual is None and not getattr(self, "training", False):
+                got = moe_prefill.switch_outputs(self, x, indices)
+                if got is not None:
+                    return (
+                        got if combine is None else combine(got, weights, shared, None)
+                    )  # type: ignore[no-any-return]
+            STATS["stock_routes"] += 1
+            return self._own_call(x, indices, weights, shared, residual)
+        if module_cache.get(self, _SHORT) is False:
+            return self._own_call(x, indices, weights, shared, residual)
         windowed = x.ndim == 3 and int(x.shape[1]) > 1
         if (
             x.dtype != mx.bfloat16
@@ -370,19 +383,24 @@ class FusedSwitch:
         return routed if combine is None else combine(routed, weights, shared, None)  # type: ignore[no-any-return]
 
 
-def install(language_model: Any) -> dict[str, Any]:
-    """Own every eligible ``switch_mlp`` of ``language_model``; ``{"fused_experts": n, "refused": {reason: count}}``."""
+def install(language_model: Any, short: bool = True) -> dict[str, Any]:
+    """Own every eligible routed-expert call of ``language_model``; ``{"fused_experts": n, "refused": {reason:
+    count}}`` (both about the short kernels). A module certified for the grouped prefill is owned even when ``rule``
+    refuses it. ``short`` False (a layer with its own decode / verify expert paths): own only the modules certified for the
+    grouped prefill, and leave their short calls alone. A block that owns its routed span keeps its module."""
     n = 0
     refused: dict[str, int] = {}
-    for _, module in getattr(language_model, "named_modules", lambda: [])():
-        if not hasattr(module, "switch_mlp"):
+    for holder, sw in moe_prefill.routed_modules(language_model):
+        if getattr(holder, "OWNS_ROUTED_SPAN", False):
             continue
-        sw = module.switch_mlp
-        why = rule(sw)
+        grouped = moe_prefill.certified(sw)
+        why = rule(sw) if short else None
         if why is not None:
             refused[why] = refused.get(why, 0) + 1
-        elif own(sw, FusedSwitch):
-            n += 1
+        fused = short and why is None  # ``rule`` limits the short kernels only
+        if fused or grouped:
+            n += own(sw, FusedSwitch) and fused
+            module_cache.put(sw, _SHORT, fused)  # also on a module owned before
     return {"fused_experts": n, "refused": refused}
 
 

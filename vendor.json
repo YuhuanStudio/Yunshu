@@ -1993,7 +1993,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_grouped_gemm.py",
+      "path": "python/yunshu_engine/kernels/moe_grouped_gemm.py",
       "repo": "https://github.com/raullenchai/Rapid-MLX",
       "clone": "/Volumes/Micron/yunshu-reference/Rapid-MLX",
       "upstream_paths": [
@@ -2015,6 +2015,27 @@
     },
     {
       "kind": "derived",
+      "path": "python/yunshu_engine/kernels/moe_prefill.py",
+      "repo": "https://github.com/raullenchai/Rapid-MLX",
+      "clone": "/Volumes/Micron/yunshu-reference/Rapid-MLX",
+      "upstream_paths": [
+        "rapid_mlx/kernels/qwen4_moe_prefill.py"
+      ],
+      "commit": "ebfc1dcc",
+      "license": "Apache-2.0",
+      "why": "the 256-bin counting sort that groups routes by expert, used by every routed module the grouped GEMM can read",
+      "local_changes": [
+        "counting-sort Metal sources copied verbatim (kernel names yunshu_moe_*); the admission, the route floor and the per-module load-time self-test are this project's"
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: Metal sources copied from one upstream file, the surrounding code is this project's; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_qwen4_moe_prefill.py",
+        "tests/unit/test_moe_prefill_shared.py"
+      ]
+    },
+    {
+      "kind": "derived",
       "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py",
       "repo": "https://github.com/raullenchai/Rapid-MLX",
       "clone": "/Volumes/Micron/yunshu-reference/Rapid-MLX",
@@ -2025,11 +2046,11 @@
       "license": "Apache-2.0",
       "why": "the served block's router-to-combine span: upstream's 256-bin counting sort replaces the double argsort that groups tokens by expert, and one fused kernel does the post-down scatter, score weighting, top-k sum and gated shared-expert add in the MLX 0.32.5 T arithmetic",
       "local_changes": [
-        "the counting-sort kernels (file created @ ebfc1dcc) and the fused combine kernel (_combine_kernel) Metal sources copied verbatim; the grouped-GEMM admission wires qwen4_moe_grouped_gemm.py (@ 270ea4bf)",
+        "the fused combine kernel (_combine_kernel) Metal source copied verbatim; the counting sort and the grouped-GEMM admission are in kernels/moe_prefill.py and kernels/moe_grouped_gemm.py",
         "the seam is install() wrapping Qwen4ExpSparseMoeBlock.__call__ — the raw model layer loop's self.mlp(mixed), the same place upstream patches SparseMoeBlock._routed_output; hooks.install_kernels calls install()",
         "the fused path engages only when every routed projection passes the grouped-GEMM admission; upstream's sorted-gather fallback under the counting sort, the FP32/inkling2 combine variants, the environment kill switches and the target_verify/sharding declines are not ported — a decline (training, no Metal, decode rows, windows at or below DECODE_BLOCK_SIZE, streamed/arena switch layouts) runs the original stock Qwen3_5MoeSparseMoeBlock.__call__ byte for byte",
         "fused_prefill's router, shared-expert and gate-logit calls are the very calls the stock block makes (the same gate Linear, precise softmax, argpartition / take_along / norm_topk_prob normalization, shared_expert(x) and pre-sigmoid _row_invariant_quantized_projection); upstream's _gather_x is not ported (the grouped path reads X through the counting-sort row map)",
-        "the route floor MIN_FUSED_ROUTES=2048 is this port's: upstream's admission has no small-m rule, and measured on the M5 Max station (2026-12-15, real checkpoint weights, two activation scales) the grouped GEMM equals the sorted gather bit for bit at m >= 1024 but diverges by a few ulps at m <= 768 — gather_qmm's sorted kernel changes reduction strategy there — so spans below the floor (a prompt's tail segment) decline 'few_routes' and keep the stock call"
+        "the route floor (kernels/moe_prefill.MIN_ROUTES=2048) is this port's: upstream's admission has no small-m rule, and measured on the M5 Max station (2026-12-15, real checkpoint weights, two activation scales) the grouped GEMM equals the sorted gather bit for bit at m >= 1024 but diverges by a few ulps at m <= 768 — gather_qmm's sorted kernel changes reduction strategy there — so spans below the floor (a prompt's tail segment) decline 'few_routes' and keep the stock call"
       ],
       "status": "rewritten",
       "status_reason": "derived: counting-sort and combine Metal sources copied from one upstream file; the forward is rewired onto the served block call and the grouped admission; no 1:1 file to re-import; review upstream changes by dry-run only",

@@ -27,7 +27,7 @@ SITES = [
     "prefill_kernels",
     "qwen4_fused_hc",
     "qwen4_gdn_fused",
-    "qwen4_moe_prefill_fused",
+    "moe_prefill_grouped",
     "sdpa_chunk_pre_nax",
     "spec_under_concurrency",
     "thinking_budget",
