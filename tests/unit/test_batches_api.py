@@ -962,7 +962,7 @@ def test_gc_keeps_new_link_to_old_upload(env):
     old = time.time() - 3600
     os.utime(store.blob_path(fid), (old, old))
     rec = {"id": "batch_fresh"}
-    batches_router._link_input(store, rec, fid)
+    batches_router._link_input(store, rec, fid, [chat_line("a")])
     store.gc()
     assert store.batch_file(rec["id"], "in").exists()
 
@@ -981,3 +981,20 @@ def test_incomplete_batch_input_fails(env, missing):
     assert rec["status"] == "failed"
     assert "input" in rec["errors"]["data"][0]["message"].lower()
     assert not calls
+
+
+def test_batch_copies_input_when_hard_links_unsupported(env, monkeypatch):
+    client, calls, _ = env
+    fid = upload_batch_file(client, jsonl(chat_line("a")))
+
+    def unsupported(*args):
+        raise OSError("hard links unsupported")
+
+    monkeypatch.setattr(batches_router.os, "link", unsupported)
+    result = create(client, fid)
+    assert result.status_code == 200
+    drain()
+    assert (
+        files_store.get_store().load_batch(result.json()["id"])["status"] == "completed"
+    )
+    assert len(calls) == 1

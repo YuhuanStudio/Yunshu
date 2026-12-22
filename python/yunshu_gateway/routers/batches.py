@@ -576,8 +576,11 @@ def _write_input(store: FileStore, rec: dict, lines: list[dict]) -> None:
     )
 
 
-def _link_input(store: FileStore, rec: dict, fid: str) -> None:
-    os.link(store.blob_path(fid), store.batch_file(rec["id"], "in"))
+def _link_input(store: FileStore, rec: dict, fid: str, lines: list[dict]) -> None:
+    try:
+        os.link(store.blob_path(fid), store.batch_file(rec["id"], "in"))
+    except OSError:
+        _write_input(store, rec, lines)
 
 
 async def _json_body(request: Request, anthropic: bool):
@@ -770,7 +773,7 @@ async def create_batch(request: Request):
         store.save_batch(rec)
         return openai_batch(rec)
     try:
-        await asyncio.to_thread(_link_input, store, rec, fid)
+        await asyncio.to_thread(_link_input, store, rec, fid, lines)
     except FileStoreError as exc:
         return error_response(
             request, exc.status, exc.message, exc.code, anthropic=False
