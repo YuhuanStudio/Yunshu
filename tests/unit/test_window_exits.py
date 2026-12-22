@@ -51,16 +51,16 @@ class _Run:
 
         def emitted(driver, row, committed, extra, out):
             who = self.who(row)
-            if who and self.on_emit is not None:
-                stop = self.on_emit(driver, row, who)
-                if stop:
-                    stops = driver.stop_tokens
-                    driver.stop_tokens = stops | {committed[0]}
-                    try:
-                        return emit(driver, row, committed, extra, out)
-                    finally:
-                        driver.stop_tokens = stops
-            used = emit(driver, row, committed, extra, out)
+            stop = bool(
+                who and self.on_emit is not None and self.on_emit(driver, row, who)
+            )
+            # no token of the tiny random model ends a reply by itself: only the way under test stops one
+            stops = driver.stop_tokens
+            driver.stop_tokens = {committed[0]} if stop else set()
+            try:
+                used = emit(driver, row, committed, extra, out)
+            finally:
+                driver.stop_tokens = stops
             if who == "a" and row.generated >= AT:
                 loop.call_soon_threadsafe(self.reached.set)
             return used
@@ -219,7 +219,7 @@ async def _leave(run: _Run, way: str, solo: dict[str, str]) -> None:
 
         patch.setattr(batch_runner, "_row_fault", fault)
         got = await asyncio.gather(run.ask("a"), run.ask("b"), return_exceptions=True)
-        assert run.fired and isinstance(got[0], GrammarDeadEndError), got
+        assert run.fired and "injected dead end" in str(got[0]), got
         assert got[1] == solo["b"]
     assert not run.driver.batch.windows, "a window stayed open"
     run.on_emit = None
