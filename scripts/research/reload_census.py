@@ -98,6 +98,15 @@ def chain_to_root(target: Any, depth: int = 25) -> list[str]:
     return ["no module root; longest chain:", *best]
 
 
+def report_survivors() -> None:
+    """A plain function on purpose: the locals of a coroutine would show up as the holder."""
+    for wanted in ("Tokenizer", "Qwen3_5Tokenizer", "SwitchGLU"):
+        found = [o for o in gc.get_objects() if type(o).__name__ == wanted]
+        print(f"{len(found)} x {wanted}; the two oldest are held by:", flush=True)
+        for n in range(min(2, len(found))):
+            print("  ", " <- ".join(chain_to_root(found[n])), flush=True)
+
+
 def footprint_categories() -> str:
     """The system's own split of the footprint (malloc zones, GPU buffers ...)."""
     import os
@@ -175,12 +184,7 @@ async def measure(
         grown = type_counts() - first_types
         print("object types grown since cycle 1:", grown.most_common(25))
         print(footprint_categories())
-        for wanted in ("Tokenizer", "Qwen3_5Tokenizer", "SwitchGLU"):
-            found = [o for o in gc.get_objects() if type(o).__name__ == wanted]
-            print(f"{len(found)} x {wanted}; the two oldest are held by:", flush=True)
-            for obj in found[:2]:
-                print("  ", " <- ".join(chain_to_root(obj)), flush=True)
-            del found, obj
+        report_survivors()
     return rows
 
 
