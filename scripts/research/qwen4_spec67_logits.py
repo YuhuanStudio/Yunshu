@@ -163,6 +163,46 @@ def stop(p, grace: float) -> None:
         p.wait(30)
 
 
+def judge_cross(table: dict) -> list[str]:
+    """``table``: phase.prompt -> divergence with ``cached``. A's own restore from the file is the yardstick; B and C must
+    restore something and stay within it."""
+    own = table["own.first"]
+    out = [f"{k}: nothing restored" for k, v in table.items() if not v["cached"]]
+    limit = limit_of([own])
+    out += [
+        f"{k}: mean {v['mean']:.4f} above A's own restore {limit:.4f}"
+        for k, v in table.items()
+        if k.startswith("cross.") and v["mean"] > limit
+    ]
+    return out
+
+
+def cross(result: dict, server, fresh_home, env: dict, a) -> int:
+    fresh_home()
+    with server("write", a.branch, env, 180) as s:
+        s.ask("first")
+    for phase, names in (("cross", ("sib_b", "sib_c")), ("own", ("first",))):
+        with server(phase, a.branch, env) as s:  # a new server: the RAM tier is empty, A comes from the file
+            for name in names:
+                s.ask(name)
+
+    def record(phase: str, key: str) -> dict:
+        with np.load(result["phases"][phase][key]["record"]) as z:
+            return {k: z[k] for k in ("pos", "next_lp", "ids")}
+
+    table = {
+        f"{phase}.{name}": {**divergence(record("cold", name), record(phase, name)), "cached": result["phases"][phase][name]["cached"]}
+        for phase, names in (("cross", ("sib_b", "sib_c")), ("own", ("first",)))
+        for name in names
+    }
+    result["table"] = table
+    result["failures"] += judge_cross(table)
+    print(json.dumps({"failures": result["failures"], "table": {k: (round(v["mean"], 5), round(v["max"], 3), v["cached"]) for k, v in table.items()}}), flush=True)
+    if a.out:
+        Path(a.out).write_text(json.dumps(result, indent=1))
+    return 1 if result["failures"] else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
@@ -172,6 +212,9 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=18996)
     ap.add_argument("--ctx", type=int, default=40960)
     ap.add_argument("--out", default="")
+    # only: conversations B and C restore A's checkpoint from the SSD (the sparse-attention index must be A's rows only up
+    # to the shared prefix, B-197), scored against their cold runs; the yardstick is A's own restore of the same file
+    ap.add_argument("--cross-only", action="store_true")
     a = ap.parse_args()
     here = Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
@@ -293,6 +336,9 @@ def main() -> int:
     if result["failures"]:  # teacher forcing did not record: nothing after this could be judged
         print(json.dumps({"failures": result["failures"]}), flush=True)
         return 1
+
+    if a.cross_only:
+        return cross(result, server, fresh_home, ref_env, a)
 
     for tree_name, tree in (("deployed", a.deployed), ("branch", a.branch)):
         for kind, env in (("copy", copy_env), ("ref", ref_env)):
