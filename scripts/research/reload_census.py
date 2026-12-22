@@ -85,11 +85,17 @@ def chain_to_root(target: Any, depth: int = 25) -> list[str]:
             if id(ref) in roots:
                 key = next((k for k, v in ref.items() if v is obj), "?")
                 return [*path, f"{roots[id(ref)]}.{key}"]
-            if id(ref) in seen or id(ref) in own or isinstance(ref, types.FrameType):
+            if id(ref) in seen or id(ref) in own:
                 continue
+            if isinstance(ref, types.FrameType):
+                # a kept frame (a stored traceback) is a real holder; the census's own frames are not
+                if ref.f_code.co_filename == __file__:
+                    continue
             seen.add(id(ref))
             label = type(ref).__name__
-            if isinstance(ref, dict):
+            if isinstance(ref, types.FrameType):
+                label = f"frame {ref.f_code.co_qualname}:{ref.f_lineno}"
+            elif isinstance(ref, dict):
                 label += f"[{next((k for k, v in ref.items() if v is obj), '?')!r}]"
             elif isinstance(ref, types.FunctionType):
                 label += f" {ref.__module__}.{ref.__qualname__}"

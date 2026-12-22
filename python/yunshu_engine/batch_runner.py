@@ -1779,6 +1779,9 @@ class BatchRunner(SliceHost):
         self.drafter = None
         self.head_drafter = None
         self.model = None
+        # both reach the engine, and a job left over from a slice can still hold this runner
+        self._apc_admit = None
+        self.inflight = lambda: 0
 
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""

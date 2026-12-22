@@ -99,3 +99,60 @@ def test_token_table_identity_follows_the_eos_token():
     first = tcg._tokenizer_identity(tok)
     tok.eos_token_id = 2
     assert tcg._tokenizer_identity(tok) != first
+
+
+@pytest.mark.parametrize("broken", ["executor down", "hook raises"])
+def test_stop_releases_the_model_when_the_cleanup_cannot_run_normally(broken):
+    executor = ThreadPoolExecutor(1, thread_name_prefix="mlx-test")
+    lm, forgotten, closed = object(), [], []
+    engine = _engine(executor, lm, forgotten)
+    engine._batch_runner.close = lambda: closed.append(True)
+    engine.embed = lambda *a: None
+    if broken == "executor down":
+        executor.shutdown()
+    else:
+
+        def boom(module):
+            raise ValueError("hook")
+
+        engine._family_hooks = lambda: SimpleNamespace(forget=boom)
+    replay.clear()
+    replay._STORE[(id(lm), False, "p")] = replay.Entry(0, 1, [], None, [], 1)
+    try:
+        asyncio.run(engine.stop())
+        assert engine._model is None and engine._batch_runner is None
+        assert closed and not engine._running and "embed" not in vars(engine)
+        assert not replay._STORE  # the rest of the cleanup still ran
+    finally:
+        replay.clear()
+        executor.shutdown()
+
+
+def test_a_slow_wait_in_stop_is_logged(monkeypatch, caplog):
+    from yunshu_engine import stop_budget
+
+    executor = ThreadPoolExecutor(1)
+    monkeypatch.setattr(stop_budget, "ENGINE_WAIT_SECONDS", 0.0)
+    try:
+        with caplog.at_level("WARNING"):
+            asyncio.run(_engine(executor, object(), []).stop())
+    finally:
+        executor.shutdown()
+    text = caplog.text
+    assert "forgetting kernel tables took" in text and "clearing the cache took" in text
+
+
+def test_a_closed_runner_holds_nothing_of_its_engine():
+    from yunshu_engine.batch_runner import BatchRunner
+
+    class Holder:
+        def admit(self, ids):
+            return True
+
+    holder = Holder()
+    runner = BatchRunner(
+        SimpleNamespace(language_model=None), None, apc_admit=holder.admit
+    )
+    runner.inflight = lambda: holder is None
+    runner.close()
+    assert runner._apc_admit is None and runner.inflight() == 0
