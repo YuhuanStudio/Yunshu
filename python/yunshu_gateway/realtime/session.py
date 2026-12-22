@@ -2652,6 +2652,12 @@ class RealtimeSession:
                         async for chunk in engine.synthesize_stream(text, **_tts_kw):
                             if chunk.get("error"):
                                 _spoken = None
+                                # without this the reply ends with no sound and no reason
+                                await self._client_error(
+                                    "Speech synthesis failed for this reply",
+                                    kind="server_error",
+                                    code="speech_failed",
+                                )
                             if chunk.get("is_final"):
                                 continue
                             audio = chunk.get("audio", b"")

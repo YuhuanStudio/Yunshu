@@ -118,3 +118,34 @@ async def test_a_voice_that_is_gone_is_said_once_and_the_reply_is_still_spoken(s
     assert [e["error"]["code"] for e in errors] == ["voice_unavailable"]
     assert spoken == [("alloy", None)] * 2
     assert sum(e["type"] == "response.audio.delta" for e in sent) >= 2
+
+
+@pytest.mark.asyncio
+async def test_a_failed_synthesis_is_said():
+    import asyncio
+
+    async def synthesize_stream(text, voice=None):
+        yield {"audio": b"", "error": "/private/path went wrong", "is_final": True}
+
+    tts = SimpleNamespace(synthesize=None, synthesize_stream=synthesize_stream)
+    session = RealtimeSession.__new__(RealtimeSession)
+    session.session = SimpleNamespace(
+        voice="alloy", output_audio_format="pcm16", speed=1.0
+    )
+    session.registry = SimpleNamespace(
+        model_manager=SimpleNamespace(
+            list_entries=lambda: [SimpleNamespace(is_loaded=True, engine=tts)]
+        )
+    )
+    session._cancel_event = None
+    session._send_lock = asyncio.Lock()
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    session.send_event = send
+    await session._synthesize_audio_response("resp", "item", "hello")
+    errors = [e["error"] for e in sent if e["type"] == "error"]
+    assert [e["code"] for e in errors] == ["speech_failed"]
+    assert "/private" not in errors[0]["message"]
