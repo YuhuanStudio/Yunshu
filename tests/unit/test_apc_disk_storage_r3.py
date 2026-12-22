@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import types
@@ -9,7 +10,7 @@ import types
 import numpy as np
 
 from yunshu_engine import apc_chunks
-from yunshu_engine.apc import disk_budget
+from yunshu_engine.apc import cache_gc, disk_budget
 from yunshu_engine.apc_restore import RestoreTicket
 
 
@@ -210,3 +211,50 @@ def test_a_damaged_chunk_is_rewritten_after_a_restart(tmp_path, monkeypatch):
     _put(again, 300)
     cid = chunk.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
     assert apc_chunks.chunk_usable(chunk, cid)
+
+
+# ── S7: files that nothing could ever clean ───────────────────────────────────
+
+
+def _dead_ns(tmp_path, extra=()):
+    ns = tmp_path / "0123456789abcdef"
+    ns.mkdir()
+    (ns / "namespace.json").write_text(
+        json.dumps({"model_path": str(tmp_path / "gone"), "signature": None})
+    )
+    (ns / "span_plans.json").write_text("{}")
+    for name in extra:
+        _file(ns / name, age=3600)
+    return ns
+
+
+def test_a_dead_namespace_with_span_plans_is_removed(tmp_path):
+    ns = _dead_ns(tmp_path, ["span_plans.tmp", "exact_a.safetensors.tmp123"])
+    _budget(tmp_path).prune_stale()
+    assert not ns.exists()
+
+
+def test_old_temp_files_are_swept_from_a_live_namespace(tmp_path):
+    ns = tmp_path / "live"
+    old = [
+        _file(ns / n, age=3600)
+        for n in (
+            "exact_a.safetensors.tmp2998165166",
+            "exact_a.5-6.safetensors.tmp7",
+            "exact_a.safetensors.25364-54.tmp",
+            "chunk_a.apcchunk.1-2.tmp",
+            "span_plans.tmp",
+        )
+    ]
+    fresh = _file(ns / "exact_b.safetensors.tmp1")
+    kept = _file(ns / "exact_b.safetensors", age=3600)
+    foreign = _file(ns / "notes.tmp", age=3600)
+    _budget(tmp_path).prune_stale(keep={"live"})
+    assert [p for p in old if p.exists()] == []
+    assert fresh.exists() and kept.exists() and foreign.exists()
+
+
+def test_cache_gc_sees_the_temp_names_mlx_writes(tmp_path):
+    tmp = _file(tmp_path / "ns" / "exact_a.safetensors.tmp2998165166", age=3600)
+    rep = cache_gc.scan(tmp_path)
+    assert [f.path for f in rep.findings if f.reason == "tmp-orphan"] == [str(tmp)]

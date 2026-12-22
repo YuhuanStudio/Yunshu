@@ -27,6 +27,7 @@ import json
 import logging
 import re
 import shutil
+import stat
 import threading
 import time
 import weakref
@@ -51,7 +52,18 @@ ROOT_NS = "."  # files that sit directly under a bucket of the root (no model na
 _BUCKET = re.compile(r"^[0-9a-f]$|^hybrid_snapshots$")
 # Anything a namespace directory may legitimately hold; a directory with other files is
 # never removed wholesale.
-_NS_EXTRA = ("index.db", "index.db-wal", "index.db-shm", "index.json", MARKER)
+_NS_EXTRA = (
+    "index.db",
+    "index.db-wal",
+    "index.db-shm",
+    "index.json",
+    "span_plans.json",  # the APC manager's explicit split plans
+    MARKER,
+)
+# names a temp file of this cache starts with: the sweep leaves anything else alone
+_OWN_TMP = re.compile(
+    r"^(exact_|shard_|chunk_|span_plans\.|namespace\.|index\.)|\.(safetensors|apcchunk|yscx)\."
+)
 GIB = 1 << 30
 # A temp file younger than this may belong to a write in flight.
 TMP_GRACE_S = 600.0
@@ -80,6 +92,21 @@ def is_tmp(name: str) -> bool:
     return (
         name.endswith(".tmp") or ".tmp." in name or _TMP_DIGITS.search(name) is not None
     )
+
+
+def sweep_old_tmp(root: Path, now: float) -> int:
+    """Remove the temp files killed writers left under ``root`` (older than TMP_GRACE_S); returns the bytes."""
+    freed = 0
+    with contextlib.suppress(OSError):
+        for p in root.rglob("*"):
+            if not (is_tmp(p.name) and _OWN_TMP.search(p.name)):
+                continue
+            with contextlib.suppress(OSError):
+                st = p.lstat()
+                if stat.S_ISREG(st.st_mode) and now - st.st_mtime >= TMP_GRACE_S:
+                    p.unlink()
+                    freed += st.st_size
+    return freed
 
 
 def is_enospc(exc: BaseException) -> bool:
@@ -470,6 +497,14 @@ class DiskBudget:
                 shutil.rmtree(d, ignore_errors=True)
                 removed.append((ns, reason, size))
                 self.evictions += sum(1 for e in entries if e.ns == ns)
+            # after the removals: deleting a file touches its directory, which would restart the stale clock
+            swept = sweep_old_tmp(self.root, now)
+            if swept:
+                logger.info(
+                    "%s: removed %.1f GiB of unfinished temp files",
+                    self.label,
+                    swept / GIB,
+                )
             if removed:
                 gone = {r[0] for r in removed}
                 self._install([e for e in entries if e.ns not in gone])

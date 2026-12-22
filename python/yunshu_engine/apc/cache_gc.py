@@ -99,10 +99,6 @@ def check_file(path: Path) -> tuple[str | None, dict]:
     return None, meta
 
 
-def _is_tmp(name: str) -> bool:
-    return name.endswith(".tmp") or ".tmp." in name
-
-
 def scan(
     root: Path,
     *,
@@ -149,7 +145,7 @@ def scan(
             st = p.stat()
         except OSError:
             continue
-        if _is_tmp(p.name):
+        if disk_budget.is_tmp(p.name):
             if now - st.st_mtime >= tmp_grace_s:
                 rep.findings.append(Finding(str(p), "tmp-orphan", st.st_size))
             continue
