@@ -80,6 +80,7 @@ def test_eviction_honours_a_newer_file_time(tmp_path):
     new = _file(tmp_path / "ns" / "exact_bb.safetensors", age=100)
     budget = _budget(tmp_path, cap=64)
     budget.used()
+    budget._last_prune = time.monotonic()  # no full rescan: the listing is the old one
     os.utime(old, None)  # a queued request matched it
     budget.enforce(keep={"ns"})
     assert old.exists() and not new.exists()
