@@ -703,7 +703,12 @@ async def _generate_embeddings(
     """
     # ── Explicit pooling override → engine.pool() (skips ANE/embed auto-detect) ──
     if pooling_type and hasattr(engine, "pool"):
-        vecs = await engine_run_on_mlx(engine, lambda: engine.pool(texts, pooling_type))
+        # one engine task per slice, as embed(): a large batch must not hold the main model until it is done
+        from yunshu_engine.engine_work import run_sliced
+
+        vecs = await run_sliced(
+            engine, lambda part: engine.pool(part, pooling_type), texts
+        )
         # pool() returns UN-normalized vectors, but embed() (the
         # auto-detect path) returns L2-normalized ones and the OpenAI/vLLM
         # contract is unit vectors. L2-normalize here so the override doesn't
