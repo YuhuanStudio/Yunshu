@@ -20,6 +20,14 @@ URL = "http://engine.test:8000"
 
 
 @pytest.fixture(autouse=True)
+def _a_named_model(monkeypatch):
+    """What the server lists is test_cli_default_model's subject, not this file's."""
+    monkeypatch.setattr(
+        "yunshu_cli.infer._model", lambda url, model, *kinds: model or "local"
+    )
+
+
+@pytest.fixture(autouse=True)
 def clean(monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_GATEWAY_URL", raising=False)
