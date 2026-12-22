@@ -496,7 +496,8 @@ function ConfigRowView({
       data-name={row.name}
       data-dirty={edited ? "true" : undefined}
       data-changed={isChanged(row) ? "true" : undefined}
-      className={edited ? "bg-muted/60" : undefined}
+      // stacked on a phone, every card is outlined (the table drops the last row's line)
+      className={`max-md:border! ${edited ? "bg-muted/60" : ""}`}
     >
       <Td label={t("diagnostics.config.table.name")} className={`${ENTITY_CELL} max-md:max-w-none`}>
         <div
@@ -565,10 +566,13 @@ function ConfigRowView({
           </p>
         )}
       </Td>
-      <Td label={t("settings.config.applies")} className="text-center">
+      <Td
+        label={t("settings.config.applies")}
+        className="text-center max-md:text-left"
+      >
         {applies && (
           <StatusIndicator
-            className="justify-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
+            className="justify-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground max-md:justify-start"
             status={
               row.applies === "live"
                 ? "online"
@@ -583,7 +587,7 @@ function ConfigRowView({
       </Td>
       <Td
         label={t("diagnostics.config.table.source")}
-        className="hidden whitespace-nowrap text-center sm:table-cell"
+        className="hidden whitespace-nowrap text-center sm:table-cell max-md:text-left"
       >
         <span
           className={`text-xs ${row.source === "default" ? "text-muted-foreground" : "font-medium"}`}

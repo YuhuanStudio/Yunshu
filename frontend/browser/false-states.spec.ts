@@ -173,3 +173,38 @@ test("client setup is never written for a model that cannot chat (B-037)", async
   await expect(view).toContainText("ANTHROPIC_MODEL=chat-model");
   await expect(view).not.toContainText("speech-asr");
 });
+
+test("phone setting cards are alike and left-aligned (H41 visual)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 402, height: 874 });
+  const row = (name: string) => ({
+    name,
+    type: "int",
+    value: 1,
+    default: null,
+    source: "file",
+    stability: "stable",
+    category: "auth",
+    applies: "live",
+  });
+  await engine(page, {
+    ...ok,
+    "/v1/yunshu/config": {
+      json: { settings: [row("A_ONE"), row("B_TWO")], warnings: [] },
+    },
+  });
+  await page.goto("/console/#/settings/config");
+  const cards = page.getByTestId("config-view").locator("tbody tr");
+  await expect(cards).toHaveCount(2);
+  const widths = await cards.evaluateAll((rows) =>
+    rows.map((r) => getComputedStyle(r).borderTopWidth),
+  );
+  expect(widths).toEqual(["1px", "1px"]);
+  const aligns = await cards
+    .first()
+    .locator("td")
+    .nth(2)
+    .evaluate((td) => getComputedStyle(td).textAlign);
+  expect(["left", "start"]).toContain(aligns);
+});

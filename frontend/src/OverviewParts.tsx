@@ -389,7 +389,7 @@ export function HealthLine({
       role="status"
       data-testid="health-verdict"
       data-level={away ? "away" : checking ? "checking" : level}
-      className={`flex min-h-8 min-w-0 flex-nowrap items-center gap-x-3 text-sm ${servingPaused ? "max-sm:flex-wrap max-sm:gap-y-2" : ""}`}
+      className={`flex min-h-8 min-w-0 flex-nowrap items-center gap-x-3 text-sm ${servingPaused ? "max-sm:mb-2 max-sm:flex-wrap max-sm:gap-y-2" : ""}`}
     >
       <StatusIndicator
         status={
