@@ -310,6 +310,10 @@ def _load_module(name: str):
         return None
 
 
+# readers that escape non-ASCII in the arguments, unlike every other format
+_ESCAPES_NON_ASCII = frozenset({"gemma4"})
+
+
 def _upstream(name: str) -> ToolFormat | None:
     module = _load_module(name)
     if module is None:
@@ -330,6 +334,16 @@ def _upstream(name: str) -> ToolFormat | None:
             )
         try:
             calls = _calls_from(module.parse_tool_call(body, tools))
+            if name in _ESCAPES_NON_ASCII:
+                calls = [
+                    {
+                        **c,
+                        "arguments": json.dumps(
+                            json.loads(c["arguments"]), ensure_ascii=False
+                        ),
+                    }
+                    for c in calls
+                ]
             return (
                 coerce_tool_calls(
                     calls,

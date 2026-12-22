@@ -27,6 +27,7 @@ class _OneShotStreamer:
         return []
 
     lost_call = False
+    broken_call = False
     not_delivered: tuple = ()
     delivered_call = True
 

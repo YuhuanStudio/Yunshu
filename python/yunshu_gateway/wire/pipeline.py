@@ -153,6 +153,9 @@ class OutputEvents:
         delivered = streamer.delivered_call and not self._drop_tools
         if self._drop_tools and streamer.delivered_call:
             why.append("tool_choice")
+        if streamer.broken_call:
+            # pieces of a call went out and it will not be completed: never a normal end
+            s.call_cut = True
         if not why:
             return
         info = current_request_info.get()

@@ -81,7 +81,7 @@ async def _safe_anext(ait):
 async def with_sse_keepalive(
     generator: AsyncIterator[str],
     http_request=None,
-    interval: float = 10.0,
+    interval: float = 5.0,
     disconnect_poll: float = 2.0,
     cancel_event=None,
     keepalive=None,
@@ -142,7 +142,8 @@ async def with_sse_keepalive(
             while True:
                 # Use shorter poll interval for disconnect detection,
                 # accumulate time for keepalive emission
-                wait_time = min(disconnect_poll, interval) if http_request else interval
+                left = interval - keepalive_elapsed
+                wait_time = min(disconnect_poll, left) if http_request else left
                 try:
                     kind, value = await asyncio.wait_for(results.get(), wait_time)
                     break
