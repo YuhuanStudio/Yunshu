@@ -519,6 +519,11 @@ class HostAdmission:
         need = int(estimate * (1 + ESTIMATE_MARGIN))
         return hard is not None and held > 0 and hard - held < need <= hard
 
+    @property
+    def read_at(self) -> float:
+        """When the cached host reading was taken."""
+        return self._cached_at
+
     def forget(self) -> None:
         """Read the host again at the next look: something was just allocated or released."""
         with self._lock:

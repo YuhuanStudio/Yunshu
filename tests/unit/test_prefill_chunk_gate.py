@@ -91,16 +91,23 @@ def test_idle_caches_are_given_back_before_a_row_is_ended():
     assert shed
 
 
-def test_a_shortage_of_the_host_is_busy_and_of_the_working_set_is_too_long():
-    r, row, _ = _runner(free=0)
-    assert isinstance(r._chunk_refusal(row, 2048), ma.MemoryBusyError)
-    r, row, _ = _runner(free=64 * GIB, cap=0)
+@pytest.mark.parametrize("free, cap", [(0, None), (64 * GIB, 0)])
+def test_a_row_that_no_longer_fits_is_told_busy_never_too_long(free, cap):
+    r, row, _ = _runner(free=free, cap=cap)  # admission had accepted the prompt
     exc = r._chunk_refusal(row, 2048)
-    assert isinstance(exc, ma.PromptTooLongError) and exc.fits_tokens == 4096
+    assert isinstance(exc, ma.MemoryBusyError)
+    assert not isinstance(exc, ma.PromptTooLongError)
 
 
-def test_one_critical_pressure_reading_does_not_end_a_row():
-    r, row, _ = _runner(free=64 * GIB, level=ma.LEVEL_CRITICAL)
-    assert r._chunk_refusal(row, 2048) is None
+def test_critical_pressure_alone_never_ends_a_row():
+    r, row, shed = _runner(free=64 * GIB, cached=GIB, level=ma.LEVEL_CRITICAL)
+    for _ in range(3):
+        assert (
+            r._chunk_refusal(row, 2048) is None
+        )  # one cached reading, however many rows ask
+    assert shed == []
     r.memory_gate.forget()
-    assert isinstance(r._chunk_refusal(row, 2048), ma.MemoryBusyError)
+    assert (
+        r._chunk_refusal(row, 2048) is None
+    )  # a second reading gives caches back, the chunk still fits
+    assert shed
