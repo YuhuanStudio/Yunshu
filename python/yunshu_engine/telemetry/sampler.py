@@ -146,18 +146,14 @@ class HostSampler:
     def _run(self) -> None:
         energy = _Sensor(self._energy_factory)
         temperature = _Sensor(self._temperature_factory)
-        table: list[int] = []
+        table = _Sensor(self._frequency_table)
         failures = 0
         try:
             while True:
                 now = time.monotonic()
                 reader = energy.get(now)
                 temperature.get(now)
-                if not table:
-                    try:
-                        table = self._table_factory()
-                    except Exception:
-                        table = []  # frequency reports its own reason
+                frequencies = table.get(now) or []  # frequency reports its own reason
                 if reader is None:
                     self._fail(energy.reason or "energy reader unavailable")
                 if self._stop.wait(self.interval):
@@ -167,7 +163,9 @@ class HostSampler:
                 try:
                     reading = reader.read()
                     end = getattr(reading, "t_end", 0.0) or time.perf_counter()
-                    self.publish(reading, end, self._temperatures(temperature), table)
+                    self.publish(
+                        reading, end, self._temperatures(temperature), frequencies
+                    )
                     failures = 0
                 except Exception as exc:
                     self._fail(str(exc))
@@ -184,6 +182,13 @@ class HostSampler:
                 if error is not None:
                     with self._lock:
                         self._snapshot = unknown(f"native cleanup failed: {error}")
+
+    def _frequency_table(self) -> list[int]:
+        """An empty table is a failed read, so it is asked for again with the sensors' growing delay."""
+        table = self._table_factory()
+        if not table:
+            raise ValueError("no GPU frequency table")
+        return table
 
     def _fail(self, reason: str) -> None:
         with self._lock:

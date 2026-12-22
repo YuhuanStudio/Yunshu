@@ -469,3 +469,14 @@ def test_a_temperature_reader_that_breaks_after_opening_is_opened_again(monkeypa
         readings.append(sm.HostSampler._temperatures(sensor))
     assert len(opened) == 2 and len(closed) == 1
     assert readings[-1] == {"state": "ok", "die_max_c": 50.0}
+
+
+def test_an_empty_frequency_table_is_not_asked_for_again_every_tick():
+    from yunshu_engine.telemetry import sampler as sm
+
+    asked = []
+    host = sm.HostSampler(0.1, table_factory=lambda: asked.append(1) or [])
+    table = sm._Sensor(host._frequency_table)
+    for tick in range(100):
+        assert table.get(tick * 1.0) is None
+    assert len(asked) == 7  # 0, 1, 3, 7, 15, 31, 63 seconds
