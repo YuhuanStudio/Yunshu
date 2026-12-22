@@ -328,3 +328,41 @@ def test_the_caches_own_files_make_room_for_the_new_one(
     assert _apc_put(store, 3)[1], "the new checkpoint must be written"
     assert usage(None).free >= reserve
     store.close()
+
+
+def test_a_write_that_can_never_fit_keeps_the_files_above_the_reserve(
+    tmp_path, monkeypatch
+):
+    """R2 second review S2: free 2 files over the reserve, 1 cached, a write of 20: nothing is deleted."""
+    reserve = 20 * GIB
+    budget = _budget(tmp_path, reserve_pct=0, reserve_min_bytes=reserve)
+    store = _apc_store(tmp_path, "ns", budget)
+    _free(monkeypatch, 500)
+    assert _apc_put(store, 1)[1]
+    one = _files(tmp_path)[0].stat().st_size
+    base = reserve + 3 * one
+
+    def usage(_p):
+        return Usage(10**15, 0, base - sum(f.stat().st_size for f in _files(tmp_path)))
+
+    monkeypatch.setattr(disk_budget, "disk_usage", usage)
+    assert not budget.allow_write(20 * one)
+    assert len(_files(tmp_path)) == 1
+    store.close()
+
+
+def test_no_second_eviction_while_the_deleted_space_has_not_shown_up(
+    tmp_path, monkeypatch
+):
+    budget = _budget(
+        tmp_path, reserve_pct=0, reserve_min_bytes=20 * GIB, recheck_s=3600
+    )
+    store = _apc_store(tmp_path, "ns", budget)
+    _free(monkeypatch, 500)
+    assert _apc_put(store, 1)[1] and _apc_put(store, 2)[1]
+    _free(monkeypatch, 15)  # stays 15 whatever is deleted
+    budget.allow_write(1)
+    kept = len(_files(tmp_path))
+    budget.allow_write(1)
+    assert len(_files(tmp_path)) == kept
+    store.close()
