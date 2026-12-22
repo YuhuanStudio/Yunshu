@@ -93,6 +93,20 @@ class PromptFeatures:
         out = dict(self.kwargs)
         for k in self.aware:
             out[k] = self._slice(k, out[k], start=start, stop=end)
+        deep, mask = (
+            out.get("deepstack_visual_embeds"),
+            self.kwargs.get("visual_pos_masks"),
+        )
+        if deep is not None and mask is not None and mask.shape[-1] == self.length:
+            # one row per VISUAL token, not per position: upstream moves it to the window only while the mask still has
+            # the whole prompt's length, which the span's no longer has; without this a later image got the first's rows
+            before = int(mask[:, :start].sum().item())
+            count = int(mask[:, start:end].sum().item())
+            out["deepstack_visual_embeds"] = (
+                [layer[before : before + count] for layer in deep]
+                if isinstance(deep, list | tuple)
+                else deep[:, before : before + count]
+            )
         return out
 
     @property

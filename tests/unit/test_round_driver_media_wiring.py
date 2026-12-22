@@ -45,3 +45,29 @@ def test_unsupported_prompt_features_are_refused_not_dropped():
     )
     with pytest.raises(ValueError, match="deepstack_visual_embeds"):
         runner()._media_request(job)
+
+
+def test_deepstack_rows_move_with_the_prompt_span():
+    """A span behind the first image must get the second image's DeepStack rows, not the first's (H37 A)."""
+    from yunshu_engine.round_driver.generic import PromptFeatures
+
+    ids = [1, 9, 9, 2, 9, 9, 9, 3]
+    mask = mx.array([[t == 9 for t in ids]])
+    deep = mx.arange(2 * 5).reshape(2, 5)[
+        ..., None
+    ]  # 2 layers, one row per visual token
+    feats = PromptFeatures(
+        {
+            "inputs_embeds": mx.zeros((1, 8, 2)),
+            "visual_pos_masks": mask,
+            "deepstack_visual_embeds": deep,
+        },
+        8,
+    )
+    span = feats.span(3, 8)  # behind the first image: the second image's three tokens
+    assert span["visual_pos_masks"].tolist() == [[False, True, True, True, False]]
+    assert span["deepstack_visual_embeds"][..., 0].tolist() == [[2, 3, 4], [7, 8, 9]]
+    assert feats.span(0, 3)["deepstack_visual_embeds"][..., 0].tolist() == [
+        [0, 1],
+        [5, 6],
+    ]
