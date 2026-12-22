@@ -6,6 +6,9 @@ the load-time verdict, who gets the path, and that a routed module's outputs com
 
 from __future__ import annotations
 
+import asyncio
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +18,7 @@ mx = pytest.importorskip("mlx.core")
 from yunshu_engine.blocks import mlp_experts, owned
 from yunshu_engine.kernels import gpu_probe, moe_prefill
 from yunshu_engine.kernels import moe_grouped_gemm as grouped
+from yunshu_verify import paths
 
 metal = pytest.mark.skipif(not mx.metal.is_available(), reason="Metal required")
 
@@ -137,3 +141,43 @@ def test_a_block_that_owns_its_routed_span_keeps_its_switch_module():
     lm = SimpleNamespace(named_modules=lambda: [("m", block)])
     assert mlp_experts.install(lm)["fused_experts"] == 0
     assert not owned.is_owned(block.switch_mlp)
+
+
+@metal
+def test_a_tiny_moe_checkpoint_gets_a_verdict_at_load_and_serves(monkeypatch):
+    """The served install on a real (tiny) routed checkpoint: every switch module has a verdict, none differs, and the
+    engine generates. The tiny experts are not of the kernel's geometry, or the device lacks the kernels."""
+    root = Path(os.environ.get("M3_MODELS", paths.MODELS_SECONDARY))
+    model = root / "qwen4_moe_small"
+    if not model.is_dir():
+        model = root / "tiny" / "qwen4_moe_small"
+    if not (model / "preprocessor_config.json").is_file():
+        pytest.skip("tiny/qwen4_moe_small is not installed")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    verdicts = []
+    real = moe_prefill.certify_model
+
+    def recorded(lm):
+        verdicts.append(real(lm))
+        return verdicts[-1]
+
+    monkeypatch.setattr(moe_prefill, "certify_model", recorded)
+
+    from yunshu_engine.engine import Engine
+
+    async def run():
+        engine = Engine(str(model))
+        await engine.start()
+        try:
+            return await engine.generate(
+                messages=[{"role": "user", "content": "word " * 600}],
+                max_tokens=4,
+                temperature=0.0,
+                enable_thinking=False,
+            )
+        finally:
+            await engine.stop()
+
+    assert asyncio.run(run())
+    assert verdicts and verdicts[0]["certified"] + sum(verdicts[0]["refused"].values())
+    assert "self_test_differs" not in verdicts[0]["refused"]
