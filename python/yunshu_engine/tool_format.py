@@ -1318,7 +1318,7 @@ def _quoted_values(body: str, grammar: ValueGrammar) -> list[tuple[int, int, str
         value = body[found.end() : end]
         # a delimited value stands behind a key, is one (``"name":``) or sits in an array
         if grammar.delimiter and not (
-            _OBJECT_KEY.search(before)
+            before.rstrip().endswith(":")
             or body.startswith(":", end + len(grammar.close))
             or "[" in body[: found.start()]
         ):
