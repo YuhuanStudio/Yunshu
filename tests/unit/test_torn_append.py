@@ -45,3 +45,14 @@ def test_batch_result_after_a_torn_line_is_read(tmp_path):
         fh.write(b'{"custom_')
     store.append_line(bid, "out", {"custom_id": "2"})
     assert [x["custom_id"] for x in store.read_lines(bid, "out")] == ["1", "2"]
+
+
+def test_a_whole_last_line_without_its_newline_is_kept(tmp_path):
+    """A crash before the last byte: the line is read as written, so the next append keeps it."""
+    store = FileStore(tmp_path, 1 << 20, 0)
+    bid = "batch_" + "a" * 24
+    store.save_batch({"id": bid})
+    with open(store.batch_file(bid, "out"), "ab") as fh:
+        fh.write(b'{"custom_id":"1"}')
+    store.append_line(bid, "out", {"custom_id": "2"})
+    assert [x["custom_id"] for x in store.read_lines(bid, "out")] == ["1", "2"]
