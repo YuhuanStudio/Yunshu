@@ -19,6 +19,7 @@ from ._limits import require_text
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -188,12 +189,9 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
 
     if img_engine is None:
         # Try loading by model name
-        try:
-            engine = await manager.get_engine(req.model)
-            if isinstance(engine, ImageGenEngine):
-                img_engine = engine
-        except (KeyError, Exception):
-            logger.debug(f"failed to load image engine for {req.model}", exc_info=True)
+        engine = await load_media_engine(manager, req.model) if manager else None
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
 
     if img_engine is None:
         raise HTTPException(
@@ -350,12 +348,9 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
 
     if img_engine is None:
         # Try loading by model name
-        try:
-            engine = await manager.get_engine(req.model)
-            if isinstance(engine, ImageGenEngine):
-                img_engine = engine
-        except (KeyError, Exception):
-            logger.debug(f"failed to load image engine for {req.model}", exc_info=True)
+        engine = await load_media_engine(manager, req.model) if manager else None
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
 
     if img_engine is None:
         raise HTTPException(

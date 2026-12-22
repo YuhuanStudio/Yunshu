@@ -7,6 +7,7 @@ import os
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from ..model_guards import wrong_modality_detail
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -123,12 +124,9 @@ async def extract_text_from_image(
         if ocr_engine is None:
             # Try loading by model name
             if model and manager is not None:
-                try:
-                    engine = await manager.get_engine(model)
-                    if isinstance(engine, OCREngine):
-                        ocr_engine, ocr_model_id = engine, model
-                except Exception:
-                    logger.debug("failed", exc_info=True)
+                engine = await load_media_engine(manager, model)
+                if isinstance(engine, OCREngine):
+                    ocr_engine, ocr_model_id = engine, model
 
         if ocr_engine is not None:
             # SECURITY: re-check the RESOLVED model against the key's scope.
@@ -213,8 +211,8 @@ async def extract_text_from_image(
                     ocr_vlm = entry.engine
                     vlm_model_id = entry.model_id
                     break
-        if ocr_vlm is None:
-            # Any loaded VLM model can serve as an OCR fallback.
+        if ocr_vlm is None and not model:
+            # Any loaded VLM model can serve as an OCR fallback when none was named.
             for entry in _fallback_entries:
                 if (
                     entry.is_loaded

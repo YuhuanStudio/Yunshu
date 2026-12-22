@@ -31,6 +31,7 @@ from ._limits import require_text
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -543,14 +544,11 @@ async def create_speech(request: Request) -> Response:
 
     if tts_engine is None and manager is not None:
         # Try loading by model name
-        try:
-            tts_engine = await manager.get_engine(req.model)
-        except (KeyError, Exception) as e:
-            logger.error(f"TTS model '{req.model}' load failed: {e}", exc_info=True)
+        tts_engine = await load_media_engine(manager, req.model)
+        if tts_engine is None:
             raise HTTPException(
-                status_code=404,
-                detail=f"TTS model '{req.model}' not found.",
-            ) from None
+                status_code=404, detail=f"TTS model '{req.model}' not found."
+            )
 
     from yunshu_engine.tts_engine import TTSEngine
 
@@ -954,14 +952,11 @@ async def create_transcription(
             )
 
     if asr_engine is None and manager is not None:
-        try:
-            asr_engine = await manager.get_engine(model)
-        except (KeyError, Exception) as e:
-            logger.error(f"ASR model '{model}' load failed: {e}", exc_info=True)
+        asr_engine = await load_media_engine(manager, model)
+        if asr_engine is None:
             raise HTTPException(
-                status_code=404,
-                detail=f"ASR model '{model}' not found.",
-            ) from None
+                status_code=404, detail=f"ASR model '{model}' not found."
+            )
 
     if not isinstance(asr_engine, ASREngine):
         raise HTTPException(
@@ -1084,8 +1079,7 @@ async def create_translation(
 
     asr_engine = _select_audio_engine(registry, manager, model, ASREngine)
     if asr_engine is None and manager is not None:
-        with contextlib.suppress(Exception):
-            asr_engine = await manager.get_engine(model)
+        asr_engine = await load_media_engine(manager, model)
     if not isinstance(asr_engine, ASREngine):
         raise HTTPException(
             status_code=404,
