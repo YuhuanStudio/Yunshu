@@ -129,13 +129,13 @@ def main():
         [sys.executable, "-m", "uvicorn", "--app-dir", "python",
          "yunshu_gateway.main:app", "--host", "127.0.0.1", "--port", str(PORT)],
         env=env,
-        stdout=open(LOG, "w"),
+        stdout=open(LOG, "w"),  # noqa: SIM115
         stderr=subprocess.STDOUT,
     )  # fmt: skip
     try:
         for _ in range(600):
             if server.poll() is not None:
-                print(open(LOG).read()[-3000:])
+                print(open(LOG).read()[-3000:])  # noqa: SIM115
                 return 1
             try:
                 with urllib.request.urlopen(BASE + "/v1/models", timeout=2) as r:
