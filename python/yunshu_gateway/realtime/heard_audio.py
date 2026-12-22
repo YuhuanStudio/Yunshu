@@ -19,17 +19,11 @@ GONE = "(earlier audio, no longer kept)"
 
 
 def audio_mode(engine: Any) -> str | None:
-    """How ``engine`` takes audio, from what it declares: ``all`` clips of a conversation, only the ``last`` (its
-    processor takes one per prompt), or None (text only: the ASR cascade)."""
-    if (
-        getattr(engine, "_has_audio", False) is not True
-        or getattr(engine, "_processor", None) is None
-        or getattr(engine, "_media_refusal", None)
-        or not hasattr(engine, "generate_stream")
-    ):
+    """``engine.audio_input`` of a chat engine: ``all``, ``last`` or None (text only: the ASR cascade)."""
+    mode = getattr(engine, "audio_input", None)
+    if mode not in ("all", "last") or not hasattr(engine, "generate_stream"):
         return None
-    many = getattr(engine._processor, "supports_multiple_audio", False) is True
-    return "all" if many else "last"
+    return mode
 
 
 # what a client or the server may choose; ``auto`` is what a measurement supports for the model's declared inputs.

@@ -878,6 +878,7 @@ class BatchRunner(SliceHost):
             found = self._probe_audio_cache()
         except Exception as exc:  # noqa: BLE001 - fail closed: encode every clip, every turn
             logger.warning("audio feature probe failed", exc_info=True)
+            fallbacks.record("audio_feature_probe_failed", repr(exc))
             found = f"probe error: {type(exc).__name__}"
         self._audio_cache_probe = found
         logger.info(

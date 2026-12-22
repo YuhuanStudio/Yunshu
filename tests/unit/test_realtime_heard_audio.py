@@ -18,8 +18,7 @@ PCM = b"\x01\x00" * 2400
 
 def engine(audio=True, many=True):
     return SimpleNamespace(
-        _has_audio=audio,
-        _processor=SimpleNamespace(supports_multiple_audio=many),
+        audio_input=("all" if many else "last") if audio else None,
         generate_stream=lambda **_: None,
     )
 
@@ -171,3 +170,16 @@ def test_the_session_choice_beats_the_server_choice():
     assert config.input_audio_mode == "direct"
     config.update({"input_audio_mode": "loud"})
     assert config.last_errors and config.input_audio_mode == "direct"
+
+
+def test_the_engine_says_how_it_takes_audio():
+    from yunshu_engine.engine import Engine
+
+    e = Engine.__new__(Engine)
+    e._has_audio, e._media_refusal = True, None
+    e._processor = SimpleNamespace(supports_multiple_audio=True)
+    assert e.audio_input == "all"
+    e._processor = SimpleNamespace()
+    assert e.audio_input == "last"
+    e._has_audio = False
+    assert e.audio_input is None

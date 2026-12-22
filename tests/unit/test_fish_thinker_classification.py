@@ -26,5 +26,8 @@ def test_an_audio_tower_is_not_a_text_only_checkpoint(tmp_path):
     assert card.input_modalities == ["text", "audio"]
 
 
-def test_without_one_the_same_config_stays_text(tmp_path):
-    assert LoadMixin._classified_text_only(checkpoint(tmp_path))
+def test_without_one_a_text_config_stays_text(tmp_path):
+    # not fish_thinker: once another test has registered that class, mlx-vlm alone implements it
+    config = {"model_type": "llama", "hidden_size": 8}
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    assert LoadMixin._classified_text_only(tmp_path)
