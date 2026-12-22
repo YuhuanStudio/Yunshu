@@ -278,16 +278,24 @@ export function Requests({
         if (controller.signal.aborted) return;
         if (value.request_id !== id)
           throw Error(t("requests.detail.idMismatch"));
+        // "done": finished, but the response is still draining. Nothing more will change here.
+        ended = value.phase === "done";
+        setDetailUpdated(Date.now());
+        if (ended) {
+          setDetailError(t("requests.detail.ended"));
+          return;
+        }
         setDetail((current) =>
           current?.id === id ? ({ ...current, ...value, id } as Row) : current,
         );
         setDetailError(null);
-        setDetailUpdated(Date.now());
       } catch (e) {
         if (controller.signal.aborted) return;
-        ended = e instanceof ApiError && e.status === 404;
+        // Gone (404) and refused (401 / 403) do not change by asking again.
+        ended =
+          e instanceof ApiError && [401, 403, 404].includes(e.status ?? 0);
         setDetailError(
-          ended
+          e instanceof ApiError && e.status === 404
             ? t("requests.detail.ended")
             : e instanceof Error
               ? e.message
@@ -318,6 +326,12 @@ export function Requests({
     () => (recent.supported ? [...archive.rows].reverse() : sampled),
     [recent.supported, archive.rows, sampled],
   );
+  // The open request has finished and its record arrived: show that, not the last live sample.
+  useEffect(() => {
+    if (!detail || detail.phase === "complete") return;
+    const record = finished.find((r) => r.id === detail.id);
+    if (record) setDetail(record);
+  }, [finished, detail?.id, detail?.phase]);
   // The first tab is decided once from what is running, so it never flips under the reader:
   // 進行中 when something runs, otherwise the finished requests (the thing to investigate).
   useEffect(() => {
