@@ -81,3 +81,40 @@ def test_speech_takes_a_saved_voice_as_a_string_too(store):
     request = TTSRequest(model="m", input="x", voice=identifier)
     out = resolve_voice(request, drama())
     assert out.voice == "alloy" and out.ref_text == "hi" and out.ref_audio
+
+
+@pytest.mark.asyncio
+async def test_a_voice_that_is_gone_is_said_once_and_the_reply_is_still_spoken(store):
+    import asyncio
+
+    spoken = []
+
+    async def synthesize_stream(text, voice=None, **kwargs):
+        spoken.append((voice, kwargs.get("ref_audio")))
+        yield {"audio": b"\0\0" * 240, "is_final": False}
+
+    tts = drama(synthesize=None, synthesize_stream=synthesize_stream)
+    session = RealtimeSession.__new__(RealtimeSession)
+    session.session = SimpleNamespace(
+        voice="voice_gone", output_audio_format="pcm16", speed=1.0
+    )
+    session.registry = SimpleNamespace(
+        model_manager=SimpleNamespace(
+            list_entries=lambda: [SimpleNamespace(is_loaded=True, engine=tts)]
+        )
+    )
+    session._access = ("key:1", False)
+    session._cancel_event = None
+    session._send_lock = asyncio.Lock()
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    session.send_event = send
+    for _ in range(2):
+        await session._synthesize_audio_response("resp", "item", "hello")
+    errors = [e for e in sent if e["type"] == "error"]
+    assert [e["error"]["code"] for e in errors] == ["voice_unavailable"]
+    assert spoken == [("alloy", None)] * 2
+    assert sum(e["type"] == "response.audio.delta" for e in sent) >= 2

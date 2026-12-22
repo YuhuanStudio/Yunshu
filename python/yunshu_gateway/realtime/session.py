@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
 from yunshu_engine.tool_format import TRUNCATED_REASONS, output_was_cut
@@ -2590,7 +2590,13 @@ class RealtimeSession:
                         # The response's cancel event (set by a barge-in or response.cancel
                         # before the task is cancelled) reaches the engine so its thread
                         # stops at the next chunk.
-                        name, reference = self._reference_for(engine, voice)
+                        try:
+                            name, reference = self._reference_for(engine, voice)
+                        except HTTPException as exc:
+                            # a saved voice deleted meanwhile, or not this key's: say so and go on speaking
+                            await self._voice_unavailable(voice, str(exc.detail))
+                            voice = "alloy"
+                            name, reference = self._reference_for(engine, voice)
                         _tts_kw: dict = {"voice": name, **reference}
                         # the first reply of a model without voices becomes the session's
                         _spoken: list[bytes] | None = (
@@ -3730,8 +3736,6 @@ class RealtimeSession:
 
     def _saved_voice_problem(self, identifier: str) -> str | None:
         """Why this session may not speak with the saved voice ``identifier``, else None."""
-        from fastapi import HTTPException
-
         from ..files_store import file_access
         from ..routers.voices import get_record
 
@@ -3741,6 +3745,17 @@ class RealtimeSession:
         except HTTPException as exc:
             return str(exc.detail)
         return None
+
+    async def _voice_unavailable(self, voice: str | None, reason: str) -> None:
+        """One error per saved voice the session cannot speak with."""
+        told = self.__dict__.setdefault("_voices_told", set())
+        if voice not in told:
+            told.add(voice)
+            await self._client_error(
+                f"Voice {voice!r} is unavailable ({reason}); speaking with the default voice",
+                code="voice_unavailable",
+                param="session.voice",
+            )
 
     def _reference_for(self, engine, voice: str | None) -> tuple[str | None, dict]:
         """``(voice name, reference arguments)`` for one synthesis."""
