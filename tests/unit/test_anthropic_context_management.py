@@ -493,3 +493,38 @@ def test_system_messages_keep_their_place_after_a_compaction(server, summarizer)
     second = captured["messages"]
     head = next(i for i, m in enumerate(first) if "SUMMARY-TEXT" in str(m))
     assert first[: head + 1] == second[: head + 1]
+
+
+def _task_with_picture():
+    return {"role": "user", "content": [IMAGE, {"type": "text", "text": "build this"}]}
+
+
+def test_the_task_picture_stays_in_every_turn(server, summarizer):  # noqa: F811
+    client, captured = server
+    messages = [_task_with_picture()]
+    block, made = [], 0
+    for n in range(8):
+        messages += [
+            {
+                "role": "assistant",
+                "content": [
+                    *block,
+                    {"type": "tool_use", "id": f"t{n}", "name": "read", "input": {}},
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": f"t{n}",
+                        "content": "word " * (60000 if n % 3 == 0 else 10),
+                    }
+                ],
+            },
+        ]
+        compacted, sent = _compact(client, captured, messages)
+        made += len(compacted)
+        block = compacted
+        assert sent.count('"image_url"') >= 1, n
+    assert made >= 2

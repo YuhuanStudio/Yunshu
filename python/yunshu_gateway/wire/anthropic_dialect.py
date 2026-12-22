@@ -266,6 +266,16 @@ def expand_compaction_blocks(req: AnthropicMessagesRequest) -> None:
         ),
         default=-1,
     )
+    # A deliberate difference from Anthropic, which ignores all that stands before the block: the
+    # task's picture stays, right behind the summary (where the compacting turn put it too).
+    picture = next(
+        (
+            m
+            for m in reversed(msgs[: max(last, 0)])
+            if _plain_user(m) and has_image_blocks(m.content)
+        ),
+        None,
+    )
     out: list[AnthropicMessage] = []
     for i, m in enumerate(msgs):
         if i < last and m.role != "system":
@@ -283,6 +293,8 @@ def expand_compaction_blocks(req: AnthropicMessagesRequest) -> None:
                 out.append(
                     AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary)
                 )
+                if picture is not None:
+                    out.append(picture)
             rest = [b for b in blocks(m) if b.get("type") != "compaction"]
             if not rest:
                 continue
@@ -410,6 +422,11 @@ async def compact_context(
             entries_from_messages(converted),
             None,
             edit.get("instructions"),
+            *(
+                ["Describe every picture in the conversation in the summary."]
+                if any(has_image_blocks(m.content) for m in covered)
+                else []
+            ),
         )
     finally:
         unlink_staged(staged)
