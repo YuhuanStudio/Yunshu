@@ -31,8 +31,9 @@ def test_final_record_requires_boolean_completion_at_end(tmp_path):
     "change", ["source_sha", "dry_run", "smoke", "complete", "arms", "rc"]
 )
 def test_smoke_gate_rejects_invalid_evidence(change):
-    job = {"state": "done", "rc": 0}
+    job = {"state": "done", "rc": 0, "device": "m5"}
     receipt = {
+        "device": "m5",
         "source_sha": "sha",
         "dry_run": False,
         "smoke": True,

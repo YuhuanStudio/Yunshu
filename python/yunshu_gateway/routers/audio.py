@@ -689,6 +689,15 @@ async def stream_speech(req: TTSRequest, request: Request):
     with file_access_for(request):
         req = resolve_voice(req, tts_engine)
 
+    # Check before the streaming response commits its status.
+    try:
+        if hasattr(tts_engine, "prepare_language"):
+            await tts_engine.prepare_language(req.input, req.voice, req.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     # advertise the model's REAL output rate (was hardcoded 24000
     # in both the SSE header event and X-Sample-Rate — non-24k models like dia=44100
     # played at the wrong speed/pitch).

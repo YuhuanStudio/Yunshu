@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from device_evidence import require_same_device
+from device_evidence import evidence_device, require_same_device
 
 
 def build_summary(rows):
@@ -95,6 +95,9 @@ def main():
     ap.add_argument("--output", type=Path, required=True)
     args = ap.parse_args()
     rows = [json.loads(l) for l in args.input.read_text().splitlines() if l.strip()]
+    device = evidence_device(args.input)
+    for row in rows:
+        row.setdefault("device", device)
     result = build_summary(rows)
     table = result["cells"]
     args.output.write_text(json.dumps(result, indent=2) + "\n")

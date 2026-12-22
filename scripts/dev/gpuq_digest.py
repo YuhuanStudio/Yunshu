@@ -98,7 +98,14 @@ def output_problem(path: Path, expect_complete: bool = False) -> Optional[str]:
         if path.is_dir():
             if expect_complete:
                 return "complete requires a file"
-            return None if any(q.is_file() for q in path.rglob("*")) else "empty dir"
+            return (
+                None
+                if any(
+                    q.is_file() and q.name != "gpuq_device.json"
+                    for q in path.rglob("*")
+                )
+                else "empty dir"
+            )
         if not path.exists():
             return "missing"
         if path.stat().st_size == 0:
