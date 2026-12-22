@@ -813,12 +813,11 @@ class ModelManager:
         """
         if self._shutting_down:
             raise RuntimeError("ModelManager is shutting down, cannot get engine")
-        if self.paused is not None:
+        paused = self.paused
+        if paused is not None:
             from .exceptions import ServingPausedError
 
-            raise ServingPausedError(
-                self._paused["reason"], self._paused["retry_after_s"]
-            )
+            raise ServingPausedError(paused["reason"], paused["retry_after_s"])
         entry = self._entries.get(model_id)
         if entry is None:
             raise KeyError(f"Model not registered: {model_id}")

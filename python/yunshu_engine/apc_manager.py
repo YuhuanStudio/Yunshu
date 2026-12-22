@@ -2248,7 +2248,7 @@ def _arrays_of(obj) -> list:
     """The MLX arrays an object holds in its attributes, one level into lists, tuples and dicts."""
     import mlx.core as mx
 
-    found = []
+    found: list = []
     if type(obj) in (list, tuple):
         for c in obj:
             found += [c] if isinstance(c, mx.array) else _arrays_of(c)

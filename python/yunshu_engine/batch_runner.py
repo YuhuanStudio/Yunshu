@@ -609,7 +609,7 @@ class BatchRunner(SliceHost):
         fails; probed once, after the load (MLX thread)."""
         found = self.__dict__.get("_media_probe")
         if found is not None:
-            return found
+            return cast(str, found)
         failed, seconds = media_probe.probe(
             self._probe_run, media_probe.pictures, set(self._media_token_ids)
         )
@@ -2215,11 +2215,7 @@ class BatchRunner(SliceHost):
         probe = getattr(
             getattr(self, "apc_manager", None), "adoptable_protected_prefix", None
         )
-        if (
-            probe is None
-            or getattr(job, "shared_tokens", 0)
-            or not getattr(job, "use_apc", True)
-        ):
+        if probe is None or job.shared_tokens or not getattr(job, "use_apc", True):
             return
         state = getattr(self.apc_manager, "adoption_state", None)
         now = state() if state is not None else None
@@ -2315,11 +2311,13 @@ class BatchRunner(SliceHost):
             ticket is None
             or ticket.state not in ("running", "done")
             # a restored ticket's rows are not new memory once the lookup adopts or shares them: never both discounts
-            or getattr(job, "shared_tokens", 0)
-            or getattr(job, "adopted_tokens", 0)
+            or job.shared_tokens
+            or job.adopted_tokens
         ):
             return 0
-        return max(0, min(ticket.allocated, len(job.ids) * gate.kv_per_token))
+        return cast(
+            int, max(0, min(ticket.allocated, len(job.ids) * gate.kv_per_token))
+        )
 
     def _memory_wait(self, job: _Job, active: list) -> bool:
         """Hold ``job`` in the queue (True) while the host has no headroom for it. The first

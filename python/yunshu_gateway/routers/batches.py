@@ -803,6 +803,14 @@ async def cancel_batch(batch_id: str, request: Request):
             anthropic=False,
         )
     rec, written = store.change_batch(rec["id"], _cancel_fields)
+    if rec is None:
+        return error_response(
+            request,
+            404,
+            f"No batch found with id '{batch_id}'.",
+            "batch_not_found",
+            anthropic=False,
+        )
     if written and rec["status"] == "cancelling":
         runner.app = request.app
         runner.ensure_started()
@@ -1004,6 +1012,8 @@ async def cancel_message_batch(batch_id: str, request: Request):
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
     rec, written = store.change_batch(rec["id"], _cancel_fields)
+    if rec is None:
+        return _aerr(request, 404, f"Message batch {batch_id} not found")
     if written:
         runner.app = request.app
         runner.ensure_started()

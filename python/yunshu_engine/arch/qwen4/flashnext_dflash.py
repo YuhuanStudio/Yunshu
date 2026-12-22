@@ -226,7 +226,7 @@ class FlashNextDFlash(DFlashBatch):
         kept for the lane round that follows. A forced window, a copy run and a row without a drafter state are always the lane's; no row
         that can draft is always plain."""
         self.width = None
-        self._asked: dict = {}
+        self._asked: dict[tuple[str, int, int], list] = {}
         eligible = []
         hard = False
         for r in self.rows:
@@ -325,7 +325,7 @@ class FlashNextDFlash(DFlashBatch):
                 f"YUNSHU_KV_PRECISION={kv_format} is not available for Flash-Next on the round driver"
             )
         super().__init__(model, draft, kv_format)
-        self._asked: dict = {}
+        self._asked = {}
         self.lm = getattr(model, "language_model", model)
         # row -> target features of plain rounds not yet appended to its drafter ring (see ``_defer_ring``)
         self._stash: dict[int, list] = {}

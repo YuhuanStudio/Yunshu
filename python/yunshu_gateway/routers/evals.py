@@ -7,7 +7,7 @@ import json
 import math
 import time
 from collections.abc import Iterable
-from typing import NoReturn
+from typing import NoReturn, cast
 
 from fastapi import APIRouter, Request
 from jsonschema import Draft202012Validator, SchemaError
@@ -212,7 +212,7 @@ async def _eval(request: Request, eval_id: str) -> dict:
     rec = await run_store_io(get_store().get_eval, eval_id)
     if not _mine(request, rec):
         raise ConversationError(404, "Eval not found", "not_found")
-    return rec
+    return cast(dict, rec)
 
 
 async def _run(request: Request, eval_id: str, run_id: str) -> dict:
@@ -220,7 +220,7 @@ async def _run(request: Request, eval_id: str, run_id: str) -> dict:
     rec = await run_store_io(get_store().run, eval_id, run_id)
     if not _mine(request, rec):
         raise ConversationError(404, "Run not found", "not_found")
-    return rec
+    return cast(dict, rec)
 
 
 @router.post("/evals")
