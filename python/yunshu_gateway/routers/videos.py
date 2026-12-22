@@ -27,6 +27,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from ..auth_guard import actor
 from ..model_guards import wrong_modality_detail
 
 if TYPE_CHECKING:
@@ -69,6 +70,7 @@ class VideoJob:
     seed: int
     steps: int | None
     turbo: bool = False
+    owner: str = ""  # who created it: the same ownership rule as files
     created_at: int = field(default_factory=lambda: int(time.time()))
     status: str = "queued"
     progress: float = 0.0
@@ -297,6 +299,7 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
         seed=req.seed if req.seed is not None else secrets.randbits(48),
         steps=req.num_inference_steps,
         turbo=req.turbo,
+        owner=actor(request)[0],
     )
     job.cancel_event = (
         get_request_tracker().register(job.id, req.model or "video").cancel_event
@@ -311,7 +314,7 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
 
 @router.get("/videos")
 async def list_videos(request: Request) -> JSONResponse:
-    jobs = _store(request).list()
+    jobs = [j for j in _store(request).list() if _sees(request, j)]
     return JSONResponse(
         {
             "object": "list",
@@ -323,9 +326,14 @@ async def list_videos(request: Request) -> JSONResponse:
     )
 
 
+def _sees(request: Request, job: VideoJob) -> bool:
+    owner, admin = actor(request)
+    return admin or job.owner == owner
+
+
 def _job(request: Request, video_id: str) -> VideoJob:
     job = _store(request).get(video_id)
-    if job is None:
+    if job is None or not _sees(request, job):
         raise HTTPException(404, f"No video with id '{video_id}'")
     return job
 
