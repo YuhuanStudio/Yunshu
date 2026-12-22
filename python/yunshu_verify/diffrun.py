@@ -10,9 +10,13 @@ of its new counters read 0). The rule:
    handlers are listed but not required.
 3. A changed module or class constant (a tuning value, a kernel source, a registered setting) ran when a function that names it ran.
 4. A changed file that is not Python cannot be traced: it counts as run only when a scored path differs from the base.
-5. A block the gate's requests cannot reach (another modality, an eviction under pressure) is not a PASS either, unless the author names the test
+5. Some changes leave no line whose running would show them: statements put in another order or under another branch, a name imported from
+   another module, a class's bases, another ``except`` type (or a new handler around old code), a function, constant or file taken away, a new
+   module-level call. They are listed as "not judged", and a verdict that has one is not a PASS.
+6. A block the gate's requests cannot reach (another modality, an eviction under pressure) is not a PASS either, unless the author names the test
    that does: ``--covered-elsewhere FUNCTION=tests/unit/test_x.py``; the file must exist in the candidate and mention the function. It is printed
-   and stored with the verdict.
+   and stored with the verdict. The same goes for a change under 5, and for code that runs only while the server loads or warms up
+   (installers, cached kernel builders, the bodies ``mx.compile`` traces once): the report says when a block ran only there.
 
 Statements are compared by their syntax tree, so comments, docstrings, formatting and a moved function are not changes. CPU only."""
 
@@ -41,11 +45,13 @@ class Unit:
 
     file: str
     where: str  # qualified function name, or "<module>"
-    what: str  # "block", "removed", "signature", "constant", "data file"
+    what: str  # "block", "removed", "signature", "constant", "data file", and rule 5's "order", "import", "bases", "except", "module"
     lines: list[tuple[int, int]] = field(default_factory=list)
     names: tuple[str, ...] = ()
     required: bool = True
+    traceable: bool = True  # False: executed lines cannot show it ("not judged")
     ran_in: tuple[str, ...] = ()
+    ran_loading: bool = False
     elsewhere: str = ""
 
     @property
@@ -55,7 +61,8 @@ class Unit:
     def label(self) -> str:
         at = f":{self.lines[0][0]}" if self.lines else ""
         name = ", ".join(self.names) if self.names else self.where
-        return f"{self.file}{at} {name} ({self.what})"
+        more = ", ran only while loading or warming up" if self.ran_loading else ""
+        return f"{self.file}{at} {name} ({self.what}{more})"
 
 
 def _dump(node: ast.AST) -> str:
@@ -134,11 +141,11 @@ def _statements(suite: list[ast.stmt]) -> Iterator[ast.stmt]:
 SKIP = (ast.Try, ast.Global, ast.Nonlocal, ast.Import, ast.ImportFrom, ast.Pass)
 
 
-def _changed_blocks(
+def _changed_suites(
     suite: list[ast.stmt], left: Counter, handler: bool, out: list
 ) -> None:
-    """Append ``(line ranges, required)`` of every suite holding statements the base function does not have; ``left`` counts the base's
-    statements still unmatched."""
+    """Append ``(changed statements with their line ranges, inside an except handler)`` of every suite holding statements the base function
+    does not have; ``left`` counts the base's statements still unmatched."""
     mine = []
     for s in suite:
         if isinstance(s, (*FN, ast.ClassDef)) or _is_doc(s):
@@ -149,14 +156,70 @@ def _changed_blocks(
         elif not isinstance(s, SKIP):
             mine.append((s, a, b))
         for inner, h in _suites(s):
-            _changed_blocks(inner, left, handler or h, out)
+            _changed_suites(inner, left, handler or h, out)
     if mine:
-        out.append(
-            (
-                [(a, b) for _, a, b in mine],
-                not handler and not _reports_only([s for s, _, _ in mine]),
-            )
-        )
+        out.append((mine, handler))
+
+
+def _required(mine: list, handler: bool, lost_a_result: bool) -> bool:
+    """Error and reporting suites are not required, unless the function lost one of its results: then a new ``return`` is a changed one."""
+    if lost_a_result and any(isinstance(s, ast.Return) for s, _, _ in mine):
+        return True
+    return not handler and not _reports_only([s for s, _, _ in mine])
+
+
+def _sequence(suite: list[ast.stmt], depth: int = 0) -> Iterator[tuple[str, int]]:
+    """A function's statements in order, each with how deep it is nested."""
+    for s in suite:
+        if isinstance(s, (*FN, ast.ClassDef)) or _is_doc(s):
+            continue
+        if not isinstance(s, SKIP):
+            yield _header(s)[0], depth
+        for inner, _ in _suites(s):
+            # a try's own suites sit where the try does: wrapping code in one is judged by its handlers
+            yield from _sequence(inner, depth + (not isinstance(s, ast.Try)))
+
+
+def _reordered(old: list[tuple[str, int]], new: list[tuple[str, int]]) -> bool:
+    """Whether the statements both versions have stand in another order, or under another number of branches."""
+    a, b = Counter(k for k, _ in old), Counter(k for k, _ in new)
+    common = sum((a & b).values())
+    old = [x for x in old if x[0] in b]
+    new = [x for x in new if x[0] in a]
+    row = [0] * (len(new) + 1)  # the longest common subsequence
+    for x in old:
+        last = 0
+        for j, y in enumerate(new, 1):
+            last, row[j] = row[j], last + 1 if x == y else max(row[j], row[j - 1])
+    return row[-1] < common
+
+
+def _handlers(fn) -> list[tuple[str, ast.ExceptHandler, ast.Try]]:
+    return [
+        (_dump(h.type) if h.type else "", h, s)
+        for s in _statements(fn.body)
+        if isinstance(s, ast.Try)
+        for h in s.handlers
+    ]
+
+
+def _handler_changes(was, fn) -> list[tuple[int, int]]:
+    """Lines of the ``except`` clauses that catch something else than before: another type, one gone, or a new one around old code."""
+    left = Counter(k for k, _, _ in _handlers(was))
+    fresh = []
+    for key, h, t in _handlers(fn):
+        if left[key] > 0:
+            left[key] -= 1
+        else:
+            fresh.append((h, t))
+    if +left:  # an old handler is gone or has another type
+        return [(h.lineno, h.lineno) for h, _ in fresh] or [_body_range(fn)]
+    had = _own_statements(was)
+    return [
+        (h.lineno, h.lineno)
+        for h, t in fresh
+        if any(had[_header(s)[0]] for s in _statements(t.body))
+    ]
 
 
 @dataclass
@@ -164,12 +227,43 @@ class Module:
     functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef]
     constants: dict[str, str]  # name (or setting) -> its statement's tree
     where: dict[str, tuple[int, int]]
+    classes: dict[str, tuple[str, int]]  # its bases, keywords and decorators; its line
+    imports: dict[
+        tuple[str, str], tuple[str, int]
+    ]  # (scope, bound name) -> source, line
+    calls: list[tuple[str, int, int]]  # module-level statements that bind nothing
 
     @classmethod
-    def parse(cls, src: str) -> Module:
-        out = cls({}, {}, {})
-        out._visit(ast.parse(src).body, [], False)
+    def empty(cls) -> Module:
+        return cls({}, {}, {}, {}, {}, [])
+
+    @classmethod
+    def parse(cls, src: str, file: str = "") -> Module:
+        out = cls.empty()
+        tree = ast.parse(src)
+        out._visit(tree.body, [], False)
+        out._imports(tree, "<module>", file.split("/")[:-1])
         return out
+
+    def _imports(self, node: ast.AST, scope: str, package: list[str]) -> None:
+        for n in ast.iter_child_nodes(node):
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    name = a.asname or a.name.split(".")[0]
+                    self.imports[scope, name] = (a.name if a.asname else name, n.lineno)
+            elif isinstance(n, ast.ImportFrom):
+                up = package[: len(package) - n.level + 1] if n.level else []
+                module = ".".join([*up, *([n.module] if n.module else [])])
+                for a in n.names:
+                    self.imports[scope, a.asname or a.name] = (
+                        f"{module}.{a.name}",
+                        n.lineno,
+                    )
+            elif isinstance(n, (*FN, ast.ClassDef)):
+                inner = n.name if scope == "<module>" else f"{scope}.{n.name}"
+                self._imports(n, inner, package)
+            else:
+                self._imports(n, scope, package)
 
     def _visit(self, body: list[ast.stmt], qual: list[str], inside_fn: bool) -> None:
         for s in body:
@@ -180,6 +274,11 @@ class Module:
                 self.functions[name] = s
                 self._visit(s.body, [*qual, s.name], True)
             elif isinstance(s, ast.ClassDef):
+                parts = [*s.bases, *s.keywords, *s.decorator_list]
+                self.classes[".".join([*qual, s.name])] = (
+                    "|".join(map(_dump, parts)),
+                    s.lineno,
+                )
                 self._visit(s.body, [*qual, s.name], inside_fn)
             elif inside_fn:
                 for inner, _ in _suites(
@@ -205,6 +304,8 @@ class Module:
             first = s.value.args[:1]
             if first and isinstance(first[0], ast.Constant):
                 names = [str(first[0].value)]
+        if not names and not _is_doc(s) and not isinstance(s, SKIP):
+            self.calls.append(_header(s))
         for n in names:
             if n.startswith("__"):
                 continue
@@ -227,31 +328,115 @@ def _own_statements(fn) -> Counter:
     )
 
 
-def compare(file: str, old: str | None, new: str, moved: set[str]) -> list[Unit]:
-    """The changed units of one Python file; ``moved``: bodies of functions the base has anywhere (a move is not a change)."""
-    mine = Module.parse(new)
-    base = Module.parse(old) if old is not None else Module({}, {}, {})
+@dataclass
+class Elsewhere:
+    """What the two trees hold outside one file: code that only moved is not a change."""
+
+    old_bodies: set[str] = field(default_factory=set)  # function bodies of the base
+    new_bodies: set[str] = field(default_factory=set)  # ... of the candidate
+    arrived: set[str] = field(
+        default_factory=set
+    )  # names only the candidate defines, as ``Class.name`` or ``name``
+
+
+def _tail(name: str) -> str:
+    return ".".join(name.split(".")[-2:])
+
+
+def _body(fn) -> str:
+    return _dump(ast.Module([s for s in fn.body if not _is_doc(s)], []))
+
+
+def _compare_function(file: str, name: str, was, fn) -> list[Unit]:
+    left = _own_statements(was) if was is not None else Counter()
+    suites: list = []
+    _changed_suites(fn.body, left, False, suites)
+    left = +left
+    lost = any(k.startswith("Return(") for k in left)
+    units = [
+        Unit(
+            file,
+            name,
+            "block",
+            [(a, b) for _, a, b in mine],
+            required=_required(mine, handler, lost),
+        )
+        for mine, handler in suites
+    ]
+    if was is None:
+        return units
+    if left and not suites:
+        units.append(Unit(file, name, "removed", [_body_range(fn)]))
+    elif not suites and _head(fn) != _head(was):
+        units.append(Unit(file, name, "signature", [_body_range(fn)]))
+    if _reordered(list(_sequence(was.body)), list(_sequence(fn.body))):
+        units.append(Unit(file, name, "order", [_body_range(fn)], traceable=False))
+    caught = _handler_changes(was, fn)
+    if caught:
+        units.append(Unit(file, name, "except", caught, traceable=False))
+    return units
+
+
+def compare(
+    file: str, old: str | None, new: str | None, other: Elsewhere
+) -> list[Unit]:
+    """The changed units of one Python file (None: the tree does not have it)."""
+    mine = Module.parse(new, file) if new is not None else Module.empty()
+    base = Module.parse(old, file) if old is not None else Module.empty()
     units: list[Unit] = []
+
+    def unseen(where: str, what: str, line: int, *names: str) -> None:
+        at = [(line, line)] if line else []
+        units.append(Unit(file, where, what, at, names, traceable=False))
+
     for name, fn in mine.functions.items():
         was = base.functions.get(name)
-        if was is None and _dump(ast.Module(fn.body, [])) in moved:
+        if was is None and _body(fn) in other.old_bodies:
             continue
-        left = _own_statements(was) if was is not None else Counter()
-        blocks: list = []
-        _changed_blocks(fn.body, left, False, blocks)
-        for lines, required in blocks:
-            units.append(Unit(file, name, "block", lines, required=required))
-        if was is None or blocks:
-            continue
-        if +left:
-            units.append(Unit(file, name, "removed", [_body_range(fn)]))
-        elif _head(fn) != _head(was):
-            units.append(Unit(file, name, "signature", [_body_range(fn)]))
+        units += _compare_function(file, name, was, fn)
     for name, tree in mine.constants.items():
         if base.constants.get(name) != tree:
             units.append(
                 Unit(file, "<module>", "constant", [mine.where[name]], (name,))
             )
+    for (scope, name), (source, line) in mine.imports.items():
+        if base.imports.get((scope, name), (source, 0))[0] != source:
+            unseen(scope, "import", line, name)
+    for name, (bases, line) in mine.classes.items():
+        if name in base.classes and base.classes[name][0] != bases:
+            unseen(name, "bases", line)
+    known = Counter(k for k, _, _ in base.calls)
+    for key, a, _ in mine.calls:
+        known[key] -= 1
+        if known[key] < 0:
+            unseen("<module>", "module", a)
+    if old is not None and new is None:
+        gone = {
+            *(
+                n
+                for n, fn in base.functions.items()
+                if _body(fn) not in other.new_bodies
+            ),
+            *base.constants,
+        }
+        if any(_tail(n) not in other.arrived for n in gone):
+            unseen("<file>", "removed", 0)
+        return units
+    no_class = [n for n in base.classes if n not in mine.classes]
+    for name in no_class:
+        if _tail(name) not in other.arrived:
+            unseen(name, "removed", 0)
+    for name, fn in base.functions.items():
+        if (
+            name not in mine.functions
+            and not any(name.startswith(f"{c}.") for c in no_class)
+            and _body(fn) not in other.new_bodies
+            and _tail(name) not in other.arrived
+        ):
+            unseen(name, "removed", 0)
+    for name in base.constants:
+        if name not in mine.constants and name not in other.arrived:
+            unseen("<module>", "removed", 0, name)
     return units
 
 
@@ -311,11 +496,21 @@ def change_between(base: Path, cand: Path) -> Change:
         if f not in old or old[f].read_bytes() != new[f].read_bytes()
     ]
     gone = [f for f in sorted(old) if f not in new]
-    moved: set[str] = set()
-    for f in {*differs, *gone} & set(old):
-        if f.endswith(".py"):
-            m = Module.parse(old[f].read_text())
-            moved |= {_dump(ast.Module(fn.body, [])) for fn in m.functions.values()}
+    other = Elsewhere()
+    had: set[str] = set()
+    has: set[str] = set()
+    for f in {*differs, *gone}:
+        if not f.endswith(".py"):
+            continue
+        for files, bodies, names in (
+            (old, other.old_bodies, had),
+            (new, other.new_bodies, has),
+        ):
+            if f in files:
+                m = Module.parse(files[f].read_text(), f)
+                bodies |= {_body(fn) for fn in m.functions.values()}
+                names |= {_tail(n) for n in (*m.functions, *m.classes)} | {*m.constants}
+    other.arrived = has - had
     units: list[Unit] = []
     before: set[str] = set()
     after: set[str] = set()
@@ -323,12 +518,17 @@ def change_between(base: Path, cand: Path) -> Change:
     for f in old:
         if f.endswith(".py"):
             before |= counters(old[f].read_text())
+    for f in gone:
+        if f.endswith(".py"):
+            units += compare(f, old[f].read_text(), None, other)
+        else:
+            units.append(Unit(f, "<file>", "removed", traceable=False))
     for f in differs:
         if not f.endswith(".py"):
             units.append(Unit(f, "<file>", "data file"))
             continue
         src = new[f].read_text()
-        got = compare(f, old[f].read_text() if f in old else None, src, moved)
+        got = compare(f, old[f].read_text() if f in old else None, src, other)
         units += got
         names = counters(src)
         after |= names
@@ -337,12 +537,12 @@ def change_between(base: Path, cand: Path) -> Change:
             if u.where in fns:
                 touched |= counters(ast.unparse(fns[u.where]))
     a, b = _files(base, OTHER), _files(cand, OTHER)
-    other = [
+    outside = [
         f
         for f in sorted({*a, *b})
         if f not in a or f not in b or a[f].read_bytes() != b[f].read_bytes()
     ]
-    return Change(units, after - before, (touched & before), other)
+    return Change(units, after - before, (touched & before), outside)
 
 
 # ---- the captures ------------------------------------------------------------------------------------------------------------------
@@ -354,6 +554,7 @@ class Ran:
 
     lines: dict[str, dict[str, set[int]]]  # phase -> file -> lines
     counters: Counter
+    loading: dict[str, set[int]] = field(default_factory=dict)  # file -> lines
 
     @classmethod
     def read(cls, arm_dir: Path) -> Ran | None:
@@ -366,15 +567,25 @@ class Ran:
             return None
         lines: dict[str, dict[str, set[int]]] = {}
         counts: Counter = Counter()
+        loading: dict[str, set[int]] = {}
         for doc in docs:
             for phase, got in doc.items():
-                if phase == "load" or not isinstance(got, dict) or "lines" not in got:
+                # gpuq stamps its device fields into every dict of a finished job's JSON, at every depth
+                if not isinstance(got, dict) or "lines" not in got:
                     continue
                 # "load" (ran.py): no scored request belongs to it
+                into = loading if phase == "load" else lines.setdefault(phase, {})
                 for f, v in got["lines"].items():
-                    lines.setdefault(phase, {}).setdefault(f, set()).update(v)
-                counts.update(got["counters"])
-        return cls(lines, counts)
+                    if isinstance(v, list):
+                        into.setdefault(f, set()).update(v)
+                if phase != "load":
+                    counts.update(
+                        {k: n for k, n in got["counters"].items() if isinstance(n, int)}
+                    )
+        return cls(lines, counts, loading)
+
+    def while_loading(self, file: str, ranges: list[tuple[int, int]]) -> bool:
+        return any(a <= n <= b for n in self.loading.get(file, ()) for a, b in ranges)
 
     def phases(self, file: str, ranges: list[tuple[int, int]]) -> tuple[str, ...]:
         return tuple(
@@ -446,10 +657,11 @@ class Evidence:
     reasons: list[str]
     change: Change
     counts: dict[str, int]
-    missing: list[Unit]
+    missing: list[Unit]  # required blocks that never ran
+    unjudged: list[Unit]  # changes executed lines cannot show
 
     def doc(self) -> dict:
-        req = [u for u in self.change.units if u.required]
+        req = [u for u in self.change.units if u.required and u.traceable]
         return dict(
             ok=self.ok,
             reasons=self.reasons,
@@ -460,7 +672,10 @@ class Evidence:
             blocks=len(req),
             blocks_ran=sum(u.ran for u in req),
             not_run=[u.label() for u in self.missing],
-            covered_elsewhere={u.label(): u.elsewhere for u in req if u.elsewhere},
+            not_judged=[u.label() for u in self.unjudged],
+            covered_elsewhere={
+                u.label(): u.elsewhere for u in self.change.units if u.elsewhere
+            },
             optional_not_run=[
                 u.label() for u in self.change.units if not u.required and not u.ran
             ],
@@ -472,8 +687,20 @@ class WaiverError(ValueError):
     pass
 
 
+def _defines(cand: Path, module: str, name: str) -> bool:
+    for f, p in _files(cand, ENGINE).items():
+        if f.endswith(".py") and Path(f).stem == module:
+            m = Module.parse(p.read_text())
+            if name in m.constants or any(
+                n.split(".")[-1] == name for n in (*m.functions, *m.classes)
+            ):
+                return True
+    return False
+
+
 def parse_elsewhere(items: list[str], cand: Path) -> dict[str, str]:
-    """``FUNCTION=path`` -> {pattern: path}; the file must exist in the candidate and mention the function it stands for."""
+    """``FUNCTION=path`` -> {pattern: path}; the file must exist in the candidate and mention what it stands for. A test cannot mention code
+    that is gone: ``module:name`` of something the candidate no longer defines is held to the module's name."""
     out = {}
     for item in items:
         pattern, sep, path = item.partition("=")
@@ -482,7 +709,10 @@ def parse_elsewhere(items: list[str], cand: Path) -> dict[str, str]:
             raise WaiverError(
                 f"--covered-elsewhere {item!r}: want FUNCTION=path of a test file in the candidate"
             )
-        name = pattern.split(":")[-1].split(".")[-1]
+        module, _, qual = pattern.rpartition(":")
+        name = qual.split(".")[-1]
+        if module.strip("*") and name.strip("*") and not _defines(cand, module, name):
+            name = module
         if not name.strip("*") or name not in f.read_text():
             raise WaiverError(
                 f"--covered-elsewhere {item!r}: {path} never mentions {name!r}"
@@ -512,13 +742,17 @@ def judge(
             ["the candidate's captures recorded no executed lines"],
             change,
             Counter(),
-            [u for u in change.units if u.required],
+            [u for u in change.units if u.required and u.traceable],
+            [u for u in change.units if not u.traceable],
         )
     for u in change.units:
+        if not u.traceable:
+            continue
         if u.what == "data file":
             u.ran_in = ("records differ",) if records_differ else ()
         elif u.what != "constant":
             u.ran_in = ran.phases(u.file, u.lines)
+            u.ran_loading = not u.ran and ran.while_loading(u.file, u.lines)
     _settle_constants(change.units, cand, ran)
     for u in change.units:
         if u.ran or not u.required:
@@ -532,7 +766,12 @@ def judge(
     counts = {
         n: ran.counted(n) for n in {*change.new_counters, *change.touched_counters}
     }
-    missing = [u for u in change.units if u.required and not u.ran and not u.elsewhere]
+    missing = [
+        u
+        for u in change.units
+        if u.traceable and u.required and not u.ran and not u.elsewhere
+    ]
+    unjudged = [u for u in change.units if not u.traceable and not u.elsewhere]
     reasons = []
     if not change.units:
         reasons.append("the candidate changes no engine code: nothing to judge")
@@ -543,11 +782,15 @@ def judge(
             + ")"
         )
     if missing:
-        required = sum(u.required for u in change.units)
+        required = sum(u.required and u.traceable for u in change.units)
         reasons.append(
             f"{len(missing)} of {required} changed blocks never ran in a scored request"
         )
-    return Evidence(not reasons, reasons, change, counts, missing)
+    if unjudged:
+        reasons.append(
+            f"{len(unjudged)} changes cannot be judged from the lines that ran: name the test of each (--covered-elsewhere)"
+        )
+    return Evidence(not reasons, reasons, change, counts, missing, unjudged)
 
 
 def lines_of(e: Evidence, limit: int = 40) -> list[str]:
@@ -573,11 +816,10 @@ def lines_of(e: Evidence, limit: int = 40) -> list[str]:
         if d[key]:
             out.append(f"{title}: " + "  ".join(f"{k}={v}" for k, v in d[key].items()))
     out += [f"  covered by {p}: {u}" for u, p in d["covered_elsewhere"].items()]
-    out += [f"  never ran: {u}" for u in d["not_run"][:limit]]
-    if len(d["not_run"]) > limit:
-        out.append(
-            f"  ... and {len(d['not_run']) - limit} more (all in the result file)"
-        )
+    for title, key in (("not judged", "not_judged"), ("never ran", "not_run")):
+        out += [f"  {title}: {u}" for u in d[key][:limit]]
+        if len(d[key]) > limit:
+            out.append(f"  ... and {len(d[key]) - limit} more (all in the result file)")
     if d["optional_not_run"]:
         out.append(
             f"  {len(d['optional_not_run'])} changed error / logging suites did not run (listed in the result file, not required)"

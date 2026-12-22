@@ -325,7 +325,9 @@ def test_a_pass_needs_the_captures_to_have_run_the_change(
 ):
     code, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=False)
     assert code == quality.EXIT["INCONCLUSIVE"], out
-    assert "never ran: yunshu_engine/new.py:2 added (block)" in out
+    assert (
+        "never ran: yunshu_engine/new.py:2 added (block, ran only while loading" in out
+    )
     doc = json.loads(result.read_text())
     assert doc["overall"] == "INCONCLUSIVE" and not doc["change"]["ok"]
     assert (doc["model"], doc["base"], doc["cand"]) == ("x", "base", "cand")

@@ -307,3 +307,224 @@ def test_the_job_driver_gets_an_answer_or_an_error(tmp_path):
         ),
     )
     assert "long" in ran.load(arm / "C" / ran.FILE)
+
+
+# ---- what executed lines cannot show (H19) ----
+
+SHAPES = """
+from yunshu_engine.fast import scale
+from yunshu_engine import engagement
+
+TABLE = {"a": 1}
+
+
+class Plain:
+    def size(self):
+        return 1
+
+
+class Row(Plain):
+    def size(self):
+        return 2
+
+    def name(self):
+        return "row"
+
+
+def step(x):
+    x = x + 1
+    x = x * 2
+    try:
+        x = scale(x)
+    except ValueError:
+        return None
+    return x
+
+
+def other(x):
+    return x
+"""
+RUN_ALL = """
+r = cache.Row()
+r.size()
+cache.step(1)
+cache.other(1)
+"""
+FAST = {
+    "fast__py": "def scale(x):\n    return x\n",
+    "slow__py": "def scale(x):\n    return x\n",
+}
+# every edit rides beside a change that did run: alone, each used to end as "changes no engine code"; together, as a silent PASS
+RAN = ("def other(x):\n    return x\n", "def other(x):\n    return x or 0\n")
+
+
+def _shapes(tmp_path, *edits, waive=(), requests=RUN_ALL):
+    src = SHAPES
+    for a, b in (RAN, *edits):
+        assert src.count(a) == 1, a
+        src = src.replace(a, b)
+    base = _tree(tmp_path / "base", SHAPES, **FAST)
+    cand = _tree(tmp_path / "cand", src, **FAST)
+    (cand / "test_it.py").write_text(
+        "Row size step scale cache TABLE\n"  # the names a waiver may stand for
+    )
+    arm = _capture(tmp_path, cand, requests)
+    return diffrun.judge(
+        base,
+        cand,
+        arm,
+        records_differ=True,
+        elsewhere=diffrun.parse_elsewhere([f"{w}=test_it.py" for w in waive], cand),
+    )
+
+
+UNSEEN = {
+    "order": (
+        ("    x = x + 1\n    x = x * 2\n", "    x = x * 2\n    x = x + 1\n"),
+        "step",
+    ),
+    "import": (("yunshu_engine.fast import", "yunshu_engine.slow import"), "scale"),
+    "bases": (("class Row(Plain):", "class Row:"), "Row"),
+    "removed function": (
+        ("    def size(self):\n        return 2\n\n", ""),
+        "cache:Row.size",
+    ),
+    "removed constant": (('TABLE = {"a": 1}\n', ""), "cache:TABLE"),
+    "except": (("except ValueError:", "except Exception:"), "step"),
+}
+
+
+@pytest.mark.parametrize("kind", UNSEEN)
+def test_a_change_executed_lines_cannot_show_is_named_and_never_a_pass(tmp_path, kind):
+    edit, name = UNSEEN[kind]
+    got = _shapes(tmp_path, edit)
+    assert not got.ok
+    (unit,) = got.unjudged
+    assert unit.what == kind.split()[0], unit
+    assert not got.missing  # the change beside it ran
+    assert any("cannot be judged" in r for r in got.reasons)
+    assert any(
+        line.strip().startswith("not judged: ") for line in diffrun.lines_of(got)
+    )
+    assert got.doc()["not_judged"] == [unit.label()]
+    waived = _shapes(tmp_path / "waived", edit, waive=(name,))
+    assert waived.ok, waived.reasons
+    assert waived.doc()["covered_elsewhere"] == {unit.label(): "test_it.py"}
+
+
+def test_the_same_change_beside_nothing_is_not_called_no_change(tmp_path):
+    src = SHAPES.replace("except ValueError:", "except Exception:")
+    base = _tree(tmp_path / "base", SHAPES, **FAST)
+    cand = _tree(tmp_path / "cand", src, **FAST)
+    got = diffrun.judge(
+        base, cand, _capture(tmp_path, cand, RUN_ALL), records_differ=True
+    )
+    assert not got.ok and not any("nothing to judge" in r for r in got.reasons)
+
+
+def test_a_statement_moved_out_of_its_branch_is_an_order_change(tmp_path):
+    base = SHAPES.replace(
+        "    x = x * 2\n", "    if x:\n        x = x * 2\n        x = x - 1\n"
+    )
+    cand = SHAPES.replace(
+        "    x = x * 2\n", "    if x:\n        x = x * 2\n    x = x - 1\n"
+    )
+    got = diffrun.change_between(
+        _tree(tmp_path / "b", base, **FAST), _tree(tmp_path / "c", cand, **FAST)
+    )
+    assert [(u.where, u.what) for u in got.units] == [("step", "order")]
+
+
+def test_a_new_handler_around_old_code_is_named_one_around_new_code_is_not(tmp_path):
+    old = "    x = x * 2\n"
+    around_old = "    try:\n        x = x * 2\n    except TypeError:\n        x = 0\n"
+    around_new = (
+        old + "    try:\n        x = x + 7\n    except TypeError:\n        x = 0\n"
+    )
+    kinds = []
+    for i, new in enumerate((around_old, around_new)):
+        got = diffrun.change_between(
+            _tree(tmp_path / f"b{i}", SHAPES, **FAST),
+            _tree(tmp_path / f"c{i}", SHAPES.replace(old, new), **FAST),
+        )
+        kinds.append({u.what for u in got.units if not u.traceable})
+    assert "except" in kinds[0] and kinds[1] == set()
+
+
+def test_a_changed_result_is_required_even_when_the_suite_only_returns(tmp_path):
+    edit = ("        return None\n    return x\n", "        return 3\n    return x\n")
+    got = _shapes(tmp_path, edit)
+    assert [u.where for u in got.missing] == ["step"]
+
+
+def test_a_renamed_import_of_the_same_module_and_a_moved_function_are_no_change(
+    tmp_path,
+):
+    same = SHAPES.replace("from yunshu_engine.fast import", "from .fast import")
+    body = SHAPES[SHAPES.index("def other(x):") :]
+    base = _tree(tmp_path / "b", SHAPES, **FAST)
+    assert diffrun.change_between(base, _tree(tmp_path / "c", same, **FAST)).units == []
+    files = {**FAST, "more__py": body}
+    moved = _tree(
+        tmp_path / "d", SHAPES.replace(body, "from .more import other\n"), **files
+    )
+    assert diffrun.change_between(base, moved).units == []
+
+
+def test_a_removed_file_is_named(tmp_path):
+    base = _tree(
+        tmp_path / "b",
+        SHAPES,
+        **FAST,
+        extra__py="def gone():\n    return 5\n",
+        t__json="1",
+    )
+    cand = _tree(tmp_path / "c", SHAPES, **FAST)
+    got = diffrun.change_between(base, cand).units
+    assert [(u.file, u.what) for u in got] == [
+        ("yunshu_engine/extra.py", "removed"),
+        ("yunshu_engine/t.json", "removed"),
+    ]
+
+
+def test_a_module_level_call_is_named(tmp_path):
+    src = SHAPES + "\n\nTABLE.update(b=2)\n"
+    got = diffrun.change_between(
+        _tree(tmp_path / "b", SHAPES, **FAST), _tree(tmp_path / "c", src, **FAST)
+    )
+    assert [u.what for u in got.units] == ["module"] and not got.units[0].traceable
+
+
+def test_a_block_that_only_loading_ran_says_so(tmp_path):
+    src = BASE.replace("    return LIMIT\n", "    return LIMIT + 1\n")
+    got = _judge(tmp_path, src, load="cache.idle()")
+    assert not got.ok
+    assert any(
+        "only while loading or warming up" in line for line in diffrun.lines_of(got)
+    )
+
+
+def _stamp(doc):
+    """What gpuq does to a finished job's JSON output: three fields in every dict, at every depth."""
+    if isinstance(doc, dict):
+        return {
+            **{k: _stamp(v) for k, v in doc.items()},
+            "device": "m5",
+            "execution_device": "m5",
+            "remote_host": None,
+        }
+    return doc
+
+
+def test_a_trace_reads_back_after_gpuq_has_stamped_it(tmp_path):
+    tree = _tree(tmp_path / "cand", ADOPTION)
+    arm = _capture(tmp_path, tree, "cache.serve([1])\n")
+    f = arm / "C" / ran.FILE
+    before = diffrun.Ran.read(arm)
+    f.write_text(json.dumps(_stamp(json.loads(f.read_text()))))
+    after = diffrun.Ran.read(arm)
+    assert (after.lines, after.counters) == (before.lines, before.counters)
+    _capture(
+        tmp_path, tree, "cache.serve([1])\n"
+    )  # a second server adds to a stamped file
+    assert diffrun.Ran.read(arm).counters == {"served_inflight": 2}

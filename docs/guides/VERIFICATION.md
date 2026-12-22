@@ -887,15 +887,25 @@ between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becom
 
 * the change adds engagement counters and all of them are 0, or
 * a changed block never ran. A block is the changed statements of one suite: a function's body, one branch of an `if`, a loop's body. This needs no
-  counter, so it is also the rule for a change that adds none. Suites that only raise, return a constant or log, and `except` handlers, are listed in
-  the result file and not required. A changed constant or setting needs a function that names it to have run; a changed file that is not Python counts
+  counter, so it is also the rule for a change that adds none. A block counts as run when any of its changed statements did. New suites that only
+  raise, return a constant or log, and `except` handlers, are listed in the result file and not required; a changed `return` is. A changed constant or setting needs a function that names it to have run; a changed file that is not Python counts
   only when a scored path differs from the base; or
+* the change holds something executed lines cannot show. The report lists each as `not judged`: statements in another order or under another branch, a
+  name imported from another module, a class's bases, another `except` type or a new handler around old code, a function, constant or file taken away,
+  a new module-level call; or
 * the candidate changes no engine code at all: there is nothing to judge.
 
-A block the gate's requests cannot reach (another modality, an eviction under memory pressure) is covered by naming the test that does run it,
-`--covered-elsewhere FUNCTION=tests/unit/test_x.py` (repeatable). The file must exist in the candidate and mention the function; it is printed and stored
-with the verdict. It never excuses counters that are all 0. Comments, docstrings, formatting and a function moved unchanged are not changes. FAIL stands whatever ran.
-Every result file names the model, both commits, the plan, the calibration and the time.
+`--covered-elsewhere FUNCTION=tests/unit/test_x.py` (repeatable) names the test that covers what the captures cannot:
+
+* a block the gate's requests do not reach: another modality, an eviction under memory pressure;
+* code that runs only while the server loads or warms up: kernel installers, builders that cache their result, a body `mx.compile` traces once. Loading
+  never counts as run, because the load probes and the warm-up request score nothing; the report says `ran only while loading or warming up`;
+* every `not judged` change. A name the candidate no longer has is written `module:name`, and the test must mention the module.
+
+The file must exist in the candidate and mention the function. It is printed and stored with the verdict, and it never excuses counters that are all 0. Comments, docstrings, formatting and a function moved unchanged are not changes. FAIL stands whatever ran.
+
+A candidate captured by an older tool has records but no trace: it is captured again beside them, in `<key>.ran`. The old directory is never changed
+(it can be another verdict's base), and bases and references are reused as they are. Every result file names the model, both commits, the plan, the calibration and the time.
 
 ### Calibration, power, cost
 

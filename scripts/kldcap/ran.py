@@ -26,8 +26,19 @@ POLL_S = 0.05
 def load(path: Path) -> dict:
     try:
         doc: dict = json.loads(path.read_text())
-        # gpuq adds plain fields (device, ...) to a finished job's JSON files
-        return {k: v for k, v in doc.items() if isinstance(v, dict) and "lines" in v}
+        # gpuq stamps its device fields into every dict of a finished job's JSON, at every depth
+        return {
+            phase: dict(
+                lines={f: v for f, v in got["lines"].items() if isinstance(v, list)},
+                counters={
+                    k: n
+                    for k, n in got.get("counters", {}).items()
+                    if isinstance(n, int)
+                },
+            )
+            for phase, got in doc.items()
+            if isinstance(got, dict) and "lines" in got
+        }
     except FileNotFoundError:
         return {}
 
