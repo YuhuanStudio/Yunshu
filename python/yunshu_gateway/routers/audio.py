@@ -740,6 +740,14 @@ async def stream_speech(req: TTSRequest, request: Request):
         else:
             segments = [text]
 
+        try:
+            whole = tts_engine.text_language(text, req.voice, req.language)
+        except ValueError as e:
+            yield f"data: {json.dumps({'type': 'error', 'error': {'message': str(e), 'type': 'invalid_request_error'}})}\n\n"
+            yield "data: [DONE]\n\n"
+            return
+        spoken = {} if whole is None else {"lang_code": whole}
+
         for seg_idx, segment in enumerate(segments):
             if _tts_gen.cancel_event.is_set():
                 yield f"data: {json.dumps({'type': 'cancelled'})}\n\n"
@@ -762,6 +770,7 @@ async def stream_speech(req: TTSRequest, request: Request):
                 ref_text=req.ref_text,
                 language=req.language,
                 seed=req.seed,
+                **spoken,
             ):
                 if _tts_gen.cancel_event.is_set():
                     yield f"data: {json.dumps({'type': 'cancelled'})}\n\n"
@@ -771,7 +780,7 @@ async def stream_speech(req: TTSRequest, request: Request):
                     # None that silently truncated the stream with NO terminal event). Surface a
                     # proper error event + [DONE] and stop — don't fall through to more segments.
                     # (Checked BEFORE is_final because the error chunk carries both.)
-                    yield f"data: {json.dumps({'type': 'error', 'error': {'message': 'TTS synthesis failed', 'type': 'server_error'}})}\n\n"
+                    yield f"data: {json.dumps({'type': 'error', 'error': {'message': chunk.get('missing_package') or 'TTS synthesis failed', 'type': 'server_error'}})}\n\n"
                     yield "data: [DONE]\n\n"
                     return
                 if chunk.get("is_final"):

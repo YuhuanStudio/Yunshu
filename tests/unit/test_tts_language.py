@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from yunshu_engine.tts_engine import TTSEngine
-from yunshu_engine.tts_language import lang_code
+from yunshu_engine.tts_language import lang_code, segments
 
 
 @pytest.mark.parametrize(
@@ -23,7 +23,16 @@ from yunshu_engine.tts_language import lang_code
         ("af_heart", "你好，世界", None, "z"),
         ("af_heart", "漢字とかな", None, "j"),
         (None, "Hello", None, "a"),
-        ("af_heart", "你好", "en", "a"),
+        ("af_heart", "你好", "en", "z"),  # an English reader has no sound for it
+        ("af_heart", "Hello", "auto", "a"),
+        ("af_heart", "The word for hello is 你好 in Chinese, he said.", None, "a"),
+        ("af_heart", "The Japanese particle の means of", None, "a"),
+        ("zf_xiaobei", "Hello there", None, "a"),
+        ("jf_alpha", "Hello there", None, "a"),
+        ("jf_alpha", "東京都", None, "j"),
+        ("zf_xiaobei", "我用 iPhone 拍照", None, "z"),
+        ("zf_xiaobei", "鮮の味道很好吃我喜歡", None, "z"),
+        ("hf_alpha", "नमस्ते", None, "h"),
         ("af_heart", "Hello", "en-GB", "b"),
         ("af_heart", "你好", "zh-TW", "z"),
         ("af_heart", "你好", "Chinese", "z"),
@@ -42,6 +51,29 @@ def test_other_models_keep_their_default_unless_asked():
     assert lang_code("auto", "x", "你好", None) is None
     assert lang_code("auto", "x", "你好", "zh") == "chinese"
     assert lang_code("en", "x", "Hallo", "de") == "de"
+    # what these models took before must keep working: a region or a name becomes the plain code
+    assert lang_code("en", "x", "Hello", "en-US") == "en"
+    assert lang_code("en", "x", "Hello", "English") == "en"
+    assert lang_code("en", "x", "Hello", "klingon") is None
+    assert lang_code("en_us", "x", "Hello", "en-US") is None
+    assert lang_code("EN-US", "x", "Hello", "en") is None
+
+
+def test_long_text_is_split_below_what_one_segment_can_hold():
+    sentence = "今天的天氣很好，我們一起去公園散步。"
+    text = sentence * 20
+    parts = segments(text, "z").split("\n")
+    assert "".join(parts) == text
+    assert max(map(len, parts)) <= 80
+    assert min(map(len, parts[:-1])) > 40  # short sentences share a segment
+    run_on = "字" * 300
+    assert "".join(segments(run_on, "z").split("\n")) == run_on
+    assert max(map(len, segments(run_on, "z").split("\n"))) <= 80
+    spanish = "Hola, esto es una prueba larga de la voz. " * 20
+    parts = segments(spanish, "e").split("\n")
+    assert max(map(len, parts)) <= 250
+    assert " ".join(parts).split() == spanish.split()
+    assert segments("你好。\n\n再見。", "z") == "你好。\n再見。"
 
 
 class _Model:
@@ -49,10 +81,11 @@ class _Model:
 
     def __init__(self):
         self.asked: list[str] = []
+        self.texts: list[str] = []
 
     def generate(self, text, voice=None, speed=1.0, lang_code="a", **kwargs):
-        assert "language" not in kwargs
         self.asked.append(lang_code)
+        self.texts.append(text)
         yield SimpleNamespace(audio=np.zeros(240, dtype=np.float32))
 
 
@@ -74,3 +107,42 @@ def test_synthesis_passes_the_language_on():
 
     asyncio.run(go())
     assert model.asked == ["z", "a", "z"]
+
+
+def test_a_text_spoken_in_parts_keeps_one_language():
+    model = _Model()
+    engine = _engine(model)
+    whole = "今天天氣很好，我們去公園。" * 5 + "Then we went home."
+    code = engine.text_language(whole, "zf_xiaobei", None)
+
+    async def go():
+        for part in ("今天天氣很好。", "Then we went home."):
+            async for _ in engine.synthesize_stream(
+                part, voice="zf_xiaobei", lang_code=code
+            ):
+                pass
+
+    asyncio.run(go())
+    assert model.asked == ["z", "z"]
+
+
+def test_a_long_chinese_request_reaches_the_model_in_segments():
+    model = _Model()
+    asyncio.run(_engine(model).synthesize("今天天氣很好。" * 40, voice="zf_xiaobei"))
+    assert model.texts[0].count("\n") >= 3
+
+
+def test_a_missing_package_is_named_at_the_end_of_a_stream():
+    class Broken(_Model):
+        def generate(self, text, voice=None, speed=1.0, lang_code="a", **kwargs):
+            raise ImportError("install misaki[ja]")
+
+    async def go():
+        return [
+            c
+            async for c in _engine(Broken()).synthesize_stream(
+                "こんにちは", voice="jf_alpha"
+            )
+        ]
+
+    assert asyncio.run(go())[-1]["missing_package"] == "install misaki[ja]"

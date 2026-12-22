@@ -23,7 +23,7 @@ from .audio_wav import (
     materialize_ref_audio,
 )
 from .modality_engine import ModalityEngine
-from .tts_language import set_language
+from .tts_language import lang_code, set_language
 from .types import EngineConfig
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
@@ -546,7 +546,10 @@ class TTSEngine(ModalityEngine):
             # An ERROR-tagged terminal chunk (is_final=True), not a bare end: the route surfaces
             # a proper error event + [DONE] instead of a truncated stream that looks like a short
             # clip. The realtime consumer treats empty audio + is_final as a clean turn end.
-            yield {"audio": b"", "text": "", "error": str(e), "is_final": True}
+            last = {"audio": b"", "text": "", "error": str(e), "is_final": True}
+            if isinstance(e, ImportError):  # a retry cannot help: the caller is told
+                last["missing_package"] = str(e)
+            yield last
         finally:
             _cancel.set()
             stream_elapsed = time.monotonic() - stream_t0
@@ -556,6 +559,17 @@ class TTSEngine(ModalityEngine):
             if _ref_tmp is not None:
                 with contextlib.suppress(OSError):
                     _os.unlink(_ref_tmp)
+
+    def text_language(
+        self, text: str, voice: str | None, language: str | None
+    ) -> str | None:
+        """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them."""
+        import inspect
+
+        param = inspect.signature(self._model.generate).parameters.get("lang_code")
+        if param is None:
+            return None
+        return lang_code(param.default, self._resolve_voice(voice), text, language)
 
     def list_voices(self) -> list[str]:
         """Return voices available on this TTS model.
