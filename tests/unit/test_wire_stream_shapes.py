@@ -374,15 +374,14 @@ def test_responses_stream_function_call_items(monkeypatch):
     }
     ev = [(e, d) for e, d in _resp(c, tools=[tool]) if d != "[DONE]"]
     names = [e for e, _ in ev]
-    # The call is delivered whole (added carries it, .done restates it) after the text item
-    # closes; clients that accumulate argument deltas see none, so nothing is double-counted.
+    # added opens the item empty, the deltas build the arguments, .done restates them
     for n in (
         "response.output_item.added",
         "response.function_call_arguments.done",
         "response.output_item.done",
     ):
         assert n in names, names
-    assert "response.function_call_arguments.delta" not in names
+    assert "response.function_call_arguments.delta" in names
     added = [
         d["item"]
         for e, d in ev
@@ -392,6 +391,9 @@ def test_responses_stream_function_call_items(monkeypatch):
     assert added[0]["call_id"].startswith("call_")
     fin = [d for e, d in ev if e == "response.function_call_arguments.done"][0]
     assert json.loads(fin["arguments"]) == {"city": "Paris"}
+    assert fin["arguments"] == "".join(
+        d["delta"] for e, d in ev if e == "response.function_call_arguments.delta"
+    )
     done = ev[-1][1]["response"]
     assert [i["type"] for i in done["output"]].count("function_call") == 1
 

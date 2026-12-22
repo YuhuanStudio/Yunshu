@@ -1425,6 +1425,15 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 return
             if round_status == "incomplete":
                 run.status = "incomplete"
+                # a call the reply stopped inside is not part of the response
+                run.output[:] = [
+                    it
+                    for it in run.output
+                    if not (
+                        it.get("type") == "function_call"
+                        and it.get("status") != "completed"
+                    )
+                ]
                 break
             calls = [swallowed[k] for k in sorted(swallowed)]
             has_client_call = client_call

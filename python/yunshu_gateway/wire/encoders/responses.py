@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextvars
 import json
 import time
+from types import SimpleNamespace
 from typing import Any, cast
 
 from ...usage_shapes import responses_usage
@@ -483,6 +484,11 @@ class ResponsesEncoder:
         self.reasoning_added = False
         self.reasoning_done = False
         self.msg_index = 0
+        self.rs_index = 0
+        self._next_index = 0
+        # function_call items by output_index, and the one still being written
+        self._calls: dict[int, dict] = {}
+        self._live_call: tuple[str, int] | None = None
         self._lead_ws: list[str] = []
         # filled by finish()
         self.terminal_status = ""
@@ -519,19 +525,20 @@ class ResponsesEncoder:
         if self.reasoning_added:
             return []
         self.reasoning_added = True
+        self.rs_index = self._take_index()
         return [
             responses_output_item_added_event(
                 self.response_id,
                 self.model,
                 item_id=self.rs_id,
-                output_index=0,
+                output_index=self.rs_index,
                 seq=self.next_seq(),
                 item_type="reasoning",
             ),
             {
                 "type": "response.reasoning_summary_part.added",
                 "item_id": self.rs_id,
-                "output_index": 0,
+                "output_index": self.rs_index,
                 "summary_index": 0,
                 "part": {"type": "summary_text", "text": ""},
                 "sequence_number": self.next_seq(),
@@ -555,7 +562,7 @@ class ResponsesEncoder:
             {
                 "type": "response.reasoning_summary_text.done",
                 "item_id": self.rs_id,
-                "output_index": 0,
+                "output_index": self.rs_index,
                 "summary_index": 0,
                 "text": self.thinking,
                 "sequence_number": self.next_seq(),
@@ -563,14 +570,14 @@ class ResponsesEncoder:
             {
                 "type": "response.reasoning_summary_part.done",
                 "item_id": self.rs_id,
-                "output_index": 0,
+                "output_index": self.rs_index,
                 "summary_index": 0,
                 "part": {"type": "summary_text", "text": self.thinking},
                 "sequence_number": self.next_seq(),
             },
             {
                 "type": "response.output_item.done",
-                "output_index": 0,
+                "output_index": self.rs_index,
                 "item": self._reasoning_item(),
                 "sequence_number": self.next_seq(),
             },
@@ -579,7 +586,7 @@ class ResponsesEncoder:
     def _ensure_msg_item(self) -> list[dict]:
         if self.item_added:
             return []
-        self.msg_index = 1 if self.reasoning_added else 0
+        self.msg_index = self._take_index()
         self.item_added = True
         out = [
             responses_output_item_added_event(
@@ -597,6 +604,82 @@ class ResponsesEncoder:
             ),
         ]
         self.content_added = True
+        return out
+
+    # ---- function calls, sent while the model writes them ---------------------
+    def _take_index(self) -> int:
+        self._next_index += 1
+        return self._next_index - 1
+
+    def _open_call(self, tool) -> list[dict]:
+        call = {
+            "type": "function_call",
+            "id": f"fc-{self._uuid.uuid4().hex[:24]}",
+            "call_id": f"call_{self._uuid.uuid4().hex[:8]}",
+            "name": tool.name,
+            "arguments": "",
+            "status": "incomplete",  # until it is whole
+        }
+        index = self._take_index()
+        self._calls[index] = call
+        self._live_call = (tool.id, index)
+        return self._close_reasoning() + [
+            responses_output_item_added_event(
+                self.response_id,
+                self.model,
+                item_id=call["id"],
+                output_index=index,
+                seq=self.next_seq(),
+                item_type="function_call",
+                call_id=call["call_id"],
+                name=call["name"],
+            )
+        ]
+
+    def _call_delta(self, delta: str) -> list[dict]:
+        if self._live_call is None or not delta:
+            return []
+        index = self._live_call[1]
+        call = self._calls[index]
+        call["arguments"] += delta
+        return [
+            {
+                "type": "response.function_call_arguments.delta",
+                "item_id": call["id"],
+                "output_index": index,
+                "delta": delta,
+                "sequence_number": self.next_seq(),
+            }
+        ]
+
+    def _close_call(self, tool) -> list[dict]:
+        out: list[dict] = []
+        if self._live_call is None or self._live_call[0] != tool.id:
+            out.extend(self._open_call(tool))
+        index = self._live_call[1]
+        call = self._calls[index]
+        out.extend(self._call_delta((tool.arguments or "")[len(call["arguments"]) :]))
+        self._live_call = None
+        call["status"] = "completed"
+        out.append(
+            {
+                "type": "response.function_call_arguments.done",
+                "item_id": call["id"],
+                "output_index": index,
+                "call_id": call["call_id"],
+                "name": call["name"],
+                "arguments": call["arguments"],
+                "sequence_number": self.next_seq(),
+            }
+        )
+        out.append(
+            {
+                "type": "response.output_item.done",
+                "output_index": index,
+                "item": dict(call),
+                "sequence_number": self.next_seq(),
+            }
+        )
         return out
 
     def _text_delta(self, delta: str, logprobs) -> dict:
@@ -647,7 +730,13 @@ class ResponsesEncoder:
         self.sync(st)
         out: list[dict] = []
         kind = ev.kind
-        if kind == "reasoning":
+        if kind == "tool_start":
+            out.extend(self._open_call(ev.tool))
+        elif kind == "tool_args":
+            out.extend(self._call_delta(ev.text))
+        elif kind == "tool_call":
+            out.extend(self._close_call(ev.tool))
+        elif kind == "reasoning":
             out.extend(self._emit_reasoning(ev.text))
         elif kind == "token":
             # visible text closes the reasoning item, even when the streamer holds it
@@ -721,6 +810,11 @@ class ResponsesEncoder:
         last_finish = st.finish_reason
         out = self._close_reasoning()
         tool_calls, clean_text = self._resolve(self.text, last_finish, st.matched_stop)
+        # calls seen as they were written are the ones that were delivered
+        late = [] if self._calls else tool_calls or []
+        tool_calls = [
+            c for c in self._calls.values() if c["status"] == "completed"
+        ] or (late)
         drop_msg = bool(tool_calls) and not clean_text.strip() and not self.item_added
         if not drop_msg:
             out.extend(self._ensure_msg_item())
@@ -752,66 +846,27 @@ class ResponsesEncoder:
                     seq=self.next_seq(),
                 )
             )
-        final_output: list = []
+        items: dict[int, dict] = {}
         if self.thinking:
-            final_output.append(self._reasoning_item())
+            items[self.rs_index] = self._reasoning_item()
         if not drop_msg:
-            final_output.append(
-                {
-                    "type": "message",
-                    "id": self.msg_id,
-                    "role": "assistant",
-                    "content": [
-                        {"type": "output_text", "text": clean_text, "annotations": []}
-                    ],
-                    "status": "completed",
-                }
-            )
-        for tc in tool_calls or []:
-            fc_id = f"fc-{self._uuid.uuid4().hex[:24]}"
-            call_id = f"call_{self._uuid.uuid4().hex[:8]}"
-            index = len(final_output)
-            out.append(
-                responses_output_item_added_event(
-                    self.response_id,
-                    self.model,
-                    item_id=fc_id,
-                    output_index=index,
-                    seq=self.next_seq(),
-                    item_type="function_call",
-                    call_id=call_id,
-                    name=tc["name"],
-                    arguments=tc["arguments"],
-                )
-            )
-            out.append(
-                {
-                    "type": "response.function_call_arguments.done",
-                    "item_id": fc_id,
-                    "output_index": index,
-                    "call_id": call_id,
-                    "name": tc["name"],
-                    "arguments": tc["arguments"],
-                    "sequence_number": self.next_seq(),
-                }
-            )
-            item = {
-                "type": "function_call",
-                "id": fc_id,
-                "call_id": call_id,
-                "name": tc["name"],
-                "arguments": tc["arguments"],
+            items[self.msg_index] = {
+                "type": "message",
+                "id": self.msg_id,
+                "role": "assistant",
+                "content": [
+                    {"type": "output_text", "text": clean_text, "annotations": []}
+                ],
                 "status": "completed",
             }
-            out.append(
-                {
-                    "type": "response.output_item.done",
-                    "output_index": index,
-                    "item": item,
-                    "sequence_number": self.next_seq(),
-                }
-            )
-            final_output.append(item)
+        for tc in late:
+            tool = SimpleNamespace(id=None, name=tc["name"], arguments=tc["arguments"])
+            out.extend(self._close_call(tool))
+        # a call that was never completed is not part of the response: nothing may run it
+        items.update(
+            {i: c for i, c in self._calls.items() if c["status"] == "completed"}
+        )
+        final_output = [items[i] for i in sorted(items)]
         self.final_output = final_output
         usage = dict(
             input_tokens=self.prompt_tokens,
