@@ -52,8 +52,9 @@ class _Rounds(FakeEngine):
         self.n = 0
 
     async def _run_inner(self, kwargs):
-        self.script = Script.ok(self.call if self.n == 0 else "done")
-        self.n += 1
+        asked = "go" in str(kwargs.get("prompt"))  # not a warm-up generation
+        self.script = Script.ok(self.call if asked and self.n == 0 else "done")
+        self.n += asked
         async for out in super()._run_inner(kwargs):
             yield out
 
