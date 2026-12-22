@@ -11,7 +11,6 @@ Tests:
 """
 
 import os
-import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -80,63 +79,8 @@ class TestImageGenerateRequest:
 # ── Input Parsing Tests ──
 
 
-class TestSizeParsing:
-    """Test parsing of the size parameter (WxH format)."""
-
-    def test_standard_size(self):
-        size = "1024x1024"
-        width, height = map(int, size.split("x"))
-        assert width == 1024
-        assert height == 1024
-
-    def test_landscape_size(self):
-        size = "1536x1024"
-        width, height = map(int, size.split("x"))
-        assert width == 1536
-        assert height == 1024
-
-    def test_portrait_size(self):
-        size = "1024x1536"
-        width, height = map(int, size.split("x"))
-        assert width == 1024
-        assert height == 1536
-
-    def test_small_size(self):
-        size = "256x256"
-        width, height = map(int, size.split("x"))
-        assert width == 256
-        assert height == 256
-
-    def test_invalid_size_fallback(self):
-        """Invalid size should fall back to 1024x1024."""
-        size = "invalid"
-        try:
-            width, height = map(int, size.split("x"))
-        except (ValueError, AttributeError):
-            width, height = 1024, 1024
-        assert width == 1024
-        assert height == 1024
-
-    def test_partial_size_fallback(self):
-        """Size without 'x' should fall back."""
-        size = "1024"
-        try:
-            width, height = map(int, size.split("x"))
-        except ValueError:
-            width, height = 1024, 1024
-        assert width == 1024
-        assert height == 1024
-
-
 class TestSeedIncrement:
     """Test seed increment for multiple images."""
-
-    def test_seed_increments_per_image(self):
-        """When n > 1, seed should increment for each image."""
-        base_seed = 42
-        n = 3
-        seeds = [(base_seed + i) for i in range(n)]
-        assert seeds == [42, 43, 44]
 
     def test_no_seed_is_none(self):
         """When seed is None, each image should get None."""
@@ -149,98 +93,7 @@ class TestSeedIncrement:
 # ── Response Format Tests ──
 
 
-class TestImageResponseFormat:
-    """Test the OpenAI images API response format."""
-
-    def test_b64_response_structure(self):
-        """Verify b64_json response structure."""
-        import base64
-
-        fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100  # Minimal PNG header
-        b64 = base64.b64encode(fake_png).decode("ascii")
-
-        response = {
-            "created": int(time.time()),
-            "data": [{"b64_json": b64}],
-        }
-        assert "created" in response
-        assert isinstance(response["data"], list)
-        assert len(response["data"]) == 1
-        assert "b64_json" in response["data"][0]
-        # Verify it's valid base64
-        decoded = base64.b64decode(response["data"][0]["b64_json"])
-        assert decoded[:4] == b"\x89PNG"
-
-    def test_url_response_structure(self):
-        """Verify URL response structure (data URI format)."""
-        import base64
-
-        fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
-        b64 = base64.b64encode(fake_png).decode("ascii")
-
-        response = {
-            "created": int(time.time()),
-            "data": [{"url": f"data:image/png;base64,{b64}"}],
-        }
-        assert response["data"][0]["url"].startswith("data:image/png;base64,")
-        # Extract and verify base64 part
-        url = response["data"][0]["url"]
-        b64_part = url.split(",", 1)[1]
-        decoded = base64.b64decode(b64_part)
-        assert decoded[:4] == b"\x89PNG"
-
-    def test_multiple_images_response(self):
-        """Response should have n items in data array."""
-        n = 3
-        data = [{"b64_json": f"fake_data_{i}"} for i in range(n)]
-        response = {"created": int(time.time()), "data": data}
-        assert len(response["data"]) == n
-
-    def test_response_has_created_timestamp(self):
-        """Response should have integer 'created' timestamp."""
-        response = {"created": int(time.time()), "data": []}
-        assert isinstance(response["created"], int)
-        assert response["created"] > 0
-
-
 # ── Streaming Response Tests ──
-
-
-class TestImageStreamingResponse:
-    """Test the streaming image generation SSE event format."""
-
-    def test_progress_event_format(self):
-        """Progress events should have step, total_steps, progress, is_final."""
-        import json
-
-        event = {
-            "step": 2,
-            "total_steps": 4,
-            "progress": 0.5,
-            "is_final": False,
-        }
-        sse_data = f"data: {json.dumps(event)}\n\n"
-        assert "data: " in sse_data
-        parsed = json.loads(sse_data.strip().split("data: ")[1])
-        assert parsed["step"] == 2
-        assert parsed["total_steps"] == 4
-        assert parsed["progress"] == 0.5
-        assert parsed["is_final"] is False
-
-    def test_final_event_format(self):
-        """Final events should have is_final=True and image data."""
-        import base64
-
-        fake_png = b"\x89PNG"
-        event = {
-            "step": 4,
-            "progress": 1.0,
-            "image": base64.b64encode(fake_png).decode("ascii"),
-            "is_final": True,
-        }
-        assert event["is_final"] is True
-        assert event["progress"] == 1.0
-        assert "image" in event
 
 
 # ── Endpoint-Level Integration Tests ──
@@ -442,3 +295,12 @@ class TestImageRequestValidation:
         """Should accept single inference step."""
         req = ImageGenerateRequest(prompt="test", num_inference_steps=1)
         assert req.num_inference_steps == 1
+
+
+@pytest.mark.parametrize("size", ["512", "axb", "32x512", "512x4096"])
+def test_a_bad_size_is_refused(_setup_engine, painter, size):
+    resp = _client().post(
+        "/v1/images/generations", json={"prompt": "a cat", "size": size}
+    )
+    assert resp.status_code == 400, resp.text
+    assert not painter

@@ -81,6 +81,14 @@ from .diffusion_features import (
 )
 
 
+def preview_due(step: int, total: int, interval: int) -> bool:
+    """Whether the streaming generator decodes a preview after ``step`` of ``total``: every ``interval``
+    steps and always on the last one; never when ``interval`` is 0 or less."""
+    if interval <= 0:
+        return False
+    return step == total or step % interval == 0
+
+
 def _drain_steps(gen) -> bytes:
     """Run a step generator to its end in the calling thread and return its value."""
     try:
@@ -741,11 +749,7 @@ class ImageGenEngine(ModalityEngine):
             _cancel.set()
 
         def _should_preview(step: int, total: int) -> bool:
-            if preview_interval <= 0:
-                return False
-            if step == total:
-                return True
-            return step % preview_interval == 0
+            return preview_due(step, total, preview_interval)
 
         # Inline <lora:NAME:WEIGHT> tags were silently DROPPED on the streaming
         # endpoint — _encode_prompt strips the tags but never loads the adapter, so a

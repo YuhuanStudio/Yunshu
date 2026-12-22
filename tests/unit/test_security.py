@@ -107,17 +107,6 @@ def test_metrics_accepts_owner_role_from_middleware(monkeypatch):
 # ── cachedContents IDOR ──
 
 
-def test_batch_owner_isolation():
-    # mirror _owns_batch logic
-    def owns(info, actor):
-        o = info.get("owner")
-        return (not o or o == "anonymous") or actor == o
-
-    assert owns({"owner": "alice"}, "alice") is True
-    assert owns({"owner": "alice"}, "bob") is False
-    assert owns({"owner": "anonymous"}, "bob") is True  # permissive when unstamped
-
-
 def _metrics_client():
     from starlette.testclient import TestClient
 
