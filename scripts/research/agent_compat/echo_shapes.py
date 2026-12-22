@@ -25,6 +25,12 @@ ARGS = {
     "opencode": '{"description":"list é 中","command":"ls -a"}',
 }
 TOOL = {"claude": "Bash", "codex": "exec_command", "opencode": "bash"}
+# further calls of the same Claude Code reply: an absent optional key with a default, a number written as a string
+MORE = [
+    ("Edit", '{"file_path":"/x/a.py","old_string":"a","new_string":"b "}'),
+    ("Read", '{"file_path":"/x/a.py","limit":"5"}'),
+    ("Write", '{"file_path":"/x/b.py","content":"x = 1  \\n\\n\\n"}'),
+]
 
 
 def echoed(agent: str, body: dict) -> dict:
@@ -96,6 +102,30 @@ def arguments_change(sent: str, back) -> str:
     return f"{form}, key order {kept}"
 
 
+def more_calls(body: dict) -> dict:
+    """What came back of the further calls: the keys added, dropped or reordered and the values changed, by name."""
+    sent = {f"toolu_echo{i}": (n, json.loads(a)) for i, (n, a) in enumerate(MORE, 2)}
+    out = {}
+    for message in body.get("messages") or []:
+        content = message.get("content")
+        if message.get("role") != "assistant" or not isinstance(content, list):
+            continue
+        for block in content:
+            if block.get("id") not in sent:
+                continue
+            name, value = sent[block["id"]]
+            back = block["input"]
+            out[name] = {
+                "added": sorted(set(back) - set(value)),
+                "dropped": sorted(set(value) - set(back)),
+                "changed": sorted(
+                    k for k in value if k in back and back[k] != value[k]
+                ),
+                "key order kept": [k for k in back if k in value] == list(value),
+            }
+    return out
+
+
 def classify(agent: str, body: dict) -> dict:
     got = echoed(agent, body)
     return {
@@ -125,6 +155,13 @@ def _events(agent: str, tool: str):
                 {"type": "tool_use", "id": "toolu_echo1", "name": tool, "input": {}},
                 [{"type": "input_json_delta", "partial_json": raw}],
             ),
+        ]
+        blocks += [
+            (
+                {"type": "tool_use", "id": f"toolu_echo{i}", "name": name, "input": {}},
+                [{"type": "input_json_delta", "partial_json": extra}],
+            )
+            for i, (name, extra) in enumerate(MORE, 2)
         ]
         message = {
             "id": "msg_echo",
@@ -289,6 +326,8 @@ def main():
             if after
             else {"error": f"no follow-up request ({len(bodies)} posts)"}
         )
+        if after and agent == "claude":
+            results[agent]["more"] = more_calls(after[0])
         print(agent, json.dumps(results[agent], ensure_ascii=False), flush=True)
     (out / "echo_shapes.json").write_text(json.dumps(results, indent=1))
     return 0 if all("error" not in r for r in results.values()) else 1
