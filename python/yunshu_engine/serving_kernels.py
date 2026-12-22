@@ -354,9 +354,10 @@ def install(
     grouped = moe_prefill.certify_model(lm)
     if grouped["certified"] or grouped["refused"]:
         logger.info(
-            "Grouped MoE prefill: %d routed modules certified, refused %s",
+            "Grouped MoE prefill: %d routed modules certified, refused %s, self-test %.3f s",
             grouped["certified"],
             grouped["refused"],
+            grouped["seconds"],
         )
     if plan is ServingPlan.NONE:
         found = mlp_experts.install(lm)

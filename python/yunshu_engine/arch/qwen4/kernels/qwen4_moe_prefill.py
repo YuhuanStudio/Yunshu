@@ -12,7 +12,6 @@ sort, the admission and the self-test are shared (``kernels/moe_prefill``). ``in
 
 from __future__ import annotations
 
-import logging
 from functools import cache
 from typing import Any, cast
 
@@ -20,8 +19,6 @@ import mlx.core as mx
 
 from yunshu_engine import engagement
 from yunshu_engine.kernels import moe_prefill
-
-logger = logging.getLogger(__name__)
 
 
 @cache
@@ -76,7 +73,6 @@ def fused_combine(
     return out
 
 
-_ENGAGED_LOGGED = False
 _STATE: dict[str, Any] = {"installed": False, "original": None, "glog": None}
 
 
@@ -160,9 +156,5 @@ def fused_prefill(block: Any, x: mx.array) -> mx.array | None:
     m = int(inds.size)
     if scores.dtype != shared_y.dtype or glog.dtype != shared_y.dtype:
         return None
-    global _ENGAGED_LOGGED
     engagement.count("moe_prefill_grouped")
-    if not _ENGAGED_LOGGED:
-        _ENGAGED_LOGGED = True
-        logger.info("[qwen4-moe-prefill] fused MoE prefill engaged (m=%d routes)", m)
     return fused_combine(ys.reshape(m, 1, -1), inv, scores, shared_y, glog)

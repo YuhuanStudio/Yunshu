@@ -93,7 +93,8 @@ def test_certify_model_decides_once_per_projection_shape(monkeypatch):
         ("d", SimpleNamespace()),
     ]
     lm = SimpleNamespace(named_modules=lambda: modules)
-    assert moe_prefill.certify_model(lm) == {"certified": 3, "refused": {}}
+    got = moe_prefill.certify_model(lm)
+    assert (got["certified"], got["refused"]) == (3, {})
     assert len(seen) == 2
 
 

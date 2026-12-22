@@ -18,24 +18,21 @@ self-test runs at the floor itself with runs of 1..12 routes of one expert.
 
 from __future__ import annotations
 
-import logging
+import time
 from functools import cache
 from typing import Any
 
 import mlx.core as mx
+from mlx_vlm.models.linear import DECODE_BLOCK_SIZE
 
 from yunshu_engine import engagement
 from yunshu_engine.blocks.owned import base_class
 from yunshu_engine.kernels import moe_grouped_gemm as grouped
 
-logger = logging.getLogger(__name__)
-
 MIN_ROUTES = 2048
 ROUTES_PER_EXPERT = 8
 # the mark ``certify`` leaves on a switch module that passed its self-test
 _CERTIFIED = "_yunshu_grouped_prefill"
-_DECODE_BLOCK_SIZE: int | None = None
-STATS: dict[str, int] = {}  # declined spans by reason
 
 
 @cache
@@ -131,25 +128,13 @@ def _counting_sort_perm(
     return tok, idx, inv, expert_offsets
 
 
-def _decode_block_size() -> int:
-    """The stock decode-block width (SwitchGLU's exact-affine branch), from the pinned upstream."""
-    global _DECODE_BLOCK_SIZE
-    if _DECODE_BLOCK_SIZE is None:
-        from mlx_vlm.models.linear import DECODE_BLOCK_SIZE
-
-        _DECODE_BLOCK_SIZE = int(DECODE_BLOCK_SIZE)
-    return _DECODE_BLOCK_SIZE
-
-
 def route_floor(num_experts: int) -> int:
     return max(MIN_ROUTES, ROUTES_PER_EXPERT * num_experts)
 
 
 def note_decline(reason: str) -> None:
-    """Count a declined span by reason; the first of each reason is logged."""
-    if reason not in STATS:
-        logger.info("[moe-prefill] stock routed-expert path (%s)", reason)
-    STATS[reason] = STATS.get(reason, 0) + 1
+    """Count a declined span (the unlocked counter ``kernels.select`` uses for the same purpose)."""
+    engagement.cheap(f"moe_prefill_grouped.declined.{reason}")[0] += 1
 
 
 def layout_reason(mlp: Any) -> str | None:
@@ -170,7 +155,7 @@ def decline_reason(
         return "no_metal"
     if x.ndim != 3 or x.shape[1] <= 1:
         return "decode_or_rank"
-    if x.shape[1] <= _decode_block_size():
+    if x.shape[1] <= DECODE_BLOCK_SIZE:
         return "short_window"
     m = x.shape[0] * x.shape[1] * k
     sized = 1 <= k <= 16 and 1 <= num_experts <= 256 and m >= 64
@@ -228,7 +213,7 @@ def _self_test_inputs(
     """A span of at least ``routes`` routes (8 per position): half the routes spread over all experts, half in runs
     of 1..12 routes of one expert, so both the large and the few-row kernels of the stock gather are met."""
     k = 8
-    length = max((routes + k - 1) // k, _decode_block_size() + 1)
+    length = max((routes + k - 1) // k, DECODE_BLOCK_SIZE + 1)
     n = length * k
     keys = mx.random.split(mx.random.key(17), 2)
     x = (mx.random.normal((1, length, width), key=keys[0]) * 0.5).astype(mx.bfloat16)
@@ -251,7 +236,7 @@ def certify(mlp: Any) -> str | None:
     experts = int(mlp.up_proj.num_experts)
     floor = route_floor(experts)
     width = int(mlp.up_proj.input_dims)
-    length = max(floor // 8, _decode_block_size() + 1)
+    length = max(floor // 8, DECODE_BLOCK_SIZE + 1)
     reason = decline_reason(mlp, mx.zeros((1, length, width), mx.bfloat16), experts, 8)
     if reason is not None:
         return reason
@@ -288,6 +273,7 @@ def _shape_key(mlp: Any) -> tuple:
 def certify_model(language_model: Any) -> dict[str, Any]:
     """``certify`` the first routed module of every distinct projection shape and give the others of that shape its
     verdict; ``{"certified": n, "refused": {reason: modules}}``."""
+    t0 = time.perf_counter()
     verdicts: dict[tuple, str | None] = {}
     passed = 0
     refused: dict[str, int] = {}
@@ -306,4 +292,5 @@ def certify_model(language_model: Any) -> dict[str, Any]:
             passed += 1
         else:
             refused[reason] = refused.get(reason, 0) + 1
-    return {"certified": passed, "refused": refused}
+    seconds = round(time.perf_counter() - t0, 3)
+    return {"certified": passed, "refused": refused, "seconds": seconds}
