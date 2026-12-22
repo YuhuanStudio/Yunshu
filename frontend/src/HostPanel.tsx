@@ -83,7 +83,7 @@ export function HostPanel({
   const r = tm.reasons;
   const rows = state.history.map((p) => ({
     x: p.at * 1000,
-    values: { gpu: p.gpuW, package: p.packageW } as Record<
+    values: { gpu: p.gpuW, domainsSum: p.domainsSumW } as Record<
       string,
       number | null
     >,
@@ -149,11 +149,11 @@ export function HostPanel({
                 />
               }
               subtext={
-                tm.watts.package != null
-                  ? t("overview.host.packageSub", {
-                      w: number(tm.watts.package, 1),
+                tm.watts.domainsSum != null
+                  ? t("overview.host.domainsSumSub", {
+                      w: number(tm.watts.domainsSum, 1),
                     })
-                  : t("overview.host.packageUnknown")
+                  : t("overview.host.domainsSumUnknown")
               }
             />
             <StatCard
@@ -229,8 +229,8 @@ export function HostPanel({
                 series={[
                   { key: "gpu", label: t("overview.host.seriesGpu") },
                   {
-                    key: "package",
-                    label: t("overview.host.seriesPackage"),
+                    key: "domainsSum",
+                    label: t("overview.host.seriesDomainsSum"),
                     muted: true,
                   },
                 ]}

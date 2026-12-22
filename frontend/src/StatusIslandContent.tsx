@@ -360,16 +360,16 @@ function MachineCard({ host, now }: { host: HostState; now: number }) {
         label={t("shell.island.host.busy")}
         value={num(busy)}
         unit={unit(busy, "%")}
-        title={busy == null ? why("gpu.active_ratio", "gpu") : undefined}
+        title={busy == null ? why("gpu.active_residency_ratio", "gpu") : undefined}
       />
       <StatusIslandMetric
         label={t("shell.island.host.power")}
         value={
           tm.watts.gpu == null
             ? DASH
-            : tm.watts.package == null
+            : tm.watts.domainsSum == null
               ? fixed(tm.watts.gpu, 1)
-              : pairText(fixed(tm.watts.gpu, 1), fixed(tm.watts.package, 1))
+              : pairText(fixed(tm.watts.gpu, 1), fixed(tm.watts.domainsSum, 1))
         }
         unit={tm.watts.gpu == null ? undefined : "W"}
         title={tm.watts.gpu == null ? why("watts.gpu", "watts") : undefined}

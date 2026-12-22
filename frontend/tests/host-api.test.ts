@@ -8,8 +8,8 @@ test("the documented sample parses; missing counters stay null, never 0", () => 
       state: "partial",
       sampled_at: 1791400000.0,
       interval_s: 1.0,
-      watts: { cpu: 5.0, gpu: 30.0, ane: 0.0, dram: null, package: 37.0 },
-      gpu: { frequency_mhz: 900.0, active_ratio: 0.75 },
+      watts: { cpu: 5.0, gpu: 30.0, ane: 0.0, dram: null, reported_domains_sum: 37.0 },
+      gpu: { frequency_mhz: 900.0, active_residency_ratio: 0.75 },
       temperature: {
         state: "ok",
         die_max_c: 70.0,
@@ -48,8 +48,8 @@ const sample = (at: number, state: "ok" | "unknown" = "ok") =>
     telemetry: {
       state,
       sampled_at: at,
-      watts: { gpu: 10 + at, package: 20 },
-      gpu: { frequency_mhz: 900, active_ratio: 0.5 },
+      watts: { gpu: 10 + at, reported_domains_sum: 20 },
+      gpu: { frequency_mhz: 900, active_residency_ratio: 0.5 },
       temperature: { state: "ok", die_max_c: 60 },
     },
   })!;
