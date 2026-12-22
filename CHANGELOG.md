@@ -53,6 +53,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `yunshu serve --workers N` (N other than 1) is refused: each worker loaded its own model. Error hints name commands that exist and install commands that work for the installed package.
+
 - `yunshu eval` no longer reports the 5 to 20 bundled questions per set as MMLU / GSM8K / HumanEval accuracy: it is a smoke check that prints correct / total. `--quick` (which changed nothing) is gone and `eval all` honors `--sample 0`.
 
 - `yunshu config set` no longer prints a secret value.

@@ -193,7 +193,13 @@ def serve(
         help="Serve on this Unix domain socket instead of TCP (same app; "
         "curl --unix-socket PATH http://localhost/v1/models). --host/--port are ignored.",
     ),
-    workers: int = typer.Option(1, "--workers", "-w", help="Number of workers."),
+    workers: int = typer.Option(
+        1,
+        "--workers",
+        "-w",
+        help="Only 1: each worker would load its own copy of the model. Concurrent requests are "
+        "batched inside the one process.",
+    ),
     max_memory: str | None = typer.Option(
         None,
         "--max-memory",
@@ -313,6 +319,12 @@ def serve(
             code=2,
         )
     model = model_ref or model
+    if workers != 1:
+        fail(
+            f"--workers {workers} is not supported: every worker would load its own copy of the model "
+            "and prefix cache. One server already batches concurrent requests.",
+            code=2,
+        )
 
     auth_token, _generated_token = expand_auto_token(auth_token)
     if _generated_token:
@@ -457,13 +469,6 @@ def serve(
     if not uds and not settings.get("YUNSHU_UDS"):
         _start_console_sibling(host, port, env)
 
-    # Warn if reload=True with workers>1 (uvicorn ignores workers in reload mode)
-    if reload and workers > 1:
-        console.print(
-            "[yellow]Warning:[/] --reload with --workers > 1 is not supported by uvicorn. Using workers=1."
-        )
-        workers = 1
-
     uds_path = settings.get("YUNSHU_UDS")
     if uds_path:
         console.print(f"[bold]Unix socket:[/] {uds_path}")
@@ -494,7 +499,6 @@ def serve(
     uvicorn.run(
         "yunshu_gateway.main:app",
         **({"uds": uds_path} if uds_path else {"host": host, "port": port}),
-        workers=workers,
         log_level=log_level,
         reload=reload,
         factory=False,
