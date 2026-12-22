@@ -100,3 +100,36 @@ test("a stopped answer stays in the chat, in history and in the next request (FE
   await list.getByRole("button", { name: "繼續" }).click();
   await expect(page.getByTestId("playground")).toContainText("word5");
 });
+
+test("leaving the Playground keeps the answer running and the chat on screen (FE-01)", async ({
+  page,
+}) => {
+  await installEngine(page, { current: { words: 150, every: 30 } });
+  const deleted: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "DELETE") deleted.push(r.url());
+  });
+  await page.goto(PLAYGROUND);
+  await composer(page).fill("hello there");
+  await composer(page).press("Enter");
+  await expect(page.getByTestId("playground")).toContainText("word5");
+  await page.evaluate(() => (location.hash = "#/overview"));
+  await expect(page.getByTestId("overview")).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/playground"));
+  await expect(page.getByTestId("playground")).toContainText("hello there");
+  await expect(page.getByTestId("playground")).toContainText("word149");
+  expect(deleted).toEqual([]);
+});
+
+test("a reload comes back to the open chat, with the part that had arrived (FE-01)", async ({
+  page,
+}) => {
+  await installEngine(page, { current: { words: 400, every: 30 } });
+  await page.goto(PLAYGROUND);
+  await composer(page).fill("hello again");
+  await composer(page).press("Enter");
+  await expect(page.getByTestId("playground")).toContainText("word60");
+  await page.reload();
+  await expect(page.getByTestId("playground")).toContainText("hello again");
+  await expect(page.getByTestId("playground")).toContainText("word20");
+});

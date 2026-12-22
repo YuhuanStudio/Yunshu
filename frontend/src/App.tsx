@@ -387,6 +387,8 @@ export default function App() {
       null,
     ),
     [testModel, setTestModel] = useState("");
+  // Once opened, the Playground stays mounted: leaving it must not abort the answer or drop the chat.
+  const [playgroundSeen, setPlaygroundSeen] = useState(false);
   const engine = useEngine(connection);
   // Errors raised while the engine is away on purpose (a measurement pause, a restart) say so calmly.
   const outageKind = engine.outage.kind;
@@ -699,6 +701,7 @@ export default function App() {
     model: modelLabel,
   });
   const deep = crumbs.length > 1;
+  if (page === "playground" && !playgroundSeen) setPlaygroundSeen(true);
   const routeRef = useRef({ page, sub });
   const [leaving, setLeaving] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -1136,20 +1139,48 @@ export default function App() {
               tabIndex={-1}
               className="flex min-h-0 flex-1 flex-col outline-none"
             >
-              <div key={revision} className="flex min-h-0 flex-1 flex-col">
+              {(playgroundSeen || page === "playground") && (
+                <div
+                  className={
+                    page === "playground"
+                      ? "flex min-h-0 flex-1 flex-col pt-(--bar-clear)"
+                      : "hidden"
+                  }
+                >
+                  <PageBoundary
+                    page="playground"
+                    onDocs={() => navigate("docs")}
+                  >
+                    <Suspense
+                      fallback={
+                        <PageFallback title={pageTitle("playground")} />
+                      }
+                    >
+                      <Playground
+                        key={connection.baseUrl}
+                        active={page === "playground"}
+                        connection={connection}
+                        engine={engine}
+                        initialModel={testModel}
+                        onInitialModel={() => setTestModel("")}
+                      />
+                    </Suspense>
+                  </PageBoundary>
+                </div>
+              )}
+              <div
+                key={revision}
+                className={
+                  page === "playground"
+                    ? "hidden"
+                    : "flex min-h-0 flex-1 flex-col"
+                }
+              >
                 <PageBoundary page={page} onDocs={() => navigate("docs")}>
                   <Suspense fallback={<PageFallback title={pageTitle(page)} />}>
                     {page === "agent" ? (
                       <Agent connection={connection} />
-                    ) : page === "playground" ? (
-                      <div className="flex min-h-0 flex-1 flex-col pt-(--bar-clear)">
-                        <Playground
-                          connection={connection}
-                          engine={engine}
-                          initialModel={testModel}
-                        />
-                      </div>
-                    ) : (
+                    ) : page === "playground" ? null : (
                       <ScrollFade
                         ref={setPageScroller}
                         data-testid="page-scroll"

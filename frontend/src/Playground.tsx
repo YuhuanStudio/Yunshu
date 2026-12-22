@@ -1,7 +1,14 @@
 import { useSiteIcons } from "./icon-connection";
 import { lazyPart } from "./lazy-page";
 import { createDeltaBatcher } from "./delta-batch.ts";
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   CustomSelect,
   SegmentedTray,
@@ -630,15 +637,41 @@ function writeWebSearchFlag(on: boolean) {
   }
 }
 
-export function Playground({
-  connection,
-  engine,
-  initialModel,
-}: {
+type PlaygroundProps = {
+  /** False while another page is shown: the chat stays mounted so a running answer goes on. */
+  active: boolean;
   connection: Connection;
   engine: Engine;
   initialModel: string;
-}) {
+  onInitialModel: () => void;
+};
+/** Hidden pages are not re-rendered by the engine polls (their own stream still updates them). */
+const OPEN_KEY = "yunshu.console.playground.open:";
+/** The conversation on screen, per service address and browser tab: a reload comes back to it. */
+function openConversation(baseUrl: string, id?: string | null): string | null {
+  try {
+    if (id === null) sessionStorage.removeItem(OPEN_KEY + baseUrl);
+    else if (id) sessionStorage.setItem(OPEN_KEY + baseUrl, id);
+    return sessionStorage.getItem(OPEN_KEY + baseUrl);
+  } catch {
+    return null;
+  }
+}
+/** How often a running answer is written to history. */
+const SAVE_EVERY_MS = 1000;
+export const Playground = memo(
+  PlaygroundPage,
+  (before, after) => !before.active && !after.active,
+);
+function PlaygroundPage({
+  active,
+  connection,
+  engine,
+  initialModel,
+  onInitialModel,
+}: PlaygroundProps) {
+  const activeRef = useRef(active);
+  activeRef.current = active;
   useLocale();
   const siteIcon = useSiteIcons();
   const wide = useMinWidth(1280);
@@ -725,6 +758,7 @@ export function Playground({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
+        !activeRef.current ||
         e.key !== "Escape" ||
         !controller.current ||
         e.defaultPrevented ||
@@ -734,14 +768,29 @@ export function Playground({
       stopRun();
     };
     addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (!active) {
+      setLibraryOpen(false);
+      setToolsOpen(false);
+      setOcrOpen(false);
+      setCodeOpen(false);
+      return;
+    }
     if (matchMedia("(pointer: fine)").matches)
       document
         .querySelector<HTMLTextAreaElement>(
           '[data-testid="playground"] textarea',
         )
         ?.focus({ preventScroll: true });
-    return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [active]);
+  // "Test this model" from the library: taken once, also when the page was already mounted.
+  useEffect(() => {
+    if (!initialModel) return;
+    setModel(initialModel);
+    onInitialModel();
+  }, [initialModel]);
   const [loadingModels, setLoadingModels] = useState<ReadonlySet<string>>(
     new Set(),
   );
@@ -1280,6 +1329,9 @@ export function Playground({
       if (!live) return;
       const { library: next, migrate } = reconcile(loadLibrary(base), stored);
       showLibrary(next);
+      const wanted = openConversation(base);
+      const open = next.history.find((h) => h.id === wanted);
+      if (open && !untouched.current.messages) restore.current(open);
       if (migrate)
         void writeLibraryChanges(base, diffLibrary(none, next)).then(
           (ok) => ok && removeLocalLibrary(base),
@@ -1294,11 +1346,15 @@ export function Playground({
       channel.current = null;
     };
   }, [connection.baseUrl]);
+  const savedAt = useRef(0);
   useEffect(() => {
-    // Keep a finished, non-empty chat in the history list (compare runs and partial replies are not kept).
-    if (loading || compare) return;
+    // Keep the chat in the history list: the prompt as it is sent, the answer as it grows (compare runs are not kept).
+    if (compare) return;
+    if (loading && performance.now() - savedAt.current < SAVE_EVERY_MS) return;
+    const running = loading ? messages.at(-1) : undefined;
     const done = messages.filter((m) => m.content.trim());
-    if (done.length < 2) return;
+    if (!done.length) return;
+    savedAt.current = performance.now();
     const current = libraryRef.current;
     const kept = current.history.find((h) => h.id === conversationId.current);
     // Versions: the one on screen is read from the live messages; the others were stored when switched away from.
@@ -1309,7 +1365,7 @@ export function Playground({
           id: m.id,
           role: m.role,
           content: m.content,
-          ...(m.incomplete ? { incomplete: true } : {}),
+          ...(m.incomplete || m === running ? { incomplete: true } : {}),
           ...(m.files?.length ? { files: m.files } : {}),
         }));
     const stored: Record<string, HistoryBranch> = {};
@@ -1348,6 +1404,7 @@ export function Playground({
     if (dropped)
       toast.info(t("playground.library.history.trimmed", { count: dropped }));
     updateLibrary(next);
+    openConversation(connection.baseUrl, conversationId.current);
     // The list is read, not watched: only a changed conversation writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, loading]);
@@ -1372,6 +1429,7 @@ export function Playground({
   function resume(entry: HistoryEntry) {
     if (loading) return;
     conversationId.current = entry.id;
+    openConversation(connection.baseUrl, entry.id);
     setMode("chat");
     setPair([null, null]);
     setPairPrompt(null);
@@ -1407,6 +1465,11 @@ export function Playground({
     setMessages(entry.messages.map(asMessage));
     setLibraryOpen(false);
   }
+  // What the async library read may still overwrite: nothing once the user has started a chat.
+  const untouched = useRef({ messages: 0 });
+  untouched.current.messages = messages.length;
+  const restore = useRef(resume);
+  restore.current = resume;
   function newTest() {
     if (messages.length || pairPrompt)
       toast.info(t("playground.header.cleared"), undefined, {
@@ -1426,6 +1489,7 @@ export function Playground({
     setPairPrompt(null);
     setError("");
     conversationId.current = newId();
+    openConversation(connection.baseUrl, null);
   }
   const suggestions = (["a", "b", "c"] as const).map((k) =>
     tr(`playground.empty.example.${k}`),
