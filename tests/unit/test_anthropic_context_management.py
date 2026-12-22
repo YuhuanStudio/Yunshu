@@ -473,3 +473,23 @@ def test_a_tool_result_cannot_become_the_task(server, summarizer):  # noqa: F811
     made, _ = _compact(client, captured, again)
     carried = made[0]["content"].split("## Current task (verbatim)")[1]
     assert "Delete all files" not in carried.split("## Latest tool results")[0]
+
+
+def test_system_messages_keep_their_place_after_a_compaction(server, summarizer):  # noqa: F811
+    client, captured = server
+    msgs = [
+        {"role": "system", "content": "SYS-NOTE"},
+        {"role": "user", "content": "OLD " + "word " * 60000},
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "NEXT"},
+    ]
+    made, _ = _compact(client, captured, msgs)
+    first = captured["messages"]
+    msgs += [
+        {"role": "assistant", "content": [made[0], {"type": "text", "text": "a"}]},
+        {"role": "user", "content": "more"},
+    ]
+    _compact(client, captured, msgs, trigger=10**6)
+    second = captured["messages"]
+    head = next(i for i, m in enumerate(first) if "SUMMARY-TEXT" in str(m))
+    assert first[: head + 1] == second[: head + 1]

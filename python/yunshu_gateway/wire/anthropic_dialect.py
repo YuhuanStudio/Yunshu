@@ -427,8 +427,8 @@ async def compact_context(
     if pairs:
         summary += PAIRS_HEADER + pairs
     req.messages = [
-        AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary),
         *[m for m in req.messages if m.role == "system"],
+        AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary),
         *_unseen(covered, SUMMARY_PREFIX),
     ]
     return {
