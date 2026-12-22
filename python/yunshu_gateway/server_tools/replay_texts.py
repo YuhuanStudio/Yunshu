@@ -115,8 +115,9 @@ def _user_text(item: dict) -> str | None:
 
 
 def position_key(before: list[dict], item: dict) -> str:
-    """A key for an item sent back without its id (Codex drops ids): what it asks for, the user
-    messages ahead of it, and how often the same call was already made since the last one."""
+    """A key for an item sent back without its id (Codex keeps our prefixed ids; other clients
+    may not): what it asks for, the user messages ahead of it, and how often the same call was
+    already made since the last one."""
     sig, users, nth = _signature(item), [], 0
     for prior in before:
         text = _user_text(prior)

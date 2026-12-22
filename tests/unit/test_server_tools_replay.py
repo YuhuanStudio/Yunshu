@@ -163,7 +163,7 @@ def test_messages_replay_is_per_caller(monkeypatch, fake_fetch):
     assert "(content truncated)" not in content
 
 
-@pytest.mark.parametrize("keep_ids", [True, False], ids=["ids", "codex-drops-ids"])
+@pytest.mark.parametrize("keep_ids", [True, False], ids=["ids", "no-ids"])
 def test_responses_stateless_replay_is_the_live_turn(monkeypatch, keep_ids):
     inner = ScriptedResponses(
         [
