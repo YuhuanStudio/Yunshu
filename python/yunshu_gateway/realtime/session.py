@@ -13,6 +13,7 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -293,33 +294,34 @@ class RealtimeSession:
     async def _admit_key(self) -> bool:
         """Admit one response against the session key's quotas (holding its concurrency
         slot until ``_settle_key``); on refusal send the error event and return False."""
+        return await self._key_gate(
+            lambda store, key_id: store.admit(store.principal_by_id(key_id))
+        )
+
+    async def _check_key(self) -> bool:
+        """The key still works and has tokens left; counts nothing (a voice turn before its response)."""
+        return await self._key_gate(lambda store, key_id: store.check(key_id))
+
+    async def _key_gate(self, gate: Callable[[Any, str], None]) -> bool:
         if not self._key_id:
             return True
         from ..security import key_store
         from ..security.principal import AuthFailureError, QuotaExceededError
 
-        store = key_store.get_store()
         try:
-            store.admit(store.principal_by_id(self._key_id))
-        except QuotaExceededError as exc:
-            await self.send_event(
-                events._event(
-                    RealtimeEvent.ERROR,
-                    error={
-                        "type": "invalid_request_error",
-                        "code": f"{exc.which}_exceeded",
-                        "message": str(exc),
-                    },
-                )
+            gate(key_store.get_store(), self._key_id)
+        except (QuotaExceededError, AuthFailureError) as exc:
+            code = (
+                f"{exc.which}_exceeded"
+                if isinstance(exc, QuotaExceededError)
+                else "invalid_api_key"
             )
-            return False
-        except AuthFailureError as exc:
             await self.send_event(
                 events._event(
                     RealtimeEvent.ERROR,
                     error={
                         "type": "invalid_request_error",
-                        "code": "invalid_api_key",
+                        "code": code,
                         "message": str(exc),
                     },
                 )
@@ -808,6 +810,11 @@ class RealtimeSession:
     async def _send_transcription(self, item_id: str, text: str) -> None:
         """A finished input transcription: one ``.delta`` with the whole text (the ASR models here
         transcribe a committed buffer in one pass, like OpenAI's whisper-1), then ``.completed``."""
+        if self._key_id:
+            from ..security import key_store
+            from ..x_yunshu import approx_tokens
+
+            key_store.get_store().account(self._key_id, completion=approx_tokens(text))
         await self.send_event(
             events._event(
                 "conversation.item.input_audio_transcription.delta",
@@ -2944,6 +2951,26 @@ class RealtimeSession:
                 8000 if "g711" in _omni_in_fmt else 24000,
             )
 
+        # A transcription session never creates a response, so each turn is its request
+        # against the key's quotas; a voice turn is admitted with its response (if it gets one),
+        # so before its transcription the key is only checked.
+        metered = self._secret_kind == "transcription" and bool(self._key_id)
+        if not await (self._admit_key() if metered else self._check_key()):
+            return False
+        try:
+            return await self._transcribe_committed(
+                audio_data, _user_item_id, _prev_item_id
+            )
+        finally:
+            if metered:
+                from ..security import key_store
+
+                key_store.get_store().release(self._key_id)
+
+    async def _transcribe_committed(
+        self, audio_data: bytes, _user_item_id: str, _prev_item_id: str | None
+    ) -> bool:
+        """Transcribe one committed turn; True when it became a conversation item."""
         # Transcribe via ASR engine
         tmp_path = None
         _item_created = False
