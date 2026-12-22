@@ -125,3 +125,18 @@ async def test_a_paused_server_keeps_its_retry_after(monkeypatch):
     path, body = _request("anthropic", False, NAME)
     r = await _post(app, path, body)
     assert r.status == 503 and "retry-after" in r.headers, r.text
+
+
+async def test_compaction_counts_with_the_requests_own_model(monkeypatch):
+    from yunshu_gateway import responses_context as ctx
+
+    class Tok:
+        def encode(self, text, *a, **k):
+            return [0] * 1000
+
+    engine = FakeEngine(model=NAME)
+    engine._tokenizer = Tok()
+    _manager(monkeypatch, engine)
+    words = [{"role": "user", "content": "short"}]
+    assert ctx._count_tokens(registry(), words, NAME) >= 1000
+    assert registry().engine_if_loaded("claude-x") is None  # no alias: nothing to read

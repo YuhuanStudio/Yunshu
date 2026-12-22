@@ -1185,7 +1185,9 @@ async def count_input_tokens(request: Request):
     except ContextError as exc:
         return error_json(exc)
     messages, native = rd.plan_tools(
-        req, messages, cast(Any, registry.get_engine() if req.tools else None)
+        req,
+        messages,
+        cast(Any, registry.engine_if_loaded(req.model) if req.tools else None),
     )
     return {
         "object": "response.input_tokens",

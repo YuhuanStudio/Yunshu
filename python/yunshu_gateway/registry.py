@@ -9,7 +9,7 @@ import asyncio
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastapi import HTTPException
 
@@ -90,6 +90,16 @@ class EngineRegistry:
         if models_dir:
             _discover_models(self.model_manager, models_dir)
         return self.model_manager
+
+    def engine_if_loaded(self, model_id: str | None) -> Engine | None:
+        """The engine serving ``model_id`` without loading one: the loaded entry of a
+        multi-model server, else the pinned engine."""
+        manager = self.model_manager
+        if manager is not None and model_id:
+            entry = manager.get_entry(self.canonical_id(model_id))
+            if entry is not None and entry.is_loaded and entry.engine is not None:
+                return cast("Engine", entry.engine)
+        return self.get_engine()
 
     def canonical_id(self, model_id: str) -> str:
         """The registered name a request's ``model`` means (aliases, case, provider prefix);
