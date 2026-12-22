@@ -3965,7 +3965,6 @@ class YunshuAPCManager(APCManager):
     # the conversation (KV + expansion + prefill workspace), for a prefill-time check that request's own
     # workspace. None (or no policy) keeps the static reserve.
     reserve_policy: Any = None
-    _headroom_memo: int | None
     _prefill_reserve_bytes: int
     reserve_context: int = 0
     _storing: bool = False
@@ -5571,8 +5570,7 @@ class YunshuAPCManager(APCManager):
         return cast(bool, super().prepare_prefill(reserve_bytes))
 
     def _memory_headroom(self) -> int:
-        memo = getattr(self, "_headroom_memo", None)
-        room = int(super()._memory_headroom() if memo is None else memo)
+        room = int(super()._memory_headroom())
         disk = self.disk
         if isinstance(disk, SpillDiskStore):
             # Eviction handoffs: RAM holds the evicted entry until the writer finishes it
@@ -5591,12 +5589,12 @@ class YunshuAPCManager(APCManager):
         SPEC-46 L090). Anchors without a disk copy are left to the upstream LRU pass below, so
         eviction never stalls into a refusal.
 
-        The free-memory reading (a system query) is taken once per call and shared with the
-        upstream pass: dropping anchors moves resident and headroom by the same bytes, so the
-        eviction target is unchanged.
+        The anchor pass reads the free memory once (dropping anchors moves resident and headroom by the same bytes, so
+        its target is unchanged); the upstream pass reads it again. Nothing is memoized across them: a memo held the writer's
+        outstanding bytes, which the next read subtracted a second time, and predated the evictions of this very call, so a
+        restore with room was refused (production 12-16..12-22: 32 of 33 refusals, about 300K tokens prefilled again each).
         """
         self.observation.reason = "memory_pressure"
-        self._headroom_memo = None
         self._storing = retain_bytes > 0
         restore = _DISK_RESTORE.get()
         if restore is not None and retain_bytes == 0 and allocation_bytes > 0:
@@ -5616,7 +5614,7 @@ class YunshuAPCManager(APCManager):
             )
         try:
             if self._anchors:
-                self._headroom_memo = self._memory_headroom()
+                headroom = self._memory_headroom()
                 required = self.memory_reserve_bytes + (
                     self._prefill_reserve_bytes + allocation_bytes
                     if retain_bytes
@@ -5630,7 +5628,7 @@ class YunshuAPCManager(APCManager):
                             0,
                             min(
                                 self.memory_max_bytes - retain_bytes,
-                                resident + self._headroom_memo - required,
+                                resident + headroom - required,
                             ),
                         )
                     # protective drop first (SPEC-46 L090): RAM only, registration kept — the SSD
@@ -5654,6 +5652,9 @@ class YunshuAPCManager(APCManager):
                     0,
                 )
             try:
+                with self.lock:
+                    # upstream counts the front entry and then popitem evicts the first unprotected one: line them up
+                    self._exact_cache.protected_to_back()
                 ok = cast(
                     bool,
                     super()._make_room(allocation_bytes, retain_bytes=retain_bytes),
@@ -5668,13 +5669,12 @@ class YunshuAPCManager(APCManager):
                     resident = self._resident_bytes_locked()
                 self._room_refusal = (
                     f"needs {allocation_bytes / (1 << 30):.1f} GiB + reserve {self.memory_reserve_bytes / (1 << 30):.1f}"
-                    f" (prefill reserve {self._prefill_reserve_bytes / (1 << 30):.1f}), resident {resident / (1 << 30):.1f}"
+                    f" (prefill reserve {(0 if saved_reserve is not None else self._prefill_reserve_bytes) / (1 << 30):.1f}), resident {resident / (1 << 30):.1f}"
                     f" of {self.memory_max_bytes / (1 << 30):.1f} GiB"
                 )
             return ok
         finally:
             self.observation.reason = "superseded"
-            self._headroom_memo = None
             self._storing = False
             self._store_room_ms = (
                 getattr(self, "_store_room_ms", 0.0)
