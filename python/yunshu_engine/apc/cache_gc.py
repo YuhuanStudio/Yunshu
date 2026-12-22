@@ -116,13 +116,12 @@ def _ours(root: Path, p: Path) -> bool:
         return False
     if disk_budget.is_namespace(top):
         return True
+    if len(parts) != 2 or not disk_budget._BUCKET.match(parts[0]):
+        return False
     name = p.name.split(".")[0]
-    return (
-        len(parts) == 2
-        and bool(disk_budget._BUCKET.match(parts[0]))
-        and len(name) == 64
-        and bool(_HEX.match(name))
-    )
+    if len(name) == 64 and _HEX.match(name):
+        return True
+    return ".safetensors." in p.name and disk_budget.is_tmp(p.name)
 
 
 def scan(
@@ -165,7 +164,10 @@ def scan(
     for p in sorted(root.rglob("*")):
         if p.suffix == SUFFIX and disk_budget._ns_of(root, p) in dead:
             continue
-        if not p.is_file() or p.is_symlink() or not _ours(root, p):
+        if not p.is_file() or p.is_symlink():
+            continue
+        if not _ours(root, p):
+            rep.unrecognized += p.suffix == SUFFIX  # reported, never acted on
             continue
         try:
             st = p.stat()

@@ -168,7 +168,7 @@ def test_namespace_whose_checkpoint_is_gone_is_pruned(tmp_path, monkeypatch):
 
 def test_gc_reports_and_removes_stale_namespaces(tmp_path):
     ns = tmp_path / "oldns"
-    ns.mkdir()
+    disk_budget.write_marker(ns, None, None)
     f = ns / ("shard_" + "c" * 32 + ".safetensors")
     # a valid empty safetensors file: header "{}"
     f.write_bytes((2).to_bytes(8, "little") + b"{}")
@@ -279,7 +279,7 @@ def test_apc_other_write_error_does_not_raise(tmp_path, monkeypatch):
 @pytest.mark.parametrize("n", [0])
 def test_budget_status_lists_namespaces(tmp_path, n):
     for ns in ("nsa", "nsb"):
-        (tmp_path / ns).mkdir()
+        disk_budget.write_marker(tmp_path / ns, None, None)
         (tmp_path / ns / ("exact_" + "d" * 32 + ".safetensors")).write_bytes(b"x" * 100)
     st = _budget(tmp_path).status()
     assert st.namespaces == {"nsa": 100, "nsb": 100} and st.used == 200
@@ -308,7 +308,7 @@ def test_a_store_that_is_gone_is_not_kept_alive_by_the_budget_and_its_files_are_
     gc.collect()
     assert ref() is None
     leftover = tmp_path / "ns" / "x.safetensors"
-    leftover.parent.mkdir()
+    disk_budget.write_marker(leftover.parent, None, None)
     leftover.write_bytes(b"0" * 64)
     entry = next((e for e in budget._scan(force=True) if e.path == leftover), None)
     assert entry is not None and budget._drop(entry) is True and not leftover.exists()
@@ -428,7 +428,7 @@ def test_space_that_does_not_show_up_costs_one_eviction_only(
     budget = _budget(tmp_path, reserve_min_bytes=20 * GIB, recheck_s=0.0)
     for i in range(12):
         _chunk(budget, ns, f"new{i}")
-    assert len(_files(tmp_path)) == 9
+    assert len(_files(tmp_path)) == 8
 
 
 # ── the cache directory is user-chosen: only our marked folders are touched ────
