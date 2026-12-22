@@ -600,7 +600,7 @@ class BatchRunner(SliceHost):
 
     def _media_scope(self) -> str:
         """``media_probe.passed`` when this model's images may be keyed at their own positions, else the property that
-        fails; probed once, at the first image request (MLX thread)."""
+        fails; probed once, after the load (MLX thread)."""
         found = self.__dict__.get("_media_probe")
         if found is not None:
             return found
@@ -644,7 +644,12 @@ class BatchRunner(SliceHost):
             mask=raw.get("attention_mask"),
             **data,
         )
-        features = {k: v for k, v in embed.to_dict().items() if v is not None}
+        # what prepare_media hands the language model: the processor's other outputs beside the embeddings' own
+        features = {
+            **data,
+            **{k: v for k, v in embed.to_dict().items() if v is not None},
+        }
+        features = {k: v for k, v in features.items() if v is not None}
         mx.eval([v for v in features.values() if isinstance(v, mx.array)])
         return raw["input_ids"][0].tolist(), features
 

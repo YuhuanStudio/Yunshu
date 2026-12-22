@@ -22,7 +22,13 @@ passed = ""
 
 
 # inputs with one row per medium (the first medium's row must not depend on the others)
-PER_MEDIUM = ("image_grid_thw", "video_grid_thw", "image_sizes")
+PER_MEDIUM = (
+    "image_grid_thw",
+    "video_grid_thw",
+    "image_sizes",
+    "image_position_ids",
+    "video_position_ids",
+)
 # inputs with one row per prompt position
 PER_POSITION = (
     "inputs_embeds",
