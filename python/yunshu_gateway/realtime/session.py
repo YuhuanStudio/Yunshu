@@ -1468,7 +1468,6 @@ class RealtimeSession:
             full_text = ""
             self._partial_text = ""
             self._partial_oob = _oob
-            self._sent_calls: list[ConversationItem] = []  # sent, not yet in history
             _usage_pt = 0  # prompt tokens
             _usage_ct = 0  # completion tokens
 
@@ -1602,7 +1601,13 @@ class RealtimeSession:
             if "audio" in modalities and _visible_text:
                 # Send the calls before the speech: the tool need not wait for it, and a
                 # barge-in during synthesis would leave a call the client never got.
-                self._sent_calls, _calls_sent = list(_fc_items), True
+                # In history before the client has them: it may answer a call at once.
+                if _fc_items and not _oob:
+                    self.conversation.add_item(
+                        self._reply_in_progress(item_id, _visible_text)
+                    )
+                    self._store_calls(_fc_items, _oob)
+                _calls_sent = True
                 await self._emit_tool_call_items(response_id, _fc_items)
                 await self._synthesize_audio_response(
                     _visible_text,
@@ -1654,9 +1659,13 @@ class RealtimeSession:
             # out-of-band response (conversation="none"); the output_item.done + response.done
             # events below still deliver the assistant turn to the client.
             if not _oob:
-                self.conversation.add_item(assistant_item)
-                self._store_calls(_fc_items, _oob)
-                self._sent_calls = []
+                early = self.conversation.get_item(item_id)
+                if early is not None and early.status == "in_progress":
+                    early.content, early.status = assistant_item.content, "completed"
+                    assistant_item = early
+                else:
+                    self.conversation.add_item(assistant_item)
+                    self._store_calls(_fc_items, _oob)
                 await self.send_event(
                     events._event(
                         "conversation.item.created",
@@ -1951,7 +1960,6 @@ class RealtimeSession:
             full_text = ""
             self._partial_text = ""
             self._partial_oob = _oob
-            self._sent_calls: list[ConversationItem] = []  # sent, not yet in history
             self._pcm16_lin_state = None
             self._g711_lin_state = None
             self._g711_resample_remainder = b""
@@ -2116,7 +2124,6 @@ class RealtimeSession:
             if not _oob:
                 self.conversation.add_item(assistant_item)
                 self._store_calls(_fc_items, _oob)
-                self._sent_calls = []
                 await self.send_event(
                     events._event(
                         "conversation.item.created",
@@ -2296,14 +2303,24 @@ class RealtimeSession:
             )
             self._response_done_emitted = True  # (self-audit R2)
 
-    async def _keep_interrupted_item(self, item_id: str, had_audio: bool) -> str:
-        """The interrupted reply's partial message, then the calls already sent to the client."""
-        text = await self._keep_interrupted_text(item_id, had_audio)
-        sent, self._sent_calls = getattr(self, "_sent_calls", []), []
-        self._store_calls(sent, self._partial_oob)
-        return text
+    def _reply_in_progress(self, item_id: str, text: str) -> ConversationItem:
+        """The reply's item while it is still being spoken, ahead of the calls it made."""
+        item = ConversationItem(
+            item_id=item_id,
+            item_type="message",
+            role="assistant",
+            content=[
+                {
+                    "type": "audio",
+                    "transcript": text,
+                    "duration_ms": self._spoken_ms(text, complete=False),
+                }
+            ],
+        )
+        item.status = "in_progress"
+        return item
 
-    async def _keep_interrupted_text(self, item_id: str, had_audio: bool) -> str:
+    async def _keep_interrupted_item(self, item_id: str, had_audio: bool) -> str:
         """Add the interrupted response's partial assistant item (status incomplete) to the
         conversation, as OpenAI keeps it, and return its text ("" when nothing was kept)."""
         if self._partial_oob:
@@ -2314,7 +2331,8 @@ class RealtimeSession:
 
             with contextlib.suppress(Exception):
                 _, text = extract_thinking(text, self.session.model)
-        if not text or any(it.item_id == item_id for it in self.conversation.items):
+        early = self.conversation.get_item(item_id)
+        if not text or (early is not None and early.status != "in_progress"):
             return text
         if had_audio:
             part = {
@@ -2324,11 +2342,14 @@ class RealtimeSession:
             }
         else:
             part = {"type": "text", "text": text}
-        item = ConversationItem(
-            item_id=item_id, item_type="message", role="assistant", content=[part]
-        )
+        if early is not None:  # stored before the speech, its calls after it
+            early.content, item = [part], early
+        else:
+            item = ConversationItem(
+                item_id=item_id, item_type="message", role="assistant", content=[part]
+            )
+            self.conversation.add_item(item)
         item.status = "incomplete"
-        self.conversation.add_item(item)
         await self._locked_send_event(
             events._event("conversation.item.created", item=item.to_dict())
         )

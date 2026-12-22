@@ -82,7 +82,13 @@ def cut_torn_line(path: Path) -> None:
             fh.seek(end - 1)
             if fh.read(1) != b"\n":
                 fh.seek(0)
-                fh.truncate(fh.read().rfind(b"\n") + 1)
+                data = fh.read()
+                start = data.rfind(b"\n") + 1
+                try:  # whole but for its newline: readers already count it
+                    json.loads(data[start:])
+                    fh.write(b"\n")
+                except ValueError:
+                    fh.truncate(start)
     except FileNotFoundError:
         return
 

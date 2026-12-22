@@ -309,11 +309,11 @@ def test_auto_compaction_stream_and_conversation(env, monkeypatch):
         "/v1/responses", json={"model": "m", "input": "next", "conversation": cid}
     )
     msgs = convert_to_messages(inner.calls[-1])
-    assert msgs[0]["content"].startswith("Summary of the earlier conversation:")
-    assert [m["content"] for m in msgs][-2:] == ["done", "next"] or msgs[-1][
-        "content"
-    ] == "next"
-    assert "old one" not in json.dumps(msgs)
+    contents = [m["content"] for m in msgs]
+    assert any(c.startswith("Summary of the earlier conversation:") for c in contents)
+    assert contents[-2:] == ["done", "next"] or msgs[-1]["content"] == "next"
+    # the user's words stay verbatim beside the summary, as the compacting turn sent them
+    assert "old one" in json.dumps(msgs)
 
 
 def test_threshold_uses_previous_response_chain(env, monkeypatch):
@@ -566,7 +566,9 @@ def test_a_client_that_keeps_its_full_input_is_not_compacted_again(env, monkeypa
     """Items before the latest compaction item are covered by its summary, wherever they come from."""
     client, inner, summaries = env
     monkeypatch.setattr(
-        ctx, "_count_tokens", lambda _r, msgs: 5000 if len(msgs) > 3 else 10
+        ctx,
+        "_count_tokens",
+        lambda _r, msgs: 5000 if any(m["role"] == "assistant" for m in msgs) else 10,
     )
     token = seal_compaction("what happened before")
     old = [_u(f"old {i}", role) for i in range(10) for role in ("user", "assistant")]
@@ -584,6 +586,7 @@ def test_a_client_that_keeps_its_full_input_is_not_compacted_again(env, monkeypa
     )
     assert r.status_code == 200 and summaries == []
     assert [m["content"] for m in convert_to_messages(inner.calls[0])] == [
+        *[f"old {i}" for i in range(10)],
         "Summary of the earlier conversation:\nwhat happened before",
         "next",
     ]
@@ -645,3 +648,50 @@ def test_a_reply_that_crosses_the_limit_is_still_saved(env, monkeypatch):
         },
     )
     assert len(cs.get_store().all_items(cid)) == 3
+
+
+def test_a_compaction_item_we_cannot_open_drops_nothing(env):
+    """Another provider's token says nothing here: the history it came with is all we have."""
+    client, inner, _ = env
+    r = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": [
+                _u("first"),
+                _u("answer", "assistant"),
+                {"type": "compaction", "id": "cmp_x", "encrypted_content": "gAAAA-x"},
+                _u("next"),
+            ],
+        },
+    )
+    assert r.status_code == 200
+    msgs = convert_to_messages(inner.calls[0])
+    assert [m["content"] for m in msgs] == ["first", "answer", "next"]
+
+
+def test_rules_and_the_users_words_survive_the_next_turn(env):
+    client, inner, _ = env
+    token = seal_compaction("summary of then")
+    r = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": [
+                _u("DEV RULE", "developer"),
+                _u("my request"),
+                _u("answer", "assistant"),
+                {"type": "compaction", "id": "cmp_1", "encrypted_content": token},
+                {"type": "compaction", "id": "cmp_2", "encrypted_content": "foreign"},
+                _u("next"),
+            ],
+        },
+    )
+    assert r.status_code == 200
+    got = [m["content"] for m in convert_to_messages(inner.calls[0])]
+    assert got == [
+        "DEV RULE",
+        "my request",
+        "Summary of the earlier conversation:\nsummary of then",
+        "next",
+    ]

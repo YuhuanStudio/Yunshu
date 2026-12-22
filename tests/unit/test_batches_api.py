@@ -753,3 +753,47 @@ def test_a_result_file_refused_for_room_keeps_the_answers(env, monkeypatch):
     # or the user gives the other one up
     r = client.post(f"/v1/batches/{later}/cancel")
     assert r.status_code == 200 and r.json()["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("fails_after_writing", [False, True])
+def test_an_answer_that_cannot_be_written_is_not_generated_again(
+    env, monkeypatch, fails_after_writing
+):
+    client, calls, _state = env
+    monkeypatch.setattr(batches_router, "FINALIZE_RETRY_SECONDS", 0)
+    bid = _batch_of(client, "one")
+    store = files_store.get_store()
+    append, fails = store.append_line, [1, 1]
+
+    def full_twice(*a):
+        if not fails:
+            return append(*a)
+        fails.pop()
+        if fails_after_writing:  # e.g. the fsync failed
+            append(*a)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(store, "append_line", full_twice)
+    drain()
+    got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
+    assert got["request_counts"]["succeeded"] == 1
+    assert len(calls) == 1
+    results = client.get(f"/v1/messages/batches/{bid}/results", headers=ANTH).text
+    assert results.count('"custom_id"') == 1
+
+
+def test_counts_come_from_the_stored_answers(env, monkeypatch):
+    client, _calls, _state = env
+    bid = _batch_of(client, "one", "two")
+    store = files_store.get_store()
+    update = store.update_batch
+
+    def lose_counts(batch_id, **fields):
+        if set(fields) == {"counts"}:
+            raise OSError(28, "No space left on device")
+        return update(batch_id, **fields)
+
+    monkeypatch.setattr(store, "update_batch", lose_counts)
+    drain()
+    got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
+    assert got["request_counts"]["succeeded"] == 2

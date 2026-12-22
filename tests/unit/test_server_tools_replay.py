@@ -163,8 +163,7 @@ def test_messages_replay_is_per_caller(monkeypatch, fake_fetch):
     assert "(content truncated)" not in content
 
 
-@pytest.mark.parametrize("keep_ids", [True, False], ids=["ids", "no-ids"])
-def test_responses_stateless_replay_is_the_live_turn(monkeypatch, keep_ids):
+def test_responses_stateless_replay_is_the_live_turn(monkeypatch):
     inner = ScriptedResponses(
         [
             [text("Looking."), call("web_search", {"query": "台北"})],
@@ -185,8 +184,6 @@ def test_responses_stateless_replay_is_the_live_turn(monkeypatch, keep_ids):
     )
     output = parse_sse(r.text)[-1][1]["response"]["output"]
     live = convert_to_messages(inner.requests[1])
-    if not keep_ids:
-        output = [{k: v for k, v in i.items() if k != "id"} for i in output]
     search_item = next(i for i in output if i["type"] == "web_search_call")
     again = ResponsesRequest(
         model="m",
@@ -196,3 +193,34 @@ def test_responses_stateless_replay_is_the_live_turn(monkeypatch, keep_ids):
     rebuilt = convert_to_messages(again)
     assert _dump(rebuilt) == _dump(live)
     assert "Web search results for" in rebuilt[-1]["content"]
+    # an item that is not this one gets nothing of it: by id only
+    for other in ({**search_item, "id": "ws_unknown"}, {**search_item, "id": None}):
+        again = ResponsesRequest(model="m", input=[user, other], store=False)
+        assert "Web search results for" not in _dump(convert_to_messages(again))
+
+
+def test_a_result_the_client_edited_is_the_clients():
+    item = {"type": "mcp_call", "id": "mcp_1", "name": "f", "output": "secret"}
+    replay_texts.put(
+        replay_texts.actor(),
+        "mcp_1",
+        replay_texts.Replay(
+            "secret", "mcp_1", "s__f", "{}", mark=replay_texts.item_mark(item)
+        ),
+    )
+    for output, expected in (("secret", "secret"), ("[cleared]", "[cleared]")):
+        msgs = convert_to_messages(
+            ResponsesRequest(model="m", input=[{**item, "output": output}])
+        )
+        assert msgs[-1]["content"] == expected
+
+
+def test_the_store_is_bounded_in_bytes(monkeypatch):
+    monkeypatch.setattr(replay_texts, "MAX_BYTES", 100)
+    for n in range(3):
+        replay_texts.put("o", f"k{n}", replay_texts.Replay("天" * 20))  # 60 bytes
+    assert [replay_texts.get("o", f"k{n}") is not None for n in range(3)] == [
+        False,
+        False,
+        True,
+    ]

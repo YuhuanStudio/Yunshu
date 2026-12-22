@@ -135,25 +135,14 @@ def request_items(req) -> list[dict]:
 
 
 def _drop_covered(items: list[dict]) -> list[dict]:
-    """Without what the latest compaction already covers, for a client that keeps sending its
-    whole history. Only user / system messages before it (the shape ``/v1/responses/compact``
-    returns: they are kept verbatim beside the summary) are left as sent."""
+    """Without what the latest compaction covers: the shape the compacting turn itself sent, the
+    user / developer / system messages before it kept verbatim beside the summary. Only an item
+    we can open covers anything (another provider's token says nothing here)."""
     for i in range(len(items) - 1, -1, -1):
-        if items[i].get("type") == "compaction":
-            history = any(
-                x.get("type") not in (None, "message", "compaction")
-                or x.get("role") == "assistant"
-                for x in items[:i]
-            )
-            return items[i:] if history else items
-    return items
-
-
-def _window(items: list[dict]) -> list[dict]:
-    """Items from the last compaction item on (older ones are covered by its summary)."""
-    for i in range(len(items) - 1, -1, -1):
-        if items[i].get("type") == "compaction":
-            return items[i:]
+        if items[i].get("type") == "compaction" and unseal_compaction(
+            items[i].get("encrypted_content")
+        ):
+            return [x for x in items[:i] if _kept_item(x)] + items[i:]
     return items
 
 
@@ -707,7 +696,7 @@ def count_state_items(req, request: Request) -> tuple[list[dict], str | None]:
     if conv_id:
         try:
             _gate_conversation(request, conv_id)
-            conv_items = _window(get_store().all_items(conv_id))
+            conv_items = get_store().all_items(conv_id)
         except ConversationError as exc:
             exc.param = "conversation"
             raise
@@ -734,7 +723,7 @@ async def run_stateful_response(req, request: Request, inner):
         if conv_id:
             try:
                 _gate_conversation(request, conv_id)
-                conv_items = _window(get_store().all_items(conv_id))
+                conv_items = get_store().all_items(conv_id)
             except ConversationError as exc:
                 exc.param = "conversation"
                 raise

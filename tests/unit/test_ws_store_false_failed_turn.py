@@ -132,3 +132,18 @@ def test_responses_ws_store_false_chains_past_two_turns():
             time.sleep(0.2)  # the job's cleanup runs after its last event
     time.sleep(0.3)
     assert [stored_responses.get_stored_response(i) for i in ids] == [None] * 4
+
+
+def test_one_socket_holds_a_bounded_share_of_the_store(monkeypatch):
+    from yunshu_gateway import ws_transport
+
+    monkeypatch.setattr(ws_transport, "_MAX_EPHEMERAL", 2)
+    session = ws_transport.Connection.__new__(ws_transport.Connection)
+    session._ephemeral_ids = []
+    for n in range(4):
+        rid = f"resp_share_{n}"
+        stored_responses.store_response(rid, {"id": rid})
+        session._keep_ephemeral(rid)
+    held = [stored_responses.get_stored_response(f"resp_share_{n}") for n in range(4)]
+    assert [h is not None for h in held] == [False, False, True, True]
+    session._drop_ephemeral()

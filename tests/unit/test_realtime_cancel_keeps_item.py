@@ -129,3 +129,55 @@ async def test_a_barge_in_during_speech_leaves_no_call_the_client_never_got(
     messages = s._build_messages()
     assert messages[-1]["role"] == "assistant" and messages[-1]["tool_calls"]
     assert "Checking." in messages[-1]["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["interrupted", "spoken"])
+async def test_a_result_sent_back_at_once_follows_its_call(monkeypatch, ending):
+    """The client may answer as soon as it has the call, while the reply is still being spoken."""
+    s = _make_session()
+    s._initial_engine = _ToolLLM()
+    s._initial_model = s.session.model
+    s.session.modalities = ["audio", "text"]
+    s.session.tools = [{"type": "function", "name": "get_w", "parameters": {}}]
+    speaking, finish = asyncio.Event(), asyncio.Event()
+
+    async def speak(*a, **kw):
+        speaking.set()
+        await finish.wait()
+
+    monkeypatch.setattr(s, "_synthesize_audio_response", speak)
+    s.conversation.add_item(
+        ConversationItem(
+            "item_user",
+            "message",
+            role="user",
+            content=[{"type": "input_text", "text": "hi"}],
+        )
+    )
+    await s._handle_response_create({})
+    await asyncio.wait_for(speaking.wait(), 5)
+    call = next(
+        e for e in s.ws.sent if e["type"] == "response.function_call_arguments.done"
+    )
+    await s._handle_conversation_item_create(
+        {
+            "item": {
+                "type": "function_call_output",
+                "call_id": call["call_id"],
+                "output": "sunny",
+            }
+        }
+    )
+    if ending == "interrupted":
+        await s._handle_response_cancel({})
+    else:
+        finish.set()
+        await s._active_response
+    messages = s._build_messages()
+    assert [m["role"] for m in messages] == ["user", "assistant", "tool"]
+    assert messages[1]["tool_calls"][0]["id"] == call["call_id"]
+    assert "Checking." in messages[1]["content"]
+    reply = next(i for i in s.conversation.items if i.role == "assistant")
+    assert reply.status == ("incomplete" if ending == "interrupted" else "completed")
+    assert _types(s).count("conversation.item.created") >= 1

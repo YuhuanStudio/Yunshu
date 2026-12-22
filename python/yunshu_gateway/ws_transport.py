@@ -223,6 +223,9 @@ class Job:
         self.response_id: str | None = None
 
 
+_MAX_EPHEMERAL = 512  # half of the response store
+
+
 class Connection:
     """Server side of one multiplexing WebSocket."""
 
@@ -238,6 +241,15 @@ class Connection:
         self._writer: asyncio.Task | None = None
         self._pinger: asyncio.Task | None = None
         self._ephemeral_ids: list[str] = []
+
+    def _keep_ephemeral(self, response_id: str) -> None:
+        """One socket's ``store: false`` responses share the response store with everyone's stored
+        ones: past its share the oldest goes."""
+        from . import stored_responses
+
+        self._ephemeral_ids.append(response_id)
+        while len(self._ephemeral_ids) > _MAX_EPHEMERAL:
+            stored_responses.delete_stored_response(self._ephemeral_ids.pop(0))
 
     def _drop_ephemeral(self) -> None:
         """Forget the ``store: false`` responses of this socket, when it closes: until then every one
@@ -610,7 +622,7 @@ class Connection:
 
                 # One cancelled or failed after response.created never reached the store.
                 if stored_responses.get_stored_response(job.response_id) is not None:
-                    self._ephemeral_ids.append(job.response_id)
+                    self._keep_ephemeral(job.response_id)
             if job.stream_id is not None and not any(
                 j.stream_id == job.stream_id for j in self.jobs.values()
             ):
