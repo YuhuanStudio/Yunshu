@@ -14,10 +14,14 @@ export function statusMessage(status: number): string {
   if (status === 401) return t("errors.status.401");
   if (status === 403) return t("errors.status.403");
   if (status === 404) return t("errors.status.404");
+  if (status === 413) return t("errors.status.413");
   if (status === 409) return t("errors.status.409");
   if (status === 429) return t("errors.status.429");
   if (status === 400 || status === 422) return t("errors.status.rejected");
   if (status === 502 || status === 504) return unreachable();
+  // Paused, loading or busy, and out of room: not faults inside the engine.
+  if (status === 503) return t("errors.status.503");
+  if (status === 507) return t("errors.status.507");
   if (status >= 500) return t("errors.status.server", { status });
   return t("errors.status.other", { status });
 }
