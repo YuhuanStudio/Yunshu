@@ -116,7 +116,7 @@ def test_a_digitally_silent_upload_returns_empty_without_loading_the_model(clien
 def test_quiet_speech_still_goes_to_the_model(client):
     # the load is attempted (the manager refuses it here): the silent shortcut was not taken
     r = _post(client, _wav(_speechlike(-42)))
-    assert r.status_code == 500  # the load failed, and says so
+    assert r.status_code == 503  # the load failed, and says so (media routes, as chat)
 
 
 def test_silence_for_an_unknown_model_keeps_the_error(client):
