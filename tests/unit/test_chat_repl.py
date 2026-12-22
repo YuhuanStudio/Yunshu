@@ -455,6 +455,21 @@ def test_piped_input_answers_once_in_plain_text(server):
     ]
 
 
+def test_piped_input_without_done_exits_one(server, monkeypatch):
+    response = httpx.Response(200, content=b'data: {"choices": []}\n\n')
+
+    @contextlib.contextmanager
+    def stream(*args, **kwargs):
+        yield response
+
+    monkeypatch.setattr(httpx, "stream", stream)
+    res = CliRunner().invoke(
+        app, ["chat", "--url", server.url, "-m", "fake-small"], input="hello\n"
+    )
+    assert res.exit_code == 1
+    assert "without the [DONE] end mark" in " ".join(res.output.split())
+
+
 # ── rendering ─────────────────────────────────────────────────────────────────────────────────────
 
 
