@@ -88,6 +88,9 @@ class SliceHost:
         """One scheduling slice on the MLX thread, timed into ``busy_meter``."""
         try:
             with self.busy_meter.span():
+                # every slice: a request queued as the last one ended had its hold released by that slice
+                with contextlib.suppress(Exception):
+                    self.ledger.idle().keep_awake()
                 self._hold_wired_limit()
                 self._drive_slice_body(resubmit)
         except Exception as exc:
@@ -97,6 +100,8 @@ class SliceHost:
                 "batch runner slice crashed outside its handler; failing all requests"
             )
             self._fail_all(exc)
+            with contextlib.suppress(Exception):
+                self.ledger.drained()  # nothing left: the sleep assertion and the idle timers
             with contextlib.suppress(Exception):
                 fallbacks.record("runner_slice_crashed", repr(exc))
             if not resubmit:

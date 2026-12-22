@@ -1018,12 +1018,14 @@ class BatchRunner(SliceHost):
         return bool(self._pending or self._driver_jobs)
 
     def _submit(self, job: _Job) -> None:
+        if self.__dict__.get(
+            "_stopping"
+        ):  # before activity(): a refused request keeps nothing awake
+            self._emit(job, EngineStoppedError(_STOPPED))
+            return
         self.ledger.idle().activity()
         if self.gc_guard is not None:
             self.gc_guard.begin(id(job))
-        if self.__dict__.get("_stopping"):
-            self._emit(job, EngineStoppedError(_STOPPED))
-            return
         with self._lock:
             job.queued = job.last_service = time.perf_counter()
             self._pending.append(job)

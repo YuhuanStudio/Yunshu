@@ -189,6 +189,10 @@ class IdleMemory:
         self._arm(0)
         self._arm_beat(self._beats_per_idle)
 
+    def keep_awake(self) -> None:
+        """Work is running: hold the no-idle-sleep assertion (cheap when held)."""
+        self._awake.hold()
+
     def activity(self) -> None:
         """A request arrived: cancel what is pending (the pool stays) and keep the Mac awake until drained."""
         self._awake.hold()

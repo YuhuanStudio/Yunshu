@@ -451,3 +451,30 @@ def test_the_mac_is_kept_awake_from_the_first_request_until_drained(monkeypatch)
     log.clear()
     guard.hold()
     assert log == []
+
+
+def test_a_refused_request_and_a_crashed_slice_leave_no_assertion_behind(monkeypatch):
+    from types import SimpleNamespace
+
+    from yunshu_engine.batch_runner import BatchRunner
+    from yunshu_engine.power import SleepGuard
+
+    log = []
+    runner = BatchRunner(SimpleNamespace(language_model=None), None)
+    guard = SleepGuard(
+        take=lambda: log.append("take") or 7, give=lambda i: log.append("give")
+    )
+    monkeypatch.setattr(runner.ledger.idle(), "_awake", guard)
+    runner._emit = lambda job, item: None
+    runner._stopping = True
+    runner._submit(SimpleNamespace(cancel_event=None))
+    assert log == []
+    runner._stopping = False
+
+    def boom(resubmit):
+        raise ValueError("slice")
+
+    runner._drive_slice_body = boom
+    runner._hold_wired_limit = lambda: None
+    runner._drive_slice()
+    assert log == ["take", "give"]
