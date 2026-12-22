@@ -48,6 +48,7 @@ from .engine_load import LoadMixin
 from .engine_media import MediaMixin
 from .engine_prompt import PromptMixin, _VLMTextPromptCache
 from .engine_stats import StatsMixin
+from .exceptions import EngineStoppedError
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
 )
@@ -92,7 +93,7 @@ async def _end_on_stop(events):
     async with contextlib.aclosing(events):
         async for event in events:
             if stop_budget.replies_must_end():
-                raise RuntimeError("the server is shutting down")
+                raise EngineStoppedError("the server is shutting down")
             yield event
 
 

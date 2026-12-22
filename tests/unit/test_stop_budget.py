@@ -22,9 +22,54 @@ def test_old_definition_is_reported(tmp_path):
 
     path = tmp_path / "a.plist"
     path.write_bytes(plistlib.dumps({"Label": "x"}))
-    assert "ExitTimeOut" in service.stale_exit_timeout(path)
+    assert "ExitTimeOut" in stop_budget.stale_exit_timeout(path)
     path.write_bytes(plistlib.dumps(service.build_plist(["yunshu", "serve"])))
-    assert service.stale_exit_timeout(path) is None
+    assert stop_budget.stale_exit_timeout(path) is None
+
+
+def test_start_restart_and_doctor_name_every_outdated_agent(tmp_path, monkeypatch):
+    import plistlib
+
+    from yunshu_engine import paths
+    from yunshu_gateway.diagnostics import runtime
+
+    engine, console = tmp_path / "e.plist", tmp_path / "c.plist"
+    for p in (engine, console):
+        p.write_bytes(plistlib.dumps({"Label": "x", "ExitTimeOut": 5}))
+    monkeypatch.setattr(service, "_plist", lambda: engine)
+    monkeypatch.setattr(service, "_console_plist", lambda: console)
+    assert [w.split()[0] for w in service.outdated_agents()] == ["e.plist", "c.plist"]
+    monkeypatch.setattr(paths, "launch_agent_plist", lambda: engine)
+    monkeypatch.setattr(paths, "console_launch_agent_plist", lambda: console)
+    check = runtime.check_service()
+    assert (
+        check.status == "warn"
+        and "e.plist" in check.detail
+        and "c.plist" in check.detail
+    )
+
+    said = []
+    monkeypatch.setattr(
+        service.console, "print", lambda text, *a, **k: said.append(text)
+    )
+    monkeypatch.setattr(service, "_loaded", lambda: True)
+    monkeypatch.setattr(service, "_console_loaded", lambda: True)
+    ok = type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    monkeypatch.setattr(service, "_launchctl", lambda *a: ok)
+    service.start()
+    service.restart()
+    assert sum("e.plist" in t for t in said) == 2
+
+
+def test_the_clock_is_cleared_when_the_app_has_stopped():
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.main import create_app
+
+    with TestClient(create_app()):
+        stop_budget.begin()
+    assert not stop_budget.replies_must_end()
+    assert stop_budget.limit(60.0) == 60.0 and stop_budget._began is None
 
 
 def test_every_step_shares_one_deadline(monkeypatch):

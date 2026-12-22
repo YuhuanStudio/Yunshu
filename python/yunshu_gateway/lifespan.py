@@ -404,6 +404,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.warning("MCP client shutdown failed", exc_info=True)
 
+    stop_budget.reset()  # a later app or engine in this process has no stop under way
     logger.info(
         "Shutdown complete (%.1fs uptime)",
         time.monotonic() - _startup_time,

@@ -10,6 +10,7 @@ pytest.importorskip("mlx.core")
 
 from yunshu_engine import stop_budget
 from yunshu_engine.engine import Engine
+from yunshu_engine.exceptions import EngineStoppedError
 
 
 def test_running_reply_is_told(monkeypatch):
@@ -28,7 +29,7 @@ def test_running_reply_is_told(monkeypatch):
     async def run() -> int:
         seen = 0
         stop_budget.reset()
-        with pytest.raises(RuntimeError, match="shutting down"):
+        with pytest.raises(EngineStoppedError, match="shutting down"):
             async for _ in engine._runner_events([1, 2]):
                 seen += 1
                 if seen == 3:

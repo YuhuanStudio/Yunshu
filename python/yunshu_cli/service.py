@@ -687,6 +687,26 @@ def uninstall():
     )
 
 
+def outdated_agents() -> list[str]:
+    """One warning for each installed definition (engine, console) that would cut a stop short."""
+    return [
+        why
+        for dest in (_plist(), _console_plist())
+        if (why := stop_budget.stale_exit_timeout(dest))
+    ]
+
+
+def _done(key: str, text: str) -> None:
+    stale = outdated_agents()
+
+    def human() -> None:
+        console.print(f"[green]✓ {text}[/]")
+        for why in stale:
+            console.print(f"[yellow]Outdated:[/] {why}")
+
+    emit({key: True, **({"outdated": stale} if stale else {})}, human=human)
+
+
 @service_app.command("start")
 def start():
     """Start the installed service now."""
@@ -703,7 +723,7 @@ def start():
     )
     if r.returncode != 0:
         fail(f"launchctl: {r.stderr.strip() or r.stdout.strip()}")
-    emit({"started": True}, human=lambda: console.print("[green]✓ Started[/]"))
+    _done("started", "Started")
 
 
 @service_app.command("stop")
@@ -725,22 +745,7 @@ def restart():
     r = _launchctl("kickstart", "-k", _target())
     if r.returncode != 0:
         fail(f"launchctl: {r.stderr.strip()}")
-    emit({"restarted": True}, human=lambda: console.print("[green]✓ Restarted[/]"))
-
-
-def stale_exit_timeout(dest: Path) -> str | None:
-    """Why the installed definition would kill a stopping server early, else None."""
-    try:
-        have = plistlib.loads(dest.read_bytes()).get("ExitTimeOut")
-    except (OSError, plistlib.InvalidFileException):
-        return None
-    want = stop_budget.exit_timeout_seconds()
-    if have is not None and have >= want:
-        return None
-    return (
-        f"{dest.name} has ExitTimeOut {have or 'unset (launchd default, 5 s)'}, below the {want} s "
-        "a stop may take; run `yunshu service install` again."
-    )
+    _done("restarted", "Restarted")
 
 
 @service_app.command("status")
@@ -756,7 +761,7 @@ def status():
     info["loaded"] = r.returncode == 0
     if info["loaded"]:
         info.update(parse_print(r.stdout))
-    stale = stale_exit_timeout(dest) if dest.exists() else None
+    stale = outdated_agents()
     if stale:
         info["outdated"] = stale
     addr = _installed_address(dest) if dest.exists() else None
@@ -797,8 +802,8 @@ def status():
         mark = "[green]healthy[/]" if info["healthy"] else "[yellow]not answering[/]"
         console.print(f"Server: {info['url']} {mark}")
     console.print(f"Agent: {dest}\nLogs: {log_file()}")
-    if stale:
-        console.print(f"[yellow]Outdated:[/] {stale}")
+    for why in stale:
+        console.print(f"[yellow]Outdated:[/] {why}")
     c = info.get("console")
     if c:
         cstate = "running" if c.get("pid") else ("loaded" if c["loaded"] else "stopped")

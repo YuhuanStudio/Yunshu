@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from yunshu_engine import paths, settings
+from yunshu_engine import paths, settings, stop_budget
 
 from .common import Check
 
@@ -155,6 +155,13 @@ def check_api_features(host: str) -> list[Check]:
 
 def check_service() -> Check:
     plist = paths.launch_agent_plist()
+    stale = [
+        why
+        for dest in (plist, paths.console_launch_agent_plist())
+        if (why := stop_budget.stale_exit_timeout(dest))
+    ]
+    if stale:
+        return Check("service", "warn", " ".join(stale), "yunshu service install")
     if plist.exists():
         return Check("service", "ok", f"launchd agent installed ({plist})")
     return Check(

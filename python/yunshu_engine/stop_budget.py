@@ -9,7 +9,9 @@ No MLX here: the CLI reads the same numbers to write the service definition.
 from __future__ import annotations
 
 import math
+import plistlib
 import time
+from pathlib import Path
 
 from . import settings
 
@@ -35,6 +37,21 @@ def total_seconds(drain: float | None = None) -> float:
 def exit_timeout_seconds(drain: float | None = None) -> int:
     """``ExitTimeOut`` of the service definition."""
     return math.ceil(total_seconds(drain) + EXIT_MARGIN_SECONDS)
+
+
+def stale_exit_timeout(dest: Path) -> str | None:
+    """Why the installed service definition would kill a stopping server early, else None."""
+    try:
+        have = plistlib.loads(dest.read_bytes()).get("ExitTimeOut")
+    except (OSError, plistlib.InvalidFileException):
+        return None
+    want = exit_timeout_seconds()
+    if have is not None and have >= want:
+        return None
+    return (
+        f"{dest.name} has ExitTimeOut {have or 'unset (launchd default, 5 s)'}, below the {want} s "
+        "a stop may take; run `yunshu service install` again."
+    )
 
 
 def begin() -> None:
