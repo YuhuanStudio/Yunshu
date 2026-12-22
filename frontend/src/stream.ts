@@ -129,7 +129,9 @@ export function parseLogprobs(logprobs: unknown): TokenLogprob[] {
   for (const entry of content) {
     if (!entry || typeof entry !== "object") continue;
     const e = entry as Record<string, unknown>;
-    if (typeof e.token !== "string" || !finiteNumber(e.logprob)) continue;
+    // 0 is a real log-probability (the token was certain)
+    if (typeof e.token !== "string" || finiteNumber(e.logprob) === undefined)
+      continue;
     const tops = Array.isArray(e.top_logprobs)
       ? e.top_logprobs.flatMap((a): { token: string; logprob: number }[] => {
           const r = a as Record<string, unknown> | null;
