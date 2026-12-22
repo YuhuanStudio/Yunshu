@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from fastapi import HTTPException
+
 from yunshu_engine import settings
 from yunshu_engine.engine_protocols import ModelPool
 from yunshu_engine.model_manager import ModelManager
@@ -95,6 +97,14 @@ class EngineRegistry:
         if manager is None or not model_id:
             return model_id
         return manager.resolve_model_id(model_id) or model_id
+
+    def resolution_error(self, model_id: str, exc: BaseException) -> HTTPException:
+        """Why :meth:`get_engine_for_model` failed: an unknown name is 404 (retrying will not
+        help), a model that could not be loaded is 503 with the reason."""
+        manager = self.model_manager
+        if manager is None or manager.resolve_model_id(model_id) is None:
+            return HTTPException(404, f"Model '{model_id}' not found")
+        return HTTPException(503, f"Model '{model_id}' failed to load: {exc}")
 
     async def get_engine_for_model(self, model_id: str) -> Engine:
         """Acquire/start a model and record the lease boundary for both serving modes."""

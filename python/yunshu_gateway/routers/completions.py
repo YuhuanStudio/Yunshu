@@ -258,10 +258,8 @@ async def create_completion(req: CompletionRequest, request: Request):
     if engine is None or not engine.is_loaded:
         try:
             engine = await registry.get_engine_for_model(req.model)
-        except (KeyError, Exception):
-            raise HTTPException(
-                status_code=404, detail=f"Model '{req.model}' not found"
-            ) from None
+        except Exception as exc:
+            raise registry.resolution_error(req.model, exc) from None
 
     from ..model_guards import reject_embedding_only
 

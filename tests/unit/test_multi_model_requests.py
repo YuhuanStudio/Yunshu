@@ -62,6 +62,22 @@ async def test_an_aliased_name_reaches_the_served_model(
     assert "Hello" in r.text, r.text
 
 
+@pytest.mark.parametrize("dialect", DIALECTS)
+async def test_an_unknown_name_is_404(monkeypatch, dialect):
+    path, body = _request(dialect, False, "no-such-model")
+    r = await _post(_manager(monkeypatch), path, body)
+    assert r.status == 404, r.text
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+async def test_a_failed_load_is_503_with_the_reason(monkeypatch, dialect):
+    path, body = _request(dialect, False, NAME)
+    app = _manager(monkeypatch, load_error="not enough memory to load")
+    r = await _post(app, path, body)
+    assert r.status == 503, r.text
+    assert "not enough memory to load" in r.text
+
+
 @pytest.mark.parametrize("path", ["/v1/messages", "/v1/messages/count_tokens"])
 async def test_a_document_is_read_in_multi_model_mode(monkeypatch, path):
     source = {"type": "text", "media_type": "text/plain", "data": "the colour is blue"}

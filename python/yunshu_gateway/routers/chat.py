@@ -318,10 +318,8 @@ async def _chat_front(
     ):
         try:
             engine = await registry.get_engine_for_model(req.model)
-        except (KeyError, Exception):
-            raise HTTPException(
-                status_code=404, detail=f"Model '{req.model}' not found"
-            ) from None
+        except Exception as exc:
+            raise registry.resolution_error(req.model, exc) from None
     elif engine is None or not engine.is_loaded:
         raise HTTPException(
             status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
@@ -476,6 +474,10 @@ async def _prepare_vlm_chat(
             engine = _global
 
     if engine is None:
+        if manager is not None and manager.resolve_model_id(req.model or "") is None:
+            raise HTTPException(
+                status_code=404, detail=f"Model '{req.model}' not found"
+            )
         if load_error is not None:
             raise HTTPException(
                 status_code=503,

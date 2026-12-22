@@ -764,18 +764,15 @@ async def resolve_engine(registry: EngineRegistry, model_id: str):
         return engine
 
     # Multi-model mode
-
     try:
-        engine = await registry.get_engine_for_model(model_id)
-    except (KeyError, Exception):
-        engine = None
-
-    if engine is None:
-        if registry.get_engine() is None:
-            raise HTTPException(status_code=503, detail="Engine not initialized")
-        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
-
-    return engine
+        return await registry.get_engine_for_model(model_id)
+    except Exception as exc:
+        if registry.model_manager is None:
+            raise HTTPException(
+                status_code=503, detail="Engine not initialized"
+            ) from None
+        logger.warning("messages: model %s not served: %s", model_id, exc)
+        raise registry.resolution_error(model_id, exc) from None
 
 
 def canonical(req, engine: GatewayEngine, **kw):

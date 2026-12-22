@@ -547,6 +547,8 @@ async def create_speech(request: Request) -> Response:
             tts_engine = await manager.get_engine(req.model)
         except (KeyError, Exception) as e:
             logger.error(f"TTS model '{req.model}' load failed: {e}", exc_info=True)
+            if (failure := registry.resolution_error(req.model, e)).status_code != 404:
+                raise failure from None
             raise HTTPException(
                 status_code=404,
                 detail=f"TTS model '{req.model}' not found.",
@@ -958,6 +960,8 @@ async def create_transcription(
             asr_engine = await manager.get_engine(model)
         except (KeyError, Exception) as e:
             logger.error(f"ASR model '{model}' load failed: {e}", exc_info=True)
+            if (failure := registry.resolution_error(model, e)).status_code != 404:
+                raise failure from None
             raise HTTPException(
                 status_code=404,
                 detail=f"ASR model '{model}' not found.",

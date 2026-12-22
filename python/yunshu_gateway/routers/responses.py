@@ -469,18 +469,17 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
             # Don't leak the nested exception message — produces redundant
             # "Model 'X' not found: ... not found in model manager" output.
             logger.debug("responses model resolution failed for %s: %s", req.model, e)
+            failure = registry.resolution_error(req.model, e)
             # When the client requested a stream, OpenAI clients expect SSE
             # framing even for terminal errors — returning a JSON 4xx body
             # breaks SSE parsers. Emit response.failed + [DONE].
-            if req.stream:
+            if req.stream and failure.status_code == 404:
                 return StreamingResponse(
                     rd.model_not_found_events(req.model),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
-            raise HTTPException(
-                status_code=404, detail=f"Model '{req.model}' not found"
-            ) from None
+            raise failure from None
 
     from ..model_guards import reject_embedding_only
 
