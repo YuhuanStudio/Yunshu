@@ -308,11 +308,9 @@ class TestPoolingOverrideW742:
         assert EmbeddingRequest(model="m", input="hi").pooling_type is None
 
 
-def test_dimensions_larger_than_the_model_keep_the_whole_vector(
-    _setup_engine, embedder
-):
+def test_dimensions_larger_than_the_model_are_refused(_setup_engine, embedder):
     resp = _client().post(
         "/v1/embeddings", json={"model": "e", "input": "hello", "dimensions": 4096}
     )
-    assert resp.status_code == 200, resp.text
-    assert len(resp.json()["data"][0]["embedding"]) == 512
+    assert resp.status_code == 400, resp.text
+    assert "native embedding dimension 512" in resp.json()["error"]["message"]
