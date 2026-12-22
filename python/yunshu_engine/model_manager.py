@@ -919,6 +919,7 @@ class ModelManager:
                 entry.lease = self._ledger.reserve(
                     f"model:{model_id}", Kind.WEIGHTS, entry.estimated_bytes
                 )
+                engine.weights_lease = entry.lease
                 counted = True
 
                 # Register model ownership in ModelRegistry to prevent

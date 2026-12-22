@@ -238,7 +238,7 @@ def _threshold(n):
 def test_auto_compaction_over_threshold(env, monkeypatch):
     client, inner, summaries = env
     monkeypatch.setattr(
-        ctx, "_count_tokens", lambda _r, msgs: 5000 if len(msgs) > 1 else 10
+        ctx, "_count_tokens", lambda _r, msgs, model=None: 5000 if len(msgs) > 1 else 10
     )
     r = client.post(
         "/v1/responses",
@@ -268,7 +268,7 @@ def test_auto_compaction_over_threshold(env, monkeypatch):
 
 def test_auto_compaction_below_threshold(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 10)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: 10)
     r = client.post(
         "/v1/responses",
         json={"model": "m", "input": "hi", "context_management": _threshold(1000)},
@@ -281,7 +281,7 @@ def test_auto_compaction_below_threshold(env, monkeypatch):
 def test_auto_compaction_stream_and_conversation(env, monkeypatch):
     client, inner, _ = env
     inner.stream = True
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 5000)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: 5000)
     cid = client.post(
         "/v1/conversations", json={"items": [_u("old one"), _u("old two")]}
     ).json()["id"]
@@ -331,7 +331,7 @@ def test_threshold_uses_previous_response_chain(env, monkeypatch):
     )
     seen_counts: list = []
 
-    def count(_r, msgs):
+    def count(_r, msgs, model=None):
         seen_counts.append(len(msgs))
         return 999
 
@@ -447,7 +447,7 @@ async def test_over_window_history_folds_in_passes(monkeypatch):
     # window of 40 "tokens" (1 per message): 3x the window must still summarize, every call
     # under the window, each later pass starting from the previous summary.
     monkeypatch.setattr(ctx, "_context_budget", lambda _r, model: 40)
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: len(msgs))
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: len(msgs))
     entries = [
         (
             None,
@@ -479,7 +479,9 @@ async def test_over_window_history_folds_in_passes(monkeypatch):
 @pytest.mark.asyncio
 async def test_single_exchange_over_window_is_an_error(monkeypatch):
     monkeypatch.setattr(ctx, "_context_budget", lambda _r, model: 3)
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: len(msgs) * 10)
+    monkeypatch.setattr(
+        ctx, "_count_tokens", lambda _r, msgs, model=None: len(msgs) * 10
+    )
     with pytest.raises(ctx.ContextError) as ei:
         await ctx.summarize_history(
             fake_request(), "m", [(None, [{"role": "user", "content": "x"}])]
@@ -489,7 +491,7 @@ async def test_single_exchange_over_window_is_an_error(monkeypatch):
 
 def test_streaming_auto_compaction_sends_bytes_before_summary_returns(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 999)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: 999)
     monkeypatch.setattr(ctx, "_PROGRESS_SECONDS", 0.01)
     import asyncio
 
@@ -570,7 +572,9 @@ def test_a_client_that_keeps_its_full_input_is_not_compacted_again(env, monkeypa
     monkeypatch.setattr(
         ctx,
         "_count_tokens",
-        lambda _r, msgs: 5000 if any(m["role"] == "assistant" for m in msgs) else 10,
+        lambda _r, msgs, model=None: (
+            5000 if any(m["role"] == "assistant" for m in msgs) else 10
+        ),
     )
     token = seal_compaction("what happened before")
     old = [_u(f"old {i}", role) for i in range(10) for role in ("user", "assistant")]
@@ -597,7 +601,7 @@ def test_a_client_that_keeps_its_full_input_is_not_compacted_again(env, monkeypa
 def test_a_failed_compaction_in_a_stream_ends_in_response_failed(env, monkeypatch):
     """Codex ignores ``error`` events; ``response.failed`` is what every client reads."""
     client, _inner, _ = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 5000)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs, model=None: 5000)
 
     async def broken(*a, **kw):
         raise ctx.ContextError(400, "too long", "context_length_exceeded")
@@ -704,7 +708,7 @@ def test_a_compacted_conversation_stays_bounded(env, monkeypatch):
     turn past the threshold pays another summary."""
     client, inner, summaries = env
 
-    def tokens(_registry, messages):
+    def tokens(_registry, messages, model=None):
         return sum(len(str(m.get("content") or "")) for m in messages) // 4
 
     monkeypatch.setattr(ctx, "_count_tokens", tokens)
@@ -738,7 +742,7 @@ def test_a_compacted_conversation_with_images_stays_bounded(env, monkeypatch):
     """The budget counts what is sent: an image is not the word "[image]"."""
     client, inner, summaries = env
 
-    def tokens(_registry, messages):
+    def tokens(_registry, messages, model=None):
         total = 0
         for m in messages:
             content = m.get("content")

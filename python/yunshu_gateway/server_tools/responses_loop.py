@@ -51,10 +51,12 @@ from .runtime import (
     ServerToolDef,
     ServerToolRuntime,
     format_search_text,
+    mcp_args,
     mcp_tool_to_def,
     parse_tool_args,
     run_all,
     safe_fname,
+    unused_fname,
     web_action,
     web_search_desc,
 )
@@ -690,7 +692,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         for mt in tools_:
             if allowed is not None and mt.name not in allowed:
                 continue
-            fname = safe_fname(f"{label}__{mt.name}")
+            fname = unused_fname(
+                safe_fname(f"{label}__{mt.name}"),
+                {c.get("name") for c in s.client_tools},
+            )
             d = mcp_tool_to_def(label, mt, fname)
             d.spec = t
             s.defs.append(d)
@@ -1442,7 +1447,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             running: list[dict] = []
             for c in calls:
                 d: ServerToolDef = c["def"]
-                args = _parse_args(c["args"])
+                args = (
+                    mcp_args(c["args"]) if d.kind == "mcp" else _parse_args(c["args"])
+                )
                 c["args_obj"] = args
                 if d.kind in ("code_interpreter", "shell"):
                     try:
@@ -1944,7 +1951,7 @@ async def _finish_mcp(run: _Run, rt, idx: int, call: dict, fname: str, cap):
         async for b in _fail_mcp(run, idx, call, "max_tool_calls was reached"):
             yield b
         return
-    [oc] = await run_all(rt, [(fname, _parse_args(call["arguments"]))])
+    [oc] = await run_all(rt, [(fname, mcp_args(call["arguments"]))])
     run.total_calls += 1
     call = {
         **call,

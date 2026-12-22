@@ -52,7 +52,6 @@ from ..wire.chat_dialect import (
     invalid_output_sse,
     json_output_error_logged,
     tool_schema_conflict,
-    try_execute_mcp_tools,
     validation_extension,
     vlm_tool_plan,
 )
@@ -64,7 +63,13 @@ from ..wire.encoders.chat import (
     to_sse,
     usage_numbers_of,
 )
-from ..wire.errors import engine_refusal, openai_error, openai_error_sse, public_failure
+from ..wire.errors import (
+    engine_refusal,
+    openai_error,
+    openai_error_sse,
+    public_failure,
+    retry_headers,
+)
 from ..wire.parsers.openai_chat import ChatCompletionRequest
 from ..wire.parsers.openai_chat import parse as _parse_chat
 from ..wire.parsers.openai_messages import (
@@ -292,7 +297,7 @@ async def _chat_front(
     # Check if the target model is a VLM/Omni (route through VLM handler)
     manager = registry.model_manager
     if manager is not None:
-        entry = manager.get_entry(req.model)
+        entry = manager.get_entry(registry.canonical_id(req.model))
         if entry is not None and entry.model_type.name in ("VLM", "LLM"):
             json_schema = parse_response_format_or_400(req.response_format, req.grammar)
             return messages, json_schema
@@ -317,10 +322,8 @@ async def _chat_front(
     ):
         try:
             engine = await registry.get_engine_for_model(req.model)
-        except (KeyError, Exception):
-            raise HTTPException(
-                status_code=404, detail=f"Model '{req.model}' not found"
-            ) from None
+        except Exception as exc:
+            raise registry.resolution_error(req.model, exc) from None
     elif engine is None or not engine.is_loaded:
         raise HTTPException(
             status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
@@ -349,7 +352,7 @@ async def _model_has_vision(registry: EngineRegistry, model: str) -> bool:
             pass
     manager = registry.model_manager
     if manager is not None:
-        entry = manager.get_entry(model)
+        entry = manager.get_entry(registry.canonical_id(model))
         if entry is not None:
             return entry.model_type.name == "VLM"
     return bool(getattr(engine, "has_vision", False))
@@ -435,17 +438,18 @@ async def _prepare_vlm_chat(
         from yunshu_engine.model_manager import ModelType
 
         if req.model:
+            served = registry.canonical_id(req.model)
             for entry in manager.list_entries():
                 if (
                     entry.is_loaded
-                    and entry.model_id == req.model
+                    and entry.model_id == served
                     and isinstance(getattr(entry, "engine", None), Engine)
                 ):
                     engine = entry.engine
                     break
             if engine is None:
                 for entry in manager.list_entries():
-                    if entry.model_id == req.model and entry.model_type in (
+                    if entry.model_id == served and entry.model_type in (
                         ModelType.VLM,
                         ModelType.LLM,
                     ):
@@ -474,10 +478,14 @@ async def _prepare_vlm_chat(
             engine = _global
 
     if engine is None:
+        if manager is not None and manager.resolve_model_id(req.model or "") is None:
+            raise HTTPException(
+                status_code=404, detail=f"Model '{req.model}' not found"
+            )
         if load_error is not None:
             raise HTTPException(
                 status_code=503,
-                detail=f"Model '{req.model}' failed to load: {load_error}",
+                detail=f"Model '{req.model}' failed to load; see the server log",
             )
         raise HTTPException(
             status_code=400,
@@ -764,7 +772,9 @@ async def _chat_non_stream(
         if not isinstance(exc, (MemoryError, ValueError, EngineStreamError)):
             logger.error("VLM engine inference failed", exc_info=True)
         status, content = openai_error(public_failure(exc))
-        return JSONResponse(status_code=status, content=content)
+        return JSONResponse(
+            status_code=status, content=content, headers=retry_headers(exc)
+        )
     finally:
         if tracker is not None:
             with contextlib.suppress(Exception):
@@ -773,29 +783,6 @@ async def _chat_non_stream(
         return JSONResponse(status_code=500, content=server_error_body())
 
     body = chat_body(completion_id, req.model, bodies)
-    # Server-side tool execution: a call that names a connected MCP tool is run here and its
-    # result rides in the body (client-side tools are skipped).
-    mcp_results: list[dict] = []
-    for choice in body["choices"]:
-        calls = choice["message"].get("tool_calls")
-        if not calls:
-            continue
-        try:
-            mcp_results += await try_execute_mcp_tools(
-                [
-                    {
-                        "id": t["id"],
-                        "name": t["function"]["name"],
-                        "arguments": t["function"]["arguments"],
-                    }
-                    for t in calls
-                ],
-                getattr(request.app.state, "mcp_client", None),
-            )
-        except Exception:
-            logger.debug("MCP tool execution failed", exc_info=True)
-    if mcp_results:
-        body["mcp_tool_results"] = mcp_results
     return JSONResponse(body)
 
 

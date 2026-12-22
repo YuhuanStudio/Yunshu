@@ -54,11 +54,13 @@ from .runtime import (
     decode_result,
     encode_result,
     format_search_text,
+    mcp_args,
     mcp_tool_to_def,
     parse_tool_args,
     python_tool_description,
     run_all,
     safe_fname,
+    unused_fname,
     web_search_desc,
 )
 from .search import Passage, SearchResult
@@ -337,7 +339,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 on = bool(configs[t.name]["enabled"])
             if not on:
                 continue
-            fname = safe_fname(f"{name}__{t.name}")
+            fname = unused_fname(
+                safe_fname(f"{name}__{t.name}"),
+                {c.get("name") for c in s.client_tools},
+            )
             d = mcp_tool_to_def(name, t, fname)
             s.defs.append(d)
             s.rt.defs[fname] = d
@@ -1333,7 +1338,9 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 tb["args"] = args
                 # what the tool runs on: tolerant of truncated / bare-string arguments
                 tb["exec_args"] = (
-                    args
+                    mcp_args(tb["json"])
+                    if tb["server"] and tb["def"].kind == "mcp"
+                    else args
                     if isinstance(args, dict) and args
                     else parse_tool_args(tb["json"])
                 )
