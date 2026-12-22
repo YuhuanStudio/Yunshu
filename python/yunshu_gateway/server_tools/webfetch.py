@@ -426,7 +426,7 @@ async def _fetch_url(
             metadata = {}
             media = ctype if preserve_body else "text/plain"
             if ctype == "application/pdf" and allow_pdf:
-                from ..anthropic_documents import run_pdf_worker
+                from ..anthropic_documents import PdfBusyError, run_pdf_worker
 
                 try:
                     out = await asyncio.to_thread(
@@ -437,6 +437,10 @@ async def _fetch_url(
                         cap,
                         max(1.0, deadline - time.monotonic()),
                     )
+                except PdfBusyError as exc:
+                    raise FetchError(
+                        "too_many_requests", str(exc), retry_after=5
+                    ) from exc
                 except Exception as exc:
                     raise FetchError(
                         "unsupported_content_type", "Could not extract PDF"

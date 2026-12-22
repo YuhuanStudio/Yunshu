@@ -51,11 +51,13 @@ def is_text_mime(mime: str) -> bool:
     return mime.startswith("text/") or mime in _TEXT_MIME
 
 
-def pdf_text_block(name: str, raw: bytes) -> tuple[str, int]:
+def pdf_text_block(
+    name: str, raw: bytes, max_chars: int | None = None
+) -> tuple[str, int]:
     """``(text, pages)``: the text layer, one ``[Page n]`` section per page; empty text when the PDF has none."""
     from .anthropic_documents import pdf_text
 
-    pages = pdf_text(raw)
+    pages = pdf_text(raw, max_chars)
     if not any(p.strip() for p in pages):
         return "", len(pages)
     body = "\n".join(f"[Page {i + 1}]\n{p.strip()}" for i, p in enumerate(pages))
