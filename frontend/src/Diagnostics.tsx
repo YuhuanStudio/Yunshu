@@ -267,7 +267,7 @@ export function healthChecks(
         systemState === "error" && calm
           ? t(`diagnostics.calm.${calm}.hint`)
           : systemState === "error" && denied(systemReason)
-            ? t("diagnostics.health.debug.hintDenied")
+            ? `${t("diagnostics.health.debug.hintDenied")} (${systemReason})`
             : systemState === "error"
               ? t("diagnostics.health.debug.hintError") +
                 (systemReason ? ` (${systemReason})` : "")
