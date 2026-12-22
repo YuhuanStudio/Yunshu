@@ -352,6 +352,10 @@ def install(
     from .kernels import moe_prefill
 
     grouped = moe_prefill.certify_model(lm)
+    if (
+        drafter is not None
+    ):  # a head with routed layers of its own (Flash-Next's MTP block) prefills through them too
+        moe_prefill.certify_model(drafter)
     if grouped["certified"] or grouped["refused"]:
         logger.info(
             "Grouped MoE prefill: %d routed modules certified, refused %s, self-test %.3f s",

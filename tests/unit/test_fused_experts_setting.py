@@ -17,3 +17,10 @@ def test_the_serving_install_runs_on_the_generic_plan_only():
     gate = source.index("if plan is ServingPlan.NONE:")
     assert "mlp_experts.install(lm)" in source[gate : gate + 400]
     assert "YUNSHU_FUSED_EXPERTS" not in source
+
+
+def test_the_drafters_routed_layers_get_the_load_self_test_too():
+    # source-scan: the drafter's own routed blocks are outside the language model; without a verdict they lose the
+    # grouped prefill path (served counter moe_prefill_grouped.declined.not_certified, job 1223-013206)
+    source = (ROOT / "python" / "yunshu_engine" / "serving_kernels.py").read_text()
+    assert "moe_prefill.certify_model(drafter)" in source
