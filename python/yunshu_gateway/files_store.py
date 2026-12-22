@@ -276,7 +276,10 @@ class FileStore:
         def stale(p: Path) -> bool:
             try:
                 stat = p.stat()
-                return max(stat.st_mtime, stat.st_ctime) < old
+                # a batch input is a hard link and keeps the upload's age: its ctime says when the link was made
+                linked = p.name.endswith(".in.jsonl")
+                born = max(stat.st_mtime, stat.st_ctime) if linked else stat.st_mtime
+                return born < old
             except OSError:
                 return False
 

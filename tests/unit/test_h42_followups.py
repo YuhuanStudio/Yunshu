@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 
 import pytest
@@ -20,14 +19,14 @@ def test_an_answered_local_shell_call_is_not_kept():
     assert ctx._items_to_keep([call]) == [call]
 
 
-def test_an_input_file_without_a_batch_is_removed(tmp_path):
+def test_an_input_file_without_a_batch_is_removed(tmp_path, monkeypatch):
     store = FileStore(tmp_path, 1 << 20, None)
     bid = "batch_" + "a" * 24
     store.write_batch_input(bid, b"{}\n")
     store.gc()
     assert store.batch_file(bid, "in").exists()  # it may still be being created
-    old = time.time() - 30 * 86400
-    os.utime(store.batch_file(bid, "in"), (old, old))
+    later = time.time() + 30 * 86400
+    monkeypatch.setattr("yunshu_gateway.files_store.time.time", lambda: later)
     store.gc()
     assert not store.batch_file(bid, "in").exists()
 
