@@ -192,3 +192,23 @@ def test_record_done_writes_and_marker_never_appears(serve_on):
 def test_settings_registered_stable():
     assert settings.REGISTRY["YUNSHU_SERVE_LOG"].stability == "stable"
     assert settings.get("YUNSHU_SERVE_LOG") is False
+
+
+def test_prefix_hashes_are_logged_and_only_hashes_are():
+    from yunshu_engine import token_prefix
+
+    a = token_prefix.prefix_hashes(list(range(20000)))
+    b = token_prefix.prefix_hashes(list(range(9000)) + [7] * 11000)
+    assert sorted(a, key=int) == ["4096", "8192", "16384"]
+    assert (
+        a["4096"] == b["4096"] and a["8192"] == b["8192"] and a["16384"] != b["16384"]
+    )
+    assert token_prefix.prefix_hashes(list(range(4095))) == {}
+    ev = serve_log.event_from_stats(_stats(), _ctx(prefix_hash=a))
+    assert ev["prefix_hash"] == a
+    bad = {"4096": MARKER, "text": "0" * 16}
+    assert (
+        serve_log.event_from_stats(_stats(), _ctx(prefix_hash=bad))["prefix_hash"]
+        is None
+    )
+    assert serve_log.history_row(ev)["request_id"]

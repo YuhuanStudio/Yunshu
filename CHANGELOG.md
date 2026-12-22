@@ -11,6 +11,8 @@ Changes on main after 0.1.9; not part of a published package yet.
 
 ### Highlights
 
+- Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
+
 ### Upgrade notes / breaking changes
 
 ### Performance

@@ -417,6 +417,7 @@ class BatchRunner(SliceHost):
     loop it runs on is ``SliceHost``'s."""
 
     singleflight = True
+    PREFIX_WAIT_COST = 2
 
     def __init__(
         self,
@@ -430,17 +431,14 @@ class BatchRunner(SliceHost):
         apc_admit: Any = None,
         draft_kind: str = "mtp",
         executor: Any = None,
-        prefix_invariant: bool = False,
         head_drafter: Any = None,
     ):
         super().__init__(executor, model=model)
         from .media_ids import media_token_ids
 
         self._media_token_ids = frozenset(media_token_ids(model))
-        self.prefix_invariant = prefix_invariant
         logger.info(
-            "APC admission configuration: qualified=%s enabled=%s source=%s",
-            prefix_invariant,
+            "APC single-flight: enabled=%s source=%s",
             self.singleflight,
             __file__,
         )
@@ -1243,6 +1241,7 @@ class BatchRunner(SliceHost):
                 len(job.ids),
                 media["rope_delta"],
             )
+        job.stats.extra["prefix_hash"] = token_prefix.prefix_hashes(job.ids)
         t_add = time.perf_counter()
         # The request id reaches the cache events only through the APC's id queue for these
         # ids (``checkpoint_lengths`` pops it while the row plans its restore). Only a row that
@@ -2368,15 +2367,16 @@ class BatchRunner(SliceHost):
     def _prefix_wait(self, job: _Job) -> bool:
         """Wait only for existing, exact hybrid checkpoint positions.
 
+        The APC manager exists only for models whose cache components snapshot and restore exactly
+        (``apc_manager.prefix_cache_refusal``), so the restore a waiter gets is the one every second turn
+        gets; split-invariant prefill is not required. A wait is taken only when it is cheap: see
+        ``PREFIX_WAIT_COST``.
+
         The serialized executor owns this table. No shared mutable KV, sampling
         state or future survives a producer failure. Releasing always returns
         through the normal content/media/kernel-validated APC lookup.
         """
-        if (
-            not self.singleflight
-            or not self.prefix_invariant
-            or self.apc_manager is None
-        ):
+        if not self.singleflight or self.apc_manager is None:
             return False
         for producer, points in self._prefix_producers:
             cancel = producer.cancel_event
@@ -2415,6 +2415,16 @@ class BatchRunner(SliceHost):
             for n in reversed(eligible):
                 if n > shared:
                     continue
+                # The producer publishes at its first token. Prefilling ``n`` here instead costs this
+                # request ``n`` tokens and delays the producer by as much, so waiting is the cheaper of
+                # the two only while the producer's remaining prefill is within twice ``n``.
+                remaining = (
+                    len(producer.ids)
+                    - producer.stats.cached_tokens
+                    - producer.stats.prefill_done
+                )
+                if remaining > self.PREFIX_WAIT_COST * n:
+                    break
                 # Demand uses an existing canonical position and matching
                 # earlier split plan, never invents a recurrent checkpoint.
                 if producer.cache_plan is not None and job.cache_plan is not None:
@@ -2432,6 +2442,7 @@ class BatchRunner(SliceHost):
                 # missing snapshots eventually fall back to a cold admission.
                 if "prefix_wait_tokens" not in job.stats.extra:
                     job.stats.extra["prefix_wait_tokens"] = n
+                    engagement.count("apc_prefix_wait")
                     logger.info(
                         "APC single-flight wait: prefix=%d producer=%s waiter=%s",
                         n,

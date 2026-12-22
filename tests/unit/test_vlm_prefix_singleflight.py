@@ -3,6 +3,7 @@
 import threading
 from types import SimpleNamespace
 
+from yunshu_engine import engagement
 from yunshu_engine.batch_runner import BatchRunner, RunStats, _Job
 
 
@@ -25,9 +26,7 @@ def job(ids, *, salt=7, cancel=None):
 
 
 def runner():
-    return BatchRunner(
-        object(), object(), apc_manager=SimpleNamespace(), prefix_invariant=True
-    )
+    return BatchRunner(object(), object(), apc_manager=SimpleNamespace())
 
 
 def test_shared_prefix_waits_but_unrelated_or_other_media_does_not():
@@ -76,12 +75,18 @@ def test_prefill_progress_is_not_a_publication_receipt():
     assert not r._prefix_wait(b)
 
 
-def test_unqualified_numerical_configuration_keeps_original_admission():
+def test_wait_is_taken_only_while_the_producer_is_within_twice_the_shared_prefix():
     r = runner()
-    r.prefix_invariant = False
-    a = job(list(range(9000)))
+    a = job(list(range(40000)))
+    b = job(list(range(9000)) + [99999])  # shares 9000 tokens, checkpoint at 8192
     r._prefix_producers = [(a, [8192])]
-    assert not r._prefix_wait(job(a.ids))
+    assert not r._prefix_wait(b)  # 40000 to go: prefill the 8192 now
+    a.stats.prefill_done = 40000 - 2 * 8192
+    assert r._prefix_wait(b)
+    a.stats.cached_tokens, a.stats.prefill_done = 4096, 40000 - 2 * 8192 - 4096
+    assert r._prefix_wait(b)
+    a.stats.prefill_done -= 1
+    assert not r._prefix_wait(b)
 
 
 def test_driver_job_registers_its_planned_checkpoints_as_a_producer():
@@ -139,3 +144,13 @@ def test_driver_row_with_a_grammar_dead_end_fails_alone():
     assert bad.out.get_nowait() is fault
     assert bad.out.empty()
     assert good.out.get_nowait() == (2, None)
+
+
+def test_a_wait_is_counted_once_per_request():
+    r = runner()
+    a = job(list(range(9000)))
+    b = job(a.ids)
+    r._prefix_producers = [(a, [8192])]
+    before = engagement.snapshot().get("apc_prefix_wait", {}).get("count", 0)
+    assert r._prefix_wait(b) and r._prefix_wait(b)
+    assert engagement.snapshot()["apc_prefix_wait"]["count"] == before + 1

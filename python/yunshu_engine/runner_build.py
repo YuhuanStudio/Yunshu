@@ -463,7 +463,6 @@ def build_batch_runner(eng: Any, model_path: str):
         apc_admit=eng._apc_capacity_allows,
         draft_kind=draft_kind,
         executor=eng._executor,
-        prefix_invariant=eng._prefix_invariant_dispatch,
         head_drafter=head,
     )
     runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
