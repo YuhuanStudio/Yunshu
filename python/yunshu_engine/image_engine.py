@@ -760,87 +760,73 @@ class ImageGenEngine(ModalityEngine):
         def _put_terminal(item):
             put_terminal(_thread_queue, item)
 
-        def _stream_sync():
+        def _preview(latents, t):
+            step_num = t + 1
+            preview_png = None
+            if _should_preview(step_num, num_inference_steps):
+                image = _decode(latents)
+                mx.eval(image)
+                preview_png = self._to_png(image)
+            try:
+                _thread_queue.put_nowait(
+                    {
+                        "step": step_num,
+                        "total_steps": num_inference_steps,
+                        "progress": step_num / num_inference_steps,
+                        "image": preview_png,
+                        "is_final": False,
+                    }
+                )
+            except _queue_mod.Full:
+                logger.warning("Image stream queue full — dropping preview chunk")
+
+        def _stream_steps():
             _applied = False
             try:
                 _applied = self._apply_inline_loras(_lora_tags)
-                # Tokenize + text-encode (with (word:weight) emphasis support)
-                cap_feats = self._encode_prompt(_clean_prompt)
-
-                latent_h = height // 8
-                latent_w = width // 8
-                latents = mx.random.normal(
-                    shape=[16, 1, latent_h, latent_w],
-                    # `seed or 42` treats seed=0 as falsy → 42, so the
-                    # streaming path produced a DIFFERENT image than the non-streaming
-                    # path (which uses `seed` directly) for seed=0. Honor 0.
-                    key=mx.random.key(_seed_or_random(seed)),
-                ).astype(mx.float16)
-
-                sigmas = self._resolve_sigmas(num_inference_steps, width, height)
-
-                def _preview(latents, t):
-                    progress = (t + 1) / num_inference_steps
-                    step_num = t + 1
-
-                    preview_png = None
-                    if _should_preview(step_num, num_inference_steps):
-                        image = _decode(latents)
-                        mx.eval(image)
-                        preview_png = self._to_png(image)
-
-                    try:
-                        _thread_queue.put_nowait(
-                            {
-                                "step": step_num,
-                                "total_steps": num_inference_steps,
-                                "progress": progress,
-                                "image": preview_png,
-                                "is_final": False,
-                            }
-                        )
-                    except _queue_mod.Full:
-                        logger.warning(
-                            "Image stream queue full — dropping preview chunk"
-                        )
-
-                try:
-                    latents = self._denoise(
-                        latents,
-                        sigmas,
-                        cap_feats,
-                        num_inference_steps,
+                return (
+                    yield from self._pipeline_steps(
+                        prompt=_clean_prompt,
+                        width=width,
+                        height=height,
+                        num_steps=num_inference_steps,
+                        # `seed or 42` treats seed=0 as falsy → 42, so the streaming path produced a DIFFERENT
+                        # image than the non-streaming path for seed=0. Honor 0.
+                        seed=_seed_or_random(seed),
                         cancel_flag=_cancel,
                         on_step=_preview,
                     )
-                except asyncio.CancelledError:
-                    logger.info("Image stream cancelled")
-                    with contextlib.suppress(_queue_mod.Full):
-                        _thread_queue.put_nowait(None)
-                    return
-
-                # Final decode
-                image = _decode(latents)
-                mx.eval(image)
-                png = self._to_png(image)
-                _put_terminal(
-                    {
-                        "step": num_inference_steps,
-                        "total_steps": num_inference_steps,
-                        "progress": 1.0,
-                        "image": png,
-                        "is_final": True,
-                    }
                 )
-            except Exception as e:
-                logger.error(f"Image stream error: {e}", exc_info=True)
-                _put_terminal(None)
             finally:
                 if _applied:
                     self.unload_diffusion_lora()
 
-        loop = asyncio.get_running_loop()
-        stream_task = loop.run_in_executor(self._executor, _stream_sync)
+        async def _produce():
+            from .engine_work import run_stepped
+
+            try:
+                # one engine task per denoise step, as generate_image: the chat's decode rounds run between steps
+                png = await run_stepped(self, _stream_steps, cancel_event=cancel_event)
+            except asyncio.CancelledError:
+                logger.info("Image stream cancelled")
+                with contextlib.suppress(_queue_mod.Full):
+                    _thread_queue.put_nowait(None)
+                return
+            except Exception as e:
+                logger.error(f"Image stream error: {e}", exc_info=True)
+                _put_terminal(None)
+                return
+            _put_terminal(
+                {
+                    "step": num_inference_steps,
+                    "total_steps": num_inference_steps,
+                    "progress": 1.0,
+                    "image": png,
+                    "is_final": True,
+                }
+            )
+
+        stream_task = asyncio.ensure_future(_produce())
 
         try:
             while True:
@@ -1069,6 +1055,7 @@ class ImageGenEngine(ModalityEngine):
         control_context=None,
         control_scale=1.0,
         cancel_flag=None,
+        on_step=None,
     ):
         """The full text-to-image pipeline as a generator: a yield after the text encoder, after every denoise step and
         before the VAE decode, so `run_stepped` can run a decode round of the main LLM between them. Returns PNG bytes."""
@@ -1095,6 +1082,7 @@ class ImageGenEngine(ModalityEngine):
             cap_feats,
             num_steps,
             cancel_flag=cancel_flag,
+            on_step=on_step,
             controlnet=controlnet,
             control_image=control_context,
             control_scale=control_scale,
