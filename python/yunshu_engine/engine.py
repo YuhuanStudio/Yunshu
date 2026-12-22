@@ -558,7 +558,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         ]
         # prompt-end blocks of this model (up to 768 MiB); other engines keep theirs
         replay.drop({id(m) for m in lms if m is not None})
-        targets = {getattr(m, "_yunshu_window_target", None) for m in lms} - {None}
+        targets = {
+            target
+            for m in lms
+            if isinstance(target := getattr(m, "_yunshu_window_target", None), str)
+        }
         window_store.drop(targets)
 
     async def _stop_step(self, what: str, fn) -> None:

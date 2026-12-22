@@ -14,6 +14,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import cast
 
 
 @dataclass(frozen=True)
@@ -232,7 +233,7 @@ def _open_string(text: str) -> str | None:
     if u >= 0 and cut - u < 6:
         cut = u
     try:
-        value = json.loads(f'"{text[:cut]}"')
+        value = cast(str, json.loads(f'"{text[:cut]}"'))
     except ValueError:
         return None
     # half a surrogate pair waits for its other half

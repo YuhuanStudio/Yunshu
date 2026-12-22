@@ -566,7 +566,8 @@ class TTSEngine(ModalityEngine):
         """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them."""
         import inspect
 
-        param = inspect.signature(self._model.generate).parameters.get("lang_code")
+        model: Any = self._model  # mlx-audio supplies model-specific implementations.
+        param = inspect.signature(model.generate).parameters.get("lang_code")
         if param is None:
             return None
         return lang_code(param.default, self._resolve_voice(voice), text, language)
