@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Convert a local Fish Realtime1-Mini-Thinker checkpoint, shard by shard.
 
-Run on gpuq. The resulting files still require Yunshu's fish_omni model and
-processor, which are not yet implemented. MTP tensors retain their source format.
+Run on gpuq. The result loads as model_type ``fish_thinker`` (``yunshu_engine/arch/fish_omni``); the MTP
+tensors retain their source format.
 """
 
 import argparse
@@ -10,6 +10,38 @@ import json
 import shutil
 from collections import defaultdict
 from pathlib import Path
+
+
+def served_config(source: dict, quantization: dict) -> dict:
+    """The checkpoint's config as ``arch/fish_omni`` loads it. Its own model_type has "omni" in it, which names a
+    speaking model to the rest of the engine; this one only listens."""
+    text = dict(source["text_config"], model_type="qwen3_5_moe_text")
+    # text and audio use one position per token, so any split of the rotary half-dim is the same rope
+    text["rope_parameters"] = dict(text["rope_parameters"], mrope_section=[11, 11, 10])
+    return {
+        "model_type": "fish_thinker",
+        "architectures": ["FishThinkerModel"],
+        "text_config": text,
+        "audio_config": source["audio_encoder_config"],
+        "audio_token_id": source["audio_pad_token_id"],
+        "eos_token_id": source["eos_token_id"],
+        "pad_token_id": source["pad_token_id"],
+        "vocab_size": text["vocab_size"],
+        "quantization": quantization,
+    }
+
+
+def audio_chat_template(template: str) -> str:
+    """The shipped template knows no audio part: add one beside its video branch."""
+    anchor = "{%- elif 'text' in item %}"
+    if template.count(anchor) != 1:
+        raise ValueError("chat template layout changed: no single text branch")
+    audio = (
+        "{%- elif item.type == 'audio' or 'audio' in item %}\n"
+        "                {{- '<|audio_start|><|audio_pad|><|audio_end|>' }}\n"
+        "            "
+    )
+    return template.replace(anchor, audio + anchor)
 
 
 def convert(source: Path, destination: Path, bits: int) -> None:
@@ -96,7 +128,12 @@ def convert(source: Path, destination: Path, bits: int) -> None:
                 else:
                     entries = [(key, value)]
                 for name, array in entries:
-                    if array.ndim >= 2 and name.endswith(".weight"):
+                    # the GDN depthwise conv stays dense, as every Qwen3.5 checkpoint ships it
+                    if (
+                        array.ndim >= 2
+                        and name.endswith(".weight")
+                        and not name.endswith("conv1d.weight")
+                    ):
                         precision = (
                             8
                             if name.endswith(
@@ -124,17 +161,19 @@ def convert(source: Path, destination: Path, bits: int) -> None:
             out_index.update({name: filename for name in tensors})
             del tensors
         del loaded
-    config["quantization"] = quantization
+    config = served_config(config, quantization)
     (destination / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     (destination / "model.safetensors.index.json").write_text(
         json.dumps({"weight_map": out_index}, indent=2) + "\n"
+    )
+    (destination / "chat_template.jinja").write_text(
+        audio_chat_template((source / "chat_template.jinja").read_text())
     )
     for name in (
         "LICENSE",
         "tokenizer.json",
         "tokenizer_config.json",
         "special_tokens_map.json",
-        "chat_template.jinja",
     ):
         if (source / name).exists():
             shutil.copy2(source / name, destination / name)

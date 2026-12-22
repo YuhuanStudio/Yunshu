@@ -43,6 +43,7 @@ class ArchEntry:
 # checkpoint aliases for (glm5_next), which it runs through its own upstream forward.
 ENTRIES: tuple[ArchEntry, ...] = (
     ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
+    ArchEntry("fish_omni", ("fish_thinker",)),  # Qwen3.5 layers behind an audio tower
     ArchEntry("qwen4", _qwen4_types),
     ArchEntry("yunmo_next", ("yunmo_next",)),
     ArchEntry("generic", ("glm5_next",)),

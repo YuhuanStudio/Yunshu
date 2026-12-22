@@ -543,8 +543,11 @@ def _modalities(
             isinstance(config.get("audio_config"), dict)
             and config.get("audio_token_id") is not None
         )
+        # a config whose only tower is the audio one takes no images
+        sighted = _has_vision({k: v for k, v in config.items() if k != "audio_config"})
         return (
-            ["text", "image"]
+            ["text"]
+            + (["image"] if sighted or not has_audio else [])
             + (["audio"] if has_audio else [])
             + (["video"] if has_video else []),
             ["text"],
