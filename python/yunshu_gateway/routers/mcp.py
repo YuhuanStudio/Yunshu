@@ -313,13 +313,13 @@ async def _tool_generate(
         )
         text = state.get("text", "")
 
+        content = [{"type": "text", "text": _truncate_tool_result(text)}]
+        if state.get("finish_reason") == "length":
+            note = f"[cut off at max_tokens={max_tokens}; ask for more to get the rest]"
+            content.append({"type": "text", "text": note})
+
         return _rpc_response(
-            {
-                "content": [
-                    {"type": "text", "text": _truncate_tool_result(text)},
-                ],
-                "isError": False,
-            },
+            {"content": content, "isError": False},
             req_id,
         )
 
@@ -380,14 +380,8 @@ async def _tool_synthesize_speech(
 
         voice = args.get("voice", "alloy")
         wav_bytes = await tts_engine.synthesize(text=text, voice=voice)
-        audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
-
-        # Truncate oversized base64 audio to prevent response explosion
-        audio_data = (
-            audio_b64
-            if len(audio_b64) <= _MAX_TOOL_RESULT_BYTES
-            else audio_b64[:_MAX_TOOL_RESULT_BYTES] + "... [truncated]"
-        )
+        # media is returned whole: cut base64 does not decode
+        audio_data = base64.b64encode(wav_bytes).decode("ascii")
 
         return _rpc_response(
             {
@@ -492,13 +486,7 @@ async def _tool_generate_image(
 
         import base64
 
-        b64 = base64.b64encode(png_bytes).decode("ascii")
-        # Truncate oversized base64 image to prevent response explosion
-        image_data = (
-            b64
-            if len(b64) <= _MAX_TOOL_RESULT_BYTES
-            else b64[:_MAX_TOOL_RESULT_BYTES] + "... [truncated]"
-        )
+        image_data = base64.b64encode(png_bytes).decode("ascii")
         return _rpc_response(
             {
                 "content": [
