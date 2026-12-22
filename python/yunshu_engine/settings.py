@@ -164,6 +164,7 @@ _add("YUNSHU_MAX_PREFILL_TOKENS", "int", 0, "Reject prompts longer than this man
 _add("YUNSHU_STARTUP_TIMEOUT", "float", 300.0, "Seconds to wait for the model to load before startup fails.", "server", minimum=0.0)
 _add("YUNSHU_DRAIN_TIMEOUT", "float", 30.0, "Seconds to wait for in-flight requests on shutdown.", "server", minimum=0.0)
 _add("YUNSHU_KEEP_ALIVE_TIMEOUT", "int", 5, "Seconds an idle HTTP connection stays open.", "server", minimum=0, default_source="card: 5 s = uvicorn timeout_keep_alive default")
+_add("YUNSHU_PREVENT_SLEEP", "bool", True, "Keep the Mac from idle-sleeping while a request is being generated (an IOKit assertion, released when the engine is idle; the display may still sleep). 0 disables.", "server", default_source="design: a sleeping Mac cuts a remote client's reply")
 _add("YUNSHU_UDS", "path", None, "Serve on this Unix domain socket instead of a TCP port (same app; curl --unix-socket, httpx uds=).", "server", default_source="off: unset = serve on TCP port")
 _add("YUNSHU_WS_MAX_INFLIGHT", "int", 16, "Text WebSocket (/v1/stream, wss /v1/responses): maximum concurrent requests per connection.", "server", minimum=1)
 _add("YUNSHU_WS_PING_INTERVAL", "float", 15.0, "Text WebSocket: seconds between server heartbeat pings (0 disables).", "server", minimum=0.0)
@@ -319,6 +320,7 @@ _add("YUNSHU_DIFFUSION_SCHEDULER", "enum", "", "Image sigma schedule. '' = the p
 
 # ── embeddings ─────────────────────────────────────────────────────────
 _add("YUNSHU_AUX_PLACEMENT", "str", "", "Where each non-LLM engine runs, as modality=device pairs (modalities: ocr, asr, tts, embedding, rerank, image; devices: gpu, ane, cpu), for example 'ocr=ane,rerank=ane'. gpu is the shared MLX thread. ane and cpu each get one dedicated worker thread that never queues on the MLX thread, and only an engine with a backend that is not MLX honours them: rerank=ane and embedding=ane run bge-reranker, Qwen3-Reranker, BERT / XLM-R encoders and Qwen3-Embedding on the native Neural Engine programs (fp16, lossy; no Core ML), ocr=ane / ocr=cpu run Apple Vision instead of the GLM-OCR checkpoint (plain text only). Any other request is logged as aux_placement ... unavailable=<reason> and the engine stays on gpu. Unset: everything on gpu.", "embeddings", default_source="off: unset = every engine on the shared MLX thread; the ane and cpu backends are lossy options measured in rsi/results/s31 (never a default)")
+_add("YUNSHU_VISION_CACHE_GB", "float", None, "RAM for encoded image features kept by content, so a turn of a conversation with images encodes only its new ones (Qwen3.5 / Qwen4 towers). Unset: room for 64 screenshots of the loaded model (4608 tokens x its vision output width x 2 bytes: 1.1 GiB for Qwen4-35B), at most 2% of physical RAM. Least recently used first out; listed in the memory ledger and given back first under pressure. 0 = encode every image of every request.", "engine", minimum=0.0, default_source="measured: production screenshot turns grew the prompt by about 4700 tokens each and one agent conversation held 35 images (serve_log 12-22); the bytes follow the model's out_hidden_size")
 _add("YUNSHU_AUX_SLICE_MS", "float", 40.0, "Fairness between aux calls and the main LLM on the one MLX thread: an embedding batch or a rerank list is run as separate MLX tasks of about this many milliseconds, a speech synthesis as one task per audio chunk and a text-to-image call as one task per denoise step (and the text encoder and VAE decode), queued one at a time, so at most one slice runs between two decode rounds. 0 = one task per call (a 300 ms embedding batch then holds decode for 300 ms). Outputs do not change.", "embeddings", minimum=0.0, default_source="measured: SPEC-28 step-1 table, embedding beside Qwen4 decode kept 8% -> 50%, worst decode gap 283 -> 44 ms, outputs identical")
 
 # ── MCP ────────────────────────────────────────────────────────────────
@@ -572,6 +574,7 @@ _RELOAD = frozenset(
         "YUNSHU_APC_DISK_CHUNKS",
         "YUNSHU_PREFILL_MATMUL",
         "YUNSHU_PREFILL_BUFFER_CACHE_GB",
+        "YUNSHU_VISION_CACHE_GB",
         "YUNSHU_PREFILL_GDN",
         "YUNSHU_PREFILL_ATTENTION",
         "YUNSHU_APC_DISK_TIERS",
@@ -620,6 +623,7 @@ _RESTART = frozenset(
         "YUNSHU_STARTUP_TIMEOUT",
         "YUNSHU_DRAIN_TIMEOUT",
         "YUNSHU_KEEP_ALIVE_TIMEOUT",
+        "YUNSHU_PREVENT_SLEEP",
         "YUNSHU_UDS",
         "YUNSHU_MAX_REQUEST_SIZE",
         "YUNSHU_SLOW_REQUEST_THRESHOLD",
@@ -831,6 +835,32 @@ def active_config_path() -> Path:
     return Path(path).expanduser() if path else user_config_path()
 
 
+def _list_items(text: str) -> tuple[str, ...]:
+    """A list setting's items: comma-separated, or a JSON array of strings. Before 12-22 the console saved
+    the JSON text of a list unchanged (``["a","b"]``), which the comma split read as ``["a"`` and ``"b"]``."""
+    stripped = text.strip()
+    if stripped.startswith("["):
+        try:
+            items = json.loads(stripped)
+        except ValueError:
+            items = None
+        if isinstance(items, list) and all(isinstance(i, str) for i in items):
+            return tuple(i.strip() for i in items if i.strip())
+    return tuple(p.strip() for p in stripped.split(",") if p.strip())
+
+
+def check_list_write(name: str, text: str) -> None:
+    """Refuse to store list items that carry quoting or half a bracket: they are a mistyped JSON list, not a
+    host, path or address (``[::1]`` is whole and allowed)."""
+    if _setting(name).type != "list":
+        return
+    for item in (p.strip() for p in text.split(",")):
+        if '"' in item or item.count("[") != item.count("]"):
+            raise SettingError(
+                f"{name}: {item!r} is not a list item. Separate items with commas, without brackets or quotes."
+            )
+
+
 def write_config_values(
     changes: Mapping[str, Any | None], path: Path | None = None
 ) -> Path:
@@ -845,6 +875,7 @@ def write_config_values(
             values.pop(name, None)
         else:
             text = _to_text(value)
+            check_list_write(s.name, text)
             _parse(s, text)  # raises SettingError on a bad value
             values[name] = text
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -954,7 +985,7 @@ def _parse(s: Setting, text: str) -> Any:
                 )
             return out
         elif s.type == "list":
-            return tuple(p.strip() for p in value.split(",") if p.strip())
+            return _list_items(value)
         elif s.type == "json":
             return json.loads(value)
         elif s.type == "path":

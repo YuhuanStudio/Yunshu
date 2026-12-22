@@ -154,29 +154,33 @@ export function footerPills(input: FooterInput): FooterPill[] {
 
   const loaded = status.models.filter((m) => m.loaded);
   const first = loaded[0]?.id.split("/").filter(Boolean).at(-1);
+  const paused = status.serving_paused;
   pills.push({
     key: "engine",
-    label: t("shell.footer.engine.running"),
+    label: paused
+      ? t("shell.engine.live.paused")
+      : t("shell.footer.engine.running"),
     plain: true,
     value: first
       ? loaded.length > 1
         ? `${first} +${loaded.length - 1}`
         : first
       : undefined,
-    tone: "success",
+    tone: paused ? "warning" : "success",
     dot: true,
-    help:
-      t("shell.footer.engine.okHelp", {
-        version: status.version,
-        uptime: uptimeText(status.uptime_s),
-      }) +
-      (loaded.length
-        ? t("shell.footer.engine.loadedList", {
-            models: loaded
-              .map((m) => m.id.split("/").filter(Boolean).at(-1))
-              .join(t("shell.footer.engine.listSep")),
-          })
-        : t("shell.footer.engine.noModel")),
+    help: paused
+      ? t("shell.footer.engine.pausedHelp", { reason: paused.reason })
+      : t("shell.footer.engine.okHelp", {
+          version: status.version,
+          uptime: uptimeText(status.uptime_s),
+        }) +
+        (loaded.length
+          ? t("shell.footer.engine.loadedList", {
+              models: loaded
+                .map((m) => m.id.split("/").filter(Boolean).at(-1))
+                .join(t("shell.footer.engine.listSep")),
+            })
+          : t("shell.footer.engine.noModel")),
   });
 
   const mem = status.memory;
@@ -263,7 +267,9 @@ export function footerPills(input: FooterInput): FooterPill[] {
             : t("shell.footer.now.help.queued"),
   });
   // The live phase pill changes width with the phase, so it goes last: nothing after it moves.
-  const nowPill = pills.pop()!;
+  // While paused the engine pill already says so: no second "Idle" beside it.
+  const popped = pills.pop()!;
+  const nowPill = paused && a.phase === "idle" ? null : popped;
   pills.push({
     key: "load",
     label: t("shell.footer.load.label"),
@@ -299,7 +305,7 @@ export function footerPills(input: FooterInput): FooterPill[] {
       dot: false,
       help: t("shell.footer.gpu.help"),
     });
-  pills.push(nowPill);
+  if (nowPill) pills.push(nowPill);
 
   return pills;
 }

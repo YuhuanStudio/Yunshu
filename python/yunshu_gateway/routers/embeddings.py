@@ -379,6 +379,12 @@ async def embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> d
     except MemoryError:
         logger.error("Embedding generation OOM", exc_info=True)
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
+    except CannotEmbedError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Model '{req.model}' cannot produce embeddings; load an embedding model "
+            "and name it in `model`",
+        ) from None
     except Exception as e:
         logger.error(f"Embedding error: {e}", exc_info=True)
         raise HTTPException(
@@ -619,6 +625,10 @@ def _record_embedding_metrics(prompt_tokens: int) -> None:
         pass
 
 
+class CannotEmbedError(RuntimeError):
+    """The served model has neither an embedder nor hidden states to pool."""
+
+
 async def _resolve_embedding_engine(registry: EngineRegistry, model_id: str):
     """Find an embedding engine for the given model."""
 
@@ -729,7 +739,7 @@ async def _generate_embeddings(
     tokenizer = getattr(engine, "_tokenizer", None)
     model = getattr(engine, "_model", None)
     if tokenizer is None or model is None:
-        raise RuntimeError("Engine does not support embedding generation")
+        raise CannotEmbedError("Engine does not support embedding generation")
 
     from yunshu_engine.hidden_pooling import pooled_embeddings
 

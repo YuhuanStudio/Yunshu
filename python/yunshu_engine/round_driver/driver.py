@@ -67,6 +67,7 @@ from .. import (
     gpu_window,
     hit_stages,
     keyed_sampling,
+    media_keys,
     settings,
     stall_reporter,
 )
@@ -200,7 +201,15 @@ def _head_kv_token_bytes(row: Any) -> int:
     """K and V bytes one position adds across the layers of a row's MTP-head cache (0 before it holds buffers)."""
     total = 0
     for c in row.mtp_cache or ():
-        k = getattr(c, "keys", None)
+        # ``keys`` of a segmented cache merges its tail (a full copy): only the shape is wanted here
+        buffers = c.kv_buffers() if hasattr(c, "kv_buffers") else None
+        k = (
+            buffers[0]
+            if buffers
+            else None
+            if buffers is not None
+            else getattr(c, "keys", None)
+        )
         if k is not None and len(k.shape) == 4:
             total += 2 * int(k.shape[1]) * int(k.shape[-1]) * int(k.dtype.size)
     return total
@@ -392,6 +401,17 @@ class Request:
     # Speech row (generic layer): a ``speech_tap.SpeechTap`` collecting the Thinker accept-layer hidden rows the Talker
     # reads at the prompt's media positions; a tap that needs them skips the prefix-cache lookup (rows are not cached).
     speech_tap: SpeechTap | None = None
+    # A media prompt keyed by content (``media_keys``): ``ids`` with each image's placeholders replaced by ids of its
+    # content. Only the prefix cache reads them.
+    key_ids: list | None = None
+    # the keys name each medium at its own position: a restored prefix may end in front of a later medium
+    span_keys: bool = False
+
+
+def _keys(req: Any) -> list:
+    """The ids the prefix cache stores and looks up: the prompt's, or a media prompt's content keys."""
+    keys = getattr(req, "key_ids", None)
+    return req.ids if keys is None else keys
 
 
 _REPUBLISH_EVAL_LOG_S = 0.2  # a row-end republish eval slower than this is logged with its split (SPEC-69 part 2)
@@ -941,6 +961,9 @@ class RoundDriver:
             row.ngram.k, self.copy_rows.depth if self.copy_rows is not None else 0
         )
         if not self.batch.can_trim(widest + 1, row):
+            # this row can never draft: drop its drafter, so no hidden states are tapped or kept for it
+            fallbacks.record("spec_cache_cannot_trim", row.ngram.name)
+            row.ngram = None
             if not self._ngram_untrimmable_logged:
                 self._ngram_untrimmable_logged = True
                 logger.info(
@@ -1010,20 +1033,51 @@ class RoundDriver:
             >> 1
         )
 
+    def _row_media(self, row: _Row) -> set | frozenset:
+        """The ids that mark media in the row's cache keys; empty for a text prompt."""
+        keys = getattr(row.req, "key_ids", None)
+        if keys is not None:
+            return media_keys.key_media_ids(keys, self._media_ids)
+        ids = row.req.ids
+        return self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
+
+    def _checkpoints(
+        self, coordinator: Any, row: _Row, media: set | frozenset, **kwargs: Any
+    ) -> list[int]:
+        """The checkpoint lengths of the row's prompt. With content keys the cuts need only stay outside the media
+        runs (the coordinator's own media rule also asks for a text-only suffix, which would keep every cut behind the
+        newest image); the coordinator moves them before it records what it may store."""
+        keys = _keys(row.req)
+        if not getattr(row.req, "span_keys", False):
+            return coordinator.checkpoint_lengths(keys, media, **kwargs)
+        manager = coordinator.manager
+        align = (
+            manager.align_prefill_boundary
+            if getattr(manager, "aligned_points", False)
+            else (lambda n: n)
+        )
+        lengths = coordinator.checkpoint_lengths(
+            keys,
+            frozenset(),
+            cut=lambda n: media_keys.cut_outside_spans(keys, n, align),
+            **kwargs,
+        )
+        return sorted(c for c in set(lengths) if c > 0)
+
     def _plan_only(self, row: _Row) -> None:
         """A row that neither looks up nor stores (cache off, no cache for it) still prefills on the span plan its
         prompt has with the cache on: cuts at the checkpoints a store could use, so cold == cache miss."""
         if self._plan_manager is None or row.req.cache_plan is not None:
             return
-        ids = row.req.ids
-        media = self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
+        ids = _keys(row.req)
+        media = self._row_media(row)
         try:
             planner = self._new_coordinator(self._plan_manager)
             planner.media_checkpoint = row.req.embeds is not None or row.req.media
             floor = self._plan_manager.exact_cache_min_tokens
             row.ckpts = [
                 c
-                for c in planner.checkpoint_lengths(ids, media, begin=False)
+                for c in self._checkpoints(planner, row, media, begin=False)
                 if 0 < c < len(ids) and c >= floor
             ]
         except Exception as exc:
@@ -1071,7 +1125,7 @@ class RoundDriver:
         ):
             self._plan_only(row)
             return
-        ids = row.req.ids
+        ids = _keys(row.req)
         # one coordinator per row: its checkpoint plan is request state
         row.apc = self._new_coordinator(self._apc_manager)
         row.apc.media_checkpoint = row.req.embeds is not None or row.req.media
@@ -1087,22 +1141,26 @@ class RoundDriver:
         # A prompt with no media token (the usual one) needs none of the media checks, each of which
         # walks every prompt id in Python (~34K ids at 32K context, several times per lookup): one
         # C-level set test decides, and an empty media set makes every check trivially true / empty.
-        media = self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
+        media = self._row_media(row)
         counted = 0
         looked = 0  # tokens of a lookup that found a hit (its stats are taken back on a failure)
         try:
             from mlx_vlm import apc as _apc
 
-            # A media prompt restores only a prefix that leaves a text-only suffix (the media
-            # placeholders, whose embeddings are computed per request, lie inside the cached
-            # part), and no checkpoint cuts a media span (main: PromptProcessingBatch callbacks).
+            # A media prompt keyed by its whole content restores only a prefix that leaves a text-only suffix (the
+            # media placeholders, whose embeddings are computed per request, lie inside the cached part), and no
+            # checkpoint cuts a media span (main: PromptProcessingBatch callbacks). Content keys (``media_keys``)
+            # need no such rule: the row brings the embeddings of its whole prompt and the keys bind each image.
+            keyed = bool(getattr(row.req, "span_keys", False))
             t_lookup = time.perf_counter()
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,
-                safe_lookup_min=max(0, _apc.media_safe_prefix_min(ids, media) - 1),
-                suffix_is_text_only=lambda n: _apc.prefix_leaves_text_only_suffix(
-                    ids, n, media
+                safe_lookup_min=0
+                if keyed
+                else max(0, _apc.media_safe_prefix_min(ids, media) - 1),
+                suffix_is_text_only=lambda n: (
+                    keyed or _apc.prefix_leaves_text_only_suffix(ids, n, media)
                 ),
                 prefix_has_media=lambda n: _apc.prefix_contains_media_tokens(
                     ids, n, media
@@ -1163,7 +1221,7 @@ class RoundDriver:
             floor = row.apc.manager.exact_cache_min_tokens
             row.ckpts = [
                 c
-                for c in row.apc.checkpoint_lengths(ids, media)
+                for c in self._checkpoints(row.apc, row, media)
                 if row.hit < c < len(ids) and c >= floor
             ]
             hit_stages.add("plan", time.perf_counter() - t_plan)
@@ -1211,7 +1269,7 @@ class RoundDriver:
             return None
         manager = row.apc.manager
         holds = getattr(manager, "holds_exact", None)
-        if holds is None or holds(row.req.ids[:prefix], row.salt):
+        if holds is None or holds(_keys(row.req)[:prefix], row.salt):
             return None
         snaps: list = []
         for c in warm:
@@ -1381,7 +1439,7 @@ class RoundDriver:
         if len(caches) < n:
             return
         holds = getattr(row.apc.manager, "holds_exact", None)
-        if holds is not None and holds(row.req.ids[:prefix], row.salt):
+        if holds is not None and holds(_keys(row.req)[:prefix], row.salt):
             engagement.count(
                 "apc_reference_already_held"
             )  # an entry of this very state exists: nothing to republish
@@ -1397,12 +1455,21 @@ class RoundDriver:
                 return
             kv = type(c)()
             kv.keys, kv.values, c.keys, c.values = c.keys, c.values, None, None
+            if (
+                getattr(c, "k_scales", None) is not None
+            ):  # int8 rows: the codes mean nothing without their scales
+                kv.k_scales, kv.v_scales, c.k_scales, c.v_scales = (
+                    c.k_scales,
+                    c.v_scales,
+                    None,
+                    None,
+                )
             kv.offset = prefix
             for name, value in cap.items():
                 if hasattr(kv, name):
                     setattr(kv, name, value)
             if headroom:
-                if getattr(c, "k_scales", None) is not None:
+                if getattr(kv, "k_scales", None) is not None:
                     # int8 KV: codes + scales — padding the scales needs the group layout;
                     # the row publishes without headroom (today's shape) and the guard
                     # declines it, as before.
@@ -1419,6 +1486,11 @@ class RoundDriver:
                     # one layer at a time: the old buffer is free before the next layer's padded one exists
                     mx.eval(kv.keys, kv.values)
             moved += [kv.keys, kv.values]
+            moved += [
+                a
+                for a in (getattr(kv, "k_scales", None), getattr(kv, "v_scales", None))
+                if a is not None
+            ]
             out.append(kv)
         for head_cell in heads:
             # Heads are independent snapshots, so reserve their next-turn capacity too.
@@ -1459,7 +1531,7 @@ class RoundDriver:
                 )
         try:
             ok = row.apc.defer_reference_checkpoint(
-                row.req.ids[:prefix], out, extra_hash=row.salt
+                _keys(row.req)[:prefix], out, extra_hash=row.salt
             )
             if ok:
                 row.apc.flush_deferred_checkpoints()
@@ -1511,7 +1583,7 @@ class RoundDriver:
             mx.eval(*moved)
         try:
             ok = row.apc.republish_restore_point(
-                row.req.ids[:prefix], out, extra_hash=row.salt
+                _keys(row.req)[:prefix], out, extra_hash=row.salt
             )
         except Exception as exc:
             logger.warning("restore point republish failed", exc_info=True)
@@ -1560,7 +1632,7 @@ class RoundDriver:
             if layers is None:
                 return
             win.put(
-                self._window_key(row.salt, _prefix(row.req.ids, end)),
+                self._window_key(row.salt, _prefix(_keys(row.req), end)),
                 layers,
                 sum(int(x.nbytes) for x in layers),
             )
@@ -1575,7 +1647,7 @@ class RoundDriver:
             return
         from yunshu_engine.blocks import window_store as win
 
-        layers = win.get(self._window_key(row.salt, _prefix(row.req.ids, row.hit)))
+        layers = win.get(self._window_key(row.salt, _prefix(_keys(row.req), row.hit)))
         if layers is None:
             return
         self.dflash.seed(row, layers)
@@ -1647,7 +1719,7 @@ class RoundDriver:
             # by the final one, which the span-by-span path stores at its step; and a step's snapshots must not pile up
             try:
                 stored = apc.store_checkpoint(
-                    row.req.ids[:end], caches, extra_hash=row.salt
+                    _keys(row.req)[:end], caches, extra_hash=row.salt
                 )
                 if not stored:  # APC stores only its own plan's points: a decline is as normal as in the step-ending path
                     expert_stream.LAYER_MAJOR["declined"] += 1
@@ -1689,7 +1761,7 @@ class RoundDriver:
             if defer:
                 apc.defer_checkpoint_stores = True
             stored = apc.store_checkpoint(
-                row.req.ids[:end],
+                _keys(row.req)[:end],
                 caches,
                 extra_hash=row.salt,
                 **({"alias_leading": alias_leading} if takes_alias else {}),
@@ -2040,6 +2112,10 @@ class RoundDriver:
             elif _mlx_closure(p):
                 # mlx-lm's closures read at most the last PENALTY_CONTEXT tokens (``windowable``)
                 lg = p(mx.array(row.context[-PENALTY_CONTEXT:]), lg)
+            elif getattr(p, "context_free", False):
+                lg = p(
+                    mx.array([], dtype=mx.int32), lg
+                )  # reads no history: no per-token array of the context
             else:
                 lg = p(mx.array(row.context), lg)
         return lg
@@ -2476,7 +2552,9 @@ class RoundDriver:
     def _replay_key(self, it: Item):
         """Replay key of a prompt's final block, or None when ``it`` is not one."""
         row = it.row
-        ids = row.req.ids
+        ids = _keys(
+            row.req
+        )  # two images of one size share their token ids: the replayed block is keyed by content
         # An MTP head row replays too: the head's cache already holds the restored
         # prefix and its tail is re-absorbed below from the stored hidden rows (a
         # one-layer forward, as on a real step), so only the target forward is skipped.

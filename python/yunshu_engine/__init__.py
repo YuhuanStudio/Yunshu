@@ -1,5 +1,10 @@
 """Yunshu L4 Engine — inference (LLM / VLM / audio / image)."""
 
+from .log_records import install as _install_log_records
+
+# a kept log record must not keep a model: records of yunshu loggers carry text only
+_install_log_records()
+
 __all__ = [
     "EngineConfig",
     "RequestOutput",

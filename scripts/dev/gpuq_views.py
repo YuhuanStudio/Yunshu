@@ -11,7 +11,7 @@ from pathlib import Path
 from gpuq_contention import contention_config, requires_quiet
 from gpuq_jobs import FINAL, SHORT_MIN, _archived, _jobs, _lane_short, _run_s
 from gpuq_policy import SHORT_SHARE, _eff_priority, _waiting_top, interleave_budget
-from gpuq_process import _alive, _draining
+from gpuq_process import _draining, job_alive
 from gpuq_serving import load_serving_config
 from gpuq_state import POLL_S, _daemon_running, _read, clock, job_path, paths
 
@@ -131,7 +131,7 @@ def stats(hours: float = 24.0) -> None:
     and the minutes they burned. The number to drive down."""
     now = clock.now()
     lines: dict[str, list[float]] = {}
-    for j in (_jobs() + _archived()):
+    for j in _jobs() + _archived():
         st, en = j.get("started"), j.get("ended")
         if not st or not en or now - en > hours * 3600:
             continue
@@ -147,7 +147,9 @@ def stats(hours: float = 24.0) -> None:
         row[3] += mins if bad else 0.0
     total = [sum(r[i] for r in lines.values()) for i in range(4)]
     inter = sum(
-        _run_s(j, now, now - hours * 3600) for j in (_jobs() + _archived()) if j.get("interleaved")
+        _run_s(j, now, now - hours * 3600)
+        for j in (_jobs() + _archived())
+        if j.get("interleaved")
     )
     print(f"short-lane interleaved: {inter / 60:.1f} min")
     print(
@@ -200,15 +202,26 @@ def timeout_warnings(jobs: list[dict], limit: int = 5) -> list[str]:
 
     hist: dict[str, list[float]] = {}
     for j in jobs:
-        if j.get("state") == "done" and j.get("rc") == 0 and j.get("started") and j.get("ended"):
-            hist.setdefault(_label_key(j.get("label", "")), []).append(float(j["ended"]) - float(j["started"]))
+        if (
+            j.get("state") == "done"
+            and j.get("rc") == 0
+            and j.get("started")
+            and j.get("ended")
+        ):
+            hist.setdefault(_label_key(j.get("label", "")), []).append(
+                float(j["ended"]) - float(j["started"])
+            )
     out = []
     for j in jobs:
         if j.get("state") not in ("pending", "running") or j.get("cancel"):
             continue
         h = hist.get(_label_key(j.get("label", "")), [])
         t = float(j.get("timeout_s") or 0)
-        if len(h) >= TIMEOUT_WARN_MIN_N and t >= TIMEOUT_WARN_MIN_S and t > TIMEOUT_WARN_FACTOR * max(h):
+        if (
+            len(h) >= TIMEOUT_WARN_MIN_N
+            and t >= TIMEOUT_WARN_MIN_S
+            and t > TIMEOUT_WARN_FACTOR * max(h)
+        ):
             out.append(
                 f"timeout warning: {j['id']} declares {t / 60:.0f} min, {len(h)} earlier runs of this label took at most {max(h) / 60:.0f} min "
                 f"(median {sorted(h)[len(h) // 2] / 60:.0f}); the queue estimate counts the declared value"
@@ -216,16 +229,19 @@ def timeout_warnings(jobs: list[dict], limit: int = 5) -> list[str]:
     return out[:limit]
 
 
-def restart_blockers(jobs: list[dict], alive) -> list[dict]:
-    """Running jobs a daemon restart must wait for: local (non-m3) unpaused jobs with a live pid.
+def restart_blockers(jobs: list[dict], alive, daemon_up: bool = False) -> list[dict]:
+    """Running jobs a daemon restart must wait for: local (non-m3) jobs whose own process lives (``alive(job)``). A
+    paused one is skipped, the next daemon continues it; but not one without ``pid_start`` (old version), which that daemon could
+    never continue: it would be lost at once, with its process stopped in memory.
+    Under a running daemon a job without a pid is being started this moment: a restart now would leave a record nobody can follow.
     Remote m3 jobs are never waited for (see remote_running): a drain could not end them sooner."""
     return [
         j
         for j in jobs
         if j["state"] == "running"
         and j.get("device", "m5") != "m3"
-        and not j.get("paused")
-        and alive(j.get("pid"))
+        and not (j.get("paused") and j.get("pid_start") is not None)
+        and (alive(j) if j.get("pid") else daemon_up)
     ]
 
 
@@ -240,7 +256,7 @@ def drain_line(jobs: list[dict], now: float) -> str:
     except (OSError, ValueError, IndexError):
         since = now
     waited = max(0.0, now - since)
-    blockers = restart_blockers(jobs, _alive)
+    blockers = restart_blockers(jobs, job_alive, _daemon_running())
     head = f"draining for {waited / 60:.1f} min: nothing new starts"
     if not blockers:
         return head + "; no local job is running, the restart is about to proceed"

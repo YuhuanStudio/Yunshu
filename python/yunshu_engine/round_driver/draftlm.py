@@ -102,6 +102,12 @@ class DraftLMDrafter(NgramDrafter):
             self._trim(self.fed - (n - 1))
             self.fed = n - 1
         feed = context[self.fed :]
+        if len(feed) > PREFILL_CHUNK:
+            # catching up with a long context: one span per round, so this decode step (every row's) never carries the
+            # whole prefill; the row drafts once the draft cache reaches its context
+            self._forward(feed[:PREFILL_CHUNK])
+            self.fed += PREFILL_CHUNK
+            return []
         d = 0
         for at in range(0, len(feed), PREFILL_CHUNK):
             d = self._forward(feed[at : at + PREFILL_CHUNK])

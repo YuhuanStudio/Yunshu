@@ -40,6 +40,7 @@ def classify(exc: BaseException) -> ErrorInfo:
     from yunshu_engine.memory_admission import (
         MemoryAdmissionError,
         MemoryBusyError,
+        OtherModelMemoryError,
         PromptTooLongError,
     )
 
@@ -59,6 +60,15 @@ def classify(exc: BaseException) -> ErrorInfo:
         )
     if isinstance(exc, EngineStoppedError):
         return ErrorInfo(503, str(exc), True, kind="engine_stopped")
+    if isinstance(exc, OtherModelMemoryError):
+        message = f"Request refused, it cannot fit in memory: {exc}"
+        if caller_is_admin():
+            message = (
+                "Request refused, it cannot fit in memory: another loaded model holds "
+                f"{exc.other_bytes / (1 << 30):.1f} GiB that this prompt needs; unload it "
+                f"or shorten the prompt ({exc.detail})"
+            )
+        return ErrorInfo(507, message, kind="memory_limit")
     if isinstance(exc, MemoryBusyError):
         return ErrorInfo(503, str(exc), True, kind="memory_busy")
     if isinstance(exc, MemoryAdmissionError):
@@ -88,6 +98,28 @@ def public_failure(exc: BaseException) -> BaseException:
     if isinstance(exc, EngineStreamError) and exc.code is None:
         return RuntimeError("engine failure")
     return exc
+
+
+def retry_headers(exc: BaseException) -> dict[str, str]:
+    """``Retry-After`` of a refusal that says when to come back."""
+    seconds = getattr(exc, "retry_after_s", None)
+    return {"Retry-After": str(seconds)} if seconds else {}
+
+
+def caller_is_admin() -> bool:
+    """Whether the request being answered may load and unload models (auth off, the local owner
+    of a server with no keys, or an admin key)."""
+    from yunshu_engine import settings
+
+    from ..x_yunshu import request_state
+
+    if settings.get_bool("YUNSHU_AUTH_DISABLED"):
+        return True
+    state = request_state()
+    principal = state.get("principal")
+    if principal is not None:
+        return "admin" in principal.scopes
+    return state.get("role") == "owner"
 
 
 def engine_refusal(message: str) -> Exception:
@@ -170,6 +202,8 @@ def openai_error_sse(exc: BaseException) -> bytes:
 
 def anthropic_error(exc: BaseException) -> tuple[int, dict]:
     """``(status, body)`` of the Anthropic error envelope for ``exc``."""
+    from yunshu_engine.memory_admission import OtherModelMemoryError
+
     from ..memory_refusal import anthropic_prompt_too_long
 
     info = classify(exc)
@@ -177,10 +211,20 @@ def anthropic_error(exc: BaseException) -> tuple[int, dict]:
         body = anthropic_prompt_too_long(exc)
         assert body is not None
         return 400, body
+    if info.kind == "memory_busy":
+        return 503, {
+            "type": "error",
+            "error": {"type": "overloaded_error", "message": info.message},
+        }
     if info.kind in ("memory_limit", "oom"):
         return 507, {
             "type": "error",
-            "error": {"type": "overloaded_error", "message": "Insufficient GPU memory"},
+            "error": {
+                "type": "overloaded_error",
+                "message": info.message
+                if isinstance(exc, OtherModelMemoryError)
+                else "Insufficient GPU memory",
+            },
         }
     if info.status == 503:
         return 503, {

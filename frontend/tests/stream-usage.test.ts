@@ -38,6 +38,19 @@ test("no spec block when the engine did not draft", () => {
 });
 
 import { parseLogprobs } from "../src/stream.ts";
+test("logprobs: a certain token (logprob 0) is kept (FE-16)", () => {
+  const tokens = parseLogprobs({
+    content: [
+      { token: "A", logprob: 0 },
+      { token: "B", logprob: -0.5 },
+      { token: "C", logprob: -0 },
+    ],
+  });
+  assert.deepEqual(
+    tokens.map((x) => x.token),
+    ["A", "B", "C"],
+  );
+});
 test("logprobs: valid entries kept with runner-ups, malformed ones dropped, never 0", () => {
   const tokens = parseLogprobs({
     content: [

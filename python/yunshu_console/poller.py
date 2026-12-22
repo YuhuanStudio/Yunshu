@@ -210,6 +210,8 @@ class Poller:
         self._pid: int | None = None
         self._uptime: float | None = None
         self.ticks = 0
+        # The address the console process itself listens on (set by the command line).
+        self.bind_host: str | None = None
         self.errors = 0
         self.watch = DeploymentWatch()
         self.engine_started: float | None = (
@@ -269,6 +271,8 @@ class Poller:
             return
         self._reachable(now, status)
         await self._take_requests(now)
+        if target != self.engine_url:
+            return
         self._trim_window(now)
         row = row_from_status(status, list(self._window))
         row["rss_gb"] = self._rss_gb(status)
@@ -276,6 +280,8 @@ class Poller:
             self._host_at = now
             with contextlib.suppress(httpx.HTTPError, ValueError, OSError):
                 self._host = telemetry_fields(await self._get("/v1/yunshu/host"))
+        if target != self.engine_url:
+            return
         row.update(self._host)
         row["footprint_gb"] = memory_gib(status.get("memory") or {}, "footprint")
         watch = self.watch.update(
@@ -367,6 +373,9 @@ class Poller:
         }
 
     async def _take_requests(self, now: float) -> None:
+        # A switch while a read is in flight: that page belongs to the previous engine, so drop it and leave
+        # the new engine's cursor alone.
+        target = self.engine_url
         try:
             page = await self._get(
                 "/v1/yunshu/requests/recent",
@@ -375,6 +384,8 @@ class Poller:
             )
         except (httpx.HTTPError, ValueError, OSError):
             return
+        if target != self.engine_url:
+            return
         boot, latest = page.get("boot_id"), page.get("latest_seq")
         if self.boot_id is not None and boot != self.boot_id:
             # the engine restarted: the sequence started over; read everything that is in its ring
@@ -382,6 +393,8 @@ class Poller:
             try:
                 page = await self._get("/v1/yunshu/requests/recent", limit=512)
             except (httpx.HTTPError, ValueError, OSError):
+                return
+            if target != self.engine_url:
                 return
             latest = page.get("latest_seq")
         self.boot_id = boot
@@ -449,6 +462,7 @@ class Poller:
             "last_error": self.last_error,
             "error_status": self.error_status,
             "engine_url": self.engine_url,
+            "bind_host": self.bind_host,
             "engine_started": self.engine_started,
             "engine": self.engine,
             "poll_s": self.interval_s,

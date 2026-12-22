@@ -83,5 +83,9 @@ const service: Shape<typeof zh> = {
   "cors.alreadyDefault": "当前已是默认值",
   "cors.saved": "已保存",
   "cors.help": "默认：{default}。",
+  "network.unknown": "未上报",
+  "network.bindUnknown": "未上报",
+  "network.engineBind": "引擎监听 {host}",
+  "network.consoleBind": "控制台监听 {host}",
 };
 export default service;

@@ -299,7 +299,7 @@ class TestEmbeddingsEndpoint:
                 "input": "hello world",
             },
         )
-        assert resp.status_code in (404, 500, 503)
+        assert resp.status_code in (400, 404, 500, 503)
 
     def test_embeddings_accepts_string_input(self, _setup_engine):
         """Should accept string input without schema error."""
@@ -311,7 +311,8 @@ class TestEmbeddingsEndpoint:
                 "input": "hello world",
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        # 400: the served model cannot embed (B-489)
+        assert resp.status_code in (200, 400, 404, 500, 503)
 
     def test_embeddings_accepts_list_input(self, _setup_engine):
         """Should accept list of strings input without schema error."""
@@ -323,7 +324,8 @@ class TestEmbeddingsEndpoint:
                 "input": ["hello", "world"],
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        # 400: the served model cannot embed (B-489)
+        assert resp.status_code in (200, 400, 404, 500, 503)
 
     def test_embeddings_accepts_base64_format(self, _setup_engine):
         """Should accept base64 encoding format without schema error."""
@@ -336,7 +338,8 @@ class TestEmbeddingsEndpoint:
                 "encoding_format": "base64",
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        # 400: the served model cannot embed (B-489)
+        assert resp.status_code in (200, 400, 404, 500, 503)
 
     def test_embeddings_accepts_dimensions(self, _setup_engine):
         """Should accept dimensions parameter without schema error."""
@@ -349,7 +352,8 @@ class TestEmbeddingsEndpoint:
                 "dimensions": 256,
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        # 400: the served model cannot embed (B-489)
+        assert resp.status_code in (200, 400, 404, 500, 503)
 
     def test_embeddings_rejects_empty_input(self):
         """Should reject empty input list at model validation level."""

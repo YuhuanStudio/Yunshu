@@ -54,16 +54,26 @@ from .runtime import (
     decode_result,
     encode_result,
     format_search_text,
+    mcp_args,
     mcp_tool_to_def,
     parse_tool_args,
     python_tool_description,
     run_all,
     safe_fname,
+    unused_fname,
     web_search_desc,
 )
 from .search import Passage, SearchResult
 
 logger = logging.getLogger(__name__)
+
+
+def _complete(text: str) -> bool:
+    try:
+        json.loads(text or "{}")
+    except ValueError:
+        return False
+    return True
 
 
 async def engine_round(req, request) -> RoundStream:
@@ -337,7 +347,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 on = bool(configs[t.name]["enabled"])
             if not on:
                 continue
-            fname = safe_fname(f"{name}__{t.name}")
+            fname = unused_fname(
+                safe_fname(f"{name}__{t.name}"),
+                {c.get("name") for c in s.client_tools},
+            )
             d = mcp_tool_to_def(name, t, fname)
             s.defs.append(d)
             s.rt.defs[fname] = d
@@ -1328,6 +1341,13 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             )
             # blocks of this model turn -> assistant message for history; run server calls
             calls = []
+            if turn_stop == "max_tokens":
+                # an input the reply stopped inside never parses: it is not run or waited for
+                tool_blocks = {
+                    i: tb
+                    for i, tb in tool_blocks.items()
+                    if tb["json"] and _complete(tb["json"])
+                }
             for tb in tool_blocks.values():
                 try:
                     args = json.loads(tb["json"]) if tb["json"] else {}
@@ -1336,7 +1356,9 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 tb["args"] = args
                 # what the tool runs on: tolerant of truncated / bare-string arguments
                 tb["exec_args"] = (
-                    args
+                    mcp_args(tb["json"])
+                    if tb["server"] and tb["def"].kind == "mcp"
+                    else args
                     if isinstance(args, dict) and args
                     else parse_tool_args(tb["json"])
                 )
@@ -1626,8 +1648,10 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
         elif t == "content_block_stop":
             i = ev["index"]
             if jbuf.get(i):
-                with contextlib.suppress(ValueError):
+                if _complete(jbuf[i]):
                     blocks[i]["input"] = json.loads(jbuf[i])
+                else:  # the reply stopped inside it: not a call, so not in the body
+                    del blocks[i]
         elif t == "message_delta":
             if ev["delta"].get("container"):
                 msg["container"] = ev["delta"]["container"]
@@ -1637,6 +1661,11 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
             extra = ev.get("x_yunshu", {})
     if error is not None:
         raise error
+    if msg.get("stop_reason") == "max_tokens":
+        # a tool_use that never received its input was cut right after its name
+        for i in [i for i, b in blocks.items() if "tool_use" in b["type"]]:
+            if not jbuf.get(i):
+                del blocks[i]
     for (i, key), chunks in parts.items():
         blocks[i][key] = blocks[i].get(key, "") + "".join(chunks)
     msg["content"] = [blocks[i] for i in sorted(blocks)]

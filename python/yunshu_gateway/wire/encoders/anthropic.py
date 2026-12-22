@@ -14,6 +14,7 @@ from typing import Any
 
 from yunshu_engine.tool_format import TRUNCATED_REASONS
 
+from ... import tool_echo
 from ...usage_shapes import clamp_detail
 from ...x_yunshu import stamp_event
 from ..events import Event, OutputState
@@ -89,6 +90,9 @@ class AnthropicEncoder:
         self._text_idx = 0
         self.tool_open = False
         self._tool_idx = 0
+        # a tool_use block that is receiving its input (its call id), while the model writes it
+        self._live_tool: str | None = None
+        self._tool_sent = 0
         self.has_tool_calls = False
         self.message_started = False
         # running totals (read by the router for metrics)
@@ -113,43 +117,60 @@ class AnthropicEncoder:
             }
         ]
 
-    def _tool_use(self, tool: Any) -> list[dict]:
-        """A complete tool call: close any open text block, then one tool_use block."""
-        out: list[dict] = []
-        if self.text_open:
+    def _close_tool(self) -> list[dict]:
+        """Stop the tool_use block still open (its input was streamed, maybe not to its end)."""
+        if not self.tool_open:
+            return []
+        self.tool_open, self._live_tool = False, None
+        out = [_stop(self._tool_idx)]
+        self.block_index += 1
+        return out
+
+    def _open_tool(self, tool: Any) -> list[dict]:
+        """A new tool_use block: close whatever is open, then start it with an empty input."""
+        out = self._close_tool()
+        if self.text_open or self.thinking_open:
             out.append(_stop(self.block_index))
             self.block_index += 1
-            self.text_open = False
+            self.text_open = self.thinking_open = False
         self.tool_open = True
         self._tool_idx = self.block_index
         self.has_tool_calls = True
+        tool_id = self._tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
         out.append(
             {
                 "type": "content_block_start",
                 "index": self.block_index,
                 "content_block": {
                     "type": "tool_use",
-                    "id": f"toolu_{uuid.uuid4().hex[:24]}",
+                    "id": tool_id,
                     "name": tool.name,
                     "input": {},
                 },
             }
         )
-        args = tool.arguments or "{}"
+        return out
+
+    def _input_delta(self, partial: str) -> dict:
+        return {
+            "type": "content_block_delta",
+            "index": self._tool_idx,
+            "delta": {"type": "input_json_delta", "partial_json": partial},
+        }
+
+    def _tool_use(self, tool: Any) -> list[dict]:
+        """A whole call: its tool_use block, or what is left of the one already open."""
+        live = self._live_tool is not None and self._live_tool == getattr(
+            tool, "id", None
+        )
+        out = [] if live else self._open_tool(tool)
+        # only a finished call is recorded: an open one has no arguments yet, a cut one never gets them
+        tool_echo.remember(self._tool_id, tool.name, tool.arguments or "{}")
+        sent = self._tool_sent if live else 0
+        args = (tool.arguments or "{}")[sent:]
         for i in range(0, len(args), self._chunk):
-            out.append(
-                {
-                    "type": "content_block_delta",
-                    "index": self.block_index,
-                    "delta": {
-                        "type": "input_json_delta",
-                        "partial_json": args[i : i + self._chunk],
-                    },
-                }
-            )
-        out.append(_stop(self.block_index))
-        self.block_index += 1
-        self.tool_open = False
+            out.append(self._input_delta(args[i : i + self._chunk]))
+        out.extend(self._close_tool())
         return out
 
     def emit_block(self, block: dict, deltas: list[dict] | None = None) -> list[dict]:
@@ -253,6 +274,13 @@ class AnthropicEncoder:
         elif kind == "text":  # released by the end-of-stream flush
             out.extend(self._open_text())
             out.append(self._text_delta(ev.text))
+        elif kind == "tool_start":
+            out.extend(self._open_tool(ev.tool))
+            self._live_tool, self._tool_sent = ev.tool.id, 0
+        elif kind == "tool_args":
+            if self._live_tool is not None:
+                self._tool_sent += len(ev.text)
+                out.append(self._input_delta(ev.text))
         elif kind == "tool_call":
             out.extend(self._tool_use(ev.tool))
         return out

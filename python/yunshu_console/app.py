@@ -721,12 +721,13 @@ def build_from_settings(
     if auto:
         url = "http://127.0.0.1:8000"
     from yunshu_common.keys import read_console_token
+    from yunshu_common.local_address import is_this_machine
 
     # The credential `yunshu service install` left for a keyed engine is the last resort.
     token = (
         settings.get("YUNSHU_CONSOLE_ENGINE_TOKEN")
-        or settings.get("YUNSHU_AUTH_TOKEN")
-        or read_console_token()
+        or (settings.get("YUNSHU_AUTH_TOKEN") if is_this_machine(url) else None)
+        or (read_console_token() if is_this_machine(url) else None)
     )
     store = open_store()
     pause = Pause(settings.get("YUNSHU_CONSOLE_PAUSE_FILE"))

@@ -163,7 +163,7 @@ class TestEmbeddingsEndpoint:
                 "input": "hello world",
             },
         )
-        assert resp.status_code in (404, 500, 503)
+        assert resp.status_code in (400, 404, 503)  # 400: cannot embed (B-489)
 
 
 class TestChatLogprobs:

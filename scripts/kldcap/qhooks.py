@@ -474,9 +474,13 @@ def install_decode(rec: Recorder) -> None:
                 rec.write(tap.path, tap.req["wid"], tap.parts)
                 rec.note(f"{tap.path}_windows")
                 tap.done = True
-            out.append(
-                (it, mx.array(tap.forced[i + 1 : i + 1 + n], dtype=mx.int32), d[2])
-            )
+            told = mx.array(tap.forced[i + 1 : i + 1 + n], dtype=mx.int32)
+            if told.size < n:
+                # the text ends inside this window (the row's own draft can be longer than what is left): the driver
+                # needs a token for every window row, so the rest are the model's own
+                own = d[1].reshape(-1).astype(mx.int32)
+                told = mx.concatenate([told, own[told.size : n]])
+            out.append((it, told, d[2]))
         if live > 1:
             rec.note("rows_shared_steps")
         return out or draws

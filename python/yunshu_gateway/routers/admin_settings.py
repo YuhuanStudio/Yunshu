@@ -213,6 +213,7 @@ def _validate_one(name: str, value: Any) -> Any:
             f"{name}: a secret cannot be empty (send null to remove it)"
         )
     text = settings._to_text(value)
+    settings.check_list_write(s.name, text)
     settings._parse(s, text)  # type, choices, minimum
     if name == "YUNSHU_CORS_ORIGINS":
         origins = ["*"] if text.strip() == "*" else text.split(",")
