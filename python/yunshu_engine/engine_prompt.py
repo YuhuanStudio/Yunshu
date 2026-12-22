@@ -963,7 +963,7 @@ class PromptMixin:
                 rest = listed.replace(block, "")
                 stringified = "'type': " in listed
                 # only whitespace differs: the list branch of the template is a slip, not a format of its own
-                slip = rest != plain and rest.split() == plain.split()
+                slip = rest != plain and "".join(rest.split()) == "".join(plain.split())
                 if block and (stringified or slip):
                     cache[key] = block
             except Exception:  # noqa: BLE001 - a probe the template rejects changes nothing
