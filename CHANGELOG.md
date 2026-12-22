@@ -61,6 +61,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Prompt cache with Claude Code: a tool call it sends back with its keys reordered, a default such as `replace_all` added, or trailing blanks stripped is rendered as the model wrote it, so the reply is no longer prefilled again from that call on.
+
 - A config file that is not valid TOML: every `yunshu` command now says so in one line and exits 2 instead of printing a traceback, and a running server keeps the settings it has instead of failing a request while the file is being edited.
 - Stopping the server: the whole stop has one bound and the service definition allows for it (run `yunshu service install` again on an existing installation; `service status` and `doctor` say so); replies still running get a retryable 503; downloads and tuning jobs no longer keep the process alive or outlive it.
 - A request whose prompt was already almost entirely cached no longer waits in the queue as if it needed memory for all of it.

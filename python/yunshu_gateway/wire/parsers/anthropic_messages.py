@@ -18,6 +18,8 @@ from fastapi import HTTPException
 
 from yunshu_engine.paths import stage_media_file
 
+from ... import tool_echo
+
 if TYPE_CHECKING:
     from .anthropic import AnthropicMessage
 
@@ -170,10 +172,13 @@ def _convert_impl(
                     # json.dumps handles any JSON-serializable input (Anthropic spec
                     # says object, but a list/scalar must still be valid JSON, not str()'s
                     # single-quoted Python repr which downstream arg-parsing can't json.loads).
-                    try:
-                        _args = json.dumps(tool_input)
-                    except (TypeError, ValueError):
-                        _args = json.dumps({"value": str(tool_input)})
+                    # A call of this server's own is rendered as the model wrote it.
+                    _args = tool_echo.restore(tool_id, tool_input)
+                    if _args is None:
+                        try:
+                            _args = json.dumps(tool_input)
+                        except (TypeError, ValueError):
+                            _args = json.dumps({"value": str(tool_input)})
                     tool_calls.append(
                         {
                             "id": tool_id,

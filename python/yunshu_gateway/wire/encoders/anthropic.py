@@ -14,6 +14,7 @@ from typing import Any
 
 from yunshu_engine.tool_format import TRUNCATED_REASONS
 
+from ... import tool_echo
 from ...usage_shapes import clamp_detail
 from ...x_yunshu import stamp_event
 from ..events import Event, OutputState
@@ -123,19 +124,21 @@ class AnthropicEncoder:
         self.tool_open = True
         self._tool_idx = self.block_index
         self.has_tool_calls = True
+        tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
+        args = tool.arguments or "{}"
+        tool_echo.remember(tool_id, args)
         out.append(
             {
                 "type": "content_block_start",
                 "index": self.block_index,
                 "content_block": {
                     "type": "tool_use",
-                    "id": f"toolu_{uuid.uuid4().hex[:24]}",
+                    "id": tool_id,
                     "name": tool.name,
                     "input": {},
                 },
             }
         )
-        args = tool.arguments or "{}"
         for i in range(0, len(args), self._chunk):
             out.append(
                 {
