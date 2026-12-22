@@ -2930,6 +2930,7 @@ class RealtimeSession:
                 and not self._active_response.done()
             ):
                 self._barge_in_fired = True
+                await self._cut_playback()
                 await self._handle_response_cancel({})
             elif (
                 turn_detection.get("interrupt_response", True)
@@ -3295,10 +3296,10 @@ class RealtimeSession:
     async def _handle_output_audio_buffer_clear(self, event: dict) -> None:
         """``output_audio_buffer.clear``: cut the audio of the response being spoken (the
         response is cancelled, as on a barge-in); a no-op when nothing is playing."""
+        # also the earlier reply still playing while the next one has no sound yet
+        await self._cut_playback()
         if self._active_response is not None and not self._active_response.done():
             await self._handle_response_cancel({})
-        else:
-            await self._cut_playback()
 
     def _denoise(self, chunk: bytes) -> bytes:
         """Apply the session's ``noise_reduction`` to a decoded PCM16 input chunk."""
