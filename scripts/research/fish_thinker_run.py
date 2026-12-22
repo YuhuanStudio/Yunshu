@@ -70,25 +70,29 @@ def right(answer: str, words) -> bool:
     return any(w in answer.lower() for w in words)
 
 
-def ask(client, url, model, clip, question, max_tokens) -> dict:
+def user_turn(clip, question) -> dict:
+    audio = {"data": wav_b64(clip), "format": "wav"}
+    return {
+        "role": "user",
+        "content": [
+            {"type": "input_audio", "input_audio": audio},
+            {"type": "text", "text": question},
+        ],
+    }
+
+
+def cached_tokens(usage: dict) -> int:
+    return (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+
+
+def ask(client, url, model, clip, question, max_tokens, history=()) -> dict:
     body = {
         "model": model,
         "stream": True,
         "stream_options": {"include_usage": True},
         "temperature": 0,
         "max_tokens": max_tokens,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "input_audio",
-                        "input_audio": {"data": wav_b64(clip), "format": "wav"},
-                    },
-                    {"type": "text", "text": question},
-                ],
-            }
-        ],
+        "messages": [*history, user_turn(clip, question)],
     }
     start = time.perf_counter()
     first, last, answer, thought, usage = None, None, "", "", None
@@ -117,6 +121,7 @@ def ask(client, url, model, clip, question, max_tokens) -> dict:
         "ttft_ms": round((first - start) * 1000),
         "tok_s": round((tokens - 1) / (last - first), 1) if last > first else None,
         "prompt_tokens": usage["prompt_tokens"],
+        "cached_tokens": cached_tokens(usage),
         "completion_tokens": tokens,
         "answer": answer,
         "thought_chars": len(thought),
@@ -173,6 +178,31 @@ def main():
                                     bad.append(f"{draft} {lang} {seconds}s")
                                 rows.append(row)
                                 print(json.dumps(row, ensure_ascii=False), flush=True)
+                    # a second turn must restore the first one's audio from the prefix cache
+                    lead += 1
+                    early = build_clip(speech["en"], filler, 8, lead)
+                    question = QUESTIONS["en"][0]
+                    first = ask(client, srv.url, srv.model_id, early, question, 512)
+                    past = [
+                        user_turn(early, question),
+                        {"role": "assistant", "content": first["answer"]},
+                    ]
+                    lead += 1
+                    later = build_clip(speech["zh"], filler, 8, lead)
+                    row = ask(
+                        client,
+                        srv.url,
+                        srv.model_id,
+                        later,
+                        QUESTIONS["zh"][0],
+                        512,
+                        past,
+                    )
+                    row.update(case="second turn")
+                    rows.append(row)
+                    print(json.dumps(row, ensure_ascii=False), flush=True)
+                    if row["cached_tokens"] < 100:  # the first clip alone is 104
+                        bad.append(f"{draft} no audio prefix reuse")
                     for _ in range(args.reps):
                         lead += 1
                         clip = build_clip(speech["en"], filler, 8, lead)
