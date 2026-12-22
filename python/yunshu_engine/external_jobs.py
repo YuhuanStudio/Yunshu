@@ -1,0 +1,510 @@
+"""Leases of jobs outside the server: what each may use of the machine's memory, and when it may use the GPU.
+
+A job names its process and the bytes it needs, and waits for a grant before it allocates. The server then owns the
+stopping: it measures the job's whole process tree, stops it (SIGSTOP) while an interactive request is served, and ends
+it when such a request needs its memory. Stopping gives back GPU time only, never memory, so a stopped job keeps
+its full grant.
+
+``ExternalJobs.tick`` is the one place where time passes: the caller hands it what the host looks like now. Nothing here
+imports MLX or reads the server's own state.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ctypes
+import json
+import logging
+import os
+import re
+import signal
+import subprocess
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+QUEUED, GRANTED, REVOKING, ENDED = "queued", "granted", "revoking", "ended"
+# reading a process's swapped bytes runs a tool (about 30 ms): only where it can matter
+SWAP_PROBE_MIN_BYTES = 1 << 30
+
+
+# ── processes ───────────────────────────────────────────────────────────
+
+
+class _Rusage(ctypes.Structure):  # rusage_info_v0
+    _fields_ = [("uuid", ctypes.c_uint8 * 16), ("values", ctypes.c_uint64 * 10)]
+
+
+_FOOTPRINT, _STARTED = 7, 8
+
+
+@dataclass(frozen=True)
+class Row:
+    ppid: int
+    pgid: int
+    uid: int
+
+
+class Processes:
+    """What the operating system says about processes; tests replace it only to fake a reused pid or swap."""
+
+    def __init__(self) -> None:
+        self._lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+
+    def table(self) -> dict[int, Row]:
+        out = subprocess.run(
+            ["ps", "-axo", "pid=,ppid=,pgid=,uid="],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        ).stdout
+        rows = (tuple(map(int, line.split())) for line in out.splitlines())
+        return {pid: Row(ppid, pgid, uid) for pid, ppid, pgid, uid in rows}
+
+    def _usage(self, pid: int) -> _Rusage | None:
+        usage = _Rusage()
+        failed = self._lib.proc_pid_rusage(pid, 0, ctypes.byref(usage))
+        return None if failed else usage
+
+    def started(self, pid: int) -> int | None:
+        """The process's start time: with the pid it names one process for good. None when it is gone."""
+        usage = self._usage(pid)
+        return None if usage is None else int(usage.values[_STARTED])
+
+    def footprint(self, pid: int) -> int:
+        """Physical footprint, Metal buffers and swapped or compressed pages included."""
+        usage = self._usage(pid)
+        return 0 if usage is None else int(usage.values[_FOOTPRINT])
+
+    def swapped(self, pid: int) -> int:
+        """The part of the footprint that is swapped or compressed: the process will pull it back."""
+        try:
+            out = subprocess.run(
+                ["footprint", "--swapped", "-f", "bytes", "-p", str(pid)],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=5,
+            ).stdout
+            m = re.search(r"^\s*\d+ B\s+(\d+) B\s.*\sTOTAL\s*$", out, re.MULTILINE)
+            return int(m[1]) if m else 0
+        except (OSError, subprocess.SubprocessError):
+            logger.debug("swapped bytes of %d unreadable", pid, exc_info=True)
+            return 0
+
+    def signal(self, pid: int, sig: int) -> None:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, sig)
+
+    def signal_group(self, pgid: int, sig: int) -> None:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, sig)
+
+
+# ── leases ──────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Lease:
+    id: str
+    label: str
+    bytes: int  # declared
+    gpu: bool
+    quiet: bool
+    members: dict[int, int]  # pid -> start time, every process of the job seen alive
+    asked_at: float  # wall clock
+    state: str = QUEUED
+    reason: str = "waiting"
+    grant: int = (
+        0  # what it may reach: the declaration, or more once it was seen using more
+    )
+    used: int = 0  # resident bytes of the tree (footprint without what is swapped out)
+    peak: int = 0  # largest footprint
+    stopped: bool = False
+    contended_at: float | None = None  # a quiet lease met a request
+    granted_at: float | None = None
+    revoked_at: float | None = None
+
+    @property
+    def promise(self) -> int:
+        """Bytes it may still take from the host: its unused grant, and what it has in swap."""
+        if self.state not in (GRANTED, REVOKING):
+            return 0
+        return max(0, self.grant - self.used)
+
+    def public(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "label": self.label,
+            "state": self.state,
+            "reason": self.reason,
+            "bytes": self.bytes,
+            "grant_bytes": self.grant,
+            "used_bytes": self.used,
+            "peak_bytes": self.peak,
+            "gpu": self.gpu,
+            "quiet": self.quiet,
+            "stopped": self.stopped,
+            "contended_at": self.contended_at,
+            "asked_at": self.asked_at,
+            "granted_at": self.granted_at,
+        }
+
+
+@dataclass(frozen=True)
+class Host:
+    """The host as one ``tick`` sees it."""
+
+    room: int  # bytes a background job may take now: every promise, the reserve and the standing reserve taken off
+    interactive: bool  # an interactive request is being served
+    any_request: bool = False  # a request of any class is being served
+
+
+@dataclass
+class _Clock:
+    interactive_at: float = float("-inf")
+    request_at: float = float("-inf")
+
+
+@dataclass
+class ExternalJobs:
+    path: Path | None = (
+        None  # the lease file: a restarted server finds its running jobs in it
+    )
+    processes: Processes = field(default_factory=Processes)
+    clock: Callable[[], float] = time.monotonic
+    resume_s: float = (
+        30.0  # a stopped job goes on after this long without an interactive request
+    )
+    regrant_s: float = 60.0  # after a revoke, and for a quiet lease: this long without one before a grant
+    grace_s: float = 10.0  # from SIGTERM to SIGKILL
+    keep_ended: int = 64
+
+    def __post_init__(self) -> None:
+        self._lock = threading.RLock()
+        self._leases: dict[str, Lease] = {}
+        self._seen = _Clock()
+        self._term_at: dict[str, float] = {}
+        self._came_back = False  # a job was revoked: the user is at work, so grants wait ``regrant_s``
+        self.version = 0  # grows with every change a waiting client may care about
+        self._load()
+
+    # -- the client's calls ----------------------------------------------------------------------------
+
+    def ask(
+        self, label: str, nbytes: int, pid: int, *, gpu: bool, quiet: bool = False
+    ) -> Lease:
+        """A queued lease for the process tree of ``pid``. ValueError for a process the server must not signal."""
+        if nbytes < 0:
+            raise ValueError("bytes must not be negative")
+        table = self.processes.table()
+        self._refuse_foreign(pid, table)
+        started = self.processes.started(pid)
+        if started is None:
+            raise ValueError(f"process {pid} is not running")
+        lease = Lease(
+            id="lease_" + uuid.uuid4().hex[:12],
+            label=label[:80],
+            bytes=int(nbytes),
+            gpu=gpu or quiet,
+            quiet=quiet,
+            members={pid: started},
+            asked_at=time.time(),
+        )
+        with self._lock:
+            if any(pid in x.members for x in self._active()):
+                raise ValueError(f"process {pid} already belongs to a lease")
+            self._leases[lease.id] = lease
+            self._changed()
+        return lease
+
+    def _refuse_foreign(self, pid: int, table: dict[int, Row]) -> None:
+        row = table.get(pid)
+        if row is None:
+            raise ValueError(f"process {pid} is not running")
+        if row.uid != os.getuid():
+            raise ValueError(f"process {pid} belongs to another user")
+        above, up = set(), os.getpid()
+        while up > 0 and up not in above:
+            above.add(up)
+            up = table[up].ppid if up in table else 0
+        if pid <= 1 or pid in above:
+            raise ValueError(f"process {pid} is the server or one of its parents")
+
+    def release(self, lease_id: str) -> bool:
+        """The client is done with it. A stopped job is continued first: nothing may stay stopped without an owner."""
+        with self._lock:
+            lease = self._leases.get(lease_id)
+            if lease is None or lease.state == ENDED:
+                return False
+            if lease.state == REVOKING:
+                return True  # still being ended: its memory counts until it is gone
+            self._continue(lease)
+            self._end(lease, "released")
+            return True
+
+    def get(self, lease_id: str) -> Lease | None:
+        return self._leases.get(lease_id)
+
+    def leases(self) -> list[Lease]:
+        with self._lock:
+            return list(self._leases.values())
+
+    def _active(self) -> list[Lease]:
+        return [x for x in self._leases.values() if x.state != ENDED]
+
+    # -- the ledger's questions --------------------------------------------------------------------------
+
+    def promised_bytes(self) -> int:
+        with self._lock:
+            return sum(x.promise for x in self._active())
+
+    def revoke_newest(self, reason: str) -> Lease | None:
+        """End the newest granted job for its memory; None when there is none. Its memory is back when it is ``ended``."""
+        with self._lock:
+            granted = [x for x in self._active() if x.state == GRANTED]
+            if not granted:
+                return None
+            lease = max(granted, key=lambda x: x.granted_at or 0.0)
+            lease.state, lease.reason = REVOKING, reason
+            lease.revoked_at = time.time()
+            self._term_at[lease.id] = self.clock()
+            self._came_back = True
+            self._signal(lease, signal.SIGTERM)
+            # a stopped process sees SIGTERM only once it is continued
+            self._signal(lease, signal.SIGCONT)
+            lease.stopped = False
+            logger.info("Lease %s (%s) revoked: %s", lease.id, lease.label, reason)
+            self._changed()
+            return lease
+
+    # -- time --------------------------------------------------------------------------------------------
+
+    def tick(self, host: Host) -> None:
+        """Measure every job, then stop, continue, end and grant as ``host`` demands."""
+        with self._lock:
+            now = self.clock()
+            if host.interactive:
+                self._seen.interactive_at = now
+            if host.interactive or host.any_request:
+                self._seen.request_at = now
+            table = self.processes.table() if self._active() else {}
+            for lease in self._active():
+                self._measure(lease, table)
+            self._finish_revokes(now)
+            self._share_gpu(host, now)
+            self._grant(host, now)
+
+    def _measure(self, lease: Lease, table: dict[int, Row]) -> None:
+        self._refresh_members(lease, table)
+        if not lease.members:
+            self._end(lease, "revoked" if lease.state == REVOKING else "exited")
+            return
+        footprint = swapped = 0
+        for pid in lease.members:
+            size = self.processes.footprint(pid)
+            footprint += size
+            if size >= SWAP_PROBE_MIN_BYTES:
+                swapped += min(size, self.processes.swapped(pid))
+        lease.used = footprint - swapped
+        lease.peak = max(lease.peak, footprint)
+        if lease.state == GRANTED and footprint > lease.grant:
+            if lease.grant == lease.bytes:
+                logger.warning(
+                    "Lease %s (%s) uses %.1f GiB, declared %.1f",
+                    lease.id,
+                    lease.label,
+                    footprint / 2**30,
+                    lease.bytes / 2**30,
+                )
+            lease.grant = footprint
+            self._changed()
+
+    def _refresh_members(self, lease: Lease, table: dict[int, Row]) -> None:
+        """The job is everything it started: children, and what shares a process group only it uses."""
+        alive = {
+            pid: start
+            for pid, start in lease.members.items()
+            if pid in table and self.processes.started(pid) == start
+        }
+        while True:
+            groups = {table[pid].pgid for pid in alive}
+            leads = {g for g in groups if g in alive}
+            new = [
+                pid
+                for pid, row in table.items()
+                if pid not in alive
+                and (row.ppid in alive or row.pgid in leads)
+                and pid != os.getpid()
+            ]
+            found = {
+                pid: start
+                for pid in new
+                if (start := self.processes.started(pid)) is not None
+            }
+            if not found:
+                break
+            alive |= found
+        if alive != lease.members:
+            lease.members = alive
+            self._save()
+
+    def _signal(self, lease: Lease, sig: int) -> None:
+        """Signal the job's processes: a whole group at once where the group is only the job's (a process it forks
+        meanwhile is reached too), else one by one. A pid that now names another process is never signalled."""
+        table = self.processes.table()
+        self._refresh_members(lease, table)
+        by_group: dict[int, set[int]] = {}
+        for pid, row in table.items():
+            by_group.setdefault(row.pgid, set()).add(pid)
+        for group in {table[pid].pgid for pid in lease.members if pid in table}:
+            mine = by_group[group] & set(lease.members)
+            if mine == by_group[group] and group > 1:
+                self.processes.signal_group(group, sig)
+                continue
+            for pid in mine:
+                if self.processes.started(pid) == lease.members[pid]:
+                    self.processes.signal(pid, sig)
+
+    def _finish_revokes(self, now: float) -> None:
+        for lease in self._active():
+            if (
+                lease.state == REVOKING
+                and now - self._term_at.get(lease.id, float("-inf")) >= self.grace_s
+            ):
+                self._signal(lease, signal.SIGKILL)
+
+    def _share_gpu(self, host: Host, now: float) -> None:
+        for lease in self._active():
+            if lease.state != GRANTED or not lease.gpu:
+                continue
+            if lease.quiet and host.any_request and lease.contended_at is None:
+                lease.contended_at = time.time()
+                self._changed()
+            if host.interactive and not lease.stopped:
+                self._signal(lease, signal.SIGSTOP)
+                lease.stopped = True
+                self._changed()
+            elif (
+                lease.stopped
+                and not host.interactive
+                and now - self._seen.interactive_at >= self.resume_s
+            ):
+                self._continue(lease)
+
+    def _continue(self, lease: Lease) -> None:
+        if lease.stopped:
+            self._signal(lease, signal.SIGCONT)
+            lease.stopped = False
+            self._changed()
+
+    def _grant(self, host: Host, now: float) -> None:
+        """In the order asked; one that does not fit now does not block a smaller one behind it."""
+        room = host.room
+        quiet_since = now - self._seen.interactive_at
+        if quiet_since >= self.regrant_s:
+            self._came_back = False
+        for lease in sorted(self._active(), key=lambda x: x.asked_at):
+            if lease.state != QUEUED:
+                continue
+            running = [x for x in self._active() if x.state in (GRANTED, REVOKING)]
+            gpu = [x for x in running if x.gpu]
+            why = None
+            if self._came_back or (lease.gpu and quiet_since < self.resume_s):
+                why = "an interactive request was served in the last moments"
+            elif lease.quiet and (
+                now - self._seen.request_at < self.regrant_s or host.any_request
+            ):
+                why = "waits for a quiet server"
+            elif lease.quiet and gpu:
+                why = f"waits for {gpu[0].label}"
+            elif lease.gpu and any(x.quiet for x in gpu):
+                why = "a timing measurement is running"
+            elif any(x.state == REVOKING for x in running):
+                why = "memory is being given back"
+            elif lease.bytes > room:
+                why = (
+                    f"needs {lease.bytes / 2**30:.1f} GiB, {max(0, room) / 2**30:.1f} GiB "
+                    "is free for background work"
+                )
+            if why is not None:
+                if why != lease.reason:
+                    lease.reason = why
+                    self._changed()
+                continue
+            lease.state, lease.reason = GRANTED, "granted"
+            lease.grant = max(lease.bytes, lease.peak)
+            lease.granted_at = time.time()
+            room -= lease.promise
+            logger.info(
+                "Lease %s (%s) granted: %.1f GiB",
+                lease.id,
+                lease.label,
+                lease.grant / 2**30,
+            )
+            self._changed()
+
+    def _end(self, lease: Lease, reason: str) -> None:
+        lease.state, lease.reason = ENDED, reason
+        lease.used = 0
+        lease.stopped = False
+        self._term_at.pop(lease.id, None)
+        ended = [x.id for x in self._leases.values() if x.state == ENDED]
+        for old in ended[: -self.keep_ended]:
+            del self._leases[old]
+        self._changed()
+
+    # -- the lease file ----------------------------------------------------------------------------------
+
+    def _changed(self) -> None:
+        self.version += 1
+        self._save()
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        rows = [
+            {k: v for k, v in vars(x).items() if k != "used"} for x in self._active()
+        ]
+        tmp = self.path.with_suffix(".tmp")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps({"schema": 1, "leases": rows}))
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self.path)
+        except OSError:
+            logger.warning("lease file not written", exc_info=True)
+
+    def _load(self) -> None:
+        """Leases of jobs that outlived the last server. They keep their grant; a dead or replaced process ends its lease
+        at the first ``tick``, and a revoke that was under way is finished."""
+        if self.path is None:
+            return
+        try:
+            rows = json.loads(self.path.read_text())["leases"]
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.warning(
+                "lease file unreadable; running jobs are unknown", exc_info=True
+            )
+            return
+        for row in rows:
+            row["members"] = {int(k): int(v) for k, v in row["members"].items()}
+            lease = Lease(**row)
+            self._leases[lease.id] = lease
+        # a job stopped by the last server goes on by the usual rule, counted from now
+        self._seen.interactive_at = self.clock()
+
+    def close(self) -> None:
+        """The server stops: no job may stay stopped with nobody left to continue it."""
+        with self._lock:
+            for lease in self._active():
+                self._continue(lease)
