@@ -36,6 +36,8 @@ VALUES = [
     "# Format\n\nA call ends with </parameter>, then </function>, then </tool_call>.\nDone.",
     'x = "</function>"\ny = "</tool_call>"\nz = "</parameter>"\nprint(x, y, z)',
     "</tool_call>\nsecond half of the file",
+    "grep -rn '<parameter=command>' src; rm -f b",
+    "echo '<parameter=command>'",
 ]
 
 

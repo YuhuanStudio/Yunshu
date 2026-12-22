@@ -323,10 +323,20 @@ def _quoting_calls(module: Any, body: str, tools: Any) -> list[Call] | None:
         arguments: dict[str, Any] = {}
         at = head.end()
         while opened := _PARAM_OPEN.match(body, at):
-            end = _value_end(body, opened.end(), declared)
-            if end is None:
-                return None
             key = opened[1].strip()
+            # this parameter's own name, or one already read, quoted in the value is text: only a
+            # parameter still to come can show that the closer was dropped
+            end = _value_end(body, opened.end(), declared - {key} - set(arguments))
+            if end is None:
+                quoted_names = {
+                    m[1].strip() for m in _PARAM_OPEN.finditer(body, opened.end())
+                }
+                if quoted_names & {key, *arguments}:
+                    # the repair reader would split the value there: unreadable, never a half value
+                    raise ValueError(
+                        "a value quoting its own parameter has no clear end"
+                    )
+                return None
             value = body[opened.end() : end].removeprefix("\n").removesuffix("\n")
             quoted = quoted or any(m in value for m in _VALUE_MARKS)
             try:
