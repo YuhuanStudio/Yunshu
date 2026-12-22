@@ -172,7 +172,8 @@ def routes() -> dict[str, str]:
 
 
 # ── what a caller gets ──────────────────────────────────────────────────
-LAN, LOCAL = "192.168.1.20", "127.0.0.1"
+LAN, LOCAL = "192.0.2.20", "127.0.0.1"  # RFC 5737: a documentation address
+LAN_HOST = "192.0.2.2"  # this machine as a LAN caller names it
 CALLERS = {
     # name: (peer address, credential kind)
     "nobody on the LAN": (LAN, None),
@@ -190,7 +191,7 @@ async def _empty_body() -> dict:
 def _request(method: str, path: str, peer: str, secret: str | None, browser: bool):
     from fastapi import Request
 
-    host = "127.0.0.1:8000" if peer == LOCAL else "192.168.1.2:8000"
+    host = f"{LOCAL if peer == LOCAL else LAN_HOST}:8000"
     headers = [(b"host", host.encode())]
     if browser:
         headers.append((b"origin", f"http://{host}".encode()))
@@ -203,7 +204,7 @@ def _request(method: str, path: str, peer: str, secret: str | None, browser: boo
         "query_string": b"",
         "headers": headers,
         "client": (peer, 50000),
-        "server": (peer if peer == LOCAL else "192.168.1.2", 8000),
+        "server": (peer if peer == LOCAL else LAN_HOST, 8000),
         "app": None,
     }
     return Request(scope, _empty_body)

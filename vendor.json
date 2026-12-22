@@ -4435,6 +4435,17 @@
   ],
   "watch": [
     {
+      "repo": "https://github.com/huggingface/transformers",
+      "clone": "reference/transformers",
+      "globs": [
+        "src/transformers/dynamic_module_utils.py",
+        "src/transformers/utils/chat_template_utils.py"
+      ],
+      "why": "the remote-code gate and the chat-template compile that Yunshu patches",
+      "pin_package": "transformers",
+      "commit": "v5.24.1"
+    },
+    {
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "/Volumes/P5Plus/yunshu-build/competitors/compsync/TensorFold-src-1.2.0/TensorFold-1.2.0",
       "globs": [

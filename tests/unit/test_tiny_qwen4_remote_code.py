@@ -20,6 +20,7 @@ def _model() -> Path:
 
 
 async def test_text_and_image_load_without_the_checkpoints_code(monkeypatch):
+    # source-scan: reads the checkpoint's own config (data) to prove it declares code; the engine itself is run
     model = _model()
     pytest.importorskip("mlx.core")
     from PIL import Image

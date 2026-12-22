@@ -69,7 +69,7 @@ def _finish(thread_id: int) -> None:
             continue
 
 
-def limited(render: Any, *args: Any, **kwargs: Any) -> Any:
+def within_time(render: Any, *args: Any, **kwargs: Any) -> Any:
     """``render(*args, **kwargs)``, stopped with ``TemplateTimeoutError`` after ``_LIMIT_S``."""
     global _watchdog
     thread_id = threading.get_ident()
@@ -93,7 +93,7 @@ def limited(render: Any, *args: Any, **kwargs: Any) -> Any:
         _finish(thread_id)
 
 
-class _LimitedTemplate:
+class _DeadlineTemplate:
     def __init__(self, template: Any) -> None:
         self._template = template
 
@@ -101,7 +101,7 @@ class _LimitedTemplate:
         return getattr(self._template, name)
 
     def render(self, *args: Any, **kwargs: Any) -> Any:
-        return limited(self._template.render, *args, **kwargs)
+        return within_time(self._template.render, *args, **kwargs)
 
 
 def install() -> None:
@@ -112,7 +112,7 @@ def install() -> None:
         return
 
     def _compile_jinja_template(chat_template: str) -> Any:
-        return _LimitedTemplate(original(chat_template))
+        return _DeadlineTemplate(original(chat_template))
 
     setattr(_compile_jinja_template, _FLAG, True)
     ctu._compile_jinja_template = _compile_jinja_template

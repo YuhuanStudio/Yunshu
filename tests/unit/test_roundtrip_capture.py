@@ -76,6 +76,7 @@ def test_flatten_ids_accepts_list_nested_and_array():
 
 
 def test_capture_file_is_bounded(tmp_path):
+    # source-scan: reads the capture file the call wrote, not source
     from yunshu_engine.roundtrip_capture import append_capture
 
     path = tmp_path / "logs" / "c.jsonl"
