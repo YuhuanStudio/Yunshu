@@ -708,7 +708,7 @@ def test_a_compacted_conversation_stays_bounded(env, monkeypatch):
     turn past the threshold pays another summary."""
     client, inner, summaries = env
 
-    def tokens(_registry, messages):
+    def tokens(_registry, messages, model=None):
         return sum(len(str(m.get("content") or "")) for m in messages) // 4
 
     monkeypatch.setattr(ctx, "_count_tokens", tokens)
@@ -742,7 +742,7 @@ def test_a_compacted_conversation_with_images_stays_bounded(env, monkeypatch):
     """The budget counts what is sent: an image is not the word "[image]"."""
     client, inner, summaries = env
 
-    def tokens(_registry, messages):
+    def tokens(_registry, messages, model=None):
         total = 0
         for m in messages:
             content = m.get("content")
