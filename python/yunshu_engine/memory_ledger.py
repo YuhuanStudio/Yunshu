@@ -393,13 +393,14 @@ class MemoryLedger:
         any_active: bool,
         host: HostAdmission | None = None,
         repeat: bool = False,
+        waited_s: float = 0.0,
     ) -> Decision:
         """The one admission decision of the process. ``host`` is the arithmetic of a host that owns an
         estimator (the LLM runner's ``MemoryGate``); the default is the ledger's own view. Every host, LLM or
         not, is judged here, so a refusal is counted and worded in one place. ``repeat``: a re-check of a request
         already held, which is not counted again (verdicts count requests, not polls)."""
         decision = (host or self.admission()).decide(
-            int(estimate), committed, any_active
+            int(estimate), committed, any_active, waited_s
         )
         kind = "refuse" if decision.refuse else "admit" if decision.admit else "hold"
         with self._lock:
@@ -417,12 +418,12 @@ class MemoryLedger:
         host: HostAdmission | None = None,
     ) -> bool:
         """Whether ``judge`` would refuse this estimate now, without counting a verdict (a request that may drop an optional part of its
-        estimate asks before it judges)."""
-        return bool(
-            (host or self.admission())
-            .decide(int(estimate), committed, any_active)
-            .refuse
-        )
+        estimate asks before it judges). With nothing running, a shortfall releasing our caches cannot cover counts too."""
+        gate = host or self.admission()
+        d = gate.decide(int(estimate), committed, any_active)
+        if d.short_bytes:
+            return d.short_bytes > max(0, int(gate.apc_resident())) + gate.held_bytes()
+        return d.refuse
 
     def pressure_refusal(self, in_flight: int) -> float | None:
         """The pressure ratio when a new generation request must be refused (503) for it, else None: the
@@ -434,13 +435,21 @@ class MemoryLedger:
         pressure = self.pressure()
         return pressure if pressure is not None and pressure >= threshold else None
 
-    def admit(self, owner: str, estimate: int, repeat: bool = False) -> Decision:
+    def admit(
+        self, owner: str, estimate: int, repeat: bool = False, waited_s: float = 0.0
+    ) -> Decision:
         """One admission decision for ``estimate`` bytes of transient work by ``owner`` (any non-LLM host).
         Admit, hold (``reason == "memory"``) or refuse (``refuse``): a refusal only when nothing else is
         running and the work cannot fit even alone, exactly the LLM gate's rule."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION") or estimate <= 0:
             return Decision(True)
-        return self.judge(estimate, self.committed_bytes(), self.busy(), repeat=repeat)
+        return self.judge(
+            estimate,
+            self.committed_bytes(),
+            self.busy(),
+            repeat=repeat,
+            waited_s=waited_s,
+        )
 
     @contextlib.asynccontextmanager
     async def request(self, owner: str, estimate: int):
@@ -451,13 +460,26 @@ class MemoryLedger:
         lease = None
         held_logged = False
         held_at = 0.0
+        idle_at = None  # first hold with nothing else running
         try:
             while True:
-                decision = self.admit(owner, estimate, repeat=held_logged)
+                decision = self.admit(
+                    owner,
+                    estimate,
+                    repeat=held_logged,
+                    waited_s=0.0 if idle_at is None else self._clock() - idle_at,
+                )
                 if decision.admit:
                     break
+                if decision.refuse and decision.busy:
+                    self.busy_refusals += 1
+                    raise MemoryBusyError(decision.detail, self.RETRY_AFTER_S)
                 if decision.refuse:
                     raise MemoryAdmissionError(decision.detail)
+                if not decision.short_bytes:
+                    idle_at = None
+                elif idle_at is None:
+                    idle_at = self._clock()
                 if await self.areclaim(int(estimate)) > 0:
                     continue
                 if not held_logged:
@@ -578,7 +600,7 @@ class MemoryLedger:
         with self._lock:
             self._busy_sources.pop(token, None)
 
-    def busy(self, exclude: str | None = None) -> bool:
+    def busy(self, exclude: str | None = None, but: int | None = None) -> bool:
         """True while any host is working: an open :meth:`activity` scope, a workspace lease of someone else, or
         a registered runner that says it is."""
         with self._lock:
@@ -588,7 +610,7 @@ class MemoryLedger:
                 lz.kind == Kind.WORKSPACE and lz.owner != exclude for lz in self._leases
             ):
                 return True
-            sources = list(self._busy_sources.values())
+            sources = [s for k, s in self._busy_sources.items() if k != but]
         return any(_safe_busy(s) for s in sources)
 
     def idle(self) -> IdleMemory:

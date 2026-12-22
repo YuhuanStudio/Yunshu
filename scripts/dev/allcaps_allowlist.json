@@ -282,6 +282,7 @@
   "yunshu_engine/memory_admission.py:BUSY_MARK": "a fixed wire mark of the engine's text error channel, not a tuning value",
   "yunshu_engine/memory_admission.py:HELD_MAX_S": "admission bound decided in DESIGN_WORKSTATION_CORE decision 3 (longest production wait 473 s)",
   "yunshu_engine/memory_admission.py:HOST_READ_COPIES": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/memory_admission.py:IDLE_WAIT_S": "bounded wait for memory another program is giving back (core step 1a)",
   "yunshu_engine/memory_admission.py:MEMORY_LIMIT_MARK": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:MIN_CONTEXT_TOKENS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:MIN_WORKING_GIB": "unreviewed: PM-SWEEP-411 baseline",

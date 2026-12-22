@@ -2188,7 +2188,8 @@ class BatchRunner(SliceHost):
                 # the release can change what is adoptable: bill again
                 self._bill_adoption(job)
                 own = BatchRunner._ticket_held_bytes(job, gate)
-            committed = self._committed_bytes(running)
+            committed = BatchRunner._promised_bytes(self, running)
+            busy = BatchRunner._any_active(self, running)
             ref_min = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
             if (
                 ref_min > 0
@@ -2221,7 +2222,7 @@ class BatchRunner(SliceHost):
                 # 36 GiB of under-admission beside a swapping host, and the tip chain broken.
                 and not getattr(job, "reference_only", False)
                 and self.ledger.would_refuse(
-                    max(0, job.mem_est - own), committed, bool(running), host=gate
+                    max(0, job.mem_est - own), committed, busy, host=gate
                 )
             ):
                 # The prefix cache is a cache: its end-of-prefill checkpoint flush is the part of the estimate a request can do
@@ -2230,7 +2231,7 @@ class BatchRunner(SliceHost):
                 # 81.8 free).
                 lean = job.mem_est - gate.flush_bytes(len(job.ids))
                 if lean < job.mem_est and not self.ledger.would_refuse(
-                    max(0, lean - own), committed, bool(running), host=gate
+                    max(0, lean - own), committed, busy, host=gate
                 ):
                     logger.warning(
                         "Memory admission: %d-token prompt admitted without its APC checkpoint flush (estimate %.2f -> %.2f GiB)",
@@ -2241,13 +2242,7 @@ class BatchRunner(SliceHost):
                     job.cache_store = False
                     job.mem_est = lean
                     engagement.count("apc_store_skipped_memory")
-            decision = self.ledger.judge(
-                max(0, job.mem_est - own),
-                committed,
-                bool(running),
-                host=gate,
-                repeat=bool(job.mem_held_at),
-            )
+            decision = BatchRunner._judge_job(self, job, gate, own, running)
         except Exception as exc:
             logger.warning(
                 "memory gate failed (%s); admitting without it",
@@ -2260,6 +2255,8 @@ class BatchRunner(SliceHost):
             from .memory_admission import MemoryAdmissionError, PromptTooLongError
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
+            if getattr(decision, "busy", False):
+                raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
             n = len(job.ids)
             if decision.limit_bytes is not None:
                 # the job's own ticket is released with the refusal: its bytes are room again
@@ -2270,6 +2267,7 @@ class BatchRunner(SliceHost):
                     raise PromptTooLongError(n, fits, decision.detail)
             raise MemoryAdmissionError(decision.detail)
         if decision.admit:
+            job.idle_held_at = 0.0
             if job.mem_held_at:
                 job.stats.extra["memory_wait_ms"] = round(
                     (time.perf_counter() - job.mem_held_at) * 1000, 1
@@ -2315,6 +2313,70 @@ class BatchRunner(SliceHost):
         job.stats.queue_reason = decision.reason
         job.stats.queue_detail = decision.detail
         return True
+
+    def _promised_bytes(self, running: list) -> int:
+        """What is admitted but not yet allocated: our rows, and every other host of this process."""
+        other = getattr(self.ledger, "committed_bytes", None)
+        mine = self.__dict__.get("_committed_owner")
+        return self._committed_bytes(running) + (other(exclude=mine) if other else 0)
+
+    def _any_active(self, running: list) -> bool:
+        """Whether anything of this process is working besides this admission."""
+        busy = getattr(self.ledger, "busy", None)
+        return bool(running) or bool(
+            busy and busy(but=self.__dict__.get("_busy_token"))
+        )
+
+    def _judge_job(self, job: _Job, gate: Any, own: int, running: list) -> Any:
+        """The ledger's verdict. With nothing running, a shortfall first releases our own idle caches (the finished reply
+        this request does not continue, then prefix-cache RAM entries) and judges again; what is still short is another
+        program's, and the bounded wait is counted from the first such hold."""
+
+        def judge() -> Any:
+            busy = BatchRunner._any_active(self, running)
+            estimate = max(0, job.mem_est - own)
+            if not busy and self._decode_follows(job):
+                # it continues the held reply: that cache is in memory already and is what the request will use
+                held = getattr(gate, "held_bytes", lambda: 0)()
+                estimate = max(
+                    0, estimate - min(held, len(job.ids) * gate.kv_per_token)
+                )
+            since = getattr(job, "idle_held_at", 0.0)
+            waited = time.perf_counter() - since if since and not busy else 0.0
+            return self.ledger.judge(
+                estimate,
+                BatchRunner._promised_bytes(self, running),
+                busy,
+                host=gate,
+                repeat=bool(job.mem_held_at),
+                **({"waited_s": waited} if waited else {}),
+            )
+
+        decision = judge()
+        short = getattr(decision, "short_bytes", 0)
+        if short:
+            freed = 0
+            if not self._decode_follows(job) and gate.held_bytes():
+                freed += self.release_held_decode()
+            shed = getattr(getattr(self, "apc_manager", None), "shed_ram", None)
+            if shed is not None and freed < short:
+                freed += int(shed(short - freed))
+            if freed:
+                logger.info(
+                    "Memory admission: released %.2f GiB of idle caches for a %d-token prompt",
+                    freed / (1 << 30),
+                    len(job.ids),
+                )
+                gate.forget()
+                # the shed may have taken the tip that was to be adopted: bill again
+                self._bill_adoption(job)
+                own = BatchRunner._ticket_held_bytes(job, gate)
+                decision = judge()
+        if not getattr(decision, "short_bytes", 0):
+            job.idle_held_at = 0.0
+        elif not getattr(job, "idle_held_at", 0.0):
+            job.idle_held_at = time.perf_counter()
+        return decision
 
     def _shed_under_pressure(self) -> None:
         """Host memory is short: give APC RAM entries back (to SSD where configured) before
@@ -2695,6 +2757,9 @@ class BatchRunner(SliceHost):
                     self._restore_release(job)
                     self._emit(job, exc)
                 pending.remove(job)
+            idle_hold = not (
+                self._driver_jobs or self.__dict__.get("_restore_tickets")
+            ) and any(getattr(j, "idle_held_at", 0.0) for j in waiting)
             if waiting:
                 with self._lock:
                     self._pending = waiting + self._pending
@@ -2710,6 +2775,8 @@ class BatchRunner(SliceHost):
             self._step_restore()
             if self._driver_jobs:
                 self._step_driver(primary)
+            elif idle_hold:
+                time.sleep(IDLE_HOLD_POLL_S)  # nothing to run until memory comes back
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
             for job in [*cancelled_pending, *pending, *waiting]:
@@ -2771,6 +2838,8 @@ _DONE = object()
 _STOPPED = "the engine is unloading; the request was stopped"
 
 
+# pause between two looks at the host while a request waits with nothing else to run
+IDLE_HOLD_POLL_S = 0.05
 # Undelivered tokens a job may hold before it is cancelled (slow / stuck client).
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
@@ -2943,6 +3012,7 @@ class _Job:
     adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...
     adopt_state: Any = None  # ... and the cache state it was asked in
     mem_held_at: float = 0.0
+    idle_held_at: float = 0.0  # first hold with nothing else running (bounded)
     generated: list = field(
         default_factory=list
     )  # emitted token ids (the decode cache's tail)

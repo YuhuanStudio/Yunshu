@@ -99,9 +99,13 @@ def test_estimate_counts_kv_and_chunk_attention_workspace():
     assert gate.estimate(n, 100, cached_tokens=n) == (n + 100) * 1000
 
 
-def test_gate_idle_server_always_admits():
-    gate = make_gate(host(0.5))
-    assert gate.decide(50 * GIB, 0, any_active=False).admit
+def test_gate_idle_server_follows_the_same_rule():
+    gate = make_gate(host(8.0))
+    assert gate.decide(1 * GIB, 0, any_active=False).admit
+    d = gate.decide(50 * GIB, 0, any_active=False)
+    assert not d.admit and not d.refuse and d.short_bytes > 0
+    late = gate.decide(50 * GIB, 0, any_active=False, waited_s=ma.IDLE_WAIT_S)
+    assert late.refuse and late.busy
 
 
 def test_gate_holds_when_no_headroom_and_reports_reason():
