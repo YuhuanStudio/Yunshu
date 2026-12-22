@@ -28,6 +28,8 @@ PER_MEDIUM = (
     "image_sizes",
     "image_position_ids",
     "video_position_ids",
+    "pixel_attention_mask",
+    "spatial_shapes",
 )
 # inputs with one row per prompt position
 PER_POSITION = (

@@ -64,7 +64,8 @@ def layout_digest(raw: dict) -> bytes:
         if name in CONTENT_FIELDS or value is None:
             continue
         shape = getattr(value, "shape", ())
-        if len(shape) >= 2 and shape[1] == length:
+        per_medium = name.endswith("_grid_thw") or name == "image_sizes"
+        if not per_medium and len(shape) >= 2 and shape[1] == length:
             continue
         try:
             h.update(name.encode() + describe(value))

@@ -161,6 +161,9 @@ class _Grid:
     def tolist(self):
         return self.rows
 
+    def __array__(self, dtype=None, copy=None):
+        return np.array(self.rows, dtype=dtype)
+
 
 def test_the_runner_keys_images_by_file_content_only_where_declared(tmp_path):
     a, b = tmp_path / "a.png", tmp_path / "b.png"
