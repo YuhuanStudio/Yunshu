@@ -11,6 +11,7 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.bert")
 
 from yunshu_engine.encoder_embedding_engine import EncoderEmbeddingEngine  # noqa: E402
+from yunshu_engine.exceptions import ModelLoadError  # noqa: E402
 from yunshu_engine.model_manager import (  # noqa: E402
     ModelType,
     _detect_model_type,
@@ -79,3 +80,28 @@ def test_the_vectors_are_pooled_as_declared_and_unit_length(tmp_path, pooling):
     want = cls if pooling == "pooling_mode_cls_token" else mean
     norm = sum(x * x for x in want) ** 0.5
     assert v == pytest.approx([x / norm for x in want], abs=1e-5)
+
+
+def _modules(d, *types):
+    (d / "modules.json").write_text(
+        json.dumps([{"type": f"sentence_transformers.models.{t}"} for t in types])
+    )
+
+
+def test_a_module_after_the_pooling_refuses_the_load(tmp_path):
+    d = _checkpoint(tmp_path)
+    _modules(d, "Transformer", "Pooling", "Dense", "Normalize")
+    with pytest.raises(ModelLoadError, match="Dense"):
+        EncoderEmbeddingEngine(str(d))
+    _modules(d, "Transformer", "Pooling", "Normalize")
+    EncoderEmbeddingEngine(str(d))
+
+
+def test_the_input_is_cut_where_sentence_transformers_cuts_it(tmp_path):
+    d = _checkpoint(tmp_path)
+    (d / "sentence_bert_config.json").write_text(json.dumps({"max_seq_length": 4}))
+    engine = EncoderEmbeddingEngine(str(d))
+    engine._load_sync()
+    # [CLS] a b [SEP]: what follows is cut
+    (long, short) = engine.embed(["a b c d a b", "a b"])
+    assert long == pytest.approx(short, abs=1e-6)

@@ -9,12 +9,36 @@ from pathlib import Path
 from typing import Any
 
 from . import remote_code
+from .exceptions import ModelLoadError
 from .modality_engine import ModalityEngine
 from .text_embedder import _pooling_from_spec
 
 logger = logging.getLogger(__name__)
 
 _POOL = {"CLS": "cls", "MEAN": "mean", "LAST": "lasttoken"}
+
+
+# the parts of a sentence-transformers pipeline this engine runs; anything else changes the vector space
+_MODULES = ("Transformer", "Pooling", "Normalize")
+
+
+def _refuse_unknown_modules(path: Path) -> None:
+    listed = path / "modules.json"
+    if not listed.is_file():
+        return
+    extra = sorted(
+        {
+            str(m.get("type", "?")).rsplit(".", 1)[-1]
+            for m in json.loads(listed.read_text())
+        }
+        - set(_MODULES)
+    )
+    if extra:
+        raise ModelLoadError(
+            f"this sentence model has {', '.join(extra)} after its encoder (modules.json), which is not implemented: "
+            "its vectors would be in the wrong space",
+            model_name=path.name,
+        )
 
 
 class EncoderEmbeddingEngine(ModalityEngine):
@@ -25,6 +49,14 @@ class EncoderEmbeddingEngine(ModalityEngine):
         self._config = json.loads((Path(model_path) / "config.json").read_text())
         spec = Path(model_path) / "1_Pooling" / "config.json"
         self.pooling = _pooling_from_spec(str(spec)) if spec.is_file() else "MEAN"
+        _refuse_unknown_modules(Path(model_path))
+        # sentence-transformers cuts its inputs here, often shorter than the encoder could take (MiniLM: 256 of 512)
+        cut = Path(model_path) / "sentence_bert_config.json"
+        self.max_seq_length = (
+            int(json.loads(cut.read_text()).get("max_seq_length") or 0)
+            if cut.is_file()
+            else 0
+        )
         self._model: Any = None
         self._tokenizer: Any = None
 
@@ -64,6 +96,8 @@ class EncoderEmbeddingEngine(ModalityEngine):
         if self._model is None:
             raise RuntimeError("Engine not started")
         limit = scoring_max_length(self._config, self._tokenizer.model_max_length)
+        if self.max_seq_length > 0:
+            limit = min(limit, self.max_seq_length)
         out: list[list[float]] = []
         for text in texts:  # one forward per text: no padding, so no mask to get wrong
             enc = self._tokenizer(text, truncation=True, max_length=limit)
