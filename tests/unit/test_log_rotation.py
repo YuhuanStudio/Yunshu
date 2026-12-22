@@ -85,3 +85,33 @@ def test_keep_and_retention_prune_archives(tmp_path):
 def test_settings_are_registered():
     p = Policy.from_settings()
     assert p.max_bytes == 50 * 1024 * 1024 and p.keep == 7
+
+
+def test_a_big_log_is_redacted_in_small_pieces_and_late_lines_are_kept(
+    tmp_path, monkeypatch
+):
+    """One regex call over a 30 MB log held the interpreter lock for over a second: no token left meanwhile."""
+    import gzip
+
+    from yunshu_engine import log_rotation
+
+    log = tmp_path / "y.log"
+    line = "GET /x token=abcdefgh12345678 " + "z" * 100 + "\n"
+    log.write_text(line * 20000)
+    sizes, real = [], log_rotation.redact
+
+    def redact(text):
+        if not sizes:  # the server writes while the rotation runs
+            with open(log, "a") as f:
+                f.write("late line\n")
+        sizes.append(len(text))
+        return real(text)
+
+    monkeypatch.setattr(log_rotation, "redact", redact)
+    out = log_rotation.rotate(log, log_rotation.Policy(1, 3, 0, 0))
+    assert out["rotated"] and log.stat().st_size == 0
+    assert max(sizes) <= log_rotation.ROTATE_CHUNK_BYTES + len(line)
+    with gzip.open(out["archive"], "rt") as gz:
+        text = gz.read()
+    assert text.count("[REDACTED]") == 20000 and "abcdefgh" not in text
+    assert text.endswith("late line\n")

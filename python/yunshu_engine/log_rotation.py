@@ -59,6 +59,23 @@ def redact(text: str) -> str:
     return text
 
 
+# Each regex call holds the interpreter lock, so a rotation redacts this much at a time: serving threads get in between.
+ROTATE_CHUNK_BYTES = 256 * 1024
+
+
+def _copy_redacted(src, gz, size: int) -> None:
+    """Copy ``size`` bytes of ``src`` (to the end of the line they stop in) into ``gz``, redacted."""
+    end = src.tell() + size
+    while src.tell() < end:
+        data = src.read(min(ROTATE_CHUNK_BYTES, end - src.tell()))
+        if not data:
+            return
+        if not data.endswith(b"\n"):
+            data += src.readline()  # a secret is never split between two pieces
+        gz.write(redact(data.decode("utf-8", errors="replace")).encode("utf-8"))
+        time.sleep(0)
+
+
 @dataclass
 class Policy:
     max_bytes: int
@@ -112,16 +129,17 @@ def rotate(
             while dest.exists():
                 dest = log.with_name(f"{log.name}.{stamp}-{n}.gz")
                 n += 1
-            with open(log, "rb") as src:
-                data = src.read(size)
-            text = redact(data.decode("utf-8", errors="replace"))
             tmp = dest.with_suffix(".tmp")
-            with gzip.open(tmp, "wb") as gz:
-                gz.write(text.encode("utf-8"))
+            with open(log, "rb") as src, gzip.open(tmp, "wb") as gz:
+                _copy_redacted(src, gz, size)
+                # what the server wrote meanwhile, up to now: only the instant before the truncate is lost
+                _copy_redacted(src, gz, max(0, log.stat().st_size - src.tell()))
+                with open(
+                    log, "r+b"
+                ) as live:  # copy-truncate: the writer's fd stays valid
+                    live.truncate(0)
             os.replace(tmp, dest)
             os.utime(dest, (now, now))
-            with open(log, "r+b") as live:  # copy-truncate: the writer's fd stays valid
-                live.truncate(0)
             out.update(rotated=True, archive=str(dest))
     arch = archives(log)
     for i, p in enumerate(arch):
