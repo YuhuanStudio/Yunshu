@@ -6,6 +6,7 @@ whole graceful timeout, then cancelled the stream and logged three tracebacks (g
 import asyncio
 import signal
 
+from yunshu_engine import stop_budget
 from yunshu_gateway import event_hub
 
 
@@ -42,3 +43,4 @@ def test_signal_chain_closes_streams_then_calls_the_server_handler(monkeypatch):
         assert event_hub._CLOSING.is_set()
     finally:
         signal.signal(signal.SIGTERM, previous)
+        stop_budget.reset()  # the handler started the stop clock of this process
