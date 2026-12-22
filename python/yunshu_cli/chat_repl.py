@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import typer
 from rich.console import Console
 from rich.text import Text
 
@@ -159,7 +160,10 @@ def handle_command(session: Session, console: Console, line: str) -> Outcome:
     elif cmd == "/result":
         return _cmd_result(session, console, arg)
     elif cmd == "/save":
-        _info(console, f"Saved to {save_chat(session, arg or None)}")
+        try:
+            _info(console, f"Saved to {save_chat(session, arg or None)}")
+        except OSError as exc:
+            _err(console, f"Not saved: {exc}")
     elif cmd == "/load":
         _cmd_load(session, console, arg)
     elif cmd == "/stats":
@@ -323,6 +327,14 @@ def run_turn(session: Session, console: Console, *, plain: bool = False) -> Outc
         return Outcome()
     except ChatError as exc:
         renderer.finish()
+        if turn.content:  # part of the answer is on screen: keep it, and the question
+            session.messages.append({"role": "assistant", "content": turn.content})
+            _err(
+                console,
+                f"The answer was cut off ({exc}). The part above stays in the conversation; "
+                "/retry asks again.",
+            )
+            return Outcome()
         text = session.drop_unanswered_user()
         if exc.connect:
             _err(
@@ -335,6 +347,15 @@ def run_turn(session: Session, console: Console, *, plain: bool = False) -> Outc
             _err(console, str(exc))
         return Outcome(refill=text)
     session.record_turn(turn)
+    if turn.finish_reason == "length":
+        note = (
+            f"The answer stopped at the {session.max_tokens}-token limit "
+            "(/set max_tokens <n> or --max-tokens raises it)."
+        )
+        if plain:  # stdout is the answer
+            typer.echo(note, err=True)
+        else:
+            _info(console, note)
     if not plain:
         console.print(Text(stats_line(session, turn), style="dim"))
     return Outcome()

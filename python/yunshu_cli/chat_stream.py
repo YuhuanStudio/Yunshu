@@ -150,6 +150,8 @@ def stream_turn(
         raise ChatError(f"the server closed the stream: {exc}") from exc
     except httpx.ReadTimeout as exc:
         raise ChatError("the server stopped answering (read timeout)") from exc
+    except httpx.HTTPError as exc:  # a reset connection, a killed server
+        raise ChatError(f"the connection was lost: {exc}") from exc
     finally:
         turn.t_end = time.perf_counter()
 
