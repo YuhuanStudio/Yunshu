@@ -27,7 +27,7 @@ from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
 from yunshu_engine.blocks.copy_draft import CopyRows, setting_depth
-from yunshu_engine.blocks.speculative import Proposal, accept, window_spans
+from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
 from yunshu_engine.depth_table import DepthTable
 from yunshu_engine.round_driver.allocate import fair_nodes
@@ -169,27 +169,8 @@ class FlashNextDFlash(DFlashBatch):
         """The driver's plain step (one token per row): every row's window through the packed Flash-Next verify, with the
         drafter's tap features captured so the ring can catch up. ``commit_window`` keeps the window and stashes its features."""
         lens = [int(n) for n in lens]
-        if len(lens) != len(self.rows) or max(lens) > flashnext.PACK_ROWS:
-            raise ValueError("Flash-Next decode window is at most PACK_ROWS positions")
         self.prebuilt.clear()  # a chain queued by the last lane round was drafted from a ring this step moves on
-        starts = [s for s, _ in window_spans(lens)]
-        results: list = [None] * len(lens)
-        try:
-            for pack in flashnext.FlashNextBatch.packs(cast(Any, self), lens):
-                out = flashnext.chain_forward(
-                    self.lm,
-                    [tokens[starts[b] : starts[b] + lens[b]][None] for b in pack],
-                    [self.rows[b].cache for b in pack],
-                    [flashnext.media_of(self.rows[b]) for b in pack],
-                    self.capture_ids,
-                )
-                for b, got in zip(pack, out, strict=True):
-                    results[b] = got
-        except BaseException:
-            for got in results:
-                if got is not None:
-                    got[2].abort()
-            raise
+        results = flashnext.forward_packs(self, lens, tokens, self.capture_ids)
         for row, got in zip(self.rows, results, strict=True):
             self.hold(row, got, "plain")
         parts = [got[0][0] for got in results]

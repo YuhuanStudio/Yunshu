@@ -20,16 +20,19 @@ def _rows(n):
 def test_a_leaving_flashnext_row_takes_its_transaction():
     batch = object.__new__(FlashNextBatch)
     a, b = _rows(2)
-    batch.rows, batch._last = [a, b], ["ta", "tb"]
+    aborted: list[str] = []
+    batch.rows = [a, b]
+    for row, name in ((a, "ta"), (b, "tb")):
+        batch.hold(row, SimpleNamespace(abort=lambda name=name: aborted.append(name)))
     batch.leave([a])
-    assert batch.rows == [b] and batch._last == ["tb"]
+    assert batch.rows == [b] and aborted == ["ta"] and list(batch.windows) == [id(b)]
     batch.leave([b])
-    assert batch._last is None
+    assert aborted == ["ta", "tb"] and not batch.windows
 
 
 def test_an_abort_before_anything_opened_keeps_the_real_error():
     batch = object.__new__(FlashNextBatch)
-    batch.rows, batch._last = _rows(1), None
+    batch.rows = _rows(1)
     batch.abort()  # was: AssertionError in place of the forward's error
 
 

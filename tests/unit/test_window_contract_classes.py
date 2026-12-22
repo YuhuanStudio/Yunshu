@@ -21,7 +21,7 @@ SIGNATURES = {
 }
 OPEN = ["self", "row", "n"]
 # the classes still carrying their own begin / commit / abort (the list only shrinks)
-OWN_STORE = ("FlashNextBatch",)
+OWN_STORE: tuple[str, ...] = ()
 OWN_SIGNATURES = {
     "begin_window": OPEN,
     "commit_window": ["self", "row", "path"],
@@ -67,9 +67,7 @@ def test_the_cache_each_class_commits_is_what_differs():
     gen = body("GenericBatch", "_open_window") + body("GenericBatch", "_commit_window")
     assert "start_speculative_cache" in gen and "trim" in gen and "txn.commit" in gen
     # Flash-Next: the transaction of the chain forward's result for the row
-    assert "_open_for" in body(
-        "FlashNextBatch", "commit_window"
-    ) and "transaction.commit" in body("FlashNextBatch", "commit_window")
+    assert "transaction.commit" in body("FlashNextBatch", "_commit_window")
     bodies = [
         body(n, "commit_window" if n in OWN_STORE else "_commit_window")
         for n in CLASSES

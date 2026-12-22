@@ -18,7 +18,7 @@ mx = pytest.importorskip("mlx.core")
 from yunshu_verify import paths
 
 # layer name -> the tiny checkpoint it serves
-MODELS = {"generic": "gemma4", "dense": "qwen3dense", "qwen3_5": "qwen35"}
+MODELS = {"generic": "gemma4", "dense": "qwen3dense", "qwen3_5": "qwen35", "flash_next": "flashnext"}
 EXITS = (
     "finish",
     "stop_in_pipeline",
