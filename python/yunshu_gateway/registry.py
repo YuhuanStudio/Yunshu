@@ -88,6 +88,14 @@ class EngineRegistry:
             _discover_models(self.model_manager, models_dir)
         return self.model_manager
 
+    def canonical_id(self, model_id: str) -> str:
+        """The registered name a request's ``model`` means (aliases, case, provider prefix);
+        the name as asked when the manager serves none."""
+        manager = self.model_manager
+        if manager is None or not model_id:
+            return model_id
+        return manager.resolve_model_id(model_id) or model_id
+
     async def get_engine_for_model(self, model_id: str) -> Engine:
         """Acquire/start a model and record the lease boundary for both serving modes."""
         from yunshu_engine.request_tracker import current_request_info
@@ -105,26 +113,12 @@ class EngineRegistry:
         """Resolution order: the ModelManager (aliases, case, provider prefix), else the single engine."""
         manager = self.model_manager
         if manager is not None:
-            if manager.get_entry(model_id) is not None:
-                engine = await manager.get_engine(model_id)
-                await self._ensure_started(engine)
-                return engine
-
-            # Case-insensitive + prefix stripping fallback
-            lower = model_id.lower()
-            for entry in manager.list_entries():
-                if entry.model_id.lower() == lower:
-                    engine = await manager.get_engine(entry.model_id)
-                    await self._ensure_started(engine)
-                    return engine
-                if "/" in model_id:
-                    stripped = model_id.rsplit("/", 1)[-1]
-                    if entry.model_id.lower() == stripped.lower():
-                        engine = await manager.get_engine(entry.model_id)
-                        await self._ensure_started(engine)
-                        return engine
-
-            raise KeyError(f"Model '{model_id}' not found in model manager")
+            resolved = manager.resolve_model_id(model_id)
+            if resolved is None:
+                raise KeyError(f"Model '{model_id}' not found in model manager")
+            engine = await manager.get_engine(resolved)
+            await self._ensure_started(engine)
+            return engine
 
         # Single-engine fallback
         engine = self.engine

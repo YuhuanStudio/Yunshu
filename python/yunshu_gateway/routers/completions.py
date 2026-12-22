@@ -166,7 +166,7 @@ async def create_completion(req: CompletionRequest, request: Request):
             try:
                 _mm = registry.model_manager
                 if _mm is not None:
-                    _entry = _mm.get_entry(req.model)
+                    _entry = _mm.get_entry(registry.canonical_id(req.model))
                     if (
                         _entry is not None
                         and _entry.is_loaded

@@ -293,7 +293,7 @@ async def _chat_front(
     # Check if the target model is a VLM/Omni (route through VLM handler)
     manager = registry.model_manager
     if manager is not None:
-        entry = manager.get_entry(req.model)
+        entry = manager.get_entry(registry.canonical_id(req.model))
         if entry is not None and entry.model_type.name in ("VLM", "LLM"):
             json_schema = parse_response_format_or_400(req.response_format, req.grammar)
             return messages, json_schema
@@ -350,7 +350,7 @@ async def _model_has_vision(registry: EngineRegistry, model: str) -> bool:
             pass
     manager = registry.model_manager
     if manager is not None:
-        entry = manager.get_entry(model)
+        entry = manager.get_entry(registry.canonical_id(model))
         if entry is not None:
             return entry.model_type.name == "VLM"
     return bool(getattr(engine, "has_vision", False))
@@ -436,17 +436,18 @@ async def _prepare_vlm_chat(
         from yunshu_engine.model_manager import ModelType
 
         if req.model:
+            served = registry.canonical_id(req.model)
             for entry in manager.list_entries():
                 if (
                     entry.is_loaded
-                    and entry.model_id == req.model
+                    and entry.model_id == served
                     and isinstance(getattr(entry, "engine", None), Engine)
                 ):
                     engine = entry.engine
                     break
             if engine is None:
                 for entry in manager.list_entries():
-                    if entry.model_id == req.model and entry.model_type in (
+                    if entry.model_id == served and entry.model_type in (
                         ModelType.VLM,
                         ModelType.LLM,
                     ):
