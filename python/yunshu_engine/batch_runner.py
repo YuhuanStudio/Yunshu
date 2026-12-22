@@ -629,7 +629,7 @@ class BatchRunner(SliceHost):
 
     def _audio_scope(self) -> str:
         """``_media_scope`` for audio clips: ``media_probe.passed`` when each may be keyed at its own position."""
-        found = self.__dict__.get("_audio_probe")
+        found: str | None = self.__dict__.get("_audio_probe")
         if found is not None:
             return found
         if getattr(self, "probe_render_audio", None) is None:
@@ -857,7 +857,7 @@ class BatchRunner(SliceHost):
     def _audio_cache_scope(self) -> str:
         """``""`` when a prompt put together from clips encoded one at a time gives the decoder what the whole
         prompt does, else why not; probed once, after the load (MLX thread)."""
-        found = self.__dict__.get("_audio_cache_probe")
+        found: str | None = self.__dict__.get("_audio_cache_probe")
         if found is not None:
             return found
         if getattr(self, "probe_render_audio", None) is None:
