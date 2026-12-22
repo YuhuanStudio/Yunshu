@@ -402,6 +402,7 @@ async def compact_context(
         PAIRS_HEADER,
         SUMMARY_PREFIX,
         TASK_HEADER,
+        ContextError,
         cut_to,
         entries_from_messages,
         kept_budget,
@@ -411,7 +412,8 @@ async def compact_context(
 
     trigger = (edit.get("trigger") or {}).get("value", COMPACT_DEFAULT_TRIGGER)
     raw = [{"role": m.role, "content": m.content} for m in req.messages]
-    if tokens(raw, count) <= trigger:
+    size_before = tokens(raw, count)
+    if size_before <= trigger:
         return None
     covered = [m for m in req.messages if m.role != "system"]
     if len(covered) < 2:
@@ -431,6 +433,11 @@ async def compact_context(
             None,
             _guidance(edit.get("instructions"), covered),
         )
+    except (
+        ContextError
+    ) as exc:  # it does not fit a summary call: the request may still fit
+        logger.info("compaction skipped: %s", exc)
+        return None
     finally:
         unlink_staged(staged)
     # The block's summary is all the next request keeps of these messages (the client may drop
@@ -443,14 +450,35 @@ async def compact_context(
 
     task = _current_task(covered, SUMMARY_PREFIX, lambda t: size(t) <= KEPT_USER_TOKENS)
     summary += TASK_HEADER + cut_to(task, KEPT_USER_TOKENS, size)
-    pairs = latest_pairs(converted, room, size)
-    if pairs:
-        summary += PAIRS_HEADER + pairs
-    req.messages = [
+    unseen = _unseen(covered, SUMMARY_PREFIX)
+    # This turn leaves out the kept results it sends as they are (the block has them all, for the
+    # turns after): the text up to the results is the same in both.
+    sent = {
+        b.get("tool_use_id")
+        for m in unseen
+        if isinstance(m.content, list)
+        for b in m.content
+        if isinstance(b, dict) and b.get("type") == "tool_result"
+    }
+
+    def with_pairs(messages: list[dict]) -> str:
+        pairs = latest_pairs(messages, room, size)
+        return summary + PAIRS_HEADER + pairs if pairs else summary
+
+    block = with_pairs(converted)
+    turn = with_pairs([m for m in converted if m.get("tool_call_id") not in sent])
+    messages = [
         *[m for m in req.messages if m.role == "system"],
-        AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary),
-        *_unseen(covered, SUMMARY_PREFIX),
+        AnthropicMessage(role="user", content=SUMMARY_PREFIX + turn),
+        *unseen,
     ]
+    if (
+        tokens([{"role": m.role, "content": m.content} for m in messages], count)
+        >= size_before
+    ):
+        return None  # nothing gained: never a bigger request than the client's own
+    req.messages = messages
+    summary = block
     return {
         "content": summary,
         "usage": usage,
