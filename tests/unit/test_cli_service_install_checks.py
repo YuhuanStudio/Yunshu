@@ -109,6 +109,9 @@ def test_the_config_file_keeps_what_it_had_and_wins(mac, monkeypatch):
     "name",
     [
         "YUNSHU_AUTH_DISABLED",
+        "YUNSHU_HOST",
+        "YUNSHU_CONSOLE_HOST",
+        "YUNSHU_AGENT_ROOTS",
         "YUNSHU_TRUST_REMOTE_CODE",
         "YUNSHU_CODE_EXECUTION",
         "YUNSHU_ALLOW_LOCAL_FILES",
