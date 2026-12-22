@@ -42,7 +42,7 @@ import logging
 
 import mlx.core as mx
 
-from yunshu_engine.kernels import install_registry
+from yunshu_engine.kernels import gpu_probe, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 logger = logging.getLogger(__name__)
@@ -250,7 +250,10 @@ def update_segments(self, keys, values):
     n = int(keys.shape[2])
     shared = self._seg_shared
     if (
-        k is None
+        # one decision for the group: a two-part K / V is only for the strided kernels and their dispatcher, which a
+        # threadgroup-capped GPU (M1, M2) does not install (qsa_decode_strided.install); upstream's takes arrays
+        gpu_probe.caps().threadgroup_capped
+        or k is None
         or self._v is None
         or isinstance(self.offset, mx.array)
         or (n > seg_rows_max and not shared)

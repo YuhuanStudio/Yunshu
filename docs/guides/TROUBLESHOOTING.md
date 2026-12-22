@@ -86,7 +86,7 @@ waited 0.8 s on a 0.8B model and 1.9 s on Qwen3.8-27B.
 requests in flight (default 64; 0 turns the limit off). It answers the next one with 429 and a `Retry-After` header.
 
 While other requests are running, a new request that would push the Metal working set past
-`YUNSHU_MEMORY_PRESSURE_REJECT` (default 0.95) gets 503 and `Retry-After`. An idle server never refuses.
+`YUNSHU_MEMORY_PRESSURE_REJECT` (default 0.95) gets 503 and `Retry-After`. This ratio never refuses on an idle server; admission there answers `503` `memory_busy` when other programs leave no room for 5 s.
 Retry after the header, or lower `max_tokens` or shorten the prompt.
 
 **`context_length_exceeded` for a prompt that is shorter than the model's window.** At load, Yunshu measures how much

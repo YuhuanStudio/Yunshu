@@ -37,6 +37,12 @@ import mlx.core as mx
 from . import engagement, fallbacks, hit_stages, settings, token_prefix
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
+from .memory_admission import (
+    ESTIMATE_MARGIN,
+    HELD_MAX_S,
+    LEVEL_CRITICAL,
+    MemoryBusyError,
+)
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -1367,6 +1373,12 @@ class BatchRunner(SliceHost):
             job.contended = True
         self._driver_jobs[id(job)] = job
 
+    def _fail_rows(self, driver: Any) -> None:
+        """Answer the rows the driver ended alone (its failed prefill step); the others keep running."""
+        for job, exc in getattr(driver, "failed", ()):
+            self._driver_jobs.pop(id(job), None)
+            self._emit(job, exc)
+
     def _step_driver(self, primary: bool = False) -> None:
         for key, job in list(self._driver_jobs.items()):
             cancelled = job.cancel_event is not None and job.cancel_event.is_set()
@@ -1396,8 +1408,11 @@ class BatchRunner(SliceHost):
             ):
                 vocab.set_context([t for row in driver.rows for t in row.req.ids])
                 self._vocab_owner = driver
+            if getattr(self, "memory_gate", None) is not None:
+                driver.chunk_gate = self._chunk_refusal
             with self.driver_busy_meter.span():
                 events.extend(driver.step())
+            self._fail_rows(driver)
             self._note_driver_prefill(driver)
         faulted: set[int] = set()
         for event in events:
@@ -1753,6 +1768,13 @@ class BatchRunner(SliceHost):
     def register_committed_source(self, owner: str) -> None:
         self.ledger.register_committed_source(owner, self.committed_now)
         self._committed_owner = owner
+        self.ledger.register_running_source(
+            owner,
+            lambda: any(
+                self.__dict__.get(n)
+                for n in ("_driver_jobs", "_restore_tickets", "_admitting")
+            ),
+        )
 
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
@@ -1764,6 +1786,7 @@ class BatchRunner(SliceHost):
             self.ledger.unregister_source(owner)
         if (committed := self.__dict__.pop("_committed_owner", None)) is not None:
             self.ledger.unregister_committed_source(committed, self.committed_now)
+            self.ledger.unregister_running_source(committed)
         self._ledger_owners.clear()
         self.__dict__.pop(
             "_decode_pending", None
@@ -1921,9 +1944,13 @@ class BatchRunner(SliceHost):
         pending = self.__dict__.get("_decode_pending")
         if pending is None:
             return False
-        prev = pending[1]
-        head = list(prev.ids) + list(prev.generated[:1])
-        return len(job.ids) > len(head) and list(job.ids[: len(head)]) == head
+        memo = job.__dict__.get("_follows")
+        if memo is None or memo[0] is not pending:
+            prev = pending[1]
+            head = list(prev.ids) + list(prev.generated[:1])
+            follows = len(job.ids) > len(head) and list(job.ids[: len(head)]) == head
+            memo = job.__dict__["_follows"] = (pending, follows)
+        return memo[1]
 
     @staticmethod
     def _stopped(job: _Job) -> bool:
@@ -2207,7 +2234,8 @@ class BatchRunner(SliceHost):
                 # the release can change what is adoptable: bill again
                 self._bill_adoption(job)
                 own = BatchRunner._ticket_held_bytes(job, gate)
-            committed = self._committed_bytes(running)
+            committed = BatchRunner._promised_bytes(self, running)
+            busy = BatchRunner._any_active(self, running)
             ref_min = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
             if (
                 ref_min > 0
@@ -2240,7 +2268,7 @@ class BatchRunner(SliceHost):
                 # 36 GiB of under-admission beside a swapping host, and the tip chain broken.
                 and not getattr(job, "reference_only", False)
                 and self.ledger.would_refuse(
-                    max(0, job.mem_est - own), committed, bool(running), host=gate
+                    max(0, job.mem_est - own), committed, busy, host=gate
                 )
             ):
                 # The prefix cache is a cache: its end-of-prefill checkpoint flush is the part of the estimate a request can do
@@ -2249,7 +2277,7 @@ class BatchRunner(SliceHost):
                 # 81.8 free).
                 lean = job.mem_est - gate.flush_bytes(len(job.ids))
                 if lean < job.mem_est and not self.ledger.would_refuse(
-                    max(0, lean - own), committed, bool(running), host=gate
+                    max(0, lean - own), committed, busy, host=gate
                 ):
                     logger.warning(
                         "Memory admission: %d-token prompt admitted without its APC checkpoint flush (estimate %.2f -> %.2f GiB)",
@@ -2260,13 +2288,7 @@ class BatchRunner(SliceHost):
                     job.cache_store = False
                     job.mem_est = lean
                     engagement.count("apc_store_skipped_memory")
-            decision = self.ledger.judge(
-                max(0, job.mem_est - own),
-                committed,
-                bool(running),
-                host=gate,
-                repeat=bool(job.mem_held_at),
-            )
+            decision = BatchRunner._judge_job(self, job, gate, own, running)
         except Exception as exc:
             logger.warning(
                 "memory gate failed (%s); admitting without it",
@@ -2279,6 +2301,8 @@ class BatchRunner(SliceHost):
             from .memory_admission import MemoryAdmissionError, PromptTooLongError
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
+            if getattr(decision, "busy", False):
+                raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
             n = len(job.ids)
             if decision.limit_bytes is not None:
                 # the job's own ticket is released with the refusal: its bytes are room again
@@ -2289,6 +2313,7 @@ class BatchRunner(SliceHost):
                     raise PromptTooLongError(n, fits, decision.detail)
             raise MemoryAdmissionError(decision.detail)
         if decision.admit:
+            job.idle_held_at = 0.0
             if job.mem_held_at:
                 job.stats.extra["memory_wait_ms"] = round(
                     (time.perf_counter() - job.mem_held_at) * 1000, 1
@@ -2323,9 +2348,150 @@ class BatchRunner(SliceHost):
             except Exception:
                 engagement.count("apc_admission_diagnostic_failed")
                 logger.debug("admission diagnostic failed", exc_info=True)
+        held_s = time.perf_counter() - job.mem_held_at
+        if held_s >= HELD_MAX_S and not (
+            not POLICY.is_auxiliary(job.priority)
+            and getattr(self, "yield_background", bool)()
+        ):
+            # bounded: the client is told to retry rather than waiting for good
+            raise MemoryBusyError(
+                f"waited {held_s:.0f} s for memory held by running requests ({decision.detail}); "
+                f"retry in {self.ledger.RETRY_AFTER_S} s",
+                self.ledger.RETRY_AFTER_S,
+            )
         job.stats.queue_reason = decision.reason
         job.stats.queue_detail = decision.detail
         return True
+
+    def _fits_beside(self, job: _Job, blocker: _Job, running: list) -> bool:
+        """Whether admitting ``job`` cannot delay ``blocker``: both fit what is free once the rows running now have ended."""
+        gate = getattr(self, "memory_gate", None)
+        room = None if gate is None else gate.available()
+        if room is None:
+            return False
+        mine = job.mem_est or gate.estimate(len(job.ids), job.max_tokens)
+        need = int((blocker.mem_est + mine) * (1 + ESTIMATE_MARGIN))
+        return need <= room + sum(j.mem_est for j in running) - gate.reserve
+
+    def _promised_bytes(self, running: list) -> int:
+        """What is admitted but not yet allocated: our rows, and every other host of this process."""
+        other = getattr(self.ledger, "committed_bytes", None)
+        mine = self.__dict__.get("_committed_owner")
+        return self._committed_bytes(running) + (other(exclude=mine) if other else 0)
+
+    def yield_background(self) -> bool:
+        """Ask background rows to give their memory back; True while they still hold some, and then an interactive
+        request is neither refused nor ended. The hook of the workstation core's background class (none here)."""
+        return False
+
+    def _any_active(self, running: list) -> bool:
+        """Whether anything of this process is working besides this admission."""
+        working = getattr(self.ledger, "working", None)
+        return bool(running) or bool(
+            working and working(exclude=self.__dict__.get("_committed_owner"))
+        )
+
+    def _judge_job(self, job: _Job, gate: Any, own: int, running: list) -> Any:
+        """The ledger's verdict. With nothing running, a shortfall first releases our own idle caches (the finished reply
+        this request does not continue, then prefix-cache RAM entries) and judges again; what is still short is another
+        program's, and the bounded wait is counted from the first such hold."""
+
+        follows = self._decode_follows(job)
+
+        def judge() -> Any:
+            busy = BatchRunner._any_active(self, running)
+            estimate = max(0, job.mem_est - own)
+            if not busy and follows:
+                # it continues the held reply: that cache is in memory already and is what the request will use
+                held = getattr(gate, "held_bytes", lambda: 0)()
+                estimate = max(
+                    0, estimate - min(held, len(job.ids) * gate.kv_per_token)
+                )
+            since = getattr(job, "idle_held_at", 0.0)
+            waited = time.perf_counter() - since if since and not busy else 0.0
+            return self.ledger.judge(
+                estimate,
+                BatchRunner._promised_bytes(self, running),
+                busy,
+                host=gate,
+                repeat=bool(job.mem_held_at),
+                **({"waited_s": waited} if waited else {}),
+            )
+
+        decision = judge()
+        short = getattr(decision, "short_bytes", 0)
+        if short and not job.__dict__.get("_idle_released"):
+            # once per wait: looking again every few ms must not empty the prefix cache entry by entry
+            job.__dict__["_idle_released"] = True
+            freed = 0
+            if not follows and gate.held_bytes():
+                freed += self.release_held_decode()
+            shed = getattr(getattr(self, "apc_manager", None), "shed_ram", None)
+            if shed is not None and freed < short:
+                freed += int(shed(short - freed))
+            if freed:
+                logger.info(
+                    "Memory admission: released %.2f GiB of idle caches for a %d-token prompt",
+                    freed / (1 << 30),
+                    len(job.ids),
+                )
+                gate.forget()
+                # the shed may have taken the tip that was to be adopted: bill again
+                self._bill_adoption(job)
+                own = BatchRunner._ticket_held_bytes(job, gate)
+                decision = judge()
+        if not getattr(decision, "idle", False):
+            job.idle_held_at = 0.0
+            job.__dict__.pop("_idle_released", None)
+        elif not getattr(job, "idle_held_at", 0.0):
+            job.idle_held_at = time.perf_counter()
+        return decision
+
+    def _chunk_refusal(self, row: Any, tokens: int) -> Exception | None:
+        """Why ``row``'s next prefill chunk must not run (None: run it). Admission is a prediction and the host can
+        shrink: the chunk's workspace (the K/V was reserved at the first span) has to fit what is free now, own caches
+        given back first; critical pressure counts on the second reading in a row."""
+        gate = self.memory_gate
+        if gate is None:
+            return None
+        host = gate.host()
+        twice = False
+        if host is None or host.level < LEVEL_CRITICAL:
+            self.__dict__.pop("_critical_at", None)
+        else:
+            # two readings, not two calls: a reading is cached and every row asks
+            first = self.__dict__.setdefault("_critical_at", gate.read_at)
+            twice = gate.read_at != first
+        need = int(
+            gate.chunk_workspace(tokens, len(row.req.ids)) * (1 + ESTIMATE_MARGIN)
+        )
+
+        def short() -> bool:
+            room = gate.available()
+            return room is not None and need > room
+
+        # critical pressure gives caches back; only a chunk that does not fit ends a row
+        if not short() and not twice:
+            return None
+        freed = self.release_held_decode() if gate.held_bytes() else 0
+        shed = getattr(getattr(self, "apc_manager", None), "shed_ram", None)
+        if shed is not None:
+            freed += int(shed(need))
+        if freed:
+            gate.forget()
+        if not short():
+            return None
+        if getattr(self, "yield_background", bool)():
+            return None  # what is missing is being given back
+        detail = (
+            f"memory ran short after {row.done} of {len(row.req.ids)} prompt tokens "
+            f"(the next part needs {need / (1 << 30):.2f} GiB)"
+        )
+        logger.warning("Memory: ending one request, the others continue: %s", detail)
+        engagement.count("prefill_chunk_refused")
+        # admission accepted this prompt, so what is missing was taken since (another model, another program): busy,
+        # never "too long", which makes an agent compact for good
+        return MemoryBusyError(detail, self.ledger.RETRY_AFTER_S)
 
     def _shed_under_pressure(self) -> None:
         """Host memory is short: give APC RAM entries back (to SSD where configured) before
@@ -2702,6 +2868,8 @@ class BatchRunner(SliceHost):
                 if not j.terminal and not j.stats.t_first
             ]
             admitted: list[_Job] = []
+            blocked = False  # an earlier request has waited for memory long enough that nothing may delay it
+            blocker = None
             for job in list(pending):
                 # A job leaves ``pending`` once it is admitted, parked in ``waiting`` or
                 # terminal, so the failure handler below only reaches jobs not yet handled.
@@ -2712,6 +2880,19 @@ class BatchRunner(SliceHost):
                     job.stats.finish_reason = "cancel" if cancelled else None
                     engagement.count("cancel")
                     self._emit(job, _DONE)
+                    pending.remove(job)
+                    continue
+                if blocked and not BatchRunner._fits_beside(
+                    self, job, blocker, [*active, *admitted]
+                ):
+                    # its restore arrays are memory the blocker is waiting for
+                    self._restore_release(job)
+                    job.__dict__.pop("_restore_tried", None)
+                    job.stats.queue_reason = "memory"
+                    job.stats.queue_detail = (
+                        "waiting behind an earlier request that is held for memory"
+                    )
+                    waiting.append(job)
                     pending.remove(job)
                     continue
                 try:
@@ -2725,6 +2906,12 @@ class BatchRunner(SliceHost):
                     continue
                 if memory_hold:
                     self._keep_restore_source(job)
+                    if not blocked and POLICY.blocks_later(
+                        job.priority,
+                        time.perf_counter()
+                        - (getattr(job, "mem_held_at", 0.0) or time.perf_counter()),
+                    ):
+                        blocked, blocker = True, job
                     waiting.append(job)
                     pending.remove(job)
                     continue
@@ -2741,9 +2928,11 @@ class BatchRunner(SliceHost):
                         pending.remove(job)
                         continue
                     admitted.append(job)
+                    self.__dict__["_admitting"] = True
                     try:
                         self._admit(job, alone)
                     finally:
+                        self.__dict__["_admitting"] = False
                         self._restore_release(
                             job
                         )  # the lookup in ``driver.add`` has taken the arrays over (or not)
@@ -2753,6 +2942,11 @@ class BatchRunner(SliceHost):
                     self._restore_release(job)
                     self._emit(job, exc)
                 pending.remove(job)
+            idle_hold = not (
+                admitted or self._driver_jobs or self.__dict__.get("_restore_tickets")
+            ) and any(
+                getattr(j.stats, "queue_reason", None) == "memory" for j in waiting
+            )
             if waiting:
                 with self._lock:
                     self._pending = waiting + self._pending
@@ -2768,6 +2962,8 @@ class BatchRunner(SliceHost):
             self._step_restore()
             if self._driver_jobs:
                 self._step_driver(primary)
+            elif idle_hold:
+                time.sleep(IDLE_HOLD_POLL_S)  # nothing to run until memory comes back
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
             for job in [*cancelled_pending, *pending, *waiting]:
@@ -2780,6 +2976,18 @@ class BatchRunner(SliceHost):
                     )
                     fallbacks.record("restore_release_failed_on_fail", repr(exc2))
                 self._emit(job, exc)
+            # close every open window before the rows go: a transaction holds its row's whole cache
+            for driver in (
+                self.__dict__.get("driver"),
+                self.__dict__.get("_aux_driver"),
+            ):
+                batch = getattr(driver, "batch", None)
+                if batch is not None:
+                    try:
+                        batch.abort()
+                    except Exception as exc2:
+                        logger.warning("window abort failed", exc_info=True)
+                        fallbacks.record("window_abort_failed", repr(exc2))
             for job in self._driver_jobs.values():
                 self._emit(job, exc)
                 if self.driver is not None:
@@ -2845,6 +3053,8 @@ _DONE = object()
 _STOPPED = "the engine is unloading; the request was stopped"
 
 
+# pause between two looks at the host while a request waits with nothing else to run
+IDLE_HOLD_POLL_S = 0.05
 # Undelivered tokens a job may hold before it is cancelled (slow / stuck client).
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
@@ -3017,6 +3227,7 @@ class _Job:
     adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...
     adopt_state: Any = None  # ... and the cache state it was asked in
     mem_held_at: float = 0.0
+    idle_held_at: float = 0.0  # first hold with nothing else running (bounded)
     generated: list = field(
         default_factory=list
     )  # emitted token ids (the decode cache's tail)

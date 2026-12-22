@@ -1,0 +1,123 @@
+"""A decode step that fails leaves no open window behind (R3-FORWARD F2): a window holds its row's whole cache."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("mlx_vlm")
+
+from yunshu_engine.arch.qwen4.flashnext import FlashNextBatch  # noqa: E402
+from yunshu_engine.arch.qwen35.dflash import DFlashBatch  # noqa: E402
+from yunshu_engine.round_driver.generic import GenericBatch  # noqa: E402
+
+
+def _rows(n):
+    return [SimpleNamespace(slot=1, n=4) for _ in range(n)]
+
+
+def test_a_leaving_flashnext_row_takes_its_transaction():
+    batch = object.__new__(FlashNextBatch)
+    a, b = _rows(2)
+    batch.rows, batch._last = [a, b], ["ta", "tb"]
+    batch.leave([a])
+    assert batch.rows == [b] and batch._last == ["tb"]
+    batch.leave([b])
+    assert batch._last is None
+
+
+def test_an_abort_before_anything_opened_keeps_the_real_error():
+    batch = object.__new__(FlashNextBatch)
+    batch.rows, batch._last = _rows(1), None
+    batch.abort()  # was: AssertionError in place of the forward's error
+
+
+def test_a_leaving_generic_row_leaves_no_window_behind():
+    batch = object.__new__(GenericBatch)
+    a, b = _rows(2)
+    batch.rows = [a, b]
+    batch._open, batch._txns = {id(a): 3, id(b): 1}, {id(a): "cache of a"}
+    batch.leave([a])
+    assert batch._open == {id(b): 1} and batch._txns == {}
+
+
+def test_a_leaving_dflash_row_leaves_no_held_window():
+    batch = object.__new__(DFlashBatch)
+    a, b = _rows(2)
+    batch.rows, batch.copy_rows = [a, b], None
+    batch.prof = SimpleNamespace(finish=lambda key: None)
+    for name in ("rings", "hidden", "tails", "walk_rows", "prebuilt", "budgets"):
+        setattr(batch, name, {})
+    batch._held = {id(a): ("result", None), id(b): ("result", None)}
+    batch.leave([a])
+    assert list(batch._held) == [id(b)]
+
+
+def test_the_failure_handler_aborts_the_windows_before_the_rows_go():
+    import threading
+
+    from yunshu_engine.batch_runner import BatchRunner
+
+    order = []
+    runner = object.__new__(BatchRunner)
+    runner._lock = threading.Lock()
+    runner._pending, runner._driving = [], True
+    job = SimpleNamespace(driver=None)
+    runner._driver_jobs = {1: job}
+    runner.driver = SimpleNamespace(
+        batch=SimpleNamespace(abort=lambda: order.append("abort")),
+        remove=lambda job, failed=False: order.append("remove"),
+    )
+    runner._emit = lambda job, exc: None
+    runner._stopped = lambda j: False
+
+    def boom():
+        raise ValueError("step failed")
+
+    runner.inflight = boom
+    runner._drained = lambda: None
+    runner._schedule = lambda: None
+    runner._drive_slice_body(True)
+    assert order == ["abort", "remove"]
+
+
+# -- window undo is exact (R3-FORWARD F3): a row that survives a failed step holds ``row.n`` positions again
+
+
+class _Kv:
+    def __init__(self, offset, trimmable=True):
+        self.offset, self.trimmable = offset, trimmable
+
+    def is_trimmable(self):
+        return self.trimmable
+
+    def trim(self, n):
+        self.offset -= n
+
+
+def test_a_generic_abort_trims_what_the_failed_window_appended():
+    batch = object.__new__(GenericBatch)
+    # one layer had appended the 3-position window when the forward raised, the other had not
+    row = SimpleNamespace(n=4, cache=[_Kv(7), _Kv(4)], broken=False)
+    batch._open, batch._txns = {id(row): 3}, {}
+    batch.abort_window(row)
+    assert [c.offset for c in row.cache] == [4, 4] and not row.broken
+
+
+def test_a_generic_abort_marks_a_row_it_cannot_restore():
+    batch = object.__new__(GenericBatch)
+    row = SimpleNamespace(n=4, cache=[_Kv(5, trimmable=False)], broken=False)
+    batch._open, batch._txns = {id(row): 1}, {}
+    batch.abort_window(row)
+    assert row.broken
+
+
+def test_a_dense_abort_forgets_the_failed_window():
+    from yunshu_engine.round_driver.dense import DenseBatch
+
+    batch = object.__new__(DenseBatch)
+    row = SimpleNamespace(n=4)
+    batch._len = {id(row): 7}
+    batch.abort_window(row)
+    assert batch._len[id(row)] == 4
