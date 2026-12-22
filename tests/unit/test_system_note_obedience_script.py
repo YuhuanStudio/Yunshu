@@ -18,18 +18,38 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 
-def test_every_cell_is_a_valid_request_and_carries_its_note_once():
-    todo = mod.cases()
-    assert sum(c["set"] == "note" and c["placement"] == "new" for c in todo) == 96
-    for case in todo:
-        req = AnthropicMessagesRequest(model="m", max_tokens=1, **case["body"])
+def _rendered(case_body, native=False):
+    from yunshu_engine import message_adapter
+
+    plain = message_adapter._is_instruction
+    if native:
+        message_adapter._is_instruction = lambda m: (
+            plain(m) and not str(m.get("content")).startswith(mod.NATIVE_MARK)
+        )
+    try:
+        req = AnthropicMessagesRequest(model="m", max_tokens=1, **case_body)
         converted, _ = convert_messages(req.messages)
-        out = adapt_messages(
+        return adapt_messages(
             lift_system(converted, SimpleNamespace(system=req.system)), "Qwen4-35B"
         )
+    finally:
+        message_adapter._is_instruction = plain
+
+
+def test_every_cell_is_a_valid_request_and_carries_its_note_once():
+    for case in mod.cases():
+        out = _rendered(case["body"], native=case["placement"] == "native")
         if case["set"] == "note":
             count = str(out).count(mod.NOTES[case["kind"]])
             assert count == (0 if case["placement"] == "none" else 1), case["position"]
+
+
+@pytest.mark.parametrize("position", ["tool", "parallel"])
+def test_native_arm_keeps_a_system_turn(position):
+    out = _rendered(mod.body(position, "word", 0, "native"), native=True)
+    assert out[-1]["role"] == "system"
+    inline = _rendered(mod.body(position, "word", 0, "inline"))
+    assert inline[-1]["role"] == "tool"
 
 
 @pytest.mark.parametrize(
