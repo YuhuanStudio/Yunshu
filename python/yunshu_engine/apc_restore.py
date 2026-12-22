@@ -68,6 +68,14 @@ class RestoreTicket:
         self._pinned = pinned
         self._leased = True
         self._closed = False
+        # the budget leaves the checkpoint and its chunks alone until this ticket closes
+        self._budget = getattr(store, "budget", None)
+        self._held: list = []
+        if self._budget is not None:
+            from .apc_chunks import chunk_path
+
+            self._held = [path, *(chunk_path(store.dir, c) for c in info["ids"])]
+            self._budget.hold(self._held)
         self.reserved = (
             0  # padded bytes the build will allocate (known after the first unit)
         )
@@ -182,6 +190,9 @@ class RestoreTicket:
         self.arrays = {}
         self.logical = None
         self._release_pins()
+        if self._held:
+            self._budget.unhold(self._held)
+            self._held = []
         if self._leased:
             self._leased = False
             self.store._release(self.path)

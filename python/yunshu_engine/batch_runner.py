@@ -22,6 +22,7 @@ import asyncio
 import bisect
 import contextlib
 import logging
+import os
 import queue
 import threading
 import time
@@ -2358,6 +2359,37 @@ class BatchRunner(SliceHost):
                 want / (1 << 30),
             )
 
+    #: how often a waiting request refreshes the file time of the SSD checkpoint it will restore
+    KEEP_RESTORE_S = 30.0
+
+    def _keep_restore_source(self, job: _Job) -> None:
+        """Make the SSD files this request will restore the most recently used: while it waits for memory
+        (minutes) nothing else marks them as needed, and they are by definition old. Never fails the admission."""
+        manager = getattr(self, "apc_manager", None)
+        driver = getattr(self, "driver", None)
+        now = time.monotonic()
+        if (
+            manager is None
+            or driver is None
+            or now - job.__dict__.get("_kept_at", -self.KEEP_RESTORE_S)
+            < self.KEEP_RESTORE_S
+        ):
+            return
+        job.__dict__["_kept_at"] = now
+        try:
+            extra = int(self._driver_extra_hash(job))
+            for n in (False, True) if job.ngram else (False,):
+                for d in (True, False):
+                    files = manager.disk_hit_files(
+                        job.ids, driver.apc_salt(extra, d, n)
+                    )
+                    if files:
+                        for f in files:
+                            os.utime(f, None)
+                        return
+        except Exception as exc:
+            logger.debug("APC: could not refresh a waiting restore (%r)", exc)
+
     def _idle_pressure_check(self) -> None:
         """On the watch thread: hand a shed to the MLX thread when the runner is idle and the host is short (R2-MEMORY M14:
         a conversation ends, a heavy app opens, and the RAM tier stayed although it was already on the SSD)."""
@@ -2692,6 +2724,7 @@ class BatchRunner(SliceHost):
                     pending.remove(job)
                     continue
                 if memory_hold:
+                    self._keep_restore_source(job)
                     waiting.append(job)
                     pending.remove(job)
                     continue

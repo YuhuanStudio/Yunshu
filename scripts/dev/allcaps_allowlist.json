@@ -1,4 +1,7 @@
 {
+  "yunshu_engine/apc/disk_budget.py:WRITTEN_FILE": "file name of the written-per-day total",
+  "yunshu_engine/apc/disk_budget.py:WRITTEN_DAYS": "days of the written-per-day total kept for cache status; not a tunable of the engine",
+  "yunshu_engine/runner_build.py:PERSIST_MIN_GAIN_TOKENS": "SSD rewrite threshold (R3-STORAGE S4): replay of logged writes 12-16..12-22, estimated 54% fewer bytes, a kill re-prefills at most this many tokens",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:LOG_EVERY": "log cadence of the engagement counter line (observability, not an engine tunable)",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:MIN_TOKENS": "shortest request judged by the engagement check (warm-ups are shorter); a measurement rule, not an engine tunable",
   "yunshu_engine/arch/qwen4/kernels/omlx_decode.py:MOE_WINDOW_MAX_ROWS": "no verify window takes the oMLX MoE path; kept for a later measured win",
