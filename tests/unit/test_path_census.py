@@ -85,12 +85,12 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
     "yunshu_engine/kernels/omlx/gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
-        "the launcher of the Qwen3.5 snapshot's own Metal kernel: its source is rendered with the project's gdn_qk_eps (the omlx_q4 launcher, textually identical, dispatches a kernel with the unrendered stock eps), so the two launchers run different arithmetic (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
+        "the launcher of the Qwen3.5 snapshot's own Metal kernel: its source is rendered with the project's gdn_qk_eps (the omlx_q4 tree dispatches a kernel with the fixed eps); the dispatch itself is gdn_msl.launch_prework, these two names only bind each tree's kernel (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
         "tests/unit/test_gdn_prework_trees.py",
     ),
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
-        "the launcher of the Flash-Next snapshot's own Metal kernel (stock eps, no gdn_qk_eps render); same pin as the omlx launcher (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
+        "the launcher of the Flash-Next snapshot's own Metal kernel (fixed eps, no gdn_qk_eps render); same pin as the omlx launcher (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
         "tests/unit/test_gdn_prework_trees.py",
     ),
     "yunshu_engine/blocks/linear.py::row_exact": (
@@ -656,8 +656,8 @@ COPIES: dict[tuple[str, str], tuple[int, str]] = {
         "TRACKED: both are verbatim oMLX hc_fused Metal sources (the decode v2 kernels and the NAX prefill kernels share the HC header and rinv helpers); unify behind one header module once the decode stack is the default",
     ),
     ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"): (
-        78,
-        "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the fused launcher and the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",
+        76,
+        "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
         52,
