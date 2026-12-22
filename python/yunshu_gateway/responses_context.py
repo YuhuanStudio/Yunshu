@@ -133,6 +133,21 @@ def request_items(req) -> list[dict]:
     return [_item_dict(i) for i in req.input or []]
 
 
+def _drop_covered(items: list[dict]) -> list[dict]:
+    """Without what the latest compaction already covers, for a client that keeps sending its
+    whole history. Only user / system messages before it (the shape ``/v1/responses/compact``
+    returns: they are kept verbatim beside the summary) are left as sent."""
+    for i in range(len(items) - 1, -1, -1):
+        if items[i].get("type") == "compaction":
+            history = any(
+                x.get("type") not in (None, "message", "compaction")
+                or x.get("role") == "assistant"
+                for x in items[:i]
+            )
+            return items[i:] if history else items
+    return items
+
+
 def _window(items: list[dict]) -> list[dict]:
     """Items from the last compaction item on (older ones are covered by its summary)."""
     for i in range(len(items) - 1, -1, -1):
@@ -695,7 +710,7 @@ def count_state_items(req, request: Request) -> tuple[list[dict], str | None]:
         except ConversationError as exc:
             exc.param = "conversation"
             raise
-    items = expand_compaction_items(conv_items + request_items(req))
+    items = expand_compaction_items(_drop_covered(conv_items + request_items(req)))
     return items, req.previous_response_id
 
 
@@ -723,7 +738,7 @@ async def run_stateful_response(req, request: Request, inner):
                 exc.param = "conversation"
                 raise
         own_items = request_items(req)
-        items = conv_items + own_items
+        items = _drop_covered(conv_items + own_items)
         from .wire.parsers.responses_messages import extract_input_files
 
         await extract_input_files(items)  # before anything converts them on the loop

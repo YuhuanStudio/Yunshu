@@ -560,3 +560,30 @@ def test_threshold_with_evicted_ancestor_is_404_not_truncated_summary(env, monke
         },
     )
     assert r.status_code == 404 and summaries == []
+
+
+def test_a_client_that_keeps_its_full_input_is_not_compacted_again(env, monkeypatch):
+    """Items before the latest compaction item are covered by its summary, wherever they come from."""
+    client, inner, summaries = env
+    monkeypatch.setattr(
+        ctx, "_count_tokens", lambda _r, msgs: 5000 if len(msgs) > 3 else 10
+    )
+    token = seal_compaction("what happened before")
+    old = [_u(f"old {i}", role) for i in range(10) for role in ("user", "assistant")]
+    r = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": [
+                *old,
+                {"type": "compaction", "id": "cmp_1", "encrypted_content": token},
+                _u("next"),
+            ],
+            "context_management": _threshold(1000),
+        },
+    )
+    assert r.status_code == 200 and summaries == []
+    assert [m["content"] for m in convert_to_messages(inner.calls[0])] == [
+        "Summary of the earlier conversation:\nwhat happened before",
+        "next",
+    ]
