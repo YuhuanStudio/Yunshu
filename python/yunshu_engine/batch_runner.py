@@ -987,7 +987,7 @@ class BatchRunner(SliceHost):
         for job in drivers.values():
             if self.driver is not None:
                 with contextlib.suppress(Exception):
-                    (job.driver or self.driver).remove(job)
+                    (job.driver or self.driver).remove(job, failed=True)
         for job in pending:
             self._emit(job, exc)
         for job in drivers.values():
@@ -1297,7 +1297,7 @@ class BatchRunner(SliceHost):
         job.stats.tracks_prefill_start = True
         hit = int(hit or 0)
         job.stats.cached_tokens = hit
-        if job.adopted_tokens:
+        if getattr(job, "adopted_tokens", 0):
             self._settle_adoption(job)
         job.stats.prefill_total = len(job.ids) - hit
         job.stats.prefill_known = True
@@ -2630,7 +2630,7 @@ class BatchRunner(SliceHost):
                 self._emit(job, exc)
                 if self.driver is not None:
                     try:
-                        (job.driver or self.driver).remove(job)
+                        (job.driver or self.driver).remove(job, failed=True)
                     except Exception as exc2:
                         logger.warning(
                             "driver.remove failed while failing the active requests",

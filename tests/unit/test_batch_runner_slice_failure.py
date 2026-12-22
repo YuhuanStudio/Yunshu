@@ -18,7 +18,8 @@ def test_slice_failure_handler_survives_remove_raising(caplog):
     emitted = []
     removed = []
 
-    def remove(job):
+    def remove(job, *, failed=False):
+        assert failed  # a failed step: nothing of the row is stored
         removed.append(job.name)
         raise RuntimeError("corrupted batch")
 

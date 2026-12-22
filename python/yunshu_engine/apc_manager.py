@@ -914,6 +914,8 @@ class SpillDiskStore(DiskBlockStore):
         pc = getattr(payload, "prompt_cache", None)
         if toks is None or pc is None:
             return  # a layer-major payload: not an exact-cache checkpoint
+        if _owned_cells(pc) is None:
+            return  # it could not be handed to a second holder
         state = self.__dict__.setdefault("_serve", (threading.Lock(), {}))
         lock, regs = state
         with lock:
@@ -2209,7 +2211,13 @@ def _arrays_of(obj) -> list:
             items = list(v)
         else:
             items = [v]
-        found += [x for x in items if isinstance(x, mx.array)]
+        for x in items:
+            if isinstance(x, mx.array):
+                found.append(x)
+            elif isinstance(x, (list, tuple)):
+                found += [y for y in x if isinstance(y, mx.array)]
+            elif x is not obj and _is_cache(x):
+                found += _arrays_of(x)
     return found
 
 
@@ -2221,10 +2229,26 @@ def _own_array(a, offset=None):
     return a[...]
 
 
+class UnownedCacheError(TypeError):
+    """A cache holds something whose sharing cannot be reasoned about: it is copied (writer) or not shared (serve,
+    adoption), never handed to two holders."""
+
+
+_PLAIN = (type(None), bool, int, float, str, bytes, complex)
+
+
+def _is_cache(value) -> bool:
+    """A cache object, by its base class or its name (composite families such as DeepSeek's do not all subclass one)."""
+    from mlx_vlm.models.cache import _BaseCache
+
+    return isinstance(value, _BaseCache) or type(value).__name__.endswith("Cache")
+
+
 def own_cache(cache, *, views=True):
-    """``cache`` with its own object, state lists and offsets, over the same buffers (no copy). ``views=False`` keeps the
-    array objects themselves (and their spare capacity): for a row that takes an entry over, whose writers already hold
-    views of their own.
+    """``cache`` with its own object, state lists and offsets, over the same buffers (no copy), through every container
+    (``CacheList.caches``, a composite's inner cache). ``views=False`` keeps the array objects themselves (and their spare
+    capacity): for a row that takes an entry over, whose writers already hold views of their own. Raises ``UnownedCacheError``
+    for a cell or attribute it does not know.
 
     A shallow copy is not enough: ``ArraysCache`` keeps its recurrent states in a list the GDN step assigns into, and a
     ``KVCache`` is written in place into its spare capacity. Whoever reads a checkpoint later (the SSD writer thread, a
@@ -2232,8 +2256,8 @@ def own_cache(cache, *, views=True):
     import mlx.core as mx
     from mlx_vlm.models.cache import KVCache
 
-    if not hasattr(cache, "__dict__"):
-        return cache
+    if not _is_cache(cache) or not hasattr(cache, "__dict__"):
+        raise UnownedCacheError(type(cache).__name__)
     offset = (
         int(cache.offset)
         if isinstance(cache, KVCache) and cache.keys is not None
@@ -2247,17 +2271,45 @@ def own_cache(cache, *, views=True):
             return _own_array(v, offset if name in ("keys", "values") else None)
         if isinstance(v, list):
             return [own(name, x) for x in v]
-        if isinstance(v, tuple) and type(v) is tuple:
+        if type(v) is tuple:
             return tuple(own(name, x) for x in v)
-        if isinstance(v, dict):
+        if type(v) is dict:
             return {k: own(name, x) for k, x in v.items()}
-        return v
+        if isinstance(v, (*_PLAIN, mx.Dtype)) or hasattr(v, "dtype"):
+            return v
+        if _is_cache(v):
+            return own_cache(v, views=views)
+        raise UnownedCacheError(f"{type(cache).__name__}.{name}: {type(v).__name__}")
 
     cls: Any = type(cache)
     out = cls.__new__(cls)
     for name, value in cache.__dict__.items():
         out.__dict__[name] = own(name, value)
     return out
+
+
+def _owned_cells(cache_list, *, views=True) -> list | None:
+    """``own_cache`` of every cell, or None when one of them cannot be owned."""
+    try:
+        return [own_cache(c, views=views) for c in cache_list]
+    except UnownedCacheError as exc:
+        _engagement.count("apc_unowned_cache")
+        logger.info("APC: a cache cell is not shared (%s)", exc)
+        return None
+
+
+def _kv_cells(cells):
+    """Every object holding K/V among ``cells``, through containers and composite caches."""
+    for c in cells:
+        if getattr(c, "keys", None) is not None:
+            yield c
+            continue
+        inner = getattr(c, "__dict__", {})
+        for v in inner.values():
+            if isinstance(v, (list, tuple)):
+                yield from _kv_cells([x for x in v if _is_cache(x)])
+            elif _is_cache(v):
+                yield from _kv_cells([v])
 
 
 def detach_for_writer(prompt_cache):
@@ -2268,7 +2320,17 @@ def detach_for_writer(prompt_cache):
     row can still change: the recurrent state list, the offsets and the arrays themselves are the writer's own
     (``own_cache``), taken on the calling (MLX) thread when the write is queued, and evaluated here.
     """
-    out = [own_cache(c) for c in prompt_cache]
+    out = _owned_cells(prompt_cache)
+    if out is None:  # fail closed: a real copy instead of shared buffers
+        from mlx_vlm.apc_adapters import clone_cache_entry
+
+        copies: list = []
+        out = [
+            clone_cache_entry(c, min_capacity_tokens=None, eval_targets=copies)
+            for c in prompt_cache
+        ]
+        if any(c is None for c in out):
+            raise UnownedCacheError("a cache cell can be neither owned nor copied")
     targets = [a for c in out for a in _arrays_of(c)]
     if targets:
         import mlx.core as mx
@@ -6199,10 +6261,8 @@ class YunshuAPCManager(APCManager):
                         break
                 if entry is None:
                     return None
-                for c in entry.prompt_cache:
-                    keys = getattr(c, "keys", None)
-                    if keys is None:
-                        continue  # recurrent/state cells carry no capacity dimension
+                for c in _kv_cells(entry.prompt_cache):
+                    keys = c.keys
                     try:
                         if int(keys.shape[2]) < need:
                             return None  # the clone path reserves capacity; adoption must too
@@ -6214,7 +6274,11 @@ class YunshuAPCManager(APCManager):
                 if self._exact_cache.get(key) is not entry:
                     return None
                 # the row gets its own lists and offsets; a queued write owns its own too (detach_for_writer)
-                cache = [own_cache(c, views=False) for c in entry.prompt_cache]
+                cache = _owned_cells(entry.prompt_cache, views=False)
+                if cache is None:
+                    return None
+                if self.write_pending(key):
+                    _engagement.count("apc_adopted_while_write_pending")
                 del self._exact_cache[key]
                 # The hit's undo record carries this retired pair, so a later refusal
                 # (retract_lookup — the driver's acceptance can refuse an adopted hit) puts
@@ -6282,10 +6346,8 @@ class YunshuAPCManager(APCManager):
                     covered = size > 0
                     if not covered:
                         declined = f"protected prefix {m} has no byte size"
-                    for cell_index, c in enumerate(e.prompt_cache):
-                        keys = getattr(c, "keys", None)
-                        if keys is None:
-                            continue  # recurrent/state cells carry no capacity dimension
+                    for cell_index, c in enumerate(_kv_cells(e.prompt_cache)):
+                        keys = c.keys
                         try:
                             cap = int(keys.shape[2])
                         except Exception:
@@ -6355,7 +6417,9 @@ class YunshuAPCManager(APCManager):
         Stats/observation mirror the adoption path; the tier reads "ram" (memory-resident —
         honest); the served key governs the hit bookkeeping."""
         n, served, key = serve_hit
-        cache = [own_cache(c) for c in served]
+        cache = [
+            own_cache(c) for c in served
+        ]  # the registry holds only payloads that can be owned
         with self.lock:
             self.stats.exact_hits += 1
             self.stats.hits += 1
