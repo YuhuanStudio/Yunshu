@@ -709,3 +709,47 @@ def test_disk_full_while_finalizing_is_retried(env, monkeypatch, ending):
             )
             == 2
         )
+
+
+def _openai_batch_of_one(client):
+    line = b'{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":{}}\n'
+    fid = client.post(
+        "/v1/files",
+        data={"purpose": "batch"},
+        files={"file": ("in.jsonl", line, "application/jsonl")},
+    ).json()["id"]
+    return client.post(
+        "/v1/batches",
+        json={
+            "input_file_id": fid,
+            "endpoint": "/v1/chat/completions",
+            "completion_window": "24h",
+        },
+    ).json()["id"]
+
+
+def test_a_result_file_refused_for_room_keeps_the_answers(env, monkeypatch):
+    client, _calls, _state = env
+    bid = _openai_batch_of_one(client)
+    later = _openai_batch_of_one(client)
+    store = files_store.get_store()
+    store.max_total_bytes = 1  # no room for any result file
+    monkeypatch.setattr(store, "gc", lambda: None)
+    monkeypatch.setattr(files_store, "get_store", lambda: store)
+    monkeypatch.setattr(batches_router, "get_store", lambda: store)
+    drain()  # returns: a blocked batch does not hold up the queue
+    for b in (bid, later):
+        got = client.get(f"/v1/batches/{b}").json()
+        assert got["status"] == "finalizing"
+        assert got["errors"]["data"][0]["code"] == "storage_quota_exceeded"
+        assert "cancel" in got["errors"]["data"][0]["message"]
+    # room again: the retry stores the answers
+    store.max_total_bytes = 0
+    store.update_batch(bid, retry_at=0)
+    drain()
+    got = client.get(f"/v1/batches/{bid}").json()
+    assert got["status"] == "completed" and got["errors"] is None
+    assert "custom_id" in client.get(f"/v1/files/{got['output_file_id']}/content").text
+    # or the user gives the other one up
+    r = client.post(f"/v1/batches/{later}/cancel")
+    assert r.status_code == 200 and r.json()["status"] == "cancelled"
