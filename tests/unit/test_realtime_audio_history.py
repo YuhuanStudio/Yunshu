@@ -1,10 +1,13 @@
-"""A clip counts the tokens it takes when the conversation is fitted to the window (B-512)."""
+"""A clip counts the tokens it takes, and audio a client sends is held under the history limit."""
 
+import base64
 from types import SimpleNamespace
+
+import pytest
 
 from yunshu_engine.engine import Engine
 from yunshu_engine.tokens import count_message_tokens
-from yunshu_gateway.realtime import heard_audio
+from yunshu_gateway.realtime import heard_audio, session_config
 from yunshu_gateway.realtime.conversation import Conversation
 from yunshu_gateway.realtime.session import RealtimeSession
 
@@ -52,3 +55,34 @@ def test_the_window_is_fitted_by_the_length_of_each_recording(monkeypatch):
     over = [turn(30), turn(30)]  # 750 tokens each
     assert session()._fit_to_window(over, 100, engine) == over[1:]
     assert count_message_tokens(over) < 1200  # without a counter: the flat estimate
+
+
+@pytest.mark.asyncio
+async def test_a_clients_audio_is_refused_past_the_history_limit(monkeypatch):
+    monkeypatch.setattr(session_config, "_max_input_audio_bytes", lambda: 1000)
+    s = session()
+    s._semantic = None
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    s.send_event = send
+    clip = base64.b64encode(b"\1\0" * 300).decode()  # 800 characters
+
+    def create(i):
+        part = {"type": "input_audio", "audio": clip}
+        item = {"id": f"i{i}", "type": "message", "role": "user", "content": [part]}
+        return s._handle_conversation_item_create({"item": item})
+
+    for i in range(8):
+        await create(i)
+    assert len(s.conversation.items) == 7  # 6 * 1000 characters hold seven
+    errors = [e["error"]["code"] for e in sent if e["type"] == "error"]
+    assert errors == ["audio_history_full"]
+    # an item that was heard holds its audio once, and deleting one makes room
+    first = s.conversation.items[0]
+    assert s._item_wav(first) and "audio" not in first.content[0]
+    s.conversation.items.pop(0)
+    await create(9)
+    assert s.conversation.items[-1].item_id == "i9"

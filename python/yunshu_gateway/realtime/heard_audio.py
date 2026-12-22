@@ -86,6 +86,24 @@ def part_seconds(part: dict) -> float | None:
         return None
 
 
+def client_audio_bytes(content: object) -> int:
+    """Base64 audio a client put into an item's content, as stored."""
+    parts = content if isinstance(content, list) else []
+    return sum(
+        len(p["audio"])
+        for p in parts
+        if isinstance(p, dict) and isinstance(p.get("audio"), str)
+    )
+
+
+def held_bytes(items: list) -> int:
+    """All audio a conversation holds: committed turns' WAV and clients' base64."""
+    return sum(
+        len(getattr(i, "wav", None) or b"") + client_audio_bytes(i.content)
+        for i in items
+    )
+
+
 def audio_part(wav: bytes) -> dict:
     data = base64.b64encode(wav).decode()
     return {"type": "input_audio", "input_audio": {"data": data, "format": "wav"}}
