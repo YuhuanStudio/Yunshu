@@ -200,7 +200,9 @@ def _head_kv_token_bytes(row: Any) -> int:
     """K and V bytes one position adds across the layers of a row's MTP-head cache (0 before it holds buffers)."""
     total = 0
     for c in row.mtp_cache or ():
-        k = getattr(c, "keys", None)
+        # ``keys`` of a segmented cache merges its tail (a full copy): only the shape is wanted here
+        buffers = c.kv_buffers() if hasattr(c, "kv_buffers") else None
+        k = buffers[0] if buffers else None if buffers is not None else getattr(c, "keys", None)
         if k is not None and len(k.shape) == 4:
             total += 2 * int(k.shape[1]) * int(k.shape[-1]) * int(k.dtype.size)
     return total
@@ -941,6 +943,9 @@ class RoundDriver:
             row.ngram.k, self.copy_rows.depth if self.copy_rows is not None else 0
         )
         if not self.batch.can_trim(widest + 1, row):
+            # this row can never draft: drop its drafter, so no hidden states are tapped or kept for it
+            fallbacks.record("spec_cache_cannot_trim", row.ngram.name)
+            row.ngram = None
             if not self._ngram_untrimmable_logged:
                 self._ngram_untrimmable_logged = True
                 logger.info(
@@ -2040,6 +2045,8 @@ class RoundDriver:
             elif _mlx_closure(p):
                 # mlx-lm's closures read at most the last PENALTY_CONTEXT tokens (``windowable``)
                 lg = p(mx.array(row.context[-PENALTY_CONTEXT:]), lg)
+            elif getattr(p, "context_free", False):
+                lg = p(mx.array([], dtype=mx.int32), lg)  # reads no history: no per-token array of the context
             else:
                 lg = p(mx.array(row.context), lg)
         return lg

@@ -203,6 +203,20 @@ class FlashNextDFlash(DFlashBatch):
                 self._held.pop(id(row))
                 held[0][2].abort()
 
+    # One answer per row per round: forced-window planning and the copy proposal have side effects (counters, the
+    # forced-window count, copy back-off), and ``wants_plain`` and the lane round both need them.
+    def _forced(self, driver, row) -> list:
+        key = ("forced", id(row), row.generated)
+        if key not in self._asked:
+            self._asked[key] = driver._forced_window(row, flashnext.PACK_ROWS)
+        return self._asked[key]
+
+    def _copied(self, row) -> list:
+        key = ("copy", id(row), row.generated)
+        if key not in self._asked:
+            self._asked[key] = self.copy_rows.propose(row) if self.copy_rows is not None else []
+        return self._asked[key]
+
     def wants_plain(self, driver) -> bool:
         """Whether this step is the plain step, which the driver runs on its own pipelined path (the next step queued before this one is read
         back), instead of a lane round (drafts, a verify of several rows, a readback). The plain step is width 0 of the pack shape's depth
@@ -210,17 +224,18 @@ class FlashNextDFlash(DFlashBatch):
         kept for the lane round that follows. A forced window, a copy run and a row without a drafter state are always the lane's; no row
         that can draft is always plain."""
         self.width = None
+        self._asked: dict = {}
         eligible = []
         hard = False
         for r in self.rows:
             if not r.drafting or r.force or _plain_guided(r):
                 continue
-            if driver._forced_window(r, flashnext.PACK_ROWS):
+            if self._forced(driver, r):
                 hard = True
                 continue
             if not max(0, r.req.max_tokens - r.generated - 1):
                 continue
-            if self.copy_rows is not None and self.copy_rows.propose(r):
+            if self._copied(r):
                 hard = True
                 continue
             if self.head is not None and r.hslot is None:
@@ -308,6 +323,7 @@ class FlashNextDFlash(DFlashBatch):
                 f"YUNSHU_KV_PRECISION={kv_format} is not available for Flash-Next on the round driver"
             )
         super().__init__(model, draft, kv_format)
+        self._asked: dict = {}
         self.lm = getattr(model, "language_model", model)
         # row -> target features of plain rounds not yet appended to its drafter ring (see ``_defer_ring``)
         self._stash: dict[int, list] = {}
@@ -611,7 +627,7 @@ class FlashNextDFlash(DFlashBatch):
         copies: dict[int, list[int]] = {}
         # rows whose width the cost-aware budget chose: a plain step (width 0) is a measurement of the budget's cost too
         for b, r in enumerate(rows):
-            run = driver._forced_window(r, flashnext.PACK_ROWS)
+            run = self._forced(driver, r)
             if run:
                 forced[b] = run
                 rooms.append(len(run))
@@ -620,7 +636,7 @@ class FlashNextDFlash(DFlashBatch):
             if not r.drafting or r.force or _plain_guided(r) or not room:
                 rooms.append(0)
                 continue
-            copied = self.copy_rows.propose(r) if self.copy_rows is not None else []
+            copied = self._copied(r)
             if copied:
                 copies[b] = copied
                 rooms.append(len(copied))
@@ -628,6 +644,7 @@ class FlashNextDFlash(DFlashBatch):
                 # the depth table's width of this step (this is a lane round, so at least one draft)
                 width = max(1, self.width if self.width is not None else self.positions)
                 rooms.append(min(width, room, self.positions))
+        self._asked = {}
         nodes = fair_nodes(rooms, budget=flashnext.PACK_ROWS, turn=self.turn)
         self.turn += 1
         prof.mark("plan")

@@ -96,6 +96,11 @@ _QWEN4_VERIFY_ENGAGED_LOGGED = False
 _QWEN4_VERIFY_MAX_ROWS = 16
 _VERIFY_REJECT_DIAG = 0
 
+
+def _count_qwen4_verify_decline(l2_norm, cache, length, min_length):
+    return bool(l2_norm and cache is not None and cache.is_speculating and length >= min_length)
+
+
 _SOURCE = gdn_msl.prework_source(True)
 
 
@@ -1825,6 +1830,10 @@ def apply_qwen35_gdn_prework_patch() -> bool:
         ):
             global _VERIFY_REJECT_DIAG
             # Only verify-width calls can engage; skip S=1 decode probes.
+            if _count_qwen4_verify_decline(l2_norm, cache, length, min_length):
+                from yunshu_engine import fallbacks
+
+                fallbacks.record("qwen4_gdn_verify_gate", f"S={length} l2={l2_norm}")
             if cache is not None and length >= min_length and _VERIFY_REJECT_DIAG < 3:
                 _VERIFY_REJECT_DIAG += 1
                 failed = [
