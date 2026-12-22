@@ -21,7 +21,9 @@ _FLAG = "_yunshu_time_limit"
 class TemplateTimeoutError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
-            "The model's chat template did not finish rendering in time; this checkpoint's template is broken."
+            f"The chat template did not finish rendering within {_LIMIT_S:g} s: the conversation has too many "
+            "messages for this model's template (some grow with the square of the count), or the template loops. "
+            "Send fewer messages or compact the conversation."
         )
 
 
@@ -52,6 +54,21 @@ def _watch() -> None:
                 _busy.clear()
 
 
+def _finish(thread_id: int) -> None:
+    # the watchdog's exception can land here, after the render: unregister anyway, or this thread's later
+    # renders would have no limit
+    while True:
+        try:
+            with _lock:
+                _deadlines.pop(thread_id, None)
+                if thread_id in _fired:
+                    _fired.discard(thread_id)
+                    _raise_in(thread_id, None)  # not delivered yet: the render is over
+            return
+        except TemplateTimeoutError:
+            continue
+
+
 def limited(render: Any, *args: Any, **kwargs: Any) -> Any:
     """``render(*args, **kwargs)``, stopped with ``TemplateTimeoutError`` after ``_LIMIT_S``."""
     global _watchdog
@@ -73,11 +90,7 @@ def limited(render: Any, *args: Any, **kwargs: Any) -> Any:
     try:
         return render(*args, **kwargs)
     finally:
-        with _lock:
-            del _deadlines[thread_id]
-            if thread_id in _fired:
-                _fired.discard(thread_id)
-                _raise_in(thread_id, None)  # not delivered yet: the render is over
+        _finish(thread_id)
 
 
 class _LimitedTemplate:
