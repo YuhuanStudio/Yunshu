@@ -461,9 +461,10 @@ class ImageGenEngine(ModalityEngine):
         try:
             loop = asyncio.get_running_loop()
             # one engine task per denoise step (YUNSHU_AUX_SLICE_MS > 0): a decode round of the main LLM runs between steps
-            png_bytes = await run_stepped(
-                self, _generate_steps, cancel_event=kwargs.get("cancel_event")
-            )
+            async with self._picture_lock:
+                png_bytes = await run_stepped(
+                    self, _generate_steps, cancel_event=kwargs.get("cancel_event")
+                )
         except MemoryError as e:
             # Clean up GPU memory before re-raising
             gc.collect()
@@ -477,6 +478,16 @@ class ImageGenEngine(ModalityEngine):
             f"Image gen: {elapsed:.2f}s, {len(png_bytes)} bytes, prompt='{prompt[:50]}...'"
         )
         return cast(bytes, png_bytes)
+
+    @property
+    def _picture_lock(self) -> asyncio.Lock:
+        """One picture at a time: a request's LoRA is wrapped into the shared transformer for its whole picture, and
+        a stepped picture lets another engine task in between two steps. Held only around the picture, so the chat
+        model still gets its turns between the steps."""
+        lock = self.__dict__.get("_picture_lock_")
+        if lock is None:
+            lock = self.__dict__["_picture_lock_"] = asyncio.Lock()
+        return lock
 
     async def _run_steps_cancellable(self, make_steps, cancel_event=None):
         """``run_stepped`` for a pipeline that polls a thread-safe ``cancel_flag``: ``make_steps(flag)`` returns the step
@@ -500,9 +511,10 @@ class ImageGenEngine(ModalityEngine):
             else None
         )
         try:
-            return await run_stepped(
-                self, lambda: make_steps(flag), cancel_event=cancel_event
-            )
+            async with self._picture_lock:
+                return await run_stepped(
+                    self, lambda: make_steps(flag), cancel_event=cancel_event
+                )
         except asyncio.CancelledError:
             flag.set()
             raise
@@ -658,9 +670,10 @@ class ImageGenEngine(ModalityEngine):
             from .engine_work import run_stepped
 
             # one engine task per denoise step (YUNSHU_AUX_SLICE_MS > 0)
-            png_bytes = await run_stepped(
-                self, _variation_steps, cancel_event=cancel_event
-            )
+            async with self._picture_lock:
+                png_bytes = await run_stepped(
+                    self, _variation_steps, cancel_event=cancel_event
+                )
         finally:
             if _watcher is not None:
                 _watcher.cancel()
@@ -810,7 +823,10 @@ class ImageGenEngine(ModalityEngine):
 
             try:
                 # one engine task per denoise step, as generate_image: the chat's decode rounds run between steps
-                png = await run_stepped(self, _stream_steps, cancel_event=cancel_event)
+                async with self._picture_lock:
+                    png = await run_stepped(
+                        self, _stream_steps, cancel_event=cancel_event
+                    )
             except asyncio.CancelledError:
                 logger.info("Image stream cancelled")
                 with contextlib.suppress(_queue_mod.Full):
