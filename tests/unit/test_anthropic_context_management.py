@@ -528,3 +528,10 @@ def test_the_task_picture_stays_in_every_turn(server, summarizer):  # noqa: F811
         block = compacted
         assert sent.count('"image_url"') >= 1, n
     assert made >= 2
+
+
+def test_the_summary_is_asked_to_describe_pictures(server, summarizer):  # noqa: F811
+    client, captured = server
+    old = {"role": "user", "content": "OLD " + "word " * 60000}
+    _compact(client, captured, [old, _task_with_picture(), *_use("t1", "ok")])
+    assert "Describe every picture" in summarizer[0]["guidance"]

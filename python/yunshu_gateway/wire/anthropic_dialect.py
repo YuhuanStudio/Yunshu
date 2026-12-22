@@ -382,6 +382,14 @@ def _unseen(messages: list, summary_prefix: str) -> list:
     ]
 
 
+def _guidance(instructions: str | None, messages: list) -> str | None:
+    """The client's instructions for the summary; with pictures, also to describe them."""
+    if not any(has_image_blocks(m.content) for m in messages):
+        return instructions
+    note = "Describe every picture in the conversation in the summary."
+    return f"{instructions}\n{note}" if instructions else note
+
+
 async def compact_context(
     req: AnthropicMessagesRequest, request: Request, edit: dict, count
 ) -> dict | None:
@@ -421,12 +429,7 @@ async def compact_context(
             req.model,
             entries_from_messages(converted),
             None,
-            edit.get("instructions"),
-            *(
-                ["Describe every picture in the conversation in the summary."]
-                if any(has_image_blocks(m.content) for m in covered)
-                else []
-            ),
+            _guidance(edit.get("instructions"), covered),
         )
     finally:
         unlink_staged(staged)
