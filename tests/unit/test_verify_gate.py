@@ -485,3 +485,62 @@ def test_a_waiver_is_signed_recorded_and_listed(monkeypatch, tmp_path):
     ]
     assert gate.run_gate(**opts) == 0 and calls == ["blocks"]  # kept for this commit
     assert gate.run_gate(**opts, resume=False) == 1  # --fresh drops it
+
+
+def test_stages_never_run_on_another_commits_install(monkeypatch, tmp_path):
+    """Run 1: install fails and families must not test the old tools. Run 2: install passes and families runs."""
+    from types import SimpleNamespace
+
+    from yunshu_verify import gate
+
+    monkeypatch.setattr(gate, "git", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(gate, "stage_fingerprint", lambda *a: "same")
+    monkeypatch.setattr(gate, "local_env", lambda: {})
+    monkeypatch.setattr(gate, "_free_port", lambda: 18990)
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / ".verify-install-commit").write_text(
+        "b" * 40
+    )  # an earlier commit's install
+    state = {"install_ok": False}
+    ran = []
+
+    class Queue:
+        def submit(self, label, argv, **kw):
+            env = dict(x.split("=", 1) for x in argv[1:] if "=" in x)
+            stage = env["STAGE"]
+            ran.append(stage)
+            ok = stage != "install" or state["install_ok"]
+            row = {
+                "check": gate.GATE_STAGES[stage][0] + "x",
+                "status": "PASS" if ok else "FAIL",
+            }
+            out = Path(env["OUT"])
+            (out / "results-1.jsonl").write_text(json.dumps(row) + "\n")
+            return stage
+
+        def wait(self, jid):
+            return SimpleNamespace(state="done", rc=0)
+
+    opts = dict(
+        stages=["install", "families"],
+        gq=Queue(),
+        runs=tmp_path / "runs",
+        repo=tmp_path,
+        extra_env={"GATE_ROOT": str(root)},
+        log=lambda _: None,
+    )
+    assert gate.run_gate(**opts) == 1
+    assert ran == ["install"]
+    verdict = json.loads(
+        next((tmp_path / "runs").glob("gate-*/verdict.json")).read_text()
+    )
+    assert verdict["failed"] == ["install", "families"]
+    assert [s["status"] for s in verdict["stages"]] == ["FAIL", "NOT_RUN"]
+    state["install_ok"] = True
+    assert gate.run_gate(**opts) == 0
+    assert ran == ["install", "install", "families"]
+    ran.clear()
+    (root / ".verify-install-commit").write_text("b" * 40)
+    assert gate.run_gate(**opts, waive={"install": "x"}, waived_by="me") == 1
+    assert ran == []

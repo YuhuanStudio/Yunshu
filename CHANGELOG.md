@@ -28,7 +28,6 @@ beside it.
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
 | M5 Max | Qwen4-35B-A3B-oQ4e-mtp, DFlash | decode, served: prose / code / 8K | +10.3% / +12.2% / +9.1% (math -1.6%, noise) | commit 1419bf9d2 |
-| M5 Max | Qwen4-35B-A3B-oQ4e, int8 path off | prefill 8K / 32K / 128K (against the path on) | 1.82 / 7.78 / 34.7 s → 1.38 / 5.81 / 27.6 s | commit fd54f734b |
 | M5 Max | Qwen4-35B-A3B-oQ4e | slowest gap of a streaming reply while a cold 32K / 128K prompt prefills beside it | 462 / 551 ms → 175 / 192 ms | commit 3bd33774a |
 | M5 Max | Qwen4-35B-A3B-oQ4e | first token of a new request beside a streaming one (and the stream's longest silence) | 3.5 s (3.3 s) → 1.1 s (0.9 s) | commit 82a665117 |
 | M5 Max | Qwen4-shaped 800K-token SSD restore | restore time / peak memory, page cache | 12.2 s / 42.0 GiB → 0.99 s / 22.6 GiB | commit 7937c27d8 |
