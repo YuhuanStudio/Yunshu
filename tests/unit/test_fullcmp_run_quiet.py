@@ -148,9 +148,5 @@ def test_cell_env_without_a_label_sets_no_job_label():
 
 
 def test_cell_commands_skip_the_idle_memory_wait():
-    import inspect
-
-    from scripts.research import fullcmp_run
-
-    src = inspect.getsource(fullcmp_run.cell_command)
-    assert '"--idle-s",\n        "0",' in src
+    jobs = run.plan_jobs({1: [row("yunshu", "B1.a")]}, ["yunshu"], PIN, "B1")
+    assert "--idle-s 0" in jobs[0].script
