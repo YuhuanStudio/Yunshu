@@ -40,6 +40,10 @@ def mark(lan: bool) -> None:
     _LAN.set(lan)
 
 
+def is_lan() -> bool:
+    return _LAN.get()
+
+
 def outward_allowed() -> bool:
     return not _LAN.get() or settings.get_bool("YUNSHU_OPEN_LAN_TOOLS")
 
