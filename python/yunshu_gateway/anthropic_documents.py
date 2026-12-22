@@ -8,10 +8,13 @@ exact, in-range source spans, and are translated to the public citation schema.
 from __future__ import annotations
 
 import base64
-import io
 import json
 import re
+import subprocess
+import sys
+import threading
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -64,64 +67,64 @@ class Document:
         }
 
 
-def pdf_text(data):
-    from pypdf import PdfReader
+_WORKER = str(Path(__file__).with_name("pdf_worker.py"))
+# one child process per document: its wall time, its memory, and how many run at once
+_WALL_S = 30.0
+_MEMORY_BYTES = 2 * 1024**3
+_slots = threading.BoundedSemaphore(2)
 
+
+class PdfError(Exception):
+    """The PDF could not be processed (unreadable, or past the time or memory limit)."""
+
+
+def run_pdf_worker(mode, data, max_pages, limit, wall=None):
+    wall = _WALL_S if wall is None else min(wall, _WALL_S)
+    if not _slots.acquire(timeout=wall):
+        raise PdfError("too many documents are being processed, try again")
     try:
-        reader = PdfReader(io.BytesIO(data))
-        if reader.is_encrypted or len(reader.pages) > 100:
-            raise ValueError("PDF must be unencrypted and contain at most 100 pages")
-        texts = [page.extract_text() or "" for page in reader.pages]
-    except Exception as exc:
+        args = [mode, str(max_pages), str(limit), str(_MEMORY_BYTES)]
+        done = subprocess.run(  # kills the child when the time is up
+            [sys.executable, "-I", _WORKER, *args],
+            input=bytes(data),
+            capture_output=True,
+            timeout=wall,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise PdfError("processing took too long") from exc
+    finally:
+        _slots.release()
+    if done.returncode != 0:
+        raise PdfError("processing needed too much memory or failed")
+    out = json.loads(done.stdout)
+    if "error" in out:
+        raise PdfError(out["error"])
+    return out
+
+
+def pdf_text(data):
+    try:
+        out = run_pdf_worker("text", data, 100, _MAX_CHARS)
+        if out["page_count"] > 100:
+            raise PdfError("PDF must be unencrypted and contain at most 100 pages")
+    except PdfError as exc:
         raise HTTPException(400, f"Cannot read PDF: {exc}") from exc
-    return texts
+    return out["pages"]
 
 
 def pdf_images(data, max_pages=None):
-    import pypdfium2 as pdfium
-
-    images, total = [], 0
     try:
-        with pdfium.PdfDocument(data) as pdf:
-            if len(pdf) > 100:
-                raise ValueError("PDF must contain at most 100 pages")
-            for page_index in range(
-                len(pdf) if max_pages is None else min(len(pdf), max_pages)
-            ):
-                page = pdf[page_index]
-                try:
-                    scale = min(1.5, 1536 / max(page.get_size()))
-                    bitmap = page.render(scale=scale)
-                    try:
-                        image = bitmap.to_pil()
-                        buffer = io.BytesIO()
-                        image.save(buffer, format="PNG")
-                        image.close()
-                    finally:
-                        bitmap.close()
-                finally:
-                    page.close()
-                png = buffer.getvalue()
-                total += len(png)
-                if total > _MAX_BYTES:
-                    raise HTTPException(413, "Rendered PDF images exceed 32 MiB")
-                images.extend(
-                    [
-                        {"type": "text", "text": f"[PDF page {page_index + 1}]"},
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": "image/png",
-                                "data": base64.b64encode(png).decode(),
-                            },
-                        },
-                    ]
-                )
-    except HTTPException:
-        raise
-    except Exception as exc:
+        out = run_pdf_worker("render", data, max_pages or 100, _MAX_BYTES)
+    except PdfError as exc:
         raise HTTPException(400, f"Cannot render PDF: {exc}") from exc
+    if out.get("too_large"):
+        raise HTTPException(413, "Rendered PDF images exceed 32 MiB")
+    images = []
+    for number, png in enumerate(out["images"], 1):
+        images.append({"type": "text", "text": f"[PDF page {number}]"})
+        source = {"type": "base64", "media_type": "image/png", "data": png}
+        images.append({"type": "image", "source": source})
     return images
 
 
@@ -132,7 +135,6 @@ async def read_document(block, index, render_pdf_images=False):
     images = []
     if kind == "url":
         import tempfile
-        from pathlib import Path
 
         from yunshu_engine import netguard
 
