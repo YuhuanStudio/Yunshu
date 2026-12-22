@@ -107,6 +107,10 @@ class ToolCallStreamer:
         self._cut = False
         # calls dropped because the output ended inside them
         self._lost: list[str] = []
+        # calls of a format with raw values, held until what follows shows they were whole
+        self._held: list[dict] = []
+        self._held_close = ""
+        self._after = ""
         # an open call whose end is the end of its JSON value (Mistral)
         self._json_open = False
 
@@ -123,6 +127,7 @@ class ToolCallStreamer:
             self._state is StreamState.TEXT
             and not self._buf
             and not self._json_open
+            and not self._held
             and self._marker_triggers.isdisjoint(token)
         ):
             # Prose fast path: no marker can begin, split or hold back, so the
@@ -153,6 +158,7 @@ class ToolCallStreamer:
         call is dropped, never repaired (:func:`tool_format.output_was_cut`)."""
         self._cut = cut
         out = self._drain(final=True)
+        self._release(out)
         record_tool_outcome(self._accepted, self._failed_blocks)
         return out
 
@@ -188,6 +194,7 @@ class ToolCallStreamer:
                 keep = 0 if final else self._partial_marker_len()
                 text = self._buf[: len(self._buf) - keep]
                 if text:
+                    self._watch(text)
                     out.append(StreamOutput(text=text))
                 self._buf = self._buf[len(self._buf) - keep :]
                 self._span_memo.clear()
@@ -195,6 +202,7 @@ class ToolCallStreamer:
                 break
             at, _marker, group = found
             if at:
+                self._watch(self._buf[:at])
                 out.append(StreamOutput(text=self._buf[:at]))
                 self._buf = self._buf[at:]
                 self._span_memo.clear()
@@ -217,7 +225,11 @@ class ToolCallStreamer:
             calls, end, dropped = parsed
             if not calls:
                 self._failed_blocks += 1
-            if calls:
+            grammar = group[0].span.values
+            if calls and grammar:
+                self._release(out)
+                self._held, self._held_close, self._after = calls, grammar.close, ""
+            elif calls:
                 for call in calls:
                     self._emit_call(call, out)
             elif not dropped:
@@ -226,6 +238,21 @@ class ToolCallStreamer:
             self._span_memo.clear()
             self._state = StreamState.TEXT
         return out
+
+    def _release(self, out: list[StreamOutput]) -> None:
+        held, self._held = self._held, []
+        for call in held:
+            self._emit_call(call, out)
+
+    def _watch(self, text: str) -> None:
+        """Text after a held call: a value closer in it means the block ended inside the value."""
+        if not self._held:
+            return
+        self._after = self._after[-len(self._held_close) :] + text
+        if self._held_close in self._after:
+            self._held = []
+            self._lost.append("value")
+            self._failed_blocks += 1
 
     def _partial_marker_len(self) -> int:
         """Length of the longest buffer suffix that could begin a marker."""
