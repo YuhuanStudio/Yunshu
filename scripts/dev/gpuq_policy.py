@@ -261,16 +261,29 @@ RESERVE_MIN_GB = float(
 )  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
 
 
+# speed_window.sh raises its jobs first, then drains and unloads production, and gives up when none started in START_S (600 s).
+WINDOW_OPENING_S = float(os.environ.get("GPUQ_WINDOW_OPENING_S", 600))
+
+
+def _mark_window(jobs: list[dict], gate: ServingGate, now: float) -> None:
+    """Mark the pending jobs a speed window is open for (``in_window``): window priority on the M5 lane, and either raised (or
+    submitted) within WINDOW_OPENING_S or production is off right now. A p9 job that merely waits outside a window is an
+    ordinary high-priority job (review H29 C: it switched the admission of long-waiting jobs off for hours)."""
+    for j in jobs:
+        if (
+            j.get("state") == "pending"
+            and not j.get("cancel")
+            and _lane(j) == "m5"
+            and int(j.get("priority", 0)) >= WINDOW_PRIORITY
+        ):
+            raised = float(j.get("raised") or j.get("submitted") or 0)
+            j["in_window"] = now - raised < WINDOW_OPENING_S or gate.production_off(now)
+
+
 def window_waiting(jobs: list[dict]) -> bool:
-    """A lead speed window's job waits for the M5 lane, for whatever reason (its memory may still be settling). Production is
+    """A job of an open speed window waits for the M5 lane, for whatever reason (its memory may still be settling). Production is
     paused for it, so no bounded favour to waiting jobs (drain reservation, aged admission, quiet deferral) may take the lane."""
-    return any(
-        j.get("state") == "pending"
-        and not j.get("cancel")
-        and _lane(j) == "m5"
-        and int(j.get("priority", 0)) >= WINDOW_PRIORITY
-        for j in jobs
-    )
+    return any(j.get("in_window") and j.get("state") == "pending" for j in jobs)
 
 
 def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
@@ -291,7 +304,7 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
         pending = [
             j
             for j in pending
-            if _lane(j) != "m5" or int(j.get("priority", 0)) >= WINDOW_PRIORITY
+            if _lane(j) != "m5" or j.get("in_window")
         ]
     reserved = {}
     for j in (
@@ -410,8 +423,9 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
         and (not preempt or j in _preempting([j], jobs))
     ]
     blocker = _preempt_blocker if preempt else _blocker
-    blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     now = clock.now()
+    _mark_window(pending, gate, now)
+    blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     starved = None if preempt else starved_job(jobs, pending, now)
     drained: set = set()
     winner = _pick(
@@ -503,8 +517,7 @@ def _defer_for_quiet(
         and j.get("device", "m5") in {"m5", "any"}
         and not j.get("quiet_timeout")
         and (
-            int(winner.get("priority", 0)) < WINDOW_PRIORITY
-            or int(j.get("priority", 0)) >= WINDOW_PRIORITY
+            not winner.get("in_window") or j.get("in_window")
         )
     ]
     if not cands:
