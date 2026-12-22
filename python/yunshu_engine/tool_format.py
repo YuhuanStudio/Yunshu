@@ -1685,6 +1685,8 @@ def _cut_call_text(body: str, tools: Any) -> bool:
         or head.startswith(("<", "{", "[", "call:", "name=", "to="))
         or any(m in head for m in ("[ARGS]", "<arg_key>", "<|message|>"))
         or head.startswith(tuple(_known_tools(tools)) or ("\0",))
+        # a cut inside the tool's name
+        or any(name.startswith(head) for name in _known_tools(tools))
     )
 
 
