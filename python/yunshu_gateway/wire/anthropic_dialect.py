@@ -836,8 +836,8 @@ def resolve_file_refs(req, file_access):
 
 def lift_system(messages: list[dict], req) -> list[dict]:
     """One canonical system message: the top-level ``system`` field, then the leading
-    ``role="system"`` entries of ``messages``. Later ones stay where they are
-    (``place_instructions``, the rule Chat and Responses use too)."""
+    ``role="system"`` entries of ``messages``. ``place_instructions`` decides where later ones go, the rule Chat and
+    Responses use too."""
     from yunshu_engine.message_adapter import note_text, place_instructions
 
     messages = place_instructions(messages)
