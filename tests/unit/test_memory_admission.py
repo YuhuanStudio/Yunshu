@@ -194,7 +194,12 @@ def test_runner_holds_then_admits_and_reports_wait():
     gate = make_gate(host(7.0))
     r = _runner(gate)
     running = _job(10_000, 2000)
-    assert r._memory_wait(running, []) is False  # idle: admitted
+    assert (
+        r._memory_wait(running, []) is True
+    )  # idle and under the reserve: the short wait
+    running.idle_held_at -= ma.IDLE_WAIT_S
+    assert r._memory_wait(running, []) is False  # it fits without the reserve
+    gate.holds = 0
     waiting = _job(20_000, 1000)  # ~0.5 GiB KV + 2.3 GiB scores: 7 - 2.8 < 6
     assert r._memory_wait(waiting, [running]) is True
     assert (

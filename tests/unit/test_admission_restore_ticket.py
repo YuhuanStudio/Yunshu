@@ -195,4 +195,6 @@ def test_an_idle_runner_does_not_refuse_a_job_for_its_own_ticket():
     hard = estimate - ARRAYS // 2  # what is free now, the ticket's arrays already out
     r.memory_gate._ceiling_free = lambda: hard
     job._restore_ticket = _ticket(job.ids)
-    assert r._memory_wait(job, []) is False
+    assert r._memory_wait(job, []) is True  # under the reserve: the short idle wait
+    job.idle_held_at -= ma.IDLE_WAIT_S
+    assert r._memory_wait(job, []) is False  # it fits without the reserve

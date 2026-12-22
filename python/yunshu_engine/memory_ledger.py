@@ -179,6 +179,7 @@ class MemoryLedger:
         self._leases: list[Lease] = []
         self._sources: dict[str, _Source] = {}
         self._busy_sources: dict[int, Callable[[], bool]] = {}
+        self._running_sources: dict = {}
         self._committed: dict[str, Callable[[], int]] = {}
         self._scopes = 0
         self._read = read
@@ -421,8 +422,10 @@ class MemoryLedger:
         estimate asks before it judges). With nothing running, a shortfall releasing our caches cannot cover counts too."""
         gate = host or self.admission()
         d = gate.decide(int(estimate), committed, any_active)
-        if d.short_bytes:
-            return d.short_bytes > max(0, int(gate.apc_resident())) + gate.held_bytes()
+        if d.idle:
+            # over what is free even without the reserve and with our caches released
+            releasable = max(0, int(gate.apc_resident())) + gate.held_bytes()
+            return d.short_bytes > gate.reserve + releasable
         return d.refuse
 
     def pressure_refusal(self, in_flight: int) -> float | None:
@@ -476,11 +479,12 @@ class MemoryLedger:
                     raise MemoryBusyError(decision.detail, self.RETRY_AFTER_S)
                 if decision.refuse:
                     raise MemoryAdmissionError(decision.detail)
-                if not decision.short_bytes:
+                if not decision.idle:
                     idle_at = None
                 elif idle_at is None:
                     idle_at = self._clock()
                 if await self.areclaim(int(estimate)) > 0:
+                    self.admission().forget()
                     continue
                 if not held_logged:
                     held_logged = True
@@ -599,6 +603,26 @@ class MemoryLedger:
     def remove_busy_source(self, token: int) -> None:
         with self._lock:
             self._busy_sources.pop(token, None)
+
+    def register_running_source(self, owner: str, running: Callable[[], bool]) -> None:
+        """A host with its own queue reports whether it has work in progress (queued requests do not count)."""
+        with self._lock:
+            self._running_sources[owner] = running
+
+    def unregister_running_source(self, owner: str) -> None:
+        with self._lock:
+            self._running_sources.pop(owner, None)
+
+    def working(self, exclude: str | None = None) -> bool:
+        """True while anything but ``exclude`` is executing: unlike :meth:`busy`, a request held for memory is not work,
+        so two hosts that each hold one do not wait for each other."""
+        with self._lock:
+            if self._scopes > 0 or any(
+                lz.kind == Kind.WORKSPACE and lz.owner != exclude for lz in self._leases
+            ):
+                return True
+            sources = [s for k, s in self._running_sources.items() if k != exclude]
+        return any(_safe_busy(s) for s in sources)
 
     def busy(self, exclude: str | None = None, but: int | None = None) -> bool:
         """True while any host is working: an open :meth:`activity` scope, a workspace lease of someone else, or

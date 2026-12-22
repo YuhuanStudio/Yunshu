@@ -1757,6 +1757,9 @@ class BatchRunner(SliceHost):
     def register_committed_source(self, owner: str) -> None:
         self.ledger.register_committed_source(owner, self.committed_now)
         self._committed_owner = owner
+        self.ledger.register_running_source(
+            owner, lambda: bool(self.__dict__.get("_driver_jobs"))
+        )
 
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
@@ -1766,6 +1769,7 @@ class BatchRunner(SliceHost):
             self.ledger.unregister_source(owner)
         if (committed := self.__dict__.pop("_committed_owner", None)) is not None:
             self.ledger.unregister_committed_source(committed, self.committed_now)
+            self.ledger.unregister_running_source(committed)
         self._ledger_owners.clear()
         self.__dict__.pop(
             "_decode_pending", None
@@ -1923,9 +1927,13 @@ class BatchRunner(SliceHost):
         pending = self.__dict__.get("_decode_pending")
         if pending is None:
             return False
-        prev = pending[1]
-        head = list(prev.ids) + list(prev.generated[:1])
-        return len(job.ids) > len(head) and list(job.ids[: len(head)]) == head
+        memo = job.__dict__.get("_follows")
+        if memo is None or memo[0] is not pending:
+            prev = pending[1]
+            head = list(prev.ids) + list(prev.generated[:1])
+            follows = len(job.ids) > len(head) and list(job.ids[: len(head)]) == head
+            memo = job.__dict__["_follows"] = (pending, follows)
+        return memo[1]
 
     @staticmethod
     def _stopped(job: _Job) -> bool:
@@ -2353,9 +2361,9 @@ class BatchRunner(SliceHost):
 
     def _any_active(self, running: list) -> bool:
         """Whether anything of this process is working besides this admission."""
-        busy = getattr(self.ledger, "busy", None)
+        working = getattr(self.ledger, "working", None)
         return bool(running) or bool(
-            busy and busy(but=self.__dict__.get("_busy_token"))
+            working and working(exclude=self.__dict__.get("_committed_owner"))
         )
 
     def _judge_job(self, job: _Job, gate: Any, own: int, running: list) -> Any:
@@ -2363,10 +2371,12 @@ class BatchRunner(SliceHost):
         this request does not continue, then prefix-cache RAM entries) and judges again; what is still short is another
         program's, and the bounded wait is counted from the first such hold."""
 
+        follows = self._decode_follows(job)
+
         def judge() -> Any:
             busy = BatchRunner._any_active(self, running)
             estimate = max(0, job.mem_est - own)
-            if not busy and self._decode_follows(job):
+            if not busy and follows:
                 # it continues the held reply: that cache is in memory already and is what the request will use
                 held = getattr(gate, "held_bytes", lambda: 0)()
                 estimate = max(
@@ -2385,9 +2395,11 @@ class BatchRunner(SliceHost):
 
         decision = judge()
         short = getattr(decision, "short_bytes", 0)
-        if short:
+        if short and not job.__dict__.get("_idle_released"):
+            # once per wait: looking again every few ms must not empty the prefix cache entry by entry
+            job.__dict__["_idle_released"] = True
             freed = 0
-            if not self._decode_follows(job) and gate.held_bytes():
+            if not follows and gate.held_bytes():
                 freed += self.release_held_decode()
             shed = getattr(getattr(self, "apc_manager", None), "shed_ram", None)
             if shed is not None and freed < short:
@@ -2403,8 +2415,9 @@ class BatchRunner(SliceHost):
                 self._bill_adoption(job)
                 own = BatchRunner._ticket_held_bytes(job, gate)
                 decision = judge()
-        if not getattr(decision, "short_bytes", 0):
+        if not getattr(decision, "idle", False):
             job.idle_held_at = 0.0
+            job.__dict__.pop("_idle_released", None)
         elif not getattr(job, "idle_held_at", 0.0):
             job.idle_held_at = time.perf_counter()
         return decision
@@ -2842,8 +2855,10 @@ class BatchRunner(SliceHost):
                     self._emit(job, exc)
                 pending.remove(job)
             idle_hold = not (
-                self._driver_jobs or self.__dict__.get("_restore_tickets")
-            ) and any(getattr(j, "idle_held_at", 0.0) for j in waiting)
+                admitted or self._driver_jobs or self.__dict__.get("_restore_tickets")
+            ) and any(
+                getattr(j.stats, "queue_reason", None) == "memory" for j in waiting
+            )
             if waiting:
                 with self._lock:
                     self._pending = waiting + self._pending

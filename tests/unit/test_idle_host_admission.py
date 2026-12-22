@@ -102,7 +102,9 @@ def test_another_programs_memory_is_a_short_wait_then_busy_never_too_long(monkey
     now["t"] += ma.IDLE_WAIT_S - 0.1
     assert r._memory_wait(job, []) is True
     now["t"] += 0.2
-    with pytest.raises(ma.MemoryBusyError) as exc:
+    with pytest.raises(
+        ma.MemoryBusyError
+    ) as exc:  # half the estimate is free: it does not fit at all
         r._memory_wait(job, [])
     assert not isinstance(exc.value, ma.PromptTooLongError)
     assert exc.value.retry_after_s > 0
@@ -148,3 +150,44 @@ def test_the_slice_does_not_sleep_while_a_restore_is_stepping():
 
     body = "".join(inspect.getsource(BatchRunner._drive_slice_body).split())
     assert "_restore_tickets" in body[body.index("idle_hold=") :][:200]
+
+
+def _wait_out(monkeypatch, r, job):
+    now = {"t": 1000.0}
+    monkeypatch.setattr("time.perf_counter", lambda: now["t"])
+    assert r._memory_wait(job, []) is True
+    now["t"] += ma.IDLE_WAIT_S + 0.1
+    return r._memory_wait(job, [])
+
+
+def test_after_the_wait_what_fits_without_the_reserve_is_served(monkeypatch):
+    r, job, need, state = _setup()
+    state["free"] = need  # nothing of the reserve is left
+    assert _wait_out(monkeypatch, r, job) is False
+
+
+@pytest.mark.parametrize("level", [ma.LEVEL_CRITICAL])
+def test_pressure_delays_an_idle_request_but_never_refuses_it(monkeypatch, level):
+    r, job, need, state = _setup(level=level, cached=4 * GIB)
+    state["free"] = 100 * GIB
+    assert _wait_out(monkeypatch, r, job) is False
+    assert (
+        r.apc_manager.shed == []
+    )  # pressure is not a size: nothing is released for it
+
+
+def test_the_caches_are_released_once_per_wait():
+    r, job, need, state = _setup(cached=GIB)
+    state["free"] = need // 2
+    for _ in range(5):
+        assert r._memory_wait(job, []) is True
+    assert len(r.apc_manager.shed) == 1
+
+
+def test_a_request_another_host_holds_for_memory_is_not_work():
+    ledger = MemoryLedger()
+    ledger.add_busy_source(lambda: True)  # a runner with only a held request
+    ledger.register_running_source("llm:b", lambda: False)
+    assert ledger.busy() and not ledger.working(exclude="llm:a")
+    ledger.register_running_source("llm:b", lambda: True)
+    assert ledger.working(exclude="llm:a") and not ledger.working(exclude="llm:b")

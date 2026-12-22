@@ -347,7 +347,7 @@ def plan_load(
 MEMORY_LIMIT_MARK = "[memory_limit] "
 PROMPT_TOO_LONG_MARK = "[prompt_too_long] "
 STOPPED_MARK = "[engine_stopped] "
-BUSY_MARK = "[memory_busy] "
+MEMORY_BUSY_MARK = "[memory_busy] "
 
 
 def memory_limit_error(text: str) -> Exception | None:
@@ -355,8 +355,8 @@ def memory_limit_error(text: str) -> Exception | None:
     reports failures as text through its output queue)."""
     if text.startswith(STOPPED_MARK):
         return EngineStoppedError(text[len(STOPPED_MARK) :])
-    if text.startswith(BUSY_MARK):
-        retry, detail = text[len(BUSY_MARK) :].split(" ", 1)
+    if text.startswith(MEMORY_BUSY_MARK):
+        retry, detail = text[len(MEMORY_BUSY_MARK) :].split(" ", 1)
         return MemoryBusyError(detail, int(retry))
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
@@ -372,7 +372,7 @@ def refusal_text(exc: BaseException) -> str:
     if isinstance(exc, EngineStoppedError):
         return STOPPED_MARK + str(exc)
     if isinstance(exc, MemoryBusyError):
-        return f"{BUSY_MARK}{exc.retry_after_s} {exc}"
+        return f"{MEMORY_BUSY_MARK}{exc.retry_after_s} {exc}"
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
     return MEMORY_LIMIT_MARK + str(exc)
@@ -430,6 +430,7 @@ class Decision:
     detail: str = ""
     refuse: bool = False
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
+    idle: bool = False  # held with nothing of ours running: the bounded wait counts
     busy: bool = False  # a refusal because other programs hold the memory: retry (503), never "prompt too long"
     short_bytes: int = 0  # held with nothing of ours running: bytes short (release idle caches, then re-judge)
 
@@ -587,20 +588,27 @@ class HostAdmission:
         self.hold_checks += 1
         if any_active:
             return Decision(False, "memory", why)
-        short = max(1, estimate + self.reserve - live)
+        # bytes a release could make up (0: the cause is pressure or swap, which no release is aimed at)
+        short = max(0, estimate + self.reserve - live)
         if waited_s < IDLE_WAIT_S:
             return Decision(
                 False,
                 "memory",
                 f"{why}; waiting up to {IDLE_WAIT_S:.0f} s for other programs",
+                idle=True,
                 short_bytes=short,
             )
+        # after the wait the reserve, pressure and swap stop counting: what fits, counting our own releasable caches,
+        # is served as an idle server always served it
+        if estimate <= live + max(0, int(self.apc_resident())) + self.held_bytes():
+            return Decision(True)
         return Decision(
             False,
             "memory_busy",
             f"{why} after waiting {IDLE_WAIT_S:.0f} s; other programs hold the memory, "
             "retry when they are done",
             refuse=True,
+            idle=True,
             busy=True,
             short_bytes=short,
         )
