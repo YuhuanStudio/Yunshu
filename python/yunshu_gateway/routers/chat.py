@@ -233,7 +233,7 @@ async def _chat_front(
     _check_permission(request, "can_infer")
     _enforce_capability_contract(registry, req)
     await defer_auxiliary()
-    apply_keep_alive(registry, req.model, req.keep_alive)
+    apply_keep_alive(registry, req.model, req.keep_alive, request)
     validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
     from ..x_yunshu import reserve_quota
 

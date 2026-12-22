@@ -142,7 +142,7 @@ async def create_completion(req: CompletionRequest, request: Request):
     from ..capability_gate import enforce_completion
 
     enforce_completion(registry, req)
-    apply_keep_alive(registry, req.model, req.keep_alive)
+    apply_keep_alive(registry, req.model, req.keep_alive, request)
     validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
     from ..x_yunshu import reserve_quota
 

@@ -1501,9 +1501,14 @@ def parse_keep_alive(value: Any) -> float | None:
     return float("inf") if seconds < 0 else seconds
 
 
-def apply_keep_alive(registry: EngineRegistry, model: str, value: Any) -> None:
+def apply_keep_alive(
+    registry: EngineRegistry, model: str, value: Any, request: Any
+) -> None:
     """Record a request's keep_alive on its model (multi-model mode; a single-model
-    server never frees its model). Unknown models are left to the request's own 404."""
+    server never frees its model). Unknown models are left to the request's own 404.
+
+    Keeping a model loaded or freeing it is loading and unloading it: a caller who may not do that (not an admin)
+    has its keep_alive ignored, and the server's own default applies. The request itself is served."""
     if value is None:
         return
     from fastapi import HTTPException
@@ -1512,6 +1517,8 @@ def apply_keep_alive(registry: EngineRegistry, model: str, value: Any) -> None:
         seconds = parse_keep_alive(value)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    from .auth_guard import is_admin
+
     manager = registry.model_manager
-    if manager is not None:
+    if manager is not None and is_admin(request):
         manager.set_keep_alive(model, seconds)
