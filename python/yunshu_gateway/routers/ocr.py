@@ -83,7 +83,7 @@ async def extract_text_from_image(
             f.write(content)
 
         # Find OCR engine
-        from yunshu_engine.ocr_engine import OCREngine
+        from yunshu_engine.ocr_engine import OCREngine, page_text
 
         manager = registry.model_manager
 
@@ -162,6 +162,8 @@ async def extract_text_from_image(
             )
             return {
                 "text": result.get("text", ""),
+                # "length" tells a caller the page was cut at the token cap
+                "finish_reason": result.get("finish_reason"),
                 # include the resolved model id — the VLM-fallback path returns
                 # "model" but the native path omitted it, so a client keying on response
                 # ["model"] KeyError'd when a real GLM-OCR engine served the request.
@@ -278,6 +280,7 @@ async def extract_text_from_image(
                     max_tokens=2048,
                     temperature=0.0,
                     top_p=1.0,
+                    enable_thinking=False,
                     cancel_event=_ocr_cancel,
                 ),
                 cancel_event=_ocr_cancel,
@@ -342,7 +345,8 @@ async def extract_text_from_image(
         total_tokens = prompt_tokens + completion_tokens
 
         return {
-            "text": text.strip(),
+            "text": page_text(text),
+            "finish_reason": _res.get("finish_reason"),
             # a VLM emits no confidence score — the hardcoded 1.0 was a
             # fabricated "measurement". Report None (honest), matching the native
             # OCR-engine path's fix (ocr_engine.py:201).
