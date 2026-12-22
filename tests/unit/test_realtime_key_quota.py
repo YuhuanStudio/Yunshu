@@ -127,3 +127,52 @@ def test_failed_response_created_send_does_not_rebill_the_previous_usage(store):
     with pytest.raises(ConnectionError):
         asyncio.run(s._handle_response_create({"type": "response.create"}))
     assert store.ledger._state[rec.id].tok_sum == 0
+
+
+def _transcribing_session(key_id, kind="transcription"):
+    s, sent = _session(key_id)
+    calls = []
+
+    async def transcribe(path, **kw):
+        calls.append(path)
+        return {"text": "x" * 40}
+
+    entry = MagicMock(is_loaded=True, model_id="asr")
+    entry.engine.transcribe = transcribe
+    s.registry = MagicMock()
+    s.registry.model_manager.list_entries.return_value = [entry]
+    s._secret_kind = kind
+    return s, sent, calls
+
+
+def _commit(s):
+    return asyncio.run(
+        s._handle_input_audio_buffer_commit({"_snapshot": (b"\0\0" * 2400, "item_1")})
+    )
+
+
+def test_transcription_turns_are_admitted_and_counted(store):
+    rec, _ = store.create("rt", quotas={"requests_per_day": 1, "max_concurrent": 1})
+    s, sent, calls = _transcribing_session(rec.id)
+    assert _commit(s)
+    st = store.ledger._state[rec.id]
+    assert (st.req_sum, st.tok_sum, st.inflight) == (1, 10, 0)
+    assert not _commit(s)  # past the quota: no transcription
+    assert len(calls) == 1
+    assert sent[-1]["error"]["code"] == "requests_per_day_exceeded"
+
+
+def test_a_disabled_keys_transcription_session_stops(store):
+    rec, _ = store.create("rt")
+    s, sent, calls = _transcribing_session(rec.id)
+    store.update(rec.id, {"enabled": False})
+    assert not _commit(s)
+    assert not calls and sent[-1]["error"]["code"] == "invalid_api_key"
+
+
+def test_a_voice_turns_transcript_counts_tokens_not_a_request(store):
+    rec, _ = store.create("rt")
+    s, _sent, _calls = _transcribing_session(rec.id, kind="realtime")
+    assert _commit(s)
+    st = store.ledger._state[rec.id]
+    assert (st.req_sum, st.tok_sum) == (0, 10)

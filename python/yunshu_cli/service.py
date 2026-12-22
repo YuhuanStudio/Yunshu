@@ -84,12 +84,24 @@ def log_file() -> Path:
     return (_state_dir if _state_dir else paths.log_dir()) / "yunshu.log"
 
 
+def _console_label() -> str:
+    return paths.CONSOLE_SERVICE_LABEL + ("." + _instance if _instance else "")
+
+
+def _console_plist() -> Path:
+    return (
+        (_state_dir / (_console_label() + ".plist"))
+        if _state_dir
+        else paths.console_launch_agent_plist()
+    )
+
+
 def console_log_file() -> Path:
-    return paths.log_dir() / "console.log"
+    return (_state_dir if _state_dir else paths.log_dir()) / "console.log"
 
 
 def _console_target() -> str:
-    return f"{_domain()}/{paths.CONSOLE_SERVICE_LABEL}"
+    return f"{_domain()}/{_console_label()}"
 
 
 def serve_args(
@@ -187,7 +199,7 @@ def ensure_console_token() -> Path | None:
 
     path = default_path()
     reader = KeyFileReader(path)
-    if not reader.has_keys():
+    if not reader.has_keys() or reader.locked:  # never write over a damaged key file
         return None
     existing = read_console_token(path)
     if existing and reader.has_scope(existing, "admin"):
@@ -299,6 +311,12 @@ def install(
         fail("`yunshu service` uses launchd and runs on macOS only.", code=2)
     if _instance and not 18990 <= port <= 18999:
         fail("Isolated services use development ports 18990–18999 only.", code=2)
+    if _instance and not no_console and not 18990 <= console_port <= 18999:
+        fail(
+            "An isolated service needs its own console port: --console-port 18990–18999, "
+            "or --no-console.",
+            code=2,
+        )
     if not model and not models_dir and not settings.get("YUNSHU_MODEL"):
         fail(
             "Say what to serve: --model <path or repo id> or --models-dir <dir> "
@@ -326,11 +344,15 @@ def install(
     dest = _plist()
     console_plist = build_plist(
         console_args(host, port, console_port, config),
-        label=paths.CONSOLE_SERVICE_LABEL,
+        label=_console_label(),
         log_path=console_log_file(),
         keep_alive_always=True,
     )
-    console_dest = paths.console_launch_agent_plist()
+    if _state_dir:  # its own history file, not the one the main console records into
+        console_plist["EnvironmentVariables"]["YUNSHU_CONSOLE_DB"] = str(
+            _state_dir / "console-history.sqlite"
+        )
+    console_dest = _console_plist()
     if dry_run:
         text = plistlib.dumps(plist).decode()
         out: dict = {"path": str(dest), "plist": plist}
@@ -351,7 +373,7 @@ def install(
         _launchctl("bootout", _console_target())
     dest.parent.mkdir(parents=True, exist_ok=True)
     log_file().parent.mkdir(parents=True, exist_ok=True)
-    token_file = None if no_console else ensure_console_token()
+    token_file = None if no_console or _instance else ensure_console_token()
     if token_file and not is_json():
         console.print(f"Console credential written to {token_file} (0600).")
     write_private(dest, plistlib.dumps(plist))
@@ -403,7 +425,7 @@ def install(
 def uninstall():
     """Stop the service and remove the launchd agent (models and logs are kept)."""
     dest = _plist()
-    console_dest = paths.console_launch_agent_plist()
+    console_dest = _console_plist()
     if _console_loaded():
         _launchctl("bootout", _console_target())
     if console_dest.exists():
@@ -428,7 +450,7 @@ def start():
     dest = _plist()
     if not dest.exists():
         fail("Not installed. Run `yunshu service install --model <model>` first.")
-    console_dest = paths.console_launch_agent_plist()
+    console_dest = _console_plist()
     if console_dest.exists() and not _console_loaded():
         _launchctl("bootstrap", _domain(), str(console_dest))
     r = (
@@ -480,7 +502,7 @@ def status():
     if addr:
         info["url"] = f"http://{addr[0]}:{addr[1]}"
         info["healthy"] = _healthy(info["url"])
-    console_dest = paths.console_launch_agent_plist()
+    console_dest = _console_plist()
     if console_dest.exists():
         cr = _launchctl("print", _console_target())
         c: dict = {

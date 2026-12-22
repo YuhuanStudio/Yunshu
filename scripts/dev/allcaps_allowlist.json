@@ -32,6 +32,8 @@
   "yunshu_console/agent/events.py:USAGE": "event kind name on the normalized agent stream (wire vocabulary), not a tunable",
   "yunshu_console/agent/events.py:ERROR": "event kind name on the normalized agent stream (wire vocabulary), not a tunable",
   "yunshu_console/agent/manager.py:MAX_EVENTS": "events one agent session keeps for replay (a memory bound on a console-process buffer, 20000 normalized events); not an engine tunable",
+  "yunshu_console/agent/manager.py:MAX_QUEUED": "unsent events one agent event stream may hold before it is ended and resumes from the log (a memory bound); not an engine tunable",
+  "yunshu_console/agent/manager.py:MAX_SUBSCRIBERS": "event streams watching one agent session at once (a memory bound, the oldest is ended); not an engine tunable",
   "yunshu_console/agent/manager.py:MAX_SESSIONS": "agent sessions the console process holds at once (8; a resource bound on child harness processes); not an engine tunable",
   "yunshu_console/agent/adapters/pi.py:MARKER": "the prefix of the approval request the pi gate extension prints (a wire marker shared with pi_gate.mjs), not a tunable",
   "yunshu_console/agent/routes.py:PREFIX": "the URL prefix of the embedded agent's routes; a path, not a tunable",

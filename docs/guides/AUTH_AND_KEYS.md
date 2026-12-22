@@ -40,8 +40,8 @@ Over a quota the answer is `429` in the route's own error dialect with `Retry-Af
 
 Limits: keys are not tenants. An infer key sees only the Files and Conversations it created (another
 key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. Stored
-completions and Evals data are still shared; there is no RBAC. The Realtime WebSocket accepts keys but
-does not count quotas.
+completions and Evals data are still shared; there is no RBAC. On the Realtime WebSocket each response is a
+request against the key's quotas, and so is each turn of a transcription session.
 
 ### What a key can see and spend
 
@@ -57,6 +57,10 @@ does not count quotas.
   need the token, an admin-scope key, or the local operator (a loopback caller); an infer-only key gets `403`.
 - The Files store refuses an upload that would take the disk under the cache free-space reserve
   (`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`) with `507 insufficient_storage` (with the space still needed).
+
+### If the key file is damaged
+
+Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
 
 ## Writing settings
 
@@ -77,7 +81,7 @@ must use explicit `YUNSHU_CORS_ORIGINS`. The same list is checked against the Re
 
 ## Host and Origin checks
 
-A server bound to a loopback address checks the `Host` header, so a web page cannot reach it through DNS rebinding. Accepted: `localhost` (also `localhost.` and `*.localhost`), any `127.0.0.0/8` form (`127.0.0.1`, `127.1`), `[::1]`, and the unspecified address (`0.0.0.0`, `[::]`), with any port. Anything else gets `403` naming the header value and the setting. A server bound to `0.0.0.0` checks nothing unless `YUNSHU_ALLOWED_HOSTS` is set.
+A server bound to a loopback address checks the `Host` header, so a web page cannot reach it through DNS rebinding. Accepted: `localhost` (also `localhost.` and `*.localhost`), any `127.0.0.0/8` form (`127.0.0.1`, `127.1`), `[::1]`, and the unspecified address (`0.0.0.0`, `[::]`), with any port. Anything else gets `403` naming the header value and the setting. A server bound to `0.0.0.0` checks nothing unless `YUNSHU_ALLOWED_HOSTS` is set. The console (`yunshu console`) applies the same rule by its own bind address, not the engine's, and it treats a caller on this Mac as the local operator only when the `Host` it used is a loopback name, an IP address, this Mac's name or a listed host.
 
 - A reverse proxy, `tailscale serve`, a cloudflared tunnel or `ssh -L` that forwards a public name as `Host` to a loopback server needs that name in `YUNSHU_ALLOWED_HOSTS` (comma-separated; `*` turns the check off).
 - `host.docker.internal` is not accepted on a loopback bind: a container reaches the host's loopback only if the server listens beyond it (`YUNSHU_HOST=0.0.0.0`), and then the check is off anyway.

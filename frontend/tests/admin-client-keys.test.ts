@@ -4,11 +4,13 @@ import {
   createKey,
   deleteKey,
   epochToLocal,
+  getKeyList,
   getUsage,
   listKeys,
   localToEpoch,
   parseKey,
   parseKeyList,
+  parseKeyProblem,
   parseUsage,
   patchKey,
   rotateKey,
@@ -81,7 +83,10 @@ test("parseKeyList drops bad rows and returns null for a bad shape", () => {
   assert.equal(parseKeyList({ data: "no" }), null);
   assert.equal(parseKeyList(null), null);
   const l = parseKeyList({ data: [rawKey, 3, { name: "noid" }] })!;
-  assert.deepEqual(l.map((k) => k.id), ["k1"]);
+  assert.deepEqual(
+    l.map((k) => k.id),
+    ["k1"],
+  );
 });
 
 test("parseUsage keeps valid rows and defaults counters", () => {
@@ -102,8 +107,14 @@ test("parseUsage keeps valid rows and defaults counters", () => {
 test("todayUsage sums only the key's UTC-day rows", () => {
   const now = Date.UTC(2026, 0, 2, 12);
   const row = (key: string, day: string, r: number) => ({
-    key, name: key, day, requests: r, promptTokens: r * 10,
-    completionTokens: 1, cachedTokens: 0, errors: 0,
+    key,
+    name: key,
+    day,
+    requests: r,
+    promptTokens: r * 10,
+    completionTokens: 1,
+    cachedTokens: 0,
+    errors: 0,
   });
   const usage = [
     row("k1", "2026-01-02", 2),
@@ -138,12 +149,18 @@ test("listKeys GETs /yunshu/keys with the bearer and parses the list", async () 
 });
 
 test("listKeys raises AdminError on a bad shape and on 403", async () => {
-  await withFetch(() => json({ nope: 1 }), async () => {
-    await assert.rejects(listKeys(c), (e: AdminError) => e.code === "shape");
-  });
-  await withFetch(() => json({ detail: {} }, 403), async () => {
-    await assert.rejects(listKeys(c), (e: AdminError) => e.denied);
-  });
+  await withFetch(
+    () => json({ nope: 1 }),
+    async () => {
+      await assert.rejects(listKeys(c), (e: AdminError) => e.code === "shape");
+    },
+  );
+  await withFetch(
+    () => json({ detail: {} }, 403),
+    async () => {
+      await assert.rejects(listKeys(c), (e: AdminError) => e.denied);
+    },
+  );
 });
 
 test("getUsage asks for the day window and parses rows", async () => {
@@ -157,9 +174,12 @@ test("getUsage asks for the day window and parses rows", async () => {
       );
     },
   );
-  await withFetch(() => json({}, 500), async () => {
-    await assert.rejects(getUsage(c, 7), AdminError);
-  });
+  await withFetch(
+    () => json({}, 500),
+    async () => {
+      await assert.rejects(getUsage(c, 7), AdminError);
+    },
+  );
 });
 
 test("createKey trims the name, cleans quotas and returns the one-time secret", async () => {
@@ -167,14 +187,21 @@ test("createKey trims the name, cleans quotas and returns the one-time secret", 
     () => json({ ...rawKey, secret: "ys-secret" }),
     async (calls) => {
       const r = await createKey(c, {
-        name: "  dev ", scopes: ["infer"], quotas: noQuota, expires: null,
+        name: "  dev ",
+        scopes: ["infer"],
+        quotas: noQuota,
+        expires: null,
       });
       assert.equal(r.secret, "ys-secret");
       assert.equal(calls[0].method, "POST");
       assert.deepEqual(calls[0].body, {
         name: "dev",
         scopes: ["infer"],
-        quotas: { requests_per_day: null, tokens_per_day: 100, max_concurrent: null },
+        quotas: {
+          requests_per_day: null,
+          tokens_per_day: 100,
+          max_concurrent: null,
+        },
         expires: null,
       });
     },
@@ -182,13 +209,19 @@ test("createKey trims the name, cleans quotas and returns the one-time secret", 
 });
 
 test("createKey and rotateKey reject an answer without a secret", async () => {
-  await withFetch(() => json(rawKey), async () => {
-    await assert.rejects(
-      createKey(c, { name: "a", scopes: [], quotas: noQuota, expires: null }),
-      (e: AdminError) => e.code === "shape",
-    );
-    await assert.rejects(rotateKey(c, "k1"), (e: AdminError) => e.code === "shape");
-  });
+  await withFetch(
+    () => json(rawKey),
+    async () => {
+      await assert.rejects(
+        createKey(c, { name: "a", scopes: [], quotas: noQuota, expires: null }),
+        (e: AdminError) => e.code === "shape",
+      );
+      await assert.rejects(
+        rotateKey(c, "k1"),
+        (e: AdminError) => e.code === "shape",
+      );
+    },
+  );
 });
 
 test("rotateKey POSTs to the encoded rotate route", async () => {
@@ -196,34 +229,82 @@ test("rotateKey POSTs to the encoded rotate route", async () => {
     () => json({ ...rawKey, secret: "new" }),
     async (calls) => {
       assert.equal((await rotateKey(c, "a/b")).secret, "new");
-      assert.equal(calls[0].url, "http://localhost:8000/v1/yunshu/keys/a%2Fb/rotate");
+      assert.equal(
+        calls[0].url,
+        "http://localhost:8000/v1/yunshu/keys/a%2Fb/rotate",
+      );
       assert.equal(calls[0].method, "POST");
     },
   );
 });
 
 test("patchKey PATCHes, cleans quotas, and fails on a non-key answer", async () => {
-  await withFetch(() => json(rawKey), async (calls) => {
-    const k = await patchKey(c, "k1", { enabled: false, quotas: noQuota });
-    assert.equal(k.id, "k1");
-    assert.equal(calls[0].method, "PATCH");
-    assert.deepEqual(calls[0].body, {
-      enabled: false,
-      quotas: { requests_per_day: null, tokens_per_day: 100, max_concurrent: null },
-    });
-  });
-  await withFetch(() => json({}), async () => {
-    await assert.rejects(patchKey(c, "k1", {}), (e: AdminError) => e.code === "shape");
-  });
+  await withFetch(
+    () => json(rawKey),
+    async (calls) => {
+      const k = await patchKey(c, "k1", { enabled: false, quotas: noQuota });
+      assert.equal(k.id, "k1");
+      assert.equal(calls[0].method, "PATCH");
+      assert.deepEqual(calls[0].body, {
+        enabled: false,
+        quotas: {
+          requests_per_day: null,
+          tokens_per_day: 100,
+          max_concurrent: null,
+        },
+      });
+    },
+  );
+  await withFetch(
+    () => json({}),
+    async () => {
+      await assert.rejects(
+        patchKey(c, "k1", {}),
+        (e: AdminError) => e.code === "shape",
+      );
+    },
+  );
 });
 
 test("deleteKey sends DELETE and raises on 404", async () => {
-  await withFetch(() => json({ ok: true }), async (calls) => {
-    await deleteKey(c, "k1");
-    assert.equal(calls[0].method, "DELETE");
-    assert.equal(calls[0].url, "http://localhost:8000/v1/yunshu/keys/k1");
-  });
-  await withFetch(() => json({}, 404), async () => {
-    await assert.rejects(deleteKey(c, "k1"), (e: AdminError) => e.unsupported);
-  });
+  await withFetch(
+    () => json({ ok: true }),
+    async (calls) => {
+      await deleteKey(c, "k1");
+      assert.equal(calls[0].method, "DELETE");
+      assert.equal(calls[0].url, "http://localhost:8000/v1/yunshu/keys/k1");
+    },
+  );
+  await withFetch(
+    () => json({}, 404),
+    async () => {
+      await assert.rejects(
+        deleteKey(c, "k1"),
+        (e: AdminError) => e.unsupported,
+      );
+    },
+  );
+});
+
+test("parseKeyProblem reads only a known reason with a path", () => {
+  const problem = { reason: "missing", path: "/x/keys.json" };
+  assert.deepEqual(parseKeyProblem({ data: [], problem }), problem);
+  assert.equal(parseKeyProblem({ data: [], problem: null }), null);
+  assert.equal(
+    parseKeyProblem({ problem: { reason: "other", path: "p" } }),
+    null,
+  );
+  assert.equal(parseKeyProblem({ problem: { reason: "missing" } }), null);
+});
+
+test("getKeyList returns the keys and the store problem", async () => {
+  const problem = { reason: "unreadable", path: "/x/keys.json" };
+  await withFetch(
+    () => json({ data: [rawKey], problem }),
+    async () => {
+      const list = await getKeyList(c);
+      assert.equal(list.keys[0].id, "k1");
+      assert.deepEqual(list.problem, problem);
+    },
+  );
 });

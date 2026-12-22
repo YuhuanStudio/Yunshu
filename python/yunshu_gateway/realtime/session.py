@@ -807,6 +807,11 @@ class RealtimeSession:
     async def _send_transcription(self, item_id: str, text: str) -> None:
         """A finished input transcription: one ``.delta`` with the whole text (the ASR models here
         transcribe a committed buffer in one pass, like OpenAI's whisper-1), then ``.completed``."""
+        if self._key_id:
+            from ..security import key_store
+            from ..x_yunshu import approx_tokens
+
+            key_store.get_store().account(self._key_id, completion=approx_tokens(text))
         await self.send_event(
             events._event(
                 "conversation.item.input_audio_transcription.delta",
@@ -2906,6 +2911,25 @@ class RealtimeSession:
                 8000 if "g711" in _omni_in_fmt else 24000,
             )
 
+        # A transcription session never creates a response, so each turn is its request
+        # against the key's quotas; a voice turn is admitted with its response.
+        metered = self._secret_kind == "transcription" and bool(self._key_id)
+        if metered and not await self._admit_key():
+            return False
+        try:
+            return await self._transcribe_committed(
+                audio_data, _user_item_id, _prev_item_id
+            )
+        finally:
+            if metered:
+                from ..security import key_store
+
+                key_store.get_store().release(self._key_id)
+
+    async def _transcribe_committed(
+        self, audio_data: bytes, _user_item_id: str, _prev_item_id: str | None
+    ) -> bool:
+        """Transcribe one committed turn; True when it became a conversation item."""
         # Transcribe via ASR engine
         tmp_path = None
         _item_created = False

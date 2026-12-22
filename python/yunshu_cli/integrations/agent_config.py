@@ -10,6 +10,7 @@ network; ``ModelInfo.from_models_item`` takes the JSON ``/v1/models`` already re
 from __future__ import annotations
 
 import json
+import tomllib
 from dataclasses import dataclass, field
 
 # A compact coding-agent prompt for Codex's ``base_instructions``. Codex's own default is ~17K characters
@@ -200,6 +201,16 @@ def codex_provider_toml(
     if websockets:
         provider.append("supports_websockets = true")
     return "\n".join(lines + provider) + "\n"
+
+
+def codex_overrides(info: ModelInfo, base_url: str, catalog_path: str) -> list[str]:
+    """``codex_provider_toml`` as ``-c key=value`` overrides for one launch."""
+    block = tomllib.loads(codex_provider_toml(info, base_url, catalog_path))
+    provider = block.pop("model_providers")["yunshu"]
+    block.update({f"model_providers.yunshu.{k}": v for k, v in provider.items()})
+    block.pop("model")  # passed as -m
+    # JSON strings, numbers and booleans read the same as TOML values.
+    return [f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in block.items()]
 
 
 # ── opencode ──────────────────────────────────────────────────────────────────
