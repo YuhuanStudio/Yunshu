@@ -149,7 +149,7 @@ Each part is separate; use any subset. You supply the checkpoints. `scripts/` me
 |---|---|---|---|
 | ATD (turn detector) | `semantic_vad` turn start / end, backchannels, held drafts | `python scripts/convert_fish_atd.py <realtime1-mini-atd> --output <models>/atd-8` (`--bits 8`, default; `4` and `bf16` are options) | 4.7 GiB (8-bit) |
 | Drama-3 (voice) | Text to speech | `python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4` (needs PyTorch) | 21 GiB |
-| Thinker (experimental) | Answers from audio or text in `/v1/chat/completions` | `python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4` | about 22 GiB |
+| Thinker (experimental: parity and prefix reuse are not finished) | Answers from audio or text in `/v1/chat/completions` | `python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4` | about 22 GiB |
 
 Serve and switch on (one `--models-dir` holding the chat model, an ASR model and the voice):
 
@@ -179,6 +179,8 @@ Limits:
 - **Turn model capacity.** No limit by default. With `YUNSHU_REALTIME_TURN_SESSIONS` set, the sessions beyond it
   use the energy VAD, receive a `session.updated` with `x_yunshu_notice`, and take the next free place; a session
   that leaves `semantic_vad` or ends frees its place.
+- **The Thinker is experimental.** Its layer-by-layer parity is not finished, and short voice conversations often
+  reuse no prefix (every turn is prefilled again).
 - The Thinker's mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships none).
 - **Memory.** Weights add up: about 48 GiB for all three, plus the ASR and any other model you keep loaded.
 
