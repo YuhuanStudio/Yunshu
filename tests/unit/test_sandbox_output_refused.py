@@ -79,7 +79,7 @@ def test_a_files_api_upload_is_507_not_500(reserve_forced_on):
     )
 
 
-def test_a_batch_whose_result_file_is_refused_ends_failed_with_the_reason(
+def test_a_batch_whose_result_file_is_refused_keeps_its_answers_and_stays_finalizing(
     reserve_forced_on,
 ):
     from yunshu_gateway.routers.batches import BatchJobRunner
@@ -92,7 +92,8 @@ def test_a_batch_whose_result_file_is_refused_ends_failed_with_the_reason(
     }
     store.save_batch(rec)
     store.append_line(rec["id"], "out", {"custom_id": "1"})
-    BatchJobRunner._finalize(None, store, rec, [], "completed")
-    done = store.load_batch(rec["id"])
-    assert done["status"] == "failed" and "output_file_id" not in done
-    assert done["errors"]["data"][0]["code"] == "insufficient_storage"
+    with pytest.raises(StoreFullError):  # the runner writes the reason and tries again
+        BatchJobRunner._finalize(None, store, rec, [], "completed")
+    kept = store.load_batch(rec["id"])
+    assert kept["status"] == "finalizing" and "output_file_id" not in kept
+    assert [ln["custom_id"] for ln in store.read_lines(rec["id"], "out")] == ["1"]

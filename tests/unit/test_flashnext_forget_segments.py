@@ -56,6 +56,6 @@ def test_the_qwen4_family_hook_calls_it(monkeypatch):
 
     seen = []
     monkeypatch.setattr(flashnext, "forget_segments", lambda m: seen.append(m))
-    model = object()
+    model = nn.Module()
     hooks.Qwen4Hooks.forget(object.__new__(hooks.Qwen4Hooks), model)
     assert seen == [model]

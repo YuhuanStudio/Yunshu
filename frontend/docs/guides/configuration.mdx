@@ -98,6 +98,7 @@ The descriptions below come straight from the settings registry and are in Engli
 | `YUNSHU_STARTUP_TIMEOUT` | float | 300.0 |  | restart | Seconds to wait for the model to load before startup fails. |
 | `YUNSHU_DRAIN_TIMEOUT` | float | 30.0 |  | restart | Seconds to wait for in-flight requests on shutdown. |
 | `YUNSHU_KEEP_ALIVE_TIMEOUT` | int | 5 | card: 5 s = uvicorn timeout_keep_alive default | restart | Seconds an idle HTTP connection stays open. |
+| `YUNSHU_PREVENT_SLEEP` | bool | on | design: a sleeping Mac cuts a remote client's reply | restart | Keep the Mac from idle-sleeping while a request is being generated (an IOKit assertion, released when the engine is idle; the display may still sleep). 0 disables. |
 | `YUNSHU_UDS` | path | unset | off: unset = serve on TCP port | restart | Serve on this Unix domain socket instead of a TCP port (same app; curl --unix-socket, httpx uds=). |
 | `YUNSHU_WS_MAX_INFLIGHT` | int | 16 |  | live | Text WebSocket (/v1/stream, wss /v1/responses): maximum concurrent requests per connection. |
 | `YUNSHU_WS_PING_INTERVAL` | float | 15.0 |  | live | Text WebSocket: seconds between server heartbeat pings (0 disables). |

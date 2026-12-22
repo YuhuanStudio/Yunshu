@@ -49,6 +49,18 @@ def _check(rows: list[dict]) -> None:
 
 def _run(model: Path) -> None:
     from scripts.research.reload_census import measure
+    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
+    from yunshu_engine.blocks import window_store
+    from yunshu_engine.round_driver import replay
+
+    # what another test of this worker left behind is not this engine's
+    for store in (
+        qwen4_gdn._STACKS,
+        tf_hc_forward._STATE["modules"],
+        replay._STORE,
+        window_store._STORE,
+    ):
+        store.clear()
 
     _check(asyncio.run(measure(str(model), CYCLES)))
 

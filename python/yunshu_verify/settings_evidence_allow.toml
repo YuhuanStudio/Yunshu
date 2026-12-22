@@ -299,3 +299,7 @@ reason = "MLX int8 activation path for quantized matmul: judged by the MLX bisec
 [[allow]]
 name = "YUNSHU_APC_CONVERSATION_IDLE_S"
 reason = "conversation-activity bound for the APC eviction guard (SPEC-67 B2, SGLang lock_ref model): judged by test_apc_fresh_tip_and_queued_wait.py, test_apc_adoption_billing.py, test_apc_supersede_retention.py and the replay diagnostic lines (the probe verdict carries the guard's numbers); a scheduling/protection bound, no standing cell"
+
+[[allow]]
+name = "YUNSHU_VISION_CACHE_GB"
+reason = "RAM budget of the encoded image features: asserted by the feature cache unit tests and by scripts/research/media_prefix_cells.py (screenshot turns on the real checkpoint); no standing cell"
