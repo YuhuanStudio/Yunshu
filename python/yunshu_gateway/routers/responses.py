@@ -772,9 +772,9 @@ def _open_response_stream(
 
     _tok = getattr(engine, "_tokenizer", None)
 
-    def _resolve_calls(text, finish_reason):
+    def _resolve_calls(text, finish_reason, matched_stop=None):
         return rd.resolve_tool_calls(
-            req, engine, _resp_tool_streamer, text, finish_reason
+            req, engine, _resp_tool_streamer, text, finish_reason, matched_stop
         )
 
     def _logprobs_of(ev):
