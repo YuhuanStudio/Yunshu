@@ -87,11 +87,8 @@ def build_router(
         return str(engine_url() if callable(engine_url) else engine_url).rstrip("/")
 
     def credential(request: Request) -> str:
-        return engine_token or str(
-            settings.get("YUNSHU_CONSOLE_ENGINE_TOKEN")
-            or settings.get("YUNSHU_AUTH_TOKEN")
-            or ""
-        )
+        # build_from_settings chose it: the admin token only for an engine on this Mac
+        return engine_token or ""
 
     async def model_info(
         request: Request, model: str | None

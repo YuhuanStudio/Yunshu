@@ -84,7 +84,8 @@ def test_disagreement_is_loud_and_drops_fused_path(monkeypatch, caplog):
     assert out is ref
     assert hc_prefill._STATE["broken"] is True
     assert fallbacks.counts()["qwen4_hc_prefill"]["count"] == before + 1
-    assert "differs by" in fallbacks.counts()["qwen4_hc_prefill"]["first"] or before
+    if not before:  # ``first`` keeps the first reason of the process
+        assert "differs by" in fallbacks.counts()["qwen4_hc_prefill"]["first"]
     hc_prefill._STATE["broken"] = False
     _ = engagement
 

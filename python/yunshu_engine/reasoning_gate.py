@@ -99,6 +99,17 @@ class ThinkGatedGuide:
                 row[t >> 5] &= np.uint32(~(1 << (t & 31)) & 0xFFFFFFFF)
         self._wait_row = row.view(np.int32)
 
+    # a dead end the inner guide recorded (a forced call) is this guide's: the runner reads it here
+    _fault: BaseException | None = None
+
+    @property
+    def fault(self) -> BaseException | None:
+        return self._fault or getattr(self.inner, "fault", None)
+
+    @fault.setter
+    def fault(self, exc: BaseException) -> None:
+        self._fault = exc
+
     def arms(self, token):
         return False
 

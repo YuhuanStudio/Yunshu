@@ -841,12 +841,12 @@ def test_large_batch_file_work_leaves_the_event_loop_free(env, monkeypatch):
         monkeypatch.setattr(owner, name, wrapped)
 
     watch(batches_router, "_validate_openai_input")
-    watch(batches_router, "_write_input")
+    watch(batches_router, "_link_input")
     watch(batches_router.runner, "_finalize")
     _openai_batch_of_one(client)
     drain()
     assert on_loop == dict.fromkeys(
-        ("_validate_openai_input", "_write_input", "_finalize"), False
+        ("_validate_openai_input", "_link_input", "_finalize"), False
     )
 
 
@@ -898,3 +898,114 @@ def test_a_batch_given_up_during_a_retry_stays_cancelled(env, monkeypatch):
     batches_router.runner._finalize(store, store.load_batch(bid), [], "completed")
     assert store.load_batch(bid)["status"] == "cancelled"
     assert store.batch_file(bid, "out").exists()
+
+
+@pytest.mark.parametrize("api", ["openai", "anthropic"])
+def test_cancel_when_record_disappears_after_lookup(env, monkeypatch, api):
+    client, _, _ = env
+    store = files_store.get_store()
+    rec = {"id": "batch_race", "api": api, "status": "in_progress"}
+    monkeypatch.setattr(store, "load_batch", lambda bid: rec)
+    monkeypatch.setattr(store, "change_batch", lambda bid, change: (None, False))
+    path = (
+        "/v1/batches/batch_race/cancel"
+        if api == "openai"
+        else "/v1/messages/batches/batch_race/cancel"
+    )
+    response = client.post(path, headers=ANTH if api == "anthropic" else {})
+    assert response.status_code == 404
+
+
+def test_openai_input_is_shared_and_survives_file_deletion(env):
+    client, _, _ = env
+    raw = jsonl(chat_line("a"))
+    fid = upload_batch_file(client, raw)
+    store = files_store.get_store()
+    store.max_total_bytes = len(raw)
+    result = create(client, fid)
+    assert result.status_code == 200
+    bid = result.json()["id"]
+    assert store.held_bytes() == len(raw)
+    assert (
+        store.batch_file(bid, "in").stat().st_ino == store.blob_path(fid).stat().st_ino
+    )
+    store.delete(fid)
+    assert store.held_bytes() == len(raw)
+    assert store.read_lines(bid, "in")[0]["custom_id"] == "a"
+
+
+@pytest.mark.asyncio
+async def test_cleanup_runs_while_runner_is_busy(monkeypatch):
+    runner = batches_router.BatchJobRunner()
+    collected = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    store = files_store.get_store()
+    monkeypatch.setattr(store, "gc", lambda: loop.call_soon_threadsafe(collected.set))
+
+    async def busy():
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(runner, "_run", busy)
+    runner.ensure_started()
+    try:
+        await asyncio.wait_for(collected.wait(), 2)
+    finally:
+        await runner.stop()
+
+
+def test_gc_keeps_new_link_to_old_upload(env):
+    import os
+
+    client, _, _ = env
+    fid = upload_batch_file(client, jsonl(chat_line("a")))
+    store = files_store.get_store()
+    old = time.time() - 3600
+    os.utime(store.blob_path(fid), (old, old))
+    rec = {"id": files_store.new_id("batch")}
+    batches_router._link_input(store, rec, fid, [chat_line("a")])
+    store.gc()
+    assert store.batch_file(rec["id"], "in").exists()
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_incomplete_batch_input_fails(env, missing):
+    client, calls, _ = env
+    fid = upload_batch_file(client, jsonl(chat_line("a"), chat_line("b")))
+    bid = create(client, fid).json()["id"]
+    path = files_store.get_store().batch_file(bid, "in")
+    path.unlink()
+    if not missing:
+        path.write_bytes(jsonl(chat_line("a")))
+    drain()
+    rec = files_store.get_store().load_batch(bid)
+    assert rec["status"] == "failed"
+    assert "input" in rec["errors"]["data"][0]["message"].lower()
+    assert not calls
+
+
+def test_batch_copies_input_when_hard_links_unsupported(env, monkeypatch):
+    client, calls, _ = env
+    fid = upload_batch_file(client, jsonl(chat_line("a")))
+
+    def unsupported(*args):
+        raise OSError("hard links unsupported")
+
+    monkeypatch.setattr(batches_router.os, "link", unsupported)
+    result = create(client, fid)
+    assert result.status_code == 200
+    drain()
+    assert (
+        files_store.get_store().load_batch(result.json()["id"])["status"] == "completed"
+    )
+    assert len(calls) == 1
+
+
+def test_batch_rejects_non_utf8_input_line(env):
+    client, calls, _ = env
+    raw = jsonl(chat_line("a"), chat_line("b")).replace(b"hi", b"\xff", 1)
+    result = create(client, upload_batch_file(client, raw)).json()
+    assert result["status"] == "failed"
+    assert result["errors"]["data"][0]["line"] == 1
+    assert result["errors"]["data"][0]["code"] == "invalid_utf8"
+    drain()
+    assert not calls

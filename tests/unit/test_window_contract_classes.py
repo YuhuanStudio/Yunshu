@@ -43,10 +43,10 @@ def test_every_batch_class_has_the_protocol_signatures_and_the_one_base():
 
 def test_the_cache_each_class_commits_is_what_differs():
     body = lambda name, m: ast.unparse(_methods(_class(CLASSES[name], name))[m])  # noqa: E731
-    # dense rows: the slot buffers are appended optimistically; the window is length bookkeeping only (begin / abort are no-ops)
-    assert body("DenseBatch", "begin_window").endswith("return None") and body(
-        "DenseBatch", "abort_window"
-    ).endswith("return None")
+    # dense rows: the slot buffers are appended optimistically; the window is length bookkeeping only (begin is a no-op, abort
+    # puts the row's length back)
+    assert body("DenseBatch", "begin_window").endswith("return None")
+    assert "self._len" in body("DenseBatch", "abort_window")
     assert "self._len" in body("DenseBatch", "commit_window")
     # packed Qwen3.5 rows: the commit replays the accepted chain onto the GDN state / conv window (the tree commit's record)
     assert "self._last" in body("DecodeBatch", "commit_window") and "rec" in body(

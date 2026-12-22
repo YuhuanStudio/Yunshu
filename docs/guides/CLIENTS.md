@@ -106,6 +106,10 @@ A launch changes only that session; your tools keep their own default provider a
   file, comments included, is kept; the previous version is saved as `models.json.yunshu-bak`. A file that
   does not parse is left alone and the launch stops.
 
+On a protected server pass `--api-key` or export `YUNSHU_API_KEY`; the launcher uses it and hands it to the
+tool. For a server on this Mac `YUNSHU_AUTH_TOKEN` works too; it is never sent to another machine. A
+`user:password@` in `--url` is refused. `--url` is passed on as written (`https`, a reverse proxy's path, IPv6).
+
 Yunshu 0.1.9 and earlier wrote into the tools' own config files. If `codex`, `opencode` or `pi` started
 without Yunshu still goes to it, restore the oldest backup next to the file (`config.<time>.bak`,
 `opencode.<time>.bak`, `settings.<time>.bak`), or delete the lines Yunshu added: in

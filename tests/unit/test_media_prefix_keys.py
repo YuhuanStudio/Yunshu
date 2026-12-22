@@ -469,3 +469,68 @@ def test_an_output_that_cannot_be_named_is_never_reused():
     assert layout_digest(raw) != layout_digest(raw)
     with pytest.raises(TypeError):
         describe(np.array([object()], dtype=object))
+
+
+def test_layout_names_media_fields_even_when_their_length_matches_prompt():
+    import numpy as np
+
+    ids = np.zeros((1, 3), dtype=int)
+    a = {"input_ids": ids, "media_layout": np.array([[1, 2, 3]])}
+    b = {"input_ids": ids, "media_layout": np.array([[3, 2, 1]])}
+    assert layout_digest(a) != layout_digest(b)
+
+
+def test_layout_skips_prompt_fields_by_name_and_last_axis():
+    import numpy as np
+
+    a = {
+        "input_ids": np.zeros((1, 3)),
+        "position_ids": np.zeros((3, 1, 3)),
+        "token_type_ids": np.zeros((1, 3)),
+    }
+    b = {
+        "input_ids": np.zeros((1, 4)),
+        "position_ids": np.ones((3, 1, 4)),
+        "token_type_ids": np.ones((1, 4)),
+    }
+    assert layout_digest(a) == layout_digest(b)
+
+
+@pytest.mark.parametrize(
+    "family,field,shape",
+    [
+        ("mllama", "cross_attention_mask", lambda n: (1, n, 2, 4)),
+        ("deepseekocr", "images_seq_mask", lambda n: (1, n)),
+        ("deepseekocr_2", "images_seq_mask", lambda n: (1, n)),
+        ("deepseek_vl_v2", "labels", lambda n: (1, n)),
+    ],
+)
+def test_whole_prompt_layout_survives_next_turn(family, field, shape):
+    first = {
+        "input_ids": np.zeros((1, 10)),
+        field: np.zeros(shape(10)),
+        "aspect_ratio_ids": np.array([[1]]),
+    }
+    second = {
+        "input_ids": np.zeros((1, 15)),
+        field: np.ones(shape(15)),
+        "aspect_ratio_ids": np.array([[1]]),
+    }
+    assert layout_digest(first) == layout_digest(second)
+    first_ids = [1, 2, PAD, PAD, 5, 6, 7, 8, 9, 10]
+    second_ids = first_ids + [11, 12, 13, 14, 15]
+
+    def keys(ids, raw):
+        return image_key_ids(
+            ids,
+            {PAD},
+            [b"same image", layout_digest(raw)],
+            None,
+            1,
+            b"processor",
+            by_span=False,
+        )
+
+    assert keys(first_ids, first) == keys(second_ids, second)[:10]
+    second["aspect_ratio_ids"] = np.array([[2]])
+    assert layout_digest(first) != layout_digest(second)

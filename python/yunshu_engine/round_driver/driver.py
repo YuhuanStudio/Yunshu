@@ -411,7 +411,7 @@ class Request:
 def _keys(req: Any) -> list:
     """The ids the prefix cache stores and looks up: the prompt's, or a media prompt's content keys."""
     keys = getattr(req, "key_ids", None)
-    return req.ids if keys is None else keys
+    return cast(list, req.ids if keys is None else keys)
 
 
 _REPUBLISH_EVAL_LOG_S = 0.2  # a row-end republish eval slower than this is logged with its split (SPEC-69 part 2)
@@ -446,6 +446,9 @@ class _Row:
     context: list = field(default_factory=list)
     force: list = field(default_factory=list)  # the budget's next token
     finished: bool = False
+    broken: bool = (
+        False  # a failed window could not be undone: the row must not be stepped again
+    )
     n: int = 0  # positions in the decode batch's KV (after joining)
     slot: int | None = None  # KV slot in the decode batch
     hslot: int | None = None  # KV slot in the MTP head's batch
@@ -705,6 +708,12 @@ class RoundDriver:
             int, bool
         ] = {}  # row id -> its head prefill was left queued
         self._deferred_apcs: list = []  # coordinators holding captured, unflushed checkpoints
+        self.failed: list = []  # (handle, exception) of rows the last step ended alone
+        self._prefill_open: list | None = (
+            None  # the items of a prefill that has not evaluated yet
+        )
+        # ``(row, tokens) -> exception | None``, set by the runner: asked before a row's next prefill chunk
+        self.chunk_gate: Callable | None = None
         # step cost by packed rows: a lone row's wide window and several rows' narrow windows pack the same rows but cost
         # differently (the mixers run per row), so a lone row keeps its own curve and the rest share one.
         # The shared curve is per verify dispatch path: a family whose kernels gate the fused verify
@@ -1049,7 +1058,9 @@ class RoundDriver:
         newest image); the coordinator moves them before it records what it may store."""
         keys = _keys(row.req)
         if not getattr(row.req, "span_keys", False):
-            return coordinator.checkpoint_lengths(keys, media, **kwargs)
+            return cast(
+                list[int], coordinator.checkpoint_lengths(keys, media, **kwargs)
+            )
         manager = coordinator.manager
         align = (
             manager.align_prefill_boundary
@@ -1926,6 +1937,10 @@ class RoundDriver:
                 apc.discard_deferred_checkpoints()
                 self._deferred_apcs.remove(apc)
         self.rows = [r for r in self.rows if r.req.handle is not handle]
+        # a row cancelled after its first token but before it joined the decode batch must not stay queued to join it
+        self._pending_join = [
+            r for r in self._pending_join if r.req.handle is not handle
+        ]
         self._release(gone)
         if self.dflash is not None:
             self.dflash.leave(gone)
@@ -2222,26 +2237,47 @@ class RoundDriver:
                     req.processors,
                     lg[off : off + n],
                     row.context,
-                    row.generated,
+                    row.generated + ahead,  # a draw queued ahead is that much later
                     host,
                     None,
                 )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
+            # A row is processed either by the device branches here or one row at a time by ``_processed``
+            # below, never both: a ban survives a second application, a logit bias does not.
+            serial = (
+                bool(req.processors)
+                and not row.generic
+                and row.keyed is None
+                and not (
+                    req.sampling is None
+                    and not req.logprobs
+                    and (row.penalty is not None or static_mask_only(req.processors))
+                )
+            )
             if (
                 req.processors
                 and not row.generic
+                and not serial
                 and (row.penalty is not None or static_mask_only(req.processors))
             ):
                 # static bans and biases (alone or beside the one penalty below): every window row gets
                 # the mask a plain row applies (``pure_at``), so a drafting row verifies against the same
                 # distributions; the penalty row draws by argmax or the keyed sampler, never ``_processed``
                 masked = static_rows(
-                    req.processors, row.penalty, row.generated, lg[off : off + n]
+                    req.processors,
+                    row.penalty,
+                    row.generated + ahead,
+                    lg[off : off + n],
                 )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
-            if row.penalty is not None and not row.generic and it.kind == "d":
+            if (
+                row.penalty is not None
+                and not row.generic
+                and not serial
+                and it.kind == "d"
+            ):
                 # a drafting row's penalty: every window row over the tokens fed up to it (a prompt's
                 # last position has nothing generated yet, as the serial first call)
                 feed = feeds.get(id(row)) if feeds else None
@@ -2261,7 +2297,12 @@ class RoundDriver:
                 greedy = None
             if row.force:
                 # the thinking budget's token at this position, not a sample
-                draws.append((it, mx.array(row.force[:1], dtype=mx.int32), None))
+                token = mx.array(row.force[:1], dtype=mx.int32)
+                report = None
+                if req.logprobs:  # the forced token reports its own logprob
+                    x = draw_logits(lg[off : off + 1])
+                    report = _report(req, _report_lp(req, row_logprobs(x), x), token)
+                draws.append((it, token, report))
                 row.force = row.force[1:]
                 continue
             if (
@@ -2355,6 +2396,7 @@ class RoundDriver:
 
     def step(self) -> list[Event]:
         stall_reporter.beat()
+        self.failed = []
         try:
             return self._step_impl()
         finally:
@@ -2438,7 +2480,7 @@ class RoundDriver:
         # Shortest remainder first: a restored prompt (a few rows to run) would
         # otherwise ride behind a whole 2048-row span of a cold one (~1.9 s on the
         # 27B); it finishes in tens of milliseconds, so it goes ahead.
-        out = self._prefill_step(self._short_first(waiting), decoding)
+        out = self._prefill_isolated(self._short_first(waiting), decoding)
         # A checkpoint ends a row's span for the step (the snapshot is taken from
         # the cache after it), so a prompt's last atoms arrive one step apart and
         # its first token waited a whole multi-row step per atom (8 x 1K: 8.3 s for
@@ -2463,7 +2505,7 @@ class RoundDriver:
                 ]
                 if not near:
                     break
-                out += self._prefill_step(near, decoding)
+                out += self._prefill_isolated(near, decoding)
         self._credit_prefill(time.perf_counter() - prefill_started, decoding)
         return out
 
@@ -2799,6 +2841,52 @@ class RoundDriver:
             return "per-row model state"
         return ""
 
+    def _prefill_isolated(self, waiting: list[_Row], decoding: bool) -> list[Event]:
+        """``_prefill_step`` whose failure ends only the rows in it (``failed``). Until its first eval a prefill step writes
+        only its own rows' caches, so rows already decoding are intact -- provided their state was evaluated before it
+        began (a queued command that fails late would otherwise surface in here) and still evaluates afterwards; else
+        everyone fails, as for any other step. A row ``chunk_gate`` refuses ends the same way before the step."""
+        gate = getattr(self, "chunk_gate", None)
+        if gate is not None:
+            budget = self._prefill_budget(decoding)
+            for r in list(waiting):
+                if r.done == 0:
+                    continue  # admission has just judged this prompt
+                exc = gate(r, min(budget, len(r.req.ids) - r.done))
+                if exc is None:
+                    continue
+                waiting.remove(r)
+                self.remove(r.req.handle)  # its cache is healthy: kept as far as it got
+                self.failed.append((r.req.handle, exc))
+        if self.batch.rows:
+            mx.eval(*self.live_kv_arrays())
+        self._prefill_open = None
+        try:
+            return self._prefill_step(waiting, decoding)
+        except Exception as exc:
+            items, self._prefill_open = self._prefill_open, None
+            if not items:
+                raise
+            logger.error(
+                "prefill step failed; ending only its %d row(s)",
+                len({id(it.row) for it in items}),
+                exc_info=True,
+            )
+            fallbacks.record("prefill_step_failed", repr(exc))
+            exc.__traceback__ = None  # its frames hold the step's arrays
+            handles = list({id(it.row): it.row.req.handle for it in items}.values())
+            del items
+            for handle in handles:
+                self.remove(handle, failed=True)
+            # a second failed command of this step surfaces here, not in the survivors' next decode step
+            with contextlib.suppress(Exception):
+                mx.synchronize()
+            mx.clear_cache()
+            if self.rows:
+                mx.eval(*self.live_kv_arrays())  # raises: the survivors are not intact
+            self.failed += [(handle, exc) for handle in handles]
+            return []
+
     def _prefill_step(self, waiting: list[_Row], decoding: bool) -> list[Event]:
         from .. import gpu_window
 
@@ -2862,6 +2950,7 @@ class RoundDriver:
                 blocked = True
         if not items:
             return []
+        self._prefill_open = items
         tm = fn_ttft.Timer()
         tm.segs = len(items)
         span_t: list[float] = [time.perf_counter()]
@@ -3024,6 +3113,10 @@ class RoundDriver:
                 if pf is not None:
                     pf.cancel()
                 return self._preempted(items, stop)
+            except Exception:
+                if pf is not None:
+                    pf.cancel()
+                raise
         tm.mark("submit")
         # hidden is None on a generic-layer step where no prompt ends (_draw then picks nothing)
         draws = self._draw(items, hidden)
@@ -3039,6 +3132,8 @@ class RoundDriver:
             *[a for d in draws if d[2] for a in d[2]],
             *[a for r in advanced.values() for a in cache_buffers(cast(list, r.cache))],
         )
+        # from here on the step writes shared state (drafter rings, head batch): a failure fails everyone
+        self._prefill_open = None
         tm.mark("wait")
         if self.layer.caps.fn_trace and len(span_t) == len(items) + 2:
             self._log_spans(items, span_t, time.perf_counter() - t_eval)

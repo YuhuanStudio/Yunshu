@@ -514,6 +514,7 @@ _APC_GAUGES = (
     ("entries", "apc_entries"),
     ("head_checkpoints", "apc_head_checkpoints"),
     ("disk_bytes", "apc_disk_bytes"),
+    ("disk_written_today_bytes", "apc_disk_written_today_bytes"),
     ("disk_max_bytes", "apc_disk_max_bytes"),
     ("disk_pending_bytes", "apc_disk_pending_bytes"),
     ("warm_bytes", "apc_warm_bytes"),
@@ -772,6 +773,7 @@ async def ssd_cache_stats(request: Request) -> dict[str, Any]:
                         "disk_pending_bytes",
                         "disk_hits",
                         "disk_writes",
+                        "disk_written_today_bytes",
                         "storage_tiers",
                     )
                 },

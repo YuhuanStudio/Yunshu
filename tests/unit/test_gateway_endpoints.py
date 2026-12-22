@@ -15,7 +15,7 @@ def _setup_engine():
 
     engine = loaded_engine("test-model")
     set_engine(engine)
-    yield
+    yield engine
     set_engine(None)
     os.environ.pop("YUNSHU_AUTH_DISABLED", None)
 
@@ -24,6 +24,37 @@ def _client():
     from yunshu_gateway.main import create_app
 
     return TestClient(create_app())
+
+
+@pytest.fixture
+def chat_calls(_setup_engine, monkeypatch):
+    """The served engine answers "ok"; the returned list holds what each generation was asked."""
+    from tests.support.engine_stub import result
+
+    calls: list = []
+
+    async def generate(*args, **kwargs):
+        calls.append(kwargs)
+        return result(
+            text="ok",
+            new_text="ok",
+            prompt_tokens=1,
+            completion_tokens=1,
+            finished=True,
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(_setup_engine, "generate", generate)
+    return calls
+
+
+def _chat(**extra):
+    body = {
+        "model": "test-model",
+        "messages": [{"role": "user", "content": "hi"}],
+        **extra,
+    }
+    return _client().post("/v1/chat/completions", json=body)
 
 
 class TestModelsEndpoint:
@@ -51,14 +82,14 @@ class TestTokenizeEndpoint:
             "/v1/tokenize", json={"model": "nonexistent", "text": "hello"}
         )
         # Should fail with 404 since no real tokenizer
-        assert resp.status_code in (404, 500)
+        assert resp.status_code == 404, resp.text
 
     def test_token_count_no_model(self):
         client = _client()
         resp = client.post(
             "/v1/token_count", json={"model": "nonexistent", "prompt": "hello"}
         )
-        assert resp.status_code in (404, 500)
+        assert resp.status_code == 404, resp.text
 
 
 class TestImagesEndpoint:
@@ -74,7 +105,7 @@ class TestImagesEndpoint:
             },
         )
         # Will fail since image engine not loaded
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 404, resp.text
 
 
 class TestAudioEndpoint:
@@ -88,7 +119,7 @@ class TestAudioEndpoint:
                 "voice": "default",
             },
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 404, resp.text
 
     def test_transcription_no_engine(self):
         client = _client()
@@ -99,7 +130,7 @@ class TestAudioEndpoint:
             },
         )
         # Might fail with missing file or no engine (400 for validation error from custom handler)
-        assert resp.status_code in (200, 400, 404, 422, 500, 503)
+        assert resp.status_code in (400, 422), resp.text
 
     def test_list_voices_uses_engine_catalogue(self):
         client = _client()
@@ -150,10 +181,14 @@ class TestBatchEndpoint:
                 "endpoint": "/v1/chat/completions",
             },
         )
-        assert resp.status_code in (200, 400, 404, 500, 503)
+        assert resp.status_code in (400, 404), resp.text
 
 
 class TestEmbeddingsEndpoint:
+    @pytest.mark.xfail(
+        strict=True,
+        reason="B-489: a server with only an LLM answers 500, not 404 / 400",
+    )
     def test_embeddings_no_model(self):
         client = _client()
         resp = client.post(
@@ -163,49 +198,26 @@ class TestEmbeddingsEndpoint:
                 "input": "hello world",
             },
         )
-        assert resp.status_code in (400, 404, 503)  # 400: cannot embed (B-489)
+        assert resp.status_code == 404, resp.text
 
 
 class TestChatLogprobs:
     """Test logprobs and new parameters in chat completions schema."""
 
-    def test_chat_request_accepts_logprobs(self):
-        client = TestClient(_client().app, raise_server_exceptions=False)
-        resp = client.post(
-            "/v1/chat/completions",
-            json={
-                "model": "test-model",
-                "messages": [{"role": "user", "content": "hi"}],
-                "logprobs": True,
-                "top_logprobs": 5,
-            },
-        )
-        # Engine has no tokenizer so this 500s — schema parsing is what we test
-        assert resp.status_code == 500
+    def test_chat_request_accepts_logprobs(self, chat_calls):
+        resp = _chat(logprobs=True, top_logprobs=5)
+        assert resp.status_code == 200, resp.text
+        assert chat_calls[0].get("logprobs") and chat_calls[0].get("top_logprobs") == 5
 
-    def test_chat_request_accepts_n(self):
-        client = TestClient(_client().app, raise_server_exceptions=False)
-        resp = client.post(
-            "/v1/chat/completions",
-            json={
-                "model": "test-model",
-                "messages": [{"role": "user", "content": "hi"}],
-                "n": 3,
-            },
-        )
-        assert resp.status_code == 500
+    def test_chat_request_accepts_n(self, chat_calls):
+        resp = _chat(n=3)
+        assert resp.status_code == 200, resp.text
+        assert [c["index"] for c in resp.json()["choices"]] == [0, 1, 2]
 
-    def test_chat_request_accepts_user(self):
-        client = TestClient(_client().app, raise_server_exceptions=False)
-        resp = client.post(
-            "/v1/chat/completions",
-            json={
-                "model": "test-model",
-                "messages": [{"role": "user", "content": "hi"}],
-                "user": "user-123",
-            },
-        )
-        assert resp.status_code == 500
+    def test_chat_request_accepts_user(self, chat_calls):
+        resp = _chat(user="user-123")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["choices"][0]["message"]["content"] == "ok"
 
     def test_chat_rejects_invalid_logprobs_type(self):
         client = _client()
@@ -223,58 +235,23 @@ class TestChatLogprobs:
 class TestChatLoRAAdapter:
     """Test LoRA adapter passthrough in chat completions."""
 
-    def test_chat_accepts_lora_adapter_field(self):
-        """lora_adapter field should be accepted without 422."""
-        client = TestClient(_client().app, raise_server_exceptions=False)
-        resp = client.post(
-            "/v1/chat/completions",
-            json={
-                "model": "test-model",
-                "messages": [{"role": "user", "content": "hi"}],
-                "lora_adapter": "my-lora-v1",
-            },
-        )
-        # Schema accepts the field (not 422). A requested adapter that can't be
-        # served is now a hard error instead of silently running the base model:
-        # 400 if the engine has no LoRA manager (legacy Engine here), 404 if the
-        # adapter id is unknown; absent a real engine it may also 500.
-        assert resp.status_code in (400, 404, 500)
+    def test_chat_accepts_lora_adapter_field(self, chat_calls):
+        resp = _chat(lora_adapter="my-lora-v1")
+        assert resp.status_code == 200, resp.text
+        assert chat_calls[0].get("lora_adapter") == "my-lora-v1"
 
-    def test_chat_accepts_null_lora_adapter(self):
-        client = TestClient(_client().app, raise_server_exceptions=False)
-        resp = client.post(
-            "/v1/chat/completions",
-            json={
-                "model": "test-model",
-                "messages": [{"role": "user", "content": "hi"}],
-                "lora_adapter": None,
-            },
-        )
-        assert resp.status_code == 500
+    def test_chat_accepts_null_lora_adapter(self, chat_calls):
+        resp = _chat(lora_adapter=None)
+        assert resp.status_code == 200, resp.text
+        assert not chat_calls[0].get("lora_adapter")
 
-    def test_chat_without_lora_adapter_still_works(self):
-        """Backward compatibility: requests without lora_adapter work."""
-        client = TestClient(_client().app, raise_server_exceptions=False)
-        resp = client.post(
-            "/v1/chat/completions",
-            json={
-                "model": "test-model",
-                "messages": [{"role": "user", "content": "hi"}],
-            },
-        )
-        assert resp.status_code == 500
+    def test_chat_without_lora_adapter_still_works(self, chat_calls):
+        resp = _chat()
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["choices"][0]["message"]["content"] == "ok"
 
-    def test_chat_streaming_accepts_lora_adapter(self):
-        """Streaming path also accepts lora_adapter."""
-        client = TestClient(_client().app, raise_server_exceptions=False)
-        resp = client.post(
-            "/v1/chat/completions",
-            json={
-                "model": "test-model",
-                "messages": [{"role": "user", "content": "hi"}],
-                "lora_adapter": "test-adapter",
-                "stream": True,
-            },
-        )
-        # Streaming may 500 due to no real engine, but not 422
-        assert resp.status_code in (200, 500)
+    def test_chat_streaming_accepts_lora_adapter(self, chat_calls):
+        resp = _chat(lora_adapter="test-adapter", stream=True)
+        assert resp.status_code == 200, resp.text
+        assert "data: [DONE]" in resp.text
+        assert chat_calls[0].get("lora_adapter") == "test-adapter"

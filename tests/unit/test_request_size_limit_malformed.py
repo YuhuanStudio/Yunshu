@@ -37,7 +37,7 @@ def test_valid_content_length_unaffected():
     app = create_app()
     with TestClient(app) as client:
         resp = client.get("/health")
-    assert resp.status_code in (200, 503)
+    assert resp.status_code == 200, resp.text
 
 
 # One generation route per protocol: its refusal for an oversized body and a bad Content-Length

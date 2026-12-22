@@ -63,9 +63,25 @@ def layout_digest(raw: dict) -> bytes:
         value = raw[name]
         if name in CONTENT_FIELDS or value is None:
             continue
-        shape = getattr(value, "shape", ())
-        per_medium = name.endswith("_grid_thw") or name == "image_sizes"
-        if not per_medium and len(shape) >= 2 and shape[1] == length:
+        shape: tuple[int, ...] = getattr(value, "shape", ())
+        if (
+            name
+            in {
+                "token_type_ids",
+                "mm_token_type_ids",
+                "attention_mask",
+            }
+            and len(shape) >= 2
+            and shape[-1] == length
+        ):
+            continue
+        if (
+            name in {"position_ids", "images_seq_mask", "labels"}
+            and len(shape) >= 2
+            and shape[-1] == length
+        ):
+            continue
+        if name == "cross_attention_mask" and len(shape) >= 2 and shape[1] == length:
             continue
         try:
             h.update(name.encode() + describe(value))

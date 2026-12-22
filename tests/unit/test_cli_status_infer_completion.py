@@ -70,26 +70,25 @@ def test_fmt_scales_bytes_through_the_units():
 
 STATUS_ROUTES = {
     "/health": _resp(body={"engine": {"loaded": True}}),
-    "/debug/system": _resp(
+    "/v1/yunshu/status": _resp(
         body={
-            "gpu": {"active_bytes": 1024**3, "total_uma_bytes": 8 * 1024**3},
-            "cpu": {"percent": 12.5},
+            "memory": {"active_bytes": 1024**3, "total_bytes": 8 * 1024**3},
+            "requests": {"active": 1, "queued": 2},
+            "models": [{"id": "qwen-27b", "loaded": True}],
         }
     ),
-    "/debug/engine": _resp(body={"requests_processed": 7, "active_requests": 1}),
     "/v1/models": _resp(body={"data": [{"id": "qwen-27b"}]}),
 }
 
 
-def test_status_json_collects_health_system_engine_and_models(monkeypatch):
+def test_status_json_collects_health_status_and_models(monkeypatch):
     _install(monkeypatch, dict(STATUS_ROUTES))
     r = runner.invoke(app, ["--json", "status", "--url", URL])
     assert r.exit_code == 0, r.output
     out = json.loads(r.stdout)
     assert out["healthy"] is True and out["url"] == URL
-    assert out["models"] == ["qwen-27b"]
-    assert out["engine"]["requests_processed"] == 7
-    assert out["system"]["cpu"]["percent"] == 12.5
+    assert out["models"] == ["qwen-27b"] and out["serving_paused"] is None
+    assert out["status"]["requests"]["active"] == 1
 
 
 def test_status_human_output_shows_a_summary_and_loaded_model(monkeypatch):
@@ -97,16 +96,46 @@ def test_status_human_output_shows_a_summary_and_loaded_model(monkeypatch):
     r = runner.invoke(app, ["status", "--url", URL])
     assert r.exit_code == 0, r.output
     assert "Healthy" in r.output and "qwen-27b" in r.output
-    assert "Loaded" in r.output and "CPU: 12.5%" in r.output
+    assert "Loaded" in r.output and "1 active, 2 queued" in r.output
+    assert "1.0 GB / 8.0 GB" in r.output
 
 
-def test_status_sends_the_bearer_token_to_the_debug_routes(monkeypatch):
-    monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "s3cret")
+def test_status_sends_the_bearer_token(monkeypatch):
+    monkeypatch.setenv("YUNSHU_API_KEY", "s3cret")
     net = _install(monkeypatch, dict(STATUS_ROUTES))
     assert runner.invoke(app, ["status", "--url", URL]).exit_code == 0
     sent = {p: kw.get("headers") for p, kw in net.calls}
-    assert sent["/debug/system"] == {"Authorization": "Bearer s3cret"}
+    assert sent["/v1/yunshu/status"] == {"Authorization": "Bearer s3cret"}
     assert sent["/v1/models"] == {"Authorization": "Bearer s3cret"}
+
+
+@pytest.mark.parametrize(
+    "routes",
+    [
+        {"/health": _resp(body={"serving": "paused"})},
+        {
+            "/v1/yunshu/status": _resp(
+                body={"serving_paused": {"reason": "quant run", "retry_after_s": 60}}
+            )
+        },
+    ],
+)
+def test_a_paused_server_is_not_healthy(monkeypatch, routes):  # B-038
+    _install(monkeypatch, dict(STATUS_ROUTES) | routes)
+    out = json.loads(runner.invoke(app, ["--json", "status", "--url", URL]).stdout)
+    assert out["healthy"] is False and out["serving_paused"] is not None
+    r = runner.invoke(app, ["status", "--url", URL])
+    assert "Paused" in r.output and "Healthy" not in r.output
+
+
+def test_refused_details_are_said(monkeypatch):  # B-090
+    no = _resp(401, body={"detail": "no"})
+    _install(
+        monkeypatch,
+        dict(STATUS_ROUTES) | {"/v1/yunshu/status": no, "/v1/models": no},
+    )
+    r = runner.invoke(app, ["status", "--url", URL])
+    assert r.exit_code == 0 and "refused the key (401)" in r.output, r.output
 
 
 def test_status_unreachable_server_exits_1_with_a_hint(monkeypatch):
@@ -119,16 +148,13 @@ def test_status_unreachable_server_exits_1_with_a_hint(monkeypatch):
     )
 
 
-def test_status_survives_failing_debug_routes(monkeypatch):
-    routes = dict(STATUS_ROUTES) | {
-        "/debug/system": _resp(500, text="boom"),
-        "/debug/engine": httpx.ReadTimeout("slow"),
-    }
+def test_status_survives_a_failing_status_route(monkeypatch):
+    routes = dict(STATUS_ROUTES) | {"/v1/yunshu/status": httpx.ReadTimeout("slow")}
     _install(monkeypatch, routes)
     r = runner.invoke(app, ["--json", "status", "--url", URL])
     assert r.exit_code == 0, r.output
     out = json.loads(r.stdout)
-    assert out["system"] == {} and out["engine"] == {}
+    assert out["status"] == {} and out["details_error"]
 
 
 # ── infer-style client commands ─────────────────────────────────────────────

@@ -507,9 +507,7 @@ class Remote:
             env=env,
             start_new_session=True,
         )
-        self.job.update(
-            pid=proc.pid, pid_start=proc_start(proc.pid), starting=False
-        )
+        self.job.update(pid=proc.pid, pid_start=proc_start(proc.pid), starting=False)
         if self.api._read(self.path).get("cancel"):
             self.job["cancel"] = True
         self.api._write(self.path, self.job)
@@ -562,7 +560,7 @@ class Remote:
         f = shlex.quote(self.pidfile)
         mine = f'ps -ww -o command= -p "$p" 2>/dev/null | grep -qF -- {f}'
         script = (
-            f'touch {shlex.quote(self.pidfile + ".cancel")}; if [ -f {f} ]; then p=$(cat {f}); '
+            f"touch {shlex.quote(self.pidfile + '.cancel')}; if [ -f {f} ]; then p=$(cat {f}); "
             f'if {mine}; then kill -TERM -- -"$p" 2>/dev/null || true; sleep 2; fi; '
             f'if {mine}; then kill -KILL -- -"$p" 2>/dev/null || true; fi; fi'
         )
@@ -615,9 +613,17 @@ class Remote:
                     self.sync(self.host + ":" + remote + "/", local + "/", back=True)
                 else:
                     self.sync(self.host + ":" + remote, local, back=True)
-                stamp_output(local, "m3", self.host, before=before)
+                stamp_output(
+                    local, "m3", self.host, before=before, job_id=self.job.get("id")
+                )
             except Exception as exc:
                 errors.append(str(exc))
+                try:
+                    stamp_output(
+                        local, "m3", self.host, before=before, job_id=self.job.get("id")
+                    )
+                except Exception as receipt_exc:
+                    errors.append(f"receipt for {local}: {receipt_exc}")
         if errors:
             raise RuntimeError("; ".join(errors))
 

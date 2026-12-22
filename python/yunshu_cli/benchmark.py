@@ -15,6 +15,8 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
+from yunshu_engine.settings import mask_url_userinfo
+
 from ._client import http_kwargs, unreachable
 from ._output import auth_headers, fail
 
@@ -141,7 +143,9 @@ def bench_latency(
 
     latencies = []
 
-    console.print(f"[bold]Latency Benchmark[/] — {num_requests} requests to {url}")
+    console.print(
+        f"[bold]Latency Benchmark[/] — {num_requests} requests to {mask_url_userinfo(url)}"
+    )
 
     with Progress(
         SpinnerColumn(),
@@ -163,7 +167,7 @@ def bench_latency(
                 resp = httpx.post(
                     f"{url}/v1/chat/completions",
                     json=payload,
-                    headers=auth_headers(),
+                    headers=auth_headers(url),
                     timeout=120,
                     **http_kwargs(url),
                 )
@@ -293,7 +297,7 @@ def bench_throughput(
                         resp = await client.post(
                             f"{url}/v1/chat/completions",
                             json=payload,
-                            headers=auth_headers(),
+                            headers=auth_headers(url),
                         )
                         if resp.status_code == 200:
                             data = resp.json()

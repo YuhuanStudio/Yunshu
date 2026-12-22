@@ -284,6 +284,9 @@ class TTSEngine(ModalityEngine):
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
         set_language(gen_kwargs, gen_params, voice, text)
+        await self.prepare_language(
+            text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
+        )
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was
@@ -447,6 +450,9 @@ class TTSEngine(ModalityEngine):
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
         set_language(gen_kwargs, gen_params, voice, text)
+        await self.prepare_language(
+            text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
+        )
         if is_drama:
             gen_kwargs["stream"] = True
 
@@ -560,13 +566,30 @@ class TTSEngine(ModalityEngine):
                 with contextlib.suppress(OSError):
                     _os.unlink(_ref_tmp)
 
+    async def prepare_language(
+        self,
+        text: str,
+        voice: str | None,
+        language: str | None,
+        code: str | None = None,
+    ) -> None:
+        """Prepare language data before dispatching synthesis to the MLX executor."""
+        if not type(self._model).__module__.startswith("mlx_audio.tts.models.kokoro"):
+            return
+        code = code or self.text_language(text, voice, language) or "a"
+        if code in ("a", "b"):
+            from .kokoro_spacy import ensure_english_model
+
+            await asyncio.to_thread(ensure_english_model)
+
     def text_language(
         self, text: str, voice: str | None, language: str | None
     ) -> str | None:
         """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them."""
         import inspect
 
-        param = inspect.signature(self._model.generate).parameters.get("lang_code")
+        model: Any = self._model  # mlx-audio supplies model-specific implementations.
+        param = inspect.signature(model.generate).parameters.get("lang_code")
         if param is None:
             return None
         return lang_code(param.default, self._resolve_voice(voice), text, language)

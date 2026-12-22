@@ -732,7 +732,7 @@ def _stamp_local_outputs(job):
 
     before = job.get("out_before", {})
     for output in output_paths(job):
-        stamp_output(output, "m5", before=before)
+        stamp_output(output, "m5", before=before, job_id=job.get("id"))
 
 
 def _run_remote(job: dict, path: Path) -> None:
