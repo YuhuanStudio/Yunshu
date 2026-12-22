@@ -588,6 +588,13 @@ class HostAdmission:
             self.last = {"available": avail, "estimate": estimate, "unread": True}
             return Decision(True)
         live = avail - committed
+        self.last = {"available": avail, "committed": committed, "estimate": estimate}
+        if not any_active:
+            # nothing of ours is running: waiting can only help a request that does not fit, so what fits (without the
+            # reserve, whatever pressure and swap say) is served at once, as an idle server always served it
+            if estimate <= live:
+                return Decision(True)
+            return self._idle_short(estimate, live, waited_s)
         why = None
         if host is not None and host.level >= LEVEL_CRITICAL:
             why = "host memory pressure is critical"
@@ -602,14 +609,17 @@ class HostAdmission:
                 f"needs {estimate / GIB:.2f} GiB, headroom {max(0, live) / GIB:.2f} GiB "
                 f"(keeping {self.reserve / GIB:.1f} GiB free)"
             )
-        self.last = {"available": avail, "committed": committed, "estimate": estimate}
         if why is None:
             return Decision(True)
         self.hold_checks += 1
-        if any_active:
-            return Decision(False, "memory", why)
-        # bytes a release could make up (0: the cause is pressure or swap, which no release is aimed at)
-        short = max(0, estimate + self.reserve - live)
+        return Decision(False, "memory", why)
+
+    def _idle_short(self, estimate: int, live: int, waited_s: float) -> Decision:
+        """A request that does not fit what is free while nothing of ours runs: release what we keep (``short_bytes``),
+        wait ``IDLE_WAIT_S`` for other programs, then refuse as busy."""
+        self.hold_checks += 1
+        short = estimate - live
+        why = f"needs {estimate / GIB:.2f} GiB, {max(0, live) / GIB:.2f} GiB free"
         if waited_s < IDLE_WAIT_S:
             return Decision(
                 False,
@@ -618,9 +628,8 @@ class HostAdmission:
                 idle=True,
                 short_bytes=short,
             )
-        # after the wait the reserve, pressure and swap stop counting: what fits, counting our own releasable caches,
-        # is served as an idle server always served it
-        if estimate <= live + max(0, int(self.apc_resident())) + self.held_bytes():
+        # what fits once our own releasable caches go (another host's admission releases them after the verdict)
+        if short <= max(0, int(self.apc_resident())) + self.held_bytes():
             return Decision(True)
         return Decision(
             False,

@@ -110,11 +110,32 @@ def test_another_programs_memory_is_a_short_wait_then_busy_never_too_long(monkey
     assert exc.value.retry_after_s > 0
 
 
-def test_critical_pressure_on_an_idle_server_holds_too():
-    r, job, _, state = _setup(level=ma.LEVEL_CRITICAL)
-    state["free"] = 100 * GIB
-    assert r._memory_wait(job, []) is True
-    assert "pressure" in job.stats.queue_detail
+@pytest.mark.parametrize(
+    "total, free, level",
+    [(16, 3.9, 1), (8, 2.5, 1), (128, 60.0, ma.LEVEL_CRITICAL)],
+)
+def test_what_fits_an_idle_server_is_served_at_once_and_keeps_its_cache(
+    total, free, level
+):
+    """Review H46 M1, three turns in a row: under the reserve or under pressure, a 2000-token prompt that fits waited
+    5 s each turn and emptied the prefix cache."""
+    gate = ma.MemoryGate(
+        kv_per_token=1 << 16,
+        act_per_token=1,
+        reserve_bytes=ma.default_reserve_bytes(total * GIB),
+        read=lambda: ma.HostMemory(total * GIB, int(free * GIB), 0, level),
+        ttl_s=0.0,
+    )
+    r = BatchRunner.__new__(BatchRunner)
+    r.memory_gate = gate
+    r.ledger = MemoryLedger()
+    r.apc_manager = _Apc({"free": 0}, 4 * GIB)
+    for _ in range(3):
+        job = _job()
+        job.ids = list(range(2000))
+        assert r._memory_wait(job, []) is False
+        assert job.stats.queue_reason is None and not job.idle_held_at
+    assert r.apc_manager.shed == []
 
 
 def test_what_can_never_fit_is_still_prompt_too_long_at_once():
@@ -151,30 +172,6 @@ def test_the_slice_does_not_sleep_while_a_restore_is_stepping():
 
     body = "".join(inspect.getsource(BatchRunner._drive_slice_body).split())
     assert "_restore_tickets" in body[body.index("idle_hold=") :][:200]
-
-
-def _wait_out(monkeypatch, r, job):
-    now = {"t": 1000.0}
-    monkeypatch.setattr("time.perf_counter", lambda: now["t"])
-    assert r._memory_wait(job, []) is True
-    now["t"] += ma.IDLE_WAIT_S + 0.1
-    return r._memory_wait(job, [])
-
-
-def test_after_the_wait_what_fits_without_the_reserve_is_served(monkeypatch):
-    r, job, need, state = _setup()
-    state["free"] = need  # nothing of the reserve is left
-    assert _wait_out(monkeypatch, r, job) is False
-
-
-@pytest.mark.parametrize("level", [ma.LEVEL_CRITICAL])
-def test_pressure_delays_an_idle_request_but_never_refuses_it(monkeypatch, level):
-    r, job, need, state = _setup(level=level, cached=4 * GIB)
-    state["free"] = 100 * GIB
-    assert _wait_out(monkeypatch, r, job) is False
-    assert (
-        r.apc_manager.shed == []
-    )  # pressure is not a size: nothing is released for it
 
 
 def test_the_caches_are_released_once_per_wait():

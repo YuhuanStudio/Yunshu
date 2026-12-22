@@ -427,9 +427,8 @@ class MemoryLedger:
         gate = host or self.admission()
         d = gate.decide(int(estimate), committed, any_active)
         if d.idle:
-            # over what is free even without the reserve and with our caches released
-            releasable = max(0, int(gate.apc_resident())) + gate.held_bytes()
-            return d.short_bytes > gate.reserve + releasable
+            # over what is free even with our caches released
+            return d.short_bytes > max(0, int(gate.apc_resident())) + gate.held_bytes()
         return d.refuse
 
     def pressure_refusal(self, in_flight: int) -> float | None:
