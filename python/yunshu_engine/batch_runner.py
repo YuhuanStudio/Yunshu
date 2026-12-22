@@ -36,6 +36,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from . import (
+    audio_features,
     engagement,
     fallbacks,
     hit_stages,
@@ -462,6 +463,7 @@ class BatchRunner(SliceHost):
         self.feature_store = (
             None  # encoded images by content (runner_build, feature_cache)
         )
+        self.audio_store = None  # the same store, for encoded audio clips
         self.apc_semantic_hash = apc_semantic_hash
         self.drafter = drafter
         self.head_drafter = (
@@ -809,13 +811,17 @@ class BatchRunner(SliceHost):
             # Stale mRoPE state from an earlier request; while a batch runs,
             # its rows carry their own positions / deltas.
             clear_rope_state(self.model)
-        embed = self.model.get_input_embeddings(
-            input_ids,
-            pixel_values,
-            mask=raw.get("attention_mask"),
-            **data,
-            **({"cached_image_features": staged[1]} if staged is not None else {}),
-        )
+        embed = None
+        if audio and not image_paths and not videos:
+            embed = self._stored_audio_embed(input_ids, raw, data, audio)
+        if embed is None:
+            embed = self.model.get_input_embeddings(
+                input_ids,
+                pixel_values,
+                mask=raw.get("attention_mask"),
+                **data,
+                **({"cached_image_features": staged[1]} if staged is not None else {}),
+            )
         kwargs = {**data, **{k: v for k, v in embed.to_dict().items() if v is not None}}
         digests = staged[2] if staged is not None else None
         if started is not None:
@@ -826,6 +832,86 @@ class BatchRunner(SliceHost):
                 input_ids, image_paths or [], raw, digests, audio, videos
             )
         return input_ids[0], kwargs, None
+
+    def _stored_audio_embed(self, input_ids, raw: dict, data: dict, audio: list):
+        """``audio_features.embed`` for this prompt, or None when the store, the model or the processor cannot."""
+        store = getattr(self, "audio_store", None)
+        processor = self._processor_fingerprint()
+        if store is None or processor is None or self._audio_cache_scope() != "":
+            return None
+        keys = [
+            ("audio", processor, hashlib.sha256(media_keys.describe(clip)).digest())
+            for clip in audio
+        ]
+        return audio_features.embed(
+            self.model,
+            input_ids,
+            raw.get("attention_mask"),
+            data,
+            set(self._media_token_ids),
+            store,
+            keys,
+        )
+
+    def _audio_cache_scope(self) -> str:
+        """``""`` when a prompt put together from clips encoded one at a time gives the decoder what the whole
+        prompt does, else why not; probed once, after the load (MLX thread)."""
+        found = self.__dict__.get("_audio_cache_probe")
+        if found is not None:
+            return found
+        if getattr(self, "probe_render_audio", None) is None:
+            return "no audio probe"
+        try:
+            found = self._probe_audio_cache()
+        except Exception as exc:  # noqa: BLE001 - fail closed: encode every clip, every turn
+            logger.warning("audio feature probe failed", exc_info=True)
+            found = f"probe error: {type(exc).__name__}"
+        self._audio_cache_probe = found
+        logger.info(
+            "Audio feature store: %s",
+            "clips are encoded once"
+            if not found
+            else f"off, every turn encodes its clips again: {found}",
+        )
+        return found
+
+    def _probe_audio_cache(self) -> str:
+        from mlx_vlm.utils import prepare_inputs
+
+        from .feature_cache import FeatureStore
+
+        clips = media_probe.sounds("")[:2]
+        raw = prepare_inputs(
+            self.processor,
+            audio=clips,
+            prompts=self.probe_render_audio(len(clips)),
+            image_token_index=getattr(self.model.config, "image_token_index", None),
+            add_special_tokens=True,
+        )
+        data = {
+            k: v
+            for k, v in raw.items()
+            if k not in ("input_ids", "pixel_values", "attention_mask")
+        }
+        ids, mask = raw["input_ids"], raw.get("attention_mask")
+        whole = self.model.get_input_embeddings(ids, None, mask=mask, **data)
+        parts = audio_features.embed(
+            self.model,
+            ids,
+            mask,
+            data,
+            set(self._media_token_ids),
+            FeatureStore(1 << 30),
+            [("probe", i) for i in range(len(clips))],
+        )
+        if parts is None:
+            return "placeholders do not line up with the clips"
+        a, b = (
+            {k: v for k, v in x.to_dict().items() if v is not None}
+            for x in (whole, parts)
+        )
+        length = ids.shape[1]
+        return media_probe.compare_head(a, b, length, length)
 
     def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
         """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
