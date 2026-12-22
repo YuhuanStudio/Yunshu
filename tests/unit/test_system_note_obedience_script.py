@@ -37,7 +37,9 @@ def _rendered(case_body, native=False):
 
 
 def test_every_cell_is_a_valid_request_and_carries_its_note_once():
-    for case in mod.cases() + mod.cases(arms=mod.DECIDE):
+    for case in (
+        mod.cases() + mod.cases(arms=mod.DECIDE) + mod.cases(arms=mod.DECIDE_TURNS)
+    ):
         out = _rendered(case["body"], native=case["placement"] == "native")
         if case["set"] == "note":
             count = str(out).count(mod.NOTES[case["kind"]])
