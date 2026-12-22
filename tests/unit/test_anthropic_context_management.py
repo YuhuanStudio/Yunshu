@@ -182,7 +182,8 @@ def test_compaction_summarizes_and_prepends_block(server, summarizer):  # noqa: 
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["content"][0] == {"type": "compaction", "content": "SUMMARY-TEXT"}
+    carried = "SUMMARY-TEXT\n\n## Current task (verbatim)\nLASTTURN"
+    assert body["content"][0] == {"type": "compaction", "content": carried}
     assert body["content"][1]["type"] == "text"
     its = body["usage"]["iterations"]
     assert [i["type"] for i in its] == ["compaction", "message"]
@@ -246,7 +247,8 @@ def test_compaction_stream_shifts_block_indexes(server, summarizer):  # noqa: F8
     delta = next(
         e for e in ev if e["type"] == "content_block_delta" and e["index"] == 0
     )
-    assert delta["delta"] == {"type": "compaction_delta", "content": "SUMMARY-TEXT"}
+    assert delta["delta"]["type"] == "compaction_delta"
+    assert delta["delta"]["content"].startswith("SUMMARY-TEXT")
     last = next(e for e in ev if e["type"] == "message_delta")
     assert [i["type"] for i in last["usage"]["iterations"]] == ["compaction", "message"]
 
@@ -322,3 +324,51 @@ def test_the_task_survives_the_turn_after_a_compaction(server, monkeypatch):  # 
     assert r.status_code == 200, r.text
     sent = json.dumps(captured["messages"])
     assert "LASTTURN" in sent and "FIRSTRESULT" in sent and "SECOND" in sent
+
+
+def test_one_long_task_is_compacted_again_and_again(server, monkeypatch):  # noqa: F811
+    """One user turn and a tool loop: each time the trigger is passed again the history is
+    compacted, and the task, the latest result and what came first are still there."""
+    from yunshu_gateway import responses_context
+
+    async def summary(request, model, entries, *a, **k):
+        # a summarizer that carries its facts forward
+        seen = " ".join(
+            responses_context._transcript_line(m) for _, ms in entries for m in ms
+        )
+        return "FIRSTFACT" if "FIRSTFACT" in seen else "lost", {}
+
+    monkeypatch.setattr(responses_context, "summarize_history", summary)
+    client, captured = server
+    big = "word " * 60000
+    body = _big(trigger={"type": "input_tokens", "value": 50000})
+    body["messages"] = [{"role": "user", "content": "THETASK: read every file"}]
+    made, block = 0, []
+    for n in range(7):
+        call = {"type": "tool_use", "id": f"toolu_{n}", "name": "read", "input": {}}
+        text = ("FIRSTFACT " if n == 0 else f"RESULT{n} ") + (big if n % 2 == 0 else "")
+        body["messages"] += [
+            {"role": "assistant", "content": [*block, call]},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": f"toolu_{n}",
+                        "content": text,
+                    }
+                ],
+            },
+        ]
+        r = client.post("/v1/messages", json=body)
+        assert r.status_code == 200, r.text
+        sent = json.dumps(captured["messages"])
+        assert "THETASK" in sent and (n == 0 or "FIRSTFACT" in sent), n
+        assert f"RESULT{n}" in sent or n == 0, n
+        # the block goes back ahead of the next call, as the API's clients send it
+        block = [b for b in r.json()["content"] if b["type"] == "compaction"]
+        if block:
+            made += 1
+            # bounded: the summary with the task and a budget of the latest results
+            assert len(sent) // 4 < 30000, len(sent)
+    assert made >= 3, made

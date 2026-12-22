@@ -292,6 +292,39 @@ def expand_compaction_blocks(req: AnthropicMessagesRequest) -> None:
         req.messages = out
 
 
+def _current_task(messages: list, summary_prefix: str) -> tuple[str, list]:
+    """(the text of the task being worked on, the messages still sent as they are). The task is
+    the last user message that is not a tool result; one that is an earlier summary hands on the
+    task it carried. A last message with images cannot be written as text and is sent too."""
+    from ..responses_context import carried_task
+
+    def plain(m) -> bool:
+        return m.role == "user" and not (
+            isinstance(m.content, list)
+            and any(
+                isinstance(b, dict) and b.get("type") == "tool_result"
+                for b in m.content
+            )
+        )
+
+    last = next((m for m in reversed(messages) if plain(m)), None)
+    if last is None:
+        return "", []
+    parts = last.content if isinstance(last.content, list) else None
+    text = (
+        "\n".join(
+            b.get("text", "")
+            for b in parts
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
+        if parts is not None
+        else last.content or ""
+    )
+    if text.startswith(summary_prefix):
+        return carried_task(text), []
+    return text, [last] if last is messages[-1] and has_image_blocks(parts) else []
+
+
 async def compact_context(
     req: AnthropicMessagesRequest, request: Request, edit: dict, count
 ) -> dict | None:
@@ -300,8 +333,14 @@ async def compact_context(
     summary. Returns {content, usage, pause} or None when the trigger was not crossed."""
     from ..anthropic_context_edit import COMPACT_DEFAULT_TRIGGER, tokens
     from ..responses_context import (
+        KEPT_USER_TOKENS,
+        PAIRS_HEADER,
         SUMMARY_PREFIX,
+        TASK_HEADER,
+        cut_to,
         entries_from_messages,
+        kept_budget,
+        latest_pairs,
         summarize_history,
     )
 
@@ -309,27 +348,9 @@ async def compact_context(
     raw = [{"role": m.role, "content": m.content} for m in req.messages]
     if tokens(raw, count) <= trigger:
         return None
-    # This turn keeps the last plain user turn (and what follows it) verbatim beside the summary.
-    cut = max(
-        (
-            i
-            for i, m in enumerate(req.messages)
-            if m.role == "user"
-            and not (
-                isinstance(m.content, list)
-                and any(
-                    isinstance(b, dict) and b.get("type") == "tool_result"
-                    for b in m.content
-                )
-            )
-        ),
-        default=0,
-    )
-    if not any(m.role != "system" for m in req.messages[:cut]):
-        return None  # nothing precedes the current turn: no room to gain
-    # The block's summary covers every message of the request: on the next one everything before
-    # the block is dropped (the client may drop it too), the part kept verbatim now included.
     covered = [m for m in req.messages if m.role != "system"]
+    if len(covered) < 2:
+        return None  # only the current message: nothing a summary could shorten
     converted, staged = convert_messages(
         covered, has_images=any(has_image_blocks(m.content) for m in covered)
     )
@@ -343,10 +364,24 @@ async def compact_context(
         )
     finally:
         unlink_staged(staged)
-    keep = [m for m in req.messages[:cut] if m.role == "system"] + req.messages[cut:]
+    # The block's summary is all the next request keeps of these messages (the client may drop them
+    # too), so it carries the current task and the newest tool results word for word; this turn
+    # sends the same, and the prompt up to here stays byte for byte the same.
+    room = kept_budget(trigger)
+
+    def size(text: str) -> int:
+        return count(text)
+
+    task, tail = _current_task(req.messages, SUMMARY_PREFIX)
+    if task:
+        summary += TASK_HEADER + cut_to(task, KEPT_USER_TOKENS, size)
+    pairs = latest_pairs(converted, room, size)
+    if pairs:
+        summary += PAIRS_HEADER + pairs
     req.messages = [
         AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary),
-        *keep,
+        *[m for m in req.messages if m.role == "system"],
+        *tail,
     ]
     return {
         "content": summary,

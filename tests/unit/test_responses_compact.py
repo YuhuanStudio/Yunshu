@@ -136,7 +136,8 @@ def test_compact_endpoint_shape(env):
     cmp_ = out[-1]
     assert cmp_["id"].startswith("cmp_")
     assert cmp_["encrypted_content"].startswith("yunshu1c:")
-    assert unseal_compaction(cmp_["encrypted_content"]) == SUMMARY
+    sealed = unseal_compaction(cmp_["encrypted_content"])
+    assert sealed.startswith(SUMMARY) and "-> print(1)" in sealed
     (call,) = summaries
     assert call["instr"] == "keep file names" and call["model"] == "m"
     t = call["transcript"]
@@ -945,3 +946,39 @@ def test_the_task_and_results_survive_the_turn_after_a_compaction(env, monkeypat
     )
     sent = json.dumps(convert_to_messages(inner.calls[-1]))
     assert "THETASK" in sent and "FIRSTRESULT" in sent and "SECOND" in sent
+
+
+def test_responses_keeps_the_newest_results_word_for_word_across_compactions(
+    env, monkeypatch
+):
+    client, inner, summaries = env
+    monkeypatch.setattr(
+        ctx,
+        "_count_tokens",
+        lambda _r, msgs, model=None: 5000 if len(msgs) > 2 else 1,
+    )
+    history = [_u("THETASK")]
+    for n in range(3):
+        history += [
+            {
+                "type": "function_call",
+                "call_id": f"c{n}",
+                "name": "f",
+                "arguments": "{}",
+            },
+            {"type": "function_call_output", "call_id": f"c{n}", "output": f"OUT{n}"},
+        ]
+        r = client.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "input": history,
+                "context_management": _threshold(1000),
+            },
+        )
+        block = r.json()["output"][0]
+        assert block["type"] == "compaction", n
+        sent = json.dumps(convert_to_messages(inner.calls[-1]))
+        assert "THETASK" in sent and f"-> OUT{n}" in sent
+        history.append(block)
+    assert len(summaries) == 3
