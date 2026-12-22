@@ -210,6 +210,8 @@ class Poller:
         self._pid: int | None = None
         self._uptime: float | None = None
         self.ticks = 0
+        # The address the console process itself listens on (set by the command line).
+        self.bind_host: str | None = None
         self.errors = 0
         self.watch = DeploymentWatch()
         self.engine_started: float | None = (
@@ -460,6 +462,7 @@ class Poller:
 
 class DeploymentWatch:
     """Bounded 30-minute footprint regression; restart/model changes reset the baseline.
+            "bind_host": self.bind_host,
 
     Alerts at >1 GiB/hour after 15 minutes, or >=5% failed requests (>=20
     completions in 60 seconds). These are operational warnings, not leak verdicts:

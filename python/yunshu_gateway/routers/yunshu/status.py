@@ -74,6 +74,14 @@ async def status(request: Request) -> dict:
         "state": str(getattr(state, "value", state)),
         "uptime_s": round(time.monotonic() - STARTED, 1),
         "pid": os.getpid(),
+        # A maintenance pause: the process is up but every inference request is refused with 503.
+        "serving_paused": {k: paused[k] for k in ("reason", "since", "retry_after_s")}
+        if paused
+        else None,
+        # The address this server was told to bind; null when nothing said (then it is not known here).
+        "bind_host": settings.get("YUNSHU_HOST")
+        if settings.is_set("YUNSHU_HOST")
+        else None,
         "observe": _observe_on(),
         "load_error": getattr(request.app.state, "load_error", None),
         "models": _models(engine_registry, reqs),
