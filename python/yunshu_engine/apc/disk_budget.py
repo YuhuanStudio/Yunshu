@@ -22,6 +22,7 @@ Nothing here touches what a cache file contains.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import heapq
 import json
 import logging
@@ -47,6 +48,8 @@ SUFFIXES = (
     ".apcchunk",
 )  # raw checkpoint files, the zstd containers of lower storage tiers, and shared checkpoint chunks (apc_chunks)
 MARKER = "namespace.json"
+WRITTEN_FILE = "written.json"
+WRITTEN_DAYS = 14
 _TMP_DIGITS = re.compile(r"\.tmp\d+$")
 ROOT_NS = "."  # files that sit directly under a bucket of the root (no model namespace)
 _BUCKET = re.compile(r"^[0-9a-f]$|^hybrid_snapshots$")
@@ -107,6 +110,15 @@ def sweep_old_tmp(root: Path, now: float) -> int:
                     p.unlink()
                     freed += st.st_size
     return freed
+
+
+def written_by_day(root: Path) -> dict[str, int]:
+    """``{iso date: bytes}`` the cache under ``root`` has written; empty when unknown."""
+    try:
+        raw = json.loads((root / WRITTEN_FILE).read_text())
+        return {str(k): int(v) for k, v in raw.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
 
 
 def is_enospc(exc: BaseException) -> bool:
@@ -329,6 +341,19 @@ class DiskBudget:
     def held(self) -> set[Path]:
         with self._hold_lock:
             return set(self._holds)
+
+    def count_written(self, size: int) -> None:
+        """Add ``size`` bytes to today's total in ``<root>/written.json`` (the drive's wear, kept WRITTEN_DAYS)."""
+        with self._hold_lock, contextlib.suppress(OSError):
+            days = written_by_day(self.root)
+            today = datetime.date.today().isoformat()
+            days[today] = days.get(today, 0) + int(size)
+            tmp = self.root / f"{WRITTEN_FILE}.tmp"
+            tmp.write_text(json.dumps(dict(sorted(days.items())[-WRITTEN_DAYS:])))
+            tmp.replace(self.root / WRITTEN_FILE)
+
+    def written_today(self) -> int:
+        return written_by_day(self.root).get(datetime.date.today().isoformat(), 0)
 
     def _install(self, entries: list[_Entry]) -> None:
         """Replace the table with ``entries`` (a full scan, or what is left after a namespace removal)."""
