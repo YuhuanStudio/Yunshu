@@ -24,7 +24,7 @@ class _LoggedError(Exception):
         return self.shown
 
 
-def _stand_in(value: BaseException) -> _Logged:
+def _stand_in(value: BaseException) -> _LoggedError:
     try:
         return _LoggedError(str(value), repr(value))
     except Exception:  # noqa: BLE001 - an exception that cannot print itself
