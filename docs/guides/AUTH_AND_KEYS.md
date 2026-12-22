@@ -40,8 +40,8 @@ Over a quota the answer is `429` in the route's own error dialect with `Retry-Af
 
 Limits: keys are not tenants. An infer key sees only the Files and Conversations it created (another
 key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. Stored
-completions and Evals data are still shared; there is no RBAC. The Realtime WebSocket accepts keys but
-does not count quotas.
+completions and Evals data are still shared; there is no RBAC. On the Realtime WebSocket each response is a
+request against the key's quotas, and so is each turn of a transcription session.
 
 ### What a key can see and spend
 
