@@ -85,7 +85,7 @@ from ..serving.work_scheduler import (
 )
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW
-from .contracts import Event, Item, PerRow, cache_buffers, window_processed
+from .contracts import Event, Item, PerRow, cache_buffers, static_rows, window_processed
 from .layer import language_model
 from .speech_tap import SpeechTap
 from .stage_profile import RoundProfile
@@ -2023,12 +2023,17 @@ class RoundDriver:
                 )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
-            if req.processors and not row.generic and static_mask_only(req.processors):
-                # static bans: every window row gets the mask a plain row applies (``pure_at``), so a
-                # drafting row verifies against the same distributions
-                masked = lg[off : off + n]
-                for p in req.processors:
-                    masked = p.pure_at(row.generated, masked)
+            if (
+                req.processors
+                and not row.generic
+                and (row.penalty is not None or static_mask_only(req.processors))
+            ):
+                # static bans and biases (alone or beside the one penalty below): every window row gets
+                # the mask a plain row applies (``pure_at``), so a drafting row verifies against the same
+                # distributions; the penalty row draws by argmax or the keyed sampler, never ``_processed``
+                masked = static_rows(
+                    req.processors, row.penalty, row.generated, lg[off : off + n]
+                )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
             if row.penalty is not None and not row.generic and it.kind == "d":
