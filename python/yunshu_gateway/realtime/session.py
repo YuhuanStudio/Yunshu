@@ -904,6 +904,17 @@ class RealtimeSession:
                 )
             )
             return
+        sent = heard_audio.client_audio_bytes(_content)
+        if sent and heard_audio.held_bytes(self.conversation.items) + sent > (
+            self._audio_history_budget()
+        ):
+            await self._client_error(
+                "The conversation's audio history is full: delete audio items or send this turn "
+                "through input_audio_buffer",
+                code="audio_history_full",
+                param="item.content",
+            )
+            return
         item = ConversationItem(
             item_id=item_id,
             item_type=item_data.get("type", "message"),
@@ -3258,11 +3269,12 @@ class RealtimeSession:
             tasks.add(task)
             task.add_done_callback(tasks.discard)
 
-    def _bound_heard_audio(self) -> None:
+    def _audio_history_budget(self) -> int:
         # six full input buffers: about 20 minutes of 24 kHz audio
-        heard_audio.keep_within(
-            self.conversation.items, 6 * session_config._max_input_audio_bytes()
-        )
+        return 6 * session_config._max_input_audio_bytes()
+
+    def _bound_heard_audio(self) -> None:
+        heard_audio.keep_within(self.conversation.items, self._audio_history_budget())
 
     async def _transcribe_beside(self, item: ConversationItem, wav: bytes) -> None:
         """The ASR model's transcript of a turn the chat model hears itself. It shares the GPU with the reply,
@@ -3623,7 +3635,7 @@ class RealtimeSession:
     ) -> list[dict]:
         """``truncation``: once the prompt would not fit the context window, the oldest turns are
         left out of it (the conversation keeps them), down to ``retention_ratio`` of the room."""
-        from yunshu_engine.tokens import count_message_tokens
+        from yunshu_engine.tokens import IMAGE_TOKEN_ESTIMATE, count_message_tokens
 
         from ..streaming import get_max_context_window
 
@@ -3635,7 +3647,18 @@ class RealtimeSession:
             return messages
         room = window - min(max_output, window // 4)
         tok = getattr(engine, "_tokenizer", None) or getattr(engine, "tokenizer", None)
-        if count_message_tokens(messages, tok) <= room:
+        hears = getattr(engine, "audio_tokens", None)
+
+        def clip_tokens(part: dict) -> int:
+            seconds = heard_audio.part_seconds(part)
+            if not callable(hears) or seconds is None:
+                return IMAGE_TOKEN_ESTIMATE
+            return int(hears(seconds))
+
+        def count(msgs: list[dict]) -> int:
+            return count_message_tokens(msgs, tok, audio_counter=clip_tokens)
+
+        if count(messages) <= room:
             return messages
         if isinstance(setting, dict):
             room = int(room * setting["retention_ratio"])
@@ -3650,7 +3673,7 @@ class RealtimeSession:
                 continue
             notes = [m for m in messages[head:start] if m.get("role") == "system"]
             kept = messages[:head] + notes + messages[start:]
-            if count_message_tokens(kept, tok) <= room:
+            if count(kept) <= room:
                 break
         return kept
 
@@ -3783,6 +3806,7 @@ class RealtimeSession:
                         item.wav = heard_audio.client_wav(part["audio"], fmt)
                     except ValueError:
                         return None
+                    del part["audio"]  # held once, under the history limit
                     item.heard = True
                     self._bound_heard_audio()
                     break
