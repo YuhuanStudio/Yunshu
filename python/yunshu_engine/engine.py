@@ -530,6 +530,18 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             except Exception:
                 logger.warning("Warm prompt prefill failed", exc_info=True)
 
+    def _forget_modules(self) -> None:
+        """Drop what the family's kernels keep per module (plans holding weights) for the model and its drafters."""
+        hooks = self._family_hooks()
+        runner = self._batch_runner
+        for module in (
+            self._model,
+            getattr(runner, "drafter", None),
+            getattr(runner, "head_drafter", None),
+        ):
+            if module is not None:
+                hooks.forget(module)
+
     async def stop(self) -> None:
         """Stop and release resources.
 
@@ -591,7 +603,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 logger.warning(
                     "APC close failed: SSD checkpoints not saved", exc_info=True
                 )
-        self._family_hooks().forget(self._model)
+        self._forget_modules()
         lm = getattr(self._model, "language_model", None)
         if lm is not None:
             from . import ane_ffn_runtime
