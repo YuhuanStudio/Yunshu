@@ -20,6 +20,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- A list setting saved as JSON text by the old console (for example `["a","b"]`) is now read as that list. This includes `["*"]` in `YUNSHU_ALLOWED_HOSTS`: it had no effect before and now allows every Host, as it was typed. Check with `yunshu config`.
 - Non-streaming Chat Completions no longer executes a tool call whose name a server-configured MCP server also has
   (the call ran on the server and was also returned, so the client ran it again). `mcp_tool_results` is gone. To have
   the server run an MCP tool, send it as a hosted MCP tool: `{"type": "mcp", ...}` on Responses or `mcp_servers` on
