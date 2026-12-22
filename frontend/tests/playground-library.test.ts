@@ -342,3 +342,29 @@ test("undoing an import keeps turns added after it, and an older copy is not imp
     "newer",
   );
 });
+
+test("undoing an import brings back what the limit pushed out", () => {
+  const preset = (id: string) => ({
+    id,
+    name: id,
+    system: "",
+    temperature: 0.7,
+    maxTokens: null,
+    thinking: "auto" as const,
+    format: "text" as const,
+    model: "",
+  });
+  const own = Array.from({ length: 28 }, (_, i) => preset(`own${i}`));
+  const before = { presets: own, history: [] };
+  const merged = mergeLibraries(before, {
+    presets: [1, 2, 3, 4, 5].map((i) => preset(`new${i}`)),
+    history: [],
+  });
+  assert.equal(merged.presets.length, 30);
+  assert.deepEqual(
+    undoImport(merged, before, merged)
+      .presets.map((p) => p.id)
+      .sort(),
+    own.map((p) => p.id).sort(),
+  );
+});

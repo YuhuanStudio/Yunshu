@@ -42,9 +42,13 @@ export function undoImport(
       const theirs = imported.get(x.id);
       return !!theirs && JSON.stringify(theirs) === JSON.stringify(x);
     };
-    return current.flatMap((x) =>
+    const kept = current.flatMap((x) =>
       untouched(x) ? (was.has(x.id) ? [was.get(x.id)!] : []) : [x],
     );
+    // what the limit pushed out when the import came in returns too
+    const have = new Set(kept.map((x) => x.id)),
+      stayed = new Set(after.map((x) => x.id));
+    return [...kept, ...old.filter((x) => !have.has(x.id) && !stayed.has(x.id))];
   };
   return {
     presets: undo(now.presets, before.presets, merged.presets),
