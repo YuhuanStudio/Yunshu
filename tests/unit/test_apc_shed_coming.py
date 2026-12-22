@@ -47,6 +47,7 @@ def slow(tmp_path, monkeypatch):
     disk = SpillDiskStore(tmp_path, namespace="ns", num_workers=1)
     m = _mgr()
     m.disk = disk
+    m._exact_cache.spill = m._spill  # as a manager built over its SSD tier has it
     for c in (1, 2, 3):
         ids = tuple(range(c * 100_000, c * 100_000 + N))
         m._exact_cache[_sequence_hash(ids, 0, m.block_size)] = SimpleNamespace(
