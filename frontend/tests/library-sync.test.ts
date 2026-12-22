@@ -129,3 +129,15 @@ test("a chat changed on both sides is kept twice, once however often the old tab
   assert.deepEqual(texts(b.view.library), ["new console", "old console, more"]);
 });
 
+test("an upgrade on a full disk shows the old chats and says they are not saved (H41-4)", async () => {
+  begin();
+  legacy(chat("old", 1));
+  disk.full = true;
+  const a = await tab();
+  assert.deepEqual(texts(a.view.library), ["old"]);
+  assert.equal(a.view.stored, false);
+  disk.full = false;
+  await a.add(chat("new", 2));
+  const b = await reload();
+  assert.deepEqual(texts(b.view.library), ["new", "old"]);
+});

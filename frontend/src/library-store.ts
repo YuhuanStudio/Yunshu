@@ -180,19 +180,52 @@ const records = async (s: IDBObjectStore, baseUrl: string) => {
   return { history, presets };
 };
 
+/**
+ * `complete` is false when the old record could not be moved (a full disk): it is then shown as it is, and
+ * nothing of it is lost.
+ */
 export async function readStoredLibrary(
   baseUrl: string,
-): Promise<Library | undefined> {
-  try {
-    if (typeof indexedDB === "undefined") return undefined;
-    // one transaction: two tabs cannot both move the old record
-    const found = await transaction(async (s) => {
-      await takeIn(s, baseUrl);
-      return records(s, baseUrl);
-    });
+): Promise<{ library: Library; complete: boolean } | undefined> {
+  const sorted = (found: {
+    history: HistoryEntry[];
+    presets: PresetRecord[];
+  }) => {
     found.history.sort((a, b) => b.at - a.at);
     found.presets.sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
     return parseLibraryData(found);
+  };
+  try {
+    if (typeof indexedDB === "undefined") return undefined;
+    try {
+      // one transaction: two tabs cannot both move the old record
+      const found = await transaction(async (s) => {
+        await takeIn(s, baseUrl);
+        return records(s, baseUrl);
+      });
+      return { library: sorted(found), complete: true };
+    } catch {
+      const [found, legacy] = await transaction(async (s) =>
+        Promise.all([records(s, baseUrl), result(s.get(baseUrl))]),
+      );
+      const library = sorted(found),
+        old = parseLibraryData(legacy);
+      const have = new Set(library.history.map((h) => h.id)),
+        named = new Set(library.presets.map((p) => p.id));
+      return {
+        library: {
+          presets: [
+            ...library.presets,
+            ...old.presets.filter((p) => !named.has(p.id)),
+          ],
+          history: [
+            ...library.history,
+            ...old.history.filter((h) => !have.has(h.id)),
+          ].sort((a, b) => b.at - a.at),
+        },
+        complete: false,
+      };
+    }
   } catch {
     return undefined;
   }

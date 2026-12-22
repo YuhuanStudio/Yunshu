@@ -86,6 +86,10 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
       ? null
       : new BroadcastChannel(`yunshu-playground:${baseUrl}`);
 
+  // the old record could not be moved into the new form: nothing is lost, but it is not stored there
+  let unmoved = false;
+  const report = () => events.stored(!dirty() && !unmoved);
+
   const dirty = () => put.size + del.size + putPreset.size + delPreset.size > 0;
   /** What is stored, with this tab's unstored changes over it. */
   const overlay = (stored: Library): Library => {
@@ -104,8 +108,10 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     if (!closed) events.show(library);
   };
   const refresh = async () => {
-    const stored = await readStoredLibrary(baseUrl);
-    if (stored) show(overlay(stored));
+    const found = await readStoredLibrary(baseUrl);
+    if (!found) return;
+    unmoved = !found.complete;
+    show(overlay(found.library));
   };
 
   let queue: Promise<unknown> = Promise.resolve();
@@ -169,9 +175,10 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     } catch {
       /* nothing to remove */
     }
-    events.stored(!dirty());
     channel?.postMessage("changed");
-    if (forks.length) await refresh();
+    // there is room again: move what is left of the old record
+    if (forks.length || unmoved) await refresh();
+    report();
   }
 
   function add(changes: ReturnType<typeof diffLibrary>) {
@@ -226,7 +233,9 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
   }
 
   void enqueue(async () => {
-    const stored = await readStoredLibrary(baseUrl);
+    const found = await readStoredLibrary(baseUrl);
+    unmoved = found !== undefined && !found.complete;
+    const stored = found?.library;
     const base = stored ?? { presets: [], history: [] };
     // left by the console before IndexedDB
     add(diffLibrary(base, mergeNewer(base, readLocal(libraryKey(baseUrl)))));
@@ -235,6 +244,7 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     // copies that held nothing new have done their job
     if (stored && !dirty())
       for (const key of recovered) localStorage.removeItem(key);
+    if (unmoved) report();
     await flush();
   });
   if (channel) channel.onmessage = () => void enqueue(refresh);
