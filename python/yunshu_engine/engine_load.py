@@ -14,7 +14,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import engagement, gc_policy, remote_code, runner_build, settings
+from . import (
+    engagement,
+    gc_policy,
+    remote_code,
+    runner_build,
+    settings,
+    template_limit,
+)
 from .arch import registry
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 
@@ -513,6 +520,7 @@ class LoadMixin:
                     "produced with group_size matching the weight shapes."
                 ) from e
             raise RuntimeError(f"mlx_vlm could not load {model_path.name}: {e}") from e
+        template_limit.install()
         tokenizer_dir = self._hooks.tokenizer_dir(model_path)
         with remote_code.explained(tokenizer_dir):
             self._tokenizer = load_tokenizer(

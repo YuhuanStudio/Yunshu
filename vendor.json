@@ -2916,6 +2916,21 @@
   "patches": [
     {
       "kind": "patches",
+      "path": "python/yunshu_engine/template_limit.py",
+      "repo": "https://github.com/huggingface/transformers",
+      "clone": "reference/transformers",
+      "package": "transformers",
+      "module": "transformers.utils.chat_template_utils",
+      "symbol": "_compile_jinja_template",
+      "signature": "(chat_template)",
+      "license": "Apache-2.0",
+      "commit": "v5.24.1",
+      "why": "a time limit on chat-template rendering",
+      "source_sha256": "e398ac275d4959c27bb5fdc5c02b1cb78f32edbc154fa3d5ce6554dfc893c6c5",
+      "installed_version": "5.24.1"
+    },
+    {
+      "kind": "patches",
       "path": "python/yunshu_engine/remote_code.py",
       "repo": "https://github.com/huggingface/transformers",
       "clone": "reference/transformers",
