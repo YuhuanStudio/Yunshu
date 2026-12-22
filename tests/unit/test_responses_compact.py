@@ -910,3 +910,38 @@ def test_a_call_answered_in_the_same_request_is_not_kept(env):
         },
     )
     assert not any(i["type"] == "function_call" for i in r.json()["output"])
+
+
+def test_the_task_and_results_survive_the_turn_after_a_compaction(env, monkeypatch):
+    """Responses: the users' task stays verbatim and the summary covers the tool loop so far."""
+    client, inner, _ = env
+
+    async def transcript(request, model, entries, *a, **k):
+        return "\n".join(ctx._transcript_line(m) for _, ms in entries for m in ms), {}
+
+    monkeypatch.setattr(ctx, "summarize_history", transcript)
+    monkeypatch.setattr(
+        ctx,
+        "_count_tokens",
+        lambda _r, msgs, model=None: (
+            5000 if any(m["role"] == "tool" for m in msgs) else 1
+        ),
+    )
+    call = {"type": "function_call", "call_id": "c1", "name": "read", "arguments": "{}"}
+    result = {"type": "function_call_output", "call_id": "c1", "output": "FIRSTRESULT"}
+    history = [_u("THETASK"), call, result]
+    r = client.post(
+        "/v1/responses",
+        json={"model": "m", "input": history, "context_management": _threshold(1000)},
+    )
+    block = r.json()["output"][0]
+    assert block["type"] == "compaction"
+    second = [
+        {**call, "call_id": "c2"},
+        {**result, "call_id": "c2", "output": "SECOND"},
+    ]
+    client.post(
+        "/v1/responses", json={"model": "m", "input": [*history, block, *second]}
+    )
+    sent = json.dumps(convert_to_messages(inner.calls[-1]))
+    assert "THETASK" in sent and "FIRSTRESULT" in sent and "SECOND" in sent
