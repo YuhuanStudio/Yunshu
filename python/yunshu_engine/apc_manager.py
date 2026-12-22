@@ -6838,6 +6838,7 @@ class YunshuAPCManager(APCManager):
                 akey, entry = adopted
                 with self.lock:
                     self._exact_cache.setdefault(akey, entry)
+                self.adopted_tokens = 0  # nothing was adopted: admission bills it again
             return
 
     def holds_exact(self, token_ids, extra_hash) -> bool:

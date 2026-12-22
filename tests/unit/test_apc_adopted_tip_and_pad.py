@@ -136,3 +136,20 @@ def test_the_pad_happens_only_when_the_padded_entry_fits(budget, free, padded):
     assert got == (REFERENCE_HEADROOM_TOKENS if padded else 0)
     after = engagement.snapshot().get("apc_reference_headroom_unaffordable", {})
     assert (after.get("count", 0) - before.get("count", 0)) == (0 if padded else 1)
+
+
+def test_a_refused_adoption_is_billed_again():
+    m = _mgr()
+    entry = SimpleNamespace(token_ids=(1, 2), prompt_cache=_row_caches())
+    m.adopted_tokens = PREFIX
+    m._hit_undo.append(
+        {
+            "n": PREFIX,
+            "adopted": ("key", entry),
+            "deltas": {},
+            "ekey": None,
+            "eprior": None,
+        }
+    )
+    m.retract_lookup(PREFIX)
+    assert m.adopted_tokens == 0 and m._exact_cache["key"] is entry
