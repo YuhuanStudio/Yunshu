@@ -72,14 +72,16 @@ class KeyStore:
         }  # replaced whole: lock-free reads
         self.ledger.ensure(keys)
 
-    def _save_keys(self) -> None:
+    def _commit(self, keys: dict[str, KeyRecord]) -> None:
+        """Save ``keys``, then make them live: a failed write raises and leaves the table as it was."""
         atomic_write_json(
             self.path,
-            {"version": 1, "keys": [k.to_dict() for k in self._keys.values()]},
+            {"version": 1, "keys": [k.to_dict() for k in keys.values()]},
             private=True,
             ensure_ascii=True,
             indent=1,
         )
+        self._install(keys)
         self._mtime = self._stat()
 
     def flush(self, force: bool = False) -> None:
@@ -221,8 +223,7 @@ class KeyStore:
         with self._lock:
             keys = dict(self._keys)
             keys[rec.id] = rec
-            self._install(keys)
-            self._save_keys()
+            self._commit(keys)
         return rec, secret
 
     def update(self, key_id: str, patch: dict) -> KeyRecord:
@@ -250,8 +251,7 @@ class KeyStore:
                 new.expires = ex
             keys = dict(self._keys)
             keys[key_id] = new
-            self._install(keys)
-            self._save_keys()
+            self._commit(keys)
             return new
 
     def rotate(self, key_id: str) -> tuple[KeyRecord, str]:
@@ -265,8 +265,7 @@ class KeyStore:
             new.prefix = secret[: len(SECRET_PREFIX) + 4]
             keys = dict(self._keys)
             keys[key_id] = new
-            self._install(keys)
-            self._save_keys()
+            self._commit(keys)
             return new, secret
 
     def delete(self, key_id: str) -> None:
@@ -274,9 +273,8 @@ class KeyStore:
             if key_id not in self._keys:
                 raise KeyError(key_id)
             keys = {k: v for k, v in self._keys.items() if k != key_id}
-            self._install(keys)
+            self._commit(keys)
             self.ledger.forget(key_id)
-            self._save_keys()
 
     def public(self, rec: KeyRecord) -> dict[str, Any]:
         d = rec.to_dict()
