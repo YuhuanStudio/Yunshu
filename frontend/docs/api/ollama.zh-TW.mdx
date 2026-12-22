@@ -61,7 +61,7 @@ Ollama 的 blob 上傳與存在檢查路由完全不提供。Ollama 的 OpenAI �
 | `options.num_predict` | 兩者 | 支援 | 正數即為 token 上限。`-1`（不限）、`-2`（填滿上下文）或省略時，與其他路由一樣生成到模型輸出上限或上下文視窗為止。 |
 | `options.stop` | 兩者 | 支援 | 字串或清單。 |
 | `options.num_ctx`、`num_batch`、`num_gpu`、`mirostat*`、`typical_p`、`penalize_newline`、`use_mmap` 與其他執行器選項 | 兩者 | 接受但忽略 | 上下文大小是已載入模型本身的屬性。 |
-| `keep_alive` | 兩者 | 接受但忽略 | 模型的存續由 Yunshu 管理，不是依個別請求。 |
+| `keep_alive` | 兩者 | 設定模型保持載入的時間 | 僅限管理員呼叫者（多模型模式）；其他人的值會被忽略，見 API 金鑰。 |
 | `template`、`raw`、`context`、`suffix`、`truncate` | generate／chat | 接受但忽略 | 提示範本一律使用模型自己的聊天範本。 |
 
 訊息中的 `images` 是 base64 字串（資料會包成 PNG data URL），需要視覺語言模型。
@@ -169,7 +169,7 @@ curl http://localhost:8000/api/chat -d '{
 | 嵌入（`/api/embed`、`/api/embeddings`） | <Support status="supported">支援</Support> |
 | Tags、show、ps、version | <Support status="supported">支援</Support> |
 | Pull、create、copy、delete | <Support status="partial">僅限原生 MLX 儲存庫與別名</Support> |
-| `num_ctx`、`keep_alive`、Modelfile `template` 等執行器選項 | <Support status="partial">接受但忽略</Support> |
+| `num_ctx`、Modelfile `template` 等執行器選項 | <Support status="partial">接受但忽略</Support> |
 | 登錄庫上傳（`/api/push`）、GGUF 匯入、blobs | <Support status="unsupported">尚未支援</Support> |
 
 ## 相關頁面

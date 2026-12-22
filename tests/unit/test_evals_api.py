@@ -588,10 +588,10 @@ def test_concurrent_create_after_parent_delete_has_no_orphan_or_inference(
     entered, release = threading.Event(), threading.Event()
     original = evals_runner.source_rows
 
-    def delayed(source, config):
+    def delayed(source, config, viewer):
         entered.set()
         assert release.wait(5)
-        return original(source, config)
+        return original(source, config, viewer)
 
     monkeypatch.setattr(evals_runner, "source_rows", delayed)
     outcomes = []

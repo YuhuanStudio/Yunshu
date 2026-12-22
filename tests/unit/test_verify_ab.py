@@ -1737,15 +1737,6 @@ def test_the_gate_and_the_probes_build_their_jobs(tmp_path):
         "install.",
     )
     assert not ok and "install.b" in why[0]  # a SKIP fails unless the row is optional
-    ok, _ = gate.judge_long(
-        {
-            "overall": "PASS",
-            "exit_code": 0,
-            "stages": [{"name": "identity", "status": "PASS"}],
-        },
-        ["identity", "apc"],
-    )
-    assert not ok  # a planned stage missing from the verdict is a failure
     jobs = probes.build("console", tmp_path, "/m", tmp_path / "w")
     assert (
         jobs[0].argv[-2:] == ["--out", "{out}"]

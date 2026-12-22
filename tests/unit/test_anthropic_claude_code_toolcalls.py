@@ -201,7 +201,8 @@ def test_unreadable_call_never_leaks_streaming(engine):
             final = stream.get_final_message()
     joined = "".join(b.text for b in final.content if b.type == "text")
     assert "tool_call" not in joined and "broken" not in joined
-    assert final.stop_reason == "end_turn"
+    # the only call of the reply was dropped: not a normal end (R2-API A1)
+    assert final.stop_reason == "max_tokens"
 
 
 def _raw_events(engine, text, n=3, **extra):

@@ -787,6 +787,9 @@ def cell_command(
         str(out),
         "--model",
         MODEL_PATH,
+        # no fullcmp gate reads idle_* (reps and power read the peak): skip the 30 s idle wait per cell
+        "--idle-s",
+        "0",
         *extra,
         *(["--log-usage-sample"] if LOG_USAGE_SAMPLE and not profile else []),
     ]

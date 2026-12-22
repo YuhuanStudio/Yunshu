@@ -91,6 +91,9 @@ GATED: dict[str, str] = {
     "penalty_context.py::install": "sampler input only, family-neutral",
     "request.py::<module>": "yunshu's own enum",
     "engine_load.py::_quantize_shape_safety_patch": "scoped context manager",
+    "remote_code.py::install": "transformers dynamic_module_utils: every import of checkpoint code asks YUNSHU_TRUST_REMOTE_CODE at call time, otherwise the previously installed function; no family or model state (test_trust_remote_code)",
+    "remote_code.py::_gate_decision": "transformers resolve_trust_remote_code: with the setting off the caller's choice reads as False, otherwise passed through to the previously installed function; no family or model state (test_trust_remote_code)",
+    "template_limit.py::install": "transformers chat-template compile: the previously installed one, wrapped so a render has a deadline; rendered text is unchanged for every model (test_template_time_limit)",
 }
 
 OPEN_BUDGET = 0
@@ -314,6 +317,18 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     ),
     "model_registry.py::__new__": (INSTANCE, "singleton, not an upstream patch"),
     "request.py::<module>": (INSTANCE, "yunshu's own enum"),
+    "remote_code.py::install": (
+        STATELESS,
+        "settings or a per-thread deadline only: nothing two loads could disagree on",
+    ),
+    "remote_code.py::_gate_decision": (
+        STATELESS,
+        "settings or a per-thread deadline only: nothing two loads could disagree on",
+    ),
+    "template_limit.py::install": (
+        STATELESS,
+        "settings or a per-thread deadline only: nothing two loads could disagree on",
+    ),
 }
 
 GLOBAL_BUDGET = 27  # the number only goes down

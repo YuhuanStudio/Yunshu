@@ -292,6 +292,7 @@ class ChunkRefs:
     """Which checkpoint file references which chunks; a chunk with no reference is deleted."""
 
     def __init__(self) -> None:
+        # lock order: yunshu_engine/apc_locks.py (never tell the disk budget anything while holding this)
         self.lock = threading.RLock()
         self.by_file: dict[Path, list[str]] = {}
         self.counts: Counter[str] = Counter()

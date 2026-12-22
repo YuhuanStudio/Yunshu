@@ -302,7 +302,10 @@ def test_detach_for_writer_slices_a_view_and_evaluates():
     (out,) = detach_for_writer([kv])
     assert out is not kv and out.offset == 96 and out.keys.shape[-2] == 96
     exact = _owned_cache(96, 96)
-    assert detach_for_writer(exact) is exact  # nothing to slice: the same list
+    (held,) = detach_for_writer(
+        exact
+    )  # nothing to slice: still the writer's own cell, never the row's
+    assert held is not exact[0] and held.offset == 96 and held.keys.shape[-2] == 96
 
 
 def test_arrays_of_finds_a_subclass_extra_arrays():

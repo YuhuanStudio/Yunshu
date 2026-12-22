@@ -13,11 +13,13 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
+from yunshu_engine.tool_format import TRUNCATED_REASONS, output_was_cut
 
 from ..error_envelope import EngineStreamError
 from ..wire.parsers import realtime as realtime_parser
@@ -292,33 +294,34 @@ class RealtimeSession:
     async def _admit_key(self) -> bool:
         """Admit one response against the session key's quotas (holding its concurrency
         slot until ``_settle_key``); on refusal send the error event and return False."""
+        return await self._key_gate(
+            lambda store, key_id: store.admit(store.principal_by_id(key_id))
+        )
+
+    async def _check_key(self) -> bool:
+        """The key still works and has tokens left; counts nothing (a voice turn before its response)."""
+        return await self._key_gate(lambda store, key_id: store.check(key_id))
+
+    async def _key_gate(self, gate: Callable[[Any, str], None]) -> bool:
         if not self._key_id:
             return True
         from ..security import key_store
         from ..security.principal import AuthFailureError, QuotaExceededError
 
-        store = key_store.get_store()
         try:
-            store.admit(store.principal_by_id(self._key_id))
-        except QuotaExceededError as exc:
-            await self.send_event(
-                events._event(
-                    RealtimeEvent.ERROR,
-                    error={
-                        "type": "invalid_request_error",
-                        "code": f"{exc.which}_exceeded",
-                        "message": str(exc),
-                    },
-                )
+            gate(key_store.get_store(), self._key_id)
+        except (QuotaExceededError, AuthFailureError) as exc:
+            code = (
+                f"{exc.which}_exceeded"
+                if isinstance(exc, QuotaExceededError)
+                else "invalid_api_key"
             )
-            return False
-        except AuthFailureError as exc:
             await self.send_event(
                 events._event(
                     RealtimeEvent.ERROR,
                     error={
                         "type": "invalid_request_error",
-                        "code": "invalid_api_key",
+                        "code": code,
                         "message": str(exc),
                     },
                 )
@@ -807,6 +810,11 @@ class RealtimeSession:
     async def _send_transcription(self, item_id: str, text: str) -> None:
         """A finished input transcription: one ``.delta`` with the whole text (the ASR models here
         transcribe a committed buffer in one pass, like OpenAI's whisper-1), then ``.completed``."""
+        if self._key_id:
+            from ..security import key_store
+            from ..x_yunshu import approx_tokens
+
+            key_store.get_store().account(self._key_id, completion=approx_tokens(text))
         await self.send_event(
             events._event(
                 "conversation.item.input_audio_transcription.delta",
@@ -1085,7 +1093,9 @@ class RealtimeSession:
         cast(Any, self._active_response)._item_id = item_id
         self._active_modalities = modalities
 
-    def _parse_tool_calls(self, text: str, tools) -> tuple[list, str]:
+    def _parse_tool_calls(
+        self, text: str, tools, *, cut: bool = False, lost: list | None = None
+    ) -> tuple[list, str]:
         """Tool calls in the session model's formats (objects with ``name`` /
         ``arguments``) and the text without their markup."""
         from types import SimpleNamespace
@@ -1096,7 +1106,9 @@ class RealtimeSession:
             engine = self._resolve_engine()
         except Exception:
             engine = None
-        calls, visible = parse_tool_output(text, tool_formats(engine), tools)
+        calls, visible = parse_tool_output(
+            text, tool_formats(engine), tools, cut=cut, lost=lost
+        )
         return [SimpleNamespace(**c) for c in calls], visible.strip()
 
     def _extract_visible_and_tool_calls(
@@ -1106,6 +1118,8 @@ class RealtimeSession:
         snap_tool_choice: str | dict,
         snap_model: str | None,
         oob: bool,
+        cut: bool = False,
+        lost: list | None = None,
     ) -> tuple[list[ConversationItem], str]:
         """Strip reasoning/tool markup from a completed generation and build the
         function_call items for any tool calls it contains. Returns
@@ -1138,7 +1152,9 @@ class RealtimeSession:
             # The visible transcript never carries tool-call markup (it would
             # leak into the next turn's prompt, duplicate the call, and be
             # spoken). tool_choice="none" drops the calls themselves.
-            calls, visible_text = self._parse_tool_calls(visible_text, snap_tools)
+            calls, visible_text = self._parse_tool_calls(
+                visible_text, snap_tools, cut=cut, lost=lost
+            )
             if snap_tool_choice != "none" and calls:
                 tool_calls = calls
 
@@ -1445,6 +1461,7 @@ class RealtimeSession:
                 _tool_streamer = ToolCallStreamer(
                     tool_formats(engine), tools=_snap_tools
                 )
+            _lost_calls: list = []
             _streamed_text = ""
 
             async def _send_text_delta(delta: str) -> None:
@@ -1487,8 +1504,14 @@ class RealtimeSession:
                         for out in _tool_streamer.process_token(ev.text):
                             await _send_text_delta(out.text)
                 if _tool_streamer is not None:
-                    for out in _tool_streamer.flush():
+                    for out in _tool_streamer.flush(
+                        cut=output_was_cut(
+                            pipeline.state.finish_reason, pipeline.state.matched_stop
+                        )
+                    ):
                         await _send_text_delta(out.text)
+                    if _tool_streamer.lost_call and not pipeline.state.matched_stop:
+                        _lost_calls.append("call")
             finally:
                 await pipeline.aclose()
             # the raw text feeds the post-generation extraction; the streamed text is what the client saw
@@ -1536,7 +1559,14 @@ class RealtimeSession:
             # Reasoning and tool-call markup leave the visible transcript, and each call becomes a function_call
             # item (persisted unless out-of-band): the one helper the native-omni path uses too.
             _fc_items, _visible_text = self._extract_visible_and_tool_calls(
-                raw_text, _snap_tools, _snap_tool_choice, _snap_model, _oob
+                raw_text,
+                _snap_tools,
+                _snap_tool_choice,
+                _snap_model,
+                _oob,
+                cut=output_was_cut(
+                    pipeline.state.finish_reason, pipeline.state.matched_stop
+                ),
             )
             self._partial_text = _visible_text  # what TTS speaks (a cancel keeps it)
 
@@ -1637,6 +1667,9 @@ class RealtimeSession:
                             self._cancel_event is not None
                             and self._cancel_event.is_set()
                         )
+                        else "incomplete"
+                        if pipeline.state.finish_reason in TRUNCATED_REASONS
+                        or _lost_calls
                         else "completed",
                         "output": [assistant_item.to_dict()]
                         + [fi.to_dict() for fi in _fc_items],
@@ -1976,10 +2009,16 @@ class RealtimeSession:
             # unchanged. Use the omni model id for the parser dialect hint.
             _fc_items: list[ConversationItem] = []
             _visible_text = full_text
+            _omni_lost: list = []
             if _snap_tools:
                 _snap_model = getattr(eng, "model_path", None) or self.session.model
                 _fc_items, _visible_text = self._extract_visible_and_tool_calls(
-                    full_text, _snap_tools, _snap_tool_choice, _snap_model, _oob
+                    full_text,
+                    _snap_tools,
+                    _snap_tool_choice,
+                    _snap_model,
+                    _oob,
+                    lost=_omni_lost,
                 )
             self._partial_text = _visible_text
 
@@ -2089,6 +2128,8 @@ class RealtimeSession:
                             self._cancel_event is not None
                             and self._cancel_event.is_set()
                         )
+                        else "incomplete"
+                        if _omni_lost
                         else "completed",
                         "output": [assistant_item.to_dict()]
                         + [fi.to_dict() for fi in _fc_items],
@@ -2906,6 +2947,26 @@ class RealtimeSession:
                 8000 if "g711" in _omni_in_fmt else 24000,
             )
 
+        # A transcription session never creates a response, so each turn is its request
+        # against the key's quotas; a voice turn is admitted with its response (if it gets one),
+        # so before its transcription the key is only checked.
+        metered = self._secret_kind == "transcription" and bool(self._key_id)
+        if not await (self._admit_key() if metered else self._check_key()):
+            return False
+        try:
+            return await self._transcribe_committed(
+                audio_data, _user_item_id, _prev_item_id
+            )
+        finally:
+            if metered:
+                from ..security import key_store
+
+                key_store.get_store().release(self._key_id)
+
+    async def _transcribe_committed(
+        self, audio_data: bytes, _user_item_id: str, _prev_item_id: str | None
+    ) -> bool:
+        """Transcribe one committed turn; True when it became a conversation item."""
         # Transcribe via ASR engine
         tmp_path = None
         _item_created = False

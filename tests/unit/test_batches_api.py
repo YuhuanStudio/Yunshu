@@ -569,3 +569,75 @@ def test_batch_timeout_setting_reaches_the_worker_client(monkeypatch):
     assert c.timeout.read == 7.0
     monkeypatch.setenv("YUNSHU_BATCH_TIMEOUT", "0")
     assert batches_router._default_client("http://x", {}).timeout.read is None
+
+
+def _paused_503():
+    return httpx.Response(
+        503,
+        headers={"Retry-After": "0"},
+        json={"error": {"message": "Serving is paused for maintenance (t)"}},
+    )
+
+
+def _batch_of(client, *ids):
+    reqs = [
+        {"custom_id": c, "params": {"model": "m", "max_tokens": 4, "messages": []}}
+        for c in ids
+    ]
+    r = client.post("/v1/messages/batches", json={"requests": reqs}, headers=ANTH)
+    return r.json()["id"]
+
+
+def test_paused_server_holds_the_batch(env):
+    client, _calls, state = env
+    answer = state["handler"]
+    seen: list[str] = []
+
+    def paused_three_times(request):
+        rec = files_store.get_store().list_batches("anthropic")[0]
+        seen.append(rec["status"])
+        return _paused_503() if len(seen) <= 3 else answer(request)
+
+    state["handler"] = paused_three_times
+    bid = _batch_of(client, "one")
+    drain()
+    got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
+    assert got["request_counts"]["succeeded"] == 1
+    assert got["request_counts"]["errored"] == 0
+    assert seen == ["in_progress"] * 4
+
+
+def test_no_line_starts_while_serving_is_paused(env, monkeypatch):
+    client, calls, _state = env
+    looks = iter([True, True, False, False])
+    monkeypatch.setattr(batches_router.runner, "paused", lambda: next(looks, False))
+    monkeypatch.setattr(batches_router, "PAUSE_POLL_SECONDS", 0)
+    _batch_of(client, "one", "two")
+    drain()
+    assert len(calls) == 2 and next(looks, "spent") == "spent"
+
+
+def test_cancel_during_a_pause_records_no_failure(env):
+    client, _calls, state = env
+    ids: list[str] = []
+
+    def cancel_then_refuse(request):
+        client.post(f"/v1/messages/batches/{ids[0]}/cancel", headers=ANTH)
+        return _paused_503()
+
+    state["handler"] = cancel_then_refuse
+    ids.append(_batch_of(client, "one", "two"))
+    drain()
+    got = client.get(f"/v1/messages/batches/{ids[0]}", headers=ANTH).json()
+    assert got["processing_status"] == "ended"
+    assert got["request_counts"]["canceled"] == 2
+    assert got["request_counts"]["errored"] == 0
+
+
+def test_a_503_without_retry_after_still_fails_the_line(env):
+    client, _calls, state = env
+    state["handler"] = lambda r: httpx.Response(503, json={"error": {"message": "no"}})
+    bid = _batch_of(client, "one")
+    drain()
+    got = client.get(f"/v1/messages/batches/{bid}", headers=ANTH).json()
+    assert got["request_counts"]["errored"] == 1

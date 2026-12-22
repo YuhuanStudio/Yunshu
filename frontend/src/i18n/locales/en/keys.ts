@@ -79,6 +79,10 @@ const keys: Shape<typeof zh> = {
   "usage.keyAria": "Choose a key",
   "usage.allKeys": "All keys",
   "usage.days": "{count} days",
+  "problem.unreadable": "The key file cannot be read",
+  "problem.missing": "The key file is missing",
+  "problem.recover":
+    "API keys stay required until this is repaired. Restore {path}, or create a new key here (a damaged file is kept beside it).",
   "usage.empty": "No usage recorded in this period.",
   "usage.requests": "Requests",
   "usage.tokens": "Input plus output tokens",
