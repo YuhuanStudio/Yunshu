@@ -80,14 +80,23 @@ test("unstored chats of two tabs both survive, and another tab's write removes n
 
 test("reloads on a disk that stays full do not multiply an unstored chat", async () => {
   begin();
-  const a = await tab();
-  await a.add(chat("first", 1));
+  let last = await tab();
   disk.full = true;
-  await a.add(chat("first", 2, "first, continued"));
-  await a.add(chat("new", 3));
-  let last = a;
-  for (let i = 0; i < 6; i++) last = await reload();
-  assert.deepEqual(texts(last.view.library), ["first, continued", "new"]);
+  const go = async (at: number) => {
+    const before = last.view.library;
+    const entry = chat("first", at, `turn ${at}`);
+    last.view.library = {
+      ...before,
+      history: [entry, ...before.history.filter((h) => h.id !== "first")],
+    };
+    last.sync.save(before, last.view.library, "first");
+    await sleep();
+  };
+  for (let at = 1; at <= 5; at++) {
+    await go(at);
+    last = await reload();
+  }
+  assert.deepEqual(texts(last.view.library), ["turn 5"]);
   disk.full = false;
 });
 
