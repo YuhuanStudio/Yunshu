@@ -28,6 +28,7 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -452,6 +453,20 @@ class FileStore:
             rec.update(fields)
             self.save_batch(rec)
             return rec
+
+    def change_batch(
+        self, bid: str, change: Callable[[dict[str, Any]], dict[str, Any] | None]
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """Decide and write under the lock, from the record as it is now (finalizing runs in a
+        thread): ``change(rec)`` returns the fields to set, or None to leave it. (record, written)."""
+        with _lock:
+            rec = self.load_batch(bid)
+            fields = None if rec is None else change(rec)
+            if rec is None or fields is None:
+                return rec, False
+            rec.update(fields)
+            self.save_batch(rec)
+            return rec, True
 
     def list_batches(self, api: str) -> builtins.list[dict[str, Any]]:
         out = []

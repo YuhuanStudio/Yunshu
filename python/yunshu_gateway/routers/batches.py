@@ -418,8 +418,9 @@ class BatchJobRunner:
                     store.update_batch(rec["id"], counts=c)
         else:
             rec["finalizing_at"] = now
-            store.update_batch(
-                rec["id"], status="finalizing", finalizing_at=now, ending=end
+            store.change_batch(
+                rec["id"],
+                _unless_given_up(status="finalizing", finalizing_at=now, ending=end),
             )
             for kind, key in (("out", "output_file_id"), ("err", "error_file_id")):
                 data = store.batch_file(rec["id"], kind)
@@ -437,21 +438,23 @@ class BatchJobRunner:
             "cancelled": "cancelled_at",
             "expired": "expired_at",
         }[end]
-        store.update_batch(
+        _, written = store.change_batch(
             rec["id"],
-            counts=c,
-            status=end,
-            errors=None,
-            retry_at=0,
-            **{ts_key: now},
-            **(
-                {
+            _unless_given_up(
+                counts=c,
+                status=end,
+                errors=None,
+                retry_at=0,
+                **{ts_key: now},
+                **{
                     k: rec[k]
                     for k in ("output_file_id", "error_file_id", "finalizing_at")
                     if k in rec
-                }
+                },
             ),
         )
+        if not written:
+            return
         if rec["api"] == "openai":  # the results are files now
             for kind in ("in", "out", "err"):
                 store.batch_file(rec["id"], kind).unlink(missing_ok=True)
@@ -749,6 +752,22 @@ def _openai_get(store: FileStore, bid: str, request: Request) -> dict | None:
     return rec if rec and rec["api"] == "openai" and _mine(request, rec) else None
 
 
+def _unless_given_up(**fields: Any):
+    """A change for ``change_batch`` that a user's cancel of a blocked batch overrides."""
+    return lambda rec: None if rec.get("status") == "cancelled" else fields
+
+
+def _cancel_fields(rec: dict[str, Any]) -> dict[str, Any] | None:
+    """What a cancel changes, from the record as it is now; None when nothing."""
+    now = int(time.time())
+    if rec["status"] in ("validating", "in_progress"):
+        return {"status": "cancelling", "cancelling_at": now}
+    if rec["status"] == "finalizing" and rec.get("errors"):
+        # given up on storing the results
+        return {"status": "cancelled", "cancelling_at": now, "cancelled_at": now}
+    return None
+
+
 def normalize_batch(bid: str) -> str:
     return bid.replace("batch-", "batch_", 1) if bid.startswith("batch-") else bid
 
@@ -783,17 +802,11 @@ async def cancel_batch(batch_id: str, request: Request):
             "batch_not_found",
             anthropic=False,
         )
-    if rec["status"] in ("validating", "in_progress"):
-        rec.update(status="cancelling", cancelling_at=int(time.time()))
-        store.save_batch(rec)
+    rec, written = store.change_batch(rec["id"], _cancel_fields)
+    if written and rec["status"] == "cancelling":
         runner.app = request.app
         runner.ensure_started()
-    elif rec["status"] == "finalizing" and rec.get("errors"):
-        # given up on storing the results
-        now = int(time.time())
-        rec.update(status="cancelled", cancelling_at=now, cancelled_at=now)
-        store.save_batch(rec)
-    elif rec["status"] != "cancelling":
+    elif not written and rec["status"] != "cancelling":
         return error_response(
             request,
             409,
@@ -990,9 +1003,8 @@ async def cancel_message_batch(batch_id: str, request: Request):
     rec = _anth_get(store, batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
-    if rec["status"] == "in_progress" or rec["status"] == "validating":
-        rec.update(status="cancelling", cancelling_at=int(time.time()))
-        store.save_batch(rec)
+    rec, written = store.change_batch(rec["id"], _cancel_fields)
+    if written:
         runner.app = request.app
         runner.ensure_started()
     elif rec["status"] != "cancelling":
