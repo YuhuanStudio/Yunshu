@@ -121,7 +121,10 @@ def test_only_a_certified_module_takes_the_long_path_and_rows_come_back_in_route
         # a layer with its own decode paths: nothing to own while the module is not certified
         assert mlp_experts.install(lm, short=False)["fused_experts"] == 0
         module_cache.put(sw, "_yunshu_grouped_prefill", True)
-        assert mlp_experts.install(lm, short=False)["fused_experts"] == 1
+        assert (
+            mlp_experts.install(lm, short=False)["fused_experts"] == 0
+        )  # no short kernels on this plan
+        assert owned.is_owned(sw)
         got = sw(x, inds)
         mx.eval(got)
         assert used and mx.array_equal(got, want).item()

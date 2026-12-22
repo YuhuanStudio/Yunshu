@@ -5415,7 +5415,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "moe_prefill_grouped": {"s": "engaged", "why": "Qwen3-Omni's thinker takes the path by structure: 48 modules certified, served output identical", "ev": [["python/yunshu_engine/serving_kernels.py", "moe_prefill.certify_model(lm)"]], "run": [{"job": "1223-013214-00-r1-moe-serve-omni"}]},
+      "moe_prefill_grouped": {"s": "engaged", "why": "Qwen3-Omni's thinker takes the path by structure: 48 modules certified, served output identical", "ev": [["python/yunshu_engine/serving_kernels.py", "moe_prefill.certify_model(lm)"]], "run": [{"job": "1223-013214-00-r1-moe-serve-omni"}], "real_check": "gpuq 1223-013214-00-r1-moe-serve-omni: Qwen3-Omni-30B-A3B 4-bit through Engine (the thinker the omni engine serves), text prompts, 48 routed modules certified, moe_prefill_grouped engaged 480 times, outputs identical to base; no speech request was made"},
       "ngram_spec": {
         "s": "na",
         "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
