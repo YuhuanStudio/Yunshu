@@ -87,6 +87,10 @@ def _resample_for_speed(audio: np.ndarray, speed: float) -> np.ndarray:
     return np.asarray(scipy.signal.resample(audio, max(1, round(len(audio) / speed))))
 
 
+def _is_drama(model: Any) -> bool:
+    return getattr(getattr(model, "config", None), "model_type", None) == "fish_drama3"
+
+
 class TTSEngine(ModalityEngine):
     """MLX-native Text-to-Speech engine using mlx-audio.
 
@@ -182,6 +186,18 @@ class TTSEngine(ModalityEngine):
                 return "Qwen3-TTS Base requires ref_text; provide the sample transcript at enrollment or in the speech request"
         return None
 
+    @property
+    def takes_default_instruct(self) -> bool:
+        """False for a model that rejects a voice description (Drama-3 takes delivery cues inside the text), so
+        a route must not make one up for it."""
+        return not _is_drama(self._model)
+
+    @property
+    def splits_long_text(self) -> bool:
+        """True for a model that chunks long text itself and carries the speaker from chunk to chunk: splitting it
+        outside would give every piece a new speaker."""
+        return _is_drama(self._model)
+
     def _resolve_voice(self, voice: str | None) -> str | None:
         """A model with local voice packs (Kokoro) takes a pack name: an OpenAI name maps to its pack and an unknown
         name is the caller's error (400), not a missing-file 500 from the pipeline."""
@@ -248,9 +264,7 @@ class TTSEngine(ModalityEngine):
         # Route parameters based on model's generate() signature
         gen_params = inspect.signature(model.generate).parameters
         has_instruct_param = "instruct" in gen_params
-        is_drama = (
-            getattr(getattr(model, "config", None), "model_type", None) == "fish_drama3"
-        )
+        is_drama = _is_drama(model)
 
         if (
             is_drama
@@ -411,9 +425,7 @@ class TTSEngine(ModalityEngine):
 
         gen_params = inspect.signature(model.generate).parameters
         has_instruct_param = "instruct" in gen_params
-        is_drama = (
-            getattr(getattr(model, "config", None), "model_type", None) == "fish_drama3"
-        )
+        is_drama = _is_drama(model)
 
         if (
             is_drama

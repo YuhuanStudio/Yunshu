@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import tempfile
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
@@ -345,6 +345,22 @@ def _split_text_segments(text: str, max_chars: int = 300) -> list[str]:
 
 # ── TTS (Text-to-Speech) ──
 
+_VOICE_DESCRIPTIONS = {
+    "chelsie": "A cheerful young female voice with clear pronunciation",
+    "ethan": "A calm young male voice with warm tone",
+    "aiden": "A neutral young voice with moderate pace",
+}
+
+
+def _speech_instruct(req: Any, engine: Any) -> str | None:
+    """The request's own voice description; without one, a default from the voice name (VoiceDesign models need
+    one), unless the model takes none."""
+    if req.instruct is not None or not getattr(engine, "takes_default_instruct", True):
+        return req.instruct
+    return _VOICE_DESCRIPTIONS.get(
+        req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
+    )
+
 
 class TTSRequest(BaseModel):
     model: str
@@ -586,18 +602,7 @@ async def create_speech(request: Request) -> Response:
     with file_access_for(request):
         req = resolve_voice(req, tts_engine)
     try:
-        # VoiceDesign models require 'instruct' for voice description
-        instruct = req.instruct
-        if instruct is None:
-            # Provide sensible defaults based on voice name
-            voice_defaults = {
-                "chelsie": "A cheerful young female voice with clear pronunciation",
-                "ethan": "A calm young male voice with warm tone",
-                "aiden": "A neutral young voice with moderate pace",
-            }
-            instruct = voice_defaults.get(
-                req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
-            )
+        instruct = _speech_instruct(req, tts_engine)
 
         wav_bytes = await _cancellable_engine_call(
             request,
@@ -717,21 +722,13 @@ async def stream_speech(req: TTSRequest, request: Request):
         # click/garbage. (Bug: this flag used to be set ONCE before the loop, so only
         # segment 0's header was stripped — every later segment leaked its header.)
 
-        # Mirror non-streaming instruct logic
-        stream_instruct = req.instruct
-        if stream_instruct is None:
-            voice_defaults = {
-                "chelsie": "A cheerful young female voice with clear pronunciation",
-                "ethan": "A calm young male voice with warm tone",
-                "aiden": "A neutral young voice with moderate pace",
-            }
-            stream_instruct = voice_defaults.get(
-                req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
-            )
+        stream_instruct = _speech_instruct(req, tts_engine)
 
         # Split long text into segments for progressive synthesis
         text = req.input
-        if len(text) > req.segment_size:
+        if len(text) > req.segment_size and not getattr(
+            tts_engine, "splits_long_text", False
+        ):
             segments = _split_text_segments(text, req.segment_size)
         else:
             segments = [text]

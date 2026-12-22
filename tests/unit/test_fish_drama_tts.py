@@ -143,3 +143,21 @@ async def test_drama_stream_passes_reference_audio_and_transcript(tmp_path):
         engine._executor.shutdown(wait=True)
     assert chunks[0].get("audio")
     assert model.calls == [("hello", str(audio), "reference", True)]
+
+
+@pytest.mark.parametrize("model_type, described", [("fish_drama3", False), ("x", True)])
+def test_the_speech_route_makes_up_no_voice_description_for_drama(
+    model_type, described
+):
+    from yunshu_gateway.routers.audio import TTSRequest, _speech_instruct
+
+    model = DramaStub()
+    model.config = SimpleNamespace(model_type=model_type)
+    engine = engine_for(model)
+    req = TTSRequest(model="m", input="hello")
+    try:
+        assert (_speech_instruct(req, engine) is not None) is described
+        assert engine.splits_long_text is not described
+        assert _speech_instruct(req.model_copy(update={"instruct": "i"}), engine) == "i"
+    finally:
+        engine._executor.shutdown(wait=True)
