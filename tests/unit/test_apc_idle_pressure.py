@@ -13,7 +13,11 @@ from yunshu_engine.batch_runner import BatchRunner
 def _runner(short, *, jobs=None, pending=()):
     submitted = []
     r = BatchRunner.__new__(BatchRunner)
-    r.memory_gate = SimpleNamespace(pressure_shortfall=lambda: short)
+    r.memory_gate = SimpleNamespace(
+        pressure_shortfall=lambda: short,
+        host=lambda: SimpleNamespace(available=64 << 30),
+        shed_bytes=0,
+    )
     r.apc_manager = SimpleNamespace()
     r._executor = SimpleNamespace(submit=lambda fn: submitted.append(fn))
     r._lock = threading.Lock()
@@ -36,6 +40,22 @@ def test_only_an_idle_runner_under_pressure_hands_a_shed_to_the_mlx_thread(
     r, submitted = _runner(short, jobs=jobs, pending=pending)
     r._idle_pressure_check()
     assert submitted == ([r._shed_under_pressure] if sheds else [])
+
+
+@pytest.mark.parametrize(("gives_back", "sheds"), [(0.0, 2), (1.0, 6)])
+def test_an_idle_runner_stops_shedding_when_it_does_not_help(gives_back, sheds):
+    """``gives_back``: how much of each shed shows up as available memory (the host's warning level keeps asking)."""
+    r, submitted = _runner(4 << 30)
+    gate = r.memory_gate
+    state = SimpleNamespace(available=64 << 30)
+    gate.host = lambda: state
+    for _ in range(6):
+        before = len(submitted)
+        r._idle_pressure_check()
+        if len(submitted) > before:  # the MLX thread sheds one entry
+            gate.shed_bytes += 1 << 30
+            state.available += int(gives_back * (1 << 30))
+    assert len(submitted) == sheds
 
 
 def test_the_runner_starts_the_watch_thread(monkeypatch):

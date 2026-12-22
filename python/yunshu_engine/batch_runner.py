@@ -2351,7 +2351,22 @@ class BatchRunner(SliceHost):
         with self._lock:
             busy = bool(self._pending or self._driver_jobs)
         if busy or gate.pressure_shortfall() <= 0:
-            return  # a running slice loop sheds by itself
+            self._idle_shed = None  # a running slice loop sheds by itself
+            return
+        # the host's warning level asks for memory whatever is available: stop once shedding does not help
+        host = gate.host()
+        available = host.available if host is not None else 0
+        futile = 0
+        if (last := self.__dict__.get("_idle_shed")) is not None:
+            was, shed_before, futile = last
+            shed = gate.shed_bytes - shed_before
+            if shed > 0:
+                futile = 0 if available - was >= shed // 2 else futile + 1
+                last = (available, gate.shed_bytes, futile)
+        if futile >= 2:
+            self._idle_shed = last
+            return
+        self._idle_shed = (available, gate.shed_bytes, futile)
         self._executor.submit(self._shed_under_pressure)
 
     #: longest a job waits for its SSD checkpoint to be read into memory before it is admitted anyway
