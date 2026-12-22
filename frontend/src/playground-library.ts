@@ -250,16 +250,26 @@ export const deletePreset = (presets: Preset[], id: string) =>
 
 /**
  * What the next request says happened: every message that has text (a partial reply included, or the
- * model would not know what "continue" means). A prompt that never got any answer is left out, so
- * the request does not carry two user turns in a row.
+ * model would not know what "continue" means). A question that got no reply is kept and joined with the
+ * next one, so nothing is lost and no template sees two user turns in a row.
  */
-export function sentHistory<M extends { role: string; content: string }>(
-  messages: readonly M[],
-): M[] {
-  const said = messages.filter((m) => m.content.trim());
-  return said.filter(
-    (m, i) => !(m.role === "user" && said[i + 1]?.role === "user"),
-  );
+export function sentHistory<
+  M extends { role: string; content: string; files?: readonly unknown[] },
+>(messages: readonly M[]): M[] {
+  const out: M[] = [];
+  for (const m of messages) {
+    if (!m.content.trim()) continue;
+    const last = out.at(-1);
+    if (m.role === "user" && last?.role === "user") {
+      const files = [...(last.files ?? []), ...(m.files ?? [])];
+      out[out.length - 1] = {
+        ...m,
+        content: `${last.content}\n\n${m.content}`,
+        ...(files.length ? { files } : {}),
+      };
+    } else out.push(m);
+  }
+  return out;
 }
 
 /** The first user line, one line, as the entry's title. */

@@ -309,6 +309,7 @@ test("a tab's changes name only what it touched; undoing an import keeps later w
       ["new", 9],
       ["a", 1],
     ],
+  // a question that got no reply is kept, with its attachment, in one user turn
   );
 });
 
@@ -324,7 +325,11 @@ test("a stopped reply is sent on; a prompt that got nothing is not sent twice", 
     m("user", "go on"),
   ]);
   assert.deepEqual(
-    sentHistory([m("user", "a"), m("assistant", "", true), m("user", "a")]),
-    [m("user", "a")],
+    sentHistory([
+      { ...m("user", "read this"), files: ["doc"] },
+      m("assistant", "", true),
+      m("user", "try again"),
+    ]),
+    [{ ...m("user", "read this\n\ntry again"), files: ["doc"] }],
   );
 });
