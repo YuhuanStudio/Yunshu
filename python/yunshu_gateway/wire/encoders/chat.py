@@ -322,6 +322,11 @@ class ChatEncoder:
         if ev.kind == "text":
             out.append(self._chunk(delta_content=ev.text))
         elif ev.kind == "tool_start":
+            if (
+                self._start_emitted
+            ):  # the one before was never completed: it keeps its index
+                self.tool_index += 1
+                self._start_emitted = False
             out.append(
                 tool_start_chunk(
                     cid,

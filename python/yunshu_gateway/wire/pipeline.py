@@ -24,7 +24,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from yunshu_engine.request_tracker import current_request_info
-from yunshu_engine.tool_format import output_was_cut
+from yunshu_engine.tool_format import AMBIGUOUS, UNDECLARED, output_was_cut
 
 from ..x_yunshu import note_round
 from .errors import engine_refusal
@@ -153,6 +153,9 @@ class OutputEvents:
         delivered = streamer.delivered_call and not self._drop_tools
         if self._drop_tools and streamer.delivered_call:
             why.append("tool_choice")
+        if streamer.broken_call and not self._drop_tools:
+            # pieces of a call went out and it will not be completed: never a normal end
+            s.call_cut = True
         if not why:
             return
         info = current_request_info.get()
@@ -160,7 +163,9 @@ class OutputEvents:
             info.tool_calls_not_delivered = why  # type: ignore[attr-defined]
         empty = not delivered and not self._showed_text
         lost = streamer.lost_call and not self._drop_tools and (cut or not delivered)
-        if (lost or empty) and not s.matched_stop:
+        # a call the request's own limits filtered is not a cut one: the model stopped by itself
+        cut_or_unknown = set(why) & {"unreadable_or_cut", AMBIGUOUS, UNDECLARED}
+        if (lost or empty) and cut_or_unknown and not s.matched_stop:
             s.call_cut = True
             logger.warning(
                 "tool call not delivered (%s); the reply reports it was not complete",

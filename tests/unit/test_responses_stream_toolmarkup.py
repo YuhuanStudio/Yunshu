@@ -143,4 +143,11 @@ def test_streamed_function_call_added_event_carries_name_and_arguments():
     assert len(added) == 1
     assert added[0]["name"] == "f"
     assert added[0]["call_id"]
-    assert json.loads(added[0]["arguments"]) == {"x": 1}
+    # added opens the item empty; the deltas and .done carry the arguments
+    assert added[0]["arguments"] == ""
+    deltas = [
+        e["delta"] for k, e in events if k == "response.function_call_arguments.delta"
+    ]
+    done = [e for k, e in events if k == "response.function_call_arguments.done"]
+    assert "".join(deltas) == done[0]["arguments"]
+    assert json.loads(done[0]["arguments"]) == {"x": 1}

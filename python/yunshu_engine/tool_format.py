@@ -310,6 +310,10 @@ def _load_module(name: str):
         return None
 
 
+# readers that escape non-ASCII in the arguments, unlike every other format
+_ESCAPES_NON_ASCII = frozenset({"gemma4"})
+
+
 def _upstream(name: str) -> ToolFormat | None:
     module = _load_module(name)
     if module is None:
@@ -330,6 +334,16 @@ def _upstream(name: str) -> ToolFormat | None:
             )
         try:
             calls = _calls_from(module.parse_tool_call(body, tools))
+            if name in _ESCAPES_NON_ASCII:
+                calls = [
+                    {
+                        **c,
+                        "arguments": json.dumps(
+                            json.loads(c["arguments"]), ensure_ascii=False
+                        ),
+                    }
+                    for c in calls
+                ]
             return (
                 coerce_tool_calls(
                     calls,
@@ -827,6 +841,8 @@ HARMONY_SUFFIX = ToolFormat(
     whole_prefixes=("to=", "<|channel|>"),
 )
 # Phi-4-mini: <|tool_call|>[{"name": ..., "arguments": {...}}]<|/tool_call|> (a JSON list, like Mistral's)
+# the formats whose arguments are the model's own JSON text, passed through unchanged
+VERBATIM_JSON = (MISTRAL, KIMI, HARMONY)
 PHI = ToolFormat("phi4_mini", "<|tool_call|>", "<|/tool_call|>", _families.phi)
 DSML = ToolFormat(
     "deepseek_v32",

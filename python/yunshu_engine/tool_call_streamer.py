@@ -26,6 +26,7 @@ from .tool_arguments import coerce_tool_arguments, tool_schemas
 from .tool_format import (
     AMBIGUOUS,
     UNDECLARED,
+    VERBATIM_JSON,
     ToolFormat,
     cut_whole_message,
     fallback_formats,
@@ -35,6 +36,7 @@ from .tool_format import (
     record_tool_outcome,
     whole_calls,
 )
+from .tool_partial import RAW_JSON_FORMATS, partial_arguments
 
 
 class StreamState(Enum):
@@ -72,7 +74,10 @@ class ToolCallStreamer:
         max_calls: int | None = None,
         tools: Any = None,
         call_id_prefix: str = "call_",
+        incremental: bool = False,
     ) -> None:
+        # send a call's name and arguments while it is still being written (streaming routes)
+        self._incremental = incremental
         self._formats = tuple(formats) if formats else fallback_formats()
         self._starts = tuple(f.start for f in self._formats if f.start and not f.whole)
         # First character of every start marker: a delta holding none of them
@@ -109,6 +114,11 @@ class ToolCallStreamer:
         self._cut = False
         # calls dropped because the output ended inside them
         self._lost: list[str] = []
+        # the call whose pieces are going out: [id, name, arguments sent so far]
+        self._live: list[str] | None = None
+        self._seen = 0
+        # pieces went out of a call that was then not delivered: its JSON stays open
+        self._broken = False
         self._filtered: list[str] = []
         # calls of a format with raw values, held until what follows shows they were whole
         self._held: list[dict] = []
@@ -147,13 +157,21 @@ class ToolCallStreamer:
         self._buf += token
         if self._json_open and "}" not in token and "]" not in token:
             # a JSON-ended call cannot complete without a closing bracket: no re-parse
-            return []
+            out: list[StreamOutput] = []
+            if self._incremental and (found := next_start(self._buf, self._formats)):
+                self._progress(found[2], out)
+            return out
         return self._drain(final=False)
 
     @property
     def lost_call(self) -> bool:
         """An unfinished call was dropped at the end of the output."""
         return any(entry != UNDECLARED for entry in self._lost)
+
+    @property
+    def broken_call(self) -> bool:
+        """A call was partly sent and will never be completed."""
+        return self._broken
 
     @property
     def not_delivered(self) -> list[str]:
@@ -187,6 +205,7 @@ class ToolCallStreamer:
             self._lost.append(AMBIGUOUS)
             self._failed_blocks += 1
         self._release(out)
+        self._abandon()
         record_tool_outcome(self._accepted, self._failed_blocks)
         return out
 
@@ -249,10 +268,14 @@ class ToolCallStreamer:
                 f.span.json_end and not f.end for f in group
             )
             if parsed is None:
+                if self._incremental and not final:
+                    self._progress(group, out)
                 break  # end marker not here yet
             calls, end, dropped = parsed
             if not calls:
                 self._failed_blocks += 1
+                if not self._held:
+                    self._abandon()
             if AMBIGUOUS in self._lost:
                 self._dead, self._buf = True, ""
                 self._span_memo.clear()
@@ -268,11 +291,79 @@ class ToolCallStreamer:
                 for call in calls:
                     self._emit_call(call, out)
             elif not dropped:
+                # a bare marker behind a held call is what follows that call, as any text is
+                self._watch(self._buf[:end])
                 out.append(StreamOutput(text=self._buf[:end]))
             self._buf = self._buf[end:]
             self._span_memo.clear()
             self._state = StreamState.TEXT
         return out
+
+    def _abandon(self) -> None:
+        if self._live is not None:
+            self._broken, self._live = True, None
+
+    def _refusal(self, name: str, accepted: int) -> str | None:
+        """Why a call of ``name`` may not be delivered, decided by its name alone."""
+        if self._tools and name not in {t["function"]["name"] for t in self._tools}:
+            return UNDECLARED
+        if self._forced is not None and name != self._forced:
+            return "tool_choice"
+        if not self._allow_parallel and accepted >= 1:
+            return "parallel_tool_calls"
+        if self._max_calls is not None and accepted >= self._max_calls:
+            return "max_tool_calls"
+        return None
+
+    def _types(self, name: str) -> dict:
+        schema = (self._schemas or {}).get(name) or {}
+        return {
+            key: prop.get("type")
+            for key, prop in (schema.get("properties") or {}).items()
+            if isinstance(prop, dict)
+        }
+
+    def _progress(self, group, out: list[StreamOutput]) -> None:
+        """Send what can no longer change of the open call: its name, then more arguments."""
+        if self._held or not self._tools:
+            return  # an earlier call still waits: calls go out in order
+        body = self._buf[len(group[0].start) :]
+        # a very long call is looked at less often: each look reads all of it
+        if self._live is not None and 0 <= len(body) - self._seen < len(body) // 1024:
+            return
+        self._seen = len(body)
+        seen = None
+        for fmt in group:
+            # an upstream reader of the same name rewrites the JSON: it sends the call whole
+            if fmt.name in RAW_JSON_FORMATS and fmt not in VERBATIM_JSON:
+                continue
+            seen = partial_arguments(fmt.name, body, self._types)
+            if seen is not None:
+                break
+        if seen is None:
+            return
+        name, prefix = seen
+        if self._live is None:
+            if self._refusal(name, self._accepted) is not None:
+                return  # filtered when the whole call is read, with its reason
+            call_id = f"{self._prefix}{self._counter:x}"
+            self._counter += 1
+            self._live = [call_id, name, ""]
+            out.append(
+                StreamOutput(
+                    tool_call_start=ToolCallResult(id=call_id, name=name, arguments=""),
+                    state=StreamState.TOOL_CALL,
+                )
+            )
+        _id, live_name, sent = self._live
+        if name == live_name and len(prefix) > len(sent) and prefix.startswith(sent):
+            self._live[2] = prefix
+            out.append(
+                StreamOutput(
+                    tool_call_args_delta=prefix[len(sent) :],
+                    state=StreamState.TOOL_CALL,
+                )
+            )
 
     def _release(self, out: list[StreamOutput]) -> None:
         held, self._held = self._held, []
@@ -305,22 +396,38 @@ class ToolCallStreamer:
 
     def _emit_call(self, call: dict, out: list[StreamOutput]) -> None:
         name = call["name"]
-        refused = None
-        if self._tools and name not in {t["function"]["name"] for t in self._tools}:
-            refused = UNDECLARED
-        elif self._forced is not None and name != self._forced:
-            refused = "tool_choice"
-        elif not self._allow_parallel and self._accepted >= 1:
-            refused = "parallel_tool_calls"
-        elif self._max_calls is not None and self._accepted >= self._max_calls:
-            refused = "max_tool_calls"
+        refused = self._refusal(name, self._accepted)
         if refused is not None:
             self._filtered.append(refused)
             return
+        args = coerce_tool_arguments(name, call["arguments"], self._schemas)
+        if self._live is not None and self._live[1] == name:
+            call_id, _name, sent = self._live
+            self._live = None
+            if not args.startswith(sent):
+                # what was sent is not how the call ends: never close it
+                self._broken = True
+                self._lost.append("streamed_prefix")
+                return
+            self._accepted += 1
+            if args[len(sent) :]:
+                out.append(
+                    StreamOutput(
+                        tool_call_args_delta=args[len(sent) :],
+                        state=StreamState.TOOL_CALL,
+                    )
+                )
+            out.append(
+                StreamOutput(
+                    tool_call=ToolCallResult(id=call_id, name=name, arguments=args),
+                    state=StreamState.TOOL_CALL,
+                )
+            )
+            return
+        self._abandon()
         self._accepted += 1
         call_id = f"{self._prefix}{self._counter:x}"
         self._counter += 1
-        args = coerce_tool_arguments(name, call["arguments"], self._schemas)
         out.append(
             StreamOutput(
                 tool_call_start=ToolCallResult(id=call_id, name=name, arguments=""),
