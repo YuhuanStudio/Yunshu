@@ -360,7 +360,7 @@ export function ConfigView({
                 : t("settings.config.save")}
             </Button>
           </div>
-          <ScrollFade className="max-h-[40rem] overflow-auto">
+          <ScrollFade className="max-h-[40rem] overflow-auto max-md:px-3">
             <Table
               scrollLabel={t("diagnostics.config.table.aria")}
               className={TABLE_CLASS}
