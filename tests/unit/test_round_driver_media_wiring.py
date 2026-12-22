@@ -98,7 +98,9 @@ def test_rows_per_position_are_cut_only_as_every_sequence_aligned_input():
     """Granite 4 vision ([features, positions, hidden]) and Qwen3-Omni ([batch, positions, layers, hidden]): cutting
     them by image tokens left 5 of 8 rows and failed every image request (H39)."""
     granite = mx.arange(2 * 8).reshape(2, 8, 1)
-    assert _span(granite) is granite  # its first axis is not a batch: the stock slicer passes it whole
+    assert (
+        _span(granite) is granite
+    )  # its first axis is not a batch: the stock slicer passes it whole
     omni = mx.arange(8 * 3).reshape(1, 8, 3, 1)
     assert _span(omni).tolist() == omni[:, 3:8].tolist()
 
