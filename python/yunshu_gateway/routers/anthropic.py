@@ -489,6 +489,7 @@ def _open_stream(
             forced_tool_name=_forced_name,
             allow_parallel=_allow_parallel,
             tools=req.tools,
+            incremental=bool(req.stream),
         )
         if has_tools
         else None

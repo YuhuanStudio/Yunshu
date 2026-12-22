@@ -68,6 +68,14 @@ from .search import Passage, SearchResult
 logger = logging.getLogger(__name__)
 
 
+def _complete(text: str) -> bool:
+    try:
+        json.loads(text or "{}")
+    except ValueError:
+        return False
+    return True
+
+
 async def engine_round(req, request) -> RoundStream:
     """Start one streaming generation round for ``req`` (a function-tools Messages request)."""
     from ..error_envelope import EngineStreamError
@@ -1330,6 +1338,11 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             )
             # blocks of this model turn -> assistant message for history; run server calls
             calls = []
+            if turn_stop == "max_tokens":
+                # an input the reply stopped inside never parses: it is not run or waited for
+                tool_blocks = {
+                    i: tb for i, tb in tool_blocks.items() if _complete(tb["json"])
+                }
             for tb in tool_blocks.values():
                 try:
                     args = json.loads(tb["json"]) if tb["json"] else {}
@@ -1630,8 +1643,10 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
         elif t == "content_block_stop":
             i = ev["index"]
             if jbuf.get(i):
-                with contextlib.suppress(ValueError):
+                if _complete(jbuf[i]):
                     blocks[i]["input"] = json.loads(jbuf[i])
+                else:  # the reply stopped inside it: not a call, so not in the body
+                    del blocks[i]
         elif t == "message_delta":
             if ev["delta"].get("container"):
                 msg["container"] = ev["delta"]["container"]
