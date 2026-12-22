@@ -109,3 +109,22 @@ def test_an_object_that_carries_its_own_positions_goes_on_as_it_came():
     """Cohere Compass hands a dataclass of embeddings and a position mask."""
     features = object()
     assert _span(features) is features
+
+
+@pytest.mark.parametrize("start,end", [(0, 4), (4, 8), (0, 7), (7, 8)])
+def test_granite_keeps_full_features_and_mask_for_each_span(start, end):
+    from yunshu_engine.round_driver.generic import PromptFeatures
+
+    mask = mx.array([[False, True, True, False, True, False, False, False]])
+    deep = mx.zeros((2, 8, 3))
+    feats = PromptFeatures(
+        {
+            "inputs_embeds": mx.zeros((1, 8, 3)),
+            "visual_pos_masks": mask,
+            "deepstack_visual_embeds": deep,
+        },
+        8,
+    )
+    span = feats.span(start, end)
+    assert span["visual_pos_masks"].tolist() == mask.tolist()
+    assert span["deepstack_visual_embeds"].shape == deep.shape

@@ -376,9 +376,14 @@ def test_realtime_engine_error_is_error_event_and_failed_response(monkeypatch):
         _rt_turn(ws)
         msgs = _drain(ws, lambda m: m.get("type") == "response.done")
     kinds = [m["type"] for m in msgs]
-    err = [m for m in msgs if m["type"] == "error"]
+    # the scripted server has no speech model: that notice comes once, before the reply
+    err = [
+        m
+        for m in msgs
+        if m["type"] == "error" and m["error"].get("code") != "voice_unavailable"
+    ]
     assert len(err) == 1 and err[0]["error"]["message"] == BOOM
-    assert kinds.index("error") < kinds.index("response.done")
+    assert msgs.index(err[0]) < kinds.index("response.done")
     done = msgs[-1]["response"]
     assert done["status"] == "failed"
     assert done["status_details"]["type"] == "failed"
