@@ -490,6 +490,8 @@ class _Row:
     # the tip this row took over in the prefix cache (adopted: the entry retired), as a reference point at the adopted length:
     # republished only if the row ends unfinished, so a cancelled turn does not lose its conversation's tip
     adopted_point: Any = None
+    # the row ended on a fault event (grammar dead end): it leaves like a finished row, and nothing of its reply is stored
+    faulted: bool = False
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
     # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
     inline_at: int = 0
@@ -1992,7 +1994,7 @@ class RoundDriver:
                 )
         for r in gone:
             if getattr(r, "adopted_point", None) is not None:
-                if not r.finished and r.cache:
+                if (r.faulted or not r.finished) and r.cache:
                     # cancelled or failed: the tip this row took over goes back at its own length
                     r.reference_point = r.adopted_point
                     r.adopted_point = None
@@ -2012,7 +2014,7 @@ class RoundDriver:
             ):
                 # the row decoded in its own caches and has finished: they move into the checkpoint (the reply cache is not stored
                 # for this row: it would hold the same buffers a second time)
-                if r.finished and r.cache:
+                if r.finished and not r.faulted and r.cache:
                     self._republish_reference(r, list(r.cache))
                     r.cache = None
                 else:
@@ -2023,6 +2025,7 @@ class RoundDriver:
             and not self.rows
             and gone[0].slot is not None
             and gone[0].finished
+            and not gone[0].faulted
             and gone[0].apc is not None
             and self.finish_hook is not None
         ):
@@ -2035,6 +2038,7 @@ class RoundDriver:
             and not self.rows
             and gone[0].slot is not None
             and gone[0].finished
+            and not gone[0].faulted
             and gone[0].apc is not None
             and self.finish_hook is not None
             and gone[0].req.use_apc
@@ -2060,7 +2064,7 @@ class RoundDriver:
 
             row = gone[0]
             held = False
-            if row.finished and self.finish_hook is not None:
+            if row.finished and not row.faulted and self.finish_hook is not None:
                 # the reply's cache is complete here: the runner holds it for the next turn and
                 # offers the buffers itself once stored
                 if self.dflash is not None:
@@ -3768,6 +3772,14 @@ class RoundDriver:
                 self._chain_deep = deepest
         self._chain_t = time.perf_counter()
 
+    def _fault_row(
+        self, row: _Row, token: int, error: BaseException, out: list
+    ) -> None:
+        """End ``row`` with ``error`` on the event of ``token``: the driver drops it as a finished row (the runner's
+        ``remove`` then finds nothing) and stores nothing of its reply."""
+        row.finished = row.faulted = True
+        out.append(Event(row.req.handle, token, fault=error))
+
     def _emit(self, row: _Row, committed: list[int], extra, out: list) -> int:
         """Emit ``committed`` in order until a stop, the length limit or the
         thinking budget cuts it; returns how many tokens were kept."""
@@ -3805,7 +3817,7 @@ class RoundDriver:
                 error = GrammarDeadEndError(
                     "Grammar constraint has no valid next token"
                 )
-                out.append(Event(row.req.handle, t, fault=error))
+                self._fault_row(row, t, error, out)
                 break
             if row.req.guide is not None:
                 guide_cut = row.req.guide.arms(t)
@@ -3813,7 +3825,7 @@ class RoundDriver:
                 # a forced call the grammar rejects records its fault in ``feed``: it fails at this event too
                 rejected = take_fault(row.req.guide)
                 if rejected is not None:
-                    out.append(Event(row.req.handle, t, fault=rejected))
+                    self._fault_row(row, t, rejected, out)
                     break
             finish = None
             if t in self.stop_tokens:
