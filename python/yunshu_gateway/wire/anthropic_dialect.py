@@ -31,6 +31,7 @@ from .parsers.anthropic import parse as _parse_anthropic
 from .parsers.anthropic_messages import (
     convert_messages,
     extract_text,
+    inline_staged,
     unlink_staged,
 )
 from .request import RequestError
@@ -441,6 +442,10 @@ async def compact_context(
         covered, has_images=any(has_image_blocks(m.content) for m in covered)
     )
     try:
+        if (
+            staged
+        ):  # the summary call is an HTTP request, which takes no file:// picture
+            converted = await asyncio.to_thread(inline_staged, converted, staged)
         summary, usage = await summarize_history(
             request,
             req.model,
@@ -451,7 +456,7 @@ async def compact_context(
     except (
         ContextError
     ) as exc:  # it does not fit a summary call: the request may still fit
-        logger.info("compaction skipped: %s", exc)
+        logger.warning("compaction skipped: %s", exc)
         return None
     finally:
         unlink_staged(staged)
@@ -461,7 +466,7 @@ async def compact_context(
     room = kept_budget(trigger)
 
     def size(text: str) -> int:
-        return count(text)
+        return int(count(text))
 
     task = _current_task(covered, SUMMARY_PREFIX, lambda t: size(t) <= KEPT_USER_TOKENS)
     summary += TASK_HEADER + cut_to(task, KEPT_USER_TOKENS, size)

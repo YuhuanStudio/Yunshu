@@ -603,3 +603,39 @@ def test_pictures_and_pdfs_are_counted_by_what_they_cost(monkeypatch):
     messages = [{"role": "user", "content": [IMAGE, pdf]}]
     total = edit.tokens(messages, lambda t: len(t) // 4, media=lambda block: 4000)
     assert 4000 + 30 * edit.IMAGE_TOKEN_ESTIMATE <= total < 4000 + 30 * 600 + 100
+
+
+def test_a_picture_reaches_the_summary_as_a_data_url(server, monkeypatch):  # noqa: F811
+    """The summary is an HTTP request to our own chat route, which refuses a ``file://`` picture:
+    a conversation with a picture was never compacted, and nothing said so."""
+    from fastapi import HTTPException
+
+    from yunshu_gateway import responses_context
+    from yunshu_gateway.routers._chat_shared import messages_have_images
+
+    urls = []
+
+    async def chat_route(request, model, messages, tools=None):
+        try:
+            assert messages_have_images(messages)  # the route's own check of the URLs
+        except HTTPException as exc:
+            raise responses_context.ContextError(exc.status_code, exc.detail) from exc
+        for m in messages:
+            if isinstance(m["content"], list):
+                urls.extend(
+                    p["image_url"]["url"] for p in m["content"] if "image_url" in p
+                )
+        return "SUMMARY-TEXT", {"input_tokens": 9, "output_tokens": 1}
+
+    monkeypatch.setattr(responses_context, "summarize", chat_route)
+    monkeypatch.setattr(responses_context, "_context_budget", lambda *_: 10**6)
+    monkeypatch.setattr(responses_context, "_count_tokens", lambda *_a, **_k: 10)
+    client, captured = server
+    task = {
+        "role": "user",
+        "content": [IMAGE, {"type": "text", "text": "read the chapters"}],
+    }
+    long = _use("t1", "word " * 60000)
+    made, _ = _compact(client, captured, [task, *long, *_use("t2", "ok")])
+    assert made, "the conversation was not compacted"
+    assert urls == ["data:image/png;base64," + IMAGE["source"]["data"]]

@@ -45,9 +45,7 @@ QUESTION = (
     "All chapters are read. What was the vault passphrase stated in chapter 1? Answer with the "
     "passphrase only."
 )
-PICTURE_QUESTION = (
-    "All chapters are read. What is the colour of the picture given with the task? Answer with one word."
-)
+PICTURE_QUESTION = "All chapters are read. What is the colour of the picture given with the task? Answer with one word."
 # A call written out as text instead of a tool_use block.
 TEXT_CALL = re.compile(
     r"<tool_call>|<function=|\bCalled read with\b|\bread\s*\(\s*\{|\bread\s*\(\s*chapter|"
@@ -246,7 +244,7 @@ def main() -> int:
     ap.add_argument("--model", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--port", type=int, default=18997)
-    ap.add_argument("--turns", type=int, default=20)
+    ap.add_argument("--turns", type=int, default=26)
     ap.add_argument("--words", type=int, default=8500)
     ap.add_argument("--trigger", type=int, default=50000)
     args = ap.parse_args()
@@ -309,7 +307,7 @@ def main() -> int:
             why = check_compacted(compacted, plain, args.turns)
             pictured = arm(
                 "picture",
-                turns=10,
+                turns=15,
                 words=args.words,
                 trigger=args.trigger,
                 question=PICTURE_QUESTION,

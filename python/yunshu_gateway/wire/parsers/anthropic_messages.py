@@ -449,6 +449,32 @@ def _convert_image_block(
         intermediate.append({"role": "user", "content": f"[Image: {media_type}]"})
 
 
+def inline_staged(messages: list[dict], staged: list[str]) -> list[dict]:
+    """``messages`` with the pictures ``convert_messages`` staged as data URLs, for a request over the
+    HTTP API: it refuses every ``file://`` URL. Only the files in ``staged`` are read."""
+    import base64
+    import mimetypes
+
+    ours = {f"file://{path}": path for path in staged}
+
+    def inline(part: dict) -> dict:
+        image = part.get("image_url") if isinstance(part, dict) else None
+        path = ours.get(image.get("url", "")) if isinstance(image, dict) else None
+        if image is None or path is None:
+            return part
+        mime = mimetypes.guess_type(path)[0] or "image/png"
+        with open(path, "rb") as fh:
+            data = base64.b64encode(fh.read()).decode()
+        return {**part, "image_url": {**image, "url": f"data:{mime};base64,{data}"}}
+
+    return [
+        {**m, "content": [inline(p) for p in m["content"]]}
+        if isinstance(m.get("content"), list)
+        else m
+        for m in messages
+    ]
+
+
 def unlink_staged(paths: list[str]) -> None:
     for path in paths:
         with contextlib.suppress(OSError):
