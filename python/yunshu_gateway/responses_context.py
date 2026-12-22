@@ -20,6 +20,7 @@ import json
 import logging
 import secrets
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -785,11 +786,26 @@ def _tool_dicts(req) -> list[dict]:
     return [t if isinstance(t, dict) else _item_dict(t) for t in (req.tools or [])]
 
 
-def _sse_error(exc: ContextError | ConversationError) -> bytes:
-    body = json.loads(error_json(exc).body)
-    return (
-        "event: error\ndata: " + json.dumps({"type": "error", **body}) + "\n\n"
-    ).encode()
+def _sse_failed(req, body: bytes) -> bytes:
+    """The stream's terminal ``response.failed``: clients act on it (Codex ignores ``error``)."""
+    try:
+        err = json.loads(body)["error"]
+    except (ValueError, KeyError, TypeError):
+        err = {}
+    response = {
+        "id": f"resp-{uuid.uuid4().hex[:24]}",
+        "object": "response",
+        "created_at": int(time.time()),
+        "status": "failed",
+        "model": req.model,
+        "output": [],
+        "error": {
+            "code": err.get("code") or "server_error",
+            "message": err.get("message") or "compaction failed",
+        },
+    }
+    event = {"type": "response.failed", "response": response, "sequence_number": 0}
+    return f"event: response.failed\ndata: {json.dumps(event)}\n\n".encode()
 
 
 def _compacting_stream(
@@ -826,7 +842,7 @@ def _compacting_stream(
                     yield b": compacting\n\n"
             out, _usage = task.result()
         except (ContextError, ConversationError) as exc:
-            yield _sse_error(exc)
+            yield _sse_failed(req, bytes(error_json(exc).body))
             return
         except BaseException:
             task.cancel()
@@ -850,7 +866,7 @@ def _compacting_stream(
                 yield chunk.encode() if isinstance(chunk, str) else bytes(chunk)
         else:
             body = getattr(resp, "body", b"{}")
-            yield b"event: error\ndata: " + (body or b"{}") + b"\n\n"
+            yield _sse_failed(req, bytes(body))
 
     return StreamingResponse(gen(), media_type="text/event-stream")
 

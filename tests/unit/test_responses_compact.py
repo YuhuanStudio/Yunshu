@@ -587,3 +587,31 @@ def test_a_client_that_keeps_its_full_input_is_not_compacted_again(env, monkeypa
         "Summary of the earlier conversation:\nwhat happened before",
         "next",
     ]
+
+
+def test_a_failed_compaction_in_a_stream_ends_in_response_failed(env, monkeypatch):
+    """Codex ignores ``error`` events; ``response.failed`` is what every client reads."""
+    client, _inner, _ = env
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 5000)
+
+    async def broken(*a, **kw):
+        raise ctx.ContextError(400, "too long", "context_length_exceeded")
+
+    monkeypatch.setattr(ctx, "compact_entries", broken)
+    raw = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": [_u("a"), _u("b")],
+            "stream": True,
+            "context_management": _threshold(10),
+        },
+    ).text
+    name, data = raw.strip().split("\n\n")[-1].split("\n")
+    assert name == "event: response.failed"
+    event = json.loads(data[6:])
+    assert event["sequence_number"] == 0 and event["response"]["status"] == "failed"
+    assert event["response"]["error"] == {
+        "code": "context_length_exceeded",
+        "message": "too long",
+    }
