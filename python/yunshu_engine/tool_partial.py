@@ -23,7 +23,7 @@ class _Tags:
     name: str  # regex: group 1 is the function name
     param: str  # regex: group 1 is the argument name; the value starts where it ends
     close: str
-    # "qwen": the reader strips the newlines the template puts around a value; None: whether
+    # "newline": the reader strips the newlines the template puts around a value; None: whether
     # a reader keeps white space at the start of a value varies, so such a value waits
     trim: str | None = None
     # the reader decodes a value that looks like JSON, so such a value waits
@@ -31,7 +31,7 @@ class _Tags:
 
 
 _QWEN = _Tags(
-    r"<function=([^>\n]+)>", r"<parameter=([^>\n]+)>", "</parameter>", trim="qwen"
+    r"<function=([^>\n]+)>", r"<parameter=([^>\n]+)>", "</parameter>", trim="newline"
 )
 _ATEM = _Tags(
     r'<atem:invoke\b[^>]*?\bname="([^"]+)">',
@@ -192,7 +192,7 @@ def _tag_arguments(spec: _Tags, body: str, types_of) -> tuple[str, str] | None:
         value = body[start:end] if done else body[start:]
         if not done:
             value = _hold_partial(value, guards)
-        if spec.trim == "qwen":
+        if spec.trim == "newline":
             if not value.startswith("\n"):
                 break  # not the template's form: the whole call says what it is
             value = value[1:]
