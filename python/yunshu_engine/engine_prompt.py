@@ -23,6 +23,7 @@ from . import (
     answer_now,
 )
 from .arch import registry
+from .chat_profile import template_text as chat_template_text
 from .special_tokens import neutralize_special_text
 
 logger = logging.getLogger("yunshu_engine.engine")
@@ -606,7 +607,15 @@ class PromptMixin:
             from yunshu_engine.message_adapter import adapt_messages
 
             if registry.traits(self._config.get("model_type")).adapt_messages:
-                messages = adapt_messages(messages, self.model_name)
+                messages = adapt_messages(
+                    messages,
+                    self.model_name,
+                    chat_template_text(
+                        getattr(self, "_tokenizer", None),
+                        getattr(self, "_processor", None),
+                    ),
+                    str(self._config.get("model_type") or ""),
+                )
         except Exception:
             logger.debug("VLM message adapter failed", exc_info=True)
         from .text_utils import close_dangling_think

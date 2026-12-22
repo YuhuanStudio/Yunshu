@@ -77,6 +77,7 @@ GATED: dict[str, str] = {
     "arch/qwen4/ple_parallel.py::install": "Qwen4 storage class only",
     "arch/qwen4/ple_device.py::install": "Qwen4 ShardedEmbedding only: a table is looked up on the device only after stack() built its stacked tables (a per-instance mark); every other table falls through to the original implementation (tests/unit/test_ple_device.py)",
     "audio_patches.py::patch_kokoro_local_voices": "audio only",
+    "audio_patches.py::patch_kokoro_english_model": "audio only: checks that the English data is there, then the original",
     "audio_patches.py::patch_qwen3_asr_chunk_language": "audio only",
     "audio_patches.py::patch_whisper_no_speech": "audio only",
     "checkpoint_keys.py::lenient_extras_load": "scoped context manager, load time",
@@ -268,6 +269,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     "image_processor_fixes.py::install": (
         STATELESS,
         "upstream image-processor bug fixes, non-arithmetic",
+    ),
+    "audio_patches.py::patch_kokoro_english_model": (
+        STATELESS,
+        "a check before the original constructor",
     ),
     "audio_patches.py::patch_kokoro_local_voices": (
         STATELESS,

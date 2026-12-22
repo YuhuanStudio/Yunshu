@@ -57,6 +57,9 @@ class SlowTTS(TTSEngine):
     def text_language(self, text, voice, language):
         return None
 
+    async def prepare_language(self, *_a, **_kw):
+        return None
+
     async def synthesize_stream(self, cancel_event=None, **_kw):
         await _wait(cancel_event, self.seen)
         return

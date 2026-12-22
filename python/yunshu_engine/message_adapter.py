@@ -237,19 +237,31 @@ class GenericMessageAdapter(MessageAdapter):
 # ── Registry & Auto-Detection ────────────────────────────────────────────────
 
 
-def get_message_adapter(model_name: str | None = None) -> MessageAdapter:
+_BY_NAME: set[str] = set()
+
+
+def get_message_adapter(
+    model_name: str | None = None, template: str = "", model_type: str = ""
+) -> MessageAdapter:
     """Get the appropriate message adapter for a model.
 
-    Auto-detects based on model name, falls back to generic pass-through.
+    The family the checkpoint declares (chat template, ``model_type``); the model name only when it declares none;
+    else the generic pass-through.
     """
-    if model_name:
-        from yunshu_engine.arch.generic import message_adapters as families
+    from yunshu_engine.arch.generic import message_adapters as families
 
-        for pattern, family in families._MODEL_FAMILY_HINTS:
+    family = families.declared_family(template, model_type)
+    if family is None and model_name:
+        for pattern, hinted in families._MODEL_FAMILY_HINTS:
             if pattern.search(model_name):
-                adapter_cls = families._REGISTRY.get(family, GenericMessageAdapter)
-                return adapter_cls()
-    return GenericMessageAdapter()
+                family = hinted
+                if model_name not in _BY_NAME:
+                    _BY_NAME.add(model_name)
+                    logger.info(
+                        "Message format of %s by its name: %s", model_name, family
+                    )
+                break
+    return families._REGISTRY.get(family or "generic", GenericMessageAdapter)()
 
 
 def order_tool_results(messages: list[dict]) -> list[dict]:
@@ -287,9 +299,14 @@ def order_tool_results(messages: list[dict]) -> list[dict]:
     return out
 
 
-def adapt_messages(messages: list[dict], model_name: str | None = None) -> list[dict]:
+def adapt_messages(
+    messages: list[dict],
+    model_name: str | None = None,
+    template: str = "",
+    model_type: str = "",
+) -> list[dict]:
     """Convenience: adapt messages for a model in one call."""
-    adapter = get_message_adapter(model_name)
+    adapter = get_message_adapter(model_name, template, model_type)
     return adapter.adapt(order_tool_results(place_instructions(messages)))
 
 

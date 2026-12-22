@@ -37,6 +37,14 @@ def test_a_turn_with_a_new_image_restores_the_turns_before_it(monkeypatch):
     if not (model / "preprocessor_config.json").is_file():
         pytest.skip("tiny/qwen4_moe_small is not installed")
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    # a full helper releases the entries this test is about (12-23, in company of seven workers)
+    monkeypatch.setattr(
+        "yunshu_engine.batch_runner.BatchRunner._shed_under_pressure", lambda self: None
+    )
+    monkeypatch.setattr(
+        "yunshu_engine.apc_manager.YunshuAPCManager._memory_headroom",
+        lambda self: 64 << 30,
+    )
 
     from yunshu_engine.engine import Engine
 
@@ -72,7 +80,6 @@ def test_a_turn_with_a_new_image_restores_the_turns_before_it(monkeypatch):
 # other things (speech models keep their names, the generic layer falls back to it only when no caller passed one)
 LOADED_CONFIG_READERS = {
     "arch/generic/adapter.py",
-    "model_patches.py",
     "tts_engine.py",
     "arch/yunmo_next/vlm.py",
     "arch/yunmo_next/model.py",

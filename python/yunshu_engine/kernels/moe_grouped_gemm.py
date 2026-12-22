@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Upstream (derived): raullenchai/Rapid-MLX (Apache-2.0), rapid_mlx/kernels/moe_grouped_gemm.py @ 270ea4bf (vendor.json)
-"""Bit-exact affine q4/g64 grouped GEMM for the Qwen4 MoE prefill experts (M5 tensor units).
+"""Bit-exact affine q4/g64 grouped GEMM for MoE prefill experts (M5 tensor units).
 
 Derived from raullenchai/Rapid-MLX (https://github.com/raullenchai/Rapid-MLX, Apache-2.0),
 file rapid_mlx/kernels/moe_grouped_gemm.py @ 270ea4bf ("M5 grouped GEMM for MoE prefill
@@ -9,8 +9,8 @@ experts (+5% prefill, bit-exact)", the commit that added this file). The Metal s
 the probe compares the kernel against ``mx.gather_qmm(..., sorted_indices=True)`` on the same
 weights, bit for bit, both through the row map and on pre-sorted rows.
 
-Local changes: the NVFP4 loader and its ``global_scale`` admission are not copied (the Qwen4
-checkpoint's routed experts are affine q4 group 64; inkling2 is a different family). The
+Local changes: the NVFP4 loader and its ``global_scale`` admission are not copied (affine q4
+group 64 experts only). The
 environment kill switch and ``runtime_context`` generation read are replaced by the one device
 gate (``gpu_probe`` caps: NAX-qualified M5 generation, non-paravirtual, macOS and MLX the
 kernel was qualified on); the in-process probe cache becomes ``gpu_probe.certified`` (a pass is
@@ -122,7 +122,7 @@ UNROLL for (int h = 0; h < 2; ++h) {
 @cache
 def _gemm_kernel() -> Any:
     return mx.fast.metal_kernel(
-        name="qwen4_moe_grouped_gemm",
+        name="yunshu_moe_grouped_gemm",
         input_names=[
             "X",
             "W",
@@ -142,7 +142,7 @@ def _gemm_kernel() -> Any:
 @cache
 def _build_tiles_kernel() -> Any:
     return mx.fast.metal_kernel(
-        name="qwen4_moe_build_tiles",
+        name="yunshu_moe_build_tiles",
         input_names=["expert_offsets"],
         output_names=["tile_meta", "total_tiles"],
         source=r"""
@@ -225,11 +225,11 @@ def _probed() -> bool:
     """The affine self-test, once per process (a stored pass makes it a dict read; a failure is
     sticky here so a persistently broken kernel is not re-probed on every layer of every chunk)."""
     if "affine" not in _PROBED:
-        ok = gpu_probe.certified("qwen4_moe_grouped_gemm_affine", _run_probe)
+        ok = gpu_probe.certified("yunshu_moe_grouped_gemm_affine", _run_probe)
         _PROBED["affine"] = ok
         if not ok:
             logger.warning(
-                "Qwen4 grouped MoE GEMM probe failed; keeping the stock gather path"
+                "grouped MoE GEMM probe failed; keeping the stock gather path"
             )
     return _PROBED["affine"]
 

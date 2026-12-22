@@ -331,6 +331,26 @@ class MistralMessageAdapter(MessageAdapter):
         return "mistral"
 
 
+class MistralSystemSlotAdapter(MistralMessageAdapter):
+    """Mistral templates with their own system slot (``[SYSTEM_PROMPT]``): the leading system message stays a system
+    message, and the turns after it get the same alternation repair, which the template still demands."""
+
+    def adapt(self, messages: list[dict]) -> list[dict]:
+        lead = 0
+        while lead < len(messages) and messages[lead].get("role") == "system":
+            lead += 1
+        turns = messages[lead:]
+        if not lead or not turns:
+            return super().adapt(messages)
+        system = messages[0].get("content", "")
+        for more in messages[1:lead]:
+            system = _join_content(system, more.get("content", ""))
+        return [{"role": "system", "content": system}, *super().adapt(turns)]
+
+    def family_name(self) -> str:
+        return "mistral-system"
+
+
 class PhiMessageAdapter(MessageAdapter):
     """Phi-3/4: System-first with tool call and reasoning support.
 
@@ -540,6 +560,7 @@ _REGISTRY: dict[str, type[MessageAdapter]] = {
     "deepseek": DeepSeekMessageAdapter,
     "qwen": QwenMessageAdapter,
     "mistral": MistralMessageAdapter,
+    "mistral-system": MistralSystemSlotAdapter,
     "phi": PhiMessageAdapter,
     "cohere": CohereMessageAdapter,
     "llama": LLamaMessageAdapter,
@@ -547,6 +568,49 @@ _REGISTRY: dict[str, type[MessageAdapter]] = {
     "glm": GLMMessageAdapter,
     "generic": GenericMessageAdapter,
 }
+
+
+def declared_family(template: str, model_type: str) -> str | None:
+    """The message adapter the checkpoint declares: an owned chat protocol by ``model_type``, else the turn markers
+    of its chat template, else its ``model_type``; None when neither says (the name is then the last resort)."""
+    if model_type in _OWN_PROTOCOL:
+        return "generic"
+    if "<|channel|>" in template and "<|message|>" in template:
+        return "harmony"
+    for marker, family in _TEMPLATE_MARKERS:
+        if marker in template:
+            return family
+    for prefix, family in _MODEL_TYPES:
+        if model_type.startswith(prefix):
+            return family
+    return None
+
+
+# families whose chat encoder owns the protocol: nothing is reshaped for them
+_OWN_PROTOCOL = ("yunmo_next",)
+# in order: a template with its own system slot keeps the system message where it is
+_TEMPLATE_MARKERS: tuple[tuple[str, str], ...] = (
+    ("<|turn>", "gemma4"),
+    ("<｜User｜>", "deepseek"),
+    ("<|start_header_id|>", "llama"),
+    ("<<SYS>>", "llama"),
+    ("[SYSTEM_PROMPT]", "mistral-system"),
+    ("[INST]", "mistral"),
+    ("<|START_OF_TURN_TOKEN|>", "cohere"),
+    ("<|observation|>", "glm"),
+)
+_MODEL_TYPES: tuple[tuple[str, str], ...] = (
+    ("qwen", "qwen"),
+    ("gemma4", "gemma4"),
+    ("gemma", "generic"),
+    ("deepseek", "deepseek"),
+    ("glm", "glm"),
+    ("gpt_oss", "harmony"),
+    ("internvl", "internvl"),
+    ("phi3", "phi"),
+    ("phi4", "phi"),
+    ("cohere", "cohere"),
+)
 
 
 _MODEL_FAMILY_HINTS: list[tuple[re.Pattern, str]] = [

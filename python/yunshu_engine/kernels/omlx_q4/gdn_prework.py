@@ -245,38 +245,10 @@ def _kernel():
 def gdn_prework_fused(
     qkv, conv_state, conv_w, q_scale, k_scale, hk, hv, dk, dv, l2=False
 ):
-    """One fused dispatch. qkv [B,S,C], conv_state [B,3,C], conv_w [C,4,1].
-
-    l2=True selects the Qwen4 L2 q/k normalization (q_scale carries the
-    dk^-0.5 query scale); otherwise the Qwen3.5 RMS scaling is used.
-    """
-    batch_size = qkv.shape[0]
-    s_len = qkv.shape[1]
-    c_dim = qkv.shape[2]
-    outs = _kernel()(
-        inputs=[qkv, conv_state, conv_w, q_scale, k_scale],
-        template=[
-            ("T", qkv.dtype),
-            ("HK", hk),
-            ("HV", hv),
-            ("DK", dk),
-            ("DV", dv),
-            ("NKEEP", 3),
-            ("C", c_dim),
-            ("S", s_len),
-            ("L2", 1 if l2 else 0),
-        ],
-        grid=(32, batch_size * s_len, 2 * hk + hv),
-        threadgroup=(32, 1, 1),
-        output_shapes=[
-            (batch_size, s_len, hk, dk),
-            (batch_size, s_len, hk, dk),
-            (batch_size, s_len, hv, dv),
-            (batch_size, 3, c_dim),
-        ],
-        output_dtypes=[qkv.dtype] * 4,
+    """This tree's kernel on the shared launcher; l2=True is the Qwen4 q/k normalization."""
+    return gdn_msl.launch_prework(
+        _kernel(), qkv, conv_state, conv_w, q_scale, k_scale, hk, hv, dk, dv, l2
     )
-    return outs
 
 
 def _qwen4_decode_kernel():
@@ -1262,9 +1234,11 @@ def _one_row_fused_projections(linears):
             offset += linear.weight.shape[0]
             split_indices.append(offset)
         mx.eval(weights, scales, biases)
-        cached = (cache_key, weights, scales, biases, split_indices)
+        # the source arrays are held beside their ids: a replaced weight (a fused adapter) cannot be given an old id
+        sources = [(x.weight, x.scales, x.biases) for x in linears]
+        cached = (cache_key, weights, scales, biases, split_indices, sources)
         first._fused_decode_linears = cached
-    _, weights, scales, biases, split_indices = cached
+    _, weights, scales, biases, split_indices = cached[:5]
     return (
         weights,
         scales,

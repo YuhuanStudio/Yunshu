@@ -145,27 +145,41 @@ def _is_array(obj: Any) -> bool:
     return hasattr(obj, "shape") and hasattr(obj, "dtype")
 
 
+def _walk(o: Any, leaves: list[Any]) -> Any:
+    # module functions: a nested one that calls itself is a cycle that keeps the leaves (rows' arrays) alive
+    if _is_array(o):
+        leaves.append(o)
+        return ("array",)
+    if isinstance(o, (tuple, list)):
+        return (type(o).__name__, tuple(_walk(v, leaves) for v in o))
+    if isinstance(o, dict):
+        return ("dict", tuple((k, _walk(v, leaves)) for k, v in sorted(o.items())))
+    try:
+        hash(o)
+    except TypeError as exc:
+        raise _UnstackableError from exc
+    return ("value", o)
+
+
+def _build(s: Any, it: Any) -> Any:
+    tag = s[0]
+    if tag == "array":
+        return next(it)
+    if tag == "value":
+        return s[1]
+    if tag == "dict":
+        return {k: _build(v, it) for k, v in s[1]}
+    items = [_build(v, it) for v in s[1]]
+    return tuple(items) if tag == "tuple" else items
+
+
 def flatten(obj: Any) -> tuple[list[Any], Any] | None:
     """Array leaves of an argument tree and its structure (arrays replaced by None); None when a non-array leaf is
     unhashable (it could not be compared between rows)."""
     leaves: list[Any] = []
 
-    def walk(o: Any) -> Any:
-        if _is_array(o):
-            leaves.append(o)
-            return ("array",)
-        if isinstance(o, (tuple, list)):
-            return (type(o).__name__, tuple(walk(v) for v in o))
-        if isinstance(o, dict):
-            return ("dict", tuple((k, walk(v)) for k, v in sorted(o.items())))
-        try:
-            hash(o)
-        except TypeError as exc:
-            raise _UnstackableError from exc
-        return ("value", o)
-
     try:
-        spec = walk(obj)
+        spec = _walk(obj, leaves)
     except _UnstackableError:
         return None
     return leaves, spec
@@ -178,18 +192,7 @@ class _UnstackableError(Exception):
 def unflatten(spec: Any, leaves: list[Any]) -> Any:
     it = iter(leaves)
 
-    def build(s: Any) -> Any:
-        tag = s[0]
-        if tag == "array":
-            return next(it)
-        if tag == "value":
-            return s[1]
-        if tag == "dict":
-            return {k: build(v) for k, v in s[1]}
-        items = [build(v) for v in s[1]]
-        return tuple(items) if tag == "tuple" else items
-
-    return build(spec)
+    return _build(spec, it)
 
 
 def call_signature(args: tuple, kwargs: dict) -> tuple[Any, list[Any]] | str:
