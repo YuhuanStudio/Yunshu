@@ -296,14 +296,20 @@ def _bind_zero() -> int:
 
 
 def test_a_fake_upstream_is_stopped_and_its_port_is_free_again():
-    port = _bind_zero()
-    with fake.serving([page_upstream(port=port)]) as ups:
-        assert ups["page"].port == port
-    s = socket.socket()
-    try:
-        s.bind(("127.0.0.1", port))  # the executor released it
-    finally:
-        s.close()
+    # another process of a busy host may take the port in between, but not three times; a port the
+    # executor kept fails every time
+    refused = []
+    for _ in range(3):
+        port = _bind_zero()
+        with fake.serving([page_upstream(port=port)]) as ups:
+            assert ups["page"].port == port
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))  # the executor released it
+                return
+            except OSError as exc:
+                refused.append(exc)
+    pytest.fail(f"the port stays taken: {refused}")
 
 
 def test_a_port_held_by_another_run_is_infra_not_a_pass():

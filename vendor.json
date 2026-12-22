@@ -371,6 +371,20 @@
       ]
     },
     {
+      "path": "tests/fixtures/chat_templates/glm_ocr.json",
+      "repo": "https://huggingface.co/mlx-community/GLM-OCR-bf16",
+      "clone": "reference/GLM-OCR-bf16",
+      "upstream_path": "chat_template.jinja",
+      "commit": "24f15402e83baa0a80eeeaecf5480e172abc6f2e",
+      "license": "MIT",
+      "kind": "vendored",
+      "local_changes": ["wrapped in the fixture JSON beside the tokenizer's special tokens"],
+      "status": "active",
+      "tests": [
+        "tests/unit/test_media_prompt_matches_text.py"
+      ]
+    },
+    {
       "path": "tests/fixtures/priorfix/qwen3_reranker.jinja",
       "repo": "https://huggingface.co/mlx-community/Qwen3-Reranker-0.6B-4bit",
       "clone": "reference/Qwen3-Reranker-0.6B-4bit",
@@ -980,9 +994,9 @@
       "commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
       "license": "MIT",
       "why": "Native MLX main (14dc9c673) head-dim-split NAX attention body (attention_nax_dsplit) compiled for a 32-row query tile with a lane-minor score-exchange layout; same key-block order and reductions, output bit-identical to mx.fast.scaled_dot_product_attention. Installed headers are version-guarded.",
-      "reviewed_commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
-      "reviewed_date": "2026-11-19",
-      "review_reason": "Rebased on MLX main 14dc9c673 (2026-11-19): steel_attention_nax.h only gained new kernels since 0.32.4 (additive); attention_nax_dsplit is unchanged.",
+      "reviewed_commit": "05f5bd85b480837c44e91275d5a6acd2b307b57f",
+      "reviewed_date": "2026-12-22",
+      "review_reason": "2026-12-22 review against pin 9898e992: steel_attention_nax.h is unchanged from the base 14dc9c673 to the pin, and the kernel expands the installed headers at run time, so there is no copy to re-sync. KEEP. After the pin: 469f2311 (#5182, signed int32 overflow in SDPA window bounds) is in neither the pin nor v0.33.0; re-check at the next pin.",
       "status": "rewritten",
       "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
       "tests": [
@@ -1001,9 +1015,9 @@
       "commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
       "license": "MIT",
       "why": "Native MLX main (14dc9c673) NAX QMM accumulation over lane-tiled weights/paired scales; only input loader and M tile differ. Installed headers are version-guarded and source-hashed into the prefill arithmetic namespace.",
-      "reviewed_commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
-      "reviewed_date": "2026-11-19",
-      "review_reason": "Rebased on MLX main 14dc9c673 (2026-11-19): qmm_t_nax_tgp_impl gained `typename U` and `k_end` (staged / split-k NAX QMM, #4682 #4741 #4781); the lane call passes both and the K loop is unchanged. Stock qmm now takes the staged kernel for aligned 16-bit rows; lane == stock bitwise is re-measured by scripts/research/mlxmain_lane_parity.py.",
+      "reviewed_commit": "05f5bd85b480837c44e91275d5a6acd2b307b57f",
+      "reviewed_date": "2026-12-22",
+      "review_reason": "2026-12-22 review against pin 9898e992: the headers are expanded from the installed MLX at run time and only the input loader is substituted (fail-closed string checks), so loader fixes such as f2a32fd9 (#4993, bounded weight columns) are inherited; 245dac14, 2e16d349, 4e043746 and c9108083 change other paths. KEEP. v0.33.0 adds 4b128c50 (int8 NAX hardening) in quantized_nax.h: run the prefill kernel tests on the upgrade.",
       "status": "rewritten",
       "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
       "tests": [
@@ -1113,7 +1127,10 @@
       ],
       "status": "rewritten",
       "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
-      "tests": []
+      "tests": [],
+      "reviewed_commit": "05f5bd85b480837c44e91275d5a6acd2b307b57f",
+      "review_reason": "2026-12-22: research microbenchmark pinned to the arithmetic it studied; upstream commits seen by subject only, none served. KEEP.",
+      "reviewed_date": "2026-12-22"
     },
     {
       "path": "python/yunshu_engine/ane/native/Program.hpp",
@@ -1410,7 +1427,10 @@
       "why": "Test whether old split-K partial staging exactly reproduces fixed-input MLX0.32.3 readouts before any end-to-end experiment.",
       "status": "rewritten",
       "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
-      "tests": []
+      "tests": [],
+      "reviewed_commit": "05f5bd85b480837c44e91275d5a6acd2b307b57f",
+      "review_reason": "2026-12-22: research probe of the legacy quantized readout; upstream commits seen by subject only, not served. KEEP.",
+      "reviewed_date": "2026-12-22"
     },
     {
       "kind": "derived",
@@ -1717,7 +1737,10 @@
       "status_reason": "derived: one generator reproduces the upstream call path; review upstream changes to those three methods by dry-run only",
       "tests": [
         "tests/unit/test_asr_steps.py"
-      ]
+      ],
+      "reviewed_commit": "09cfb8ac4518fc27a3a83ebf24091f46bcce2a76",
+      "review_reason": "2026-12-22 review at installed mlx-audio 0.6.10: upstream after it changes only the qwen3_asr README. KEEP.",
+      "reviewed_date": "2026-12-22"
     },
     {
       "kind": "derived",
@@ -1740,7 +1763,10 @@
       "status_reason": "derived: source-rewritten generators; a changed upstream line makes a substitution miss and the family falls back to generate (unit test pins the substitutions)",
       "tests": [
         "tests/unit/test_stt_steps.py"
-      ]
+      ],
+      "reviewed_commit": "09cfb8ac4518fc27a3a83ebf24091f46bcce2a76",
+      "review_reason": "2026-12-22 review at installed mlx-audio 0.6.10: the module rewrites the installed source and fails closed, so nothing changes until mlx-audio is upgraded. To take at that upgrade: the clip seek fix (seek = max(seek, seek_clip_start)), the cached-processor fallback and the streaming timestamp fixes.",
+      "reviewed_date": "2026-12-22"
     },
     {
       "kind": "derived",
@@ -1762,7 +1788,10 @@
       "status_reason": "derived: one generator reproduces the upstream call path; review upstream changes to Model.generate by dry-run only",
       "tests": [
         "tests/unit/test_stt_steps.py"
-      ]
+      ],
+      "reviewed_commit": "09cfb8ac4518fc27a3a83ebf24091f46bcce2a76",
+      "review_reason": "2026-12-22 review at installed mlx-audio 0.6.10 (commit subjects only): upstream adds a numpy alignment driver and word-timing fixes; re-read the diff of cohere_asr_v2.py when mlx-audio is upgraded.",
+      "reviewed_date": "2026-12-22"
     },
     {
       "kind": "derived",
@@ -1783,7 +1812,10 @@
       "status_reason": "derived: one generator reproduces the upstream call path; review upstream changes to those methods by dry-run only",
       "tests": [
         "tests/unit/test_run_stepped.py"
-      ]
+      ],
+      "reviewed_commit": "09cfb8ac4518fc27a3a83ebf24091f46bcce2a76",
+      "review_reason": "2026-12-22 review at installed mlx-audio 0.6.10: upstream after it adds validate_tts_request (400 for reference cloning on non-Base models), moves the reference-audio load after it and fixes the streaming final chunk; by the changed lines none of this touches the non-streaming loop this module follows. Re-diff when mlx-audio is upgraded.",
+      "reviewed_date": "2026-12-22"
     },
     {
       "kind": "derived",
@@ -2665,7 +2697,10 @@
       "license": "MIT",
       "local_changes": [
         "Research-only canonical per-query TK4 adapter imports the registered harvester, preserving absolute prefix lengths and split geometry across T=1..7. FP64 reference reports both kernels absolute/relative errors; deterministic and reconstructed-cache tensor checks. No serving connection or full APC/accuracy qualification."
-      ]
+      ],
+      "reviewed_commit": "05f5bd85b480837c44e91275d5a6acd2b307b57f",
+      "review_reason": "2026-12-22: research parity script; upstream sdpa_vector.h commits seen by subject only, not served. KEEP.",
+      "reviewed_date": "2026-12-22"
     },
     {
       "kind": "inspired",
@@ -4799,6 +4834,16 @@
       "review_reason": "2026-10-26 peer catch-up review: docs, roadmap and release CI only; clpc.rs, sources.rs and metrics.rs unchanged. Nothing to adopt."
     },
     {
+      "repo": "https://huggingface.co/mlx-community/GLM-OCR-bf16",
+      "clone": "reference/GLM-OCR-bf16",
+      "globs": [
+        "chat_template.jinja"
+      ],
+      "why": "The published GLM template is the fixture of the media-prompt test; a changed tool turn changes what a media prompt renders.",
+      "commit": "24f15402e83baa0a80eeeaecf5480e172abc6f2e",
+      "reviewed_date": "2026-12-22"
+    },
+    {
       "repo": "https://huggingface.co/mlx-community/Qwen3-Reranker-0.6B-4bit",
       "clone": "reference/Qwen3-Reranker-0.6B-4bit",
       "globs": [
@@ -5090,59 +5135,60 @@
     "reference/ComfyUI-workflow-templates": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/ComfyUI-workflow-templates-source": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/CosyVoice": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/DeepSeek-OCR-2": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/Depth-Pro": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/Dia": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/DiffusionKit": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/Docling": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/F5-TTS": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/GLM-OCR": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/HunyuanVideo-1.5": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/LTX-2": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/LTX-Video": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/Lance": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/Marker": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/MeloTTS": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/MiniMax-H3": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/MiniMax-H3-Swift": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/PaddleOCR": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/Qwen-Image": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/Qwen3-ASR": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
+    "reference/Qwen3-Omni": "model repos (weights code / HF reference): read when adding the family, not an engine technique",
     "reference/Qwen3-TTS": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/Qwen3-VL": "model repos (weights code / HF reference): read when adding the family, not an engine technique",
+    "reference/Qwen3-VL-Embedding": "model repos (weights code / HF reference): read when adding the family, not an engine technique",
     "reference/SAM2": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/Surya": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/VibeVoice": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/Wan2.1": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/Wan2.2": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/Z-Image": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
-    "reference/flux": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/argmax-oss-swift": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
+    "reference/delayed-streams-modeling": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/draw-things-community": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/exo": "multi-node / distributed serving is a stated non-goal",
+    "reference/faster-whisper": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/fish-speech": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/flux": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/gptq": "reference implementation of the GPTQ paper (CUDA, 2023); read once for the own-quantization work, no runtime code to track",
     "reference/h3.c": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/hibiki": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/ltx-2-mlx": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/ltx-video-swift-mlx": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/mflux-multimodal": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/ml-sharp": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/mlx-examples": "superseded or covered elsewhere (mlx-examples -> mlx-lm; our own fork; hot-swap multimodal server)",
     "reference/mlx-gen": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/mlx-h3": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/mlx-serve-multimodal": "superseded or covered elsewhere (mlx-examples -> mlx-lm; our own fork; hot-swap multimodal server)",
     "reference/mlx-video": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
-    "reference/mflux-multimodal": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/mlx-vlm-yunshu": "superseded or covered elsewhere (mlx-examples -> mlx-lm; our own fork; hot-swap multimodal server)",
+    "reference/moshi": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
+    "reference/parallax": "multi-node / distributed serving is a stated non-goal",
+    "reference/silero-vad": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/stable-audio-tools": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/stable-diffusion.cpp": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
-    "reference/draw-things-community": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
-    "reference/delayed-streams-modeling": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
-    "reference/moshi": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
-    "reference/DeepSeek-OCR-2": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/GLM-OCR": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/PaddleOCR": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/Docling": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/Marker": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/Surya": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/Qwen3-ASR": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/faster-whisper": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/whisper.cpp": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/silero-vad": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/argmax-oss-swift": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
-    "reference/Qwen3-Omni": "model repos (weights code / HF reference): read when adding the family, not an engine technique",
-    "reference/Qwen3-VL": "model repos (weights code / HF reference): read when adding the family, not an engine technique",
-    "reference/Qwen3-VL-Embedding": "model repos (weights code / HF reference): read when adding the family, not an engine technique",
-    "reference/exo": "multi-node / distributed serving is a stated non-goal",
-    "reference/parallax": "multi-node / distributed serving is a stated non-goal",
-    "reference/mlx-examples": "superseded or covered elsewhere (mlx-examples -> mlx-lm; our own fork; hot-swap multimodal server)",
-    "reference/mlx-vlm-yunshu": "superseded or covered elsewhere (mlx-examples -> mlx-lm; our own fork; hot-swap multimodal server)",
-    "reference/mlx-serve-multimodal": "superseded or covered elsewhere (mlx-examples -> mlx-lm; our own fork; hot-swap multimodal server)"
+    "reference/whisper.cpp": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized"
   },
   "prior_art": [
     {
@@ -5689,20 +5735,20 @@
       "reason": "2.3.1 escapes underscores in extracted markdown (CODE_01_RIVER becomes CODE\\_01\\_RIVER), failing tests/unit/test_websearch_eval.py gold-answer fixtures; keep the ==2.1.0 pin until the extraction wrapper normalizes or upstream restores it. Expires when the pin or either version changes."
     },
     "mlx": {
-      "installed_version": "0.32.5.dev20261119+14dc9c673",
-      "latest_version": "0.32.4",
+      "installed_version": "0.33.0.dev20261214+9898e992",
+      "latest_version": "0.33.0",
       "blocked_by": [
         "pyproject"
       ],
-      "reviewed_date": "2026-11-19",
-      "reason": "Pinned to MLX main 14dc9c673 ([tool.uv.sources] in pyproject.toml; user decision 2026-11-19: port once to main instead of 0.32.4 plus cherry-picks). It carries the float32 g/beta fix in gated_delta_update (946077b5, #4760), staged / split-k NAX QMM and qmv_nax. PyPI has no release containing them yet; move the pin to the first release that does. Earlier finding (2026-10-15): 0.32.4 broke FP32 SSD APC == RAM/cold identity in test_apc_manager_e2e.py / test_apc_storage.py; re-check on the pinned commit (gate in docs/research/modv2/MLXMAIN.md)."
+      "reviewed_date": "2026-12-22",
+      "reason": "Pinned to MLX main 9898e992 ([tool.uv.sources] in pyproject.toml). The user approved moving to the official mlx==0.33.0 wheel with minimum macOS 15 (2026-12-22); it ships after the quality gate passes (branch line/mlx-0330)."
     },
     "mlx-audio": {
-      "installed_version": "0.6.4",
-      "latest_version": "0.6.5",
+      "installed_version": "0.6.10",
+      "latest_version": "0.6.13",
       "blocked_by": [],
-      "reviewed_date": "2026-11-12",
-      "reason": "Post-release dependency review (recorded only, no upgrade in this batch): PyPI 0.6.5 is out; pyproject floor stays mlx-audio>=0.6.4. Upgrade in a deps commit when no gpuq job uses the main .venv, with the ASR/TTS smoke. Upstream repo moved to Neywa-Labs (lead/upstream_sync_1111.md); vendor.json watch URLs still point at Blaizzy/mlx-audio, which GitHub redirects."
+      "reviewed_date": "2026-12-22",
+      "reason": "0.6.10 is the installed and floor version; PyPI has 0.6.13, to be taken in a deps commit with the ASR and TTS smoke; the derived step modules were reviewed against upstream main 09cfb8a (see their entries)."
     }
   },
   "import_rewrites": [

@@ -272,6 +272,12 @@ def verify_dispatch_mode() -> str:
 _STACKS: dict[int, dict[int, tuple[list, Any]]] = {}
 
 
+def forget(model: Any) -> None:
+    """Drop the stacked row states of one model's layers (kept by ``id()``) when its engine stops."""
+    for module in model.modules():
+        _STACKS.pop(id(module), None)
+
+
 def _stacked(layer: Any, slot: int, caches: list, tag: str = "") -> Any:
     """The rows' ``cache[slot]`` as one [B, ...] array. Rows whose entries are exactly the slices this layer handed out
     after the previous step get that step's output back as is (no copy); any other row set (join, leave, abort,

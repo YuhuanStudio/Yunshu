@@ -152,8 +152,13 @@ def test_dry_run_and_an_instance_write_no_config(mac, monkeypatch):
     assert not settings.user_config_path().exists()
 
 
-def test_a_broken_config_file_is_an_error_not_a_traceback(mac):
+@pytest.mark.parametrize("read_before", [False, True])
+def test_a_broken_config_file_is_an_error_not_a_traceback(
+    mac, monkeypatch, read_before
+):
     root, _ = mac
+    monkeypatch.setattr(settings, "_file_values", {} if read_before else None)
+    monkeypatch.setattr(settings, "_file_checked", None)
     path = settings.user_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("models_dir = [\n")

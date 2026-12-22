@@ -22,6 +22,7 @@ beside it.
 
 - Dependencies move to MLX main 9898e9925 and mlx-vlm 0.8.4. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
 - Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
+- Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
 
 ### Performance
 
@@ -52,6 +53,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A config file that is not valid TOML: every `yunshu` command now says so in one line and exits 2 instead of printing a traceback, and a running server keeps the settings it has instead of failing a request while the file is being edited.
 - Stopping the server: the whole stop has one bound and the service definition allows for it (run `yunshu service install` again on an existing installation; `service status` and `doctor` say so); replies still running get a retryable 503; downloads and tuning jobs no longer keep the process alive or outlive it.
 - A request whose prompt was already almost entirely cached no longer waits in the queue as if it needed memory for all of it.
 - The next turn of a long conversation hits its previous turn instead of an old checkpoint.

@@ -436,7 +436,10 @@ def install(
         )
     if config and not Path(config).expanduser().is_file():
         fail(f"Config file not found: {config}", code=2)
-    config = config or settings.get("YUNSHU_CONFIG") or None
+    try:
+        config = config or settings.get("YUNSHU_CONFIG") or None
+    except settings.ConfigFileError as exc:
+        fail(str(exc), code=2)
 
     secrets_set = secret_set_items(set_)
     if secrets_set:

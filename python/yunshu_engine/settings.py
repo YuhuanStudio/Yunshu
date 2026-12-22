@@ -710,6 +710,10 @@ _file_checked: tuple[float, tuple] | None = (
 _now = time.monotonic  # tests patch this to age the cache
 
 
+class ConfigFileError(ValueError):
+    """The config file cannot be read or is not TOML; the message names the file and what to do."""
+
+
 def _setting(name: str) -> Setting:
     try:
         return REGISTRY[name]
@@ -797,6 +801,7 @@ def _file() -> dict[str, str]:
         and now - _file_checked[0] < _FILE_RECHECK_S
     ):
         return _file_values
+    same_inputs = _file_checked is not None and _file_checked[1] == inputs
     _file_checked = (now, inputs)
     path = _config_path()
     try:
@@ -804,7 +809,17 @@ def _file() -> dict[str, str]:
     except OSError:
         key = (path, None)
     if key != _file_path_loaded or _file_values is None:
-        _file_values = load_config_file(path) if path else {}
+        try:
+            values = load_config_file(path) if path else {}
+        except (OSError, ValueError) as exc:  # TOMLDecodeError is a ValueError
+            message = f"Cannot read {path}: {exc}. Fix the file, then try again."
+            if _file_values is None or not same_inputs:
+                _file_checked = None  # never answer from another file's values
+                raise ConfigFileError(message) from exc
+            # a running server whose file is being edited keeps the values it has
+            logger.error("%s The settings read before stay in use.", message)
+            values = _file_values
+        _file_values = values
         _file_path_loaded = key
     return _file_values
 

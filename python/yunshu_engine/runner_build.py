@@ -648,6 +648,9 @@ def build_batch_runner(eng: Any, model_path: str):
             max_draft=_max_draft(traits, block) if own_forward else None,
         )
         runner.layer_blocks = _declare_layer_blocks(eng, runner.driver.layer)
+        if draft_kind == "dflash":
+            # drafter windows are kept per target checkpoint (window_store.target_salt)
+            runner.driver.lm._yunshu_window_target = eng._apc_disk_namespace()
     # SPEC-46 L115 (upstream splash 38cb725a): compile the vision tower's kernels at load time so
     # the first image pays no pipeline-creation stall (the stepped path, SPEC-34, slices the
     # tower's WORK; this removes its COMPILATION). A failed warm is a log line, never a load
