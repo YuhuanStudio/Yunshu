@@ -120,7 +120,14 @@ def scan(
     for e in entries:
         rep.namespaces[e.ns] = rep.namespaces.get(e.ns, 0) + e.size
     dead: dict[str, str] = {}  # namespace -> reason
-    for ns in rep.namespaces:
+    # a namespace without a single checkpoint left is in no entry: list the directories too
+    names = set(rep.namespaces)
+    names.update(
+        p.name
+        for p in root.iterdir()
+        if p.is_dir() and not disk_budget._BUCKET.match(p.name)
+    )
+    for ns in names:
         if ns == disk_budget.ROOT_NS or not disk_budget.removable_namespace(root / ns):
             continue
         reason = disk_budget.namespace_orphaned(root / ns)

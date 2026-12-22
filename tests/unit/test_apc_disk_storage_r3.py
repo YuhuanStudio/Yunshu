@@ -258,3 +258,10 @@ def test_cache_gc_sees_the_temp_names_mlx_writes(tmp_path):
     tmp = _file(tmp_path / "ns" / "exact_a.safetensors.tmp2998165166", age=3600)
     rep = cache_gc.scan(tmp_path)
     assert [f.path for f in rep.findings if f.reason == "tmp-orphan"] == [str(tmp)]
+
+
+def test_cache_gc_removes_a_dead_namespace_with_no_checkpoint(tmp_path):
+    ns = _dead_ns(tmp_path)
+    assert cache_gc.scan(tmp_path).stale_namespaces == [ns.name]
+    cache_gc.scan(tmp_path, apply=True)
+    assert not ns.exists()
