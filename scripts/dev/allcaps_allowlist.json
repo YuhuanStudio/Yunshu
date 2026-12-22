@@ -99,6 +99,7 @@
   "yunshu_engine/stop_budget.py:ENGINE_WAIT_SECONDS": "R3 C2: part of the fixed stop bound the service definition is derived from",
   "yunshu_engine/stop_budget.py:EXIT_MARGIN_SECONDS": "R3 C2: launchd margin beyond the stop bound",
   "yunshu_engine/stop_budget.py:REPLY_NOTICE_SECONDS": "R3 C2: time to send the shutdown error before the connection is cut",
+  "yunshu_engine/tool_call_grammar.py:MAX_TOKEN_TABLES": "R3 C4: memory bound of the token table cache (two models, two mask widths)",
   "yunshu_engine/stop_budget.py:DISK_DRAIN_SECONDS": "SPEC-56: fixed 60-second queued SSD drain deadline, not a user setting",
   "yunshu_engine/apc_manager.py:ENTRY_HITS_MAX": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_manager.py:MAX_ENTRIES": "unreviewed: PM-SWEEP-411 baseline",
@@ -366,9 +367,6 @@
   "yunshu_engine/spec_schedule.py:WARMUP": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/spec_select.py:DECLARED_FILE": "name of the sidecar that records a drafter directory's declared attention flag (a file name, not a tuning value)",
   "yunshu_engine/special_tokens.py:ZWSP": "unreviewed: PM-SWEEP-411 baseline",
-  "yunshu_engine/telemetry/sampler.py:READ_FAILURES_BEFORE_REOPEN": "failed readings before a sensor is closed and opened again (observability, not an engine tunable)",
-  "yunshu_engine/telemetry/sampler.py:RETRY_FIRST_S": "first wait before a failed host sensor is opened again (observability retry, not an engine tunable)",
-  "yunshu_engine/telemetry/sampler.py:RETRY_MAX_S": "cap of that doubling wait (observability retry, not an engine tunable)",
   "yunshu_engine/thinking_budget.py:THINK_END": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/thinking_budget.py:THINK_START": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/tokens.py:IMAGE_TOKEN_ESTIMATE": "unreviewed: PM-SWEEP-411 baseline",
@@ -825,5 +823,8 @@
   "yunshu_engine/round_driver/driver.py:REFERENCE_HEADROOM_TOKENS": "measured: SPEC-67 Option A — replay-b3's 13/13 billing-probe verdicts read capacity < prompt (KVCache.trim lowers the capacity to the logical length at every commit), so the adoption guard declined every turn; 32768 covers the next user turn (production edits observed at ~11.5K — a 2.8x margin; the reply is already inside the end-mode logical length)",
   "yunshu_gateway/routers/batches.py:PAUSE_POLL_SECONDS": "how often a held batch looks whether the maintenance pause is over (a poll interval, not an engine tunable)",
   "yunshu_gateway/server_tools/anthropic_loop.py:KEEPALIVE_SECONDS": "longest silence of a server-tool stream before a real event is sent; must stay below the clients' idle timeouts (Codex 300 s), a protocol bound",
-  "yunshu_gateway/server_tools/responses_loop.py:KEEPALIVE_SECONDS": "longest silence of a server-tool stream before a real event is sent; must stay below the clients' idle timeouts (Codex 300 s), a protocol bound"
+  "yunshu_gateway/server_tools/responses_loop.py:KEEPALIVE_SECONDS": "longest silence of a server-tool stream before a real event is sent; must stay below the clients' idle timeouts (Codex 300 s), a protocol bound",
+  "yunshu_engine/telemetry/sampler.py:RETRY_FIRST_S": "first retry delay of a host sensor that failed to open (observability, not an engine tunable)",
+  "yunshu_engine/telemetry/sampler.py:RETRY_MAX_S": "longest retry delay of a failed host sensor (observability, not an engine tunable)",
+  "yunshu_engine/telemetry/sampler.py:READ_FAILURES_BEFORE_REOPEN": "failed reads in a row before a sensor is reopened (observability, not an engine tunable)"
 }
