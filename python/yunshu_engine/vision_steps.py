@@ -123,8 +123,8 @@ def glm_ocr_vision_steps(
 
 def tower_supported(model: Any) -> bool:
     """True for a model whose vision tower ``image_tower_steps`` reproduces (patch embedding, interpolated positions,
-    rotary blocks, merger) and that has no deepstack features. That each image then encodes on its own is the
-    family's declaration (``Traits.media_span_keys``)."""
+    rotary blocks, merger) and that has no deepstack features. Its attention stays within one image (``cu_seqlens``),
+    so each image encodes on its own."""
     vt = getattr(model, "vision_tower", None)
     if vt is None or getattr(vt, "deepstack_visual_indexes", None):
         return False

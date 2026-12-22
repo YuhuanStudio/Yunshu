@@ -165,9 +165,6 @@ class Traits:
     tool_format: str = ""
     prefill_step: int = 0
     draft_block_offset: int | None = None
-    # the prefix cache keys each image at its own position (media_keys): only for a family whose state at token n does
-    # not depend on media after n (left-to-right mRoPE positions, per-image vision attention, no deepstack features)
-    media_span_keys: bool = False
     prefill_chunk: int = 0  # prompt tokens per prefill atom of the generic layer's driver (0 = the driver's own); a model that builds a dense per-chunk x context bias (Inkling) bounds its prefill peak with it
 
 

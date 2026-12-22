@@ -33,7 +33,15 @@ from typing import Any
 
 import mlx.core as mx
 
-from . import engagement, fallbacks, hit_stages, media_keys, settings, token_prefix
+from . import (
+    engagement,
+    fallbacks,
+    hit_stages,
+    media_keys,
+    media_probe,
+    settings,
+    token_prefix,
+)
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
 from .sampling_defaults import effective_temperature
@@ -418,9 +426,8 @@ class BatchRunner(SliceHost):
     loop it runs on is ``SliceHost``'s."""
 
     feature_store: Any = None
-    # Traits.media_span_keys of the checkpoint's family (runner_build reads the checkpoint's own config: the loaded
-    # model's config can name another model_type, qwen4_exp for a qwen4_moe checkpoint)
-    media_span_keys: bool = False
+    # renders the probe prompt of the images given (runner_build: the engine's media template)
+    probe_render: Any = None
 
     singleflight = True
 
@@ -610,24 +617,80 @@ class BatchRunner(SliceHost):
         except OSError:
             return None
 
+    def _media_scope(self) -> str:
+        """``media_probe.PASS`` when this model's images may be keyed at their own positions, else the property that
+        fails; probed once, at the first image request (MLX thread)."""
+        found = self.__dict__.get("_media_probe")
+        if found is not None:
+            return found
+        failed, seconds = media_probe.probe(
+            self._probe_run, self._probe_images(), set(self._media_token_ids)
+        )
+        self._media_probe = failed
+        engagement.count(
+            "media_prefix_probe_pass"
+            if failed == media_probe.PASS
+            else "media_prefix_probe_refused"
+        )
+        logger.info(
+            "Media prefix probe: %s (%.0f ms, once per model)",
+            "each image keyed at its own position"
+            if failed == media_probe.PASS
+            else f"all media of a prompt key it together: {failed}",
+            seconds * 1e3,
+        )
+        return failed
+
+    def _probe_images(self) -> list:
+        """Three small pictures of different shapes, written once for the probe."""
+        import tempfile
+        from pathlib import Path
+
+        from PIL import Image
+
+        where = Path(tempfile.mkdtemp(prefix="yunshu-media-probe-"))
+        paths = []
+        for i, size in enumerate(((224, 224), (448, 224), (224, 448))):
+            path = where / f"{i}.png"
+            Image.new("RGB", size, (60 * i + 40, 120, 200 - 60 * i)).save(path)
+            paths.append(str(path))
+        return paths
+
+    def _probe_run(self, image_paths: list) -> tuple[list[int], dict]:
+        """One probe prompt through the processor and ``get_input_embeddings``, as ``prepare_media`` runs them."""
+        from mlx_vlm.utils import prepare_inputs
+
+        raw = prepare_inputs(
+            self.processor,
+            images=image_paths,
+            prompts=self.probe_render(image_paths),
+            image_token_index=getattr(self.model.config, "image_token_index", None),
+            add_special_tokens=True,
+        )
+        data = {
+            k: v
+            for k, v in raw.items()
+            if k not in ("input_ids", "pixel_values", "attention_mask")
+        }
+        embed = self.model.get_input_embeddings(
+            raw["input_ids"],
+            raw.get("pixel_values"),
+            mask=raw.get("attention_mask"),
+            **data,
+        )
+        features = {k: v for k, v in embed.to_dict().items() if v is not None}
+        mx.eval([v for v in features.values() if isinstance(v, mx.array)])
+        return raw["input_ids"][0].tolist(), features
+
     def _media_key_ids(
         self, input_ids, image_paths: list, raw: dict, digests: list | None
     ) -> list | None:
-        """Content keys for this image prompt, or None when its family or layer keeps the whole-media salt.
-        ``digests``: of the files before the processor read them; a file that changed meanwhile gets no key."""
-        config = getattr(self.model, "config", None)
-        layer = getattr(getattr(self, "driver", None), "layer", None)
-        grid = raw.get("image_grid_thw")
-        if (
-            self.apc_manager is None
-            or grid is None
-            or not self.media_span_keys
-            # the generic layer hands the model its prompt inputs as they are
-            or getattr(getattr(layer, "caps", None), "identity_logits", False)
-        ):
+        """Content keys for this image prompt; None without a prefix cache, a known processor or unchanged files
+        (``digests``: of the files before the processor read them)."""
+        if self.apc_manager is None or digests is None:
             return None
         processor = self._processor_fingerprint()
-        if processor is None or digests is None:
+        if processor is None:
             return None
         if self._image_digests(image_paths) != digests:
             fallbacks.record(
@@ -635,19 +698,24 @@ class BatchRunner(SliceHost):
                 "an image file changed while it was read: whole-media salt",
             )
             return None
-        keys = media_keys.image_key_ids(
+        grid = raw.get("image_grid_thw")
+        vision = getattr(getattr(self.model, "config", None), "vision_config", None)
+        arguments = (
             input_ids[0].tolist(),
             set(self._media_token_ids),
             digests,
-            grid.tolist(),
-            config.vision_config.spatial_merge_size,
+            None if grid is None else grid.tolist(),
+            getattr(vision, "spatial_merge_size", 1),
             processor.encode(),
         )
+        by_span = self._media_scope() == media_probe.PASS
+        keys = media_keys.image_key_ids(*arguments, by_span=by_span)
         if keys is None:
             fallbacks.record(
                 "media_keys_unaligned",
-                "image placeholders do not line up with the images: whole-media salt",
+                "image placeholders do not line up with the images: all media key the prompt together",
             )
+            keys = media_keys.image_key_ids(*arguments, by_span=False)
         return keys
 
     def prepare_media(
@@ -1280,7 +1348,14 @@ class BatchRunner(SliceHost):
             pkw = self.model.get_input_embeddings(
                 mx.array(job.ids)[None], None, mask=None
             ).to_dict()
-        return {"prompt_kwargs": pkw, "media": job.prompt_kwargs is not None}
+        keys = media_keys.prompt_keys(pkw)
+        if keys is not None:  # the cache's ids, not an input of the model
+            pkw = {k: v for k, v in pkw.items() if k != "yunshu_key_ids"}
+        return {
+            "prompt_kwargs": pkw,
+            "media": job.prompt_kwargs is not None,
+            "key_ids": keys,
+        }
 
     def _driver_extra_hash(self, job: _Job) -> int:
         """The APC namespace of a driver row: the model / processor identity (a media prompt's own

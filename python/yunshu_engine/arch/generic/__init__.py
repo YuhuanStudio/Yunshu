@@ -76,9 +76,8 @@ TRAITS: dict[str, Traits] = {
     "inkling": Traits(prefill_chunk=512),
     # GLM chat templates share the generic <tool_call> marker; the model name picks the GLM format
     "glm": Traits(name_hints=("glm",), tool_format="glm47"),
-    # Qwen3.5: the backbone the Clef joint schema head is defined on (also covers qwen3_5_moe by prefix); its images
-    # are keyed by content in the prefix cache
-    "qwen3_5": Traits(joint_head=True, media_span_keys=True),
+    # Qwen3.5: the backbone the Clef joint schema head is defined on
+    "qwen3_5": Traits(joint_head=True),
     # DeepSeek V4: the official 0731 chat encoder replaces the template and owns message shaping
     "deepseek_v4": Traits(chat_encoder="deepseek_v4_chat", adapt_messages=False),
     # Gemma 4: thinking off unless asked (its template opens a thought channel otherwise); assistant drafter

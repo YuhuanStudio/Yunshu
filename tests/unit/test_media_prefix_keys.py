@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 from tests.support.apc_manager_support import _cache, _coordinator, _mgr
 from yunshu_engine.apc_manager import _sequence_hash
-from yunshu_engine.arch import registry
 from yunshu_engine.media_keys import (
     cut_outside_spans,
     image_key_ids,
@@ -99,15 +98,6 @@ def test_a_checkpoint_never_ends_inside_an_image():
         assert cut == (n if not start < n < end else 4), n
 
 
-def test_families_that_declare_content_keys():
-    assert registry.traits("qwen4_moe").media_span_keys
-    assert registry.traits("qwen3_5").media_span_keys
-    assert registry.traits("qwen3_5_moe").media_span_keys
-    # not shown to be independent of later media: they keep the whole-media salt
-    for model_type in ("gemma4", "qwen3_omni_moe", "glm_ocr", "qwen3_vl"):
-        assert not registry.traits(model_type).media_span_keys
-
-
 def _turn_keys(*images: bytes) -> list[int]:
     ids = [900, 901, *range(20)]
     for i, _ in enumerate(images):
@@ -137,20 +127,17 @@ def test_a_job_keys_its_prompt_by_content_when_the_media_prompt_brings_keys():
     assert _keys(job) == [1, -5]
 
 
-def _runner(declared=True, generic=False, apc=True):
+def _runner(scope="", apc=True):
     from yunshu_engine.batch_runner import BatchRunner
 
     runner = BatchRunner.__new__(BatchRunner)
     runner.model = SimpleNamespace(
         config=SimpleNamespace(vision_config=SimpleNamespace(spatial_merge_size=2))
     )
-    runner.media_span_keys = declared
+    runner._media_probe = scope
     runner.apc_manager = object() if apc else None
     runner._proc_fp = "processor-1"
     runner._media_token_ids = frozenset({PAD})
-    runner.driver = SimpleNamespace(
-        layer=SimpleNamespace(caps=SimpleNamespace(identity_logits=generic))
-    )
     return runner
 
 
@@ -187,8 +174,10 @@ def test_the_runner_keys_images_by_file_content_only_where_declared(tmp_path):
     a2 = tmp_path / "copy.png"
     a2.write_bytes(b"A" * 100)  # the same picture from another temp file
     assert key(a2) == keys_a
-    for runner in (_runner(declared=False), _runner(generic=True), _runner(apc=False)):
-        assert key(a, runner) is None
+    assert key(a, _runner(apc=False)) is None
+    # a model the probe refuses keys every medium at every position, by the same function
+    together = key(a, _runner(scope="positions"))
+    assert together != keys_a and together[0] < 0 and len(together) == len(keys_a)
     # another processor setting is another key; a file rewritten under the processor gets none
     other = _runner()
     other._proc_fp = "processor-2"
@@ -379,3 +368,17 @@ def test_two_images_of_one_size_get_two_drafter_window_keys(monkeypatch):
     driver._seed_window(first)
     driver._seed_window(second)
     assert seeded == [b"a", b"b"]
+
+
+def test_the_scope_of_a_refused_model_matches_only_the_same_media_set():
+    one, two, three = (bytes([i]) * 32 for i in (1, 2, 3))
+
+    def keys(ids, *images, by_span=False):
+        return image_key_ids(ids, {PAD}, list(images), None, 1, b"p", by_span)
+
+    first = keys(_turns(one, two), one, two)
+    assert keys(_turns(one, two), one, two) == first
+    other = keys(_turns(one, three), one, three)
+    assert first[0] != other[0]  # a later image changes the key at position 0
+    assert first[:4] != _turns(one)[:4]  # and no text-only prefix is shared with it
+    assert keys(_turns(one, two), one, two, by_span=True)[:4] == _turns(one)[:4]

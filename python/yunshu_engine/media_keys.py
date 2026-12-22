@@ -6,8 +6,8 @@ placeholder ids of each image are replaced, in the key sequence only, by ids der
 prefix is reusable up to the first image that differs. The ids are negative, so no token of any vocabulary and no text
 prompt can equal them.
 
-Only a family that declares ``media_span_keys`` uses this: the state at token n must not depend on media after n
-(mRoPE positions are assigned left to right, the vision tower attends within one image, no deepstack features).
+A model whose state at token n depends on media after n (``media_probe``) keys every medium at every position instead
+(``by_span=False``).
 """
 
 from __future__ import annotations
@@ -43,30 +43,47 @@ def spans_of(ids: Sequence[int], media_ids: set[int]) -> list[tuple[int, int]]:
     return spans
 
 
+def _content_ids(seed: bytes, n: int) -> list[int]:
+    words = np.frombuffer(hashlib.shake_256(SCHEMA + seed).digest(4 * n), dtype="<u4")
+    return (-1 - (words % (2**31 - 1)).astype(np.int64)).tolist()
+
+
 def image_key_ids(
     ids: Sequence[int],
     media_ids: set[int],
     digests: Sequence[bytes],
-    grids: Sequence[Sequence[int]],
+    grids: Sequence[Sequence[int]] | None,
     merge: int,
     processor: bytes = b"",
+    by_span: bool = True,
 ) -> list[int] | None:
-    """``ids`` with image k's placeholder run replaced by ids of (the processor's settings, its source bytes, its
-    patch grid, the offset).
-    None when the runs do not line up with the images one to one (the caller keeps the whole-media salt)."""
+    """``ids`` with each medium's placeholder run replaced by ids of (the processor's settings, content, offset).
+
+    ``by_span``: image k's run names image k only, so the prefix is reusable up to the first medium that differs; None
+    when the runs do not line up with the images one to one (or, with ``grids``, a run's length is not its grid's).
+    Otherwise (a model whose state in front of a medium depends on later ones, ``media_probe``) every medium counts at
+    every position: each run and the first key name all of them, so only the same media set matches. One function and
+    one namespace for both; only the scope differs."""
     spans = spans_of(ids, media_ids)
-    if len(spans) != len(digests) or len(digests) != len(grids):
-        return None
     out = [int(t) for t in ids]
-    for (start, end), digest, grid in zip(spans, digests, grids, strict=True):
-        t, h, w = (int(x) for x in grid)
-        if end - start != t * h * w // (merge * merge):
-            return None
-        stream = hashlib.shake_256(
-            SCHEMA + processor + b"\0" + digest + f":{t}x{h}x{w}".encode()
-        ).digest(4 * (end - start))
-        words = np.frombuffer(stream, dtype="<u4")
-        out[start:end] = (-1 - (words % (2**31 - 1)).astype(np.int64)).tolist()
+    if not by_span:
+        everything = hashlib.sha256(b"\0".join((processor, *digests))).digest()
+        for i, (start, end) in enumerate(spans):
+            out[start:end] = _content_ids(everything + f":{i}".encode(), end - start)
+        if out:
+            out[0] = _content_ids(everything + b":head", 1)[0]
+        return out
+    if len(spans) != len(digests) or (grids is not None and len(grids) != len(spans)):
+        return None
+    for k, ((start, end), digest) in enumerate(zip(spans, digests, strict=True)):
+        shape = f"{end - start}"
+        if grids is not None:
+            t, h, w = (int(x) for x in grids[k])
+            if end - start != t * h * w // (merge * merge):
+                return None
+            shape = f"{t}x{h}x{w}"
+        seed = processor + b"\0" + digest + f":{shape}".encode()
+        out[start:end] = _content_ids(seed, end - start)
     return out
 
 

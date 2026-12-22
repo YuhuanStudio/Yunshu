@@ -515,13 +515,25 @@ def build_batch_runner(eng: Any, model_path: str):
     runner.register_committed_source(f"llm:{owner}")
     from . import vision_steps
 
-    runner.media_span_keys = traits.media_span_keys
+    runner.probe_render = lambda images: eng._apply_vlm_template_with_cache(
+        [
+            {
+                "role": "user",
+                "content": [
+                    part
+                    for i, path in enumerate(images)
+                    for part in (
+                        {"type": "text", "text": f"Picture {i}."},
+                        {"type": "image_url", "image_url": {"url": path}},
+                    )
+                ],
+            }
+        ],
+        enable_thinking=False,
+        max_images=len(images),
+    )
     cache_gb = settings.get("YUNSHU_VISION_CACHE_GB")
-    if (
-        (cache_gb is None or cache_gb > 0)
-        and runner.media_span_keys
-        and vision_steps.tower_supported(eng._model)
-    ):
+    if (cache_gb is None or cache_gb > 0) and vision_steps.tower_supported(eng._model):
         from .apc_manager import total_memory_bytes
         from .feature_cache import FeatureStore, default_bytes
 

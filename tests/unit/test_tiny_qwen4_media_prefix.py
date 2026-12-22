@@ -128,15 +128,13 @@ def test_every_declared_trait_engages_on_the_loaded_checkpoint(name, monkeypatch
         engine = Engine(str(model))
         await engine.start()
         try:
-            runner = engine._batch_runner
-            assert runner.media_span_keys == declared.media_span_keys
-            if declared.media_span_keys and engine._has_vision:
-                assert runner.feature_store is not None
+            if engine._has_vision:
+                assert engine._batch_runner.probe_render is not None
             if declared.chat_encoder:
                 encoder = registry.chat_encoder(engine._config["model_type"])
                 assert engine._tokenizer.chat_template == encoder.TEMPLATE_MARKERS
             if declared.prefill_step and engine._family_hooks().own_forward:
-                assert runner.driver.chunk == declared.prefill_step
+                assert engine._batch_runner.driver.chunk == declared.prefill_step
         finally:
             await engine.stop()
 
