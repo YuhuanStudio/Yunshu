@@ -81,3 +81,51 @@ test("unstored chats of two tabs both survive, and another tab's write removes n
 test.after(() => {
   for (const t of tabs.splice(0)) t.close();
 });
+
+const legacy = (...history: HistoryEntry[]) =>
+  disk.records.set(BASE, { presets: [], history });
+
+test("what an old tab adds after the migration is taken in, and deleted chats stay deleted (H41-2)", async () => {
+  begin();
+  legacy(chat("kept", 1), chat("deleted", 2), chat("continued", 3));
+  const a = await tab();
+  const before = a.view.library;
+  a.view.library = {
+    ...before,
+    history: before.history.filter((h) => h.id !== "deleted"),
+  };
+  a.sync.save(before, a.view.library);
+  await sleep();
+  // the old tab goes on: a new chat, and a later turn in an old one
+  legacy(
+    chat("kept", 1),
+    chat("deleted", 2),
+    chat("continued", 5, "more from the old tab"),
+    chat("added", 6),
+  );
+  const b = await reload();
+  assert.deepEqual(texts(b.view.library), [
+    "added",
+    "kept",
+    "more from the old tab",
+  ]);
+});
+
+test("a chat changed on both sides is kept twice, once however often the old tab saves (H41-2)", async () => {
+  begin();
+  legacy(chat("c", 1, "start"));
+  const a = await tab();
+  const before = a.view.library;
+  a.view.library = {
+    ...before,
+    history: [chat("c", Date.now(), "new console")],
+  };
+  a.sync.save(before, a.view.library, "c");
+  await sleep();
+  legacy(chat("c", Date.now() + 1000, "old console"));
+  await reload();
+  legacy(chat("c", Date.now() + 2000, "old console, more"));
+  const b = await reload();
+  assert.deepEqual(texts(b.view.library), ["new console", "old console, more"]);
+});
+

@@ -1,5 +1,4 @@
 import {
-  diffLibrary,
   newId,
   parseLibraryData,
   type HistoryEntry,
@@ -28,8 +27,8 @@ const open = () =>
 
 /**
  * Records of one service address are `<address>\n<h|p>\n<id>`. Before 12-22 one record under the address
- * held everything; a tab still running that console keeps writing it, so it is read once (`<address>\nv`
- * marks that) and never again.
+ * held everything. A tab still running that console keeps writing it, so every read takes in what is newer than
+ * the mark under `<address>\nv`: what was taken in already, and what was deleted since, is not read again.
  */
 const recordKey = (baseUrl: string, kind: "h" | "p", id: string) =>
   `${baseUrl}\n${kind}\n${id}`;
@@ -104,18 +103,82 @@ async function apply(
   return forks;
 }
 
-async function migrate(store: IDBObjectStore, baseUrl: string) {
-  if ((await result(store.get(migratedKey(baseUrl)))) !== undefined) return;
+/**
+ * How far the old record has been taken in: its newest conversation then, the version of each one written from
+ * it (a record that still has that `at` was not changed here), and the presets it had.
+ */
+type Mark = { at: number; took: Record<string, number>; presets: string[] };
+
+/**
+ * Take what the old record holds beyond the mark. A conversation changed on both sides is kept twice: the
+ * old side under its own id, the same one every time, so a tab that saves every second adds one copy.
+ */
+async function takeIn(store: IDBObjectStore, baseUrl: string) {
   const legacy: unknown = await result(store.get(baseUrl));
-  if (legacy !== undefined)
-    await apply(
-      store,
-      baseUrl,
-      diffLibrary({ presets: [], history: [] }, parseLibraryData(legacy)),
-      new Map(),
-    );
-  store.put(true, migratedKey(baseUrl));
+  if (legacy === undefined) return;
+  const old = parseLibraryData(legacy);
+  const stored: unknown = await result(store.get(migratedKey(baseUrl)));
+  const mark: Mark =
+    typeof stored === "object" && stored
+      ? (stored as Mark)
+      : { at: 0, took: {}, presets: [] };
+  const read = (id: string) =>
+    result(store.get(recordKey(baseUrl, "h", id))) as Promise<
+      HistoryEntry | undefined
+    >;
+  const news: HistoryEntry[] = [],
+    took = { ...mark.took };
+  const take = (h: HistoryEntry) => {
+    news.push(h);
+    took[h.id] = h.at;
+  };
+  for (const h of old.history) {
+    if (h.at <= mark.at) continue;
+    const there = await read(h.id);
+    if (!there || there.at === mark.took[h.id]) take(h);
+    else if (there.at !== h.at) {
+      let id = `${h.id}~old`;
+      const copy = await read(id);
+      // the copy itself was continued here since: leave it and make another
+      if (copy && copy.at !== mark.took[id]) id = newId();
+      take({ ...h, id });
+    }
+  }
+  const presets: Library["presets"] = [];
+  for (const p of old.presets)
+    if (
+      !mark.presets.includes(p.id) &&
+      (await result(store.get(recordKey(baseUrl, "p", p.id)))) === undefined
+    )
+      presets.push(p);
+  const next: Mark = {
+    at: Math.max(mark.at, ...old.history.map((h) => h.at)),
+    took,
+    presets: [...new Set([...mark.presets, ...old.presets.map((p) => p.id)])],
+  };
+  // nothing new: write nothing, so reading works on a full disk
+  if (JSON.stringify(next) === JSON.stringify(mark)) return;
+  await apply(
+    store,
+    baseUrl,
+    {
+      putHistory: news,
+      deleteHistory: [],
+      putPresets: presets,
+      deletePresets: [],
+    },
+    new Map(),
+  );
+  store.put(next, migratedKey(baseUrl));
 }
+
+const records = async (s: IDBObjectStore, baseUrl: string) => {
+  const [history, presets] = await Promise.all([
+    result(s.getAll(recordsOf(baseUrl, "h"))) as Promise<HistoryEntry[]>,
+    result(s.getAll(recordsOf(baseUrl, "p"))) as Promise<PresetRecord[]>,
+  ]);
+  return { history, presets };
+};
 
 export async function readStoredLibrary(
   baseUrl: string,
@@ -123,16 +186,13 @@ export async function readStoredLibrary(
   try {
     if (typeof indexedDB === "undefined") return undefined;
     // one transaction: two tabs cannot both move the old record
-    const [history, presets] = await transaction(async (s) => {
-      await migrate(s, baseUrl);
-      return Promise.all([
-        result(s.getAll(recordsOf(baseUrl, "h"))) as Promise<HistoryEntry[]>,
-        result(s.getAll(recordsOf(baseUrl, "p"))) as Promise<PresetRecord[]>,
-      ]);
+    const found = await transaction(async (s) => {
+      await takeIn(s, baseUrl);
+      return records(s, baseUrl);
     });
-    history.sort((a, b) => b.at - a.at);
-    presets.sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
-    return parseLibraryData({ history, presets });
+    found.history.sort((a, b) => b.at - a.at);
+    found.presets.sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
+    return parseLibraryData(found);
   } catch {
     return undefined;
   }
