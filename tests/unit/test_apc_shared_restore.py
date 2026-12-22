@@ -9,6 +9,7 @@ from mlx_vlm.apc import APCExactCacheEntry  # noqa: E402
 
 from tests.support.apc_manager_support import _mgr  # noqa: E402
 from yunshu_engine import apc_manager as apm  # noqa: E402
+from yunshu_engine import engagement
 from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity as cap  # noqa: E402
 
 
@@ -93,13 +94,13 @@ def test_rows_stored_as_split_checkpoints_and_restored_again():
     src = _qsa(20)
     a = _restore(src, 40)
     a.update_segments(_rows(5, 20), _rows(5, 1020))
-    merges = cap.COUNTS["merges"]
+    merges = engagement.value("qsa.index_capacity.merges")
     targets: list = []
     entry = apm._alias_or_clone(
         a, min_capacity_tokens=None, eval_targets=targets, alias=True
     )
     assert (
-        cap.COUNTS["merges"] == merges
+        engagement.value("qsa.index_capacity.merges") == merges
     )  # the store reads the buffers, it never merges
     assert entry._seg_frozen and entry.offset == 25
     mx.eval(*targets)
