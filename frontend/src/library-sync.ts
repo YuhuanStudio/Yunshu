@@ -1,7 +1,7 @@
 /**
  * Keeps one tab's Playground library and the stored one together. What the tab changed stays pending until a
- * write is known to have worked (and is retried); while it has not, a copy goes to localStorage and is merged
- * back at the next start. Loaded after the page, so none of it is in the Playground's first load.
+ * write is known to have worked (and is retried); while it has not, a copy of those changes alone goes to
+ * localStorage under this tab's own key, and every such copy is merged back at the next start. Loaded after the page, so none of it is in the Playground's first load.
  */
 import {
   readStoredLibrary,
@@ -11,6 +11,7 @@ import {
 import {
   diffLibrary,
   libraryKey,
+  newId,
   parseLibrary,
   type HistoryEntry,
   type Library,
@@ -35,6 +36,20 @@ const readLocal = (key: string): Library => {
   }
 };
 
+/** One tab's unstored changes; `known` is the stored version each of its chats was built on. */
+function readPending(key: string): {
+  changes: Library;
+  known: Record<string, number>;
+} {
+  let known: Record<string, number> = {};
+  try {
+    known = JSON.parse(localStorage.getItem(key) ?? "{}").known ?? {};
+  } catch {
+    /* an unreadable copy is an empty one */
+  }
+  return { changes: readLocal(key), known };
+}
+
 /** Union by id; of two conversations with one id the newer `at` wins. */
 export function mergeNewer(stored: Library, other: Library): Library {
   const history = new Map(stored.history.map((h) => [h.id, h]));
@@ -44,13 +59,19 @@ export function mergeNewer(stored: Library, other: Library): Library {
   }
   const have = new Set(stored.presets.map((p) => p.id));
   return {
-    presets: [...stored.presets, ...other.presets.filter((p) => !have.has(p.id))],
+    presets: [
+      ...stored.presets,
+      ...other.presets.filter((p) => !have.has(p.id)),
+    ],
     history: [...history.values()].sort((a, b) => b.at - a.at),
   };
 }
 
 export function librarySync(baseUrl: string, events: SyncEvents) {
-  const backupKey = `${libraryKey(baseUrl)}:unsaved`;
+  const backups = `${libraryKey(baseUrl)}:unsaved:`,
+    backupKey = backups + newId();
+  // copies left by earlier tabs, removed once what they held is stored
+  const recovered = new Set<string>();
   const put = new Map<string, HistoryEntry>(),
     del = new Set<string>(),
     putPreset = new Map<string, Preset>(),
@@ -59,15 +80,13 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
   const seen = new Map<string, number>(),
     chats = new Set<string>();
   let closed = false,
-    retry: ReturnType<typeof setTimeout> | undefined,
-    mine: Library = { presets: [], history: [] };
+    retry: ReturnType<typeof setTimeout> | undefined;
   const channel =
     typeof BroadcastChannel === "undefined"
       ? null
       : new BroadcastChannel(`yunshu-playground:${baseUrl}`);
 
-  const dirty = () =>
-    put.size + del.size + putPreset.size + delPreset.size > 0;
+  const dirty = () => put.size + del.size + putPreset.size + delPreset.size > 0;
   /** What is stored, with this tab's unstored changes over it. */
   const overlay = (stored: Library): Library => {
     const history = new Map(stored.history.map((h) => [h.id, h]));
@@ -82,7 +101,6 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     };
   };
   const show = (library: Library) => {
-    mine = library;
     if (!closed) events.show(library);
   };
   const refresh = async () => {
@@ -106,7 +124,14 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     const forks = await writeLibraryChanges(baseUrl, batch, seen);
     if (!forks) {
       try {
-        localStorage.setItem(backupKey, JSON.stringify(mine));
+        localStorage.setItem(
+          backupKey,
+          JSON.stringify({
+            history: batch.putHistory,
+            presets: batch.putPresets,
+            known: Object.fromEntries(seen),
+          }),
+        );
       } catch {
         /* the page says the change is not stored either way */
       }
@@ -134,8 +159,13 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
       if (!closed) events.forked({ from, entry });
     }
     try {
-      localStorage.removeItem(backupKey);
-      localStorage.removeItem(libraryKey(baseUrl));
+      // what changed while this write ran is still only in memory, so the copy stays until it is stored too
+      if (!dirty()) {
+        for (const key of [backupKey, ...recovered])
+          localStorage.removeItem(key);
+        recovered.clear();
+        localStorage.removeItem(libraryKey(baseUrl));
+      }
     } catch {
       /* nothing to remove */
     }
@@ -163,17 +193,48 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     }
   }
 
+  /** Take the copies that writes left behind into this tab's pending changes. */
+  function recover(stored: Library) {
+    let keys: string[] = [];
+    try {
+      keys = Array.from(
+        { length: localStorage.length },
+        (_, i) => localStorage.key(i) ?? "",
+      ).filter((k) => k.startsWith(backups));
+    } catch {
+      return;
+    }
+    for (const key of keys) {
+      const { changes, known } = readPending(key);
+      recovered.add(key);
+      for (let h of changes.history) {
+        const there =
+          put.get(h.id) ?? stored.history.find((x) => x.id === h.id);
+        const base = known[h.id];
+        if (there?.at === h.at) continue;
+        // two tabs' copies of one chat, or one that was continued elsewhere since: keep both
+        if (put.has(h.id)) h = { ...h, id: newId() };
+        else if (base !== undefined) {
+          chats.add(h.id);
+          seen.set(h.id, base);
+        } else if (there && there.at > h.at) continue;
+        put.set(h.id, h);
+      }
+      for (const p of changes.presets)
+        if (!stored.presets.some((x) => x.id === p.id)) putPreset.set(p.id, p);
+    }
+  }
+
   void enqueue(async () => {
     const stored = await readStoredLibrary(baseUrl);
-    // left by the console before IndexedDB, or by writes that failed
-    const local = mergeNewer(
-      readLocal(libraryKey(baseUrl)),
-      readLocal(backupKey),
-    );
     const base = stored ?? { presets: [], history: [] };
-    const merged = mergeNewer(base, local);
-    add(diffLibrary(base, merged));
-    show(overlay(merged));
+    // left by the console before IndexedDB
+    add(diffLibrary(base, mergeNewer(base, readLocal(libraryKey(baseUrl)))));
+    recover(base);
+    show(overlay(base));
+    // copies that held nothing new have done their job
+    if (stored && !dirty())
+      for (const key of recovered) localStorage.removeItem(key);
     await flush();
   });
   if (channel) channel.onmessage = () => void enqueue(refresh);
@@ -182,7 +243,6 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     /** The tab changed its library from `before` to `after`; `chat` is the conversation on screen. */
     save(before: Library, after: Library, chat?: string) {
       if (chat) chats.add(chat);
-      mine = after;
       add(diffLibrary(before, after));
       void enqueue(flush);
     },
