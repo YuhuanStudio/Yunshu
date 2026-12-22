@@ -679,11 +679,6 @@ M1 = "SPEC-67 M1: a row served from an in-flight write shares state lists and ar
 M2 = "SPEC-67 M2: the SSD writer reads the very cells an adopted tip's row steps"
 KNOWN_DEFECTS: list[tuple[str, set[str], str]] = [
     (
-        "reference_quantized",
-        PLAIN,
-        "the reference checkpoint of an int8 row is built without its scales: the store raises and the checkpoint is lost",
-    ),
-    (
         "reference_snapshot",
         SPLIT,
         "apc_reference.snapshot aliases the QSA tail buffer, which the row rewrites after a merge (no engine caller)",

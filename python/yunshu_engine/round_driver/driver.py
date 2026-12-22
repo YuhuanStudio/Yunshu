@@ -1397,12 +1397,21 @@ class RoundDriver:
                 return
             kv = type(c)()
             kv.keys, kv.values, c.keys, c.values = c.keys, c.values, None, None
+            if (
+                getattr(c, "k_scales", None) is not None
+            ):  # int8 rows: the codes mean nothing without their scales
+                kv.k_scales, kv.v_scales, c.k_scales, c.v_scales = (
+                    c.k_scales,
+                    c.v_scales,
+                    None,
+                    None,
+                )
             kv.offset = prefix
             for name, value in cap.items():
                 if hasattr(kv, name):
                     setattr(kv, name, value)
             if headroom:
-                if getattr(c, "k_scales", None) is not None:
+                if getattr(kv, "k_scales", None) is not None:
                     # int8 KV: codes + scales — padding the scales needs the group layout;
                     # the row publishes without headroom (today's shape) and the guard
                     # declines it, as before.
@@ -1419,6 +1428,11 @@ class RoundDriver:
                     # one layer at a time: the old buffer is free before the next layer's padded one exists
                     mx.eval(kv.keys, kv.values)
             moved += [kv.keys, kv.values]
+            moved += [
+                a
+                for a in (getattr(kv, "k_scales", None), getattr(kv, "v_scales", None))
+                if a is not None
+            ]
             out.append(kv)
         for head_cell in heads:
             # Heads are independent snapshots, so reserve their next-turn capacity too.
