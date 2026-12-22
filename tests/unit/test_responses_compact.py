@@ -615,3 +615,33 @@ def test_a_failed_compaction_in_a_stream_ends_in_response_failed(env, monkeypatc
         "code": "context_length_exceeded",
         "message": "too long",
     }
+
+
+def test_a_full_conversation_refuses_the_turn_instead_of_losing_it(env, monkeypatch):
+    client, inner, _ = env
+    monkeypatch.setenv("YUNSHU_CONVERSATION_MAX_ITEMS", "4")
+    cid = client.post("/v1/conversations", json={"items": [_u("a"), _u("b")]}).json()[
+        "id"
+    ]
+    body = {"model": "m", "input": "c", "conversation": cid}
+    assert client.post("/v1/responses", json=body).status_code == 200
+    # the accepted turn is saved whole, its reply included, even past the limit
+    assert len(cs.get_store().all_items(cid)) == 4
+    r = client.post("/v1/responses", json=body)
+    assert r.status_code == 400 and "full" in r.json()["error"]["message"]
+    assert len(inner.calls) == 1
+
+
+def test_a_reply_that_crosses_the_limit_is_still_saved(env, monkeypatch):
+    client, _inner, _ = env
+    cid = client.post("/v1/conversations", json={"items": [_u("a")]}).json()["id"]
+    monkeypatch.setenv("YUNSHU_CONVERSATION_MAX_ITEMS", "2")
+    ctx._append(
+        cid,
+        [_u("b")],
+        {
+            "status": "completed",
+            "output": [{"type": "message", "role": "assistant", "content": "r"}],
+        },
+    )
+    assert len(cs.get_store().all_items(cid)) == 3

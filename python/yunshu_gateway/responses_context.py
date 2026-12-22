@@ -618,7 +618,7 @@ def _append(conv_id: str, own_items: list[dict], body: dict) -> None:
     if body.get("status") in ("completed", "incomplete"):
         items += list(body.get("output") or [])
     try:
-        get_store().add_items(conv_id, items)
+        get_store().add_items(conv_id, items, finishing_turn=True)
     except ConversationError:
         logger.warning(
             "conversation %s: could not append items", conv_id, exc_info=True
@@ -739,6 +739,12 @@ async def run_stateful_response(req, request: Request, inner):
                 exc.param = "conversation"
                 raise
         own_items = request_items(req)
+        if conv_id and req.generate is not False:
+            try:  # the input and at least one reply item
+                get_store().check_room(conv_id, len(own_items) + 1)
+            except ConversationError as exc:
+                exc.param = "conversation"
+                raise
         items = _drop_covered(conv_items + own_items)
         from .wire.parsers.responses_messages import extract_input_files
 
