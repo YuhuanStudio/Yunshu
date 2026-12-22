@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import fcntl
 import heapq
 import json
 import logging
@@ -361,7 +362,12 @@ class DiskBudget:
 
     def count_written(self, size: int) -> None:
         """Add ``size`` bytes to today's total in ``<root>/written.json`` (the drive's wear, kept WRITTEN_DAYS)."""
-        with self._hold_lock, contextlib.suppress(OSError):
+        # a file lock: two processes (and two threads) share this total
+        with (
+            contextlib.suppress(OSError),
+            open(self.root / f"{WRITTEN_FILE}.lock", "a") as lock,
+        ):
+            fcntl.flock(lock, fcntl.LOCK_EX)
             days = written_by_day(self.root)
             today = datetime.date.today().isoformat()
             days[today] = days.get(today, 0) + int(size)
