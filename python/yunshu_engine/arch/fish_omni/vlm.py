@@ -66,14 +66,15 @@ class ModelConfig(BaseModelConfig):
 
 
 def encode_clips(encoder, input_features: mx.array, mask: mx.array) -> mx.array:
-    """``[tokens, output_dim]`` of every clip in order. Each clip is encoded by itself; its last partial block is
-    zero-padded to a whole one and the slots past the clip are cut off (the encoder attends to the past only)."""
+    """``[tokens, output_dim]`` of every clip in order. Each clip is encoded by itself. As Fish does: a last
+    partial block behind full ones is zero-padded to a whole one (the slots past the clip are cut off; the
+    encoder attends to the past only), a clip under one block is not padded."""
     out = []
     for clip in range(input_features.shape[0]):
         frames = int(np.array(mask[clip]).sum())
         mel = input_features[clip, :, :frames]
         short = -frames % BLOCK_FRAMES
-        if short:
+        if short and frames > BLOCK_FRAMES:
             mel = mx.pad(mel, [(0, 0), (0, short)])
         out.append(encoder(mel)[0, : frame_token_count(frames)])
     return mx.concatenate(out)
