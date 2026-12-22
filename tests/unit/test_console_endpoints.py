@@ -658,5 +658,3 @@ async def test_status_says_when_serving_is_paused_and_where_it_listens(monkeypat
         "retry_after_s": 60,
     }
     assert body["bind_host"] == "0.0.0.0"
-
-
