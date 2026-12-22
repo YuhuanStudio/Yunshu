@@ -145,6 +145,8 @@ const settingdesc = {
     "RAM budget (GiB) for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each). On a prefix hit the drafter starts with the stored window, restoring its acceptance. Lossless: the target verifies every draft. 0 disables.",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "How long a conversation stays active protects its newest checkpoint (tip) from APC budget eviction: the conversation's last store or exact serve refreshes the bound. Default 1800 s covers production turn gaps of 3-17 min; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_PREVENT_SLEEP:
+    "Keeps the Mac from idle-sleeping while a reply is being generated, so that a remote client's reply is not cut off. The display may still sleep. 0 turns it off.",
   YUNSHU_APC_MEMORY_GB:
     "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 32 GiB, and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
   YUNSHU_APC_DISK:
@@ -471,7 +473,5 @@ const settingdesc = {
     "Where each non-LLM engine runs, as modality=device pairs (ocr, asr, tts, embedding, rerank, image; gpu, ane, cpu), e.g. `rerank=ane,ocr=ane`. `ane` runs embedding / rerank on the native Neural Engine (fp16, slightly lossy) and `ocr=ane` uses Apple Vision, so they no longer share the GPU with the main LLM. Unset: everything on the GPU.",
   YUNSHU_AUX_SLICE_MS:
     "Fairness between helper models and the main LLM: embedding, rerank, speech, OCR vision and image calls run as small GPU tasks of about this many milliseconds, so the main model keeps decoding between them instead of freezing. Outputs do not change. 0 = one task per call.",
-  YUNSHU_PREVENT_SLEEP:
-    "Keep the Mac from idle-sleeping while a reply is being generated; the display may still sleep.",
 };
 export default settingdesc;

@@ -138,6 +138,8 @@ const settingdesc = {
     "在 APC 检查点旁保留 DFlash 草稿模型上下文窗口的内存预算（GiB，每份约 0.1 GiB）。前缀命中时草稿模型直接使用保存的窗口，恢复接受率。无损：每个草稿都由主模型验证。0 表示关闭。",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "对话在此时长内保持活跃，窗口内最新的检查点（tip）受 APC 预算逐出保护：最近一次存储或精确命中会刷新界限。默认 1800 秒覆盖生产对话间隔 3-17 分钟；内存压力下受保护的 tip 仍会在准入拒绝任何人之前写回 SSD 释放。0 禁用保护。",
+  YUNSHU_PREVENT_SLEEP:
+    "生成回复时不让 Mac 因闲置而睡眠，远程客户端的回复才不会中断；屏幕仍可关闭。设为 0 则停用。",
   YUNSHU_APC_MEMORY_GB:
     "VLM 运行器前缀缓存（APC）的内存预算（GiB）；0 表示禁用。未设置时取扣除权重与系统／激活值保留后剩余内存的一半，上限为机器的四分之一和 32 GiB，剩余不足 1 GiB 时关闭。27B 检查点每个缓存 token 约需 130 KiB。",
   YUNSHU_APC_DISK:
@@ -451,7 +453,5 @@ const settingdesc = {
     "各个非 LLM 引擎在哪里运行，以「模态=设备」成对设置（ocr、asr、tts、embedding、rerank、image；gpu、ane、cpu），例如 `rerank=ane,ocr=ane`。`ane` 让 embedding／rerank 在原生 Neural Engine 上运行（fp16，略有损），`ocr=ane` 改用 Apple Vision，它们就不再和主 LLM 抢 GPU。未设置：全部在 GPU。",
   YUNSHU_AUX_SLICE_MS:
     "辅助模型与主 LLM 之间的公平性：embedding、rerank、语音、OCR 视觉与生图的计算切成约这么多毫秒的小段 GPU 任务，主模型在段与段之间继续解码，不会被卡住。输出不变。0 = 每次调用一整段。",
-  YUNSHU_PREVENT_SLEEP:
-    "生成回复期间不让 Mac 因闲置进入睡眠；屏幕仍可能休眠。",
 };
 export default settingdesc;
