@@ -145,9 +145,12 @@ def test_adoption_aliases_the_cells_and_retires_the_entry():
     assert got is not None
     cache, adopt_key = got
     assert adopt_key == key
-    assert [id(c) for c in cache] == [
-        id(c) for c in entry.prompt_cache
+    assert [id(c.keys) for c in cache] == [
+        id(c.keys) for c in entry.prompt_cache
     ]  # aliased, not cloned
+    assert all(
+        a is not b for a, b in zip(cache, entry.prompt_cache, strict=True)
+    )  # the row's own cells
     assert cache[0].offset == N
     assert key not in mgr._exact_cache  # retired: the buffers moved to the row
     assert mgr.stats.hits >= 1 and mgr.stats.matched_tokens >= N
@@ -186,7 +189,7 @@ def test_the_canonical_lookup_adopts_in_place_instead_of_cloning(caplog):
         _CANONICAL_LOOKUP.reset(token)
     assert n == N - 100
     assert key not in mgr._exact_cache  # adopted and retired
-    assert [id(c) for c in cache] == [id(c) for c in entry.prompt_cache]
+    assert [id(c.keys) for c in cache] == [id(c.keys) for c in entry.prompt_cache]
     assert "adopted the resident" in caplog.text
     assert adopted == 1
 

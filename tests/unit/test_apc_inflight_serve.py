@@ -347,3 +347,16 @@ def test_the_canonical_locked_boundary_yields_to_a_longer_payload(caplog):
     assert n == PAYLOAD_N and cache is not None  # the payload beats the locked boundary
     assert key in mgr._exact_cache  # the indexed entry is not retired by the serve
     assert f"serving {PAYLOAD_N} tokens from the in-flight write" in caplog.text
+
+
+def test_the_serve_honours_the_callers_maximum_and_minimum():
+    """A refused boundary comes back with a lower maximum (``_Coordinator.lookup``); serving the same payload again spun
+    the MLX thread until the file landed (R2-MEMORY M8)."""
+    disk = _FakeWaitDisk(serve={555: (tuple(PROMPT[:PAYLOAD_N]), [_Cell()], 0)})
+    mgr = _manager_with_disk(disk)
+    cache, n = mgr._lookup_exact_cache(PROMPT, max_prefix_tokens=PAYLOAD_N - 1)
+    assert not n and cache is None
+    cache, n = mgr._lookup_exact_cache(PROMPT, min_prefix_tokens=PAYLOAD_N + 1)
+    assert not n and cache is None
+    cache, n = mgr._lookup_exact_cache(PROMPT, max_prefix_tokens=PAYLOAD_N)
+    assert n == PAYLOAD_N
