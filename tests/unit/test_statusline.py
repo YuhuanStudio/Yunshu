@@ -94,3 +94,17 @@ def test_statusline_settings_never_replace_the_users_own():
     got = json.loads(claude_statusline_settings(cmd, {}))
     assert got["statusLine"]["command"] == cmd
     assert claude_statusline_settings(cmd, {"statusLine": {"type": "command"}}) is None
+
+
+def test_a_refused_key_is_not_called_unreachable(monkeypatch):
+    import httpx
+
+    from yunshu_cli import statusline
+
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, **kw: httpx.Response(401, request=httpx.Request("GET", url)),
+    )
+    line = statusline.render(statusline.fetch_status("http://127.0.0.1:18999", "bad"))
+    assert "refused the key (401)" in line and "unreachable" not in line

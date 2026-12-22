@@ -98,16 +98,13 @@ def test_a_model_that_answers_every_item_right_scores_one(served, name):
     assert r.total_questions == len(
         cli_eval._load_jsonl(cli_eval.BENCHMARKS[name].data_file)
     )
-    assert r.accuracy == 1.0 and r.errored == 0
+    assert r.correct_count == r.total_questions and r.errored == 0
 
 
-def test_wrong_replies_score_zero_and_categories_follow_the_item_field(served):
+def test_wrong_replies_score_zero(served):
     served["wrong"] = True
     r = _score("mmlu")
-    assert r.accuracy == 0.0 and r.errored == 0
-    assert set(r.category_scores) == {
-        i["subject"] for i in cli_eval._load_jsonl("mmlu.jsonl")
-    }
+    assert r.correct_count == 0 and r.errored == 0
 
 
 def test_humaneval_runs_the_items_tests_in_the_sandbox(served, monkeypatch):
@@ -122,9 +119,9 @@ def test_humaneval_runs_the_items_tests_in_the_sandbox(served, monkeypatch):
     info = find_srt()
     if info is None or info.problem:
         pytest.skip("srt is not available")
-    assert _score("humaneval").accuracy == 1.0
+    assert _score("humaneval").correct_count == 5
     served["wrong"] = True
-    assert _score("humaneval").accuracy == 0.0
+    assert _score("humaneval").correct_count == 0
 
 
 def test_the_eval_is_deleted_after_the_run_and_unreachable_servers_fail_closed(
@@ -152,3 +149,26 @@ def test_mmlu_prompt_is_the_one_the_old_cli_sent():
         r"Solve this step by step:\n\nx",
         cli_eval.BENCHMARKS["gsm8k"].prompt({"question": "x"}),
     )
+
+
+@pytest.mark.parametrize("args", [["mmlu"], ["all"]])
+def test_a_handful_of_questions_is_never_reported_as_accuracy(
+    served, monkeypatch, args
+):
+    """B-029: 45 bundled questions printed as MMLU / GSM8K accuracy."""
+    import json as _json
+
+    from typer.testing import CliRunner
+
+    from yunshu_cli import app
+
+    if args == ["all"]:
+        monkeypatch.delitem(cli_eval.BENCHMARKS, "humaneval")
+    r = CliRunner().invoke(app, ["--json", "eval", *args, "--url", "http://gw"])
+    assert r.exit_code == 0, r.output
+    out = _json.loads(r.stdout)
+    assert out["smoke_check"] is True and "accuracy" not in r.stdout
+    r = CliRunner().invoke(app, ["eval", *args, "--url", "http://gw"])
+    assert "%" not in r.output, [ln for ln in r.output.splitlines() if "%" in ln]
+    assert "not an accuracy score" in " ".join(r.output.split())
+    assert "20 / 20" in r.output
