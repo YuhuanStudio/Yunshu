@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import mlx.core as mx
 import numpy as np
+from mlx.utils import tree_flatten
 
 from .audio_mel import MelCalibration
 from .backbone import TurnBackbone
@@ -65,6 +66,14 @@ class TurnDetector:
                 config["turn_detection"]["turn_token_ids"],
                 strict=True,
             )
+        )
+
+    def state_bytes(self) -> int:
+        """What this session's attention and GDN caches hold."""
+        return sum(
+            int(getattr(leaf, "nbytes", 0))
+            for cache in self.backbone.cache
+            for _, leaf in tree_flatten(cache.state)
         )
 
     def append(self, samples: np.ndarray, playing: bool) -> list[TurnChunk]:

@@ -42,7 +42,8 @@ class ArchEntry:
 # Order matters only for pairs (checked first). generic is the fallback; it also serves the families it declares
 # checkpoint aliases for (glm5_next), which it runs through its own upstream forward.
 ENTRIES: tuple[ArchEntry, ...] = (
-    ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
+    # fish_thinker: the Qwen3.5-MoE layers behind an audio tower (arch/fish_omni holds that wrapper)
+    ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe", "fish_thinker")),
     ArchEntry("qwen4", _qwen4_types),
     ArchEntry("yunmo_next", ("yunmo_next",)),
     ArchEntry("generic", ("glm5_next",)),

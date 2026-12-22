@@ -121,6 +121,20 @@ class MediaMixin:
 
     # ── Audio Extraction ──
 
+    @property
+    def audio_input(self) -> str | None:
+        """How this engine takes audio, from what the checkpoint declares: ``all`` clips of a conversation, only
+        the ``last`` (its processor takes one per prompt), or None (it cannot hear)."""
+        processor = getattr(self, "_processor", None)
+        if (
+            getattr(self, "_has_audio", False) is not True
+            or processor is None
+            or getattr(self, "_media_refusal", None)
+        ):
+            return None
+        many = getattr(processor, "supports_multiple_audio", False) is True
+        return "all" if many else "last"
+
     def _audio_arg(self, audio_paths: list[str]):
         """Convert audio file PATHS into loaded float32 sample arrays.
 

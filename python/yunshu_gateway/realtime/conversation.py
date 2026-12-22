@@ -37,6 +37,9 @@ class ConversationItem:
         self.name = name
         self.arguments = arguments
         self.output = output
+        # the turn's own audio (WAV) for a model that hears it; never sent back to the client
+        self.wav: bytes | None = None
+        self.heard = False
 
     def to_dict(self) -> dict:
         d: dict = {"id": self.item_id, "type": self.item_type, "status": self.status}

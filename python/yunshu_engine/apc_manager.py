@@ -6316,7 +6316,10 @@ class YunshuAPCManager(APCManager):
         prefix (a healthy extension). Never raises: this is advisory logging off the request's
         critical path."""
         m = len(token_ids)
-        if m < 4096 or hit_len >= m or not logger.isEnabledFor(logging.INFO):
+        # a short prompt is explained at debug level, and only against its own earlier turn
+        short = m < 4096
+        level = logging.DEBUG if short else logging.INFO
+        if hit_len >= m or not logger.isEnabledFor(level):
             return
         tokens = np.asarray(token_ids, dtype=np.int64).reshape(-1)
         # one line per prompt: the coordinator's probe loop re-asks the same prompt
@@ -6383,6 +6386,8 @@ class YunshuAPCManager(APCManager):
                 n = _first_mismatch(tokens, p)
                 if prev is None or n > prev[0]:
                     prev = (n, p)
+            if short and (tip is None or best_shared < len(tip[1]) // 2):
+                return  # no stored entry is this conversation's earlier turn
             if (
                 tip is None
                 and stray is None
@@ -6434,7 +6439,8 @@ class YunshuAPCManager(APCManager):
                     f"stray=len{stray[0]},key={int(stray[1])},ns={int(stray[2])},"
                     f"tier={stray[3]},lookup_ns={int(extra_hash)}"
                 )
-            logger.info(
+            logger.log(
+                level,
                 "APC miss diagnosis: %s | %s",
                 " ".join(fields),
                 " ".join(windows),

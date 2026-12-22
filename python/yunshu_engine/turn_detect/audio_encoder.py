@@ -80,6 +80,13 @@ class AudioEncoderLayer(nn.Module):
 
 
 class AudioEncoder(nn.Module):
+    # The tower and projector compute in float32 whatever the weights are stored in: in bfloat16 the output is
+    # 12 % (Thinker) / 1.6 to 4.7 % (ATD) off Fish's own float32 encoder, the last layers adding most of it.
+    # On an M5, MLX runs a float32 matmul in reduced precision (TF32) unless MLX_ENABLE_TF32=0: the Thinker's tower
+    # as served is 1.9 % off Fish's float32, and 3e-5 with it off. The server keeps MLX's default (it is one
+    # switch for every float32 matmul of every model).
+    compute = mx.float32
+
     def __init__(
         self, width=1280, heads=20, ffn=5120, layers=32, channels=480, output_dim=2560
     ):
@@ -98,22 +105,29 @@ class AudioEncoder(nn.Module):
             mel.ndim != 2
             or mel.shape[0] != 128
             or mel.shape[1] == 0
-            or mel.shape[1] % 100
+            or (mel.shape[1] > 100 and mel.shape[1] % 100)
         ):
-            raise ValueError("expected 128 mel bins and complete 100-frame blocks")
-        blocks = mel.shape[1] // 100
+            raise ValueError(
+                "expected 128 mel bins and whole 100-frame blocks, or one shorter block"
+            )
+        # a clip under one block is convolved at its own length, as Fish pads only to the batch's longest block
+        width = min(mel.shape[1], 100)
+        blocks = mel.shape[1] // width
         # The reference splits the time axis into separate 100-frame CNN blocks.
         x = (
-            mel.astype(self.conv2d1.weight.dtype)
-            .reshape(128, blocks, 100)
+            mel.astype(self.compute)
+            .reshape(128, blocks, width)
             .transpose(1, 0, 2)[..., None]
         )
         x = nn.gelu(self.conv2d1(x))
         x = nn.gelu(self.conv2d2(x))
         x = nn.gelu(self.conv2d3(x))
         # Match PyTorch's (batch, time, channel, frequency) flatten order.
-        x = x.transpose(0, 2, 3, 1).reshape(1, blocks * 13, -1)
+        x = x.transpose(0, 2, 3, 1)
+        x = x.reshape(1, blocks * x.shape[1], -1)
         x = self.conv_out(x)
         for layer in self.layers:
             x = layer(x)
-        return self.proj2(nn.gelu(self.proj1(self.ln_post(x))))
+        out = self.proj2(nn.gelu(self.proj1(self.ln_post(x))))
+        # rounded once, to what the decoder computes in: a float32 input would carry the whole decoder up with it
+        return out.astype(self.proj2.weight.dtype)
