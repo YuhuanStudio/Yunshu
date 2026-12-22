@@ -37,6 +37,9 @@ from pathlib import Path
 import numpy as np
 
 FORCED = 96  # tokens of the cold reply every phase is forced onto
+# the verify window widths the teacher cycles for a drafting row (qplan.SPEC_WIDTHS): the server keeps its MTP head, so the head
+# cells are restored and used, and the oracle drafts the true continuation; without them a drafting row drifts off the forced tokens
+SPEC_WIDTHS = [2, 3, 4, 6, 8]
 PATHS = {
     "warm": (
         "apc_lookup_adopted",
@@ -224,6 +227,7 @@ def main() -> int:
         YUNSHU_DEBUG_ROUTES="1",
         YUNSHU_AUTH_DISABLED="1",
         YUNSHU_CONSOLE="0",
+        YUNSHU_NEXT_TURN_PREFILL="off",
         QH_HOOKS=str(Path(a.branch) / "scripts" / "kldcap"),
     )
     tok = prompt_len.load_tokenizer(a.model)
@@ -264,7 +268,7 @@ def main() -> int:
                 continue
             ids = ids_of(prompt)
             reqs.append(
-                {"wid": name, "tail": ids[-24:], "prompt_len": len(ids) - 8, "forced": forced[name], "ids": ids}
+                {"wid": name, "tail": ids[-24:], "prompt_len": len(ids) - 8, "forced": forced[name], "ids": ids, "spec_widths": SPEC_WIDTHS}
             )
         tmp = qdir / f"_plan.{threading.get_ident()}.tmp"  # the server re-reads the plan whenever it changes
         tmp.write_text(json.dumps({"group": "plain", "reqs": reqs}))
@@ -287,7 +291,8 @@ def main() -> int:
                 rec = self.qdir / "id" / "decode" / f"{name}.npz"
                 key = tag or name
                 if name in forced and not rec.exists():
-                    result["failures"].append(f"{self.phase}.{key}: no teacher-forced record")
+                    engaged = self.qdir / "_engage.json"
+                    raise SystemExit(f"{self.phase}.{key}: no teacher-forced record (hooks: {engaged.read_text() if engaged.exists() else None})")
                 elif rec.exists():
                     kept = self.qdir / f"{key}.npz"
                     rec.rename(kept)
