@@ -67,7 +67,7 @@ def home(tmp_path, monkeypatch):
 
 def _launch(integration, key=""):
     with pytest.raises(Launched) as e:
-        integration.launch(8000, key, INFO.id, "127.0.0.1", info=INFO)
+        integration.launch("http://127.0.0.1:8000", key, INFO.id, info=INFO)
     return e.value.args
 
 
@@ -110,7 +110,7 @@ def test_opencode_keeps_inline_config_already_in_the_shell(home, monkeypatch):
     assert cfg["theme"] == "t" and set(cfg["provider"]) == {"o", "yunshu"}
     monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", "not json")
     with pytest.raises(ConfigError):
-        OpenCodeIntegration().launch(8000, "", INFO.id, "127.0.0.1", info=INFO)
+        OpenCodeIntegration().launch("http://127.0.0.1:8000", "", INFO.id, info=INFO)
 
 
 def test_pi_adds_its_provider_and_leaves_the_rest(home):
@@ -261,3 +261,50 @@ def test_dry_run_never_prints_the_key(home, monkeypatch, tool):
     )
     assert r.exit_code == 0, r.output
     assert "sk-REAL-SECRET" not in r.output
+
+
+@pytest.mark.parametrize("variable", ["YUNSHU_API_KEY", "YUNSHU_AUTH_TOKEN"])  # B-031
+@pytest.mark.parametrize("tool", ["claude", "codex", "opencode", "pi"])
+def test_launch_uses_the_key_and_the_address_it_was_given(
+    home, monkeypatch, tool, variable
+):
+    import httpx
+    from typer.testing import CliRunner
+
+    monkeypatch.setenv(variable, "sk-from-env")
+    seen = []
+
+    def get(url, **kw):
+        seen.append((url, (kw.get("headers") or {}).get("Authorization")))
+        return httpx.Response(
+            200, json={"data": [{"id": "m"}]}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx, "get", get)
+    cls = type(integrations.INTEGRATIONS[tool])
+    monkeypatch.setattr(cls, "is_installed", lambda self: True)
+    monkeypatch.setattr(integrations, "_statusline_command", lambda url: f"s {url}")
+    url = "https://[::1]:9443/yunshu/v1/"  # a proxy path, TLS, IPv6 (B-093)
+    with pytest.raises(Launched) as e:
+        CliRunner().invoke(
+            integrations.launch_app, [tool, "-u", url], catch_exceptions=False
+        )
+    args, env = e.value.args
+    assert ("https://[::1]:9443/yunshu/v1/models", "Bearer sk-from-env") in seen
+    models = home[0] / ".pi/agent/models.json"
+    given = (
+        " ".join(args) + json.dumps(env) + (models.read_text() if tool == "pi" else "")
+    )
+    base = "https://[::1]:9443/yunshu"
+    assert (
+        base in given and "http://[::1]" not in given and base + "/v1/v1" not in given
+    )
+    assert "sk-from-env" in given
+
+
+def test_a_project_status_line_is_not_replaced(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/settings.local.json").write_text('{"statusLine": {"x": 1}}')
+    assert integrations._claude_user_settings({})["statusLine"] == {"x": 1}

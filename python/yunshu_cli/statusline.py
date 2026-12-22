@@ -16,8 +16,6 @@ from typing import Any
 
 import typer
 
-from yunshu_engine import settings
-
 statusline_app = typer.Typer(
     help="One-line engine status for coding-agent status lines."
 )
@@ -43,6 +41,8 @@ def render(status: dict[str, Any] | None, session: dict[str, Any] | None = None)
     parts: list[str] = [model or "yunshu"]
     if status is None:
         return " | ".join([*parts, "engine unreachable"])
+    if refused := status.get("refused"):
+        return " | ".join([*parts, f"server refused the key ({refused})"])
     reqs = (status.get("requests") or {}).get("items") or []
     live = next(
         (r for r in reqs if r.get("phase") in ("prefill", "decode", "queued")), None
@@ -111,6 +111,9 @@ def fetch_status(
         )
         r.raise_for_status()
         return r.json()
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        return {"refused": code} if code in (401, 403) else None
     except Exception:  # noqa: BLE001 - a status line never raises
         return None
 
@@ -135,12 +138,15 @@ def statusline(
         help="Server URL.",
     ),
     api_key: str = typer.Option(
-        "", "--api-key", "-k", help="Bearer key. Default: YUNSHU_API_KEY."
+        "",
+        "--api-key",
+        "-k",
+        help="Bearer key. Default: YUNSHU_API_KEY, then YUNSHU_AUTH_TOKEN.",
     ),
 ) -> None:
     """Print one status line (reads Claude Code's session JSON from stdin when piped)."""
-    from ._output import emit
+    from ._output import client_key, emit
 
-    status = fetch_status(url, api_key or settings.get("YUNSHU_API_KEY") or "")
+    status = fetch_status(url, client_key(api_key))
     line = render(status, _read_session())
     emit({"status": status, "line": line}, human=lambda: typer.echo(line))

@@ -35,11 +35,20 @@ def set_json_mode(enabled: bool) -> None:
         sys.stdout = sys.stderr
 
 
-def auth_headers() -> dict[str, str]:
-    """Authorization header from ``YUNSHU_AUTH_TOKEN`` so the CLI can reach the gateway's
-    token-gated monitoring endpoints. Empty when no token is set (open server)."""
+def client_key(api_key: str | None = None) -> str:
+    """The key this client sends: the one given, else ``YUNSHU_API_KEY``, else the server's
+    ``YUNSHU_AUTH_TOKEN`` (the same machine, one variable). Empty for an open server."""
+    return (
+        api_key
+        or settings.get("YUNSHU_API_KEY")
+        or settings.get("YUNSHU_AUTH_TOKEN")
+        or ""
+    )
 
-    tok = settings.get("YUNSHU_AUTH_TOKEN")
+
+def auth_headers(api_key: str | None = None) -> dict[str, str]:
+    """``Authorization`` for a request to the server; empty when there is no key."""
+    tok = client_key(api_key)
     return {"Authorization": f"Bearer {tok}"} if tok else {}
 
 

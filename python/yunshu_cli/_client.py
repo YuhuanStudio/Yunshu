@@ -108,7 +108,14 @@ def _detail(resp: httpx.Response) -> str:
 
 
 class Gateway:
-    def __init__(self, url: str = "http://localhost:8000", *, timeout: float = 30.0):
+    def __init__(
+        self,
+        url: str = "http://localhost:8000",
+        *,
+        timeout: float = 30.0,
+        api_key: str | None = None,
+    ):
+        self.api_key = api_key
         self.url = check_url(url).rstrip("/")
         self.timeout = timeout
 
@@ -129,7 +136,7 @@ class Gateway:
         try:
             resp: httpx.Response = verb(
                 f"{self.url}{path}",
-                headers=auth_headers(),
+                headers=auth_headers(self.api_key),
                 timeout=timeout or self.timeout,
                 **http_kwargs(self.url),
                 **kw,
@@ -212,7 +219,9 @@ def pick_model(models: list[dict], loaded: list | None = None) -> str | None:
     image and other models are never picked."""
     ids = []
     for m in models:
-        kind = (m.get("yunshu") or {}).get("kind")  # absent: another server, assume chat
+        kind = (m.get("yunshu") or {}).get(
+            "kind"
+        )  # absent: another server, assume chat
         if m.get("id") and kind in (None, "chat", "llm", "vlm", "omni"):
             ids.append(str(m["id"]))
     for mid in ids:
