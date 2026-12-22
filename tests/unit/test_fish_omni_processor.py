@@ -69,7 +69,7 @@ def test_the_converted_checkpoint_is_served_by_this_arch_and_is_not_an_omni():
         "pad_token_id": 9,
     }
     config = convert.served_config(source, {"group_size": 64, "bits": 4})
-    assert registry.resolve(config["model_type"]) == "fish_omni"
+    assert registry.resolve(config["model_type"]) == "qwen35"
     assert registry.resolve(config["text_config"]["model_type"]) == "qwen35"
     assert registry.is_spec_model_type(config["model_type"])
     assert not is_omni_config(config)

@@ -1,4 +1,8 @@
 {
+  "yunshu_engine/arch/fish_omni/audio_layout.py:SAMPLE_RATE": "fixed by the Fish Thinker checkpoint's frontend and encoder format; not a tunable",
+  "yunshu_engine/arch/fish_omni/audio_layout.py:PAD_MULTIPLE": "fixed by the Fish Thinker checkpoint's frontend and encoder format; not a tunable",
+  "yunshu_engine/arch/fish_omni/audio_layout.py:BLOCK_FRAMES": "fixed by the Fish Thinker checkpoint's frontend and encoder format; not a tunable",
+  "yunshu_engine/arch/fish_omni/processor.py:AUDIO_TOKEN": "fixed by the Fish Thinker checkpoint's frontend and encoder format; not a tunable",
   "yunshu_gateway/tool_echo.py:MAX_CALLS": "bound of the in-memory record of generated tool calls (an LRU; a forgotten call only loses one prefix hit), not an engine tunable",
   "yunshu_engine/tool_format.py:UNDECLARED": "label of a filtered call in the parser's lost list, not a tunable",
   "yunshu_engine/tool_format.py:AMBIGUOUS": "marker of a dropped ambiguous call in the parser's lost list; a label, not a tunable",
