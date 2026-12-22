@@ -471,5 +471,7 @@ const settingdesc = {
     "Where each non-LLM engine runs, as modality=device pairs (ocr, asr, tts, embedding, rerank, image; gpu, ane, cpu), e.g. `rerank=ane,ocr=ane`. `ane` runs embedding / rerank on the native Neural Engine (fp16, slightly lossy) and `ocr=ane` uses Apple Vision, so they no longer share the GPU with the main LLM. Unset: everything on the GPU.",
   YUNSHU_AUX_SLICE_MS:
     "Fairness between helper models and the main LLM: embedding, rerank, speech, OCR vision and image calls run as small GPU tasks of about this many milliseconds, so the main model keeps decoding between them instead of freezing. Outputs do not change. 0 = one task per call.",
+  YUNSHU_PREVENT_SLEEP:
+    "Keep the Mac from idle-sleeping while a reply is being generated; the display may still sleep.",
 };
 export default settingdesc;

@@ -451,5 +451,7 @@ const settingdesc = {
     "各個非 LLM 引擎在哪裡執行，以「模態=裝置」成對設定（ocr、asr、tts、embedding、rerank、image；gpu、ane、cpu），例如 `rerank=ane,ocr=ane`。`ane` 讓 embedding／rerank 在原生 Neural Engine 上執行（fp16，略有損），`ocr=ane` 改用 Apple Vision，它們就不再和主 LLM 搶 GPU。未設定：全部在 GPU。",
   YUNSHU_AUX_SLICE_MS:
     "輔助模型與主 LLM 之間的公平性：embedding、rerank、語音、OCR 視覺與生圖的計算切成約這麼多毫秒的小段 GPU 工作，主模型在段與段之間繼續解碼，不會被卡住。輸出不變。0 = 每次呼叫一整段。",
+  YUNSHU_PREVENT_SLEEP:
+    "產生回覆期間不讓 Mac 因閒置進入睡眠；螢幕仍可能休眠。",
 };
 export default settingdesc;
