@@ -464,8 +464,15 @@ async def summarize(
 
 
 def safe_boundaries(entries: list[tuple[dict | None, list[dict]]]) -> list[int]:
-    """Entry indexes (> 0) where a user message starts and no tool call is still waiting for
-    its result: the only places a history may be cut."""
+    """Entry indexes (> 0) where a user message starts and no tool call is separated from its
+    result: the only places a history may be cut."""
+    # a call whose result never came (lost, or not sent yet) holds no boundary back
+    answered = {
+        m.get("tool_call_id") or ""
+        for _, msgs in entries
+        for m in msgs
+        if m.get("role") == "tool"
+    }
     pending: set[str] = set()
     out = []
     for i, (_, msgs) in enumerate(entries):
@@ -473,7 +480,8 @@ def safe_boundaries(entries: list[tuple[dict | None, list[dict]]]) -> list[int]:
             out.append(i)
         for m in msgs:
             for tc in m.get("tool_calls") or []:
-                pending.add(tc.get("id") or "")
+                if (tc.get("id") or "") in answered:
+                    pending.add(tc.get("id") or "")
             if m.get("role") == "tool":
                 pending.discard(m.get("tool_call_id") or "")
     return out

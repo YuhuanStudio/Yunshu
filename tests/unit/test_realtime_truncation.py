@@ -93,3 +93,11 @@ def test_system_messages_the_client_added_stay(session):
     )
     assert kept[0]["content"] == "rules" and note in kept
     assert kept[-1]["content"] == "last" and len(kept) < 6
+
+
+def test_a_call_that_never_got_a_result_does_not_stop_the_cutting(session):
+    call = {"id": "call_lost", "type": "function", "function": {"name": "f"}}
+    history = [{"role": "assistant", "content": "", "tool_calls": [call]}, *_history()]
+    history.insert(0, {"role": "user", "content": "start"})
+    kept = session._fit_to_window(history, 200, None)
+    assert len(kept) < 30 and kept[-1]["content"] == "last question"
