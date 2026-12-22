@@ -43,6 +43,8 @@ def render(status: dict[str, Any] | None, session: dict[str, Any] | None = None)
         return " | ".join([*parts, "engine unreachable"])
     if refused := status.get("refused"):
         return " | ".join([*parts, f"server refused the key ({refused})"])
+    if status.get("serving_paused"):
+        return " | ".join([*parts, "serving paused: requests are refused"])
     reqs = (status.get("requests") or {}).get("items") or []
     live = next(
         (r for r in reqs if r.get("phase") in ("prefill", "decode", "queued")), None
