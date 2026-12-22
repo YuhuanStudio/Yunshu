@@ -139,9 +139,8 @@ class SliceHost:
             hold_wired_for_generation("generation (weights resident between turns)")
             engagement.count("wired_limit_generation")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "wired limit hold failed (%s)", type(exc).__name__, exc_info=True
-            )
+            # counted each time, warned once per process, as text: a log record that keeps the exception keeps
+            # its traceback, and with it this runner, the engine and the weights
             fallbacks.record("wired_hold_failed", repr(exc))
 
     def _drained(self) -> None:
