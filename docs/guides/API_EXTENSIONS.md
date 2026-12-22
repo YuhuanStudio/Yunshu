@@ -241,7 +241,11 @@ Responses object (`response.completed` / the JSON body) reports what the server-
 |---|---|
 | `rounds` | Generate / run tool / continue rounds the request took. |
 | `round_usage[]` | Per round: `input_tokens` (prefilled), `cache_read_input_tokens` / `cached_tokens` (served from the prefix cache), `output_tokens`. A continuation reads the shared prefix from the cache and prefills only the new turn. |
+| `input_tokens`, `cached_tokens`, `output_tokens` | Responses only: the sums over all rounds. The response's own `usage` reports the last round's input (the context now held, which clients such as Codex compact on) and all generated output; an API key is charged for every round. Messages `usage` stays cumulative, as Anthropic defines it. |
 | `tools[]` | Per call: `tool`, `kind` (`web_search` / `web_fetch` / `mcp`), `ok`, `error_code`, `ms`, `query`, `provider`, and `hint` when the tool is not configured (for web search: how to set a provider up). |
+
+While such a stream waits (queue, prefill, a running tool) it keeps sending events (`response.in_progress` on
+Responses, `ping` on Messages while a tool runs), since some clients ignore SSE comments in their idle timers.
 
 `GET /v1/models` items carry `yunshu.server_tools` (`web_search.available` / `provider` / `setup`, `web_fetch`,
 `mcp_connector`) so a client or `yunshu launch` knows what the server can run before it sends a request.

@@ -35,7 +35,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
-from ..x_yunshu import stamp_event
+from ..x_yunshu import count_earlier_rounds, stamp_event
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -937,7 +937,14 @@ class _Run:
         }
         self.sources: list[SearchResult] = []
         self.tool_texts: dict[str, str] = {}
-        self.stats: dict = {"rounds": 0, "tools": [], "round_usage": []}
+        self.stats: dict = {
+            "rounds": 0,
+            "tools": [],
+            "round_usage": [],
+            "input_tokens": 0,
+            "cached_tokens": 0,
+            "output_tokens": 0,
+        }
         self.final: dict | None = None
         self.error: tuple[int, dict] | None = None
         self.status = "completed"
@@ -965,16 +972,27 @@ class _Run:
                 "output_tokens": u.get("output_tokens"),
             }
         )
-        for k in ("input_tokens", "output_tokens", "total_tokens"):
-            if isinstance(u.get(k), int):
-                self.usage[k] += u[k]
-        for grp, key in (
-            ("input_tokens_details", "cached_tokens"),
-            ("output_tokens_details", "reasoning_tokens"),
-        ):
-            v = (u.get(grp) or {}).get(key)
-            if isinstance(v, int):
-                self.usage[grp][key] += v
+        # A client reads input + output as the context size it now holds (Codex compacts on it),
+        # so the input side is the last round's; output is everything generated. The sums over the
+        # rounds are in x_yunshu.server_tools, and the key is charged for every round.
+        out, details = self.usage, self.usage["input_tokens_details"]
+        cached = (u.get("input_tokens_details") or {}).get("cached_tokens")
+        if isinstance(u.get("input_tokens"), int):
+            out["input_tokens"] = u["input_tokens"]
+            details["cached_tokens"] = cached if isinstance(cached, int) else 0
+            self.stats["input_tokens"] += out["input_tokens"]
+            self.stats["cached_tokens"] += details["cached_tokens"]
+        if isinstance(u.get("output_tokens"), int):
+            out["output_tokens"] += u["output_tokens"]
+            self.stats["output_tokens"] += u["output_tokens"]
+        out["total_tokens"] = out["input_tokens"] + out["output_tokens"]
+        v = (u.get("output_tokens_details") or {}).get("reasoning_tokens")
+        if isinstance(v, int):
+            out["output_tokens_details"]["reasoning_tokens"] += v
+        count_earlier_rounds(
+            self.stats["input_tokens"] - out["input_tokens"],
+            self.stats["cached_tokens"] - details["cached_tokens"],
+        )
 
     def echo_tools(self) -> list[dict]:
         out = []
