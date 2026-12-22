@@ -13,6 +13,8 @@ Changes on main after 0.1.9; not part of a published package yet.
 
 ### Upgrade notes / breaking changes
 
+- Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
+
 ### Performance
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |

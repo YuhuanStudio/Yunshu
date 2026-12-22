@@ -14,13 +14,13 @@ export interface HostTelemetry {
   /** Epoch seconds of the sample; null when the engine has none. */
   sampledAt: number | null;
   intervalS: number | null;
-  /** Interval energy / elapsed seconds; package is the sum of the reported channels, not wall power. */
+  /** Interval energy / elapsed seconds; domainsSum adds the reported channels; it is not package or wall power. */
   watts: {
     cpu: number | null;
     gpu: number | null;
     ane: number | null;
     dram: number | null;
-    package: number | null;
+    domainsSum: number | null;
   };
   gpu: {
     /** Weighted by active DVFS residency. */
@@ -93,11 +93,11 @@ export function parseHostTelemetry(payload: unknown): HostTelemetry | null {
       gpu: num(watts.gpu),
       ane: num(watts.ane),
       dram: num(watts.dram),
-      package: num(watts.package),
+      domainsSum: num(watts.reported_domains_sum),
     },
     gpu: {
       frequencyMhz: num(gpu.frequency_mhz),
-      activeRatio: num(gpu.active_ratio),
+      activeRatio: num(gpu.active_residency_ratio),
     },
     temperature: {
       state: state(temp.state),
@@ -170,7 +170,7 @@ export interface HostSample {
   /** Epoch seconds of the engine's own sample. */
   at: number;
   gpuW: number | null;
-  packageW: number | null;
+  domainsSumW: number | null;
   dieMaxC: number | null;
   gpuMhz: number | null;
   activeRatio: number | null;
@@ -189,7 +189,7 @@ export function appendSample(
     {
       at: t.sampledAt,
       gpuW: t.watts.gpu,
-      packageW: t.watts.package,
+      domainsSumW: t.watts.domainsSum,
       dieMaxC: t.temperature.dieMaxC,
       gpuMhz: t.gpu.frequencyMhz,
       activeRatio: t.gpu.activeRatio,
