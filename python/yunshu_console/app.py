@@ -154,6 +154,20 @@ def check_access(request: Request) -> None:
         )
 
 
+def _require_operator_when_open(request: Request) -> None:
+    """With no token and no key, changes and the request history (which the engine refuses to others) stay on
+    this Mac."""
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import local_operator
+
+    if settings.get("YUNSHU_AUTH_DISABLED") or settings.get("YUNSHU_AUTH_TOKEN"):
+        return  # disabled on purpose, or check_access already asked for the credential
+    if not _key_reader().has_keys() and not local_operator(request):
+        raise HTTPException(
+            403, "Only the person at this Mac can do this without a key."
+        )
+
+
 def proxy_url(base: str, path: str, query: bytes = b"") -> httpx.URL:
     """Use the attached origin exactly as the reverse proxy does."""
     return httpx.URL(base).copy_with(path="/" + path.lstrip("/"), query=query or None)
@@ -389,6 +403,7 @@ def create_app(
     ) -> dict:
         """Finished requests, newest first, from the recorded log (metadata only)."""
         check_access(request)
+        _require_operator_when_open(request)  # as the engine answers this path
         if not 1 <= limit <= 512:
             raise HTTPException(400, "limit must be between 1 and 512")
         if store is None:
@@ -446,6 +461,7 @@ def create_app(
         """Body ``{"url": "http://127.0.0.1:18990"}`` (or ``{"port": 18990}``) pins that live
         engine; ``{"url": null}`` unpins and returns to automatic selection."""
         check_access(request)
+        _require_operator_when_open(request)  # it changes where everyone's requests go
         if discovery is None:
             raise HTTPException(
                 409, "the console follows a fixed engine (not --engine auto)"

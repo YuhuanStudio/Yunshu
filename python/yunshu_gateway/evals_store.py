@@ -149,7 +149,7 @@ class EvalStore:
             raise ConversationError(404, "Eval not found", "not_found")
         return self.get(id)
 
-    def create_eval(self, body: dict) -> dict:
+    def create_eval(self, body: dict, owner: str = "") -> dict:
         config = body["data_source_config"]
         schema: dict = {
             "type": "object",
@@ -168,6 +168,7 @@ class EvalStore:
             {
                 **body,
                 "_config": config,
+                "_owner": owner,
                 "data_source_config": public_config,
                 "id": new_id("eval"),
                 "object": "eval",
