@@ -549,6 +549,49 @@ _REGISTRY: dict[str, type[MessageAdapter]] = {
 }
 
 
+def declared_family(template: str, model_type: str) -> str | None:
+    """The message adapter the checkpoint declares: an owned chat protocol by ``model_type``, else the turn markers
+    of its chat template, else its ``model_type``; None when neither says (the name is then the last resort)."""
+    if model_type in _OWN_PROTOCOL:
+        return "generic"
+    if "<|channel|>" in template and "<|message|>" in template:
+        return "harmony"
+    for marker, family in _TEMPLATE_MARKERS:
+        if marker in template:
+            return family
+    for prefix, family in _MODEL_TYPES:
+        if model_type.startswith(prefix):
+            return family
+    return None
+
+
+# families whose chat encoder owns the protocol: nothing is reshaped for them
+_OWN_PROTOCOL = ("yunmo_next",)
+# in order: a template with its own system slot keeps the system message where it is
+_TEMPLATE_MARKERS: tuple[tuple[str, str], ...] = (
+    ("<|turn>", "gemma4"),
+    ("<｜User｜>", "deepseek"),
+    ("<|start_header_id|>", "llama"),
+    ("<<SYS>>", "llama"),
+    ("[SYSTEM_PROMPT]", "generic"),
+    ("[INST]", "mistral"),
+    ("<|START_OF_TURN_TOKEN|>", "cohere"),
+    ("<|observation|>", "glm"),
+)
+_MODEL_TYPES: tuple[tuple[str, str], ...] = (
+    ("qwen", "qwen"),
+    ("gemma4", "gemma4"),
+    ("gemma", "generic"),
+    ("deepseek", "deepseek"),
+    ("glm", "glm"),
+    ("gpt_oss", "harmony"),
+    ("internvl", "internvl"),
+    ("phi3", "phi"),
+    ("phi4", "phi"),
+    ("cohere", "cohere"),
+)
+
+
 _MODEL_FAMILY_HINTS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"harmony|gpt.?oss", re.IGNORECASE), "harmony"),
     (re.compile(r"gemma.?[4-9]", re.IGNORECASE), "gemma4"),

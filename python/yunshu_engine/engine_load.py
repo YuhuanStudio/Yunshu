@@ -980,6 +980,15 @@ class LoadMixin:
                 self.__dict__.pop("_reasoning_markers_cache", None)
                 self._resolve_reasoning_channel_ids()
 
+        from .chat_profile import template_text
+        from .reasoning_parser import declare_reasoning_format
+
+        declare_reasoning_format(
+            str(self._model_path),
+            template_text(self._tokenizer, getattr(self, "_processor", None)),
+            str(self._config.get("model_type") or ""),
+        )
+
         # Large VLMs (e.g. 30B-MoE) GPU-hang under sustained load unless the MLX
         # buffer pool is released between requests. Use the on-disk weight size
         # (an MoE's .parameters() can undercount lazily-structured experts);
