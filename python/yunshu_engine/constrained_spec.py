@@ -451,10 +451,7 @@ def forced_tokens(
         g._planning += 1
     try:
         for _ in range(limit):
-            try:
-                row = guide.mask()
-            except GrammarDeadEndError:
-                break  # no forced drafts: the draw that meets the dead end reports it
+            row = guide.mask()
             if row is None:
                 break
             # Count bits without expanding an entire vocabulary-sized mask.

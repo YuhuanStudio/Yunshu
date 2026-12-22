@@ -56,7 +56,6 @@ def test_a_dead_end_behind_a_draft_forbids_it_and_at_the_root_fails_the_row():
     assert chain[1, 0] == 0
     with pytest.raises(GrammarDeadEndError):
         constrained_spec.ConstraintGuide.plan(_Guide(0), [2], 2)
-    assert constrained_spec.forced_tokens(_Guide(0), 4) == []
 
 
 class _Rejects:
