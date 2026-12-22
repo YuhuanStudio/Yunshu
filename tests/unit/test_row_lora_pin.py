@@ -44,7 +44,7 @@ def test_the_prompt_tail_replay_key_carries_the_requests_namespace_when_apc_is_o
     def key(extra_hash: int):
         fake = SimpleNamespace(
             layer=SimpleNamespace(caps=SimpleNamespace(replay=True)),
-            lm=object(),
+            lm=SimpleNamespace(),
             dflash=None,
             apc_salt=lambda extra, drafting, ngram=False: (
                 hash(("salt", extra, drafting, ngram)) & 0xFFFF

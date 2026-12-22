@@ -78,13 +78,6 @@ def _never(*_a, **_k):
 
 # Flash-Next oQ2.5e: in-projections 8-bit g64, out-projection 5-bit g128
 @pytest.fixture(autouse=True)
-def _drop_stacks():
-    """These tests call the packed GDN directly; its per-layer memo must not outlive them (the reload tests find it)."""
-    yield
-    qwen4_gdn._STACKS.clear()
-
-
-@pytest.fixture(autouse=True)
 def _uninstall_replay():
     yield
     from yunshu_engine.arch.qwen4.kernels import tf_hc_forward

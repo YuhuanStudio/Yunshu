@@ -41,7 +41,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
 
-from yunshu_engine import engagement, fallbacks, settings
+from yunshu_engine import engagement, fallbacks, module_cache, settings
 from yunshu_engine.arch.qwen4.kernels.omlx_counters import COUNTERS
 from yunshu_engine.kernels.omlx.module_cache import cached_per_module
 
@@ -84,9 +84,9 @@ _LAST_BLOCKER = (
 )
 
 
-_BLOCKERS: dict[
-    int, str
-] = {}  # id(block) -> why its plan was refused (strings only: no reference to the block)
+_BLOCKER = (
+    "_yunshu_moe_blocker"  # on the block (``module_cache``): why its plan was refused
+)
 
 
 def _no(reason: str) -> _Plan | None:
@@ -98,7 +98,7 @@ def _no(reason: str) -> _Plan | None:
 def blocker_of(block) -> str:
     """Why ``block``'s plan was refused. ``_LAST_BLOCKER`` alone is whatever the last ``_build_plan`` of ANY block set, so after the
     plans are cached it named another block's reason (Flash-Next logged 'top_k or no switch_mlp' for blocks that were refused on 2-bit)."""
-    return _BLOCKERS.get(id(block)) or _LAST_BLOCKER
+    return module_cache.get(block, _BLOCKER) or _LAST_BLOCKER
 
 
 # ---- HC projection header (hc_projection._HEADER) --------------------------
@@ -2266,10 +2266,7 @@ def _fold_blockers(block) -> str:
 def _build_plan(block) -> _Plan | None:
     """Kernels and operands for one MoE block, or None outside the layout (the reason: ``blocker_of``)."""
     plan = _build_plan_unrecorded(block)
-    if plan is None:
-        _BLOCKERS[id(block)] = _LAST_BLOCKER
-    else:
-        _BLOCKERS.pop(id(block), None)
+    module_cache.put(block, _BLOCKER, _LAST_BLOCKER if plan is None else None)
     return plan
 
 

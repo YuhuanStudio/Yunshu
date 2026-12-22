@@ -39,6 +39,7 @@ from . import (
     fallbacks,
     gc_policy,
     media_keys,
+    module_cache,
     next_turn,
     settings,
     stop_budget,
@@ -557,7 +558,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model,
         ]
         # prompt-end blocks of this model (up to 768 MiB); other engines keep theirs
-        replay.drop({id(m) for m in lms if m is not None})
+        replay.drop({module_cache.token(m) for m in lms if m is not None})
         targets = {
             target
             for m in lms
@@ -676,8 +677,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self.__dict__.pop("embed", None)
 
         gc.collect()
+        from .kernels.buffer_cache import release_pool
         from .mlx_executor import sync_and_clear_cache
 
+        # the pooled K/V buffers of a finished reply have nothing left to serve (tens of MiB to GiB, held until the
+        # next idle trim); standing reply caches are their conversations' and stay
+        await self._stop_step("dropping the restore buffers", release_pool)
         await self._stop_step("clearing the cache", sync_and_clear_cache)
 
     def resolve_model_id(self, model_id: str) -> bool:
