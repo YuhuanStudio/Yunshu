@@ -168,6 +168,8 @@ async def with_sse_keepalive(
                             "is_disconnected() failed (scope may be closed)",
                             exc_info=True,
                         )
+                if not results.empty():
+                    continue  # an event arrived meanwhile: it goes first
                 # Send keepalive at the configured interval
                 keepalive_elapsed += wait_time
                 if keepalive_elapsed >= interval:

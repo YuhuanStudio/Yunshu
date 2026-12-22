@@ -485,6 +485,9 @@ class ResponsesEncoder:
         self.reasoning_done = False
         self.msg_index = 0
         self.rs_index = 0
+        # messages already ended (a call followed them), by output_index; the open one's text
+        self._ended: dict[int, dict] = {}
+        self._msg_text: list[str] = []
         self._next_index = 0
         # function_call items by output_index, and the one still being written
         self._calls: dict[int, dict] = {}
@@ -620,10 +623,12 @@ class ResponsesEncoder:
             "arguments": "",
             "status": "incomplete",  # until it is whole
         }
+        before = self._close_reasoning() + self._end_message()
+        self._lead_ws.clear()
         index = self._take_index()
         self._calls[index] = call
         self._live_call = (tool.id, index)
-        return self._close_reasoning() + [
+        return before + [
             responses_output_item_added_event(
                 self.response_id,
                 self.model,
@@ -682,7 +687,49 @@ class ResponsesEncoder:
         )
         return out
 
+    def _end_message(self) -> list[dict]:
+        """End the open message before the item that follows it: clients record items in the
+        order they end."""
+        if not self.item_added:
+            return []
+        text = "".join(self._msg_text)
+        where = {"output_index": self.msg_index}
+        out = [
+            responses_text_done_event(
+                text=text,
+                item_id=self.msg_id,
+                content_index=0,
+                seq=self.next_seq(),
+                **where,
+            ),
+            responses_content_part_done_event(
+                item_id=self.msg_id,
+                text=text,
+                content_index=0,
+                seq=self.next_seq(),
+                **where,
+            ),
+            responses_output_item_done_event(
+                item_id=self.msg_id, text=text, seq=self.next_seq(), **where
+            ),
+        ]
+        self._ended[self.msg_index] = self._message_item(text)
+        self.item_added = self.content_added = False
+        self.msg_id = f"msg-{self._uuid.uuid4().hex[:24]}"
+        self._msg_text = []
+        return out
+
+    def _message_item(self, text: str) -> dict:
+        return {
+            "type": "message",
+            "id": self.msg_id,
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": text, "annotations": []}],
+            "status": "completed",
+        }
+
     def _text_delta(self, delta: str, logprobs) -> dict:
+        self._msg_text.append(delta)
         return responses_text_delta_event(
             delta=delta,
             item_id=self.msg_id,
@@ -784,7 +831,7 @@ class ResponsesEncoder:
         """An error ended the stream: the lifecycle opening if never sent, the open reasoning item and
         message closed, then ``response.failed``."""
         out: list[dict] = []
-        if not self.item_added and not self.reasoning_added:
+        if not (self.item_added or self.reasoning_added or self._calls or self._ended):
             out.extend(self.start())
         out.extend(self._close_reasoning())
         out.extend(self._close_message_with(self.text))
@@ -815,7 +862,15 @@ class ResponsesEncoder:
         tool_calls = [
             c for c in self._calls.values() if c["status"] == "completed"
         ] or (late)
-        drop_msg = bool(tool_calls) and not clean_text.strip() and not self.item_added
+        if (
+            self._ended
+        ):  # the text before the calls is closed; only text after one is left
+            drop_msg = True
+            out.extend(self._end_message())
+        else:
+            drop_msg = (
+                bool(tool_calls) and not clean_text.strip() and not self.item_added
+            )
         if not drop_msg:
             out.extend(self._ensure_msg_item())
             if self._lead_ws:
@@ -849,16 +904,9 @@ class ResponsesEncoder:
         items: dict[int, dict] = {}
         if self.thinking:
             items[self.rs_index] = self._reasoning_item()
+        items.update(self._ended)
         if not drop_msg:
-            items[self.msg_index] = {
-                "type": "message",
-                "id": self.msg_id,
-                "role": "assistant",
-                "content": [
-                    {"type": "output_text", "text": clean_text, "annotations": []}
-                ],
-                "status": "completed",
-            }
+            items[self.msg_index] = self._message_item(clean_text)
         for tc in late:
             tool = SimpleNamespace(id=None, name=tc["name"], arguments=tc["arguments"])
             out.extend(self._close_call(tool))

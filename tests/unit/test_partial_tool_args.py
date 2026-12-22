@@ -164,3 +164,33 @@ def test_every_format_either_streams_or_says_why_not():
 def test_a_refused_call_sends_no_piece(call):
     _st, pieces, done = _run((tf.HERMES,), f"<tool_call>{call}</tool_call>")
     assert not pieces and not done
+
+
+@pytest.mark.parametrize("name", ["kimi_k2", "mistral_args"])
+def test_a_name_is_not_sent_before_its_arguments_start(name):
+    """A call cut right after its header would read as a call of {} (H38 A)."""
+    fmt, case = cut_cases._format(name)
+    text = case.head + case.block("Read", {"path": "x"}) + case.tail
+    st = ToolCallStreamer((fmt,), tools=TOOLS, incremental=True)
+    outs = [o for c in text[: text.index("{")] for o in st.process_token(c)]
+    outs += st.flush(cut=True)
+    assert not any(o.tool_call_start or o.tool_call for o in outs)
+
+
+@pytest.mark.parametrize("name", cut_cases.ALL)
+def test_a_cut_inside_the_start_of_a_second_call_keeps_the_first(name):
+    """(H38 E)"""
+    fmt, case = cut_cases._format(name)
+    first = case.head + case.block(*cut_cases.FIRST) + case.sep
+    formats = (fmt, *tf.fallback_formats())
+    want = [
+        c["arguments"]
+        for c in tf.parse_tool_output(first, formats, TOOLS, cut=True)[0] or []
+    ]
+    for end in range(1, 14):
+        text = first + case.block(*cut_cases.SECOND)[:end]
+        whole = tf.parse_tool_output(text, formats, TOOLS, cut=True)[0] or []
+        if [c["arguments"] for c in whole] != want:
+            continue
+        _st, _pieces, done = _run(formats, text, cut=True)
+        assert list(done.values()) == want, (end, text)

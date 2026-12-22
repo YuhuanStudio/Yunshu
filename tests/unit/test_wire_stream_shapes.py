@@ -466,3 +466,30 @@ def test_ollama_length_done_reason(monkeypatch):
         {"model": "m", "messages": USER, "options": {"num_predict": 2}},
     )
     assert lines[-1]["done_reason"] == "length" and lines[-1]["eval_count"] == 2
+
+
+def test_responses_stream_ends_the_message_before_the_call(monkeypatch):
+    """Clients record items in the order they end: text, call, text stays in that order (H38 B)."""
+    text = "Let me look. " + tool_text("get_weather", {"city": "Paris"}) + " Done."
+    c, _ = install(monkeypatch, Script(pieces=chunks(text, 5)))
+    tool = {
+        "type": "function",
+        "name": "get_weather",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}},
+    }
+    ev = [(e, d) for e, d in _resp(c, tools=[tool]) if d != "[DONE]"]
+    ended = [d["item"] for e, d in ev if e == "response.output_item.done"]
+    assert [i["type"] for i in ended] == ["message", "function_call", "message"]
+    first = [e for e, _ in ev].index("response.output_item.done")
+    started = [
+        n
+        for n, (e, d) in enumerate(ev)
+        if e == "response.output_item.added" and d["item"]["type"] == "function_call"
+    ]
+    assert first < started[0]
+    out = ev[-1][1]["response"]["output"]
+    assert [i["id"] for i in out] == [i["id"] for i in ended]
+    said = "".join(d["delta"] for e, d in ev if e == "response.output_text.delta")
+    assert said == "".join(
+        i["content"][0]["text"] for i in ended if i["type"] == "message"
+    )

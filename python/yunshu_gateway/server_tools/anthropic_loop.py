@@ -1341,7 +1341,9 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             if turn_stop == "max_tokens":
                 # an input the reply stopped inside never parses: it is not run or waited for
                 tool_blocks = {
-                    i: tb for i, tb in tool_blocks.items() if _complete(tb["json"])
+                    i: tb
+                    for i, tb in tool_blocks.items()
+                    if tb["json"] and _complete(tb["json"])
                 }
             for tb in tool_blocks.values():
                 try:
@@ -1656,6 +1658,11 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
             extra = ev.get("x_yunshu", {})
     if error is not None:
         raise error
+    if msg.get("stop_reason") == "max_tokens":
+        # a tool_use that never received its input was cut right after its name
+        for i in [i for i, b in blocks.items() if "tool_use" in b["type"]]:
+            if not jbuf.get(i):
+                del blocks[i]
     for (i, key), chunks in parts.items():
         blocks[i][key] = blocks[i].get(key, "") + "".join(chunks)
     msg["content"] = [blocks[i] for i in sorted(blocks)]

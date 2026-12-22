@@ -201,7 +201,8 @@ def _tag_arguments(spec: _Tags, body: str, types_of) -> tuple[str, str] | None:
         elif value[:1].isspace():
             break
         # some readers turn a value of just "null" into null: it waits until it is longer
-        if "null".startswith(value.lower()) or "none".startswith(value.lower()):
+        word = value.strip().lower()
+        if "null".startswith(word) or "none".startswith(word):
             break
         if spec.decodes and value.startswith(_DECODABLE):
             break
@@ -315,6 +316,6 @@ def partial_arguments(fmt_name: str, body: str, types_of) -> tuple[str, str] | N
             return None
         text = body[found.end() :].lstrip()
         if not text.startswith("{"):
-            return found[1], ""
+            return None  # a name with no arguments after it reads as a call of {}
         return found[1], _unclosed(_hold_partial(text, ("<|", "[TOOL_CALLS]")).rstrip())
     return None
