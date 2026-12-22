@@ -638,7 +638,17 @@ def _only(*kinds) -> set[str]:
 
 # hand-over -> the kinds it refuses (it returns None / False, or never sees them). Pinned both ways: a function that starts
 # refusing a class it handled, or starts handling one, changes this table.
-NO_ROOM = {"kv", "ring-wrapped", "qsa", *SPLIT, "deepseek-v41", "hybrid"}
+# a composite is looked into: a ring inside it has no spare rows, as a flat ring has none
+NO_ROOM = {
+    "kv",
+    "ring-wrapped",
+    "list-ring-kv",
+    "list-ring-pool",
+    "qsa",
+    *SPLIT,
+    "deepseek-v41",
+    "hybrid",
+}
 DECLINES: dict[str, set[str]] = {
     "ssd_lookup": INT8,
     "deferred_store_over_budget": INT8,
@@ -668,9 +678,6 @@ RAM_ONLY = INT8
 M1 = "SPEC-67 M1: a row served from an in-flight write shares state lists and array objects with the writer and the next row"
 M2 = "SPEC-67 M2: the SSD writer reads the very cells an adopted tip's row steps"
 KNOWN_DEFECTS: list[tuple[str, set[str], str]] = [
-    ("queued_write", set(KINDS) - {"kv-spare"} - INT8, M2),
-    ("adoption", set(KINDS) - {"kv-spare"} - INT8 - NO_ROOM, M2),
-    ("inflight_serve", set(KINDS) - {*PLAIN, "qsa", "qsa-spare"}, M1),
     (
         "reference_quantized",
         PLAIN,
@@ -732,7 +739,7 @@ def test_a_step_of_one_holder_changes_nobody_else(handover, kind, env):
 ENGINE = Path(apm.__file__).parent
 CELL_CALLS = {
     "clone_cache_entry", "_clone_prompt_cache_for_apc", "_alias_or_clone", "snapshot_prompt_cache_row",
-    "single_native_arrays_row", "detach_for_writer", "from_state", "deepcopy",
+    "single_native_arrays_row", "detach_for_writer", "from_state", "deepcopy", "own_cache", "_owned_cells",
 }  # fmt: skip
 
 # engine function that touches a holder's cells or copies one -> the hand-over above that steps it, or why it hands nothing over
@@ -747,6 +754,12 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager._drain_unpersisted_locked": "ram_lookup",
     "apc_manager:YunshuAPCManager._drop_anchor": DROPS,
     "apc_manager:YunshuAPCManager._persist_behind": "ram_lookup",
+    "apc_manager:YunshuAPCManager._queue_before_adoption": "adoption",
+    "apc_manager:SpillDiskStore._serve_capture": "inflight_serve",
+    "apc_manager:_owned_cells": "queued_write",
+    "apc_manager:own_cache": "queued_write",
+    "apc_manager:own_cache.own": "queued_write",
+    "apc_manager:detach_for_writer": "queued_write",
     "apc_manager:YunshuAPCManager._promote_warm": "warm_demotion",
     "apc_manager:YunshuAPCManager._settle_warm": DROPS,
     "apc_manager:YunshuAPCManager._share_anchor_rows": "anchor_views",
@@ -775,7 +788,7 @@ CLASSIFIED: dict[str, str] = {
     "batch_runner:_standing_copy": "standing_copy",
     "driver:RoundDriver._can_snapshot": "probes whether a clone exists and drops it",
     "driver:RoundDriver._inline_caches": "deferred_capture_head",
-    "driver:RoundDriver._reference_capture": "reference_end",
+    "driver:RoundDriver._capture_point": "reference_end",
     "driver:RoundDriver._restore_point": "restore_point",
     "driver:RoundDriver._snapshot_tap.tap": "deferred_capture_head",
 }

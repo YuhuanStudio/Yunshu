@@ -2204,6 +2204,10 @@ def _arrays_of(obj) -> list:
     import mlx.core as mx
 
     found = []
+    if type(obj) in (list, tuple):
+        for c in obj:
+            found += [c] if isinstance(c, mx.array) else _arrays_of(c)
+        return found
     for v in getattr(obj, "__dict__", {}).values():
         if isinstance(v, dict):
             items = list(v.values())
@@ -2256,6 +2260,11 @@ def own_cache(cache, *, views=True):
     import mlx.core as mx
     from mlx_vlm.models.cache import KVCache
 
+    if type(cache) in (
+        list,
+        tuple,
+    ):  # a family's cell may be a bare container of caches
+        return type(cache)(own_cache(c, views=views) for c in cache)
     if not _is_cache(cache) or not hasattr(cache, "__dict__"):
         raise UnownedCacheError(type(cache).__name__)
     offset = (
@@ -2301,6 +2310,9 @@ def _owned_cells(cache_list, *, views=True) -> list | None:
 def _kv_cells(cells):
     """Every object holding K/V among ``cells``, through containers and composite caches."""
     for c in cells:
+        if type(c) in (list, tuple):
+            yield from _kv_cells(c)
+            continue
         if getattr(c, "keys", None) is not None:
             yield c
             continue
