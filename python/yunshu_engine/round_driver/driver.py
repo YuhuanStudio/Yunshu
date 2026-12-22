@@ -2161,9 +2161,22 @@ class RoundDriver:
                 )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
+            # A row is processed either by the device branches here or one row at a time by ``_processed``
+            # below, never both: a ban survives a second application, a logit bias does not.
+            serial = (
+                bool(req.processors)
+                and not row.generic
+                and row.keyed is None
+                and not (
+                    req.sampling is None
+                    and not req.logprobs
+                    and (row.penalty is not None or static_mask_only(req.processors))
+                )
+            )
             if (
                 req.processors
                 and not row.generic
+                and not serial
                 and (row.penalty is not None or static_mask_only(req.processors))
             ):
                 # static bans and biases (alone or beside the one penalty below): every window row gets
@@ -2174,7 +2187,12 @@ class RoundDriver:
                 )
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
-            if row.penalty is not None and not row.generic and it.kind == "d":
+            if (
+                row.penalty is not None
+                and not row.generic
+                and not serial
+                and it.kind == "d"
+            ):
                 # a drafting row's penalty: every window row over the tokens fed up to it (a prompt's
                 # last position has nothing generated yet, as the serial first call)
                 feed = feeds.get(id(row)) if feeds else None
