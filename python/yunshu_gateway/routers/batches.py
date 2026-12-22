@@ -50,7 +50,7 @@ def _cap(hard: int) -> int:
 
 WINDOW_SECONDS = 86_400
 ACTIVE = ("validating", "in_progress", "cancelling", "finalizing")
-# A result file the disk had no room for is tried again this often.
+# Result files the store or the disk had no room for are tried again this often.
 FINALIZE_RETRY_SECONDS = 30.0
 _CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 # While serving is paused or a line waits to be retried, cancel and expiry are looked at this often.
@@ -147,7 +147,7 @@ class BatchJobRunner:
             r
             for api in ("openai", "anthropic")
             for r in store.list_batches(api)
-            if r["status"] in ACTIVE
+            if r["status"] in ACTIVE and r.get("retry_at", 0) <= time.time()
         ]
         if not active:
             return None
@@ -226,12 +226,30 @@ class BatchJobRunner:
     ) -> None:
         try:
             self._finalize(store, rec, lines, end)
-        except OSError:
-            # the batch stays "finalizing", which the runner and a restart pick up again
-            logger.warning(
-                "batch %s: could not store its results", rec["id"], exc_info=True
-            )
-            await asyncio.sleep(FINALIZE_RETRY_SECONDS)
+        except (FileStoreError, OSError) as exc:
+            # The answers stay on disk and the batch "finalizing" (which the runner and a restart
+            # pick up again) until they are stored or the user cancels; other batches go on.
+            logger.warning("batch %s: could not store its results: %s", rec["id"], exc)
+            from yunshu_engine import fallbacks
+
+            fallbacks.record("batch_output_refused", lambda exc=exc: str(exc))
+            why = getattr(exc, "message", None) or str(exc)
+            with contextlib.suppress(OSError):
+                store.update_batch(
+                    rec["id"],
+                    retry_at=time.time() + FINALIZE_RETRY_SECONDS,
+                    errors={
+                        "object": "list",
+                        "data": [
+                            {
+                                "code": getattr(exc, "code", None)
+                                or "output_not_stored",
+                                "message": f"The results are kept but could not be stored ({why}). "
+                                "Free space (delete files) or cancel the batch.",
+                            }
+                        ],
+                    },
+                )
 
     @staticmethod
     def _headers(rec: dict[str, Any]) -> dict[str, str]:
@@ -356,6 +374,7 @@ class BatchJobRunner:
                         {"custom_id": ln["custom_id"], "result": {"type": kind}},
                     )
                     c[kind] += 1
+                    store.update_batch(rec["id"], counts=c)
         else:
             rec["finalizing_at"] = now
             store.update_batch(
@@ -364,33 +383,14 @@ class BatchJobRunner:
             for kind, key in (("out", "output_file_id"), ("err", "error_file_id")):
                 data = store.batch_file(rec["id"], kind)
                 if data.exists() and data.stat().st_size and not rec.get(key):
-                    try:
-                        rec[key] = store.put(
-                            data.read_bytes(),
-                            f"{rec['id']}_{'output' if kind == 'out' else 'error'}.jsonl",
-                            "batch_output" if kind == "out" else "batch_error",
-                            "application/x-jsonl",
-                            owner=rec.get("owner") or "",
-                        )["id"]
-                        store.update_batch(rec["id"], **{key: rec[key]})
-                    except FileStoreError as exc:
-                        # a refused result file must end the batch visibly (it used to raise into the runner loop and retry
-                        # forever with the batch stuck in finalizing)
-                        from yunshu_engine import fallbacks
-
-                        fallbacks.record(
-                            "batch_output_refused", lambda exc=exc: str(exc)
-                        )
-                        store.update_batch(
-                            rec["id"],
-                            status="failed",
-                            failed_at=now,
-                            errors={
-                                "object": "list",
-                                "data": [{"code": exc.code, "message": exc.message}],
-                            },
-                        )
-                        return
+                    rec[key] = store.put(
+                        data.read_bytes(),
+                        f"{rec['id']}_{'output' if kind == 'out' else 'error'}.jsonl",
+                        "batch_output" if kind == "out" else "batch_error",
+                        "application/x-jsonl",
+                        owner=rec.get("owner") or "",
+                    )["id"]
+                    store.update_batch(rec["id"], **{key: rec[key]})
         ts_key = {
             "completed": "completed_at",
             "cancelled": "cancelled_at",
@@ -400,6 +400,8 @@ class BatchJobRunner:
             rec["id"],
             counts=c,
             status=end,
+            errors=None,
+            retry_at=0,
             **{ts_key: now},
             **(
                 {
@@ -732,6 +734,11 @@ async def cancel_batch(batch_id: str, request: Request):
         store.save_batch(rec)
         runner.app = request.app
         runner.ensure_started()
+    elif rec["status"] == "finalizing" and rec.get("errors"):
+        # given up on storing the results
+        now = int(time.time())
+        rec.update(status="cancelled", cancelling_at=now, cancelled_at=now)
+        store.save_batch(rec)
     elif rec["status"] != "cancelling":
         return error_response(
             request,
