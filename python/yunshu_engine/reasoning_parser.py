@@ -222,7 +222,7 @@ class GenericReasoningParser(ReasoningParser):
 # ── Registry & Auto-Detection ────────────────────────────────────────────────
 
 
-# model path and directory name -> the family its checkpoint declares (``declare_reasoning_format``, at load); the
+# model path -> the family its checkpoint declares (``declare_reasoning_format``, at load); the
 # gateway asks by model id and has no tokenizer
 _DECLARED: dict[str, str] = {}
 _BY_NAME: set[str] = set()
@@ -233,11 +233,10 @@ def declare_reasoning_format(model_path: str, template: str, model_type: str) ->
     from yunshu_engine.arch.generic import reasoning_parsers as families
 
     family = families.declared_family(template, model_type)
-    for key in (model_path, model_path.rstrip("/").rsplit("/", 1)[-1]):
-        if family is None:
-            _DECLARED.pop(key, None)
-        else:
-            _DECLARED[key] = family
+    if family is None:
+        _DECLARED.pop(model_path, None)
+    else:
+        _DECLARED[model_path] = family
 
 
 def get_reasoning_parser(model_name: str | None = None) -> ReasoningParser:
