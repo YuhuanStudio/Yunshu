@@ -83,16 +83,29 @@ class _Gate:
 
 
 @pytest.mark.parametrize(
-    ("prompt", "max_tokens", "limit", "others", "kind"),
+    ("prompt", "max_tokens", "limit", "others", "running", "needed", "kind"),
     [
-        (9000, 100, 5000, 0, PromptTooLongError),
-        (9000, 100, 5000, 1000, PromptTooLongError),  # too long even alone
-        (9000, 100, 5000, 20000, MemoryBusyError),  # only the others are in the way
-        (100, 90000, 5000, 0, MemoryAdmissionError),  # no shorter prompt would help
+        (9000, 100, 5000, 0, True, None, PromptTooLongError),
+        (9000, 100, 5000, 1000, True, None, PromptTooLongError),  # too long even alone
+        (9000, 100, 5000, 20000, True, None, MemoryBusyError),  # others are running
+        # ... a model that only stays loaded: retrying would never help
+        (9000, 100, 5000, 20000, False, None, MemoryAdmissionError),
+        # billed less than the full estimate (no flush copy): alone it is admitted
+        (9000, 100, 5000, 2000, True, 6000, MemoryBusyError),
+        (100, 90000, 5000, 0, True, None, MemoryAdmissionError),  # no prompt cures it
     ],
 )
-def test_what_a_refusal_says(prompt, max_tokens, limit, others, kind):
-    exc = prompt_refusal(_Gate(), prompt, max_tokens, limit, others, "needs more")
-    assert type(exc) is kind
+def test_what_a_refusal_says(prompt, max_tokens, limit, others, running, needed, kind):
+    exc = prompt_refusal(
+        _Gate(),
+        prompt,
+        max_tokens,
+        limit,
+        others,
+        "needs more",
+        needed_bytes=needed,
+        other_running=running,
+    )
+    assert type(exc) is kind, exc
     back = memory_limit_error(refusal_text(exc))
     assert type(back) is kind

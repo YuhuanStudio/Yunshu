@@ -2164,7 +2164,12 @@ class BatchRunner(SliceHost):
             fallbacks.record("memory_gate_failed", repr(exc))
             return False
         if decision.refuse:
-            from .memory_admission import MemoryAdmissionError, prompt_refusal
+            from .memory_admission import (
+                ESTIMATE_MARGIN,
+                MemoryAdmissionError,
+                prompt_refusal,
+            )
+            from .memory_ledger import Kind
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
             if decision.limit_bytes is None:
@@ -2176,6 +2181,9 @@ class BatchRunner(SliceHost):
                 decision.limit_bytes,
                 self._other_bytes(),
                 decision.detail,
+                needed_bytes=int(job.mem_est * (1 + ESTIMATE_MARGIN)),
+                other_running=self.ledger.total(Kind.WORKSPACE) > 0
+                or self.ledger.committed_bytes() > 0,
             )
         if decision.admit:
             if job.mem_held_at:

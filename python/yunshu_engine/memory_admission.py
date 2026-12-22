@@ -786,27 +786,46 @@ def prompt_refusal(
     limit_bytes: int,
     other_bytes: int,
     detail: str,
+    needed_bytes: int | None = None,
+    other_running: bool = False,
 ) -> MemoryAdmissionError:
     """What a refused LLM request is told. "Too long" makes an agent compact its conversation,
     which cannot be undone, so it is said only when the prompt is too large for this model by
-    itself: ``other_bytes`` is what other models and running work hold, and a prompt that fits
-    without it is answered as busy (retryable). A shortage that no shorter prompt would cure
-    keeps the plain memory refusal."""
-    if gate.max_prompt_tokens(prompt_tokens, max_tokens, limit_bytes) >= prompt_tokens:
+    itself. ``other_bytes`` is what other models and running work hold, ``needed_bytes`` what
+    this request was actually billed (its estimate may leave out a flush copy or adopted bytes).
+
+    A request that fits without the others is answered "busy, retry" only while something of
+    theirs is running (``other_running``); a model that merely stays loaded will not go away by
+    waiting, so that is a plain memory refusal that says what to unload. A shortage no shorter
+    prompt would cure is the plain refusal too."""
+    other = max(0, other_bytes)
+    fits_alone = needed_bytes is not None and needed_bytes <= limit_bytes + other
+    if not fits_alone:
+        if (
+            gate.max_prompt_tokens(prompt_tokens, max_tokens, limit_bytes)
+            >= prompt_tokens
+        ):
+            return MemoryAdmissionError(detail)
+        alone = gate.max_prompt_tokens(
+            prompt_tokens + 1, max_tokens, limit_bytes + other
+        )
+        if alone < prompt_tokens:
+            return (
+                PromptTooLongError(prompt_tokens, alone, detail)
+                if alone > 0
+                else MemoryAdmissionError(detail)
+            )
+    if not other:
         return MemoryAdmissionError(detail)
-    alone = gate.max_prompt_tokens(
-        prompt_tokens + 1, max_tokens, limit_bytes + max(0, other_bytes)
-    )
-    if alone >= prompt_tokens:
+    if other_running:
         return MemoryBusyError(
             f"other models or requests hold the memory this prompt needs ({detail}); "
             f"retry in {BUSY_RETRY_S} s",
             BUSY_RETRY_S,
         )
-    return (
-        PromptTooLongError(prompt_tokens, alone, detail)
-        if alone > 0
-        else MemoryAdmissionError(detail)
+    return MemoryAdmissionError(
+        f"another loaded model holds {other / GIB:.1f} GiB that this prompt needs; "
+        f"unload it (or shorten the prompt) ({detail})"
     )
 
 
