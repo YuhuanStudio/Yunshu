@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+import jinja2
 import pytest
 
 from yunshu_engine import message_adapter, reasoning_parser
@@ -37,13 +38,19 @@ FAMILIES = [
 # rows where today's choice is wrong, with why
 WRONG = [
     # the template has its own system slot: merging the system prompt into the user turn discards it
-    ("Mistral-Small-3.2-24B", "mistral3", "[SYSTEM_PROMPT][INST]", "generic", None),
+    (
+        "Mistral-Small-3.2-24B",
+        "mistral3",
+        "[SYSTEM_PROMPT][INST]",
+        "mistral-system",
+        None,
+    ),
     # Magistral writes [THINK]; neither it nor Devstral has "mistral" in its name
     (
         "Magistral-Small",
         "mistral3",
         "[SYSTEM_PROMPT][INST][THINK]",
-        "generic",
+        "mistral-system",
         "mistral",
     ),
     # Gemma 1: the name matched the Gemma-4 adapter pattern
@@ -111,3 +118,45 @@ def test_the_name_decides_only_when_nothing_is_declared_and_says_so_once(
     said = [r.getMessage() for r in caplog.records if "by its name" in r.getMessage()]
     assert sum("Message format" in m for m in said) == 1
     assert len(said) == 2  # one adapter line, one parser line
+
+
+# a Mistral template with its own system slot: it raises on two turns of one role
+_STRICT = (
+    "{% set turns = messages[1:] if messages[0]['role'] == 'system' else messages %}"
+    "{% if messages[0]['role'] == 'system' %}[SYSTEM_PROMPT]{{ messages[0]['content'] }}[/SYSTEM_PROMPT]{% endif %}"
+    "{% for m in turns %}"
+    "{% if (m['role'] == 'user') != (loop.index0 % 2 == 0) %}{{ raise_exception('roles must alternate') }}{% endif %}"
+    "{% if m['role'] == 'user' %}[INST]{{ m['content'] }}[/INST]{% else %}{{ m['content'] }}</s>{% endif %}"
+    "{% endfor %}"
+)
+
+
+def _render(messages: list[dict]) -> str:
+    def refuse(message: str) -> str:
+        raise ValueError(message)
+
+    env = jinja2.Environment()
+    env.globals["raise_exception"] = refuse
+    return env.from_string(_STRICT).render(messages=messages)
+
+
+@pytest.mark.parametrize(
+    "roles",
+    [
+        ("system", "user", "user"),
+        ("system", "assistant", "user"),
+        ("system", "system", "user"),
+        ("system",),
+        ("user", "user"),
+    ],
+    ids="-".join,
+)
+def test_a_system_slot_template_renders_every_turn_order(roles) -> None:
+    messages = [{"role": r, "content": f"{r}-{i}"} for i, r in enumerate(roles)]
+    adapted = message_adapter.adapt_messages(
+        messages, "Mistral-Small-3.2", _STRICT, "mistral3"
+    )
+    out = _render(adapted)
+    assert all(m["content"] in out for m in messages)
+    if roles[0] == "system" and len(roles) > 1:
+        assert out.startswith("[SYSTEM_PROMPT]system-0")

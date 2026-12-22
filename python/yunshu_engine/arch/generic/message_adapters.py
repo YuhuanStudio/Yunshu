@@ -331,6 +331,26 @@ class MistralMessageAdapter(MessageAdapter):
         return "mistral"
 
 
+class MistralSystemSlotAdapter(MistralMessageAdapter):
+    """Mistral templates with their own system slot (``[SYSTEM_PROMPT]``): the leading system message stays a system
+    message, and the turns after it get the same alternation repair, which the template still demands."""
+
+    def adapt(self, messages: list[dict]) -> list[dict]:
+        lead = 0
+        while lead < len(messages) and messages[lead].get("role") == "system":
+            lead += 1
+        turns = messages[lead:]
+        if not lead or not turns:
+            return super().adapt(messages)
+        system = messages[0].get("content", "")
+        for more in messages[1:lead]:
+            system = _join_content(system, more.get("content", ""))
+        return [{"role": "system", "content": system}, *super().adapt(turns)]
+
+    def family_name(self) -> str:
+        return "mistral-system"
+
+
 class PhiMessageAdapter(MessageAdapter):
     """Phi-3/4: System-first with tool call and reasoning support.
 
@@ -540,6 +560,7 @@ _REGISTRY: dict[str, type[MessageAdapter]] = {
     "deepseek": DeepSeekMessageAdapter,
     "qwen": QwenMessageAdapter,
     "mistral": MistralMessageAdapter,
+    "mistral-system": MistralSystemSlotAdapter,
     "phi": PhiMessageAdapter,
     "cohere": CohereMessageAdapter,
     "llama": LLamaMessageAdapter,
@@ -573,7 +594,7 @@ _TEMPLATE_MARKERS: tuple[tuple[str, str], ...] = (
     ("<｜User｜>", "deepseek"),
     ("<|start_header_id|>", "llama"),
     ("<<SYS>>", "llama"),
-    ("[SYSTEM_PROMPT]", "generic"),
+    ("[SYSTEM_PROMPT]", "mistral-system"),
     ("[INST]", "mistral"),
     ("<|START_OF_TURN_TOKEN|>", "cohere"),
     ("<|observation|>", "glm"),
