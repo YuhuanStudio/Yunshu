@@ -72,6 +72,7 @@ def stats() -> dict:
 
 def clear() -> None:
     _STORE.clear()
+    _STATE.pop("decode_tail", None)
 
 
 def set_budget(nbytes: int) -> None:

@@ -389,17 +389,18 @@ _BUILD_LOCKS: dict[tuple[Any, int], threading.Lock] = {}
 
 
 def _tokenizer_identity(hf: Any) -> str | int:
+    eos = getattr(hf, "eos_token_id", None)
     cached = getattr(hf, "_yunshu_content_key", None)
-    if cached is not None and cached[0] == len(hf):  # tokens added since: hash again
+    if cached is not None and cached[0] == (len(hf), eos):  # changed since: hash again
         return cached[1]
     to_str = getattr(getattr(hf, "backend_tokenizer", None), "to_str", None)
     if to_str is None:
         return id(hf)
     digest = hashlib.sha256(to_str().encode("utf-8", "surrogatepass"))
-    digest.update(repr((getattr(hf, "eos_token_id", None), len(hf))).encode())
+    digest.update(repr((eos, len(hf))).encode())
     key = digest.hexdigest()
     with contextlib.suppress(AttributeError):
-        hf._yunshu_content_key = (len(hf), key)
+        hf._yunshu_content_key = ((len(hf), eos), key)
     return key
 
 

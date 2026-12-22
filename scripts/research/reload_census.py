@@ -127,7 +127,13 @@ def type_counts() -> collections.Counter:
 async def cycle(manager, model_id: str) -> None:
     engine = await manager.get_engine(model_id)
     prompt = "Count from one to ten: one two three"
-    await engine.generate(prompt, max_tokens=16, temperature=0.0)  # drafts
+    # two at once: rows that decode together take the stacked paths
+    await asyncio.gather(
+        engine.generate(prompt, max_tokens=24, temperature=0.0),  # drafts
+        engine.generate(
+            "Name three colours, then repeat them.", max_tokens=24, temperature=0.0
+        ),
+    )
     schema = {"type": "object", "properties": {"n": {"type": "integer"}}}
     await engine.generate(prompt, max_tokens=8, temperature=0.0, json_schema=schema)
     await asyncio.sleep(0.5)  # background prewarm

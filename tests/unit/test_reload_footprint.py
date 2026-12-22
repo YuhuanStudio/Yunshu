@@ -1,19 +1,23 @@
-"""Ten load / unload cycles with a request each end where the first one did (R3 C3-C5).
+"""Load / unload cycles with requests in between end where the first one did (R3 C3-C5).
 
 A production server reloads models for weeks. The bounds are on what one process can account for: Metal active
 bytes and the native heap pages (the footprint moves by hundreds of MiB with allocator caches, so it says nothing
-here). Needs the tiny Qwen4 checkpoint with an MTP head (``tiny/qwen4_moe``); skipped where it is absent.
+here). Each cycle sends two requests at once (rows decoding together) and a JSON-schema one. Checkpoints: the tiny
+Qwen4 with an MTP head, and Qwen3.5-0.8B with its MTP head and with a small random DFlash2 drafter built here; each
+is skipped where absent.
 """
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import json
 import os
 from pathlib import Path
 
 import pytest
 
-pytest.importorskip("mlx.core")
+mx = pytest.importorskip("mlx.core")
 
 from yunshu_verify import paths
 
@@ -23,20 +27,86 @@ ACTIVE_SLACK = 16 << 20
 HEAP_SLACK = 200 << 20
 
 
-def _checkpoint() -> Path | None:
+def _checkpoint(*names: str) -> Path | None:
     root = Path(os.environ.get("M3_MODELS", paths.MODELS_SECONDARY))
-    for model in (root / "tiny" / "qwen4_moe", root / "qwen4_moe"):
-        if (model / "model.safetensors").is_file():
-            return model
+    for name in names:
+        if list((root / name).glob("*.safetensors")):
+            return root / name
     return None
 
 
-@pytest.mark.skipif(_checkpoint() is None, reason="tiny/qwen4_moe is not installed")
-def test_reload_cycles_return_to_the_first_footprint():
-    from scripts.research.reload_census import measure
+def _dflash_drafter(target: Path, out: Path) -> Path:
+    """A two-layer random DFlash2 drafter that fits ``target``: its drafts are noise, its paths are real."""
+    from mlx.utils import tree_flatten
+    from mlx_vlm.speculative.drafters.dflash2.config import DFlash2Config
+    from mlx_vlm.speculative.drafters.dflash2.dflash2 import DFlash2DraftModel
 
-    rows = asyncio.run(measure(str(_checkpoint()), CYCLES))
+    text = json.loads((target / "config.json").read_text())["text_config"]
+    layers = text["num_hidden_layers"]
+    cfg = DFlash2Config(
+        hidden_size=text["hidden_size"],
+        intermediate_size=256,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        head_dim=128,
+        vocab_size=text["vocab_size"],
+        mask_token_id=7,
+        max_position_embeddings=4096,
+        block_size=8,
+        num_target_layers=layers,
+        target_layer_ids=[0, layers - 1],
+        conv_kernel_size=2,
+        conv_group_size=16,
+        selector_rank=8,
+        selector_top_k=4,
+        layer_types=["sliding_attention"] * 2,
+        sliding_window=32,
+    )
+    model = DFlash2DraftModel(cfg)
+    model.set_dtype(mx.bfloat16)
+    mx.eval(model.parameters())
+    out.mkdir(parents=True)
+    (out / "config.json").write_text(json.dumps(dataclasses.asdict(cfg)))
+    mx.save_safetensors(
+        str(out / "model.safetensors"), dict(tree_flatten(model.parameters()))
+    )
+    return out
+
+
+def _check(rows: list[dict]) -> None:
+    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
+    from yunshu_engine.blocks import window_store
+    from yunshu_engine.round_driver import replay
+
     first, last = rows[0], rows[-1]
     assert last["active"] - first["active"] <= ACTIVE_SLACK, rows
     assert last["n_tables"] == first["n_tables"], rows
     assert last["heap"] - first["heap"] <= HEAP_SLACK, rows
+    assert not qwen4_gdn._STACKS and not tf_hc_forward._STATE["modules"]
+    assert not replay._STORE and not window_store._STORE
+
+
+def _run(model: Path) -> None:
+    from scripts.research.reload_census import measure
+
+    _check(asyncio.run(measure(str(model), CYCLES)))
+
+
+def test_qwen4_reload_cycles():
+    model = _checkpoint("tiny/qwen4_moe", "qwen4_moe")
+    if model is None:
+        pytest.skip("tiny/qwen4_moe is not installed")
+    _run(model)
+
+
+@pytest.mark.parametrize("draft", ["mtp", "dflash"])
+def test_qwen35_reload_cycles(draft, tmp_path, monkeypatch):
+    model = _checkpoint("Qwen3.5-0.8B-MLX-bf16")
+    if model is None:
+        pytest.skip("Qwen3.5-0.8B-MLX-bf16 is not installed")
+    drafter = "mtp"
+    if draft == "dflash":
+        drafter = str(_dflash_drafter(model, tmp_path / "drafter"))
+    monkeypatch.setenv("YUNSHU_DRAFT", drafter)
+    _run(model)

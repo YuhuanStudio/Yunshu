@@ -532,6 +532,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     def _forget_modules(self) -> None:
         """Drop what the family's kernels keep per module (plans holding weights) for the model and its drafters."""
+        from .blocks import window_store
         from .round_driver import replay
 
         hooks = self._family_hooks()
@@ -543,7 +544,15 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         ):
             if module is not None:
                 hooks.forget(module)
-        replay.clear()  # prompt-end blocks of this model's arrays (up to 768 MiB)
+        lms = [
+            getattr(getattr(runner, "driver", None), "lm", None),
+            getattr(self._model, "language_model", None),
+            self._model,
+        ]
+        # prompt-end blocks of this model (up to 768 MiB); other engines keep theirs
+        replay.drop({id(m) for m in lms if m is not None})
+        # drafter windows are not told apart by model; another engine rebuilds its own from disk or a forward
+        window_store.clear()
 
     async def stop(self) -> None:
         """Stop and release resources.
@@ -606,7 +615,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 logger.warning(
                     "APC close failed: SSD checkpoints not saved", exc_info=True
                 )
-        self._forget_modules()
+        # on the MLX thread: these tables are shared with engines that are serving
+        await asyncio.get_running_loop().run_in_executor(
+            self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+            self._forget_modules,
+        )
         lm = getattr(self._model, "language_model", None)
         if lm is not None:
             from . import ane_ffn_runtime
