@@ -683,11 +683,6 @@ KNOWN_DEFECTS: list[tuple[str, set[str], str]] = [
         SPLIT,
         "apc_reference.snapshot aliases the QSA tail buffer, which the row rewrites after a merge (no engine caller)",
     ),
-    (
-        "warm_demotion",
-        {"qsa", "qsa-spare", *SPLIT, "hybrid-qsa", "minimax-m3"},
-        "YUNSHU_APC_WARM cannot size this class (prompt_cache_nbytes raises), so the tier never holds it",
-    ),
 ]
 KNOWN = {(h, k): why for h, kinds, why in KNOWN_DEFECTS for k in kinds}
 
