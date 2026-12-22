@@ -281,6 +281,7 @@ async def fetch_url(
                 blocked_domains=blocked_domains,
                 max_content_chars=max_content_chars,
                 client=client,
+                allow_pdf=True,
             )
     except TimeoutError as e:
         raise FetchError("url_not_accessible", "timed out") from e

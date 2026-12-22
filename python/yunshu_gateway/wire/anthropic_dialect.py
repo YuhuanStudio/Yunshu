@@ -309,7 +309,7 @@ async def compact_context(
     raw = [{"role": m.role, "content": m.content} for m in req.messages]
     if tokens(raw, count) <= trigger:
         return None
-    # Keep the last plain user turn (and what follows it) verbatim; summarize what precedes it.
+    # This turn keeps the last plain user turn (and what follows it) verbatim beside the summary.
     cut = max(
         (
             i
@@ -325,11 +325,13 @@ async def compact_context(
         ),
         default=0,
     )
-    head = [m for m in req.messages[:cut] if m.role != "system"]
-    if not head:
-        return None
+    if not any(m.role != "system" for m in req.messages[:cut]):
+        return None  # nothing precedes the current turn: no room to gain
+    # The block's summary covers every message of the request: on the next one everything before
+    # the block is dropped (the client may drop it too), the part kept verbatim now included.
+    covered = [m for m in req.messages if m.role != "system"]
     converted, staged = convert_messages(
-        head, has_images=any(has_image_blocks(m.content) for m in head)
+        covered, has_images=any(has_image_blocks(m.content) for m in covered)
     )
     try:
         summary, usage = await summarize_history(

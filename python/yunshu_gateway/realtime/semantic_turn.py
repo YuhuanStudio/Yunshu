@@ -260,6 +260,8 @@ class SemanticTurn:
                     and not resp.done()
                 ):
                     await s._handle_response_cancel({})
+                elif td.get("interrupt_response", True):
+                    await s._cut_playback()
             elif act == "speech_stopped":
                 s._vad_speaking = False
                 await s.send_event(

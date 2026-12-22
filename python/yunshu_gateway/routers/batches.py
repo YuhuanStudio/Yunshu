@@ -225,7 +225,8 @@ class BatchJobRunner:
         self, store: FileStore, rec: dict, lines: list[dict], end: str
     ) -> None:
         try:
-            self._finalize(store, rec, lines, end)
+            # file work per line: off the loop, a large batch would stall every stream
+            await asyncio.to_thread(self._finalize, store, rec, lines, end)
         except (FileStoreError, OSError) as exc:
             # The answers stay on disk and the batch "finalizing" (which the runner and a restart
             # pick up again) until they are stored or the user cancels; other batches go on.
@@ -417,8 +418,9 @@ class BatchJobRunner:
                     store.update_batch(rec["id"], counts=c)
         else:
             rec["finalizing_at"] = now
-            store.update_batch(
-                rec["id"], status="finalizing", finalizing_at=now, ending=end
+            store.change_batch(
+                rec["id"],
+                _unless_given_up(status="finalizing", finalizing_at=now, ending=end),
             )
             for kind, key in (("out", "output_file_id"), ("err", "error_file_id")):
                 data = store.batch_file(rec["id"], kind)
@@ -436,21 +438,26 @@ class BatchJobRunner:
             "cancelled": "cancelled_at",
             "expired": "expired_at",
         }[end]
-        store.update_batch(
+        _, written = store.change_batch(
             rec["id"],
-            counts=c,
-            status=end,
-            errors=None,
-            retry_at=0,
-            **{ts_key: now},
-            **(
-                {
+            _unless_given_up(
+                counts=c,
+                status=end,
+                errors=None,
+                retry_at=0,
+                **{ts_key: now},
+                **{
                     k: rec[k]
                     for k in ("output_file_id", "error_file_id", "finalizing_at")
                     if k in rec
-                }
+                },
             ),
         )
+        if not written:
+            return
+        if rec["api"] == "openai":  # the results are files now
+            for kind in ("in", "out", "err"):
+                store.batch_file(rec["id"], kind).unlink(missing_ok=True)
 
 
 runner = BatchJobRunner()
@@ -530,9 +537,9 @@ def _new_record(api: str, prefix: str, request: Request, total: int) -> dict[str
 
 
 def _write_input(store: FileStore, rec: dict, lines: list[dict]) -> None:
-    p = store.batch_file(rec["id"], "in")
-    p.write_bytes(
-        b"".join(json.dumps(x, separators=(",", ":")).encode() + b"\n" for x in lines)
+    store.write_batch_input(
+        rec["id"],
+        b"".join(json.dumps(x, separators=(",", ":")).encode() + b"\n" for x in lines),
     )
 
 
@@ -714,7 +721,7 @@ async def create_batch(request: Request):
         return error_response(
             request, 400, exc.message, exc.code, "input_file_id", False
         )
-    lines, errors = _validate_openai_input(raw, endpoint)
+    lines, errors = await asyncio.to_thread(_validate_openai_input, raw, endpoint)
     rec = _new_record("openai", "batch", request, len(lines))
     rec.update(endpoint=endpoint, input_file_id=info["id"], metadata=meta_in)
     if errors:
@@ -725,7 +732,12 @@ async def create_batch(request: Request):
         )
         store.save_batch(rec)
         return openai_batch(rec)
-    _write_input(store, rec, lines)
+    try:
+        await asyncio.to_thread(_write_input, store, rec, lines)
+    except FileStoreError as exc:
+        return error_response(
+            request, exc.status, exc.message, exc.code, anthropic=False
+        )
     store.save_batch(rec)
     runner.app = request.app
     runner.ensure_started()
@@ -738,6 +750,22 @@ def _openai_get(store: FileStore, bid: str, request: Request) -> dict | None:
     except FileStoreError:
         return None
     return rec if rec and rec["api"] == "openai" and _mine(request, rec) else None
+
+
+def _unless_given_up(**fields: Any):
+    """A change for ``change_batch`` that a user's cancel of a blocked batch overrides."""
+    return lambda rec: None if rec.get("status") == "cancelled" else fields
+
+
+def _cancel_fields(rec: dict[str, Any]) -> dict[str, Any] | None:
+    """What a cancel changes, from the record as it is now; None when nothing."""
+    now = int(time.time())
+    if rec["status"] in ("validating", "in_progress"):
+        return {"status": "cancelling", "cancelling_at": now}
+    if rec["status"] == "finalizing" and rec.get("errors"):
+        # given up on storing the results
+        return {"status": "cancelled", "cancelling_at": now, "cancelled_at": now}
+    return None
 
 
 def normalize_batch(bid: str) -> str:
@@ -774,17 +802,11 @@ async def cancel_batch(batch_id: str, request: Request):
             "batch_not_found",
             anthropic=False,
         )
-    if rec["status"] in ("validating", "in_progress"):
-        rec.update(status="cancelling", cancelling_at=int(time.time()))
-        store.save_batch(rec)
+    rec, written = store.change_batch(rec["id"], _cancel_fields)
+    if written and rec["status"] == "cancelling":
         runner.app = request.app
         runner.ensure_started()
-    elif rec["status"] == "finalizing" and rec.get("errors"):
-        # given up on storing the results
-        now = int(time.time())
-        rec.update(status="cancelled", cancelling_at=now, cancelled_at=now)
-        store.save_batch(rec)
-    elif rec["status"] != "cancelling":
+    elif not written and rec["status"] != "cancelling":
         return error_response(
             request,
             409,
@@ -927,7 +949,10 @@ async def create_message_batch(request: Request):
     store = get_store()
     rec = _new_record("anthropic", "msgbatch", request, len(lines))
     rec["status"] = "in_progress"
-    _write_input(store, rec, lines)
+    try:
+        await asyncio.to_thread(_write_input, store, rec, lines)
+    except FileStoreError as exc:
+        return _aerr(request, exc.status, exc.message)
     store.save_batch(rec)
     runner.app = request.app
     runner.ensure_started()
@@ -978,9 +1003,8 @@ async def cancel_message_batch(batch_id: str, request: Request):
     rec = _anth_get(store, batch_id, request)
     if rec is None:
         return _aerr(request, 404, f"Message batch {batch_id} not found")
-    if rec["status"] == "in_progress" or rec["status"] == "validating":
-        rec.update(status="cancelling", cancelling_at=int(time.time()))
-        store.save_batch(rec)
+    rec, written = store.change_batch(rec["id"], _cancel_fields)
+    if written:
         runner.app = request.app
         runner.ensure_started()
     elif rec["status"] != "cancelling":
