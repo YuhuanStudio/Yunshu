@@ -37,7 +37,7 @@ def chat(
     """
     from rich.console import Console
 
-    from ._client import Gateway, GatewayError, pick_model
+    from ._client import Gateway, GatewayError
     from ._output import fail, is_json
     from .chat_repl import repl, run_turn
     from .chat_session import Session
@@ -53,7 +53,7 @@ def chat(
     resolved = model
     if not resolved:
         try:
-            resolved = pick_model(Gateway(url).models())
+            resolved = Gateway(url).resolve_model()
         except GatewayError as exc:
             if exc.connect or exc.status == 0:
                 from ._client import unreachable

@@ -186,18 +186,39 @@ class Gateway:
         """The ``/v1/models`` entries (raises GatewayError when the gateway cannot be reached)."""
         return list(self.get("/v1/models", timeout=5).get("data", []))
 
+    def resolve_model(self) -> str | None:
+        """The model to use when none is named: a loaded chat model, else a listed chat model
+        (GatewayError when the list cannot be read)."""
+        models = self.models()
+        try:  # /v1/models says what is loaded only to the owner; the status route to any key
+            rows = self.get("/v1/yunshu/status", timeout=5).get("models") or []
+        except GatewayError:
+            logger.debug("no status from the server", exc_info=True)
+            rows = []
+        return pick_model(models, [r.get("id") for r in rows if r.get("loaded")])
+
     def default_model(self) -> str | None:
-        """A model id served by the gateway: a well-known chat family first, else the first listed."""
+        """``resolve_model``, or None when the server cannot be asked."""
         try:
-            return pick_model(self.models())
+            return self.resolve_model()
         except GatewayError:
             logger.debug("failed to resolve model", exc_info=True)
             return None
 
 
-def pick_model(models: list[dict]) -> str | None:
+def pick_model(models: list[dict], loaded: list | None = None) -> str | None:
+    """A chat model of ``models`` (``/v1/models`` entries): one of ``loaded`` first, so that asking
+    does not load a second model, then a well-known family, then the first. Embedding, speech,
+    image and other models are never picked."""
+    ids = []
     for m in models:
-        mid = m.get("id", "")
+        kind = (m.get("yunshu") or {}).get("kind")  # absent: another server, assume chat
+        if m.get("id") and kind in (None, "chat", "llm", "vlm", "omni"):
+            ids.append(str(m["id"]))
+    for mid in ids:
+        if mid in (loaded or ()):
+            return mid
+    for mid in ids:
         if any(k in mid.lower() for k in _PREFERRED):
-            return str(mid)
-    return str(models[0].get("id")) if models else None
+            return mid
+    return ids[0] if ids else None
