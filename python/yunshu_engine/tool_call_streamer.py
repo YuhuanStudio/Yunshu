@@ -24,6 +24,7 @@ from yunshu_engine.arch import formats as format_table
 
 from .tool_arguments import coerce_tool_arguments, tool_schemas
 from .tool_format import (
+    AMBIGUOUS,
     ToolFormat,
     cut_whole_message,
     fallback_formats,
@@ -111,6 +112,8 @@ class ToolCallStreamer:
         self._held: list[dict] = []
         self._held_close = ""
         self._after = ""
+        # an ambiguous call was dropped: the rest of the reply is not read
+        self._dead = False
         # an open call whose end is the end of its JSON value (Mistral)
         self._json_open = False
 
@@ -121,7 +124,7 @@ class ToolCallStreamer:
     # ── public API ──
 
     def process_token(self, token: str) -> list[StreamOutput]:
-        if not token:
+        if not token or self._dead:
             return []
         if (
             self._state is StreamState.TEXT
@@ -225,6 +228,10 @@ class ToolCallStreamer:
             calls, end, dropped = parsed
             if not calls:
                 self._failed_blocks += 1
+            if AMBIGUOUS in self._lost:
+                self._dead, self._buf = True, ""
+                self._span_memo.clear()
+                break
             grammar = group[0].span.values
             if calls and grammar:
                 self._release(out)
@@ -251,7 +258,8 @@ class ToolCallStreamer:
         self._after = self._after[-len(self._held_close) :] + text
         if self._held_close in self._after:
             self._held = []
-            self._lost.append("value")
+            self._dead = True
+            self._lost.append(AMBIGUOUS)
             self._failed_blocks += 1
 
     def _partial_marker_len(self) -> int:

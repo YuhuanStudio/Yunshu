@@ -402,9 +402,11 @@ _VALUE_MARKS = (
 )
 
 
-def _value_end(body: str, start: int, declared: set[str]) -> int | None:
-    """Where the value that opens at ``start`` ends: the ``</parameter>`` that closes it, counting
-    example calls quoted inside it. None when it has no closer of its own (the repair reader)."""
+def _value_end_counting_examples(
+    body: str, start: int, declared: set[str]
+) -> int | None:
+    """:func:`_value_end` for a value that shows whole example calls: their openers and closers
+    are counted."""
     depth, closers = 1, []
     boundary = False  # a declared parameter name opened before the value closed
     for token in _VALUE_TOKEN.finditer(body, start):
@@ -430,6 +432,26 @@ def _value_end(body: str, start: int, declared: set[str]) -> int | None:
     return None
 
 
+def _value_end(body: str, start: int, declared: set[str]) -> int | None:
+    """Where the value that opens at ``start`` ends: the first ``</parameter>`` that real structure
+    follows. Openers inside it are text (nothing is nested), unless the value shows example calls.
+    None when it has no closer of its own (the repair reader)."""
+    for token in _VALUE_TOKEN.finditer(body, start):
+        if _EXAMPLE_OPEN.search(body, start, token.start()):
+            break
+        if token[1] is not None:
+            # the template starts a parameter on its own line: the closer before it was dropped
+            if (
+                token[1].strip() in declared
+                and body[: token.start()].rstrip(" ").endswith("\n")
+                and not _BEFORE_EXAMPLE_PARAM.search(body, start, token.start())
+            ):
+                return None
+        elif _AFTER_VALUE.match(body, token.end()):
+            return token.start()
+    return _value_end_counting_examples(body, start, declared)
+
+
 def _quoting_calls(module: Any, body: str, tools: Any) -> list[Call] | None:
     """The calls of a body whose values quote the format's own markers (a shell command, a file
     that shows the format), read value by value; None for every other body, which the upstream
@@ -452,6 +474,8 @@ def _quoting_calls(module: Any, body: str, tools: Any) -> list[Call] | None:
         at = head.end()
         while opened := _PARAM_OPEN.match(body, at):
             key = opened[1].strip()
+            if key in arguments:
+                raise ValueError("the same parameter twice in one call")
             # this parameter's own name, or one already read, quoted in the value is text: only a
             # parameter still to come can show that the closer was dropped
             end = _value_end(body, opened.end(), declared - {key} - set(arguments))
@@ -1199,9 +1223,7 @@ def _inside_string(text: str, *, pythonic: bool = False) -> bool:
 
 # the closers that end a value: on their own lines as Qwen's template writes them, or directly in
 # sequence. A closing marker anywhere else is part of the value.
-_STRUCTURAL_END = re.compile(
-    r"(?:\n</parameter>(?:\s*</function>)?|</parameter>\s*</function>)\s*$"
-)
+_STRUCTURAL_END = re.compile(r"</parameter>\s*</function>\s*$")
 _TOOL_CALL_OPEN = "<tool_call>"
 # a whole example call quoted in a value
 _EXAMPLE_OPEN = re.compile(r"<tool_call>\s*<function=")
@@ -1238,35 +1260,30 @@ def _in_xml_value(text: str, body_start: int, idx: int) -> bool | None:
 # ── Values that quote their format's markers ────────────────────────────────
 
 
+# a ``lost`` entry: a call whose text cannot be told from its markup. Nothing after it in the
+# reply is trusted (it may be a call quoted inside one of its values).
+AMBIGUOUS = "ambiguous"
+
+
 class AmbiguousCallError(ValueError):
     """A call whose values cannot be told from its markup. It is dropped: a shortened value
     must never run."""
 
 
 def _value_close(body: str, start: int, grammar: ValueGrammar) -> int | None:
-    """Where the value that opens at ``start`` ends, counting example calls quoted in it."""
+    """Where the value that opens at ``start`` ends: the first closer that real structure follows.
+    Openers inside it are text (nothing is nested); where this is wrong, the closers left over
+    make the call ambiguous (:func:`_quoted_values`)."""
     after = re.compile(grammar.after)
-    symmetric = grammar.open == re.escape(grammar.close)
-    token = re.compile(
-        re.escape(grammar.close)
-        if symmetric
-        else f"(?P<open>{grammar.open})|{re.escape(grammar.close)}"
-    )
-    depth, closers = 1, []
-    for found in token.finditer(body, start):
-        if not symmetric and found.group("open") is not None:
-            depth += 1
-        elif after.match(body, found.end()):
-            depth -= 1
-            closers.append(found)
-            if depth <= 0:
-                return found.start()
-    # a lone opener quoted in the value: the closer that ends the call
-    last = re.compile(rf"\s*(?:{re.escape(grammar.call_close or grammar.close)}|\Z)")
-    for found in closers:
-        if grammar.call_close and last.match(body, found.end()):
+    for found in re.compile(re.escape(grammar.close)).finditer(body, start):
+        if after.match(body, found.end()):
             return found.start()
     return None
+
+
+_PARAMETER_NAME = re.compile(r'\b(?:name|key)="?([^">\s]+)')
+_PARAMETER_KEY = re.compile(r"arg_key>([^<]*)</[\w]*arg_key>\s*$")
+_OBJECT_KEY = re.compile(r"([\w-]+):\s*$")
 
 
 def _quoted_values(body: str, grammar: ValueGrammar) -> list[tuple[int, int, str]]:
@@ -1279,11 +1296,33 @@ def _quoted_values(body: str, grammar: ValueGrammar) -> list[tuple[int, int, str
     spans: list[tuple[int, int, str]] = []
     rest: list[str] = []
     at = 0
+    names: set[str] = set()
     while found := opener.search(body, at):
+        if grammar.call_close and grammar.call_close in body[at : found.start()]:
+            names = set()
+        before = body[at : found.start()]
+        if grammar.delimiter and before.rstrip()[-1:] not in (":", "{", "[", ","):
+            raise AmbiguousCallError("a quote where no value can start")
+        named = (
+            (body.count("{") == 1 and _OBJECT_KEY.search(before))
+            if grammar.delimiter
+            else _PARAMETER_NAME.search(found[0]) or _PARAMETER_KEY.search(before)
+        )
+        if named:
+            if named[1] in names:
+                raise AmbiguousCallError("the same parameter twice in one call")
+            names.add(named[1])
         end = _value_close(body, found.end(), grammar)
         if end is None:
             raise AmbiguousCallError("a value without a clear end")
         value = body[found.end() : end]
+        # a delimited value stands behind a key, is one (``"name":``) or sits in an array
+        if grammar.delimiter and not (
+            _OBJECT_KEY.search(before)
+            or body.startswith(":", end + len(grammar.close))
+            or "[" in body[: found.start()]
+        ):
+            raise AmbiguousCallError("a quote where no value can start")
         if any(m and m in value for m in marks) or opener.search(value):
             spans.append((found.end(), end, found[0]))
         rest.append(body[at : found.start()])
@@ -1313,7 +1352,7 @@ def _read_call(fmt: ToolFormat, body: str, tools: Any) -> list[Call]:
     grammar = fmt.span.values
     spans = _quoted_values(body, grammar) if grammar else []
     if not spans:
-        return fmt.parse(body, tools)
+        return _declared_keys(fmt.parse(body, tools), grammar, tools)
     nonce = "yq"
     while nonce in body:
         nonce += "q"
@@ -1342,7 +1381,7 @@ def _read_call(fmt: ToolFormat, body: str, tools: Any) -> list[Call]:
             return [restore(v, name, key) for v in node]
         return node
 
-    return [
+    restored = [
         {
             "name": c["name"],
             "arguments": json.dumps(
@@ -1351,6 +1390,28 @@ def _read_call(fmt: ToolFormat, body: str, tools: Any) -> list[Call]:
         }
         for c in calls
     ]
+    return _declared_keys(restored, grammar, tools)
+
+
+def _declared_keys(
+    calls: list[Call], grammar: ValueGrammar | None, tools: Any
+) -> list[Call]:
+    """Where a value's quote is its own delimiter (Gemma), a value cut at a quoted one spills
+    into keys nobody declared: such a call is dropped."""
+    if grammar is None or not grammar.delimiter:
+        return calls
+    for call in calls:
+        for t in openai_tools(tools) or []:
+            schema = t["function"].get("parameters") or {}
+            props = schema.get("properties")
+            if (
+                t["function"]["name"] == call["name"]
+                and props
+                and not schema.get("additionalProperties")
+                and set(json.loads(call["arguments"])) - set(props)
+            ):
+                raise AmbiguousCallError("an argument the tool does not declare")
+    return calls
 
 
 def _marker_in_value(before: str, grammar: ValueGrammar) -> bool:
@@ -1701,6 +1762,8 @@ def parse_block(
             calls = _read_call(fmt, body, tools)
         except AmbiguousCallError as exc:
             logger.warning("dropped a %s call: %s", fmt.name, exc)
+            if lost is not None:
+                lost.append(AMBIGUOUS)
             truncated = True
             continue
         except Exception as exc:  # noqa: BLE001 - any parser failure = not this format
@@ -1861,7 +1924,7 @@ def parse_tool_output(
             )
             if lost is not None:
                 lost.append(group[0].name)
-            got, dropped = [], True
+            got, dropped, end = [], True, len(text)
         if got:
             kept.append(text[pos:at])
             calls.extend(got)
