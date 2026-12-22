@@ -36,6 +36,10 @@ def close_streams() -> None:
     _CLOSING.set()
 
 
+def closing() -> bool:
+    return _CLOSING.is_set()
+
+
 def close_streams_on_signals(signals=(signal.SIGINT, signal.SIGTERM)) -> None:
     """Chain ``close_streams`` in front of the server's own handlers for ``signals``.
 

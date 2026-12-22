@@ -13,6 +13,7 @@ A finished day (older than ``HOT_DAYS``) never changes again: it moves out of ``
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import os
 import threading
@@ -156,6 +157,8 @@ class QuotaLedger:
                         if kid in live
                     },
                 }
+                # serialised outside the lock while the loop keeps counting: hand over a copy
+                payload = copy.deepcopy(payload)
                 self._dirty = False
                 self._last_flush = time.monotonic()
             move = 0
