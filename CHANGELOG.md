@@ -62,7 +62,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Yunmo-Next replies no longer leak channel markers into the answer, and `reasoning_effort` reaches the prompt.
 - `yunshu launch claude` no longer switches Claude Code's automatic compaction off: a long session compacts below the served model's window instead of growing until the server refuses it. `launch pi` tells Pi the model's context window, output limit, reasoning and vision support.
 
-- `yunshu service install` no longer reports success for a service that cannot run: it carries the shell's `YUNSHU_*` settings into the agent, refuses an open network bind or a busy port, and waits for the engine to answer.
+- `yunshu service install` no longer reports success for a service that cannot run: it saves the shell's `YUNSHU_*` settings (never secrets or ones that lower protection) to the config file, refuses an open network bind or a busy port, and waits for the engine to answer.
 - `yunshu transcribe` and `ocr` print the text (they printed an empty line); `complete`, `detokenize` and `rerank` print model text as it is, square brackets included.
 - `yunshu launch --dry-run` no longer prints the API key.
 - `yunshu service install` no longer reports success for a service that cannot run: it carries the shell's `YUNSHU_*` settings into the agent, refuses an open network bind or a busy port, and waits for the engine to answer.

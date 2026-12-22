@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import plistlib
 import subprocess
 import sys
@@ -23,15 +24,8 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(service, "_instance", None)
     monkeypatch.setattr(service, "_state_dir", None)
-    for name in (
-        "YUNSHU_MODEL",
-        "YUNSHU_MODELS_DIR",
-        "YUNSHU_MULTI_MODEL",
-        "YUNSHU_AUTH_TOKEN",
-        "YUNSHU_CONFIG",
-        "YUNSHU_AUTH_DISABLED",  # the suite turns auth off
-    ):
-        monkeypatch.delenv(name, raising=False)
+    for name in [n for n in os.environ if n.startswith("YUNSHU_")]:
+        monkeypatch.delenv(name)  # the suite's own settings are not the user's shell
     state = {"print": "state = running\npid = 1\n"}
 
     def launchctl(*args):
@@ -78,15 +72,95 @@ def test_open_network_service_is_installed_with_a_saved_token_or_on_request(mac)
     assert "t" * 32 not in paths.launch_agent_plist().read_text()
 
 
-def test_the_shell_settings_reach_the_service_and_secrets_do_not(mac, monkeypatch):
+def test_the_shell_settings_are_saved_to_the_config_file(mac, monkeypatch):
     root, _ = mac
     monkeypatch.setenv("YUNSHU_MODELS_DIR", str(root))
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "s" * 32)
     r = _install("--no-start")
     assert r.exit_code == 0, r.output
-    env = _engine_plist()["EnvironmentVariables"]
-    assert env["YUNSHU_MODELS_DIR"] == str(root.resolve())
-    assert "s" * 32 not in paths.launch_agent_plist().read_text()
+    assert not any(
+        k.startswith("YUNSHU_") for k in _engine_plist()["EnvironmentVariables"]
+    )
+    saved = settings.user_config_path().read_text()
+    assert settings.load_config_file(settings.user_config_path()) == {
+        "YUNSHU_MODELS_DIR": str(root.resolve())
+    }
+    assert "s" * 32 not in saved + paths.launch_agent_plist().read_text()
+    assert json.loads(r.stdout)["config_added"] == ["YUNSHU_MODELS_DIR"]
+
+
+def test_the_config_file_keeps_what_it_had_and_wins(mac, monkeypatch):
+    root, _ = mac
+    path = settings.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old = f'# mine\n[server]\nmodels_dir = "{root}"  # keep\n'
+    path.write_text(old)
+    monkeypatch.setenv("YUNSHU_MODELS_DIR", "/elsewhere")
+    monkeypatch.setenv("YUNSHU_QUEUE_LIMIT", "3")
+    r = _install("--no-start")
+    assert r.exit_code == 0, r.output
+    assert path.read_text().startswith(old)
+    got = settings.load_config_file(path)
+    assert got["YUNSHU_MODELS_DIR"] == str(root) and got["YUNSHU_QUEUE_LIMIT"] == "3"
+    assert json.loads(r.stdout)["not_copied"] == ["YUNSHU_MODELS_DIR"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "YUNSHU_AUTH_DISABLED",
+        "YUNSHU_TRUST_REMOTE_CODE",
+        "YUNSHU_CODE_EXECUTION",
+        "YUNSHU_ALLOW_LOCAL_FILES",
+        "YUNSHU_CORS_ORIGINS",
+    ],
+)
+def test_a_setting_that_lowers_protection_needs_an_explicit_set(mac, monkeypatch, name):
+    root, _ = mac
+    monkeypatch.setenv(name, "*" if name.endswith("ORIGINS") else "1")
+    r = runner.invoke(
+        app, ["service", "install", "--models-dir", str(root), "--no-start"]
+    )
+    assert r.exit_code == 0, r.output
+    assert name in r.output and "--set" in r.output
+    assert name not in paths.launch_agent_plist().read_text()
+    saved = settings.user_config_path()
+    assert not saved.exists() or name not in saved.read_text()
+    r = _install(
+        "--models-dir", str(root), "--no-start", "--force", "--set", f"{name}=1"
+    )
+    assert f"{name}=1" in _engine_plist()["ProgramArguments"]
+
+
+def test_dry_run_and_an_instance_write_no_config(mac, monkeypatch):
+    root, _ = mac
+    monkeypatch.setenv("YUNSHU_MODELS_DIR", str(root))
+    r = runner.invoke(app, ["service", "install", "--dry-run"])
+    assert r.exit_code == 0 and "Would add" in r.output, r.output
+    r = runner.invoke(
+        app,
+        [
+            *("service", "--instance", "dev-x", "--state-dir", str(root / "dev")),
+            *("install", "--models-dir", str(root), "-p", "18990", "--no-console"),
+            "--no-start",
+        ],
+    )
+    assert r.exit_code == 0, r.output
+    assert not settings.user_config_path().exists()
+
+
+def test_a_broken_config_file_is_an_error_not_a_traceback(mac):
+    root, _ = mac
+    path = settings.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("models_dir = [\n")
+    r = _install("--models-dir", str(root), "--no-start")
+    assert r.exit_code == 2, (r.output, r.exception)
+    assert "Cannot read" in r.stdout
+    assert (
+        path.read_text() == "models_dir = [\n"
+        and not paths.launch_agent_plist().exists()
+    )
 
 
 def test_model_named_in_the_config_file_is_accepted(mac):

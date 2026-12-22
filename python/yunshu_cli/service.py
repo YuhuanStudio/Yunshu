@@ -10,6 +10,7 @@ root and nothing outside those two paths is touched.
 
 from __future__ import annotations
 
+import json
 import os
 import plistlib
 import re
@@ -25,6 +26,7 @@ from yunshu_common.launchd import parse_print
 from yunshu_engine import paths, settings
 
 from ._output import emit, fail, is_json
+from .integrations.config_edit import ConfigError, replace_file
 
 console = Console()
 service_app = typer.Typer(
@@ -214,21 +216,47 @@ def ensure_console_token() -> Path | None:
     return dest
 
 
-def shell_settings() -> dict[str, str]:
-    """The ``YUNSHU_*`` settings of the installing shell that the service gets in its environment:
-    launchd starts it without them. Secrets are left out (the plist is not the place for them), and
+# Never taken from the shell: each widens who can call the server or what a request can do on this Mac,
+# so a variable left over in a developer's shell must not become a login item's setting. So is every
+# `host_access` switch (trust_remote_code, local files, code execution, ...).
+_NEVER_COPIED = frozenset(
+    {
+        "YUNSHU_AUTH_DISABLED",
+        "YUNSHU_ADMIN_WRITE_EXEC_SETTINGS",
+        "YUNSHU_ALLOWED_HOSTS",
+        "YUNSHU_CODE_EXECUTION_NETWORK_ALLOW",
+        "YUNSHU_CODE_EXECUTION_ROOT",
+        "YUNSHU_CORS_ORIGINS",
+        "YUNSHU_DEBUG_ROUTES",
+        "YUNSHU_MCP_CONFIG",
+        "YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE",
+        "YUNSHU_MEDIA_DIR",
+        "YUNSHU_MEDIA_INSECURE_SSL",
+        "YUNSHU_TRUSTED_PROXIES",
+        "YUNSHU_WEB_FETCH_ALLOW_PRIVATE",
+    }
+)
+
+
+def shell_settings() -> tuple[dict[str, str], list[str]]:
+    """``(settings to save, names left out)`` among the ``YUNSHU_*`` variables of the installing shell:
+    launchd starts the service without them. Left out: secrets and the settings that lower protection.
     ``YUNSHU_CONFIG`` becomes ``--config``."""
-    out: dict[str, str] = {}
+    copied: dict[str, str] = {}
+    refused: list[str] = []
     for name, spec in settings.REGISTRY.items():
         value = os.environ.get(name, "").strip()
         if not value or spec.secret or name == "YUNSHU_CONFIG":
+            continue
+        if name in _NEVER_COPIED or (spec.host_access and spec.type != "path"):
+            refused.append(name)
             continue
         if spec.type == "path":
             p = Path(value).expanduser()
             if p.exists() or value.startswith("~"):  # otherwise a Hugging Face repo id
                 value = str(p.resolve())
-        out[name] = value
-    return out
+        copied[name] = value
+    return copied, refused
 
 
 def shell_only_secrets(in_file: dict[str, str]) -> list[str]:
@@ -240,19 +268,25 @@ def shell_only_secrets(in_file: dict[str, str]) -> list[str]:
     ]
 
 
-def service_settings(config: str | None, set_: list[str]) -> dict[str, str]:
-    """The settings the installed service will run with: the config file it reads, then the
-    environment it gets, then ``--set``."""
-    path = Path(config).expanduser() if config else settings.user_config_path()
+def read_config(path: Path) -> dict[str, str]:
+    """The settings in a config file (empty when there is none); a broken file is a usage error."""
     try:
-        out = dict(settings.load_config_file(path)) if path.is_file() else {}
-    except (OSError, settings.SettingError) as exc:
-        fail(f"Cannot read {path}: {exc}", code=2)
-    out.update(shell_settings())
-    for item in set_:
-        key, _, value = item.partition("=")
-        out[settings._normalize_key(key)] = value
-    return out
+        return dict(settings.load_config_file(path)) if path.is_file() else {}
+    except (OSError, ValueError) as exc:  # TOMLDecodeError is a ValueError
+        fail(f"Cannot read {path}: {exc}. Fix the file, then try again.", code=2)
+
+
+def config_with(path: Path, values: dict[str, str]) -> str:
+    """The config file's text with ``values`` added at the end; what was there stays byte for byte."""
+    old = path.read_text() if path.is_file() else ""
+    lines = [f"{k} = {json.dumps(v)}" for k, v in sorted(values.items())]
+    head = old.rstrip("\n") + "\n" if old.strip() else ""
+    return (
+        head
+        + "# Added by `yunshu service install` from the shell\n"
+        + "\n".join(lines)
+        + "\n"
+    )
 
 
 def build_plist(
@@ -262,7 +296,7 @@ def build_plist(
     log_path: Path | None = None,
     keep_alive_always: bool = False,
 ) -> dict:
-    env = {"PATH": _PATH, **shell_settings()}
+    env = {"PATH": _PATH}
     env.update({k: os.environ[k] for k in _PASSTHROUGH_ENV if os.environ.get(k)})
     if _instance:
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
@@ -399,7 +433,7 @@ def install(
         )
     if config and not Path(config).expanduser().is_file():
         fail(f"Config file not found: {config}", code=2)
-    config = config or os.environ.get("YUNSHU_CONFIG") or None
+    config = config or settings.get("YUNSHU_CONFIG") or None
 
     secrets_set = secret_set_items(set_)
     if secrets_set:
@@ -409,9 +443,26 @@ def install(
             "file of your own passed with --config).",
             code=2,
         )
+    # The service reads the config file, not this shell: what the shell sets and the file does not is
+    # saved there, where `yunshu config set` and the console can still change it. An isolated instance
+    # never writes the user's file.
+    config_path = Path(config).expanduser() if config else settings.user_config_path()
+    in_file = read_config(config_path)
+    shell, refused = shell_settings()
+    given = {settings._normalize_key(item.partition("=")[0]) for item in set_}
+    added = {
+        k: v
+        for k, v in shell.items()
+        if k not in in_file and k not in given and not _instance
+    }
+    differs = sorted(k for k, v in shell.items() if k in in_file and in_file[k] != v)
+
     # Whatever the server would refuse to start with is checked here: under launchd a refusal is a
     # silent crash loop.
-    values = service_settings(config, set_)
+    values = {**in_file, **added}
+    for item in set_:
+        key, _, value = item.partition("=")
+        values[settings._normalize_key(key)] = value
     on = ("1", "true", "yes", "on")
     served = model or values.get("YUNSHU_MODEL")
     multi = values.get("YUNSHU_MULTI_MODEL", "").lower() in on
@@ -454,11 +505,33 @@ def install(
             f"--allow-unauthenticated; to serve this Mac only, drop --host.{note}",
             code=2,
         )
-    for name in shell_only:
-        if not is_json():
+    if not is_json():
+        for name in shell_only:
             console.print(
                 f"[yellow]Warning:[/] {name} is set in this shell only, and the service will not "
                 f"have it. Save it with `yunshu config set {name} <value>`."
+            )
+        for name in refused:
+            if name not in given and name not in in_file:
+                console.print(
+                    f"[yellow]Not copied:[/] {name} lowers protection. To run the service with it, "
+                    f"pass --set {name}=<value>."
+                )
+        for name in differs:
+            console.print(
+                f"[yellow]Not copied:[/] {name} differs from the value in {config_path}, which the "
+                "service keeps."
+            )
+        if _instance and shell:
+            console.print(
+                f"[yellow]Not copied:[/] {', '.join(sorted(shell))} (an isolated instance takes --set)."
+            )
+        if added:
+            verb = "Would add" if dry_run else "Adding"
+            console.print(
+                f"{verb} to {config_path} from this shell: {', '.join(sorted(added))}",
+                markup=False,
+                soft_wrap=True,
             )
     args = serve_args(model, models_dir, host, port, config, set_)
     if allow_unauthenticated:
@@ -511,6 +584,11 @@ def install(
         _launchctl("bootout", _console_target())
     dest.parent.mkdir(parents=True, exist_ok=True)
     log_file().parent.mkdir(parents=True, exist_ok=True)
+    if added:
+        try:
+            replace_file(config_path, config_with(config_path, added), private=True)
+        except ConfigError as exc:
+            fail(f"Nothing was installed: {exc}.", code=1)
     token_file = None if no_console or _instance else ensure_console_token()
     if token_file and not is_json():
         console.print(f"Console credential written to {token_file} (0600).")
@@ -558,6 +636,8 @@ def install(
             "log": str(log_file()),
             "started": started,
             "healthy": healthy,
+            "config_added": sorted(added),
+            "not_copied": sorted({*refused, *differs, *shell_only}),
             "console": None
             if no_console
             else {

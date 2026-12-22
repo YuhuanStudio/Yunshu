@@ -76,8 +76,11 @@ Power line shows host power, GPU clock and temperature when the host reports the
 Set the configured auth token for protected endpoints.
 All install methods use `yunshu service`, rather than a second Homebrew service.
 `service install --no-start` only writes the agent; `--force` replaces it.
-launchd starts the service without your shell's environment, so `install` copies the `YUNSHU_*` settings set
-there into the agent (never secrets: save those with `yunshu config set`). It refuses what the server would
+launchd starts the service without your shell's environment, so `install` adds the `YUNSHU_*` settings set
+there to the config file the service reads (`--config`, else `~/.yunshu/config.toml`), lists them, and leaves
+values already in the file alone. Secrets are never copied (save those with `yunshu config set`), nor are
+settings that lower protection (auth off, trust_remote_code, code execution, local files, CORS, ...): pass
+those with `--set`. It refuses what the server would
 refuse (a non-loopback `--host` with no saved token or API key, unless `--allow-unauthenticated`; a port in
 use), then waits up to `--wait` seconds for the engine to answer and fails with the log tail if it exits.
 Models and logs survive uninstall. Logs can be rotated with `service rotate-logs`.
