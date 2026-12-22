@@ -107,7 +107,7 @@ async def resolve_binding(
                 status=500,
                 close_code=1011,
             ) from None
-    admin = secret is None and principal is not None and "admin" in principal.scopes
+    admin = secret is None and "admin" in getattr(principal, "scopes", ())
     return SessionBinding(
         key_id=key_id,
         kind=kind,
