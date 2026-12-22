@@ -150,7 +150,8 @@ async def test_title_request_stops_counting_as_interactive(title, monkeypatch):
         current_request_info.reset(token)
 
 
-def test_queue_limit_counts_interactive_requests_only(monkeypatch):
+def test_queue_limit_holds_for_each_class_on_its_own(monkeypatch):
+    """Background work must not take an interactive request's place, nor pile up without bound."""
     monkeypatch.setenv("YUNSHU_QUEUE_LIMIT", "2")
     background = [
         RequestInfo(str(i), "POST", CHAT, scheduling_priority=-1) for i in range(5)
@@ -158,11 +159,24 @@ def test_queue_limit_counts_interactive_requests_only(monkeypatch):
     chat = [RequestInfo(f"c{i}", "POST", CHAT) for i in range(2)]
     refuse = YunshuExtensionsMiddleware._refuse
     new = RequestInfo("n", "POST", CHAT)
+    header = {b"x-yunshu-class": b"background"}
     monkeypatch.setattr(registry, "active", lambda: [*background, chat[0]])
     assert refuse(new, {}) is None
-    monkeypatch.setattr(registry, "active", lambda: [*background, *chat])
+    full = refuse(new, header)
+    assert full.status_code == 429 and b"queue_full" in full.body
+    monkeypatch.setattr(registry, "active", lambda: [background[0], *chat])
     assert refuse(new, {}).status_code == 429
-    assert refuse(new, {b"x-yunshu-class": b"background"}) is None
+    assert refuse(new, header) is None
+
+
+def test_background_request_waits_out_memory_pressure(monkeypatch):
+    class Full:
+        def pressure_refusal(self, in_flight):
+            return 0.99
+
+    monkeypatch.setattr(admission, "get_ledger", Full)
+    assert admission.admit(1).status == 503
+    assert admission.admit(1, background=True) is None
 
 
 # ── the key store ───────────────────────────────────────────────────────
@@ -226,9 +240,10 @@ async def test_background_post_waits_out_a_busy_server(no_wait):
     slot = httpx.Response(
         429, headers={"retry-after": "1"}, text="max_concurrent_exceeded"
     )
-    client, sent = _client([busy, slot, httpx.Response(200, json={"ok": 1})])
+    full = httpx.Response(429, headers={"retry-after": "2"}, text="queue_full")
+    client, sent = _client([busy, slot, full, httpx.Response(200, json={"ok": 1})])
     assert (await post_background(client, "/x", {})).status_code == 200
-    assert len(sent) == 3 and no_wait == [60.0, 1.0]
+    assert len(sent) == 4 and no_wait == [60.0, 1.0, 2.0]
 
 
 @pytest.mark.asyncio
@@ -259,3 +274,184 @@ def test_batch_lines_and_evals_are_background():
     headers = BatchJobRunner._headers({"api": "openai", "principal": None})
     assert headers["X-Yunshu-Class"] == "background"
     assert "**BACKGROUND" in inspect.getsource(evals_runner.process)
+
+
+@pytest.mark.parametrize("priority,counted", [(0, True), (-1, False)])
+def test_video_job_counts_as_interactive_only_when_it_is(
+    monkeypatch, priority, counted
+):
+    from types import SimpleNamespace
+
+    from yunshu_gateway.routers import videos
+
+    seen = []
+
+    class Engine:
+        async def generate_video(self, *a, **k):
+            seen.append(PRESENCE.interactive_present())
+            raise ValueError("stop here")
+
+    async def main():
+        store = SimpleNamespace(lock=asyncio.Lock(), root=lambda: "/nowhere")
+        job = videos.VideoJob(
+            id="v", model="m", prompt="p", seconds=1, size="8x8", seed=1, steps=1,
+            turbo=False,
+        )  # fmt: skip
+        await videos._run(job, Engine(), store, 8, 8)
+
+    token = current_priority.set(priority)
+    try:
+        asyncio.run(main())
+    finally:
+        current_priority.reset(token)
+    assert seen == [counted]
+    assert not PRESENCE.interactive_present()
+
+
+# ── replies nobody has seen yet ─────────────────────────────────────────
+
+
+def _engine_that_yields(times):
+    """GenerateMixin over scripted runs: the first ``times`` give their memory up after one token."""
+    from yunshu_engine.engine_generate import GenerateMixin
+    from yunshu_engine.memory_admission import BackgroundYieldedError, refusal_text
+    from yunshu_engine.request import RequestOutput
+
+    class Engine(GenerateMixin):
+        model_name = "m"
+        _num_requests_processed = 0
+        _total_reasoning_tokens = 0
+        runs = 0
+
+        async def _generate_stream_impl(self, messages, cancel_event, **kw):
+            self.runs += 1
+            yield RequestOutput(
+                request_id="r", new_text=f"run{self.runs} ", completion_tokens=1
+            )
+            if self.runs <= times:
+                yield RequestOutput(
+                    request_id="r",
+                    finished=True,
+                    finish_reason="error",
+                    error=refusal_text(BackgroundYieldedError("needed", 30)),
+                )
+                return
+            yield RequestOutput(
+                request_id="r",
+                new_text="end",
+                finished=True,
+                finish_reason="stop",
+                completion_tokens=2,
+            )
+
+    return Engine()
+
+
+@pytest.mark.parametrize("grace", ["0", "120"])
+def test_a_whole_background_reply_starts_again_unseen(monkeypatch, grace):
+    """The client, and the token account that reads the same stream, see one reply."""
+    import threading
+
+    monkeypatch.setenv("YUNSHU_ORPHAN_GRACE_SECONDS", grace)
+    engine = _engine_that_yields(2)
+    event = threading.Event()
+    event.scheduling_priority, event.whole_reply = -1, True
+
+    async def main():
+        return [o async for o in engine.generate_stream(prompt="x", cancel_event=event)]
+
+    outs = asyncio.run(main())
+    assert "".join(o.new_text for o in outs) == "run3 end"
+    assert [o.completion_tokens for o in outs] == [1, 2]
+    assert engine.runs == 3 and engine._num_requests_processed == 1
+
+
+@pytest.mark.parametrize("priority,whole", [(-1, False), (0, True)])
+def test_a_streamed_background_reply_ends_with_the_retryable_error(priority, whole):
+    import threading
+
+    from yunshu_engine.memory_admission import MemoryBusyError, memory_limit_error
+
+    engine = _engine_that_yields(1)
+    event = threading.Event()
+    event.scheduling_priority, event.whole_reply = priority, whole
+
+    async def main():
+        return [o async for o in engine.generate_stream(prompt="x", cancel_event=event)]
+
+    outs = asyncio.run(main())
+    error = memory_limit_error(outs[-1].error)
+    assert isinstance(error, MemoryBusyError) and error.retry_after_s == 30
+    assert engine.runs == 1
+
+
+def test_an_interactive_retry_does_not_adopt_a_background_generation(monkeypatch):
+    """The adopted row would pause for as long as its adopter waits (review H26 B)."""
+    import threading
+
+    monkeypatch.setenv("YUNSHU_ORPHAN_GRACE_SECONDS", "120")
+    engine = _engine_that_yields(0)
+    chat, background = threading.Event(), threading.Event()
+    background.scheduling_priority = -1
+    params = {"temperature": 0.0}
+    assert engine._orphan_key([], params, chat) == engine._orphan_key([], params, None)
+    assert engine._orphan_key([], params, chat) != engine._orphan_key(
+        [], params, background
+    )
+
+
+# ── batches: the end of a batch reaches a paused line ───────────────────
+
+
+@pytest.mark.parametrize("end", ["cancelling", "expired", "deleted"])
+def test_a_paused_batch_line_ends_with_its_batch(monkeypatch, end):
+    from yunshu_gateway.routers import batches
+
+    monkeypatch.setattr(batches, "WATCH_SECONDS", 0.02)
+    monkeypatch.setattr(batches, "CANCEL_GRACE_SECONDS", 1.0)
+    cancelled, sent = [], []
+    monkeypatch.setattr(batches, "cancel_by_id", lambda rid: cancelled.append(rid))
+    rec = {"id": "b", "status": "in_progress", "expires_at": 1e12}
+    stored = {"b": rec}
+
+    class Client:
+        async def post(self, url, json, headers):
+            sent.append(headers["X-Request-Id"])
+            while (
+                not cancelled
+            ):  # paused: it ends only when its generation is cancelled
+                await asyncio.sleep(0.01)
+            return httpx.Response(200, json={})
+
+    class Store:
+        def load_batch(self, bid):
+            return stored.get(bid)
+
+    async def main():
+        runner = batches.BatchJobRunner()
+        task = asyncio.create_task(runner._post(Store(), rec, Client(), "/x", {}))
+        await asyncio.sleep(0.1)
+        assert not task.done()
+        if end == "cancelling":
+            rec["status"] = "cancelling"
+        elif end == "expired":
+            rec["expires_at"] = 0
+        else:
+            stored.clear()
+        return await asyncio.wait_for(task, 5)
+
+    assert asyncio.run(main()) is None
+    assert cancelled == sent and len(sent) == 1
+
+
+def test_a_batch_line_that_finishes_is_returned(monkeypatch):
+    from yunshu_gateway.routers import batches
+
+    class Client:
+        async def post(self, url, json, headers):
+            return httpx.Response(200, json={"ok": 1})
+
+    response = asyncio.run(
+        batches.BatchJobRunner()._post(None, {}, Client(), "/x", {})  # type: ignore[arg-type]
+    )
+    assert response.json() == {"ok": 1}

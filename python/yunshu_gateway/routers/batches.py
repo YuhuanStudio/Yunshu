@@ -29,6 +29,7 @@ from ..auth_guard import actor as _actor
 from ..files_store import FileStore, FileStoreError, get_store, new_id
 from ..ownership import may_access
 from ..request_class import BACKGROUND, retry_delay
+from ..x_yunshu import cancel_by_id
 from ._api_common import auth, error_response, iso, paginate_ids
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,9 @@ ACTIVE = ("validating", "in_progress", "cancelling")
 _CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 # While serving is paused or a line waits to be retried, cancel and expiry are looked at this often.
 PAUSE_POLL_SECONDS = 1.0
+WATCH_SECONDS = 1.0
+# a cancelled generation answers within one step; after this its request is dropped
+CANCEL_GRACE_SECONDS = 10.0
 
 
 # ---------------------------------------------------------------------------
@@ -220,6 +224,28 @@ class BatchJobRunner:
             h["anthropic-version"] = "2023-06-01"
         return h
 
+    async def _post(
+        self, store: FileStore, rec: dict, client: httpx.AsyncClient, url: str, body
+    ) -> httpx.Response | None:
+        """Send one line. A line is background work and can be paused for hours, so the batch's end (cancelled, expired,
+        deleted) is watched meanwhile: then the generation is cancelled, not only its request. None: ended that way."""
+        rid = f"req_{secrets.token_hex(12)}"
+        task = asyncio.create_task(
+            client.post(url, json=body, headers={"X-Request-Id": rid})
+        )
+        try:
+            while not (await asyncio.wait({task}, timeout=WATCH_SECONDS))[0]:
+                if not await self._wait(store, rec, 0):
+                    cancel_by_id(rid)
+                    await asyncio.wait({task}, timeout=CANCEL_GRACE_SECONDS)
+                    return None
+            return task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+
     async def _run_one(
         self, store: FileStore, rec: dict, client: httpx.AsyncClient, line: dict
     ) -> None:
@@ -236,7 +262,10 @@ class BatchJobRunner:
                     if not await self._wait(store, rec, PAUSE_POLL_SECONDS):
                         return  # left unrun: _finalize marks it cancelled or expired
                     continue
-                resp = await client.post(line["url"], json=body)
+                if (
+                    resp := await self._post(store, rec, client, line["url"], body)
+                ) is None:
+                    return
                 if (delay := retry_delay(resp)) is None:
                     break
                 if not await self._wait(store, rec, delay):

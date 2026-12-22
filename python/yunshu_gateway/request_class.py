@@ -2,8 +2,7 @@
 
 A client can only lower itself: its API key is marked ``class: background``, or it sends
 ``X-Yunshu-Class: background``. The Batch API worker and the evals runner send the header on every line. Background
-rows run only while no interactive request is present, give their memory up to one that needs it, and are never
-refused for being many (``serving/work_scheduler.py`` has the rule).
+rows run only while no interactive request is present and give their memory up to one that needs it (``serving/work_scheduler.py`` has the rule).
 """
 
 from __future__ import annotations
@@ -107,10 +106,12 @@ async def _until_idle(gone: asyncio.Event | None) -> None:
 
 def retry_delay(resp: httpx.Response) -> float | None:
     """How long to wait before sending the same background request again; None when this answer is final.
-    Retried: the key at its concurrency limit (its own live requests; daily quotas fail the
+    Retried: a full queue, the key at its concurrency limit (its own live requests; daily quotas fail the
     line), and a 503 / 529 with Retry-After (serving paused, model loading, memory held)."""
     after = resp.headers.get("retry-after")
-    if resp.status_code == 429 and "max_concurrent" in resp.text:
+    if resp.status_code == 429 and (
+        "max_concurrent" in resp.text or "queue_full" in resp.text
+    ):
         after = after or "1"
     elif resp.status_code not in (503, 529):
         return None

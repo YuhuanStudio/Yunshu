@@ -412,6 +412,19 @@ class _Registry:
 registry = _Registry()
 
 
+def cancel_by_id(request_id: str) -> str | None:
+    """Cancel a generation by its ``X-Request-Id`` (or engine id): ``"cancelled"``, ``"cancelling"`` (admitted but not yet
+    handed to the engine: tokenizing, loading media), or None when it is unknown or finished."""
+    from yunshu_engine.request_tracker import get_request_tracker
+
+    if get_request_tracker().cancel(request_id):
+        return "cancelled"
+    if (info := registry.get(request_id)) is None:
+        return None
+    info.cancel_requested = True
+    return "cancelling"
+
+
 # ── queue / progress ────────────────────────────────────────────────────
 
 
@@ -1290,15 +1303,15 @@ class YunshuExtensionsMiddleware:
                 request_id=info.request_id,
                 extra_headers=rid,
             )
-        if says_background(raw_headers.get(CLASS_HEADER.lower().encode())):
-            return None  # background work waits, however much of it there is
+        # the queue limit holds for each class on its own (a key's class is not known before auth)
+        background = says_background(raw_headers.get(CLASS_HEADER.lower().encode()))
         ahead, wait_ms = queue_snapshot(info)
-        interactive = [
+        peers = [
             i
             for i in registry.active()
-            if not POLICY.is_background(i.scheduling_priority)
+            if POLICY.is_background(i.scheduling_priority) == background
         ]
-        refusal = admit(len(interactive), wait_ms)
+        refusal = admit(len(peers), wait_ms, background=background)
         if refusal is None:
             return None
         return format_error_response(

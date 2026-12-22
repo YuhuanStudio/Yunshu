@@ -27,7 +27,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from yunshu_engine.serving.work_scheduler import PRESENCE
+from yunshu_engine.request_tracker import current_priority
+from yunshu_engine.serving.work_scheduler import POLICY, PRESENCE
 
 from ..auth_guard import actor as _actor
 from ..auth_guard import check_permission as _check_permission
@@ -209,7 +210,8 @@ async def _run(
     from yunshu_engine.request_tracker import get_request_tracker
 
     tracker = get_request_tracker()
-    held = PRESENCE.enter()  # the clip outlives its HTTP request
+    # the clip outlives its HTTP request; a background one is not work others must yield to
+    held = None if POLICY.is_background(current_priority.get()) else PRESENCE.enter()
     try:
         async with store.lock:  # one clip at a time
             if job.cancel_event is not None and job.cancel_event.is_set():
@@ -254,7 +256,8 @@ async def _run(
         job.status = "failed"
         job.error = {"code": "generation_failed", "message": "Video generation failed."}
     finally:
-        held.leave()
+        if held is not None:
+            held.leave()
         with contextlib.suppress(Exception):
             tracker.unregister(job.id)
 

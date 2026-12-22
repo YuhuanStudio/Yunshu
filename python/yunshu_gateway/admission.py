@@ -4,8 +4,8 @@ Two things the engine cannot do for itself, both decided before a request reache
 executor and both answered in the dialect of the route (OpenAI chat / completions / Responses,
 Anthropic Messages):
 
-- **Refuse instead of hanging.** When the server already has ``YUNSHU_QUEUE_LIMIT`` interactive generation
-  requests in flight the next one gets ``429`` with ``Retry-After`` and the queue depth in
+- **Refuse instead of hanging.** When the server already has ``YUNSHU_QUEUE_LIMIT`` generation
+  requests of a class (interactive, background) in flight the next one gets ``429`` with ``Retry-After`` and the queue depth in
   ``error.x_yunshu``; when memory is nearly full while other requests run it gets ``503`` the same
   way. An idle server never refuses on memory: waiting would not help.
 - **Deadline.** ``X-Yunshu-Deadline-Ms: N`` is the wall time the client will wait, counted from
@@ -73,9 +73,12 @@ def retry_after_s(est_wait_ms: float | None) -> int:
     return int(min(_RETRY_MAX_S, max(_RETRY_MIN_S, math.ceil(est_wait_ms / 1000.0))))
 
 
-def admit(in_flight: int, est_wait_ms: float | None = None) -> Refusal | None:
+def admit(
+    in_flight: int, est_wait_ms: float | None = None, *, background: bool = False
+) -> Refusal | None:
     """None to admit; a :class:`Refusal` when the server is full or short of memory.
-    ``in_flight`` counts the interactive generation requests already admitted (this one excluded)."""
+    ``in_flight`` counts the requests of its class already admitted (this one excluded). A background request is not
+    refused for memory: it waits."""
     limit = int(settings.get("YUNSHU_QUEUE_LIMIT") or 0)
     retry = retry_after_s(est_wait_ms)
     if limit and in_flight >= limit:
@@ -92,6 +95,8 @@ def admit(in_flight: int, est_wait_ms: float | None = None) -> Refusal | None:
                 "retry_after_s": retry,
             },
         )
+    if background:
+        return None
     pressure = get_ledger().pressure_refusal(in_flight)
     if pressure is not None:
         return Refusal(
