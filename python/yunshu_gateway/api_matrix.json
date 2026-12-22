@@ -5004,8 +5004,8 @@
      "probe": "system_cache_control",
      "tests": [
       [
-       "tests/unit/test_production_hardening.py",
-       "TestAnthropicStreamingFormat::test_cache_usage_in_message_start"
+       "tests/unit/test_anthropic_thinking_cache_usage_routes.py",
+       "test_stream_system_breakpoint_is_billed_as_the_engine_written_count"
       ]
      ]
     }

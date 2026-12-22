@@ -3,6 +3,7 @@ yunshu_apc_disk_hits_total counter
 yunshu_apc_disk_max_bytes gauge
 yunshu_apc_disk_pending_bytes gauge
 yunshu_apc_disk_writes_total counter
+yunshu_apc_disk_written_today_bytes gauge
 yunshu_apc_entries gauge
 yunshu_apc_exact_hits_total counter
 yunshu_apc_exact_stores_total counter

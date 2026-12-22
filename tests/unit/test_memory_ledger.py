@@ -323,7 +323,10 @@ def test_judge_counts_a_refusal_for_the_llm_gate_and_for_the_ledger_alike():
     gate = ledger.admission()
     assert ledger.judge(20 * GIB, 0, False, host=gate).refuse
     assert ledger.refusals == 2
-    assert ledger.judge(1 * GIB, 0, False).admit and ledger.refusals == 2
+    late = ledger.judge(
+        1 * GIB, 0, False, waited_s=5.0
+    )  # fits without the reserve: served after the idle wait
+    assert late.admit and ledger.refusals == 2
 
 
 def test_pressure_refusal_only_with_running_requests_and_over_threshold(monkeypatch):

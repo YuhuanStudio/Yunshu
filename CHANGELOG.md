@@ -51,6 +51,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- The SSD prefix cache writes less: a conversation is rewritten only after it grew by 8192 tokens, or when it leaves RAM or the server stops (estimated from a replay of logged writes: about half the bytes; a kill re-prefills at most 8191 tokens, under 3 s at 3000 tokens/s). A conversation too large for the RAM tier follows the same rule, so its turns in between prefill those tokens again instead of rewriting gigabytes. `yunshu cache status` and `/metrics` report the bytes written per day.
+
 - Playground: edit a sent prompt and resend it, switch between regenerated replies and edited prompts with a "2 / 3" control, paste or drop an image or document onto the composer, and press Up Arrow in an empty composer to edit the last prompt. Built in YunUI (`AgentChat` `edit` / `versions`, `ChatComposer` `onFiles` / `onEditLast`). The history library searches, renames and exports a conversation to Markdown or JSON, and a saved conversation keeps its versions. One prompt carries up to eight images and documents (paste, drop or pick several), and the shortcuts sheet (`?`) lists the Playground's editing keys.
 - Console Agent page: opencode, Codex, pi and DeepSeek Harness run against this engine, limited to the folders in `YUNSHU_AGENT_ROOTS`.
 - Realtime voice: semantic turn detection with barge-in, backchannels that do not interrupt a reply, and a reply held ready while the turn ends. Fish weights are never bundled; the licence notice is shown when a Fish model is loaded.

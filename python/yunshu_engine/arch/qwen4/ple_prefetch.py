@@ -17,7 +17,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import sys
 import threading
 import time
 from collections import OrderedDict, deque
@@ -108,7 +107,10 @@ class _RowReader:
         self._table = table
         self._lock = threading.Lock()
         self._fds: dict[str, int] = {}
-        self._module = sys.modules[type(table).__module__]  # ple_storage (``_DTYPES``)
+        # by name, not from the table's class: a scaled table's class is made in ple_scale
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+
+        self._module = qwen4_first_module("ple_storage")  # ``_DTYPES``
 
     def _fd(self, path: str) -> int:
         with self._lock:

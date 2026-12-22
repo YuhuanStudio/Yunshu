@@ -342,8 +342,8 @@ class TestMessageAdapterMultiTurn:
         result = Gemma4MessageAdapter().adapt(msgs)
         # Gemma4 may restructure, but tool_call_id should be preserved
         tool_msgs = [m for m in result if m["role"] == "tool"]
-        if tool_msgs:
-            assert tool_msgs[0].get("tool_call_id") == "c1"
+        assert tool_msgs, result
+        assert tool_msgs[0].get("tool_call_id") == "c1"
 
     def test_harmony_tool_calls_preserved(self):
         from yunshu_engine.arch.generic.message_adapters import HarmonyMessageAdapter

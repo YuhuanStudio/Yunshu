@@ -210,9 +210,6 @@ def test_pre_submit_collects_explicit_files_only(tmp_path):
 
 def test_tampered_snapshot_refuses_pre_submit(repo, tmp_path):
     snap = run.snapshot_harness(tmp_path / "work", repo)
-    assert (
-        run.pre_submit_checks(snap, repo) != "" or True
-    )  # the live quick subset may run; only the refusal matters
     target = snap / "scripts" / "research" / "tfbench.py"
     os.chmod(target, 0o644)
     try:

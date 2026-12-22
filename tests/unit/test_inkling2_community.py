@@ -24,12 +24,16 @@ def _tiny() -> Path | None:
     return path if (path / "config.json").exists() else None
 
 
+# the comparison loads two builds: it passed 300 s beside eleven other workers (R3-TESTS T6)
+@pytest.mark.timeout(900)
 def test_a_community_build_loads_to_the_official_tensors(tmp_path):
     official = _tiny()
     if official is None or not (
         mx.metal.is_available() and mx.default_device() == mx.gpu
     ):
-        return
+        pytest.skip(
+            "needs the tiny Inkling-2 checkpoint and the Metal GPU as default device"
+        )
     from mlx.utils import tree_flatten
 
     from tests.support import inkling2_community as ic

@@ -1168,6 +1168,18 @@ class SpillDiskStore(DiskBlockStore):
         cache: dict = self.__dict__.setdefault("_tok_by_hash", {})
         return cache
 
+    def keep_recent(self, cache_hash) -> None:
+        """Refresh the file times of a checkpoint and its chunks (the budget evicts the oldest first)."""
+        path = self._shard_path_of(cache_hash)
+        if path is None:
+            return
+        parsed = self._open_shard_header(path)
+        info = apc_chunks.read_info(parsed[1]) if parsed is not None else None
+        chunks = info["ids"] if info else []
+        for f in [path, *(apc_chunks.chunk_path(self.dir, c) for c in chunks)]:
+            with contextlib.suppress(OSError):
+                os.utime(f, None)
+
     def exact_prefixes_of(self, tokens, extra_hash, exclude=None) -> list:
         """Hashes of the stored checkpoints whose tokens are a strict prefix of ``tokens``."""
         with self._index_lock:
@@ -1288,7 +1300,11 @@ class SpillDiskStore(DiskBlockStore):
             written = self._write_chunked(path, snapshot, refs)
             if written is not None:
                 return written
-        return super()._write_exact_cache_snapshot(path, snapshot)
+        written = super()._write_exact_cache_snapshot(path, snapshot)
+        if written and self.budget is not None:
+            with contextlib.suppress(OSError):
+                self.budget.count_written(path.stat().st_size)
+        return written
 
     def _write_chunked(self, path, snapshot, refs):
         """Upstream's exact-cache snapshot (same metadata and arrays), written as shared chunks + this file; None when
@@ -1388,10 +1404,16 @@ class SpillDiskStore(DiskBlockStore):
             snapshot.token_ids, int(snapshot.extra_hash), layout, full
         )
         reused = 0
+        reads = [1]  # chunks of an earlier process read back for proof by this store
         try:
             for k in range(full):
                 cid = lineage.get(keys[k])
                 if cid is None:
+                    break
+                if not apc_chunks.chunk_usable(
+                    apc_chunks.chunk_path(self.dir, cid), cid, reads
+                ):
+                    lineage.forget_chunk(cid)
                     break
                 with refs.lock:
                     refs.pending[cid] += 1
@@ -1439,7 +1461,7 @@ class SpillDiskStore(DiskBlockStore):
                 ids.append(cid)
                 cpath = apc_chunks.chunk_path(self.dir, cid)
                 size = None
-                if cpath.exists():
+                if apc_chunks.chunk_usable(cpath, cid, reads):
                     with contextlib.suppress(OSError):
                         os.utime(cpath, None)
                 else:
@@ -1491,6 +1513,8 @@ class SpillDiskStore(DiskBlockStore):
             self._delete_chunks(written_new)
             raise _ChunkSpaceRefusedError(str(path))
         self._delete_chunks(freed)
+        if self.budget is not None:
+            self.budget.count_written(new_bytes)
         self._disk_bytes += size
         with self._index_lock:
             self._exact_index[int(snapshot.cache_hash)] = path
@@ -1513,10 +1537,18 @@ class SpillDiskStore(DiskBlockStore):
 
     # ── resumable restore (apc_restore.RestoreTicket) ───────────────────────────────────────────────────────
     def _lease(self, path) -> None:
-        """A file being read is not deleted under the reader (``TieredDiskStore`` keeps the counts)."""
+        """A file being read is not deleted under the reader: ``_evict_path`` (cleanup and superseding
+        writes) refuses a leased one. MLX thread only; ``TieredDiskStore`` also defers deletes."""
+        leases = self.__dict__.setdefault("_leases", {})
+        leases[path] = leases.get(path, 0) + 1
 
     def _release(self, path) -> None:
-        pass
+        leases = self.__dict__.get("_leases", {})
+        left = leases.get(path, 0) - 1
+        if left > 0:
+            leases[path] = left
+        else:
+            leases.pop(path, None)
 
     def _staged_tickets(self) -> dict:
         staged: dict = self.__dict__.setdefault("_staged", {})
@@ -2155,12 +2187,20 @@ class SpillDiskStore(DiskBlockStore):
             logger.warning("APC disk: block restore failed, going cold", exc_info=True)
             return None
 
+    # ``(token_ids, extra_hash) -> bool``: the manager's gain rule for a checkpoint too large for RAM
+    write_due: Any = None
+
     def save_exact_cache(
         self, cache_hash, token_ids, extra_hash, prompt_cache, *, synchronous=False
     ) -> bool:
         if not synchronous:
             return True  # kept in RAM for now; written on eviction
-        # synchronous: too large to retain in RAM, so this is the only copy. Upstream serializes it on the calling (MLX)
+        # synchronous: too large to retain in RAM. The same gain rule as for RAM entries: an older disk copy that is
+        # fewer tokens behind than the threshold serves the next turn and a restart (they prefill the difference)
+        # instead of rewriting GiB at every turn end; nothing else holds these arrays, so no later write happens
+        if self.write_due is not None and not self.write_due(token_ids, extra_hash):
+            return False
+        # Upstream serializes it on the calling (MLX)
         # thread because generation would mutate a live cache after the call. An owned snapshot (a reference checkpoint:
         # the finished row's own buffers) is never mutated again, so it goes to the writer the way an eviction handoff
         # does (the bound raised for this entry, its bytes counted as outstanding until written). Production 12-11: a
@@ -4027,6 +4067,7 @@ class YunshuAPCManager(APCManager):
         prefill_message_end: int | None = None,
         prefill_turn_boundary: bool = False,
         persist_on_store: bool = False,
+        persist_min_gain: int = 0,
         **kwargs: Any,
     ):
         overrides = dict(kwargs.pop("overrides", None) or {})
@@ -4111,6 +4152,9 @@ class YunshuAPCManager(APCManager):
         # write-behind: a stored checkpoint is queued to the SSD writer thread right away (see
         # ``_persist_behind``), so a kill or power loss costs at most the requests in flight
         self.persist_on_store = bool(persist_on_store)
+        # a stored checkpoint adding fewer tokens than this to what is on disk waits for eviction or close()
+        self.persist_min_gain = max(0, int(persist_min_gain))
+        self.persist_deferred = 0
         self._unpersisted: dict[int, None] = {}
         self._persist_lock = threading.RLock()
         self._drain_again = False
@@ -4139,6 +4183,8 @@ class YunshuAPCManager(APCManager):
             self.disk.on_exact_written = self._disk_superseded_by
             self.disk.on_writer_idle = lambda: self._drain_unpersisted(blocking=False)
             self.disk.observation = self.observation
+            if self.persist_on_store:
+                self.disk.write_due = self._write_due
             self.disk.event_origin = lambda key: self.__dict__.get(
                 "_console_generations", {}
             ).get(
@@ -4364,6 +4410,39 @@ class YunshuAPCManager(APCManager):
             if queued:
                 self.persist_queued += 1
 
+    def _write_due(self, token_ids, extra_hash) -> bool:
+        due = self._persist_due(token_ids, extra_hash)
+        if not due:
+            self.persist_deferred += 1
+            _engagement.count("apc_persist_deferred")
+        return due
+
+    def _persist_due(self, token_ids, extra_hash) -> bool:
+        """Is this checkpoint worth an SSD write now? Only when it extends the longest one already on disk (or in
+        the writer's queue) by ``persist_min_gain`` tokens: each write rewrites the recurrent state and the tail
+        (hundreds of MiB), and a crash that loses the difference re-prefills fewer tokens than that. A deferred
+        RAM entry is written by eviction or close(); one too large for RAM is simply not written."""
+        disk = self.disk
+        if not self.persist_min_gain or not isinstance(disk, SpillDiskStore):
+            return True
+        tokens = tuple(map(int, token_ids))
+        n, extra = len(tokens), int(extra_hash)
+        found = disk.find_exact_prefix(
+            tokens,
+            extra_hash=extra,
+            max_prefix_tokens=n - 1,
+            block_size=self.block_size,
+        )
+        have = found[1] if found else 0
+        queued = disk.queued_prefix_writes(tokens, extra, 0, n - 1)
+        have = max([have, *(q[0] for q in queued)])
+        if n - have >= self.persist_min_gain:
+            return True
+        if found:
+            # it is now this conversation's restart point: the budget must not see it as old
+            disk.keep_recent(found[0])
+        return False
+
     def _persist_behind(self, key) -> None:
         """Queue a just-stored checkpoint (and any earlier one the queue had no room for) to the
         SSD writer thread. Never blocks the request: the write is the writer thread's (atomic
@@ -4389,8 +4468,10 @@ class YunshuAPCManager(APCManager):
 
                 mx.eval(targets)
         try:
+            due = entry is None or self._write_due(entry.token_ids, entry.extra_hash)
             with self._persist_lock:
-                self._unpersisted[key] = None
+                if due:
+                    self._unpersisted[key] = None
                 self._drain_unpersisted()
             t_plans = time.perf_counter()
             self._save_span_plans()
@@ -7906,6 +7987,10 @@ class YunshuAPCManager(APCManager):
         snap["head_checkpoints"] = len(self._head_keys & set(self._exact_cache))
         snap["tier_hits"] = dict(self.tier_hits)
         snap["disk_superseded"] = self.disk_superseded
+        snap["disk_persist_deferred"] = self.persist_deferred
+        budget = getattr(self.disk, "budget", None)
+        if budget is not None:
+            snap["disk_written_today_bytes"] = budget.written_today()
         snap["dropped_unpersisted"] = self.dropped_unpersisted
         snap["anchor_bytes"] = self.anchor_bytes()
         snap["anchor_budget_bytes"] = self.anchor_budget_bytes()

@@ -7,6 +7,7 @@ import os
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from ..model_guards import wrong_modality_detail
+from ._api_common import load_media_engine, resolved_model_id
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,7 @@ async def extract_text_from_image(
             f.write(content)
 
         # Find OCR engine
-        from yunshu_engine.ocr_engine import OCREngine
+        from yunshu_engine.ocr_engine import OCREngine, page_text
 
         manager = registry.model_manager
 
@@ -102,7 +103,8 @@ async def extract_text_from_image(
         # only when `model` is empty (legacy default).
         _first_ocr = None
         _first_ocr_id = None
-        _model_lower = model.lower() if model else ""
+        wanted = resolved_model_id(manager, model)
+        _model_lower = wanted.lower() if wanted else ""
         _entries = manager.list_entries() if manager is not None else ()
         for entry in _entries:
             if not (
@@ -113,7 +115,7 @@ async def extract_text_from_image(
             if _first_ocr is None:
                 _first_ocr, _first_ocr_id = entry.engine, entry.model_id
             if _model_lower and (
-                entry.model_id == model or entry.model_id.lower() == _model_lower
+                entry.model_id == wanted or entry.model_id.lower() == _model_lower
             ):
                 ocr_engine, ocr_model_id = entry.engine, entry.model_id
                 break
@@ -123,12 +125,9 @@ async def extract_text_from_image(
         if ocr_engine is None:
             # Try loading by model name
             if model and manager is not None:
-                try:
-                    engine = await manager.get_engine(model)
-                    if isinstance(engine, OCREngine):
-                        ocr_engine, ocr_model_id = engine, model
-                except Exception:
-                    logger.debug("failed", exc_info=True)
+                engine = await load_media_engine(manager, model)
+                if isinstance(engine, OCREngine):
+                    ocr_engine, ocr_model_id = engine, model
 
         if ocr_engine is not None:
             # SECURITY: re-check the RESOLVED model against the key's scope.
@@ -162,6 +161,8 @@ async def extract_text_from_image(
             )
             return {
                 "text": result.get("text", ""),
+                # "length" tells a caller the page was cut at the token cap
+                "finish_reason": result.get("finish_reason"),
                 # include the resolved model id — the VLM-fallback path returns
                 # "model" but the native path omitted it, so a client keying on response
                 # ["model"] KeyError'd when a real GLM-OCR engine served the request.
@@ -202,7 +203,7 @@ async def extract_text_from_image(
             # Prefer the explicitly requested model when it is a loaded VLM.
             for entry in _fallback_entries:
                 if (
-                    entry.model_id == model
+                    entry.model_id == wanted
                     and entry.is_loaded
                     and entry.model_type == ModelType.VLM
                     and isinstance(getattr(entry, "engine", None), Engine)
@@ -211,8 +212,8 @@ async def extract_text_from_image(
                     ocr_vlm = entry.engine
                     vlm_model_id = entry.model_id
                     break
-        if ocr_vlm is None:
-            # Any loaded VLM model can serve as an OCR fallback.
+        if ocr_vlm is None and not model:
+            # Any loaded VLM model can serve as an OCR fallback when none was named.
             for entry in _fallback_entries:
                 if (
                     entry.is_loaded
@@ -278,6 +279,7 @@ async def extract_text_from_image(
                     max_tokens=2048,
                     temperature=0.0,
                     top_p=1.0,
+                    enable_thinking=False,
                     cancel_event=_ocr_cancel,
                 ),
                 cancel_event=_ocr_cancel,
@@ -342,7 +344,8 @@ async def extract_text_from_image(
         total_tokens = prompt_tokens + completion_tokens
 
         return {
-            "text": text.strip(),
+            "text": page_text(text),
+            "finish_reason": _res.get("finish_reason"),
             # a VLM emits no confidence score — the hardcoded 1.0 was a
             # fabricated "measurement". Report None (honest), matching the native
             # OCR-engine path's fix (ocr_engine.py:201).

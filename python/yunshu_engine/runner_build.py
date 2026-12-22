@@ -17,6 +17,10 @@ logger = logging.getLogger(
     "yunshu_engine.engine"
 )  # the engine's log channel (the load lines scripts read)
 
+# YUNSHU_APC_PERSIST=store: a tip that adds fewer tokens than this to what is on disk is not rewritten (a crash
+# re-prefills at most this many; estimated from a replay of a week of logged writes to save 54% of the bytes written; not measured)
+PERSIST_MIN_GAIN_TOKENS = 8192
+
 
 def note_missing_mtp_head(problem: str | None) -> None:
     """A speculative family whose checkpoint has no usable MTP head (and no DFlash drafter) decodes plain: logged and
@@ -427,6 +431,7 @@ def build_batch_runner(eng: Any, model_path: str):
                 persist_on_store=(
                     not plan_only and settings.get("YUNSHU_APC_PERSIST") == "store"
                 ),
+                persist_min_gain=PERSIST_MIN_GAIN_TOKENS,
                 prefill_turn_boundary=(
                     settings.get("YUNSHU_NEXT_TURN_PREFILL") in ("boundary", "exact")
                 ),

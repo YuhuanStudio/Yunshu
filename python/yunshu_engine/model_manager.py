@@ -213,7 +213,10 @@ def _detect_model_type(model_path: str) -> ModelType:
     if any(str(a).endswith("DraftModel") for a in architectures):
         # DFlash2DraftModel and friends: offered as a chat model they failed to load (12-15 console model menu)
         return ModelType.DRAFTER
-    if any(str(a).endswith(("ForMaskedLM", "ForPreTraining")) for a in architectures):
+    if any(
+        str(a).endswith(("ForMaskedLM", "ForPreTraining", "ForTokenClassification"))
+        for a in architectures
+    ):
         return ModelType.ENCODER
     if not model_type and "_diffusers_version" in config:
         # A diffusers component (a lone DiT / UNet / transformer config) is never a chat model. Classified as an LLM it
