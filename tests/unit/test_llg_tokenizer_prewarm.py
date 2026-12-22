@@ -141,3 +141,46 @@ def test_a_failing_build_is_swallowed(slow_build):
         assert tcg.prewarm_llg_tokenizer(tok) is True
         time.sleep(0.2)  # the worker logs and moves on; later requests build normally
     assert tcg.llg_tokenizer(tok, 1000) == ("llt", 1000)
+
+
+class _Backend:
+    def __init__(self, text):
+        self.text = text
+
+    def to_str(self):
+        return self.text
+
+
+class _Tok:
+    """A reload's tokenizer: a new object with the same content."""
+
+    eos_token_id = 1
+
+    def __init__(self, text):
+        self.backend_tokenizer = _Backend(text)
+
+    def __len__(self):
+        return 1000
+
+
+def test_a_reloaded_tokenizer_reuses_its_table(slow_build):
+    first = tcg.llg_tokenizer(_Tok("vocabulary A"), 1000)
+    assert tcg.llg_tokenizer(_Tok("vocabulary A"), 1000) is first
+    assert slow_build == [1000]
+    tcg.llg_tokenizer(_Tok("vocabulary B"), 1000)
+    assert slow_build == [1000, 1000]
+
+
+def test_the_tables_are_bounded_and_take_their_matchers_with_them(
+    slow_build, monkeypatch
+):
+    from yunshu_engine.grammar_compile import ARTIFACTS
+
+    monkeypatch.setattr(tcg, "_TOKENIZERS", {})
+    monkeypatch.setattr(tcg, "_TOKENIZER_BYTES", {})
+    oldest = tcg.llg_tokenizer(_Tok("v0"), 1000)
+    ARTIFACTS.get(("matcher", id(oldest), "g"), lambda: (oldest, None, None))
+    for i in range(1, tcg.MAX_TOKEN_TABLES + 1):
+        tcg.llg_tokenizer(_Tok(f"v{i}"), 1000)
+    assert len(tcg._TOKENIZERS) == tcg.MAX_TOKEN_TABLES
+    assert not ARTIFACTS.contains(("matcher", id(oldest), "g"))
