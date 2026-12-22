@@ -275,3 +275,30 @@ def test_repeat_runs_n_real_runs_and_never_counts_a_cached_replay(tmp_path):
         env={**os.environ, "M3RUN_SELF": str(stub)},
     )
     assert r.returncode == 0 and "3 passed, 0 failed, 0 invalid" in r.stderr
+
+
+def test_a_new_test_file_git_does_not_know_is_refused(tmp_path):
+    """R2-TRUST T12: untracked files are not shipped, so a new test file did not run and the count said nothing."""
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    (repo / "f").write_text("x")
+    for a in (["init", "-q"], ["add", "f"], ["commit", "-q", "-m", "x"]):
+        subprocess.run([*git, *a], cwd=repo, check=True, capture_output=True)
+    env = {**os.environ, "M3RUN_SSH": "/usr/bin/false", "GIT_BIN": "/usr/bin/false"}
+
+    def run(*opts):
+        cmd = [str(_m3run_script()), "--no-lock", *opts, "--", "pytest", "tests"]
+        return subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True)
+
+    refused = "tests/test_new.py"
+    assert refused not in run().stderr
+    (repo / refused).write_text("def test_a(): pass\n")
+    for opts in ((), ("--committed",)):
+        r = run(*opts)
+        assert r.returncode == 2 and refused in r.stderr, r.stderr
+    (repo / "notes.txt").write_text("not shipped, not needed")
+    (repo / refused).unlink()
+    assert "notes.txt" not in run().stderr

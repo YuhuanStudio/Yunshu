@@ -81,8 +81,16 @@ def nothing_ran_error(
             None,
         )
         return msg + (f"\n  pytest: {detail}" if detail else "")
-    if exit_code != 0 or not mentions_pytest(argv):
+    if exit_code != 0:
         return None
+    if not mentions_pytest(argv):
+        # a script may still have run pytest inside: its final counts are unmistakable, other lines are not
+        bad = hidden_failure(output_tail, FAILED_COUNTS)
+        return (
+            f"{HIDDEN} (the command ran pytest and dropped its status) — this is not a pass\n  pytest: {bad}"
+            if bad
+            else None
+        )
     # exit 0. pytest's own status is trusted when m3run ran pytest itself; behind a shell string it is the last command's (``| tail``), so
     # what pytest printed decides
     seen = pytest_summary_seen(argv, output_tail)
@@ -102,19 +110,21 @@ COLLECTED_LINE = re.compile(
     r"^(?:=+ )?(?:\d+/)?[1-9]\d* tests? collected\b(?!.*\berrors?\b)"
 )
 # pytest's own lines that say a run was not clean: its final counts, the short summary, a cut-off run, this repo's skip budget
-FAILURE_LINE = re.compile(
+FAILED_COUNTS = re.compile(
     r"^(?:=+ )?(?:\d+ [a-z]+, )*[1-9]\d* (?:failed|errors?)\b.* in [\d.]+s"
-    r"|^(?:FAILED|ERROR) \S"
+)
+FAILURE_LINE = re.compile(
+    FAILED_COUNTS.pattern + r"|^(?:FAILED|ERROR) \S"
     r"|^ERROR: "
     r"|^!* ?(?:Interrupted|stopping after \d+ failures)\b"
     r"|SKIP BUDGET EXCEEDED"
 )
 
 
-def hidden_failure(output_tail: str) -> str | None:
-    """The first line of pytest's output that says the run was not clean, or None."""
-    for line in output_tail.splitlines()[-TAIL_SCAN_LINES:]:
-        if FAILURE_LINE.search(line.strip()):
+def hidden_failure(output: str, pattern: re.Pattern = FAILURE_LINE) -> str | None:
+    """The first line of pytest's output, anywhere in it, that says a run was not clean, or None."""
+    for line in output.splitlines():
+        if pattern.search(line.strip()):
             return line.strip()
     return None
 
@@ -377,7 +387,7 @@ def _nothing_ran_main(rest: list[str]) -> int:
     cut = rest.index("--")
     opts = parser.parse_args(rest[:cut])
     with open(opts.tail_file, encoding="utf-8", errors="replace") as fh:
-        tail = "".join(fh.readlines()[-TAIL_SCAN_LINES:])
+        tail = fh.read()  # all of it: a job may hold several test runs
     msg = nothing_ran_error(rest[cut + 1 :], opts.rc, tail)
     if msg is not None:
         print(msg, file=sys.stderr)

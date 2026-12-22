@@ -417,3 +417,26 @@ def test_a_clean_collect_only_passes_wrapped_or_not():
     assert (
         g.nothing_ran_error(PYTEST + ["--collect-only", "-qq"], 0, "a.py: 3\n") is None
     )
+
+
+def _verdict(tmp_path, argv, text):
+    f = tmp_path / "tail"
+    f.write_text(text)
+    return g.main(["nothing-ran", "--rc", "0", "--tail-file", str(f), "--", *argv])
+
+
+def test_a_script_that_runs_pytest_inside_cannot_hide_failures(tmp_path, capsys):
+    """12-22, m3_l-batch.out: two pytest runs in one job, 8 and 14 failed, RESULT exit=0 (PASS)."""
+    out = "14 failed, 22 passed, 4 skipped, 14 warnings in 14.78s\nPRE_RC=1\n"
+    assert _verdict(tmp_path, ["bash", "run_tests.sh"], out) != 0
+    assert "HIDDEN" in capsys.readouterr().err
+    # a command that is no test run is not held to words in its output
+    other = "ERROR retrying once\nFAILED jobs so far: 0\n"
+    assert _verdict(tmp_path, ["bash", "sync.sh"], other) == 0
+
+
+def test_a_failure_far_above_the_end_of_the_output_is_seen(tmp_path):
+    out = (
+        "8 failed, 40 passed in 247.56s\n" + "log line\n" * 5000 + "9 passed in 1.0s\n"
+    )
+    assert _verdict(tmp_path, PIPED, out) != 0
