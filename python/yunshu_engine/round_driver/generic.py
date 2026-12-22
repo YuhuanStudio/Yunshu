@@ -838,8 +838,8 @@ class GenericBatch(DecodeSet):
 
     def leave(self, gone: list) -> None:
         for row in gone:
-            self._open.pop(id(row), None)
-            self._txns.pop(id(row), None)
+            self.__dict__.get("_open", {}).pop(id(row), None)
+            self.__dict__.get("_txns", {}).pop(id(row), None)
         super().leave(gone)
 
     def can_trim(self, extra: int = 0, row: Any = None) -> bool:
@@ -892,10 +892,11 @@ class GenericBatch(DecodeSet):
             txn.abort()
         elif opened is not None:
             for c in row.cache or ():
-                if not c.is_trimmable():
+                offset = getattr(c, "offset", None)  # a CacheList has none
+                if offset is None or not c.is_trimmable():
                     row.broken = True
                     continue
-                extra = int(c.offset) - int(row.n)
+                extra = int(offset) - int(row.n)
                 if extra > 0:
                     c.trim(extra)
 

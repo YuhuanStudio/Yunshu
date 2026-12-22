@@ -2768,6 +2768,9 @@ class RoundDriver:
             del items
             for handle in handles:
                 self.remove(handle, failed=True)
+            # a second failed command of this step surfaces here, not in the survivors' next decode step
+            with contextlib.suppress(Exception):
+                mx.synchronize()
             mx.clear_cache()
             if self.rows:
                 mx.eval(*self.live_kv_arrays())  # raises: the survivors are not intact

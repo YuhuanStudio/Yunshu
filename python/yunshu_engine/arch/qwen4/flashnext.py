@@ -1254,7 +1254,7 @@ class FlashNextBatch(DecodeSet):
         return None
 
     def leave(self, gone: list) -> None:
-        if self._last is not None:
+        if getattr(self, "_last", None) is not None:
             # a row that leaves with its window open (a failed step) takes the transaction, which holds its whole
             # cache, with it; the others keep theirs, still in row order
             ids = {id(r) for r in gone}

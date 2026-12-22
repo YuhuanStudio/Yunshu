@@ -46,6 +46,7 @@ def test_a_leaving_dflash_row_leaves_no_held_window():
     batch = object.__new__(DFlashBatch)
     a, b = _rows(2)
     batch.rows, batch.copy_rows = [a, b], None
+    batch.prof = SimpleNamespace(finish=lambda key: None)
     for name in ("rings", "hidden", "tails", "walk_rows", "prebuilt", "budgets"):
         setattr(batch, name, {})
     batch._held = {id(a): ("result", None), id(b): ("result", None)}
