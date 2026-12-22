@@ -70,8 +70,14 @@ export function mergeNewer(stored: Library, other: Library): Library {
 export function librarySync(baseUrl: string, events: SyncEvents) {
   const backups = `${libraryKey(baseUrl)}:unsaved:`,
     backupKey = backups + newId();
-  // copies left by earlier tabs, removed once what they held is stored
-  const recovered = new Set<string>();
+  // copies left by other tabs as they were read, removed once what they held is stored or in this tab's own copy
+  const recovered = new Map<string, string | null>();
+  /** A tab that is still open may have written its copy again since: that one stays. */
+  const dropRecovered = () => {
+    for (const [key, was] of recovered)
+      if (localStorage.getItem(key) === was) localStorage.removeItem(key);
+    recovered.clear();
+  };
   const put = new Map<string, HistoryEntry>(),
     del = new Set<string>(),
     putPreset = new Map<string, Preset>(),
@@ -138,6 +144,7 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
             known: Object.fromEntries(seen),
           }),
         );
+        dropRecovered();
       } catch {
         /* the page says the change is not stored either way */
       }
@@ -167,9 +174,8 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     try {
       // what changed while this write ran is still only in memory, so the copy stays until it is stored too
       if (!dirty()) {
-        for (const key of [backupKey, ...recovered])
-          localStorage.removeItem(key);
-        recovered.clear();
+        localStorage.removeItem(backupKey);
+        dropRecovered();
         localStorage.removeItem(libraryKey(baseUrl));
       }
     } catch {
@@ -212,8 +218,8 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
       return;
     }
     for (const key of keys) {
+      recovered.set(key, localStorage.getItem(key));
       const { changes, known } = readPending(key);
-      recovered.add(key);
       for (let h of changes.history) {
         const there =
           put.get(h.id) ?? stored.history.find((x) => x.id === h.id);
@@ -242,8 +248,7 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     recover(base);
     show(overlay(base));
     // copies that held nothing new have done their job
-    if (stored && !dirty())
-      for (const key of recovered) localStorage.removeItem(key);
+    if (stored && !dirty()) dropRecovered();
     if (unmoved) report();
     await flush();
   });

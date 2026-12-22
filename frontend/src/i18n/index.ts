@@ -164,6 +164,8 @@ export async function initI18n(): Promise<void> {
   const next = detectLocale();
   try {
     await load(next);
+    // a page opened by its address asked for its texts before the language was known
+    for (const ns of lazyUsed) await loadLazyFor(ns, next);
     apply(next);
   } catch {
     apply(DEFAULT_LOCALE);
