@@ -52,17 +52,36 @@ class TestHarmonyMessageAdapter:
 
 
 class TestGemma4MessageAdapter:
-    def test_system_merged_into_first_user(self):
-        adapter = Gemma4MessageAdapter()
+    def test_system_keeps_its_own_turn(self):
+        """Gemma 4's template has a system turn; the message used to be put into the first user turn."""
+        note = {"role": "system", "content": "Now in French."}
+        msgs = [
+            {"role": "system", "content": "Be helpful."},
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+            note,
+            {"role": "user", "content": "Go on"},
+        ]
+        assert Gemma4MessageAdapter().adapt(msgs) == msgs
+
+    def test_the_prompt_is_the_templates_own(self):
+        import json
+        from pathlib import Path
+
+        from jinja2 import Environment
+
+        fixture = Path(__file__).parents[1] / "fixtures/chat_templates/gemma4.json"
+        template = Environment(extensions=["jinja2.ext.loopcontrols"]).from_string(
+            json.loads(fixture.read_text())["chat_template"]
+        )
         msgs = [
             {"role": "system", "content": "Be helpful."},
             {"role": "user", "content": "Hi"},
         ]
-        result = adapter.adapt(msgs)
-        assert len(result) == 1
-        assert result[0]["role"] == "user"
-        assert "Be helpful." in result[0]["content"]
-        assert "Hi" in result[0]["content"]
+        kw = {"add_generation_prompt": True, "bos_token": "<bos>"}
+        ours = template.render(messages=Gemma4MessageAdapter().adapt(msgs), **kw)
+        assert ours == template.render(messages=msgs, **kw)
+        assert "<|turn>system\nBe helpful.<turn|>\n<|turn>user\nHi" in ours
 
     def test_consecutive_same_role_merged(self):
         adapter = Gemma4MessageAdapter()
@@ -526,11 +545,8 @@ class TestGemma4MultiPartContent:
             },
         ]
         result = adapter.adapt(msgs)
-        assert len(result) == 1
-        assert "Hello" in result[0]["content"]
-        assert "World" in result[0]["content"]
-        # Must NOT contain list repr garbage like "[{'type':"
-        assert "[{'type':" not in result[0]["content"]
+        assert [m["role"] for m in result] == ["system", "user"]
+        assert result[1]["content"] == "Hello\nWorld"  # not the list's repr
 
     def test_none_content_handled(self):
         adapter = Gemma4MessageAdapter()
@@ -547,7 +563,7 @@ class TestGemma4MultiPartContent:
             {"role": "user", "content": "Hello"},
         ]
         result = adapter.adapt(msgs)
-        assert result[0]["content"] == "Be helpful.\n\nHello"
+        assert result == msgs
 
 
 from yunshu_engine.arch.generic.message_adapters import _REGISTRY
