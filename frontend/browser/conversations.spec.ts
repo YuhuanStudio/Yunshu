@@ -119,6 +119,9 @@ test("leaving the Playground keeps the answer running and the chat on screen (FE
   await expect(page.getByTestId("playground")).toContainText("hello there");
   await expect(page.getByTestId("playground")).toContainText("word149");
   expect(deleted).toEqual([]);
+  await expect(page.getByTestId("playground")).not.toContainText(
+    "離開測試頁會停止生成",
+  );
 });
 
 test("a reload comes back to the open chat, with the part that had arrived (FE-01)", async ({

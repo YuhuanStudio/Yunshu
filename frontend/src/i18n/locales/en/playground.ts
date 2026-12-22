@@ -104,8 +104,7 @@ const playground: Shape<typeof zh> = {
   "doc.hint":
     "PDF, TXT, MD, CSV or JSON, up to 20 MB. A PDF gives its text; a vision model also gets the page images.",
   "error.docType": "Choose a PDF, TXT, MD, CSV or JSON file under 20 MB.",
-  "composer.note":
-    "Content stays on this page. Leaving the page stops generation.",
+  "composer.note": "Chats are saved in this browser. An answer keeps going when you leave the page.",
   "params.close": "Close generation settings",
   "panel.toggle": "Settings panel",
   "panel.tools": "Tools",
